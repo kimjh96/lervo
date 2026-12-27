@@ -35,15 +35,11 @@ import {
   type ObservedKnowledgeCall,
 } from "./terminal-knowledge-delivery-record.js";
 
-import {
-  knowledgeSubagentKey,
-  readTerminalKnowledgeSession,
-  writeTerminalKnowledgeSession,
-  type TerminalKnowledgeSession,
-} from "./terminal-knowledge-session.js";
+import { keepAdjustment, readKeptSession, type KeptSession } from "./terminal-kept-session.js";
+import type { TerminalKnowledgeSession } from "./terminal-knowledge-session.js";
 import { writesByHeldRules } from "./terminal-held-rules.js";
 import { appendCallWrites } from "./terminal-turn-rules-record.js";
-import { answerLength, type TerminalCallRoom } from "./terminal-call-selection.js";
+import type { TerminalCallRoom } from "./terminal-call-selection.js";
 import { answerCallSteps } from "./terminal-call-steps.js";
 import { governingDocumentsNotice } from "./terminal-governing-documents.js";
 import { firstEntryGiven } from "./terminal-given-entry.js";
@@ -179,41 +175,6 @@ function roomBeside(
   };
 }
 
-/** The session's state as `session` adjusted it, and the writes this delivery makes of it. */
-interface KeptSession {
-  adjusted: TerminalKnowledgeSession;
-  /** Keeps the state of the context the answer goes to, unless the disk already holds it. */
-  keep: (session: TerminalKnowledgeSession) => Promise<void>;
-}
-
-function keptSession(
-  input: TerminalKnowledgeDeliveryInput,
-  stored: TerminalKnowledgeSession,
-): KeptSession {
-  const adjusted = input.session?.(stored) ?? stored;
-  let onDisk = JSON.stringify(stored);
-  return {
-    adjusted,
-    keep: async (session) => {
-      const next = JSON.stringify(session);
-      if (next === onDisk) return;
-      await step("session_write", () =>
-        writeTerminalKnowledgeSession(
-          input.evidenceRoot,
-          input.provider,
-          input.providerSessionId,
-          session,
-          subagentKeyOf(input),
-        ),
-      );
-      onDisk = next;
-    },
-  };
-}
-
-const subagentKeyOf = ({ subagentId }: TerminalKnowledgeDeliveryInput): string | null =>
-  subagentId === undefined ? null : knowledgeSubagentKey(subagentId);
-
 /** The session's state without the ending it last recorded, so the next one is recorded again. */
 function withoutRecordedEnding(session: TerminalKnowledgeSession): TerminalKnowledgeSession {
   const { everyReplyRecorded, ...rest } = session;
@@ -240,15 +201,7 @@ export async function deliverTerminalKnowledge(
   try {
     // Each awaited step runs in a named scope, so a context server that exits while one still
     // runs can say which (resident-context-socket.md).
-    const stored = await step("session_read", () =>
-      readTerminalKnowledgeSession(
-        input.evidenceRoot,
-        input.provider,
-        input.providerSessionId,
-        subagentKeyOf(input),
-      ),
-    );
-    const kept = keptSession(input, stored);
+    const kept = await readKeptSession(input);
     state = kept;
     const { adjusted } = kept;
     // One that fails here is tried again at the end, or beside the failure that ends the delivery.
@@ -341,8 +294,8 @@ export async function deliverTerminalKnowledge(
     // version line, and only on an answer the call is not held by; the session remembers its kind.
     const replayTold = !denied && answering() ? tellReplayFailure(session, replayFailure) : null;
     if (replayTold !== null) session = replayTold.session;
-    // ADR-1022: last, in the room everything else left, and never on a held call, whose repeat
-    // brings it.
+    // ADR-1022: last, in the room the provider's answer has left, since the first call on a file is
+    // also the one its rules fill their own room at; never on a held call, whose repeat brings it.
     const after = [replayTold?.notice ?? null, launched.notice].filter((text) => text !== null);
     const governing = denied
       ? null
@@ -351,7 +304,8 @@ export async function deliverTerminalKnowledge(
             evidenceRoot: input.evidenceRoot,
             triggers,
             session,
-            characterLimit: room.characterLimit - answerLength([...texts, ...after]),
+            characterLimit: room.governingCharacterLimit ?? room.characterLimit,
+            before: [...texts, ...after],
           }),
         );
     if (governing !== null) session = governing.session;
@@ -363,7 +317,7 @@ export async function deliverTerminalKnowledge(
       texts.push(launched.notice);
       await step("told", () => launched.told());
     }
-    if (governing !== null && answering()) texts.push(governing.text);
+    if (governing !== null && governing.text !== null && answering()) texts.push(governing.text);
     if (texts.length === 0) return NOTHING;
     return {
       decision: denied ? "deny" : "context",
@@ -376,24 +330,5 @@ export async function deliverTerminalKnowledge(
   } finally {
     const opened = storage;
     if (opened !== null) await step("close_store", () => opened.close());
-  }
-}
-
-/**
- * A delivery that fails after `session` adjusted the state still keeps the adjustment, as one past
- * its deadline does: a compaction's emptied delivered set must outlive a failed record, or the
- * rules the model lost stay marked as delivered (pli_dcd2902f). The delivery's own failure is
- * rethrown; a failed write beside it is thrown with it. Its answer never went out, so a state that
- * counts what the answer carried is put back too.
- */
-async function keepAdjustment(state: KeptSession, failure: unknown): Promise<void> {
-  try {
-    await state.keep(state.adjusted);
-  } catch (writeFailure) {
-    throw new AggregateError(
-      [failure, writeFailure],
-      "The delivery failed, and so did keeping its session adjustment.",
-      { cause: writeFailure },
-    );
   }
 }

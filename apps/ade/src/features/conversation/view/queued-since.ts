@@ -13,7 +13,8 @@ const QUEUED_SKEW_MS = 1_000;
 /**
  * Since when the replies wait in each session of `conversation` whose agent's turn ran as they were
  * sent: such a reply waits for that agent's next step, and at the latest until its turn ends or the
- * conversation changes. It resets during render. `markQueued` marks a reply sent now.
+ * conversation changes. It resets during render. `markQueued` marks a reply sent now; one that still
+ * goes out for a conversation the person left marks nothing in the one they opened.
  *
  * A wait asks its own session whether the turn runs, not the room's members: they empty and come
  * back whenever the room follows its sessions anew, while each agent works on (pli_2c795879).
@@ -35,6 +36,10 @@ export function useQueuedSince(conversation: object, leadSessionId: string | nul
   if (queued.conversation !== conversation || queued.since !== since)
     setQueued({ conversation, since });
   const markQueued = () =>
-    setQueued({ conversation, since: replied(since, running, Date.now() - QUEUED_SKEW_MS) });
+    setQueued((current) =>
+      current.conversation === conversation
+        ? { conversation, since: replied(since, running, Date.now() - QUEUED_SKEW_MS) }
+        : current,
+    );
   return [since, markQueued] as const;
 }

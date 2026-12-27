@@ -50,10 +50,11 @@ const FILE = "src/a.ts";
 function indexOf(
   documents: { path: string; role: string; content?: string }[],
   recordRoots: string[] = ["docs/evidence", "docs/decisions"],
+  file = FILE,
 ) {
   const { web } = buildRelationWeb({
-    documents: documents.map((document) => ({ content: `\`${FILE}\`\n`, ...document })),
-    trackedFiles: [...documents.map(({ path }) => path), FILE],
+    documents: documents.map((document) => ({ content: `\`${file}\`\n`, ...document })),
+    trackedFiles: [...documents.map(({ path }) => path), file],
     packages: [],
     commands: [],
     lineage: [],
@@ -117,4 +118,32 @@ it("never lets other documents push declared canon over the bound of one path", 
 
 it("reads an index stored before the reasons were kept as having none", () => {
   expect(documentsLeftOutAt(index, "apps/cli/src/upgrade.ts")).toEqual([]);
+});
+
+it("reads a folder named as a member every object has as any other folder", () => {
+  for (const path of ["constructor/a.ts", "toString", "__proto__/a.ts"]) {
+    expect(nearestGoverningDocumentsFor(index, path)).toEqual([]);
+    expect(governingDocumentsFor(index, path)).toEqual([]);
+  }
+  const named = { ...index, entries: { ...index.entries, "constructor/a.ts": [1] } };
+  expect(documentsNamingFile(named, "constructor/a.ts")).toEqual(["docs/cli.md"]);
+});
+
+it("builds a path named as a member every object has as any other path", () => {
+  for (const file of ["constructor", "__proto__"]) {
+    const path = `${file}/a.ts`;
+    const built = indexOf(
+      [
+        { path: "docs/a.md", role: "other_documents", content: `\`${path}\` \`${file}/\`\n` },
+        { path: "docs/evidence/1.md", role: "other_documents", content: `\`${path}\`\n` },
+      ],
+      undefined,
+      path,
+    );
+    expect(documentsNamingFile(built, path)).toEqual(["docs/a.md"]);
+    expect(documentsLeftOutAt(built, path)).toEqual([
+      { reason: "record", count: 1, documents: ["docs/evidence/1.md"] },
+    ]);
+  }
+  expect(documentsLeftOutAt(indexOf([]), "constructor")).toEqual([]);
 });

@@ -87,7 +87,7 @@ Under [ADR-0561](../../../decisions/foundation/0561-decide-without-the-owner-cro
 | `long_owner_turns_unreadable`           | How many of the owner's messages were too long to keep or to read for rules    |
 | `rule_sources_unreadable`               | Which owner rules no longer say what the sections they cite say                |
 
-It is non-blocking, `actionOwner: agent`, and `requiresUserAction: false`, and it goes once the source reads again. It never carries a record's content. A damaged record that was moved aside is not one of these: `private_records_set_aside` lists it in the same report. `apps/cli/src/capture-source-attention.ts` names the sources, and `apps/cli/test/capture-source-attention.test.ts` holds the tests.
+It is non-blocking, `actionOwner: agent`, and `requiresUserAction: false`, and it goes once the source reads again. It never carries a record's content. A damaged record that was moved aside is not one of these: `private_records_set_aside` lists it in the same report. `apps/cli/src/instruction-capture-attention-read.ts` reads the sources, `apps/cli/src/instruction-capture-attention.ts` turns what they hold into this section's items, and `apps/cli/src/capture-source-attention.ts` names the ones that do not read. `apps/cli/test/capture-source-attention.test.ts` holds the tests.
 
 `instruction_capture_blocked` (`lervo_debt`) appears once per host while owner turns are queued but the host lacks delegation to assess them. It carries the queued count and since when, and never requires owner action.
 

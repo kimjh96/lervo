@@ -83,6 +83,11 @@ export interface TerminalKnowledgeSession extends KnowledgeDeliverySessionState 
    * the context is emptied.
    */
   governingToldPaths?: string[];
+  /**
+   * How many times a file's documents had no room in the answer to a call on it (ADR-1022). Kept
+   * when the context is emptied, since it counts the session and not what the context holds.
+   */
+  governingLeftOutCount?: number;
 }
 
 export interface LaunchHeldRules {
@@ -246,6 +251,7 @@ function enforcementFields(
   | "changeToldDigest"
   | "contextStartedAt"
   | "everyReplyRecorded"
+  | "governingLeftOutCount"
   | "governingToldPaths"
   | "heldBefore"
   | "launchRules"
@@ -284,6 +290,10 @@ function enforcementFields(
     ...(parsed.writtenRulesDue === true ? { writtenRulesDue: true as const } : {}),
     ...(writtenPaths.length > 0 ? { writtenPaths } : {}),
     ...(governingToldPaths.length > 0 ? { governingToldPaths } : {}),
+    ...(Number.isSafeInteger(parsed.governingLeftOutCount) &&
+    (parsed.governingLeftOutCount as number) > 0
+      ? { governingLeftOutCount: parsed.governingLeftOutCount as number }
+      : {}),
   };
 }
 

@@ -17,7 +17,7 @@ A second look rebuilt 65 of the 114 turns; the other 49 have no transcript left 
 - In 15 of the 63, a query of the same context had named the file.
 - In 63 of 63, a read or shell command had touched the file before the edit. Two of them used the Read tool, the others the shell.
 
-So a query's answer can reach a quarter of these misses at most, and the first call that touches the file all of them.
+So a query's answer can reach a quarter of these misses at most. The first call that touches the file can reach all of them, but only when its answer has room for the line.
 
 ## Decision
 
@@ -27,7 +27,8 @@ So a query's answer can reach a quarter of these misses at most, and the first c
 
 **At the first call that reads or writes a file.** The pre-tool answer names the file's documents, once per file in each context. A subagent's context is its own, and a compaction empties what was told.
 
-- It is the last notice to take room: it gets only what rules, memories, and other notices left, at most 1,500 characters. The every-reply rules still end the answer after it, as [ADR-0822](../../knowledge/store/0822-end-tool-answers-with-the-every-reply-rules-by-title.md) decides. A file that did not fit is not counted as told, so its next call names its documents.
+- It is the last notice to take room and has room of its own, at most 1,500 characters. The every-reply rules still end the answer after it, as [ADR-0822](../../knowledge/store/0822-end-tool-answers-with-the-every-reply-rules-by-title.md) decides. The first call on a file is also the call that brings the file's rules, and those can fill the 1,500 characters they share with memories. So the line may use the rest of the provider's whole answer (9,000 characters for Claude, 4,000 for Codex), less the text that ends every answer and 1,000 characters kept for other lines, such as work changes.
+- A file that did not fit is not counted as told, so its next call names its documents. The answer says how many were left out (`governing_documents_left_out`), and the session's state adds them to `governingLeftOutCount`. When not even that line fits, only the count is kept.
 - It never holds a call. A call held for another reason carries no line; its repeat does.
 - Without a stored index the hook adds nothing. The query and the turn's own judgment say that the index is missing.
 - The session's host-private state keeps at most 128 told files. A file dropped from it is told about again.
@@ -39,6 +40,16 @@ So a query's answer can reach a quarter of these misses at most, and the first c
 On a build of this change, not on an installed release:
 
 - Reading and parsing the largest index in use, 266 KB, takes 0.7 ms at p50 and 1.1 ms at p95 over 199 reads. The target for the whole hook is 200 ms at p95.
+- With its own room, the line would reach far more edits. Over the last two days to 2026-12-27T04:00Z in `lervo`, 47 transcripts hold the first edit of 1,563 files in a context:
+
+  | The file's documents were named | In the room rules leave | In its own room |
+  | ------------------------------- | ----------------------- | --------------- |
+  | before the edit's call          | 195 (12%)               | 675 (43%)       |
+  | only at the edit's call         | 591 (38%)               | 860 (55%)       |
+  | not by then                     | 777 (50%)               | 28 (2%)         |
+
+  This is an estimate. It takes the length of the hook answers in the transcripts and the paths written in the calls. Of the 888 edits not named before their call, an earlier call had touched the file in 23; for the rest, the edit was the first call seen on the file. A line that comes with the edit's own call does not come before it. Holding the edit for it is rejected below.
+
 - On the transcripts of 2026-12-26 in `lervo`, 1,575 of 10,014 calls would carry a line. A context would get 5 files and 1,472 characters at p50, 15 files and 4,031 characters at p95, and 27 files and 6,354 characters at most, over 410 contexts. This is an estimate from the paths written in the calls, not from the hook.
 
 **Not shown.** That more documents are read before an edit is not known until one day on an installed release is counted the same way (`pli_9a939b36`).
@@ -55,4 +66,4 @@ On a build of this change, not on an installed release:
 - `packages/repository-knowledge/test/document-governing-index.test.ts`: only a document that names the file itself.
 - `apps/cli/test/governing-preference.test.ts`: unknown without an index, and no line for a directory, a document, or a missing file.
 - `apps/cli/test/knowledge-query-output.test.ts`: the place in the answer, the bounds, and the unchanged reading of the hits.
-- `apps/cli/test/terminal-governing-documents.test.ts`: the first read, a shell read, once per context, after a compaction, a subagent, a held write, and an answer without room.
+- `apps/cli/test/terminal-governing-documents.test.ts`: the first read, a shell read, once per context, after a compaction, a subagent, a held write, a first read whose rules fill their own room, the room other notices took, the notice's own bound, the count of what was left out, and an answer past the hook's deadline.

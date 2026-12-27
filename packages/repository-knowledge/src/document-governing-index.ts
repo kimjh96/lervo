@@ -66,11 +66,12 @@ export function governingIndexFromRelationWeb(
     ...governing.filter((item) => DECLARED_CANON_ROLES.has(item.role)),
     ...governing.filter((item) => !DECLARED_CANON_ROLES.has(item.role)),
   ];
-  const entries: Record<string, number[]> = {};
+  const entries = new Map<string, number[]>();
   const leftOut = leftOutCollector();
   documents.forEach((document, index) => {
     for (const key of codePathsNamedBy(document)) {
-      const list = (entries[key] ??= []);
+      const list = entries.get(key) ?? [];
+      entries.set(key, list);
       if (list.length < MAXIMUM_DOCUMENTS_PER_PATH) list.push(index);
       else leftOut.add(key, document.path, "path_full");
     }
@@ -82,9 +83,9 @@ export function governingIndexFromRelationWeb(
   }
   return {
     documents: documents.map((document) => document.path),
-    entries,
+    entries: Object.fromEntries(entries),
     truncated: documents.filter((document) => document.truncated).map((document) => document.path),
-    leftOut: leftOut.value,
+    leftOut: leftOut.value(),
   };
 }
 
@@ -104,18 +105,24 @@ function codePathsNamedBy(document: RelationDocument): Set<string> {
 }
 
 function leftOutCollector() {
-  const value: NonNullable<GoverningIndex["leftOut"]> = { documents: [], entries: {} };
+  const documents: string[] = [];
+  const entries = new Map<string, Partial<Record<GoverningExclusion, LeftOutDocuments>>>();
   const positions = new Map<string, number>();
   const position = (path: string): number => {
     const known = positions.get(path);
     if (known !== undefined) return known;
-    positions.set(path, value.documents.length);
-    return value.documents.push(path) - 1;
+    positions.set(path, documents.length);
+    return documents.push(path) - 1;
   };
   return {
-    value,
+    value: (): NonNullable<GoverningIndex["leftOut"]> => ({
+      documents,
+      entries: Object.fromEntries(entries),
+    }),
     add(key: string, document: string, reason: GoverningExclusion): void {
-      const kept = ((value.entries[key] ??= {})[reason] ??= { count: 0, documents: [] });
+      const reasons = entries.get(key) ?? {};
+      entries.set(key, reasons);
+      const kept = (reasons[reason] ??= { count: 0, documents: [] });
       kept.count += 1;
       if (kept.documents.length < MAXIMUM_LEFT_OUT_NAMED) kept.documents.push(position(document));
     },
@@ -172,13 +179,17 @@ export function documentsLeftOutAt(
   path: string,
 ): { reason: GoverningExclusion; count: number; documents: string[] }[] {
   const { leftOut } = index;
-  if (leftOut === undefined) return [];
-  return Object.entries(leftOut.entries[path] ?? {}).map(([reason, kept]) => ({
+  if (leftOut === undefined || !Object.hasOwn(leftOut.entries, path)) return [];
+  return Object.entries(leftOut.entries[path]!).map(([reason, kept]) => ({
     reason: reason as GoverningExclusion,
     count: kept.count,
     documents: kept.documents.map((entry) => leftOut.documents[entry]!),
   }));
 }
+
+/** What the index keeps at `key`; a folder may share its name with a member every object has. */
+const entriesAt = ({ entries }: GoverningIndex, key: string): readonly number[] =>
+  Object.hasOwn(entries, key) ? entries[key]! : [];
 
 /** Documents governing a changed path: the path itself and every directory above it. */
 export function governingDocumentsFor(index: GoverningIndex, path: string): string[] {
@@ -187,7 +198,7 @@ export function governingDocumentsFor(index: GoverningIndex, path: string): stri
   for (let length = segments.length; length >= 1; length -= 1) {
     const prefix = segments.slice(0, length).join("/");
     for (const key of length === segments.length ? [prefix] : [prefix, `${prefix}/`])
-      for (const entry of index.entries[key] ?? []) found.add(entry);
+      for (const entry of entriesAt(index, key)) found.add(entry);
   }
   return [...found].sort((left, right) => left - right).map((entry) => index.documents[entry]!);
 }
@@ -214,10 +225,7 @@ export function nearestGoverningLevelFor(
   const segments = path.split("/");
   for (let length = segments.length; length >= 1; length -= 1) {
     const prefix = segments.slice(0, length).join("/");
-    const found = new Set<number>([
-      ...(index.entries[prefix] ?? []),
-      ...(index.entries[`${prefix}/`] ?? []),
-    ]);
+    const found = new Set<number>([...entriesAt(index, prefix), ...entriesAt(index, `${prefix}/`)]);
     if (found.size > 0)
       return {
         key: prefix,

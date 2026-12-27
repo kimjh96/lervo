@@ -27,7 +27,10 @@ import { resolveTerminalRoots } from "./terminal-roots.js";
 import { memorySessionLookup } from "./memory-session-agent.js";
 import { memorySelectionMeter } from "./terminal-memory-meter.js";
 import type { SessionAgent } from "./session-agent.js";
-import { repositoryWideAnswerCharacters } from "./terminal-knowledge-reading.js";
+import {
+  governingAnswerCharacters,
+  repositoryWideAnswerCharacters,
+} from "./terminal-knowledge-reading.js";
 import type { everyReplyEndingAt } from "./terminal-every-reply-rules.js";
 import { sendBackWithinHook } from "./rule-send-back-delivery.js";
 import { writtenSendBackWithinHook } from "./written-send-back-delivery.js";
@@ -164,6 +167,9 @@ export async function checkedKnowledgeAnswer({
       wholeCharacterLimit:
         reading.contextCharacterLimit - ((await ending)?.text.length ?? 0) - "\n\n".length,
       answerCharacterLimit: reading.contextCharacterLimit,
+      governingCharacterLimit: governingAnswerCharacters(
+        reading.contextCharacterLimit - ((await ending)?.text.length ?? 0),
+      ),
       // ADR-0853: the record of this answer names the rules that end it and what its calls do.
       toolAnswer: { ending: await ending, classified: classified && calls.length > 0 },
       occasion,
