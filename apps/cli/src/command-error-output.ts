@@ -101,14 +101,19 @@ function failureLine(error: unknown, prefix: string, fallbackCode?: string): str
 interface CommandErrorOptions {
   /** Write the failure as JSON on stdout. */
   readonly json?: boolean;
-  /** The command's usage, printed only after a wrong command line. */
-  readonly usage?: string;
+  /** The command's usage, printed only after a wrong command line; a function is asked only then. */
+  readonly usage?: string | (() => string);
   /** What the command was doing, said between the code and the message. */
   readonly prefix?: string;
   /** The command's own code for a failure that carries none. */
   readonly fallbackCode?: string;
   /** Lines said beside the failure, each with its own code first. */
   readonly warnings?: readonly string[];
+}
+
+function usageLines(usage: CommandErrorOptions["usage"]): string {
+  if (usage === undefined) return "";
+  return `${(typeof usage === "string" ? usage : usage()).trimEnd()}\n`;
 }
 
 /**
@@ -124,8 +129,7 @@ export function writeCommandError(io: CliIo, error: unknown, options: CommandErr
     return;
   }
   const line = failureLine(error, options.prefix ?? "", options.fallbackCode);
-  const usage =
-    options.usage !== undefined && isUsageError(error) ? `${options.usage.trimEnd()}\n` : "";
+  const usage = isUsageError(error) ? usageLines(options.usage) : "";
   const beside = (options.warnings ?? []).map((warning) => `${warning}\n`).join("");
   io.stderr(`${line}\n${beside}${usage}`);
 }

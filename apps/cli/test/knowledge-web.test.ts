@@ -49,7 +49,7 @@ describe("CLI command catalog", () => {
         "Usage:\n  lervo knowledge query [--json] <query>\n  lervo upgrade --apply\n  not lervo x\n  lervo\n",
       ),
     ).toEqual(["lervo knowledge query", "lervo upgrade"]);
-    const catalog = cliCommandCatalog(cliUsage);
+    const catalog = cliCommandCatalog(cliUsage());
     expect(catalog).toContain("lervo knowledge web stats");
     expect(catalog).toContain("lervo knowledge web suspects");
     expect(catalog).toContain("lervo workspace restore");

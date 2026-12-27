@@ -102,5 +102,385 @@
   "landedReview.withoutApproved.title": {
     "defaultMessage": "Review {shortHead}, which landed for {itemId} without the commit you approved",
     "description": "Title of the review when the approved commit is not in the landed history."
+  },
+  "work.agentPlace": {
+    "defaultMessage": "{agentId} in {workspaceId}",
+    "description": "An agent and the conversation it works in, by their IDs, inside another message."
+  },
+  "work.alreadyOpen": {
+    "defaultMessage": "{itemId} \"{title}\" is already open; no second one was made.",
+    "description": "Answer of `lervo work` when the same work is already open."
+  },
+  "work.changed.accepted": {
+    "defaultMessage": "Accepted the result of {itemId} \"{title}\"{forOwner, select, yes { for the owner} other {}}.",
+    "description": "Answer of `lervo work` to an agent that took the worker's result. forOwner is yes when the agent acted for the owner."
+  },
+  "work.changed.ask": {
+    "defaultMessage": "Asked about {itemId} \"{title}\"{forOwner, select, yes { for the owner} other {}}.",
+    "description": "Answer of `lervo work` to an agent that asked about work. forOwner is yes when the agent acted for the owner."
+  },
+  "work.changed.assign": {
+    "defaultMessage": "Assigned {itemId} \"{title}\"{forOwner, select, yes { for the owner} other {}}.",
+    "description": "Answer of `lervo work` to an agent that gave work to an agent. forOwner is yes when the agent acted for the owner."
+  },
+  "work.changed.done": {
+    "defaultMessage": "Recorded the result of {itemId} \"{title}\"{forOwner, select, yes { for the owner} other {}}.",
+    "description": "Answer of `lervo work` to an agent that recorded the result of work. forOwner is yes when the agent acted for the owner."
+  },
+  "work.changed.drop": {
+    "defaultMessage": "Dropped {itemId} \"{title}\"{forOwner, select, yes { for the owner} other {}}.",
+    "description": "Answer of `lervo work` to an agent that dropped work. forOwner is yes when the agent acted for the owner."
+  },
+  "work.changed.next": {
+    "defaultMessage": "Named next steps for {itemId} \"{title}\"{forOwner, select, yes { for the owner} other {}}.",
+    "description": "Answer of `lervo work` to an agent that named the next steps of work. forOwner is yes when the agent acted for the owner."
+  },
+  "work.changed.return": {
+    "defaultMessage": "Gave back {itemId} \"{title}\"{forOwner, select, yes { for the owner} other {}}.",
+    "description": "Answer of `lervo work` to an agent that gave work back. forOwner is yes when the agent acted for the owner."
+  },
+  "work.changed.wait": {
+    "defaultMessage": "Handed a wait for {itemId} \"{title}\"{forOwner, select, yes { for the owner} other {}}.",
+    "description": "Answer of `lervo work` to an agent that handed Lervo a wait for work. forOwner is yes when the agent acted for the owner."
+  },
+  "work.changedMeanwhile": {
+    "defaultMessage": "The work changed while the command ran. Read it again with `lervo work list`.",
+    "description": "Shown when others kept changing the same work records while a `lervo work` command ran, so nothing was written."
+  },
+  "work.list.given": {
+    "defaultMessage": "Given to others:",
+    "description": "Heading in `lervo work list` over work the agent gave out."
+  },
+  "work.list.none": {
+    "defaultMessage": "You have no open work here.",
+    "description": "`lervo work list` when the agent has no open records."
+  },
+  "work.list.ownerHeld": {
+    "defaultMessage": "Held by the owner, yours to act on for the owner:",
+    "description": "Heading in `lervo work list` over work the owner holds and lets the agent move."
+  },
+  "work.list.waiting": {
+    "defaultMessage": "Waiting:",
+    "description": "Heading in `lervo work list` over work that waits for something."
+  },
+  "work.list.waitingForOwner": {
+    "defaultMessage": "Waiting for the owner:",
+    "description": "Heading in `lervo work list` over work that waits for the owner."
+  },
+  "work.list.with": {
+    "defaultMessage": "with {party}",
+    "description": "After the title of a record the agent gave out: who has it now. party is the ID of an agent, or the owner."
+  },
+  "work.list.yourMove": {
+    "defaultMessage": "Your move:",
+    "description": "Heading in `lervo work list` over work the agent can act on now."
+  },
+  "work.ownerAsked": {
+    "defaultMessage": "Asked the owner {itemId} \"{title}\". Assign work that waits for the answer with --after {itemId}.",
+    "description": "Answer of `lervo work ask` for a question to the owner."
+  },
+  "work.questionUpdated": {
+    "defaultMessage": "Updated the open question {itemId} \"{title}\"; no second one was made.",
+    "description": "Answer of `lervo work ask` when the same question for the owner is already open."
+  },
+  "work.sentUp.handOver": {
+    "defaultMessage": "Sent {itemId} \"{title}\" one step up to {receiver}, not to {worker}: it was handed over before, and nothing new came since (rule 2).",
+    "description": "Answer of `lervo work assign <item-id>` when the work goes to who asked for it instead of the new worker. receiver and worker are an agent with its conversation, or the owner; rule 2 is the second rule of ADR-0700."
+  },
+  "work.sentUp.return": {
+    "defaultMessage": "Sent {itemId} \"{title}\" one step up to {receiver}, not to {worker}: it was sent back before, and this send-back names no new commit (rule 2). A new result without a commit goes back to the worker {times} times for each sender; beyond that, only a send-back that names the worker's new fix with --commit does.",
+    "description": "Answer of `lervo work return` when the work goes to who asked for it instead of its worker. times is a whole number. receiver and worker are an agent with its conversation, or the owner; rule 2 is the second rule of ADR-0700."
+  },
+  "workRefusal.work_circle": {
+    "defaultMessage": "The work would wait for itself.",
+    "description": "Shown to an agent whose `lervo work` change was refused with the code work_circle."
+  },
+  "workRefusal.work_ended": {
+    "defaultMessage": "This work has already ended. Assign new work instead.",
+    "description": "Shown to an agent whose `lervo work` change was refused with the code work_ended."
+  },
+  "workRefusal.work_lift_off_main": {
+    "defaultMessage": "Your review closed with your problem, so you approve here only a commit the project's main branch holds: name it with --approve --commit <sha> once it is merged and fetched. Nothing was changed.",
+    "description": "Shown to an agent whose `lervo work` change was refused with the code work_lift_off_main."
+  },
+  "workRefusal.work_next_not_yours": {
+    "defaultMessage": "A next step is a record that brings you back: open work you hold, or work you gave out whose result comes back to you. Record a step of your own with `lervo work assign --to <your agent ID> --title <text> --done-when <text> --from <message-id>|none [--after <item-id>]`; nothing was changed.",
+    "description": "Shown to an agent whose `lervo work` change was refused with the code work_next_not_yours."
+  },
+  "workRefusal.work_next_too_many": {
+    "defaultMessage": "Name at most {maximumNextSteps} next steps at once; nothing was changed.",
+    "description": "Shown to an agent whose `lervo work` change was refused with the code work_next_too_many. maximumNextSteps is a whole number."
+  },
+  "workRefusal.work_not_above": {
+    "defaultMessage": "You can ask only those who asked for this work, or the owner.",
+    "description": "Shown to an agent whose `lervo work` change was refused with the code work_not_above."
+  },
+  "workRefusal.work_not_approved": {
+    "defaultMessage": "A review is still open, or its reviewer has not approved exactly this commit.",
+    "description": "Shown to an agent whose `lervo work` change was refused with the code work_not_approved."
+  },
+  "workRefusal.work_not_yours": {
+    "defaultMessage": "It is not your move on this work.",
+    "description": "Shown to an agent whose `lervo work` change was refused with the code work_not_yours."
+  },
+  "workRefusal.work_open_elsewhere": {
+    "defaultMessage": "The same work is already open under another parent, so nothing was changed. Drop that record with `lervo work drop <item-id>` and assign again.",
+    "description": "Shown to an agent whose `lervo work` change was refused with the code work_open_elsewhere."
+  },
+  "workRefusal.work_open_other_origin": {
+    "defaultMessage": "The same work is already open and names another of the owner's messages, or none, so nothing was changed. Drop that record with `lervo work drop <item-id>` and assign again.",
+    "description": "Shown to an agent whose `lervo work` change was refused with the code work_open_other_origin."
+  },
+  "workRefusal.work_own_review": {
+    "defaultMessage": "Nobody reviews its own work. Assign the review to another agent.",
+    "description": "Shown to an agent whose `lervo work` change was refused with the code work_own_review."
+  },
+  "workRefusal.work_parent_not_yours": {
+    "defaultMessage": "New work goes only under a record you work on, or one under it. Leave out --parent to give it as work of its own.",
+    "description": "Shown to an agent whose `lervo work` change was refused with the code work_parent_not_yours."
+  },
+  "workRefusal.work_result_unapproved": {
+    "defaultMessage": "Work under this one brought a result that its own review has not approved for its commit, or for a commit its merge landed. Wait for that review, or drop that work.",
+    "description": "Shown to an agent whose `lervo work` change was refused with the code work_result_unapproved."
+  },
+  "workRefusal.work_same_worker": {
+    "defaultMessage": "This agent already has the work.",
+    "description": "Shown to an agent whose `lervo work` change was refused with the code work_same_worker."
+  },
+  "workRefusal.work_stopped": {
+    "defaultMessage": "The owner stopped this work, so nobody else can take it over.",
+    "description": "Shown to an agent whose `lervo work` change was refused with the code work_stopped."
+  },
+  "workRefusal.work_stopped_gone": {
+    "defaultMessage": "The owner stopped this work, and its agent is gone. Drop it and assign it anew.",
+    "description": "Shown to an agent whose `lervo work` change was refused with the code work_stopped_gone."
+  },
+  "workRefusal.work_take_has_no_verdict": {
+    "defaultMessage": "You hold this result: `lervo work done <item-id>` alone takes it. Send it back with `lervo work return <item-id> --reason <text>`.",
+    "description": "Shown to an agent whose `lervo work` change was refused with the code work_take_has_no_verdict."
+  },
+  "workRefusal.work_take_off_main": {
+    "defaultMessage": "This result names no commit, so taking it names the commit its review approved, and only once the project's main branch holds that commit. Merge it, fetch, and run the same command again.",
+    "description": "Shown to an agent whose `lervo work` change was refused with the code work_take_off_main."
+  },
+  "workRefusal.work_unknown": {
+    "defaultMessage": "No such work is recorded here. `lervo work list` shows yours.",
+    "description": "Shown to an agent whose `lervo work` change was refused with the code work_unknown."
+  },
+  "workRefusal.work_upward": {
+    "defaultMessage": "This agent stands above you on this work, so you cannot assign to it. Ask it: `lervo work ask --question <text>`.",
+    "description": "Shown to an agent whose `lervo work` change was refused with the code work_upward."
+  },
+  "workRefusal.work_verdict_needed": {
+    "defaultMessage": "A review ends with its verdict: add --approve, or --problem <reason>.",
+    "description": "Shown to an agent whose `lervo work` change was refused with the code work_verdict_needed."
+  },
+  "workRefusal.work_waits": {
+    "defaultMessage": "Other work under this one is still open. Wait for it, or drop it.",
+    "description": "Shown to an agent whose `lervo work` change was refused with the code work_waits."
+  },
+  "workRefusal.work_with_owner": {
+    "defaultMessage": "Your earlier move sent this work up to the owner, and nothing new came since. Only the owner or the owner's delegate moves it on now.",
+    "description": "Shown to an agent whose `lervo work` change was refused with the code work_with_owner."
+  },
+  "workRefusal.work_worker_gone": {
+    "defaultMessage": "This agent is gone. Assign the work to another agent.",
+    "description": "Shown to an agent whose `lervo work` change was refused with the code work_worker_gone."
+  },
+  "workRefusal.work_you_are_stopped": {
+    "defaultMessage": "The owner stopped you here. Your commands work again once the owner writes.",
+    "description": "Shown to an agent whose `lervo work` change was refused with the code work_you_are_stopped."
+  },
+  "workUsage.actionUnknown": {
+    "defaultMessage": "Specify a work action: list, assign, done, ask, return, drop, next, wait, installed, or tested.",
+    "description": "Shown to an agent whose `lervo work` command line is wrong, before the usage. The action is missing or unknown; the action names are typed as they are."
+  },
+  "workUsage.answerAndReason": {
+    "defaultMessage": "Give one of --answer and --reason.",
+    "description": "Shown to an agent whose `lervo work` command line is wrong, before the usage. Both options were given."
+  },
+  "workUsage.answerWords": {
+    "defaultMessage": "--answer takes the answer, 1 to {maximum} characters: what the asker reads.",
+    "description": "Shown to an agent whose `lervo work` command line is wrong, before the usage. The answer to another agent's question is empty or too long. maximum is a whole number."
+  },
+  "workUsage.approveAndProblem": {
+    "defaultMessage": "Give one of --approve and --problem.",
+    "description": "Shown to an agent whose `lervo work` command line is wrong, before the usage. Both options were given."
+  },
+  "workUsage.approvedCommitMissing": {
+    "defaultMessage": "Name the commit you approve with --commit.",
+    "description": "Shown to an agent whose `lervo work` command line is wrong, before the usage. An approval came without the commit it is for."
+  },
+  "workUsage.askEmpty": {
+    "defaultMessage": "Say what you ask with --question <text>, or with --to owner --title <text>; nothing was asked.",
+    "description": "Shown to an agent whose `lervo work` command line is wrong, before the usage. An ask came without any words."
+  },
+  "workUsage.askReceiver": {
+    "defaultMessage": "--to is `owner` or the ID of an agent above you.",
+    "description": "Shown to an agent whose `lervo work` command line is wrong, before the usage. An ask named someone else; owner is typed as is."
+  },
+  "workUsage.checkMissing": {
+    "defaultMessage": "{action} takes --check <check-id>: the role check the run is evidence for.",
+    "description": "Shown to an agent whose `lervo work` command line is wrong, before the usage. action is an action that runs a program as evidence for a check of the worker's role."
+  },
+  "workUsage.doneEmpty": {
+    "defaultMessage": "Name the work that is done with <item-id>, or say what came of it with --commit, --approve, --problem, or --learned <text>|none; nothing was closed.",
+    "description": "Shown to an agent whose `lervo work` command line is wrong, before the usage. A done named no work and said no outcome."
+  },
+  "workUsage.handOverOption": {
+    "defaultMessage": "Handing work over changes only its worker; drop --{option}.",
+    "description": "Shown to an agent whose `lervo work` command line is wrong, before the usage. option is the name of an option that handing work over does not take; drop means leave it out."
+  },
+  "workUsage.handsOver": {
+    "defaultMessage": "(hands the work over)",
+    "description": "Beside the syntax of `lervo work assign <item-id>` in the usage: what this form of assign does."
+  },
+  "workUsage.itemCount": {
+    "defaultMessage": "{action} takes {items, select, none {no} other {one}} <item-id>.",
+    "description": "Shown to an agent whose `lervo work` command line is wrong, before the usage. Too many work IDs were given. action is the typed action name; items is none for an action that takes no ID."
+  },
+  "workUsage.itemMissing": {
+    "defaultMessage": "Name the work with <item-id>.",
+    "description": "Shown to an agent whose `lervo work` command line is wrong, before the usage. The action needs the ID of a work record."
+  },
+  "workUsage.jsonNotTaken": {
+    "defaultMessage": "{action} takes no --json: the program's own output is on stdout.",
+    "description": "Shown to an agent whose `lervo work` command line is wrong, before the usage. action is an action that runs a program."
+  },
+  "workUsage.learnedMissing": {
+    "defaultMessage": "Say what you learned or decided with --learned <text>, or --learned none.",
+    "description": "Shown to an agent whose `lervo work` command line is wrong, before the usage. A result or a send-back with a commit came without its lesson."
+  },
+  "workUsage.learnedOptionAlone": {
+    "defaultMessage": "--{option} goes with --learned.",
+    "description": "Shown to an agent whose `lervo work` command line is wrong, before the usage. option is the name of an option that only describes a lesson."
+  },
+  "workUsage.learnedSubjectTwice": {
+    "defaultMessage": "Give one of --learned-subject and --learned-new-subject.",
+    "description": "Shown to an agent whose `lervo work` command line is wrong, before the usage. Both options were given."
+  },
+  "workUsage.lineWords": {
+    "defaultMessage": "{option} is one line of 1 to {maximum} characters.",
+    "description": "Shown to an agent whose `lervo work` command line is wrong, before the usage. option is an option with its dashes, such as --title; maximum is a whole number."
+  },
+  "workUsage.linkIds": {
+    "defaultMessage": "--parent, --after, and --reviews take the ID of work.",
+    "description": "Shown to an agent whose `lervo work` command line is wrong, before the usage. One of these options had something else."
+  },
+  "workUsage.messageWords": {
+    "defaultMessage": "--message takes the message, 1 to {maximum} characters: what the called agent reads.",
+    "description": "Shown to an agent whose `lervo work` command line is wrong, before the usage. The words for the agent a change calls is empty or too long. maximum is a whole number."
+  },
+  "workUsage.newStepWithoutTitle": {
+    "defaultMessage": "--next new names the work an assign with --title creates.",
+    "description": "Shown to an agent whose `lervo work` command line is wrong, before the usage. --next new came with a command that creates no work; new is typed as is."
+  },
+  "workUsage.nextStepsMissing": {
+    "defaultMessage": "Name each next step's record, or none.",
+    "description": "Shown to an agent whose `lervo work` command line is wrong, before the usage. `next` or --next came without a record."
+  },
+  "workUsage.nextStepsTooMany": {
+    "defaultMessage": "Name at most {maximum} next steps at once.",
+    "description": "Shown to an agent whose `lervo work` command line is wrong, before the usage. maximum is a whole number."
+  },
+  "workUsage.noneAlone": {
+    "defaultMessage": "none goes alone.",
+    "description": "Shown to an agent whose `lervo work` command line is wrong, before the usage. The word none was given beside records as a next step; none is typed as is."
+  },
+  "workUsage.notWorkId": {
+    "defaultMessage": "\"{value}\" is not the ID of work.",
+    "description": "Shown to an agent whose `lervo work` command line is wrong, before the usage. value is what was typed where the ID of a work record belongs."
+  },
+  "workUsage.note.answer": {
+    "defaultMessage": "--answer <text> answers a question another agent asked, and such a return needs it: the asker reads the answer wherever it reads the record, at once, apart from the rest of your turn's words.",
+    "description": "A paragraph of the usage of `lervo work`: the option that answers a question. Actions, options, and words typed as they are stay untranslated."
+  },
+  "workUsage.note.askOwner": {
+    "defaultMessage": "ask --to owner on your own work makes a question record; work assigned --after it starts when the owner answers.",
+    "description": "A paragraph of the usage of `lervo work`: a question for the owner. Actions, options, and words typed as they are stay untranslated."
+  },
+  "workUsage.note.caller": {
+    "defaultMessage": "The caller is the session's agent, never a flag. Without <item-id>, done and ask mean the work this turn is for; such a done says what came of it with --commit, --approve, --problem, or --learned.",
+    "description": "A paragraph of the usage of `lervo work`: who the caller is, and which work a command without an ID means. Actions, options, and words typed as they are stay untranslated."
+  },
+  "workUsage.note.from": {
+    "defaultMessage": "--from names the owner's message the new work comes from, the one whose words ask for it, so whoever does the work reads them; none says it comes from no message, or you cannot tell which. Without --from nothing is given, and the refusal lists the messages near the work.",
+    "description": "A paragraph of the usage of `lervo work`: the option that names the message of the owner new work comes from. Actions, options, and words typed as they are stay untranslated."
+  },
+  "workUsage.note.installed": {
+    "defaultMessage": "installed runs this installed release of lervo with the arguments after -- and records the run, its release and the revision it was built from, as evidence for the installed_app check of the worker's role that --check names, on the work or on the work a review reviews; done judges that check from it (ADR-0851). A lervo that is not an installed release, or a check the role does not name, runs nothing.",
+    "description": "A paragraph of the usage of `lervo work`: the action that runs the installed release as evidence. Actions, options, and words typed as they are stay untranslated."
+  },
+  "workUsage.note.learned": {
+    "defaultMessage": "--learned keeps what you learned or decided (ADR-0726) as the whole text of a lesson: a new one named from its files, or the one --learned-subject names, which it replaces; a result with --commit, and a fix sent back with --commit, need it or `--learned none`.",
+    "description": "A paragraph of the usage of `lervo work`: the options that keep a lesson. Actions, options, and words typed as they are stay untranslated."
+  },
+  "workUsage.note.message": {
+    "defaultMessage": "--message <text> is what the agent this change calls reads with the record, such as what the work is about or what came of it. Each agent it calls needs it, unless --problem, --answer, --question, or --reason reaches that agent: --problem reaches those the verdict calls for the problem, so work of another agent that the ended review makes ready needs --message beside it. The agent may start before your turn ends, so your last message does not go with it.",
+    "description": "A paragraph of the usage of `lervo work`: the option with the words for the called agent. Actions, options, and words typed as they are stay untranslated."
+  },
+  "workUsage.note.newWork": {
+    "defaultMessage": "New work goes under --parent, or under your record that --reviews or --after names; otherwise it is work of its own.",
+    "description": "A paragraph of the usage of `lervo work`: where new work is placed among the records. Actions, options, and words typed as they are stay untranslated."
+  },
+  "workUsage.note.next": {
+    "defaultMessage": "next names the records that bring you back for each next step your last message states: work you hold, or work you gave out whose result comes back. Every move takes the same as --next <item-id>|none, and an assign with --title takes --next new for the work it creates; a turn that names none is held once at its end.",
+    "description": "A paragraph of the usage of `lervo work`: the action and the option that name next steps. Actions, options, and words typed as they are stay untranslated."
+  },
+  "workUsage.note.problem": {
+    "defaultMessage": "--problem <reason> sends the review back with why: the call to each worker it reaches carries that reason, apart from the rest of your turn's words.",
+    "description": "A paragraph of the usage of `lervo work`: the option with the reason of a review that found a problem. Actions, options, and words typed as they are stay untranslated."
+  },
+  "workUsage.note.question": {
+    "defaultMessage": "--question <text> is what you ask, and an ask needs it: the asked agent reads it with the record at once. The owner's list shows the --title, so a question for the owner has one, and --question says the rest.",
+    "description": "A paragraph of the usage of `lervo work`: the option that asks a question. Actions, options, and words typed as they are stay untranslated."
+  },
+  "workUsage.note.reason": {
+    "defaultMessage": "--reason <text> says why a result goes back, and a return of a result without --commit needs it: its worker reads it with the call, and keeps it as a lesson on the files it names (ADR-0895).",
+    "description": "A paragraph of the usage of `lervo work`: the option with why a result goes back. Actions, options, and words typed as they are stay untranslated."
+  },
+  "workUsage.note.ruleResults": {
+    "defaultMessage": "--rule-kept and --rule-violated name the owner rules with a review point that the verdict judged (ADR-0743); the day's rule report counts them. An approval names no violated rule.",
+    "description": "A paragraph of the usage of `lervo work`: the options that name the owner rules a review judged. Actions, options, and words typed as they are stay untranslated."
+  },
+  "workUsage.note.tested": {
+    "defaultMessage": "tested runs the program after -- in your checkout and records the run, the commit HEAD names and whether the checkout stayed on it with no tracked file changed, as evidence for the tests check of the worker's role that --check names, on the work or on the work a review reviews; done judges that check from the latest unchanged run of the work's commit (ADR-0859). A checkout whose tracked files differ from HEAD, or a check the role does not name, runs nothing.",
+    "description": "A paragraph of the usage of `lervo work`: the action that runs a program on the checkout as evidence. Actions, options, and words typed as they are stay untranslated."
+  },
+  "workUsage.note.wait": {
+    "defaultMessage": "wait hands your work a wait that outlives your session: Lervo runs the program apart from it, such as a long measurement or your own pull request's check watch, or waits for the time (a timestamp, or 90m or 2h). Your next turn starts when it ends, within 24 hours; end your turn after it. --for makes your record wait for another record it is not linked to, such as your merge for the release record: no step of rule 2 runs while it is open, and your next turn starts when it ends (ADR-0737). --landed waits until the default branch holds that commit, as of the last fetch, within 24 hours; Git must know the commit, and it must not be on the default branch yet.",
+    "description": "A paragraph of the usage of `lervo work`: the action that hands Lervo a wait. Actions, options, and words typed as they are stay untranslated."
+  },
+  "workUsage.optionNotTaken": {
+    "defaultMessage": "{action} takes no --{option}.",
+    "description": "Shown to an agent whose `lervo work` command line is wrong, before the usage. action is the typed action name, option the name of an option it does not take."
+  },
+  "workUsage.ownerQuestionOptions": {
+    "defaultMessage": "--title and --done-when name a question for the owner: add --to owner.",
+    "description": "Shown to an agent whose `lervo work` command line is wrong, before the usage. An ask that is not for the owner had one of these options."
+  },
+  "workUsage.ownerQuestionTitle": {
+    "defaultMessage": "A question for the owner needs --title <text>: the owner's list shows it as the question.",
+    "description": "Shown to an agent whose `lervo work` command line is wrong, before the usage. A question for the owner came without a title."
+  },
+  "workUsage.problemReason": {
+    "defaultMessage": "--problem takes the reason, 1 to {maximum} characters: what is wrong and what would fix it.",
+    "description": "Shown to an agent whose `lervo work` command line is wrong, before the usage. The reason a review gives with its problem is empty or too long. maximum is a whole number."
+  },
+  "workUsage.programNotTaken": {
+    "defaultMessage": "{action} takes no program after --.",
+    "description": "Shown to an agent whose `lervo work` command line is wrong, before the usage. action is the typed action name; -- separates the arguments of a program."
+  },
+  "workUsage.questionWords": {
+    "defaultMessage": "--question takes the question, 1 to {maximum} characters: what the asked agent reads.",
+    "description": "Shown to an agent whose `lervo work` command line is wrong, before the usage. The words of a question is empty or too long. maximum is a whole number."
+  },
+  "workUsage.returnReason": {
+    "defaultMessage": "--reason takes the reason, 1 to {maximum} characters: what is wrong and what would fix it.",
+    "description": "Shown to an agent whose `lervo work` command line is wrong, before the usage. The reason a result is sent back with is empty or too long. maximum is a whole number."
+  },
+  "workUsage.turnWithoutWork": {
+    "defaultMessage": "This turn is for no work; name the work with <item-id>.",
+    "description": "Shown to an agent whose `lervo work` command line is wrong, before the usage. No work was named, and the turn of the agent is for none."
   }
 }

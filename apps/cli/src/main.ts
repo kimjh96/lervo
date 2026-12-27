@@ -51,7 +51,7 @@ import { runWorkspaceCommand, workspaceUsage } from "./workspace-command.js";
 import { runWorkforceCommand, workforceUsage } from "./workforce-command.js";
 
 /** The complete usage text; the relation web reads its command catalog from it (ADR-0562). */
-export const cliUsage = `Usage:
+export const cliUsage = (): string => `Usage:
 ${versionUsage}
 ${initUsage}
 ${upgradeUsage}
@@ -74,7 +74,7 @@ ${projectUsage}
 ${terminalUsage}
 ${workstreamUsage}
 ${planUsage}
-${workUsage}
+${workUsage()}
 ${modelUsage}
 ${workspaceUsage}
 ${workforceUsage}
@@ -105,7 +105,7 @@ export async function runCli(
   const services = { ...defaultServices, ...serviceOverrides };
   const command = args[0];
   if (command === "--help" || command === "-h" || command === undefined) {
-    io.stdout(cliUsage);
+    io.stdout(cliUsage());
     return command === undefined ? 1 : 0;
   }
   if (command === "--version" || command === "-v") {

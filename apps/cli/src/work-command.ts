@@ -1,5 +1,6 @@
 import { resolve } from "node:path";
 
+import { messageText } from "@lervo/message-catalog";
 import { openProjectStorage } from "@lervo/project-storage";
 import type { ProblemQuestion, WorkMove, WorkRecord } from "@lervo/repository-knowledge";
 import { readWorkLedger } from "@lervo/repository-knowledge-runtime";
@@ -90,7 +91,7 @@ export async function runWorkCommand(
         return 0;
       }
       if (program.length > 0 && action !== "wait" && action !== "installed" && action !== "tested")
-        throw new WorkUsageError(`${action} takes no program after --.`);
+        throw new WorkUsageError(messageText("workUsage.programNotTaken", { action: action! }));
       if (action === "installed") return await answerInstalled(context, program, io, environment);
       if (action === "tested") return await answerTested(context, program, io, environment);
       if (action === "wait") {

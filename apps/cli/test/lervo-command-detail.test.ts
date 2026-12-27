@@ -12,7 +12,7 @@ describe("Lervo calls in hosted shell lines", () => {
   it("names every command of the CLI's usage text in the contract's list", () => {
     // A new command adds its path to lervoCommandIds, and the ADE then requires its message.
     expect([...lervoCommandIds]).toEqual(
-      cliCommandCatalog(cliUsage).map((command) => command.slice("lervo ".length)),
+      cliCommandCatalog(cliUsage()).map((command) => command.slice("lervo ".length)),
     );
   });
 

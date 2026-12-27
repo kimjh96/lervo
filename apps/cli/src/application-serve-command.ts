@@ -120,7 +120,7 @@ export async function serveCoreLinkOverStandardStreams(): Promise<number> {
   // The usage text lives in the entrypoint, which is fully loaded once a command runs.
   const { cliUsage } = await import("./main.js");
   const commands = new Set(
-    cliCommandCatalog(cliUsage).map((command) => command.slice("lervo ".length)),
+    cliCommandCatalog(cliUsage()).map((command) => command.slice("lervo ".length)),
   );
   const report = (message: string) => {
     process.stderr.write(`${message}\n`);

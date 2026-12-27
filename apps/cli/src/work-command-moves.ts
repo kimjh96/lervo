@@ -2,6 +2,7 @@
 // decides, and the change starts over when the records changed meanwhile.
 import { randomBytes } from "node:crypto";
 
+import { messageText } from "@lervo/message-catalog";
 import type { ProjectStorage } from "@lervo/project-storage";
 import {
   askOwner,
@@ -81,8 +82,7 @@ export const turnItemOf = (context: Context, ledger: WorkLedger): string | null 
 
 export function itemOf(context: Context, ledger: WorkLedger): string {
   const item = context.item ?? turnItemOf(context, ledger);
-  if (item === null)
-    throw new WorkUsageError("This turn is for no work; name the work with <item-id>.");
+  if (item === null) throw new WorkUsageError(messageText("workUsage.turnWithoutWork"));
   return item;
 }
 
@@ -98,7 +98,7 @@ const assign: Action = async (context, ledger) => {
       (name) => values[name] !== undefined,
     );
     if (extra !== undefined)
-      throw new WorkUsageError(`Handing work over changes only its worker; drop --${extra}.`);
+      throw new WorkUsageError(messageText("workUsage.handOverOption", { option: extra }));
     const itemId = context.item;
     const handed = ledger.records.get(itemId);
     // A record that is not there is refused by the move itself, which says why.
@@ -123,7 +123,7 @@ const assign: Action = async (context, ledger) => {
     (value) => value !== undefined,
   );
   if (!named.every((value) => ITEM_ID.test(value)))
-    throw new WorkUsageError("--parent, --after, and --reviews take the ID of work.");
+    throw new WorkUsageError(messageText("workUsage.linkIds"));
   if (values.from !== undefined && !isNamedOrigin(values.from))
     throw new WorkUsageError(ORIGIN_FORM_TEXT);
   const turnItem = turnItemOf(context, ledger);
@@ -165,7 +165,7 @@ const done: Action = async (context, ledger) => {
   const reviewed = ledger.records.get(record?.reviews ?? "");
   // An approval holds for one commit, so the reviewer says which it read.
   if (verdict === "approve" && commit === null && reviewed?.result?.commit != null)
-    throw new WorkUsageError("Name the commit you approve with --commit.");
+    throw new WorkUsageError(messageText("workUsage.approvedCommitMissing"));
   context.rulePoints.results.push(
     ...(await reviewRuleResults(context, context.values, { verdict, itemId, commit })),
   );
@@ -208,9 +208,7 @@ const ask: Action = async (context, ledger) => {
     // The owner's list shows a question by its title, and the work's own title asks nothing.
     const worker = ledger.records.get(itemId)?.worker;
     if (named.title === null && worker !== undefined && sameParty(worker, agent))
-      throw new WorkUsageError(
-        "A question for the owner needs --title <text>: the owner's list shows it as the question.",
-      );
+      throw new WorkUsageError(messageText("workUsage.ownerQuestionTitle"));
     const open = named.title === null ? undefined : openQuestionOf(ledger, itemId, named.title);
     const asked = askedWordsOf(context.values);
     const question = {
@@ -231,7 +229,7 @@ const ask: Action = async (context, ledger) => {
 };
 
 function namedItem(context: Context): string {
-  if (context.item === undefined) throw new WorkUsageError("Name the work with <item-id>.");
+  if (context.item === undefined) throw new WorkUsageError(messageText("workUsage.itemMissing"));
   return context.item;
 }
 
@@ -322,10 +320,7 @@ export async function change(
     } catch (error) {
       if (!(error instanceof WorkChangedMeanwhile)) throw error;
       if (attempt === ATTEMPTS)
-        throw new CommandFailure(
-          "work_changed",
-          "The work changed while the command ran. Read it again with `lervo work list`.",
-        );
+        throw new CommandFailure("work_changed", messageText("work.changedMeanwhile"));
     }
   }
 }

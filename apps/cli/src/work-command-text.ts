@@ -1,6 +1,8 @@
 // What `lervo work` says (ADR-0700): what a change did, why a change was refused and what can be
 // done instead, and an agent's own records.
+import { messageText } from "@lervo/message-catalog";
 import {
+  MAXIMUM_NEXT_STEPS,
   partyName,
   SEND_BACKS_WITHOUT_A_COMMIT,
   type WorkAgent,
@@ -22,16 +24,6 @@ import type { WorkRoleChecks } from "./work-role-checks.js";
 
 /** The actions that answer with a changed record; `installed` and `tested` answer with their run. */
 type ChangeAction = Exclude<WorkAction, "installed" | "tested">;
-
-const SAID: Readonly<Record<ChangeAction, string>> = {
-  assign: "Assigned",
-  done: "Recorded the result of",
-  ask: "Asked about",
-  return: "Gave back",
-  drop: "Dropped",
-  next: "Named next steps for",
-  wait: "Handed a wait for",
-};
 
 /** One `--json` answer, with what a text caller reads on stderr as its `warnings`. */
 export function answerJson(body: object, warnings: readonly string[]): string {
@@ -56,14 +48,21 @@ export function movedUpTo(events: readonly WorkLedgerEvent[], itemId: string): W
 }
 
 const where = (party: WorkParty): string =>
-  party.kind === "agent" ? `${party.agentId} in ${party.workspaceId}` : partyName(party);
+  party.kind === "agent"
+    ? messageText("work.agentPlace", { agentId: party.agentId, workspaceId: party.workspaceId })
+    : partyName(party);
 
 /** Where rule 2 sent the record, why, and what keeps the next one with its worker. */
 function upText(action: ChangeAction, record: WorkRecord, to: WorkParty): string {
-  const sent = `Sent ${record.itemId} "${record.title}" one step up to ${where(to)}, not to ${where(record.worker)}`;
-  if (action === "return")
-    return `${sent}: it was sent back before, and this send-back names no new commit (rule 2). A new result without a commit goes back to the worker ${SEND_BACKS_WITHOUT_A_COMMIT} times for each sender; beyond that, only a send-back that names the worker's new fix with --commit does.\n`;
-  return `${sent}: it was handed over before, and nothing new came since (rule 2).\n`;
+  const values = {
+    itemId: record.itemId,
+    title: record.title,
+    receiver: where(to),
+    worker: where(record.worker),
+  };
+  return action === "return"
+    ? `${messageText("work.sentUp.return", { ...values, times: SEND_BACKS_WITHOUT_A_COMMIT })}\n`
+    : `${messageText("work.sentUp.handOver", values)}\n`;
 }
 
 /** What a change says: its record as JSON, or one line as text. */
@@ -109,60 +108,17 @@ function changeLine(input: Parameters<typeof changeAnswer>[0]): string {
     );
   }
   if (input.movedUpTo !== null) return upText(action, record, input.movedUpTo);
-  if (!changed)
-    return `${record.itemId} "${record.title}" is already open; no second one was made.\n`;
+  const shown = { itemId: record.itemId, title: record.title };
+  if (!changed) return `${messageText("work.alreadyOpen", shown)}\n`;
   if (action === "ask" && input.question && record.revision > 1)
-    return `Updated the open question ${record.itemId} "${record.title}"; no second one was made.\n`;
-  if (action === "ask" && input.question)
-    return `Asked the owner ${record.itemId} "${record.title}". Assign work that waits for the answer with --after ${record.itemId}.\n`;
-  const said = input.accepted ? "Accepted the result of" : SAID[action];
-  const owner = input.forOwner === true ? " for the owner" : "";
-  return `${said} ${record.itemId} "${record.title}"${owner}.\n`;
+    return `${messageText("work.questionUpdated", shown)}\n`;
+  if (action === "ask" && input.question) return `${messageText("work.ownerAsked", shown)}\n`;
+  const forOwner = input.forOwner === true ? "yes" : "no";
+  return `${messageText(`work.changed.${input.accepted ? "accepted" : action}`, { ...shown, forOwner })}\n`;
 }
 
-const REFUSALS: Readonly<Record<WorkRefusalCode, string>> = {
-  work_unknown: "No such work is recorded here. `lervo work list` shows yours.",
-  work_ended: "This work has already ended. Assign new work instead.",
-  work_not_yours: "It is not your move on this work.",
-  work_not_above: "You can ask only those who asked for this work, or the owner.",
-  work_upward:
-    "This agent stands above you on this work, so you cannot assign to it. Ask it: `lervo work ask --question <text>`.",
-  work_circle: "The work would wait for itself.",
-  work_waits: "Other work under this one is still open. Wait for it, or drop it.",
-  work_not_approved:
-    "A review is still open, or its reviewer has not approved exactly this commit.",
-  work_result_unapproved:
-    "Work under this one brought a result that its own review has not approved for its commit, or for a commit its merge landed. Wait for that review, or drop that work.",
-  work_worker_gone: "This agent is gone. Assign the work to another agent.",
-  work_same_worker: "This agent already has the work.",
-  work_with_owner:
-    "Your earlier move sent this work up to the owner, and nothing new came since. Only the owner or the owner's delegate moves it on now.",
-  work_parent_not_yours:
-    "New work goes only under a record you work on, or one under it. Leave out --parent to give it as work of its own.",
-  work_open_elsewhere:
-    "The same work is already open under another parent, so nothing was changed. Drop that record with `lervo work drop <item-id>` and assign again.",
-  work_open_other_origin:
-    "The same work is already open and names another of the owner's messages, or none, so nothing was changed. Drop that record with `lervo work drop <item-id>` and assign again.",
-  work_own_review: "Nobody reviews its own work. Assign the review to another agent.",
-  work_stopped: "The owner stopped this work, so nobody else can take it over.",
-  work_stopped_gone:
-    "The owner stopped this work, and its agent is gone. Drop it and assign it anew.",
-  work_you_are_stopped:
-    "The owner stopped you here. Your commands work again once the owner writes.",
-  work_verdict_needed: "A review ends with its verdict: add --approve, or --problem <reason>.",
-  work_take_has_no_verdict:
-    "You hold this result: `lervo work done <item-id>` alone takes it. Send it back with `lervo work return <item-id> --reason <text>`.",
-  work_take_off_main:
-    "This result names no commit, so taking it names the commit its review approved, and only once the project's main branch holds that commit. Merge it, fetch, and run the same command again.",
-  work_lift_off_main:
-    "Your review closed with your problem, so you approve here only a commit the project's main branch holds: name it with --approve --commit <sha> once it is merged and fetched. Nothing was changed.",
-  work_next_too_many: "Name at most 16 next steps at once; nothing was changed.",
-  work_next_not_yours:
-    "A next step is a record that brings you back: open work you hold, or work you gave out whose result comes back to you. Record a step of your own with `lervo work assign --to <your agent ID> --title <text> --done-when <text> --from <message-id>|none [--after <item-id>]`; nothing was changed.",
-};
-
 export function refusalText(code: WorkRefusalCode, involves: readonly string[]): string {
-  const text = REFUSALS[code];
+  const text = messageText(`workRefusal.${code}`, { maximumNextSteps: MAXIMUM_NEXT_STEPS });
   return involves.length === 0 ? text : `${text} (${involves.join(", ")})`;
 }
 
@@ -183,19 +139,30 @@ export function ownWorkText(
 ): string {
   const parts = [
     [
-      "Your move:",
+      messageText("work.list.yourMove"),
       own.move.map((record) => workLine(record, moveHint(record, answers, questions, problems))),
     ],
-    ["Waiting:", own.waits.map((record) => workLine(record, waitHint(record, agent, own)))],
-    ["Waiting for the owner:", own.forOwner.map((record) => workLine(record, ownerHint(record)))],
-    ["Given to others:", own.given.map((record) => workLine(record, `with ${who(record.with)}`))],
     [
-      "Held by the owner, yours to act on for the owner:",
+      messageText("work.list.waiting"),
+      own.waits.map((record) => workLine(record, waitHint(record, agent, own))),
+    ],
+    [
+      messageText("work.list.waitingForOwner"),
+      own.forOwner.map((record) => workLine(record, ownerHint(record))),
+    ],
+    [
+      messageText("work.list.given"),
+      own.given.map((record) =>
+        workLine(record, messageText("work.list.with", { party: who(record.with) })),
+      ),
+    ],
+    [
+      messageText("work.list.ownerHeld"),
       own.ownerHeld.map((record) => workLine(record, ownerHint(record, questions))),
     ],
   ] as const;
   const shown = parts.filter(([, lines]) => lines.length > 0);
   return shown.length === 0
-    ? "You have no open work here.\n"
+    ? `${messageText("work.list.none")}\n`
     : `${shown.map(([title, lines]) => [title, ...lines].join("\n")).join("\n")}\n`;
 }

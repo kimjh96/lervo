@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_d290035eacc84914c80ab06a"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Word the lervo work command from the message catalog; its usage shows the wait note as one line"

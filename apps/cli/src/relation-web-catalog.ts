@@ -13,5 +13,5 @@ export async function refreshRelationWebWithCatalog(
 ): Promise<RelationWebRefresh> {
   // The usage text lives in the entrypoint, which is fully loaded once a command runs.
   const { cliUsage } = await import("./main.js");
-  return refreshRelationWeb(root, { commands: cliCommandCatalog(cliUsage), now });
+  return refreshRelationWeb(root, { commands: cliCommandCatalog(cliUsage()), now });
 }
