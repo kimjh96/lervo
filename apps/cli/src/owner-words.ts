@@ -2,6 +2,7 @@
 // owner wrote or chose there and nothing else, so no text is read to tell whose it is. A text without
 // a number is kept for no rule. The words rest in the capture queue, with the number and, for an
 // answer, the question the owner saw, once the app says their agent got them.
+import { isTerminalIntegrationProvider } from "@lervo/repository-knowledge";
 import {
   enqueueInstructionCapture,
   readPrecedingAgentTurn,
@@ -36,7 +37,7 @@ export interface OwnerWords {
 /** The session's provider and its repository; null where the owner's words are kept for no rule. */
 async function placeOf(sessionId: string) {
   const launch = await latestHostedLaunchOfSession(hostedLaunchRecordsPath(), sessionId);
-  if (launch === null || (launch.provider !== "claude" && launch.provider !== "codex")) return null;
+  if (launch === null || !isTerminalIntegrationProvider(launch.provider)) return null;
   const { repositoryRoot } = await resolveRegisteredRepository({
     registryPath: defaultRepositoryRegistryPath(),
     projectId: launch.projectId,
