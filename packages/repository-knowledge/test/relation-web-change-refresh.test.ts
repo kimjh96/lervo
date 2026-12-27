@@ -512,6 +512,58 @@ describe("a relation web refreshed from what changed", () => {
     const away = () => void git("checkout", "-q", "other");
     const back = () => void git("checkout", "-q", "main");
 
+    it("trusts no read during which only the index moved", async () => {
+      await branches("@lervo/hub");
+      const unlist = () => void git("rm", "-q", "--cached", "--", ...REMOVED);
+      const list = () => void git("read-tree", "HEAD");
+      await rm(store());
+      seen.onListed = unlist;
+      seen.onRead = list;
+      expect((await refresh([])).whole).toBe(true);
+      expect(readRelationWebRevision(store())).toBeNull();
+      await refresh([]);
+      for (const path of REMOVED) await write(path, "# Edited\n");
+      expect((await refresh(REMOVED)).whole).toBe(false);
+      git("checkout", "-q", "--", ...REMOVED);
+      await write("docs/guide.md", "# Guide\n");
+      seen.onListed = unlist;
+      seen.onRead = list;
+      expect((await refresh(["docs/guide.md"])).whole).toBe(true);
+      await refresh([]);
+      expect(tables(store())).toEqual(await builtAlone());
+    });
+
+    it("needs no whole read when only the branch moved", async () => {
+      await branches("@lervo/hub");
+      await write("docs/guide.md", "# Guide\n");
+      seen.onListed = () => void git("symbolic-ref", "HEAD", "refs/heads/other");
+      expect((await refresh(["docs/guide.md"])).whole).toBe(false);
+      expect((await refresh([])).whole).toBe(false);
+      expect(tables(store())).toEqual(await builtAlone());
+      git("symbolic-ref", "HEAD", "refs/heads/main");
+      expect((await refresh([])).whole).toBe(false);
+      expect(tables(store())).toEqual(await builtAlone());
+    });
+
+    it("refreshes a linked worktree from the change, and notices its own index", async () => {
+      await start();
+      const main = root;
+      const linked = await mkdtemp(join(tmpdir(), "lervo-web-linked-"));
+      try {
+        git("worktree", "add", "-q", "-b", "linked", linked);
+        root = linked;
+        expect((await refresh([])).whole).toBe(true);
+        await write("docs/guide.md", "# Guide\n\nRuns `src/main.ts`.\n");
+        expect((await refresh(["docs/guide.md"])).whole).toBe(false);
+        expect(tables(store())).toEqual(await builtAlone());
+        seen.onListed = () => void git("read-tree", "HEAD");
+        expect((await refresh(["docs/guide.md"])).whole).toBe(true);
+      } finally {
+        root = main;
+        await rm(linked, { recursive: true, force: true });
+      }
+    });
+
     it.each(["after", "during"])("trusts no whole read, taken back %s it", async (when) => {
       await branches("@lervo/other");
       await rm(store());
@@ -610,6 +662,20 @@ describe("a relation web refreshed from what changed", () => {
     }
     await write(".gitattributes", "*.md text\n");
     expect((await refresh([".gitattributes"])).whole).toBe(false);
+    expect((await refresh([])).whole).toBe(false);
+    expect(tables(store())).toEqual(await builtAlone());
+  });
+
+  it("does not list a removed untracked file that is back only while it is read", async () => {
+    await start();
+    const passing = "src/passing.ts";
+    await write(passing, "export {};\n");
+    expect((await refresh([passing])).whole).toBe(false);
+    await rm(resolve(root, passing));
+    // Git has just said that the file is gone, and names it no more once it is gone again.
+    seen.onListed = () => writeFileSync(resolve(root, passing), "export {};\n");
+    expect((await refresh([passing])).whole).toBe(false);
+    await rm(resolve(root, passing));
     expect((await refresh([])).whole).toBe(false);
     expect(tables(store())).toEqual(await builtAlone());
   });

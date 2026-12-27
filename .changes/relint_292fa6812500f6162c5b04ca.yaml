@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_292fa6812500f6162c5b04ca"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A relation web refresh notices a checkout that moved by the Git index alone."

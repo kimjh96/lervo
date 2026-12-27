@@ -57,8 +57,11 @@ export async function headRevision(root: string): Promise<string | null> {
   }
 }
 
-/** Git writes at least one of these, and never in place, when a checkout gets another commit or index. */
-const POSITION_FILES = ["index", "HEAD", "logs/HEAD"];
+/**
+ * The file `ls-files` lists the tracked files from. Git never writes it in place, and every command
+ * that puts other files in a checkout writes it.
+ */
+const INDEX_FILE = "index";
 
 /** The private Git directory of the checkout at `root`: a linked worktree's `.git` file names it. */
 async function gitDirectory(root: string): Promise<string> {
@@ -70,22 +73,18 @@ async function gitDirectory(root: string): Promise<string> {
 }
 
 /**
- * Stamps of the files Git writes when a checkout moves. Equal positions mean that no branch, commit,
- * or index was put there between them, not even one that was taken back.
+ * The stamp of the checkout's index. Equal positions mean that no other index was put there between
+ * them, not even one that was taken back. A branch or commit that moves alone needs no stamp: it
+ * changes no file and no listing, and the next refresh compares the two commits.
  */
 async function checkoutPosition(root: string): Promise<string> {
-  const directory = await gitDirectory(root);
-  const stamps = await Promise.all(
-    POSITION_FILES.map(async (name) => {
-      try {
-        return fileStamp(await lstat(resolve(directory, name), { bigint: true }));
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === "ENOENT") return "absent";
-        throw error;
-      }
-    }),
-  );
-  return stamps.join(" ");
+  const index = resolve(await gitDirectory(root), INDEX_FILE);
+  try {
+    return fileStamp(await lstat(index, { bigint: true }));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return "absent";
+    throw error;
+  }
 }
 
 /** The commit a checkout is on, and each path whose index entry or file differs from it. */
