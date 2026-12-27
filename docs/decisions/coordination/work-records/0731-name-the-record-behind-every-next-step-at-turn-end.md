@@ -4,6 +4,7 @@ Status: `accepted`
 Decision date: 2026-12-06
 Amends: [ADR-0700](0700-call-agents-only-when-work-changes.md) (what a turn's end checks)
 Amended by: [ADR-0747](0747-hold-a-turn-whose-last-message-promises-work-no-record-covers.md) (promises in the last message), [ADR-0770](../../knowledge/store/turn-judgment/0770-hold-a-turn-only-for-missing-actions-and-count-language-breaks.md) (no hold of any kind asks for the message again), [ADR-0878](../../knowledge/store/turn-judgment/0878-end-a-held-turn-with-no-words-after-its-actions.md) (no closing line after a hold)
+Amended by: [ADR-0985](../../knowledge/store/turn-judgment/0985-mark-the-answer-a-hook-held-and-ask-for-one-closing-line.md) (a hold asks for one short closing line)
 Related: [ADR-0730](0730-let-an-agent-hand-lervo-a-wait-that-outlives-its-session.md) (a wait the agent hands Lervo), [work record names](../../../specifications/knowledge/work-records/names.md), [next steps](../../../specifications/knowledge/work-records/next-steps.md), pli_a0cabb24
 
 ## Context

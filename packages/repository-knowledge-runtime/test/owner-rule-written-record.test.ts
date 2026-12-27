@@ -1,22 +1,18 @@
 import { describe, expect, it } from "vitest";
 
+import { writtenBreakState, type WrittenLinePresence } from "../src/owner-rule-written-break.js";
 import type { WrittenJudgment } from "../src/owner-rule-written-judge.js";
 import {
   claimWrittenCommits,
   finishWrittenCommit,
   firstWrittenRecord,
-  returnWrittenBreaks,
-  settleWrittenBreaks,
-  takeWrittenBreaks,
-  undeliveredWrittenBreaks,
   withNewCommits,
   withOutsideHead,
   withUnlistedCommits,
-  writtenBreakState,
   writtenCommitsWait,
-  type WrittenLinePresence,
   type WrittenRecord,
 } from "../src/owner-rule-written-record.js";
+import { takeWrittenBreaks } from "../src/owner-rule-written-told.js";
 
 const at = (minute: number) => new Date(Date.UTC(2026, 11, 25, 10, minute));
 const EXPIRES = 5 * 60_000;
@@ -47,9 +43,10 @@ function judged(quotes: string[]): WrittenRecord {
   const breaks = quotes.map((quote) => found(quote));
   return finishWrittenCommit(record, claimed[0]!, { ...nothing, breaks }, at(2));
 }
-const look = (presence: WrittenLinePresence = "present", ended = false) => ({
+const look = (presence: WrittenLinePresence = "present") => ({
   presence: () => presence,
-  ended: () => ended,
+  lines: () => null,
+  ended: () => false,
 });
 const states = (record: WrittenRecord) => record.breaks.map(writtenBreakState);
 
@@ -173,46 +170,5 @@ describe("what Git said of the HEAD a break waits on (ADR-0968)", () => {
     expect(withOutsideHead(record, null)).toBe(record);
     expect(withOutsideHead(record, { head: "i", commits: [] })).toBe(record);
     expect(withOutsideHead(record, { head: "h", commits: ["c1"] })).toBe(record);
-  });
-});
-
-describe("what becomes of a written break (ADR-0968)", () => {
-  it("tells three at a time, and each once", () => {
-    const record = judged(["1", "2", "3", "4"]);
-    const first = takeWrittenBreaks(record, look(), at(3));
-    expect(first.taken.map(({ quote }) => quote)).toEqual(["1", "2", "3"]);
-    const second = takeWrittenBreaks(first.record, look(), at(4));
-    expect(second.taken.map(({ quote }) => quote)).toEqual(["4"]);
-    expect(takeWrittenBreaks(second.record, look(), at(5)).record).toBe(second.record);
-  });
-
-  it("does not tell a line already gone, a rule that ended, or one not looked at", () => {
-    const record = judged(["1"]);
-    const gone = takeWrittenBreaks(record, look("gone"), at(3));
-    expect([gone.taken, states(gone.record)]).toEqual([[], ["gone_before_delivery"]]);
-    const ended = takeWrittenBreaks(record, look("present", true), at(3));
-    expect([ended.taken, states(ended.record)]).toEqual([[], ["rule_ended"]]);
-    const other = takeWrittenBreaks(record, look("not_looked"), at(3));
-    expect(other.record).toBe(record);
-    expect(undeliveredWrittenBreaks(other.record)).toHaveLength(1);
-    // A file that cannot be read is told: only a line seen gone is not.
-    expect(takeWrittenBreaks(record, look("unknown"), at(3)).taken).toHaveLength(1);
-  });
-
-  it("is undelivered again when the hook that took it gave no answer", () => {
-    const { record, taken } = takeWrittenBreaks(judged(["1"]), look(), at(3));
-    expect(states(returnWrittenBreaks(record, taken))).toEqual(["undelivered"]);
-  });
-
-  it("is corrected in the turn, corrected later, or left, by when its line went", () => {
-    const { record } = takeWrittenBreaks(judged(["1"]), look(), at(3));
-    expect(states(record)).toEqual(["delivered"]);
-    expect(settleWrittenBreaks(record, () => "unknown", at(4))).toBe(record);
-    expect(settleWrittenBreaks(record, () => "not_looked", at(4))).toBe(record);
-    expect(states(settleWrittenBreaks(record, () => "gone", at(4)))).toEqual(["corrected_in_turn"]);
-    const left = settleWrittenBreaks(record, () => "present", at(4));
-    expect(states(left)).toEqual(["left"]);
-    expect(settleWrittenBreaks(left, () => "present", at(5))).toBe(left);
-    expect(states(settleWrittenBreaks(left, () => "gone", at(5)))).toEqual(["corrected_later"]);
   });
 });

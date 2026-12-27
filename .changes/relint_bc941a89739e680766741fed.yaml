@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_bc941a89739e680766741fed"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A turn's end finds its session's prepared context through the run's own events, instead of reading every prepared context of the repository."

@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-26
 Amends: [ADR-0878](0878-end-a-held-turn-with-no-words-after-its-actions.md) (what `HELD_MESSAGE_SHOWN` asks), [next steps](../../../../specifications/knowledge/work-records/next-steps.md), [ADE core link](../../../../specifications/execution/product-surfaces/ade-core-link.md), [ADE sessions](../../../../specifications/execution/product-surfaces/ade-sessions.md)
+Amends: [ADR-0731](../../../coordination/work-records/0731-name-the-record-behind-every-next-step-at-turn-end.md) (a hold allowed no closing line)
 Related: [ADR-0770](0770-hold-a-turn-only-for-missing-actions-and-count-language-breaks.md), pli_9c3ed3227ab8834706dfa8ed, pli_e1dc60cb49ad339da9de7133
 
 ## Context
