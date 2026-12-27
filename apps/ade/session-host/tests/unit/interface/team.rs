@@ -1,10 +1,11 @@
 use lervo_session_core::ports::Core;
 use serde_json::{Map, json};
 
-use super::{LIST_AGENTS, Team};
+use super::Team;
+use crate::commands::{LIST_AGENTS, LIST_WORKSPACES};
 use crate::core::{InterfaceCore, Provider};
 use crate::projects::Projects;
-use crate::workspaces::{FIRST_PROJECT, LIST_WORKSPACES};
+use crate::workspaces::FIRST_PROJECT;
 
 #[tokio::test]
 async fn only_a_core_with_a_team_offers_and_lists_agents() {

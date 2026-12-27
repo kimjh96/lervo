@@ -25,6 +25,7 @@
 //! The providers are this example itself: `emit` streams, and `echo` answers each reply with
 //! itself, or slowly until stopped for a reply that starts with `slow`.
 
+mod commands;
 mod core;
 mod decoder;
 mod notices;

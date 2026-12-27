@@ -4,8 +4,11 @@
 use lervo_session_core::ports::Failure;
 use serde_json::{Map, Value, json};
 
+use crate::commands::{
+    HIRE_AGENT, LIST_AGENTS, READ_ATTENTION, RENAME_AGENT, RENAME_PROJECT, RENAME_WORKSPACE,
+    SET_AGENT_STATUS,
+};
 use crate::core::refused;
-use crate::team::LIST_AGENTS;
 use crate::workspaces::SECOND_PROJECT;
 
 /// Whether the scripted core offers the changes a person makes in the sidebar, the sheets, and the
@@ -21,13 +24,12 @@ pub enum Changes {
 const REGISTRY_PATH: &str = "repository_registry_path_invalid";
 /// Each refused change and its code.
 const REFUSALS: [(&str, &str); 5] = [
-    ("agent.hire", REGISTRY_PATH),
-    ("agent.rename", REGISTRY_PATH),
-    ("agent.status", REGISTRY_PATH),
-    ("project.rename", REGISTRY_PATH),
-    ("workspace.rename", "hosted_launches_unreadable"),
+    (HIRE_AGENT, REGISTRY_PATH),
+    (RENAME_AGENT, REGISTRY_PATH),
+    (SET_AGENT_STATUS, REGISTRY_PATH),
+    (RENAME_PROJECT, REGISTRY_PATH),
+    (RENAME_WORKSPACE, "hosted_launches_unreadable"),
 ];
-const ATTENTION: &str = "attention.read";
 /// The checks of `attention.read` that did not finish, by the longest of their codes.
 const UNREAD: [&str; 2] = ["conversation_cleanup_degraded", "agent_memory_unattributed"];
 
@@ -39,7 +41,7 @@ impl Changes {
             Self::Refused => REFUSALS
                 .iter()
                 .map(|(command, _)| *command)
-                .chain([ATTENTION])
+                .chain([READ_ATTENTION])
                 .collect(),
         }
     }
@@ -55,7 +57,7 @@ impl Changes {
             return None;
         }
         match command {
-            ATTENTION => Some(Ok(json!({ "items": [], "unread": UNREAD }))),
+            READ_ATTENTION => Some(Ok(json!({ "items": [], "unread": UNREAD }))),
             LIST_AGENTS => (arguments.get("projectId") == Some(&json!(SECOND_PROJECT)))
                 .then(|| Err(refused(REGISTRY_PATH))),
             _ => REFUSALS

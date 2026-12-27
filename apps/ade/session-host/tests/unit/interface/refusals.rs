@@ -1,11 +1,12 @@
 use lervo_session_core::ports::Core;
 use serde_json::{Map, Value, json};
 
-use super::{ATTENTION, Changes, REFUSALS, REGISTRY_PATH, UNREAD};
+use super::{Changes, REFUSALS, REGISTRY_PATH, UNREAD};
+use crate::commands::{LIST_AGENTS, LIST_WORKSPACES, READ_ATTENTION};
 use crate::core::{InterfaceCore, Provider};
 use crate::projects::Projects;
-use crate::team::{LIST_AGENTS, Team};
-use crate::workspaces::{FIRST_PROJECT, LIST_WORKSPACES, SECOND_PROJECT};
+use crate::team::Team;
+use crate::workspaces::{FIRST_PROJECT, SECOND_PROJECT};
 
 fn core(changes: Changes) -> InterfaceCore {
     InterfaceCore::new(Provider::Present, Team::Hired, Projects::Two).offering(changes)
@@ -34,8 +35,8 @@ async fn a_refusing_core_offers_each_change_and_refuses_it_with_its_code() {
 #[tokio::test]
 async fn a_refusing_core_says_which_checks_of_attention_did_not_finish() {
     let core = core(Changes::Refused);
-    assert!(offered(&core).await.contains(&json!(ATTENTION)));
-    let read = core.command(ATTENTION, Map::new()).await;
+    assert!(offered(&core).await.contains(&json!(READ_ATTENTION)));
+    let read = core.command(READ_ATTENTION, Map::new()).await;
     let read = read.map(|outcome| outcome.result["unread"].clone());
     assert_eq!(read.ok(), Some(json!(UNREAD)));
 }
