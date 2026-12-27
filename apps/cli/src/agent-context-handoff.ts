@@ -9,6 +9,20 @@ import {
   contextCoordinate,
   contextProjection,
 } from "./agent-context-promotion.js";
+import { CommandFailure } from "./command-error-output.js";
+
+/** The version of the handoff manifest's fields. */
+const HANDOFF_MANIFEST_SCHEMA_VERSION = 1;
+
+/** What an ID of a context handoff starts with. */
+const CONTEXT_HANDOFF_ID_PREFIX = "ach";
+
+/** The refusal to hand over an entry that belongs to another agent. */
+const CONTEXT_NOT_OWNED = {
+  code: "agent_context_not_owned",
+  message:
+    "The handoff contains context not owned by the source agent. List what it owns with `lervo agent context inspect --agent <agent-id>`.",
+} as const;
 
 /** Records that one agent handed context entries it owns to another active agent. */
 export async function handOffContext(
@@ -25,10 +39,10 @@ export async function handOffContext(
         (entryId) => !source.entries.some((entry) => entry.contextEntryId === entryId),
       )
     ) {
-      throw new Error("The handoff contains context not owned by the source agent.");
+      throw new CommandFailure(CONTEXT_NOT_OWNED.code, CONTEXT_NOT_OWNED.message);
     }
     const recordedAt = new Date().toISOString();
-    const manifest = `${JSON.stringify({ schemaVersion: 1, fromAgentId, toAgentId, contextEntryIds, recordedAt }, null, 2)}\n`;
+    const manifest = `${JSON.stringify({ schemaVersion: HANDOFF_MANIFEST_SCHEMA_VERSION, fromAgentId, toAgentId, contextEntryIds, recordedAt }, null, 2)}\n`;
     const artifact = await storage.artifacts.put(manifest);
     const content = {
       fromAgentId,
@@ -40,7 +54,7 @@ export async function handOffContext(
       recordedAt,
     };
     const payload: AgentContextHandoffRecordedEventPayload = {
-      contextHandoffId: contextCoordinate("ach", content),
+      contextHandoffId: contextCoordinate(CONTEXT_HANDOFF_ID_PREFIX, content),
       ...content,
     };
     appendContextEvent(storage, "agent.context.handoff.recorded", payload, recordedAt);

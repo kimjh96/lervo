@@ -114,6 +114,26 @@ describe("agent context CLI", () => {
     };
     expect(promoted.entries).toHaveLength(1);
 
+    // The successor owns nothing yet, so it cannot hand the owner's entry back.
+    const refused: string[] = [];
+    const refusedExit = await runCli(
+      [
+        "agent",
+        "context",
+        "handoff",
+        "--from-agent",
+        successor.agentId,
+        "--to-agent",
+        owner.agentId,
+        "--entry",
+        promoted.entries[0]!.contextEntryId,
+        "--write",
+      ],
+      io(root, [], undefined, refused),
+    );
+    expect(refusedExit).toBe(1);
+    expect(refused.join("")).toMatch(/^agent_context_not_owned: /u);
+
     const handoffOutput: string[] = [];
     expect(
       await runCli(
