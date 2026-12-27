@@ -12,6 +12,7 @@ import {
   type CheckoutRange,
 } from "@lervo/repository-knowledge-runtime";
 
+import { decisionNamesFile } from "./decision-names-file.js";
 import { decisionStatusText, type DecisionStatusFailure } from "./decision-status-text.js";
 import {
   dropUnreadableStatusCheck,
@@ -65,7 +66,10 @@ async function finishedWithin(
 }
 
 async function rangeText(root: string, range: CheckoutRange, limitMs: number, recordsAt?: string) {
-  const { change, records } = await readDecisionLanding(root, range, limitMs, recordsAt);
+  const { change, records } = await readDecisionLanding(root, range, limitMs, {
+    recordsAt,
+    names: decisionNamesFile(root),
+  });
   return decisionsLeftProposedText(decisionsLeftProposed(records, change));
 }
 
