@@ -24,18 +24,18 @@ release_preparation_verify() {
   local source_sha="$1" completion_base="$2" changed_paths uncommitted
   pnpm release:completion:check --base "${completion_base}" || return 1
   changed_paths="$(git diff --name-only "${source_sha}" HEAD)" ||
-    { echo "release_preparation_paths_unreadable: ${source_sha}" >&2; return 1; }
+    { echo "release_preparation_paths_unreadable: Git could not list what changed since ${source_sha}. Check that this checkout holds that commit, then prepare the release again." >&2; return 1; }
   while IFS= read -r changed_path; do
     case "${changed_path}" in
       '') ;;
       apps/cli/package.json|apps/cli/release-artifact-manifest.json|apps/cli/release-sbom.cdx.json|pnpm-lock.yaml|.changes/current-release.md|.changes/relint_*.yaml) ;;
-      *) echo "Unexpected release preparation path: ${changed_path}" >&2; return 1 ;;
+      *) echo "release_preparation_path_unexpected: ${changed_path} is not a file a release preparation may change. Land that change on its own first." >&2; return 1 ;;
     esac
   done <<<"${changed_paths}"
   uncommitted="$(git status --porcelain)" ||
-    { echo 'release_preparation_status_unreadable' >&2; return 1; }
+    { echo 'release_preparation_status_unreadable: Git could not say whether the worktree is clean. Run git status here and fix what it reports.' >&2; return 1; }
   [ -z "${uncommitted}" ] ||
-    { printf 'release_preparation_uncommitted:\n%s\n' "${uncommitted}" >&2; return 1; }
+    { printf 'release_preparation_uncommitted: the prepared commit leaves these files out. Commit or remove them.\n%s\n' "${uncommitted}" >&2; return 1; }
 }
 
 # Prints the exact plan ID from `pnpm release:prepare --json` output and fails on anything else.

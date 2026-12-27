@@ -54,7 +54,9 @@ it("refuses a path no release owns", () => {
   expect(verify(prepare("packages/core/src/x.ts"))).toEqual({
     status: 1,
     stdout: "",
-    stderr: "Unexpected release preparation path: packages/core/src/x.ts",
+    stderr: expect.stringMatching(
+      /^release_preparation_path_unexpected: packages\/core\/src\/x\.ts is not a file .+/u,
+    ),
   });
 });
 
@@ -63,17 +65,21 @@ it("refuses when Git cannot say which paths changed", () => {
   expect(verify(source, "diff")).toEqual({
     status: 1,
     stdout: "",
-    stderr: `release_preparation_paths_unreadable: ${source}`,
+    stderr: expect.stringMatching(
+      new RegExp(`^release_preparation_paths_unreadable: Git could not .+ ${source}\\. .+`, "u"),
+    ),
   });
 });
 
 it("refuses a worktree with uncommitted files, and one whose state Git cannot read", () => {
   const source = prepare("pnpm-lock.yaml");
   writeFileSync(resolve(root, "left.txt"), "left\n");
-  expect(verify(source).stderr).toBe("release_preparation_uncommitted:\n?? left.txt");
+  expect(verify(source).stderr).toMatch(
+    /^release_preparation_uncommitted: .+ Commit or remove them\.\n\?\? left\.txt$/u,
+  );
   expect(verify(source, "status")).toEqual({
     status: 1,
     stdout: "",
-    stderr: "release_preparation_status_unreadable",
+    stderr: expect.stringMatching(/^release_preparation_status_unreadable: Git could not .+/u),
   });
 });
