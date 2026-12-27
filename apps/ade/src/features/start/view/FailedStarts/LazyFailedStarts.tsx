@@ -4,14 +4,17 @@ import { ShownView, useViewChunk, viewChunk } from "../../../../chunks";
 import { withMessages } from "../../../../i18n/catalog";
 import { type Drafts, useDrafts } from "../../../../ports";
 import { FAILED } from "../../model/held-start";
+import { refusalWords } from "../../model/refusal-words";
 import { useStartStore } from "../../model/store";
 
 // The line shows only after a start failed unseen, so it loads as its own chunk and the start
-// screen's bundle carries none of it (ADE performance, "Size").
+// screen's bundle carries none of it (ADE performance, "Size"). Pressing it opens the start card with
+// the failure, so it comes with the words of a refused start.
 const chunk = viewChunk(() =>
-  withMessages("failed-starts", () => import("./FailedStarts")).then(
-    (module) => module.FailedStarts,
-  ),
+  Promise.all([
+    withMessages("failed-starts", () => import("./FailedStarts")),
+    refusalWords.load(),
+  ]).then(([module]) => module.FailedStarts),
 );
 
 /** Loads the line's chunk ahead of the first start that fails unseen. */

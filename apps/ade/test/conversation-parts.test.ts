@@ -152,10 +152,10 @@ describe("a conversation part whose chunk failed to load (pli_a94c365f)", () => 
     expect(alert(null, null)).toContain(partLine);
     expect(alert(null, tooMany)).toContain("A reply takes up to 3 images.");
     expect(alert(null, tooMany)).not.toContain(partLine);
-    await vi.waitFor(() =>
-      expect(alert(failed, tooMany)).toContain(
-        "workspace_start_failed: Lervo could not create the workspace.",
-      ),
+    const { refusalWords } = await import("../src/features/start/model/refusal-words");
+    await refusalWords.load();
+    expect(alert(failed, tooMany)).toContain(
+      "workspace_start_failed: Lervo could not create the workspace.",
     );
     expect(alert(failed, tooMany)).not.toContain("A reply takes up to 3 images.");
     expect(alert(failed, null)).not.toContain(partLine);

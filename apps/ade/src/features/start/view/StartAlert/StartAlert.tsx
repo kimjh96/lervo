@@ -1,29 +1,21 @@
 import { FormattedMessage, type MessageDescriptor } from "react-intl";
 import { InlineAlert, Presence } from "@lervo/ui";
 
-import { ChunkFailure, useViewChunk, VIEW_UNAVAILABLE, viewChunk } from "../../../../chunks";
-import { withMessages } from "../../../../i18n/catalog";
+import { ChunkFailure, VIEW_UNAVAILABLE } from "../../../../chunks";
 import { type NoticeWords, usePartFailure } from "../../../conversation";
 import { START_INTERRUPTED } from "../../model/held-start";
+import { refusalWords } from "../../model/refusal-words";
 import type { StartFailure } from "../../model/store";
-
-// Only a refused start needs these words, so they load as soon as the interface starts instead of
-// with the first screen's bundle (ADE performance, "Size").
-const refusalsChunk = viewChunk(() =>
-  withMessages("start-refusals", () => import("./refusals")).then((module) => module.refusals),
-);
-void refusalsChunk.load();
 
 /**
  * The words of a failed start. Those that the last run of the app may have left are always here, so
- * they show with the first screen. A refusal has none (null) until the part that explains it has
- * loaded or failed, so its line appears once, with its final words; a failed part leaves the code.
+ * they show with the first screen. A refusal says its code also when the part that explains it could
+ * not load, which is settled before a refusal can come (`refusal-words.ts`).
  */
-function useFailureWords(error: StartFailure | null): MessageDescriptor | null {
-  const refusals = useViewChunk(refusalsChunk, false);
+function failureWords(error: StartFailure | null): MessageDescriptor {
+  const refusals = refusalWords.state();
   if (error?.unconfirmed === true) return { id: "start.error.unconfirmed" };
   if (error?.code === START_INTERRUPTED) return { id: "start.error.start_interrupted" };
-  if (refusals.kind === "waiting") return null;
   const known = refusals.kind === "loaded" ? refusals.view.get(error?.code ?? "") : undefined;
   return known ?? { id: "start.error.other" };
 }
@@ -39,14 +31,12 @@ export function StartAlert(props: {
   notice: NoticeWords | null;
   className: string | undefined;
 }) {
-  const words = useFailureWords(props.error);
+  const words = failureWords(props.error);
   const opening = usePartFailure();
   const startsWithout = props.error?.code === VIEW_UNAVAILABLE;
-  // A failure whose words are still coming keeps the line empty: nothing else shows in its place.
-  const wordless = !startsWithout && props.error !== null && words === null;
-  const error = startsWithout || wordless ? null : props.error;
-  const notice = startsWithout || wordless ? null : props.notice;
-  const partFailure = startsWithout ? VIEW_UNAVAILABLE : wordless ? null : opening;
+  const error = startsWithout ? null : props.error;
+  const notice = startsWithout ? null : props.notice;
+  const partFailure = startsWithout ? VIEW_UNAVAILABLE : opening;
   return (
     <Presence
       dwell={error === null}
@@ -67,7 +57,7 @@ export function StartAlert(props: {
         <InlineAlert size="note">
           <FormattedMessage {...notice} />
         </InlineAlert>
-      ) : error === null || words === null ? null : (
+      ) : error === null ? null : (
         <InlineAlert size="note">
           <FormattedMessage
             {...words}

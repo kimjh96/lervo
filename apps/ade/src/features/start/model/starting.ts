@@ -1,10 +1,14 @@
 // What starts work loads as soon as the interface does, in a chunk of its own, so the start screen's
 // JavaScript stays within its budget.
 import { VIEW_UNAVAILABLE, viewChunk } from "../../../chunks";
+import { refusalWords } from "./refusal-words";
 import type { startWork } from "./start";
 import { useStartStore } from "./store";
 
-const part = viewChunk(() => import("./start").then((module) => module.startWork));
+// A start begins only once the words of a refused one have loaded or failed to load.
+const part = viewChunk(() =>
+  Promise.all([import("./start"), refusalWords.load()]).then(([module]) => module.startWork),
+);
 
 void part.load();
 

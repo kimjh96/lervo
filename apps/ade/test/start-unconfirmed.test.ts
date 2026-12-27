@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { START_CARD, START_INTERRUPTED } from "../src/features/start/model/held-start";
 import { openFailedStart } from "../src/features/start/model/open-failed-start";
+import { refusalWords } from "../src/features/start/model/refusal-words";
 import type { StartFailure } from "../src/features/start/model/store";
 import { useStartStore } from "../src/features/start/model/store";
 import { FailedStarts } from "../src/features/start/view/FailedStarts/FailedStarts";
@@ -82,58 +83,32 @@ it.each([
     "git_failed: Lervo could not start the work.",
   ],
 ])("keeps the words of a start that did not happen: %s", async (cause, words) => {
-  const failure = await failed(cause);
-  await vi.waitFor(() => expect(under(failure)).toBe(words));
+  await refusalWords.load();
+  expect(under(await failed(cause))).toBe(words);
 });
 
 it("says the code, and that the work may exist, also when the refusals' words cannot load", async () => {
-  const refusals = "../src/features/start/view/StartAlert/refusals";
+  const refusals = "../src/features/start/model/refusals";
   vi.resetModules();
-  const load = vi.fn(() => {
+  vi.doMock(refusals, () => {
     throw new Error("Failed to fetch dynamically imported module");
   });
-  vi.doMock(refusals, load);
+  vi.spyOn(console, "error").mockImplementation(() => undefined);
   try {
     const fresh = await import("../src/features/start/view/StartAlert/StartAlert");
-    await vi.waitFor(() => expect(load).toHaveBeenCalled());
+    const words = await import("../src/features/start/model/refusal-words");
+    expect(await words.refusalWords.load()).toBeNull();
     const shown = (error: StartFailure) =>
       text(createElement(fresh.StartAlert, { error, notice: null, className: undefined }));
-    await vi.waitFor(() =>
-      expect(shown({ code: "provider_cli_unavailable", stage: null })).toBe(
-        "provider_cli_unavailable: Lervo could not start the work.",
-      ),
+    expect(shown({ code: "provider_cli_unavailable", stage: null })).toBe(
+      "provider_cli_unavailable: Lervo could not start the work.",
     );
     expect(shown({ code: "request_timeout", stage: null, unconfirmed: true })).toContain(
       "it may already exist",
     );
     expect(shown({ code: START_INTERRUPTED, stage: null })).toContain("the work may already exist");
   } finally {
-    vi.doUnmock(refusals);
-    vi.resetModules();
-  }
-});
-
-it("shows a refusal once, with its own words, and nothing in its place before", async () => {
-  const refusals = "../src/features/start/view/StartAlert/refusals";
-  vi.resetModules();
-  const real = await vi.importActual<object>(refusals);
-  let arrive = () => {};
-  const arrived = new Promise<void>((resolve) => (arrive = resolve));
-  vi.doMock(refusals, () => arrived.then(() => real));
-  try {
-    const fresh = await import("../src/features/start/view/StartAlert/StartAlert");
-    const notice = { id: "conversation.draft.notSaved", values: { code: "draft_unkept" } } as const;
-    const shown = (error: StartFailure) =>
-      text(createElement(fresh.StartAlert, { error, notice, className: undefined }));
-    const refused = { code: "provider_cli_unavailable", stage: null };
-    expect(shown(refused)).toBe("");
-    expect(shown({ code: "request_timeout", stage: null, unconfirmed: true })).toContain(
-      "it may already exist",
-    );
-    arrive();
-    await vi.waitFor(() => expect(shown(refused)).toMatch(/^provider_cli_unavailable: /));
-    expect(shown(refused)).not.toBe("provider_cli_unavailable: Lervo could not start the work.");
-  } finally {
+    vi.restoreAllMocks();
     vi.doUnmock(refusals);
     vi.resetModules();
   }

@@ -1,9 +1,7 @@
-import type { MessageDescriptor } from "react-intl";
-
-import { JOIN_IMAGES_UNSUPPORTED } from "../../../conversation";
+import { JOIN_IMAGES_UNSUPPORTED } from "../../conversation/model";
 
 /** What the interface says of each refused start it can explain, by the refusal's code. */
-export const refusals: ReadonlyMap<string, MessageDescriptor> = new Map([
+export const refusals: ReadonlyMap<string, { readonly id: string }> = new Map([
   ["application_unavailable", { id: "start.error.application_unavailable" }],
   ["conversation_mode_unsupported", { id: "start.error.conversation_mode_unsupported" }],
   [JOIN_IMAGES_UNSUPPORTED, { id: "start.error.join_images_unsupported" }],
