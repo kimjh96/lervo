@@ -4,7 +4,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { recordedImages } from "../src/features/conversation/model";
-import { holdStart } from "../src/features/start/model/held-start";
+import { holdStart } from "../src/features/start/model/hold-start";
 import { useStartStore } from "../src/features/start/model/store";
 import { useStartAttachments } from "../src/features/start/view/StartScreen/start-attachments";
 import { type Adapters, AdaptersProvider, type PreparedImage } from "../src/ports";

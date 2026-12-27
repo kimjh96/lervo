@@ -122,6 +122,15 @@ export class KeptImages {
     }
   }
 
+  /** Those of `held` stored elsewhere than `images` are: the app may have ended with both naming one. */
+  others<Held extends CardImage>(held: readonly Held[], images: readonly CardImage[]): Held[] {
+    const taken = new Set(images.map(({ id }) => this.places.get(id)));
+    return held.filter(({ id }) => {
+      const place = this.places.get(id);
+      return place === undefined || !taken.has(place);
+    });
+  }
+
   /**
    * Records `images` as those under `key`, stores the ones that are not yet, and forgets the places
    * no longer named. With `unread`, what the record names stays in it, and so do those of `unread`

@@ -1,5 +1,7 @@
 // The replies on their way as the app stores them, so one that ends at once still has their words.
 import type { Drafts, PreparedImage } from "../../../ports";
+import { attachedFiles } from "./files";
+import { recordedFiles, recordFiles } from "./kept-files";
 import {
   forgetImages,
   type Kept,
@@ -97,6 +99,16 @@ function writeHeld(drafts: Drafts, draftKey: string, replies: readonly HeldReply
   }
 }
 
+/** Whether the card's draft is `reply`, or what the app had not yet cleared of it. */
+function stillInCard(drafts: Drafts, draftKey: string, reply: HeldReply): boolean {
+  const { text, paths } = attachedFiles(reply.text);
+  return (
+    drafts.read(draftKey).trim() === text &&
+    recordedImages(drafts, draftKey).every((image) => reply.kept.includes(image)) &&
+    recordedFiles(drafts, draftKey).every(({ path }) => paths.includes(path))
+  );
+}
+
 /** One conversation's replies on their way, as stored. Without a draft key nothing is. */
 export class HeldReplies {
   /** The images the stored replies name, which this forgets once none does. */
@@ -107,10 +119,18 @@ export class HeldReplies {
     private readonly draftKey: string | undefined,
   ) {}
 
-  /** The replies the app held when it ended, in the order they were sent. */
+  /**
+   * The replies the app held when it ended, in the order they were sent. When it ended before the
+   * card had let go of one, the card lets go now, so no one finds there what is already on its way.
+   */
   read(): readonly HeldReply[] {
     if (this.draftKey === undefined) return [];
     const held = readHeld(this.drafts, this.draftKey);
+    if (held.some((reply) => stillInCard(this.drafts, this.draftKey ?? "", reply))) {
+      recordImages(this.drafts, this.draftKey, []);
+      recordFiles(this.drafts, this.draftKey, []);
+      this.drafts.write(this.draftKey, "");
+    }
     this.kept = held.flatMap(({ kept }) => kept);
     return held;
   }

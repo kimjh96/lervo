@@ -30,10 +30,13 @@ function parse(value: string | null): Entry | null {
  * Drafts in the webview's local storage, which persists with the app's data (ADE quality, "No
  * user input is lost"). Writes are coalesced: a draft is stored once typing pauses, and every
  * unsaved draft is stored when the page hides or unloads, or when `save` asks for it. At most 64
- * drafts of at most 64 Ki code units each are kept. A storage that refuses a write, for example
- * because it is full, keeps the previous draft. Images are kept apart, by the part that
- * `loadImages` brings with the first one read or written; why one could not be read or kept goes
- * to the webview's log. Returns the drafts and the function that stops saving.
+ * drafts of at most 64 Ki code units each are kept. The storage takes one draft at a time and the
+ * app may end between two, so a save stores what is new before it forgets anything: words that move
+ * from one key to another are always under one of them. A full storage refuses some of that; what is
+ * forgotten then makes room, and when even that is too little nothing is forgotten, and the next
+ * save tries again. Images are kept apart, by the part that `loadImages` brings with the first one
+ * read or written; why one could not be read or kept goes to the webview's log. Returns the drafts
+ * and the function that stops saving.
  */
 export function localDrafts(
   loadImages: () => Promise<DraftImageStore>,
@@ -56,8 +59,12 @@ export function localDrafts(
       images = null;
       throw failure;
     }));
-  const unsaved = new Map<string, string>();
+  /** What was written since the last save, and what is left of the saves the storage refused. */
+  let unsaved = new Map<string, string>();
+  let refused: Map<string, string>[] = [];
   let timer: ReturnType<typeof setTimeout> | undefined;
+  /** Whether a draft was stored that was not before, so there may be too many. */
+  let fresh = false;
 
   const trim = () => {
     const stored: { key: string; writtenAt: number }[] = [];
@@ -70,36 +77,61 @@ export function localDrafts(
     for (const { key } of stored.slice(0, Math.max(0, stored.length - MAX_DRAFTS)))
       storage.removeItem(key);
   };
-  const store = (key: string, text: string): boolean => {
-    try {
-      if (text.length === 0) {
-        storage.removeItem(PREFIX + key);
+  /** Stores each entry, or forgets those without one; answers those the storage refused. */
+  const put = (entries: readonly (readonly [key: string, entry: string | null])[]) =>
+    entries.filter(([key, entry]) => {
+      try {
+        if (entry === null) storage.removeItem(PREFIX + key);
+        else {
+          fresh ||= storage.getItem(PREFIX + key) === null;
+          storage.setItem(PREFIX + key, entry);
+        }
+        return false;
+      } catch {
         return true;
       }
-      const fresh = storage.getItem(PREFIX + key) === null;
-      const entry: Entry = { text: text.slice(0, MAX_DRAFT_LENGTH), writtenAt: now() };
-      storage.setItem(PREFIX + key, JSON.stringify(entry));
-      if (fresh) trim();
-      return true;
-    } catch {
-      // A full or unavailable storage keeps the previous draft; the text stays in the input.
-      return false;
-    }
+    });
+  const entryOf = (text: string): string =>
+    JSON.stringify({ text: text.slice(0, MAX_DRAFT_LENGTH), writtenAt: now() } satisfies Entry);
+  /** Stores one save; answers what is left of it when the storage has no room for all of it. */
+  const store = (save: ReadonlyMap<string, string>): Map<string, string> | null => {
+    const texts = [...save].filter(([, text]) => text !== "");
+    const forgotten = [...save.keys()].filter((key) => save.get(key) === "");
+    const late = put(texts.map(([key, text]) => [key, entryOf(text)]));
+    const rest = [...forgotten.map((key) => [key, null] as const), ...late];
+    const before = rest.map(([key]) => [key, storage.getItem(PREFIX + key)] as const);
+    if (put(rest).length === 0) return null;
+    // What the second try stored goes first, so what it forgot has its room again.
+    put(before.reverse());
+    return new Map(rest.map(([key]) => [key, save.get(key) ?? ""]));
   };
+  /** Answers whether the storage took all that was written since the last save. */
   const flush = (): boolean => {
     if (timer !== undefined) cancel(timer);
     timer = undefined;
-    let took = true;
-    for (const [key, text] of unsaved) took = store(key, text) && took;
-    unsaved.clear();
-    return took;
+    refused = refused.flatMap((save) => store(save) ?? []);
+    const left = store(unsaved);
+    unsaved = new Map();
+    if (left !== null) refused.push(left);
+    if (fresh) trim();
+    fresh = false;
+    return left === null;
   };
   page?.addEventListener("pagehide", flush);
   page?.addEventListener("visibilitychange", flush);
 
   return {
-    read: (key) => unsaved.get(key) ?? parse(storage.getItem(PREFIX + key))?.text ?? "",
+    read: (key) =>
+      [unsaved, ...refused].find((save) => save.has(key))?.get(key) ??
+      parse(storage.getItem(PREFIX + key))?.text ??
+      "",
     write(key, text) {
+      // A refused save goes on with what is new under one of its keys, so it still forgets nothing
+      // before the storage has all of it.
+      const again = refused.filter((save) => save.has(key));
+      refused = refused.filter((save) => !again.includes(save));
+      unsaved = new Map([...again.flatMap((save) => [...save]), ...unsaved]);
+      unsaved.delete(key); // Stored, or forgotten, in the order written last.
       unsaved.set(key, text);
       if (timer !== undefined) cancel(timer);
       timer = schedule(flush, SAVE_AFTER_MS);

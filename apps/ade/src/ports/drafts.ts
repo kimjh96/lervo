@@ -31,8 +31,10 @@ export interface Drafts extends DraftImages {
   /** Stores the text; an empty text forgets the key. */
   write(key: string, text: string): void;
   /**
-   * Stores everything written so far at once, which otherwise waits for a pause in typing. Answers
-   * whether the storage took all of it; what it refused keeps the text stored before.
+   * Stores everything written so far at once, which otherwise waits for a pause in typing. What is
+   * new is stored before anything is forgotten, so words that move between two keys in one save are
+   * under one of them whenever the app ends. Answers whether the storage took all of it; when it
+   * did not, the save forgets nothing, and the next one tries again.
    */
   save(): boolean;
 }

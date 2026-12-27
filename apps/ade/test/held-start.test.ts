@@ -294,6 +294,39 @@ describe("an app that ends between two places it writes", () => {
     }
   });
 
+  it("has it in a storage with little or no room beside the card", async () => {
+    const roomy = storageCutAtEachPlace();
+    await written(roomy.drafts);
+    roomy.drafts.save();
+    const from = roomy.cuts.at(-1)!;
+    const used = [...from.words].flat().join("").length;
+    for (let spare = 0; spare <= 400; spare += 20) {
+      reset();
+      const { drafts, cuts } = storageCutAtEachPlace(from, used + spare);
+      const card = await app(drafts);
+      void card.start(never);
+      await settled();
+      drafts.save();
+      const [shown] = await shownAfter([cuts.at(-1)!]);
+      const { words, images, files } = WHOLE;
+      expect(shown, `${spare} to spare`).toMatchObject({ words, images, files });
+    }
+  });
+
+  it("still finds a start that the storage did not let into the card", async () => {
+    const { drafts, card } = await written(storedDrafts());
+    void card.start(never);
+    const { words, images } = drafts.stored;
+    reset();
+    const refusing = { ...storedDrafts({ words: new Map(words), images }), save: () => false };
+    await app(refusing);
+    // Everything stays where it was, but for the list of starts, which is written by itself.
+    const list = "start\u0000going";
+    const next = storedDrafts({ words: new Map(words).set(list, refusing.read(list)), images });
+    reset();
+    expect((await app(next)).shown()).toMatchObject(WHOLE);
+  });
+
   it("has two starts and what was written since, each once", async () => {
     const { drafts, cuts } = storageCutAtEachPlace();
     const card = await app(drafts);

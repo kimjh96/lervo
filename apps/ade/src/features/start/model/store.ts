@@ -2,7 +2,7 @@ import type { ImageMark } from "@lervo/session-host-contract";
 import { create } from "zustand";
 
 import type { AttachedFile, PreparedImage } from "../../../ports";
-import type { HeldStart } from "./held-start";
+import type { HeldStart } from "./hold-start";
 
 /**
  * What the start screen collects. The conversation mode is not chosen here: the core uses the

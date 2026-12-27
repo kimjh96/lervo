@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { oldestGiveUp } from "../src/features/draft-images";
 import { localDrafts, localLists } from "../src/platform/storage";
 import { bindVisibility, onceHiddenFor, whileSeen } from "../src/platform/visibility";
+import { storageCutAtEachPlace } from "./stored-drafts";
 
 /** An in-memory `Storage`. */
 function memory(): Storage {
@@ -78,6 +79,66 @@ describe("drafts in local storage", () => {
     store.write("long", "x".repeat(70 * 1024));
     pause();
     expect(store.read("long")).toHaveLength(64 * 1024);
+  });
+
+  it("stores what is new before it forgets anything, whatever order they were written in", () => {
+    const { drafts: store, cuts } = storageCutAtEachPlace();
+    store.write("card", "Hello");
+    store.save();
+    store.write("card", "");
+    store.write("sending", "Hello");
+    expect(store.save()).toBe(true);
+    expect(cuts.map(({ words }) => [...words.keys()])).toEqual([
+      ["lervo.draft.card"],
+      ["lervo.draft.card", "lervo.draft.sending"],
+      ["lervo.draft.sending"],
+    ]);
+  });
+});
+
+describe("drafts in a storage that is full", () => {
+  const LONG = "x".repeat(300);
+  /** A storage of `room` characters that holds `LONG` for the card, and what a restart reads. */
+  const full = (room: number) => {
+    const { drafts: store, cuts } = storageCutAtEachPlace(undefined, room);
+    store.write("card", LONG);
+    expect(store.save()).toBe(true);
+    const stored = (key: string) => storageCutAtEachPlace(cuts.at(-1)).drafts.read(key);
+    return { store, stored };
+  };
+
+  it("take new words in the room of what the same save forgets", () => {
+    const { store, stored } = full(400);
+    store.write("sending", LONG);
+    store.write("card", "");
+    expect(store.save()).toBe(true);
+    expect([stored("card"), stored("sending")]).toEqual(["", LONG]);
+  });
+
+  it("forget nothing while there is no room, and take it all once there is", () => {
+    const { store, stored } = full(400);
+    store.write("sending", `${LONG}${LONG}`);
+    store.write("card", "");
+    expect(store.save()).toBe(false);
+    expect([stored("card"), stored("sending")]).toEqual([LONG, ""]);
+    // The app itself goes on with what was written.
+    expect([store.read("card"), store.read("sending")]).toEqual(["", `${LONG}${LONG}`]);
+    // New words under one of the keys bring the rest of that save along.
+    store.write("sending", `${LONG}${LONG}!`);
+    expect(store.save()).toBe(false);
+    expect(stored("card")).toBe(LONG);
+    store.write("sending", "Sent");
+    expect(store.save()).toBe(true);
+    expect([stored("card"), stored("sending")]).toEqual(["", "Sent"]);
+  });
+
+  it("still forget what another save asks, when one was refused", () => {
+    const { store, stored } = full(400);
+    store.write("other", `${LONG}${LONG}`);
+    expect(store.save()).toBe(false);
+    store.write("card", "");
+    expect(store.save()).toBe(true);
+    expect([stored("card"), store.read("other")]).toEqual(["", `${LONG}${LONG}`]);
   });
 });
 

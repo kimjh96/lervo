@@ -8,5 +8,6 @@ export { remember, sentImages } from "./images";
 export { outgoingMarks } from "./outgoing-marks";
 export { recordedFiles, recordFiles } from "./kept-files";
 export { forgetImages, type LentImages, recordedImages, recordImages } from "./kept-images";
+export { joinedWords } from "./joined-words";
 export { JOIN_IMAGES_UNSUPPORTED, keepJoiningImages } from "./joining-images";
 export { goesToLead } from "./room-mention-check";

@@ -31,10 +31,10 @@ export function recordedFiles(drafts: Drafts, key: string): AttachedFile[] {
   return record === "" ? [] : record.split("\n").map(fileOf);
 }
 
-/** Stores `files` at once as those the card holds under `key`, and no others. */
-export function recordFiles(drafts: Drafts, key: string, files: readonly AttachedFile[]): void {
+/** Records `files` as those the card holds under `key`, and no others; answers whether that is new. */
+export function recordFiles(drafts: Drafts, key: string, files: readonly AttachedFile[]): boolean {
   const record = files.map(lineOf).join("\n");
-  if (record === drafts.read(recordPlace(key))) return;
+  if (record === drafts.read(recordPlace(key))) return false;
   drafts.write(recordPlace(key), record);
-  drafts.save();
+  return true;
 }

@@ -18,7 +18,7 @@ import {
   withAttachedFiles,
 } from "../../conversation/model";
 import { reloadWorkspaces, useWorkspaceStore } from "../../workspaces/model";
-import { holdStart } from "./held-start";
+import { holdStart } from "./hold-start";
 import { type StartDraft, useStartStore } from "./store";
 import { HIRE_PRODUCT_OWNER, PRODUCT_OWNER_ROLE, refreshProjectAgents } from "../../agents/model";
 

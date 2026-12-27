@@ -13,7 +13,7 @@ import {
 import type { Adding } from "./adding";
 import { dataUrl } from "./data-url";
 import { recordedFiles, recordFiles } from "./kept-files";
-import { KeptImages, type LentImages } from "./kept-images";
+import { KeptImages, type LentImages, recordImages } from "./kept-images";
 import { newMessageNumber } from "./message-number";
 
 /** Why something pasted or dropped was not added, as the line under the card says. */
@@ -148,9 +148,10 @@ export class Attachments {
       this.store.setState({ key, waiting, notice: null });
     }
     const { images, files } = this.held(key);
-    this.keepFiles(key, files);
+    const recorded = this.recordFiles(key, files);
     this.check(key);
     if (images.length > 0) this.keep(key, images);
+    else if (recorded) this.ports.drafts.save();
     const reading = images.filter(isKept).map(({ id }) => id);
     if (key !== undefined && reading.length > 0)
       void this.kept.read(reading).then((kept) => this.fill(key, kept));
@@ -212,6 +213,12 @@ export class Attachments {
     const ready = held.images.filter(({ image }) => image !== undefined);
     const lent = this.kept.lend(key, ready);
     this.update(key, () => nothing, true);
+    // The card names none of it from the save on that stores the message. Images that could not be
+    // read are not in the message, so `update` forgets those.
+    if (key !== undefined && this.unread !== key) {
+      recordImages(this.ports.drafts, key, []);
+      recordFiles(this.ports.drafts, key, []);
+    }
     return {
       images: ready.flatMap(({ image }) => image ?? []),
       files: held.files.map((item) => item.file),
@@ -228,15 +235,15 @@ export class Attachments {
     const images = taken.images.map((image) => this.ready(image));
     this.kept.take(images, lent);
     const back = (held: Waiting): Waiting => ({
-      images: [...images, ...held.images],
+      images: [...images, ...this.kept.others(held.images, images)],
       files: this.joined(taken.files, held.files),
     });
     const unread = lent.filter((reply) => reply.unread);
     if (key === undefined || (this.unread !== key && unread.length === 0)) this.update(key, back);
     else {
       this.leaveUnread(key, back(this.held(key)));
+      this.recordFiles(key, this.held(key).files);
       this.keepWith(key, this.held(key).images, unread);
-      this.keepFiles(key, this.held(key).files);
     }
     this.check(key);
   }
@@ -275,10 +282,12 @@ export class Attachments {
     const changed =
       waiting.images.length !== before.images.length ||
       waiting.images.some((item, at) => item !== before.images[at]);
-    // A send records what it takes as its own before the card no longer does.
+    // A send records what it takes as its own before the card no longer does, and what comes back is
+    // recorded whole before the one save that forgets where it was.
     queueMicrotask(() => {
+      const recorded = this.recordFiles(key, waiting.files);
       if (changed || (sent && this.unread === key)) this.keep(key, waiting.images);
-      this.keepFiles(key, waiting.files);
+      else if (recorded || sent) this.ports.drafts.save();
     });
   }
 
@@ -335,14 +344,14 @@ export class Attachments {
     this.tell("draft_images_unreadable");
   }
 
-  /** Keeps the paths of the card's files, and no others. */
-  private keepFiles(key: string | undefined, files: readonly WaitingFile[]): void {
-    if (key === undefined) return;
+  /** Records the paths of the card's files, and no others; answers whether that is new to save. */
+  private recordFiles(key: string | undefined, files: readonly WaitingFile[]): boolean {
+    if (key === undefined) return false;
     const held = files.map(({ file }) => file);
-    recordFiles(this.ports.drafts, key, held);
+    return recordFiles(this.ports.drafts, key, held);
   }
 
-  /** Keeps the card's images, also those still prepared or read, and no others. */
+  /** Keeps the card's images, also those still prepared or read, and no others, and saves. */
   private keep(key: string | undefined, images: readonly WaitingImage[]): void {
     if (key === undefined) return;
     if (this.unread === key) this.unread = null;
