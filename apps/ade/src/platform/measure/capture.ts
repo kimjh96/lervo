@@ -3,6 +3,7 @@
 // so a scene sets no theme of its own: it stages its state, waits for it to paint, and reports what
 // the page shows, which the script checks before it keeps a frame.
 
+import { firstRun, firstRunLit } from "./first-run";
 import { startScreen, type Report } from "./page";
 import {
   folderLeft,
@@ -48,6 +49,10 @@ function everyWindow(
 export const captureScenes: Record<string, () => Promise<Report>> = {
   "start-light": start,
   "start-dark": start,
+  "first-run-light": shown(firstRun),
+  "first-run-dark": shown(firstRun),
+  "first-run-lit-light": shown(firstRunLit),
+  "first-run-lit-dark": shown(firstRunLit),
   ...everyWindow("removal-refused", (size) => removalRefused(HOLDS_ONLY_COPY, size)),
   ...everyWindow("partly-removed", (size) => removalRefused(PARTLY_REMOVED, size)),
   ...everyWindow("folder-left", folderLeft),
