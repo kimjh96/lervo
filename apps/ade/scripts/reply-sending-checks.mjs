@@ -9,6 +9,7 @@ import { loseImages } from "./kept-image-checks.mjs";
 const WORDS = "Ship it once.";
 const NEXT_WORDS = "And then rest.";
 const PARTLY = /Lervo could not confirm that Sena has your message\./u;
+const TWO_AGENTS = ["agt_yuna", "agt_sena"];
 /** The smallest a control may be to press (WCAG 2.2, 2.5.8). */
 const MIN_TARGET_PX = 24;
 /** How long the page's thread is blocked at a time, and how long Enter is pressed meanwhile. */
@@ -74,11 +75,11 @@ async function attach(page, images, settle) {
   await settle(page);
 }
 
-/** Sends a reply that the first of two agents takes and the second does not. */
-async function sendPartly(page, theme, { show, settle, images = [] }) {
+/** Sends a reply to agents of whom only the first takes it. */
+async function sendPartly(page, theme, { show, settle, images = [], agentIds = TWO_AGENTS }) {
   await show(page, "L2", theme);
   await attach(page, images, settle);
-  await page.evaluate(() => globalThis.__questions.hold(["agt_yuna", "agt_sena"]));
+  await page.evaluate((ids) => globalThis.__questions.hold(ids), agentIds);
   await page.locator("textarea").fill(WORDS);
   await page.locator("textarea").press("Enter");
   await page.evaluate(() => {
@@ -120,15 +121,12 @@ function partlyChecks(theme, { show, settle, shoot }) {
         [["agt_yuna", "agt_sena", "agt_eren"], /that Sena and Eren have your message\./u, "names"],
         [["agt_yuna", "agt_gone"], /that every agent you mentioned has your message\./u, "unnamed"],
       ].map(([agentIds, says, shot]) => [
-        `a first instruction that not every agent took says so, ${shot}, in ${theme}`,
+        `a reply that not every agent took names who may lack it, ${shot}, in ${theme}`,
         async (page) => {
-          await show(page, "L2", theme);
-          await page.evaluate((ids) => globalThis.__questions.joinFails(ids), agentIds);
-          await settle(page);
+          await sendPartly(page, theme, { show, settle, agentIds });
           assert.match(await page.getByRole("alert").textContent(), says, theme);
-          assert.equal((await state(page)).rows, 0, `${theme}: a second copy of it shows`);
-          assert.equal(await openCode(page, settle), "application_timeout", theme);
-          await shoot(page, `sending-first-${shot}-${theme}`);
+          assert.equal(await openCode(page, settle), "session_ended", theme);
+          await shoot(page, `sending-partly-${shot}-${theme}`);
         },
       ]),
     ),
