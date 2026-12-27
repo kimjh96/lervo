@@ -28,7 +28,7 @@ The ADE turns codes from the core into its own text. The texts here are differen
 - **A catalog in each package.** The same term would be worded in several places.
 - **The ADE's catalog.** The ADE may not import Lervo packages other than the session-host contract, and its catalog is compiled into the app.
 - **`packages/catalog`.** That is the design system's component catalog.
-- **A catalog compiled at build time.** It saves the parser, but adds a generated file and a build step. The parser and the catalog are 40,480 of the 3,336,207 bytes of `terminal-hook.js` and 85,610 of the 16,095,216 bytes of `repository-runtime.js`. In 40 new Node processes on a busy Mac (load average 28), loading the package took a median of 9 ms (p95 27 ms) and the first text, the longest message, 23 ms (p95 93 ms); the same text again took 0.03 ms. No text of this catalog is in the check before a tool call. These are source measurements; the installed product was not measured.
+- **A catalog compiled at build time.** It saves the parser, but adds a generated file and a build step. The parser and the catalog are 40,480 of the 3,336,207 bytes of `terminal-hook.js` and 85,610 of the 16,095,216 bytes of `repository-runtime.js`. In 40 new Node processes on a busy Mac (load average 28), loading the package took a median of 9 ms (p95 27 ms) and the first text, the longest message, 23 ms (p95 93 ms); the same text again took 0.03 ms. The check before a tool call shows one text of this catalog, and only when the store was held too long to record what it gave. These are source measurements; the installed product was not measured.
 
 ## What is moved, and what is left
 
@@ -58,11 +58,12 @@ The wider reading added 136 texts and lost none. 34 of the 136 were read, and al
 
 `node scripts/quality/check-inline-wording.mjs --count` before and after each part, over all core and CLI source:
 
-| Part                                                                      | Messages | Before | After |
-| ------------------------------------------------------------------------- | -------: | -----: | ----: |
-| `lervo work`: its usage notes, refusals, answers of a change, list labels |       95 |  8,588 | 8,497 |
+| Part                                                                                                 | Messages | Before | After |
+| ---------------------------------------------------------------------------------------------------- | -------: | -----: | ----: |
+| `lervo work`: its usage notes, refusals, answers of a change, list labels                            |       95 |  8,588 | 8,497 |
+| The words of a `lervo work` change, its lock, an unrecorded delivery, and the Git hook's own refusal |       11 |  8,497 | 8,486 |
 
-The syntax lines of a usage stay in code: they are what a person types, not wording. A usage is made when it is shown, so a command that needs none does not format its messages. The output of `lervo work` was compared over 1,452 cases before and after; only the usage's note on `wait` changed, from five wrapped lines to one. In 40 new Node processes at load average 20, loading the package took a median of 5.5 ms (p95 10.7 ms), the first list of one record 3.5 ms (p95 40.5 ms), and the usage after it 1.0 ms (p95 6.4 ms), measured on the source build.
+The syntax lines of a usage stay in code: they are what a person types, not wording. A usage is made when it is shown, so a command that needs none does not format its messages. The output of `lervo work` was compared over 1,452 cases before and after; only the usage's note on `wait` changed, from five wrapped lines to one. In 40 new Node processes at load average 20, loading the package took a median of 5.5 ms (p95 10.7 ms), the first list of one record 3.5 ms (p95 40.5 ms), and the usage after it 1.0 ms (p95 6.4 ms), measured on the source build. In the second part, the nine texts of a change's words and the lock's were compared with the old code and are the same; the hook's refusal gained its code and next step. One text is marked `@reader program`: the Git hook's script, which the shell runs.
 
 ## Consequences
 
