@@ -129,6 +129,7 @@ export async function runAgentMemoryCycle(
             readPlanLedger: readLedger,
           }),
           now,
+          clock: () => performance.now(),
         }),
       failed: failedChecksUnread,
     });

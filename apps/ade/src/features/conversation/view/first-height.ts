@@ -20,6 +20,16 @@ export function judgeHeight(list: List, element: Element): void {
     : startsAboveReader;
 }
 
+/**
+ * Whether `height` is not the one the list lays the row out with. The virtualizer passes a height on
+ * only then, so a row that mounts at the height it was given room for changes nothing.
+ */
+export function isNewHeight(list: List, element: Element, height: number): boolean {
+  const index = list.indexFromElement(element);
+  const key = list.options.getItemKey(index);
+  return (list.itemSizeCache.get(key) ?? list.measurementsCache[index]?.size) !== height;
+}
+
 function startsAboveReader(row: VirtualItem, _: number, list: List): boolean {
   return row.start < (list.scrollOffset ?? 0) + list.options.paddingStart;
 }

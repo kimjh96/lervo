@@ -85,6 +85,13 @@ function currentStages(f: Fixture, stage: string): number {
     .filter((event) => event.payload.stage === stage && event.payload.state === "current").length;
 }
 
+/** The stages that ended so far, whatever they ended with. */
+function endedStages(f: Fixture): number {
+  return f.events
+    .list({ limit: 1_000, types: ["repository.knowledge.stage.recorded"] })
+    .filter((event) => event.payload.state !== "queued").length;
+}
+
 /**
  * Runs turns until a batch is applied, at most `turns`. A document is committed before each, and
  * another repository always waits. Returns the calls each turn made.
@@ -92,13 +99,20 @@ function currentStages(f: Fixture, stage: string): number {
 async function turnsUntilApplied(
   f: Fixture,
   turns: number,
-  resident: { convergenceCalls?: number; liveWork?: boolean } = {},
+  resident: {
+    convergenceCalls?: number;
+    liveWork?: boolean;
+    /** The limit of its hold that each turn passes while its first convergence stage runs. */
+    passes?: "share" | "bound";
+  } = {},
 ): Promise<number[]> {
   const callsPerTurn: number[] = [];
   for (let turn = 0; turn < turns && currentStages(f, "normalization_apply") === 0; turn++) {
     await takeInstructionProposal(f.root);
     await commitDocument(f.root, `z-added-${turn}`);
     const before = await answeredCalls(f);
+    const endedBefore = endedStages(f);
+    const passed = async () => endedStages(f) > endedBefore;
     await runAutonomousKnowledgeWorker({
       storage: f.storage,
       workerId: `moving-${turn}`,
@@ -111,6 +125,13 @@ async function turnsUntilApplied(
         : { maximumConvergenceCallsPerTurn: resident.convergenceCalls }),
       liveWorkPending: async () => resident.liveWork ?? false,
       shouldYield: async () => true,
+      ...(resident.passes === undefined
+        ? {}
+        : {
+            mustYield: passed,
+            yieldToUpgrade: async () => resident.passes === "bound" && (await passed()),
+            yieldReason: () => "knowledge_cycle_yielded_to_waiting_repository" as const,
+          }),
     });
     callsPerTurn.push((await answeredCalls(f)) - before);
   }
@@ -145,5 +166,76 @@ it.each([{ liveWork: false }, { liveWork: true }])(
     expect(currentStages(f, "normalization_generation")).toBe(1);
     expect(callsPerTurn.at(-1)).toBe(CONVERGENCE_CALLS_PER_TURN);
     expect(Math.max(...callsPerTurn)).toBe(CONVERGENCE_CALLS_PER_TURN);
+  },
+);
+
+// From 2026-12-26T19:29Z to 2026-12-27T06:18Z, 15 turns of the Mac were cut inside a round before
+// their 20 minutes were over. What they had observed and assessed was then done again (pli_518bab04).
+it(
+  "finishes its round although the turn's share of the slot is spent in it (ADR-1028)",
+  { timeout: 180_000 },
+  async () => {
+    const f = await repositoryWithBacklog();
+    await turnsUntilApplied(f, 6, {
+      convergenceCalls: CONVERGENCE_CALLS_PER_TURN,
+      passes: "share",
+    });
+    expect(currentStages(f, "normalization_generation")).toBe(1);
+    expect(currentStages(f, "normalization_apply")).toBe(1);
+  },
+);
+
+it(
+  "stops inside its round once the hold is past its bound (ADR-0982)",
+  { timeout: 180_000 },
+  async () => {
+    const f = await repositoryWithBacklog();
+    await turnsUntilApplied(f, 2, {
+      convergenceCalls: CONVERGENCE_CALLS_PER_TURN,
+      passes: "bound",
+    });
+    expect(endedStages(f)).toBe(2);
+    expect(currentStages(f, "normalization_generation")).toBe(0);
+  },
+);
+
+/** The lifecycle plans the newest stage record of the repository keeps parked. */
+async function parkedPlans(f: Fixture): Promise<{ path: string; reason: string }[]> {
+  const latest = f.events
+    .list({ limit: 1_000, types: ["repository.knowledge.stage.recorded"] })
+    .filter((event) => event.payload.state === "current")
+    .at(-1);
+  const hash = String(latest?.payload.resultArtifactHash).slice("sha256:".length);
+  const input = JSON.parse(
+    new TextDecoder().decode(await f.artifacts.get(`lervo-cas://sha256/${hash}`)),
+  ) as { stageData: { parkedSources?: { stage: string; path: string; reason: string }[] } };
+  return (input.stageData.parkedSources ?? [])
+    .filter((item) => item.stage === "lifecycle")
+    .map(({ path, reason }) => ({ path, reason }));
+}
+
+// From 2026-12-25 to 2026-12-26, 29 of 33 assessment turns of one repository only parked the same
+// kind of plan again: its hash changes with every commit, and the turn then gave way (pli_072e4daa).
+it(
+  "normalizes a document although a plan that rewrites the owner's README is new in every turn (ADR-1015)",
+  { timeout: 180_000 },
+  async () => {
+    const f = await repositoryWithBacklog();
+    const readme = "# Repository\n\nSee [the design](ARCHITECTURE.md).\n";
+    await writeFile(resolve(f.root, "ARCHITECTURE.md"), "# Architecture\n\nRuntime design.\n");
+    await commitPath(f.root, "ARCHITECTURE.md", "add the design");
+    await writeFile(resolve(f.root, "README.md"), readme);
+    await commitPath(f.root, "README.md", "name the design");
+
+    const callsPerTurn = await turnsUntilApplied(f, 6, {
+      convergenceCalls: CONVERGENCE_CALLS_PER_TURN,
+    });
+
+    expect(currentStages(f, "normalization_apply")).toBe(1);
+    expect(Math.max(...callsPerTurn)).toBe(CONVERGENCE_CALLS_PER_TURN);
+    expect(await parkedPlans(f)).toEqual([
+      { path: "repository_layout", reason: "user_owned_content" },
+    ]);
+    expect(await readFile(resolve(f.root, "README.md"), "utf8")).toBe(readme);
   },
 );

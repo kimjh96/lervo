@@ -175,14 +175,6 @@
     "defaultMessage": "Connecting to Lervo",
     "description": "Sidebar footer wait: the interface is reaching the session host."
   },
-  "connection.notice.hubUnreachable": {
-    "defaultMessage": "Hub unreachable",
-    "description": "Sidebar footer notice, with a caret: the Hub this project coordinates through has not answered. When it doesn't fit beside +N and the caret, it wraps onto a second line; never an ellipsis."
-  },
-  "connection.notice.hubUnreachable.detail": {
-    "defaultMessage": "Last heard at {since}. Showing that state; new rules wait.",
-    "description": "since is the time of the Hub's last answer"
-  },
   "connection.notice.knowledgeEmpty": {
     "defaultMessage": "No Lervo knowledge yet",
     "description": "Sidebar footer notice, with a caret: the current project keeps its Lervo knowledge (owner rules, skills) in the Lervo store, and this host's store has none of it yet, so agents here work without it. When it doesn't fit beside +N and the caret, it wraps onto a second line; never an ellipsis."
@@ -355,9 +347,21 @@
     "defaultMessage": "Image {number}, {width} × {height}",
     "description": "The accessible name of a pasted image waiting above a card: its place and the size it goes at. It opens the image at full size."
   },
+  "conversation.images.lost": {
+    "defaultMessage": "Lervo could not keep every image you added. Add the missing ones again ({code}).",
+    "description": "Under a message's card when it opens again, such as after the app ended, and fewer images came back than waited there. {code} is the code."
+  },
+  "conversation.images.keptUnreadable": {
+    "defaultMessage": "Lervo could not read the images that waited here. Restart Lervo to try once more, or add them again ({code}).",
+    "description": "Under a message's card when it opens again, such as after the app ended, and the images kept for it could not be read. They stay kept until the person changes the card's images. {code} is the code."
+  },
   "conversation.images.missing": {
     "defaultMessage": "{sized, select, yes {{width} × {height}} other {Image}}",
-    "description": "Inside the quiet tile that stands in a bubble for an image the session host does not keep, such as one read back from Claude Code's transcript: its size when known."
+    "description": "Inside the quiet tile that stands in a bubble for an image the session host was never given, such as one read back from Claude Code's transcript: its size when known."
+  },
+  "conversation.images.unkept": {
+    "defaultMessage": "{reason, select, StorageFull {Lervo could not keep this image: the disk was full.} PermissionDenied {Lervo could not keep this image: its folder refused it.} other {Lervo could not keep this image.}}",
+    "description": "In a bubble, in the place of an image that was sent and could not be saved, so it cannot show again. The agent received it. The code image_not_kept and the system's reason stand above it. reason is the kind of the file error; StorageFull is a full disk and PermissionDenied a folder Lervo may not write in. Keep it short: it stands in a 112 px wide tile."
   },
   "conversation.images.drawingUnavailable": {
     "defaultMessage": "Lervo could not open its image drawing. Paste the image again to try once more.",
@@ -378,6 +382,18 @@
   "conversation.images.tooMany": {
     "defaultMessage": "A reply takes up to {count} images.",
     "description": "Under the reply card when more images were pasted than one reply carries; {count} is the limit."
+  },
+  "conversation.images.notSaved": {
+    "defaultMessage": "Lervo could not save these images. They still go with your message, but not if Lervo closes first ({code}).",
+    "description": "Under a message's card that holds images when the Mac refused to store them, for example because its disk is full. Sending works; the images are lost when the app ends before that. {code} is the code."
+  },
+  "conversation.images.unread": {
+    "defaultMessage": "Lervo could not read this image.",
+    "description": "In a bubble, in the place of an image that a message carried, when asking the session host for it failed. The failure's code stands above it, and \"Try again\" under it when the request got no answer. Keep it short: it stands in a 112 px wide tile."
+  },
+  "conversation.images.readAgain": {
+    "defaultMessage": "Try again",
+    "description": "Under \"Lervo could not read this image\": reads that image again. It shows only when the request got no answer, so reading it again can succeed."
   },
   "conversation.images.unreadable": {
     "defaultMessage": "The pasted image could not be read.",
@@ -675,6 +691,10 @@
     "defaultMessage": "{name} withdrew the {count, plural, one {question} other {questions}}",
     "description": "Where an agent asked questions with choices that it went on from without an answer; {name} is the agent's name."
   },
+  "conversation.afterAnswer": {
+    "defaultMessage": "{count, plural, one {# message after the answer} other {# messages after the answer}}",
+    "description": "A quiet line under an agent's answer. The agent sent this many more messages in the same turn, usually to say that a step is recorded; pressing the line opens them."
+  },
   "conversation.queued": {
     "defaultMessage": "Queued · the agent reads it at its next step",
     "description": "Under a reply sent while the agent worked: the agent reads it between steps of its running turn; it fades when the agent's next item arrives."
@@ -683,9 +703,33 @@
     "defaultMessage": "Your message did not reach the agent, so it is back here. Send it again.",
     "description": "Under the reply card when a reply failed; its words are back in the card. No code shows."
   },
+  "conversation.reply.images_lost": {
+    "defaultMessage": "{images, plural, one {Your message was not sent, and Lervo could not bring back its image. Add the image again.} other {Your message was not sent, and Lervo could not bring back its # images. Add the images again.}}",
+    "description": "Under the reply card when the app ended before a reply with images went to the agent: its words are back in the card and its images did not come back. It opens to the code. {images} is how many."
+  },
+  "conversation.reply.join_images_unsupported": {
+    "defaultMessage": "Lervo could not send the images to an agent that has to start first. Restart Lervo to send them, or send your message without them.",
+    "description": "Under the reply card when a reply with images mentions an agent that does not run, while an older Lervo session host still runs. Its words and images are back in the card. It opens to the code."
+  },
   "conversation.reply.label": {
     "defaultMessage": "Reply",
     "description": "The accessible label of the reply input."
+  },
+  "conversation.reply.partly": {
+    "defaultMessage": "Lervo could not confirm that every agent you mentioned has your message.",
+    "description": "Under the reply card when a reply that mentions several agents reached some of them and failed or got no answer at another; it opens to the code. Try again and Dismiss stand beside it."
+  },
+  "conversation.reply.partly.dismiss": {
+    "defaultMessage": "Dismiss",
+    "description": "Beside \"Lervo could not confirm that every agent you mentioned has your message\": closes the line and sends nothing."
+  },
+  "conversation.reply.partly.images_lost": {
+    "defaultMessage": "{images, plural, one {Lervo could not confirm that every agent you mentioned has your message. Lervo could not bring back its image, so trying again sends only the words.} other {Lervo could not confirm that every agent you mentioned has your message. Lervo could not bring back its # images, so trying again sends only the words.}}",
+    "description": "In place of \"Lervo could not confirm that every agent you mentioned has your message\" when the app ended since the reply was sent, so its images did not come back. {images} is how many. It opens to the code. Try again and Dismiss stand beside it."
+  },
+  "conversation.reply.partly.retry": {
+    "defaultMessage": "Try again",
+    "description": "Beside \"Lervo could not confirm that every agent you mentioned has your message\": sends the message to the agents not known to have it, never to one that has it."
   },
   "conversation.reply.placeholder": {
     "defaultMessage": "Reply or give a new instruction",
@@ -699,9 +743,13 @@
     "defaultMessage": "The agent starts in a moment",
     "description": "The reply card placeholder while the agent of work just sent has not started."
   },
+  "conversation.reply.unsure.images_lost": {
+    "defaultMessage": "{images, plural, one {Lervo does not know if the agent got this message, and could not bring back its image. If the agent has not acted on it, add the image and send it again.} other {Lervo does not know if the agent got this message, and could not bring back its # images. If the agent has not acted on it, add the images and send it again.}}",
+    "description": "Under the reply card when the app ended while a reply with images was on its way and nobody knows if the agent has it: its words are back in the card and its images did not come back. It opens to the code. {images} is how many."
+  },
   "conversation.route.failed": {
-    "defaultMessage": "Lervo could not check this reply for mentions ({code}), so only the conversation's lead received it.",
-    "description": "The core could not route the owner's reply to the agents it may mention, so the reply went to the conversation's lead only; {code} is the protocol code."
+    "defaultMessage": "Lervo could not check this reply for mentions, so only the conversation's lead received it.",
+    "description": "The core could not route the owner's reply to the agents it may mention, so the reply went to the conversation's lead only. It opens to the code."
   },
   "conversation.stop": {
     "defaultMessage": "Stop",
@@ -1250,6 +1298,10 @@
   "lervo.command.knowledge.rules": {
     "defaultMessage": "Read the owner's rules",
     "description": "What Lervo did when the agent ran `lervo knowledge rules`, as a quiet line in the conversation."
+  },
+  "lervo.command.knowledge.rules.answer": {
+    "defaultMessage": "Answered for an owner rule break",
+    "description": "What Lervo did when the agent ran `lervo knowledge rules answer`, recording what the agent says of a break found in text it committed: that it is no break, that it is corrected, or that an open work record will correct it. A quiet line in the conversation."
   },
   "lervo.command.knowledge.rules.enforcement": {
     "defaultMessage": "Read or set how the owner's rules are enforced",
@@ -2043,6 +2095,10 @@
     "defaultMessage": "This agent cannot run here yet.",
     "description": "The core refused the conversation mode for the chosen agent."
   },
+  "start.error.join_images_unsupported": {
+    "defaultMessage": "Lervo could not send the images to the agents you mention. Restart Lervo to send them, or start without them ({code}).",
+    "description": "New work with images mentions an agent with @ while an older Lervo session host still runs. Nothing started; the instruction and its images are back in the card. {code} is the code."
+  },
   "start.error.other": {
     "defaultMessage": "Lervo could not start the work ({code}).",
     "description": "A start failure without its own message; {code} is the protocol code."
@@ -2122,6 +2178,98 @@
   "start.provider.older": {
     "defaultMessage": "The installed Lervo starts its default agent. Update Lervo to choose the agent here.",
     "description": "Under the start screen, when the installed Lervo is older than the app and offers no agent list."
+  },
+  "start.addedHooks.blocked": {
+    "defaultMessage": "Lervo could not merge {path} ({code}).",
+    "description": "Under the provider files Lervo could not merge, one line for each: {path} is the file's path in the project, {code} the core's code for why."
+  },
+  "start.addedHooks.copied": {
+    "defaultMessage": "Copied",
+    "description": "The copy button's words once the command is on the clipboard."
+  },
+  "start.addedHooks.copyFailed": {
+    "defaultMessage": "Lervo could not copy the command ({code}). Try again.",
+    "description": "Beside a copy button of the added hooks notice when the clipboard refused the command."
+  },
+  "start.addedHooks.copyAdd": {
+    "defaultMessage": "Copy command to add them",
+    "description": "Copies the terminal command that adds the hooks that were not added."
+  },
+  "start.addedHooks.copyRelease": {
+    "defaultMessage": "Copy command to allow them",
+    "description": "Copies the terminal command that lets Lervo add its hooks again after an undo."
+  },
+  "start.addedHooks.copyUndo": {
+    "defaultMessage": "Copy undo command",
+    "description": "Copies the terminal command that undoes the hooks, when the installed Lervo cannot undo them from the app."
+  },
+  "start.addedHooks.dismiss": {
+    "defaultMessage": "Dismiss",
+    "description": "Hides the notice about an added project's hooks; nothing changes in the project."
+  },
+  "start.addedHooks.held": {
+    "defaultMessage": "Lervo does not add them again until you allow it.",
+    "description": "Under the sentence that says the hooks were undone; the button beside it copies the command that allows them."
+  },
+  "start.addedHooks.installed": {
+    "defaultMessage": "Lervo added its hooks to {name}, so sessions you start in a terminal there get your rules. {count, plural, one {# file} other {# files}} changed, {committed, select, some {kept in the first commit} other {not committed}}.",
+    "description": "Under the start card after a project was added and Lervo wrote its provider hooks; the changed files are shown under it, with Undo beside it. committed is some when the new project's first commit holds them."
+  },
+  "start.addedHooks.leftToCommit": {
+    "defaultMessage": "The first commit still has the hooks, so undoing them is now a change for you to commit.",
+    "description": "After undoing the hooks of a new project whose first commit holds them."
+  },
+  "start.addedHooks.nextBlocked": {
+    "defaultMessage": "Lervo changed no hook file. Fix what it could not merge, then run the copied command in a terminal.",
+    "description": "What to do when a provider file kept the hooks out; the button above copies the command."
+  },
+  "start.addedHooks.nextHeld": {
+    "defaultMessage": "You told Lervo to leave this project's files alone. The copied command ends that and adds the hooks.",
+    "description": "What to do when the owner's own hold keeps the hooks out; the button above copies the command."
+  },
+  "start.addedHooks.nextRetry": {
+    "defaultMessage": "To try again, run the copied command in a terminal.",
+    "description": "What to do when the hooks could not be added; the button above copies the command."
+  },
+  "start.addedHooks.notInstalled": {
+    "defaultMessage": "Lervo could not add its hooks to {name} ({code}). Until it does, sessions you start in a terminal there do not get your rules.",
+    "description": "Under the start card after a project was added but its provider hooks were not; code is the core's reason, such as provider_configuration_blocked."
+  },
+  "start.addedHooks.undo": {
+    "defaultMessage": "Undo",
+    "description": "Puts the provider files back as they were before the project was added."
+  },
+  "start.addedHooks.undoCommitted": {
+    "defaultMessage": "Undo leaves the files in the first commit as changes for you to commit.",
+    "description": "Beside Undo, when a new project's first commit already holds the hook files."
+  },
+  "start.addedHooks.undoConflict": {
+    "defaultMessage": "Lervo could not undo its hooks ({code}). The files are no longer as Lervo left them, so it changed nothing.",
+    "description": "Replaces the sentence when the provider files changed since Lervo wrote them; code is restore_conflict. Only Dismiss stays beside it."
+  },
+  "start.addedHooks.undoFailed": {
+    "defaultMessage": "Lervo could not undo its hooks ({code}). Try again.",
+    "description": "Replaces the sentence after an undo that trying again can fix; Undo stays beside it."
+  },
+  "start.addedHooks.undoFinished": {
+    "defaultMessage": "Lervo already undid these hooks ({code}), so it changed nothing now.",
+    "description": "Replaces the sentence when an earlier undo had already finished; code is backup_already_restored. Only Dismiss stays beside it."
+  },
+  "start.addedHooks.undoImpossible": {
+    "defaultMessage": "Lervo could not undo its hooks ({code}). The backup of the files cannot be used.",
+    "description": "Replaces the sentence when the backup is gone or damaged; only Dismiss stays beside it."
+  },
+  "start.addedHooks.undoing": {
+    "defaultMessage": "Undoing the hooks",
+    "description": "While the core puts the provider files back."
+  },
+  "start.addedHooks.undone": {
+    "defaultMessage": "Lervo took its hooks out of {name}.",
+    "description": "Replaces the sentence once the provider files are back as they were."
+  },
+  "start.addedHooks.unfinished": {
+    "defaultMessage": "Lervo could not finish one step after adding the hooks ({code}): {detail}",
+    "description": "Under the changed files when a step after the write failed though the hooks are in place; detail is the core's sentence."
   },
   "start.keptChanges": {
     "defaultMessage": "Removed. Lervo keeps its changes for up to 14 days.",

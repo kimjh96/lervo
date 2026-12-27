@@ -47,6 +47,7 @@ function work(now: () => Date) {
           // Version 4 writes no maintenance event, so the test needs no event store.
           storage: {
             writableEventSchemaVersion: 4,
+            paths: { repositoryRoot: "/repository" },
             artifacts: { put: async () => ({ contentHash: sha("r") }) },
           },
           now,

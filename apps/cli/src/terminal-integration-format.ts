@@ -1,9 +1,8 @@
-import type {
-  TerminalIntegrationPlan,
-  TerminalIntegrationReceipt,
-} from "@lervo/repository-knowledge";
+import type { TerminalIntegrationPlan } from "@lervo/repository-knowledge";
 
 import { effectBackupUndoCommand } from "./effect-backup.js";
+import type { TerminalIntegrationApplication } from "./terminal-integration-stage.js";
+import { unfinishedTerminalStepLines } from "./terminal-integration-unfinished.js";
 
 export const terminalActivation = {
   status: "action_required" as const,
@@ -28,9 +27,22 @@ export function formatTerminalIntegrationPlan(terminal: TerminalIntegrationPlan)
   return `Terminal integration plan created.\nplan: ${terminal.planId}\ncontract: ${terminal.contractId}\nruntime: ${terminal.runtime.action} ${terminal.runtime.path}\ntargets:\n${terminal.targets.map((item) => `  ${item.provider}: ${item.action} ${item.path} · ${item.beforeHash ?? "absent"} → ${item.afterHash ?? "blocked"}${leftLine(item.left)}`).join("\n")}${terminal.approvalHash === null ? "\nOnly the generated runtime changes." : "\nApply backs up the provider hook files, verifies the result, and restores the backup on failure."}\nExisting provider settings and hooks have not been changed. Apply it with lervo migrate knowledge --apply ${terminal.planId}.\n`;
 }
 
-export function formatTerminalIntegrationReceipt(
-  receipt: TerminalIntegrationReceipt,
-  backupId: string | null = null,
+/** What an applied terminal integration reports, its undo included, as text or JSON. */
+export function terminalIntegrationAppliedOutput(
+  applied: Pick<TerminalIntegrationApplication, "receipt" | "backupId" | "unfinished">,
+  repositoryRoot: string,
+  json: boolean,
 ): string {
-  return `Applied the Codex and Claude terminal integration without replacing existing provider hooks.\nplan: ${receipt.planId}\ncontract: ${receipt.contractId}\n${backupId === null ? "" : `Undo: ${effectBackupUndoCommand(backupId)}\n`}ACTION REQUIRED ONCE FOR CODEX: ${terminalActivation.requiredOnce.instruction}\nVERIFY: ${terminalActivation.verification}\n`;
+  const { receipt, backupId, unfinished } = applied;
+  if (json)
+    return `${JSON.stringify({ ...receipt, backupId, unfinished, activation: terminalActivation }, null, 2)}\n`;
+  return `${[
+    "Applied the Codex and Claude terminal integration without replacing existing provider hooks.",
+    `plan: ${receipt.planId}`,
+    `contract: ${receipt.contractId}`,
+    ...(backupId === null ? [] : [`Undo: ${effectBackupUndoCommand(backupId, repositoryRoot)}`]),
+    ...unfinishedTerminalStepLines(unfinished),
+    `ACTION REQUIRED ONCE FOR CODEX: ${terminalActivation.requiredOnce.instruction}`,
+    `VERIFY: ${terminalActivation.verification}`,
+  ].join("\n")}\n`;
 }

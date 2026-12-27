@@ -116,6 +116,27 @@ describe("ownerRuleActionChecks", () => {
     });
   });
 
+  it("counts it the same when the late check's record carries the earlier time", () => {
+    const unread = (offset: number, checkId: string) =>
+      record(at(offset), "git_hook", "failed_open", {
+        failedOpenCause: "session_unreadable",
+        checkId,
+      });
+    // chk_2 names no deadline: that action was refused, and nothing finished late.
+    const [row] = count([
+      unread(0, "chk_1"),
+      deadline(at(2_000), "git_hook", "chk_1"),
+      unread(20 * 60_000, "chk_2"),
+    ]);
+    expect(row).toMatchObject({
+      actions: 2,
+      missed: 2,
+      causes: { deadline: 1, session_unreadable: 1 },
+      late: { allowed: 0, held: 0, unidentified: 1 },
+      neverFinished: 1,
+    });
+  });
+
   it("counts a cause from before schema 29 as unknown, never as a deadline", () => {
     const [row] = count([record(at(0), "git_hook", "failed_open")]);
     expect(row).toMatchObject({ missed: 1, causes: { unknown: 1 }, neverFinished: 1 });

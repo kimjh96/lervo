@@ -20,6 +20,8 @@ use serde_json::{Map, Value};
 
 use lervo_session_core::ports::{ConversationMode, Failure, FailureCode, ListChange};
 
+use crate::images::Held;
+
 /// An identifier from a string the host or the core produced, or `None` if it breaks the format.
 pub fn identifier(value: &str) -> Option<Identifier> {
     Identifier::try_from(value).ok()
@@ -185,27 +187,32 @@ pub fn failure_reason(message: &HostMessage) -> Option<String> {
     parameters.get("reason")?.as_str().map(str::to_owned)
 }
 
-/// The answer to a `session.send` whose text reached the provider.
-/// The answer to an `image.read`: the image's bytes, or `image_not_found`.
+/// The answer to an `image.read`: the image's bytes, or `image_not_found`, with the reason when the
+/// image was given and could not be kept. A code of its own would end the connection of a window from
+/// before it: a takeover in place leaves such a window open.
 pub fn image_data(
     request: &Identifier,
     session: &Identifier,
     image_id: &str,
-    found: Option<(&str, String)>,
+    held: Held,
 ) -> HostMessage {
-    found
-        .and_then(|(media_type, data)| {
-            serde_json::from_value(serde_json::json!({
-                "kind": "image.data",
-                "requestId": request.as_str(),
-                "sessionId": session.as_str(),
-                "imageId": image_id,
-                "mediaType": media_type,
-                "data": data,
-            }))
-            .ok()
-        })
-        .unwrap_or_else(|| failed(request, RequestFailedMessageCode::ImageNotFound))
+    match held {
+        Held::Kept(media_type, data) => serde_json::from_value(serde_json::json!({
+            "kind": "image.data",
+            "requestId": request.as_str(),
+            "sessionId": session.as_str(),
+            "imageId": image_id,
+            "mediaType": media_type,
+            "data": data,
+        }))
+        .unwrap_or_else(|_| failed(request, RequestFailedMessageCode::ImageNotFound)),
+        Held::Unkept(reason) => failed_with(
+            request,
+            RequestFailedMessageCode::ImageNotFound,
+            &[("reason", Some(&reason))],
+        ),
+        Held::Unknown => failed(request, RequestFailedMessageCode::ImageNotFound),
+    }
 }
 
 /// The answer to a `message.check`: what became of the message.
@@ -242,6 +249,7 @@ pub fn message_text(request: &Identifier, message_id: &str, text: &str) -> HostM
     .unwrap_or_else(|_| failed(request, RequestFailedMessageCode::ApplicationFailed))
 }
 
+/// The answer to a `session.send` whose text reached the provider.
 pub fn sent(request: &Identifier, session: &Identifier) -> HostMessage {
     HostMessage::from(SessionSentMessage {
         kind: SessionSentMessageKind::SessionSent,
@@ -375,3 +383,7 @@ pub fn resync_required(session: &Identifier) -> HostMessage {
         session_id: session.clone(),
     })
 }
+
+#[cfg(test)]
+#[path = "../tests/unit/messages.rs"]
+mod tests;

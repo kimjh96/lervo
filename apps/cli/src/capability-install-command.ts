@@ -133,7 +133,7 @@ export async function runCapabilityInstall(input: {
     "capability_install",
     (item) => item.subject !== subject,
   );
-  const undo = backup === null ? null : effectBackupUndoCommand(backup.backupId);
+  const undo = backup === null ? null : effectBackupUndoCommand(backup.backupId, repositoryRoot);
   if (backup !== null && undo !== null)
     await noticeEffect({
       repositoryRoot,

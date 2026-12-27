@@ -44,7 +44,7 @@ ADR-0942 rejected adding setup files to the default branch's commit. That was ab
 
 ## Verification
 
-- `apps/cli/test/knowledge-store-view-uncommitted-setup.test.ts` covers decisions 1 to 4 and 6, and `apps/cli/test/knowledge-proposal-uncommitted-setup.test.ts` covers decision 5. The stop for a setup on a branch the view may not start from, and the one for a setup on origin, stay in `apps/cli/test/knowledge-store-view-setup-branch.test.ts`.
+- `packages/repository-knowledge-runtime/test/knowledge-store-view-uncommitted-setup.test.ts` covers decisions 1 to 4 and 6, and `apps/cli/test/knowledge-proposal-uncommitted-setup.test.ts` covers decision 5. The stop for a setup on a branch the view may not start from, and the one for a setup on origin, stay in `packages/repository-knowledge-runtime/test/knowledge-store-view-setup-branch.test.ts`.
 - On 2026-12-25 at 23:28Z, one cycle of a build with this change ran in the repository that had stopped under 0.106.1. It ended with status `processed`, and `git status` in the checkout was the same before and after. The isolated home had no provider sign-in, so the one document that waited for normalization stopped at `provider_not_admitted`.
 - Not checked: a rollback to an older release while such a proposal is pending. By its code, that release compares such a proposal with committed files only, so it leaves the proposal unoffered.
 - Not measured yet: a cycle under an installed release that holds this change, and one that ends in a provider's result.

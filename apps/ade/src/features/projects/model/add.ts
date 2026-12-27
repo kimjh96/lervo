@@ -8,6 +8,7 @@ import {
   type ProjectMemory,
 } from "../../../ports";
 import { reloadWorkspaces } from "../../workspaces/model";
+import { noteAddedHooks } from "./added-hooks";
 import { closeProjectSheet, selectProject } from "./controller";
 
 /** The adapters adding a project uses. */
@@ -56,6 +57,7 @@ export async function addProject(
     const added = await dependencies.commands.run("project.add", arguments_);
     await reloadWorkspaces(dependencies.commands, dependencies.lists).catch(() => undefined);
     selectProject(dependencies.memory, added.projectId);
+    noteAddedHooks(added);
     return { projectId: added.projectId, name: added.name };
   } catch (failure) {
     useAddStore.setState({ failure: failureCode(failure) });

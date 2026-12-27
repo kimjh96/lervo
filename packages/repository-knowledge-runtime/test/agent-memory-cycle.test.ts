@@ -303,7 +303,7 @@ describe("agent memory upkeep in the resident (ADR-0693, ADR-0701)", () => {
 
   it("tells every step of its own whose outcome the record cannot keep", async () => {
     const { storage } = await project();
-    const state = resolve(storage.paths.repositoryRoot, ".lervo/state/knowledge");
+    const state = storage.paths.knowledgeState;
     await mkdir(resolve(state, "agent-memory"), { recursive: true });
     // It does not read, and a file stands where it would be moved, so nothing can replace it.
     await writeFile(resolve(state, "agent-memory/steps.json"), "{");

@@ -12,12 +12,25 @@ import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/p
 import { resolve } from "node:path";
 
 import type { TerminalHookConditions } from "./terminal-hook-conditions.js";
+import {
+  addHookStageCounts,
+  countHookStages,
+  isHookStageCounts,
+  type HookStageCounts,
+  type HookStageTally,
+  type TerminalHookStages,
+} from "./terminal-hook-stage-times.js";
 
 /** The directory, beside the socket, that holds one file per server process. */
 export const TERMINAL_HOOK_TIMES_DIRECTORY = "hook-times";
 /** How many UTC days a file keeps, and how long an untouched file stays. */
 const TERMINAL_HOOK_TIMES_DAYS = 14;
 const DAY_MILLISECONDS = 86_400_000;
+/**
+ * How long the first unwritten count waits for others before one write carries them all. It bounds
+ * a server's writes by the time it runs, not by its hooks, and what a forced kill loses.
+ */
+const TERMINAL_HOOK_TIMES_WRITE_WAIT_MS = 10_000;
 const FILE = /^server-\d{1,10}-\d{1,16}\.json$/u;
 const TEMPORARY = /^server-\d{1,10}-\d{1,16}\.json(?:\.exit)?\.tmp$/u;
 const SCHEMA_VERSION = 1;
@@ -52,7 +65,9 @@ export type ConditionBuckets = Readonly<Record<string, Readonly<Record<string, K
  * server's part of each answer that came with the hook's run: the wait for the connection, a lane,
  * and admission, and the run from admission until the answer left. A file from before that split
  * has neither. `conditions` counts each answer that came with what surrounded it
- * (terminal-hook-conditions.ts) by both bands at once; a file from before it has none.
+ * (terminal-hook-conditions.ts) by both bands at once; a file from before it has none. `stages` sums
+ * the named steps of each answer that came with them (terminal-hook-stage-times.ts); a file from
+ * before them has none.
  */
 export interface TerminalHookTimesDay {
   readonly answered: KindBuckets;
@@ -61,6 +76,7 @@ export interface TerminalHookTimesDay {
   readonly wait?: KindBuckets;
   readonly run?: KindBuckets;
   readonly conditions?: ConditionBuckets;
+  readonly stages?: HookStageCounts;
   readonly untimed: number;
 }
 
@@ -73,6 +89,7 @@ type DayCounts = {
   wait: Record<string, number[]>;
   run: Record<string, number[]>;
   conditions: ConditionCounts;
+  stages: HookStageTally;
   untimed: number;
 };
 
@@ -117,8 +134,8 @@ async function removeUntouched(directory: string, now: number, own: string): Pro
 export interface TerminalHookTimes {
   /**
    * Counts one served hook's answer time, from the client's start to the answer leaving, and,
-   * when known, the client's part of it before it connected, the hook's run within the rest, and
-   * what surrounded it.
+   * when known, the client's part of it before it connected, the hook's run within the rest, what
+   * surrounded it, and the steps of its run.
    */
   answered(
     kind: string,
@@ -126,13 +143,14 @@ export interface TerminalHookTimes {
     clientMilliseconds?: number,
     runMilliseconds?: number,
     conditions?: TerminalHookConditions,
+    stages?: TerminalHookStages,
   ): void;
   /**
    * Counts one request the server took or declined but could not time: a decline, whose hook ran
    * in its own process; a client that left before any answer; or a client that sent no start.
    */
   untimed(): void;
-  /** Resolves once the latest write landed. */
+  /** Writes the counts that still wait for a write, and resolves once the latest write landed. */
   flush(): Promise<void>;
   /**
    * Writes every count so far before the process exits at once, as after an overrun, which waits
@@ -165,6 +183,7 @@ export function terminalHookTimes(
         wait: {},
         run: {},
         conditions: {},
+        stages: {},
         untimed: 0,
       };
       days.set(day, counts);
@@ -182,7 +201,10 @@ export function terminalHookTimes(
     };
     return `${JSON.stringify(file)}\n`;
   };
+  let waiting: NodeJS.Timeout | undefined;
   const write = () => {
+    clearTimeout(waiting);
+    waiting = undefined;
     const bytes = contents();
     const temporary = resolve(directory, `${name}.tmp`);
     writing = writing
@@ -194,8 +216,11 @@ export function terminalHookTimes(
       // only a server whose last write failed leaves its file short.
       .catch(() => undefined);
   };
+  const writeSoon = () => {
+    waiting ??= setTimeout(write, TERMINAL_HOOK_TIMES_WRITE_WAIT_MS).unref();
+  };
   return {
-    answered(kind, milliseconds, clientMilliseconds, runMilliseconds, conditions) {
+    answered(kind, milliseconds, clientMilliseconds, runMilliseconds, conditions, stages) {
       const counts = today();
       countIn(counts.answered, kind, milliseconds);
       if (conditions !== undefined)
@@ -209,13 +234,17 @@ export function terminalHookTimes(
           countIn(counts.run, kind, runMilliseconds);
         }
       }
-      write();
+      if (stages !== undefined) countHookStages(counts.stages, stages);
+      writeSoon();
     },
     untimed() {
       today().untimed += 1;
-      write();
+      writeSoon();
     },
-    flush: () => writing,
+    flush() {
+      if (waiting !== undefined) write();
+      return writing;
+    },
     writeBeforeExit() {
       const temporary = resolve(directory, `${name}.exit.tmp`);
       try {
@@ -241,6 +270,8 @@ export interface TerminalHookTimesRead {
   readonly run: KindBuckets;
   /** The answers that came with what surrounded them, by both bands; the rest are unknown. */
   readonly conditions: ConditionBuckets;
+  /** The steps of the answers that came with them; the rest are unknown. */
+  readonly stages: HookStageCounts;
   readonly untimed: number;
   readonly unreadable: readonly string[];
 }
@@ -269,11 +300,12 @@ function isConditionBuckets(value: unknown): value is ConditionBuckets {
 function isDay(value: unknown): value is TerminalHookTimesDay {
   if (typeof value !== "object" || value === null) return false;
   const { answered, untimed, ...parts } = value as Record<string, unknown>;
-  const { client, server, wait, run, conditions } = parts;
+  const { client, server, wait, run, conditions, stages } = parts;
   return (
     Number.isInteger(untimed) &&
     isKindBuckets(answered) &&
     (conditions === undefined || isConditionBuckets(conditions)) &&
+    (stages === undefined || isHookStageCounts(stages)) &&
     [client, server, wait, run].every((part) => part === undefined || isKindBuckets(part))
   );
 }
@@ -308,6 +340,7 @@ export async function readTerminalHookTimes(
   const wait: Record<string, number[]> = {};
   const run: Record<string, number[]> = {};
   const conditions: ConditionCounts = {};
+  const stages: HookStageTally = {};
   let untimed = 0;
   let files = 0;
   const unreadable: string[] = [];
@@ -339,6 +372,7 @@ export async function readTerminalHookTimes(
     for (const [load, besides] of Object.entries(counts.conditions ?? {}))
       for (const [beside, kinds] of Object.entries(besides))
         addInto(cellOf(conditions, load, beside), kinds);
+    addHookStageCounts(stages, counts.stages ?? {});
   }
-  return { files, answered, client, server, wait, run, conditions, untimed, unreadable };
+  return { files, answered, client, server, wait, run, conditions, stages, untimed, unreadable };
 }

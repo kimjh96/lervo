@@ -18,7 +18,7 @@ import { turnJudgmentAtReenteredStop } from "../src/turn-judgment-after-hold.js"
 import { judgeWholeTurn, turnJudgmentAtStop } from "../src/turn-judgment-stop.js";
 import { TURN_JUDGMENT_HANDLER_LIMIT_MS } from "../src/turn-judgment-time.js";
 import { ownerRuleViolatedItems } from "../src/owner-rule-violated-attention.js";
-import { ruleViolationsReport } from "../src/knowledge-rule-violations-command.js";
+import { ruleViolationsReport } from "../src/rule-violations-report.js";
 
 import {
   assistant,
@@ -747,7 +747,7 @@ describe("the turn judgment's range and its correction after a hold (ADR-0744)",
     const entries = await readTurnJudgments(root, later);
     const own = entries[1]!;
     expect(entries.map((item) => item.afterHold)).toEqual([
-      { status: "judged", violations: [], by: own.turnKey },
+      { status: "judged", violations: [], by: own.turnKey, at: later.toISOString() },
       {
         status: "judged",
         violations: [],
@@ -981,7 +981,13 @@ describe("the turn judgment's range and its correction after a hold (ADR-0744)",
     const entries = await readTurnJudgments(root, later);
     const own = entries[1]!;
     expect(entries.map((item) => item.afterHold)).toEqual([
-      { status: "unchecked", reason: "check_unfinished", violations: [], by: own.turnKey },
+      {
+        status: "unchecked",
+        reason: "check_unfinished",
+        violations: [],
+        by: own.turnKey,
+        at: later.toISOString(),
+      },
       {
         status: "unchecked",
         reason: "check_unfinished",
@@ -1030,7 +1036,12 @@ describe("the turn judgment's range and its correction after a hold (ADR-0744)",
     await turnJudgmentAtReenteredStop(input, ports);
     const [named, own] = await readTurnJudgments(root, later);
     // The turn put RULE right; its OTHER violation belongs to the holding turn alone.
-    expect(named!.afterHold).toEqual({ status: "judged", violations: [], by: own!.turnKey });
+    expect(named!.afterHold).toEqual({
+      status: "judged",
+      violations: [],
+      by: own!.turnKey,
+      at: later.toISOString(),
+    });
     expect(own!.afterHold).toMatchObject({
       status: "judged",
       violations: [{ ruleId: OTHER.ruleId, quote: "TODO 남았어요." }],
@@ -1052,7 +1063,13 @@ describe("the turn judgment's range and its correction after a hold (ADR-0744)",
     const own = entries[1]!;
     // The stretch is named, so the resident judges what no `Stop` had time for (ADR-0764).
     expect(entries.map((item) => item.afterHold)).toEqual([
-      { status: "unchecked", reason: "budget", violations: [], by: own.turnKey },
+      {
+        status: "unchecked",
+        reason: "budget",
+        violations: [],
+        by: own.turnKey,
+        at: later.toISOString(),
+      },
       {
         status: "unchecked",
         reason: "budget",
@@ -1074,6 +1091,7 @@ describe("the turn judgment's range and its correction after a hold (ADR-0744)",
       reason: "rules_unreadable",
       violations: [],
       by: own!.turnKey,
+      at: later.toISOString(),
     });
     expect(own!.afterHold).toEqual({
       status: "unchecked",
@@ -1095,7 +1113,13 @@ describe("the turn judgment's range and its correction after a hold (ADR-0744)",
     ports.clock = () => TURN_JUDGMENT_HANDLER_LIMIT_MS;
     await turnJudgmentAtReenteredStop(input, ports);
     expect((await readTurnJudgments(root, later)).map((item) => item.afterHold)).toEqual([
-      { status: "unchecked", reason: "budget", violations: [], by: own!.turnKey },
+      {
+        status: "unchecked",
+        reason: "budget",
+        violations: [],
+        by: own!.turnKey,
+        at: later.toISOString(),
+      },
       {
         status: "unchecked",
         reason: "budget",

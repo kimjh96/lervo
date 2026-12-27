@@ -1,5 +1,6 @@
-// The shared inputs that are lists with one entry per path, and which paths a push to `main` changed
-// the entries of (ADR-0889). Each list's own module compares its two texts; this one only reads them.
+// The shared inputs that are lists with one entry per path, and which paths a push to `main`
+// or an open pull request changed the entries of (ADR-0889). Each list's own module compares its two
+// texts; this one only reads them.
 import { BudgetSpentError } from "./ci-github-rest.mjs";
 import { sharedInput } from "./ci-main-moved.mjs";
 import { PRETTIER_IGNORE, changedFrozenPaths } from "./frozen-format-list.mjs";
@@ -47,4 +48,32 @@ export async function changedListEntries({ api, repository, before, after, chang
     }
   }
   return named;
+}
+
+/**
+ * For each list in `listed` that a pull request also changed, the paths whose entries it changed
+ * between its merge base with `main` and its head. A list it changed beyond its entries, or one that
+ * cannot be read, is left out, so it still counts as a path both sides changed.
+ */
+export async function pullRequestListEntries({
+  api,
+  repository,
+  listed,
+  pullRequest: { number, head, files, mergeBase },
+  log,
+}) {
+  const entries = new Map();
+  for (const path of (files ?? []).filter((candidate) => listed.has(candidate))) {
+    try {
+      const paths = LIST_INPUTS.get(path)(
+        await textAt(api, repository, path, mergeBase),
+        await textAt(api, repository, path, head),
+      );
+      if (paths !== null) entries.set(path, paths);
+    } catch (error) {
+      if (error instanceof BudgetSpentError) throw error;
+      log(`What #${number} changed in ${path} could not be read (${error.message}); holding it`);
+    }
+  }
+  return entries;
 }

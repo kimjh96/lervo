@@ -37,6 +37,12 @@ concurrency:
   group: code-quality-${{ github.workflow }}-${{ github.event_name == 'push' && github.sha || github.ref }}${{ github.event_name == 'schedule' && '-schedule' || '' }}
   cancel-in-progress: ${{ github.event_name != 'push' }}
 
+env:
+  # A fetch that moves under 1,000 bytes a second for 30 seconds fails, so the checkout tries it
+  # again in the same job instead of waiting for the job's time limit (ADR-1019).
+  GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+  GIT_HTTP_LOW_SPEED_TIME: "30"
+
 jobs:
   plan:
     name: Plan verification
@@ -656,13 +662,15 @@ jobs:
           retention-days: 3
           overwrite: true
       # ADR-0741, decision 1, and ADR-0983: a full main push that is no longer main's head leaves
-      # its test shards and distribution checks out, but only when the newer head's own change runs
-      # at least the same checks and another main run already carries the tests. A
+      # its test shards and distribution checks out, but only when the head's own change, or another
+      # newer run's (ADR-1024), runs at least the same checks and a main run already tests. A
       # documentation-only push then never leaves the code before it untested, and merges that keep
-      # coming never supersede every run. It decides here, once the build is shared, because a job
-      # of its own waited for another runner. It reads the head with Git and, only for a push that
-      # could skip, the main runs with the API; a read that fails runs the tests. Dispatched and
-      # scheduled runs never decide, and a push that brings a release preparation always tests.
+      # coming never supersede every run. When no run is testing, the newest run that was waiting for
+      # its build when the place came free takes it (ADR-1011). It decides here, once the build is
+      # shared, because a job of its own waited for another runner. It reads commits with Git and,
+      # unless this push is the head, the main runs with the API; a read that fails runs the tests.
+      # Dispatched and scheduled runs never decide, and a push that brings a release preparation
+      # always tests.
       - name: Decide whether another main run carries the tests
         id: head
         if: env.MAIN_PUSH == 'true'
@@ -678,13 +686,13 @@ jobs:
   supersede:
     name: Cancel a superseded main push run
     # The build job decides (ADR-0983) as soon as the build is shared, so the shards never start. The cancel waits
-    # for lint, which ended 1 to 6 minutes after the build on 2026-12-06, and cancels only when lint
-    # passed: a lint or commit convention failure fails the run and names the broken commit. A
-    # cancelled main push run is the `superseded` no verdict that the main guard, release
-    # preparation, and release admission read (decision 2). Only this job of a push run may write
-    # Actions.
+    # for lint, which ended 1 to 6 minutes after the build on 2026-12-06, and cancels only when both
+    # passed: a build that fails after its decision, or a lint or commit convention failure, fails
+    # the run and names the broken commit. A cancelled main push run is the `superseded` no verdict
+    # that the main guard, release preparation, and release admission read (decision 2). Only this
+    # job of a push run may write Actions.
     needs: [release-artifacts, quality]
-    if: ${{ !cancelled() && needs.release-artifacts.outputs.superseded == 'true' && needs.quality.result == 'success' }}
+    if: ${{ !cancelled() && needs.release-artifacts.result == 'success' && needs.release-artifacts.outputs.superseded == 'true' && needs.quality.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -899,6 +907,17 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
           overwrite: true
+      # The next shadow of this event and branch starts from what this one read (ADR-0998). Two days
+      # outlast the 30-hour window.
+      - name: Publish the history this shadow read
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: lervo-ci-test-history
+          path: ${{ runner.temp }}/lervo-ci-test-shadow/output/history
+          if-no-files-found: ignore
+          retention-days: 2
+          overwrite: true
       - name: Publish the shadow report
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -981,11 +1000,13 @@ jobs:
     runs-on: ubuntu-latest
     # A pull request run that a base change cancelled waits up to 10 minutes for that run's hold.
     timeout-minutes: 15
-    # Settling a hold `main` opened writes its check run and may dispatch a rerun (ADR-0786).
+    # Settling a hold `main` opened writes its check run and its commit status, and may dispatch a
+    # rerun (ADR-0786, ADR-1000).
     permissions:
       contents: read
       actions: write
       checks: write
+      statuses: write
     steps:
       - name: Check out repository
         if: always()
@@ -1087,21 +1108,29 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
+      contents: read
       statuses: write
+      # A pass leaves the status pending while a hold is open on the commit (ADR-1000).
+      checks: read
     steps:
+      - name: Check out repository
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Set up Node
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          # Unauthenticated manifest read, not the Actions token (ADR-0718).
+          token: ""
+          node-version: 22.13.0
+          package-manager-cache: false
       - name: Post the aggregate result as a commit status
         env:
           GH_TOKEN: ${{ github.token }}
           EXPECTED_SHA: ${{ inputs.expected_sha }}
           VERIFICATION: ${{ needs.verification.result }}
-        run: |
-          [[ "${EXPECTED_SHA}" =~ ^[a-f0-9]{40}$ ]] || { echo 'ci_revision_invalid' >&2; exit 1; }
-          state=failure
-          if [ "${VERIFICATION}" = success ]; then state=success; fi
-          gh api --method POST "repos/${GITHUB_REPOSITORY}/statuses/${EXPECTED_SHA}" \
-            -f state="${state}" -f context='CI verification (lervo-ci-v1)' \
-            -f description="Code quality run ${GITHUB_RUN_ID}: ${VERIFICATION}" \
-            -f target_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: node scripts/quality/ci-main-moved.mjs report
 
   release-matrix:
     name: Start the CLI release matrix for a prepared commit

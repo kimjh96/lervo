@@ -1,8 +1,8 @@
-import { lutimes, mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { chmod, lutimes, mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { resolve } from "node:path";
+import { delimiter, resolve } from "node:path";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   scanStaleEventWriters,
@@ -13,6 +13,7 @@ import { classifyEventWriters, parseProcessTable } from "../src/node-history-mov
 
 const roots: string[] = [];
 afterEach(async () => {
+  vi.unstubAllEnvs();
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
 
@@ -143,6 +144,32 @@ describe("scanning for writers that ignore the history-move marker (ADR-0680)", 
         ),
       }),
     ).toEqual({ status: "read", stale: [] });
+  });
+
+  it("reads when a writer started the same in every zone the host may have", async () => {
+    const h = await host();
+    const bin = resolve(h.parent, "bin");
+    await mkdir(bin);
+    // `ps` prints a start in the zone it is asked in: here 11 hours behind unless asked in UTC.
+    const printed = (time: number) =>
+      new Date(time)
+        .toUTCString()
+        .replace(/^(\w+), (\d+) (\w+) (\d+) ([\d:]+) GMT$/u, "$1 $3 $2 $5 $4");
+    await writeFile(
+      resolve(bin, "ps"),
+      `#!/bin/sh\nif [ "$TZ" = UTC ]; then at="${printed(startedAt)}"; else at="${printed(startedAt - 11 * 3_600_000)}"; fi\necho "  701     1 $at     node ${h.old} application serve --stdio"\n`,
+    );
+    await chmod(resolve(bin, "ps"), 0o700);
+    vi.stubEnv("PATH", `${bin}${delimiter}${process.env.PATH ?? ""}`);
+    vi.stubEnv("TZ", "Pacific/Pago_Pago");
+    const { listProcesses: _real, ...others } = ports([], {});
+    // Read 11 hours early, the writer's code would look rewritten since it started: `unknown`.
+    expect(await scanStaleEventWriters({ roots: [h.source, h.target], ports: others })).toEqual({
+      status: "read",
+      stale: [
+        { pid: 701, kind: "application_serve", cliVersion: "0.73.0", markerSupport: "missing" },
+      ],
+    });
   });
 
   it("leaves out the moved Node and what it started, but not another Node of the root", async () => {

@@ -30,6 +30,10 @@ permissions:
   contents: read
 
 env:
+  # A fetch that moves under 1,000 bytes a second for 30 seconds fails, so the checkout tries it
+  # again in the same job instead of waiting for the job's time limit (ADR-1019).
+  GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+  GIT_HTTP_LOW_SPEED_TIME: "30"
   RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
 
 jobs:
@@ -44,6 +48,8 @@ jobs:
       actions: write
       checks: write
       pull-requests: read
+      # A hold refuses the merge through its commit status (ADR-1000).
+      statuses: write
     steps:
       - name: Check out repository
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -81,6 +87,8 @@ jobs:
       actions: write
       checks: write
       pull-requests: read
+      # A hold refuses the merge through its commit status (ADR-1000).
+      statuses: write
     steps:
       - name: Check out repository
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2

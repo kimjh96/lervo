@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
+import { oldestGiveUp } from "../src/features/draft-images";
 import { localDrafts, localLists } from "../src/platform/storage";
 import { bindVisibility, onceHiddenFor, whileSeen } from "../src/platform/visibility";
 
@@ -18,11 +19,13 @@ function memory(): Storage {
   };
 }
 
+const noImages = () => Promise.reject(new Error("no images here"));
+
 function drafts(storage = memory()) {
   const timers: (() => void)[] = [];
   let clock = 0;
   const target = new EventTarget();
-  const store = localDrafts(storage, {
+  const store = localDrafts(noImages, storage, {
     now: () => (clock += 1),
     schedule: (run) => {
       timers.push(run);
@@ -49,6 +52,13 @@ describe("drafts in local storage", () => {
     expect(store.read("reply:wks_1")).toBe("");
   });
 
+  it("stores at once when asked, for words that leave the card before typing pauses", () => {
+    const { store, storage } = drafts();
+    store.write("reply:wks_1", "Hello");
+    store.save();
+    expect(drafts(storage).store.read("reply:wks_1")).toBe("Hello");
+  });
+
   it("stores unsaved drafts when the page hides, and survives a reload", () => {
     const first = drafts();
     first.store.write("start", "Fix the login page");
@@ -68,6 +78,61 @@ describe("drafts in local storage", () => {
     store.write("long", "x".repeat(70 * 1024));
     pause();
     expect(store.read("long")).toHaveLength(64 * 1024);
+  });
+});
+
+describe("draft images", () => {
+  const image = { mediaType: "image/png", data: "AAAA", width: 1, height: 1 } as const;
+
+  it("are unread, not none, when their part does not load, and load with the next call", async () => {
+    const warned = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    let loads = 0;
+    const store = localDrafts(
+      async () => {
+        loads += 1;
+        if (loads === 1) throw new Error("gone");
+        return { read: async () => [image], write: async () => undefined };
+      },
+      memory(),
+      { page: null },
+    );
+    expect(await store.readImages("reply:1")).toBeNull();
+    expect(warned).toHaveBeenCalledExactlyOnceWith("draft_images_unreadable", expect.any(Error));
+    warned.mockRestore();
+    expect(await store.readImages("reply:1")).toEqual([image]);
+    expect(await store.readImages("reply:1")).toEqual([image]);
+    expect(loads).toBe(2);
+  });
+
+  it("answer whether they are kept, and log why they are not", async () => {
+    const warned = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const full = new Error("full");
+    let refuse = false;
+    const store = localDrafts(
+      async () => ({
+        read: async () => [],
+        write: async () => {
+          if (refuse) throw full;
+        },
+      }),
+      memory(),
+      { page: null },
+    );
+    expect(await store.writeImages("reply:1", [image])).toBe(true);
+    refuse = true;
+    expect(await store.writeImages("reply:1", [image])).toBe(false);
+    expect(warned.mock.calls).toEqual([["draft_images_unkept", full]]);
+    warned.mockRestore();
+  });
+
+  it("give up those written longest ago until the rest fit, never the ones just written", () => {
+    const kept = (...sizes: [key: string, writtenAt: number, characters: number][]) =>
+      sizes.map(([key, writtenAt, characters]) => ({ key, writtenAt, characters }));
+    const givesUp = oldestGiveUp(100);
+    expect(givesUp(kept(["a", 1, 40], ["b", 2, 60]), "b")).toEqual([]);
+    expect(givesUp(kept(["b", 2, 40], ["a", 1, 40], ["c", 3, 40]), "c")).toEqual(["a"]);
+    expect(givesUp(kept(["a", 1, 40], ["b", 2, 140]), "b")).toEqual(["a"]);
+    expect(givesUp(kept(["a", 1, 80], ["b", 2, 80]), "a")).toEqual(["b"]);
   });
 });
 

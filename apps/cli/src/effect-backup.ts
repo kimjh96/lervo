@@ -5,6 +5,7 @@ import { isDeepStrictEqual } from "node:util";
 
 import { capabilityRoot } from "@lervo/capabilities";
 import type { PlannedWrites } from "@lervo/repository-knowledge";
+import { shellWord } from "@lervo/repository-registry";
 
 import { CommandFailure } from "./command-error-output.js";
 import {
@@ -186,25 +187,39 @@ export async function sealEffectBackup(
 }
 
 /**
- * Whether a file holds something its effect did not leave there. An effect cut off before its seal
- * may not have reached the file, or may have put it back, so the content from before it is no
- * change either. Nor is an absent file: an undo takes the written file out before it puts the old
- * one in, and restoring over nothing loses no save.
+ * What a restore finds at a path: what the effect left there, what was there before the effect, or
+ * something else, which a restore never overwrites. A path is back when an earlier restore was cut
+ * off after it, when the effect was cut off before it, or when a person put it back.
  */
-async function fileChanged(entry: FileEntry, state: BackupManifest["state"]): Promise<boolean> {
-  if (entry.afterHash === undefined) return false;
+type Found = "written" | "back" | "changed";
+
+/**
+ * An effect cut off before its seal may leave the file absent: its undo takes the written file out
+ * before it puts the old one in, and restoring over nothing loses no save.
+ */
+async function foundFile(entry: FileEntry, state: BackupManifest["state"]): Promise<Found> {
+  if (entry.afterHash === undefined) return "written";
   const now = await fileHash(entry.path);
-  if (now === entry.afterHash) return false;
-  return state !== "taken" || (now !== null && now !== entry.beforeHash);
+  if (now === entry.afterHash) return "written";
+  if (now === entry.beforeHash) return "back";
+  return state === "taken" && now === null ? "written" : "changed";
+}
+
+async function foundEntry(entry: BackupEntry, state: BackupManifest["state"]): Promise<Found> {
+  if (entry.kind === "file") return foundFile(entry, state);
+  if (entry.kind === "moved_directory" || entry.afterDigest === undefined) return "written";
+  const now = await directoryDigest(entry.path);
+  if (now === entry.afterDigest) return "written";
+  return now === null ? "back" : "changed";
 }
 
 /** Reads and checks every file's copy, so a damaged one is found before the first write. */
 async function readPreimages(
   directory: string,
-  manifest: BackupManifest,
+  entries: readonly BackupEntry[],
 ): Promise<Map<BackupEntry, Buffer | null>> {
   const preimages = new Map<BackupEntry, Buffer | null>();
-  for (const entry of manifest.entries)
+  for (const entry of entries)
     if (entry.kind === "file")
       preimages.set(
         entry,
@@ -220,31 +235,33 @@ async function readPreimages(
 }
 
 /**
- * Restores a backup. Every file and created directory must still hold what the effect wrote, or
- * the restore fails with `restore_conflict` and changes nothing. A damaged copy fails it with
- * `backup_damaged`, before the first write. A moved derived-state tree
- * replaces the current derived state, which is rebuildable unless it holds a person's save: then the
- * restore fails with `person_save_held` and changes nothing.
+ * Restores a backup. Every file and created directory must hold what the effect wrote, or already be
+ * as it was before, or the restore fails with `restore_conflict` and changes nothing. So a restore
+ * that was cut off finishes when it runs again, and one that finished fails with
+ * `backup_already_restored`. A damaged copy fails it with `backup_damaged`, before the first write.
+ * A moved derived-state tree replaces the current derived state, which is rebuildable unless it
+ * holds a person's save: then the restore fails with `person_save_held` and changes nothing.
+ * `beforeWrites` runs once every check has passed; when it fails, nothing was restored.
  */
 export async function restoreEffectBackup(input: {
   repositoryRoot: string;
   backupId: string;
+  beforeWrites?: (manifest: BackupManifest) => Promise<void>;
 }): Promise<EffectBackupRestore> {
   const manifest = await readManifest(input.repositoryRoot, input.backupId);
   if (manifest.state === "restored")
-    throw new CommandFailure("restore_conflict", `Backup ${input.backupId} was already restored.`);
+    throw new CommandFailure(
+      "backup_already_restored",
+      `Backup ${input.backupId} was already restored.`,
+    );
   const directory = resolve(backupsRoot(input.repositoryRoot), input.backupId);
+  const written: BackupEntry[] = [];
   for (const entry of manifest.entries) {
     assertRestorable(input.repositoryRoot, entry.path);
     if (entry.kind === "moved_directory") await assertHoldsNoSave(input.repositoryRoot, entry.path);
-    const changed =
-      entry.kind === "file"
-        ? await fileChanged(entry, manifest.state)
-        : entry.kind === "created_directory"
-          ? entry.afterDigest !== undefined &&
-            (await directoryDigest(entry.path)) !== entry.afterDigest
-          : false;
-    if (changed)
+    const found = await foundEntry(entry, manifest.state);
+    if (found === "written") written.push(entry);
+    if (found === "changed")
       throw new CommandFailure(
         "restore_conflict",
         `A path in backup ${input.backupId} changed after Lervo wrote it, so nothing was restored.`,
@@ -252,14 +269,15 @@ export async function restoreEffectBackup(input: {
   }
   let preimages: Map<BackupEntry, Buffer | null>;
   try {
-    preimages = await readPreimages(directory, manifest);
+    preimages = await readPreimages(directory, written);
   } catch (error) {
     // A pass that shrank this backup meanwhile moved its copies: read what the manifest names now.
     const current = await readManifest(input.repositoryRoot, input.backupId);
     if (isDeepStrictEqual(current, manifest)) throw error;
     return restoreEffectBackup(input);
   }
-  for (const entry of manifest.entries) {
+  await input.beforeWrites?.(manifest);
+  for (const entry of written) {
     if (entry.kind === "file") {
       const preimage = preimages.get(entry) ?? null;
       if (preimage === null) await rm(entry.path, { force: true });
@@ -290,7 +308,7 @@ export async function restoreEffectBackup(input: {
   };
 }
 
-/** The one command that undoes a backed-up effect. */
-export function effectBackupUndoCommand(backupId: string): string {
-  return `lervo state restore ${backupId}`;
+/** The one command that undoes a backed-up effect, from whichever folder it is run. */
+export function effectBackupUndoCommand(backupId: string, repositoryRoot: string): string {
+  return `lervo state restore ${backupId} --root ${shellWord(repositoryRoot)}`;
 }

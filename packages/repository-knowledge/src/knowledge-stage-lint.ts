@@ -123,6 +123,21 @@ export class KnowledgeStageBrokenLinkError extends KnowledgeStageLintError {
   }
 }
 
+/** The failure of a stage whose bytes these findings block; the message names each of them. */
+export function knowledgeStageRejected(
+  stage: string,
+  blocking: readonly KnowledgeLintIssue[],
+): KnowledgeStageLintError {
+  const summary = blocking
+    .slice(0, MAXIMUM_NAMED_FINDINGS)
+    .map((issue) => issueCoordinate(issue))
+    .join(", ");
+  return new KnowledgeStageLintError(
+    `Deterministic lint failed after ${stage}. Materialized bytes were rejected and rolled back. Blocking findings observed before rollback: ${summary}`,
+    blocking,
+  );
+}
+
 export function validateKnowledgeStage(input: {
   stage: string;
   before: KnowledgeLintResult;
@@ -167,16 +182,7 @@ export function validateKnowledgeStage(input: {
   const brokenLinks = newlyBrokenLinks(input);
   if (blocking.length === 0 && brokenLinks.length > 0)
     throw new KnowledgeStageBrokenLinkError(input.stage, brokenLinks);
-  if (blocking.length > 0) {
-    const summary = blocking
-      .slice(0, MAXIMUM_NAMED_FINDINGS)
-      .map((issue) => issueCoordinate(issue))
-      .join(", ");
-    throw new KnowledgeStageLintError(
-      `Deterministic lint failed after ${input.stage}. Materialized bytes were rejected and rolled back. Blocking findings observed before rollback: ${summary}`,
-      blocking,
-    );
-  }
+  if (blocking.length > 0) throw knowledgeStageRejected(input.stage, blocking);
   const issues = input.after.issues.map((issue) => {
     if (issue.severity !== "error") return issue;
     const expected = expectedTransitions.has(issue.code);

@@ -137,7 +137,7 @@ const state = {
 
 it("reviews and applies an outside-root move with no owner command, then commits the notice", async () => {
   expect(await prepareConvergenceLifecycle(context, state, () => {})).toMatchObject({
-    state: "current",
+    recorded: { state: "current" },
   });
   expect(calls.observe).toHaveBeenCalledWith(
     expect.objectContaining({
@@ -179,7 +179,7 @@ it("applies byte-preserving moves whose exact paths far exceed the 32-root deleg
     toPath: `docs/operations/note-${index}.md`,
   }));
   expect(await prepareConvergenceLifecycle(context, state, () => {})).toMatchObject({
-    state: "current",
+    recorded: { state: "current" },
   });
   const paths = calls.review.mock.calls[0]![4] as string[];
   expect(paths).toHaveLength(40);
@@ -201,39 +201,61 @@ it("parks a plan that rewrites user documents outside the delegated roots (AGENT
     toPath: `docs/operations/note-${index}.md`,
   }));
   calls.references = Array.from({ length: 20 }, (_, index) => `service-${index}/README.md`);
-  await prepareConvergenceLifecycle(context, state, () => {});
+  // ADR-1015: the stage does not end there, and goes on to assess with the plan parked.
+  expect(await prepareConvergenceLifecycle(context, state, () => {})).toMatchObject({
+    assess: {
+      stageData: {
+        parkedSources: [
+          { stage: "lifecycle", path: "repository_layout", reason: "user_owned_content" },
+        ],
+      },
+    },
+  });
   expect(calls.review).not.toHaveBeenCalled();
   expect(calls.apply).not.toHaveBeenCalled();
   expect(calls.commit).not.toHaveBeenCalled();
-  expect(calls.complete).toHaveBeenCalledWith(
-    expect.objectContaining({
-      stageData: {
-        parkedSources: [
-          expect.objectContaining({
-            stage: "lifecycle",
-            path: "repository_layout",
-            reason: "user_owned_content",
-          }),
-        ],
-      },
-      proof: expect.objectContaining({ status: "lifecycle_plan_parked" }),
-    }),
-  );
+  expect(calls.complete).not.toHaveBeenCalled();
   // Inside the delegated roots, the owner's delegation is the authority for user bytes.
   vi.clearAllMocks();
   calls.normalizationRoots = ["docs", "area-0", "service-0"];
   calls.moves = [{ fromPath: "area-0/NOTE-0.md", toPath: "docs/operations/note-0.md" }];
   calls.references = ["service-0/README.md"];
   expect(await prepareConvergenceLifecycle(context, state, () => {})).toMatchObject({
-    state: "current",
+    recorded: { state: "current" },
   });
   expect(calls.apply).toHaveBeenCalledOnce();
+});
+
+it("keeps the assessment progress of the obligation when it parks a plan on the way (ADR-1015)", async () => {
+  calls.references = ["service-0/README.md"];
+  // What the assessment stage goes on from: the capture it compares sources with, the documents it
+  // already judged, and the ones it holds back.
+  const progress = {
+    sourceCapture: { sources: [{ path: "docs/specs/judged.md", contentHash: HASH }] },
+    canonicalOffset: 1,
+    canonicalCoverage: [{ path: "docs/specs/judged.md", contentHash: HASH }],
+    canonicalHeldSources: [{ path: "docs/specs/held.md", contentHash: HASH }],
+  };
+  const outcome = await prepareConvergenceLifecycle(
+    context,
+    { ...state, stageData: progress },
+    () => {},
+  );
+  expect(outcome).toMatchObject({
+    assess: {
+      baseline: state.baseline,
+      stageData: {
+        ...progress,
+        parkedSources: [{ path: "repository_layout", reason: "user_owned_content" }],
+      },
+    },
+  });
 });
 
 it("holds a reviewed plan as debt while a user path it touches has uncommitted work", async () => {
   calls.preflight.mockResolvedValueOnce({ reason: "paths_uncommitted", paths: ["TRACE.md"] });
   expect(await prepareConvergenceLifecycle(context, state, () => {})).toMatchObject({
-    state: "attention_required",
+    recorded: { state: "attention_required" },
   });
   expect(calls.apply).not.toHaveBeenCalled();
   expect(calls.commit).not.toHaveBeenCalled();

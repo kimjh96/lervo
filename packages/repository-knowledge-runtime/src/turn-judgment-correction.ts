@@ -96,3 +96,24 @@ export function uncheckedCorrections(
   }
   return found;
 }
+
+/**
+ * Each other entry whose turn wrote on after its hold and whose words no judgment reached, with the
+ * reason its second `Stop` or the resident left (ADR-1016). The judgment sent no such turn back:
+ * another check held it, or its own hold named nothing of these words. So they are counted apart
+ * from corrections, which would name rules the turn was never held for. An `afterHold` written with
+ * its holder's (`by`) speaks for the holder's words, counted there.
+ */
+export function uncheckedLaterWords(
+  entries: readonly TurnJudgmentEntry[],
+  corrections: ReadonlyMap<TurnJudgmentEntry, UncheckedCorrectionReason>,
+): Map<TurnJudgmentEntry, TurnJudgmentUncheckedReason | "unknown"> {
+  return new Map(
+    entries.flatMap((entry) => {
+      const after = entry.afterHold;
+      return after?.status === "unchecked" && after.by === undefined && !corrections.has(entry)
+        ? [[entry, after.reason ?? "unknown"] as const]
+        : [];
+    }),
+  );
+}

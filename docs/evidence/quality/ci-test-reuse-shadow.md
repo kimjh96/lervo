@@ -85,3 +85,16 @@ Main's native ledger in shard 2 counted 6 complete closures that the branch's ru
 **Runner images.** In run 43619547245, build `20261111.370.1` ran on Azure in centralus and `20261111.127.1` on AWS in us-west-2, by the job logs. Only `ubuntu24/20261111.370` has a published release and software manifest, so the two builds' tools cannot be compared. The ledgers record equal Node, pnpm, Git, lockfile and configuration. The environment differs in `HCA_CLOUD_PROVIDER`, in `SGX_AESM_ADDR`, which only Azure sets, and in `ImageVersion`. G keeps all three, and the kernel release is now observed outside G.
 
 **Environment.** In run 43635404608, every shard had another environment digest, even the three on one build, because systemd and the runner set per-process and per-job values. Those five variables are now excluded, and each value's digest is recorded outside G for the next comparison.
+
+## Hosted reports and the history's cost (2026-12-26)
+
+All 60 shadow reports read that day were incomplete with `ci_test_history_api_budget`, so none compared a prediction. The window held 425 completed runs of every branch, and each shadow needed up to 10 requests for each of them.
+
+[ADR-0998](../../decisions/operations/services/continuous-integration/0998-read-each-ci-run-into-the-shadow-history-once.md) limits the history to one event and head branch and reads each run once. The new loader read the pushes to `main` from GitHub on a Mac, once without a store and once from the store of the first load:
+
+| Load           | Runs listed | From the store | With ledgers | Requests | Seconds | Problems |
+| -------------- | ----------- | -------------- | ------------ | -------- | ------- | -------- |
+| Without store  | 108         | 0              | 30           | 380      | 102     | 0        |
+| From the store | 108         | 108            | 30           | 5        | 8       | 0        |
+
+29 of the 30 runs with ledgers were trusted, and each of those had its input index. The second load took the store from a local copy, so its time leaves out the 76 MB download. No hosted shadow has run with this loader yet. Reuse stays at zero until the environment and host state gaps in the [shadow gaps](../../foundation/ci-test-reuse-shadow-gaps.md) are closed.

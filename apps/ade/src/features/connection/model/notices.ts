@@ -17,8 +17,6 @@ export const CORE_FAILED_CODE = "core_unavailable";
 export type Notice =
   /** `of` is what could not start: Try again retries that one. `code` tells why. */
   | { readonly kind: "startFailed"; readonly of: "sessionHost" | "core"; readonly code: string }
-  /** No producer yet: the ADE has no Hub connection state. The slot keeps its place and copy. */
-  | { readonly kind: "hubUnreachable"; readonly since: number }
   | { readonly kind: "restartFailed"; readonly code: string }
   /**
    * One line for every pending update. `stops` is how many turns Restart stops now when the

@@ -5,6 +5,7 @@
 import type { KnowledgeDeliveryReading } from "@lervo/adapter-contract";
 import {
   KNOWLEDGE_ACTION_CHARACTERS,
+  withProcessCostScope,
   type TerminalIntegrationProvider,
 } from "@lervo/repository-knowledge";
 
@@ -27,7 +28,10 @@ import { resolveTerminalRoots } from "./terminal-roots.js";
 import { memorySessionLookup } from "./memory-session-agent.js";
 import { memorySelectionMeter } from "./terminal-memory-meter.js";
 import type { SessionAgent } from "./session-agent.js";
-import { repositoryWideAnswerCharacters } from "./terminal-knowledge-reading.js";
+import {
+  governingAnswerCharacters,
+  repositoryWideAnswerCharacters,
+} from "./terminal-knowledge-reading.js";
 import type { everyReplyEndingAt } from "./terminal-every-reply-rules.js";
 import { sendBackWithinHook } from "./rule-send-back-delivery.js";
 import { writtenSendBackWithinHook } from "./written-send-back-delivery.js";
@@ -97,6 +101,8 @@ export async function checkedKnowledgeAnswer({
 }): Promise<{
   answer: TerminalKnowledgeAnswer | null;
   session: { evidenceRoot: string; agent: SessionAgent | null } | null;
+  /** What to say of the call's unchecked actions whose record could not be kept. */
+  unrecorded: readonly string[];
 }> {
   let answering = true;
   const sendBack = sendBackBefore(input, provider, workingDirectory, now, () => answering);
@@ -109,39 +115,34 @@ export async function checkedKnowledgeAnswer({
   // Set inside the bounded work, read after it; a holder keeps its type through the closure.
   const compared: { with: LessonComparison | null } = { with: null };
   const answer = await withinTerminalDeadline(deadline, "knowledge_delivery", async (abandoned) => {
-    const { evidenceRoot, executionRoot } = await resolveTerminalRoots(workingDirectory);
-    // ADR-0693: the session's agent from its launch record; a served hook's environment is the
-    // context server's. Records that do not read deliver no agent's rules or memory, and say so;
-    // the gate then holds nothing and records each action of the call as unchecked.
-    const lookup = await memorySessionLookup({
-      root: evidenceRoot,
+    const { evidenceRoot, executionRoot, lookup } = await callSession({
+      input,
       provider,
-      providerSessionId: input.providerSessionId,
-      occasion: "delivery",
-      occurredAt: now.toISOString(),
+      workingDirectory,
       environment,
+      now,
     });
     session = { evidenceRoot, agent: lookup.status === "agent" ? lookup.agent : null };
     // A call denied for the words before it delivers and records nothing: its rules, its gate
     // checks, and its writes come with the same call when the agent makes it next.
-    const sentBack = await sendBack;
+    const sentBack = await withProcessCostScope("send_back_wait", () => sendBack);
     if (sentBack !== null) return refusedWith(sentBack);
-    // ADR-0968: refused the same way for a line a commit wrote; a subagent's call is not told.
-    const written =
-      input.subagentId === undefined
-        ? await writtenSendBackWithinHook(
-            { evidenceRoot, executionRoot },
-            now,
-            () => answering && !abandoned.aborted,
-          )
-        : null;
+    const written = await writtenBefore(
+      input,
+      { evidenceRoot, executionRoot },
+      now,
+      () => answering && !abandoned.aborted,
+    );
     if (written !== null) return refusedWith(written);
     // ADR-0928: refused the same way, once, for the agent to compare the step with its lessons.
-    compared.with = await comparisonBefore(
-      input,
-      provider,
-      { evidenceRoot, agent: session.agent, calls, reading, now },
-      () => answering && !abandoned.aborted,
+    const { agent } = session;
+    compared.with = await withProcessCostScope("lesson_comparison", () =>
+      comparisonBefore(
+        input,
+        provider,
+        { evidenceRoot, agent, calls, reading, now },
+        () => answering && !abandoned.aborted,
+      ),
     );
     const request = compared.with?.request ?? null;
     if (request !== null) return refusedWith(request);
@@ -162,6 +163,9 @@ export async function checkedKnowledgeAnswer({
       wholeCharacterLimit:
         reading.contextCharacterLimit - ((await ending)?.text.length ?? 0) - "\n\n".length,
       answerCharacterLimit: reading.contextCharacterLimit,
+      governingCharacterLimit: governingAnswerCharacters(
+        reading.contextCharacterLimit - ((await ending)?.text.length ?? 0),
+      ),
       // ADR-0853: the record of this answer names the rules that end it and what its calls do.
       toolAnswer: { ending: await ending, classified: classified && calls.length > 0 },
       occasion,
@@ -197,18 +201,58 @@ export async function checkedKnowledgeAnswer({
   });
   answering = false;
   // A call this check refused did not run, so it answered no hold (ADR-0928).
-  if (answer?.decision === "deny") await compared.with?.answerRefused?.();
-  if (answer === null)
-    await recordUncheckedCall({
-      workingDirectory,
+  if (answer?.decision === "deny")
+    await withProcessCostScope("comparison_refused", async () => compared.with?.answerRefused?.());
+  const unrecorded =
+    answer === null
+      ? await withProcessCostScope("unchecked_record", () =>
+          recordUncheckedCall({
+            workingDirectory,
+            provider,
+            input,
+            calls,
+            now,
+            uncheckedCause,
+            checkId,
+          }),
+        )
+      : [];
+  return { answer, session, unrecorded };
+}
+
+/**
+ * The roots the call works in and its session's agent. ADR-0693: the agent comes from its launch
+ * record; a served hook's environment is the context server's. Records that do not read deliver no
+ * agent's rules or memory, and say so; the gate then refuses a commit, push, merge, or claim, whose
+ * check it cannot finish.
+ */
+async function callSession({
+  input,
+  provider,
+  workingDirectory,
+  environment,
+  now,
+}: {
+  input: Pick<ParsedPreToolUseInput, "providerSessionId">;
+  provider: TerminalIntegrationProvider;
+  workingDirectory: string;
+  environment: NodeJS.ProcessEnv;
+  now: Date;
+}) {
+  const { evidenceRoot, executionRoot } = await withProcessCostScope("roots", () =>
+    resolveTerminalRoots(workingDirectory),
+  );
+  const lookup = await withProcessCostScope("session_agent", () =>
+    memorySessionLookup({
+      root: evidenceRoot,
       provider,
-      input,
-      calls,
-      now,
-      uncheckedCause,
-      checkId,
-    });
-  return { answer, session };
+      providerSessionId: input.providerSessionId,
+      occasion: "delivery",
+      occurredAt: now.toISOString(),
+      environment,
+    }),
+  );
+  return { evidenceRoot, executionRoot, lookup };
 }
 
 /**
@@ -230,6 +274,19 @@ function sendBackBefore(
         answering,
       ),
     () => null,
+  );
+}
+
+/** ADR-0968: refused the same way for a line a commit wrote; a subagent's call is not told. */
+async function writtenBefore(
+  { subagentId }: ParsedPreToolUseInput,
+  roots: Parameters<typeof writtenSendBackWithinHook>[0],
+  now: Date,
+  answering: () => boolean,
+): Promise<string | null> {
+  if (subagentId !== undefined) return null;
+  return withProcessCostScope("written_send_back", () =>
+    writtenSendBackWithinHook(roots, now, answering),
   );
 }
 
@@ -281,7 +338,8 @@ function comparisonBefore(
 
 /**
  * A call that runs unchecked: each consequential action in it is recorded as `failed_open`, and
- * each write is counted in the turn's rule check (pli_c15a8772).
+ * each write is counted in the turn's rule check (pli_c15a8772). Answers what to say of the actions
+ * whose record could not be kept.
  */
 async function recordUncheckedCall({
   workingDirectory,
@@ -300,8 +358,14 @@ async function recordUncheckedCall({
   /** Why the call runs unchecked: its hook ran out of time, or its check failed. */
   uncheckedCause: "deadline" | "check_failed";
   checkId: (action: KnowledgeGateAction) => string;
-}): Promise<void> {
-  await recordUncheckedActions(workingDirectory, calls, now, uncheckedCause, checkId);
+}): Promise<string[]> {
+  const unrecorded = await recordUncheckedActions(
+    workingDirectory,
+    calls,
+    now,
+    uncheckedCause,
+    checkId,
+  );
   await countUncheckedWrites({
     workingDirectory,
     provider,
@@ -309,4 +373,5 @@ async function recordUncheckedCall({
     calls,
     now,
   });
+  return unrecorded;
 }

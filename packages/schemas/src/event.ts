@@ -31,6 +31,7 @@ import {
   knowledgeStoreBeforeV24,
   knowledgeStoreBeforeV29,
   knowledgeStoreBeforeV31,
+  knowledgeStoreBeforeV34,
 } from "./knowledge-store-event-versions.js";
 import { agentContextPromotedBeforeV16 } from "./agent-context-event.js";
 import {
@@ -52,6 +53,7 @@ import {
 import {
   executionStagesObservedBeforeV13,
   executionStagesObservedBeforeV25,
+  executionStagesObservedBeforeV33,
 } from "./execution-observability-event.js";
 import { providerCliRejectedBeforeV26 } from "./provider-cli-event.js";
 
@@ -336,7 +338,17 @@ export const eventTypesV31 = eventTypesV30;
  * stood at its prompt (`terminalTurnObservedBeforeV32`); no new event type.
  */
 export const eventTypesV32 = eventTypesV31;
-export const eventTypes = eventTypesV32;
+/**
+ * ADR-1012 `execution.stages.observed` names the error under a hook's failure
+ * (`executionStagesObservedBeforeV33`); no new event type.
+ */
+export const eventTypesV33 = eventTypesV32;
+/**
+ * ADR-1021 `knowledge.delivery.recorded` names which context of its session the answer went to
+ * (`knowledgeStoreBeforeV34`); no new event type.
+ */
+export const eventTypesV34 = eventTypesV33;
+export const eventTypes = eventTypesV34;
 
 const eventEnvelopeProperties = {
   eventId: eventIdSchema,
@@ -406,6 +418,7 @@ const eventEnvelopeInvariants = [
   terminalTurnObservedBeforeV12,
   executionStagesObservedBeforeV13,
   executionStagesObservedBeforeV25,
+  executionStagesObservedBeforeV33,
   providerCliRejectedBeforeV26,
   terminalContextPreparedBeforeV15,
   terminalContextPreparedBeforeV27,
@@ -420,6 +433,7 @@ const eventEnvelopeInvariants = [
   knowledgeStoreBeforeV24,
   knowledgeStoreBeforeV29,
   knowledgeStoreBeforeV31,
+  knowledgeStoreBeforeV34,
   roomMentionFailedBeforeV21,
 ] as const;
 
@@ -523,6 +537,8 @@ export const eventEnvelopeSchema = {
     { properties: { type: { enum: eventTypesV30 }, schemaVersion: { const: 30 } } },
     { properties: { type: { enum: eventTypesV31 }, schemaVersion: { const: 31 } } },
     { properties: { type: { enum: eventTypesV32 }, schemaVersion: { const: 32 } } },
+    { properties: { type: { enum: eventTypesV33 }, schemaVersion: { const: 33 } } },
+    { properties: { type: { enum: eventTypesV34 }, schemaVersion: { const: 34 } } },
   ],
 } as const;
 
@@ -648,7 +664,15 @@ export type EventEnvelopeV32 = Omit<EventEnvelopeV2, "schemaVersion" | "type"> &
   schemaVersion: 32;
   type: (typeof eventTypesV32)[number];
 };
-export type EventEnvelope = Omit<EventEnvelopeV32, "schemaVersion"> & {
+export type EventEnvelopeV33 = Omit<EventEnvelopeV2, "schemaVersion" | "type"> & {
+  schemaVersion: 33;
+  type: (typeof eventTypesV33)[number];
+};
+export type EventEnvelopeV34 = Omit<EventEnvelopeV2, "schemaVersion" | "type"> & {
+  schemaVersion: 34;
+  type: (typeof eventTypesV34)[number];
+};
+export type EventEnvelope = Omit<EventEnvelopeV34, "schemaVersion"> & {
   schemaVersion:
     | EventEnvelopeV1["schemaVersion"]
     | EventEnvelopeV2["schemaVersion"]
@@ -681,7 +705,9 @@ export type EventEnvelope = Omit<EventEnvelopeV32, "schemaVersion"> & {
     | 29
     | 30
     | 31
-    | 32;
+    | 32
+    | 33
+    | 34;
 };
 /**
  * `T` with its `events` typed as non-empty `EventEnvelope`s, keeping every other property and any
@@ -693,4 +719,4 @@ export type WithEnvelopeEvents<T> = {
 };
 export type EventTypeV1 = (typeof eventTypesV1)[number];
 export type EventTypeV2 = (typeof eventTypesV2)[number];
-export type EventType = (typeof eventTypesV32)[number];
+export type EventType = (typeof eventTypesV33)[number];

@@ -2,11 +2,11 @@ import { execFileSync } from "node:child_process";
 import { appendFile, readFile } from "node:fs/promises";
 
 import { githubApi, retryTransient } from "./lib/ci-github-rest.mjs";
-import { mainTestsElsewhere } from "./lib/ci-main-test-progress.mjs";
+import { mainTestPlace } from "./lib/ci-main-test-progress.mjs";
 import { decideSupersede, UNREAD_REASONS } from "./lib/ci-supersede-gate.mjs";
 
-// ADR-0741, decision 1, and ADR-0983. A failed gate step would fail a build that passed, so every
-// failure here runs the tests and the step still succeeds.
+// ADR-0741, decision 1, ADR-0983, ADR-1011, and ADR-1024. A failed gate step would fail a build that passed,
+// so every failure here runs the tests and the step still succeeds.
 const git = (args) =>
   execFileSync("git", args, {
     encoding: "utf8",
@@ -23,12 +23,13 @@ try {
     commits: event.commits,
     distributionRequired: process.env.DISTRIBUTION_REQUIRED === "true",
     git,
-    testedElsewhere: () =>
-      mainTestsElsewhere({
+    testPlace: (asked) =>
+      mainTestPlace({
         api: retryTransient(githubApi()),
         repository: process.env.REPOSITORY,
         runId: process.env.GITHUB_RUN_ID,
         runNumber: Number(process.env.GITHUB_RUN_NUMBER),
+        ...asked,
       }),
   });
 } catch {
@@ -38,7 +39,7 @@ const sha = process.env.GITHUB_SHA;
 if (decision.superseded) {
   await appendFile(process.env.GITHUB_OUTPUT, "superseded=true\n");
   console.log(
-    `main moved to ${decision.head}, whose run checks at least as much, and another main run carries the tests, so ${sha} skips its tests and the run is cancelled after lint.`,
+    `main moved to ${decision.head} and another main run carries the tests (${decision.reason}), so ${sha} skips its tests and the run is cancelled after lint.`,
   );
 } else {
   if (unreadReasons.has(decision.reason))

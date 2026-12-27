@@ -19,10 +19,7 @@ import { createChangeReviewHost } from "./change-review-host.js";
 import { convergenceRuntimeContext } from "./convergence-runtime-context.js";
 import { convergenceRecoveryStatus } from "./recovery-status.js";
 import type { DocumentFreshnessCycleResult } from "./freshness-stage.js";
-import {
-  runDocumentFreshnessCycleByWriteRoute,
-  runReservedFreshnessCycle,
-} from "./freshness-write-route.js";
+import { prepareDocumentFreshness } from "./freshness-preparation.js";
 import { runNonOwnerCycle } from "./non-owner-cycle.js";
 import { runOwnerTurnCaptureWork } from "./owner-turn-capture-work.js";
 import { materializationTransactionState } from "./materialization-transaction.js";
@@ -32,7 +29,6 @@ import {
   readMaintenanceObservation,
   recordMaintenanceObservation,
 } from "./maintenance-observation.js";
-import { reserveFreshnessPreparation } from "./maintenance-schedule.js";
 import type {
   KeptFindings,
   KnowledgeCycleYieldReason,
@@ -98,26 +94,6 @@ async function convergenceStopReason(
   return (await materializationTransactionState(root)) === "recovery_required"
     ? "recovery_required"
     : "busy";
-}
-
-/**
- * Every third cycle's freshness step before the other stages. It applies in the store view what it
- * verified, unless a convergence stage is in flight.
- * `null`: this cycle's turn does not prepare.
- */
-async function prepareDocumentFreshness(
-  root: string,
-  context: Parameters<typeof runDocumentFreshnessCycleByWriteRoute>[0]["context"],
-): Promise<DocumentFreshnessCycleResult | null> {
-  if (!(await reserveFreshnessPreparation(root))) return null;
-  const observed = await readMaintenanceObservation(root, context.storage.manifest.projectId);
-  return withProcessCostScope("freshness_prepare", () =>
-    runReservedFreshnessCycle({
-      context,
-      maximumCandidates: 1,
-      convergence: observed?.status ?? null,
-    }),
-  );
 }
 
 /** Whether preparation did the cycle's work: it spent the provider quantum or moved a candidate. */
@@ -243,9 +219,10 @@ async function runKnowledgeWorkerCycle(
     if (transaction === "recovery_required")
       return { outcomes: [], convergence: convergenceRecoveryStatus(input.storage) };
     if (await mustYield()) return YIELDED;
-    const prepared = await prepareDocumentFreshness(root, freshnessContext);
+    const freshnessCalls = input.maximumFreshnessPreparationCallsPerTurn ?? callsPerTurn;
+    const prepared = await prepareDocumentFreshness(freshnessContext, freshnessCalls, mustYield);
     if (prepared !== null) kept.freshnessPreparation = prepared;
-    if (preparationEndsCycle(prepared, context.providerQuantum!.remaining)) {
+    if (preparationEndsCycle(prepared, providerQuantum.remaining)) {
       const observed = await readMaintenanceObservation(root, input.storage.manifest.projectId);
       return {
         outcomes: [],

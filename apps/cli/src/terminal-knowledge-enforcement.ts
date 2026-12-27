@@ -4,19 +4,22 @@
 // after the session's rules are read, so its own fast path compares two digests in memory.
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import type { KnowledgeDeliveryTrigger } from "@lervo/repository-knowledge";
-import type { DeliverableKnowledgeRules } from "@lervo/repository-knowledge-runtime";
+import {
+  knowledgeStoreWritable,
+  type DeliverableKnowledgeRules,
+} from "@lervo/repository-knowledge-runtime";
 
 import {
   gateKnowledgeAction,
   knowledgeGateAction,
   recordKnowledgeGateCheck,
-  recordUnidentifiedCheck,
+  sessionUnreadableReason,
   sessionGateDigest,
   tellKnowledgeChange,
+  unidentifiedCheckRecord,
   type KnowledgeGateAction,
   type KnowledgeVersionVerification,
 } from "./knowledge-action-gate.js";
-import { leaveFailedOpenMarker } from "./knowledge-failed-open-marker.js";
 import {
   gateMarkerReplayKind,
   gateMarkerReplayNotice,
@@ -26,7 +29,8 @@ import {
 import type { KnowledgeActionCheckFailureCause } from "@lervo/repository-knowledge-runtime";
 
 import type { SessionAgentLookup } from "./session-agent.js";
-import { recordFailedOpenCheck } from "./knowledge-gate-check.js";
+import { markFailedOpenCheck, recordFailedOpenCheck } from "./knowledge-gate-check.js";
+import { recordOrKeepCheck } from "./knowledge-unrecorded-check.js";
 import { withinTerminalDeadline } from "./terminal-hook-budget.js";
 import type { TerminalKnowledgeCall } from "./terminal-knowledge-trigger.js";
 import {
@@ -94,7 +98,7 @@ export async function enforceBeforeToolCall(input: {
   rules: DeliverableKnowledgeRules;
   session: TerminalKnowledgeSession;
   triggers: readonly KnowledgeDeliveryTrigger[];
-  /** What the session's launch records say of its agent; `unreadable` checks nothing. */
+  /** What the session's launch records say of its agent; `unreadable` refuses each action. */
   agent: SessionAgentLookup;
   providerSessionId: string;
   executionRoot: string;
@@ -110,22 +114,28 @@ export async function enforceBeforeToolCall(input: {
   let session = replayFailure === null ? forgettingReplayFailure(input.session) : input.session;
   for (const trigger of input.triggers) {
     if (trigger.kind !== "action" || !knowledgeGateAction(trigger.action)) continue;
-    // Records that do not read leave the session unknown: the action runs unchecked, recorded as
-    // such, never as a person's allowed action (owner rule `rule_71ba2fb394f82b0827829cd2`). Past
-    // the hook's wait it is recorded all the same, under the hook's check ID, so the check counts
-    // as finished late rather than as one that never finished (ADR-0855).
+    // Records that do not read leave the session unknown, so its check cannot finish: the call is
+    // refused with its code (owner rule `rule_71ba2fb394f82b0827829cd2`), never recorded as a
+    // person's allowed action. Past the hook's wait the action already ran; it is recorded all the
+    // same, under the hook's check ID, so the check counts as finished late rather than as one that
+    // never finished (ADR-0855). A store no session can acknowledge in refuses nothing.
     if (input.agent.status === "unreadable") {
-      recordUnidentifiedCheck(
+      if (!knowledgeStoreWritable(input.storage)) continue;
+      const refusing = input.answering();
+      await recordOrKeepCheck(
         input.storage,
-        {
+        input.executionRoot,
+        unidentifiedCheckRecord({
           executionRoot: input.executionRoot,
           action: trigger.action,
           enforcementPoint: "provider_hook",
           checkId: input.checkId(trigger.action),
-        },
+        }),
         input.now,
       );
-      continue;
+      if (!refusing) continue;
+      const text = sessionUnreadableReason(trigger.action);
+      return { held: { text, shownRuleIds: [] }, change: null, replayFailure, session };
     }
     const gated = await gateKnowledgeAction({
       storage: input.storage,
@@ -236,7 +246,8 @@ const UNCHECKED_RECORD_MS = 1_000;
  * check, as `failed_open` at `provider_hook` with why and the check's ID (owner rule
  * `rule_71ba2fb394f82b0827829cd2`, ADR-0855). A store that cannot be written, or a record that does
  * not finish in time, leaves the checkout's marker. `gh pr merge` has no other gate, nor has a
- * commit where Lervo installed no Git hook.
+ * commit where Lervo installed no Git hook. Answers what to say of each action whose record neither
+ * the store nor the marker is known to hold, for the hook's answer; empty when each is kept.
  */
 export async function recordUncheckedActions(
   workingDirectory: string,
@@ -244,17 +255,25 @@ export async function recordUncheckedActions(
   now: Date,
   cause: Exclude<KnowledgeActionCheckFailureCause, "lervo_missing" | "gate_failed">,
   checkId: (action: KnowledgeGateAction) => string,
-): Promise<void> {
+): Promise<string[]> {
+  const unrecorded = new Set<string>();
   for (const call of calls) {
     if (call.kind !== "action" || !knowledgeGateAction(call.action)) continue;
     const action = call.action;
     const failure = { cause, checkId: checkId(action) };
-    await withinTerminalDeadline(performance.now() + UNCHECKED_RECORD_MS, "unchecked_record", () =>
-      recordFailedOpenCheck(workingDirectory, action, "provider_hook", now, failure),
-    ).catch(() =>
-      leaveFailedOpenMarker(workingDirectory, action, "provider_hook", now, failure).catch(
-        () => undefined,
-      ),
-    );
+    const kind = await withinTerminalDeadline(
+      performance.now() + UNCHECKED_RECORD_MS,
+      "unchecked_record",
+      () => recordFailedOpenCheck(workingDirectory, action, "provider_hook", now, failure),
+    ).catch(() => markFailedOpenCheck(workingDirectory, action, "provider_hook", now, failure));
+    if (kind !== null) unrecorded.add(unrecordedActionNotice(action, kind));
   }
+  return [...unrecorded];
 }
+
+/**
+ * What the hook's answer says of an action it let run without finishing its check and without a
+ * record known to be kept. A record that ran out of time may still land, so it claims no more.
+ */
+const unrecordedActionNotice = (action: KnowledgeGateAction, kind: string): string =>
+  `knowledge_gate_unrecorded (${kind}): Lervo did not finish checking this ${action} against the owner rules before it ran, and could not confirm a record of that. Say in your answer that this ${action} ran without that check.`;

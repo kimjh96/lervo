@@ -18,12 +18,14 @@ import {
   knowledgeCheckoutDigest,
   LOCAL_KNOWLEDGE_VERSION_VERIFICATION,
   knowledgeGateCheckRecord,
+  sessionUnreadableReason,
   unidentifiedCheckRecord,
   type KnowledgeGateAction,
   type KnowledgeVersionVerification,
 } from "./knowledge-action-gate.js";
-import { leaveFailedOpenMarker } from "./knowledge-failed-open-marker.js";
+import { failedOpenReplayKind, leaveFailedOpenMarker } from "./knowledge-failed-open-marker.js";
 import { replayGateMarkers, type GateMarkerReplayFailure } from "./knowledge-gate-marker-replay.js";
+import type { KnowledgeGateTimes } from "./knowledge-gate-times.js";
 import type { CheckClaim, CheckDecision } from "./knowledge-late-check.js";
 import { knowledgeCommandIdentity } from "./knowledge-session-identity.js";
 import { recordOrKeepCheck } from "./knowledge-unrecorded-check.js";
@@ -40,13 +42,15 @@ const REASON_CHARACTERS = 9000;
 
 export interface KnowledgeGateCheck {
   /**
-   * `allowed` or `held`; `failed_open` when the launch records that name the session's agent did
-   * not read, so the action runs unchecked; `inactive` when the store does not take schema 20
+   * `allowed` or `held`; `refused` when the launch records that name the AI session's agent did
+   * not read, so the check could not finish and the action does not run, recorded as
+   * `failed_open` with cause `session_unreadable`; `inactive` when the store does not take schema 20
    * events yet, so no session could acknowledge and nothing is held or recorded; `late` when the
    * hook stopped waiting before the check decided, so the action already ran and the check is
    * recorded with its late outcome, and the session is not marked told (ADR-0855).
    */
-  outcome: "allowed" | "held" | "failed_open" | "inactive" | "late";
+  outcome: "allowed" | "held" | "refused" | "inactive" | "late";
+  /** What the caller shows for a `held` or `refused` action; null for every other outcome. */
   reason: string | null;
   /** Whether `knowledge.action.checked` was written. */
   recorded: boolean;
@@ -81,6 +85,8 @@ export async function checkKnowledgeAction(input: {
    * waiting. It must not reject.
    */
   beforeRecord?: () => Promise<void>;
+  /** Where a Git hook's gate marks the stages it reaches. */
+  times?: KnowledgeGateTimes | undefined;
 }): Promise<KnowledgeGateCheck> {
   // Settled once, as soon as the check decides and before it records or writes, so the hook acts on
   // the decision at its deadline and a check never records twice. Every path settles, so a claim
@@ -90,6 +96,7 @@ export async function checkKnowledgeAction(input: {
   const { evidenceRoot, executionRoot } =
     input.roots ?? (await resolveTerminalRoots(input.workingDirectory));
   const storage = await openKnowledgeStoreStorage(evidenceRoot);
+  input.times?.reached("store_opened");
   try {
     if (!knowledgeStoreWritable(storage)) {
       await lateCheck(ALLOWED);
@@ -101,8 +108,10 @@ export async function checkKnowledgeAction(input: {
     if (found.status === "unreadable") {
       // Finished, in time or late, the check records why it could not decide under the hook's
       // check ID, so a reader counts it as finished, not as one that never did (ADR-0855).
-      const late = await lateCheck(ALLOWED);
-      await input.beforeRecord?.();
+      // In time, the action is refused: run now, it would pass a check nobody finished.
+      const reason = sessionUnreadableReason(input.action);
+      const late = await lateCheck({ outcome: "held", reason });
+      if (late !== null) await input.beforeRecord?.();
       const replayFailure = await replayGateMarkers(storage, executionRoot);
       const place = await recordOrKeepCheck(
         storage,
@@ -116,8 +125,8 @@ export async function checkKnowledgeAction(input: {
         input.now,
       );
       return {
-        outcome: late === null ? "failed_open" : "late",
-        reason: null,
+        outcome: late === null ? "refused" : "late",
+        reason: late === null ? reason : null,
         recorded: place.place === "store",
         kept: place.place === "marker" ? { error: place.error } : null,
         replayFailure,
@@ -129,6 +138,7 @@ export async function checkKnowledgeAction(input: {
       executionRoot,
       identity === null ? undefined : sha256(identity.providerSessionId),
     );
+    input.times?.reached("rules_read");
     const stored =
       identity === null
         ? EMPTY_TERMINAL_KNOWLEDGE_SESSION
@@ -205,9 +215,10 @@ const onlyContext = async (...session: Parameters<typeof subagentKnowledgeKeys>)
 const ALLOWED: CheckDecision = { outcome: "allowed" };
 
 /**
- * Records that a check could not finish and the action ran (`failed_open`), with why, or, when
- * even that cannot be written, leaves the checkout's marker for the next Lervo call. Never throws:
- * the action it reports has already been let run.
+ * Records that a check could not finish (`failed_open`), with why, or, when even that cannot be
+ * written, leaves the checkout's marker for the next Lervo call. Never throws: a Git hook has
+ * already let its action run, and a claim is refused with its own reason. Answers null once the record is kept in either
+ * place, and otherwise the kind of the failure that left it in neither, for the caller to say.
  */
 export async function recordFailedOpenCheck(
   workingDirectory: string,
@@ -215,7 +226,7 @@ export async function recordFailedOpenCheck(
   enforcementPoint: KnowledgeActionCheck["enforcementPoint"],
   now: Date,
   failure: KnowledgeActionCheckFailure,
-): Promise<void> {
+): Promise<string | null> {
   let executionRoot = workingDirectory;
   try {
     const roots = await resolveTerminalRoots(workingDirectory);
@@ -238,7 +249,7 @@ export async function recordFailedOpenCheck(
           },
           now,
         );
-        return;
+        return null;
       }
     } finally {
       await storage.close();
@@ -246,7 +257,34 @@ export async function recordFailedOpenCheck(
   } catch {
     // The marker below keeps the gap.
   }
-  await leaveFailedOpenMarker(executionRoot, action, enforcementPoint, now, failure).catch(
-    () => undefined,
-  );
+  return markFailedOpenCheck(executionRoot, action, enforcementPoint, now, failure);
 }
+
+/**
+ * Leaves the checkout's marker for a check no store record holds. Never throws: answers null once
+ * the marker holds it, and otherwise the kind of the failure that kept it out.
+ */
+export async function markFailedOpenCheck(
+  directory: string,
+  action: KnowledgeGateAction,
+  enforcementPoint: KnowledgeActionCheck["enforcementPoint"],
+  now: Date,
+  failure: KnowledgeActionCheckFailure,
+): Promise<string | null> {
+  try {
+    const left = await leaveFailedOpenMarker(directory, action, enforcementPoint, now, failure);
+    return left ? null : NO_GIT_DIRECTORY;
+  } catch (error) {
+    return failedOpenReplayKind(error);
+  }
+}
+
+/** The kind of a miss whose checkout has no Git directory to keep a marker in. */
+const NO_GIT_DIRECTORY = "no_git_directory";
+
+/**
+ * What a caller says of a check that left no record: not in the store and not in the marker.
+ * `kind` names the failure, never its message, which can name a path.
+ */
+export const unrecordedCheckNotice = (kind: string): string =>
+  `Lervo could not record this check (knowledge_gate_unrecorded, ${kind}); no count of checks will hold it.`;

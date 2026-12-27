@@ -94,6 +94,14 @@ export interface UncheckedCorrectionV1 {
   reason: string;
 }
 
+/** A turn that wrote on after a hold that was not the judgment's, and whose words none reached. */
+export interface UncheckedLaterWordsV1 {
+  at: string;
+  agentId: string | null;
+  /** The unchecked reason its second `Stop` or the resident left. */
+  reason: string;
+}
+
 /**
  * What the report cannot say about how the rules were kept. Turns whose judgment has not
  * finished: still `unchecked`, to be judged by the session's next `Stop` or the knowledge
@@ -116,6 +124,10 @@ export interface RuleComplianceUncheckedAttentionItemV1 extends OperatingAttenti
   correctionsUnchecked: number;
   /** The newest of them, at most 16, each with its reason. */
   corrections: UncheckedCorrectionV1[];
+  /** Turns of the last day another check held, whose words after it no judgment reached. */
+  laterWordsUnchecked: number;
+  /** The newest of them, at most 16, each with its reason. */
+  laterWords: UncheckedLaterWordsV1[];
   /** Breaks recorded to send back at a tool call whose agent no turn names; null when unknown. */
   sendBacksUnattributed: number | null;
   /** Session send-back records that could not be read; null when none could be listed. */

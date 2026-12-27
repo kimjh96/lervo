@@ -8,10 +8,7 @@ import { ownerRuleDayReport, type TurnJudgmentEntry } from "@lervo/repository-kn
 import { describe, expect, it } from "vitest";
 
 import { formatOwnerRuleDayReport } from "../src/knowledge-rule-enforcement-command.js";
-import {
-  formatRuleViolations,
-  ruleViolationsReport,
-} from "../src/knowledge-rule-violations-command.js";
+import { formatRuleViolations, ruleViolationsReport } from "../src/rule-violations-report.js";
 import { formatOperatingAttention } from "../src/operating-attention-format.js";
 import { createOperatingAttentionReport } from "../src/operating-attention-projection.js";
 import { ownerRuleRepeatedItems } from "../src/owner-rule-repeat-attention.js";

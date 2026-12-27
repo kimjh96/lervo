@@ -3,6 +3,7 @@
 // start in, and the providers that run them.
 import type { FromSchema } from "json-schema-to-ts";
 
+import { advertisedCommandsSchema, laterCommandsSchema } from "./advertised-names-schema.js";
 import { projectMarkOrNullSchema } from "./application-project-results.js";
 import { MAXIMUM_ROOM_AGENTS, roomSessionSchema } from "./application-room-results.js";
 import { identifierSchema } from "./primitives.js";
@@ -104,12 +105,6 @@ export const workspaceSummarySchema = {
 } as const;
 
 /**
- * The most names a core may advertise while session hosts through 0.27.23 are in use: they refuse
- * the whole workspace list past it, so the conversations would not show.
- */
-export const ADVERTISED_NAMES_FIRST_BOUND = 64;
-
-/**
  * `workspace.list`: the workspaces with a hosted launch on this host, the pinned ones first, the
  * latest pinned on top, then latest activity first: when a conversation began or an agent joined
  * it. Reopening a conversation does not move it.
@@ -120,17 +115,8 @@ export const workspaceListResultSchema = {
   required: ["workspaces"],
   properties: {
     workspaces: { type: "array", maxItems: 1000, items: workspaceSummarySchema },
-    /**
-     * The application commands this core answers, and the core-link requests it advertises, such
-     * as `session.exited`. An older core omits it and answers only the base commands. Session hosts
-     * through 0.27.23 refuse a list of more than {@link ADVERTISED_NAMES_FIRST_BOUND}.
-     */
-    commands: {
-      type: "array",
-      maxItems: 128,
-      uniqueItems: true,
-      items: { type: "string", pattern: "^[a-z]+(\\.[a-z_]+)+$", maxLength: 64 },
-    },
+    commands: advertisedCommandsSchema,
+    laterCommands: laterCommandsSchema,
   },
 } as const;
 
@@ -190,8 +176,8 @@ export const workspaceStartBaseSchema = {
  * Whether a started conversation claims its paths (Lervo ADE coordination): `active`, `inactive`,
  * or `unavailable`, each but the first with a code. Open, like the base's notice, so a newer
  * CLI's status or code never fails an older ADE's start. The CLI documents the known codes:
- * coordination_inactive, hook_runtime_stale, hub_coordinated_unsupported, and
- * coordination_unavailable.
+ * coordination_inactive, hook_runtime_stale, and coordination_unavailable. A core from before
+ * the Hub was removed (ADR-0694) may still answer hub_coordinated_unsupported.
  */
 export const workspaceStartCoordinationSchema = {
   title: "WorkspaceStartCoordination",

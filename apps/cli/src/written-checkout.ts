@@ -9,6 +9,7 @@ import type {
   OutsideHead,
   WrittenBreak,
   WrittenLinePresence,
+  WrittenPlaces,
 } from "@lervo/repository-knowledge-runtime";
 
 import { turnGit } from "./terminal-turn-git.js";
@@ -17,6 +18,9 @@ import { turnGit } from "./terminal-turn-git.js";
 const HEAD_GIT_MS = 200;
 /** The largest file read for a written line; whether a larger one still holds it is unknown. */
 const MAXIMUM_FILE_BYTES = 4 * 1024 * 1024;
+/** The most lines kept of those that hold one quote, and the most characters kept of each. */
+const KEPT_LINES = 8;
+const KEPT_LINE_CHARACTERS = 400;
 
 const askGit = (root: string, args: string[]): Promise<string | null> =>
   turnGit(root, args, performance.now() + HEAD_GIT_MS).then(
@@ -93,9 +97,21 @@ async function standsOn(
 }
 
 /** How the lines of some breaks stand now, and what Git newly said of HEAD, for the record to keep. */
-export interface WrittenLinesLook {
-  presence: (item: WrittenBreak) => WrittenLinePresence;
+export interface WrittenLinesLook extends WrittenPlaces {
   said: OutsideHead | null;
+}
+
+/** The whole lines of `text` that `quote` stands on, each as often as it does. */
+function linesHolding(text: string, quote: string): string[] {
+  const lines: string[] = [];
+  for (let at = text.indexOf(quote); at >= 0 && lines.length < KEPT_LINES;) {
+    const from = text.lastIndexOf("\n", at) + 1;
+    const end = text.indexOf("\n", at + quote.length);
+    const until = end < 0 ? text.length : end;
+    lines.push(text.slice(from, until).trim().slice(0, KEPT_LINE_CHARACTERS));
+    at = text.indexOf(quote, until);
+  }
+  return lines;
 }
 
 /**
@@ -124,5 +140,9 @@ export async function writtenLinesNow(
     if (text === undefined) return "unknown";
     return text?.includes(quote) === true ? "present" : "gone";
   };
-  return { presence, said };
+  const lines = ({ id, path, quote }: WrittenBreak): string[] | null => {
+    const text = looked.has(id) ? texts.get(path) : undefined;
+    return typeof text === "string" ? linesHolding(text, quote) : null;
+  };
+  return { presence, lines, said };
 }

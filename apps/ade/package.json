@@ -1,11 +1,17 @@
 {
   "name": "@lervo/ade",
-  "version": "0.27.26",
+  "version": "0.27.28",
   "engines": {
     "lervo": ">=0.105.2"
   },
   "private": true,
   "type": "module",
+  "sideEffects": [
+    "**/*.css",
+    "./src/main.tsx",
+    "./src/features/conversation/view/parts.ts",
+    "./harness/**"
+  ],
   "scripts": {
     "build": "pnpm --filter @lervo/design-tokens --filter @lervo/ui typecheck && tsc --project tsconfig.json && vite build && node ../../scripts/distribution/mark-build-output.mjs .",
     "check": "pnpm build && node scripts/check-bundle-size.mjs && pnpm test && cargo fmt --all --check && node scripts/with-shared-target.mjs cargo clippy --workspace --all-targets --locked -- -D warnings && node scripts/with-shared-target.mjs cargo test --workspace --locked && cargo deny check",

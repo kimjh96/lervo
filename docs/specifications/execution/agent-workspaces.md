@@ -19,12 +19,12 @@ This execution-space contract refines, without replacing, assignment path leases
 - [Workspace identity, provisioning, writers, and sealing](agent-workspaces/workspace-lifecycle.md)
 - [Integration, verification, and durable success](agent-workspaces/integration.md)
 - [Cleanup and never-used checkout retirement](agent-workspaces/cleanup.md)
-- [Hub coordination, events, boundaries, and verification](agent-workspaces/coordination-and-verification.md)
+- [Events, boundaries, and verification](agent-workspaces/coordination-and-verification.md)
 
 ## Operating flow
 
-1. Natural-language dispatch resolves a durable agent and assignment with expected paths, dependencies, verification, and `local_first` or `hub_coordinated` policy.
-2. The scheduler rejects overlapping local leases and obtains a Hub reservation for coordinated work.
+1. Natural-language dispatch resolves a durable agent and assignment with expected paths, dependencies, and verification.
+2. The scheduler rejects overlapping local leases.
 3. Provisioning creates an isolated worktree from an exact base. The host starts or binds one writer only after `ready` is committed.
 4. The worker changes only expected paths. Terminal finalization updates assignment and workspace state, not the repository-wide current workstream.
 5. Completion freezes writes, verifies and seals committed bytes, and queues the immutable result after dependencies complete.

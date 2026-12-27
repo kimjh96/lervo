@@ -68,7 +68,7 @@ it("resets only rebuildable state and preserves durable CAS data", async () => {
     undo: string;
   };
   expect(receipt.resetPlanId).toBe(plan.planId);
-  expect(receipt.undo).toBe(`lervo state restore ${receipt.backupId}`);
+  expect(receipt.undo).toBe(`lervo state restore ${receipt.backupId} --root ${root}`);
   // ADR-0561: the durable notice journal survives the reset and reports it with its undo.
   expect(await readEffectNotices(root)).toMatchObject([
     { effect: "state_reset", targets: [".lervo/state"], undo: receipt.undo },

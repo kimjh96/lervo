@@ -11,8 +11,10 @@ export const defaultLocale = "en";
 // lazily loaded view's messages are a chunk of their own, named as `withMessages` names the view;
 // `scripts/build-catalog.mjs` writes one compiled catalog for each name used there.
 const viewCatalogs = {
+  "added-hooks": () => import("./generated/en/added-hooks.json"),
   "agent-profile": () => import("./generated/en/agent-profile.json"),
   "agent-sheets": () => import("./generated/en/agent-sheets.json"),
+  attaching: () => import("./generated/en/attaching.json"),
   conversation: () => import("./generated/en/conversation.json"),
   "first-run": () => import("./generated/en/first-run.json"),
   "hire-menu": () => import("./generated/en/hire-menu.json"),

@@ -9,6 +9,12 @@ import type { DeferralCause } from "./claim-deferral.js";
 import { changedSentence, CONFLICT_REASON, holderLabel, listedPaths } from "./claim-message.js";
 import type { ReconciliationConflict } from "./conversation-reconciliation.js";
 
+/** Why a session's changes stay unchecked when its provider is none Lervo's terminal hooks serve. */
+export const PROVIDER_NOT_CHECKED = "turn_check_provider_unsupported";
+
+/** What to do about changes that no later check will look at. */
+const LOOK_YOURSELF = "look at the uncommitted changes in its worktree with `git status`.";
+
 /** The most holders the message names; the rest are counted. */
 const NAMED_CONFLICTS = 6;
 
@@ -103,9 +109,11 @@ export function uncheckedExitMessage(
   unrecorded: string | undefined,
 ): string {
   const next =
-    unrecorded === undefined
-      ? "It checks again when the session is opened."
-      : `It could not record that check for later either (${unrecorded}), so look at the uncommitted changes in its worktree with \`git status\`.`;
+    code === PROVIDER_NOT_CHECKED
+      ? `It has no check for this session's provider and does not try again, so ${LOOK_YOURSELF}`
+      : unrecorded === undefined
+        ? "It checks again when the session is opened."
+        : `It could not record that check for later either (${unrecorded}), so ${LOOK_YOURSELF}`;
   return `session_exit_unchecked (${code}): Lervo could not check what session ${sessionId} changed before it exited. ${next}`;
 }
 

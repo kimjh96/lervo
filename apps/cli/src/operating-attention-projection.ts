@@ -122,6 +122,17 @@ function ordered(items: OperatingAttentionItemV1[]): OperatingAttentionItemV1[] 
   });
 }
 
+/** What names a lifecycle issue: its cause may differ at each try, and the item stays the same. */
+const issueIdentity = ({
+  code,
+  command,
+  detail,
+}: TerminalLifecycleInspection["issues"][number]) => ({
+  code,
+  command,
+  ...(detail === undefined ? {} : { detail }),
+});
+
 /** ADR-0561: every lifecycle issue is agent work; Lervo cross-checks and applies plans. */
 function lifecycleAttentionItems(lifecycle: {
   coverage: OperatingAttentionReportV1["coverage"]["knowledgeLifecycle"];
@@ -131,7 +142,7 @@ function lifecycleAttentionItems(lifecycle: {
   return lifecycle.issues.map((issue) => ({
     schemaVersion: 1,
     kind: "knowledge_lifecycle",
-    itemId: `knowledge_lifecycle_${sha256(canonicalJson(issue)).slice("sha256:".length, "sha256:".length + 24)}`,
+    itemId: `knowledge_lifecycle_${sha256(canonicalJson(issueIdentity(issue))).slice("sha256:".length, "sha256:".length + 24)}`,
     state: "action_required",
     issueCode: issue.code,
     detail: issue.detail ?? null,

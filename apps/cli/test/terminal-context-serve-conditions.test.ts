@@ -64,6 +64,14 @@ async function entry() {
   return resolve(root, "runtime", "entry.mjs");
 }
 
+const stages = {
+  handler: "knowledge",
+  runMicroseconds: 20_000,
+  cpuMicroseconds: 9_000,
+  namedMicroseconds: 15_000,
+  steps: { rules: [1, 15_000, 8_000] },
+} as const;
+
 it("counts a tool answer with the hooks the server and its lanes held beside it, and no other kind", async () => {
   void serveTerminalContext(await entry());
   await vi.waitFor(() => expect(given.server).toBeDefined());
@@ -79,15 +87,22 @@ it("counts a tool answer with the hooks the server and its lanes held beside it,
   held.lanes = [3];
   server!.onTaken!();
 
-  server!.onTimed!("tool", 90, 40, 20);
-  lanes!.onMessage!(2, { type: "timed", kind: "tool", milliseconds: 80 });
+  server!.onTimed!("tool", 90, 40, 20, stages);
+  lanes!.onMessage!(2, {
+    type: "timed",
+    kind: "tool",
+    milliseconds: 80,
+    clientMilliseconds: 30,
+    runMilliseconds: 10,
+    stages: { ...stages, handler: "claim" },
+  });
   lanes!.onMessage!(4, { type: "timed", kind: "tool", milliseconds: 70 });
   server!.onTimed!("stop", 60);
   const load = expect.stringMatching(/^(\d-\d|4\+)$/u) as unknown;
   expect(answered.mock.calls).toEqual([
-    ["tool", 90, 40, 20, { load, beside: "1" }],
-    ["tool", 80, undefined, undefined, { load, beside: "2" }],
-    ["tool", 70, undefined, undefined, { load, beside: "unknown" }],
-    ["stop", 60, undefined, undefined, undefined],
+    ["tool", 90, 40, 20, { load, beside: "1" }, stages],
+    ["tool", 80, 30, 10, { load, beside: "2" }, { ...stages, handler: "claim" }],
+    ["tool", 70, undefined, undefined, { load, beside: "unknown" }, undefined],
+    ["stop", 60, undefined, undefined, undefined, undefined],
   ]);
 });

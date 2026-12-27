@@ -273,22 +273,15 @@ export function knowledgeGateCheckRecord(check: KnowledgeGateCheckInput): Knowle
 }
 
 /**
- * Records an action whose session's launch records did not read, so its agent and the rules it
- * acknowledged are unknown: `failed_open` and `unverified`, as for a check that missed its
- * deadline (owner rule `rule_71ba2fb394f82b0827829cd2`). It is never recorded as a person's
- * allowed action. Returns whether the store took the record.
+ * Why an action is refused when the launch records that name its AI session's agent do not read:
+ * nobody knows which acknowledgement to compare, so the check cannot finish (owner rule
+ * `rule_71ba2fb394f82b0827829cd2`). A next launch writes an unreadable file anew; a damaged record
+ * of this session is replaced when this session is started again.
  */
-export function recordUnidentifiedCheck(
-  storage: KnowledgeStoreStorage,
-  check: UnidentifiedCheckInput,
-  now: Date,
-): boolean {
-  if (!knowledgeStoreWritable(storage)) return false;
-  recordKnowledgeActionCheck(storage, unidentifiedCheckRecord(check), now);
-  return true;
-}
+export const sessionUnreadableReason = (action: KnowledgeGateAction): string =>
+  `knowledge_gate_session_unreadable: Lervo could not read the launch records that name this session's agent, so it could not check the owner rules for this ${action}. The ${action} did not run. Run it again; if it is refused again, report this code. Starting this session again from Lervo writes its launch record anew.`;
 
-/** An action whose session's launch records did not read, as `recordUnidentifiedCheck` takes it. */
+/** An action whose session's launch records did not read, as `unidentifiedCheckRecord` takes it. */
 export interface UnidentifiedCheckInput {
   executionRoot: string;
   action: KnowledgeGateAction;
@@ -297,7 +290,12 @@ export interface UnidentifiedCheckInput {
   checkId: string | null;
 }
 
-/** The `knowledge.action.checked` record of an action whose session's agent is unknown. */
+/**
+ * The `knowledge.action.checked` record of an action whose session's agent is unknown:
+ * `failed_open` and `unverified`, as for every check that did not finish, and never a person's
+ * allowed action. The action was refused, unless the hook had stopped waiting before the check
+ * got here: its own `deadline` record under the same check ID says so (ADR-0855).
+ */
 export function unidentifiedCheckRecord(check: UnidentifiedCheckInput): KnowledgeActionCheck {
   return {
     actor: "unmanaged",

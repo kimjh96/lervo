@@ -41,21 +41,31 @@ function frontMatterLines(content: string): { lines: string[]; bodyOffset: numbe
   return { lines: lines.slice(1, end), bodyOffset: end + 1 };
 }
 
+/** Whether a path is under an archive scope: it follows from the path and the document layout. */
+export function inArchiveScope(path: string, scopes: readonly string[]): boolean {
+  return scopes.some((scope) => path.startsWith(`${scope}/`));
+}
+
 export function historicalDocumentMarker(input: {
   path: string;
   content: string | undefined;
   archiveScopes: readonly string[];
 }): HistoricalDocumentMarker | null {
-  if (input.archiveScopes.some((scope) => input.path.startsWith(`${scope}/`)))
-    return "archive_scope";
-  if (input.content === undefined) return null;
-  const { lines, bodyOffset } = frontMatterLines(input.content);
+  if (inArchiveScope(input.path, input.archiveScopes)) return "archive_scope";
+  return input.content === undefined ? null : historicalTextMarker(input.content);
+}
+
+/** The marker a document's own text carries, wherever the document is. */
+export function historicalTextMarker(
+  content: string,
+): Exclude<HistoricalDocumentMarker, "archive_scope"> | null {
+  const { lines, bodyOffset } = frontMatterLines(content);
   for (const line of lines) {
     if (historicalFlag.test(line.trim())) return "front_matter";
     const value = lifecycleField.exec(line.trim())?.[1];
     if (value !== undefined && historicalValue.test(value)) return "front_matter";
   }
-  const body = input.content
+  const body = content
     .replace(/^\uFEFF/u, "")
     .split(/\r?\n/u)
     .slice(bodyOffset)
@@ -67,7 +77,7 @@ export function historicalDocumentMarker(input: {
     const text = quoted.replace(/^[*_\s]+/u, "");
     if (bannerText.test(text)) return "banner";
   }
-  return historicalHeaderStatus(documentHeaderStatus(input.content)) ? "status_line" : null;
+  return historicalHeaderStatus(documentHeaderStatus(content)) ? "status_line" : null;
 }
 
 const historyQueryTerms = new Set([

@@ -9,6 +9,7 @@ import { type IntlShape, RawIntlProvider } from "react-intl";
 import { Composer } from "../../src/features/conversation/view/Composer";
 import { ConversationImagesProvider } from "../../src/features/conversation/view/ConversationImages";
 import type { Mentionable } from "../../src/features/conversation/model/mentionables";
+import { outboxFor } from "../../src/features/conversation/model/outboxes";
 import { type Adapters, AdaptersProvider } from "../../src/ports/context";
 
 /**
@@ -21,6 +22,7 @@ const quiet: unknown = new Proxy(() => undefined, {
   apply: () => quiet,
 });
 const ADAPTERS = new Proxy({} as Adapters, { get: () => quiet });
+const OUTBOX = outboxFor(ADAPTERS.drafts, undefined);
 
 const MENTIONABLES: readonly Mentionable[] = [
   { agentId: "agt_Ada", displayName: "Ada", roleName: "Lead", participant: true },
@@ -37,7 +39,7 @@ export function mentions(root: Root, intl: IntlShape): void {
         <AdaptersProvider adapters={ADAPTERS}>
           <div style={{ width: "640px", paddingBlockStart: "60vh" }}>
             <ConversationImagesProvider read={() => Promise.resolve("")}>
-              <Composer onSend={() => Promise.resolve()} mentionables={MENTIONABLES} />
+              <Composer outbox={OUTBOX} mentionables={MENTIONABLES} />
             </ConversationImagesProvider>
             {/* Wordless: only the check presses it. */}
             <button type="button" data-elsewhere="" style={{ width: "40px", height: "20px" }} />

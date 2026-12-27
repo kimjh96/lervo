@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import type { ConvergenceContinuity } from "../src/convergence-continuity.js";
 import { CONVERGENCE_CALLS_PER_TURN } from "../src/convergence-turn-calls.js";
+import { FRESHNESS_PREPARATION_CALLS_PER_TURN } from "../src/freshness-preparation.js";
 import { acquireFullCycleAdmission, onHeldAdmissionSignal } from "../src/full-cycle-admission.js";
 import { startAutonomousKnowledgeWorker } from "../src/loop.js";
 import { runAutonomousKnowledgeWorker } from "../src/worker.js";
@@ -101,6 +102,7 @@ it("gives a turn one shared call and convergence the calls of a whole batch (ADR
       expect.objectContaining({
         maximumProviderCallsPerTurn: 1,
         maximumConvergenceCallsPerTurn: CONVERGENCE_CALLS_PER_TURN,
+        maximumFreshnessPreparationCallsPerTurn: FRESHNESS_PREPARATION_CALLS_PER_TURN,
       }),
     );
   } finally {

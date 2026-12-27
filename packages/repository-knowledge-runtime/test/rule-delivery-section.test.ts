@@ -19,6 +19,7 @@ const delivery = (fields: Partial<RuleDelivery>): RuleDelivery => ({
   droppedRuleIds: [],
   ruleForms: [],
   callKinds: ["read"],
+  context: "session",
   contextStartedAt: null,
   ...fields,
 });

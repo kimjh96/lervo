@@ -8,6 +8,7 @@ const detected =
     paths: { codex: [], claude: [] },
     environment: { HOME: "/home/owner", SHELL: "/bin/zsh", PATH: path },
     failure,
+    interactiveLogin: false,
   });
 
 it("runs verification with the owner's login-shell PATH, so a suite finds pnpm", async () => {

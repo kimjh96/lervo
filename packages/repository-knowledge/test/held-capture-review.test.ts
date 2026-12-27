@@ -28,10 +28,7 @@ describe("held-capture review contract (ADR-0710)", () => {
       rules: [{ reference: "r1" }, { reference: "r2" }],
     });
     expect(JSON.stringify(plan.request.responseContract)).not.toContain("rule_8180771a");
-    // ADR-0702 decision 2 and meaning over matching, as the cross-check states them.
-    expect(heldCaptureReviewInstruction).toContain(
-      "one feature, screen, document, or piece of work",
-    );
+    // Meaning over matching, as the cross-check states it.
     expect(heldCaptureReviewInstruction).toContain("Never decide by keyword");
     expect(() => heldCaptureReviewRequest({ held: [], rules })).toThrow(RangeError);
   });

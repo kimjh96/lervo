@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_ac65aa7b5035849cd2cbd815"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Say with a code that an exited session's changes were not checked when Lervo has no check for its provider, instead of ending as if there was nothing to check."

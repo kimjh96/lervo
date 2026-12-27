@@ -7,7 +7,11 @@ import { sha256 } from "./integrity.js";
 export const INSTRUCTION_ENTRYPOINT_PATH = "AGENTS.md";
 
 /** The root entrypoints a structural generation may write, which people edit as well. */
-const rootEntrypointPaths = ["README.md", INSTRUCTION_ENTRYPOINT_PATH] as const;
+const rootEntrypointPaths: readonly string[] = ["README.md", INSTRUCTION_ENTRYPOINT_PATH];
+
+export function isRootEntrypoint(path: string): boolean {
+  return rootEntrypointPaths.includes(path);
+}
 
 /**
  * The recorded root entrypoints that are no longer Lervo's (ADR-0975): their bytes equal none of

@@ -51,6 +51,9 @@ export async function writePrivate(
   await replacePrivateFile(root, directory, name, text);
 }
 
+/** Accepts any JSON but `null`, which would read as no record at all. */
+export const holdsSomething = (value: unknown): boolean => value !== null;
+
 /** Looks at a record another process replaces while it is read, before giving up. */
 const LOOKS = 5;
 

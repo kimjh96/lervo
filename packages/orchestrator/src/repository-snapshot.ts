@@ -1,9 +1,12 @@
 import {
+  checkSnapshotDeadline,
   defaultRepositorySnapshotPolicy,
   resolveRepositorySnapshotPolicy,
   RepositorySnapshotError,
+  snapshotFileChanged,
   type RepositorySnapshotPolicy,
 } from "./repository-snapshot-policy.js";
+import { requireRealDirectory } from "./repository-snapshot-root.js";
 export {
   defaultRepositorySnapshotPolicy,
   resolveRepositorySnapshotPolicy,
@@ -111,16 +114,6 @@ function entryIdentity(stats: BigIntStats): string {
   return [stats.dev, stats.ino, stats.size, stats.mtimeNs, stats.ctimeNs].map(String).join(":");
 }
 
-/** Throws the capture's typed deadline error once `deadlineMs` has passed. */
-function checkSnapshotDeadline(deadlineMs: number | undefined): void {
-  if (deadlineMs !== undefined && performance.now() >= deadlineMs)
-    throw new RepositorySnapshotError(
-      "The repository snapshot deadline was exceeded.",
-      undefined,
-      "repository_snapshot_deadline_exceeded",
-    );
-}
-
 /**
  * Whether a capture started with earlier hashes it may reuse (`warm`) or with none, so it hashes
  * every file (`cold`).
@@ -168,11 +161,7 @@ export async function captureRepositorySnapshotWithCache(input: {
   try {
     head = await headRead;
     checkDeadline();
-    const rootStats = await lstat(root).catch(() => null);
-    if (rootStats === null || !rootStats.isDirectory() || rootStats.isSymbolicLink())
-      throw new RepositorySnapshotError(
-        "The repository snapshot root is not a safe real directory.",
-      );
+    await requireRealDirectory(root);
   } catch (error) {
     await freshIgnored.catch(() => undefined);
     throw error;
@@ -216,6 +205,7 @@ export async function captureRepositorySnapshotWithCache(input: {
       if (error instanceof RepositorySnapshotError) throw error;
       throw new RepositorySnapshotError("Could not read the repository snapshot.", {
         cause: error,
+        fault: "directory_unreadable",
       });
     }
     live();
@@ -252,7 +242,7 @@ export async function captureRepositorySnapshotWithCache(input: {
           }
           const target = await stats(() => readlink(absolutePath));
           if (identity !== entryIdentity(await lstat(absolutePath, { bigint: true }))) {
-            throw new RepositorySnapshotError("Could not snapshot the repository file safely.");
+            throw snapshotFileChanged();
           }
           hash = sha256(`symlink\0${target}`);
         }
@@ -281,7 +271,7 @@ export async function captureRepositorySnapshotWithCache(input: {
           const bytes = await reads(() => input.readFile(root, path));
           const after = await lstat(absolutePath, { bigint: true });
           if (identity !== entryIdentity(after)) {
-            throw new Error("changed while reading");
+            throw snapshotFileChanged();
           }
           hash = sha256(bytes);
           contentByteLength = bytes.byteLength;
@@ -306,6 +296,7 @@ export async function captureRepositorySnapshotWithCache(input: {
         if (error instanceof RepositorySnapshotError) throw error;
         throw new RepositorySnapshotError("Could not snapshot the repository file safely.", {
           cause: error,
+          fault: "file_unreadable",
         });
       }
     };
@@ -377,7 +368,9 @@ export async function captureRepositorySnapshotWithCache(input: {
   checkDeadline();
   const coordinates = await snapshotCoordinates(root, files, head);
   if (head !== (await repositorySnapshotGitHead(input.repositoryRoot, resolvedPolicy.deadlineMs)))
-    throw new RepositorySnapshotError("The Git coordinate changed during snapshot capture.");
+    throw new RepositorySnapshotError("The Git coordinate changed during snapshot capture.", {
+      fault: "git_head_changed",
+    });
   checkDeadline();
   const canonicalEntries = Object.keys(files)
     .sort()

@@ -1,0 +1,165 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:lervo:test:session-host-0.27.24",
+  "$defs": {
+    "WorkspaceListResult": {
+      "title": "WorkspaceListResult",
+      "type": "object",
+      "required": ["workspaces"],
+      "properties": {
+        "workspaces": {
+          "type": "array",
+          "maxItems": 1000,
+          "items": {
+            "$ref": "#/$defs/WorkspaceSummary"
+          }
+        },
+        "commands": {
+          "type": "array",
+          "maxItems": 64,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z]+(\\.[a-z_]+)+$",
+            "maxLength": 64
+          }
+        }
+      }
+    },
+    "WorkspaceSummary": {
+      "title": "WorkspaceSummary",
+      "type": "object",
+      "required": [
+        "workspaceId",
+        "projectId",
+        "repositoryName",
+        "branch",
+        "title",
+        "provider",
+        "conversationMode",
+        "sessionId",
+        "preparedAt"
+      ],
+      "properties": {
+        "workspaceId": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "projectId": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "repositoryName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "branch": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "title": {
+          "oneOf": [
+            {
+              "type": "string",
+              "maxLength": 1024
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "provider": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,31}$"
+        },
+        "conversationMode": {
+          "$ref": "#/$defs/ConversationMode"
+        },
+        "conversationModes": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 2,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/ConversationMode"
+          }
+        },
+        "sessionId": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "preparedAt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "agentId": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "participants": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "items": {
+            "$ref": "#/$defs/Identifier"
+          }
+        },
+        "sessions": {
+          "type": "array",
+          "maxItems": 16,
+          "items": {
+            "$ref": "#/$defs/RoomSession"
+          }
+        },
+        "activeAt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "pinnedAt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "parentWorkspaceId": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "ancestorWorkspaceIds": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "items": {
+            "$ref": "#/$defs/Identifier"
+          }
+        },
+        "doneAt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        }
+      }
+    },
+    "Identifier": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{1,64}$"
+    },
+    "RoomSession": {
+      "title": "RoomSession",
+      "type": "object",
+      "required": ["agentId", "sessionId", "access"],
+      "properties": {
+        "agentId": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "sessionId": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "access": {
+          "enum": ["write", "read"]
+        }
+      }
+    },
+    "ConversationMode": {
+      "enum": ["native", "cli"]
+    }
+  }
+}

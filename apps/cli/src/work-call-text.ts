@@ -35,8 +35,8 @@ export interface WorkCallMessage {
 export type NameOf = (party: WorkParty) => string;
 
 /**
- * One result, with each approval that does not name its commit: whether it counts, and what still
- * holds the result. So what the turn's end takes, or leaves open, is never silent (pli_a5c467f2).
+ * One result, with each approval the result does not show by itself: whether it counts, the record
+ * it was said on when that is another work's (ADR-1026), and what still holds the result. So what the turn's end takes, or leaves open, is never silent (pli_a5c467f2).
  */
 function result(
   ledger: WorkLedger,
@@ -47,11 +47,13 @@ function result(
   const { verdict, commit } = record.result!;
   const said =
     verdict === "problem" ? "found a problem" : verdict === "approve" ? "approves" : "is done";
-  const reviews = approvalsBeside(ledger, record, landed).map(({ by, commit: approved, counts }) =>
-    approved === null
-      ? `${nameOf(by)} approved without naming a commit${counts ? "" : ", before an earlier result"}`
-      : `${nameOf(by)} approved ${approved}${counts ? ", which it lands" : ""}`,
-  );
+  const reviews = approvalsBeside(ledger, record, landed).map((beside) => {
+    const { by, commit: approved, counts, on } = beside;
+    if (approved === null)
+      return `${nameOf(by)} approved without naming a commit${counts ? "" : ", before an earlier result"}`;
+    const where = on === null ? "" : ` in ${on}`;
+    return `${nameOf(by)} approved ${approved}${where}${counts && approved !== commit ? ", which it lands" : ""}`;
+  });
   // pli_b62c4560: each word that holds it, by its reviewer, not only the review record.
   const held = unapprovedWords(ledger, record, commit, landed);
   if (held.length > 0)
