@@ -207,7 +207,7 @@ export async function runInstructionCaptureCycle(
   };
   const queue = await assessableCaptures(storage, now);
   await pruneKeptCaptureAssessments(root);
-  const { state, base } = await readCycleState(root);
+  let { state, base } = await readCycleState(root);
   const idle = queue.length === 0 && counts.expiredCount === 0;
   if (idle && !(await keptRuleWorkDue(root, state, now))) return { status: "idle" };
   state.budget = currentCaptureBudget(state, now);
@@ -245,6 +245,7 @@ export async function runInstructionCaptureCycle(
     // ADR-0755: a kept assessment was counted when it was made.
     if (!turn.kept) countAssessment(state.budget);
     let outcome: Awaited<ReturnType<typeof settleAssessedTurn>> = null;
+    const heldBefore = state.held;
     // An assessed call was admitted, so it read its inputs.
     const { openPlanItems = [], catalog: read } = turn.inputs ?? {};
     if (call.status === "assessed" && read !== undefined) {
@@ -284,6 +285,9 @@ export async function runInstructionCaptureCycle(
       counts.failedCount += 1;
     } else countSettled(counts, outcomeName(outcome));
     state.assessed.push(assessedEntry(capture.captureId, outcome, now));
+    // What the state holds is on disk before the queued words go, so an ending here loses neither.
+    if (state.held !== heldBefore)
+      ({ state, base } = await writeCycleState(root, base, state, now));
     await removeSettledCapture(root, capture, outcome, now);
   }
   // A deferral only delays the turn it stopped at and those after it, as a budget does; it never

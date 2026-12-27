@@ -103,6 +103,11 @@ function held(input: {
   };
 }
 
+/** Holds one item; the same capture settled again, after a cycle that ended early, is one item. */
+function holdInState(state: InstructionCaptureState, entry: HeldCapture): void {
+  state.held = [...state.held.filter((item) => item.captureId !== entry.captureId), entry];
+}
+
 /** A rule whose text does not fit one, as it is held: with its exceptions. */
 function unfitRule({
   title,
@@ -224,7 +229,8 @@ async function materializeInstruction(input: {
   }
   if (check.status === "disagree") {
     const { title, statement } = instruction;
-    input.state.held.push(
+    holdInState(
+      input.state,
       held({
         capture,
         kind: "cross_check_disagreement",
@@ -320,7 +326,7 @@ export async function settleInstructionCapture(input: {
     subjectKey: decision.subjectKey,
     now: input.now,
   });
-  input.state.held.push(entry);
+  holdInState(input.state, entry);
   recordConversationCandidate({
     context: input.context,
     capture: input.capture,

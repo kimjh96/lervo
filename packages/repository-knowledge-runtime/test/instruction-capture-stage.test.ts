@@ -150,14 +150,18 @@ async function captureFixture(authorized = true, writableEventSchemaVersion: 4 |
         return [];
       }
     },
-    cycle(now = new Date()) {
+    /** `beforeCall` runs in the cycle, before each provider call it makes. */
+    cycle(now = new Date(), beforeCall: () => Promise<void> = async () => undefined) {
       return runInstructionCaptureCycle({
         storage: base.storage,
         provider: "claude",
         executable,
         admissionDirectory: base.admissionDirectory,
         signal: new AbortController().signal,
-        liveWorkPending: async () => false,
+        liveWorkPending: async () => {
+          await beforeCall();
+          return false;
+        },
         now: () => now,
       });
     },
@@ -1847,6 +1851,67 @@ describe("owner-turn instruction capture stage (ADR-0467)", () => {
         subjectKey: "writer",
       }),
     ]);
+  });
+
+  const held = async (root: string) => (await readHeldCaptures(root)).map((entry) => entry.title);
+  /**
+   * A decision on its last attempt with another turn behind it. `inGap` runs once, while the cycle
+   * still works on that other turn and the decision's words are off the queue.
+   */
+  async function lastAttemptThenAnother(
+    f: Awaited<ReturnType<typeof captureFixture>>,
+    inGap: (captureId: string) => Promise<void>,
+  ) {
+    const ignored = { schemaVersion: 1, captureClass: "none", durableInstruction: none };
+    await f.plan([
+      { ownerTurn: ENGLISH_RULE, response: decided(LONG_TITLE) },
+      { ownerTurn: KOREAN_RULE, response: { ...ignored, decision: null, reasonIds: [] } },
+    ]);
+    await f.enqueue({ ownerTurn: ENGLISH_RULE });
+    const start = Date.now();
+    await f.cycle(new Date(start));
+    await f.cycle(new Date(start + 3_600_000));
+    const { captureId } = (await listQueuedInstructionCaptures(f.root))[0]!;
+    await f.enqueue({ ownerTurn: KOREAN_RULE });
+    let seen = 0;
+    await f.cycle(new Date(start + 2 * 3_600_000), async () => {
+      const queued = await listQueuedInstructionCaptures(f.root);
+      if (seen > 0 || queued.some((entry) => entry.captureId === captureId)) return;
+      seen += 1;
+      await inGap(captureId);
+    });
+    expect(seen).toBe(1);
+  }
+
+  it("has a held decision on disk before its words leave the queue (Orin's #2655 review)", async () => {
+    const f = await captureFixture();
+    let inGap: string[] = [];
+    await lastAttemptThenAnother(f, async () => {
+      inGap = await held(f.root);
+    });
+    expect(inGap).toEqual([LONG_TITLE]);
+    expect(await held(f.root)).toEqual([LONG_TITLE]);
+  });
+
+  it("keeps a decision dismissed that was held and dismissed in the same cycle", async () => {
+    const f = await captureFixture();
+    await lastAttemptThenAnother(f, async (captureId) => {
+      expect(await dismissHeldCapture(f.root, captureId, new Date())).toBe(true);
+    });
+    expect(await held(f.root)).toEqual([]);
+  });
+
+  it("holds a decision once when its turn settles again", async () => {
+    const f = await captureFixture();
+    await f.plan([{ ownerTurn: ENGLISH_RULE, response: decided(LONG_TITLE) }]);
+    await f.enqueue({ ownerTurn: ENGLISH_RULE });
+    await threeAttempts(f);
+    const state = await readInstructionCaptureState(f.root);
+    await writeInstructionCaptureState(f.root, { ...state, assessed: [] }, new Date());
+    await f.enqueue({ ownerTurn: ENGLISH_RULE });
+    for (const hours of [3, 4, 5]) await f.cycle(new Date(Date.now() + hours * 3_600_000));
+    expect(await listQueuedInstructionCaptures(f.root)).toEqual([]);
+    expect(await held(f.root)).toEqual([LONG_TITLE]);
   });
 
   it("holds a rule whose text does not fit one, with its exceptions, after its last attempt", async () => {
