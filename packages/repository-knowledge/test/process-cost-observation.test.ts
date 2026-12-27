@@ -247,8 +247,9 @@ it("counts time with several scopes open at once only once", async () => {
   let soFar!: ProcessCostSoFar;
   await measureProcessCost(async (read) => {
     await Promise.all([
-      withProcessCostScope("short", () => pause(20)),
-      withProcessCostScope("long", () => pause(50)),
+      withProcessCostScope("long", () => pause(60)),
+      // Starts while the long one is open, so its start must not restart the counted time.
+      pause(20).then(() => withProcessCostScope("short", () => pause(10))),
     ]);
     soFar = read();
   });

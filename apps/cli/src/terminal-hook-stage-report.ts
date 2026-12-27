@@ -78,18 +78,28 @@ export function hookStageTimes(counts: HookStageCounts): HookStageTimes | null {
   return { timed: bands.reduce((sum, band) => sum + band.answered, 0), bands };
 }
 
+/** Every sentence the text report shows about the steps, apart from the code that picks them. */
+const STAGE_REPORT_TEXT = {
+  unknown: "    hook run's steps unknown: no answer came with them",
+  heading: (timed: number) =>
+    `    of ${timed} answers with the run's steps, mean ms per answer by handler and run time (a step holds the steps inside it, and steps may run at once):`,
+  step: ({ step, meanMs }: HookStepTimes) => `${step} ${meanMs}`,
+  moreSteps: (count: number) => `${count} more steps in --json`,
+  band: (band: HookStageBand) =>
+    `      ${band.handler}, run ${band.run} ms: ${band.answered} answered; mean run ${band.meanRunMs} ms, process CPU ${band.meanCpuMs}, in no named step ${band.meanUnnamedMs}`,
+} as const;
+
 function bandLine(band: HookStageBand): string {
-  const shown = band.steps.slice(0, STEPS_SHOWN).map(({ step, meanMs }) => `${step} ${meanMs}`);
+  const shown = band.steps.slice(0, STEPS_SHOWN).map(STAGE_REPORT_TEXT.step);
   const more = band.steps.length - shown.length;
-  const steps = [...shown, ...(more > 0 ? [`${more} more steps in --json`] : [])];
-  return `      ${band.handler}, run ${band.run} ms: ${band.answered} answered; mean run ${band.meanRunMs} ms, process CPU ${band.meanCpuMs}, in no named step ${band.meanUnnamedMs}${steps.length === 0 ? "" : `; ${steps.join(", ")}`}`;
+  const steps = [...shown, ...(more > 0 ? [STAGE_REPORT_TEXT.moreSteps(more)] : [])];
+  return [STAGE_REPORT_TEXT.band(band), ...(steps.length === 0 ? [] : [steps.join(", ")])].join(
+    "; ",
+  );
 }
 
 /** The report's lines for the steps of a kind's runs. */
 export function hookStageLines(times: HookStageTimes | null): string[] {
-  if (times === null) return ["    hook run's steps unknown: no answer came with them"];
-  return [
-    `    of ${times.timed} answers with the run's steps, mean ms per answer by handler and run time (a step holds the steps inside it, and steps may run at once):`,
-    ...times.bands.map(bandLine),
-  ];
+  if (times === null) return [STAGE_REPORT_TEXT.unknown];
+  return [STAGE_REPORT_TEXT.heading(times.timed), ...times.bands.map(bandLine)];
 }
