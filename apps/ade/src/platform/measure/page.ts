@@ -10,8 +10,23 @@ export type Report = Record<string, number | boolean | string>;
 
 export const LOG = '[role="log"]';
 
+/** A workspace of the scripted core: its title, and the project whose list holds it. */
+export interface ScriptedRoom {
+  readonly title: string;
+  readonly project?: string;
+}
+
 /** The scripted core's workspace over its 100,000 seeded items. */
 export const HISTORY = "Design the desktop app";
+/** The project a scene turns to, and its place in the switcher. */
+export const ANOTHER_PROJECT = { name: "shiflo", key: "2" };
+/** The workspace whose log holds what happened to an agent's turn. */
+export const STREAM: ScriptedRoom = { title: "Stream a long reply" };
+/** The workspace whose log holds what a room could not do. */
+export const DEPLOY: ScriptedRoom = {
+  title: "Tidy the deploy checks",
+  project: ANOTHER_PROJECT.name,
+};
 
 /**
  * The time of the next frame. Its animation callbacks run right before it paints, so a change
@@ -48,6 +63,35 @@ export function rounded(value: number): number {
 export async function startScreen(): Promise<number> {
   await waitFor(() => document.querySelector("nav"));
   return nextPaint();
+}
+
+/** The window as it opens, or at its smallest. */
+export type WindowSize = "opened" | "smallest";
+
+/** The start screen in a window of `size`. */
+export async function startScreenIn(size: WindowSize): Promise<void> {
+  await startScreen();
+  if (size === "smallest") {
+    const { invoke } = await import("@tauri-apps/api/core");
+    await invoke("measure_smallest");
+  }
+}
+
+/** Longer than any motion, so what is read has come to rest. */
+const REST_MS = 1_000;
+export const atRest = () => new Promise((resolve) => setTimeout(resolve, REST_MS));
+
+/** An element's edges in the window, as `left-right/top-bottom`. */
+export function edges(element: Element | null | undefined): string {
+  if (element === null || element === undefined) return "absent";
+  const box = element.getBoundingClientRect();
+  return `${rounded(box.left)}-${rounded(box.right)}/${rounded(box.top)}-${rounded(box.bottom)}`;
+}
+
+/** Turns to the scripted core's second project with its own shortcut. */
+export async function turnToAnotherProject(): Promise<void> {
+  pressCommand(ANOTHER_PROJECT.key);
+  await waitFor(() => (shownProject() === ANOTHER_PROJECT.name ? true : null));
 }
 
 /**

@@ -9,9 +9,10 @@
 //   node scripts/with-shared-target.mjs cargo build --release --locked -p lervo-session-host --example interface
 //
 // Usage: node scripts/capture-window.mjs --theme light|dark --out <directory>
-//          [--scene start] [--core with-projects|without-projects] [--frames 1]
-//          [--every-ms 100] [--shell <path>]
+//          [--scene start] [--core with-projects|without-projects|refusing]
+//          [--frames 1] [--every-ms 100] [--shell <path>]
 // `--core without-projects` serves a core with no project yet, so the window shows the first run.
+// `--core refusing` serves one that refuses each change a person makes and holds failure lines.
 // It captures the installed app unless `--shell` names another shell. It writes
 // `<scene>-<theme>-<n>.png` into the directory and prints what it captured as JSON. A capture needs
 // the terminal's Screen Recording permission.
@@ -32,7 +33,11 @@ const INSTALLED = "/Applications/Lervo.app/Contents/MacOS/Lervo";
 const PRIVATE_STORE = "lervo-measure-private-store";
 const THEMES = ["light", "dark"];
 /** What each `--core` adds to the scripted core's arguments. */
-const CORES = { "with-projects": [], "without-projects": ["without-projects"] };
+const CORES = {
+  "with-projects": [],
+  "without-projects": ["without-projects"],
+  refusing: ["refusing"],
+};
 // The window turns opaque once its page reports a frame, or after 600 ms (`window.rs`).
 const SETTLE_MS = 700;
 /** How long a scene is given to report, its window's opening included. */

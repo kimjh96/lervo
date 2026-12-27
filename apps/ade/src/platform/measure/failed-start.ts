@@ -6,16 +6,17 @@
 
 import { dragFolder } from "./folder-drag";
 import {
+  atRest,
   nextPaint,
-  pressCommand,
   type Report,
   shownProject,
-  startScreen,
+  startScreenIn,
+  turnToAnotherProject,
   turnToNewWork,
   type,
   waitFor,
+  type WindowSize,
 } from "./page";
-import type { WindowSize } from "./removal";
 
 /** Refused with `workspace_branch_exists`. */
 const REFUSED = "Fix the login";
@@ -30,12 +31,6 @@ const LONG_UNANSWERED =
 
 /** A file every Mac has. Only its path is attached, and nothing reads what it holds. */
 const FILE = "/etc/hosts";
-/** The project a scene turns to, and its place in the switcher. */
-const ANOTHER_PROJECT = { name: "shiflo", key: "2" };
-
-/** Longer than any motion, so what is read has come to rest. */
-const REST_MS = 1_000;
-const rest = () => new Promise((resolve) => setTimeout(resolve, REST_MS));
 
 const card = () => waitFor(() => document.querySelector<HTMLTextAreaElement>("main textarea"));
 /** What the card holds beside its words, in the one list that shows a drawn picture. */
@@ -46,15 +41,6 @@ const pictures = () =>
   ).length;
 const items = () => document.querySelectorAll(`${TRAY} > li`).length;
 const line = () => document.querySelector<HTMLButtonElement>('nav [role="status"] button');
-
-/** The start screen in a window of `size`. */
-async function opened(size: WindowSize): Promise<void> {
-  await startScreen();
-  if (size === "smallest") {
-    const { invoke } = await import("@tauri-apps/api/core");
-    await invoke("measure_smallest");
-  }
-}
 
 /** A drawn picture, as a screenshot in the clipboard is. */
 async function picture(name: string, color: string): Promise<File> {
@@ -90,7 +76,7 @@ async function attach(): Promise<void> {
   await waitFor(() => (pictures() === 2 ? true : null));
   await dragFolder("drop", FILE);
   await waitFor(() => (items() === 3 ? true : null));
-  await rest();
+  await atRest();
 }
 
 /** Starts `words` from the card with Enter. */
@@ -109,7 +95,7 @@ async function failsAway(words: string): Promise<void> {
   await press(words);
   turnToNewWork();
   await waitFor(() => ((line()?.textContent ?? "") === before ? null : true));
-  await rest();
+  await atRest();
 }
 
 /** What the line and the card say, and what the card holds. */
@@ -130,36 +116,35 @@ async function told(): Promise<Report> {
 
 /** One start with no answer, at rest in the sidebar. */
 export async function failedStart(size: WindowSize): Promise<Report> {
-  await opened(size);
+  await startScreenIn(size);
   await failsAway(LONG_UNANSWERED);
   return told();
 }
 
 /** Three failed starts: the newest in the line, and how many more there are. */
 export async function failedStarts(size: WindowSize): Promise<Report> {
-  await opened(size);
+  await startScreenIn(size);
   for (const words of [REFUSED, UNANSWERED, LONG_UNANSWERED]) await failsAway(words);
   return told();
 }
 
 /** A failed start of another project than the selected one. */
 export async function failedStartElsewhere(size: WindowSize): Promise<Report> {
-  await opened(size);
+  await startScreenIn(size);
   await failsAway(LONG_UNANSWERED);
-  pressCommand(ANOTHER_PROJECT.key);
-  await waitFor(() => (shownProject() === ANOTHER_PROJECT.name ? true : null));
-  await rest();
+  await turnToAnotherProject();
+  await atRest();
   return told();
 }
 
 /** The card after a press on the line: its words, pictures and file are back, with the failure. */
 async function openedAgain(size: WindowSize, words: string): Promise<Report> {
-  await opened(size);
+  await startScreenIn(size);
   await attach();
   await failsAway(words);
   line()?.click();
   await waitFor(() => document.querySelector('main [role="alert"]'));
-  await rest();
+  await atRest();
   return told();
 }
 
