@@ -54,12 +54,15 @@ A record is keyed by the file's path and stamp and holds its byte count, its con
 - Hashing the snapshot id passes over every source and unit, because the id is defined as a hash over all of them. In a profile of the larger measured repository this took about 13 ms.
 - The kept corpus is decoded whole, as on an unchanged repository.
 
+The loops around these were made shorter on 2026-12-27 without changing what they decide or any id: replacing a source copies the runs between the edited sources instead of one piece per source, a cache shard is compared by its key set instead of a digest of its keys, a cache header is serialized for that comparison only when a shard could be kept, an entry's search key is no longer hashed before the key made from it is, and the search corpus makes each sort key once. [The measurements](../../../../evidence/quality/knowledge-query-after-an-edit.md#shorter-loops) show about 12% fewer instructions at both sizes. The cost still grows with the repository.
+
 The first two are kept because leaving them out would change what a snapshot id means or trust that no file changed without looking. `pli_e9c3dc549dafd4e27b15179e` is open for the hash: ids made of one hash per group would let an edit recompute only its own group. `pli_593cccfad81295b67ee6730c` is open for the check and the decoding.
 
 ## Verification
 
 - `packages/repository-knowledge/test/patched-corpus.test.ts` compares the patch with a full preparation without caches after each kind of edit: the hits, freshness, snapshot id, and impact report id must be equal. It also checks each case that must be scanned in full.
 - Planted faults, each removing one guard or one comparison, fail at least one of these tests.
+- `packages/repository-knowledge/test/kept-scan-index.test.ts` compares an index whose sources were replaced with the index of the scan after the same edit.
 - For stopped patches it counts reads: each edited file is read once across queries that stop, 1,000 edited files cause no scan, and records left by another build, other inputs, another schema, an older stamp, or a damaged write are not used.
 - [The measurements](../../../../evidence/quality/knowledge-query-after-an-edit.md) compare built CLIs before and after at two repository sizes, and after edits of 1, 150, and 1,000 files at one size.
 
