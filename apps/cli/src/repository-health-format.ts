@@ -130,16 +130,21 @@ export function carriedConvergenceStop(
 
 type FindValue = NonNullable<RepositoryHealthProjectionV1["measures"]["find"]["value"]>;
 
+/** What the Find line says of turns the governance check could not judge. */
+const GOVERNANCE_GAP_TEXT = {
+  unjudged: (turns: number) =>
+    `; code_paths_unjudged: ${turns} turns, because a document layout or knowledge policy did not read`,
+  untold: (turns: number) => `; ${turns} turns with changes Lervo could not read`,
+};
+
 /**
  * The governance check's gap (ADR-0852, section 5): each count with its own denominator, and its
  * unknowns apart. A projection written before the check names no canon-named turns and shows none.
  */
 function governanceGap(v: FindValue): string {
   const untold = [
-    v.codePathsUnknownTurnCount
-      ? `; ${v.codePathsUnknownTurnCount} turns whose code paths Lervo could not check, because a document layout or knowledge policy did not read`
-      : "",
-    v.untoldTurnCount ? `; ${v.untoldTurnCount} turns with changes Lervo could not read` : "",
+    v.codePathsUnknownTurnCount ? GOVERNANCE_GAP_TEXT.unjudged(v.codePathsUnknownTurnCount) : "",
+    v.untoldTurnCount ? GOVERNANCE_GAP_TEXT.untold(v.untoldTurnCount) : "",
   ].join("");
   if (v.namedTurnCount === undefined || v.namedTurnCount === 0) return untold;
   const unknown = (count: number | undefined) => (count ? `, ${count} unknown` : "");

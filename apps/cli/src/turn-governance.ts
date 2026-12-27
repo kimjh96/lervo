@@ -46,7 +46,7 @@ const PENDING_CHECK_TEXT = {
   unnamed: (unnamed: readonly string[], nameIn: readonly string[]) =>
     `No governing document names ${unnamed.join(", ")}, which an earlier turn of this session changed. Name each as its full repository path in inline code or a link, in the canonical document whose rule it carries out${nameIn.length === 0 ? "" : `, such as ${nameIn.join(", ")}`}; a file no rule is about needs no name.`,
   unjudged: (reason: CodePathsUnknownReason) =>
-    `Lervo could not check whether canon names the code an earlier turn of this session changed (${reason}). Correct ${UNREADABLE_FILE[reason]} in that checkout; Lervo checks the next turn that changes code there.`,
+    `${reason}: Lervo could not check whether canon names the code an earlier turn of this session changed. Correct ${UNREADABLE_FILE[reason]} in that checkout; Lervo checks the next turn that changes code there.`,
   line: (sentences: readonly string[]) => `Lervo check: ${sentences.join(" ")}`,
 };
 

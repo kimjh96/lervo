@@ -43,6 +43,34 @@ function validLifecycle(value: unknown): boolean {
   );
 }
 
+/** The seven-day counts of Find: a count nobody made is absent, never invalid. */
+function validFindValue(v: Record<string, unknown>): boolean {
+  return (
+    time(v.windowStart) &&
+    nullable(v.lastInjectedAt, time) &&
+    count(v.referencedCount) &&
+    count(v.terminalPreparedCount) &&
+    [
+      v.turnCount,
+      v.selectedTurnCount,
+      v.pathMentionCount,
+      v.pathMentionUnknownTurnCount,
+      v.namedTurnCount,
+      v.noQueryTurnCount,
+      v.queryUnknownTurnCount,
+      v.governedTurnCount,
+      v.missedTurnCount,
+      v.missedUnknownTurnCount,
+      v.codePathCount,
+      v.namedPathCount,
+      v.codePathsUnknownTurnCount,
+      v.untoldTurnCount,
+    ].every((value) => value === undefined || count(value)) &&
+    (v.countedSince === undefined || time(v.countedSince)) &&
+    (v.replay === undefined || v.replay === null || validReplay(v.replay))
+  );
+}
+
 function validValue(key: (typeof KEYS)[number], v: Record<string, unknown>): boolean {
   switch (key) {
     case "convergence":
@@ -168,30 +196,7 @@ function validValue(key: (typeof KEYS)[number], v: Record<string, unknown>): boo
         )
       );
     case "find":
-      return (
-        time(v.windowStart) &&
-        nullable(v.lastInjectedAt, time) &&
-        count(v.referencedCount) &&
-        count(v.terminalPreparedCount) &&
-        [
-          v.turnCount,
-          v.selectedTurnCount,
-          v.pathMentionCount,
-          v.pathMentionUnknownTurnCount,
-          v.namedTurnCount,
-          v.noQueryTurnCount,
-          v.queryUnknownTurnCount,
-          v.governedTurnCount,
-          v.missedTurnCount,
-          v.missedUnknownTurnCount,
-          v.codePathCount,
-          v.namedPathCount,
-          v.codePathsUnknownTurnCount,
-          v.untoldTurnCount,
-        ].every((value) => value === undefined || count(value)) &&
-        (v.countedSince === undefined || time(v.countedSince)) &&
-        (v.replay === undefined || v.replay === null || validReplay(v.replay))
-      );
+      return validFindValue(v);
   }
 }
 

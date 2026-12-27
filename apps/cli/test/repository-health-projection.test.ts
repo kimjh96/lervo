@@ -621,7 +621,7 @@ describe("health projection from recorded sources", () => {
       governance: { ...input.governance, codePathsUnknownTurnCount: 3 },
     };
     expect(formatRepositoryHealth(projectRepositoryHealth(unjudged), healthNow)).toContain(
-      "; 3 turns whose code paths Lervo could not check",
+      "; code_paths_unjudged: 3 turns, because a document layout or knowledge policy did not read",
     );
     // ADR-0862: the named share shows only when a recorded turn counted code paths.
     expect(formatRepositoryHealth(projectRepositoryHealth(input), healthNow)).not.toContain(

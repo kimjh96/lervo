@@ -700,7 +700,7 @@ describe("turn governance", () => {
       codePathsUnknownTurnCount: 1,
     });
     const shown = pendingTurnGovernance(state, "ses_a")!.line;
-    expect(shown).toContain("(document_layout_unreadable)");
+    expect(shown).toContain("document_layout_unreadable: Lervo could not check");
     expect(shown).toContain(".lervo/knowledge/document-layout.yaml");
     // A knowledge policy that does not read has its own reason.
     await write(".lervo/knowledge/policy.yaml", "documentFreshness: [\n");
