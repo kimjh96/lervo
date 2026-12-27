@@ -38,11 +38,11 @@ Each transition produces one notice line with its undo. It reaches the owner thr
 
 ## Sorting at intake
 
-Capture sorts each owner statement into one of three kinds before anything is stored:
+Capture sorts each owner statement before anything is stored. A choice about how one feature, screen, document, or piece of work looks or behaves is `none`: that work's record, spec, and code carry it ([ADR-0702](../../../decisions/knowledge/documents/capture/0702-capture-an-owner-record-as-one-exchange-and-keep-feature-choices-out-of-rules.md), [ADR-1013](../../../decisions/knowledge/documents/capture/1013-draw-one-line-between-a-standing-order-and-a-choice-for-one-piece-of-work.md)). Any other statement capture keeps is one of three kinds:
 
 - A standing rule governs later work, such as "the header never covers a part." It enters the lifecycle below.
 - A task instruction governs only the current work. It becomes a completion criterion of that work's plan item, never a rule.
-- A decision settles a choice, such as "we take option A." It is kept as a decision record and is never delivered as a rule. Decisions a product owner makes under the owner's delegation are recorded as decisions with the delegating rule named, apart from the owner's own rules. axli holds 21 such decisions.
+- A decision settles a choice for the whole repository, such as "we take option A." It is stored as a repository-wide rule with the decision's title and statement, and held as a decision only when it cannot be grounded as a rule ([instruction capture runtime](../instruction-capture/runtime.md)). Decisions a product owner makes under the owner's delegation are recorded as decisions with the delegating rule named, apart from the owner's own rules. axli holds 21 such decisions.
 
 A statement that says the same thing as an active rule is merged into that rule: the rule keeps its meaning, and the statement is added to its sources. When capture is unsure whether a statement is a standing rule, it stores the rule with weight `reference`, so it is found when asked for and never pushed into a turn. Its use decides whether it rises.
 
