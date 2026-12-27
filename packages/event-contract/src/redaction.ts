@@ -1238,6 +1238,7 @@ export const eventPayloadAllowlists = {
     "stages",
     "delivery",
     "failureReason",
+    "failureCause",
   ],
 } as const satisfies Record<EventType, readonly string[]>;
 

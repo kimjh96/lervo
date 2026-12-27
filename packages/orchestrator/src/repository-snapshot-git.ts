@@ -150,7 +150,10 @@ async function ownRepositoryCeiling(root: string): Promise<string | undefined> {
     return dirname(await realpath(root));
   } catch (error) {
     if (isAbsent(error)) return undefined;
-    throw new RepositorySnapshotError("The root's .git entry could not be read.", { cause: error });
+    throw new RepositorySnapshotError("The root's .git entry could not be read.", {
+      cause: error,
+      fault: "git_entry_unreadable",
+    });
   }
 }
 
@@ -174,9 +177,14 @@ function headReadFailure(
           undefined,
           "repository_snapshot_deadline_exceeded",
         )
-      : new RepositorySnapshotError(`git ${command} was stopped at its own ${limitMs} ms limit.`);
+      : new RepositorySnapshotError(`git ${command} was stopped at its own ${limitMs} ms limit.`, {
+          fault: "git_head_timed_out",
+        });
   const reason = [failure.code, failure.signal].find((value) => typeof value === "string");
-  return new RepositorySnapshotError(`git ${command} gave no answer (${reason ?? "unknown"}).`);
+  return new RepositorySnapshotError(`git ${command} gave no answer (${reason ?? "unknown"}).`, {
+    fault: "git_head_unanswered",
+    ...(reason === undefined ? {} : { systemCode: reason }),
+  });
 }
 
 /** Git's answer about HEAD, or its rejection when it ended with its own exit code. */
@@ -224,14 +232,19 @@ export async function repositorySnapshotGitHead(
     if (COMMIT.test(read.answer)) return read.answer;
     throw new RepositorySnapshotError(
       `git rev-parse --verify HEAD exited with 0 but named no commit (${Buffer.byteLength(read.answer)} bytes).`,
+      { fault: "git_head_not_a_commit" },
     );
   }
   if (gitFoundNoRepository(read.refused)) {
     if (ceiling === undefined) return undefined;
-    throw new RepositorySnapshotError("Git reads no repository at a root that has a .git entry.");
+    throw new RepositorySnapshotError("Git reads no repository at a root that has a .git entry.", {
+      fault: "git_repository_unreadable",
+    });
   }
   // Git names the branch of an unborn HEAD, and fails when it cannot read HEAD or its ref.
   const branch = await askGitHead(root, "symbolic-ref --quiet HEAD", deadlineMs, ceiling);
   if ("answer" in branch) return undefined;
-  throw new RepositorySnapshotError("Git could not read HEAD or the ref it names.");
+  throw new RepositorySnapshotError("Git could not read HEAD or the ref it names.", {
+    fault: "git_head_unreadable",
+  });
 }

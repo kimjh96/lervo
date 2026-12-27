@@ -151,6 +151,81 @@ describe("Stop failure versus isolation rejection", () => {
     }
   });
 
+  // ADR-1012: one reason covers several inspections and errors, so the record names which.
+  it.each([
+    {
+      issue: {
+        code: "repository_knowledge_inspection_failed",
+        cause: { code: "ENOENT", errorName: "Error" },
+      },
+      failureCause: {
+        code: "ENOENT",
+        errorName: "Error",
+        inspection: "repository_knowledge_inspection_failed",
+      },
+    },
+    {
+      issue: { code: "workstream_projection_diverged" },
+      failureCause: { code: null, inspection: "workstream_projection_diverged" },
+    },
+  ])("names the inspection and the error under it: $issue.code", async (scene) => {
+    ports.inspect.mockResolvedValue({
+      status: "action_required",
+      issues: [
+        { code: "writer_lease_lost", command: "lervo workspace inspect --json" },
+        { ...scene.issue, command: "lervo workspace inspect --json" },
+      ],
+      workspace: {},
+    });
+    await invoke(false).pending;
+    expect(ports.stages.mock.lastCall![0]).toMatchObject({ failureCause: scene.failureCause });
+  });
+
+  it("records a failed knowledge inspection before a failed lifecycle one", async () => {
+    const command = "lervo workspace inspect --json";
+    const issues = [
+      { code: "workstream_projection_diverged", command },
+      { code: "repository_knowledge_inspection_failed", command },
+    ];
+    for (const order of [issues, [...issues].reverse()]) {
+      ports.inspect.mockResolvedValue({ status: "action_required", issues: order, workspace: {} });
+      await invoke(false).pending;
+      expect(ports.stages.mock.lastCall![0]).toMatchObject({
+        failureReason: "knowledge_inspection_failed",
+        failureCause: { inspection: "repository_knowledge_inspection_failed" },
+      });
+    }
+  });
+
+  it.each(["checkpoint", "capture"] as const)(
+    "names the error under a failed %s, never its words",
+    async (port) => {
+      ports[port].mockRejectedValue(
+        Object.assign(new Error("private words"), { code: "ERR_SQLITE_ERROR", errcode: 5 }),
+      );
+      await invoke().pending;
+      expect(ports.stages.mock.lastCall![0]).toMatchObject({
+        failureReason: "event_persistence_failed",
+        failureCause: { code: "ERR_SQLITE_ERROR", errorName: "Error", resultCode: 5 },
+      });
+      expect(JSON.stringify(ports.stages.mock.lastCall![0])).not.toContain("private words");
+    },
+  );
+
+  it("keeps the first failure when a later step fails too", async () => {
+    ports.inspect.mockResolvedValue({
+      status: "action_required",
+      issues: [{ code: "workstream_state_invalid", command: "lervo workstream current --json" }],
+      workspace: {},
+    });
+    ports.capture.mockRejectedValue(new Error("private capture failure"));
+    await invoke(false).pending;
+    expect(ports.stages.mock.lastCall![0]).toMatchObject({
+      failureReason: "lifecycle_inspection_failed",
+      failureCause: { inspection: "workstream_state_invalid" },
+    });
+  });
+
   it("still reaches the worker isolation block when capture throws", async () => {
     ports.inspect.mockResolvedValue({
       status: "action_required",

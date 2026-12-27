@@ -3,7 +3,6 @@ import { beforeEach, describe, expect, it } from "vitest";
 import {
   footerLine,
   footerNotices,
-  type Notice,
   noticeAction,
   noticeKey,
   type NoticeSources,
@@ -145,18 +144,6 @@ describe("the sidebar footer's notices", () => {
       }),
     );
     expect(updated).toMatchObject({ top: { kind: "updated" }, more: 0 });
-  });
-
-  it("ranks a Hub that stopped answering under a session host that cannot start", () => {
-    const hub: Notice = { kind: "hubUnreachable", since: 0 };
-    const start: Notice = {
-      kind: "startFailed",
-      of: "sessionHost",
-      code: "session_host_unavailable",
-    };
-    const update: Notice = { kind: "updated", stops: null };
-    expect(footerLine([start, hub, update])).toMatchObject({ top: start, more: 2 });
-    expect(footerLine([hub, update])).toMatchObject({ top: hub, more: 1 });
   });
 
   it("says a host has no Lervo knowledge under a restart offer, and above every wait", () => {

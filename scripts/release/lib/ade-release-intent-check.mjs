@@ -30,6 +30,8 @@ function exempt(path) {
     path.startsWith(".changes/") ||
     path.includes("/test/") ||
     path.includes("/tests/") ||
+    // Rust's file for a module of tests: `#[cfg(test)] mod tests;` keeps it out of every build.
+    path.endsWith("/tests.rs") ||
     /(?:^|\/)test\.[cm]?[jt]s$/u.test(path) ||
     /\.test\.[cm]?[jt]sx?$/u.test(path)
   );

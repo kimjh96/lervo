@@ -10,6 +10,17 @@ Under [ADR-0531](../../../../../decisions/execution/providers/hooks/0531-bound-t
 
 The schema accepts `repository_snapshot_limit_exceeded`, `repository_snapshot_deadline_exceeded`, `repository_snapshot_failed`, `git_ignored_paths_unavailable`, `knowledge_inspection_failed`, `hook_deadline_exceeded`, `repository_discovery_failed`, `lifecycle_inspection_failed`, `event_persistence_failed`, `hook_input_invalid`, and `unexpected_error`. These describe the failed boundary, not developer task failure. No message, path, stack, prompt, or credential is allowed in this field.
 
+## Failure cause (schema 33)
+
+One `failureReason` covers many errors. Schema 33 adds an optional `failureCause` object that names the one under it ([ADR-1012](../../../../../decisions/execution/providers/hooks/1012-name-the-error-under-a-hook-failure.md)):
+
+- `code`, always present: the first identifier code along the error and its causes, or `null` when none carried one. `null` is an unknown cause. A repository snapshot failure gives the place that failed instead, then the system's code when there is one, such as `file_unreadable.EACCES`, because many places share one snapshot code.
+- `errorName`, optional: the class name of the error that carried the code, or of the outer error when none did.
+- `resultCode`, optional: SQLite's integer result code, which tells apart errors that share `ERR_SQLITE_ERROR`.
+- `inspection`, optional: the code of the `Stop` lifecycle issue that reported the failure.
+
+`code`, `errorName`, and `inspection` match `^[A-Za-z0-9_.-]{1,64}$`. No other key is allowed, and no message, path, stack, or prompt is recorded. The field requires `failureReason`. When it is absent, the reason is the whole failure, as for a deadline or a limit, or the writer was below 33. Schemas 1 through 32 refuse the field, and a writer below 33 records the reason alone.
+
 ## Hook delivery (schema 13)
 
 A terminal hook either runs inside the resident context server or in its own process. Schema 13 adds an optional `delivery` object that says which, so stage timings can be read against how the owner actually received the answer:

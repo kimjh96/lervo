@@ -50,7 +50,7 @@ No `Stop` reads a merge command. A record a turn's pushes were for lands when on
 
 The second `Stop` lets the turn end.
 
-These checks read IDs, never words. A promise in the last message that no open record covers is judged by the turn judgment, which holds the turn once for it ([ADR-0747](../../../decisions/coordination/work-records/0747-hold-a-turn-whose-last-message-promises-work-no-record-covers.md), [delivery](../knowledge-store/delivery.md#judging-each-turn-against-the-rules)).
+These checks (`apps/cli/src/next-steps-stop.ts`) read IDs, never words. A promise in the last message that no open record covers is judged by the turn judgment, which holds the turn once for it ([ADR-0747](../../../decisions/coordination/work-records/0747-hold-a-turn-whose-last-message-promises-work-no-record-covers.md), [delivery](../knowledge-store/delivery.md#judging-each-turn-against-the-rules)).
 
 A check that does not finish within 3 seconds, or cannot read the launch records or the ledger, gives a reason that says so, `next_steps_deadline` or `next_steps_unreadable`, and is never passed as checked. A session whose agent cannot be read gives `session_agent_unreadable` the same way.
 

@@ -1,8 +1,11 @@
 # ADR-0982: Bound how long one cycle holds the slot while others wait
 
-Status: `proposed`
+Status: `accepted`
 Decision date: 2026-12-26
 Amends: [ADR-0485](../../semantics/0485-reevaluate-settled-semantic-candidates-once-per-evaluation-contract.md) (a waiting repository stops convergence only), [ADR-0832](0832-yield-every-long-resident-stage-to-a-waiting-upgrade.md) (long stages yield to an upgrade only)
+Amends: [ADR-0901](0901-give-way-before-a-convergence-turn-repeats-a-stage.md) (a turn gave way only before a repeated stage)
+Amends: [ADR-0574](../../../distribution/0574-admit-upgrades-ahead-of-background-knowledge-cycles.md) (where a holder yields to a waiting resident)
+Amends: [ADR-0793](../../../execution/verification/0793-run-background-verification-suites-under-a-host-check-slot.md) (what ends a suite's wait for a slot)
 Related: [ADR-0960](0960-show-who-holds-the-knowledge-cycle-slot.md) (the slot's reading; this is the third change it names), [ADR-0962](0962-read-the-days-ci-runs-outside-the-full-cycle.md) (the first), [ADR-0574](../../../distribution/0574-admit-upgrades-ahead-of-background-knowledge-cycles.md), [ADR-0587](../../../distribution/0587-abandon-a-background-provider-call-for-a-waiting-upgrade.md), [ADR-0602](../0602-wait-on-change-tokens-and-guard-idle-timers.md), `pli_c8c79a97`
 
 ## Context

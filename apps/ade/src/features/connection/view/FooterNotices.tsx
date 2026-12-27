@@ -82,8 +82,7 @@ export function FooterNotices(props: {
     else void restartForUpdates(application, replacement);
   };
   // A failure shows at once; any other line stays for its dwell first (ADE motion, rule 2).
-  const failing =
-    top?.kind === "startFailed" || top?.kind === "restartFailed" || top?.kind === "hubUnreachable";
+  const failing = top?.kind === "startFailed" || top?.kind === "restartFailed";
   return (
     <Presence align="end" contentKey={top === undefined ? "none" : noticeKey(top)} dwell={!failing}>
       {line === null ? null : (
