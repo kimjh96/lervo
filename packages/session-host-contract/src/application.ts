@@ -1,5 +1,6 @@
 import type { FromSchema } from "json-schema-to-ts";
 
+import { IMAGE_NOT_FOUND } from "./image.js";
 import { codeSchema, identifierSchema, parametersSchema } from "./primitives.js";
 
 /** Forwards a Lervo application command, such as `workspace.start`, to the resident process. */
@@ -56,7 +57,7 @@ export const requestFailedMessageSchema = {
         "interrupt_unsupported",
         "images_unsupported",
         "message_empty",
-        "image_not_found",
+        IMAGE_NOT_FOUND,
         "question_not_open",
       ],
     },

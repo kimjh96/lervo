@@ -11,7 +11,11 @@ import { useItemSpace } from "../motion";
 /** An image waiting in an input card: what to draw, its accessible name, and whether it is ready. */
 export interface TrayImage {
   readonly key: string;
-  readonly src: string;
+  /**
+   * Undefined while an image kept from before is read: a still, quiet fill holds its place, since
+   * what comes back does not move (ADE motion, principle 8).
+   */
+  readonly src: string | undefined;
   readonly alt: string;
   readonly removeLabel: string;
   /** Still being prepared: drawn faint with the waiting sweep, and not yet removable. */
@@ -57,7 +61,7 @@ export function AttachmentTray(props: {
           className={styles.tile}
           arrived={!initial.has(image.key)}
           leaving={leaving}
-          preparing={image.preparing === true}
+          sweeping={image.preparing === true && image.src !== undefined}
         >
           <ImageButton
             src={image.src}
@@ -116,7 +120,7 @@ function TrayItem(props: {
   className: string | undefined;
   arrived: boolean;
   leaving: boolean;
-  preparing?: boolean;
+  sweeping?: boolean;
   children: ReactNode;
 }) {
   const space = useItemSpace<HTMLLIElement>(props.arrived, props.leaving, "inline");
@@ -124,7 +128,7 @@ function TrayItem(props: {
     <li
       ref={space}
       className={props.className}
-      data-preparing={props.preparing === true ? "" : undefined}
+      data-preparing={props.sweeping === true ? "" : undefined}
       aria-hidden={props.leaving ? true : undefined}
       inert={props.leaving}
     >

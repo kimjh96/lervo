@@ -29,6 +29,7 @@ import { defaultLocale, messagesFor, withMessages } from "../../src/i18n/catalog
 import { type Adapters, AdaptersProvider } from "../../src/ports/context";
 import { pictured, readImage } from "./message-images";
 import { noPageScrolls } from "../page-scrolls";
+import { keptWithin } from "./kept-images";
 import { FILES, IMAGES, replyCard } from "./reply-card";
 import { AGENTS, asked, lanesOf, NOW, owner, said, type Scene, YUNA } from "./scenes";
 
@@ -285,7 +286,9 @@ function restart(outcome: ReplyOutcome): void {
       land: typeof land;
       picture: typeof picture;
       restart: typeof restart;
+      restartUnshown: typeof replyCard.restart;
       unroute: typeof unroute;
+      keptWithin: typeof keptWithin;
     };
   }
 ).__questions = {
@@ -306,5 +309,8 @@ function restart(outcome: ReplyOutcome): void {
   land,
   picture,
   restart,
+  /** What `restart` does before the card is there, for a page that shows its scene next. */
+  restartUnshown: replyCard.restart,
   unroute,
+  keptWithin,
 };
