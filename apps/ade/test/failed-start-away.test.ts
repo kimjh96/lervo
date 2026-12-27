@@ -2,6 +2,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 
 import { useAgentStore } from "../src/features/agents/model";
+import { useProjectStore } from "../src/features/projects/model";
 import { storedFailures } from "../src/features/start/model/failed-starts";
 import {
   FAILED,
@@ -13,12 +14,24 @@ import { openFailedStart } from "../src/features/start/model/open-failed-start";
 import { useStartStore } from "../src/features/start/model/store";
 import { useWorkspaceStore } from "../src/features/workspaces";
 import { type Drafts, RequestFailure } from "../src/ports";
-import { again, app, awayFrom, NOTES, picture, reset, SENT, settled, written } from "./start-card";
+import {
+  again,
+  app,
+  awayFrom,
+  never,
+  NOTES,
+  picture,
+  reset,
+  SENT,
+  settled,
+  written,
+} from "./start-card";
 import { storageCutAtEachPlace, storedDrafts } from "./stored-drafts";
 
 afterEach(() => {
   reset();
   useAgentStore.setState(useAgentStore.getInitialState());
+  useProjectStore.setState(useProjectStore.getInitialState());
 });
 
 const CODE = "application_timeout";
@@ -39,7 +52,7 @@ const named = (drafts: Drafts) =>
 
 /** Opens the newest failure and does what the start screen does with what came back. */
 async function open(drafts: Drafts, card: Card) {
-  const memory = { load: () => null, save: () => undefined } as never;
+  const memory = { select: () => undefined } as never;
   openFailedStart({ drafts, memory }, failures(drafts)[0]!.id);
   const { returnedImages, returnedFiles, returnedHold } = useStartStore.getState();
   const back = { images: returnedImages, files: returnedFiles };
@@ -179,11 +192,51 @@ it("waits for the card to take the one opened before it", async () => {
   card.type("Then the header");
   await failAway(card);
   const [newest, older] = failures(drafts);
-  const memory = { load: () => null, save: () => undefined } as never;
+  const memory = { select: () => undefined } as never;
   openFailedStart({ drafts, memory }, newest!.id);
   openFailedStart({ drafts, memory }, older!.id);
   expect(named(drafts)).toEqual([[CODE, SENT.words]]);
   expect(card.shown().words).toBe("Then the header");
+});
+
+it("opens in its project with its agents and provider, unless the card holds a draft", async () => {
+  const theirs = { participants: ["agt_1", "agt_2"], provider: "codex" };
+  const chosen = () => {
+    const { participants, provider } = useStartStore.getState().draft;
+    return { participants, provider };
+  };
+  const { drafts, card } = await written(storedDrafts());
+  useWorkspaceStore.setState({ repositories: [{ projectId: "/repo" }] as never });
+  for (const words of ["", "Then the header"]) {
+    useStartStore.setState(({ draft }) => ({ draft: { ...draft, ...theirs, instruction: "Fix" } }));
+    await failAway(card);
+    const own = { participants: ["agt_3"], provider: "claude" };
+    useStartStore.setState(({ draft }) => ({ draft: { ...draft, ...own, instruction: words } }));
+    useProjectStore.setState({ selected: "/other" });
+    await open(drafts, card);
+    expect(useProjectStore.getState().selected).toBe("/repo");
+    expect(chosen()).toEqual(words === "" ? theirs : own);
+    card.attachments.take(START_CARD);
+  }
+});
+
+it("leaves the chosen project when its own was removed", async () => {
+  const { drafts, card } = await written(storedDrafts());
+  await failAway(card);
+  useWorkspaceStore.setState({ repositories: [{ projectId: "/other" }] as never });
+  useProjectStore.setState({ selected: "/other" });
+  await open(drafts, card);
+  expect(useProjectStore.getState().selected).toBe("/other");
+});
+
+it("leaves a later start on its way", async () => {
+  const { card, drafts } = await written(storedDrafts());
+  const refuse = await awayFrom(card);
+  card.type("Then the header");
+  void card.start(never);
+  await refuse(CODE);
+  expect(useStartStore.getState().pending?.instruction).toBe("Then the header");
+  expect(named(drafts)).toEqual([[CODE, SENT.words]]);
 });
 
 it("shows the card it opens in", async () => {

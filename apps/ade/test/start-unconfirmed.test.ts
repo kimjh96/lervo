@@ -45,7 +45,7 @@ it.each([
   "session_host_unavailable",
 ])("says under the card that the work may exist when %s ended the start", async (code) => {
   expect(under(await failed(new RequestFailure(code)))).toBe(
-    `Lervo could not confirm the work started, so it may already exist. Look for it in the sidebar before you start it again (${code}).`,
+    `${code}: Lervo could not confirm the work started, so it may already exist. Look for it in the sidebar before you start it again.`,
   );
 });
 
@@ -80,7 +80,7 @@ it.each([
     const lent = { kept: [], stored: Promise.resolve(true), unread: false };
     keepFailure(drafts, "1", { ...facts, failure: { stage: null, ...why } }, { lent, images: [] });
     expect(text(createElement(FailedStarts), drafts)).toBe(
-      `Lervo could not ${words}${where} (${why.code}).`,
+      `${why.code}: Lervo could not ${words}${where}.`,
     );
     reset();
   }

@@ -2116,7 +2116,7 @@
     "description": "Under the start card, after Lervo ended before the core answered. The instruction, its images and its files are back in the card. {code} is the code."
   },
   "start.error.unconfirmed": {
-    "defaultMessage": "Lervo could not confirm the work started, so it may already exist. Look for it in the sidebar before you start it again ({code}).",
+    "defaultMessage": "{code}: Lervo could not confirm the work started, so it may already exist. Look for it in the sidebar before you start it again.",
     "description": "Under the start card, after a start that got no answer. The instruction, its images and its files are back in the card. {code} is the code."
   },
   "start.error.workspace_start_failed": {
@@ -2124,11 +2124,11 @@
     "description": "The core could not create the workspace; {stage} is the core stage that failed, or none."
   },
   "start.failedAway": {
-    "defaultMessage": "Lervo could not start the work ({code}).",
+    "defaultMessage": "{code}: Lervo could not start the work.",
     "description": "In the sidebar under New work, after a start failed while the person looked at another view. Pressing it opens the start card with the instruction. {code} is the code."
   },
   "start.failedAway.elsewhere": {
-    "defaultMessage": "Lervo could not start the work in {project} ({code}).",
+    "defaultMessage": "{code}: Lervo could not start the work in {project}.",
     "description": "The same line when the start was in a project other than the selected one. {project} is that project's name; {code} is the code."
   },
   "start.failedAway.more": {
@@ -2140,11 +2140,11 @@
     "description": "The accessible name of the +N count after a start that failed unseen."
   },
   "start.failedAway.unconfirmed": {
-    "defaultMessage": "Lervo could not confirm the work started ({code}).",
+    "defaultMessage": "{code}: Lervo could not confirm the work started.",
     "description": "In the sidebar in place of start.failedAway when no answer came, so the work may exist. {code} is the code."
   },
   "start.failedAway.unconfirmed.elsewhere": {
-    "defaultMessage": "Lervo could not confirm the work started in {project} ({code}).",
+    "defaultMessage": "{code}: Lervo could not confirm the work started in {project}.",
     "description": "The same line when the start was in a project other than the selected one. {project} is that project's name; {code} is the code."
   },
   "start.firstRun.adding": {

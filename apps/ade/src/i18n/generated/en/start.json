@@ -776,16 +776,12 @@
   ],
   "start.error.unconfirmed": [
     {
-      "type": 0,
-      "value": "Lervo could not confirm the work started, so it may already exist. Look for it in the sidebar before you start it again ("
-    },
-    {
       "type": 1,
       "value": "code"
     },
     {
       "type": 0,
-      "value": ")."
+      "value": ": Lervo could not confirm the work started, so it may already exist. Look for it in the sidebar before you start it again."
     }
   ],
   "start.error.workspace_start_failed": [

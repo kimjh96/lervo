@@ -1,22 +1,22 @@
 {
   "start.failedAway": [
     {
-      "type": 0,
-      "value": "Lervo could not start the work ("
+      "type": 1,
+      "value": "code"
     },
+    {
+      "type": 0,
+      "value": ": Lervo could not start the work."
+    }
+  ],
+  "start.failedAway.elsewhere": [
     {
       "type": 1,
       "value": "code"
     },
     {
       "type": 0,
-      "value": ")."
-    }
-  ],
-  "start.failedAway.elsewhere": [
-    {
-      "type": 0,
-      "value": "Lervo could not start the work in "
+      "value": ": Lervo could not start the work in "
     },
     {
       "type": 1,
@@ -24,15 +24,7 @@
     },
     {
       "type": 0,
-      "value": " ("
-    },
-    {
-      "type": 1,
-      "value": "code"
-    },
-    {
-      "type": 0,
-      "value": ")."
+      "value": "."
     }
   ],
   "start.failedAway.more": [
@@ -57,22 +49,22 @@
   ],
   "start.failedAway.unconfirmed": [
     {
-      "type": 0,
-      "value": "Lervo could not confirm the work started ("
+      "type": 1,
+      "value": "code"
     },
+    {
+      "type": 0,
+      "value": ": Lervo could not confirm the work started."
+    }
+  ],
+  "start.failedAway.unconfirmed.elsewhere": [
     {
       "type": 1,
       "value": "code"
     },
     {
       "type": 0,
-      "value": ")."
-    }
-  ],
-  "start.failedAway.unconfirmed.elsewhere": [
-    {
-      "type": 0,
-      "value": "Lervo could not confirm the work started in "
+      "value": ": Lervo could not confirm the work started in "
     },
     {
       "type": 1,
@@ -80,15 +72,7 @@
     },
     {
       "type": 0,
-      "value": " ("
-    },
-    {
-      "type": 1,
-      "value": "code"
-    },
-    {
-      "type": 0,
-      "value": ")."
+      "value": "."
     }
   ]
 }
