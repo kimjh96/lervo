@@ -12,14 +12,16 @@ import { changedPaths, gitPort } from "./lib/pre-push-git.mjs";
 const execFile = promisify(execFileCallback);
 const READ_AT_ONCE = 16;
 const MAX_OUTPUT_BYTES = 64 * 1024 * 1024;
+/** Enough of a refused text to find it by. */
+const SHOWN_CHARACTERS = 120;
 
 async function git(root, args) {
   const { stdout } = await execFile("git", args, { cwd: root, maxBuffer: MAX_OUTPUT_BYTES });
   return stdout;
 }
 
-/** The wording of each path at `commit`; a path that commit does not hold has none. */
-async function wordingAt(root, commit, paths) {
+/** The wording at `commit` of the paths it holds, or of every core and CLI file without paths. */
+async function wordingAt(root, commit, paths = []) {
   const listed = await git(root, [
     ...["ls-tree", "-r", "-z", "--name-only", "--full-tree", commit, "--"],
     ...paths,
@@ -63,9 +65,7 @@ export async function inspectNewWording({ root, base: against, head }) {
 /** How many prose texts each app and package holds at `head`, by who reads them. */
 export async function countWording({ root, head }) {
   const counts = {};
-  for (const { path, reader, thrown } of textsOf(
-    await wordingAt(root, head, ["apps/cli/src", "packages"]),
-  )) {
+  for (const { path, reader, thrown } of textsOf(await wordingAt(root, head))) {
     const owner = path.split("/").slice(0, 2).join("/");
     const count = (counts[owner] ??= { person: 0, personThrown: 0, model: 0, program: 0 });
     count[reader === "person" && thrown ? "personThrown" : reader] += 1;
@@ -93,7 +93,9 @@ async function main() {
     head: values.head,
   });
   for (const { path, line, text } of wording)
-    console.error(`inline_wording ${path}:${line} ${JSON.stringify(text.slice(0, 120))}`);
+    console.error(
+      `inline_wording ${path}:${line} ${JSON.stringify(text.slice(0, SHOWN_CHARACTERS))}`,
+    );
   for (const { path, line } of invalidMarks) console.error(`reader_mark_invalid ${path}:${line}`);
   if (wording.length + invalidMarks.length > 0) {
     console.error(
