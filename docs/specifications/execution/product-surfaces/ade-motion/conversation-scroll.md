@@ -407,7 +407,9 @@ In the app's window that work in the scroll's event fell from 0.37 to 0.11 ms a 
 | The conversation    | 17 of 2,749 (0.6%) | 37 of 2,712 (1.4%) |
 | A plain list beside | 7 of 2,788 (0.3%)  | 33 of 2,735 (1.2%) |
 
-The conversation now stands still about as often as the plain list beside it. The counts of the two builds do not compare: one window with it met the highest load and holds 30 of the 37 and 29 of the 33. Most of what is left, 53 of 63 in the conversation and 44 of 61 in the plain list in the window that was timed, falls in frames in which the page updated nothing.
+With it the conversation stands still about as often as the plain list beside it. These windows do not show that this part made the stops fewer: without it the conversation stood still in 0.6% of its frames and the plain list in 0.3%. The counts of the two builds do not compare either: one window with it met the highest load and holds 30 of the 37 and 29 of the 33. What this part is shown to remove is the drawing inside the scroll's event.
+
+Of the stops in the one window that was timed, 53 of 63 in the conversation and 44 of 61 in the plain list fell in frames in which no update began. In 43 of the 53 and 25 of the 44 an earlier update was still running, and in the other 10 and 19 the page ran none (times read to 1 ms).
 
 Drawn later, the rows could come too late. On flicks of up to 1,276 px a frame, the view showed a part without rows at 4 of 5,006 places before and at 3 of 5,084 after, 438 px and 30 ms at most.
 
