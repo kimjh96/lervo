@@ -3,6 +3,7 @@
 // start in, and the providers that run them.
 import type { FromSchema } from "json-schema-to-ts";
 
+import { advertisedCommandsSchema, laterCommandsSchema } from "./advertised-names-schema.js";
 import { projectMarkOrNullSchema } from "./application-project-results.js";
 import { MAXIMUM_ROOM_AGENTS, roomSessionSchema } from "./application-room-results.js";
 import { identifierSchema } from "./primitives.js";
@@ -104,18 +105,6 @@ export const workspaceSummarySchema = {
 } as const;
 
 /**
- * The most names `commands` may hold while session hosts through 0.27.24 are in use: they refuse
- * the whole workspace list past it, so the conversations would not show.
- */
-export const ADVERTISED_NAMES_FIRST_BOUND = 64;
-
-const advertisedNameSchema = {
-  type: "string",
-  pattern: "^[a-z]+(\\.[a-z_]+)+$",
-  maxLength: 64,
-} as const;
-
-/**
  * `workspace.list`: the workspaces with a hosted launch on this host, the pinned ones first, the
  * latest pinned on top, then latest activity first: when a conversation began or an agent joined
  * it. Reopening a conversation does not move it.
@@ -126,24 +115,8 @@ export const workspaceListResultSchema = {
   required: ["workspaces"],
   properties: {
     workspaces: { type: "array", maxItems: 1000, items: workspaceSummarySchema },
-    /**
-     * The application commands this core answers, and the core-link requests it advertises, such
-     * as `session.exited`. An older core omits it and answers only the base commands. Session hosts
-     * through 0.27.24 refuse a list of more than {@link ADVERTISED_NAMES_FIRST_BOUND}, so names
-     * added since are in `laterCommands`.
-     */
-    commands: {
-      type: "array",
-      maxItems: 128,
-      uniqueItems: true,
-      items: advertisedNameSchema,
-    },
-    /**
-     * The names added since `commands` was full. A session host that reads them hands the interface
-     * one list, in `commands`; an older one ignores them. They have no bound: one would refuse the
-     * whole workspace list again on the day a core passed it.
-     */
-    laterCommands: { type: "array", uniqueItems: true, items: advertisedNameSchema },
+    commands: advertisedCommandsSchema,
+    laterCommands: laterCommandsSchema,
   },
 } as const;
 

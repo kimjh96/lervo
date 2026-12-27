@@ -1,4 +1,5 @@
 export * from "./advertised-names.js";
+export { ADVERTISED_NAMES_FIRST_BOUND } from "./advertised-names-schema.js";
 export * from "./application.js";
 export * from "./application-project-results.js";
 export * from "./application-agent-results.js";
