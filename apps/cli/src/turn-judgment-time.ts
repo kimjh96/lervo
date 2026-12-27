@@ -25,6 +25,11 @@ export const TURN_JUDGMENT_MINIMUM_MS = 8_000;
  * comes out of the margin, so the record write after it keeps the rest.
  */
 export const RULE_STANDING_WAIT_MS = 1_000;
+/**
+ * How far back a second `Stop` reads the notes of `Stop`s that recorded nothing. A note newer than
+ * the entry it would take means a later turn's first `Stop` came between (ADR-1016).
+ */
+export const UNRECORDED_NOTE_LOOK_BACK_MS = 30 * 60_000;
 /** What stays after the last record write for the hook to answer. */
 const AFTER_RECORD_MS = 1_000;
 

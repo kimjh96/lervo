@@ -155,8 +155,8 @@ export function unheldTurns(
 /**
  * An unheld entry as a hold that names it writes it: marked `held` by the holding turn for its
  * own violations, and its `afterHold` marked held by it too, so that turn's correction speaks for
- * both. An `afterHold` already there was the entry's own turn's, written before this hold. Each
- * mark says which rules the hold named (ADR-0945).
+ * both. An `afterHold` already there was the entry's own turn's, written before this hold; one still
+ * `pending` is left to the `Stop` that judges it, whose result takes its place. Each mark says which rules the hold named (ADR-0945).
  */
 function markUnheld(
   entry: TurnJudgmentEntry,
@@ -169,6 +169,7 @@ function markUnheld(
     ...entry,
     ...(turn ? { held: true as const, heldBy: holder, heldFor: ruleIdsOf(unheld.turn) } : {}),
     ...(entry.afterHold !== undefined &&
+    entry.afterHold.status !== "pending" &&
     entry.afterHold.heldBy === undefined &&
     (turn || unheld.afterHold.length > 0)
       ? {

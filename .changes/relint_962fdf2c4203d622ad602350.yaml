@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_962fdf2c4203d622ad602350"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Lervo searches the repository for text a rule's scope leaves out and shows the check where it occurs, so an owner rule reaches areas whose names do not show the work it governs. Scopes of paths decided before are decided once more."

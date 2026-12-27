@@ -122,3 +122,25 @@ export async function migrateRulesToStore(
     await storage.close();
   }
 }
+
+/**
+ * Runs `work` where `git grep` ends 128 and the rest of Git works, as in a partial clone that
+ * cannot reach its remote.
+ */
+export async function whileGitCannotSearch<T>(roots: string[], work: () => Promise<T>): Promise<T> {
+  const bin = await mkdtemp(resolve(tmpdir(), "lervo-git-without-grep-"));
+  roots.push(bin);
+  const { stdout } = await promisify(execFile)("/usr/bin/which", ["git"]);
+  await writeFile(
+    resolve(bin, "git"),
+    `#!/bin/sh\nfor word in "$@"; do [ "$word" = grep ] && exit 128; done\nexec "${stdout.trim()}" "$@"\n`,
+    { mode: 0o755 },
+  );
+  const path = process.env.PATH;
+  process.env.PATH = `${bin}:${path}`;
+  try {
+    return await work();
+  } finally {
+    process.env.PATH = path;
+  }
+}

@@ -8,6 +8,7 @@ import {
   type QualityPassage,
 } from "@lervo/repository-context";
 import type {
+  GoverningExclusion,
   KnowledgeFreshness,
   KnowledgeQueryHit,
   KnowledgeQueryResult,
@@ -15,7 +16,7 @@ import type {
   UnstoredPreparationCache,
 } from "@lervo/repository-knowledge";
 
-import { namedFileLine, type TargetNaming } from "./governing-preference.js";
+import { namedFileLine, type LeftOutGroup, type TargetNaming } from "./governing-preference.js";
 
 const HEADLINE =
   /^Repository knowledge recommendations \((\d+); not evidence of loaded, injected, or used\)$/u;
@@ -43,28 +44,59 @@ export function knowledgeQueryHitLine(
 
 const MAXIMUM_NAMED_FILES_SHOWN = 8;
 
+/** How a line ends that shows only the first of its names: `more` is how many it left out. */
+const andMoreText = (more: number): string => (more > 0 ? `, and ${more} more` : "");
+
 /** Every line the answer prints of what names its target files (ADR-1022). */
 const TARGET_NAMING_TEXT = {
-  heading: "Canonical documents that name each target file. Read them before you edit the file:",
+  heading: "Current documents that name each target file. Read them before you edit the file:",
+  leftOutHeading: "Documents that name a target file but do not govern it, with the reason:",
   more: (count: number) => `- and ${targetFiles(count)} more; ask for them in another query.`,
   unnamed: (count: number) =>
-    `No canonical document names ${targetFiles(count)} of this query itself.`,
+    `No governing document names ${targetFiles(count)} of this query itself.`,
   unknown: (count: number) =>
-    `${GOVERNING_INDEX_MISSING}: Lervo could not tell which canonical documents name ${targetFiles(count)}, because no governing index is stored.`,
+    `${GOVERNING_INDEX_MISSING}: Lervo could not tell which documents name ${targetFiles(count)}, because no governing index is stored.`,
 } as const;
+
+/** Why a document that names a file does not govern it, in the words the answer prints. */
+const EXCLUSION_TEXT: Record<GoverningExclusion, string> = {
+  historical: "no longer current",
+  roadmap: "roadmap",
+  record: "record of its date",
+  skill: "skill",
+  path_full: "over the limit of documents for one file",
+};
 
 /** The fixed code of an answer that could not read which documents name its target files. */
 const GOVERNING_INDEX_MISSING = "governing_index_missing";
 
 const targetFiles = (count: number) => `${count} target ${count === 1 ? "file" : "files"}`;
 
+/** What names a target file and does not govern it, with why, so nothing is left out unsaid. */
+function leftOutLines(leftOut: Extract<TargetNaming, { status: "read" }>["leftOut"]): string[] {
+  if (leftOut.length === 0) return [];
+  const more = leftOut.length - MAXIMUM_NAMED_FILES_SHOWN;
+  return [
+    TARGET_NAMING_TEXT.leftOutHeading,
+    ...leftOut
+      .slice(0, MAXIMUM_NAMED_FILES_SHOWN)
+      .map(({ path, groups }) => `- ${path}: ${groups.map(leftOutGroupText).join("; ")}`),
+    ...(more > 0 ? [TARGET_NAMING_TEXT.more(more)] : []),
+  ];
+}
+
+function leftOutGroupText({ reason, count, documents }: LeftOutGroup): string {
+  const more = count - documents.length;
+  return `${documents.join(", ")}${andMoreText(more)} (${EXCLUSION_TEXT[reason]})`;
+}
+
 /**
- * The canonical documents that name each target file, before the hits: a reader often keeps only
+ * The documents that name each target file, before the hits: a reader often keeps only
  * the first lines, and these are the documents to open before the edit (ADR-1022).
  */
 export function targetNamingLines(naming: TargetNaming): string[] {
   if (naming.status === "unknown") return [TARGET_NAMING_TEXT.unknown(naming.files.length)];
-  const { named, unnamed } = naming;
+  const { named, unnamed, leftOut } = naming;
   const more = named.length - MAXIMUM_NAMED_FILES_SHOWN;
   return [
     ...(named.length === 0
@@ -75,6 +107,7 @@ export function targetNamingLines(naming: TargetNaming): string[] {
           ...(more > 0 ? [TARGET_NAMING_TEXT.more(more)] : []),
         ]),
     ...(unnamed.length === 0 ? [] : [TARGET_NAMING_TEXT.unnamed(unnamed.length)]),
+    ...leftOutLines(leftOut),
   ];
 }
 
@@ -112,7 +145,7 @@ export function knowledgeQueryCoverageNotes(
 /** One line per reason documents were left out: its fixed code first, then how many and which. */
 function unsearchedDocumentsLine({ reason, count, paths }: UnsearchedDocuments): string {
   const more = count - paths.length;
-  return `${reason}: Lervo could not search ${count} current ${count === 1 ? "document" : "documents"}: ${paths.join(", ")}${more > 0 ? `, and ${more} more` : ""}.`;
+  return `${reason}: Lervo could not search ${count} current ${count === 1 ? "document" : "documents"}: ${paths.join(", ")}${andMoreText(more)}.`;
 }
 
 /** One line per projection the preparation could not store, its fixed code first. */
@@ -150,7 +183,7 @@ function omittedEvidenceLines(omissions: readonly EvidenceOmission[]): string[] 
           : omission.path,
       );
     const more = omitted.length - shown.length;
-    return `${reason}: exact text is not shown for ${omitted.length} recommended ${omitted.length === 1 ? "document" : "documents"}, because ${OMISSION_CAUSES[reason]}: ${shown.join(", ")}${more > 0 ? `, and ${more} more` : ""}.`;
+    return `${reason}: exact text is not shown for ${omitted.length} recommended ${omitted.length === 1 ? "document" : "documents"}, because ${OMISSION_CAUSES[reason]}: ${shown.join(", ")}${andMoreText(more)}.`;
   });
 }
 
@@ -161,7 +194,7 @@ function omittedWordsLines(words: readonly string[]): string[] {
   if (words.length === 0) return [];
   const more = words.length - OMITTED_WORDS_SHOWN;
   return [
-    `query_over_search_bound: ${words.length} ${words.length === 1 ? "word" : "words"} of this query ${words.length === 1 ? "was" : "were"} not searched, because one search is bounded: ${words.slice(0, OMITTED_WORDS_SHOWN).join(" ")}${more > 0 ? `, and ${more} more` : ""}. A current document that one file name in the query identifies is still listed first; ask about the rest in a shorter query.`,
+    `query_over_search_bound: ${words.length} ${words.length === 1 ? "word" : "words"} of this query ${words.length === 1 ? "was" : "were"} not searched, because one search is bounded: ${words.slice(0, OMITTED_WORDS_SHOWN).join(" ")}${andMoreText(more)}. A current document that one file name in the query identifies is still listed first; ask about the rest in a shorter query.`,
   ];
 }
 

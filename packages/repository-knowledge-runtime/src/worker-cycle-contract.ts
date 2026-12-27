@@ -57,7 +57,8 @@ export interface KnowledgeWorkerCycleInput {
   abandonCall?: () => Promise<boolean>;
   /**
    * ADR-0982: asked before each step instead of `yieldToUpgrade` when present. It ends the cycle
-   * sooner than work in flight is abandoned, for which `yieldToUpgrade` then answers.
+   * sooner than work in flight is abandoned, for which `yieldToUpgrade` then answers. Between two
+   * convergence stages of one round `yieldToUpgrade` answers as well (ADR-1028).
    */
   mustYield?: () => Promise<boolean>;
   /** ADR-0982: whom the cycle gave way to; absent, always an upgrade. */

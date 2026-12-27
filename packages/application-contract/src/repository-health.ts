@@ -180,6 +180,11 @@ export interface RepositoryHealthProjectionV1 {
       codePathCount?: number;
       namedPathCount?: number;
       /**
+       * ADR-1023 seven-day turns whose code paths could not be judged, because the layout or the
+       * knowledge policy of a checkout could not be read; absent when there is none.
+       */
+      codePathsUnknownTurnCount?: number;
+      /**
        * Seven-day turns with a checkout whose changes could not be told, so no count above holds
        * them; absent when there is none.
        */

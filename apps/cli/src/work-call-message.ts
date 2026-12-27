@@ -21,6 +21,7 @@ export async function callMessage(
     readonly by: WorkParty | undefined;
     readonly call: WorkCall;
     readonly opening: string | null;
+    /** The words that came with the change, or else those kept from its turn's end. */
     readonly kept: string | null;
   },
   readBack: ReadBack,
