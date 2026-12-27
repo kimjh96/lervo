@@ -62,7 +62,7 @@ ruleTester.run("no-deep-import", noDeepImportRule(root), {
     { code: 'import "@lervo/ui/motion.css";', filename: at("apps/ade/src/main.tsx") },
     {
       code: 'import tokens from "@lervo/design-tokens/tokens.json";',
-      filename: at("packages/catalog/src/Catalog/foundations.tsx"),
+      filename: at("packages/catalog/src/Colors/Colors.tsx"),
     },
     { code: 'import { motion } from "@lervo/design-tokens";', filename: at("apps/site/src/a.ts") },
     // The site takes the catalog's entries by its root (ADR-0760).
@@ -108,7 +108,7 @@ ruleTester.run("no-deep-import", noDeepImportRule(root), {
       errors: [{ messageId: "deepName" }],
     },
     {
-      code: 'import { Button } from "../../../../packages/ui/src/Button";',
+      code: 'import { Button } from "../../../../../packages/ui/src/Button";',
       filename: at("apps/ade/src/app/App/App.tsx"),
       errors: [{ messageId: "deepPath" }],
     },

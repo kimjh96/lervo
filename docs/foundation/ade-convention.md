@@ -44,10 +44,19 @@ Each side has four layers. Dependencies point inward only.
 - Import-boundary lint rules (`adeLayerRules` in `eslint.config.js`) enforce the layers in `src/`: models import no adapter, view, or `@lervo/ui` module, and reach another feature only through its model entry; views create no store, except presentation state with an inline exception that says so; features never import `app/` or an I/O adapter; and `ports/`, `platform/`, and the [design system packages](ade-convention/design-system-packages.md) import no feature.
 - The shared components and the design tokens form the design system. The components are built on headless primitives and the tokens, and know nothing about Lervo concepts. [Design system packages](ade-convention/design-system-packages.md) records where they live, their folders and exports, how to import them, who owns them, how the site and documentation use them, and the steps to add a component.
 
+### Component folders
+
+- Each component of the ADE and of the catalog has a folder of its own, named for it in PascalCase, even when it is one file: `app/FrameBox/FrameBox.tsx`. A component file exports that one component.
+- The folder is flat. Beside the component it holds the files only that component uses: its stylesheet `<Name>.module.css`, its helpers, and `Lazy<Name>.tsx`, the module that loads the component's chunk late.
+- A small component that only one file uses may stay private in that file. A `.tsx` file that exports no component, such as a table of catalog entries, declares none.
+- A helper that several components use stays in `view/`, or in a folder named in kebab-case for its concern, such as `conversation-list/`. A stylesheet that several components share is named in kebab-case too.
+- A component is imported from its own file. The feature's `index.ts` stays its public surface, so these folders have no `index.ts`; the folders of `@lervo/ui` have one, because its [package shape](ade-convention/design-system-packages.md) requires it.
+- The lint rule `component-folder` (`scripts/quality/lib/eslint-component-folder-rule.mjs`) reads what each module declares and rejects a component, a second exported component, a subfolder, or an imported stylesheet that breaks this. It does not see a stylesheet that nothing imports.
+
 ### Size and cohesion
 
 - The 400-line exact-content review in `scripts/code-convention-reviews.json` applies to `.rs`, `.ts`, and `.tsx` files.
-- A component file exports one component. A component that mixes layout with state logic, or that serves more than one purpose, is a split signal. Its length alone is not: the owner removed a 150-line limit on 2026-11-23 as too tight.
+- A component that mixes layout with state logic, or that serves more than one purpose, is a split signal. Its length alone is not: the owner removed a 150-line limit on 2026-11-23 as too tight.
 - A Rust module that owns more than one state machine, or that mixes parsing with decisions, is a split signal.
 
 ### Encapsulation
