@@ -28,7 +28,7 @@ const step = async (double, { red = false } = {}) =>
   (
     await landingStep({
       github: double.github,
-      mainIsRed: () => red,
+      readMainRed: () => ({ status: red ? "read" : "none" }),
       template,
       now: () => (clock += 1),
     })
@@ -120,13 +120,13 @@ describe("the steps of a landing (ADR-1047)", () => {
 
   it("keeps the older of two landings opened at the same time", async () => {
     const double = queueOf(2);
-    const first = double.github.queue;
+    const first = double.github.openPullRequests;
     const seen = await first();
     // The second driver read the queue before the first one opened its landing.
     await step(double);
-    double.github.queue = async () => seen;
+    double.github.openPullRequests = async () => seen;
     await step(double);
-    double.github.queue = first;
+    double.github.openPullRequests = first;
     assert.equal(double.landings().length, 2);
     const [older] = double.landings();
     await step(double);
@@ -196,7 +196,7 @@ describe("asking for a head to land", () => {
       head: "h1",
       review,
       template,
-      mainIsRed: () => false,
+      readMainRed: () => ({ status: "none" }),
       log: (line) => logs.push(line),
       sleep: async () => double.finishRuns(),
       ...overrides,
@@ -255,24 +255,24 @@ describe("asking for a head to land", () => {
 
   it("goes on after a failed call, gives up after fifteen in a row, and hides no other error", async () => {
     const flaky = one();
-    const { queue } = flaky.github;
+    const { openPullRequests } = flaky.github;
     let failures = 14;
-    flaky.github.queue = async () => {
+    flaky.github.openPullRequests = async () => {
       if (failures-- > 0) throw new GitHubCallError("HTTP 502", 502);
-      return queue();
+      return openPullRequests();
     };
     const { code, logs } = await drive(flaky);
     assert.equal(code, "landing_landed");
     assert.equal(logs.filter((line) => line.startsWith("landing_step_failed")).length, 14);
 
     const down = one();
-    down.github.queue = async () => {
+    down.github.openPullRequests = async () => {
       throw new GitHubCallError("HTTP 502", 502);
     };
     await assert.rejects(drive(down), /HTTP 502/u);
 
     const broken = one();
-    broken.github.queue = async () => {
+    broken.github.openPullRequests = async () => {
       throw new TypeError("defect");
     };
     await assert.rejects(drive(broken), /defect/u);

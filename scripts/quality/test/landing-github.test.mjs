@@ -4,7 +4,7 @@ import { describe, it } from "vitest";
 
 import { GitHubCallError } from "../lib/ci-github-rest.mjs";
 import { landingGitHub } from "../lib/landing-github.mjs";
-import { LANDING_CONTEXT, requestDescription } from "../lib/landing-queue.mjs";
+import { LANDING_CONTEXT, queueOf, requestDescription } from "../lib/landing-queue.mjs";
 import { pullRequestTimelines } from "./fixtures/github-pull-request-timelines.mjs";
 
 const repository = "kimjh96/lervo";
@@ -36,11 +36,13 @@ describe("reading the queue", () => {
     mergeStateStatus: "BLOCKED",
     ...extra,
   });
-  const queueOf = (nodes) =>
-    adapter({ "POST graphql": pullRequestTimelines(nodes) }).github.queue();
+  const queueFrom = async (nodes) =>
+    queueOf(
+      await adapter({ "POST graphql": pullRequestTimelines(nodes) }).github.openPullRequests(),
+    );
 
   it("keeps the heads that ask, with what a landing needs of each", async () => {
-    const { requests, landings } = await queueOf([
+    const { requests, landings } = await queueFrom([
       node(1, { statuses: { [LANDING_CONTEXT]: asked } }),
       node(2),
       node(3, { statuses: { other: "PENDING" } }),
@@ -58,6 +60,7 @@ describe("reading the queue", () => {
         draft: false,
         fork: false,
         mergeState: "BLOCKED",
+        status: asked,
         review,
         limit: 3,
       },
@@ -65,7 +68,7 @@ describe("reading the queue", () => {
   });
 
   it("lists the open landings oldest first, and takes none from a fork", async () => {
-    const { landings } = await queueOf([
+    const { landings } = await queueFrom([
       node(9, { headRefName: "landing/2-b" }),
       node(8, { headRefName: "landing/1-a", mergeStateStatus: "CLEAN" }),
       node(7, { headRefName: "landing/0-x", isCrossRepository: true }),
@@ -81,7 +84,7 @@ describe("reading the queue", () => {
 
   it("fails with its own code when the list could not be read", async () => {
     const { github } = adapter({ "POST graphql": { errors: [{ message: "timeout" }] } });
-    await assert.rejects(github.queue(), /landing_queue_unread: timeout/u);
+    await assert.rejects(github.openPullRequests(), /landing_queue_unread: timeout/u);
   });
 });
 

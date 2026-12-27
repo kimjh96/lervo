@@ -1,11 +1,15 @@
 // The title and body of a landing's pull request (ADR-1047). The body is the repository's template
 // with each section answered, and it carries the joined heads in a comment every driver reads back.
+/** The template every pull request of this repository fills in. */
+export const PULL_REQUEST_TEMPLATE = ".github/PULL_REQUEST_TEMPLATE.md";
+/** The ADE review item that asks for the ADE jobs of the pull request itself. */
+const ADE_CHECKS_ITEM = "A13";
 const MEMBERS = /<!-- lervo-landing: (\[.*?\]) -->/u;
 const REVIEWED_ALONE = "N/A: each joined pull request answers this for its own change.";
 
 /**
- * A13 asks for the ADE jobs' results on this pull request, which has none yet when it opens, and it
- * never takes `N/A:`. The answer says so and names the reviews that judged the changes.
+ * `ADE_CHECKS_ITEM` asks for results this pull request does not have yet when it opens, and it never
+ * takes `N/A:`. The answer says so and names the reviews that judged the changes.
  */
 function adeChecksAnswer(members) {
   const reviews = [...new Set(members.map(({ review }) => review))].join(", ");
@@ -71,8 +75,11 @@ export function landingBody({ template, members, leftOut, main }) {
     .replace(/^## (.+)\n+/gmu, (heading, name) =>
       answers[name] ? `## ${name}\n\n${answers[name].join("\n")}\n\n` : heading,
     )
-    .replace(/^(- \[ \] A13 .*) Evidence:\s*$/gmu, `$1 ${adeChecksAnswer(members)}`)
-    .replace(/^(- \[ \] A\d+ .*) Evidence:\s*$/gmu, `$1 ${REVIEWED_ALONE}`)
+    .replace(
+      /^(- \[ \] (A\d+) .*) Evidence:\s*$/gmu,
+      (line, item, id) =>
+        `${item} ${id === ADE_CHECKS_ITEM ? adeChecksAnswer(members) : REVIEWED_ALONE}`,
+    )
     .trim();
   const carried = members.map(({ number, head, review }) => ({ number, head, review }));
   return `${filled}\n\n<!-- lervo-landing: ${JSON.stringify(carried)} -->\n`;

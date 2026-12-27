@@ -1,7 +1,7 @@
 // The GitHub port of a landing (lib/landing-github.mjs) as a small repository in memory: branches
 // hold heads, a landing's run judges what its branch holds, and a merge marks each held pull request
 // merged, as GitHub does.
-import { LANDING_BRANCH_PREFIX, parseRequest } from "../../lib/landing-queue.mjs";
+import { LANDING_BRANCH_PREFIX } from "../../lib/landing-queue.mjs";
 
 /**
  * `fails(heads)` judges a landing that holds `heads`; `conflicts` lists pairs that do not merge, with
@@ -31,13 +31,12 @@ export function landingGitHubDouble({ fails = () => false, conflicts = [], held 
         merged: entry.merged === true,
       };
     },
-    async queue() {
-      const asked = open()
-        .filter((entry) => !isLanding(entry))
-        .map((entry) => ({ ...entry, request: parseRequest(statuses.get(entry.head)) }))
-        .filter(({ request }) => request)
-        .map(({ request, ...entry }) => ({ ...entry, ...request }));
-      return { requests: asked, landings: open().filter(isLanding) };
+    async openPullRequests() {
+      return open().map((entry) => ({
+        ...entry,
+        fork: false,
+        status: statuses.get(entry.head) ?? null,
+      }));
     },
     async passed(head) {
       return [...pullRequests.values()].some((entry) => entry.head === head && entry.passed);

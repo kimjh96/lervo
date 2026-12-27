@@ -5,11 +5,13 @@ import { CODE_QUALITY_WORKFLOW, headRuns } from "./ci-main-moved-head-runs.mjs";
 import { requiredChecksOf } from "./ci-main-moved-holds.mjs";
 import { MAIN_BRANCH } from "./ci-main-moved.mjs";
 import { openPullRequestNodes } from "./ci-open-pull-requests.mjs";
-import { LANDING_CONTEXT, isLandingBranch, parseRequest } from "./landing-queue.mjs";
+import { LANDING_CONTEXT } from "./landing-queue.mjs";
 
 const QUEUE_FIELDS = `number title isDraft isCrossRepository headRefName headRefOid mergeStateStatus commits(last: 1) { nodes { commit { oid status { context(name: ${JSON.stringify(LANDING_CONTEXT)}) { state description } } } } }`;
 // GitHub refuses a description longer than 140 characters.
 const DESCRIPTION_LIMIT = 140;
+// The most contexts GitHub lists on one page.
+const STATUSES_PER_PAGE = 100;
 const refused = (error, ...statuses) =>
   error instanceof GitHubCallError && statuses.includes(error.status);
 
@@ -29,14 +31,13 @@ export function landingGitHub({ api, repository }) {
     pullRequest: (number) => api(at(`pulls/${number}`)),
     deleteBranch,
 
-    /** The heads that ask to land, and the open landings, oldest first. */
-    async queue() {
-      const nodes = (
-        await openPullRequestNodes(api, repository, {
-          fields: QUEUE_FIELDS,
-          code: "landing_queue_unread",
-        })
-      ).map((node) => ({
+    /** The open pull requests into `main`, each with the landing status of its head. */
+    async openPullRequests() {
+      const nodes = await openPullRequestNodes(api, repository, {
+        fields: QUEUE_FIELDS,
+        code: "landing_queue_unread",
+      });
+      return nodes.map((node) => ({
         number: node.number,
         title: node.title,
         head: node.headRefOid,
@@ -44,16 +45,8 @@ export function landingGitHub({ api, repository }) {
         draft: node.isDraft,
         fork: node.isCrossRepository,
         mergeState: node.mergeStateStatus,
-        request: parseRequest(node.commits?.nodes?.[0]?.commit?.status?.context),
+        status: node.commits?.nodes?.[0]?.commit?.status?.context ?? null,
       }));
-      // Anyone can open a pull request from a fork, whatever its branch is called.
-      const isLanding = ({ branch, fork }) => !fork && isLandingBranch(branch);
-      return {
-        requests: nodes
-          .filter((node) => node.request && !node.draft && !isLanding(node))
-          .map(({ request, ...node }) => ({ ...node, ...request })),
-        landings: nodes.filter(isLanding).toSorted((left, right) => left.number - right.number),
-      };
     },
 
     /** Whether the required check ever passed on `head`. */
@@ -63,7 +56,7 @@ export function landingGitHub({ api, repository }) {
 
     /** The newest status of the landing context on `head`, or null. */
     async landingStatus(head) {
-      const { statuses } = await api(at(`commits/${head}/status?per_page=100`));
+      const { statuses } = await api(at(`commits/${head}/status?per_page=${STATUSES_PER_PAGE}`));
       return statuses.find(({ context }) => context === LANDING_CONTEXT) ?? null;
     },
 

@@ -4,9 +4,12 @@
 import {
   LANDING_BRANCH_PREFIX,
   limitAfterFailure,
+  mainMayBeRed,
   nextBatch,
+  queueOf,
   requestDescription,
 } from "./landing-queue.mjs";
+import { leftQueueDescription } from "./landing-notices.mjs";
 import { landingBody, landingMembers, landingTitle } from "./landing-pull-request.mjs";
 
 // GitHub's merge states. `BLOCKED` covers a required check that is missing, running, failed, or
@@ -22,7 +25,7 @@ async function splitFailed({ github, landing, members, runUrl }) {
     await github.writeStatus(
       members[0].head,
       "failure",
-      `landing_checks_failed: it failed alone in #${landing.number}. ${runUrl}`,
+      leftQueueDescription("checksFailed", { number: landing.number, runUrl }),
     );
   } else {
     const limit = limitAfterFailure(members.length);
@@ -33,7 +36,7 @@ async function splitFailed({ github, landing, members, runUrl }) {
 }
 
 /** Moves the open `landing` on; returns what happened. */
-async function advance({ github, landing, requests, mainIsRed }) {
+async function advance({ github, landing, requests, readMainRed }) {
   const members = landingMembers((await github.pullRequest(landing.number)).body);
   const waiting = new Set(requests.map(({ head }) => head));
   if (!members?.length || members.some(({ head }) => !waiting.has(head))) {
@@ -51,7 +54,7 @@ async function advance({ github, landing, requests, mainIsRed }) {
   if (landing.mergeState === NOT_COMPUTED) return "verifying";
   const run = await github.newestRun(landing.head);
   if (run?.status !== "completed" || !FAILED.has(run.conclusion)) return "verifying";
-  if (mainIsRed()) {
+  if (mainMayBeRed(readMainRed())) {
     // The failure may be `main`'s own, so it says nothing about these heads.
     await github.close(landing.number, landing.branch);
     return "main_red";
@@ -71,11 +74,7 @@ async function joinBatch({ github, branch, batch }) {
     if (joined === "joined") members.push(request);
     else if (joined === "conflicts" && members.length > 0) leftOut.push(request);
     else if (joined === "conflicts")
-      await github.writeStatus(
-        head,
-        "failure",
-        "landing_conflicts_with_main: merge main into the pull request, then ask again.",
-      );
+      await github.writeStatus(head, "failure", leftQueueDescription("conflictsWithMain"));
   }
   return { members, leftOut };
 }
@@ -105,16 +104,16 @@ async function openLanding({ github, requests, template, now }) {
 }
 
 /** Reads the queue and takes the one step it needs. Returns the step's name and the landing's number. */
-export async function landingStep({ github, mainIsRed, template, now = Date.now }) {
-  const { requests, landings } = await github.queue();
+export async function landingStep({ github, readMainRed, template, now = Date.now }) {
+  const { requests, landings } = queueOf(await github.openPullRequests());
   const [landing, ...later] = landings;
   for (const { number, branch } of later) await github.close(number, branch);
   if (landing) {
-    const step = await advance({ github, landing, requests, mainIsRed });
+    const step = await advance({ github, landing, requests, readMainRed });
     return { step, landing: landing.number };
   }
   if (requests.length === 0) return { step: "empty" };
   // A fix for a red `main` merges on its own pass; nothing else can pass until then.
-  if (mainIsRed()) return { step: "main_red" };
+  if (mainMayBeRed(readMainRed())) return { step: "main_red" };
   return { step: await openLanding({ github, requests, template, now }) };
 }

@@ -14,6 +14,8 @@ import { parseArgs } from "node:util";
 import { githubApi, retryTransient } from "./lib/ci-github-rest.mjs";
 import { isRevision } from "./lib/ci-main-moved.mjs";
 import { landingGitHub } from "./lib/landing-github.mjs";
+import { landingOutcome } from "./lib/landing-notices.mjs";
+import { PULL_REQUEST_TEMPLATE } from "./lib/landing-pull-request.mjs";
 import { requestAndDrive, withdraw } from "./lib/landing-request.mjs";
 import { gitPort, readMainRed } from "./lib/main-red-marker.mjs";
 
@@ -31,10 +33,9 @@ const { positionals, values } = parseArgs({
 });
 const [mode] = positionals;
 if (!["land", "withdraw"].includes(mode) || !isRevision(values.head)) {
-  process.stderr.write(
-    "landing_arguments: use `land --pull-request <n> --head <full sha> --review <pli_...>` or `withdraw --head <full sha>`.\n",
-  );
-  process.exit(2);
+  const { code, text, exitCode } = landingOutcome("badArguments");
+  process.stderr.write(`${code}: ${text}\n`);
+  process.exit(exitCode);
 }
 
 const repository = gh("repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner");
@@ -50,9 +51,8 @@ const outcome =
         number: Number(values["pull-request"]),
         head: values.head,
         review: values.review,
-        template: readFileSync(resolve(repositoryRoot, ".github/PULL_REQUEST_TEMPLATE.md"), "utf8"),
-        // An unreadable marker counts as red: the queue waits instead of blaming a head.
-        mainIsRed: () => readMainRed(gitPort(repositoryRoot)).status !== "none",
+        template: readFileSync(resolve(repositoryRoot, PULL_REQUEST_TEMPLATE), "utf8"),
+        readMainRed: () => readMainRed(gitPort(repositoryRoot)),
         log,
       });
 log(`${outcome.code}: ${outcome.text}`);

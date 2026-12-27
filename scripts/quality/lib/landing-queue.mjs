@@ -54,5 +54,24 @@ export function nextBatch(requests) {
   return batch;
 }
 
+/**
+ * The heads that ask to land and the open landings, oldest first, among the open pull requests into
+ * `main`. Anyone can open a pull request from a fork, whatever its branch is called, so none of
+ * those is a landing.
+ */
+export function queueOf(pullRequests) {
+  const isLanding = ({ branch, fork }) => !fork && isLandingBranch(branch);
+  return {
+    requests: pullRequests
+      .filter((pullRequest) => !pullRequest.draft && !isLanding(pullRequest))
+      .map((pullRequest) => ({ ...pullRequest, ...parseRequest(pullRequest.status) }))
+      .filter(({ review }) => review),
+    landings: pullRequests.filter(isLanding).toSorted((left, right) => left.number - right.number),
+  };
+}
+
+/** Whether the marker of `readMainRed` leaves room for a red `main`; an unreadable one does. */
+export const mainMayBeRed = (marker) => marker.status !== "none";
+
 /** The limit each head carries after a landing of `size` heads failed. */
 export const limitAfterFailure = (size) => Math.max(1, Math.floor(size / 2));
