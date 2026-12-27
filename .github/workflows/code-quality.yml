@@ -31,18 +31,15 @@ permissions:
 
 # Pushes to main share one group and cancel nothing in progress, so one run goes on to its verdict
 # and only the newest push waits: GitHub drops a waiting run that a newer push overtakes, before it
-# starts a job or takes a runner (ADR-1044). A push that brings a release preparation, and a rerun,
-# keep a group of their own, so no later push drops the check a release needs (ADR-0712). The daily
-# run replaces the one before it. Every other run has its own group too, so none waits for another
-# to end; the plan job cancels the older runs of the same pull request or dispatched branch
-# (ADR-1033).
+# starts a job or takes a runner (ADR-1044). A rerun keeps a group of its own, so no later push drops
+# it. The daily run replaces the one before it. Every other run has its own group too, so none waits
+# for another to end; the plan job cancels the older runs of the same pull request or dispatched
+# branch (ADR-1033).
 concurrency:
   group: >-
     code-quality-${{
     github.event_name == 'schedule' && 'schedule' ||
-    (github.event_name == 'push' && github.run_attempt == 1 &&
-    !contains(toJSON(github.event.commits.*.message), 'chore(cli): prepare release') &&
-    !contains(toJSON(github.event.commits.*.message), 'chore(ade): prepare release')) && 'main' ||
+    github.event_name == 'push' && github.run_attempt == 1 && 'main' ||
     github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'schedule' }}
 

@@ -17,8 +17,8 @@ A gate that runs as a job cannot fix this, because it needs the runner that is m
 
 ## Decision
 
-1. **Ordinary pushes to `main` share one concurrency group and cancel nothing in progress.** One run goes on to its verdict and only the newest push waits. GitHub drops a waiting run when a newer one arrives. The dropped run has started no job, so it takes no runner to start, to leave, or to end.
-2. **A push that brings a release preparation, and a rerun, keep a group of their own.** No later push may drop the check that a release needs. The group reads the commit messages of the push, so a message that only quotes the subject also gets its own group, which costs one more run. Pull requests, dispatched runs, and the daily run keep the groups of ADR-1033.
+1. **Pushes to `main` share one concurrency group and cancel nothing in progress.** One run goes on to its verdict and only the newest push waits. GitHub drops a waiting run when a newer one arrives. The dropped run has started no job, so it takes no runner to start, to leave, or to end.
+2. **A push that brings a release preparation waits like any other; a rerun keeps a group of its own.** No release reads the `main` push run of its own merge. A CLI tag reads the dispatched run of the preparation commit, and a pinned tag of either component exists before the merge (ADR-0767, ADR-0788). So that run needs no exception. A rerun was asked for, so no later push may drop it. Pull requests, dispatched runs, and the daily run keep the groups of ADR-1033.
 3. **The gate is removed.** `ci-supersede-gate.mjs`, its two libraries, the `supersede` job, and the plan and build outputs that carried its answer are gone. A run that has started is never superseded by a newer push.
 4. **A push verifies what `main` changed since the last pass.** The plan reads the newest passed `main` push run on an earlier commit of this push and uses that commit as its base. So a documentation push that follows dropped code pushes runs their full suite. Without such a run (`ci_main_pass_not_found`), or when GitHub's list cannot be read (`ci_main_pass_unread`), the push runs every check and says why.
 5. **Checks of a push's own commits still run for every push.** Commit convention has a run for each commit and now also runs the two release intent checks. Lint reads the push's own commits, as before.
@@ -43,11 +43,12 @@ A gate that runs as a job cannot fix this, because it needs the runner that is m
 - **An intent failure in Commit convention is seen but does not mark `main` red.** The guard and release admission read Code quality only. The pull request's required check already ran both intent checks before the merge.
 - **A dropped push still starts small runs of other workflows:** Commit convention, the main guard, and the hold check of ADR-0786.
 - **Not documented by GitHub:** whether a rerun evaluates its group again. If it does, it has a group of its own. If it does not, it joins `main`'s line, where a newer push may drop it.
+- **The fallback tag can come later.** When a prepared CLI release was merged without its tag, release preparation tags it after a `main` push run. If the run of that merge is dropped, the newer push's run does it (ADR-0741, decision 2).
 
 ## Verification
 
 - **GitHub drops a waiting run without a job.** Six `main` push runs of 2026-12-03 that were cancelled while they waited in a shared group, 47184564528 among them, have the conclusion `cancelled` and 0 jobs.
-- `scripts/quality/test/code-quality-workflow.test.mjs`: the group of each event, of a release preparation, and of a rerun; no push run is cancelled in progress; the intent checks of every push.
+- `scripts/quality/test/code-quality-workflow.test.mjs`: the group of each event and of a rerun; no push run is cancelled in progress; the intent checks of every push.
 - `scripts/quality/test/ci-main-passed-push.test.mjs`, `ci-verification-plan.test.mjs`, and `ci-plan.test.mjs`: which run counts as the last pass, a documentation push above dropped code, and both named reasons for the full scope.
 - `scripts/quality/test/main-guard.test.mjs` and `main-guard-search.test.mjs`: the newest dropped run is rerun once, and an older one is not.
 - 13 of these conditions were broken in turn, and a test failed each time.

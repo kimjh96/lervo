@@ -12,6 +12,15 @@ const releaseDispatchActor = "github-actions[bot]";
 // own matrix of N succeeded, so a run from before a shard count change is judged by its own count.
 const testShardJob = /^Tests \(shard (\d+)\/(\d+)\)$/u;
 
+/**
+ * The blocks of a `main` head without a passed push run. On a main that merges every few minutes
+ * that run usually still waits (`notFound`), or a newer push replaced it (`testsCancelled`).
+ */
+export const BUSY_MAIN_REASONS = Object.freeze({
+  notFound: "release_exact_ci_not_found",
+  testsCancelled: "release_tests_cancelled",
+});
+
 /** Whether the succeeded job names hold every test shard of one matrix (ADR-0774). */
 export function coversEveryTestShard(successful) {
   const byCount = new Map();
@@ -63,7 +72,7 @@ export function evaluateReleaseCi({
   // a person can cancel one too and the run does not say which, so the reason claims no cause
   // (ADR-1044).
   if (run.event === "push" && run.conclusion === "cancelled")
-    return { status: "blocked", reason: "release_tests_cancelled" };
+    return { status: "blocked", reason: BUSY_MAIN_REASONS.testsCancelled };
   if (run.conclusion !== "success")
     return { status: "blocked", reason: "release_ci_identity_or_result_invalid" };
   const successful = new Set(
@@ -94,11 +103,6 @@ export function evaluateReleaseCi({
   };
 }
 
-// Main's own head needs a passed push run before a dispatch admits it. On a main that merges every
-// few minutes that run usually still waits, or a newer push replaced it, so the dispatch names the
-// way that works.
-const busyMainReasons = new Set(["release_exact_ci_not_found", "release_tests_cancelled"]);
-
 /**
  * What a blocked source admission shows (ADR-0781). A dispatched preparation was asked for, so a
  * block fails its run with the reason; after a main check the block is routine and only warns.
@@ -107,7 +111,7 @@ export function blockedPreparationNotice({ result, revision, eventName }) {
   if (result.status === "ready") return { annotation: "", failed: false };
   const dispatched = eventName === "workflow_dispatch";
   const hint =
-    dispatched && busyMainReasons.has(result.reason)
+    dispatched && Object.values(BUSY_MAIN_REASONS).includes(result.reason)
       ? "; a dispatch prepares only from main's head once its push Code quality run passed. Close a stale lervo/release-cli or lervo/release-ade candidate instead: the next passed main check prepares from its own commit"
       : "";
   return {

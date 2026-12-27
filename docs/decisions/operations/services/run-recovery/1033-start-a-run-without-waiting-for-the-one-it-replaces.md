@@ -2,9 +2,9 @@
 
 Status: `accepted`
 Decision date: 2026-12-27
-Amended by: [ADR-1044](../main-test-place/1044-run-one-main-check-at-a-time-and-let-only-the-newest-push-wait.md) (ordinary pushes to `main` share one group, and the gate is gone)
-Amends: [ADR-0712](../continuous-integration/0712-release-from-a-verified-commit-and-never-cancel-a-main-check.md), decision 1 (how pull request and dispatched runs are cancelled); [ADR-0783](../continuous-integration/0783-let-a-pull-request-run-a-base-change-cancelled-give-way-to-its-hold.md), decision 1 (what cancels the older run); [ADR-0899](../continuous-integration/0899-never-rerun-a-held-head-beside-its-other-verification.md), Context (the shared group); [ADR-1000](../merge-admission/1000-refuse-the-merge-of-a-held-head-with-a-commit-status.md), decisions 2 and 4; [Code quality and commit CI](../../../../foundation/code-quality-and-commit-ci.md)
-Related: [ADR-0971](../continuous-integration/0971-rerun-a-few-held-heads-at-a-time.md), [ADR-0564](../0564-prepare-the-release-inside-the-feature-pull-request.md), `pli_9a4733db93febba3cb283af3`
+Amended by: [ADR-1044](../main-test-place/1044-run-one-main-check-at-a-time-and-let-only-the-newest-push-wait.md) (pushes to `main` share one group, and the gate is gone)
+Amends: [ADR-0564](../0564-prepare-the-release-inside-the-feature-pull-request.md), the commit status of a dispatched run (a replaced run posts none); [ADR-0712](../continuous-integration/0712-release-from-a-verified-commit-and-never-cancel-a-main-check.md), decision 1 (how pull request and dispatched runs are cancelled); [ADR-0783](../continuous-integration/0783-let-a-pull-request-run-a-base-change-cancelled-give-way-to-its-hold.md), decision 1 (what cancels the older run); [ADR-0899](../continuous-integration/0899-never-rerun-a-held-head-beside-its-other-verification.md), Context (the shared group); [ADR-1000](../merge-admission/1000-refuse-the-merge-of-a-held-head-with-a-commit-status.md), decisions 2 and 4; [Code quality and commit CI](../../../../foundation/code-quality-and-commit-ci.md)
+Related: [ADR-0971](../continuous-integration/0971-rerun-a-few-held-heads-at-a-time.md), `pli_9a4733db93febba3cb283af3`
 
 ## Context
 
