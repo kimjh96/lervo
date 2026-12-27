@@ -1803,6 +1803,120 @@ describe("owner-turn instruction capture stage (ADR-0467)", () => {
     expect(await listQueuedInstructionCaptures(f.root)).toEqual([]);
   });
 
+  // 54 Korean characters pass the assessment's 160 characters and not the rule's 160 bytes.
+  const LONG_TITLE = "가".repeat(54);
+  const decided = (title: string) => ({
+    schemaVersion: 1,
+    captureClass: "decision",
+    durableInstruction: none,
+    decision: { title, statement: "One host writes.", subjectKey: "writer" },
+    reasonIds: [],
+  });
+  const ruled = (title: string) => ({
+    schemaVersion: 1,
+    captureClass: "durable_instruction",
+    durableInstruction: {
+      ...canonicalRule(title, "One host writes."),
+      exceptions: ["The host is down."],
+    },
+    decision: null,
+    reasonIds: [],
+  });
+  /** Runs a turn's three attempts, each past the wait the one before it left. */
+  async function threeAttempts(f: Awaited<ReturnType<typeof captureFixture>>) {
+    const start = Date.now();
+    await f.cycle(new Date(start));
+    await f.cycle(new Date(start + 3_600_000));
+    expect(await readHeldCaptures(f.root)).toEqual([]);
+    expect(await listQueuedInstructionCaptures(f.root)).toHaveLength(1);
+    await f.cycle(new Date(start + 2 * 3_600_000));
+  }
+
+  it("holds a decision whose text cannot be a rule after its last attempt", async () => {
+    const f = await captureFixture();
+    await f.plan([{ ownerTurn: ENGLISH_RULE, response: decided(LONG_TITLE) }]);
+    await f.enqueue({ ownerTurn: ENGLISH_RULE });
+    await threeAttempts(f);
+    expect(await listQueuedInstructionCaptures(f.root)).toEqual([]);
+    expect(await listDurableInstructionCandidates(f.root)).toEqual([]);
+    expect(await readHeldCaptures(f.root)).toEqual([
+      expect.objectContaining({
+        kind: "decision",
+        title: LONG_TITLE,
+        statement: "One host writes.",
+        subjectKey: "writer",
+      }),
+    ]);
+  });
+
+  it("holds a rule whose text does not fit one, with its exceptions, after its last attempt", async () => {
+    const f = await captureFixture();
+    await f.plan([{ ownerTurn: ENGLISH_RULE, response: ruled(LONG_TITLE) }]);
+    await f.enqueue({ ownerTurn: ENGLISH_RULE });
+    await threeAttempts(f);
+    expect(await listQueuedInstructionCaptures(f.root)).toEqual([]);
+    expect(await readHeldCaptures(f.root)).toEqual([
+      expect.objectContaining({
+        kind: "owner_words_unmatched",
+        title: LONG_TITLE,
+        statement: "One host writes.\nExcept: The host is down.",
+        reasonIds: ["rule_text_invalid"],
+      }),
+    ]);
+  });
+
+  it("keeps a rule whose text does not fit one until there is room to hold it", async () => {
+    const f = await captureFixture();
+    const now = new Date();
+    const hold = (index: number) =>
+      holdOwnerRule(f.root, {
+        proposed: { title: `Rule ${index}`, statement: `Statement ${index}.` },
+        reasonIds: ["owner_words_state_no_rule"],
+        now,
+      });
+    const ids = await Promise.all(Array.from({ length: 64 }, (_, index) => hold(index)));
+    await f.plan([{ ownerTurn: ENGLISH_RULE, response: ruled(LONG_TITLE) }]);
+    await f.enqueue({ ownerTurn: ENGLISH_RULE });
+    for (const hours of [0, 1, 2]) await f.cycle(new Date(now.getTime() + hours * 3_600_000));
+    expect(await listQueuedInstructionCaptures(f.root)).toHaveLength(1);
+    const shown = async () =>
+      (await readHeldCaptures(f.root)).find((entry) => entry.title === LONG_TITLE)?.reasonIds;
+    expect(await shown()).toEqual(["rule_text_invalid", "held_rules_full"]);
+    await dismissHeldCapture(f.root, ids[0]!, now);
+    expect(await listQueuedInstructionCaptures(f.root)).toEqual([]);
+    expect(await shown()).toEqual(["rule_text_invalid"]);
+  });
+
+  it("holds the longest rule an assessment can give without cutting it", async () => {
+    const f = await captureFixture();
+    const statement = "가".repeat(2_000);
+    const exceptions = Array.from({ length: 16 }, () => "나".repeat(512));
+    const response = {
+      ...ruled("One writer"),
+      durableInstruction: { ...canonicalRule("One writer", statement), exceptions },
+    };
+    await f.plan([{ ownerTurn: ENGLISH_RULE, response }]);
+    await f.enqueue({ ownerTurn: ENGLISH_RULE });
+    await threeAttempts(f);
+    const [entry] = await readHeldCaptures(f.root);
+    expect(entry?.statement).toBe(
+      [statement, ...exceptions.map((item) => `Except: ${item}`)].join("\n"),
+    );
+  });
+
+  it.each([
+    ["decision", decided("One\nwriter")],
+    ["rule", ruled(" One writer")],
+  ])("stores a %s whose title only has layout around it", async (_name, response) => {
+    const f = await captureFixture();
+    await f.plan([{ ownerTurn: ENGLISH_RULE, crossCheck: "agree", response }]);
+    await f.enqueue({ ownerTurn: ENGLISH_RULE });
+    await f.cycle();
+    expect(await listDurableInstructionCandidates(f.root)).toEqual([
+      expect.objectContaining({ instruction: expect.objectContaining({ title: "One writer" }) }),
+    ]);
+  });
+
   it("never lets a turn the budget skipped expire, and assesses it once budget returns", async () => {
     const f = await captureFixture();
     await f.plan([]);

@@ -1,6 +1,14 @@
 import { writerEventSchemaVersion } from "@lervo/event-contract";
-import { parseInstructionCaptureAssessment, stableId } from "@lervo/repository-knowledge";
-import { holdSettledRule, pruneHeldOwnerRules } from "./instruction-capture-held-rule.js";
+import {
+  parseInstructionCaptureAssessment,
+  RULE_TEXT_INVALID,
+  stableId,
+} from "@lervo/repository-knowledge";
+import {
+  holdSettledRule,
+  pruneHeldOwnerRules,
+  type ProposedOwnerRule,
+} from "./instruction-capture-held-rule.js";
 import { settleInstructionCapture } from "./instruction-capture-settlement.js";
 import { cycleInstructionCatalog } from "./instruction-capture-inputs.js";
 import {
@@ -98,26 +106,44 @@ async function assessableCaptures(
 }
 
 /**
+ * A turn whose rule does not fit one, as the submitted rule it is held as, so it waits for room as
+ * one does. A rule an agent submitted keeps the text it was submitted with; a restatement does not,
+ * because that text is the rule it restates.
+ */
+function unfitCapture(
+  capture: QueuedInstructionCapture,
+  unfit: ProposedOwnerRule,
+): QueuedInstructionCapture {
+  const submitted = capture.restates === undefined ? capture.proposedRule : undefined;
+  return { ...capture, retained: true, proposedRule: submitted ?? unfit };
+}
+
+/**
  * Removes a settled turn. An agent's rule that the owner's words, read alone, do not state, such as
  * an approval of what the agent proposed, is held first: not stored, and never dropped without a word.
  */
 async function removeSettledCapture(
   root: string,
   capture: QueuedInstructionCapture,
-  outcome: string | null,
+  settled: SettledOutcome | null,
   now: Date,
 ): Promise<void> {
+  const outcome = settled === null ? null : outcomeName(settled);
   const reasonId =
     outcome === "rejected"
       ? "cross_check_disagreed"
       : outcome === "ignored" || outcome === "personal_preference"
         ? "owner_words_state_no_rule"
-        : restatementHoldReason(outcome);
+        : outcome === "unfit_text"
+          ? RULE_TEXT_INVALID
+          : restatementHoldReason(outcome);
   // ADR-0809: a restatement that was not stored leaves its reason on the rule it restates.
   if (outcome !== null) await markRestatementHeld(root, capture, { outcome, reasonId });
-  if (reasonId !== null && capture.retained === true)
-    return holdSettledRule(root, capture, reasonId, now);
-  await removeQueuedInstructionCapture(root, capture.captureId);
+  const unfit = typeof settled === "object" && settled !== null && "unfit" in settled;
+  if (unfit) await holdSettledRule(root, unfitCapture(capture, settled.unfit), reasonId!, now);
+  else if (reasonId !== null && capture.retained === true)
+    await holdSettledRule(root, capture, reasonId, now);
+  else await removeQueuedInstructionCapture(root, capture.captureId);
   // The exchange settled as one: its earlier messages need no assessment of their own.
   for (const member of exchangeMembers(capture))
     await removeQueuedInstructionCapture(root, member.captureId);
@@ -135,7 +161,8 @@ type SettledOutcome = Exclude<
 
 /** A turn whose rule another one from the same words states is covered by it (ADR-0979). */
 function outcomeName(outcome: SettledOutcome): string {
-  return typeof outcome === "object" ? "covered" : outcome;
+  if (typeof outcome !== "object") return outcome;
+  return "unfit" in outcome ? "unfit_text" : "covered";
 }
 
 /** What the state keeps of one settled turn, or of one whose attempts are spent. */
@@ -148,7 +175,9 @@ function assessedEntry(
     captureId,
     at: now.toISOString(),
     ...(isCoveredRuleUnknown(outcome) ? { coveredUnknown: outcome } : {}),
-    ...(typeof outcome === "object" && outcome !== null ? { statedBy: outcome.statedBy } : {}),
+    ...(typeof outcome === "object" && outcome !== null && "statedBy" in outcome
+      ? { statedBy: outcome.statedBy }
+      : {}),
   };
 }
 
@@ -335,8 +364,7 @@ export async function runInstructionCaptureCycle(
       counts.failedCount += 1;
     } else countSettled(counts, outcomeName(outcome));
     state.assessed.push(assessedEntry(capture.captureId, outcome, now));
-    const settled = outcome === null ? null : outcomeName(outcome);
-    await removeSettledCapture(root, capture, settled, now);
+    await removeSettledCapture(root, capture, outcome, now);
   }
   // A deferral only delays the turn it stopped at and those after it, as a budget does; it never
   // lets them expire unassessed (Bora's note on #1052).

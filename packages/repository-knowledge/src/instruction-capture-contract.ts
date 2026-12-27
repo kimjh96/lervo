@@ -231,8 +231,14 @@ function boundedText(value: unknown, maximum: number, field: string): string {
   return value;
 }
 
-function nullableText(value: unknown, maximum: number, field: string): string | null {
-  return value === null ? null : boundedText(value, maximum, field);
+/** Outer whitespace is layout, not the rule's text, so it never keeps a rule from being stored. */
+function ruleText(value: unknown, maximum: number, field: string): string {
+  return boundedText(typeof value === "string" ? value.trim() : value, maximum, field);
+}
+
+/** A title is one line, so a line break in it is layout too. */
+function ruleTitle(value: unknown, field: string): string {
+  return ruleText(typeof value === "string" ? value.replace(/\s+/gu, " ") : value, 160, field);
 }
 
 function identifiers(value: unknown, maximum: number, field: string): string[] {
@@ -249,7 +255,7 @@ function identifiers(value: unknown, maximum: number, field: string): string[] {
 function textList(value: unknown, maximumItems: number, maximum: number, field: string): string[] {
   if (!Array.isArray(value) || value.length > maximumItems)
     throw new TypeError(`The capture assessment ${field} is invalid.`);
-  return value.map((item) => boundedText(item, maximum, field));
+  return value.map((item) => ruleText(item, maximum, field));
 }
 
 function durableInstruction(value: unknown): GroundedDurableInstruction {
@@ -285,8 +291,8 @@ function durableInstruction(value: unknown): GroundedDurableInstruction {
       kind: oneOf(scope.kind, ["repository", "paths", "unspecified"], "scope.kind"),
       paths: textList(scope.paths, 16, 500, "scope.paths"),
     },
-    title: nullableText(item.title, 160, "title"),
-    statement: nullableText(item.statement, 2_000, "statement"),
+    title: item.title === null ? null : ruleTitle(item.title, "title"),
+    statement: item.statement === null ? null : ruleText(item.statement, 2_000, "statement"),
     exceptions: textList(item.exceptions, 16, 512, "exceptions"),
     risk: oneOf(item.risk, ["low", "high", "unknown"], "risk"),
     conflict: oneOf(item.conflict, ["none", "covered", "possible", "unknown"], "conflict"),
@@ -305,8 +311,8 @@ function decision(value: unknown): CapturedDecision | null {
   if (!IDENTIFIER.test(subjectKey))
     throw new TypeError("The capture assessment decision.subjectKey is invalid.");
   return {
-    title: boundedText(item.title, 160, "decision.title"),
-    statement: boundedText(item.statement, 2_000, "decision.statement"),
+    title: ruleTitle(item.title, "decision.title"),
+    statement: ruleText(item.statement, 2_000, "decision.statement"),
     subjectKey,
   };
 }
