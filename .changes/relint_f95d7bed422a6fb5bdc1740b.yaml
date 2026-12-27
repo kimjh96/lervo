@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_f95d7bed422a6fb5bdc1740b"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A person's commit that runs without an answer from Lervo's check now says that the regular document check looks at it once it is on the main checkout's branch."

@@ -233,7 +233,8 @@ describe("Lervo's pre-commit hook under a real commit", () => {
     const CHECK_ID = String.raw`lervo-gate\.[A-Za-z0-9]{10}`;
     // No check looked for suspect documents when no gate answered; a late one still does.
     const answered =
-      "No AI session runs this commit, .* the commit goes on\\. Lervo did not look for documents";
+      "No AI session runs this commit, .* the commit goes on\\. Lervo did not look for documents.*" +
+      "Its regular check does, once the commit is on the main checkout's branch\\.";
     for (const [body, line, code, told] of [
       ["exit 2", `gate_failed ${CHECK_ID}`, "knowledge_gate_failed", answered],
       [null, "lervo_missing", "knowledge_gate_lervo_missing", answered],
