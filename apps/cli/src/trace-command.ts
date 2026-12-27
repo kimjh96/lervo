@@ -7,6 +7,7 @@ import {
   createWorkExecutionReport,
 } from "@lervo/diagnostics";
 
+import { writeCommandError } from "./command-error-output.js";
 import {
   formatTracePageReport,
   formatTraceReport,
@@ -29,7 +30,7 @@ export async function runTraceCommand(
   try {
     options = parseTraceCommandOptions(args);
   } catch (error) {
-    io.stderr(`${error instanceof Error ? error.message : String(error)}\n${traceUsage}\n`);
+    writeCommandError(io, error, { usage: traceUsage });
     return 1;
   }
   if (options.help) {
@@ -104,15 +105,10 @@ export async function runTraceCommand(
     }
     return 0;
   } catch (error) {
-    const code =
-      typeof (error as { code?: unknown })?.code === "string"
-        ? (error as { code: string }).code
-        : "trace_failed";
-    io.stderr(
-      `Could not inspect the run record. (${code}) ${
-        error instanceof Error ? error.message : "Unknown error."
-      }\n`,
-    );
+    writeCommandError(io, error, {
+      prefix: "Could not inspect the run record. ",
+      fallbackCode: "trace_failed",
+    });
     return 1;
   } finally {
     await storage?.close().catch(() => undefined);

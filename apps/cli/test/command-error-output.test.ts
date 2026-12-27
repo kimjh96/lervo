@@ -1,6 +1,13 @@
+import { readdir, readFile } from "node:fs/promises";
+import { parseArgs } from "node:util";
+
 import { describe, expect, it } from "vitest";
 
-import { CommandFailure, writeCommandError } from "../src/command-error-output.js";
+import {
+  CommandFailure,
+  CommandUsageError,
+  writeCommandError,
+} from "../src/command-error-output.js";
 import type { CliIo } from "../src/types.js";
 
 function capture(): { io: CliIo; stdout: string[]; stderr: string[] } {
@@ -29,11 +36,45 @@ describe("writeCommandError text output (pli_d5ca9411)", () => {
     expect(output.stdout).toEqual([]);
   });
 
-  it("prints a failure without a code as its message alone, inventing none", () => {
+  it("names a failure without a code by the command's own code, or command_failed", () => {
     const output = capture();
     writeCommandError(output.io, new Error("Something broke."), { json: false });
-    writeCommandError(output.io, "plain text", { json: false });
-    expect(output.stderr.join("")).toBe("Something broke.\nplain text\n");
+    writeCommandError(output.io, "plain text", { fallbackCode: "trace_failed" });
+    writeCommandError(output.io, new CommandFailure("work_not_found", "No such work."), {
+      fallbackCode: "work_failed",
+    });
+    expect(output.stderr.join("")).toBe(
+      "command_failed: Something broke.\ntrace_failed: plain text\nwork_not_found: No such work.\n",
+    );
+  });
+
+  it("keeps the usage from every failure but a wrong command line (pli_fc301b18)", () => {
+    const usage = "Usage:\n  lervo thing";
+    const written = (error: unknown) => {
+      const output = capture();
+      writeCommandError(output.io, error, { usage });
+      return output.stderr.join("");
+    };
+    expect(written(new CommandFailure("coordination_busy", "Another process holds it."))).toBe(
+      "coordination_busy: Another process holds it.\n",
+    );
+    expect(written(new Error("Something broke."))).toBe("command_failed: Something broke.\n");
+    expect(written(new CommandUsageError("--root is required."))).toBe(
+      `command_arguments_invalid: --root is required.\n${usage}\n`,
+    );
+    expect(written(new CommandUsageError("Pass --write.", { code: "write_required" }))).toBe(
+      `write_required: Pass --write.\n${usage}\n`,
+    );
+    const parsed = (() => {
+      try {
+        return parseArgs({ args: ["--unknown"], options: {}, strict: true });
+      } catch (error) {
+        return error;
+      }
+    })();
+    expect(written(parsed)).toMatch(
+      /^ERR_PARSE_ARGS_UNKNOWN_OPTION: .+\nUsage:\n {2}lervo thing\n$/su,
+    );
   });
 
   it("does not repeat a code the message already starts with", () => {
@@ -42,7 +83,11 @@ describe("writeCommandError text output (pli_d5ca9411)", () => {
       code: "ENOENT",
     });
     writeCommandError(output.io, system, { json: false });
-    expect(output.stderr.join("")).toBe("ENOENT: no such file or directory, open 'x'\n");
+    writeCommandError(output.io, system, { prefix: "Read failed: " });
+    expect(output.stderr.join("")).toBe(
+      "ENOENT: no such file or directory, open 'x'\n" +
+        "ENOENT: Read failed: no such file or directory, open 'x'\n",
+    );
   });
 
   it("keeps the JSON envelope on stdout and stderr empty", () => {
@@ -56,4 +101,16 @@ describe("writeCommandError text output (pli_d5ca9411)", () => {
       error: { code: "work_not_found", message: "No such work." },
     });
   });
+});
+
+it("leaves no command that writes its own message and usage", async () => {
+  const source = new URL("../src/", import.meta.url);
+  const own: string[] = [];
+  for (const file of await readdir(source)) {
+    if (!file.endsWith(".ts") || file === "command-error-output.ts") continue;
+    const text = await readFile(new URL(file, source), "utf8");
+    // A message and a usage text in one template written to stderr.
+    if (/stderr\(\s*`[^`]*\$\{[^`]*\\n\$\{\w*[uU]sage/u.test(text)) own.push(file);
+  }
+  expect(own).toEqual([]);
 });

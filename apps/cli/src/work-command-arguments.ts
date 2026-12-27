@@ -3,7 +3,7 @@ import { parseArgs } from "node:util";
 
 import { MAXIMUM_NEXT_STEPS, type WorkVerdict } from "@lervo/repository-knowledge";
 
-import { CommandFailure } from "./command-error-output.js";
+import { CommandUsageError } from "./command-error-output.js";
 import { EXCHANGE_CHARACTERS } from "./work-words-store.js";
 
 export const workUsage = [
@@ -58,11 +58,11 @@ export const isWorkLine = (text: string): boolean =>
   text !== "" && text.length <= MAXIMUM_WORK_LINE && !/[\r\n]/u.test(text);
 /**
  * A command line `lervo work` does not take. With `--json` it is one error envelope whose code is
- * `work_usage`, like every other refusal; as text it is the message and the usage.
+ * `work_usage`, like every other refusal; as text the usage follows it.
  */
-export class WorkUsageError extends CommandFailure {
+export class WorkUsageError extends CommandUsageError {
   constructor(message: string, options?: ErrorOptions) {
-    super("work_usage", message, {}, options);
+    super(message, { ...options, code: "work_usage" });
     this.name = "WorkUsageError";
   }
 }

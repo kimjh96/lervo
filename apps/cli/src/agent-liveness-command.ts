@@ -14,6 +14,7 @@ import { openProjectStorage } from "@lervo/project-storage";
 import { sha256 } from "@lervo/repository-knowledge";
 
 import { readLatestRootAgentLivenessObservations } from "./root-agent-liveness-event-source.js";
+import { CommandUsageError } from "./command-error-output.js";
 import type { CliIo } from "./types.js";
 
 const heartbeatWriterTooOldMessage = `Root-agent heartbeat requires event writer schema v${agentActivityEventSchemaVersion} or later.`;
@@ -26,7 +27,7 @@ export const agentLivenessUsage = [
 function integer(value: string | undefined, fallback?: number): number {
   if (value === undefined && fallback !== undefined) return fallback;
   if (value === undefined || !/^\d+$/u.test(value))
-    throw new Error("An integer agent-liveness coordinate is invalid.");
+    throw new CommandUsageError("An integer agent-liveness coordinate is invalid.");
   return Number(value);
 }
 
@@ -72,7 +73,7 @@ export async function runAgentLivenessCommand(args: string[], io: CliIo): Promis
     return 0;
   }
   if (parsed.positionals.length !== 1 || parsed.values.agent === undefined)
-    throw new Error("Agent liveness requires one action and an exact agent ID.");
+    throw new CommandUsageError("Agent liveness requires one action and an exact agent ID.");
   const action = parsed.positionals[0];
   const root = resolve(io.cwd, parsed.values.root ?? ".");
   const agents = await listAgents(root);
@@ -86,7 +87,7 @@ export async function runAgentLivenessCommand(args: string[], io: CliIo): Promis
       (parsed.values.provider !== "codex" && parsed.values.provider !== "claude") ||
       parsed.values["stale-after-ms"] !== undefined
     )
-      throw new Error(
+      throw new CommandUsageError(
         "Agent heartbeat requires revision, provider, session, and --write without inspection options.",
       );
     const observation = createRootAgentLivenessObservation({
@@ -141,7 +142,9 @@ export async function runAgentLivenessCommand(args: string[], io: CliIo): Promis
       parsed.values.provider !== undefined ||
       parsed.values.session !== undefined
     )
-      throw new Error("Agent liveness inspection is read-only and rejects heartbeat options.");
+      throw new CommandUsageError(
+        "Agent liveness inspection is read-only and rejects heartbeat options.",
+      );
     // A child agent reports no heartbeat of its own: its root ancestor's liveness stands for it.
     const rootAgent = rootAncestor(agent, agents);
     const storage = await openProjectStorage(root);
@@ -176,5 +179,5 @@ export async function runAgentLivenessCommand(args: string[], io: CliIo): Promis
     }
   }
 
-  throw new Error("The agent-liveness action is invalid.");
+  throw new CommandUsageError("The agent-liveness action is invalid.");
 }

@@ -5,6 +5,7 @@ import {
   runAgentOrganizationCommand,
 } from "./agent-organization-command.js";
 import { applicationUsage, runApplicationCommand } from "./application-command.js";
+import { CommandUsageError, writeCommandError } from "./command-error-output.js";
 import { doctorUsage, runDoctorCommand } from "./doctor-command.js";
 import { capabilityUsage, runCapabilityCommand } from "./capability-command.js";
 import { deliberateUsage, runDeliberateCommand } from "./deliberate-command.js";
@@ -138,7 +139,7 @@ export async function runCli(
   if (command === "organization") return runAgentOrganizationCommand(args.slice(1), io);
   if (command === "role") return runRoleCommand(args.slice(1), io);
   if (command === "research") return runResearchCommand(args.slice(1), io);
-  io.stderr(`Unknown command: ${command}\n${cliUsage}`);
+  writeCommandError(io, new CommandUsageError(`Unknown command: ${command}`), { usage: cliUsage });
   return 1;
 }
 

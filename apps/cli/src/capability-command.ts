@@ -14,6 +14,7 @@ import {
 import { loadProjectManifest } from "@lervo/project";
 
 import { runCapabilityInstall } from "./capability-install-command.js";
+import { CommandUsageError, writeCommandError } from "./command-error-output.js";
 import { effectBackupUndoCommand, sealEffectBackup, takeEffectBackup } from "./effect-backup.js";
 import { noticeEffect } from "./effect-notice.js";
 import { hasRemovedOption, REMOVED_APPLY_APPROVAL } from "./removed-approval-options.js";
@@ -45,7 +46,7 @@ export async function runCapabilityCommand(
   services: Partial<Pick<CliServices, "crossCheckCapability">> = {},
 ): Promise<number> {
   try {
-    if (hasRemovedOption(args, "approval")) throw new Error(REMOVED_APPLY_APPROVAL);
+    if (hasRemovedOption(args, "approval")) throw new CommandUsageError(REMOVED_APPLY_APPROVAL);
     if (args[0] === "authorize-skill") return await runSkillAuthorizationCommand(args.slice(1), io);
     const parsed = parseArgs({
       args,
@@ -67,7 +68,8 @@ export async function runCapabilityCommand(
       io.stdout(`${capabilityUsage}\n`);
       return 0;
     }
-    if (parsed.positionals.length !== 1) throw new Error("Specify one capability action.");
+    if (parsed.positionals.length !== 1)
+      throw new CommandUsageError("Specify one capability action.");
     const action = parsed.positionals[0];
     const repositoryRoot = resolve(io.cwd, parsed.values.root ?? ".");
     if (action === "migrate") {
@@ -120,7 +122,7 @@ export async function runCapabilityCommand(
     if (action === "list") {
       const requestedScope = parsed.values.scope ?? "all";
       if (!["project", "user", "all"].includes(requestedScope))
-        throw new Error("Capability list scope must be project, user, or all.");
+        throw new CommandUsageError("Capability list scope must be project, user, or all.");
       const packages = (
         await Promise.all(
           (["project", "user"] as const)
@@ -153,7 +155,8 @@ export async function runCapabilityCommand(
       return 0;
     }
     if (action === "validate") {
-      if (parsed.values.from === undefined) throw new Error("Capability validate requires --from.");
+      if (parsed.values.from === undefined)
+        throw new CommandUsageError("Capability validate requires --from.");
       const verified = await readCapabilityPackage(resolve(io.cwd, parsed.values.from));
       const result = {
         schemaVersion: 1,
@@ -180,7 +183,7 @@ export async function runCapabilityCommand(
     if (action === "resolve") {
       const ids = parsed.values.capability ?? [];
       if (ids.length === 0 || !["codex", "claude"].includes(parsed.values.provider ?? ""))
-        throw new Error("Capability resolve requires --capability and --provider.");
+        throw new CommandUsageError("Capability resolve requires --capability and --provider.");
       const project = await loadProjectManifest(repositoryRoot);
       const result = await resolveCapabilities({
         repositoryRoot,
@@ -198,11 +201,9 @@ export async function runCapabilityCommand(
       );
       return 0;
     }
-    throw new Error("The capability action is invalid.");
+    throw new CommandUsageError("The capability action is invalid.");
   } catch (error) {
-    io.stderr(
-      `Capability command failed: ${error instanceof Error ? error.message : String(error)}\n${capabilityUsage}\n`,
-    );
+    writeCommandError(io, error, { prefix: "Capability command failed: ", usage: capabilityUsage });
     return 1;
   }
 }

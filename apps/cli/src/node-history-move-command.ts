@@ -1,6 +1,7 @@
 import { isAbsolute } from "node:path";
 import { parseArgs } from "node:util";
 
+import { CommandFailure, CommandUsageError, writeCommandError } from "./command-error-output.js";
 import { NodeFleetApplyError } from "./node-fleet-apply.js";
 import { applyNodeHistoryMove } from "./node-history-move.js";
 import { planNodeHistoryMove, type NodeHistoryMovePlan } from "./node-history-move-plan.js";
@@ -59,9 +60,7 @@ export async function runNodeHistoryMoveCommand(args: string[], io: CliIo): Prom
   try {
     parsed = parse(args);
   } catch (error) {
-    io.stderr(
-      `${error instanceof Error ? error.message : String(error)}\n${nodeHistoryMoveUsage}\n`,
-    );
+    writeCommandError(io, error, { usage: nodeHistoryMoveUsage });
     return 1;
   }
   const [action] = parsed.positionals;
@@ -74,7 +73,9 @@ export async function runNodeHistoryMoveCommand(args: string[], io: CliIo): Prom
       (action === "apply" && write === true && planId !== undefined) ||
       (action === "restore" && write === true && planId === undefined));
   if (!valid) {
-    io.stderr(`The Node history move arguments are invalid.\n${nodeHistoryMoveUsage}\n`);
+    writeCommandError(io, new CommandUsageError("The Node history move arguments are invalid."), {
+      usage: nodeHistoryMoveUsage,
+    });
     return 1;
   }
   const output = (value: unknown, text: string) =>
@@ -100,11 +101,15 @@ export async function runNodeHistoryMoveCommand(args: string[], io: CliIo): Prom
     );
     return 0;
   } catch (error) {
-    const code = error instanceof NodeFleetApplyError ? error.code : "node_history_move_failed";
-    // Node fleet and history move messages are fixed and path-free.
-    io.stderr(
-      `Node history move failed (${code})${error instanceof NodeFleetApplyError ? `: ${error.message}` : "."}\n`,
-    );
+    // Node fleet and history move messages are fixed and path-free; any other is withheld.
+    if (error instanceof NodeFleetApplyError)
+      writeCommandError(io, error, { prefix: "Node history move failed: " });
+    else
+      writeCommandError(
+        io,
+        new CommandFailure("node_history_move_failed", "Node history move failed."),
+        {},
+      );
     return 1;
   }
 }

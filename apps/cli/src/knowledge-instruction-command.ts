@@ -1,6 +1,7 @@
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 
+import { CommandUsageError, writeCommandError } from "./command-error-output.js";
 import type { CliIo, CliServices } from "./types.js";
 import { knowledgeUsage } from "./knowledge-usage.js";
 import { runKnowledgeDurableInstruction } from "./knowledge-durable-instruction-command.js";
@@ -40,10 +41,10 @@ export async function runKnowledgeInstruction(
       );
     if (args[0] === "capture") return await runKnowledgeInstructionCapture(args.slice(1), io);
     if (args[0] !== "bridge")
-      throw new Error(
+      throw new CommandUsageError(
         "The instruction command supports intake, status, retire, withdraw, capture, and bridge.",
       );
-    if (args.includes("--approve-item")) throw new Error(REMOVED_APPROVE_ITEM);
+    if (args.includes("--approve-item")) throw new CommandUsageError(REMOVED_APPROVE_ITEM);
     const parsed = parseArgs({
       args: args.slice(1),
       strict: true,
@@ -57,14 +58,16 @@ export async function runKnowledgeInstruction(
       },
     });
     if (parsed.values.provider !== "claude")
-      throw new Error("The first instruction bridge profile requires --provider claude.");
+      throw new CommandUsageError(
+        "The first instruction bridge profile requires --provider claude.",
+      );
     const crossCheckProvider = parsed.values["cross-check-provider"];
     if (
       crossCheckProvider !== undefined &&
       crossCheckProvider !== "codex" &&
       crossCheckProvider !== "claude"
     )
-      throw new Error("--cross-check-provider must be codex or claude.");
+      throw new CommandUsageError("--cross-check-provider must be codex or claude.");
     return await runInstructionBridge({
       repositoryRoot: resolve(io.cwd, parsed.values.root ?? "."),
       ...(parsed.values.apply === undefined ? {} : { applyPlanId: parsed.values.apply }),
@@ -74,7 +77,7 @@ export async function runKnowledgeInstruction(
       crossCheckPlan: services?.crossCheckPlan ?? crossCheckPlan,
     });
   } catch (error) {
-    io.stderr(`${error instanceof Error ? error.message : String(error)}\n${knowledgeUsage}\n`);
+    writeCommandError(io, error, { usage: knowledgeUsage });
     return 1;
   }
 }

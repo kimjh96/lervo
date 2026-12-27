@@ -3,6 +3,7 @@ import { parseArgs } from "node:util";
 
 import { applyInitPlan, createInitPlan, type InitOperation, type InitPlan } from "@lervo/project";
 
+import { CommandUsageError, writeCommandError } from "./command-error-output.js";
 import type { CliIo } from "./types.js";
 import { bootstrapOnboarding } from "./init-onboarding.js";
 import { onboardingText } from "./init-onboarding-text.js";
@@ -83,7 +84,7 @@ export async function runInitCommand(args: string[], io: CliIo): Promise<number>
       help: parsed.values.help,
     };
   } catch (error) {
-    io.stderr(`${error instanceof Error ? error.message : String(error)}\n${initUsage}\n`);
+    writeCommandError(io, error, { usage: initUsage });
     return 1;
   }
 
@@ -92,7 +93,9 @@ export async function runInitCommand(args: string[], io: CliIo): Promise<number>
     return 0;
   }
   if (values.minimal && values.onboard) {
-    io.stderr(`Choose either --minimal or --onboard.\n${initUsage}\n`);
+    writeCommandError(io, new CommandUsageError("Choose either --minimal or --onboard."), {
+      usage: initUsage,
+    });
     return 1;
   }
 
@@ -163,7 +166,7 @@ export async function runInitCommand(args: string[], io: CliIo): Promise<number>
     }
     return 0;
   } catch (error) {
-    io.stderr(`${error instanceof Error ? error.message : String(error)}\n`);
+    writeCommandError(io, error, {});
     return 1;
   }
 }

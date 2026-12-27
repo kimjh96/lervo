@@ -7,6 +7,7 @@ import type { ResolvedRoleContract } from "@lervo/roles";
 
 import { commandActor } from "./organization-authority.js";
 import { addProjectRole, editProjectRole, removeProjectRole } from "./project-roles.js";
+import { CommandUsageError } from "./command-error-output.js";
 import type { CliIo } from "./types.js";
 
 export const roleAuthoringUsage = `  lervo role add --name <name> --description <text> --from <role-id> [--role <role-id>] [--request-types <type,...>] [--capability <permission>=<allow|deny|require_approval>] --write [--root <path>] [--json]
@@ -56,7 +57,7 @@ function capabilities(values: readonly string[] | undefined) {
     values.map((pair) => {
       const [permission, decision] = pair.split("=");
       if (permission === undefined || decision === undefined || !PERMISSION_DECISIONS.has(decision))
-        throw new Error(
+        throw new CommandUsageError(
           `The capability ${pair} is not <permission>=<allow|deny|require_approval>.`,
         );
       return [permission, decision];
@@ -82,7 +83,7 @@ function print(io: CliIo, json: boolean | undefined, value: unknown, message: st
 
 /** Adds a project role from a template, or from a complete source file. */
 async function addAction(values: RoleValues, root: string, io: CliIo): Promise<void> {
-  if (!values.write) throw new Error("Role add requires --write.");
+  if (!values.write) throw new CommandUsageError("Role add requires --write.");
   const addition =
     values.source !== undefined
       ? { source: JSON.parse(await readFile(resolve(io.cwd, values.source), "utf8")) as unknown }
@@ -99,7 +100,9 @@ async function addAction(values: RoleValues, root: string, io: CliIo): Promise<v
             : { capabilities: capabilities(values.capability)! }),
         };
   if (!("source" in addition) && (addition.name === "" || addition.from === ""))
-    throw new Error("Role add requires --name, --description, and --from, or --source.");
+    throw new CommandUsageError(
+      "Role add requires --name, --description, and --from, or --source.",
+    );
   const contract = await addProjectRole(root, addition, commandActor());
   print(
     io,
@@ -112,7 +115,7 @@ async function addAction(values: RoleValues, root: string, io: CliIo): Promise<v
 /** Edits a project role's words or added request types at its next version. */
 async function editAction(values: RoleValues, root: string, io: CliIo): Promise<void> {
   if (!values.write || values.role === undefined)
-    throw new Error("Role edit requires --role and --write.");
+    throw new CommandUsageError("Role edit requires --role and --write.");
   const types = requestTypes(values["request-types"]);
   const { contract, changed } = await editProjectRole(
     root,
@@ -137,7 +140,7 @@ async function editAction(values: RoleValues, root: string, io: CliIo): Promise<
 /** Removes a project role that no agent or open assignment holds. */
 async function removeAction(values: RoleValues, root: string, io: CliIo): Promise<void> {
   if (!values.write || values.role === undefined)
-    throw new Error("Role remove requires --role and --write.");
+    throw new CommandUsageError("Role remove requires --role and --write.");
   const removed = await removeProjectRole(root, values.role, commandActor());
   print(
     io,
