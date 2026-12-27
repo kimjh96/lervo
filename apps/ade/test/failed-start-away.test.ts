@@ -1,14 +1,19 @@
 // A start that fails while the person looks at another view (Lervo ADE sessions, "Keeping").
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 
 import { useAgentStore } from "../src/features/agents/model";
 import { storedFailures } from "../src/features/start/model/failed-starts";
-import { FAILED, going, START_CARD } from "../src/features/start/model/held-start";
+import {
+  FAILED,
+  going,
+  START_CARD,
+  START_INTERRUPTED,
+} from "../src/features/start/model/held-start";
 import { openFailedStart } from "../src/features/start/model/open-failed-start";
 import { useStartStore } from "../src/features/start/model/store";
 import { useWorkspaceStore } from "../src/features/workspaces";
 import { type Drafts, RequestFailure } from "../src/ports";
-import { again, app, NOTES, picture, reset, SENT, settled, written } from "./start-card";
+import { again, app, awayFrom, NOTES, picture, reset, SENT, settled, written } from "./start-card";
 import { storageCutAtEachPlace, storedDrafts } from "./stored-drafts";
 
 afterEach(() => {
@@ -17,19 +22,15 @@ afterEach(() => {
 });
 
 const CODE = "application_timeout";
+/** What the places of a failure's list and of its cause end with. */
+const FAILED_MARK = FAILED.slice(START_CARD.length);
 const WHOLE = { ...SENT, code: CODE };
 type Card = Awaited<ReturnType<typeof app>>;
 
-/** Presses Start, turns to new work, and answers what makes the core refuse the start. */
-async function awayFrom(card: Card) {
-  let refuse = (_: Error): void => undefined;
-  const done = card.start(() => new Promise((_, reject) => (refuse = reject)));
-  await settled();
-  useWorkspaceStore.getState().newWork();
-  return (code = CODE) => {
-    refuse(new RequestFailure(code));
-    return done;
-  };
+/** Ends a start with `CODE` after the person turned to new work. */
+async function failAway(card: Card, code = CODE) {
+  const refuse = await awayFrom(card);
+  await refuse(code);
 }
 
 const failures = (drafts: Drafts) => useStartStore.getState().failures ?? storedFailures(drafts);
@@ -50,9 +51,7 @@ async function open(drafts: Drafts, card: Card) {
 
 it("is named with its code, and leaves the card and the view as they are", async () => {
   const { drafts, card } = await written(storedDrafts());
-  await (
-    await awayFrom(card)
-  )();
+  await failAway(card);
   expect(named(drafts)).toEqual([[CODE, SENT.words]]);
   expect(card.shown()).toMatchObject({ words: "", images: [], files: [], code: null });
   expect(going(drafts)).toEqual([]);
@@ -76,22 +75,18 @@ it("leaves an agent's profile open, and ends the start behind it", async () => {
 
 it("opens in the card whole, and nothing of it stays stored elsewhere", async () => {
   const { drafts, card } = await written(storedDrafts());
-  await (
-    await awayFrom(card)
-  )();
+  await failAway(card);
   await open(drafts, card);
   expect(card.shown()).toEqual(WHOLE);
   expect(named(drafts)).toEqual([]);
-  expect(drafts.stored.words.get(FAILED)).toBeUndefined();
+  expect([...drafts.stored.words.keys()].filter((key) => key.includes(FAILED_MARK))).toEqual([]);
   drafts.save();
   expect((await again(drafts)).shown()).toEqual({ ...WHOLE, code: null });
 });
 
 it("keeps what the card held after what came back", async () => {
   const { drafts, card } = await written(storedDrafts());
-  await (
-    await awayFrom(card)
-  )();
+  await failAway(card);
   card.type("Then the header");
   card.attachments.restore(START_CARD, { images: [picture("cccc")], files: [NOTES] });
   await settled();
@@ -105,9 +100,7 @@ it("keeps what the card held after what came back", async () => {
 
 it("is named with its own code after a restart, and opens whole", async () => {
   const { drafts, card } = await written(storedDrafts());
-  await (
-    await awayFrom(card)
-  )();
+  await failAway(card);
   const next = await again(drafts);
   expect(named(next.drafts)).toEqual([[CODE, SENT.words]]);
   expect(next.shown()).toMatchObject({ words: "", images: [], files: [], code: null });
@@ -119,14 +112,10 @@ it("is named with its own code after a restart, and opens whole", async () => {
 
 it("names several, newest first, also when a restart is between them", async () => {
   const { drafts, card } = await written(storedDrafts());
-  await (
-    await awayFrom(card)
-  )();
+  await failAway(card);
   const next = await again(drafts);
   next.type("Then the header");
-  await (
-    await awayFrom(next)
-  )("provider_cli_unavailable");
+  await failAway(next, "provider_cli_unavailable");
   const both = [
     ["provider_cli_unavailable", "Then the header"],
     [CODE, SENT.words],
@@ -138,6 +127,73 @@ it("names several, newest first, also when a restart is between them", async () 
   expect(named(last.drafts)).toEqual([[CODE, SENT.words]]);
 });
 
+it("takes no failure's place in the first start of a next run", async () => {
+  const words = new Map<string, string>();
+  const images = new Map();
+  // Each run reads the modules anew, as an app does, so what a run counts begins again.
+  const run = async (instruction: string) => {
+    vi.resetModules();
+    const card = await import("./start-card");
+    const drafts = storedDrafts({ words, images });
+    const shown = await card.app(drafts);
+    shown.type(instruction);
+    await (
+      await card.awayFrom(shown)
+    )(CODE);
+    card.reset();
+  };
+  await run("Fix the login");
+  await run("Then the header");
+  const left = storedFailures(storedDrafts({ words, images }));
+  expect(left.map(({ draft }) => draft.instruction)).toEqual(["Then the header", "Fix the login"]);
+});
+
+it("stays on its way when the storage refuses to name it, and returns to the card", async () => {
+  const { drafts, card } = await written(storedDrafts());
+  const refuse = await awayFrom(card);
+  const save = vi.spyOn(drafts, "save").mockReturnValue(false);
+  await refuse(CODE);
+  save.mockRestore();
+  expect(going(drafts)).toHaveLength(1);
+  const next = await again(drafts);
+  expect(named(next.drafts)).toEqual([]);
+  expect(next.shown()).toEqual({ ...WHOLE, code: START_INTERRUPTED });
+});
+
+it("opens whole when its stored cause cannot be read, and says so", async () => {
+  const { drafts, card } = await written(storedDrafts());
+  await failAway(card);
+  const { words } = drafts.stored;
+  const cause = [...words.keys()].find((key) => key.endsWith(FAILED_MARK) && key !== FAILED);
+  words.set(cause!, "{");
+  const next = await again(drafts);
+  expect(named(next.drafts)).toEqual([["start_cause_unreadable", SENT.words]]);
+  await open(next.drafts, next);
+  await settled();
+  expect(next.shown()).toEqual({ ...WHOLE, code: "start_cause_unreadable" });
+});
+
+it("waits for the card to take the one opened before it", async () => {
+  const { drafts, card } = await written(storedDrafts());
+  await failAway(card);
+  card.type("Then the header");
+  await failAway(card);
+  const [newest, older] = failures(drafts);
+  const memory = { load: () => null, save: () => undefined } as never;
+  openFailedStart({ drafts, memory }, newest!.id);
+  openFailedStart({ drafts, memory }, older!.id);
+  expect(named(drafts)).toEqual([[CODE, SENT.words]]);
+  expect(card.shown().words).toBe("Then the header");
+});
+
+it("shows the card it opens in", async () => {
+  const { drafts, card } = await written(storedDrafts());
+  await failAway(card);
+  useWorkspaceStore.getState().select("wsp_1");
+  await open(drafts, card);
+  expect(useWorkspaceStore.getState().selected).toBeNull();
+});
+
 it("is found whole wherever the app ends while it is kept or opened", async () => {
   const { drafts, cuts } = storageCutAtEachPlace();
   const { card } = await written(drafts);
@@ -145,7 +201,7 @@ it("is found whole wherever the app ends while it is kept or opened", async () =
   drafts.save();
   const refuse = await awayFrom(card);
   cuts.length = 0;
-  await refuse();
+  await refuse(CODE);
   await open(drafts, card);
   drafts.save();
   expect(cuts.length).toBeGreaterThan(8);

@@ -9,6 +9,16 @@ import { openFailedStart } from "../../model/open-failed-start";
 import { useStartStore } from "../../model/store";
 import styles from "./FailedStarts.module.css";
 
+const FAILED = {
+  here: { id: "start.failedAway" },
+  elsewhere: { id: "start.failedAway.elsewhere" },
+};
+/** The same for a start nothing answered, whose work may exist. */
+const UNCONFIRMED = {
+  here: { id: "start.failedAway.unconfirmed" },
+  elsewhere: { id: "start.failedAway.unconfirmed.elsewhere" },
+};
+
 /**
  * The newest start that failed while the person looked at another view, with its code, and how many
  * more there are. Pressing it opens the start card with all the start held (ADE design patterns).
@@ -21,6 +31,8 @@ export function FailedStarts() {
   const [newest, ...others] = useStartStore((store) => store.failures) ?? stored;
   const project = useCurrentProject();
   const count = others.length;
+  const here = newest?.repositoryName === "" || newest?.draft.repository === project?.projectId;
+  const place = here ? "here" : "elsewhere";
   return (
     <div role="status">
       {/* motion: Coming and going */}
@@ -43,14 +55,10 @@ export function FailedStarts() {
               }
             >
               {/* motion: Changing in place */}
-              {newest.repositoryName === "" || newest.draft.repository === project?.projectId ? (
-                <FormattedMessage id="start.failedAway" values={{ code: newest.failure.code }} />
-              ) : (
-                <FormattedMessage
-                  id="start.failedAway.elsewhere"
-                  values={{ code: newest.failure.code, project: newest.repositoryName }}
-                />
-              )}
+              <FormattedMessage
+                {...(newest.failure.unconfirmed === true ? UNCONFIRMED : FAILED)[place]}
+                values={{ code: newest.failure.code, project: newest.repositoryName }}
+              />
             </FailureLine>
           </div>
         )}

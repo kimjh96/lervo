@@ -54,5 +54,41 @@
       "type": 0,
       "value": " more"
     }
+  ],
+  "start.failedAway.unconfirmed": [
+    {
+      "type": 0,
+      "value": "Lervo could not confirm the work started ("
+    },
+    {
+      "type": 1,
+      "value": "code"
+    },
+    {
+      "type": 0,
+      "value": ")."
+    }
+  ],
+  "start.failedAway.unconfirmed.elsewhere": [
+    {
+      "type": 0,
+      "value": "Lervo could not confirm the work started in "
+    },
+    {
+      "type": 1,
+      "value": "project"
+    },
+    {
+      "type": 0,
+      "value": " ("
+    },
+    {
+      "type": 1,
+      "value": "code"
+    },
+    {
+      "type": 0,
+      "value": ")."
+    }
   ]
 }

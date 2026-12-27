@@ -56,9 +56,11 @@ export function StartAlert(props: {
       ) : error === null ? null : (
         <InlineAlert size="note">
           <FormattedMessage
-            {...(Object.hasOwn(errorMessages, error.code)
-              ? errorMessages[error.code]
-              : { id: "start.error.other" })}
+            {...(error.unconfirmed === true
+              ? { id: "start.error.unconfirmed" }
+              : Object.hasOwn(errorMessages, error.code)
+                ? errorMessages[error.code]
+                : { id: "start.error.other" })}
             values={{ code: error.code, stage: error.stage ?? "none" }}
           />
         </InlineAlert>

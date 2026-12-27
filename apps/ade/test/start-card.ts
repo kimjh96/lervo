@@ -7,7 +7,7 @@ import { startWork } from "../src/features/start/model/start";
 import { useStartStore } from "../src/features/start/model/store";
 import { bindStart } from "../src/features/start/model/surface";
 import { useWorkspaceStore } from "../src/features/workspaces";
-import type { AttachedFile, Drafts, PreparedImage } from "../src/ports";
+import { type AttachedFile, type Drafts, type PreparedImage, RequestFailure } from "../src/ports";
 import { storedDrafts } from "./stored-drafts";
 
 export const picture = (data: string): PreparedImage => ({
@@ -89,6 +89,24 @@ export async function app(drafts: Drafts) {
         notice: attachments.store.getState().notice,
       };
     },
+  };
+}
+
+/** Presses Start, turns to new work, and answers what makes the core refuse the start. */
+export async function awayFrom(card: Awaited<ReturnType<typeof app>>) {
+  let refuse = (_: Error): void => undefined;
+  let done!: Promise<void>;
+  // Naming the images takes real time before the core is asked, and only then can it refuse.
+  await new Promise<void>((asked) => {
+    done = card.start(() => {
+      asked();
+      return new Promise((_, reject) => (refuse = reject));
+    });
+  });
+  useWorkspaceStore.getState().newWork();
+  return (code: string) => {
+    refuse(new RequestFailure(code));
+    return done;
   };
 }
 

@@ -24,6 +24,8 @@ export interface StartDraft {
 export interface StartFailure {
   readonly code: string;
   readonly stage: string | null;
+  /** No answer came, so the work may exist all the same. */
+  readonly unconfirmed?: boolean;
 }
 
 /**

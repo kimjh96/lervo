@@ -4,7 +4,7 @@ import { IntlProvider } from "react-intl";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { HireMenuProps } from "../src/features/agents/view/HireMenu/HireMenu";
-import type { Adapters, Application } from "../src/ports";
+import type { Adapters, Application, Drafts } from "../src/ports";
 import { everyMessage } from "./every-message";
 
 // The start screen's own chunks (pli_a94c365f): the first-run welcome, the removal notes,
@@ -132,6 +132,24 @@ describe("a start screen chunk whose request was cut off (pli_a94c365f)", () => 
     expect(await text(notice.AddedHooksNotice)).toBe("");
     state.added = {};
     expect(await text(notice.AddedHooksNotice)).toBe(FAILED_TEXT);
+  });
+
+  it("waits for the line of a start that failed unseen only while one is left", async () => {
+    const { FAILED } = await import("../src/features/start/model/held-start");
+    const line = await import("../src/features/start/view/FailedStarts/LazyFailedStarts");
+    const ready = async (left: string) => {
+      const drafts = { read: (key: string) => (key === FAILED ? left : "") } as Drafts;
+      let answer: boolean | null = null;
+      await text(() => {
+        answer = line.useFailedStartsReady(drafts);
+        return null;
+      });
+      return answer;
+    };
+    expect(await ready("")).toBe(true);
+    expect(await ready("1")).toBe(false);
+    line.preloadFailedStarts();
+    await vi.waitFor(async () => expect(await ready("1")).toBe(true));
   });
 
   it("leaves no rejection behind when the hire menu's chunk was cut off", async () => {

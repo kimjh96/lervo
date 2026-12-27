@@ -6,7 +6,7 @@ import {
   SessionHostClient,
   type ShellMessage,
 } from "../src/platform/session-host";
-import { RequestFailure } from "../src/ports";
+import { NOT_SENT, RequestFailure } from "../src/ports";
 import { reachedHost } from "./reached-host";
 
 /** A client over a transport that records sends and lets the test answer them. */
@@ -76,7 +76,7 @@ describe("requests through the session-host client", () => {
     const host = await connected({ refuse: "message_invalid" });
     await expect(
       host.client.request({ kind: "session.open", workspaceId: "wks_1" }),
-    ).rejects.toEqual(new RequestFailure("message_invalid"));
+    ).rejects.toEqual(new RequestFailure("message_invalid", NOT_SENT));
   });
 });
 

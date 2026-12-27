@@ -4,6 +4,7 @@ import {
   type AttachedFile,
   type Drafts,
   failureCode,
+  mayBeDone,
   type PreparedImage,
   RequestFailure,
 } from "../../../ports";
@@ -244,5 +245,6 @@ function startFailure(failure: unknown): StartFailure {
   return {
     code: typeof coreCode === "string" ? coreCode : failure.code,
     stage: typeof stage === "string" ? stage : null,
+    ...(mayBeDone(failure) && { unconfirmed: true }),
   };
 }
