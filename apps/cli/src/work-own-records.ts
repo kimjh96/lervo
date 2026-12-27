@@ -1,5 +1,6 @@
 // The work records of one agent in one conversation, as that agent sees them (ADR-0700). Nobody
 // else's work is shown to it.
+import { messageText } from "@lervo/message-catalog";
 import {
   openRecords,
   delegateHolds,
@@ -115,7 +116,9 @@ export function moveHint(
 ): string {
   const hint = plainMoveHint(record, answers, questions);
   const problem = problems.find(({ itemId }) => itemId === record.itemId);
-  return problem === undefined ? hint : `${hint}; ${problemStandingText(problem)}`;
+  return problem === undefined
+    ? hint
+    : messageText("workHint.withProblems", { hint, problems: problemStandingText(problem) });
 }
 
 function plainMoveHint(
@@ -123,14 +126,16 @@ function plainMoveHint(
   answers: readonly QuestionEnded[],
   questions: readonly QuestionAsked[],
 ): string {
-  if (record.result !== null) return "a result to take or send back";
+  if (record.result !== null) return messageText("workHint.result");
   const answer = answers.find(({ itemId }) => itemId === record.itemId);
   if (answer !== undefined) return questionEndedText(answer);
   if (record.question) {
     const asked = questions.find(({ itemId }) => itemId === record.itemId);
-    return asked === undefined ? "a question to answer" : questionAskedText(asked);
+    return asked === undefined ? messageText("workHint.question") : questionAskedText(asked);
   }
-  return sameParty(record.with, record.worker) ? "yours to do" : "stopped, yours to decide";
+  return sameParty(record.with, record.worker)
+    ? messageText("workHint.do")
+    : messageText("workHint.decide");
 }
 
 /** What a waiting record of this agent waits for. */
@@ -139,20 +144,22 @@ export function waitHint(
   agent: WorkAgent,
   own: Pick<OwnWork, "background" | "handed">,
 ): string {
-  if (own.background.includes(record.itemId)) return "waits for what your last turn left running";
+  if (own.background.includes(record.itemId)) return messageText("workHint.background");
   const handed = own.handed.find(({ itemId }) => itemId === record.itemId);
   if (handed !== undefined) return handedWaitHint(handed);
   if (record.with.kind === "agent" && !sameParty(record.with, agent))
-    return `with ${record.with.agentId}`;
-  return record.result === null ? "waits for work under it" : "its result is under review";
+    return messageText("work.list.with", { party: record.with.agentId });
+  return record.result === null ? messageText("workHint.under") : messageText("workHint.review");
 }
 
 /** Why a record waits for the owner, with what it asks when `questions` holds it. */
 export function ownerHint(record: WorkRecord, questions: readonly QuestionAsked[] = []): string {
-  if (record.stopped !== null) return "the owner stopped it";
+  if (record.stopped !== null) return messageText("workHint.ownerStopped");
   if (record.question) {
     const asked = questions.find(({ itemId }) => itemId === record.itemId);
-    return asked === undefined ? "it asks the owner" : ownerAskedText(asked);
+    return asked === undefined ? messageText("workHint.askedOwner") : ownerAskedText(asked);
   }
-  return record.result === null ? "it stopped" : "its result is with the owner";
+  return record.result === null
+    ? messageText("workHint.stopped")
+    : messageText("workHint.resultWithOwner");
 }

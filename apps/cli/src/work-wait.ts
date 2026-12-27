@@ -6,6 +6,7 @@
 import { spawn } from "node:child_process";
 import { rm } from "node:fs/promises";
 
+import { messageText } from "@lervo/message-catalog";
 import { localProcessIdentity, type ProjectStorage } from "@lervo/project-storage";
 import {
   handWait,
@@ -95,19 +96,19 @@ function deadlineOf(
   const run = values.run === true;
   const kinds = [run, values.until !== undefined, values.landed !== undefined];
   if (kinds.filter(Boolean).length !== 1)
-    throw new WorkUsageError(
-      "Give one of --run -- <program>, --until <time>, and --landed <commit>.",
-    );
+    throw new WorkUsageError(messageText("workUsage.waitKind"));
   if (run && program.length === 0)
-    throw new WorkUsageError("Name the program after --, as in --run -- <program> <argument>...");
+    throw new WorkUsageError(messageText("workUsage.waitProgramMissing"));
   if (!run && (program.length > 0 || values.within !== undefined))
-    throw new WorkUsageError("--within and a program after -- go with --run.");
+    throw new WorkUsageError(messageText("workUsage.waitRunOnly"));
   if (values.landed !== undefined)
     return { on: "landed", until: new Date(now.getTime() + LONGEST_MS).toISOString() };
   if (run) {
     const within = values.within === undefined ? LONGEST_MS : durationMs(values.within);
     if (within === null || within < MINUTE_MS || within > LONGEST_MS)
-      throw new WorkUsageError(`--within is 1m to ${MAXIMUM_HANDED_WAIT_HOURS}h, as in 90m or 2h.`);
+      throw new WorkUsageError(
+        messageText("workUsage.waitWithin", { maximumHours: MAXIMUM_HANDED_WAIT_HOURS }),
+      );
     return { on: "run", until: new Date(now.getTime() + within).toISOString() };
   }
   const text = values.until!;
@@ -115,7 +116,7 @@ function deadlineOf(
   const at = relative === null ? Date.parse(text) : now.getTime() + relative;
   if (Number.isNaN(at) || at < now.getTime() + MINUTE_MS || at > now.getTime() + LONGEST_MS)
     throw new WorkUsageError(
-      `--until is a time 1 minute to ${MAXIMUM_HANDED_WAIT_HOURS} hours ahead: a timestamp, or 90m or 2h.`,
+      messageText("workUsage.waitUntil", { maximumHours: MAXIMUM_HANDED_WAIT_HOURS }),
     );
   return { on: "time", until: new Date(at).toISOString() };
 }
@@ -185,7 +186,7 @@ export async function handOverWait(input: WaitInput): Promise<HandedWait> {
     await rm(directory, { recursive: true, force: true });
     throw new CommandFailure(
       "work_wait_not_started",
-      `Lervo could not start ${input.program[0]!} (${started.code}). Nothing waits.`,
+      messageText("workWait.notStarted", { program: input.program[0]!, code: started.code }),
     );
   }
   let move: WorkMove;
@@ -195,7 +196,7 @@ export async function handOverWait(input: WaitInput): Promise<HandedWait> {
     started.stop();
     throw new CommandFailure(
       "work_wait_unsaved",
-      "The wait could not be written, so Lervo stopped the program. Try again.",
+      messageText("workWait.unsaved"),
       {},
       { cause: error },
     );
@@ -228,9 +229,9 @@ export function handRecordWait(
   const forItemId = values.for!;
   const others = [values.run === true, values.until, values.within, values.landed];
   if (others.some((other) => other !== undefined && other !== false))
-    throw new WorkUsageError("--for goes alone, without --run, --within, --until, or --landed.");
-  if (program.length > 0) throw new WorkUsageError("--for takes no program after --.");
-  if (!ITEM_ID.test(forItemId)) throw new WorkUsageError("--for names a record, as pli_<24 hex>.");
+    throw new WorkUsageError(messageText("workUsage.waitForAlone"));
+  if (program.length > 0) throw new WorkUsageError(messageText("workUsage.waitForProgram"));
+  if (!ITEM_ID.test(forItemId)) throw new WorkUsageError(messageText("workUsage.waitForRecord"));
   const { storage, itemId, agent, executedBy } = input;
   const move = moveWork(storage, (ledger) => waitForRecord(ledger, { itemId, agent, forItemId }), {
     now: input.now.toISOString(),

@@ -5,6 +5,7 @@ import {
   foldWorkLedger,
   ownerWrote,
   type WorkAgent,
+  type WorkHold,
   type WorkLedger,
   type WorkMove,
 } from "@lervo/repository-knowledge";
@@ -68,6 +69,28 @@ function handedToHeld() {
 }
 
 describe("a change that leaves a record with a held agent", () => {
+  it.each([
+    [
+      "limited",
+      reset,
+      `by its provider's usage limit`,
+      `${reset}, or until one of its turns answers normally`,
+    ],
+    ["limited", null, `by its provider's usage limit`, "one of its turns answers normally"],
+    ["stopped", null, "by the owner's stop", "the owner writes there"],
+    [
+      "gone",
+      null,
+      "because its conversation was removed or it was retired",
+      "the owner writes there",
+    ],
+  ] as const)("says why a %s agent is held until %s", (reason, until, why, end) => {
+    const hold = { ...sena, reason, until, since: now } as unknown as WorkHold;
+    expect(heldTargetText(hold)).toBe(
+      `agt_sena in wsp_room is held ${why}: the record is with it, but its call waits until ${end}.\n`,
+    );
+  });
+
   it("names the hold, why, and until when the call waits", () => {
     const { ledger, record } = handedToHeld();
     const hold = heldTarget(ledger, record, yuna.agentId, now);

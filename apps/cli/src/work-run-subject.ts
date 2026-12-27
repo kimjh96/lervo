@@ -1,6 +1,7 @@
 // ADR-0851, ADR-0859: the work a recorded run is evidence for, and the role check it is evidence
 // for, both resolved before anything runs. `work installed` records runs for `installed_app`
 // checks and `work tested` for `tests` checks; each refuses with codes named for its own action.
+import { messageText } from "@lervo/message-catalog";
 import type { WorkLedger, WorkRecord } from "@lervo/repository-knowledge";
 import type { RoleEvaluationCheck } from "@lervo/schemas";
 
@@ -13,8 +14,6 @@ import { checkedWorkOf, type WorkRoleCheckPorts } from "./work-role-checks.js";
 export interface WorkRunAction {
   readonly action: "installed" | "tested";
   readonly category: RoleEvaluationCheck["category"];
-  /** What the program after `--` is, as the refusal of an empty one says it. */
-  readonly program: string;
 }
 
 /**
@@ -22,12 +21,13 @@ export interface WorkRunAction {
  * taken as `checkedWorkOf` it, so a reviewer's run counts for the reviewed work.
  */
 export function runItemOf(
-  { action, program: what }: WorkRunAction,
+  { action }: WorkRunAction,
   context: Context,
   ledger: WorkLedger,
   program: readonly string[],
 ): WorkRecord {
-  if (program.length === 0) throw new WorkUsageError(`${action} takes ${what} to run after --.`);
+  if (program.length === 0)
+    throw new WorkUsageError(messageText("workUsage.runProgramMissing", { action }));
   const itemId = itemOf(context, ledger);
   const record = ledger.records.get(itemId);
   const work = record === undefined ? undefined : checkedWorkOf(ledger, record);
@@ -35,8 +35,8 @@ export function runItemOf(
     throw new CommandFailure(
       `work_${action}_item_unknown`,
       record === undefined
-        ? `No work ${itemId} is recorded.`
-        : `${itemId} reviews work ${record.reviews} that is not recorded.`,
+        ? messageText("workRun.itemUnknown", { itemId })
+        : messageText("workRun.reviewedUnknown", { itemId, reviewedId: String(record.reviews) }),
     );
   return work;
 }
@@ -69,21 +69,27 @@ export async function runCheckOf(
     const detail = error instanceof Error ? error.message : String(error);
     throw new CommandFailure(
       `work_${action}_role_unreadable`,
-      `The role of ${agentId} did not read, so ${checkId} could not be found: ${detail}`,
+      messageText("workRun.roleUnreadable", { agentId, checkId, detail }),
     );
   }
   if (role === null)
     throw new CommandFailure(
       `work_${action}_check_unknown`,
-      `The worker of ${work.itemId}, ${agentId}, is no agent of this project, so no role names ${checkId}.`,
+      messageText("workRun.workerUnknown", { itemId: work.itemId, agentId, checkId }),
     );
   const { roleId, named } = role;
   if (!named.includes(checkId))
     throw new CommandFailure(
       `work_${action}_check_unknown`,
       named.length === 0
-        ? `Role ${roleId} of ${agentId} names no ${category} check, so a run of ${work.itemId} is evidence for none.`
-        : `Role ${roleId} of ${agentId} names no ${category} check ${checkId}; it names ${named.join(", ")}.`,
+        ? messageText("workRun.noCheck", { roleId, agentId, category, itemId: work.itemId })
+        : messageText("workRun.checkUnknown", {
+            roleId,
+            agentId,
+            category,
+            checkId,
+            checkIds: named.join(", "),
+          }),
     );
   return checkId;
 }

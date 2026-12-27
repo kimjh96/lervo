@@ -1,5 +1,6 @@
 // What an agent reads of a wait it handed Lervo (ADR-0730): the answer to `lervo work wait`, the
 // line `lervo work list` shows while it holds, and why the call that ends it came.
+import { messageText, type MessageId, type MessageValues } from "@lervo/message-catalog";
 import type { WorkWait } from "@lervo/repository-knowledge";
 
 import { answerJson } from "./work-command-text.js";
@@ -26,11 +27,16 @@ export function waitAnswer(
     );
   const what =
     on === "run"
-      ? `Lervo runs \`${programLine(program)}\` apart from your session for ${itemId}, until ${until} at the latest. Its output goes to ${output}.`
+      ? messageText("workWait.answer.run", {
+          program: programLine(program),
+          itemId,
+          until,
+          output: String(output),
+        })
       : on === "landed"
-        ? `Lervo waits for ${itemId} until the default branch holds ${commit}, as of the last fetch, until ${until} at the latest.`
-        : `Lervo waits until ${until} for ${itemId}.`;
-  return `${what}\nYour next turn starts when it ends. End this turn now; nothing of yours needs to keep running.\n`;
+        ? messageText("workWait.answer.landed", { itemId, commit: String(commit), until })
+        : messageText("workWait.answer.time", { until, itemId });
+  return `${what}\n${messageText("workWait.endTurn")}\n`;
 }
 
 /** The answer to `lervo work wait --for`: the record now waits for another (ADR-0737). */
@@ -42,42 +48,50 @@ export function recordWaitAnswer(
 ): string {
   if (json)
     return answerJson({ action: "wait", wait: { itemId, on: "record", forItemId } }, warnings);
-  return `${itemId} waits for ${forItemId}. Your next turn on it starts when ${forItemId} ends. End this turn now.\n`;
+  return `${messageText("workWait.answer.record", { itemId, forItemId })}\n`;
 }
 
 /** The line `lervo work list` shows for a record whose handed wait holds. */
 export function handedWaitHint(
   wait: Pick<WorkWait, "until" | "commit"> & { readonly on: string | null },
 ): string {
-  if (wait.on === "run")
-    return `waits for the program you handed Lervo, until ${wait.until} at the latest`;
+  const { until, commit } = wait;
+  if (wait.on === "run") return messageText("workWait.hint.run", { until });
   if (wait.on === "landed")
-    return `waits for the default branch to hold ${wait.commit}, until ${wait.until} at the latest`;
-  return `waits until ${wait.until}, as you handed Lervo`;
+    return messageText("workWait.hint.landed", { commit: String(commit), until });
+  return messageText("workWait.hint.time", { until });
+}
+
+type EndMessages = Readonly<Partial<Record<NonNullable<WorkWait["ended"]>, MessageId>>>;
+
+/** The message of each end a handed wait can have; any other end has no words of its own. */
+const LANDED_ENDS: EndMessages = {
+  met: "workWait.ended.landed",
+  timeout: "workWait.ended.landedTimeout",
+  lost: "workWait.ended.landedLost",
+};
+const RUN_ENDS: EndMessages = {
+  met: "workWait.ended.run",
+  timeout: "workWait.ended.runTimeout",
+  lost: "workWait.ended.runLost",
+};
+const TIME_ENDS: EndMessages = { ...RUN_ENDS, met: "workWait.ended.time" };
+
+function exitValues(exit: WorkWait["exit"]): MessageValues {
+  if (exit === null) return { exit: "unknown" };
+  if (exit.signal !== null) return { exit: "signal", signal: exit.signal };
+  return { exit: "code", exitCode: String(exit.exitCode) };
 }
 
 /** Why the call that ended a handed wait came; `output` is where a run wait's program wrote. */
 export function handedWaitWhy(wait: WorkWait, output: string | null): string | null {
-  const read = output === null ? "" : ` Its output is in ${output}.`;
-  const how =
-    wait.exit === null
-      ? ""
-      : wait.exit.signal !== null
-        ? ` (signal ${wait.exit.signal})`
-        : ` (exit code ${wait.exit.exitCode})`;
-  if (wait.ended === "met" && wait.on === "time")
-    return "The time you handed Lervo has come. Go on with your work.";
-  if (wait.ended === "met" && wait.on === "landed")
-    return `The default branch holds ${wait.commit} now. Go on with your work.`;
-  if (wait.ended === "timeout" && wait.on === "landed")
-    return `The default branch did not hold ${wait.commit} within the time Lervo waits, as of the last fetch. Check where it is, then go on, ask, or hand it over.`;
-  if (wait.ended === "lost" && wait.on === "landed")
-    return `Lervo could not see whether the default branch holds ${wait.commit}: Git gave no answer, as when it cannot read that commit or neither main ref is there. Fetch, or check its name, then go on, ask, or hand it over.`;
-  if (wait.ended === "met")
-    return `The program you handed Lervo has ended${how}.${read} Read what it says, and go on.`;
-  if (wait.ended === "timeout")
-    return `The program you handed Lervo did not end within the time you gave, so Lervo ended it${how}.${read} Go on, ask, or hand it over.`;
-  if (wait.ended === "lost")
-    return `Lervo could not see how the program you handed it ended: its runner is gone.${read} Check what it did before you go on.`;
-  return null;
+  if (wait.ended === null) return null;
+  const ends = wait.on === "landed" ? LANDED_ENDS : wait.on === "time" ? TIME_ENDS : RUN_ENDS;
+  const message = ends[wait.ended];
+  if (message === undefined) return null;
+  return messageText(message, {
+    commit: String(wait.commit),
+    ...exitValues(wait.exit),
+    ...(output === null ? { output: "none" } : { output: "kept", path: output }),
+  });
 }

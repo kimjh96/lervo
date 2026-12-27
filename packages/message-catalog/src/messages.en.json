@@ -177,7 +177,7 @@
   },
   "work.list.with": {
     "defaultMessage": "with {party}",
-    "description": "After the title of a record the agent gave out: who has it now. party is the ID of an agent, or the owner."
+    "description": "In a list of work: who has the record now, after the title of one the agent gave out, or as what one of its own waits for. party is the ID of an agent, or the owner."
   },
   "work.list.yourMove": {
     "defaultMessage": "Your move:",
@@ -198,6 +198,78 @@
   "work.sentUp.return": {
     "defaultMessage": "Sent {itemId} \"{title}\" one step up to {receiver}, not to {worker}: it was sent back before, and this send-back names no new commit (rule 2). A new result without a commit goes back to the worker {times} times for each sender; beyond that, only a send-back that names the worker's new fix with --commit does.",
     "description": "Answer of `lervo work return` when the work goes to who asked for it instead of its worker. times is a whole number. receiver and worker are an agent with its conversation, or the owner; rule 2 is the second rule of ADR-0700."
+  },
+  "workHint.askedOwner": {
+    "defaultMessage": "it asks the owner",
+    "description": "In a list of work, why a record waits for the owner: it asks something whose words Lervo does not have."
+  },
+  "workHint.background": {
+    "defaultMessage": "waits for what your last turn left running",
+    "description": "In a list of work, what a record waits for: a program the agent's last turn left running."
+  },
+  "workHint.decide": {
+    "defaultMessage": "stopped, yours to decide",
+    "description": "In a list of work, what the agent does with a record that another agent stopped on."
+  },
+  "workHint.do": {
+    "defaultMessage": "yours to do",
+    "description": "In a list of work, what the agent does with a record it works on."
+  },
+  "workHint.ownerStopped": {
+    "defaultMessage": "the owner stopped it",
+    "description": "In a list of work, why a record waits for the owner: the owner stopped it."
+  },
+  "workHint.question": {
+    "defaultMessage": "a question to answer",
+    "description": "In a list of work, what the agent does with a record that asks it something whose words Lervo does not have."
+  },
+  "workHint.result": {
+    "defaultMessage": "a result to take or send back",
+    "description": "In a list of work, what the agent does with a record that brought it a result."
+  },
+  "workHint.resultWithOwner": {
+    "defaultMessage": "its result is with the owner",
+    "description": "In a list of work, why a record waits for the owner: the owner takes its result or sends it back."
+  },
+  "workHint.review": {
+    "defaultMessage": "its result is under review",
+    "description": "In a list of work, what a record waits for: the review of its result."
+  },
+  "workHint.stopped": {
+    "defaultMessage": "it stopped",
+    "description": "In a list of work, why a record waits for the owner: the work stopped without a result or a question."
+  },
+  "workHint.under": {
+    "defaultMessage": "waits for work under it",
+    "description": "In a list of work, what a record waits for: other work that is part of it."
+  },
+  "workHint.withProblems": {
+    "defaultMessage": "{hint}; {problems}",
+    "description": "In a list of work, what the agent does with a record, then each problem others found with it. hint is one of the workHint messages; problems is one or more lines."
+  },
+  "workHold.call": {
+    "defaultMessage": "{agentId} in {workspaceId} is held {hold, select, limited {by its provider's usage limit} limitedUntil {by its provider's usage limit} stopped {by the owner's stop} other {because its conversation was removed or it was retired}}: the record is with it, but its call waits until {hold, select, limited {one of its turns answers normally} limitedUntil {{resetAt}, or until one of its turns answers normally} other {the owner writes there}}.",
+    "description": "After a change of `lervo work` that calls an agent Lervo holds: why it is held and until when the call waits. hold is limited (no reset time known), limitedUntil (resetAt is that time), stopped, or gone."
+  },
+  "workOrigin.form": {
+    "defaultMessage": "--from takes the ID of a message of the owner's, or none.",
+    "description": "Refusal of a --from that is no message ID and not none."
+  },
+  "workOrigin.message": {
+    "defaultMessage": "- {message} ({said, select, known {{saidAt}, } other {}}{record, select, none {to you} other {what {itemId} comes from}}): {words, select, kept {{text}{cut, select, yes {…} other {}}} other {its words are not kept}}",
+    "description": "One owner message a refusal without --from offers: its ID, when it was said, whether it was written to this agent or is what other work comes from, and its first words. cut is yes when more words follow."
+  },
+  "workOrigin.needed": {
+    "defaultMessage": "Name the owner's message this work comes from with --from <message-id>, the one whose words ask for this work; use --from none when it comes from no message of the owner's, or you cannot tell which. Nothing was given.{near, select, unreadable { Lervo could not read the owner''s kept messages (owner_words_unreadable), so it lists none.} none { No kept message of the owner''s is near this work.} other { Messages near this work:}}",
+    "description": "Refusal of new work without --from. near is unreadable, none, or some; with some, one workOrigin.message line per message follows."
+  },
+  "workOrigin.notKept": {
+    "defaultMessage": "{message} has no record of the owner's, no record near this work names it, and no kept message of the owner's has this number. Check the number, or use --from none when it comes from no message of the owner's, or you cannot tell which. Nothing was given.",
+    "description": "Refusal of a --from that names a message Lervo does not know."
+  },
+  "workOrigin.unread": {
+    "defaultMessage": "Lervo could not check {message}: the owner's kept messages did not all read. Run the command again, or use --from none when it comes from no message of the owner's, or you cannot tell which. Nothing was given.",
+    "description": "Refusal of a --from that Lervo could not look up."
   },
   "workRefusal.work_circle": {
     "defaultMessage": "The work would wait for itself.",
@@ -298,6 +370,30 @@
   "workRefusal.work_you_are_stopped": {
     "defaultMessage": "The owner stopped you here. Your commands work again once the owner writes.",
     "description": "Shown to an agent whose `lervo work` change was refused with the code work_you_are_stopped."
+  },
+  "workRun.checkUnknown": {
+    "defaultMessage": "Role {roleId} of {agentId} names no {category} check {checkId}; it names {checkIds}.",
+    "description": "Refusal of `lervo work installed` or `tested` for a check the worker's role does not name. category is a role check category; checkIds lists the checks it names."
+  },
+  "workRun.itemUnknown": {
+    "defaultMessage": "No work {itemId} is recorded.",
+    "description": "Refusal of `lervo work installed` or `tested` for a record that does not exist."
+  },
+  "workRun.noCheck": {
+    "defaultMessage": "Role {roleId} of {agentId} names no {category} check, so a run of {itemId} is evidence for none.",
+    "description": "Refusal of `lervo work installed` or `tested` when the worker's role names no check of that category."
+  },
+  "workRun.reviewedUnknown": {
+    "defaultMessage": "{itemId} reviews work {reviewedId} that is not recorded.",
+    "description": "Refusal of `lervo work installed` or `tested` for a review whose reviewed record does not exist."
+  },
+  "workRun.roleUnreadable": {
+    "defaultMessage": "The role of {agentId} did not read, so {checkId} could not be found: {detail}",
+    "description": "Failure of `lervo work installed` or `tested`: the worker's role could not be read. detail is the error's own text."
+  },
+  "workRun.workerUnknown": {
+    "defaultMessage": "The worker of {itemId}, {agentId}, is no agent of this project, so no role names {checkId}.",
+    "description": "Refusal of `lervo work installed` or `tested` when the worker is not an agent of the project."
   },
   "workUsage.actionUnknown": {
     "defaultMessage": "Specify a work action: list, assign, done, ask, return, drop, next, wait, installed, or tested.",
@@ -487,9 +583,125 @@
     "defaultMessage": "--reason takes the reason, 1 to {maximum} characters: what is wrong and what would fix it.",
     "description": "Shown to an agent whose `lervo work` command line is wrong, before the usage. The reason a result is sent back with is empty or too long. maximum is a whole number."
   },
+  "workUsage.runProgramMissing": {
+    "defaultMessage": "{action, select, installed {installed takes the lervo arguments to run after --.} other {{action} takes the program to run after --.}}",
+    "description": "Refusal of `lervo work installed` or `tested` with nothing after --. action is the action's name."
+  },
   "workUsage.turnWithoutWork": {
     "defaultMessage": "This turn is for no work; name the work with <item-id>.",
     "description": "Shown to an agent whose `lervo work` command line is wrong, before the usage. No work was named, and the turn of the agent is for none."
+  },
+  "workUsage.waitForAlone": {
+    "defaultMessage": "--for goes alone, without --run, --within, --until, or --landed.",
+    "description": "Refusal of `lervo work wait --for` beside another kind of wait."
+  },
+  "workUsage.waitForProgram": {
+    "defaultMessage": "--for takes no program after --.",
+    "description": "Refusal of `lervo work wait --for` with a program."
+  },
+  "workUsage.waitForRecord": {
+    "defaultMessage": "--for names a record, as pli_<24 hex>.",
+    "description": "Refusal of `lervo work wait --for` with something that is no record ID."
+  },
+  "workUsage.waitKind": {
+    "defaultMessage": "Give one of --run -- <program>, --until <time>, and --landed <commit>.",
+    "description": "Refusal of `lervo work wait` with no kind of wait, or with more than one."
+  },
+  "workUsage.waitProgramMissing": {
+    "defaultMessage": "Name the program after --, as in --run -- <program> <argument>...",
+    "description": "Refusal of `lervo work wait --run` without a program."
+  },
+  "workUsage.waitRunOnly": {
+    "defaultMessage": "--within and a program after -- go with --run.",
+    "description": "Refusal of `lervo work wait` with --within or a program but without --run."
+  },
+  "workUsage.waitUntil": {
+    "defaultMessage": "--until is a time 1 minute to {maximumHours} hours ahead: a timestamp, or 90m or 2h.",
+    "description": "Refusal of `lervo work wait --until` with a time that does not read or is out of range."
+  },
+  "workUsage.waitWithin": {
+    "defaultMessage": "--within is 1m to {maximumHours}h, as in 90m or 2h.",
+    "description": "Refusal of `lervo work wait --within` with a duration that does not read or is out of range."
+  },
+  "workWait.answer.landed": {
+    "defaultMessage": "Lervo waits for {itemId} until the default branch holds {commit}, as of the last fetch, until {until} at the latest.",
+    "description": "Answer of `lervo work wait --landed`."
+  },
+  "workWait.answer.record": {
+    "defaultMessage": "{itemId} waits for {forItemId}. Your next turn on it starts when {forItemId} ends. End this turn now.",
+    "description": "Answer of `lervo work wait --for`: a record waits for another."
+  },
+  "workWait.answer.run": {
+    "defaultMessage": "Lervo runs `{program}` apart from your session for {itemId}, until {until} at the latest. Its output goes to {output}.",
+    "description": "Answer of `lervo work wait --run`. output is a file path."
+  },
+  "workWait.answer.time": {
+    "defaultMessage": "Lervo waits until {until} for {itemId}.",
+    "description": "Answer of `lervo work wait --until`."
+  },
+  "workWait.commitLanded": {
+    "defaultMessage": "The default branch holds {commit} already, so nothing is left to wait for. Go on.",
+    "description": "Refusal of `lervo work wait --landed` for a commit that has landed."
+  },
+  "workWait.commitUnknown": {
+    "defaultMessage": "{name} is not a commit of this repository. If it was pushed from elsewhere, run `git fetch` and try again.",
+    "description": "Refusal of `lervo work wait --landed` for a name Git does not know."
+  },
+  "workWait.defaultBranchUnknown": {
+    "defaultMessage": "Git could not say whether the default branch holds {commit}: neither {localRef} nor {trackingRef} answered, so this wait could never be met. Fetch if the remote has main, or hand a wait with `--run` instead.",
+    "description": "Refusal of `lervo work wait --landed` when neither ref of the default branch can be read."
+  },
+  "workWait.endTurn": {
+    "defaultMessage": "Your next turn starts when it ends. End this turn now; nothing of yours needs to keep running.",
+    "description": "Second line of the answer of `lervo work wait` with --run, --until, or --landed."
+  },
+  "workWait.ended.landed": {
+    "defaultMessage": "The default branch holds {commit} now. Go on with your work.",
+    "description": "Why `lervo work wait` calls an agent back: the commit it waited for landed."
+  },
+  "workWait.ended.landedLost": {
+    "defaultMessage": "Lervo could not see whether the default branch holds {commit}: Git gave no answer, as when it cannot read that commit or neither main ref is there. Fetch, or check its name, then go on, ask, or hand it over.",
+    "description": "Why `lervo work wait` calls an agent back: Git could not answer for the commit it waited for."
+  },
+  "workWait.ended.landedTimeout": {
+    "defaultMessage": "The default branch did not hold {commit} within the time Lervo waits, as of the last fetch. Check where it is, then go on, ask, or hand it over.",
+    "description": "Why `lervo work wait` calls an agent back: the commit it waited for did not land in time."
+  },
+  "workWait.ended.run": {
+    "defaultMessage": "The program you handed Lervo has ended{exit, select, signal { (signal {signal})} code { (exit code {exitCode})} other {}}.{output, select, kept { Its output is in {path}.} other {}} Read what it says, and go on.",
+    "description": "Why `lervo work wait` calls an agent back: the program ended. exit is signal, code, or unknown; output is kept when a file holds what it wrote."
+  },
+  "workWait.ended.runLost": {
+    "defaultMessage": "Lervo could not see how the program you handed it ended: its runner is gone.{output, select, kept { Its output is in {path}.} other {}} Check what it did before you go on.",
+    "description": "Why `lervo work wait` calls an agent back: nobody saw the program end. output is kept when a file holds what it wrote."
+  },
+  "workWait.ended.runTimeout": {
+    "defaultMessage": "The program you handed Lervo did not end within the time you gave, so Lervo ended it{exit, select, signal { (signal {signal})} code { (exit code {exitCode})} other {}}.{output, select, kept { Its output is in {path}.} other {}} Go on, ask, or hand it over.",
+    "description": "Why `lervo work wait` calls an agent back: the program ran out of time. exit is signal, code, or unknown; output is kept when a file holds what it wrote."
+  },
+  "workWait.ended.time": {
+    "defaultMessage": "The time you handed Lervo has come. Go on with your work.",
+    "description": "Why `lervo work wait` calls an agent back: the time came."
+  },
+  "workWait.hint.landed": {
+    "defaultMessage": "waits for the default branch to hold {commit}, until {until} at the latest",
+    "description": "In a list of work, what a record waits for: a commit on the default branch."
+  },
+  "workWait.hint.run": {
+    "defaultMessage": "waits for the program you handed Lervo, until {until} at the latest",
+    "description": "In a list of work, what a record waits for: a program Lervo runs for the agent."
+  },
+  "workWait.hint.time": {
+    "defaultMessage": "waits until {until}, as you handed Lervo",
+    "description": "In a list of work, what a record waits for: a time."
+  },
+  "workWait.notStarted": {
+    "defaultMessage": "Lervo could not start {program} ({code}). Nothing waits.",
+    "description": "Failure of `lervo work wait --run`: the program did not start. code is a fixed code."
+  },
+  "workWait.unsaved": {
+    "defaultMessage": "The wait could not be written, so Lervo stopped the program. Try again.",
+    "description": "Failure of `lervo work wait --run`: the program ran but its wait was not saved."
   },
   "workWords.busy": {
     "defaultMessage": "Other changes of this project's work were being written for too long, so nothing was changed. Run the command again.",

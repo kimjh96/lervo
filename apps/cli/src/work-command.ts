@@ -243,7 +243,6 @@ async function answerInstalled(
 const TESTED_ACTION: WorkRunAction = {
   action: "tested",
   category: "tests",
-  program: "the program",
 };
 
 /** ADR-0859: runs the program on the caller's checkout for the work, and exits as the run did. */

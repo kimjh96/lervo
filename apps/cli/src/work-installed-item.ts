@@ -9,7 +9,6 @@ import { runCheckOf, runItemOf, type WorkRunAction } from "./work-run-subject.js
 export const INSTALLED_ACTION: WorkRunAction = {
   action: "installed",
   category: "installed_app",
-  program: "the lervo arguments",
 };
 
 export function installedItemOf(

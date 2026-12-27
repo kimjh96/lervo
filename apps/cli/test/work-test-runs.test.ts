@@ -489,7 +489,7 @@ describe("lervo work tested (ADR-0859)", () => {
 });
 
 describe("the work a test run is recorded for (ADR-0859)", () => {
-  const TESTED: WorkRunAction = { action: "tested", category: "tests", program: "the program" };
+  const TESTED: WorkRunAction = { action: "tested", category: "tests" };
   const REVIEW = `pli_${"4".repeat(24)}`;
   const record = (itemId: string, reviews: string | null) =>
     ({ itemId, reviews, worker: { kind: "agent", agentId: "agt_noel" } }) as unknown as WorkRecord;
