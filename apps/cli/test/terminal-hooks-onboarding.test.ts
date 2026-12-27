@@ -126,8 +126,9 @@ describe("the provider hooks at a project's start", () => {
     expect(await text(root, CLAUDE_SETTINGS)).toBe(theirs);
     await expect(text(root, CODEX_HOOKS)).rejects.toMatchObject({ code: "ENOENT" });
     expect(said).toContain("terminal hooks: not installed [owner_hold]");
-    expect(said).toContain(`lervo repository release --root '${root}'`);
-    expect(said).toContain(`lervo upgrade --root '${root}' --apply`);
+    expect(said).toContain(
+      `lervo repository release --root '${root}' && lervo upgrade --root '${root}' --apply ends the hold`,
+    );
     expect(said).toContain(
       `pending: knowledge (the owner holds it: owner_hold; lervo repository release --root '${root}' ends the hold)`,
     );
@@ -146,15 +147,22 @@ describe("the provider hooks at a project's start", () => {
       subject: "backup",
       reasonCode: "owner_restored",
     });
-    expect(await onboardTerminalHooks(root, NOW)).toEqual({
+    const held = await onboardTerminalHooks(root, NOW);
+    expect(held).toEqual({
       status: "not_installed",
       code: "owner_restored",
       detail: null,
       blockers: [],
       ownerRelease: `lervo repository release --root ${root}`,
       upgrade: `lervo upgrade --root ${root}`,
-      retry: `lervo upgrade --root ${root} --apply`,
+      retry: `lervo repository release --root ${root} && lervo upgrade --root ${root} --apply`,
     });
     await expect(text(root, CLAUDE_SETTINGS)).rejects.toMatchObject({ code: "ENOENT" });
+
+    // The retry's first command ends the hold, so the stage its second one runs can install them.
+    const silent = { cwd: tmpdir(), stdout: () => undefined, stderr: () => undefined };
+    const [release] = (held as { retry: string }).retry.split(" && ");
+    expect(await runCli(release!.split(" ").slice(1), silent)).toBe(0);
+    expect(await onboardTerminalHooks(root, NOW)).toMatchObject({ status: "installed" });
   });
 });

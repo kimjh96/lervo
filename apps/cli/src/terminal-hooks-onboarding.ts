@@ -36,7 +36,7 @@ export type TerminalHooksOnboarding =
       ownerRelease: string | null;
       /** Shows the stage and what holds it, and changes nothing. */
       upgrade: string;
-      /** Tries the stage again. */
+      /** Tries the stage again, and first ends the owner's hold when one keeps the hooks out. */
       retry: string;
     };
 
@@ -57,15 +57,19 @@ export async function onboardTerminalHooks(
   const notInstalled = (
     code: string,
     found: Partial<Pick<NotInstalled, "detail" | "blockers">> = {},
-  ): NotInstalled => ({
-    status: "not_installed",
-    code,
-    detail: found.detail ?? null,
-    blockers: found.blockers ?? [],
-    ownerRelease: isOwnerHold(code) ? repositoryReleaseCommand(repositoryRoot) : null,
-    upgrade,
-    retry: `${upgrade} --apply`,
-  });
+  ): NotInstalled => {
+    const ownerRelease = isOwnerHold(code) ? repositoryReleaseCommand(repositoryRoot) : null;
+    const apply = `${upgrade} --apply`;
+    return {
+      status: "not_installed",
+      code,
+      detail: found.detail ?? null,
+      blockers: found.blockers ?? [],
+      ownerRelease,
+      upgrade,
+      retry: ownerRelease === null ? apply : `${ownerRelease} && ${apply}`,
+    };
+  };
   try {
     const { stage, prepared } = await inspectTerminalIntegration(repositoryRoot);
     if (stage.disposition === "current") return { status: "current" };
