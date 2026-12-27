@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 
 import { describe, it } from "vitest";
 
-import { GitHubCallError } from "../lib/ci-github-rest.mjs";
+import { GitHubCallError, STATUS_DESCRIPTION_LIMIT } from "../lib/ci-github-rest.mjs";
 import { landingGitHub } from "../lib/landing-github.mjs";
 import { LANDING_CONTEXT, queueOf, requestDescription } from "../lib/landing-queue.mjs";
 import { pullRequestTimelines } from "./fixtures/github-pull-request-timelines.mjs";
@@ -111,6 +111,10 @@ describe("building and merging a landing", () => {
     await assert.rejects(joinOn({ "POST merges": 403, [branch]: 403 }), /HTTP 403/u);
     for (const status of [0, 429, 502])
       await assert.rejects(joinOn({ "POST merges": status }), new RegExp(`HTTP ${status}`, "u"));
+    const limited = () => {
+      throw new GitHubCallError("HTTP 403", 403, { rateLimited: true });
+    };
+    await assert.rejects(joinOn({ "POST merges": limited, [branch]: {} }), /HTTP 403/u);
     let calls = 0;
     const once = () => {
       calls += 1;
@@ -153,7 +157,7 @@ describe("building and merging a landing", () => {
   it("keeps a status within the length GitHub takes", async () => {
     const { github, calls } = adapter({ [`POST statuses/${sha(1)}`]: {} });
     await github.writeStatus(sha(1), "failure", "x".repeat(300));
-    assert.equal(calls[0].body.description.length, 140);
+    assert.equal(calls[0].body.description.length, STATUS_DESCRIPTION_LIMIT);
     assert.equal(calls[0].body.context, LANDING_CONTEXT);
   });
 

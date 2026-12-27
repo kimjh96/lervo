@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 
 import { describe, it } from "vitest";
 
-import { GitHubCallError } from "../lib/ci-github-rest.mjs";
+import { GitHubCallError, STATUS_DESCRIPTION_LIMIT } from "../lib/ci-github-rest.mjs";
 import { landingMembers } from "../lib/landing-pull-request.mjs";
 import { parseRequest, requestDescription } from "../lib/landing-queue.mjs";
 import { requestAndDrive, withdraw } from "../lib/landing-request.mjs";
@@ -76,7 +76,7 @@ describe("the steps of a landing (ADR-1047)", () => {
       const { state, description } = double.state.statuses.get(`h${culprit}`);
       assert.equal(state, "failure");
       assert.match(description, /^landing_checks_failed: .* Fix it and ask again\. .*run\/\d+$/u);
-      assert.ok(description.length <= 140, description);
+      assert.ok(description.length <= STATUS_DESCRIPTION_LIMIT, description);
       assert.ok(double.state.runs.length <= 9, `${double.state.runs.length} runs`);
     }
   });
@@ -194,7 +194,7 @@ describe("the steps of a landing (ADR-1047)", () => {
     const { state, description } = double.state.statuses.get("h2");
     assert.equal(state, "failure");
     assert.match(description, /^landing_required_check_failed: "GitGuardian Security Checks" /u);
-    assert.ok(description.length <= 140, description);
+    assert.ok(description.length <= STATUS_DESCRIPTION_LIMIT, description);
   });
 
   it("closes a landing whose checks never start, or do not start again, once it is silent", async () => {
@@ -216,7 +216,7 @@ describe("the steps of a landing (ADR-1047)", () => {
       assert.equal(await step(double), "split", name);
       const { description } = double.state.statuses.get("h1");
       assert.match(description, /^landing_checks_silent: /u, name);
-      assert.ok(description.length <= 140, description);
+      assert.ok(description.length <= STATUS_DESCRIPTION_LIMIT, description);
     }
   });
 
@@ -228,7 +228,7 @@ describe("the steps of a landing (ADR-1047)", () => {
       const { state, description } = double.state.statuses.get(refused);
       assert.equal(state, "failure");
       assert.match(description, /^landing_join_refused: .*HTTP 404/u);
-      assert.ok(description.length <= 140, description);
+      assert.ok(description.length <= STATUS_DESCRIPTION_LIMIT, description);
     }
   });
 

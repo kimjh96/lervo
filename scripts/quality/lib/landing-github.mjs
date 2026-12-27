@@ -1,6 +1,6 @@
 // What a landing reads from and writes to GitHub (ADR-1047). The branch is built with GitHub's own
 // merges, so no checkout and no worktree is needed on the machine that drives it.
-import { GitHubCallError } from "./ci-github-rest.mjs";
+import { GitHubCallError, STATUS_DESCRIPTION_LIMIT } from "./ci-github-rest.mjs";
 import { CODE_QUALITY_WORKFLOW, headRuns } from "./ci-main-moved-head-runs.mjs";
 import { requiredChecksOf } from "./ci-main-moved-holds.mjs";
 import { MAIN_BRANCH } from "./ci-main-moved.mjs";
@@ -9,8 +9,6 @@ import { LANDING_CONTEXT } from "./landing-queue.mjs";
 import { requiredChecksOfPullRequest } from "./landing-required-checks.mjs";
 
 const QUEUE_FIELDS = `number title isDraft isCrossRepository headRefName headRefOid mergeStateStatus commits(last: 1) { nodes { commit { oid status { context(name: ${JSON.stringify(LANDING_CONTEXT)}) { state description } } } } }`;
-// GitHub refuses a description longer than 140 characters.
-const DESCRIPTION_LIMIT = 140;
 // The most contexts GitHub lists on one page.
 const STATUSES_PER_PAGE = 100;
 const refused = (error, ...statuses) =>
@@ -20,7 +18,7 @@ const refusedCall = (error) =>
   error instanceof GitHubCallError &&
   error.status >= 400 &&
   error.status < 500 &&
-  error.status !== 429;
+  !error.rateLimited;
 
 export function landingGitHub({ api, repository }) {
   const at = (path) => `repos/${repository}/${path}`;
@@ -82,7 +80,7 @@ export function landingGitHub({ api, repository }) {
       await post(`statuses/${head}`, {
         state,
         context: LANDING_CONTEXT,
-        description: description.slice(0, DESCRIPTION_LIMIT),
+        description: description.slice(0, STATUS_DESCRIPTION_LIMIT),
       });
     },
 
