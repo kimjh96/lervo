@@ -142,9 +142,19 @@ export const EMPTY_TERMINAL_KNOWLEDGE_SESSION: TerminalKnowledgeSession = {
   preToolHookObservedAt: null,
 };
 
-/** The files the session's last turn that wrote did, this turn's when it wrote; undefined for none. */
-export const filesLastWritten = (session: TerminalKnowledgeSession): string[] | undefined =>
-  session.writtenPaths ?? session.lastWrittenPaths;
+/**
+ * The files whose rules an emptied context gets back, newest last; undefined for none. This turn's
+ * take the earlier turn's place, but join them while the rules for those are still due, at most
+ * `MAXIMUM_WRITTEN_PATHS` together (ADR-1054).
+ */
+export function filesLastWritten(session: TerminalKnowledgeSession): string[] | undefined {
+  const { writtenPaths, lastWrittenPaths } = session;
+  if (writtenPaths === undefined || lastWrittenPaths === undefined)
+    return writtenPaths ?? lastWrittenPaths;
+  if (session.writtenRulesDue !== true) return writtenPaths;
+  const stillDue = lastWrittenPaths.filter((path) => !writtenPaths.includes(path));
+  return [...stillDue, ...writtenPaths].slice(-MAXIMUM_WRITTEN_PATHS);
+}
 
 /** `session` with `paths` this turn wrote, newest last. */
 export function withWrittenPaths(
@@ -165,7 +175,8 @@ const withoutFailedLook = ({ lookedAt: _failed, ...writes }: UnprovenWrites): Un
 /**
  * The state after the provider emptied its context at `now`: nothing delivered is still held. A
  * session that wrote is likely to write there again, so those rules are due again, and a look that
- * failed before the emptying delays none of them.
+ * failed before the emptying delays none of them. An earlier turn's files stay beside this turn's
+ * only when their rules were still due, so an emptying makes no rule due that was given and replaced.
  */
 export function emptiedKnowledgeSession(
   session: TerminalKnowledgeSession,
@@ -176,11 +187,14 @@ export function emptiedKnowledgeSession(
     launchRules: _launch,
     governingToldPaths: _told,
     unprovenWrites,
+    lastWrittenPaths,
     ...kept
   } = session;
   const unproven = unprovenWrites !== undefined;
+  const replaced = session.writtenPaths !== undefined && session.writtenRulesDue !== true;
   return {
     ...kept,
+    ...(lastWrittenPaths === undefined || replaced ? {} : { lastWrittenPaths }),
     ...EMPTY_KNOWLEDGE_DELIVERY_SESSION,
     ...(unproven
       ? {

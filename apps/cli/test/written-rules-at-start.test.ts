@@ -226,6 +226,59 @@ describe("the rules for written files at the start that emptied the context (ADR
     expect((await session(root)).lastWrittenPaths?.toSorted()).toEqual(["apps/a.ts", "apps/b.ts"]);
   });
 
+  it.each([
+    ["the same turn goes on", []],
+    ["the next prompt comes", ["prompt"]],
+    ["the context empties again", ["compact"]],
+  ] as const)(
+    "all come though the new turn writes elsewhere before they are given and then %s (ADR-1054)",
+    async (_when, steps) => {
+      const root = await repository();
+      const long = ["4", "5", "6"].map((digit) => `rule_${digit.repeat(24)}`);
+      for (const ruleId of long)
+        await writeFile(
+          resolve(root, `docs/instructions/generated/${ruleId}.md`),
+          `---\nlervo:\n  durableInstruction:\n    ruleId: ${ruleId}\n    scope:\n      paths: [apps/**]\n---\n\n# Long\n\n${"Keep parts apart. ".repeat(390)}\n`,
+        );
+      await afterFixtureCommit();
+      await sessionStart(root, "startup", { transcript_path: transcriptPath });
+      const covering = [pathRule, ...long];
+      const edit = { file_path: join(root, "apps/a.ts") };
+      for (let call = 0; (await session(root)).writtenPaths === undefined; call += 1) {
+        expect(call).toBeLessThan(covering.length + 1);
+        await tool(root, "Edit", edit, { tool_use_id: `toolu_edit_${call}` });
+      }
+      await prompt(root);
+      await compact(root);
+
+      let got = "";
+      const call = async (name: string, file: string, id: string) => {
+        const answer = await tool(
+          root,
+          name,
+          { file_path: join(root, file) },
+          { tool_use_id: id, transcript_path: transcriptPath },
+        );
+        got += answer.hookSpecificOutput?.additionalContext ?? "";
+      };
+      // No rule covers this file, and no answer has room for them all.
+      await call("Write", "notes.txt", "toolu_notes");
+      expect((await session(root)).writtenPaths).toEqual(["notes.txt"]);
+      expect(covering.filter((ruleId) => !got.includes(held(ruleId)))).not.toEqual([]);
+      for (const step of steps) {
+        if (step === "prompt") await prompt(root);
+        else {
+          await compact(root);
+          got = "";
+        }
+      }
+      for (let index = 0; index < covering.length; index += 1)
+        await call("Read", "README.md", `toolu_read_${index}`);
+      expect(covering.filter((ruleId) => !got.includes(held(ruleId)))).toEqual([]);
+      expect((await session(root)).writtenRulesDue).toBeUndefined();
+    },
+  );
+
   it("say so when they cannot be read, and stay due with the next call", async () => {
     const root = await wrote();
     await compact(root);

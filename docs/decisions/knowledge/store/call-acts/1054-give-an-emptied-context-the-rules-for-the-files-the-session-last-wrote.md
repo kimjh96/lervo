@@ -35,6 +35,7 @@ Limits of these counts: a rule counts as met when a turn's record names it as he
 A session remembers the files of its last turn that wrote, as `lastWrittenPaths` in its host-private state, at most 64 paths. A turn that wrote nothing leaves them. When the provider empties the context, the rules for editing are due for the files the running turn wrote or, when it wrote none, for those remembered ones. The start's part handlers print them, and the next tool calls bring what no part printed, both as in ADR-0970 and ADR-0908.
 
 - **A prompt does not end them.** An emptying is often followed at once by a prompt. Rules that are due stay due past it, until they are given.
+- **A new turn's write does not end them either.** While they are due, the files this turn writes join the remembered ones, at the next prompt and at another emptying too. Otherwise one write to an uncovered file would drop the rules that did not fit. Once all are given, this turn's files take the place of the remembered ones, so an emptying after that brings the rules for this turn's files alone.
 - **They are not this turn's writes.** The remembered files choose rules and nothing else. The count at the turn's end, the check of its files, and the commit gate read only what this turn wrote.
 - **The line says which turn.** For files of an earlier turn alone, the heading tells the agent to follow the rules at its next edit. It does not ask it to check those files again, since the turn that wrote them was checked.
 - **A file only the `Stop` finds is remembered too.** It joins the turn's written files once it is counted.
@@ -48,13 +49,14 @@ Holding every possible write until the rules arrive was not taken: ADR-0860 reje
 
 - In the 0.106.7 window at most 36 of the 53 late turns would have started with every rule they missed. The other 17 need a rule their session's last writing turn did not meet, and stay late. The effect is not measured in an installed build. After a release, one day of installed records counts late turns over all turns that wrote.
 - A start that empties such a session opens the knowledge store in each part handler, as ADR-0970 measured (228 to 280 ms at p95 in a development build, within a 30-second limit). It looks at the checkout only when a command of the running turn may have written. Tool calls gain no look and no store read once the rules are given.
+- Files joined while rules stay due are kept at 64 together, the newest. Past that, the rules only the older ones need are not brought back.
 - A session that reads only, after it once wrote, receives the rules for editing at each emptying.
 - When a `Stop` keeps the turn going and a shell command writes the same file again, that file is counted once for the turn, as files found at a tool call already were.
 - A state written by an older CLI has no `lastWrittenPaths`, so its session gains them at the end of its next turn that writes. An older CLI drops the field when it writes the state.
 
 ## Verification
 
-- `apps/cli/test/written-rules-at-start.test.ts`: the parts print the rules when the context empties after the writing turn, before the next turn's first write, and after a turn that wrote nothing, and the next write then runs at once; what stays due outlives a prompt; the earlier turn's files never count as this turn's, and a shell write of the same file is still counted at the `Stop`.
-- `apps/cli/test/terminal-shell-writes.test.ts`: remembered files select rules without a look, and the line names an earlier turn only when no file of this turn stands beside them.
+- `apps/cli/test/written-rules-at-start.test.ts`: the parts print the rules when the context empties after the writing turn, before the next turn's first write, and after a turn that wrote nothing, and the next write then runs at once; what stays due outlives a prompt, and a new turn's write elsewhere, followed by nothing, a prompt, or another emptying; the earlier turn's files never count as this turn's, and a shell write of the same file is still counted at the `Stop`.
+- `apps/cli/test/terminal-shell-writes.test.ts`: remembered files select rules without a look, this turn's files join them only while their rules are due, and the line names an earlier turn only when no file of this turn stands beside them.
 - `apps/cli/test/knowledge-codex-delivery.test.ts`: a provider reset at each prompt remembers nothing.
 - `packages/repository-knowledge/test/knowledge-delivery-selection.test.ts`: the heading for an earlier turn's files asks for no new check.

@@ -208,7 +208,8 @@ export async function endTurnRuleChecks(input: {
 
 /**
  * A context's state once its turn ended, and what the turn left in it. With `remembers`, the files
- * of its last turn that wrote stay, so an emptied context gets their rules back (ADR-1054).
+ * of its last turn that wrote stay, with an earlier turn's whose rules are still due, so an
+ * emptied context gets their rules back (ADR-1054).
  */
 function withoutTurnFields(
   state: TerminalKnowledgeSession,

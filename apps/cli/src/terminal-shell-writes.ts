@@ -40,8 +40,8 @@ export interface ShellWrites {
   /** The files earlier commands wrote, as this look found them, each with its time. */
   found: WrittenFile[];
   /**
-   * Selects the rules for those files, and when the context was emptied since, for all the
-   * session's last turn that wrote did (ADR-0908, ADR-1054); null when there are none. While those
+   * Selects the rules for those files, and when the context was emptied since, for the
+   * files `filesLastWritten` names (ADR-0908, ADR-1054); null when there are none. While those
    * are due and the last look failed it says so with `unseen`, and without a known path it selects
    * the rules for editing any file.
    */
