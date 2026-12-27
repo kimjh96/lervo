@@ -43,7 +43,8 @@ vi.mock("node:fs/promises", async (original) => {
 });
 
 const { stat } = await import("node:fs/promises");
-const { refreshRelationWeb } = await import("../src/relation-web-refresh.js");
+const { readCurrentRelationWeb, refreshRelationWeb } =
+  await import("../src/relation-web-refresh.js");
 const { readRelationDocumentFiles } = await import("../src/relation-web-store-files.js");
 const { RELATION_WEB_STATE_PATH } = await import("../src/relation-web-store.js");
 
@@ -124,6 +125,34 @@ describe("a relation web refresh of files that were not written since", () => {
     expect(third.read).toEqual([RUNTIME]);
     expect(third.extracted).toBe(1);
     expect(third.targets).not.toEqual(first.targets);
+  });
+
+  it("builds the web a first build makes of the same files, its indexes included", async () => {
+    await refresh();
+    await write(RUNTIME, "# Runtime\n\nSee `src/b.ts` and [old](old.md).\n");
+    await rm(resolve(root, PLAIN));
+    const { web } = await refresh();
+    await rm(resolve(root, RELATION_WEB_STATE_PATH));
+    const first = await refresh();
+    expect(first.extracted).toBe(first.web.documents.size);
+    expect(web).toEqual(first.web);
+    expect(web.inbound.size).toBeGreaterThan(0);
+  });
+
+  it("answers from the stored web at its commit, and from the files once the commit moved", async () => {
+    const { web } = await refresh();
+    files.read = [];
+    // A build would read this uncommitted edit.
+    await write(RUNTIME, "# Runtime\n\nSee `src/b.ts`.\n");
+    expect(await readCurrentRelationWeb(root)).toEqual(web);
+    expect(files.read).toEqual([]);
+
+    await write("docs/notes/later.md", "# Later\n");
+    execFileSync("git", ["-C", root, "add", "-A"]);
+    execFileSync("git", ["-C", root, "commit", "-q", "-m", "later"]);
+    const moved = await readCurrentRelationWeb(root);
+    expect(moved.documents.has("docs/notes/later.md")).toBe(true);
+    expect(moved.observedRevision).not.toBeNull();
   });
 
   it("sees a second edit in the same instant, whose stat equals the first one's", async () => {

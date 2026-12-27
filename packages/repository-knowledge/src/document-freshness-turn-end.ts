@@ -39,7 +39,7 @@ import { GENERATED_DURABLE_INSTRUCTION_DIRECTORY } from "./generated-durable-ins
 import { canonicalJson, sha256, stableId } from "./integrity.js";
 import { loadRepositoryKnowledgePolicy } from "./policy.js";
 import { readCurrentRelationWeb, refreshRelationWeb } from "./relation-web-refresh.js";
-import type { RelationWeb } from "./relation-web.js";
+import type { RelationWeb, RelationWebDocuments } from "./relation-web.js";
 import { stopPastDeadline, WorkDeadlineExceededError } from "./work-deadline.js";
 
 /** What one turn changed, as its checkout records it. */
@@ -117,9 +117,9 @@ function confirmedThisTurn(
  * web before the turn is unknown.
  */
 function summaryNotice(
-  before: RelationWeb | null,
+  before: RelationWebDocuments | null,
   after: RelationWeb,
-  living: (web: RelationWeb) => (path: string) => boolean,
+  living: (web: RelationWebDocuments) => (path: string) => boolean,
   minimumAreas: number,
 ): string | null {
   if (before === null) return null;
@@ -145,7 +145,7 @@ async function webForTurn(
   record: boolean,
   now: Date,
   deadlineAt: number | undefined,
-): Promise<{ web: RelationWeb; previous: RelationWeb | null } | null> {
+): Promise<{ web: RelationWeb; previous: RelationWebDocuments | null } | null> {
   if (!record) {
     try {
       return { web: await readCurrentRelationWeb(root), previous: null };
@@ -193,14 +193,15 @@ async function lookUpTurnEnd(
     await loadRepositoryKnowledgePolicy(input.root).catch(() => ({})),
   );
   enter("headers");
-  const kindOf = (target: RelationWeb) => (path: string) =>
+  const kindOf = (target: RelationWebDocuments) => (path: string) =>
     documentFreshnessKind({
       path,
       recordRoots,
       historical: target.documents.get(path)?.historical ?? false,
       toolGenerated: path.startsWith(`${GENERATED_DURABLE_INSTRUCTION_DIRECTORY}/`),
     });
-  const living = (target: RelationWeb) => (path: string) => kindOf(target)(path) === "living";
+  const living = (target: RelationWebDocuments) => (path: string) =>
+    kindOf(target)(path) === "living";
   const authored = new Set(change.authoredPaths);
   const changedPaths = [...authored].filter((path) => existsSync(resolve(input.root, path)));
   const deletedPaths = [...authored].filter((path) => !existsSync(resolve(input.root, path)));
