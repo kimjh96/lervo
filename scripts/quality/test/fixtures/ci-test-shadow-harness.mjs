@@ -7,7 +7,7 @@ import { createCiTestEnvironmentScan } from "../../lib/ci-test-shadow-environmen
 import { createCiTestInputIndex, readCiTestInputIndex } from "../../lib/ci-test-shadow-index.mjs";
 import { createCiTestInputSnapshot } from "../../lib/ci-test-shadow-inputs.mjs";
 import { predictCiTestReuse } from "../../lib/ci-test-shadow-prediction.mjs";
-import { CI_TEST_RUN_UNIQUE_ENVIRONMENT } from "../../lib/ci-test-toolchain-digest.mjs";
+import { ciTestRunUniqueEnvironment } from "../../lib/ci-test-toolchain-digest.mjs";
 
 export const hour = 60 * 60 * 1000;
 export const now = Date.parse("2026-11-15T12:00:00Z");
@@ -70,7 +70,10 @@ export function createShadowHarness() {
       files: [{ file: testFile, toolchain }],
       history: { complete, entries },
       head: createCiTestInputSnapshot(root),
-      environment: createCiTestEnvironmentScan(root, CI_TEST_RUN_UNIQUE_ENVIRONMENT),
+      environment: createCiTestEnvironmentScan(
+        root,
+        ciTestRunUniqueEnvironment([toolchain.components]),
+      ),
       now,
     }).get(testFile);
   const remove = () => rmSync(root, { recursive: true, force: true });
