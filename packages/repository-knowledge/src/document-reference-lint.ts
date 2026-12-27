@@ -9,7 +9,10 @@ import {
 
 import { extractDocumentReferences, type DocumentReference } from "./document-references.js";
 import { archiveScopes, historicalDocumentMarker } from "./historical-documents.js";
-import { knowledgeIntakeDisposition, knowledgeIntakePolicy } from "./knowledge-intake-policy.js";
+import {
+  compileKnowledgeIntakeDisposition,
+  knowledgeIntakePolicy,
+} from "./knowledge-intake-policy.js";
 import type {
   KnowledgeLintIssue,
   RepositoryKnowledgePolicy,
@@ -78,20 +81,20 @@ export function repositoryPathOracle(root: string, scan: RepositoryKnowledgeScan
   };
 }
 
-export function referenceTargetIgnored(input: {
-  target: string;
+/** Whether a reference target is Lervo's own or generated, so a missing one is no finding. */
+export function ignoredReferenceTargets(input: {
   policy: RepositoryKnowledgePolicy;
   generatedPaths: ReadonlySet<string>;
-}): boolean {
+}): (target: string) => boolean {
   const publicationRoot = input.policy.publicationRoot.replace(/\/$/u, "");
-  return (
-    input.generatedPaths.has(input.target) ||
-    input.target === publicationRoot ||
-    input.target.startsWith(`${publicationRoot}/`) ||
-    input.target === ".lervo/state" ||
-    input.target.startsWith(".lervo/state/") ||
-    knowledgeIntakeDisposition(input.target, knowledgeIntakePolicy(input.policy)) === "generated"
-  );
+  const disposition = compileKnowledgeIntakeDisposition(knowledgeIntakePolicy(input.policy));
+  return (target) =>
+    input.generatedPaths.has(target) ||
+    target === publicationRoot ||
+    target.startsWith(`${publicationRoot}/`) ||
+    target === ".lervo/state" ||
+    target.startsWith(".lervo/state/") ||
+    disposition(target) === "generated";
 }
 
 const managedBegin = /^<!-- lervo:begin block=([a-z][a-z0-9_-]{0,99}) schema=\d+ -->$/u;
@@ -245,8 +248,7 @@ export async function lintDocumentReferences(input: {
   taxonomy: DecisionTaxonomy | null;
 }): Promise<KnowledgeLintIssue[]> {
   const oracle = repositoryPathOracle(input.root, input.scan);
-  const ignored = (target: string) =>
-    referenceTargetIgnored({ target, policy: input.policy, generatedPaths: input.generatedPaths });
+  const ignored = ignoredReferenceTargets(input);
   // The filesystem, not the scan, answers role targets: generated entrypoints are not scanned.
   const issues: KnowledgeLintIssue[] = await roleIssues({
     taxonomy: input.taxonomy,

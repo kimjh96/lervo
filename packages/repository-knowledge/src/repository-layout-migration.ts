@@ -272,6 +272,7 @@ export async function createRepositoryLayoutMigrationPlan(input: {
     ...(input.supplementalSources === undefined
       ? {}
       : { supplementalSources: input.supplementalSources }),
+    ...(input.preparedScan === undefined ? {} : { preparedScan: input.preparedScan }),
     referenceChanges,
     managedAgentRouteOperation,
   });
@@ -323,6 +324,10 @@ export async function createRepositoryLayoutMigrationPlan(input: {
     operations,
   });
   if (blockers.length === 0)
-    await authorizeCurrentRepositoryDocumentLayout({ repositoryRoot: root, operations });
+    await authorizeCurrentRepositoryDocumentLayout({
+      repositoryRoot: root,
+      operations,
+      ...(input.preparedScan === undefined ? {} : { preparedScan: input.preparedScan }),
+    });
   return plan;
 }

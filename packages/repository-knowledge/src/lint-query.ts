@@ -45,6 +45,7 @@ import type {
   KnowledgeLintIssue,
   KnowledgeLintResult,
   RepositoryKnowledgePreparedScanOptions,
+  RepositoryKnowledgeScan,
   RepositoryKnowledgeScanOptions,
 } from "./types.js";
 
@@ -227,12 +228,17 @@ async function lintInstructionBridgeRecords(
   }
 }
 
-async function lintRepositoryLayout(root: string, issues: KnowledgeLintIssue[]): Promise<void> {
+async function lintRepositoryLayout(
+  root: string,
+  issues: KnowledgeLintIssue[],
+  preparedScan: RepositoryKnowledgeScan | undefined,
+): Promise<void> {
   // ADR-0687: in store mode, moved roots stay empty and the Prettier frozen list stays current.
   issues.push(...(await lintKnowledgeStoreMode(root, await loadRepositoryKnowledgePolicy(root))));
   const layout = await evaluateCurrentRepositoryDocumentLayout({
     repositoryRoot: root,
     operations: [],
+    ...(preparedScan === undefined ? {} : { preparedScan }),
   });
   for (const blocker of layout.blockers) {
     issues.push({
@@ -353,15 +359,22 @@ export async function lintRepositoryKnowledge(
       : { allowedPlanId: options.allowTransactionPlanId }),
   });
   const issues: KnowledgeLintIssue[] = [];
-  await lintRepositoryLayout(root, issues);
+  await lintRepositoryLayout(root, issues, options.preparedScan);
+  const normalization =
+    options.preparedNormalization ??
+    (await inspectConfiguredDocumentNormalization({
+      repositoryRoot: root,
+      ...(options.supplementalSources === undefined
+        ? {}
+        : { supplementalSources: options.supplementalSources }),
+      ...(options.preparedScan === undefined ? {} : { preparedScan: options.preparedScan }),
+      ...(options.allowTransactionPlanId === undefined
+        ? {}
+        : { allowTransactionPlanId: options.allowTransactionPlanId }),
+    }));
   const rewrite = await inspectRepositoryDocumentRewriters({
     repositoryRoot: root,
-    ...(options.allowTransactionPlanId === undefined
-      ? {}
-      : { allowTransactionPlanId: options.allowTransactionPlanId }),
-    ...(options.supplementalSources === undefined
-      ? {}
-      : { supplementalSources: options.supplementalSources }),
+    preparedNormalization: normalization,
   });
   for (const blocker of rewrite.blockers) {
     issues.push({
@@ -430,18 +443,6 @@ export async function lintRepositoryKnowledge(
   }
   const project = await loadProjectManifest(root);
   await lintInstructionBridgeRecords(root, project.projectId, issues);
-  const normalization =
-    options.preparedNormalization ??
-    (await inspectConfiguredDocumentNormalization({
-      repositoryRoot: root,
-      ...(options.supplementalSources === undefined
-        ? {}
-        : { supplementalSources: options.supplementalSources }),
-      ...(options.preparedScan === undefined ? {} : { preparedScan: options.preparedScan }),
-      ...(options.allowTransactionPlanId === undefined
-        ? {}
-        : { allowTransactionPlanId: options.allowTransactionPlanId }),
-    }));
   for (const record of normalization.records) {
     if (record.status === "invalid")
       issues.push({

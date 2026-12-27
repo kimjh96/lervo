@@ -8,6 +8,7 @@ import {
   documentFreshnessUncheckedNotice,
 } from "./document-freshness-notice.js";
 import { documentFreshnessPolicy } from "./document-freshness-policy.js";
+import { gitDocumentLifecyclePort } from "./document-lifecycle-git.js";
 import { previousHeaderExtractions } from "./document-freshness-previous-headers.js";
 import {
   documentFreshnessAreas,
@@ -207,7 +208,12 @@ async function lookUpTurnEnd(
   const deletedPaths = [...authored].filter((path) => !existsSync(resolve(input.root, path)));
   let previous;
   try {
-    previous = await previousHeaderExtractions(input.root, web, change.baseRevision, changedPaths);
+    previous = await previousHeaderExtractions(
+      gitDocumentLifecyclePort(input.root),
+      web,
+      change.baseRevision,
+      changedPaths,
+    );
   } catch {
     return { reasonCode: "relation_web_stale" };
   }
