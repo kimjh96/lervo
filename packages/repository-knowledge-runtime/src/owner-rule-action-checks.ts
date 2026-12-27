@@ -43,7 +43,7 @@ export interface OwnerRuleActionCheckRow {
   decidedInTime: number;
   /**
    * Actions no check decided in time. A commit, push, or merge ran unchecked; an assignment claim
-   * was refused, or went ahead when CLI 0.106.4 or earlier recorded it.
+   * was refused, or went ahead when a CLI without that refusal, such as 0.106.5, recorded it.
    */
   missed: number;
   /** The missed actions by the cause of their first missed check. */
