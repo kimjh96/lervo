@@ -357,6 +357,7 @@ export {
   postponedItemsDue,
   reopenPostponed,
   waitingWrittenReviews,
+  withPostponedUnread,
   type ClaimedWrittenAnswer,
   type SpokenWrittenAnswer,
   type WrittenAnswerResult,

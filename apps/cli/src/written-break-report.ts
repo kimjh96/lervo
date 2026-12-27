@@ -15,6 +15,8 @@ export interface WrittenBreakSummary {
   unreadable: number;
   /** Checkouts whose new commits Git could not list since some look; how many is unknown. */
   unlisted: number;
+  /** Checkouts where the work records of postponed breaks could not be read at the last look. */
+  postponedUnread: number;
   commits: {
     judged: number;
     /** Not judged yet, or being judged. */
@@ -111,6 +113,9 @@ export function writtenBreakSummary(read: WrittenRecordRead, since: Date): Writt
     checkouts: read.records.length,
     unreadable: read.unreadable,
     unlisted: read.records.filter(({ unlistedSince }) => unlistedSince !== undefined).length,
+    postponedUnread: read.records.filter(
+      ({ postponedUnreadSince }) => postponedUnreadSince !== undefined,
+    ).length,
     commits: {
       judged: done.filter(({ unread }) => !unread).length,
       waiting: commits.length - done.length,
@@ -147,45 +152,55 @@ const STATE_TEXT: Record<WrittenBreakState, string> = {
   reopened: "to be told once more",
 };
 
+/** What the report says around the counts; one place for its words. */
+const REPORT_TEXT = {
+  perCheckout:
+    "Breaks in committed text are kept per checkout, not per agent; run without --agent to see them.",
+  found: ({ breaks, commits, checkouts, states }: WrittenBreakSummary) =>
+    `Breaks in committed text (ADR-0968): ${breaks.length} in ${commits.judged} judged commits of ${checkouts} checkouts: ${(
+      Object.keys(STATE_TEXT) as WrittenBreakState[]
+    )
+      .map((state) => `${states[state]} ${STATE_TEXT[state]}`)
+      .join("; ")}.`,
+  notKnown: ({ commits, uncheckedFiles, undecided, cleared }: WrittenBreakSummary) =>
+    `  Not known: ${commits.waiting} commits not judged yet, ${commits.unread} commits not read, ${uncheckedFiles} files not read whole, ${undecided} places not decided. The independent check cleared ${cleared} places.`,
+  upheld: (count: number) => `  Answers a review found wrong: ${count} breaks.`,
+  unreadable: (count: number) =>
+    `  ${count} checkout records could not be read; what they hold is unknown.`,
+  unlisted: (count: number) =>
+    `  In ${count} checkouts Git could not list the new commits; how many were not judged is unknown.`,
+  postponedUnread: (count: number) =>
+    `  In ${count} checkouts Lervo could not read the work records that hold postponed breaks; whether those are still open is unknown.`,
+  dropped: ({ breaks, untold, open, commits }: WrittenBreakSummary["dropped"]) =>
+    `  Not counted above: full records dropped ${breaks} breaks, ${untold} of them never told and ${open} told and still open, and ${commits} judged commits since they began.`,
+  answer: (said: string) => ` · answer ${said}`,
+  review: (reason: string) => ` · review: ${reason}`,
+  item: ({ at, ruleId, path, commit, quote, state }: WrittenBreakSummary["breaks"][number]) =>
+    `  ${at} ${ruleId} ${path} (${commit}): "${quote}" (${STATE_TEXT[state]})`,
+} as const;
+
 function answerText({ answer, review }: WrittenBreakSummary["breaks"][number]): string {
   const said =
     answer === undefined
       ? ""
-      : ` · answer ${[answer.kind, answer.item, answer.words].filter(Boolean).join(": ")}`;
-  return `${said}${review === undefined ? "" : ` · review: ${review}`}`;
+      : REPORT_TEXT.answer([answer.kind, answer.item, answer.words].filter(Boolean).join(": "));
+  return `${said}${review === undefined ? "" : REPORT_TEXT.review(review)}`;
 }
 
 /** The lines of the summary; `null` says the records are kept per checkout, not per agent. */
 export function formatWrittenBreakSummary(summary: WrittenBreakSummary | null): string[] {
-  if (summary === null)
-    return [
-      "Breaks in committed text are kept per checkout, not per agent; run without --agent to see them.",
-    ];
-  const { commits, states, breaks } = summary;
-  const counts = (Object.keys(STATE_TEXT) as WrittenBreakState[]).map(
-    (state) => `${states[state]} ${STATE_TEXT[state]}`,
-  );
-  const lines = [
-    `Breaks in committed text (ADR-0968): ${breaks.length} in ${commits.judged} judged commits of ${summary.checkouts} checkouts: ${counts.join("; ")}.`,
-    `  Not known: ${commits.waiting} commits not judged yet, ${commits.unread} commits not read, ${summary.uncheckedFiles} files not read whole, ${summary.undecided} places not decided. The independent check cleared ${summary.cleared} places.`,
-    `  Answers a review found wrong: ${summary.upheld} breaks.`,
-  ];
-  if (summary.unreadable > 0)
-    lines.push(
-      `  ${summary.unreadable} checkout records could not be read; what they hold is unknown.`,
-    );
-  if (summary.unlisted > 0)
-    lines.push(
-      `  In ${summary.unlisted} checkouts Git could not list the new commits; how many were not judged is unknown.`,
-    );
+  if (summary === null) return [REPORT_TEXT.perCheckout];
   const { dropped } = summary;
-  if (dropped.breaks + dropped.commits > 0)
-    lines.push(
-      `  Not counted above: full records dropped ${dropped.breaks} breaks, ${dropped.untold} of them never told and ${dropped.open} told and still open, and ${dropped.commits} judged commits since they began.`,
-    );
-  for (const item of breaks)
-    lines.push(
-      `  ${item.at} ${item.ruleId} ${item.path} (${item.commit}): "${item.quote}" (${STATE_TEXT[item.state]})${answerText(item)}`,
-    );
-  return lines;
+  const counted = (count: number, words: (count: number) => string) =>
+    count > 0 ? [words(count)] : [];
+  return [
+    REPORT_TEXT.found(summary),
+    REPORT_TEXT.notKnown(summary),
+    REPORT_TEXT.upheld(summary.upheld),
+    ...counted(summary.unreadable, REPORT_TEXT.unreadable),
+    ...counted(summary.unlisted, REPORT_TEXT.unlisted),
+    ...counted(summary.postponedUnread, REPORT_TEXT.postponedUnread),
+    ...(dropped.breaks + dropped.commits > 0 ? [REPORT_TEXT.dropped(dropped)] : []),
+    ...summary.breaks.map((item) => `${REPORT_TEXT.item(item)}${answerText(item)}`),
+  ];
 }

@@ -2,7 +2,7 @@
 // ADE coordination, "Reconciliation"), a name no work backs (text-handoff-stop.ts), next steps the
 // turn did not name (next-steps-stop.ts, ADR-0731), living documents the turn's own change left
 // suspect (ADR-0716), owner rules the turn broke (turn-judgment-stop.ts, ADR-0738), and told breaks
-// of committed text that nothing was said of (written-send-back-delivery.ts, ADR-1013) may refuse
+// of committed text that nothing was said of (written-send-back-delivery.ts, ADR-1018) may refuse
 // the end of a turn, together and once: neither work an agent holds nor a stored proposal does
 // (ADR-0700). Every block asks for actions only, never the shown message again (ADR-0770).
 import type { TerminalIntegrationProvider } from "@lervo/repository-knowledge";
@@ -28,6 +28,7 @@ import type { OpenTurnJudgmentAsk } from "./turn-judgment-ask.js";
 import { parkedTurnJudgment } from "./turn-judgment-parking.js";
 import { defaultTurnJudgmentStopPorts } from "./turn-judgment-ports.js";
 import { turnJudgmentAtReenteredStop } from "./turn-judgment-after-hold.js";
+import { uncheckedWrittenBreaks } from "./written-break-words.js";
 import { unansweredBreaksAtStop } from "./written-send-back-delivery.js";
 
 /**
@@ -110,7 +111,7 @@ export function reconcileStop(
  * no work change of the turn reached (pli_e3e1ed02, pli_b1b8f789), the living documents the turn's
  * own change left suspect (ADR-0716), and the differences between the checkout's new decisions and
  * older ones (ADR-0930), and what the branch checks find that its pushes and merges went on without
- * (ADR-0995), and the told breaks of committed text that still stand without an answer (ADR-1013), in
+ * (ADR-0995), and the told breaks of committed text that still stand without an answer (ADR-1018), in
  * one answer; null to let the turn end. The turn starts when
  * its prompt's context was prepared; a turn without one, or a call without the session's
  * checkout, is not checked for documents.
@@ -172,7 +173,7 @@ export async function stopBlockReason(
       ? null
       : await resolveTerminalRoots(io.cwd).then(
           (checkout) => unansweredBreaksAtStop(checkout, new Date()),
-          () => null,
+          uncheckedWrittenBreaks,
         );
   return joinStopBlocks(
     reconciliationBlock,

@@ -1,5 +1,5 @@
-import { writeFile } from "node:fs/promises";
-import { resolve } from "node:path";
+import { readdir, writeFile } from "node:fs/promises";
+import { dirname, resolve } from "node:path";
 
 import { readWrittenRecord } from "@lervo/repository-knowledge-runtime";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -32,7 +32,7 @@ async function told() {
   return { root, checkout, id: item!.id, answer };
 }
 
-describe("a turn's first end with a told break that still stands (ADR-1013)", () => {
+describe("a turn's first end with a told break that still stands (ADR-1018)", () => {
   it("is held with the break's ID, its place, and the ways to answer, at each turn until answered", async () => {
     const { root, checkout, id, answer } = await told();
     for (const turn of ["first", "next"]) {
@@ -55,6 +55,23 @@ describe("a turn's first end with a told break that still stands (ADR-1013)", ()
     expect(block).toContain(`[${id}]`);
   });
 
+  it("says with a code that it could not check, and never ends as if nothing stood", async () => {
+    const { root, checkout } = await told();
+    const kept = resolve(root, ".lervo/state/knowledge/written-breaks");
+    for (const name of await readdir(kept)) await writeFile(resolve(kept, name), "{");
+    const said = await unansweredBreaksAtStop(checkout, now);
+    expect(said).toMatch(/^written_breaks_unchecked \(\w+(?::\w+)?\): Lervo could not check /u);
+    expect(said).not.toContain(root);
+    const stop = { providerSessionId: "session-1", lastAssistantMessage: "Committed." };
+    const block = await stopBlockReason(null, root, "claude", stop, null, { cwd: root });
+    expect(block).toContain("written_breaks_unchecked");
+    // A folder in no Lervo project: the checkout itself cannot be found.
+    const away = { cwd: dirname(root) };
+    expect(await stopBlockReason(null, root, "claude", stop, null, away)).toContain(
+      "written_breaks_unchecked",
+    );
+  });
+
   it("is not held for a corrected line", async () => {
     const { root, checkout } = await told();
     await writeFile(resolve(root, "src/a.ts"), "wait(SETTLE_MS);\n");
@@ -64,7 +81,7 @@ describe("a turn's first end with a told break that still stands (ADR-1013)", ()
   });
 });
 
-describe("lervo knowledge rules answer (ADR-1013)", () => {
+describe("lervo knowledge rules answer (ADR-1018)", () => {
   it("records each kind of answer with its words and files", async () => {
     const { root, id, answer } = await told();
     const kept = async () => (await readWrittenRecord(root, root))!.breaks[0]!.answer;

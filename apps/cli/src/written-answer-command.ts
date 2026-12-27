@@ -1,4 +1,4 @@
-// `lervo knowledge rules answer` (ADR-1013): what an agent says of a break of committed text it was
+// `lervo knowledge rules answer` (ADR-1018): what an agent says of a break of committed text it was
 // told of. The answer is recorded and reviewed later by a session that did not write the text; it
 // waits for no approval, and one left for later is held by an open work record.
 import { resolve } from "node:path";
@@ -26,6 +26,41 @@ const LOCK_WAIT_MS = 2_000;
 /** The command's own refusals: the arguments do not make an answer. */
 const INVALID = "written_answer_invalid";
 
+const INVALID_WORDS = {
+  oneBreak: "Name the ID of one break.",
+  oneKind: "Give one of --not-a-break <reason>, --corrected <how>, or --later <item-id>.",
+  laterAlone: "--see and --rule go with --not-a-break or --corrected.",
+  length: `Say why or how in 1 to ${MAXIMUM_WORDS} characters.`,
+  see: `Name at most ${MAXIMUM_SEE} files with --see.`,
+  rules: `Name at most ${MAXIMUM_RULES} other rules with --rule.`,
+} as const;
+
+/** Refusals of what an answer names: it cannot be read here, or cannot hold what is said. */
+const NAMED = {
+  rulesUnread: {
+    code: "written_answer_rules_unread",
+    words:
+      "The owner's rules could not be read, so nothing was recorded. Give the same answer again.",
+  },
+  ruleNotInForce: {
+    code: "written_answer_rule_not_in_force",
+    words:
+      "--rule needs the full ID of an owner rule in force here. `lervo knowledge rules` lists them.",
+  },
+  fileUnread: {
+    code: "written_answer_file_unread",
+    words: "--see names a file this checkout does not hold or cannot read.",
+  },
+  recordsUnknown: {
+    code: "written_answer_records_unknown",
+    words: "This project's store keeps no work records, so none can hold the correction.",
+  },
+  recordNotOpen: {
+    code: "written_answer_record_not_open",
+    words: "--later needs the full ID of an open work record. Open one with `lervo work assign`.",
+  },
+} as const;
+
 const REFUSED: Record<Exclude<WrittenAnswerResult, "recorded">, { code: string; words: string }> = {
   unknown_break: {
     code: "written_break_unknown",
@@ -52,6 +87,15 @@ const RECORDED: Record<SpokenWrittenAnswer["kind"], string> = {
   later: "it is held until that work record closes",
 };
 
+const recordedWords = (breakId: string, kind: SpokenWrittenAnswer["kind"]): string =>
+  `Recorded the answer for ${breakId}: ${RECORDED[kind]}.\n`;
+
+const invalid = (why: keyof typeof INVALID_WORDS) =>
+  new CommandFailure(INVALID, INVALID_WORDS[why]);
+
+const named = (what: keyof typeof NAMED, details?: Record<string, string>) =>
+  new CommandFailure(NAMED[what].code, NAMED[what].words, details);
+
 interface AnswerFlags {
   "not-a-break"?: string | undefined;
   corrected?: string | undefined;
@@ -63,22 +107,15 @@ interface AnswerFlags {
 function spokenAnswer(flags: AnswerFlags): SpokenWrittenAnswer {
   const { "not-a-break": notABreak, corrected, later, see = [], rule = [] } = flags;
   if ([notABreak, corrected, later].filter((value) => value !== undefined).length !== 1)
-    throw new CommandFailure(
-      INVALID,
-      "Give one of --not-a-break <reason>, --corrected <how>, or --later <item-id>.",
-    );
+    throw invalid("oneKind");
   if (later !== undefined) {
-    if (see.length + rule.length > 0)
-      throw new CommandFailure(INVALID, "--see and --rule go with --not-a-break or --corrected.");
+    if (see.length + rule.length > 0) throw invalid("laterAlone");
     return { kind: "later", item: later };
   }
   const words = (notABreak ?? corrected ?? "").trim();
-  if (words === "" || words.length > MAXIMUM_WORDS)
-    throw new CommandFailure(INVALID, `Say why or how in 1 to ${MAXIMUM_WORDS} characters.`);
-  if (see.length > MAXIMUM_SEE)
-    throw new CommandFailure(INVALID, `Name at most ${MAXIMUM_SEE} files with --see.`);
-  if (rule.length > MAXIMUM_RULES)
-    throw new CommandFailure(INVALID, `Name at most ${MAXIMUM_RULES} other rules with --rule.`);
+  if (words === "" || words.length > MAXIMUM_WORDS) throw invalid("length");
+  if (see.length > MAXIMUM_SEE) throw invalid("see");
+  if (rule.length > MAXIMUM_RULES) throw invalid("rules");
   return {
     kind: notABreak === undefined ? "corrected" : "not_a_break",
     words,
@@ -94,18 +131,10 @@ async function checkRules(
 ): Promise<void> {
   if (ruleIds.length === 0) return;
   const rules = await answeredRules(roots).catch(() => {
-    throw new CommandFailure(
-      "written_answer_rules_unread",
-      "The owner's rules could not be read, so nothing was recorded. Give the same answer again.",
-    );
+    throw named("rulesUnread");
   });
   const ruleId = ruleIds.find((each) => !rules.has(each));
-  if (ruleId !== undefined)
-    throw new CommandFailure(
-      "written_answer_rule_not_in_force",
-      "--rule needs the full ID of an owner rule in force here. `lervo knowledge rules` lists them.",
-      { ruleId },
-    );
+  if (ruleId !== undefined) throw named("ruleNotInForce", { ruleId });
 }
 
 /** Rejects an answer that names a file, a rule, or a work record which cannot hold what it says. */
@@ -116,25 +145,13 @@ async function checkNamed(
   if (answer.kind !== "later") {
     for (const path of answer.see)
       if ((await checkoutText(roots.executionRoot, path)) === null)
-        throw new CommandFailure(
-          "written_answer_file_unread",
-          "--see names a file this checkout does not hold or cannot read.",
-          { path },
-        );
+        throw named("fileUnread", { path });
     await checkRules(answer.rules, roots);
     return;
   }
   const states = await holdingRecords(roots.evidenceRoot, [answer.item]);
-  if (states === null)
-    throw new CommandFailure(
-      "written_answer_records_unknown",
-      "This project's store keeps no work records, so none can hold the correction.",
-    );
-  if (states.get(answer.item) !== "open")
-    throw new CommandFailure(
-      "written_answer_record_not_open",
-      "--later needs the full ID of an open work record. Open one with `lervo work assign`.",
-    );
+  if (states === null) throw named("recordsUnknown");
+  if (states.get(answer.item) !== "open") throw named("recordNotOpen");
 }
 
 export async function runKnowledgeRuleAnswer(args: string[], io: CliIo): Promise<number> {
@@ -153,8 +170,7 @@ export async function runKnowledgeRuleAnswer(args: string[], io: CliIo): Promise
       },
     });
     const [breakId, ...rest] = positionals;
-    if (breakId === undefined || rest.length > 0)
-      throw new CommandFailure(INVALID, "Name the ID of one break.");
+    if (breakId === undefined || rest.length > 0) throw invalid("oneBreak");
     const answer = spokenAnswer(values);
     const roots = await resolveCommandRoots(resolve(io.cwd, values.root ?? "."));
     await checkNamed(answer, roots);
@@ -173,7 +189,7 @@ export async function runKnowledgeRuleAnswer(args: string[], io: CliIo): Promise
     );
     if (result !== "recorded")
       throw new CommandFailure(REFUSED[result].code, REFUSED[result].words);
-    io.stdout(`Recorded the answer for ${breakId}: ${RECORDED[answer.kind]}.\n`);
+    io.stdout(recordedWords(breakId, answer.kind));
     return 0;
   } catch (error) {
     writeCommandError(io, error, { json: false });

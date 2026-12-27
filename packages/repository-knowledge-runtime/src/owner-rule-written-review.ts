@@ -1,4 +1,4 @@
-// ADR-1013: decides an answered written break with one call that did not write the text. Code holds
+// ADR-1018: decides an answered written break with one call that did not write the text. Code holds
 // the decision to the exact words of the rule, of a document given with it, or of another rule the
 // agent named: one that rests on other words decides nothing.
 import {

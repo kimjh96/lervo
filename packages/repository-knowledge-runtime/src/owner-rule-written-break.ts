@@ -1,4 +1,4 @@
-// ADR-0968 and ADR-1013: one confirmed break of written text, and what became of it. A written line
+// ADR-0968 and ADR-1018: one confirmed break of written text, and what became of it. A written line
 // can still be corrected, unlike words already shown, so a break is followed until its line is gone,
 // a review cleared it, or it is known that nothing could tell.
 import type {
@@ -45,7 +45,7 @@ export interface WrittenBreak {
 }
 
 /**
- * What the agent said of a break it was told of (ADR-1013). `changed` is nobody's word: the line it
+ * What the agent said of a break it was told of (ADR-1018). `changed` is nobody's word: the line it
  * was told of reads otherwise now, though the quoted words still stand in the file.
  */
 export interface WrittenAnswer {

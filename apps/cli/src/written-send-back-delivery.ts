@@ -3,7 +3,7 @@
 // still works on it; nothing waits for approval, and the same call runs when the agent makes it
 // again. A line already gone, or whose rule the owner has ended, denies nothing and is marked so.
 // At a turn's end each delivered break is looked at again, which says whether it was corrected; a
-// turn's first end is held for one that still stands and of which nothing was said (ADR-1013).
+// turn's first end is held for one that still stands and of which nothing was said (ADR-1018).
 import {
   askWrittenBreaks,
   followedWrittenBreaks,
@@ -16,17 +16,11 @@ import {
   updateWrittenRecord,
   withOutsideHead,
   type OutsideHead,
-  type WrittenBreak,
 } from "@lervo/repository-knowledge-runtime";
 
-import {
-  ownerRuleStandings,
-  standingReadsWithin,
-  type OwnerRuleStanding,
-} from "./ended-owner-rules.js";
+import { ownerRuleStandings, standingReadsWithin } from "./ended-owner-rules.js";
 import { withinTerminalDeadline } from "./terminal-hook-budget.js";
-import { brokenCount } from "./turn-subject-words.js";
-import { WRITTEN_BREAK_WAYS, writtenBreakWords } from "./written-break-words.js";
+import { uncheckedWrittenBreaks, unansweredBlock, writtenDenial } from "./written-break-words.js";
 import { writtenLinesNow } from "./written-checkout.js";
 
 /** How long delivery, or a turn end's look, may take of its hook. */
@@ -44,15 +38,6 @@ const RULE_STANDING_WAIT_MS = 200;
 export interface WrittenCheckout {
   evidenceRoot: string;
   executionRoot: string;
-}
-
-/** Why the call is denied: what to correct, and how to answer for what is not corrected. */
-function writtenDenial(
-  breaks: readonly WrittenBreak[],
-  standing: (ruleId: string) => OwnerRuleStanding,
-): string {
-  const items = breaks.map((item) => writtenBreakWords(item, standing(item.ruleId)));
-  return `Lervo (ADR-0968) denied this one call: text committed in this checkout breaks ${brokenCount(breaks.map((item) => item.ruleId))}. ${items.join(" ")} ${WRITTEN_BREAK_WAYS} Do it now, in this turn. Then make this call as you meant to; it runs.`;
 }
 
 /** Keeps what Git said of HEAD, so the next call does not ask it again. */
@@ -139,22 +124,6 @@ export function writtenSendBackWithinHook(
   ).catch(() => null);
 }
 
-/** What a held turn end asks: an answer for each told break that still stands. */
-function unansweredBlock(
-  asked: readonly WrittenBreak[],
-  more: number,
-  standing: (ruleId: string) => OwnerRuleStanding,
-): string {
-  const items = asked.map((item) => `- ${writtenBreakWords(item, standing(item.ruleId))}`);
-  const rest = more === 0 ? [] : [`${more} more are asked about at a later turn's end.`];
-  return [
-    "Lervo (ADR-1013): these committed lines were sent back to this checkout as breaks of owner rules. They still stand, and nothing was said of them.",
-    ...items,
-    ...rest,
-    WRITTEN_BREAK_WAYS,
-  ].join("\n");
-}
-
 async function ask(
   { evidenceRoot, executionRoot }: WrittenCheckout,
   now: Date,
@@ -191,8 +160,8 @@ async function ask(
 
 /**
  * Why a turn's first end is held: the told breaks that still stand and of which nothing was said;
- * null for none. Never throws: past its share the turn ends, and the next turn's end asks, since a
- * break without an answer stays one.
+ * null for none. A look that did not finish, past its share or on a record it cannot read, holds the
+ * end once and says so; the next turn's end looks again, since a break without an answer stays one.
  */
 export function unansweredBreaksAtStop(
   checkout: WrittenCheckout,
@@ -202,7 +171,7 @@ export function unansweredBreaksAtStop(
     performance.now() + WRITTEN_ASK_BUDGET_MS,
     "written_send_back",
     (abandoned) => ask(checkout, now, () => !abandoned.aborted),
-  ).catch(() => null);
+  ).catch(uncheckedWrittenBreaks);
 }
 
 /**

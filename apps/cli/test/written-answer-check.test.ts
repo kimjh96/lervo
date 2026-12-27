@@ -96,7 +96,7 @@ const review = (value: WrittenAnswerPorts) =>
     value,
   );
 
-describe("the review of what agents answered (ADR-1013)", () => {
+describe("the review of what agents answered (ADR-1018)", () => {
   it("opens no provider call where no answer waits", async () => {
     const { value, openAsk } = ports();
     expect(await review(value)).toBe("nothing_waits");
@@ -194,9 +194,34 @@ describe("the review of what agents answered (ADR-1013)", () => {
     // A record just looked at is left alone until it is due again.
     await review(ports({ records: stands, now: () => later(59) }).value);
     expect(stands).toHaveBeenCalledOnce();
-    // A project whose store keeps no work records says nothing of them.
-    await postponed();
-    await review(ports({ records: async () => null, now: () => later(30) }).value);
-    expect(await states()).toEqual(["postponed", "postponed", "postponed"]);
+  });
+
+  it("keeps postponed breaks and says so when their records cannot be read, and still reviews", async () => {
+    const unread = async () => (await readWrittenRecord(root, root))!.postponedUnreadSince;
+    for (const records of [async () => null, async () => Promise.reject(new Error("unread"))]) {
+      await answered({ b1: { kind: "later", item: "pli_1" }, b2: NOT_A_BREAK });
+      expect(await unread()).toBeUndefined();
+      const { value, ask } = ports({ records, now: () => later(30) });
+      expect(await review(value)).toBe("finished");
+      expect(ask).toHaveBeenCalledOnce();
+      expect((await states())[0]).toBe("postponed");
+      expect(await unread()).toBe(later(30).toISOString());
+    }
+    const records = async () => new Map([["pli_1", "open" as const]]);
+    await review(ports({ records, now: () => later(31) }).value);
+    expect(await unread()).toBeUndefined();
+  });
+
+  it("fails after its reviews when the look at postponed breaks could not be kept", async () => {
+    await answered({ b1: { kind: "later", item: "pli_1" }, b2: NOT_A_BREAK });
+    const now = vi
+      .fn(() => later(30))
+      .mockImplementationOnce(() => {
+        throw new Error("not kept");
+      });
+    const { value, ask } = ports({ now });
+    await expect(review(value)).rejects.toThrow("not kept");
+    expect(ask).toHaveBeenCalledOnce();
+    expect(await states()).toEqual(["postponed", "cleared"]);
   });
 });

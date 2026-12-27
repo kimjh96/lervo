@@ -1,4 +1,4 @@
-// ADR-1013: reviews what agents answered for breaks of written text, in a call that did not write
+// ADR-1018: reviews what agents answered for breaks of written text, in a call that did not write
 // it, and tells once more the breaks whose work record closed. It starts after a hook has answered,
 // beside the check of new commits, and calls a model only when an answer waits.
 import type { OwnerRuleWrittenAnswerSubject } from "@lervo/repository-knowledge";
@@ -12,6 +12,7 @@ import {
   SEND_BACK_LOCK_WAIT_MS,
   updateWrittenRecord,
   waitingWrittenReviews,
+  withPostponedUnread,
   type ClaimedWrittenAnswer,
   type WrittenRecord,
 } from "@lervo/repository-knowledge-runtime";
@@ -82,7 +83,10 @@ async function subjectOf(
   };
 }
 
-/** Tells once more the breaks whose work record closed; a ledger that keeps none says nothing. */
+/**
+ * Tells once more the breaks whose work record closed. Records that cannot be read leave their breaks
+ * postponed and due, and the checkout's record says since when, which the report counts.
+ */
 async function lookAtPostponed(
   { evidenceRoot, executionRoot }: WrittenCheckInput,
   ports: WrittenAnswerPorts,
@@ -90,34 +94,30 @@ async function lookAtPostponed(
 ): Promise<void> {
   const items = postponedItemsDue(record, ports.now());
   if (items.length === 0) return;
-  const states = await ports.records(evidenceRoot, items);
-  if (states === null) return;
-  const closed = new Set(items.filter((item) => states.get(item) === "closed"));
+  const states = await ports.records(evidenceRoot, items).catch(() => null);
+  const closed = new Set(items.filter((item) => states?.get(item) === "closed"));
   await updateWrittenRecord(
     evidenceRoot,
     executionRoot,
-    (current) => ({
-      record: current && reopenPostponed(current, { items, closed }, ports.now()),
-      result: undefined,
-    }),
+    (current) => {
+      if (current === null) return { record: null, result: undefined };
+      const next =
+        states === null
+          ? withPostponedUnread(current, ports.now())
+          : reopenPostponed(current, { items, closed }, ports.now());
+      return { record: next === current ? null : next, result: undefined };
+    },
     { waitMs: WRITTEN_CLAIM_LOCK_WAIT_MS },
   );
 }
 
-/**
- * Reviews the answers that wait in the checkout. It throws when the record cannot be read or stays
- * locked; the next check then takes them. An answer whose file cannot be read here waits.
- */
-export async function reviewWrittenAnswers(
+/** Reviews the answers that wait in `record`. */
+async function reviewWaiting(
   input: WrittenCheckInput,
   ports: WrittenAnswerPorts,
+  record: WrittenRecord,
 ): Promise<"nothing_waits" | "finished"> {
   const { evidenceRoot, executionRoot } = input;
-  const record = await readWrittenRecord(evidenceRoot, executionRoot);
-  if (record === null) return "nothing_waits";
-  // What fails here leaves the break postponed and due, so the next check looks again; it holds up
-  // no review.
-  await lookAtPostponed(input, ports, record).catch(() => undefined);
   const waiting = waitingWrittenReviews(record, ports.now(), WRITTEN_CLAIM_EXPIRES_MS);
   if (waiting.length === 0) return "nothing_waits";
   const look = await ports.lines(executionRoot, waiting, record.outside);
@@ -173,4 +173,22 @@ export async function reviewWrittenAnswers(
     }),
   );
   return "finished";
+}
+
+/**
+ * Looks at the checkout's postponed breaks and reviews its waiting answers. It throws when the
+ * record cannot be read or stays locked; the next check then takes what is left. An answer whose
+ * file cannot be read here waits.
+ */
+export async function reviewWrittenAnswers(
+  input: WrittenCheckInput,
+  ports: WrittenAnswerPorts,
+): Promise<"nothing_waits" | "finished"> {
+  const record = await readWrittenRecord(input.evidenceRoot, input.executionRoot);
+  if (record === null) return "nothing_waits";
+  // A look whose result could not be kept fails the check, but only after the reviews ran.
+  const [looked] = await Promise.allSettled([lookAtPostponed(input, ports, record)]);
+  const reviewed = await reviewWaiting(input, ports, record);
+  if (looked.status === "rejected") throw looked.reason;
+  return reviewed;
 }

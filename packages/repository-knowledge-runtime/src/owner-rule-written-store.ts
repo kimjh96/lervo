@@ -128,6 +128,7 @@ const isRecord = (value: unknown): value is WrittenRecord =>
   value.schemaVersion === 1 &&
   [value.checkout, value.head, value.lookedAt, value.updatedAt].every(isText) &&
   isTextOrAbsent(value.unlistedSince) &&
+  isTextOrAbsent(value.postponedUnreadSince) &&
   Array.isArray(value.commits) &&
   value.commits.every(isCommit) &&
   Array.isArray(value.breaks) &&

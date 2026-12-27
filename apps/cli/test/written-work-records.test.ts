@@ -1,4 +1,4 @@
-// ADR-1013: how the records that hold breaks left for later are read from a real ledger.
+// ADR-1018: how the records that hold breaks left for later are read from a real ledger.
 import { describe, expect, it } from "vitest";
 
 import { runWorkCommand } from "../src/work-command.js";

@@ -8,6 +8,7 @@ import {
   postponedItemsDue,
   reopenPostponed,
   waitingWrittenReviews,
+  withPostponedUnread,
   type SpokenWrittenAnswer,
 } from "../src/owner-rule-written-answer.js";
 import { writtenBreakState, type WrittenBreak } from "../src/owner-rule-written-break.js";
@@ -61,7 +62,7 @@ const claimed = (answer: SpokenWrittenAnswer = allowed) => {
 };
 const look = { presence: () => "present" as const, lines: () => null, ended: () => false };
 
-describe("an agent's answer for a break it was told of (ADR-1013)", () => {
+describe("an agent's answer for a break it was told of (ADR-1018)", () => {
   it("waits for a review, and is held by its record when left for later", () => {
     expect(states(answered().record)).toEqual(["disputed"]);
     expect(answered(fixed).record.breaks[0]!.answer).toEqual({
@@ -92,7 +93,7 @@ describe("an agent's answer for a break it was told of (ADR-1013)", () => {
   });
 });
 
-describe("the review of an answer (ADR-1013)", () => {
+describe("the review of an answer (ADR-1018)", () => {
   it("clears a place that breaks nothing, and tells one that does once more with the reason", () => {
     const { record, claim } = claimed();
     const no = { verdict: "no_break" as const, reason: "E3 allows it." };
@@ -165,7 +166,7 @@ describe("the review of an answer (ADR-1013)", () => {
   });
 });
 
-describe("a break left for later (ADR-1013)", () => {
+describe("a break left for later (ADR-1018)", () => {
   it("is told once more when its record closed, and looked at every half hour until then", () => {
     const held = answered(later).record;
     expect(postponedItemsDue(held, at(34))).toEqual([]);
@@ -177,9 +178,20 @@ describe("a break left for later (ADR-1013)", () => {
     expect(states(closed)).toEqual(["reopened"]);
     expect(closed.breaks[0]).not.toHaveProperty("answer");
   });
+
+  it("says since when its work record could not be read, until it was read", () => {
+    const held = answered(later).record;
+    const unread = withPostponedUnread(held, at(35));
+    expect(unread.postponedUnreadSince).toBe(at(35).toISOString());
+    expect(withPostponedUnread(unread, at(36))).toBe(unread);
+    expect(states(unread)).toEqual(["postponed"]);
+    expect(postponedItemsDue(unread, at(36))).toEqual(["pli_1"]);
+    const read = reopenPostponed(unread, { items: ["pli_1"], closed: new Set() }, at(37));
+    expect(read).not.toHaveProperty("postponedUnreadSince");
+  });
 });
 
-describe("the call that decides an answer (ADR-1013)", () => {
+describe("the call that decides an answer (ADR-1018)", () => {
   const subject: OwnerRuleWrittenAnswerSubject = {
     rule: "Name each value.",
     documents: [{ path: "d.md", text: "A test reads the\nmodule it tests.", cut: false }],

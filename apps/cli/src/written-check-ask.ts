@@ -1,4 +1,4 @@
-// ADR-0968 and ADR-1013: the provider calls of one check of written text, shared by the judgment of
+// ADR-0968 and ADR-1018: the provider calls of one check of written text, shared by the judgment of
 // commits and the review of answers. Opened at the first call, recorded, and held to one bound.
 import { boundedConcurrency } from "@lervo/orchestrator";
 import { sha256 } from "@lervo/repository-knowledge";
@@ -12,6 +12,8 @@ const WRITTEN_CHECK_JUDGMENT_MS = 180_000;
 export const WRITTEN_CLAIM_EXPIRES_MS = WRITTEN_CHECK_JUDGMENT_MS + 30_000;
 /** How long a check waits to claim; past it the next one claims. */
 export const WRITTEN_CLAIM_LOCK_WAIT_MS = 200;
+/** The model tier that judges written text and reviews what is answered for it. */
+const WRITTEN_CHECK_TIER = "balanced";
 /** Provider calls of one check running at once. */
 const CALLS_AT_ONCE = 3;
 
@@ -32,7 +34,7 @@ export interface WrittenAskPorts {
 export function writtenCheckAsk(input: WrittenCheckInput, ports: WrittenAskPorts) {
   const atOnce = boundedConcurrency(CALLS_AT_ONCE);
   const opened = ports
-    .openAsk(input.provider, ports.clock() + WRITTEN_CHECK_JUDGMENT_MS, "balanced")
+    .openAsk(input.provider, ports.clock() + WRITTEN_CHECK_JUDGMENT_MS, WRITTEN_CHECK_TIER)
     .then((bound) =>
       recordedJudgmentAsk({
         root: input.evidenceRoot,

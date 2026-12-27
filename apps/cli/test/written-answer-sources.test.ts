@@ -17,7 +17,7 @@ beforeEach(async () => {
 });
 afterEach(() => rm(base, { recursive: true, force: true }));
 
-describe("the files a review of an answer is given (ADR-1013)", () => {
+describe("the files a review of an answer is given (ADR-1018)", () => {
   it("are read only inside the checkout, a link out of it included", async () => {
     await symlink(resolve(base, "private.md"), resolve(root, "link.md"));
     expect(await checkoutText(root, "a.md")).toBe("inside");

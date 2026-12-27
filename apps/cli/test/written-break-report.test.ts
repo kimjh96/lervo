@@ -71,7 +71,7 @@ const since = new Date("2026-12-24T10:00:00.000Z");
 describe("the report of breaks in committed text (ADR-0968)", () => {
   it("counts what became of each break, and what was not read or decided, apart", () => {
     const empty = { ...record, commits: [], breaks: [] };
-    const unlisted = { ...empty, unlistedSince: at };
+    const unlisted = { ...empty, unlistedSince: at, postponedUnreadSince: at };
     const dropped = { commits: 2, breaks: 6, untold: 5, open: 1, newestAt: at };
     const old = { ...empty, dropped: { ...dropped, newestAt: before } };
     const summary = writtenBreakSummary(
@@ -83,6 +83,7 @@ describe("the report of breaks in committed text (ADR-0968)", () => {
       dropped: { commits: 2, breaks: 6, untold: 5, open: 1 },
       upheld: 1,
       unlisted: 1,
+      postponedUnread: 1,
       commits: { judged: 1, waiting: 1, unread: 1 },
       uncheckedFiles: 2,
       cleared: 3,
@@ -113,6 +114,7 @@ describe("the report of breaks in committed text (ADR-0968)", () => {
     for (const said of [
       "1 commits not judged yet, 1 commits not read, 2 files not read whole, 1 places not decided",
       "In 1 checkouts Git could not list the new commits; how many were not judged is unknown.",
+      "In 1 checkouts Lervo could not read the work records that hold postponed breaks; whether those are still open is unknown.",
       "full records dropped 6 breaks, 5 of them never told and 1 told and still open, and 2 judged commits",
       "1 checkout records could not be read; what they hold is unknown",
       'rule_values a.ts (c1): "left" (told, still standing, and nothing said of it)',

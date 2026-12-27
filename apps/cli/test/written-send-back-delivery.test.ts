@@ -23,8 +23,8 @@ import {
   commit,
   now,
   openAsk,
+  removedAfterTest,
   repository,
-  roots,
   session,
   states,
   useWrittenBreaksHome,
@@ -46,7 +46,7 @@ describe("the rules a commit's text is judged against (ADR-0968)", () => {
 
   it("are no part of the rules when the store cannot be read", async () => {
     const root = await mkdtemp(resolve(tmpdir(), "lervo-no-store-"));
-    roots.push(root);
+    removedAfterTest(root);
     await expect(
       writtenTextRules({ evidenceRoot: root, executionRoot: root, paths: ["src/a.ts"] }),
     ).rejects.toThrow();
@@ -60,6 +60,7 @@ describe("a tool call that delivers a break in a committed file (ADR-0968)", () 
     const reason = await writtenSendBackWithinHook(checkout, now, () => true);
     expect(reason).toContain("denied this one call");
     expect(reason).toContain(`${VALUES}: "`);
+    expect(reason).toContain("lervo knowledge rules answer <break-id>");
     expect(reason).toContain(`In src/a.ts, commit ${head}: "wait(500)". Why: 500 is a literal.`);
     expect(await writtenSendBackWithinHook(checkout, now, () => true)).toBeNull();
     expect(await states(root)).toEqual(["delivered"]);

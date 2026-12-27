@@ -1,4 +1,4 @@
-// ADR-1013: what an agent answers for a break it was told of, and what the review makes of it. The
+// ADR-1018: what an agent answers for a break it was told of, and what the review makes of it. The
 // agent's word closes nothing: a review that did not write the text decides, and one that finds a
 // break has it told once more. A break left for later is held by an open work record alone.
 import type { OwnerRuleWrittenAnswerKind } from "@lervo/repository-knowledge";
@@ -224,6 +224,13 @@ export function postponedItemsDue(record: WrittenRecord, now: Date): string[] {
   return [...new Set(due)];
 }
 
+/** The record when the work records of postponed breaks could not be read: it says since when. */
+export function withPostponedUnread(record: WrittenRecord, now: Date): WrittenRecord {
+  if (record.postponedUnreadSince !== undefined) return record;
+  const at = now.toISOString();
+  return { ...record, postponedUnreadSince: at, updatedAt: at };
+}
+
 /** The record once `looked` were read: a break held by one that is `closed` is told once more. */
 export function reopenPostponed(
   record: WrittenRecord,
@@ -239,5 +246,6 @@ export function reopenPostponed(
       ? { ...rest, tellAgain: "record_closed" }
       : { ...item, answer: { ...answer, lookedAt: at } };
   });
-  return { ...record, breaks, updatedAt: at };
+  const { postponedUnreadSince: _unread, ...read } = record;
+  return { ...read, breaks, updatedAt: at };
 }

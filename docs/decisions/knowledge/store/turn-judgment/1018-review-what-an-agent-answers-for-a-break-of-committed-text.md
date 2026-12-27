@@ -1,4 +1,4 @@
-# ADR-1013: Review what an agent answers for a break of committed text
+# ADR-1018: Review what an agent answers for a break of committed text
 
 Status: `accepted`
 Decision date: 2026-12-27
@@ -34,10 +34,10 @@ Cause: a told break had no place for an answer. Lervo knew only whether the quot
 - **A decision rests on words.** It quotes the rule, a document the rule names, or another owner rule the answer names. A quote that is in none of these decides nothing and reads as `cannot_tell`. That other code is written the same way is no evidence. Code checks the quote, and reads no meaning.
 - **A break that a review upholds is told once more,** with the review's reason. The same place can then be corrected or held by a work record; `--not-a-break` is refused for it.
 - **A break left for later is held by an open work record.** The command refuses a record that is not open. When the record closes and the line still stands, the break is told once more. Lervo looks at those records at most every 30 minutes.
-- **A turn's first end is held for a break of which nothing was said.** It names at most ten, counts the rest, and gives the same ways to answer. A turn is held once for them. When nothing is said, the next turn's first end asks again. A break whose file cannot be read there is not asked about and stays unknown.
+- **A turn's first end is held for a break of which nothing was said.** It names at most ten, counts the rest, and gives the same ways to answer. A turn is held once for them. When nothing is said, the next turn's first end asks again. A break whose file cannot be read there is not asked about and stays unknown. When the look itself does not finish, the held end says `written_breaks_unchecked` with the kind of the failure, instead of ending as if nothing stood.
 - **A line that changed is reviewed, not counted as left.** Lervo keeps the whole lines it told of. When one reads otherwise, or stands less often, although the quoted words still stand somewhere in the file, a review decides without waiting for the agent's word.
 - **Every break has one state.** `left` is replaced by `unanswered`, `disputed` (answered, not yet decided), `cleared` (a review found no break), `postponed`, `reopened` (to be told once more), `undecided` (a review could not tell or could not be made), and `unseen` (the turn's end could not read the file). `lervo knowledge rules violations` counts each. An unknown is never counted as corrected or as cleared.
-- **Reviews are bounded.** One check reviews at most four answers, and each at most twice. A record or a document that cannot be read leaves the answer waiting or `undecided`, with that name. A line that is gone, or a rule that has ended, needs no model call.
+- **Reviews are bounded.** One check reviews at most four answers, and each at most twice. A record or a document that cannot be read leaves the answer waiting or `undecided`, with that name. A line that is gone, or a rule that has ended, needs no model call. When the work records of postponed breaks cannot be read, those breaks stay postponed, and `lervo knowledge rules violations` counts the checkouts where that is unknown.
 
 ## The review on known cases
 
@@ -69,7 +69,7 @@ Measured from source on 2026-12-27 on one Mac at a load of 25 to 37, before and 
 | A turn's end with nothing to follow            | 20      | 0.7 / 1.5 / 5.4 ms         | 1.6 / 2.7 / 3.2 ms        |
 | A turn's first end with 64 breaks to ask about | 40      | 15.4 / 64.9 / 87.9 ms      | 164.1 / 270.4 / 1,656 ms  |
 
-The last row is new work: the end reads the rules' state and holds the turn. Within the 500 ms a tool call has, 2 of 25 such ends could not ask. The ask has 2 seconds of its own, and 40 of 40 asked. The delivery to a tool call was not slower in 60 samples a side. It took over the 200 ms goal of a tool hook 17 times before and 15 times after, so this change neither causes nor cures that miss. Before the change 59 of 60 calls delivered, after it 60 of 60.
+The last row is new work: the end reads the rules' state and holds the turn. Within the 500 ms a tool call has, 2 of 25 such ends could not ask. The ask has 2 seconds of its own, and 40 of 40 asked. The delivery to a tool call was not slower in 60 samples a side. It took over 200 ms 17 times before and 15 times after. These are source runs and do not judge the 200 ms goal of a tool hook, which holds for the 95th percentile of the installed product. Before the change 59 of 60 calls delivered, after it 60 of 60.
 
 ## Rejected alternatives
 

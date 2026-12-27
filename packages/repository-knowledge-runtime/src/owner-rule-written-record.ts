@@ -70,6 +70,8 @@ export interface WrittenRecord {
   lookedAt: string;
   /** Since when Git could not say which commits were made after that look; absent once it could. */
   unlistedSince?: string;
+  /** Since when the work records of postponed breaks could not be read; absent once they could. */
+  postponedUnreadSince?: string;
   commits: WrittenCommit[];
   breaks: WrittenBreak[];
   /** Kept so a tool call asks Git again only once HEAD moved; absent until a break waited elsewhere. */
