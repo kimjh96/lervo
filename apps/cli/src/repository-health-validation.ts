@@ -186,6 +186,7 @@ function validValue(key: (typeof KEYS)[number], v: Record<string, unknown>): boo
           v.missedUnknownTurnCount,
           v.codePathCount,
           v.namedPathCount,
+          v.codePathsUnknownTurnCount,
           v.untoldTurnCount,
         ].every((value) => value === undefined || count(value)) &&
         (v.countedSince === undefined || time(v.countedSince)) &&

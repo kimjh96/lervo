@@ -25,6 +25,8 @@ The cause is the direction of the rule. A document had to be in a known folder t
 
 **The repository declares its records.** The record roots are `documentFreshness.recordRoots` of the knowledge policy, which freshness already reads, and the layout's reserved trees that hold no canon. No repository name and no new folder list enters the code. A checkout without a policy has the default roots. A policy that cannot be read fails the refresh and keeps the last index, because an index made without the declarations would let records govern.
 
+**A turn that could not be checked says so.** When the layout or the policy of a checkout cannot be read as a turn ends, its code paths are neither counted nor asked for. The turn keeps a fixed reason, `document_layout_unreadable` or `knowledge_policy_unreadable`. The health line counts such turns, and the session's next prompt names the reason and the file to correct.
+
 **Declared canon comes first.** It takes the places of a path before other documents, so a document that starts to govern never displaces a declared one.
 
 **What is left out is said.** The index keeps, for each path, the count of each reason and the first two documents. A query's answer shows them for each target file with the reason, and `--json` holds them as `naming.leftOut`. The notice at a file's first call does not, because its room is small and it is there to be read before the edit.

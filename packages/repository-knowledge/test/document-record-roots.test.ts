@@ -36,7 +36,7 @@ it("takes the record roots a repository declares in place of the defaults", asyn
       documentFreshness: { recordRoots: ["dated/notes"] },
     }),
   );
-  expect(await repositoryRecordRoots(root, taxonomy)).toEqual([...RESERVED, "dated/notes"]);
+  expect(await repositoryRecordRoots(root, taxonomy)).toEqual(["dated/notes", ...RESERVED]);
 });
 
 it("fails on a policy it cannot read, so no index is made as if nothing were declared", async () => {

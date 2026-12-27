@@ -316,6 +316,7 @@ export { filesystemDocumentFreshnessOracle } from "./document-freshness-filesyst
 export * from "./document-freshness-surfaces.js";
 export * from "./markdown-split.js";
 export * from "./policy.js";
+export { decisionTaxonomyPath } from "./decision-taxonomy-refresh.js";
 export * from "./projection-ignore.js";
 export * from "./provider-surface-descriptors.js";
 export * from "./public-readme.js";

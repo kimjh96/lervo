@@ -693,6 +693,21 @@ describe("turn governance", () => {
     expect(state.turns.at(-1)).not.toHaveProperty("namedPathCount");
     // The path asked before stays asked, and the turn whose names are unknown asks none of its own.
     expect(state.pending).toMatchObject([{ unnamed: ["apps/cli/src/c.ts"] }]);
+    // The turn keeps why, the seven-day counts hold it, and the next prompt names the file to correct.
+    expect(state.turns.at(-1)).toMatchObject({ codePathsUnknown: "document_layout_unreadable" });
+    expect(turnGovernanceSummary(state, new Date("2026-11-01T03:00:00.000Z"))).toMatchObject({
+      codePathCount: 2,
+      codePathsUnknownTurnCount: 1,
+    });
+    const shown = pendingTurnGovernance(state, "ses_a")!.line;
+    expect(shown).toContain("(document_layout_unreadable)");
+    expect(shown).toContain(".lervo/knowledge/document-layout.yaml");
+    // A knowledge policy that does not read has its own reason.
+    await write(".lervo/knowledge/policy.yaml", "documentFreshness: [\n");
+    await turn("evt_policy", "2026-11-01T02:30:00.000Z");
+    state = (await readTurnGovernance(root))!;
+    expect(state.turns.at(-1)).toMatchObject({ codePathsUnknown: "knowledge_policy_unreadable" });
+    expect(pendingTurnGovernance(state, "ses_a")!.line).toContain(".lervo/knowledge/policy.yaml");
   });
 
   it("resolves relative links to repository paths and skips external or escaping ones", () => {

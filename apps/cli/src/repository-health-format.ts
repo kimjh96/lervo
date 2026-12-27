@@ -135,9 +135,12 @@ type FindValue = NonNullable<RepositoryHealthProjectionV1["measures"]["find"]["v
  * unknowns apart. A projection written before the check names no canon-named turns and shows none.
  */
 function governanceGap(v: FindValue): string {
-  const untold = v.untoldTurnCount
-    ? `; ${v.untoldTurnCount} turns with changes Lervo could not read`
-    : "";
+  const untold = [
+    v.codePathsUnknownTurnCount
+      ? `; ${v.codePathsUnknownTurnCount} turns whose code paths Lervo could not check, because a document layout or knowledge policy did not read`
+      : "",
+    v.untoldTurnCount ? `; ${v.untoldTurnCount} turns with changes Lervo could not read` : "",
+  ].join("");
   if (v.namedTurnCount === undefined || v.namedTurnCount === 0) return untold;
   const unknown = (count: number | undefined) => (count ? `, ${count} unknown` : "");
   const query = `; ${v.noQueryTurnCount ?? 0}/${v.namedTurnCount} turns changed canon-named paths without a query${unknown(v.queryUnknownTurnCount)}`;
