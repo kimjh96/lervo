@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_7a45fe26bf08ea41e0f17844"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Each Git-hook knowledge gate leaves one private line with when it reached each stage, so a late check shows where it waited."

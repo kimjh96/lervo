@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_1ac9c9a6318218c72ff95b94"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Background knowledge work waits less on a busy Mac: it looks for provider CLIs through the login shell every ten minutes while the last look gives one, and the check of agent memory rests only as long as each answer took."
