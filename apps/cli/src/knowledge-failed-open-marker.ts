@@ -96,7 +96,7 @@ export function failedOpenReplayKind(error: unknown): string {
  * allowed, or let run unchecked.
  */
 export function failedOpenReplayNotice(error: unknown): string {
-  return `Lervo could not replay the actions earlier gates let run unchecked (knowledge_failed_open_replay_failed, ${failedOpenReplayKind(error)}); their marker stays for a later call.`;
+  return `Lervo could not replay the checks earlier gates could not finish (knowledge_failed_open_replay_failed, ${failedOpenReplayKind(error)}); their marker stays for a later call.`;
 }
 
 /**

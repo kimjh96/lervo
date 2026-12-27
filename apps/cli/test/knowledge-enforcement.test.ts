@@ -32,7 +32,11 @@ import { describe, expect, it } from "vitest";
 import { readDocumentFreshnessUncheckedChanges } from "../../../packages/repository-knowledge/src/document-freshness-unchecked-store.js";
 import { hostedLaunchRecordsPath, recordHostedLaunch } from "../src/hosted-launch-records.js";
 import { LOCAL_KNOWLEDGE_VERSION_VERIFICATION } from "../src/knowledge-action-gate.js";
-import { assertClaimAcknowledged, KnowledgeClaimHeldError } from "../src/knowledge-claim-gate.js";
+import {
+  assertClaimAcknowledged,
+  KnowledgeClaimHeldError,
+  KnowledgeClaimUncheckedError,
+} from "../src/knowledge-claim-gate.js";
 import { leaveFailedOpenMarker } from "../src/knowledge-failed-open-marker.js";
 import { checkKnowledgeAction } from "../src/knowledge-gate-check.js";
 import { gateMarkerReplayNotice } from "../src/knowledge-gate-marker-replay.js";
@@ -82,7 +86,7 @@ const GAVE_UP = { cause: "deadline" } as const;
  * neither marker in it replays, and each failure is told (pli_6972bab6).
  */
 const markersUnreadable =
-  "Lervo could not replay the actions earlier gates let run unchecked (knowledge_failed_open_replay_failed, Error:EACCES); their marker stays for a later call. Lervo could not record the checks earlier gates kept (knowledge_kept_checks_replay_failed, Error:EACCES); their marker stays for a later call.";
+  "Lervo could not replay the checks earlier gates could not finish (knowledge_failed_open_replay_failed, Error:EACCES); their marker stays for a later call. Lervo could not record the checks earlier gates kept (knowledge_kept_checks_replay_failed, Error:EACCES); their marker stays for a later call.";
 
 /** The hosted launch record that names the session's agent, as the ADE writes it. */
 async function launched(
@@ -384,7 +388,7 @@ describe("the check Lervo's Git hooks and the claim command run", () => {
       ),
     ).toBe(1);
     expect(workforce.stderr.join("")).toContain(
-      "Workforce command failed (knowledge_acknowledgement_required): Lervo knowledge v0",
+      "knowledge_acknowledgement_required: Lervo knowledge v0",
     );
     await expect(
       assertClaimAcknowledged(root, { stderr: () => {} }, agentEnvironment()),
@@ -397,6 +401,19 @@ describe("the check Lervo's Git hooks and the claim command run", () => {
     ]);
   });
 });
+
+/** The refusal of a claim whose check could not finish; a claim that is let through fails here. */
+async function refusedClaim(
+  ...claim: Parameters<typeof assertClaimAcknowledged>
+): Promise<KnowledgeClaimUncheckedError> {
+  const refused = await assertClaimAcknowledged(...claim).then(
+    () => null,
+    (error: unknown) => error,
+  );
+  if (!(refused instanceof KnowledgeClaimUncheckedError))
+    throw new Error(`The claim was not refused as unchecked: ${String(refused)}`);
+  return refused;
+}
 
 describe("who acts, as only the launch records say (ADR-0696 part 1)", () => {
   const actions = [
@@ -437,7 +454,7 @@ describe("who acts, as only the launch records say (ADR-0696 part 1)", () => {
     expect((await checks(root)).some((check) => check.outcome === "allowed")).toBe(false);
   });
 
-  it("lets the Git hook and the claim check run unchecked, and records them so", async () => {
+  it("lets the Git hook run unchecked, refuses the claim, and records both misses", async () => {
     const root = await repository();
     await corruptLaunchRecords();
     for (const [action, enforcementPoint] of [
@@ -460,13 +477,10 @@ describe("who acts, as only the launch records say (ADR-0696 part 1)", () => {
         kept: null,
         replayFailure: null,
       });
-    const stderr: string[] = [];
-    await assertClaimAcknowledged(
-      root,
-      { stderr: (line) => stderr.push(line) },
-      agentEnvironment(),
-    );
-    expect(stderr.join("")).toContain("could not read the launch records");
+    const refused = await refusedClaim(root, { stderr: () => {} }, agentEnvironment());
+    expect(refused.code).toBe("knowledge_claim_session_unreadable");
+    expect(refused.message).toContain("could not read the launch records");
+    expect(refused.message).toContain("Nothing was claimed. Run the claim again");
     expect(
       (await checks(root)).map((check) => [check.action, check.enforcementPoint, check.outcome]),
     ).toEqual([
@@ -479,16 +493,50 @@ describe("who acts, as only the launch records say (ADR-0696 part 1)", () => {
     expect((await checks(root)).some((check) => check.outcome === "allowed")).toBe(false);
   });
 
-  it("says a claim whose unchecked run nothing could record, and still lets it proceed", async () => {
+  it("claims nothing when the command's check cannot finish, and says the code first", async () => {
+    const root = await repository();
+    await corruptLaunchRecords();
+    Object.assign(process.env, agentEnvironment());
+    const command = io(root);
+    expect(
+      await runWorkforceCommand(
+        "assignment",
+        [
+          "claim",
+          "--assignment",
+          `asg_${"1".repeat(24)}`,
+          "--agent",
+          agentId,
+          "--session",
+          "ses_claimant",
+          "--write",
+        ],
+        command.value,
+      ),
+    ).toBe(1);
+    expect(command.stderr.join("")).toMatch(
+      /^knowledge_claim_session_unreadable: Lervo could not/u,
+    );
+    expect((await checks(root)).map((check) => [check.action, check.outcome])).toEqual([
+      ["claim", "failed_open"],
+    ]);
+  });
+
+  it("refuses a claim whose check failed, and says when nothing could record the miss", async () => {
     const outside = await mkdtemp(resolve(tmpdir(), "lervo-claim-outside-"));
     const stderr: string[] = [];
+    let refused;
     try {
-      await assertClaimAcknowledged(outside, { stderr: (line) => stderr.push(line) }, {});
+      refused = await refusedClaim(outside, { stderr: (line) => stderr.push(line) }, {});
     } finally {
       await rm(outside, { recursive: true, force: true });
     }
-    expect(stderr.join("")).toContain("(knowledge_claim_check_failed, ");
-    expect(stderr.join("")).not.toContain(outside);
+    expect(refused.code).toBe("knowledge_claim_check_failed");
+    // Only the failure's name and code, never its message, which can name a path.
+    expect(refused.message).toMatch(
+      /owner rules \([\w:]+\)\. Nothing was claimed\. Run the claim again/u,
+    );
+    expect(`${refused.message}${stderr.join("")}`).not.toContain(outside);
     expect(stderr.join("")).toContain("(knowledge_gate_unrecorded, no_git_directory)");
   });
 
@@ -508,6 +556,7 @@ describe("who acts, as only the launch records say (ADR-0696 part 1)", () => {
     const claim: string[] = [];
     await chmod(directory, 0o000);
     let status;
+    let refused;
     try {
       status = await runKnowledgeGate(
         ["--action", "push", "--root", root],
@@ -515,7 +564,7 @@ describe("who acts, as only the launch records say (ADR-0696 part 1)", () => {
         agentEnvironment(),
         now,
       );
-      await assertClaimAcknowledged(
+      refused = await refusedClaim(
         root,
         { stderr: (line) => claim.push(line) },
         agentEnvironment(),
@@ -527,8 +576,8 @@ describe("who acts, as only the launch records say (ADR-0696 part 1)", () => {
     expect(status).toBe(0);
     expect(gate.stderr).toEqual([`${replayFailed}\n`]);
     expect(replayFailed).not.toMatch(/\b(checked|allowed|held)\b/u);
-    expect(claim[0]).toBe(`${replayFailed}\n`);
-    expect(claim[1]).toContain("could not read the launch records");
+    expect(claim).toEqual([`${replayFailed}\n`]);
+    expect(refused.code).toBe("knowledge_claim_session_unreadable");
     expect(
       (await checks(root)).map((check) => [check.action, check.enforcementPoint, check.outcome]),
     ).toEqual([
@@ -698,7 +747,7 @@ describe("the failed-open marker (Orin's condition 4)", () => {
   // At 500 the directory lists and its files stat, so only the claim's rename fails; at 000 and 600
   // nothing in it stats, so the kept checks' marker cannot be replayed either.
   const failedOpenUnreadable =
-    "Lervo could not replay the actions earlier gates let run unchecked (knowledge_failed_open_replay_failed, Error:EACCES); their marker stays for a later call.";
+    "Lervo could not replay the checks earlier gates could not finish (knowledge_failed_open_replay_failed, Error:EACCES); their marker stays for a later call.";
   it.each([
     ["000", 0o000, ["failed_open", "kept_checks"], markersUnreadable],
     ["500", 0o500, ["failed_open"], failedOpenUnreadable],

@@ -489,7 +489,7 @@ describe("a published check whose record the store refused (pli_6de1981d)", () =
     try {
       for (const at of ["2026-12-01T09:05:00.000Z", "2026-12-01T09:06:00.000Z"])
         expect(await told(at)).toBe(
-          `Lervo could not replay the actions earlier gates let run unchecked (knowledge_failed_open_replay_failed, Error:EACCES); their marker stays for a later call. ${setAsideNotice}`,
+          `Lervo could not replay the checks earlier gates could not finish (knowledge_failed_open_replay_failed, Error:EACCES); their marker stays for a later call. ${setAsideNotice}`,
         );
     } finally {
       for (const name of await failedOpenFiles()) await chmod(resolve(directory, name), 0o600);

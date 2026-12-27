@@ -42,7 +42,7 @@ const REASON_CHARACTERS = 9000;
 export interface KnowledgeGateCheck {
   /**
    * `allowed` or `held`; `failed_open` when the launch records that name the session's agent did
-   * not read, so the action runs unchecked; `inactive` when the store does not take schema 20
+   * not read, so a commit or push runs unchecked and a claim is refused; `inactive` when the store does not take schema 20
    * events yet, so no session could acknowledge and nothing is held or recorded; `late` when the
    * hook stopped waiting before the check decided, so the action already ran and the check is
    * recorded with its late outcome, and the session is not marked told (ADR-0855).
@@ -210,9 +210,9 @@ const onlyContext = async (...session: Parameters<typeof subagentKnowledgeKeys>)
 const ALLOWED: CheckDecision = { outcome: "allowed" };
 
 /**
- * Records that a check could not finish and the action ran (`failed_open`), with why, or, when
- * even that cannot be written, leaves the checkout's marker for the next Lervo call. Never throws:
- * the action it reports has already been let run. Answers null once the record is kept in either
+ * Records that a check could not finish (`failed_open`), with why, or, when even that cannot be
+ * written, leaves the checkout's marker for the next Lervo call. Never throws: a Git hook has
+ * already let its action run, and a claim is refused with its own reason. Answers null once the record is kept in either
  * place, and otherwise the kind of the failure that left it in neither, for the caller to say.
  */
 export async function recordFailedOpenCheck(
