@@ -9,24 +9,39 @@ type Row = Extract<Section, { status: "read" }>["agents"][number];
 
 const HEADING = "Consequential actions (ADR-0855)";
 
+/** The words of one agent's line. */
+const ROW_WORDS = {
+  noAgent: "no agent known",
+  actions: "actions",
+  decidedInTime: "decided in time",
+  missed: "not decided in time",
+  causes: "by cause",
+  late: "finished late",
+  lateOutcomes: { allowed: "allowed", held: "held", unidentified: "session unreadable" },
+  neverFinished: "never finished",
+  decidedAndFailedOpen: "decided and failed_open at one point",
+} as const;
+
 function rowLine(row: Row): string {
+  const words = ROW_WORDS;
   const parts = [
-    `${row.actions} actions`,
-    `${row.decidedInTime} decided in time`,
-    `${row.missed} not decided in time`,
+    `${row.actions} ${words.actions}`,
+    `${row.decidedInTime} ${words.decidedInTime}`,
+    `${row.missed} ${words.missed}`,
   ];
   const causes = Object.entries(row.causes)
     .sort(([left], [right]) => (left < right ? -1 : 1))
     .map(([cause, count]) => `${cause} ${count}`);
-  if (causes.length > 0) parts.push(`by cause: ${causes.join(", ")}`);
-  if (row.missed > 0)
-    parts.push(
-      `finished late: allowed ${row.late.allowed}, held ${row.late.held}, session unreadable ${row.late.unidentified}`,
-      `never finished ${row.neverFinished}`,
+  if (causes.length > 0) parts.push(`${words.causes}: ${causes.join(", ")}`);
+  if (row.missed > 0) {
+    const late = (["allowed", "held", "unidentified"] as const).map(
+      (outcome) => `${words.lateOutcomes[outcome]} ${row.late[outcome]}`,
     );
+    parts.push(`${words.late}: ${late.join(", ")}`, `${words.neverFinished} ${row.neverFinished}`);
+  }
   if (row.decidedAndFailedOpen > 0)
-    parts.push(`decided and failed_open at one point ${row.decidedAndFailedOpen}`);
-  return `  ${row.agentId ?? "no agent known"} · ${parts.join(" · ")}`;
+    parts.push(`${words.decidedAndFailedOpen} ${row.decidedAndFailedOpen}`);
+  return `  ${row.agentId ?? words.noAgent} · ${parts.join(" · ")}`;
 }
 
 /** The report's action check lines. */
