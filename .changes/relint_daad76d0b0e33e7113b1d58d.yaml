@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_daad76d0b0e33e7113b1d58d"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Leave files alone when a knowledge effect fails before its writes stay, so that another process's identical result is kept, and keep the backup when a file's earlier content is only there"
