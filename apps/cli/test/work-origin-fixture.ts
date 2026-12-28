@@ -1,6 +1,9 @@
 import { runWorkCommand } from "../src/work-command.js";
 import { io } from "./agent-session-fixture.js";
 
+/** Where a project keeps the owner's messages, one file for each. */
+export const KEPT_MESSAGES = ".lervo/state/knowledge/instruction-capture/owner-turns";
+
 /** The `none` a refusal gives beside the owner's messages near the work (ADR-1057). */
 export const noneShown = (refusal: string): string | undefined =>
   /--from (none:[0-9a-f]{8}) /u.exec(refusal)?.[1];

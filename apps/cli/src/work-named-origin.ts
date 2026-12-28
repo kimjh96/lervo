@@ -20,11 +20,17 @@ import {
   type OriginChoice,
 } from "./work-named-origin-text.js";
 
-/**
- * In `--from`: the agent can name no message of the owner's for the work. With a value, it says so of
- * the messages a refusal showed it (ADR-1057).
- */
-const NO_ORIGIN = /^none(?::[0-9a-f]{8})?$/u;
+/** In `--from`: the agent can name no message of the owner's for the work. */
+const NO_ORIGIN = "none";
+
+/** How many hexadecimal digits after `none:` say which list of messages the agent was shown. */
+const SHOWN_DIGITS = 8;
+
+/** `none`, alone or with the digits of the list a refusal showed the agent (ADR-1057). */
+const NO_ORIGIN_FORM = new RegExp(`^${NO_ORIGIN}(?::[0-9a-f]{${SHOWN_DIGITS}})?$`, "u");
+
+/** Stands in the digits for the kept messages that did not read, which the refusal said. */
+const NOT_ALL_READ = "not all read";
 
 /** The most of the owner's newest messages to the agent a refusal offers. */
 const OFFERED_NEWEST = 5;
@@ -32,7 +38,8 @@ const OFFERED_NEWEST = 5;
 /** The most records read up from one record near the work to find the message it comes from. */
 const CLIMBED_RECORDS = 16;
 
-export const isNamedOrigin = (value: string): boolean => NO_ORIGIN.test(value) || isMessage(value);
+export const isNamedOrigin = (value: string): boolean =>
+  NO_ORIGIN_FORM.test(value) || isMessage(value);
 
 /**
  * The record itself, or the nearest one above it by parent and reviewed record, that names the
@@ -87,34 +94,40 @@ export async function namedOrigin(request: NamedOriginRequest): Promise<NamedOri
     const nearby = await nearbyMessages(request);
     throw new CommandFailure("work_origin_needed", originNeededText(nearby, noneFor(nearby)));
   }
-  if (NO_ORIGIN.test(from)) return noOrigin(from, await nearbyMessages(request));
+  if (NO_ORIGIN_FORM.test(from)) return noOrigin(from, await nearbyMessages(request));
   const itemId = itemOfMessage(from);
   const named = { origin: itemId, note: "" };
   if (recorded(request, itemId)) return named;
   const read = await ownerWordsFrom(root, { messageId: from, now }).catch(() => null);
   if (read !== null && !("missing" in read)) return named;
   throw read === null || read.unreadable > 0
-    ? new CommandFailure("work_origin_unread", originUnreadText(from))
-    : new CommandFailure("work_origin_unknown", originNotKeptText(from));
+    ? new CommandFailure("work_origin_unread", originUnreadText(from, NO_ORIGIN))
+    : new CommandFailure("work_origin_unknown", originNotKeptText(from, NO_ORIGIN));
 }
 
-/** `none` is taken once the messages near the work were shown, or when there is none to show. */
+/**
+ * `none` is taken once the agent was shown the messages near the work, and told when kept messages
+ * did not read. Only when all read and none is near the work is there nothing to show.
+ */
 function noOrigin(from: string, nearby: NearbyMessages): NamedOrigin {
-  if (nearby.choices.length > 0 && from !== noneFor(nearby))
+  if (from !== noneFor(nearby) && !nothingToShow(nearby))
     throw new CommandFailure("work_origin_unseen", originUnseenText(nearby, noneFor(nearby)));
   return { origin: null, note: nearby.unread ? ORIGIN_NOT_SHOWN_TEXT : "" };
 }
 
+const nothingToShow = ({ choices, unread }: NearbyMessages): boolean =>
+  choices.length === 0 && !unread;
+
 /**
- * The `none` that is taken for these messages. Its value comes from their numbers alone, so Lervo
- * keeps nothing of what it showed, and a list that changed is shown again.
+ * The `none` that is taken for these messages. Its digits come from their numbers and from whether
+ * all kept messages read, so Lervo keeps nothing of what it showed, and what changed is shown again.
  */
-function noneFor({ choices }: NearbyMessages): string {
-  if (choices.length === 0) return "none";
-  const numbers = choices.map(({ message }) => message);
-  return `none:${sha256(numbers.join("\n"))
-    .replace(/^sha256:/u, "")
-    .slice(0, 8)}`;
+function noneFor(nearby: NearbyMessages): string {
+  if (nothingToShow(nearby)) return NO_ORIGIN;
+  const shown = nearby.choices.map(({ message }) => message);
+  if (nearby.unread) shown.push(NOT_ALL_READ);
+  const digits = sha256(shown.join("\n")).replace(/^sha256:/u, "");
+  return `${NO_ORIGIN}:${digits.slice(0, SHOWN_DIGITS)}`;
 }
 
 /** The messages a refusal offers. */

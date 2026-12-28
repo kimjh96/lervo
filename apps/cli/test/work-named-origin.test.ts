@@ -20,14 +20,13 @@ import {
   useSessionFixture,
 } from "./agent-session-fixture.js";
 import { withLearned } from "./work-learned-fixture.js";
-import { noneShown } from "./work-origin-fixture.js";
+import { KEPT_MESSAGES, noneShown } from "./work-origin-fixture.js";
 
 useSessionFixture();
 
 // ADR-0993: new work names the owner's message it comes from, or that it can name none.
 const item = (digit: string) => `pli_${digit.repeat(24)}`;
 const message = (digit: string) => `msg_${digit.repeat(24)}`;
-const TURNS = ".lervo/state/knowledge/instruction-capture/owner-turns";
 
 interface Answer {
   readonly code: number;
@@ -94,9 +93,9 @@ async function setup() {
     run(juno, "assign", "--to", orin, "--title", title, "--done-when", "It is done", ...extra);
   /** The words the owner's messages are kept in cannot be listed. */
   const wordsUnreadable = async () => {
-    await rm(join(root, TURNS), { recursive: true, force: true });
-    await mkdir(join(root, TURNS, ".."), { recursive: true });
-    await writeFile(join(root, TURNS), "not a directory");
+    await rm(join(root, KEPT_MESSAGES), { recursive: true, force: true });
+    await mkdir(join(root, KEPT_MESSAGES, ".."), { recursive: true });
+    await writeFile(join(root, KEPT_MESSAGES), "not a directory");
   };
   return { root, juno, orin, ledger, owner, said, run, assign, wordsUnreadable };
 }
@@ -141,7 +140,7 @@ describe("the owner's message new work names", () => {
     // Work that names a kept message keeps that name after its words are gone.
     await at.said(at.juno, "2", "Fix the parser first.");
     const parent = (await at.assign("The parser", "--from", message("2"))).record!.itemId;
-    await rm(join(at.root, TURNS), { recursive: true, force: true });
+    await rm(join(at.root, KEPT_MESSAGES), { recursive: true, force: true });
     const near = await at.assign("Test it", "--after", parent, "--from", message("2"));
     expect(near.record).toMatchObject({ origin: item("2") });
     expect(await at.assign("Elsewhere", "--from", message("2"))).toMatchObject({
@@ -264,22 +263,27 @@ describe("none, for work that names no message of the owner's", () => {
     expect(given.warnings ?? []).toEqual([]);
   });
 
-  it("is taken, and says so, when the kept words did not read", async () => {
+  it("is refused once, and then taken with a note, when the kept words did not read", async () => {
     const at = await setup();
     await at.wordsUnreadable();
-    const given = await at.assign("Fix it", "--from", "none");
+    const refused = await at.assign("Fix it", "--from", "none");
+    expect(refused.error).toMatchObject({ code: "work_origin_unseen" });
+    expect(refused.error!.message).toContain("owner_words_unreadable");
+    expect((await at.ledger()).records.size).toBe(0);
+    const given = await at.assign("Fix it", "--from", noneShown(refused.error!.message)!);
     expect(given.code).toBe(0);
     expect(given.warnings!.join("\n")).toContain("owner_words_unreadable");
   });
 
   it("says when one kept message did not read, with a list and without one", async () => {
     const at = await setup();
-    await mkdir(join(at.root, TURNS), { recursive: true });
-    await writeFile(
-      join(at.root, TURNS, `${String(Date.now()).padStart(15, "0")}-${"0".repeat(24)}.json`),
-      "{}",
-    );
-    const given = await at.assign("Fix it", "--from", "none");
+    await mkdir(join(at.root, KEPT_MESSAGES), { recursive: true });
+    const broken = `${String(Date.now()).padStart(15, "0")}-${"0".repeat(24)}.json`;
+    await writeFile(join(at.root, KEPT_MESSAGES, broken), "{}");
+    const alone = await at.assign("Fix it", "--from", "none");
+    expect(alone.error).toMatchObject({ code: "work_origin_unseen" });
+    const none = noneShown(alone.error!.message)!;
+    const given = await at.assign("Fix it", "--from", none);
     expect(given.code).toBe(0);
     expect(given.warnings!.join("\n")).toContain("owner_words_unreadable");
     await at.said(at.juno, "2", "Fix the parser first.");
@@ -287,6 +291,10 @@ describe("none, for work that names no message of the owner's", () => {
     expect(refused.error).toMatchObject({ code: "work_origin_unseen" });
     expect(refused.error!.message).toContain("Fix the parser first.");
     expect(refused.error!.message).toContain("owner_words_unreadable");
+    // The same list with every kept message read is another list.
+    await rm(join(at.root, KEPT_MESSAGES, broken));
+    const read = await at.assign("Fix the lexer", "--from", "none");
+    expect(noneShown(read.error!.message)).not.toBe(noneShown(refused.error!.message));
   });
 });
 

@@ -17,9 +17,9 @@ The list itself also had a gap. It showed a near record's message only when that
 
 **`none` is taken only from an agent that was shown the messages near the work.** `lervo work assign --title` and `lervo workspace start --started-by` answer a plain `none` with `work_origin_unseen` and the same list that a missing `--from` gives. Both refusals name the `none` that is then taken: `none:` and eight hexadecimal digits.
 
-- The digits come from the numbers of the listed messages. Lervo keeps nothing about what it showed. When a message comes in between, the digits differ and the new list is shown.
-- When no message is near the work, plain `none` is taken, because there is nothing to show.
-- When the owner's kept messages do not all read, the list says so. When that leaves nothing to list, `none` is taken, and the answer says with `owner_words_unreadable` that a message may not have been shown. A store that does not read must not stop the work.
+- The digits come from the numbers of the listed messages, and from whether all kept messages read. Lervo keeps nothing about what it showed. When a message comes in between, the digits differ and the new list is shown.
+- When every kept message read and none is near the work, plain `none` is taken, because there is nothing to show.
+- When the owner's kept messages do not all read, Lervo could not finish the check, so plain `none` is refused also with nothing to list. The refusal says so with `owner_words_unreadable` and gives the `none` that is taken. The answer to that one says it again. The agent decides knowing that a message may be missing, and a store that does not read never stops the work for good.
 
 **A near record without an origin leads to the nearest record above it that has one.** Lervo reads up by parent and by reviewed record, nearest first, at most 16 records with the near one included. The message found is shown with the record it comes from, and can be named. It is never copied into the new record. That stays as ADR-0993 decided, because each copy can only keep an error or add one.
 
@@ -42,11 +42,21 @@ No event, field, or schema is new.
 
 ## Cost
 
-No model call and no hook work. `none` now reads the kept messages, at most 256, as a missing `--from` already did, and once more for each near record's message that is not among the newest. Records are read by key, at most 16 for each near record, never the whole ledger. The time was not measured.
+No model call and no hook work. `none` now reads the kept messages, at most 256, as a missing `--from` already did, and once more for each near record's message that is not among the newest. Records are read by key, at most 16 for each near record, never the whole ledger.
+
+Measured from source on 2026-12-28, over a copy of 256 kept messages, the most the store keeps, on a busy Mac (load average 26), 40 runs each. Every near record in it leads to a message of its own, 16 records up. Before this change, `none` read nothing.
+
+| Near records | Median |    p95 |
+| -----------: | -----: | -----: |
+|            0 |  68 ms | 133 ms |
+|            1 | 155 ms | 237 ms |
+|            3 | 367 ms | 544 ms |
+
+The time grows with the near records' messages, because each one reads the kept messages again. The installed command was not measured.
 
 ## Verification
 
-- `apps/cli/test/work-named-origin.test.ts`: plain `none` and digits of another list are refused with the list, the digits of the shown list are taken, a new message is shown again, and plain `none` is taken when nothing is near. Kept messages that do not read are said. A near record leads to its message by parent and by review, up to 16 records, and the message is not copied.
+- `apps/cli/test/work-named-origin.test.ts`: plain `none` and digits of another list are refused with the list, the digits of the shown list are taken, a new message is shown again, and plain `none` is taken when nothing is near. Kept messages that do not read are refused once and said, and give other digits than the same list read in full. A near record leads to its message by parent and by review, up to 16 records, and the message is not copied.
 - `apps/cli/test/workspace-start-work.test.ts`: the same refusal for a started conversation, with the record its turn is for, before anything is made.
 - The 6 blanks above were checked against the installed stores, read only, as they stood when each work was given. The list would have shown the message in 4 and not in 1. The other is unknown, because no event says which record its turn was for. This tells what would be shown, not what the agent would choose.
 - Installed: blanks before and after the release that holds this change are counted again under pli_62ef8d1cf98041f1f9c19baa. Until then the effect is unknown.

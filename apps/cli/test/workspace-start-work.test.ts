@@ -1,5 +1,5 @@
 import { mkdir, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 import { openProjectStorage, type ProjectStorage } from "@lervo/project-storage";
 import {
@@ -29,7 +29,7 @@ import {
   sessionOf,
   useSessionFixture,
 } from "./agent-session-fixture.js";
-import { noneShown } from "./work-origin-fixture.js";
+import { KEPT_MESSAGES, noneShown } from "./work-origin-fixture.js";
 import { migrateRulesToStore, STORE_COMMAND_RULE_ID } from "./knowledge-store-command-fixture.js";
 
 useSessionFixture();
@@ -142,10 +142,13 @@ describe("the work of a conversation an agent starts (ADR-0700)", () => {
 
   it("tells the starter when none was taken without the owner's kept messages", async () => {
     const { root, orin, give } = await setup();
-    const kept = join(root, ".lervo/state/knowledge/instruction-capture");
-    await mkdir(kept, { recursive: true });
-    await writeFile(join(kept, "owner-turns"), "not a directory");
-    const given = await give(orin, null, "Port it", undefined, "none");
+    const kept = join(root, KEPT_MESSAGES);
+    await mkdir(dirname(kept), { recursive: true });
+    await writeFile(kept, "not a directory");
+    const unseen = give(orin, null, "Port it", undefined, "none");
+    await expect(unseen).rejects.toMatchObject({ code: "work_origin_unseen" });
+    const none = await unseen.catch((error: Error) => noneShown(error.message)!);
+    const given = await give(orin, null, "Port it", undefined, none as string);
     expect(await given(THERE)).toContain("owner_words_unreadable");
   });
 

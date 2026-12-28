@@ -52,20 +52,23 @@ export function originNeededText(nearby: NearbyMessages, none: string): string {
     : `${ask} No kept message of the owner's is near this work.`;
 }
 
-/** For `none` from an agent that was not shown these messages. */
-export const originUnseenText = (nearby: NearbyMessages, none: string): string =>
-  listed(
+/** For `none` from an agent that was not shown these messages, or not told that some did not read. */
+export function originUnseenText(nearby: NearbyMessages, none: string): string {
+  if (nearby.choices.length === 0)
+    return `${UNREAD}, so it could not check whether one is near this work. Name the one whose words ask for this work with --from <message-id> if you know it; ${noneText(none)}. Nothing was given.`;
+  return listed(
     `Messages of the owner's are near this work, and none is taken only after you were shown them. Read them: name the one whose words ask for this work with --from <message-id>; ${noneText(none)}. Nothing was given.`,
     nearby,
   );
+}
 
 function listed(ask: string, { choices, unread }: NearbyMessages): string {
   const missing = unread ? [`${UNREAD}, so one may be missing here.`] : [];
   return [`${ask} Messages near this work:`, ...choices.map(lineOf), ...missing].join("\n");
 }
 
-export const originNotKeptText = (message: string): string =>
-  `${message} has no record of the owner's, no record near this work names it, and no kept message of the owner's has this number. Check the number, or ${noneText("none")}. Nothing was given.`;
+export const originNotKeptText = (message: string, none: string): string =>
+  `${message} has no record of the owner's, no record near this work names it, and no kept message of the owner's has this number. Check the number, or ${noneText(none)}. Nothing was given.`;
 
-export const originUnreadText = (message: string): string =>
-  `Lervo could not check ${message}: the owner's kept messages did not all read. Run the command again, or ${noneText("none")}. Nothing was given.`;
+export const originUnreadText = (message: string, none: string): string =>
+  `Lervo could not check ${message}: the owner's kept messages did not all read. Run the command again, or ${noneText(none)}. Nothing was given.`;
