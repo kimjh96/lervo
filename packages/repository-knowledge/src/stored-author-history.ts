@@ -1,5 +1,5 @@
 import type { AuthorHistory, KeptAuthorHistories } from "./document-author-history.js";
-import { commitNamesItsHistory, firstParentChanges } from "./first-parent-changes.js";
+import { firstParentChanges } from "./first-parent-changes.js";
 import { sha256 } from "./integrity.js";
 import type { KeyedPreparationProjection } from "./types.js";
 
@@ -15,6 +15,7 @@ const chunkKey = (chunk: readonly string[]): string => sha256(chunk.join("\0"));
 /**
  * The author histories one repository's earlier lint read (ADR-1058). A chunk's history holds for a
  * later commit when no commit since changed one of the chunk's paths; any other chunk is read.
+ * The caller answers for a repository where a commit's name decides its history.
  */
 export class StoredAuthorHistory implements KeptAuthorHistories {
   private readonly stored: ReadonlyMap<string, AuthorHistory>;
@@ -24,7 +25,7 @@ export class StoredAuthorHistory implements KeptAuthorHistories {
   private used = new Map<string, AuthorHistory>();
   private learned = false;
 
-  private constructor(
+  constructor(
     readonly root: string,
     projection: KeyedPreparationProjection | null,
   ) {
@@ -34,14 +35,6 @@ export class StoredAuthorHistory implements KeptAuthorHistories {
     this.stored = new Map(
       current ? (projection!.entries as readonly [string, AuthorHistory][]) : [],
     );
-  }
-
-  /** Null where a commit's name does not decide its history, so nothing may be kept. */
-  static async open(
-    root: string,
-    read: () => Promise<KeyedPreparationProjection | null>,
-  ): Promise<StoredAuthorHistory | null> {
-    return (await commitNamesItsHistory(root)) ? new StoredAuthorHistory(root, await read()) : null;
   }
 
   async find(commit: string, chunk: readonly string[]): Promise<AuthorHistory | null> {

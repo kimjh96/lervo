@@ -4,18 +4,6 @@ import { optionalGitRead } from "./optional-git-read.js";
 const MAXIMUM_FOLLOWED_COMMITS = 512;
 
 /**
- * Whether a commit's name decides its history in this repository. A shallow clone cuts the history
- * and a replacement ref swaps a part of it, and either can change while the commit stays.
- */
-export async function commitNamesItsHistory(root: string): Promise<boolean> {
-  const [shallow, replaced] = await Promise.all([
-    optionalGitRead(root, ["rev-parse", "--is-shallow-repository"]),
-    optionalGitRead(root, ["for-each-ref", "--count=1", "--format=%(refname)", "refs/replace"]),
-  ]);
-  return shallow?.trim() === "false" && replaced === "";
-}
-
-/**
  * Every path that the commits after `from`, up to and including `to`, changed against their first
  * parents; null when `from` is not on the first-parent line of `to` or Git could not answer.
  *

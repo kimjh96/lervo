@@ -479,7 +479,9 @@ export type UnstoredPreparationCache =
       maximumBytes: number;
     }
   | { cache: PreparationCacheName; code: "preparation_cache_directory_unsafe" }
-  | { cache: PreparationCacheName; code: "preparation_cache_write_failed"; reason: string };
+  | { cache: PreparationCacheName; code: "preparation_cache_write_failed"; reason: string }
+  /** Git's record of a cut or replaced history could have changed while the histories were read. */
+  | { cache: PreparationCacheName; code: "preparation_cache_history_moved" };
 
 /** Why a query could not search a current document's text. */
 export type UnsearchedDocumentReason =

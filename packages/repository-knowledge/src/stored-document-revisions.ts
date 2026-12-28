@@ -1,5 +1,5 @@
 import type { DocumentStalenessGitPort, GitPathRevision } from "./document-staleness-git.js";
-import { commitNamesItsHistory, firstParentChanges } from "./first-parent-changes.js";
+import { firstParentChanges } from "./first-parent-changes.js";
 import { canonicalJson, sha256 } from "./integrity.js";
 import type { KeyedPreparationProjection } from "./types.js";
 
@@ -14,7 +14,8 @@ interface StoredRevisions {
 /**
  * Reads each path's latest first-parent change from what an earlier lint kept, and asks Git only
  * for the commits since (ADR-1058). A commit that does not descend from the kept one along first
- * parents, and a repository whose commits do not name their history, are read whole.
+ * parents is read whole. The caller answers for a repository where a commit's name decides its
+ * history.
  */
 export function storedDocumentRevisions(input: {
   root: string;
@@ -27,8 +28,6 @@ export function storedDocumentRevisions(input: {
     git: {
       ...input.git,
       async latestPathRevisions(pathspecs) {
-        if (!(await commitNamesItsHistory(input.root)))
-          return input.git.latestPathRevisions(pathspecs);
         const commit = await input.git.headRevision();
         const key = sha256(canonicalJson(pathspecs));
         const earlier = kept.get(key);

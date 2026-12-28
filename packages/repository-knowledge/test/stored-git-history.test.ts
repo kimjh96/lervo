@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
@@ -9,9 +9,11 @@ import { authorHistory, withAuthorHistoryReuse } from "../src/document-author-hi
 import { gitDocumentStalenessPort } from "../src/document-staleness-git.js";
 import { firstParentChanges } from "../src/first-parent-changes.js";
 import { observeProcessCost } from "../src/index.js";
+import { withKeptGitHistory } from "../src/lint-git-history.js";
 import { StoredAuthorHistory } from "../src/stored-author-history.js";
 import { storedDocumentRevisions } from "../src/stored-document-revisions.js";
 import type { KeyedPreparationProjection } from "../src/types.js";
+import { wholeHistoryStamp } from "../src/whole-history-stamp.js";
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -59,10 +61,10 @@ async function authorsOf(
   chunks: string[][],
   stored: KeyedPreparationProjection | null,
 ) {
-  const kept = await StoredAuthorHistory.open(root, async () => stored);
+  const kept = new StoredAuthorHistory(root, stored);
   const read = () => Promise.all(chunks.map((chunk) => authorHistory(root, chunk)));
   const histories = await withAuthorHistoryReuse(read, kept);
-  return { histories, fresh: await read(), snapshot: kept?.snapshot() ?? null };
+  return { histories, fresh: await read(), snapshot: kept.snapshot() };
 }
 
 const markdown = ["*.md"];
@@ -91,7 +93,7 @@ describe("kept Git histories", () => {
     const revisions = await revisionsOf(root, null);
     expect(authors.snapshot).not.toBeNull();
     expect(revisions.snapshot).not.toBeNull();
-    const kept = await StoredAuthorHistory.open(root, async () => authors.snapshot);
+    const kept = new StoredAuthorHistory(root, authors.snapshot);
     const port = storedDocumentRevisions({
       root,
       git: gitDocumentStalenessPort(root),
@@ -104,7 +106,7 @@ describe("kept Git histories", () => {
       expect(await port.git.latestPathRevisions(markdown)).toEqual(revisions.fresh);
     });
     expect(logs).toBe(0);
-    expect(kept!.snapshot()).toBeNull();
+    expect(kept.snapshot()).toBeNull();
     expect(port.snapshot()).toBeNull();
   });
 
@@ -114,9 +116,9 @@ describe("kept Git histories", () => {
     const earlier = await authorsOf(root, chunks, null);
     const revisions = await revisionsOf(root, null);
     const head = await commit(root, "a.md", "# A\n\nAgain.\n", "Another");
-    const kept = await StoredAuthorHistory.open(root, async () => earlier.snapshot);
-    expect(await kept!.find(head, ["a.md"])).toBeNull();
-    expect(await kept!.find(head, ["b.md", "c.md"])).toEqual(earlier.fresh[1]);
+    const kept = new StoredAuthorHistory(root, earlier.snapshot);
+    expect(await kept.find(head, ["a.md"])).toBeNull();
+    expect(await kept.find(head, ["b.md", "c.md"])).toEqual(earlier.fresh[1]);
     const later = await authorsOf(root, chunks, earlier.snapshot);
     expect(later.histories).toEqual(later.fresh);
     expect(later.histories[0]).not.toEqual(earlier.histories[0]);
@@ -157,23 +159,6 @@ describe("kept Git histories", () => {
     expect(after.latest.has("c.md")).toBe(false);
   });
 
-  it("are neither kept nor used where a commit does not name its history", async () => {
-    const root = await repository();
-    const authors = await authorsOf(root, [["a.md"]], null);
-    const revisions = await revisionsOf(root, null);
-    const shallow = await mkdtemp(resolve(tmpdir(), "lervo-stored-shallow-"));
-    roots.push(shallow);
-    execFileSync("git", ["clone", "-q", "--depth", "1", `file://${root}`, shallow]);
-    git(root, "replace", "--graft", "HEAD");
-    for (const cut of [shallow, root]) {
-      expect(await StoredAuthorHistory.open(cut, async () => authors.snapshot)).toBeNull();
-      const answered = await revisionsOf(cut, revisions.snapshot);
-      expect(answered.latest).toEqual(answered.fresh);
-      expect(answered.latest).not.toEqual(revisions.latest);
-      expect(answered.snapshot).toBeNull();
-    }
-  });
-
   it("ignore stored values of another version", async () => {
     const root = await repository();
     const authors = await authorsOf(root, [["a.md"]], null);
@@ -181,7 +166,163 @@ describe("kept Git histories", () => {
       header: { ...(authors.snapshot!.header as object), schemaVersion: 0 },
       entries: [...authors.snapshot!.entries],
     };
-    const kept = await StoredAuthorHistory.open(root, async () => wrong);
-    expect(await kept!.find(git(root, "rev-parse", "HEAD"), ["a.md"])).toBeNull();
+    const kept = new StoredAuthorHistory(root, wrong);
+    expect(await kept.find(git(root, "rev-parse", "HEAD"), ["a.md"])).toBeNull();
+  });
+});
+
+const paths = ["a.md", "b.md", "c.md"];
+
+/** One lint's reads of both histories, with `during` happening right before them. */
+async function lintReads(root: string, during: () => void | Promise<void> = () => undefined) {
+  const { value, unstoredHistories } = await withKeptGitHistory(root, async (port) => {
+    await during();
+    return {
+      authors: await authorHistory(root, paths),
+      latest: ranked(await port.latestPathRevisions(markdown)),
+    };
+  });
+  return { ...value, unstoredHistories };
+}
+
+async function freshReads(root: string) {
+  return {
+    authors: await authorHistory(root, paths),
+    latest: ranked(await gitDocumentStalenessPort(root).latestPathRevisions(markdown)),
+  };
+}
+
+/** A clone with whole history, and its ways to lose a part of it and to get it back. */
+async function clone(): Promise<string> {
+  const origin = await repository();
+  await commit(origin, "a.md", "# A\n\nAgain.\n", "Another");
+  const root = await mkdtemp(resolve(tmpdir(), "lervo-stored-clone-"));
+  roots.push(root);
+  git(root, "clone", "-q", `file://${origin}`, ".");
+  return root;
+}
+
+const cuts = {
+  "a shallow fetch": {
+    cut: (root: string) => void git(root, "fetch", "-q", "--depth", "1", "origin", "main"),
+    mend: (root: string) => void git(root, "fetch", "-q", "--unshallow", "origin"),
+  },
+  "a replacement ref": {
+    cut: (root: string) => void git(root, "replace", "--graft", "HEAD"),
+    mend: (root: string) => void git(root, "replace", "-d", "HEAD"),
+  },
+  "a grafts file": {
+    cut: async (root: string) => {
+      await mkdir(resolve(root, ".git/info"), { recursive: true });
+      await writeFile(resolve(root, ".git/info/grafts"), `${git(root, "rev-parse", "HEAD")}\n`);
+    },
+    mend: (root: string) => rm(resolve(root, ".git/info/grafts")),
+  },
+};
+
+const moved = ["author-histories", "document-revisions"].map((cache) => ({
+  cache,
+  code: "preparation_cache_history_moved",
+}));
+
+describe("the histories one lint keeps", () => {
+  it("answer the next lint without a read of any document's history", async () => {
+    const root = await clone();
+    expect((await lintReads(root)).unstoredHistories).toEqual([]);
+    let again: Awaited<ReturnType<typeof lintReads>>;
+    expect(await documentLogs(async () => void (again = await lintReads(root)))).toBe(0);
+    expect(again!).toEqual({ ...(await freshReads(root)), unstoredHistories: [] });
+  });
+
+  for (const [name, { cut, mend }] of Object.entries(cuts)) {
+    it(`are not written when ${name} cuts them while they are read`, async () => {
+      const root = await clone();
+      const whole = await freshReads(root);
+      const during = await lintReads(root, () => cut(root));
+      expect(during.authors).not.toEqual(whole.authors);
+      expect(during.unstoredHistories).toEqual(moved);
+      await mend(root);
+      await commit(root, "code.ts", "export {};\n");
+      expect(await lintReads(root)).toEqual({
+        ...(await freshReads(root)),
+        unstoredHistories: [],
+      });
+    });
+
+    it(`are not written when ${name} is taken back before the lint ends`, async () => {
+      const root = await clone();
+      // Git leaves the directories it made, so the second time only what is inside them changes.
+      await cut(root);
+      await mend(root);
+      const { value, unstoredHistories } = await withKeptGitHistory(root, async (port) => {
+        await cut(root);
+        const authors = await authorHistory(root, paths);
+        await port.latestPathRevisions(markdown);
+        await mend(root);
+        return authors;
+      });
+      const fresh = await freshReads(root);
+      expect(value).not.toEqual(fresh.authors);
+      expect(unstoredHistories).toEqual(moved);
+      expect(await lintReads(root)).toEqual({ ...fresh, unstoredHistories: [] });
+    });
+
+    it(`are neither used nor written under ${name}, and hold again after it`, async () => {
+      const root = await clone();
+      const whole = await lintReads(root);
+      await cut(root);
+      const under = await lintReads(root);
+      expect(under).toEqual({ ...(await freshReads(root)), unstoredHistories: [] });
+      expect(under.authors).not.toEqual(whole.authors);
+      await mend(root);
+      let after: Awaited<ReturnType<typeof lintReads>>;
+      expect(await documentLogs(async () => void (after = await lintReads(root)))).toBe(0);
+      expect(after!).toEqual(whole);
+    });
+  }
+
+  it("are not vouched for across a replacement taken back in a ref table", async () => {
+    const root = await mkdtemp(resolve(tmpdir(), "lervo-stored-reftable-"));
+    roots.push(root);
+    git(root, "init", "-q", "-b", "main", "--ref-format=reftable");
+    await commit(root, "a.md", "# A\n");
+    await commit(root, "a.md", "# A\n\nAgain.\n");
+    const before = await wholeHistoryStamp(root);
+    expect(before).not.toBeNull();
+    expect(await wholeHistoryStamp(root)).toBe(before);
+    const { cut, mend } = cuts["a replacement ref"];
+    cut(root);
+    expect(await wholeHistoryStamp(root)).toBeNull();
+    mend(root);
+    const after = await wholeHistoryStamp(root);
+    expect(after).not.toBeNull();
+    expect(after).not.toBe(before);
+  });
+
+  it("are not vouched for across a replacement whose file alone came and went", async () => {
+    const root = await clone();
+    const { cut, mend } = cuts["a replacement ref"];
+    cut(root);
+    mend(root);
+    const before = await wholeHistoryStamp(root);
+    const head = git(root, "rev-parse", "HEAD");
+    await writeFile(resolve(root, ".git/refs/replace", head), `${head}\n`);
+    await rm(resolve(root, ".git/refs/replace", head));
+    const after = await wholeHistoryStamp(root);
+    expect(after).not.toBeNull();
+    expect(after).not.toBe(before);
+  });
+
+  it("stay as an earlier lint wrote them when a later one cannot write", async () => {
+    const root = await clone();
+    await lintReads(root);
+    await commit(root, "b.md", "# B\n\nAgain.\n", "Another");
+    const { cut, mend } = cuts["a replacement ref"];
+    expect((await lintReads(root, () => cut(root))).unstoredHistories).toEqual(moved);
+    mend(root);
+    const logs = await documentLogs(async () => {
+      expect(await lintReads(root)).toEqual({ ...(await freshReads(root)), unstoredHistories: [] });
+    });
+    expect(logs).toBeGreaterThan(0);
   });
 });

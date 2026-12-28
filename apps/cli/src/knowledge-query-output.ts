@@ -158,7 +158,9 @@ export function unstoredPreparationCacheLine(
       ? `it is ${unstored.bytes} bytes, over the ${unstored.maximumBytes}-byte bound`
       : unstored.code === "preparation_cache_directory_unsafe"
         ? "its directory under .lervo/state is missing, not a directory, or a link"
-        : `the write failed with ${unstored.reason}`;
+        : unstored.code === "preparation_cache_history_moved"
+          ? "the repository's Git directory changed while the history was read"
+          : `the write failed with ${unstored.reason}`;
   return `${unstored.code}: Lervo could not store the ${unstored.cache} preparation cache: ${cause}. The next ${command} prepares it again.`;
 }
 
