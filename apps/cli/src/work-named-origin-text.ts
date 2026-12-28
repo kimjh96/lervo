@@ -4,12 +4,15 @@
 /** One message a refusal offers. */
 export interface OriginChoice {
   readonly message: string;
-  /** When the owner said it, and its words; null when its words are not kept. */
+  /** When the owner said it, and its words; null when no kept message that read has them. */
   readonly saidAt: string | null;
   readonly words: string | null;
   /** The record that comes from it, or null for a message the owner wrote to the agent. */
   readonly record: string | null;
-  /** The step made when that record came from it, or null when the record names it now. */
+  /**
+   * The step this is the newest message of that record from before, among those that are kept and
+   * read, or null when the record names it now. One that is not kept may have come between.
+   */
   readonly step: string | null;
 }
 
@@ -17,7 +20,7 @@ export interface OriginChoice {
 export interface UnknownOrigin {
   readonly record: string;
   readonly step: string;
-  /** A kept message joined the record after the step; false when none that joined it is kept. */
+  /** A kept message joined the record after the step; false when none that joined it was read. */
   readonly wroteSince: boolean;
 }
 
@@ -41,10 +44,14 @@ const noneText = (none: string): string =>
 
 const UNREAD = "Lervo could not read all of the owner's kept messages (owner_words_unreadable)";
 
-const unknownText = ({ record, step, wroteSince }: UnknownOrigin): string => {
-  const why = wroteSince
-    ? "the owner wrote there again since, and no message from before that is kept"
+/** With kept messages that did not read, none may be said to be missing from the kept ones. */
+const unknownText = ({ record, step, wroteSince }: UnknownOrigin, unread: boolean): string => {
+  const since = wroteSince ? "the owner wrote there again since, and " : "";
+  const kept = wroteSince
+    ? "no message from before that is kept"
     : "no message the owner wrote there is kept, so when each was written is unknown";
+  const why =
+    since + (unread ? "the message may be among the kept ones Lervo could not read" : kept);
   return `Lervo cannot tell which message ${record} came from when ${step} was made (owner_words_origin_unknown): ${why}.`;
 };
 
@@ -56,18 +63,21 @@ export const notShownText = ({ unknown, unread }: NearbyMessages): string =>
           `${UNREAD}, so one that asks for this work may not have been shown. The work names no message.`,
         ]
       : []),
-    ...unknown.map(unknownText),
+    ...unknown.map((origin) => unknownText(origin, unread)),
   ].join("\n");
 
-function lineOf({ message, saidAt, words, record, step }: OriginChoice): string {
+function lineOf({ message, saidAt, words, record, step }: OriginChoice, unread: boolean): string {
   const characters = [...(words ?? "").replace(/\s+/gu, " ").trim()];
   const shown = characters.slice(0, SHOWN_CHARACTERS).join("");
+  const noWords = unread
+    ? "its words may be among the kept ones Lervo could not read"
+    : "its words are not kept";
   const said =
-    words === null
-      ? "its words are not kept"
-      : `${shown}${characters.length > SHOWN_CHARACTERS ? "…" : ""}`;
+    words === null ? noWords : `${shown}${characters.length > SHOWN_CHARACTERS ? "…" : ""}`;
   const source =
-    step === null ? `what ${record} comes from` : `what ${record} came from when ${step} was made`;
+    step === null
+      ? `what ${record} comes from`
+      : `of the messages of ${record} from before ${step} was made, the newest Lervo could read`;
   const where = record === null ? "to you" : source;
   return `- ${message} (${saidAt === null ? "" : `${saidAt}, `}${where}): ${said}`;
 }
@@ -113,12 +123,11 @@ export const originUnreadText = (message: string, nearby: NearbyMessages, none: 
 
 /** What is asked, then every message near the work, and what may be missing among them. */
 function withMessages(ask: string, { choices, unknown, unread }: NearbyMessages): string {
-  const notes = unknown.map(unknownText);
+  const notes = unknown.map((origin) => unknownText(origin, unread));
   if (choices.length > 0) {
     const missing = unread ? [`${UNREAD}, so one may be missing here.`] : [];
-    return [`${ask} Messages near this work:`, ...choices.map(lineOf), ...notes, ...missing].join(
-      "\n",
-    );
+    const lines = choices.map((choice) => lineOf(choice, unread));
+    return [`${ask} Messages near this work:`, ...lines, ...notes, ...missing].join("\n");
   }
   const nothing = unread
     ? `${UNREAD}, so it lists none.`
