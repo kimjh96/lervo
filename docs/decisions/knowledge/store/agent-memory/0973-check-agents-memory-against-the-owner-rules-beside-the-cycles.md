@@ -6,6 +6,7 @@ Amends: [ADR-0951](0951-give-the-check-against-canon-calls-of-its-own-and-ask-fi
 Amended by: [ADR-0991](0991-let-the-check-against-canon-follow-its-answers.md) (the rest between calls follows the answers, not 30 seconds, and a refused call is tried again after three)
 Amended by: [ADR-0996](0996-ask-a-changed-rule-about-many-entries-at-once.md) (a changed rule is asked about up to 20 settled entries in one call)
 Amended by: [ADR-1065](../../documents/links/1065-compare-decision-records-beside-the-cycles.md) (the comparison of decision records fills the same gaps)
+Amended by: [ADR-1062](1062-ask-about-a-contradiction-alone-before-it-holds-an-entry.md) (an entry just written or delivered waits behind open suspicions)
 Related: [ADR-0962](../../maintenance/admission/0962-read-the-days-ci-runs-outside-the-full-cycle.md) (work that only waits leaves the cycle), [agent memory entries](../../../../specifications/knowledge/knowledge-store/agent-memory-entries.md), pli_523f7997bf42d2b4dba840b0
 
 ## Context
