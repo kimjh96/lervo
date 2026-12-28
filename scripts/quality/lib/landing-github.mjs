@@ -5,6 +5,7 @@ import { requiredChecksOf } from "./ci-main-moved-holds.mjs";
 import { MAIN_BRANCH } from "./ci-main-moved.mjs";
 import { openPullRequestNodes } from "./ci-open-pull-requests.mjs";
 import { landingBranches } from "./landing-branches.mjs";
+import { mainRunsOf } from "./landing-main.mjs";
 import { LANDING_CONTEXT } from "./landing-queue.mjs";
 import { requiredChecksOfPullRequest } from "./landing-required-checks.mjs";
 import { cancelRunsOfHead, newestRunOfHead, rerunRun } from "./landing-run.mjs";
@@ -61,6 +62,9 @@ export function landingGitHub({ api, repository }) {
 
     /** The newest Code quality run of `head`, or null; see `newestRunOfHead`. */
     newestRun: (head) => newestRunOfHead(api, repository, head),
+
+    /** The newest Code quality push runs of `main`. */
+    mainRuns: () => mainRunsOf(api, repository),
 
     /** Starts the ended run `runId` again; false when GitHub refuses it. */
     rerun: (runId) => rerunRun(api, repository, runId),

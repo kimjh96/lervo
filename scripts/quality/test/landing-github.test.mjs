@@ -174,6 +174,30 @@ describe("building and merging a landing", () => {
     assert.deepEqual(calls[0].body, { state: "closed" });
   });
 
+  it("fails when a run could not be cancelled for another reason than that it ended", async () => {
+    const { github } = adapter({
+      "PATCH pulls/9": {},
+      "DELETE git/refs/heads/landing/1-a": {},
+      [runsOf(1)]: { workflow_runs: [{ id: 7, status: "in_progress" }] },
+      "POST actions/runs/7/cancel": 403,
+    });
+    const closing = github.close({ number: 9, branch: "landing/1-a", head: sha(1) });
+    await assert.rejects(
+      closing,
+      (error) => error instanceof GitHubCallError && error.status === 403,
+    );
+  });
+
+  it("reads the newest push runs of main", async () => {
+    const runs = [{ id: 8 }, { id: 7 }];
+    const { github } = adapter({
+      "GET actions/workflows/code-quality.yml/runs?branch=main&event=push&per_page=100": {
+        workflow_runs: runs,
+      },
+    });
+    assert.deepEqual(await github.mainRuns(), runs);
+  });
+
   it("creates a branch once, and hides no other refusal", async () => {
     const branch = "GET git/ref/heads/landing/1-a";
     const creating = (answers) => adapter(answers).github.createBranch("landing/1-a", sha(1));

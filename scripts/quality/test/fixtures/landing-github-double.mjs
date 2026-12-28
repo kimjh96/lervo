@@ -19,6 +19,8 @@ const CODE_QUALITY_STATE = {
  * `main` as one side where a head conflicts with it. `held` refuses the next merges, one each.
  * `leaks(heads)` fails the other required check, `starts` says whether GitHub starts runs at all,
  * `reruns` whether it starts one again, and `refuses` lists heads its merges API answers with 404.
+ * `state.mainRuns` are the push runs of `main`, oldest first: each ends at once, and `fails([])` says
+ * that `main` is broken without any head. A test can change them.
  * `state.onHold` is an open hold on every landing: a pending check of the required name.
  */
 export function landingGitHubDouble({
@@ -36,7 +38,16 @@ export function landingGitHubDouble({
   const statuses = new Map();
   const runs = [];
   const main = [];
-  const state = { pullRequests, branches, statuses, runs, main, held, onHold: false };
+  const mainRuns = [];
+  const state = { pullRequests, branches, statuses, runs, main, mainRuns, held, onHold: false };
+  const verifyMain = (at) =>
+    mainRuns.push({
+      status: "completed",
+      conclusion: fails([...main]) ? "failure" : "success",
+      created_at: at,
+      updated_at: at,
+    });
+  verifyMain(new Date(0).toISOString());
   const clash = (left, right) =>
     conflicts.some((pair) => pair.includes(left) && pair.includes(right));
   const isLanding = ({ branch }) => branch.startsWith(LANDING_BRANCH_PREFIX);
@@ -72,6 +83,9 @@ export function landingGitHubDouble({
     },
     async newestRun(head) {
       return runs.findLast((run) => run.head === head) ?? null;
+    },
+    async mainRuns() {
+      return mainRuns.toReversed();
     },
     async requiredChecks(number) {
       const { head, branch } = pullRequests.get(number);
@@ -145,7 +159,7 @@ export function landingGitHubDouble({
       });
     },
     async close({ number, branch, head }) {
-      mark(number, { state: "closed" });
+      mark(number, { state: "closed", closed_at: new Date(now()).toISOString() });
       branches.delete(branch);
       for (const run of runs.filter((entry) => entry.head === head && entry.status !== "completed"))
         Object.assign(run, { status: "completed", conclusion: "cancelled" });
@@ -157,6 +171,7 @@ export function landingGitHubDouble({
       }
       const { branch } = pullRequests.get(number);
       main.splice(0, main.length, ...branches.get(branch));
+      verifyMain(new Date(now()).toISOString());
       mark(number, { state: "closed", merged: true });
       for (const entry of open())
         if (main.includes(entry.head)) mark(entry.number, { state: "closed", merged: true });

@@ -63,14 +63,10 @@ export async function requestAndDrive({
 }) {
   const refused = await refusalOf({ github, number, head, review });
   if (refused) return refused;
-  // Asking again keeps the limit a failed landing gave the head.
+  // Asking again keeps what failed landings gave the head: its limit, or its wait for `main`.
   const standing = parseRequest(await github.landingStatus(head));
   if (standing?.review !== review)
-    await github.writeStatus(
-      head,
-      "pending",
-      requestDescription({ review, limit: standing?.limit }),
-    );
+    await github.writeStatus(head, "pending", requestDescription({ ...standing, review }));
   let waiting = 1;
   for (let failed = 0, refusedMerges = 0; ; await sleep(pauseFor(waiting))) {
     try {

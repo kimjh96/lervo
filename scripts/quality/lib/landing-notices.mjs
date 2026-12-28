@@ -76,6 +76,8 @@ const LEFT_QUEUE = {
     `landing_checks_stopped: #${number} stopped ${RUN_ATTEMPTS_LIMIT} times without a verdict. Ask again. ${runUrl}`,
   checksSilent: ({ number }) =>
     `landing_checks_silent: no check of #${number} moved for ${SILENCE_LIMIT_HOURS} hours. Read its checks, then ask again.`,
+  mainUnverified: ({ number }) =>
+    `landing_main_unverified: #${number} failed, and no run says whether ${MAIN_BRANCH} was the cause. Ask again.`,
   joinRefused: ({ status }) =>
     `landing_join_refused: GitHub did not merge this head (HTTP ${status}). Check it and the scopes of \`gh\`, then ask again.`,
   conflictsWithMain: () =>

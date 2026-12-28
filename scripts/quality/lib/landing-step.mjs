@@ -1,6 +1,7 @@
 // One step of the landing queue (ADR-1047). Every requester runs the same steps, and all state is on
 // GitHub, so any of them can go on where another stopped. Drivers that read the same queue build the
 // same branch, which only one can create. When two landings open anyway, the lower number stays.
+import { endAlone, settleSetAside } from "./landing-alone.mjs";
 import {
   landingBranch,
   limitAfterFailure,
@@ -19,17 +20,12 @@ const CONFLICTING = "DIRTY";
 const NOT_COMPUTED = "UNKNOWN";
 
 /**
- * After a landing whose checks ended without a pass: a head that was alone leaves the queue for
- * `reason`, the others land in smaller groups.
+ * After a landing whose checks ended without a pass: a head that was alone is judged by itself
+ * (`endAlone`), the others land in smaller groups.
  */
-async function splitEnded({ github, landing, members, reason, values }) {
-  if (members.length === 1) {
-    await github.writeStatus(
-      members[0].head,
-      "failure",
-      leftQueueDescription(reason, { number: landing.number, ...values }),
-    );
-  } else {
+async function splitEnded({ github, landing, members, ...end }) {
+  if (members.length === 1) await endAlone({ github, member: members[0], landing, ...end });
+  else {
     const limit = limitAfterFailure(members.length);
     for (const { head, review } of members)
       await github.writeStatus(head, "pending", requestDescription({ review, limit }));
@@ -69,7 +65,7 @@ async function advance({ github, landing, requests, readMainRed, now }) {
     return "main_red";
   }
   const { reason, values } = verdict;
-  await splitEnded({ github, landing, members, reason, values });
+  await splitEnded({ github, landing, members, openedAt, reason, values, now: now() });
   return "split";
 }
 
@@ -127,5 +123,9 @@ export async function landingStep({ github, queue, readMainRed, template, now = 
   if (requests.length === 0) return { step: "empty" };
   // A fix for a red `main` merges on its own pass; nothing else can pass until then.
   if (mainMayBeRed(readMainRed())) return { step: "main_red" };
-  return { step: await openLanding({ github, requests, template, now }) };
+  const isSetAside = ({ awaitsMain }) => awaitsMain !== undefined;
+  await settleSetAside({ github, setAside: requests.filter(isSetAside), now: now() });
+  const ready = requests.filter((request) => !isSetAside(request));
+  if (ready.length === 0) return { step: "awaits_main" };
+  return { step: await openLanding({ github, requests: ready, template, now }) };
 }
