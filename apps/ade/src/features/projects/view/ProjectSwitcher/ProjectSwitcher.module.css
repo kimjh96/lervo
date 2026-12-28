@@ -60,7 +60,6 @@
    which counts as a press however Rename was chosen, so the selected fill, the selected title, and
    the caret show the edit (ADE patterns, "Focus is always visible"). A text field matches
    `:focus-visible` on every press, which ringed the row each time (Orin, 2026-12-06). */
-
 .input {
   flex: 1;
   min-width: 0;
@@ -72,11 +71,6 @@
   line-height: var(--type-list-line-height);
   background: transparent;
   outline: none;
-}
-
-.failure {
-  margin-block: var(--space-6) 0;
-  margin-inline: var(--space-10);
 }
 
 /* "Add project" in place: the row becomes a field, with one quiet line under it that says what

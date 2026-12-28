@@ -30,6 +30,7 @@ import {
 import "../../src/app/global.css";
 import "@lervo/ui/motion.css";
 import frame from "../../src/app/Frame/Frame.module.css";
+import bar from "../../src/app/titlebar.module.css";
 import { FrameBox } from "../../src/app/FrameBox/FrameBox";
 import { MainView } from "../../src/app/MainView/MainView";
 import { useRoomStore } from "../../src/features/conversation/model/room-store";
@@ -42,6 +43,7 @@ import type { ConversationSource } from "../../src/features/conversation/model/s
 import { Conversation } from "../../src/features/conversation/view/Conversation/Conversation";
 import { ConversationPane } from "../../src/features/conversation/view/ConversationPane/ConversationPane";
 import pane from "../../src/features/conversation/view/ConversationPane/ConversationPane.module.css";
+import workingRow from "../../src/features/conversation/view/WorkingRow/WorkingRow.module.css";
 import { StatusLine } from "../../src/features/conversation/view/StatusLine/StatusLine";
 import { ToolLinesProvider } from "../../src/features/conversation/view/ToolLinesProvider/ToolLinesProvider";
 import { defaultLocale, messagesFor, withMessages } from "../../src/i18n/catalog";
@@ -164,7 +166,7 @@ function Workspace(props: { working: boolean }) {
             dock={() => (
               <>
                 {props.working ? (
-                  <div className={pane.working} data-working-line="">
+                  <div className={workingRow.working} data-working-line="">
                     <StatusLine agents={AT_WORK} background={null} pause={null} />
                   </div>
                 ) : null}
@@ -206,7 +208,7 @@ function Opening() {
 function Start() {
   return (
     <MainView background="none">
-      <div className={frame.titlebar} />
+      <div className={bar.titlebar} />
       <p style={{ margin: "auto" }}>{ASK}</p>
     </MainView>
   );
