@@ -3,10 +3,10 @@ import {
   constants,
   closeSync,
   fstatSync,
-  linkSync,
   lstatSync,
   openSync,
   readFileSync,
+  renameSync,
   rmSync,
   writeFileSync,
   fsyncSync,
@@ -67,30 +67,29 @@ const OWNER_WRITE_GRACE_MILLISECONDS = 5000;
 
 /**
  * Makes the lock with its owner already in it. A process that dies here leaves either no lock or a
- * whole one, and the draft it may leave is replaced by the next one. False: a lock is there.
+ * whole one, and the draft it may leave is replaced by the next one. A rename replaces a lock that
+ * is there, so only the holder of the guard that found none may call this. A hard link would refuse
+ * instead, but not every disk can make one.
  */
-function publishLock(path: string, token: string): boolean {
+function publishLock(path: string, token: string): void {
   const draft = `${path}.draft`;
   rmSync(draft, { force: true });
-  const fd = openSync(
-    draft,
-    constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW,
-    0o600,
-  );
   try {
-    writeFileSync(fd, token);
-    fsyncSync(fd);
-  } finally {
-    closeSync(fd);
-  }
-  try {
-    linkSync(draft, path);
-    return true;
+    const fd = openSync(
+      draft,
+      constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW,
+      0o600,
+    );
+    try {
+      writeFileSync(fd, token);
+      fsyncSync(fd);
+    } finally {
+      closeSync(fd);
+    }
+    renameSync(draft, path);
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "EEXIST") return false;
-    throw error;
-  } finally {
     rmSync(draft, { force: true });
+    throw error;
   }
 }
 
@@ -123,7 +122,8 @@ export async function acquireKnowledgeWorkerLock(
       } else if (alive(owner)) return false;
       rmSync(path);
     }
-    return publishLock(path, token);
+    publishLock(path, token);
+    return true;
   });
   if (!acquired) return null;
   let released = false;
