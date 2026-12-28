@@ -11,8 +11,16 @@ import { sha256 } from "../src/integrity.js";
 type Operation = "link" | "unlink" | "rename";
 
 const disk = vi.hoisted(() => ({
+  /** Whether the disk has no hard links, so that Lervo moves files into place. */
+  noLinks: false,
   /** The operation that reports a failure, and whether it does its work first. */
-  fault: null as { operation: string; code: string; done: boolean; thenUnread?: true } | null,
+  fault: null as {
+    operation: string;
+    code: string;
+    done: boolean;
+    thenUnread?: true;
+    from?: string;
+  } | null,
   /** Whether a look at a path fails, as it does after a fault with `thenUnread`. */
   unread: false,
 }));
@@ -22,7 +30,10 @@ vi.mock("node:fs/promises", async (original) => {
     (operation: Operation, run: (...paths: [string, string]) => Promise<void>) =>
     async (...paths: [string, string]) => {
       const { fault } = disk;
-      if (fault?.operation !== operation) return run(...paths);
+      if (operation === "link" && disk.noLinks)
+        throw Object.assign(new Error("EPERM: link"), { code: "EPERM" });
+      if (fault?.operation !== operation || (fault.from ?? paths[0]) !== paths[0])
+        return run(...paths);
       if (fault.done) await run(...paths);
       disk.unread = fault.thenUnread === true;
       throw Object.assign(new Error(`${fault.code}: ${operation}`), { code: fault.code });
@@ -54,8 +65,7 @@ beforeEach(async () => {
   await writeFile(staged, NEW);
 });
 afterEach(async () => {
-  disk.fault = null;
-  disk.unread = false;
+  Object.assign(disk, { fault: null, unread: false, noLinks: false });
   await rm(root, { recursive: true, force: true });
 });
 
@@ -143,21 +153,62 @@ it.each(["EIO", "EEXIST", "EPERM"])(
   },
 );
 
-it.each([OLD, null])("undoes a page it placed without knowing so, over %j", async (before) => {
-  if (before !== null) await writeFile(page, before);
-  const files = createGuardedFileSwap(resolve(root, "aside"));
-  disk.fault = { operation: "link", code: "EIO", done: true, thenUnread: true };
-  const swap = files.swap({
-    path: "page.md",
-    target: page,
-    expectedHash: before === null ? null : sha256(before),
-    next: { staged, hash: sha256(NEW) },
-  });
-  await expect(swap).rejects.toMatchObject({ code: "EACCES" });
-  Object.assign(disk, { fault: null, unread: false });
-  expect(await at(page)).toBe(NEW);
+describe.each(["link", "rename"] as const)("a page placed by a %s nobody could check", (how) => {
+  it.each([OLD, null])("is undone, over %j", async (before) => {
+    const files = createGuardedFileSwap(resolve(root, "aside"));
+    if (before !== null) await writeFile(page, before);
+    disk.noLinks = how === "rename";
+    disk.fault = { operation: how, code: "EIO", done: true, thenUnread: true, from: staged };
+    const swap = files.swap({
+      path: "page.md",
+      target: page,
+      expectedHash: before === null ? null : sha256(before),
+      next: { staged, hash: sha256(NEW) },
+    });
+    await expect(swap).rejects.toMatchObject({ code: "EACCES" });
+    Object.assign(disk, { fault: null, unread: false });
+    expect(await at(page)).toBe(NEW);
 
-  await files.undo();
-  expect(await files.discardTaken()).toEqual([]);
-  expect(await at(page).catch(() => null)).toBe(before);
+    await files.undo();
+    expect(await files.discardTaken()).toEqual([]);
+    expect(await at(page).catch(() => null)).toBe(before);
+  });
+});
+
+it.each([true, false])(
+  "leaves another process's same page when its own was not placed, without links: %s",
+  async (noLinks) => {
+    const files = createGuardedFileSwap(resolve(root, "aside"));
+    disk.noLinks = noLinks;
+    await writeFile(page, NEW);
+    const swap = files.swap({
+      path: "page.md",
+      target: page,
+      expectedHash: null,
+      next: { staged, hash: sha256(NEW) },
+    });
+    await expect(swap).rejects.toMatchObject({ code: "knowledge_plan_stale" });
+    await files.undo();
+    expect(await at(page)).toBe(NEW);
+  },
+);
+
+describe.each([true, false])("a page whose move away nobody could check, moved: %s", (done) => {
+  it.each(["replaced", "deleted"])("stands in its place after an undo, to be %s", async (plan) => {
+    const files = createGuardedFileSwap(resolve(root, "aside"));
+    await writeFile(page, OLD);
+    disk.fault = { operation: "rename", code: "EIO", done, thenUnread: true, from: page };
+    const swap = files.swap({
+      path: "page.md",
+      target: page,
+      expectedHash: sha256(OLD),
+      next: plan === "replaced" ? { staged, hash: sha256(NEW) } : null,
+    });
+    await expect(swap).rejects.toMatchObject({ code: "EACCES" });
+    Object.assign(disk, { fault: null, unread: false });
+
+    await files.undo();
+    expect(await files.discardTaken()).toEqual([]);
+    expect(await at(page)).toBe(OLD);
+  });
 });
