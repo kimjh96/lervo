@@ -174,25 +174,27 @@ describe("what a session's shell commands wrote (ADR-0886)", () => {
 
   it("remembers through emptyings the last 128 lessons given, by the text given (ADR-1074)", () => {
     const hash = (digit: string) => `sha256:${digit.repeat(64)}`;
+    const memory = (at: number) => `memory_${at.toString(16).padStart(24, "0")}`;
+    const [older, other, line] = [memory(1), memory(2), memory(3)];
     const emptied = (session: TerminalKnowledgeSession) => emptiedKnowledgeSession(session, start);
     const first = emptied({
       ...EMPTY_TERMINAL_KNOWLEDGE_SESSION,
-      delivered: { ...held, memory_a: hash("1"), memory_b: hash("1"), memory_c: "subject:x" },
+      delivered: { ...held, [older]: hash("1"), [other]: hash("1"), [line]: "subject:x" },
     });
     expect(first.delivered).toEqual({});
-    expect(first.memoryGivenBefore).toEqual({ memory_a: hash("1"), memory_b: hash("1") });
+    expect(first.memoryGivenBefore).toEqual({ [older]: hash("1"), [other]: hash("1") });
     // An emptying after nothing was given keeps what was, and a newer text replaces the older.
     expect(emptied(first).memoryGivenBefore).toEqual(first.memoryGivenBefore);
-    const second = emptied({ ...first, delivered: { memory_a: hash("2") } });
+    const second = emptied({ ...first, delivered: { [older]: hash("2") } });
     expect(Object.entries(second.memoryGivenBefore!)).toEqual([
-      ["memory_b", hash("1")],
-      ["memory_a", hash("2")],
+      [other, hash("1")],
+      [older, hash("2")],
     ]);
     expect(parseKnowledgeSession(JSON.stringify(second)).memoryGivenBefore).toEqual(
       second.memoryGivenBefore,
     );
     const many = Object.fromEntries(
-      Array.from({ length: 128 }, (_, at) => [`memory_m${at}`, hash("3")]),
+      Array.from({ length: 128 }, (_, at) => [memory(100 + at), hash("3")]),
     );
     const full = emptied({ ...second, delivered: many });
     expect(full.memoryGivenBefore).toEqual(many);

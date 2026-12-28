@@ -578,3 +578,4 @@ export {
   type ProviderOutputSchema,
 } from "@lervo/schemas";
 export * from "./conversation-language.js";
+export * from "./knowledge-request-identity.js";

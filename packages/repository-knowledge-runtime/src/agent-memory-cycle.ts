@@ -97,13 +97,17 @@ export async function runAgentMemoryCycle(
     });
     if (origins?.status === "completed") result.subjectOrigins = origins.changed;
     if (origins?.status === "failed") result.subjectOriginsFailure = origins.reason.slice(0, 400);
+    const checkEvidence = createAgentMemoryEvidenceCheck({
+      repositoryRoot: root,
+      readPlanLedger: readLedger,
+    });
     // Lessons kept on folders before a scope held exact files; one that failed runs again next cycle.
     const lessonFiles = await runAgentMemoryStep({
       root,
       unkept: options.unkept,
       step: "lesson_files",
       now,
-      run: () => backfillLessonFiles({ store, root, now }),
+      run: () => backfillLessonFiles({ store, root, checkEvidence, now }),
     });
     if (lessonFiles?.status === "completed") result.lessonFiles = lessonFiles.changed;
     // One read of the deliveries for every queued turn, never one per turn (pli_8eed97c4).
@@ -137,10 +141,7 @@ export async function runAgentMemoryCycle(
           root,
           store,
           forge: options.forge ?? ghCheckForge(root),
-          checkEvidence: createAgentMemoryEvidenceCheck({
-            repositoryRoot: root,
-            readPlanLedger: readLedger,
-          }),
+          checkEvidence,
           now,
           clock: () => performance.now(),
         }),

@@ -22,11 +22,17 @@ vi.mock("@lervo/project", async (actual) => {
   const project = await actual<typeof import("@lervo/project")>();
   return { ...project, recordEffectNotice: vi.fn(project.recordEffectNotice) };
 });
+vi.mock("../src/agent-memory-pushed-change.js", async (actual) => {
+  const change = await actual<typeof import("../src/agent-memory-pushed-change.js")>();
+  return { ...change, changedFiles: vi.fn(change.changedFiles) };
+});
 vi.mock("../src/knowledge-store.js", async (actual) => {
   const store = await actual<typeof import("../src/knowledge-store.js")>();
   return { ...store, readKnowledgeStore: vi.fn(store.readKnowledgeStore) };
 });
 
+import { createAgentMemoryEvidenceCheck } from "../src/agent-memory-evidence.js";
+import { changedFiles } from "../src/agent-memory-pushed-change.js";
 import { AGENT_MEMORY_STATE_ROOT } from "../src/agent-memory-git.js";
 import { readAgentMemory, recordAgentMemory } from "../src/agent-memory-store.js";
 import { backfillLessonFiles } from "../src/agent-memory-lesson-files.js";
@@ -45,6 +51,13 @@ const agentId = `agt_${"a".repeat(24)}`;
 const run = promisify(execFile);
 const verified = async () => ({ verdict: "verified" as const });
 const now = new Date("2026-12-07T10:00:00.000Z");
+const evidence = (repositoryRoot: string) =>
+  createAgentMemoryEvidenceCheck({
+    repositoryRoot,
+    readPlanLedger: () => {
+      throw new Error("no lesson here rests on a plan item");
+    },
+  });
 
 async function project(): Promise<{ root: string; storage: ProjectStorage }> {
   const root = await mkdtemp(resolve(tmpdir(), "lervo-lesson-files-"));
@@ -146,7 +159,9 @@ describe("giving older lessons their exact files (ADR-1074)", () => {
     await write(storage, lesson("failed-check/0123456789abcdef", commit));
     const before = readKnowledgeStore(storage).version;
 
-    expect(await backfillLessonFiles({ store: storage, root, now })).toEqual({
+    expect(
+      await backfillLessonFiles({ store: storage, root, checkEvidence: evidence(root), now }),
+    ).toEqual({
       status: "completed",
       changed: 2,
       kept: 0,
@@ -175,11 +190,15 @@ describe("giving older lessons their exact files (ADR-1074)", () => {
     });
 
     // Once per checkout, and another checkout of the project marks nothing twice.
-    expect(await backfillLessonFiles({ store: storage, root, now })).toEqual({
+    expect(
+      await backfillLessonFiles({ store: storage, root, checkEvidence: evidence(root), now }),
+    ).toEqual({
       status: "done_before",
     });
     await rm(stateFile(root));
-    expect(await backfillLessonFiles({ store: storage, root, now })).toEqual({
+    expect(
+      await backfillLessonFiles({ store: storage, root, checkEvidence: evidence(root), now }),
+    ).toEqual({
       status: "completed",
       changed: 0,
       kept: 0,
@@ -222,7 +241,9 @@ describe("giving older lessons their exact files (ADR-1074)", () => {
       }),
     );
     const before = readKnowledgeStore(storage).version;
-    expect(await backfillLessonFiles({ store: storage, root, now })).toEqual({
+    expect(
+      await backfillLessonFiles({ store: storage, root, checkEvidence: evidence(root), now }),
+    ).toEqual({
       status: "completed",
       changed: 0,
       kept: 0,
@@ -243,7 +264,9 @@ describe("giving older lessons their exact files (ADR-1074)", () => {
     const commit = await commitFiles(root, [...changed, "package.json"]);
     const scope = { paths: ["apps/cli/src/", "package.json"], actions: [] };
     await write(storage, lesson("sent-back/a/b", commit, { scope }));
-    expect(await backfillLessonFiles({ store: storage, root, now })).toMatchObject({ changed: 1 });
+    expect(
+      await backfillLessonFiles({ store: storage, root, checkEvidence: evidence(root), now }),
+    ).toMatchObject({ changed: 1 });
     expect(await filesHeld(storage)).toEqual({
       "sent-back/a/b": [...under("apps/cli/src"), "package.json"].toSorted(),
     });
@@ -267,7 +290,9 @@ describe("giving older lessons their exact files (ADR-1074)", () => {
       storage,
       lesson("sent-back/large/a", large, { scope: { paths: ["large/"], actions: [] } }),
     );
-    expect(await backfillLessonFiles({ store: storage, root, now })).toMatchObject({
+    expect(
+      await backfillLessonFiles({ store: storage, root, checkEvidence: evidence(root), now }),
+    ).toMatchObject({
       changed: 1,
       kept: 4,
     });
@@ -279,6 +304,50 @@ describe("giving older lessons their exact files (ADR-1074)", () => {
     expect(notice!.reason).toContain("; 4 keep only their folders");
   });
 
+  it("fails with the reason when Git could not read a commit it holds, and reads it next time", async () => {
+    const { root, storage } = await gitProject();
+    const read = await commitFiles(root, changed);
+    const refused = await commitFiles(root, under("docs/a"));
+    await write(storage, lesson("sent-back/read/a", read));
+    await write(
+      storage,
+      lesson("sent-back/refused/a", refused, { scope: { paths: ["docs/a/"], actions: [] } }),
+    );
+    const real = vi.mocked(changedFiles).getMockImplementation()!;
+    vi.mocked(changedFiles).mockImplementation((at, commit, base) =>
+      commit === refused ? Promise.reject(new Error("Git timed out")) : real(at, commit, base),
+    );
+    const run = () =>
+      backfillLessonFiles({ store: storage, root, checkEvidence: evidence(root), now });
+    try {
+      await expect(run()).rejects.toThrow(`(1 unread): ${refused}: Git timed out`);
+    } finally {
+      vi.mocked(changedFiles).mockImplementation(real);
+    }
+    // The one it could read is marked all the same.
+    expect(await filesHeld(storage)).toMatchObject({
+      "sent-back/read/a": expect.any(Array),
+      "sent-back/refused/a": undefined,
+    });
+    expect(await run()).toMatchObject({ changed: 1, kept: 0 });
+    expect((await filesHeld(storage))["sent-back/refused/a"]).toHaveLength(10);
+    expect(await run()).toEqual({ status: "done_before" });
+  });
+
+  it("fails with the reason when Git does not say whether it holds a commit", async () => {
+    const { root, storage } = await gitProject();
+    await write(storage, lesson("sent-back/a/b", await commitFiles(root, changed)));
+    await expect(
+      backfillLessonFiles({
+        store: storage,
+        root,
+        checkEvidence: async () => ({ verdict: "unverified", reason: "git_unavailable" }),
+        now,
+      }),
+    ).rejects.toThrow("git_unavailable");
+    expect(await filesHeld(storage)).toEqual({ "sent-back/a/b": undefined });
+  });
+
   it("writes nothing when an item moved after it was read, and marks it next time", async () => {
     const { root, storage } = await gitProject();
     const commit = await commitFiles(root, changed);
@@ -286,9 +355,13 @@ describe("giving older lessons their exact files (ADR-1074)", () => {
     const read = readKnowledgeStore(storage);
     await write(storage, lesson("sent-back/a/b", commit, { text: "Written meanwhile." }));
     vi.mocked(readKnowledgeStore).mockImplementationOnce(() => read);
-    expect(await backfillLessonFiles({ store: storage, root, now })).toEqual({ status: "moved" });
+    expect(
+      await backfillLessonFiles({ store: storage, root, checkEvidence: evidence(root), now }),
+    ).toEqual({ status: "moved" });
     expect(await filesHeld(storage)).toEqual({ "sent-back/a/b": undefined });
-    expect(await backfillLessonFiles({ store: storage, root, now })).toMatchObject({ changed: 1 });
+    expect(
+      await backfillLessonFiles({ store: storage, root, checkEvidence: evidence(root), now }),
+    ).toMatchObject({ changed: 1 });
     const { entry } = (await readAgentMemory(storage, agentId)).entries[0]!;
     expect(entry).toMatchObject({ text: "Written meanwhile." });
   });
@@ -297,9 +370,13 @@ describe("giving older lessons their exact files (ADR-1074)", () => {
     const { root, storage } = await gitProject();
     await write(storage, lesson("sent-back/a/b", await commitFiles(root, changed)));
     vi.mocked(recordEffectNotice).mockRejectedValueOnce(new Error("journal locked"));
-    expect(await backfillLessonFiles({ store: storage, root, now })).toMatchObject({ changed: 1 });
+    expect(
+      await backfillLessonFiles({ store: storage, root, checkEvidence: evidence(root), now }),
+    ).toMatchObject({ changed: 1 });
     expect(await readEffectNotices(root)).toEqual([]);
-    expect(await backfillLessonFiles({ store: storage, root, now })).toEqual({
+    expect(
+      await backfillLessonFiles({ store: storage, root, checkEvidence: evidence(root), now }),
+    ).toEqual({
       status: "done_before",
     });
     expect(await readEffectNotices(root)).toHaveLength(1);

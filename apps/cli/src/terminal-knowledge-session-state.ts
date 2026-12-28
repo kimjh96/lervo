@@ -4,6 +4,7 @@ import { isAbsolute } from "node:path";
 
 import {
   EMPTY_KNOWLEDGE_DELIVERY_SESSION,
+  isMemoryTextGiven,
   type KnowledgeDeliverySessionState,
 } from "@lervo/repository-knowledge";
 
@@ -178,8 +179,8 @@ export function withWrittenPaths(
 
 /** The memory given before the context that ends now, with what that context was given. */
 function memoryGivenBefore(session: TerminalKnowledgeSession): Record<string, string> | undefined {
-  const given = Object.entries(session.delivered).filter(
-    ([itemId, hash]) => itemId.startsWith("memory_") && hash.startsWith("sha256:"),
+  const given = Object.entries(session.delivered).filter(([itemId, value]) =>
+    isMemoryTextGiven(itemId, value),
   );
   if (given.length === 0) return session.memoryGivenBefore;
   const now = new Set(given.map(([itemId]) => itemId));
