@@ -5,7 +5,9 @@
 // and stayed until about 1 s (scroll scene 14 in the real window, pli_9713a311). The list once showed
 // before it had come to its end, 22 px short of it for a frame, and read its first place as the top,
 // so each opening loaded an earlier page too. It then waited for its end to hold still, so one opened
-// while a reply grew each frame stayed hidden until the reply stopped (pli_4b6e6082).
+// while a reply grew each frame stayed hidden until the reply stopped (pli_4b6e6082). While the wait
+// left, its place closed over about ten frames, and WebKit drew the whole window again in each
+// (pli_6a41303f); the headless WebKit does not show that, so the check reads the motions instead.
 /* global document, Element, getComputedStyle, MutationObserver, requestAnimationFrame -- handed to the page */
 import assert from "node:assert/strict";
 
@@ -56,6 +58,13 @@ const followOpening = (page, theme, brings, afterMs) =>
           return opacity;
         };
         const most = (elements) => Math.max(0, ...elements.map(painted));
+        // Whether the wait's place, or a place in it, is changing its size.
+        const resizes = (wait) =>
+          (wait.closest("[data-layer]")?.parentElement ?? wait)
+            .getAnimations({ subtree: true })
+            .some((motion) =>
+              motion.effect.getKeyframes().some((key) => "height" in key || "width" in key),
+            );
         // Where the last row ends in the view, once the list shows, and how far the list's end then
         // stands from the view's; null before.
         const end = () => {
@@ -76,11 +85,14 @@ const followOpening = (page, theme, brings, afterMs) =>
         const frames = [];
         let landed = null;
         const read = () => {
+          const waits = [...document.querySelectorAll('main [role="status"]')];
           const words = [...document.querySelectorAll('main [role="status"] [data-layer] *')];
           const jump = [...document.querySelectorAll('main [data-arrival="rise"] button')];
           frames.push({
             at: Math.round(performance.now() - start),
             landed: landed !== null,
+            waits: waits.length > 0,
+            resizes: waits.some(resizes),
             words: most(words),
             // Words that stay, as opposed to those already on their way out.
             stay: words.some((element) => element.closest("[data-leaving]") === null),
@@ -348,6 +360,16 @@ export const openingChecks = (theme, messages) => [
         before.some((frame) => frame.words > 0.9),
         named,
         `${theme}: the wait was ${named ? "never" : "already"} named when the window landed`,
+      );
+      assert.ok(
+        before.some((frame) => frame.waits),
+        `${theme}: no wait was found, so its place was not followed`,
+      );
+      const resized = frames.filter((frame) => frame.resizes);
+      assert.equal(
+        resized.length,
+        0,
+        `${theme}: the wait's place changes its size in ${resized.length} frames, from ${resized[0]?.at} ms`,
       );
       const over = after.filter((frame) => (named ? frame.stay : frame.words > 0));
       assert.equal(

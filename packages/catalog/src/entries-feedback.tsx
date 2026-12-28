@@ -206,7 +206,7 @@ export const feedbackEntries: readonly Entry[] = [
     ],
     variants: [
       { name: "An action's step", render: () => <Waiting label="Stopping the session" /> },
-      { name: "A view opening", render: () => <Waiting label="Opening the conversation" /> },
+      { name: "A view opening", render: () => <Waiting label="Opening the conversation" held /> },
     ],
   },
 ];
