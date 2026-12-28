@@ -1,9 +1,10 @@
 import type { WorkRecord } from "@lervo/repository-knowledge";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { describe, expect, it, onTestFinished } from "vitest";
 
+import { KEPT_MESSAGES } from "./work-origin-fixture.js";
 import { readOriginWords, type OriginWords } from "../src/work-origin-words.js";
 import {
   MAXIMUM_ORIGINS_SHOWN,
@@ -168,7 +169,7 @@ describe("reading the owner's words by the message's number", () => {
 
   it("says unreadable, not not kept, where a kept file that did not read may be the message", async () => {
     const root = await emptyRoot();
-    const turns = join(root, ".lervo/state/knowledge/instruction-capture/owner-turns");
+    const turns = join(root, KEPT_MESSAGES);
     await mkdir(turns, { recursive: true });
     await writeFile(
       join(turns, `${String(Date.parse(at)).padStart(15, "0")}-${"a".repeat(24)}.json`),
@@ -183,10 +184,10 @@ describe("reading the owner's words by the message's number", () => {
 
   it("says unreadable, not none, where the store does not read", async () => {
     const root = await emptyRoot();
-    const store = join(root, ".lervo/state/knowledge/instruction-capture");
-    await mkdir(store, { recursive: true });
+    const turns = join(root, KEPT_MESSAGES);
+    await mkdir(dirname(turns), { recursive: true });
     // The list of kept turns is a file where a directory belongs, so listing it fails.
-    await writeFile(join(store, "owner-turns"), "not a directory");
+    await writeFile(turns, "not a directory");
     expect(await readOriginWords(root, item(1), new Date(at))).toEqual({
       origin: item(1),
       unknown: "owner_words_unreadable",

@@ -2,6 +2,8 @@ import type { ProjectStorage } from "@lervo/project-storage";
 import { readCurrentWorkstreamState } from "@lervo/repository-knowledge";
 import type { WorkstreamSnapshot } from "@lervo/schemas";
 
+import { isImportedSnapshot } from "./workstream-snapshot-history.js";
+
 /** Bounded observation only: missing state or provenance is unknown and never invokes recovery. */
 export async function readHealthWorkstream(storage: ProjectStorage): Promise<{
   snapshot: WorkstreamSnapshot | null;
@@ -13,7 +15,7 @@ export async function readHealthWorkstream(storage: ProjectStorage): Promise<{
     let afterSeq = 0;
     let scanned = 0;
     let latest: ReturnType<ProjectStorage["events"]["list"]>[number] | undefined;
-    let replicated = false;
+    let imported = false;
     while (scanned <= 10_000) {
       const page = storage.events.list({
         afterSeq,
@@ -27,7 +29,7 @@ export async function readHealthWorkstream(storage: ProjectStorage): Promise<{
         scanned++;
         if (event.payload.workstreamId === state.snapshot.workstreamId) {
           latest = event;
-          if (event.payload.changeKind === "hub_replication_import") replicated = true;
+          if (isImportedSnapshot(event)) imported = true;
         }
       }
     }
@@ -46,7 +48,7 @@ export async function readHealthWorkstream(storage: ProjectStorage): Promise<{
     if (
       origin.sourceContentHash !== null &&
       (origin.sourceArtifactId !== `art_${origin.sourceContentHash.slice(7)}` ||
-        (!replicated &&
+        (!imported &&
           !(await storage.artifacts.has(
             `lervo-cas://sha256/${origin.sourceContentHash.slice(7)}`,
           ))))

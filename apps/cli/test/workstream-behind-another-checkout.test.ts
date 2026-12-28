@@ -226,35 +226,90 @@ describe("a checkout whose workstream another checkout moved on", () => {
     });
   }, 60_000);
 
-  it.each([
-    {
-      name: "that no event recorded",
-      code: "workstream_projection_unrecorded",
-      change: { objective: "Words only this checkout holds." },
-    },
-    {
-      name: "of a workstream without history",
-      code: "workstream_history_missing",
-      change: { workstreamId: "wks_0123456789abcdef01234567" },
-    },
-  ])(
-    "keeps a snapshot $name, names it, and still records the turn",
-    async ({ code, change }) => {
+  it("keeps a snapshot that no event recorded, names it, and still records the turn", async () => {
+    const { main, detached } = await checkoutLeftBehind();
+    const code = "workstream_projection_unrecorded";
+    const change = { objective: "Words only this checkout holds." };
+    const kept = `${canonicalJson({ ...(await projectionOf(detached)), ...change })}\n`;
+    await writeFile(resolve(detached, CURRENT_WORKSTREAM_PATH), kept);
+
+    const context = await submitPrompt(detached);
+
+    expect(context).not.toContain("Lervo context degraded");
+    expect(context).toContain(`${code}: Lervo could not verify this checkout's workstream.`);
+    expect(context).not.toContain("No workstream continues the checked-out branch.");
+    await stop(detached);
+    expect(await events(main, ["terminal.turn.observed"])).toHaveLength(1);
+    const lifecycle = await inspectTerminalLifecycle(main, undefined, undefined, detached);
+    expect(lifecycle.issues.map((issue) => issue.code)).toContain(code);
+    expect(await readFile(resolve(detached, CURRENT_WORKSTREAM_PATH), "utf8")).toBe(kept);
+  }, 60_000);
+});
+
+describe("a checkout whose store has no history of its workstream", () => {
+  it.each(["prompt", "stop"] as const)(
+    "takes its file as the first history at the %s and records the whole turn",
+    async (firstRead) => {
       const { main, detached } = await checkoutLeftBehind();
+      const change = { workstreamId: "wks_0123456789abcdef01234567", revision: 7 };
       const kept = `${canonicalJson({ ...(await projectionOf(detached)), ...change })}\n`;
-      await writeFile(resolve(detached, CURRENT_WORKSTREAM_PATH), kept);
+      const hold = () => writeFile(resolve(detached, CURRENT_WORKSTREAM_PATH), kept);
+      if (firstRead === "prompt") await hold();
 
       const context = await submitPrompt(detached);
 
-      expect(context).not.toContain("Lervo context degraded");
-      expect(context).toContain(`${code}: Lervo could not verify this checkout's workstream.`);
-      expect(context).not.toContain("No workstream continues the checked-out branch.");
+      if (firstRead === "prompt") {
+        expect(context).toContain("(revision 7)");
+        expect(context).not.toContain("workstream_history_missing");
+      } else await hold();
       await stop(detached);
-      expect(await events(main, ["terminal.turn.observed"])).toHaveLength(1);
+      const [turn] = await events(main, ["terminal.turn.observed"]);
+      expect(turn?.payload).toMatchObject({ finalWorkstreamRevision: 7 });
       const lifecycle = await inspectTerminalLifecycle(main, undefined, undefined, detached);
-      expect(lifecycle.issues.map((issue) => issue.code)).toContain(code);
+      expect(lifecycle.issues.map((issue) => issue.code)).not.toContain(
+        "workstream_history_missing",
+      );
       expect(await readFile(resolve(detached, CURRENT_WORKSTREAM_PATH), "utf8")).toBe(kept);
+
+      await updateWorkstream(detached, "Raise the limit.");
+      const history = (await events(main, ["workstream.snapshot.recorded"])).filter(
+        (event) => event.payload.workstreamId === change.workstreamId,
+      );
+      expect(history.map((event) => [event.payload.changeKind, event.payload.revision])).toEqual([
+        ["checkout_projection_import", 7],
+        [expect.stringMatching(/_update$/u), 8],
+      ]);
+      expect(history[1]?.payload.previousSnapshotContentHash).toBe(
+        history[0]?.payload.snapshotContentHash,
+      );
     },
     60_000,
   );
+
+  it("takes its file as the first history at a command, and an update goes on from it", async () => {
+    const { main, detached } = await checkoutLeftBehind();
+    const projection = resolve(detached, CURRENT_WORKSTREAM_PATH);
+    const holdHistoryless = async (workstreamId: string) =>
+      writeFile(
+        projection,
+        `${canonicalJson({ ...(await projectionOf(detached)), workstreamId, revision: 7 })}\n`,
+      );
+    const kindsOf = async (workstreamId: string) =>
+      (await events(main, ["workstream.snapshot.recorded"]))
+        .filter((event) => event.payload.workstreamId === workstreamId)
+        .map((event) => [event.payload.changeKind, event.payload.revision]);
+
+    await holdHistoryless("wks_0123456789abcdef01234567");
+    expect(await cli(detached, ["workstream", "current"])).toContain("revision: 7");
+    expect(await kindsOf("wks_0123456789abcdef01234567")).toEqual([
+      ["checkout_projection_import", 7],
+    ]);
+
+    await holdHistoryless("wks_89abcdef0123456701234567");
+    await updateWorkstream(detached, "Raise the limit.");
+    expect(await kindsOf("wks_89abcdef0123456701234567")).toEqual([
+      ["checkout_projection_import", 7],
+      [expect.stringMatching(/_update$/u), 8],
+    ]);
+  }, 60_000);
 });
