@@ -2,4 +2,4 @@
 "intentId": "relint_c3720b25f15d4a607888a14b"
 "package": "@lervo/cli"
 "impact": "patch"
-"summary": "Bring a lesson from a review or a check on the exact files it is about, bring an agent's own folder lesson again only at a write after a compaction, and bring lessons on the files a commit takes."
+"summary": "Bring a lesson from a review or a check on the exact files it is about, bring an agent's own folder lesson again only at a write after a compaction, bring lessons on the files a commit takes, give the lessons on a called file 3,000 characters, and keep the file where a check failed among its lesson's files."
