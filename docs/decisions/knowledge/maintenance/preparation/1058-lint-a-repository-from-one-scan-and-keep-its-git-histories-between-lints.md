@@ -53,7 +53,13 @@ The lint writes its histories only when both stamps are equal. Otherwise it answ
 
 Other changes move the stamp too, such as a commit or an index refresh in the main checkout, or packed refs. They cost one more read and never a wrong answer. In the busy checkout of this repository, the common Git directory changed 3 times in 100 seconds, and `refs/replace` did not change.
 
-One limit remains. On a filesystem with a coarse clock, a cut and its repair that both fall within one tick of the first stamp do not move it.
+The lint asks Git itself for the replacement refs (`git replace --list`), so refs that `GIT_REPLACE_REF_BASE` moves elsewhere count too.
+
+Three limits remain. In each, a cut and its repair within one lint do not move the stamp, so the cut history is kept:
+
+- Both fall within one tick of the first stamp, on a filesystem with a coarse clock.
+- The replacement ref is under a base that `GIT_REPLACE_REF_BASE` names. The stamp covers only `refs/replace`.
+- Something other than Git writes a loose ref into a folder that already exists below `refs/replace`, and removes it. `git update-ref` moves the stamp there.
 
 ### Only a settled repository's readings are kept
 
