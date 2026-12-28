@@ -64,6 +64,8 @@ export async function applyDocumentSizeSplitPlan(input: {
   now: Date;
   recordApplied: (receipt: DocumentSizeSplitReceipt) => void | Promise<void>;
   supplementalSources?: RepositoryKnowledgeScanOptions["supplementalSources"];
+  /** `DurableApplyInput.onWritesKept`. */
+  onWritesKept?: () => void;
 }): Promise<DocumentSizeSplitReceipt> {
   if (
     input.approvedOperationId !== input.plan.operationId ||
@@ -112,6 +114,7 @@ export async function applyDocumentSizeSplitPlan(input: {
     }),
     receipt,
     recordApplied: input.recordApplied,
+    ...(input.onWritesKept === undefined ? {} : { onWritesKept: input.onWritesKept }),
   });
 }
 

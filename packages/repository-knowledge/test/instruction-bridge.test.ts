@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
 import { applyInitPlan, createInitPlan } from "@lervo/project";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   applyKnowledgeInstructionBridgePlan,
@@ -303,5 +303,26 @@ describe("provider instruction bridge", () => {
     await expect(access(resolve(root, plan.bridgeRecordPath))).rejects.toMatchObject({
       code: "ENOENT",
     });
+  });
+
+  it("says that an interrupted bridge left its writes", async () => {
+    const root = await repository();
+    const plan = await createKnowledgeInstructionBridgePlan({
+      repositoryRoot: root,
+      provider: "claude",
+    });
+    const onWritesKept = vi.fn();
+    await expect(
+      applyKnowledgeInstructionBridgePlan({
+        plan,
+        approvedOperationId: plan.operationId,
+        approvedHash: plan.approvalHash,
+        now: new Date("2026-08-23T00:02:00.000Z"),
+        recordApplied: () => undefined,
+        onWritesKept,
+        failureInjector: (checkpoint) => (checkpoint === "published:0" ? "interrupt" : undefined),
+      }),
+    ).rejects.toMatchObject({ code: "knowledge_recovery_required" });
+    expect(onWritesKept).toHaveBeenCalledTimes(1);
   });
 });

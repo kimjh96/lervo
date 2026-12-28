@@ -482,6 +482,8 @@ export async function applyKnowledgeDocumentMergePlan(input: {
   failureInjector?: (
     checkpoint: KnowledgeMaterializationCheckpoint,
   ) => "interrupt" | void | Promise<"interrupt" | void>;
+  /** `DurableApplyInput.onWritesKept`. */
+  onWritesKept?: () => void;
 }): Promise<KnowledgeDocumentMergeReceipt> {
   if (
     input.approvedOperationId !== input.plan.operationId ||
@@ -537,5 +539,6 @@ export async function applyKnowledgeDocumentMergePlan(input: {
     receipt,
     recordApplied: input.recordApplied,
     ...(input.failureInjector === undefined ? {} : { failureInjector: input.failureInjector }),
+    ...(input.onWritesKept === undefined ? {} : { onWritesKept: input.onWritesKept }),
   });
 }

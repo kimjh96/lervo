@@ -149,9 +149,10 @@ export async function runRepositoryLayoutStage(input: {
   let applied: { receipt: RepositoryLayoutMigrationReceipt; lines: string[]; notice: unknown };
   try {
     const eventIdentity = randomUUID().replaceAll("-", "");
-    const apply = () =>
+    const apply = (onWritesKept: () => void) =>
       applyRepositoryLayoutMigrationPlan({
         plan: layout,
+        onWritesKept,
         itemBindings: repositoryLayoutItemBindings(layout),
         now: new Date(),
         supplementalSources: input.supplementalSources,

@@ -135,6 +135,7 @@ export {
   withNewerSaves,
   type CutOffUndoSave,
   type PathContent,
+  type EffectApply,
   type PlannedWrites,
 } from "./planned-write-undo.js";
 export { listKeptSaves, type KeptSave } from "./kept-saves.js";

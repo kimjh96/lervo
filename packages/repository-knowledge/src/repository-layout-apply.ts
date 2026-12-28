@@ -55,6 +55,8 @@ export async function applyRepositoryLayoutMigrationPlan(input: {
   failureInjector?: (
     checkpoint: KnowledgeMaterializationCheckpoint,
   ) => "interrupt" | void | Promise<"interrupt" | void>;
+  /** `DurableApplyInput.onWritesKept`. */
+  onWritesKept?: () => void;
 }): Promise<RepositoryLayoutMigrationReceipt> {
   if (input.plan.status !== "review_required" && input.plan.status !== "ready")
     throw new RepositoryKnowledgeError(
@@ -150,5 +152,6 @@ export async function applyRepositoryLayoutMigrationPlan(input: {
     receipt,
     recordApplied: input.recordApplied,
     ...(input.failureInjector === undefined ? {} : { failureInjector: input.failureInjector }),
+    ...(input.onWritesKept === undefined ? {} : { onWritesKept: input.onWritesKept }),
   });
 }
