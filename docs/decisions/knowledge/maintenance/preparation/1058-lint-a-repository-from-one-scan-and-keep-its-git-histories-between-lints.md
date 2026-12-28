@@ -4,7 +4,10 @@ Status: `accepted`
 Decision date: 2026-12-28
 Amends: [ADR-1038](../cycle-observation/1038-read-the-repository-once-in-one-convergence-discovery-and-name-what-it-waits-for.md) (when the layout check scans for itself)
 Amends: [ADR-0706](../../repository/source-intake/0706-share-one-repository-scan-across-a-knowledge-worker-cycle.md) (how long an author history is kept)
-Related: [ADR-0829](0829-reuse-an-unchanged-files-reading-across-query-processes.md), [ADR-0831](0831-store-query-preparation-caches-as-keyed-shards.md), [ADR-0838](0838-keep-a-stopped-querys-file-readings-and-extractions.md), [ADR-0842](0842-keep-only-unit-identities-in-a-querys-source-unit-cache.md) (the per-file caches)
+Amends: [ADR-0829](0829-reuse-an-unchanged-files-reading-across-query-processes.md) (`lervo knowledge lint` uses the file-reading cache too)
+Amends: [ADR-0842](0842-keep-only-unit-identities-in-a-querys-source-unit-cache.md) (`lervo knowledge lint` takes its units from the source-unit cache too, not only a query)
+Amends: [ADR-0499](../0499-reuse-content-bound-knowledge-preparation-projections.md) (`lervo knowledge lint` no longer extracts every source unit by default)
+Related: [ADR-0831](0831-store-query-preparation-caches-as-keyed-shards.md), [ADR-0838](0838-keep-a-stopped-querys-file-readings-and-extractions.md) (the per-file caches)
 Work records: `pli_26cda270`
 
 ## Context
