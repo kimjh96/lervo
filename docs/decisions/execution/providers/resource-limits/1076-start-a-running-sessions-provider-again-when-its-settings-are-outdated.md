@@ -28,7 +28,7 @@ The window is one case. Any setting that Lervo stops writing or writes otherwise
 
 ## Amendment, 2026-12-29: a turn that does not end
 
-Status: decided, not built (pli_c5e7f406).
+Status: built (pli_0dfcc5e2, decided in pli_c5e7f406). Not yet measured in the installed app.
 
 **What was seen.** The first release of this decision was installed at 2026-12-28T18:48Z. By 20:01Z one of the 7 sessions on the old window had been renewed, right after its turn ended by itself. The other 6 were still inside one turn, and one of those turns was 16.9 hours old.
 
@@ -39,13 +39,39 @@ Status: decided, not built (pli_c5e7f406).
 **Decision.** A turn on outdated settings is paused once between two model calls, its provider starts again, and the same turn goes on at once.
 
 - **Where it pauses.** The session's `PreToolUse` hook answers `continue: false`. Claude Code then runs that batch of calls to its end, keeps the results, and ends the turn with `hook_stopped` before the next model call. Sessions that already run have this hook, so it reaches them too, and it adds no process to a tool call.
-- **When it may.** The core offers the pause to a session only while its settings are outdated, no background work is reported, no question waits for the person, and nothing the owner wrote waits to be read. The hook takes the offer once, and never inside a subagent.
-- **What follows.** The session goes on with a turn for the same work record, which says that nothing was cut. It goes on also when the renewal does not happen, such as when the last batch started background work. Words from the owner that arrive meanwhile come first.
-- **What it is not.** It is no end of the turn: the record stays with the agent, no turn-end check runs, and the conversation shows no finished turn.
+- **When it may.** The core offers the pause to a session with an agent while its settings are outdated, a turn runs that the owner did not stop, no background work is reported, and a tool call ran since the core opened the session's decoder. The last one makes sure that the model has read every message written before this core knew the session. The core withdraws the offer as soon as one of these ends.
+- **Who takes it.** One hook of the main agent, by renaming the offer's file, so no second hook can. A subagent's call never takes it, nor does a call that a rule refuses. A question for the person needs no condition: it is a call of the batch, so the batch ends only after the answer.
+- **What follows.** The core tells its own pause from a stop by another hook by that renamed file. It gives the session a turn for the same work, which says that nothing was cut, and the session host starts the provider again before that turn, as before any other. The turn goes on also when no new start came of it.
+- **The owner's words come first.** A message that arrives at the pause is written before the turn that goes on. If it begins long work itself, that turn may be paused too.
+- **How often.** At most 3 times for one opening of a session. After a pause without a new start, the next one waits until the provider reports on its background work.
+- **What it is not.** The pause does not end the work: the record stays with the agent, and no turn-end check runs. The conversation does show the turn as finished for the seconds of the new start, and then a line from Lervo.
+- **When it fails.** An offer that a hook cannot take leaves the turn as it is, and the hook says `turn_pause_failed` with the system's code. When the turn that goes on cannot be written, the paused turn counts as cut off and its work is given again.
 
-**Evidence so far.** A probe of Claude Code 2.1.358 with a small model paused a turn of six calls after the third and resumed it in a new process. All six ran once each, with either hook. A pause during three parallel calls kept all three. A message sent into the turn just before the pause was read and carried out. Each case ran once. A long conversation, a subagent, and Lervo's own hooks and session host are not tried.
+**A message between two turns.** Claude Code repeats a message when it reads it. Between the end of one turn and the start of the next, prompt hooks run for seconds and nothing on the stream says that a turn has begun. Lervo took the session as resting then. A message the owner sent 0.3 seconds before a pause was dropped with the old process, and Lervo gave it again after 187 seconds. The adapter now counts a written message that was not repeated as a turn that has begun, so the session is not started again under it. The same gap was open at the ordinary end of a turn.
 
-**To verify before merge.** Tests at the session host and the core for each condition above, a pause in a turn that then starts background work, and a stop by the owner during the pause.
+**What the model reads at the pause.** Claude Code shows the model the hook's reason. The first wording made a small model take the pause as a request to stop, and it left the owner's next words undone for 44 to 223 seconds (8 of 8). The wording now says that nobody asked it to stop.
+
+**Evidence.** The built CLI ran in a home of its own with the session host of ADE 0.27.32, the repository's hooks, and Claude Code 2.1.358, on 2026-12-29. The test set the old window again before each pause. Every run used `claude-haiku-5-5` except one long conversation on `claude-sonnet-5-6`. No call was missing or ran twice, and no message was lost or done twice.
+
+| Scene | Runs | Calls | New starts | Result |
+| --- | --- | --- | --- | --- |
+| Plain turn | 1 | 24 | 3 | |
+| Past 200k tokens of context | 2 | 48 | 6 | no compaction, no call that wrote over 50k tokens to the prompt cache |
+| A subagent in the foreground | 2 | 32 of subagents, 16 of the main agent | 4 | each new start came after the subagent's last call |
+| Background work | 2 | 40 in the background, 52 of the main agent | 1 | each run paused once with no new start while background work ran; the second run used the later build and started again after that work ended |
+| The owner writes at the pause | 3 | 90 and 12 messages | 10 | messages done 3.5 to 9.7 seconds after they were sent in two runs, within 6 seconds of the pause in the third; 2.5 to 5.8 seconds with no pause near |
+| The owner's message asks for long work | 1 | 16 and 12 | 2 | both works done, the second new start inside the owner's work |
+| The owner presses Stop within 6 seconds | 1 | 4 stops | 2 | 4 of 4 stayed stopped and answered the next message |
+| Owner rules and a lesson | 2 | 36 | 6 | the rule for every reply was given again after each start (6 of 6), the lesson too in the run that had one (3 of 3); both rules were followed after the last pause |
+
+From the end of the core to the new start took 3.5 to 4.0 seconds in the plain turn and 8.6 to 19.3 seconds past 200k tokens.
+
+**Limits.**
+
+- Each count is small, and most runs used a small model. The installed app was not measured.
+- A new core does not know of background work that started before it. It may pause once without a new start. The turn goes on, and the pause comes again after the background work ends.
+- The terminal records the paused part of the turn as one that ended without a Stop. The next prompt settles it.
+- When the owner's message comes first and the agent then finishes the earlier work too, the turn that goes on finds nothing left to do. It costs one short turn.
 
 ## Rejected
 
