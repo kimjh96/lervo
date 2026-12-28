@@ -1,11 +1,12 @@
 /* The frame sits on the window's tinted surface (`global.css`); the sidebar and the workspace add
-   their lighter surfaces on top. It fades in once as the launch view leaves, both on one clock over
-   `enter` (ADE motion, "Launch"). */
+   their lighter surfaces on top. The sidebar and the first view's parts fade in once as the launch
+   view leaves, on one clock over `enter` (ADE motion, "Launch"), never the frame as a whole: WebKit
+   holds what fades as a picture of its own size, two of the whole window here, and keeps a replaced
+   picture for about two seconds (pli_6a41303f). */
 .frame {
   display: grid;
   grid-template-columns: auto 1fr;
   height: 100vh;
-  animation: global(lervo-appear) var(--motion-duration-enter) var(--motion-easing-fade);
 }
 
 /* The sidebar keeps its place when the main area changes views; its changes show at once. */
@@ -19,6 +20,7 @@
   overflow: hidden;
   border-inline-end: 1px solid var(--color-border-subtle);
   background: var(--color-surface-sidebar);
+  animation: global(lervo-appear) var(--motion-duration-enter) var(--motion-easing-fade);
 }
 
 .titlebar {

@@ -1,5 +1,5 @@
 export { useArrivals } from "./arrivals";
-export { Arriving, useArrivesOnMount } from "./arriving";
+export { afterMotion, Arriving, useArrivesOnMount } from "./arriving";
 export { type ShownItem, useDeparting, useDepartingInPlace } from "./departing";
 export { motionsOf } from "./ended";
 export { onItsWay, startMotion, startMotionsOnTheirFrame } from "./first-frame";

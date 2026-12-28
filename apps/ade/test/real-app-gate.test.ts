@@ -8,7 +8,7 @@ import { GATED_MEASURES, verdicts } from "../scripts/measure-verdicts.mjs";
 /** One result of each scenario the gate runs, each within its budget. */
 const light = { scenario: "long-conversation-light", problemCount: 0, problems: "" };
 const dark = { scenario: "long-conversation-dark", problemCount: 0, problems: "" };
-const reply = { scenario: "growing-reply", memoryHighestMb: 159 };
+const reply = { scenario: "growing-reply", memoryOpeningMb: 190, memoryHighestMb: 159 };
 
 /** The report `measure-webview.mjs` prints for these results. */
 const reportOf = (...results: readonly object[]) => ({ results, verdicts: verdicts(results) });
@@ -40,12 +40,23 @@ describe("the ADE release gate's real-app check (pli_27453b6f)", () => {
     expect(judged.lines).toContain(`${GATED_MEASURES.growingReply}: 398 (at most 200)`);
   });
 
-  it("fails when the memory was not measured, with or without a result", () => {
-    const unread = reportOf(light, dark, { ...reply, memoryHighestMb: null });
+  it("fails an app whose memory goes over its ceiling while a conversation opens (pli_6a41303f)", () => {
+    // The lowest of 6 readings on 2026-12-28 while the window and its main area faded as pictures.
+    const judged = judgeRealApp(reportOf(light, dark, { ...reply, memoryOpeningMb: 285 }));
+    expect(judged.passed).toBe(false);
+    expect(judged.lines).toContain(`${GATED_MEASURES.openingMemory}: 285 (at most 270)`);
+    expect(judged.lines).toContain(`${GATED_MEASURES.growingReply}: 159 (at most 200)`);
+  });
+
+  it.each([
+    [GATED_MEASURES.growingReply, "memoryHighestMb"],
+    [GATED_MEASURES.openingMemory, "memoryOpeningMb"],
+  ])("fails when %s was not measured, with or without a result", (measure, field) => {
+    const unread = reportOf(light, dark, { ...reply, [field]: null });
     for (const report of [unread, reportOf(light, dark)]) {
       const judged = judgeRealApp(report);
       expect(judged.passed).toBe(false);
-      expect(judged.lines).toContain(`${GATED_MEASURES.growingReply}: not measured`);
+      expect(judged.lines).toContain(`${measure}: not measured`);
     }
   });
 

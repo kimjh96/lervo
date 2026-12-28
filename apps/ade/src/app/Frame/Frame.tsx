@@ -205,7 +205,7 @@ export function Frame() {
         </div>
       </nav>
       <main className={styles.content}>
-        <ViewPresence view={surface.key}>
+        <ViewPresence view={surface.key} firstArrives>
           <Main surface={surface} />
         </ViewPresence>
       </main>
