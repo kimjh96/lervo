@@ -1,15 +1,7 @@
-/* The frame sits on the window's tinted surface (`global.css`); the sidebar and the workspace add
-   their lighter surfaces on top. It fades in once as the launch view leaves, both on one clock over
-   `enter` (ADE motion, "Launch"). */
-.frame {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  height: 100vh;
-  animation: global(lervo-appear) var(--motion-duration-enter) var(--motion-easing-fade);
-}
-
 /* The sidebar keeps its place when the main area changes views; its changes show at once. */
-/* The sidebar's width is its space; `Frame` moves it when the sidebar folds or opens. */
+/* The sidebar's width is its space; `Frame` moves it when the sidebar folds or opens. In light
+   mode a conversation lies on the same fill, so a divider keeps the two apart until they take fills
+   of their own (pli_e42ba69c). */
 .sidebar {
   display: flex;
   flex-direction: column;
@@ -66,7 +58,7 @@
 }
 
 /* With no project yet, the sidebar folds away and the first run takes the whole window. */
-.frame[data-sidebar="folded"] > .sidebar {
+.sidebar[data-folded] {
   width: 0;
   border-inline-end-color: transparent;
 }

@@ -8,6 +8,7 @@ import {
   Presence,
   SectionHeading,
   StatusRing,
+  Text,
   useDepartingInPlace,
   useItemSpace,
 } from "@lervo/ui";
@@ -64,9 +65,9 @@ function AgentRow(props: { agent: AgentSummary; leaving: boolean }) {
         label={
           <>
             {agent.displayName}
-            <span className={styles.role}>
+            <Text tone="tertiary">
               {intl.formatMessage({ id: "agents.role" }, { role: agent.roleName })}
-            </span>
+            </Text>
           </>
         }
       />

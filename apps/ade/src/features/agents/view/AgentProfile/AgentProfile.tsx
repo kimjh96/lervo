@@ -6,7 +6,7 @@ import {
   InlineAlert,
   ListRow,
   Presence,
-  SectionHeading,
+  Text,
   useArrivals,
   useDepartingInPlace,
   useItemSpace,
@@ -20,6 +20,8 @@ import { useAgentStore } from "../../model/store";
 import styles from "./AgentProfile.module.css";
 import { ModelSection } from "../ModelSection/ModelSection";
 import { PauseSection } from "../PauseSection/PauseSection";
+import { ProfileNote } from "../ProfileNote/ProfileNote";
+import { ProfileSection } from "../ProfileSection/ProfileSection";
 import { ProfileMark } from "../ProfileMark/ProfileMark";
 import { RoleSection } from "../RoleSection/RoleSection";
 
@@ -38,7 +40,12 @@ function Name(props: { agent: AgentSummary; onRename: ((name: string) => void) |
   const intl = useIntl();
   const { agent, onRename } = props;
   return (
-    <h1 className={onRename === undefined ? `${styles.heading} ${styles.still}` : styles.heading}>
+    <Text
+      as="h1"
+      type="title"
+      tone="primary"
+      className={onRename === undefined ? `${styles.heading} ${styles.still}` : styles.heading}
+    >
       {onRename === undefined ? (
         agent.displayName
       ) : (
@@ -50,7 +57,7 @@ function Name(props: { agent: AgentSummary; onRename: ((name: string) => void) |
           onRename={onRename}
         />
       )}
-    </h1>
+    </Text>
   );
 }
 
@@ -108,7 +115,9 @@ export function AgentProfile(props: { agentId: string }) {
                 : undefined
             }
           />
-          <p className={styles.role}>{agent.roleName}</p>
+          <Text as="p" type="note" tone="secondary">
+            {agent.roleName}
+          </Text>
         </div>
       </header>
       {/* What the profile knows when it first paints shows at once; a section that arrives with
@@ -131,20 +140,19 @@ export function AgentProfile(props: { agentId: string }) {
           />
         )}
       </Presence>
-      <section className={styles.section}>
-        <SectionHeading label={intl.formatMessage({ id: "agents.profile.conversations" })} />
+      <ProfileSection label={intl.formatMessage({ id: "agents.profile.conversations" })}>
         <Presence contentKey={conversations.length === 0 ? "none" : "listed"}>
           {conversations.length === 0 ? (
-            <p className={styles.note}>
+            <ProfileNote>
               <FormattedMessage id="agents.profile.noConversations" />
-            </p>
+            </ProfileNote>
           ) : (
             <div className={styles.rows}>
               <ConversationRows conversations={conversations} onSelect={select} />
             </div>
           )}
         </Presence>
-      </section>
+      </ProfileSection>
       <Presence enterOnMount={false}>
         {pauses ? (
           <PauseSection

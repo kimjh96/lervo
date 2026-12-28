@@ -26,19 +26,13 @@
   min-width: 0;
 }
 
-/* The heading sets the name's type and keeps its line, so the name, which renames in place in that
-   type and hugs its words, sits centered in the line and never moves the role. */
+/* The heading keeps its line, so the name, which renames in place in the heading's type and hugs
+   its words, sits centered in the line and never moves the role. */
 .heading {
   display: flex;
   align-items: center;
   min-width: 0;
   min-height: calc(var(--type-title-size) * var(--type-title-line-height));
-  margin: 0;
-  color: var(--color-text-primary);
-  font: inherit;
-  font-size: var(--type-title-size);
-  font-weight: var(--font-weight-semibold);
-  line-height: var(--type-title-line-height);
 }
 
 /* A name the core cannot rename is text, cut at the column's edge. */
@@ -49,60 +43,13 @@
   text-overflow: ellipsis;
 }
 
-.role {
-  margin: 0;
-  color: var(--color-text-secondary);
-  font-size: var(--type-note-size);
-  line-height: var(--type-note-line-height);
-}
-
-.section {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-8);
-}
-
-.model {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-8);
-  align-items: center;
-}
-
-.value {
-  margin: 0;
-  color: var(--color-text-primary);
-  font-size: var(--type-body-size);
-}
-
-.note {
-  margin: 0;
-  padding-inline: var(--space-10);
-  color: var(--color-text-tertiary);
-  font-size: var(--type-meta-size);
-  line-height: var(--type-meta-line-height);
-  text-wrap: balance;
-}
-
 .rows {
   display: flex;
   flex-direction: column;
 }
 
-.actions {
-  display: flex;
-  gap: var(--space-8);
-  padding-inline: var(--space-10);
-}
-
 .failure {
   padding-inline: var(--space-10);
-}
-
-/* A button's label crossfades on one line, so the space moves between the two widths without the
-   words breaking while it does (ADE motion, "Changing in place"). */
-.label {
-  white-space: nowrap;
 }
 
 /* A conversation the agent joins or leaves while its profile is open enters or leaves like a

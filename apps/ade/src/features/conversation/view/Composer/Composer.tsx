@@ -10,7 +10,7 @@ import { FormattedMessage, useIntl } from "react-intl";
 import { useStore } from "zustand";
 import { AttachmentTray, Button, InlineAlert, InputCard, InputField, Presence } from "@lervo/ui";
 
-import { failureCode, RequestFailure, useFiles } from "../../../../ports";
+import { failureCode, failureDetails, useFiles } from "../../../../ports";
 import { MentionText, useAgentStore } from "../../../agents";
 import styles from "./Composer.module.css";
 import { withAttachedFiles } from "../../model/files";
@@ -127,7 +127,7 @@ export function Composer(props: ComposerProps) {
           onStop().catch((error: unknown) => {
             setFailure({
               id: "conversation.stop.failed",
-              ...refusalOf(error),
+              ...failureDetails(error),
               key: failureKey(),
             });
           });
@@ -228,18 +228,12 @@ const failureKey = () =>
   // As message numbers are drawn: `getRandomValues` works where `randomUUID` needs a secure origin.
   crypto.getRandomValues(new Uint32Array(2)).join("-");
 
-/** The code and parameters a failed request opens to. */
-const refusalOf = (error: unknown): Pick<CommandFailure, "code" | "parameters"> => ({
-  code: failureCode(error),
-  parameters: error instanceof RequestFailure ? error.parameters : {},
-});
-
 /** The code and parameters that replies, which their agents may not have, open to. */
 function causeOf(
   cause: ReturnCause | null,
   images: number,
 ): Pick<CommandFailure, "code" | "parameters"> {
-  if (cause?.kind === "failed") return refusalOf(cause.failure);
+  if (cause?.kind === "failed") return failureDetails(cause.failure);
   return {
     code: cause === null || cause.kind === "unsure" ? UNSURE_MESSAGE : IMAGES_LOST,
     parameters: images > 0 ? { images } : {},
