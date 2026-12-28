@@ -27,7 +27,7 @@ On the installed CLI, 854 discovery cycles were counted in the host log. The cap
 
 ## States, privacy, and failure meaning
 
-No event, stored state, or code is new. When the index file cannot be observed, every look lists the paths. A listing that fails fails the look, as `status` does. A fingerprint stored by an older CLI differs once from the new one, so each repository runs one more full cycle after the upgrade.
+No event, stored state, or code is new. When the index file cannot be observed, every look lists the paths. A listing that fails fails the look, as `status` does. So does a hidden file or folder that cannot be looked at for any reason but that it is not there. A fingerprint stored by an older CLI differs once from the new one, so each repository runs one more full cycle after the upgrade.
 
 ## Alternatives rejected
 
@@ -48,5 +48,5 @@ No event, stored state, or code is new. When the index file cannot be observed, 
 ## Verification
 
 - `packages/repository-knowledge-runtime/test/baseline-discovery.test.ts` holds six cases. When a file's times moved and its bytes did not, discovery scans once, both when another Git command writes the new times into the index and when discovery's own `git diff` does. When a change is staged during the scan, discovery scans again. When a sparse checkout or an `assume-unchanged` bit is set and then undone, the next discovery scans each time. It also scans each time after a file outside a sparse checkout is put back and removed by hand.
-- `packages/repository-knowledge-runtime/test/paths-hidden-from-status.test.ts` holds when the paths are listed: once while the index stays, also in three kinds of sparse checkout, again after every write, also one during the listing, apart for a linked worktree, and on every look when the index cannot be observed. It also holds that a look sees a hidden file put back or removed, tells two such files apart, and lists a folder once for all its hidden files.
+- `packages/repository-knowledge-runtime/test/paths-hidden-from-status.test.ts` holds when the paths are listed: once while the index stays, also in three kinds of sparse checkout, again after every write, also one during the listing, apart for a linked worktree, and on every look when the index cannot be observed. It also holds that a look sees a hidden file put back or removed, fails when it may not look at one, tells two such files apart, and lists a folder once for all its hidden files.
 - Not measured yet on an installed CLI. Count the capture calls of each discovery in the host log before and after the installation, by the same method.

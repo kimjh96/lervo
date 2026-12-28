@@ -1,4 +1,4 @@
-import { lstatSync } from "node:fs";
+import { lstatSync, type Stats } from "node:fs";
 import { lstat, readdir } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -80,8 +80,15 @@ async function hiddenByIndex(
   return answer;
 }
 
-/** What stands at a path. As for Git, a path that cannot be looked at is not there. */
-const observed = (path: string) => lstat(path).catch(() => null);
+/** What stands at a path, null when nothing does. Any other failure fails the look. */
+async function observed(path: string): Promise<Stats | null> {
+  try {
+    return await lstat(path);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw error;
+  }
+}
 
 /** File systems differ in letter case and Unicode form; equal here only means worth asking about. */
 const folded = (name: string) => name.normalize("NFC").toLowerCase();
@@ -91,7 +98,8 @@ const folded = (name: string) => name.normalize("NFC").toLowerCase();
  * folder, and nothing is looked for in a folder that is not there.
  */
 async function presentPaths(path: string, { files, folders }: SkippedFolder): Promise<string[]> {
-  // A folder that cannot be listed can still hold a file, so each name is asked about.
+  // A folder that cannot be listed can still hold a file, so each name is asked about, and a
+  // name that cannot be asked about either fails the look.
   const listed = await readdir(path).then(
     (names) => new Set(names.map(folded)),
     () => null,

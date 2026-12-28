@@ -114,6 +114,22 @@ describe("the paths hidden from git status (ADR-1051)", () => {
     expect(gone).not.toBe(there);
   });
 
+  it("fails rather than take a hidden file it may not look at for a missing one", async () => {
+    const { root } = await repository();
+    const docs = resolve(root, "docs");
+    await mkdir(docs);
+    await writeFile(resolve(docs, "c.md"), "c\n");
+    await git(root, "add", ".");
+    await git(root, "update-index", "--skip-worktree", "docs/c.md");
+    const looks = looksAt(root);
+    const there = await looks.look();
+    await chmod(docs, 0o000);
+    const refused = await looks.look().catch((error: NodeJS.ErrnoException) => error.code);
+    await chmod(docs, 0o700);
+    expect(refused).toBe("EACCES");
+    expect(await looks.look()).toBe(there);
+  });
+
   it("sees a hidden file put back in other letters where the file system takes them as one", async () => {
     const { root } = await repository();
     await git(root, "update-index", "--skip-worktree", "a.md");
