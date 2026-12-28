@@ -6,6 +6,7 @@ export { ARRIVAL_MS, forgetArrivals, withoutArrivals } from "./arrivals";
 export { changesConversations, renameConversation } from "./changes";
 export { bindWorkspaces, reloadWorkspaces, restoreWorkspaces } from "./controller";
 export {
+  finishedSubConversations,
   isRunning,
   runsInBackground,
   runsTurn,
@@ -21,7 +22,8 @@ export { checkLeftFoldersAgain } from "./read-left-folders";
 export { coalescedReload } from "./reloading";
 export { retireWorkspace } from "./removal-on-demand";
 export type { RetireStep } from "./retire";
-export { finishedSubConversations, useClosesFinishedSubConversations } from "./finished";
+export { useClosesFinishedSubConversations } from "./finished";
 export { type NestedRow, nearestListedAncestor, nestedRows, revealedRows } from "./nesting";
 export { useWorkspaceStore } from "./store";
+export { unclosedNotice, useUnclosed } from "./unclosed";
 export type { Repository, SessionActivity, SessionBackground, Workspace } from "./types";
