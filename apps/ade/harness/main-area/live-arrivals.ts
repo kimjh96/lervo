@@ -5,9 +5,9 @@ import type { ConversationItem } from "@lervo/session-host-contract";
 import { useEffect, useState } from "react";
 
 import type { ReadPage } from "../../src/features/conversation/model/history-reads";
-import { appendLive } from "../../src/features/conversation/model/live-append";
+import { appendLive, growLive } from "../../src/features/conversation/model/live-append";
 import { useConversationStore } from "../../src/features/conversation/model/store";
-import { applyDelta, PAGE_ITEMS } from "../../src/features/conversation/model/window";
+import { PAGE_ITEMS } from "../../src/features/conversation/model/window";
 
 import { ran, read, words } from "./conversation-items";
 
@@ -51,8 +51,8 @@ export function useSends(): number {
   return sends;
 }
 
-/** What arrives at the live end: a tool line, one that opens to its command, a whole reply, a message, or a reply still growing. */
-type Arrival = "tool" | "command" | "reply" | "message" | "growing";
+/** What arrives at the live end: a tool line, one that opens to its command, a whole reply, a message, a reply still growing, or one that has no words yet. */
+type Arrival = "tool" | "command" | "reply" | "message" | "growing" | "wordless";
 
 /** Appends one item to the conversation, as the session host's live append does. */
 function arrive(kind: Arrival, at: number): void {
@@ -70,8 +70,8 @@ function arrive(kind: Arrival, at: number): void {
         : {
             ...base,
             kind: "agent_message",
-            state: kind === "growing" ? "streaming" : "complete",
-            text: words(at),
+            state: kind === "reply" ? "complete" : "streaming",
+            text: kind === "wordless" ? "" : words(at),
           };
   index = [...index, item];
   const { window, arrived } = useConversationStore.getState();
@@ -97,10 +97,14 @@ function sendAtOnce(at: number): void {
 /** Adds `text` to the growing reply that arrived `at`, as a delta of the session host does. */
 function grow(at: number, text = words(at)): void {
   const itemId = `live_${at}`;
-  useConversationStore.setState(({ window, grownAt }) => ({
-    window: applyDelta(window, itemId, text),
-    grownAt: { ...grownAt, [itemId]: performance.now() },
-  }));
+  useConversationStore.setState(({ window, arrived, grownAt }) => {
+    const next = growLive(window, arrived, new Map([[itemId, text]]), true);
+    return {
+      window: next.window,
+      arrived: next.arrived,
+      grownAt: { ...grownAt, [itemId]: performance.now() },
+    };
+  });
 }
 
 /** What a driver does at the live end. */
