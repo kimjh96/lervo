@@ -218,7 +218,8 @@ impl<C: Core> Host<C> {
             self.claims.release(continued, u64::from(channel));
         }
         match started {
-            Ok(handle) => {
+            Ok(started) => {
+                let handle = started.handle.clone();
                 self.release_at_end(&session, channel, &handle);
                 self.diagnostics.record(
                     "session.started",
@@ -229,11 +230,17 @@ impl<C: Core> Host<C> {
                     ],
                 );
                 let message = opened(request, &session, &workspace, &handle);
-                self.show_kept(session.as_str(), &handle).await;
                 match role {
-                    Role::Lead => self.registry().insert(workspace, session, handle),
-                    Role::Member => self.registry().insert_member(session, handle),
+                    Role::Lead => {
+                        self.registry()
+                            .insert(workspace, session.clone(), handle.clone());
+                    }
+                    Role::Member => self
+                        .registry()
+                        .insert_member(session.clone(), handle.clone()),
                 }
+                started.go_on();
+                self.show_kept(session.as_str(), &handle).await;
                 message
             }
             Err(failure) => {

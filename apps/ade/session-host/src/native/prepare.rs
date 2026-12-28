@@ -19,7 +19,7 @@ use crate::diagnostics::{Diagnostics, Field};
 use crate::index::Index;
 use crate::index_damage;
 use crate::rooms::Room;
-use crate::session::{Command, Fanout, SessionHandle, StatusSink};
+use crate::session::{Command, Fanout, SessionHandle, StatusSink, Unheard};
 use crate::transcript_read::Read;
 use crate::{carried, rebuild};
 
@@ -169,17 +169,19 @@ fn run_of(session: &Identifier) -> String {
 }
 
 impl<D: StreamDecoder> Prepared<D> {
-    /// Starts the session's actor and returns its handle. `first_input` says who its first
-    /// instruction is from.
+    /// The session's actor, which has yet to run. `first_input` says who its first instruction is
+    /// from.
     pub(crate) fn start(
         self,
         around: Surroundings,
         on_exit: ExitReport,
         first_input: FirstInput,
-    ) -> SessionHandle {
+    ) -> Unheard {
         let started = self.actor(around, on_exit, first_input);
-        tokio::spawn(started.actor.run(started.process, started.commands));
-        started.handle
+        Unheard::new(
+            started.handle,
+            started.actor.run(started.process, started.commands),
+        )
     }
 
     /// The session's actor before it runs, with what it runs on.

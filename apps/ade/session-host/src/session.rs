@@ -27,8 +27,10 @@ pub(crate) const MAX_RETAINED_ENDED: usize = 32;
 const COMMAND_QUEUE: usize = 64;
 
 mod command;
+mod unheard;
 
 pub(crate) use command::{Command, Range, Reply};
+pub(crate) use unheard::Unheard;
 
 /// Where a session reports each status change for connections that watch every session.
 pub(crate) type StatusSink = crate::watch::WatchSender;

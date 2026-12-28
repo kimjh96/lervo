@@ -4663,13 +4663,7 @@ async fn shows_a_line_the_core_says_at_once_and_keeps_one_for_a_conversation_tha
     let session = "ses_call_msg_said";
     // Its conversation does not run, and this session host is gone before it does.
     says(&calls, line(session, "work_message_unsure")).await;
-    for _ in 0..100 {
-        let kept = std::fs::read_to_string(&layout.turns).unwrap_or_default();
-        if kept.contains("work_message_unsure") {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
+    keeps_a_line(&layout, "work_message_unsure").await;
     drop(client);
     stop.send(()).unwrap();
     serving.await.unwrap().unwrap();
@@ -4694,6 +4688,69 @@ async fn shows_a_line_the_core_says_at_once_and_keeps_one_for_a_conversation_tha
     );
     let kept = std::fs::read_to_string(&layout.turns).unwrap();
     assert!(kept.contains(r#""notices":[]"#), "shown once: {kept}");
+    stop.send(()).unwrap();
+    serving.await.unwrap().unwrap();
+}
+
+/// Waits until the session host keeps the line `code` on disk.
+async fn keeps_a_line(layout: &Layout, code: &str) {
+    for _ in 0..100 {
+        let kept = std::fs::read_to_string(&layout.turns).unwrap_or_default();
+        if kept.contains(code) {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("{code} was not kept");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn holds_a_session_before_it_reports_the_sessions_first_status() {
+    let directory = tempfile::tempdir().unwrap();
+    let core = FakeCore::default();
+    let calls = Arc::clone(&core.calls);
+    let (layout, stop, serving) = started_with(directory.path().join("host"), core).await;
+    let session = "ses_call_msg_heard";
+    // A line kept for the conversation makes its start write to the disk before it answers.
+    says(&calls, line(session, "work_message_unsure")).await;
+    keeps_a_line(&layout, "work_message_unsure").await;
+    let mut watcher = Client::connect(&layout).await;
+    watcher.send(json!({"kind": "sessions.watch"})).await;
+    let mut opener = Client::connect(&layout).await;
+    let start = json!({"workspaceId": "wks_call_msg_heard", "instruction": "start"});
+    opener
+        .send(json!({
+            "kind": "application.command", "requestId": "req_1",
+            "command": "workspace.start", "arguments": start,
+        }))
+        .await;
+    while !matches!(
+        watcher.next_message().await,
+        HostMessage::SessionStatusMessage(status) if status.session_id.as_str() == session
+    ) {}
+    // An interface that hears of the session attaches at once, and is not told that none runs.
+    watcher
+        .send(json!({
+            "kind": "session.attach", "requestId": "req_2",
+            "sessionId": session, "afterSequence": 0,
+        }))
+        .await;
+    watcher
+        .send(json!({
+            "kind": "conversation.range", "requestId": "req_3",
+            "sessionId": session, "direction": "before", "limit": 50,
+        }))
+        .await;
+    loop {
+        match watcher.next_message().await {
+            HostMessage::RequestFailedMessage(failed) => panic!("refused: {failed:?}"),
+            HostMessage::ConversationPageMessage(page) => {
+                assert_ne!(page.stored, Some(true));
+                break;
+            }
+            _ => {}
+        }
+    }
     stop.send(()).unwrap();
     serving.await.unwrap().unwrap();
 }
