@@ -89,6 +89,6 @@ export async function startAgentConversation(
     text: options.instruction,
     preparedAt: now.toISOString(),
   });
-  const uncounted = await give(result.workspaceId);
-  return uncounted === "" ? result : { ...result, notes: uncounted.split("\n") };
+  const told = await give(result.workspaceId);
+  return told === "" ? result : { ...result, notes: told.split("\n") };
 }
