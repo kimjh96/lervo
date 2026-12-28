@@ -260,6 +260,7 @@ export class WorkLink {
     // An app that numbers the owner's messages numbers all of them, and nothing else.
     const owners = messageId !== undefined || (owner && !this.numbered);
     if (deliveryId !== undefined && session.goesOn(deliveryId, this.ports.now())) {
+      this.ports.pauses?.wentOn(sessionId);
       this.pausesFollow(sessionId);
       return null;
     }
@@ -346,14 +347,16 @@ export class WorkLink {
     end: HostedTurnEnd,
   ): Promise<readonly RoomDelivery[]> {
     const goesOn = this.ports.pauses?.ended(sessionId) ?? null;
+    if (session.paused !== null) {
+      this.messagesRead(sessionId);
+      return Promise.resolve([]);
+    }
     if (end.kind === "hook_stopped") {
       if (goesOn !== null && this.handing) return this.goOn(sessionId, session, goesOn);
       // A hook of the owner's stopped it, or another process gives this session its turns.
       return this.ended(sessionId, session, { kind: goesOn === null ? "normal" : "cut_off" });
     }
-    if (session.paused === null) return this.ended(sessionId, session, end);
-    this.messagesRead(sessionId);
-    return Promise.resolve([]);
+    return this.ended(sessionId, session, end);
   }
 
   /** The turn that goes on after a pause; without one, the paused turn was cut off. */

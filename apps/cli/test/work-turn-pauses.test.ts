@@ -265,9 +265,23 @@ describe("a turn that Lervo paused", () => {
     expect(made.link.runs(SESSION)).toBe(false);
   });
 
+  it("is paused once more when the owner's words began another long turn", async () => {
+    const made = await paused();
+    made.link.sent(SESSION, undefined, true, "One more thing", MESSAGE);
+    await made.output([], null, [begins, ran]);
+    expect(made.hook()).toBe(true);
+    await made.output([PAUSED]);
+    await made.link.settled();
+    // One turn goes on with all of it.
+    expect(made.given).toHaveLength(1);
+    expect(made.did).toEqual([`began ${CALL}`, "owner busy"]);
+    expect(made.link.runs(SESSION)).toBe(true);
+  });
+
   it("is not paused again before background work ended, nor without end", async () => {
     const made = await paused();
     made.link.sent(SESSION, "pause_1", false);
+    await made.output([], null, [ran]);
     expect(made.hook()).toBe(false);
     for (const id of ["pause_2", "pause_3"]) {
       // This core heard of the background work only as it ended.
@@ -276,6 +290,7 @@ describe("a turn that Lervo paused", () => {
       await made.output([PAUSED]);
       expect(made.given.at(-1)!.deliveryId).toBe(id);
       made.link.sent(SESSION, id, false);
+      await made.output([], null, [ran]);
     }
     await made.output([], 1);
     await made.output([], 0);

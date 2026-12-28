@@ -66,7 +66,7 @@ describe("the pre-tool hook at an offered pause", () => {
     offer("claude");
     expect(await answer("ls")).toMatchObject({
       continue: false,
-      stopReason: expect.stringContaining("Lervo pauses this turn"),
+      stopReason: expect.stringContaining("Nobody asked you to stop"),
     });
     expect(await answer("ls")).not.toHaveProperty("continue");
   });

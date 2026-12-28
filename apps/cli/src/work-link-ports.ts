@@ -69,7 +69,7 @@ export interface WorkLinkPorts {
   /** The pauses of turns on outdated settings (ADR-1076); absent, a turn runs until it ends. */
   readonly pauses?: Pick<
     TurnPauses,
-    "opened" | "outdated" | "heard" | "follow" | "ended" | "exited"
+    "opened" | "outdated" | "heard" | "follow" | "ended" | "wentOn" | "exited"
   >;
   /** Whether the session's transcript shows the message; null when there is none Lervo can read. */
   given?(arrival: WorkArrival): Promise<boolean | null>;

@@ -18,9 +18,15 @@ const GOES_ON = [
   "Go on with the same work from where you stopped, and do not run finished calls again.",
 ].join(" ");
 
-/** What the provider shows of the pause where the turn stopped. */
-export const PAUSE_REASON =
-  "Lervo pauses this turn between two steps so that the session takes its current settings.";
+/**
+ * What the provider shows of the pause where the turn stopped, which the model reads too. A message of
+ * the owner's may be the next thing it reads, so this says that nothing is refused or to be stopped.
+ */
+export const PAUSE_REASON = [
+  "Lervo splits this turn here so that the session takes its current settings.",
+  "Nobody asked you to stop, nothing went wrong, and no tool call is refused.",
+  "Do what the next message asks right away, and then go on with the work of this turn.",
+].join(" ");
 
 /** Whether a turn's number is of one that goes on after a pause. */
 export const goesOnAfterPause = (deliveryId: string): boolean =>
@@ -45,7 +51,6 @@ interface Pausable {
   readonly busy: boolean;
   /** The commands and subagents its provider reports as running in the background. */
   readonly tasks: number;
-  readonly paused: string | null;
 }
 
 /** How a session stood as its decoder opened. */
@@ -120,11 +125,10 @@ export class TurnPauses {
   }
 
   /** Offers or withdraws the pause, as the session stands now. */
-  follow(sessionId: string, { busy, tasks, paused }: Pausable): void {
+  follow(sessionId: string, { busy, tasks }: Pausable): void {
     const opened = this.sessions.get(sessionId);
     if (opened?.outdated !== true) return;
-    const free = busy && tasks === 0 && paused === null;
-    const may = free && opened.stepped && !opened.waits && opened.left > 0;
+    const may = busy && tasks === 0 && opened.stepped && !opened.waits && opened.left > 0;
     if (may === opened.offered) return;
     if (opened.offered) return this.withdraw(opened);
     this.tried(() => this.offers.offer(opened.digest));
@@ -138,9 +142,15 @@ export class TurnPauses {
     const paused = this.tried(() => this.offers.endedPaused(opened.digest)) === true;
     this.withdraw(opened);
     if (!paused) return null;
-    opened.waits = true;
+    opened.stepped = false;
     opened.left -= 1;
     return `${PAUSE_ID_PREFIX}${this.newId()}`;
+  }
+
+  /** The turn after a pause is written while this opening stands: no new start came of the pause. */
+  wentOn(sessionId: string): void {
+    const opened = this.sessions.get(sessionId);
+    if (opened !== undefined) opened.waits = true;
   }
 
   exited(sessionId: string): void {
