@@ -301,8 +301,22 @@ Rollback the workflow graph to the prior full verification configuration if admi
 
 [ADR-1035](../../decisions/operations/services/merge-admission/1035-rerun-what-mains-change-reaches-after-a-recorded-pass.md) limits the rerun of a head that already passed to the tests a newer `main` can have changed for it:
 
-- [ ] A passed attempt records its tested base, and a rerun reads it and narrows its tests and ADE jobs (Sena, `pli_e3f7bf5e10247b040ec8530f`). Done when its pull request merges.
-- [ ] Attempts for each merged pull request, time from opening to merge, and open holds are reported for one day after the merge against the day before (Sena, `pli_e3f7bf5e10247b040ec8530f`). The day before had a median of 3 attempts and 3.4 hours, and 22 of 31 open pull requests held.
+- [x] A passed attempt records its tested base, and a rerun reads it and narrows its tests and ADE jobs (Sena, `pli_e3f7bf5e10247b040ec8530f`). #2666 merged on 2026-12-27T12:58:36Z as `77a48cee8a`.
+- [x] Attempts for each merged pull request, time from opening to merge, and open holds are reported for one day after the merge against the day before (Sena, `pli_e3f7bf5e10247b040ec8530f`).
+
+The day before ends at 2026-12-27T09:20Z and the day after starts at the merge:
+
+| Pull requests merged in the day                            | Day before      | Day after       |
+| ---------------------------------------------------------- | --------------- | --------------- |
+| Merged                                                     | 118             | 128             |
+| Attempts for each: median, 90th percentile, most           | 3, 9, 21        | 2, 7, 14        |
+| Attempts after a pass, over all pull requests              | 93 on 56 heads  | 22 on 19 heads  |
+| Hours from opening to merge: median, 90th percentile, most | 3.4, 14.6, 27.3 | 6.4, 16.8, 42.4 |
+| Open pull requests held, at the end of the day             | 22 of 41        | 12 of 21        |
+
+- **Attempts fell, and the time to merge grew.** Why the time grew was not separated by cause. Part of it is the wait for a landing, which the next section measures.
+- **19 of the 22 attempts after a pass started before the landing queue merged**, 9 hours and 18 minutes into the day. The other 3 came in the remaining 15 hours.
+- **The two changes share this day**, so it does not show what ADR-1035 did alone.
 
 ### Landing passed pull requests together (2026-12-28)
 
