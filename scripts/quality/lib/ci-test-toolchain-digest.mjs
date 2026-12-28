@@ -79,6 +79,8 @@ const RUN_UNIQUE_ENVIRONMENT = Object.freeze([
   "GITHUB_RUN_ATTEMPT",
   "GITHUB_SHA",
   "GITHUB_WORKFLOW_SHA",
+  // The account that started this attempt: a bot that restarts a shard is not another toolchain.
+  "GITHUB_TRIGGERING_ACTOR",
   // The machine that ran the job, and the job's orchestration identifier.
   "RUNNER_NAME",
   "RUNNER_TRACKING_ID",
