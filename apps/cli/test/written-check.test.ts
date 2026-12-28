@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
@@ -169,9 +169,12 @@ describe("the check of what a checkout's commits wrote (ADR-0968)", () => {
     await check();
     const before = await record();
     wrote("c1");
-    const release = await acquireSqliteFileLock(
-      resolve(root, ".lervo/state/knowledge/written-breaks.lock"),
+    // The lock the first check left beside the record.
+    const locks = (await readdir(root, { recursive: true })).filter((name) =>
+      name.endsWith(".lock"),
     );
+    expect(locks).toHaveLength(1);
+    const release = await acquireSqliteFileLock(resolve(root, locks[0]!));
     try {
       await expect(check()).rejects.toSatisfy(isSqliteLockContention);
     } finally {
