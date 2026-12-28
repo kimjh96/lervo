@@ -98,13 +98,11 @@ export async function queuedLivingSuspicions(input: {
     input.agentCheckout === null
       ? null
       : await readDocumentFreshnessSuspicionStore(input.agentCheckout);
-  const agentSets = agentStore?.sets ?? [];
   const resident = await recordResidentDocumentFreshnessSuspicions({
     root,
     head,
     now,
     assembledCommit: input.assembledCommit,
-    checkedCommits: agentSets.flatMap((set) => set.checkedCommits ?? []),
   }).catch((): ResidentFreshnessCheck => ({
     status: "unchecked",
     reasonCode: "store_unavailable",
@@ -116,10 +114,7 @@ export async function queuedLivingSuspicions(input: {
   const unanswered = await unansweredSuspicions({
     ...{ root, head, now },
     own: store.sets,
-    agentStore:
-      input.agentCheckout === null
-        ? null
-        : { root: input.agentCheckout, sets: agentStore?.unreadable === null ? agentSets : null },
+    agents: agentStore === null ? [] : agentStore.unreadable === null ? agentStore.sets : null,
   });
   const queued = new Map<string, QueuedDocumentFreshnessSuspicion>();
   for (const item of unanswered.queued)

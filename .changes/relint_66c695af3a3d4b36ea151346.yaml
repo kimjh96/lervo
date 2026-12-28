@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_66c695af3a3d4b36ea151346"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Stop asking about documents an agent already confirmed when the document and what it names stayed the same, and stop checking again the commits a turn end checked."

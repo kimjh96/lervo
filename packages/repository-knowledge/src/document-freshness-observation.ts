@@ -67,7 +67,7 @@ export interface DocumentFreshnessObservation {
   /**
    * False when a bound left out a document a source reported: the documents past
    * `MAXIMUM_FINDINGS`, or reference findings the lint report collapsed into one truncation issue,
-   * or when the agents' store or its landed turns could not be read (ADR-1064).
+   * or when the agents' answers could not be read or decided (ADR-1064).
    * A finding missing from an incomplete observation may still stand.
    */
   complete: boolean;

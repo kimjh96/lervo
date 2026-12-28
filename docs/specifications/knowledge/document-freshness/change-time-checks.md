@@ -39,7 +39,7 @@ At a managed session's `Stop`, Lervo refreshes the web and looks up suspicions f
 
 ## Resident check
 
-Before the stage reads the queue, the resident checks the commits since its last checked revision that no turn end checked, in the view or in the checkout. These are commits by people, by `unmanaged` sessions, by turns that never reached `Stop`, and merged from other machines. Their suspicions enter the queue at once as `queued`. The [pipeline](pipeline.md#detection-input) specifies its range, steps, and unchecked records.
+Before the stage reads the queue, the resident checks the commits since its last checked revision that no turn end checked. These are commits by people, by `unmanaged` sessions, by turns that never reached `Stop`, and merged from other machines. Their suspicions enter the queue at once as `queued`. The [pipeline](pipeline.md#detection-input) specifies its range, steps, and unchecked records.
 
 ## Notices
 

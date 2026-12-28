@@ -23,8 +23,10 @@ import {
   recordDocumentFreshnessSuspicionSet,
   updateDocumentFreshnessSuspicionSets,
 } from "../src/document-freshness-suspicion-store.js";
+import { checkDocumentFreshnessAtTurnEnd } from "../src/document-freshness-turn-end.js";
 import { unansweredSuspicions } from "../src/document-freshness-unanswered.js";
 import { sha256 } from "../src/integrity.js";
+import { refreshRelationWeb } from "../src/relation-web-refresh.js";
 
 const DOCUMENT = "docs/specs/runtime.md";
 const RUNTIME = "src/runtime.ts";
@@ -212,6 +214,16 @@ describe("ADR-1064 an agent's confirmation reaches the background", () => {
     }
   });
 
+  it("asks again when a file took the place of a confirmed directory", async () => {
+    const repo = await checkoutAndView();
+    await repo.confirm(hour(1), PARTS);
+    await rm(resolve(repo.root, PARTS), { recursive: true });
+    await repo.write(PARTS, "export const one = 1;\n");
+    repo.commit("put a file where the directory was");
+    await repo.ask(hour(2), PARTS);
+    expect(await repo.observe(hour(3))).toMatchObject({ asked: [PARTS] });
+  });
+
   it("answers only the confirmed target, and keeps the answer when the others are asked", async () => {
     const repo = await checkoutAndView();
     await repo.confirm(hour(1), RUNTIME);
@@ -283,87 +295,138 @@ describe("ADR-1064 an agent's confirmation reaches the background", () => {
   });
 });
 
-describe("ADR-1064 what the agents' store says about landed turns", () => {
-  it("does not check again the commits a turn end checked in the checkout", async () => {
-    const repo = await checkoutAndView();
-    await repo.observe(hour(0));
-    const baseRevision = repo.git("rev-parse", "main");
-    await repo.write(RUNTIME, "export const alive = 2;\n");
-    const headRevision = repo.commit("change the runtime");
-    await repo.record(repo.root, {
-      enforcementPoint: "turn_end",
-      ...{ baseRevision, headRevision },
-      checkedCommits: [headRevision],
-    });
-    expect(await repo.observe(hour(1))).toMatchObject({ asked: null });
-    expect(await viewEntries(repo.view)).toEqual([]);
-  });
+describe("ADR-1064 a turn that checked its commits did not answer for HEAD", () => {
+  const document = (tail: string) =>
+    `# Runtime\n\nSee \`${RUNTIME}\`, \`${OTHER}\` and \`${PARTS}/\`.\n${"\nfiller\n".repeat(8)}\n${tail}\n`;
+  const runtime = (first: number, last: number) =>
+    `export const first = ${first};\n${"// keep\n".repeat(12)}export const last = ${last};\n`;
 
-  it("asks what a landed turn left open once its grace passed, until it is confirmed", async () => {
+  /** A checkout whose document and runtime have parts far enough apart to merge. */
+  async function longFiles() {
     const repo = await checkoutAndView();
-    await repo.observe(hour(0));
-    const baseRevision = repo.git("rev-parse", "main");
-    await repo.write(RUNTIME, "export const alive = 2;\n");
-    const headRevision = repo.commit("change the runtime");
-    await repo.record(
-      repo.root,
-      {
-        occurredAt: hour(1).toISOString(),
-        enforcementPoint: "turn_end",
-        ...{ baseRevision, headRevision },
-        checkedCommits: [headRevision],
-      },
-      asking(RUNTIME),
+    await repo.write(DOCUMENT, document("end"));
+    await repo.write(RUNTIME, runtime(1, 1));
+    repo.commit("write long files");
+    expect((await refreshRelationWeb(repo.root, { commands: [], now: hour(0) })).status).toBe(
+      "current",
     );
-    expect(await repo.observe(hour(2))).toMatchObject({ asked: null });
-    expect(await repo.observe(hour(26))).toMatchObject({ asked: [RUNTIME] });
-    await repo.confirm(hour(27), RUNTIME);
-    expect(await repo.observe(hour(28))).toMatchObject({ asked: null });
-    // The turn's own entry holds the answer, so it outlives the confirmation's set.
-    await updateDocumentFreshnessSuspicionSets(repo.root, hour(29), (sets) =>
-      sets.filter((set) => set.enforcementPoint === "turn_end"),
-    );
-    expect(await repo.observe(hour(30))).toMatchObject({ asked: null });
-  });
-
-  it("leaves out a turn on a branch that did not land and a change nobody committed", async () => {
-    const repo = await checkoutAndView();
     await repo.observe(hour(0));
-    const baseRevision = repo.git("rev-parse", "main");
-    const open = { occurredAt: hour(1).toISOString(), enforcementPoint: "turn_end" as const };
-    // The turn ended with its change only in the working tree.
-    await repo.record(
-      repo.root,
-      { ...open, baseRevision, headRevision: baseRevision },
-      asking(OTHER),
-    );
-    repo.git("checkout", "-q", "-b", "work");
-    await repo.write(RUNTIME, "export const alive = 2;\n");
-    const headRevision = repo.commit("change the runtime");
-    await repo.record(repo.root, { ...open, baseRevision, headRevision }, asking(RUNTIME));
-    expect(await repo.observe(hour(26))).toMatchObject({ asked: null });
-    repo.git("checkout", "-q", "main");
-    repo.git("merge", "-q", "--no-ff", "-m", "land the work", "work");
-    expect(await repo.observe(hour(27))).toMatchObject({ asked: [RUNTIME] });
-  });
-
-  it("leaves out an unlanded turn although main changed the same path itself", async () => {
-    const repo = await checkoutAndView();
-    await repo.observe(hour(0));
-    const baseRevision = repo.git("rev-parse", "main");
-    const turnEnd = {
-      ...{ occurredAt: hour(1).toISOString(), baseRevision },
-      enforcementPoint: "turn_end" as const,
+    /** Runs `work` as one turn and its real turn end, which records what it leaves open. */
+    const turn = async (authoredPaths: string[], work: () => Promise<void>) => {
+      const baseRevision = repo.git("rev-parse", "HEAD");
+      await work();
+      const headRevision = repo.git("rev-parse", "HEAD");
+      const end = await checkDocumentFreshnessAtTurnEnd({
+        root: repo.root,
+        change: {
+          ...{ baseRevision, headRevision, authoredPaths, commitStarts: [] },
+          createdCommits: repo
+            .git("rev-list", `${baseRevision}..${headRevision}`)
+            .split("\n")
+            .filter(Boolean),
+        },
+        turnStartedAt: hour(0),
+        ...{ sessionDigest: sha256("session"), checkoutDigest: sha256("checkout"), workId: null },
+        now: hour(1),
+        record: true,
+      });
+      if (end.status !== "checked") throw new Error(end.reasonCode);
+      return end.suspicions.map((suspicion) => suspicion.documentPath);
     };
+    /** What the background asks soon after the turns, and once their grace passed. */
+    const asked = async () => [
+      (await repo.observe(hour(2))).asked,
+      (await repo.observe(hour(26))).asked,
+    ];
+    return { ...repo, turn, asked };
+  }
+  const always = [[RUNTIME], [RUNTIME]];
+
+  it("asks nothing about the commit of a turn that confirmed what it committed", async () => {
+    const repo = await longFiles();
+    const open = await repo.turn([RUNTIME], async () => {
+      await repo.write(RUNTIME, runtime(2, 1));
+      repo.commit("change the runtime");
+      await repo.confirm(hour(1), RUNTIME);
+    });
+    expect({ open, asked: await repo.asked() }).toEqual({ open: [], asked: [null, null] });
+  });
+
+  it("asks about a renamed target only until the turn that renamed it confirmed", async () => {
+    for (const confirmed of [true, false]) {
+      const repo = await longFiles();
+      const open = await repo.turn([RUNTIME, "src/renamed.ts"], async () => {
+        repo.git("mv", RUNTIME, "src/renamed.ts");
+        repo.commit("rename the runtime");
+        if (confirmed) await repo.confirm(hour(1), RUNTIME);
+      });
+      expect({ open, asked: await repo.asked() }).toEqual(
+        confirmed ? { open: [], asked: [null, null] } : { open: [DOCUMENT], asked: always },
+      );
+    }
+  });
+
+  it("asks when the turn changed the target again after it confirmed", async () => {
+    const repo = await longFiles();
+    const open = await repo.turn([RUNTIME], async () => {
+      await repo.write(RUNTIME, runtime(2, 1));
+      repo.commit("change the runtime");
+      await repo.confirm(hour(1), RUNTIME);
+      await repo.write(RUNTIME, runtime(3, 1));
+      repo.commit("change it again");
+    });
+    expect({ open, asked: await repo.asked() }).toEqual({ open: [], asked: always });
+  });
+
+  it("asks when the turn's edit of the document never landed", async () => {
+    const repo = await longFiles();
+    const open = await repo.turn([RUNTIME, DOCUMENT], async () => {
+      await repo.write(RUNTIME, runtime(2, 1));
+      repo.commit("change the runtime");
+      await repo.write(DOCUMENT, document("a draft"));
+    });
+    repo.git("checkout", "-q", "--", DOCUMENT);
+    expect({ open, asked: await repo.asked() }).toEqual({ open: [], asked: always });
+  });
+
+  it("asks when a turn merged two confirmed branches into content nobody confirmed", async () => {
+    const repo = await longFiles();
+    for (const [branch, content] of [
+      ["first", runtime(2, 1)],
+      ["last", runtime(1, 2)],
+    ] as const) {
+      repo.git("checkout", "-q", "-b", branch, "main");
+      await repo.turn([RUNTIME], async () => {
+        await repo.write(RUNTIME, content);
+        repo.commit(`change the ${branch} part`);
+        await repo.confirm(hour(1), RUNTIME);
+      });
+      repo.git("checkout", "-q", "main");
+    }
+    const open = await repo.turn([], async () => {
+      for (const branch of ["first", "last"])
+        repo.git("merge", "-q", "--no-ff", "-m", `merge ${branch}`, branch);
+    });
+    expect({ open, asked: await repo.asked() }).toEqual({ open: [], asked: always });
+  });
+
+  it("asks what a merged turn left open although main edited another part of the document", async () => {
+    const repo = await longFiles();
     repo.git("checkout", "-q", "-b", "work");
-    await repo.write(RUNTIME, "export const alive = 2;\n");
-    const unlanded = repo.commit("change the runtime on a branch");
-    await repo.record(repo.root, { ...turnEnd, headRevision: unlanded }, asking(RUNTIME));
+    const left = await repo.turn([RUNTIME], async () => {
+      await repo.write(RUNTIME, runtime(2, 1));
+      repo.commit("change the runtime");
+    });
     repo.git("checkout", "-q", "main");
-    await repo.write(RUNTIME, "export const alive = 3;\n");
-    const checked = repo.commit("change the runtime on main");
-    await repo.record(repo.root, { ...turnEnd, headRevision: checked, checkedCommits: [checked] });
-    expect(await repo.observe(hour(26))).toEqual({ answers: "read", complete: true, asked: null });
+    await repo.write(DOCUMENT, document("a corrected end"));
+    repo.commit("correct the end");
+    const open = await repo.turn([], async () => {
+      repo.git("merge", "-q", "--no-ff", "-m", "merge the work", "work");
+    });
+    expect({ left, open, asked: await repo.asked() }).toEqual({
+      ...{ left: [DOCUMENT], open: [] },
+      asked: always,
+    });
   });
 });
 
@@ -391,7 +454,7 @@ describe("ADR-1064 answers the background could not read or keep", () => {
     const reading = await unansweredSuspicions({
       ...{ root: repo.view, head: "0".repeat(40), now: hour(3) },
       own: await readDocumentFreshnessSuspicionSets(repo.view),
-      agentStore: { root: repo.root, sets: await readDocumentFreshnessSuspicionSets(repo.root) },
+      agents: await readDocumentFreshnessSuspicionSets(repo.root),
     });
     expect(reading).toMatchObject({
       answers: "undecided",

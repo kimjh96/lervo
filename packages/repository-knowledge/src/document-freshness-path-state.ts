@@ -1,4 +1,4 @@
-import { literalPathGit, residentGit } from "./document-freshness-resident-git.js";
+import { residentGit } from "./document-freshness-resident-git.js";
 import { canonicalJson, sha256 } from "./integrity.js";
 
 /**
@@ -49,8 +49,9 @@ export async function workingPathStates(
   paths: readonly string[],
 ): Promise<DocumentFreshnessPathState[]> {
   if (paths.length === 0) return [];
+  // Each path names exactly itself, never a pattern.
   const list = async (...options: string[]) =>
-    literalPathGit(root, ["ls-files", "-z", ...options, "--", ...paths]);
+    residentGit(root, ["--literal-pathspecs", "ls-files", "-z", ...options, "--", ...paths]);
   const blobs = blobsOf(await list("--stage"), 1);
   const deleted = new Set((await list("--deleted")).split("\0").filter(Boolean));
   const written = [
