@@ -32,34 +32,47 @@ const POLL_MS = 50;
 /** Boxes are laid out in fractions of a pixel, so their edges may differ by less than one. */
 const EDGE_PX = 1;
 
-/** The first box around `notice` that does not hold its whole height, or null when all do. */
-function boxTooShort(notice, edge) {
-  const { top, bottom, height } = notice.getBoundingClientRect();
-  if (height < edge) return `the notice is ${height} px high`;
-  for (let box = notice.parentElement; box !== null; box = box.parentElement) {
+/**
+ * What keeps a person from seeing all of `shown`: its own or an outer style that hides it, or the
+ * first box around it that does not hold it whole. Null when nothing does.
+ */
+function whatHides(shown, edge) {
+  if (!shown.checkVisibility({ opacityProperty: true, visibilityProperty: true }))
+    return "a style hides it";
+  const { top, right, bottom, left, width, height } = shown.getBoundingClientRect();
+  if (width < edge || height < edge) return `it is ${width} by ${height} px`;
+  for (let box = shown.parentElement; box !== null; box = box.parentElement) {
     const held = box.getBoundingClientRect();
-    if (top < held.top - edge || bottom > held.bottom + edge)
-      return `a box ${held.height} px high holds the notice of ${height} px: ${box.className}`;
+    if (
+      top < held.top - edge ||
+      right > held.right + edge ||
+      bottom > held.bottom + edge ||
+      left < held.left - edge
+    )
+      return `${width} by ${height} px reach past a box of ${held.width} by ${held.height} px: ${box.className}`;
   }
   return null;
 }
 
-/** Waits until `notice` stands whole in its place, whose space opens as the notice arrives. */
-async function standsWhole(notice) {
+/** Waits until `shown` stands whole in its place, whose space opens as the notice arrives. */
+async function standsWhole(shown) {
   const end = Date.now() + NOTICE_WAIT_MS;
-  let short = await notice.evaluate(boxTooShort, EDGE_PX);
-  while (short !== null && Date.now() < end) {
+  let hidden = await shown.evaluate(whatHides, EDGE_PX);
+  while (hidden !== null && Date.now() < end) {
     await delay(POLL_MS);
-    short = await notice.evaluate(boxTooShort, EDGE_PX);
+    hidden = await shown.evaluate(whatHides, EDGE_PX);
   }
-  assert.ok(short === null, short);
+  assert.ok(hidden === null, hidden);
 }
 
 const checks = {
   "the sidebar's footer says Lervo could not start when no session host answers": async (page) => {
     const text = page.getByText(START_FAILED, { exact: true });
     const notice = page.getByRole("status").filter({ has: text });
-    await notice.waitFor({ state: "visible", timeout: NOTICE_WAIT_MS });
+    // The notice has padding, so it is visible even when its sentence is not.
+    const sentence = notice.getByText(START_FAILED, { exact: true });
+    await sentence.waitFor({ state: "visible", timeout: NOTICE_WAIT_MS });
+    await standsWhole(sentence);
     await standsWhole(notice);
   },
 };
@@ -84,11 +97,13 @@ try {
         await openServed(page, site);
         await check(page);
         await refusalsRaised(page);
-        assert.deepEqual(errors, []);
+        assert.ok(errors.length === 0, "the page raised errors");
         process.stdout.write(`ok      ${name}\n`);
       } catch (error) {
         failed += 1;
-        process.stdout.write(`FAILED  ${name}\n        ${error.message}\n`);
+        process.stdout.write(
+          `FAILED  ${name}\n        ${[error.message, ...errors].join("\n        ")}\n`,
+        );
       } finally {
         await page.close();
       }
