@@ -18,6 +18,11 @@ const CALL = `wrk_${"a".repeat(24)}_1`;
 const MESSAGE = `msg_${"b".repeat(24)}`;
 const OUTDATED = { outdated: true, inTurn: true };
 const PAUSED: HostedTurnEnd = { kind: "hook_stopped" };
+const ran: HostedDecodedEvent = {
+  kind: "item",
+  content: { kind: "tool_activity", name: "Bash", status: "succeeded", calls: 1 } as never,
+  createdAtMs: 1,
+};
 const begins: HostedDecodedEvent = { kind: "status", event: "turn_started" };
 const context = {
   workspaceId: "wsp_room",
@@ -87,10 +92,11 @@ function core(environment: NodeJS.ProcessEnv, known: RoomContext | null = contex
     /** What the session's next tool call would do. */
     hook: () => new TurnPauseOffers(environment).take(DIGEST),
     unreadable: () => (readable = false),
-    /** A call runs on outdated settings, in a session whose decoder just opened. */
+    /** A call runs on outdated settings, and a tool of it since the session's decoder opened. */
     runs: async () => {
       link.sent(SESSION, CALL, false);
       await link.opened(SESSION, "claude", OUTDATED);
+      await output([], null, [ran]);
       await link.settled();
     },
   };
@@ -117,12 +123,19 @@ describe("when a running turn is offered a pause", () => {
 
   it("is offered only while a turn runs", async () => {
     const made = core(home());
-    await made.link.opened(SESSION, "claude", { outdated: true, inTurn: false });
-    expect(made.hook()).toBe(false);
-    made.link.sent(SESSION, CALL, false);
+    await made.runs();
     await made.output([{ kind: "normal" }]);
     expect(made.hook()).toBe(false);
     made.link.sent(SESSION, CALL, false);
+    expect(made.hook()).toBe(true);
+  });
+
+  it("waits until the model has read what was written before the opening", async () => {
+    const made = core(home());
+    made.link.sent(SESSION, CALL, false);
+    await made.link.opened(SESSION, "claude", OUTDATED);
+    expect(made.hook()).toBe(false);
+    await made.output([], null, [ran]);
     expect(made.hook()).toBe(true);
   });
 
@@ -257,7 +270,7 @@ describe("a turn that Lervo paused", () => {
     made.link.sent(SESSION, "pause_1", false);
     expect(made.hook()).toBe(false);
     for (const id of ["pause_2", "pause_3"]) {
-      await made.output([], 1);
+      // This core heard of the background work only as it ended.
       await made.output([], 0);
       expect(made.hook()).toBe(true);
       await made.output([PAUSED]);

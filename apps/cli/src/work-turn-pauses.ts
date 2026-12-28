@@ -1,6 +1,8 @@
 // When the core offers a session's running turn a pause between two model calls (ADR-1076), and the
 // turn that goes on after it. A session whose turns end by themselves needs none: its session host
 // starts it again before the next one.
+import type { HostedDecodedEvent } from "@lervo/adapter-contract";
+
 import type { RoomContext, RoomDelivery } from "./room-delivery.js";
 import { lervoEnvelope } from "./room-envelope.js";
 import type { TurnPauseOffers } from "./turn-pause-offers.js";
@@ -54,11 +56,22 @@ export interface SessionOpening {
   readonly inTurn: boolean;
 }
 
+/** An output of a session's provider. */
+interface Heard {
+  readonly events: readonly HostedDecodedEvent[];
+  readonly background: boolean;
+}
+
 interface Opened {
   readonly digest: string;
   outdated: boolean;
   offered: boolean;
-  /** A pause that led to no new start is not tried again until background work ended. */
+  /**
+   * A tool call ran since the opening, so the model's next call has read every message written before
+   * it. This core does not know those, and one still unread as the turn pauses would wait.
+   */
+  stepped: boolean;
+  /** A pause that led to no new start is tried again only once the provider told of its background. */
   waits: boolean;
   left: number;
 }
@@ -75,7 +88,14 @@ export class TurnPauses {
   /** The session host opened the session's decoder, for a new provider process or a new core. */
   opened(sessionId: string, digest: string, { inTurn }: SessionOpening): void {
     const left = PAUSES_OF_ONE_OPENING;
-    const opened = { digest, outdated: false, offered: false, waits: false, left };
+    const opened: Opened = {
+      digest,
+      outdated: false,
+      offered: false,
+      stepped: false,
+      waits: false,
+      left,
+    };
     this.sessions.set(sessionId, opened);
     // What a core before this one offered may be out of date. A pause taken in the turn that still
     // runs stays, for its end; one of a turn that is over says nothing any more.
@@ -89,14 +109,24 @@ export class TurnPauses {
     if (opened !== undefined) opened.outdated = true;
   }
 
+  /** What the session's provider wrote; `background`: it said what runs in the background. */
+  heard(sessionId: string, { events, background }: Heard): void {
+    const opened = this.sessions.get(sessionId);
+    if (opened === undefined) return;
+    if (background) opened.waits = false;
+    opened.stepped ||= events.some(
+      (event) => event.kind === "item" && event.content.kind === "tool_activity",
+    );
+  }
+
   /** Offers or withdraws the pause, as the session stands now. */
   follow(sessionId: string, { busy, tasks, paused }: Pausable): void {
     const opened = this.sessions.get(sessionId);
     if (opened?.outdated !== true) return;
-    if (tasks > 0) opened.waits = false;
-    const may = busy && tasks === 0 && paused === null && !opened.waits && opened.left > 0;
+    const free = busy && tasks === 0 && paused === null;
+    const may = free && opened.stepped && !opened.waits && opened.left > 0;
     if (may === opened.offered) return;
-    if (!may) return this.withdraw(opened);
+    if (opened.offered) return this.withdraw(opened);
     this.tried(() => this.offers.offer(opened.digest));
     opened.offered = true;
   }

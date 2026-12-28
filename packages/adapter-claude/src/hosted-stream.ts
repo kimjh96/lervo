@@ -144,6 +144,7 @@ export class ClaudeHostedStreamDecoder
     const line = JSON.stringify({ type: "user", message: { role: "user", content } });
     // A message written while a question waits answers it in prose, and the turn goes on.
     const resumes = this.inTurn && this.questions.waiting();
+    this.signals.uptakes.wrote(said, !this.inTurn);
     this.questions.settleOpen();
     const settled = this.questions.takeReplies();
     const marks = images.map(imageMark);
@@ -221,8 +222,10 @@ export class ClaudeHostedStreamDecoder
           : [this.item(asked), { kind: "status", event: "question_asked" }];
       }
       case "system":
-        if (line.subtype === "init")
+        if (line.subtype === "init") {
           this.workingDirectory = text(line.cwd) ?? this.workingDirectory;
+          return this.startTurn();
+        }
         if (line.subtype === "compact_boundary")
           return [this.item(compacted(asRecord(line.compact_metadata)?.trigger))];
         return [];
@@ -359,6 +362,8 @@ export class ClaudeHostedStreamDecoder
     this.questions.forget();
     this.usage.push(...turnUsage(line, this.lastModel));
     events.push({ kind: "status", event: "turn_finished" });
+    // Claude Code goes on with a message it did not read yet, long before it says so.
+    if (this.signals.uptakes.leavesUnread()) events.push(...this.startTurn());
     return events;
   }
 

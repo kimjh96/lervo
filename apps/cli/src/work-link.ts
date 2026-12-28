@@ -314,6 +314,7 @@ export class WorkLink {
     }
     const had = session.tasks;
     if (tasks !== null) session.tasks = tasks;
+    this.ports.pauses?.heard(sessionId, { events, background: tasks !== null });
     for (const event of events) followTurn(session.turn, event);
     for (const text of answers) answerEnded(session.turn, text);
     const changes = turnChanges(events);
