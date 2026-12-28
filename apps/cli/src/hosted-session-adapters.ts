@@ -19,6 +19,7 @@ import {
 } from "@lervo/adapter-contract";
 
 import { CommandFailure } from "./command-error-output.js";
+import { hostedSettingsOutdated } from "./hosted-session-settings.js";
 
 interface HostedProvider {
   /** The executable name on `PATH`. */
@@ -190,6 +191,16 @@ export function hostedProviderModels(provider: string): HostedModels | undefined
   const entry =
     hostedProviders.get(provider) ?? hostedProviders.get(defaultHostedProvider) ?? undefined;
   return entry?.create(entry.executable).models;
+}
+
+/** `hostedSettingsOutdated` for a session of `provider`. It looks for no CLI. */
+export async function hostedSessionSettingsOutdated(
+  provider: string,
+  sessionId: string,
+): Promise<boolean> {
+  const entry = hostedProviders.get(provider);
+  if (entry === undefined) return false;
+  return hostedSettingsOutdated(entry.create(entry.executable), sessionId);
 }
 
 /**

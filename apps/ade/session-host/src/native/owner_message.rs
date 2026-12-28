@@ -19,7 +19,7 @@ use crate::diagnostics::Field;
 use crate::images;
 use crate::messages;
 use crate::rooms::{MESSAGE, NOT_WRITTEN, RoomWork};
-use crate::session::Reply;
+use crate::session::{Command, Reply};
 use crate::turns::Phase;
 
 /// Hex digits of a message's number.
@@ -60,6 +60,46 @@ pub(super) struct HeldMessage {
     pub(super) reply: Reply,
 }
 
+impl HeldMessage {
+    /// The message `command` brings; none for any other command.
+    pub(super) fn of(command: Command) -> Option<Self> {
+        let Command::Send {
+            request,
+            text,
+            images,
+            message_id,
+            arrived,
+            pressed_at_ms,
+            reply,
+        } = command
+        else {
+            return None;
+        };
+        Some(Self {
+            request,
+            pressed_at_ms,
+            text,
+            images,
+            message_id,
+            arrived,
+            reply,
+        })
+    }
+
+    /// The command that brings it to the session's next run, as it arrived here.
+    pub(super) fn into_command(self) -> Command {
+        Command::Send {
+            request: self.request,
+            text: self.text,
+            images: self.images,
+            message_id: self.message_id,
+            arrived: self.arrived,
+            pressed_at_ms: self.pressed_at_ms,
+            reply: self.reply,
+        }
+    }
+}
+
 /// A number no other message of this user has.
 pub(super) fn number(session: &str) -> String {
     static MADE: AtomicU64 = AtomicU64::new(0);
@@ -83,6 +123,9 @@ impl<D: StreamDecoder> Native<D> {
     /// waits: a provider that does not stop is ended, and what it was given would end with it.
     pub(super) async fn give_held(&mut self, process: &mut StreamProcess) {
         while !self.stopping() && !self.brake.ending() {
+            if self.held.is_empty() || self.waits_to_renew() {
+                return;
+            }
             let Some(held) = self.held.pop_front() else {
                 return;
             };

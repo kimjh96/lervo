@@ -62,6 +62,7 @@ async fn records_an_image_it_could_not_keep_and_sends_its_message() {
         }],
         message_id: None,
         arrived: turns.arrived(),
+        pressed_at_ms: 0,
         reply: Reply::new(&Output::new(1, sender)),
     };
     assert!(handle.send(message).await);

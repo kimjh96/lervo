@@ -94,3 +94,7 @@ pub(crate) const SESSION_CONTINUES: &str = "session.continues";
 /// A core that advertises it reads `core.open`'s and `room.join`'s `claimedSessionDigests` and
 /// counts those sessions as running. No other core hears the argument.
 pub(crate) const SESSION_CLAIMED: &str = "session.claimed";
+/// A core that advertises it answers `decoder.open`'s `renews` with whether the session runs on
+/// outdated settings, and `room.join`'s `renewsSessionId` with the launch that starts a running
+/// session again (ADR-1076). No other core hears either.
+pub(crate) const SESSION_RENEWS: &str = "session.renews";
