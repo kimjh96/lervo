@@ -62,8 +62,10 @@ describe("letting a wrongly split landing stand again (ADR-1080)", () => {
     queue.finishRuns();
     await queue.step();
     assert.deepEqual(queue.request(1), { review, awaitsMain: alone });
-    await rejoin({ github: queue.github, landing: alone, cause });
+    const { text } = await rejoin({ github: queue.github, landing: alone, cause });
     assert.deepEqual(queue.request(1), { review });
+    // Its requester's driver ended when it was set aside, so nobody may move the queue.
+    assert.ok(text.includes(`land --pull-request 1 --head h1 --review ${review}`), text);
   });
 
   it("does not bring back a head withdrawn meanwhile", async () => {

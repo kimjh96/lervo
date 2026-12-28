@@ -6,7 +6,12 @@ import { join, resolve } from "node:path";
 
 import { afterEach, describe, it } from "vitest";
 
-import { DRIVER_MODULE, LandingCodeError, mainLandingCode } from "../lib/landing-code.mjs";
+import {
+  DRIVER_MODULE,
+  LandingCodeError,
+  mainLandingCode,
+  mainLandingDriver,
+} from "../lib/landing-code.mjs";
 import { PULL_REQUEST_TEMPLATE } from "../lib/landing-pull-request.mjs";
 import { gitPort } from "../lib/main-red-marker.mjs";
 
@@ -18,7 +23,7 @@ afterEach(() => {
 });
 
 /** `main` with today's landing code, and an old checkout from before that code existed. */
-function oldCheckout() {
+function oldCheckout(through = (port) => port) {
   const root = mkdtempSync(join(tmpdir(), "landing-code-test-"));
   roots.push(root);
   const [remote, author, checkout, temporary] = ["remote", "author", "checkout", "unpacked"].map(
@@ -47,7 +52,7 @@ function oldCheckout() {
   cpSync(join(repository, PULL_REQUEST_TEMPLATE), join(author, PULL_REQUEST_TEMPLATE));
   const logs = [];
   const code = mainLandingCode({
-    ...{ git: gitPort(checkout), temporary },
+    ...{ git: through(gitPort(checkout)), temporary },
     log: (line) => logs.push(line),
   });
   return { code, logs, author, checkout, remote, temporary, publish, git };
@@ -91,6 +96,23 @@ describe("the code a landing runs (ADR-1080)", () => {
     await assert.rejects(at.code.load(), LandingCodeError);
   });
 
+  it("is read again after one attempt failed half way", async () => {
+    let failing = "archive";
+    const git = (port) => (args) =>
+      args[0] === failing ? { status: 1, stdout: "", stderr: "disk full" } : port(args);
+    const at = oldCheckout(git);
+    at.publish("the landing code");
+    await assert.rejects(at.code.load(), LandingCodeError);
+    failing = null;
+    // The folder for temporary files can be gone or full for a moment, too.
+    rmSync(at.temporary, { recursive: true });
+    await assert.rejects(at.code.load(), LandingCodeError);
+    mkdirSync(at.temporary);
+    assert.equal(typeof (await at.code.load()).landingDriver, "function");
+    at.code.remove();
+    assert.deepEqual(readdirSync(at.temporary), []);
+  });
+
   it("is deleted once the command ends", async () => {
     const at = oldCheckout();
     at.publish("the landing code");
@@ -98,5 +120,34 @@ describe("the code a landing runs (ADR-1080)", () => {
     assert.equal(readdirSync(at.temporary).length, 1);
     at.code.remove();
     assert.deepEqual(readdirSync(at.temporary), []);
+  });
+});
+
+describe("the driver of main's code (ADR-1080)", () => {
+  it("is made once for each version, and again after `gh` failed", async () => {
+    let made = 0;
+    let down = false;
+    const version = () => ({
+      landingDriver() {
+        if (down) throw new Error("Command failed: gh repo view\nerror connecting\n");
+        return { made: (made += 1) };
+      },
+    });
+    let module = version();
+    const load = mainLandingDriver({ code: { load: async () => module } });
+    const first = await load();
+    assert.equal(await load(), first);
+    module = version();
+    down = true;
+    await assert.rejects(load(), (error) => {
+      assert.ok(error instanceof LandingCodeError);
+      assert.deepEqual(
+        [error.notice, error.message],
+        ["driverUnready", "Command failed: gh repo view error connecting"],
+      );
+      return true;
+    });
+    down = false;
+    assert.deepEqual(await load(), { made: 2 });
   });
 });
