@@ -997,8 +997,8 @@
     "description": "What Lervo did when the agent ran `lervo agent mandate scope`, as a quiet line in the conversation. The command can succeed without a change, so a translation claims none."
   },
   "lervo.command.agent.mark": {
-    "defaultMessage": "Changed an agent's image",
-    "description": "What Lervo did when the agent ran `lervo agent mark`, as a quiet line in the conversation."
+    "defaultMessage": "Set or cleared an agent's image",
+    "description": "What Lervo did when the agent ran `lervo agent mark`, as a quiet line in the conversation. The sentence names each way the command can succeed, so a translation keeps every part."
   },
   "lervo.command.agent.memory.promote": {
     "defaultMessage": "Queued an agent's memory to become an owner rule",
@@ -1029,8 +1029,8 @@
     "description": "What Lervo did when the agent ran `lervo agent memory usage`, as a quiet line in the conversation."
   },
   "lervo.command.agent.model": {
-    "defaultMessage": "Changed an agent's model",
-    "description": "What Lervo did when the agent ran `lervo agent model`, as a quiet line in the conversation."
+    "defaultMessage": "Set an agent's model",
+    "description": "What Lervo did when the agent ran `lervo agent model`, as a quiet line in the conversation. The command can succeed without a change, so a translation claims none."
   },
   "lervo.command.agent.rename": {
     "defaultMessage": "Renamed an agent",
@@ -1125,8 +1125,8 @@
     "description": "What Lervo did when the agent ran `lervo doctor`, as a quiet line in the conversation."
   },
   "lervo.command.environment.query": {
-    "defaultMessage": "Checked a connection target",
-    "description": "What Lervo did when the agent ran `lervo environment query`, as a quiet line in the conversation."
+    "defaultMessage": "Checked a connection target or source",
+    "description": "What Lervo did when the agent ran `lervo environment query`, as a quiet line in the conversation. The sentence names each way the command can succeed, so a translation keeps every part."
   },
   "lervo.command.environment.resolve": {
     "defaultMessage": "Resolved a connection target",
@@ -1157,8 +1157,8 @@
     "description": "What Lervo did when the agent ran `lervo host check-slots acquire`, as a quiet line in the conversation. The sentence holds for every way the command can succeed, so a translation claims no more."
   },
   "lervo.command.host.check_slots.cap": {
-    "defaultMessage": "Set the check slot limit on this computer",
-    "description": "What Lervo did when the agent ran `lervo host check-slots cap`, as a quiet line in the conversation."
+    "defaultMessage": "Set or cleared the check slot limit on this computer",
+    "description": "What Lervo did when the agent ran `lervo host check-slots cap`, as a quiet line in the conversation. The sentence names each way the command can succeed, so a translation keeps every part."
   },
   "lervo.command.host.check_slots.status": {
     "defaultMessage": "Checked the check slots on this computer",
@@ -1273,8 +1273,8 @@
     "description": "What Lervo did when the agent ran `lervo knowledge ack`, as a quiet line in the conversation."
   },
   "lervo.command.knowledge.gate": {
-    "defaultMessage": "Checked the owner's rules before a commit or push",
-    "description": "What Lervo did when its Git hook ran `lervo knowledge gate` before a commit or push, as a quiet line in the conversation."
+    "defaultMessage": "Ran the owner rule check before a commit or push",
+    "description": "What Lervo did when its Git hook ran `lervo knowledge gate` before a commit or push, as a quiet line in the conversation. The sentence holds for every way the command can succeed, so a translation claims no more."
   },
   "lervo.command.knowledge.proposal": {
     "defaultMessage": "Worked on a stored document proposal",
@@ -1437,8 +1437,8 @@
     "description": "What Lervo did when the agent ran `lervo plan supersede`, as a quiet line in the conversation."
   },
   "lervo.command.project.add": {
-    "defaultMessage": "Added a project",
-    "description": "What Lervo did when the agent ran `lervo project add`, as a quiet line in the conversation."
+    "defaultMessage": "Checked or added a project",
+    "description": "What Lervo did when the agent ran `lervo project add`, as a quiet line in the conversation. The command can succeed without a change, so a translation keeps both halves."
   },
   "lervo.command.project.location": {
     "defaultMessage": "Checked or set where new projects go",
@@ -1497,8 +1497,8 @@
     "description": "What Lervo did when the agent ran `lervo repository node status`, as a quiet line in the conversation."
   },
   "lervo.command.repository.register": {
-    "defaultMessage": "Registered the repository",
-    "description": "What Lervo did when the agent ran `lervo repository register`, as a quiet line in the conversation."
+    "defaultMessage": "Checked or registered the repository",
+    "description": "What Lervo did when the agent ran `lervo repository register`, as a quiet line in the conversation. The command can succeed without a change, so a translation keeps both halves."
   },
   "lervo.command.repository.release": {
     "defaultMessage": "Checked or released a hold on the repository",
@@ -1525,8 +1525,8 @@
     "description": "What Lervo did when the agent ran `lervo role show`, as a quiet line in the conversation."
   },
   "lervo.command.role.validate": {
-    "defaultMessage": "Validated a role",
-    "description": "What Lervo did when the agent ran `lervo role validate`, as a quiet line in the conversation."
+    "defaultMessage": "Validated one role or every role",
+    "description": "What Lervo did when the agent ran `lervo role validate`, as a quiet line in the conversation. The sentence names each way the command can succeed, so a translation keeps every part."
   },
   "lervo.command.run": {
     "defaultMessage": "{hasSubject, select, yes {Ran a managed task: “{subject}”} other {Ran a managed task}}",
@@ -1561,8 +1561,8 @@
     "description": "What Lervo did when the agent ran `lervo state reset`, as a quiet line in the conversation. The command can succeed without a change, so a translation keeps both halves."
   },
   "lervo.command.state.restore": {
-    "defaultMessage": "Restored the state",
-    "description": "What Lervo did when the agent ran `lervo state restore`, as a quiet line in the conversation."
+    "defaultMessage": "Restored a backup",
+    "description": "What Lervo did when the agent ran `lervo state restore`, as a quiet line in the conversation. The sentence holds for every way the command can succeed, so a translation claims no more."
   },
   "lervo.command.state.status": {
     "defaultMessage": "Checked the state",
@@ -1613,8 +1613,8 @@
     "description": "What Lervo did when the agent ran `lervo work assign`, as a quiet line in the conversation."
   },
   "lervo.command.work.done": {
-    "defaultMessage": "Gave the result of its work",
-    "description": "What Lervo did when the agent ran `lervo work done`, as a quiet line in the conversation."
+    "defaultMessage": "Gave or accepted a work result",
+    "description": "What Lervo did when the agent ran `lervo work done`, as a quiet line in the conversation. The sentence names each way the command can succeed, so a translation keeps every part."
   },
   "lervo.command.work.drop": {
     "defaultMessage": "Dropped work or set it aside",
@@ -1633,8 +1633,8 @@
     "description": "What Lervo did when the agent ran `lervo work next`, naming the work records behind its next steps, as a quiet line in the conversation. The sentence names each way the command can succeed, so a translation keeps every part."
   },
   "lervo.command.work.return": {
-    "defaultMessage": "Gave work back",
-    "description": "What Lervo did when the agent ran `lervo work return`, as a quiet line in the conversation."
+    "defaultMessage": "Sent work back or on, or answered a question",
+    "description": "What Lervo did when the agent ran `lervo work return`, as a quiet line in the conversation. The sentence names each way the command can succeed, so a translation keeps every part."
   },
   "lervo.command.work.tested": {
     "defaultMessage": "Ran tests for its work",

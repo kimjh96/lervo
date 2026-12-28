@@ -2733,7 +2733,7 @@
   "lervo.command.agent.mark": [
     {
       "type": 0,
-      "value": "Changed an agent's image"
+      "value": "Set or cleared an agent's image"
     }
   ],
   "lervo.command.agent.memory.promote": [
@@ -2781,7 +2781,7 @@
   "lervo.command.agent.model": [
     {
       "type": 0,
-      "value": "Changed an agent's model"
+      "value": "Set an agent's model"
     }
   ],
   "lervo.command.agent.rename": [
@@ -2925,7 +2925,7 @@
   "lervo.command.environment.query": [
     {
       "type": 0,
-      "value": "Checked a connection target"
+      "value": "Checked a connection target or source"
     }
   ],
   "lervo.command.environment.resolve": [
@@ -2973,7 +2973,7 @@
   "lervo.command.host.check_slots.cap": [
     {
       "type": 0,
-      "value": "Set the check slot limit on this computer"
+      "value": "Set or cleared the check slot limit on this computer"
     }
   ],
   "lervo.command.host.check_slots.status": [
@@ -3093,7 +3093,7 @@
   "lervo.command.knowledge.gate": [
     {
       "type": 0,
-      "value": "Checked the owner's rules before a commit or push"
+      "value": "Ran the owner rule check before a commit or push"
     }
   ],
   "lervo.command.knowledge.instruction.bridge": [
@@ -3445,7 +3445,7 @@
   "lervo.command.project.add": [
     {
       "type": 0,
-      "value": "Added a project"
+      "value": "Checked or added a project"
     }
   ],
   "lervo.command.project.location": [
@@ -3535,7 +3535,7 @@
   "lervo.command.repository.register": [
     {
       "type": 0,
-      "value": "Registered the repository"
+      "value": "Checked or registered the repository"
     }
   ],
   "lervo.command.repository.release": [
@@ -3595,7 +3595,7 @@
   "lervo.command.role.validate": [
     {
       "type": 0,
-      "value": "Validated a role"
+      "value": "Validated one role or every role"
     }
   ],
   "lervo.command.run": [
@@ -3701,7 +3701,7 @@
   "lervo.command.state.restore": [
     {
       "type": 0,
-      "value": "Restored the state"
+      "value": "Restored a backup"
     }
   ],
   "lervo.command.state.status": [
@@ -3779,7 +3779,7 @@
   "lervo.command.work.done": [
     {
       "type": 0,
-      "value": "Gave the result of its work"
+      "value": "Gave or accepted a work result"
     }
   ],
   "lervo.command.work.drop": [
@@ -3809,7 +3809,7 @@
   "lervo.command.work.return": [
     {
       "type": 0,
-      "value": "Gave work back"
+      "value": "Sent work back or on, or answered a question"
     }
   ],
   "lervo.command.work.tested": [
