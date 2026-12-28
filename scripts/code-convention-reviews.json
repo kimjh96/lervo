@@ -38,6 +38,13 @@
       "disposition": "cohesive"
     },
     {
+      "path": "apps/cli/src/terminal-knowledge-session-state.ts",
+      "contentHash": "sha256:2823a6fcff3e0cb39ab25859d0b00286da2283be73054ad3d6eeac13626f8a6d",
+      "responsibility": "What one context of a provider session holds of knowledge delivery: its fields, what an emptied context keeps of them, and how the stored form reads back.",
+      "rationale": "One reason to change: a field. Each is declared, kept or dropped when the context is emptied, and read back within its bound; a reader in another module could miss a field that is stored. Pure, with one fixture. File access is in terminal-knowledge-session.ts, and the field groups with rules of their own are in terminal-actions-taken.ts and terminal-held-rules.ts. 110 of the 400 lines are comments, most on what a field means.",
+      "disposition": "cohesive"
+    },
+    {
       "path": "apps/cli/src/work-link.ts",
       "contentHash": "sha256:0b89c7df8acbd1c0d20cf2f3e5a13be9b1f376ac316a6db9499fbcbb54bee35c",
       "responsibility": "The core link's side of work records: what sessions do passes to the work room in one order, and the room's turns go to the app.",
