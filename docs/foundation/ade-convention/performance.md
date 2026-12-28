@@ -198,4 +198,11 @@ The owner's own window, read once a minute with `footprint` while the owner used
 | 0.27.27 | 600 in 50 minutes | 341 MB | 422 | 620     | 259    |
 | 0.27.30 | 297 on 2026-12-28 | 343 MB | 398 | 603     | 151    |
 
-In 0.27.30, 2 of the 297 readings were at or below 200 MB. In the last 200 of them, over 3 hours 41 minutes, the heap took 268 MB at the median and the pictures 56, and the heap's median rose from 233 to 300 MB from the first eighth to the last, although the person was away for up to 1 hour 45 minutes. The web process used about 11% of one core. The two versions were used differently, so the table shows that the budget is missed, not which version is better. What the heap holds is not known, because reading it stops the window (pli_145a766b).
+In 0.27.30, 2 of the 297 readings were at or below 200 MB. In the last 200 of them, over 3 hours 41 minutes, the heap took 268 MB at the median and the pictures 56, and the heap's median rose from 233 to 300 MB from the first eighth to the last, although the person was away for up to 1 hour 45 minutes. The web process used about 11% of one core. The two versions were used differently, so the table shows that the budget is missed, not which version is better. What the owner's heap holds is not known, because reading it stops the window (pli_145a766b).
+
+ADE 0.27.32 was read once, on 2026-12-29, after 11 hours 38 minutes open: 502 MB in total, 409 of them in the heap, and 921 MB at the highest. The heap keeps growing with the time the window is open. Two findings say why (pli_a13603ae):
+
+- **It is not a leak in the conversation.** In Chromium, after a forced collection, the built conversation page of the main area harness held 10.4 to 10.8 MB from the 20th to the 100th change of conversation, 9.5 to 10.0 MB from the 400th to the 2,000th streamed piece, and 10.1 to 11.2 MB from the 400th to the 2,000th arrival in a full window, one run each. The sidebar, the agents' marks, images, and the core's lists were not in that page.
+- **WebKit does not collect while a loop is drawn on the main thread.** In headless WebKit the app's page kept 149 to 158 MB of heap after 30 seconds of rest while the highlight of work in progress repainted the line in every frame, and 99 to 108 MB once that highlight ran on the compositor, four runs each. ADE 0.27.32 still repaints it.
+
+How far the owner's window falls with that change is unknown until a build that holds it is installed and read over hours.
