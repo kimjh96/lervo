@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_1e6e6097a0090b2e8227b9ee"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "The record of a scroll holds where the page stood just before each frame was due, so a hitch on screen can be told from a late reading."
