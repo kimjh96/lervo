@@ -11,6 +11,7 @@ import {
   type AgentMemoryVerdict,
 } from "./agent-memory-verdict.js";
 import type { KnowledgeUseCount } from "./knowledge-use-measurement.js";
+import type { RepeatedMistakes } from "./repeated-mistakes.js";
 
 export * from "./agent-memory-delivery-targets.js";
 export { AGENT_MEMORY_REPORT_MINIMUM, type AgentMemoryVerdict } from "./agent-memory-verdict.js";
@@ -21,15 +22,6 @@ export { AGENT_MEMORY_REPORT_MINIMUM, type AgentMemoryVerdict } from "./agent-me
  * it; otherwise its verdict says why it is not judged, never `met` on no data. Pure.
  */
 
-/**
- * The window whose repeated share is the baseline: the seven days before v0.105.3 was installed, the
- * last release that keeps no lesson of why a review sent work back (ADR-0885, ADR-0895).
- */
-export const AGENT_MEMORY_BASELINE_WINDOW = {
-  since: "2026-12-15T14:19:00.000Z",
-  until: "2026-12-22T14:19:00.000Z",
-} as const;
-
 /** An agent given this many lesson texts should have used one. */
 export const AGENT_MEMORY_TEXTS_THAT_SHOULD_BE_USED = 5;
 
@@ -39,7 +31,7 @@ export const AGENT_MEMORY_USED_TARGET = 0.25;
 export interface AgentMemoryTargets extends AgentMemoryDeliveryTargets {
   /** At most half the rate on the same paths before their lessons, over at least the minimum works. */
   readonly withLesson: { readonly target: number | null; readonly verdict: AgentMemoryVerdict };
-  /** At most half the repeated file share of the baseline window. */
+  /** At most half the baseline's share of corrections that repeat a mistake (ADR-1060). */
   readonly repeated: {
     readonly share: number | null;
     readonly baselineShare: number | null;
@@ -68,6 +60,25 @@ const share = (part: number, whole: number) => (whole === 0 ? null : part / whol
 const delivered = (count: KnowledgeUseCount) => count.loaded + count.loadedUnacknowledged;
 
 /**
+ * Judged only when it holds whichever way the undecided corrections would go: a window whose
+ * judge failed, or whose words are gone, is never met or missed on the rest alone.
+ */
+function judgeRepeated(
+  { judged, share: repeatedShare, least, most }: RepeatedMistakes,
+  baseline: RepeatedMistakes,
+): AgentMemoryTargets["repeated"] {
+  const baselineShare = baseline.share;
+  const target = baselineShare === null ? null : baselineShare / 2;
+  const decided = (): AgentMemoryVerdict => {
+    if (judged < AGENT_MEMORY_REPORT_MINIMUM || least === null || most === null) return "too_few";
+    if (baseline.judged < AGENT_MEMORY_REPORT_MINIMUM || target === null) return "no_baseline";
+    if (most <= target) return "met";
+    return least > target ? "missed" : "undecided";
+  };
+  return { share: repeatedShare, baselineShare, target, verdict: decided() };
+}
+
+/**
  * `byReceiver` counts lesson texts by the agent whose session received them. A text in a session
  * that never acknowledged counts as delivered and not used: use is claimed only when an
  * acknowledgement names it (invariant 3). The delivery and store targets come from
@@ -75,7 +86,8 @@ const delivered = (count: KnowledgeUseCount) => count.loaded + count.loadedUnack
  */
 export function judgeAgentMemoryTargets(input: {
   readonly corrections: AgentMemoryCorrections;
-  readonly baselineRepeated: AgentMemoryCorrections["repeated"];
+  readonly repeated: RepeatedMistakes;
+  readonly baselineRepeated: RepeatedMistakes;
   readonly byReceiver: Readonly<Record<string, KnowledgeUseCount>>;
   readonly since: string;
   readonly until: string;
@@ -83,11 +95,8 @@ export function judgeAgentMemoryTargets(input: {
   readonly sizes: readonly AgentMemoryStoreSize[];
   readonly notices: number;
 }): AgentMemoryTargets {
-  const { withLesson, beforeLesson, repeated } = input.corrections;
+  const { withLesson, beforeLesson } = input.corrections;
   const lessonTarget = beforeLesson.share === null ? null : beforeLesson.share / 2;
-  const baselineShare = input.baselineRepeated.fileShare;
-  const repeatedShare = repeated.fileShare;
-  const repeatedTarget = baselineShare === null ? null : baselineShare / 2;
   const receivers = Object.entries(input.byReceiver);
   const used = receivers.reduce((sum, [, count]) => sum + count.used, 0);
   const texts = receivers.reduce((sum, [, count]) => sum + delivered(count), 0);
@@ -109,18 +118,7 @@ export function judgeAgentMemoryTargets(input: {
             ? "no_baseline"
             : verdict(withLesson.share <= lessonTarget),
     },
-    repeated: {
-      share: repeatedShare,
-      baselineShare,
-      target: repeatedTarget,
-      verdict:
-        repeated.corrected < AGENT_MEMORY_REPORT_MINIMUM || repeatedShare === null
-          ? "too_few"
-          : input.baselineRepeated.corrected < AGENT_MEMORY_REPORT_MINIMUM ||
-              repeatedTarget === null
-            ? "no_baseline"
-            : verdict(repeatedShare <= repeatedTarget),
-    },
+    repeated: judgeRepeated(input.repeated, input.baselineRepeated),
     used: {
       used,
       delivered: texts,

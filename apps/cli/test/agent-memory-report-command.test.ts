@@ -5,7 +5,12 @@ import { resolve } from "node:path";
 import { promisify } from "node:util";
 
 import { applyInitPlan, createInitPlan } from "@lervo/project";
-import { judgeAgentMemoryTargets, type CorrectionRate } from "@lervo/repository-knowledge";
+import {
+  countRepeatOutcomes,
+  judgeAgentMemoryTargets,
+  measureRepeatedMistakes,
+  type CorrectionRate,
+} from "@lervo/repository-knowledge";
 import type { AgentMemoryReport } from "@lervo/repository-knowledge-runtime";
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -114,8 +119,8 @@ describe("lervo agent memory report (ADR-0726)", () => {
     expect(lines).toContain(
       "target at most half the rate before (none); fewer than 30 works with a lesson, so not judged.",
     );
-    expect(lines).toContain(
-      "target at most half the baseline's none (none), from 0 corrected works in 2026-12-15T14:19:00.000Z to 2026-12-22T14:19:00.000Z; fewer than 30 corrected works, so not judged.",
+    expect(lines).toMatch(
+      /Repeated a mistake its agent was corrected for on other work: 0 of 0 judged corrections \(none\); .*fewer than 30 judged corrections, so not judged\./u,
     );
     expect(lines).toContain(
       "Lessons used: 0 of 0 texts delivered (none); a text in a session that never acknowledged counts as not used; target at least 25.0%; fewer than 30 texts delivered, so not judged.",
@@ -127,34 +132,47 @@ describe("lervo agent memory report (ADR-0726)", () => {
   });
 
   it("judges no lesson target over fewer than 30 works on the same paths before the lessons", () => {
+    const outcomes = countRepeatOutcomes([]);
+    const repeated = measureRepeatedMistakes({
+      ...outcomes,
+      repeats: 6,
+      same_change: 2,
+      different: 28,
+      unknown: 1,
+      unquoted: 2,
+      first: 3,
+      no_reason: 4,
+      unjudged: 5,
+    });
+    const baselineRepeated = measureRepeatedMistakes({ ...outcomes, repeats: 40, different: 60 });
     const rate = (works: number, corrected: number): CorrectionRate => ({
       works,
       corrected,
       share: works === 0 ? null : corrected / works,
     });
-    const line = (beforeLesson: CorrectionRate) => {
+    const line = (beforeLesson: CorrectionRate, start = "- With a lesson on its paths:") => {
       const corrections = {
         all: rate(31, 12),
         pathsUnread: 0,
         withLesson: rate(30, 12),
         beforeLesson,
         withoutLesson: rate(1, 0),
-        repeated: { corrected: 40, repeated: 30, fileShare: 0.05 },
       };
-      const baseline = { corrected: 110, repeated: 53, fileShare: 0.2 };
       const report: AgentMemoryReport = {
         since: "2026-12-06T00:00:00.000Z",
         until: "2026-12-07T00:00:00.000Z",
         corrections,
+        repeated,
         baseline: {
           since: "2026-12-15T14:19:00.000Z",
           until: "2026-12-22T14:19:00.000Z",
-          repeated: baseline,
+          repeated: baselineRepeated,
         },
         use: { byAgent: {}, bySubject: {}, byReceiver: {} },
         targets: judgeAgentMemoryTargets({
           corrections,
-          baselineRepeated: baseline,
+          repeated,
+          baselineRepeated,
           byReceiver: {},
           since: "2026-12-06T00:00:00.000Z",
           until: "2026-12-07T00:00:00.000Z",
@@ -165,7 +183,7 @@ describe("lervo agent memory report (ADR-0726)", () => {
       };
       return formatAgentMemoryReport(report)
         .split("\n")
-        .find((text) => text.startsWith("- With a lesson on its paths:"));
+        .find((text) => text.startsWith(start));
     };
     // One work before the lessons, corrected, would make 40% look met against a 50% target.
     expect(line(rate(1, 1))).toBe(
@@ -173,6 +191,9 @@ describe("lervo agent memory report (ADR-0726)", () => {
     );
     expect(line(rate(30, 30))).toBe(
       "- With a lesson on its paths: 12 of 30 (40.0%); target at most half the rate before (50.0%): met.",
+    );
+    expect(line(rate(30, 30), "- Repeated a mistake")).toBe(
+      "- Repeated a mistake its agent was corrected for on other work: 6 of 36 judged corrections (16.7%); of 51 corrections, 3 had none before them and 12 have no answer (4 without kept words, 5 not judged, 3 unclear), so the share lies between 12.5% and 37.5%; target at most half the baseline's 40.0% (20.0%), from 100 judged corrections in 2026-12-15T14:19:00.000Z to 2026-12-22T14:19:00.000Z; the corrections without an answer could turn it either way, so not judged.",
     );
   });
 
