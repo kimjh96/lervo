@@ -7,6 +7,7 @@
 import type { WorkCall, WorkCallAbsence } from "@lervo/repository-knowledge";
 
 import { readFailureLine } from "./work-save-failures.js";
+import type { OfferKept } from "./work-turn-offers.js";
 
 /**
  * Why a call did not go out at a look. `no_conversation`: its conversation could not be loaded.
@@ -33,19 +34,13 @@ export type WorkCallHold =
 
 /**
  * What became of the offer to a running turn. `offered`: written now. `kept`: written before.
+ * `full`: not written, as the turn has as many untold calls as it may; a later look offers it again.
  * `own_change`: the agent made the change itself. `own_record`: the turn is for the record.
  * `no_offers`: nothing takes offers here. `no_digest`: the session's digest is unknown. `writing`: as
  * for {@link WorkCallHold}. `failed`: it could not be written, and the failure is logged.
  */
 export type WorkOfferOutcome =
-  | "offered"
-  | "kept"
-  | "own_change"
-  | "own_record"
-  | "no_offers"
-  | "no_digest"
-  | "writing"
-  | "failed";
+  OfferKept | "own_change" | "own_record" | "no_offers" | "no_digest" | "writing" | "failed";
 
 /**
  * Why a call a look found before is not pending now, as the records decide it; `unknown` when they

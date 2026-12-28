@@ -289,36 +289,37 @@ describe("health projection from recorded sources", () => {
     });
     // ADR-0551: broken links and unlinked amendments are gaps; orphans ride along as counts.
     const linked = sources();
-    linked.linkWeb = {
+    const web = {
       observedAt: healthNow.toISOString(),
       brokenCount: 0,
       missingBacklinkCount: 0,
       orphanCount: 5,
+      truncatedCount: 0,
     };
+    linked.linkWeb = web;
     expect(projectRepositoryHealth(linked).measures.brokenLinks).toMatchObject({
       status: "within_target",
       value: { count: 0, missingBacklinkCount: 0, orphanCount: 5 },
     });
-    linked.linkWeb.missingBacklinkCount = 2;
+    linked.linkWeb = { ...web, missingBacklinkCount: 2 };
     const gap = projectRepositoryHealth(linked);
     expect(gap.measures.brokenLinks.status).toBe("gap");
     expect(formatRepositoryHealth(gap, healthNow)).toContain(
       "0 broken links, 2 amendments not linked back, 5 canonical documents unlinked",
     );
-    // Amendments nobody could count are unknown: a gap that names why, never zero.
-    linked.linkWeb.missingBacklinkCount = null;
+    // A web that could not be brought to the checkout counts nothing, which is never zero.
+    linked.linkWeb = { failure: "refused" };
     const uncounted = projectRepositoryHealth(linked);
     expect(uncounted.measures.brokenLinks).toMatchObject({
-      status: "gap",
-      coverage: "partial",
+      status: "unknown",
+      value: null,
       reason: "relation_web_stale",
-      value: { count: 0, orphanCount: 5 },
+      source: [".lervo/state/relation-web.sqlite"],
     });
-    expect(uncounted.measures.brokenLinks.value).not.toHaveProperty("missingBacklinkCount");
     expect(formatRepositoryHealth(uncounted, healthNow)).toContain(
-      "0 broken links, amendments not linked back unknown (relation_web_stale)",
+      "brokenLinks: relation_web_stale",
     );
-    linked.linkWeb.observedAt = "2026-10-01T00:00:00Z";
+    linked.linkWeb = { ...web, observedAt: "2026-10-01T00:00:00Z" };
     expect(projectRepositoryHealth(linked).measures.brokenLinks.status).toBe("unknown");
     const missing = sources();
     missing.staleness = null;
@@ -657,24 +658,25 @@ describe("health projection from recorded sources", () => {
     });
   });
 
-  it("says Find is partial, and why, when the governing index is over its bound", () => {
+  it("says Find is partial, and why, when the record folders could not be read", () => {
     const input = sources();
     const web = {
       observedAt: healthNow.toISOString(),
       brokenCount: 2,
       missingBacklinkCount: 0,
       orphanCount: 0,
+      truncatedCount: 0,
     };
     input.linkWeb = web;
     expect(projectRepositoryHealth(input).measures.find.reason).not.toBe(
-      "governing_index_too_large",
+      "knowledge_policy_unreadable",
     );
-    input.linkWeb = { ...web, governingIndexTooLargeBytes: 4_512_988 };
+    input.linkWeb = { ...web, recordRootsUnread: "not a policy" };
     const projection = projectRepositoryHealth(input);
     expect(projection.measures.find).toMatchObject({
       coverage: "partial",
-      reason: "governing_index_too_large",
-      source: expect.arrayContaining([".lervo/state/link-web.json"]) as unknown,
+      reason: "knowledge_policy_unreadable",
+      source: expect.arrayContaining([".lervo/knowledge/policy.yaml"]) as unknown,
     });
     expect(projection.measures.brokenLinks).toMatchObject({
       coverage: "complete",
@@ -682,7 +684,7 @@ describe("health projection from recorded sources", () => {
     });
     expect(validHealthProjection(projection)).toBe(true);
     expect(formatRepositoryHealth(projection, healthNow)).toContain(
-      "find: governing_index_too_large",
+      "find: knowledge_policy_unreadable",
     );
   });
 

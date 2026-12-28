@@ -5,7 +5,7 @@ import { resolve } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { runAutonomousKnowledgeWorker } from "../src/worker.js";
-import { fixture, NO_REQUESTED_COMPARISON } from "./fixture.js";
+import { fixture } from "./fixture.js";
 
 /** Every normalization generation call the stage asked for, including split retries. */
 const normalizationCallAttempts: string[] = [];
@@ -97,7 +97,6 @@ it(
     expect(result).toEqual({
       status: "busy",
       reason: "knowledge_cycle_yielded_to_upgrade",
-      comparedRequests: NO_REQUESTED_COMPARISON,
       outcomes: [],
       convergence: expect.objectContaining({ state: expect.any(String) }),
     });

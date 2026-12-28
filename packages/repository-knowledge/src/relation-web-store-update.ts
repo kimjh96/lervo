@@ -92,16 +92,23 @@ function updateTrackedFiles(database: DatabaseSync, files: Iterable<string>): vo
   for (const path of gone) remove.run(path);
 }
 
-/** Replaces the rows of a small table when they are not already `next`, in the same order. */
-function replaceWhenDifferent(
-  database: DatabaseSync,
-  table: "packages" | "commands" | "lineage",
-  next: readonly (readonly (string | null)[])[],
-): void {
+type SmallTable = "packages" | "commands" | "lineage";
+type SmallTableRows = readonly (readonly (string | null)[])[];
+
+/** Whether a small table holds `next`, in the same order. */
+function sameTable(database: DatabaseSync, table: SmallTable, next: SmallTableRows): boolean {
   const stored = rows(database, `SELECT * FROM ${table} ORDER BY rowid`).map((row) =>
     Object.values(row),
   );
-  if (JSON.stringify(stored) === JSON.stringify(next)) return;
+  return JSON.stringify(stored) === JSON.stringify(next);
+}
+
+function replaceWhenDifferent(
+  database: DatabaseSync,
+  table: SmallTable,
+  next: SmallTableRows,
+): void {
+  if (sameTable(database, table, next)) return;
   database.exec(`DELETE FROM ${table}`);
   for (const values of next)
     database
@@ -109,16 +116,8 @@ function replaceWhenDifferent(
       .run(...values);
 }
 
-function updateStoredLineage(
-  database: DatabaseSync,
-  lineage: readonly RelationLineageRecord[],
-): void {
-  replaceWhenDifferent(
-    database,
-    "lineage",
-    lineage.map((record) => [record.kind, record.from, record.to ?? null, record.record]),
-  );
-}
+const lineageRows = (lineage: readonly RelationLineageRecord[]): SmallTableRows =>
+  lineage.map((record) => [record.kind, record.from, record.to ?? null, record.record]);
 
 /** What a refresh found at the paths that may have changed. */
 export interface ChangedRelationRows {
@@ -128,6 +127,40 @@ export interface ChangedRelationRows {
   documents: readonly RelationDocument[];
   lineage: readonly RelationLineageRecord[];
 }
+
+/**
+ * The paths of `changed` whose stored rows differ from it: a document of another extraction or
+ * classification, or a file listed on one side only. The others were looked at because they may
+ * have changed, and did not.
+ */
+export function differingPaths(database: DatabaseSync, changed: ChangedRelationRows): string[] {
+  const paths = [...changed.paths.keys()];
+  const at = (table: "documents" | "tracked_files") =>
+    rowsByPath(
+      rows(
+        database,
+        `SELECT * FROM ${table} WHERE path IN (SELECT value FROM json_each(?))`,
+        paths,
+      ),
+    );
+  const stored = at("documents");
+  const listed = at("tracked_files");
+  const documents = new Map(changed.documents.map((document) => [document.path, document]));
+  return paths.filter((path) => {
+    if (listed.has(path) !== changed.paths.get(path)) return true;
+    const row = stored.get(path);
+    const document = documents.get(path);
+    if (row === undefined || document === undefined) return (row ?? document) !== undefined;
+    const next = documentRow(document);
+    return !sameColumns(row, next, Object.keys(next));
+  });
+}
+
+/** Whether the store holds these reviewed moves and removals already. */
+export const storedLineageIs = (
+  database: DatabaseSync,
+  lineage: readonly RelationLineageRecord[],
+): boolean => sameTable(database, "lineage", lineageRows(lineage));
 
 /**
  * Makes the stored web equal the checkout at the paths of `changed`, reading no other row. The
@@ -154,7 +187,7 @@ export function updateChangedRelationRows(
   const list = database.prepare("INSERT OR IGNORE INTO tracked_files VALUES (?)");
   const unlist = database.prepare("DELETE FROM tracked_files WHERE path = ?");
   for (const [path, listed] of changed.paths) (listed ? list : unlist).run(path);
-  updateStoredLineage(database, changed.lineage);
+  replaceWhenDifferent(database, "lineage", lineageRows(changed.lineage));
 }
 
 /**
@@ -176,5 +209,5 @@ export function updateStoredRelationWeb(
     "commands",
     web.commands.map((name) => [name]),
   );
-  updateStoredLineage(database, web.lineage);
+  replaceWhenDifferent(database, "lineage", lineageRows(web.lineage));
 }

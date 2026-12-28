@@ -2,7 +2,11 @@
 // of a context (ADR-1022). An agent reads a file before it edits it, so this is the last place
 // Lervo can name the document before the edit. It names paths only, holds no call, and claims no
 // reading: whether the agent opens a document is judged from the turn's own calls.
-import { documentsNamingFile, type KnowledgeDeliveryTrigger } from "@lervo/repository-knowledge";
+import {
+  documentsNamingFile,
+  readGoverningIndex,
+  type KnowledgeDeliveryTrigger,
+} from "@lervo/repository-knowledge";
 
 import { isMarkdown, namedFileLine } from "./governing-preference.js";
 import { answerLength } from "./terminal-call-selection.js";
@@ -10,7 +14,6 @@ import {
   MAXIMUM_GOVERNING_TOLD_PATHS,
   type TerminalKnowledgeSession,
 } from "./terminal-knowledge-session.js";
-import { readGoverningIndex } from "./turn-governance.js";
 
 const HEADING =
   "Current documents that name a file this call reads or writes. Before you edit the file, read them; only their paths are given here:";
@@ -57,18 +60,18 @@ function fittedNotice(
  * its next call names its documents. It is counted in the session, and said in the answer unless
  * the answer has no room even for that, when `text` is null.
  */
-export async function governingDocumentsNotice(input: {
+export function governingDocumentsNotice(input: {
   evidenceRoot: string;
   triggers: readonly KnowledgeDeliveryTrigger[];
   session: TerminalKnowledgeSession;
   /** Where the answer's text ends at most, and the texts it already carries before this notice. */
   characterLimit: number;
   before: readonly string[];
-}): Promise<{ text: string | null; session: TerminalKnowledgeSession } | null> {
+}): { text: string | null; session: TerminalKnowledgeSession } | null {
   const told = input.session.governingToldPaths ?? [];
   const paths = namedFiles(input.triggers).filter((path) => !told.includes(path));
   if (paths.length === 0) return null;
-  const index = await readGoverningIndex(input.evidenceRoot);
+  const index = readGoverningIndex(input.evidenceRoot, { paths });
   if (index === null) return null;
   const files = paths.flatMap((path) => {
     const documents = documentsNamingFile(index, path);

@@ -115,7 +115,10 @@ export interface UnprovenWrites {
 export interface CommittedElsewhere {
   /** When the first such command was about to run. */
   since: string;
-  /** The absolute directories its commits ran in, as the command named them. */
+  /**
+   * The absolute directories, as the command named them, that its commits ran in, or a program
+   * whose writes Lervo does not model.
+   */
   directories: readonly string[];
 }
 
