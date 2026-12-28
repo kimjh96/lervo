@@ -24,7 +24,11 @@ vi.mock("@lervo/project", async (actual) => {
 });
 vi.mock("../src/agent-memory-pushed-change.js", async (actual) => {
   const change = await actual<typeof import("../src/agent-memory-pushed-change.js")>();
-  return { ...change, changedFiles: vi.fn(change.changedFiles) };
+  return {
+    ...change,
+    changedFiles: vi.fn(change.changedFiles),
+    filesAt: vi.fn(change.filesAt),
+  };
 });
 vi.mock("../src/knowledge-store.js", async (actual) => {
   const store = await actual<typeof import("../src/knowledge-store.js")>();
@@ -32,7 +36,7 @@ vi.mock("../src/knowledge-store.js", async (actual) => {
 });
 
 import { createAgentMemoryEvidenceCheck } from "../src/agent-memory-evidence.js";
-import { changedFiles } from "../src/agent-memory-pushed-change.js";
+import { changedFiles, filesAt } from "../src/agent-memory-pushed-change.js";
 import { AGENT_MEMORY_STATE_ROOT } from "../src/agent-memory-git.js";
 import { readAgentMemory, recordAgentMemory } from "../src/agent-memory-store.js";
 import { backfillLessonFiles } from "../src/agent-memory-lesson-files.js";
@@ -282,6 +286,72 @@ describe("giving older lessons their exact files (ADR-1074)", () => {
       await backfillLessonFiles({ store: storage, root, checkEvidence: evidence(root), now }),
     ).toMatchObject({ changed: 1, kept: 0 });
     expect(await filesHeld(storage)).toEqual({ "sent-back/a/b": whole.toSorted() });
+  });
+
+  describe("the files a reason names outside the judged change", () => {
+    const made = "apps/cli/src/made-by-the-fix.ts";
+    const run = (root: string, store: ProjectStorage) =>
+      backfillLessonFiles({ store, root, checkEvidence: evidence(root), now });
+
+    it("are added to every part of the reason, and to no other lesson", async () => {
+      const { root, storage } = await gitProject();
+      const commit = await commitFiles(root, changed);
+      await commitFiles(root, [made]);
+      const text = `The guard of ${changed[0]!} now stands in made-by-the-fix.ts.`;
+      await write(storage, lesson("sent-back/a/b", commit));
+      await write(storage, lesson("sent-back/a/b/2", commit, { text }));
+      await write(storage, lesson("sent-back/a/c", commit));
+      await write(storage, lesson("sent-back/d/b", commit));
+      // A check's log names the tools it ran as well (ADR-0896).
+      await write(storage, lesson("failed-check/0123456789abcdef", commit, { text }));
+      const other = `agt_${"b".repeat(24)}`;
+      await write(storage, lesson("sent-back/a/b", commit, { agentId: other }));
+
+      expect(await run(root, storage)).toMatchObject({ changed: 6, kept: 0 });
+      const named = [...changed, made].toSorted();
+      expect(await filesHeld(storage)).toEqual({
+        "sent-back/a/b": named,
+        "sent-back/a/b/2": named,
+        "sent-back/a/c": changed.toSorted(),
+        "sent-back/d/b": changed.toSorted(),
+        "failed-check/0123456789abcdef": changed.toSorted(),
+      });
+      const [others] = (await readAgentMemory(storage, other)).entries;
+      expect(others!.entry.scope.files!.toSorted()).toEqual(changed.toSorted());
+    });
+
+    it("are those of the base branch, not of the branch this checkout stands on", async () => {
+      const { root, storage } = await gitProject();
+      await git(root, "branch", "-M", "main");
+      const commit = await commitFiles(root, changed);
+      await git(root, "checkout", "-q", "-b", "elsewhere");
+      await commitFiles(root, [made]);
+      await write(storage, lesson("sent-back/a/b", commit, { text: `See ${made}.` }));
+      expect(await run(root, storage)).toMatchObject({ changed: 1 });
+      expect(await filesHeld(storage)).toEqual({ "sent-back/a/b": changed.toSorted() });
+    });
+
+    it("count toward the bound of an entry, past which it keeps its folders", async () => {
+      const { root, storage } = await gitProject();
+      const full = await commitFiles(root, under("large", 512));
+      await commitFiles(root, ["large/named.ts"]);
+      const scope = { paths: ["large/"], actions: [] };
+      await write(storage, lesson("sent-back/full/a", full, { scope }));
+      await write(storage, lesson("sent-back/over/a", full, { scope, text: "See named.ts." }));
+      expect(await run(root, storage)).toMatchObject({ changed: 1, kept: 1 });
+      const held = await filesHeld(storage);
+      expect(held["sent-back/full/a"]).toHaveLength(512);
+      expect(held["sent-back/over/a"]).toBeUndefined();
+    });
+
+    it("fail the step while Git cannot list them, and are read next time", async () => {
+      const { root, storage } = await gitProject();
+      await write(storage, lesson("sent-back/a/b", await commitFiles(root, changed)));
+      vi.mocked(filesAt).mockRejectedValueOnce(new Error("Git could not answer ls-tree"));
+      await expect(run(root, storage)).rejects.toThrow("Git could not answer ls-tree");
+      expect(await filesHeld(storage)).toEqual({ "sent-back/a/b": undefined });
+      expect(await run(root, storage)).toMatchObject({ changed: 1 });
+    });
   });
 
   it("keeps the folders of a lesson whose files Git cannot tell, and counts it", async () => {

@@ -23,19 +23,26 @@ function filesByEnding(files: readonly string[]): Map<string, string[]> {
   return byEnding;
 }
 
+/** Where a name in a text is looked for, in this order. */
+export interface NameableFiles {
+  readonly changed: readonly string[];
+  readonly repository: readonly string[];
+  /** The files that stand now, for one that was made only after the change, such as by its fix. */
+  readonly later?: readonly string[];
+}
+
 /**
  * The files the text names by their whole path or the end of it: those of the change first, else
- * the repository's. Outside the change a name needs a slash or a dot, since a plain word may only
- * happen to be a file's name, and an end that several files share, such as `index.ts`, names none.
+ * the repository's, else a later one. Outside the change a name needs a slash or a dot, since a
+ * plain word may only happen to be a file's name, and an end that several files share, such as
+ * `index.ts`, names none.
  */
-export function namedFiles(
-  text: string,
-  files: { readonly changed: readonly string[]; readonly repository: readonly string[] },
-): string[] {
+export function namedFiles(text: string, files: NameableFiles): string[] {
   const inChange = filesByEnding(files.changed);
   const inRepository = filesByEnding(files.repository);
+  const inLater = filesByEnding(files.later ?? []);
   const outside = (name: string): readonly string[] => {
-    const named = /[./]/u.test(name) ? (inRepository.get(name) ?? []) : [];
+    const named = /[./]/u.test(name) ? (inRepository.get(name) ?? inLater.get(name) ?? []) : [];
     if (named.includes(name)) return [name];
     return named.length === 1 ? named : [];
   };

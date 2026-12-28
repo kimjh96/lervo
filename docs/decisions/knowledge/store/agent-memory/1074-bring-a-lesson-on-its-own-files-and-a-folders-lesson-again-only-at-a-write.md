@@ -3,7 +3,7 @@
 Status: `accepted`
 Accepted: 2026-12-28 by the acting product owner (pli_9c916e85)
 Decision date: 2026-12-28
-Amends: [ADR-0726](../0726-let-each-agent-keep-what-it-learned-at-the-moment-it-learned-it.md) (which files a large change's lesson is delivered on, how often a text comes, and the size budget of a tool call's memory), [ADR-0885](0885-keep-why-a-review-sent-work-back-as-its-authors-lesson.md) (which lessons come first in a call's room)
+Amends: [ADR-0726](../0726-let-each-agent-keep-what-it-learned-at-the-moment-it-learned-it.md) (which files a large change's lesson is delivered on, how often a text comes, and the size budget of a tool call's memory), [ADR-0885](0885-keep-why-a-review-sent-work-back-as-its-authors-lesson.md) (which lessons come first in a call's room, and where a file a reason names is looked for)
 
 ## Context
 
@@ -17,6 +17,11 @@ Two other parts of the growth are not this decision's. Command results per reque
 
 1. **A lesson keeps its files.** `scope.files` holds the exact files, 1 to 512, when they are more than `scope.paths` holds. The files then decide what the lesson is delivered on; the folders in `paths` stay for a CLI that does not know the field. A change of more than 512 files keeps its folders alone, and the command that keeps the lesson says so.
 2. **Older lessons get theirs once.** The knowledge resident reads the commit each review or check lesson rests on and adds its files. A lesson whose commit Git no longer holds, or whose files do not cover its folders, stays as it was: nothing is narrowed on a guess. When Git holds a commit but gives no answer, the other lessons are still written, the step fails with its reason (`lesson_files` in the step record), and the next cycle tries again.
+
+   A reason work was sent back for also gets the files it names that stand on the base branch, and so does every other part of the same reason. What a reviewer asks for is often a file the fix then makes, which neither the judged change nor its commit holds: without this, 7 of the 136 sent-back lessons filled on 2026-12-28 no longer came on such a file inside their own folders. The files named count toward the 512. A new reason looks there too, in the sender's checkout, after the change and the judged commit; a file found only there joins the whole change, since it is where the fix went and not all the reason is about.
+
+   A failed check's lesson gets no file its log names outside its change. A log also names the tools it ran ([ADR-0896](0896-keep-a-failed-check-as-the-lesson-of-the-agent-that-pushed-it.md)), and a new lesson from a check looks only in the change and its fix as well. Of the 18 filled, 8 name such a file inside their folders and no longer come on it: 7 name only check scripts or the ADE review checklist, and 1 names the failing test, `apps/cli/test/knowledge-freshness-gate.test.ts`, which is a real loss.
+
 3. **An agent's own lesson on a folder comes with the first look inside it, once per session.** After a compaction another read does not bring it again; a write there does. A changed text counts as new. What a review or a check said, and a lesson on the very file, still come again at the next look after a compaction.
 4. **The closest comes first.** In a call's room, lessons on the file itself go before those on a folder above it, and among each what was judged goes first.
 5. **A commit brings the lessons on what it takes**, and so do files a look at the checkout found. Until now those brought rules only, so a file written by a program could be committed before its lesson came. One such step stands for many files, so its memory has 3,000 characters, twice a call's, within what the provider still takes whole. Every other call keeps 1,500. The delivery record does not tell the two apart, so the size budget ADR-0726 set for `tool_call` is 3,000 for both; the replay below is the evidence for loosening it.
@@ -33,7 +38,7 @@ No text is cut.
 
 ## Consequences
 
-The deliveries of three days were replayed from the recorded tool calls, once with the selection on `main` before this change and once with this one as committed in 7f7c726f0b, on the lessons as the backfill left them in a copy of the store (154 got their files, 3 stayed on folders because the commit holds none of a folder's files). 12-28 ends at 12:46 UTC, when the lessons were copied. Sessions whose agent is unknown are left out.
+The deliveries of three days were replayed from the recorded tool calls, once with the selection on `main` before this change and once with this one as committed in 7f7c726f0b, on the lessons as the backfill left them in a copy of the store (154 got their files, 3 stayed on folders because the commit holds none of a folder's files). Adding the files a reason names to 7 of them changed none of the counts below. 12-28 ends at 12:46 UTC, when the lessons were copied. Sessions whose agent is unknown are left out.
 
 | Measured, before → after                                      | 12-26 (8 sessions)           | 12-27 (12 sessions)          | 12-28 (16 sessions)          |
 | ------------------------------------------------------------- | ---------------------------- | ---------------------------- | ---------------------------- |
@@ -51,6 +56,7 @@ A pair of a committed file and a lesson counts once per commit.
 - **Where a lesson on a written file still waits.** While no rule for editing is awaited, neither a read nor a program Lervo does not read looks at the checkout ([ADR-1067](../call-acts/1067-hold-a-program-lervo-does-not-read-until-the-rules-for-written-files-are-whole.md)), so the lesson comes with the next commit Lervo reads. A commit made inside such a program goes without it, as before this change.
 - **Why 3,000.** With 1,500 characters the lessons on the file itself at the commit fell on 12-28, to 1,238. With 3,000 they rise on all three days for 2 to 3% more characters; 6,000 would bring 1,823 there for 5% more again.
 - **Time.** Choosing the lessons of one step took 4.5, 5.8, and 5.3 ms at the 95th percentile of the three days in the replay, against 4.2, 5.4, and 5.0 ms before; the target is 20 ms.
+- **What the filling still misses.** A file a reason names that stands only on an unmerged branch is not found, and the filling runs once per checkout, so it is not looked for again.
 - A replay cannot show whether an agent follows a lesson; it shows only what would have reached it.
 
 - The seven-day measure of [ADR-0895](0895-judge-repeats-over-one-look-back-and-say-why-a-result-came-back.md) still reads `scope.paths`, so its baseline does not move with this change.
@@ -58,8 +64,8 @@ A pair of a committed file and a lesson counts once per commit.
 
 ## Verification
 
-- Tests: 56 files that name a changed module or contract, 770 tests passed, 0 failed, before decision 6 was added; with it, 62 files that name a changed CLI module or the hooks, 662 passed, 0 failed. They cover the closeness of a call to a lesson, the texts remembered through a compaction, the room of each step, and the backfill's refusals and retries.
-- Seeded defects: 64. The tests catch 61 and the type check 1. The other 2 leave the answer the same: one only reads lessons it then does not give, and one drops a value the session still holds. Another 32 in the code of decision 6 are all caught by the tests.
-- The backfill, run on a copy of this project's store and a clone of its repository: 154 of 157 lessons on folders got their files and 3 kept their folders, in 8 to 10 seconds, once per checkout.
+- Tests: 56 files that name a changed module or contract, 770 tests passed, 0 failed, before decision 6 was added; with it, 62 files that name a changed CLI module or the hooks, 662 passed, 0 failed. They cover the closeness of a call to a lesson, the texts remembered through a compaction, the room of each step, and the backfill's refusals and retries. With the files a reason names added, 88 files that name a changed module or a sent-back reason, 1,227 passed, 0 failed.
+- Seeded defects: 64. The tests catch 61 and the type check 1. The other 2 leave the answer the same: one only reads lessons it then does not give, and one drops a value the session still holds. Another 32 in the code of decision 6, and 22 in the search for the files a reason names, are all caught by the tests.
+- The backfill, run on a copy of this project's store and a clone of its repository: 158 of 161 lessons on folders got their files and 3 kept their folders, in 7 seconds, once per checkout. The five lessons a review had found no longer coming on a file their own text names came on it again, 5 of 5.
 
 Not measured: the installed product. The day after a release holds this, the characters per request, the used lessons, and the share of repeated mistakes are read again under pli_97886bde.
