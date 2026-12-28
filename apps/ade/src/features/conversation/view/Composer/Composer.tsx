@@ -21,6 +21,7 @@ import { useDraft } from "./draft";
 import { type CommandFailure, FailureLine } from "../FailureLine/FailureLine";
 import { useFileDrop } from "./file-drop";
 import type { Mentionable } from "../../model/mentionables";
+import { joinedWords } from "../../model/joined-words";
 import { outgoingMarks } from "../../model/outgoing-marks";
 import { JOIN_IMAGES_UNSUPPORTED } from "../../model/joining-images";
 import { UNSURE_MESSAGE } from "../../model/notices-over";
@@ -112,7 +113,7 @@ export function Composer(props: ComposerProps) {
   });
   useReturnedReplies(props.outbox, {
     // What the person typed since stays, after the words that come back.
-    words: (words) => setText([...words, text].filter((part) => part !== "").join("\n\n")),
+    words: (words) => setText(joinedWords([...words, text])),
     restore: attachments.restore,
     failed: setFailure,
   });
@@ -136,7 +137,7 @@ export function Composer(props: ComposerProps) {
   const send = () => {
     const words = text.trim();
     if (empty || attachments.preparing) return;
-    const { images, files: attached } = attachments.take();
+    const { images, files: attached, lent } = attachments.take();
     const paths = attached.map((file) => file.path);
     const key = replyKey();
     // The field empties in this press, and React draws it before the next one, so no press finds
@@ -149,6 +150,7 @@ export function Composer(props: ComposerProps) {
       text: withAttachedFiles(words, paths),
       marks: outgoingMarks(key, images),
       card: { words, images, files: attached },
+      lent,
     });
     props.onSent?.();
   };

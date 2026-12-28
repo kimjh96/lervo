@@ -1,6 +1,6 @@
 import { create } from "zustand";
 
-import { type ApplicationCommands, failureCode, RequestFailure } from "../../../ports";
+import { type ApplicationCommands, failureCode } from "../../../ports";
 import { type AddedHooks, useAddedHooks } from "../../projects/model";
 
 /** Where undoing an added project's hooks stands. */
@@ -69,8 +69,7 @@ export async function undoAddedHooks(commands: ApplicationCommands): Promise<Hoo
     });
     undo = { ...NOT_UNDONE, ownerRelease };
   } catch (failure) {
-    const core = failure instanceof RequestFailure ? failure.parameters.coreCode : undefined;
-    undo = { ...NOT_UNDONE, failure: typeof core === "string" ? core : failureCode(failure) };
+    undo = { ...NOT_UNDONE, failure: failureCode(failure) };
   }
   // Another project's undo may have started since; this answer is not its own.
   if (useLastUndo.getState().of === added) useLastUndo.setState({ undo });

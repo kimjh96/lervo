@@ -10,6 +10,8 @@
 //          tip again. Writes `revision` and `testedBase` to GITHUB_OUTPUT.
 //   align  Rebuilds the plan's merge when the checkout holds GitHub's other commit, and fails
 //          unless HEAD is then exactly the plan's revision.
+//   base   Fetches the same base tip and writes it to GITHUB_OUTPUT as `base`, for a check that
+//          compares the head with its base and builds no merge (pli_1b295d41).
 import { execFileSync } from "node:child_process";
 import { appendFileSync } from "node:fs";
 
@@ -107,8 +109,8 @@ async function currentBaseRef(api, repository, number) {
   return baseRef;
 }
 
-async function plan() {
-  const head = required("HEAD_SHA");
+/** Fetches the tip of the pull request's base branch as it is now. */
+async function fetchCurrentBase() {
   const baseRef = await currentBaseRef(
     retryTransient(githubApi()),
     process.env.GITHUB_REPOSITORY,
@@ -120,7 +122,12 @@ async function plan() {
       `The event recorded base ${recorded}; the pull request's base is now ${baseRef}.\n`,
     );
   git(["fetch", "--quiet", "--no-tags", "origin", `+refs/heads/${baseRef}:refs/ci/current-base`]);
-  const base = git(["rev-parse", "refs/ci/current-base"]);
+  return { baseRef, base: git(["rev-parse", "refs/ci/current-base"]) };
+}
+
+async function plan() {
+  const head = required("HEAD_SHA");
+  const { baseRef, base } = await fetchCurrentBase();
   const parents = git(["rev-list", "--parents", "-n", "1", "HEAD"]).split(" ").slice(1);
   const current = parents.length === 2 && parents[0] === base && parents[1] === head;
   const revision = current ? git(["rev-parse", "HEAD"]) : mergeExactly(head, base);
@@ -129,6 +136,11 @@ async function plan() {
       `GitHub's merge commit predates ${baseRef} at ${base}; verifying a fresh merge instead.\n`,
     );
   output({ revision, testedBase: base });
+}
+
+async function writeBase() {
+  const { base } = await fetchCurrentBase();
+  output({ base });
 }
 
 function align() {
@@ -144,8 +156,8 @@ function align() {
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   const mode = process.argv[2];
-  if (mode === "plan")
-    plan().catch((error) => {
+  if (mode === "plan" || mode === "base")
+    (mode === "plan" ? plan() : writeBase()).catch((error) => {
       process.stderr.write(`${error.message}\n`);
       process.exitCode = 1;
     });

@@ -22,6 +22,7 @@ import type {
   RepositoryKnowledgePreparedScanOptions,
   RepositorySource,
   RepositorySourceUnit,
+  RepositorySourceUnitIdentity,
   RepositoryEntrypointDisposition,
 } from "./types.js";
 import { RepositoryKnowledgeError } from "./types.js";
@@ -892,16 +893,18 @@ export async function createKnowledgeMigrationPlanForScan(input: {
   });
 }
 
-async function configuredRepositoryKnowledgeScan(
+async function configuredRepositoryKnowledgeScan<
+  Unit extends RepositorySourceUnitIdentity = RepositorySourceUnit,
+>(
   repositoryRoot: string,
   options: RepositoryKnowledgeScanOptions &
-    RepositoryKnowledgePreparedScanOptions & {
+    RepositoryKnowledgePreparedScanOptions<Unit> & {
       allowTransactionPlanId?: string | EnclosingKnowledgeTransaction;
     } = {},
 ): Promise<{
   manifest: Awaited<ReturnType<typeof loadProjectManifest>>;
   policy: Awaited<ReturnType<typeof loadRepositoryKnowledgePolicy>>;
-  scan: RepositoryKnowledgeScan;
+  scan: RepositoryKnowledgeScan<Unit | RepositorySourceUnit>;
   previous: Awaited<ReturnType<typeof recordedGenerations>>;
 }> {
   const root = resolve(repositoryRoot);
@@ -935,16 +938,18 @@ async function configuredRepositoryKnowledgeScan(
   return { manifest, policy, scan, previous };
 }
 
-export async function scanConfiguredRepositoryKnowledge(
+export async function scanConfiguredRepositoryKnowledge<
+  Unit extends RepositorySourceUnitIdentity = RepositorySourceUnit,
+>(
   repositoryRoot: string,
   options: RepositoryKnowledgeScanOptions &
-    RepositoryKnowledgePreparedScanOptions & {
+    RepositoryKnowledgePreparedScanOptions<Unit> & {
       allowTransactionPlanId?: string | EnclosingKnowledgeTransaction;
     } = {},
 ): Promise<{
   manifest: Awaited<ReturnType<typeof loadProjectManifest>>;
   policy: Awaited<ReturnType<typeof loadRepositoryKnowledgePolicy>>;
-  scan: RepositoryKnowledgeScan;
+  scan: RepositoryKnowledgeScan<Unit | RepositorySourceUnit>;
 }> {
   const { manifest, policy, scan } = await configuredRepositoryKnowledgeScan(
     repositoryRoot,
@@ -956,8 +961,8 @@ export async function scanConfiguredRepositoryKnowledge(
 /** Complete inventory for operations that certify or materialize repository currency. */
 export async function scanCompleteConfiguredRepositoryKnowledge(
   repositoryRoot: string,
-  options: Parameters<typeof scanConfiguredRepositoryKnowledge>[1] = {},
-): ReturnType<typeof scanConfiguredRepositoryKnowledge> {
+  options: Parameters<typeof scanConfiguredRepositoryKnowledge<RepositorySourceUnit>>[1] = {},
+): ReturnType<typeof scanConfiguredRepositoryKnowledge<RepositorySourceUnit>> {
   const configured = await scanConfiguredRepositoryKnowledge(repositoryRoot, options);
   assertCompleteRepositoryKnowledgeScan(repositoryRoot, configured.scan);
   return configured;

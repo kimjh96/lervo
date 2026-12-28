@@ -3,7 +3,6 @@ import { resolve } from "node:path";
 import { loadDecisionTaxonomy } from "@lervo/project";
 import { citedFreshness } from "./concept-freshness.js";
 import { currentDocumentConcepts } from "./current-document-concepts.js";
-import { RepositoryFileReadCache } from "./file-read-cache.js";
 import { archiveScopes } from "./historical-documents.js";
 import { analyzeRepositoryKnowledgeImpact } from "./impact.js";
 import { KeptScanIndex } from "./kept-scan-index.js";
@@ -22,10 +21,10 @@ import { QueryReadRecorder, type KnowledgeReadObservation } from "./query-read-o
 import { safePublicationPath } from "./repository-publication-files.js";
 import type { RepositoryScanFingerprint } from "./scan-fingerprint.js";
 import type { RepositoryScanObservations } from "./scan-observations.js";
+import { scanKeepingFileCaches } from "./scan-kept-files.js";
 import { observedOnlySource } from "./scan-retention.js";
 import type { RepositoryKnowledgeScanInput } from "./scanner-intake.js";
-import { scanRepositoryKnowledge, scanRepositoryKnowledgeFingerprinted } from "./scanner.js";
-import { SourceUnitCache } from "./source-unit-cache.js";
+import { scanRepositoryKnowledge } from "./scanner.js";
 import {
   type EvidenceConsultation,
   recordedEvidence,
@@ -233,46 +232,6 @@ function currentUnread(
       .filter((source) => source.status === "included" && failed.has(source.path))
       .map((source) => source.path),
   );
-}
-
-/**
- * Scans with the per-file caches and stores them as soon as the scan ends (ADR-0838), so a deadline
- * that passes in a later stage does not throw away the readings and extractions this scan paid
- * for. A scan that fails or is abandoned stores what it finished and then fails as it would have;
- * a write that fails on that path is reported by the next preparation that completes, which stores
- * the same caches again.
- */
-async function scanKeepingFileCaches(
-  input: RepositoryKnowledgeScanInput,
-  store: PreparationCacheStore,
-  observations: RepositoryScanObservations,
-): Promise<{
-  /** Units the cache served hold only their identities (ADR-0842). */
-  scan: RepositoryKnowledgeScan<RepositorySourceUnitIdentity>;
-  fingerprint: RepositoryScanFingerprint | null;
-  unstoredScanCaches: UnstoredPreparationCache[];
-}> {
-  const sourceUnitCache = new SourceUnitCache(await store.read("source-units"));
-  const fileReadCache = new RepositoryFileReadCache(await store.read("file-reads"), Date.now);
-  const scanned = await scanRepositoryKnowledgeFingerprinted(
-    { ...input, fileReadCache },
-    observations,
-    sourceUnitCache,
-  ).catch(async (error: unknown) => {
-    await store.write([
-      ["file-reads", fileReadCache.abandonedSnapshot()],
-      ["source-units", sourceUnitCache.abandonedSnapshot()],
-    ]);
-    throw error;
-  });
-  const unstoredScanCaches = await store.write([
-    ["file-reads", fileReadCache.snapshot()],
-    ["source-units", sourceUnitCache.snapshot()],
-  ]);
-  // Unchanged packed units need not stay alive during impact analysis and index construction.
-  sourceUnitCache.release();
-  fileReadCache.release();
-  return { ...scanned, unstoredScanCaches };
 }
 
 /**

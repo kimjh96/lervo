@@ -265,7 +265,7 @@ describe("starting work in a team without a Product Owner", () => {
     );
     expect(html).toContain("Lervo");
     expect(html).toContain(
-      "This work started without a Product Owner, because Lervo could not hire one (agent_headcount_exceeded).",
+      "agent_headcount_exceeded: This work started without a Product Owner, because Lervo could not hire one.",
     );
   });
 
@@ -304,7 +304,7 @@ describe("starting work in a team without a Product Owner", () => {
       ),
     );
     expect(html).toContain(
-      "This work writes without claiming its paths, because Lervo could not set up its coordination (enoent).",
+      "enoent: This work writes without claiming its paths, because Lervo could not set up its coordination.",
     );
   });
 });

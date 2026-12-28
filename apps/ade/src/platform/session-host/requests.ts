@@ -1,6 +1,6 @@
 import type { ClientMessage, HostMessage } from "@lervo/session-host-contract";
 
-import { type Request, RequestFailure } from "../../ports/session-host";
+import { NOT_SENT, type Request, RequestFailure } from "../../ports/session-host";
 
 /** How long a request waits for its answer by default. */
 const DEADLINE_MS = 30_000;
@@ -13,10 +13,10 @@ interface Pending {
   readonly timer: ReturnType<typeof setTimeout>;
 }
 
-/** The failure for a send the shell refused, keeping the shell's code when it gave one. */
+/** The failure for a send that never left, keeping the shell's code when it gave one. */
 export function sendFailure(error: unknown): RequestFailure {
   const code = error instanceof Error ? error.message : String(error);
-  return new RequestFailure(CODE.test(code) ? code : "session_host_unavailable");
+  return new RequestFailure(CODE.test(code) ? code : "session_host_unavailable", NOT_SENT);
 }
 
 /**

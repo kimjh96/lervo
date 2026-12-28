@@ -19,6 +19,17 @@ export class GitHubCallError extends Error {
   }
 }
 
+/** Whether GitHub answered the failed call with one of the HTTP `statuses`. */
+export const refusedWith = (error, ...statuses) =>
+  error instanceof GitHubCallError && statuses.includes(error.status);
+
+/** A refusal of this one call: no network failure, no HTTP 5xx, and no spent rate limit. */
+export const refusedCall = (error) =>
+  error instanceof GitHubCallError &&
+  error.status >= 400 &&
+  error.status < 500 &&
+  !error.rateLimited;
+
 /** GitHub names every limit in the answer's text; only some of these answers carry a header. */
 const isRateLimited = async (response) =>
   response.status === 429 ||

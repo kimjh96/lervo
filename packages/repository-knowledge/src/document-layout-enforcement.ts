@@ -1,6 +1,3 @@
-import { lstat } from "node:fs/promises";
-import { resolve } from "node:path";
-
 import { assertCompleteRepositoryKnowledgeScan } from "./scan-coverage.js";
 import {
   createDocumentLayoutPermit,
@@ -9,21 +6,23 @@ import {
   type DocumentLayoutEvaluation,
   type DocumentLayoutOperation,
   type DocumentLayoutPermit,
-  type DocumentLayoutSnapshotEntry,
 } from "@lervo/documents";
 import { loadDecisionTaxonomy, loadProjectManifest } from "@lervo/project";
 
+import {
+  documentLayoutSnapshot,
+  documentPath,
+  generatedDocumentsLeftOut,
+} from "./document-layout-snapshot.js";
 import { stableId } from "./integrity.js";
-import { compileKnowledgeScannerExclusion } from "./knowledge-intake-policy.js";
 import { loadRepositoryKnowledgePolicy } from "./policy.js";
 import { withGeneratedInstructionCapacity } from "./generated-instruction-capacity.js";
 import { providerSurfaceRoles } from "./provider-surface-descriptors.js";
-import { recordedGeneratedKnowledgePaths } from "./recorded-generations.js";
 import { scanRepositoryKnowledge } from "./scanner.js";
 import {
   RepositoryKnowledgeError,
-  type RepositoryKnowledgePolicy,
   type RepositoryKnowledgeScan,
+  type RepositorySourceUnitIdentity,
 } from "./types.js";
 
 export interface RepositoryDocumentOperation {
@@ -33,8 +32,6 @@ export interface RepositoryDocumentOperation {
   expectedCurrentHash?: string;
   desiredHash?: string;
 }
-
-const documentPath = /\.mdx?$/iu;
 
 function layoutOperation(operation: RepositoryDocumentOperation): DocumentLayoutOperation | null {
   if (operation.action === "unchanged" || operation.action === "conflict") return null;
@@ -68,62 +65,37 @@ function layoutOperation(operation: RepositoryDocumentOperation): DocumentLayout
   };
 }
 
-/**
- * Whether the repository holds a document Lervo generated and the scanner would still read. A
- * configured scan leaves generated paths out, while a directory's capacity counts every document.
- */
-async function holdsGeneratedDocument(
-  root: string,
-  policy: RepositoryKnowledgePolicy,
-): Promise<boolean> {
-  const excluded = compileKnowledgeScannerExclusion(policy);
-  const documents = [...(await recordedGeneratedKnowledgePaths(root))].filter(
-    (path) => documentPath.test(path) && !excluded(path),
-  );
-  const present = await Promise.all(
-    documents.map((path) =>
-      lstat(resolve(root, path)).then(
-        () => true,
-        (error: NodeJS.ErrnoException) => {
-          if (error.code === "ENOENT" || error.code === "ENOTDIR") return false;
-          throw error;
-        },
-      ),
-    ),
-  );
-  return present.includes(true);
-}
-
 export async function evaluateCurrentRepositoryDocumentLayout(input: {
   repositoryRoot: string;
   operations: readonly RepositoryDocumentOperation[];
   requireComplete?: boolean;
   /** A configured scan of the same read-only inspection; it saves a second read of every file. */
-  preparedScan?: RepositoryKnowledgeScan;
+  preparedScan?: RepositoryKnowledgeScan<RepositorySourceUnitIdentity>;
 }): Promise<DocumentLayoutEvaluation> {
   const [manifest, sourcePolicy, taxonomy] = await Promise.all([
     loadProjectManifest(input.repositoryRoot),
     loadRepositoryKnowledgePolicy(input.repositoryRoot),
     loadDecisionTaxonomy(input.repositoryRoot),
   ]);
+  // The coverage of a scan that left documents out does not say that they fit the budget too.
   const prepared =
     input.preparedScan === undefined ||
-    (await holdsGeneratedDocument(input.repositoryRoot, sourcePolicy))
+    (input.requireComplete === true && generatedDocumentsLeftOut(input.preparedScan).length > 0)
       ? undefined
       : input.preparedScan;
-  const scan =
-    prepared ??
-    (await scanRepositoryKnowledge({
-      repositoryRoot: input.repositoryRoot,
-      projectId: manifest.projectId,
-      policy: sourcePolicy,
-    }));
-  if (input.requireComplete) assertCompleteRepositoryKnowledgeScan(input.repositoryRoot, scan);
-  const snapshot: DocumentLayoutSnapshotEntry[] = scan.sources.flatMap((source) =>
-    source.status === "included" && documentPath.test(source.path) && source.contentHash !== null
-      ? [{ path: source.path, contentHash: source.contentHash, ownership: "user" as const }]
-      : [],
-  );
+  const evaluated = async (scan: RepositoryKnowledgeScan<RepositorySourceUnitIdentity>) => {
+    if (input.requireComplete) assertCompleteRepositoryKnowledgeScan(input.repositoryRoot, scan);
+    return documentLayoutSnapshot({ root: input.repositoryRoot, policy: sourcePolicy, scan });
+  };
+  const snapshot =
+    (prepared === undefined ? null : await evaluated(prepared)) ??
+    (await evaluated(
+      await scanRepositoryKnowledge({
+        repositoryRoot: input.repositoryRoot,
+        projectId: manifest.projectId,
+        policy: sourcePolicy,
+      }),
+    ))!;
   return evaluateDocumentLayout({
     snapshot,
     operations: input.operations.flatMap((operation) => {

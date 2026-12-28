@@ -389,6 +389,7 @@ describe("attention authority at consequential effects", () => {
           command: "lervo upgrade --apply --root '/home/owner/lervo/old-work'",
         },
       ],
+      interrupted: 0,
       outdated: 1,
       unreadable: 0,
     },

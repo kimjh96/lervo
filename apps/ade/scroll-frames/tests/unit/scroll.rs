@@ -1,4 +1,4 @@
-use super::{Frame, Refreshes, Scroll};
+use super::{Frame, Place, Refreshes, Scroll, last_look};
 
 fn frame(top: f64) -> Frame {
     Frame {
@@ -49,4 +49,29 @@ fn a_scroll_without_end_stays_bounded_and_says_what_it_left_out() {
         scroll.frame(frame(0.0));
     }
     assert_eq!((scroll.frames.len(), scroll.uncounted), (4, 3));
+}
+
+#[test]
+fn the_last_place_is_read_just_before_the_next_frame_that_is_still_to_come() {
+    // The link calls early in the refresh, so its own frame is still to come.
+    assert_eq!(last_look(100.0, 108.0, 8.0), (108.0, 7.0));
+    // It calls when its frame is due, has just been, or was due refreshes ago.
+    assert_eq!(last_look(107.5, 108.0, 8.0), (116.0, 7.5));
+    assert_eq!(last_look(108.5, 108.0, 8.0), (116.0, 6.5));
+    assert_eq!(last_look(130.0, 108.0, 8.0), (132.0, 1.0));
+    // A link that does not know its rate names only its own frame.
+    assert_eq!(last_look(109.0, 108.0, 0.0), (108.0, 0.0));
+}
+
+#[test]
+fn places_stay_bounded_like_frames() {
+    let mut scroll = Scroll::begin(0.0, 2);
+    for _ in 0..3 {
+        scroll.place(Place {
+            due_ms: 0.0,
+            left_ms: 1.0,
+            top: 0.0,
+        });
+    }
+    assert_eq!((scroll.places.len(), scroll.uncounted), (2, 1));
 }

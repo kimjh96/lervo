@@ -44,6 +44,13 @@ async function leadingContent(root: string, path: string): Promise<string | null
   }
 }
 
+/** The leading bytes of a text already read, cut and decoded the way `leadingContent` reads them. */
+function leadingText(content: string): string {
+  return Buffer.from(content.slice(0, LEADING_BYTES + 1))
+    .subarray(0, LEADING_BYTES)
+    .toString("utf8");
+}
+
 /**
  * ADR-0491: lockfiles among `paths` that the package manager declared by their own `package.json`,
  * or by the nearest ancestor `package.json` that declares one (a workspace root), writes.
@@ -115,12 +122,14 @@ async function generatedAttributes(root: string, paths: readonly string[]): Prom
 /**
  * ADR-0473: the paths among `paths` that a repository tool owns, each with the evidence that
  * proves it. Every probe is read-only and fails toward user ownership: an unreadable
- * configuration, a missing Git history, or an unreadable file contributes no evidence.
+ * configuration, a missing Git history, or an unreadable file contributes no evidence. A path in
+ * `contents` is judged by that text and its file is not opened again.
  */
 export async function observeToolGeneratedDocuments(input: {
   repositoryRoot: string;
   paths: readonly string[];
   roles?: readonly RepositoryDocumentRole[];
+  contents?: ReadonlyMap<string, string>;
 }): Promise<Map<string, DocumentToolOwnershipEvidence[]>> {
   const root = resolve(input.repositoryRoot);
   const paths = [...new Set(input.paths)].sort().slice(0, MAXIMUM_PATHS);
@@ -140,12 +149,13 @@ export async function observeToolGeneratedDocuments(input: {
     ]),
   );
   for (const path of paths) {
+    const known = input.contents?.get(path);
     const evidence = documentToolOwnership({
       path,
       roles,
       generatorOutputs: outputs,
       generatedAttribute: attributes.has(path),
-      leadingContent: await leadingContent(root, path),
+      leadingContent: known === undefined ? await leadingContent(root, path) : leadingText(known),
       history: history.get(path) ?? [],
     });
     if (evidence.length > 0) owned.set(path, evidence);
@@ -153,21 +163,32 @@ export async function observeToolGeneratedDocuments(input: {
   return owned;
 }
 
-/** The included Markdown sources of one scan that a repository tool owns. */
+/**
+ * The included Markdown sources of one scan that a repository tool owns. The text the scan holds
+ * answers for the file, except where decoding dropped bytes, such as a byte order mark.
+ */
 export async function toolGeneratedDocumentPaths(
   root: string,
-  scan: { sources: readonly { path: string; status: string }[] },
+  scan: {
+    sources: readonly { path: string; status: string; byteCount: number; content?: string }[];
+  },
   taxonomy: { documentPolicy: { roles: readonly RepositoryDocumentRole[] } },
 ): Promise<Set<string>> {
-  const paths = scan.sources
-    .filter((source) => source.status === "included" && /\.md$/iu.test(source.path))
-    .map((source) => source.path);
+  const documents = scan.sources.filter(
+    (source) => source.status === "included" && /\.md$/iu.test(source.path),
+  );
+  const contents = new Map(
+    documents.flatMap(({ path, byteCount, content }): [string, string][] =>
+      content !== undefined && Buffer.byteLength(content) === byteCount ? [[path, content]] : [],
+    ),
+  );
   return new Set(
     (
       await observeToolGeneratedDocuments({
         repositoryRoot: root,
-        paths,
+        paths: documents.map((source) => source.path),
         roles: taxonomy.documentPolicy.roles,
+        contents,
       })
     ).keys(),
   );
