@@ -315,6 +315,7 @@ export async function deliverTerminalKnowledge(
     session = shell.after(session, {
       denied,
       writtenRulesLeft: written.length > 0 && answered?.writtenRulesGiven !== true,
+      remembers: input.agentId !== null,
     });
     // pli_c15a8772: past the deadline the hook counts the call's writes as unchecked instead. A
     // held call writes nothing, but what an earlier command wrote is written all the same.

@@ -71,7 +71,7 @@ const waiting: TerminalKnowledgeSession = {
   ...EMPTY_TERMINAL_KNOWLEDGE_SESSION,
   unprovenWrites: { since: start.toISOString() },
 };
-const given = { denied: false, writtenRulesLeft: false };
+const given = { denied: false, writtenRulesLeft: false, remembers: true };
 
 const at = (
   triggers: readonly KnowledgeDeliveryTrigger[],
@@ -214,6 +214,47 @@ describe("what a session's shell commands wrote (ADR-0886)", () => {
     const next = await at([read], left, after(1));
     expect(next.written).toEqual({ kind: "written", paths: ["apps/b.ts"] });
     expect(next.after(left, given).unprovenWrites).toBeUndefined();
+  });
+
+  it("looks again after a call held with files found, for the lessons it left out (ADR-1074)", async () => {
+    look.changed = ["apps/b.ts"];
+    const heldCall = await at([read], waiting, after(10_000));
+    const denied = { ...given, denied: true };
+    // Its rules are all given now, so no rule for editing is awaited.
+    const rulesGiven = { ...waiting, delivered: held };
+    const left = heldCall.after(rulesGiven, denied);
+    expect(left.unprovenWrites).toEqual({ ...waiting.unprovenWrites, lessonsDue: true });
+    // A session without an agent has no lessons to wait for.
+    expect(heldCall.after(rulesGiven, { ...denied, remembers: false }).unprovenWrites).toEqual(
+      waiting.unprovenWrites,
+    );
+    expect(parseKnowledgeSession(JSON.stringify(left)).unprovenWrites).toEqual(left.unprovenWrites);
+    expect(emptiedKnowledgeSession(left, start).unprovenWrites).toEqual(left.unprovenWrites);
+    const next = await at([read], left, after(10_001));
+    expect(next.writtenMemory).toEqual({ kind: "written", paths: ["apps/b.ts"] });
+    // Held again, they stay due; allowed, they are given.
+    expect(next.after(left, denied).unprovenWrites).toEqual(left.unprovenWrites);
+    expect(next.after(left, given).unprovenWrites).toBeUndefined();
+    // A failed look keeps them, and the next one waits its interval.
+    look.changed = null;
+    const failed = (await at([read], left, after(10_002))).after(left, given);
+    expect(failed.unprovenWrites).toEqual({
+      ...left.unprovenWrites,
+      lookedAt: after(10_002).toISOString(),
+    });
+    look.looks = 0;
+    await at([read], failed, after(20_001));
+    expect(look.looks).toBe(0);
+    await at([read], failed, after(20_002));
+    expect(look.looks).toBe(1);
+  });
+
+  it("leaves no lessons due after a held call whose look found no file (ADR-1074)", async () => {
+    const writes = await at([read], waiting, after(10_000));
+    expect(look.looks).toBe(1);
+    expect(writes.after(waiting, { ...given, denied: true }).unprovenWrites).toEqual(
+      waiting.unprovenWrites,
+    );
   });
 
   it("keeps the writes unproven when what was committed cannot be read", async () => {
@@ -516,7 +557,7 @@ describe("a program that may commit what earlier commands wrote (ADR-1067)", () 
     expect(look.looks).toBe(1);
     expect(writes.written).toEqual({ kind: "written", paths: ["web/a.ts"], held: true });
     // Held, it ran nothing: the same writes are looked at when it is repeated.
-    const kept = writes.after(named, { denied: true, writtenRulesLeft: true });
+    const kept = writes.after(named, { denied: true, writtenRulesLeft: true, remembers: false });
     expect(kept.unprovenWrites).toEqual(named.unprovenWrites);
   });
 
