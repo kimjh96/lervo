@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_379a408f5f8f78312bb231e9"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A learned-skill draft that today's private-text check refuses is dropped at once: it is never written as a skill, and it no longer makes a knowledge cycle lose the rest of its practice state."

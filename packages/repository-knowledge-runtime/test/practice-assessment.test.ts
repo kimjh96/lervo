@@ -4,12 +4,8 @@ import { resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { sha256 } from "@lervo/repository-knowledge";
 import { settlePracticeAssessment } from "../src/practice-assessment.js";
-import {
-  compactPracticeState,
-  readPracticeState,
-  writePracticeState,
-  PRACTICE_ROOT,
-} from "../src/practice-store.js";
+import { compactPracticeState } from "../src/practice-retention.js";
+import { readPracticeState, writePracticeState, PRACTICE_ROOT } from "../src/practice-store.js";
 import { practiceShapeSupport } from "../src/practice-state.js";
 import { extractPracticeSteps } from "../src/practice-transcript.js";
 import { now, practice, practiceContext, work } from "./practice-fixture.js";
