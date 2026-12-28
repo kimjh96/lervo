@@ -110,7 +110,6 @@ export async function writeKnowledgeRuleOverlap(
       const profile = await currentRuleProfile(storage, ledger, newer.ruleId);
       if (
         older === undefined ||
-        takenBack.has(older.ruleId) ||
         ledger.items.get(older.ruleId)?.contentHash !== older.olderContentHash ||
         ledger.items.get(newer.ruleId)?.contentHash !== newer.contentHash ||
         profile === null ||

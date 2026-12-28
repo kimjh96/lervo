@@ -39,11 +39,11 @@ Nothing ends because time passed, and nothing ends on an unknown. A failed read 
 
 ### When a question is asked
 
-| Question | Asked | Asked again |
-| --- | --- | --- |
-| Survey | when the rule texts or their notes differ from the last one surveyed | a day after the last survey at the earliest |
-| Overlap | once for the two texts | when either text changes and a survey names the pair again |
-| Ending | when the project shows something | at most once a day, only when the facts differ from those last judged |
+| Question | Asked                                                                | Asked again                                                           |
+| -------- | -------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| Survey   | when the rule texts or their notes differ from the last one surveyed | a day after the last survey at the earliest                           |
+| Overlap  | once for the two texts                                               | when either text changes and a survey names the pair again            |
+| Ending   | when the project shows something                                     | at most once a day, only when the facts differ from those last judged |
 
 A sentence that is already ended or replaced is not asked about, and no evidence is gathered for it. When it holds again, it is judged afresh. A question that failed waits 6 hours, then twice as long each time, up to 7 days. A call the host cannot admit now stops the step and records nothing.
 
