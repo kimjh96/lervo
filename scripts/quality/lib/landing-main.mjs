@@ -38,7 +38,8 @@ export async function mainRunsOf(api, repository) {
  */
 export function mainState({ runs, from, to, now }) {
   const at = ({ created_at: created }) => Date.parse(created);
-  const ordered = runs.toSorted((left, right) => at(left) - at(right));
+  // Two pushes can share a second, and the list is newest first.
+  const ordered = runs.toSorted((left, right) => at(left) - at(right) || left.id - right.id);
   const first = ordered.findLastIndex((run) => at(run) <= Date.parse(from));
   // The list does not reach back to the commit the landing was built on.
   if (first === -1) return MAIN_STATE.unverified;

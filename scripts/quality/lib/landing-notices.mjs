@@ -4,7 +4,7 @@ import { MAIN_BRANCH } from "./ci-main-moved.mjs";
 import { RUN_ATTEMPTS_LIMIT, SILENCE_LIMIT_HOURS } from "./landing-verdict.mjs";
 
 /** The exit codes of `landing.mjs`. */
-const EXIT = { done: 0, refused: 2, leftQueue: 3, headReplaced: 4, mergeRefused: 5 };
+const EXIT = { done: 0, refused: 2, leftQueue: 3, headReplaced: 4, mergeRefused: 5, setAside: 6 };
 
 const OUTCOMES = {
   badArguments: {
@@ -55,6 +55,12 @@ const OUTCOMES = {
     exitCode: EXIT.mergeRefused,
     text: ({ landing, times }) =>
       `GitHub refused to merge #${landing} ${times} times in a row, though its checks allow it. The request stays in the queue. Read the reason on the pull request, then ask again.`,
+  },
+  setAside: {
+    code: "landing_set_aside",
+    exitCode: EXIT.setAside,
+    text: ({ end, link }) =>
+      `${end} Failed run: ${link} . The head stays in the queue, because ${MAIN_BRANCH} may be the cause. If it is not, push a fix and ask for the new head. To wait for the verdict on ${MAIN_BRANCH}, ask for this head again: that also moves the queue when no other driver is left.`,
   },
   withdrawn: {
     code: "landing_withdrawn",

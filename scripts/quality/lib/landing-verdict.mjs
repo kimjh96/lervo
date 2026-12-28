@@ -39,7 +39,10 @@ function silence({ run, checks, openedAt, now }) {
  */
 function endedByJob(run) {
   if (run?.jobFailed) return ended("checksFailed", { runUrl: run.html_url });
-  if (run?.timedOutJob) return ended("jobTimedOut", { job: run.timedOutJob });
+  if (run?.timedOutJob) {
+    const { timedOutJob: job, html_url: runUrl } = run;
+    return ended("jobTimedOut", { job, runUrl });
+  }
   return null;
 }
 

@@ -46,7 +46,8 @@ function scene(count, options) {
     },
     push(conclusion) {
       const at = new Date(clock).toISOString();
-      state.mainRuns.push({ status: "completed", conclusion, created_at: at, updated_at: at });
+      const id = state.mainRuns.length + 1;
+      state.mainRuns.push({ id, status: "completed", conclusion, created_at: at, updated_at: at });
     },
     request: (number) => parseRequest(state.statuses.get(`h${number}`)),
     description: (number) => state.statuses.get(`h${number}`).description,
@@ -158,6 +159,58 @@ describe("a head that failed alone (ADR-1047)", () => {
     queue.finishRuns();
     await queue.step();
     assert.match(queue.description(1), /^landing_required_check_failed: /u);
+  });
+
+  /** Asks for h1 of `queue` and drives until the outcome; `sleep` runs between the steps. */
+  const drive = async (queue, sleep) => {
+    const logs = [];
+    const outcome = await requestAndDrive({
+      github: queue.github,
+      number: 1,
+      head: "h1",
+      review,
+      template,
+      readMainRed: () => ({ status: "none" }),
+      log: (line) => logs.push(line),
+      sleep,
+      now: queue.now,
+    });
+    return { ...outcome, logs };
+  };
+
+  for (const [name, end, code] of [
+    ["failed", { conclusion: "failure" }, "landing_checks_failed"],
+    ["ran out of time", { timedOutJob: "ADE" }, 'landing_job_timed_out: "ADE"'],
+  ])
+    it(`tells its requester at once which landing ${name}, why, and where, and stays`, async () => {
+      const queue = scene(1, { fails: (heads) => heads.includes("h1") });
+      queue.main();
+      let pauses = 0;
+      const {
+        code: outcome,
+        exitCode,
+        text,
+      } = await drive(queue, async () => {
+        pauses += 1;
+        queue.pass(2);
+        if (end.timedOutJob) Object.assign(queue.state.runs[0], end);
+        else queue.finishRuns();
+      });
+      assert.deepEqual([outcome, exitCode, pauses], ["landing_set_aside", 6, 2]);
+      assert.ok(text.startsWith(code), text);
+      assert.match(text, /#1001\b.* Failed run: run\/1001 /u);
+      assert.deepEqual(queue.request(1), { review, awaitsMain: 1001 });
+      assert.equal(queue.state.statuses.get("h1").targetUrl, "run/1001");
+    });
+
+  it("is moved on by its requester, who asks again and hears main's verdict", async () => {
+    const queue = await setAside();
+    let pauses = 0;
+    const { code, logs } = await drive(queue, async () => {
+      if ((pauses += 1) === 3) queue.main("success");
+    });
+    assert.deepEqual([code, pauses], ["landing_left_queue", 4]);
+    assert.match(logs[0], /^landing_set_aside: landing_checks_failed: .*run\/1001/u);
   });
 
   it("stays set aside when it is asked for again under another review", async () => {

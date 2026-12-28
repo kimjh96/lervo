@@ -20,6 +20,23 @@ const stateOf = (runs, now = 40) =>
   mainState({ runs: runs.toReversed(), from: time(10), to: time(30), now: now * 60_000 });
 
 describe("what main was worth while a landing was tested (ADR-1047)", () => {
+  it("reads two pushes of one second in the order of their runs", () => {
+    const [first, second] = [
+      { ...broken(5), id: 1 },
+      { ...passed(5), id: 2 },
+    ];
+    assert.equal(stateOf([first, second]), MAIN_STATE.passed);
+    assert.equal(
+      stateOf(
+        [
+          { ...first, id: 2 },
+          { ...second, id: 1 },
+        ].toReversed(),
+      ),
+      MAIN_STATE.undecided,
+    );
+  });
+
   it("is cleared only when every commit the landing may have stood on passed", () => {
     assert.equal(stateOf([broken(1), passed(5)]), MAIN_STATE.passed);
     assert.equal(stateOf([passed(5), passed(20)]), MAIN_STATE.passed);

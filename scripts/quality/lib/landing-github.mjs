@@ -10,7 +10,7 @@ import { LANDING_CONTEXT } from "./landing-queue.mjs";
 import { requiredChecksOfPullRequest } from "./landing-required-checks.mjs";
 import { cancelRunsOfHead, newestRunOfHead, rerunRun } from "./landing-run.mjs";
 
-const QUEUE_FIELDS = `number title isDraft isCrossRepository headRefName headRefOid mergeStateStatus commits(last: 1) { nodes { commit { oid status { context(name: ${JSON.stringify(LANDING_CONTEXT)}) { state description } } } } }`;
+const QUEUE_FIELDS = `number title isDraft isCrossRepository headRefName headRefOid mergeStateStatus commits(last: 1) { nodes { commit { oid status { context(name: ${JSON.stringify(LANDING_CONTEXT)}) { state description targetUrl } } } } }`;
 // The most contexts GitHub lists on one page.
 const STATUSES_PER_PAGE = 100;
 
@@ -52,11 +52,27 @@ export function landingGitHub({ api, repository }) {
       return statuses.find(({ context }) => context === LANDING_CONTEXT) ?? null;
     },
 
-    async writeStatus(head, state, description) {
+    /** The statuses of the landing context on `head`, newest first, each page only when it is needed. */
+    async *landingStatuses(head) {
+      for (let page = 1; ; page += 1) {
+        const listed = await api(
+          at(`commits/${head}/statuses?per_page=${STATUSES_PER_PAGE}&page=${page}`),
+        );
+        for (const { context, state, description, target_url: targetUrl } of listed)
+          if (context === LANDING_CONTEXT) yield { state, description, targetUrl };
+        if (listed.length < STATUSES_PER_PAGE) return;
+      }
+    },
+
+    pullRequestUrl: (number) => `https://github.com/${repository}/pull/${number}`,
+
+    /** Writes the landing status of `head`; `link` is the page the status opens. */
+    async writeStatus(head, state, description, link) {
       await post(`statuses/${head}`, {
         state,
         context: LANDING_CONTEXT,
         description: description.slice(0, STATUS_DESCRIPTION_LIMIT),
+        ...(link ? { target_url: link } : {}),
       });
     },
 

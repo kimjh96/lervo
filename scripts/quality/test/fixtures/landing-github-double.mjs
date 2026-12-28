@@ -14,6 +14,15 @@ const CODE_QUALITY_STATE = {
   cancelled: CHECK_STATE.failed,
 };
 
+/** The newest landing status of each head, and every one written before, newest first. */
+class StatusSlots extends Map {
+  written = [];
+  set(head, status) {
+    this.written.unshift({ head, ...status });
+    return super.set(head, status);
+  }
+}
+
 /**
  * `fails(heads)` judges a landing that holds `heads`; `conflicts` lists pairs that do not merge, with
  * `main` as one side where a head conflicts with it. `held` refuses the next merges, one each.
@@ -35,13 +44,14 @@ export function landingGitHubDouble({
 } = {}) {
   const pullRequests = new Map();
   const branches = new Map();
-  const statuses = new Map();
+  const statuses = new StatusSlots();
   const runs = [];
   const main = [];
   const mainRuns = [];
   const state = { pullRequests, branches, statuses, runs, main, mainRuns, held, onHold: false };
   const verifyMain = (at) =>
     mainRuns.push({
+      id: mainRuns.length + 1,
       status: "completed",
       conclusion: fails([...main]) ? "failure" : "success",
       created_at: at,
@@ -78,8 +88,12 @@ export function landingGitHubDouble({
     async landingStatus(head) {
       return statuses.get(head) ?? null;
     },
-    async writeStatus(head, status, description) {
-      statuses.set(head, { state: status, description });
+    async *landingStatuses(head) {
+      yield* statuses.written.filter((entry) => entry.head === head);
+    },
+    pullRequestUrl: (number) => `pull/${number}`,
+    async writeStatus(head, status, description, targetUrl) {
+      statuses.set(head, { state: status, description, ...(targetUrl ? { targetUrl } : {}) });
     },
     async newestRun(head) {
       return runs.findLast((run) => run.head === head) ?? null;

@@ -47,7 +47,7 @@ describe("when the checks of a landing have ended (ADR-1047)", () => {
       assert.deepEqual(verdict({ run, checks: [quality(failed)] }), {
         state: "ended",
         reason: "jobTimedOut",
-        values: { job: "ADE conversation" },
+        values: { job: "ADE conversation", runUrl: "run/1" },
       });
   });
 

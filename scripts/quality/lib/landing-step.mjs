@@ -2,15 +2,10 @@
 // GitHub, so any of them can go on where another stopped. Drivers that read the same queue build the
 // same branch, which only one can create. When two landings open anyway, the lower number stays.
 import { endAlone, settleSetAside } from "./landing-alone.mjs";
-import {
-  landingBranch,
-  limitAfterFailure,
-  mainMayBeRed,
-  nextBatch,
-  requestDescription,
-} from "./landing-queue.mjs";
+import { landingBranch, limitAfterFailure, mainMayBeRed, nextBatch } from "./landing-queue.mjs";
 import { leftQueueDescription } from "./landing-notices.mjs";
 import { landingBody, landingMembers, landingTitle } from "./landing-pull-request.mjs";
+import { requeue, stillAsked } from "./landing-requeue.mjs";
 import { landingVerdict } from "./landing-verdict.mjs";
 
 // GitHub's merge states. `BLOCKED` covers a required check that is missing, running, failed, or
@@ -27,10 +22,20 @@ async function splitEnded({ github, landing, members, ...end }) {
   if (members.length === 1) await endAlone({ github, member: members[0], landing, ...end });
   else {
     const limit = limitAfterFailure(members.length);
+    const link = github.pullRequestUrl(landing.number);
     for (const { head, review } of members)
-      await github.writeStatus(head, "pending", requestDescription({ review, limit }));
+      await requeue({ github, head, request: { review, limit }, link });
   }
   await github.close(landing);
+}
+
+/** Merges a landing that passed, unless one of its heads was withdrawn under a write of the queue. */
+async function mergePassed({ github, landing, members }) {
+  if ((await stillAsked({ github, requests: members })).length < members.length) {
+    await github.close(landing);
+    return "members_changed";
+  }
+  return (await github.merge(landing.number, landing.head)) ? "merged" : "merge_refused";
 }
 
 /** Moves the open `landing` on; returns what happened. */
@@ -47,8 +52,11 @@ async function advance({ github, landing, requests, readMainRed, now }) {
     await github.close(landing);
     return "conflicts_with_main";
   }
-  if (MERGEABLE.has(landing.mergeState))
-    return (await github.merge(landing.number, landing.head)) ? "merged" : "merge_refused";
+  if (MERGEABLE.has(landing.mergeState)) {
+    const joined = new Set(members.map(({ head }) => head));
+    const requested = requests.filter(({ head }) => joined.has(head));
+    return mergePassed({ github, landing, members: requested });
+  }
   // A run also fails when `main` conflicts, so the failure is read only once GitHub ruled that out.
   if (landing.mergeState === NOT_COMPUTED) return "verifying";
   const run = await github.newestRun(landing.head);
@@ -88,7 +96,8 @@ async function joinBatch({ github, branch, batch }) {
 }
 
 async function openLanding({ github, requests, template, now }) {
-  const batch = nextBatch(requests);
+  const batch = await stillAsked({ github, requests: nextBatch(requests) });
+  if (batch.length === 0) return "nothing_to_join";
   const main = await github.mainHead();
   const branch = landingBranch({ batch, main, now: now() });
   if (!(await github.createBranch(branch, main))) return "opening_elsewhere";

@@ -2,8 +2,8 @@
 // failure is the head's own only when `main` passed. Until that is known the head is set aside: it
 // stays in the queue, and the other heads land without waiting for it.
 import { MAIN_STATE, mainState } from "./landing-main.mjs";
-import { leftQueueDescription } from "./landing-notices.mjs";
-import { requestDescription } from "./landing-queue.mjs";
+import { landingOutcome, leftQueueDescription } from "./landing-notices.mjs";
+import { requeue } from "./landing-requeue.mjs";
 import { landingVerdict } from "./landing-verdict.mjs";
 
 /** The ends a broken `main` can cause; the others say nothing about the tested code. */
@@ -20,11 +20,8 @@ export async function endAlone({ github, member, landing, openedAt, reason, valu
     !MAIN_CAN_CAUSE.has(reason) ||
     mainState({ runs: await github.mainRuns(), ...window }) === MAIN_STATE.passed;
   if (cleared) return leave(github, head, reason, { number: landing.number, ...values });
-  return github.writeStatus(
-    head,
-    "pending",
-    requestDescription({ review, awaitsMain: landing.number }),
-  );
+  const link = values.runUrl || github.pullRequestUrl(landing.number);
+  return requeue({ github, head, request: { review, awaitsMain: landing.number }, link });
 }
 
 /** Why the closed landing `number` failed, read from GitHub again, as its head's status says it. */
@@ -35,6 +32,15 @@ async function endOf({ github, number, pullRequest, now }) {
   if (verdict.state === "ended") return verdict;
   // Only a failure sets a head aside, so a run that no longer names its cause still failed.
   return { reason: "checksFailed", values: { runUrl: run?.html_url ?? "" } };
+}
+
+/** What the requester of a head hears that was set aside after the landing `number`. */
+export async function setAsideOutcome({ github, number, now }) {
+  const pullRequest = await github.pullRequest(number);
+  const { reason, values } = await endOf({ github, number, pullRequest, now });
+  const link = values.runUrl || github.pullRequestUrl(number);
+  const end = leftQueueDescription(reason, { number, ...values, runUrl: "" }).trim();
+  return landingOutcome("setAside", { end, link });
 }
 
 /** Decides for each head of `setAside` that `main`'s runs now settle; the others stay. */
@@ -51,7 +57,7 @@ export async function settleSetAside({ github, setAside, now }) {
       await leave(github, head, reason, { number, ...values });
     } else if (state === MAIN_STATE.repaired)
       // Nothing speaks against the head any more, so it lands with the others again.
-      await github.writeStatus(head, "pending", requestDescription({ review }));
+      await requeue({ github, head, request: { review }, link: github.pullRequestUrl(number) });
     else if (state === MAIN_STATE.unverified)
       await leave(github, head, "mainUnverified", { number });
   }
