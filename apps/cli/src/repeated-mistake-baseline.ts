@@ -1,11 +1,7 @@
 // ADR-1060: the share of corrections that repeated a mistake before lessons said why a review sent
 // work back. It is a value, not a window the report judges again: the words it was judged on expire
 // after 30 days.
-import {
-  countRepeatOutcomes,
-  measureRepeatedMistakes,
-  type RepeatOutcomes,
-} from "@lervo/repository-knowledge";
+import { measureRepeatedMistakes, type RepeatOutcomes } from "@lervo/repository-knowledge";
 import type { RepeatedMistakesBaseline } from "@lervo/repository-knowledge-runtime";
 
 import type { RepeatedMistakeAsking } from "./repeated-mistake-verdicts.js";
@@ -18,7 +14,14 @@ export const REPEATED_MISTAKE_BASELINE_ASKING: RepeatedMistakeAsking = {
 
 /** What that judge answered over the window's corrections, on 2026-12-28. */
 const OUTCOMES: RepeatOutcomes = {
-  ...countRepeatOutcomes([]),
+  repeats: 138,
+  same_change: 1,
+  different: 57,
+  unknown: 2,
+  unquoted: 0,
+  first: 2,
+  no_reason: 26,
+  unjudged: 0,
 };
 
 /**
