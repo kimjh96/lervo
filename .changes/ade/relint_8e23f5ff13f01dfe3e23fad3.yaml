@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_8e23f5ff13f01dfe3e23fad3"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "Show the code first in every failure text that names one, also when a conversation could not be removed, and say plainly that a draft is not saved."

@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_dc1e976442835ca0c385df9e"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "An agent that never rests has its provider started again between two turns when it still runs on outdated settings, such as a fixed compaction window, with the same conversation and every waiting message kept"
