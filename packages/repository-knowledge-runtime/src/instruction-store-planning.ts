@@ -51,27 +51,41 @@ export interface StoreInstructionPlanning {
    * recorded reason judged text the rule no longer has. Absent for a rule whose profile records none.
    */
   heldKept: ReadonlyMap<string, readonly KnowledgeRuleHeldKept[]>;
+  /**
+   * The rules in force whose profile names a part the rule `ruleId` replaced, by their former paths
+   * (ADR-1063). A statement that ends that rule is judged with them too, since what it had replaced
+   * would hold again.
+   */
+  partlyReplacedBy(ruleId: string): readonly string[];
 }
 
 /**
  * The rule's state, or `unreadable` for a stored profile that cannot be read, with the held rules
- * its profile records as kept.
+ * its profile records as kept and the rules it names as having replaced a part of it.
  */
 async function planningProfile(
   storage: KnowledgeStoreStorage,
   ledger: KnowledgeStoreLedger,
   ruleId: string,
-): Promise<{ state: string; heldKept: readonly KnowledgeRuleHeldKept[] }> {
+): Promise<{
+  state: string;
+  heldKept: readonly KnowledgeRuleHeldKept[];
+  replacedBy: readonly string[];
+}> {
   const item = ledger.items.get(knowledgeRuleProfileItemId(ruleId));
   if (item !== undefined) {
     const stored = await readKnowledgeContent(storage, item.contentHash).then(
       parseKnowledgeRuleProfile,
       () => null,
     );
-    if (stored === null) return { state: "unreadable", heldKept: [] };
+    if (stored === null) return { state: "unreadable", heldKept: [], replacedBy: [] };
   }
   const profile = await readKnowledgeRuleProfile(storage, ledger, ruleId).catch(() => null);
-  return { state: profile?.state ?? "active", heldKept: profile?.heldKept ?? [] };
+  return {
+    state: profile?.state ?? "active",
+    heldKept: profile?.heldKept ?? [],
+    replacedBy: (profile?.replacedParts ?? []).map((part) => part.by),
+  };
 }
 
 /** The version an item's content last changed in, or 0 for one never written. */
@@ -130,9 +144,14 @@ export async function storeInstructionPlanning(
   const active = new Set<string>();
   const outOfForce = new Map<string, string>();
   const heldKept = new Map<string, readonly KnowledgeRuleHeldKept[]>();
+  const partlyReplacedBy = new Map<string, Set<string>>();
   for (const item of ledger.items.values()) {
     if (item.kind !== "owner_rule") continue;
-    const { state, heldKept: kept } = await planningProfile(storage, ledger, item.itemId);
+    const {
+      state,
+      heldKept: kept,
+      replacedBy,
+    } = await planningProfile(storage, ledger, item.itemId);
     if (state !== "active") {
       const profileItemId = knowledgeRuleProfileItemId(item.itemId);
       outOfForce.set(
@@ -146,6 +165,10 @@ export async function storeInstructionPlanning(
       new TextDecoder().decode(await readKnowledgeContent(storage, item.contentHash)),
     );
     if (state === "active") active.add(item.itemId);
+    for (const later of replacedBy) {
+      const older = partlyReplacedBy.get(later) ?? new Set<string>();
+      partlyReplacedBy.set(later, older.add(generatedRulePath(item.itemId)));
+    }
     if (kept.length > 0) heldKept.set(item.itemId, keptForCurrentText(ledger, item.itemId, kept));
   }
   const read = (path: string) => {
@@ -165,6 +188,7 @@ export async function storeInstructionPlanning(
       version: contentVersion(ledger, ruleId),
     })),
     heldKept,
+    partlyReplacedBy: (ruleId) => [...(partlyReplacedBy.get(ruleId) ?? [])].sort(),
   };
 }
 

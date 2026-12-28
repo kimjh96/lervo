@@ -210,6 +210,8 @@ export {
 } from "./knowledge-rule-scope-derive.js";
 export {
   checkHeldReplacements,
+  heldReplacementPathsToCheck,
+  MAXIMUM_RULES_CHECKED,
   type HeldReplacementCheck,
   type HeldReplacementKeptReason,
 } from "./knowledge-rule-conflict-check.js";

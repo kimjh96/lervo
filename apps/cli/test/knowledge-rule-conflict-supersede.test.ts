@@ -18,7 +18,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { heldAfterApply } from "../src/durable-instruction-held-check.js";
 import { EMPTY_INTAKE_RESULT } from "../src/durable-instruction-intake-outcomes.js";
-import { formatIntake } from "../src/knowledge-durable-instruction-command.js";
+import { formatIntake } from "../src/durable-instruction-intake-format.js";
 import { formatKnowledgeRule } from "../src/knowledge-store-format.js";
 import { migrateRulesToStore, storeCommandRepository } from "./knowledge-store-command-fixture.js";
 
@@ -71,7 +71,8 @@ function answering(answer: unknown, sent: string[] = []): KnowledgeRuleScopeAsk 
 }
 
 const contradiction = {
-  schemaVersion: 1,
+  schemaVersion: 2,
+  olderRemains: [],
   sharedScope: true,
   relation: "contradict",
   citations: [
@@ -89,8 +90,7 @@ async function check(root: string, ask: KnowledgeRuleScopeAsk) {
   expect(store).not.toBeNull();
   return checkHeldReplacements({
     newer: { ruleId: NEWER, text: newerText },
-    heldPaths: [heldPath],
-    readRule: store!.readRule,
+    subjects: { heldPaths: [heldPath], endingPaths: [], store: store! },
     ask,
   });
 }
@@ -243,8 +243,11 @@ describe("a newer owner rule supersedes the held rule the conflict check finds i
     let asked = 0;
     const checked = await checkHeldReplacements({
       newer: { ruleId: NEWER, text: newerText },
-      heldPaths: [`docs/instructions/generated/rule_${"b".repeat(24)}.md`],
-      readRule: store!.readRule,
+      subjects: {
+        heldPaths: [`docs/instructions/generated/rule_${"b".repeat(24)}.md`],
+        endingPaths: [],
+        store: store!,
+      },
       ask: async () => {
         asked += 1;
         return { status: "failed" };
@@ -254,6 +257,7 @@ describe("a newer owner rule supersedes the held rule the conflict check finds i
     expect(checked).toEqual({
       status: "checked",
       supersedes: [],
+      replacedParts: [],
       kept: [{ ruleId: `rule_${"b".repeat(24)}`, reason: "rule_absent" }],
     });
   });
