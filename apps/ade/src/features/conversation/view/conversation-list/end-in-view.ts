@@ -66,7 +66,8 @@ export function useEndInView(input: {
   whole: boolean;
   rows: readonly ConversationItem[];
   endRoom: number;
-  onAtEnd: (atEnd: boolean) => void;
+  /** Told each judgment, and whether the reader had scrolled up by it. */
+  onAtEnd: (atEnd: boolean, up: boolean) => void;
 }): boolean {
   const { scroller, virtualizer, reader, keyed, reachesEnd, whole, rows, endRoom, onAtEnd } = input;
   const [settled, setSettled] = useState(false);
@@ -121,7 +122,7 @@ export function useEndInView(input: {
     const scrolled = () => {
       reader.heard(element);
       if (stood.current && reader.wentUp(element)) virtualizer.cancelScroll();
-      onAtEnd(rests(element));
+      onAtEnd(rests(element), reader.wentUp(element));
     };
     const wheeled = (event: WheelEvent) => {
       reader.turns(element, event, () => taker.isLists(event, element));
@@ -138,7 +139,7 @@ export function useEndInView(input: {
     const blockScrolled = ({ target }: Event) => {
       if (target instanceof Element && target !== element) taker.scrolled(target);
     };
-    onAtEnd(rests(element));
+    onAtEnd(rests(element), reader.wentUp(element));
     element.addEventListener("wheel", wheeled, { passive: true });
     // React runs the handlers of what stands in the list at the page's root, after any listener here.
     // Only the window hears a key once they have taken it or left it to the browser.
@@ -181,7 +182,7 @@ export function useEndInView(input: {
     laidLength.current = length;
     reader.laidOut(element, behind ? Math.min(reader.dueEnd(), end) : end);
     // Rows that grow under a reader who left the end are heard by no scroll.
-    if (settled && !stood.current) onAtEnd(rests(element));
+    if (settled && !stood.current) onAtEnd(rests(element), reader.wentUp(element));
     // A cleanup runs before the next commit's refs and effects, so before anything there scrolls.
     return () => {
       stood.current = reachesEnd && follows(element);

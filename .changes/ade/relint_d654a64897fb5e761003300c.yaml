@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_d654a64897fb5e761003300c"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "The app's checks open the built app and see that the sidebar footer can say Lervo could not start; nothing on screen changes."

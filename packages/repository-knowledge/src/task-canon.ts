@@ -1,4 +1,5 @@
-import { nearestGoverningLevelFor, type GoverningIndex } from "./document-governing-index.js";
+import { nearestGoverningLevelFor } from "./document-governing-index.js";
+import type { GovernedPathCounts, GoverningIndexPart } from "./governing-store.js";
 import type { KnowledgeQueryHit } from "./types.js";
 
 export interface WeightedDocument {
@@ -23,12 +24,8 @@ const MAXIMUM_NAMED_FIRST = 5;
  * How much naming `directory` narrows the repository: the inverse frequency of the paths canon
  * names, scaled to 1 for a level that holds no other named path and 0 for one that holds them all.
  */
-function narrowing(namedPaths: readonly string[], directory: string): number {
-  if (namedPaths.length <= 1) return 1;
-  const held = namedPaths.filter(
-    (path) => path === directory || path.startsWith(`${directory}/`),
-  ).length;
-  return 1 - Math.log(held) / Math.log(namedPaths.length);
+function narrowing({ total, within }: GovernedPathCounts, directory: string): number {
+  return total <= 1 ? 1 : 1 - Math.log(within[directory]!) / Math.log(total);
 }
 
 /**
@@ -38,17 +35,13 @@ function narrowing(namedPaths: readonly string[], directory: string): number {
  * Markdown document governs itself; without an index only those are known.
  */
 export function taskCanonOf(
-  index: GoverningIndex | null,
+  index: GoverningIndexPart | null,
   targetPaths: readonly string[],
 ): TaskCanon {
   const named = new Map<string, number>();
   const nearby = new Map<string, number>();
   const add = (weights: Map<string, number>, document: string, weight: number) =>
     weights.set(document, (weights.get(document) ?? 0) + weight);
-  const namedPaths = [
-    ...new Set(Object.keys(index?.entries ?? {}).map((path) => path.replace(/\/$/u, ""))),
-  ];
-  const narrowings = new Map<string, number>();
   for (const targetPath of targetPaths) {
     const target = targetPath.replace(/\/+$/u, "");
     if (/\.mdx?$/iu.test(target)) {
@@ -56,9 +49,8 @@ export function taskCanonOf(
       continue;
     }
     const level = index === null ? null : nearestGoverningLevelFor(index, target);
-    if (level === null) continue;
-    const weight = narrowings.get(level.key) ?? narrowing(namedPaths, level.key);
-    narrowings.set(level.key, weight);
+    if (index === null || level === null) continue;
+    const weight = narrowing(index.governed, level.key);
     const namesTarget = level.key === target && weight === 1;
     for (const document of level.documents)
       if (namesTarget) add(named, document, 1);

@@ -1,7 +1,8 @@
-import { accessSync, constants, lstatSync, writeFileSync } from "node:fs";
+import { accessSync, chmodSync, constants, lstatSync, statSync, writeFileSync } from "node:fs";
 
 /** Lervo's private files are read and written by their owner only. */
 export const OWNER_ONLY_FILE_MODE = 0o600;
+const PERMISSION_BITS = 0o777;
 const NOT_REGULAR_FILE_CODE = "sqlite_path_not_regular_file";
 
 /** Something else, such as a directory or a link, stands where a private SQLite file belongs. */
@@ -41,4 +42,14 @@ export function createPrivateSqliteFile(path: string): void {
   createMissingSqliteFile(path);
   if (!lstatSync(path).isFile()) throw new SqlitePathNotRegularFileError(path);
   accessSync(path, constants.R_OK | constants.W_OK);
+}
+
+/**
+ * Takes the file away from everyone but its owner. A file that is already owner-only is not touched:
+ * setting the mode it has still changes the file's status time, which a file watch reports, so a
+ * watcher that opens the file to read it would wake itself without end.
+ */
+export function restrictSqliteFileToOwner(path: string): void {
+  if ((statSync(path).mode & PERMISSION_BITS) !== OWNER_ONLY_FILE_MODE)
+    chmodSync(path, OWNER_ONLY_FILE_MODE);
 }

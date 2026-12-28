@@ -10,7 +10,7 @@ import { cycleScopedConvergenceDiscovery } from "../src/baseline.js";
 import { RETAINED_OBSERVATION_MAXIMUM_AGE_MILLISECONDS } from "../src/repository-observation-retention.js";
 import { isUpgradePreemption } from "../src/upgrade-preemption.js";
 import { runAutonomousKnowledgeWorker } from "../src/worker.js";
-import { fixture, NO_REQUESTED_COMPARISON } from "./fixture.js";
+import { fixture } from "./fixture.js";
 
 const scan = vi.hoisted(() => ({
   concurrentChanges: 0,
@@ -347,7 +347,6 @@ describe("discovery for a waiting upgrade (ADR-0825)", () => {
       expect(result).toEqual({
         status: "busy",
         reason: "knowledge_cycle_yielded_to_upgrade",
-        comparedRequests: NO_REQUESTED_COMPARISON,
         outcomes: [],
       });
     },

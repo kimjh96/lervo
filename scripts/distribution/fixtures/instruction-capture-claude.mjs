@@ -110,7 +110,15 @@ if (request.task === "owner_rule_conflict_check") {
     console.error("You've hit your usage limit for this period.");
     process.exit(1);
   }
-  answer(plan ?? { schemaVersion: 1, sharedScope: false, relation: "unrelated", citations: [] });
+  answer(
+    plan ?? {
+      schemaVersion: 2,
+      sharedScope: false,
+      olderRemains: [],
+      relation: "unrelated",
+      citations: [],
+    },
+  );
   process.exit(0);
 }
 // ADR-0979: `same-words-plan.json` maps a proposed rule's title to its answer, whose `nearest` names

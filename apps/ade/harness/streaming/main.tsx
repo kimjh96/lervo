@@ -307,7 +307,7 @@ const intl = createIntl({
 const conversation = {};
 const nothing = () => undefined;
 const ADAPTERS = {
-  viewMoves: { record: nothing },
+  viewMoves: { record: nothing, jumpShown: nothing },
   pageScrolls: noPageScrolls,
 } satisfies Partial<Adapters> as unknown as Adapters;
 

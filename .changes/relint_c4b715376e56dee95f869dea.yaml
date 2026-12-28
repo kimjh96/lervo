@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_c4b715376e56dee95f869dea"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Make a tool hook look at a checkout through Lervo's own copy of its Git index, and record each hook step by how many other hooks ran beside it."

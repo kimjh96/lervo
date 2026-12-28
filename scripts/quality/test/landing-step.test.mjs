@@ -380,7 +380,7 @@ describe("asking for a head to land", () => {
   });
 
   it("ends with the reason when the head left the queue or was replaced", async () => {
-    const failing = landingGitHubDouble({ fails: () => true });
+    const failing = landingGitHubDouble({ fails: (heads) => heads.includes("h1") });
     failing.add(1);
     const left = await drive(failing);
     assert.deepEqual([left.code, left.exitCode], ["landing_left_queue", 3]);
@@ -448,6 +448,21 @@ describe("asking for a head to land", () => {
       });
       assert.equal(pauses[0], minutes, `${heads} heads`);
     }
+  });
+
+  it("still waits two minutes when the queue shows no head, as GitHub's list can lag", async () => {
+    const double = one();
+    const { openPullRequests } = double.github;
+    double.github.openPullRequests = async () => [];
+    const pauses = [];
+    await drive(double, {
+      sleep: async (ms) => {
+        pauses.push(ms / 60_000);
+        double.github.openPullRequests = openPullRequests;
+        double.finishRuns();
+      },
+    });
+    assert.equal(pauses[0], 2);
   });
 
   it("goes on after a failed call, gives up after fifteen in a row, and hides no other error", async () => {

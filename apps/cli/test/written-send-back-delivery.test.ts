@@ -87,7 +87,9 @@ describe("a tool call that delivers a break in a committed file (ADR-0968)", () 
     expect(reason).toContain("denied this one call");
     expect(reason).toContain(`${VALUES}: "`);
     expect(reason).toContain("lervo knowledge rules answer <break-id>");
-    expect(reason).toContain(`In src/a.ts, commit ${head}: "wait(500)". Why: 500 is a literal.`);
+    expect(reason).toContain(
+      `In src/a.ts, commit ${head} on branch main: "wait(500)". Why: 500 is a literal.`,
+    );
     expect(await writtenSendBackWithinHook(checkout, now, ROOM, () => true)).toBeNull();
     expect(await states(root)).toEqual(["delivered"]);
   });
@@ -346,6 +348,22 @@ describe("a turn's end after a delivery (ADR-0968)", () => {
     await settleWrittenBreaksAtStop(checkout, false, now);
     expect(await states(root)).toEqual(["unanswered"]);
     await writeFile(resolve(root, "src/a.ts"), "wait(SETTLE_MS);\n");
+    await settleWrittenBreaksAtStop(checkout, false, new Date(now.getTime() + 1));
+    expect(await states(root)).toEqual(["corrected_later"]);
+  });
+
+  it("looks on the break's own branch once the checkout left it", async () => {
+    const { root, checkout } = await broken();
+    await writtenSendBackWithinHook(checkout, now, ROOM, () => true);
+    git(root, "checkout", "--quiet", "-b", "next", "HEAD~1");
+    const asked = await unansweredBreaksAtStop(checkout, now);
+    expect(asked).toContain('on branch main: "wait(500)"');
+    await settleWrittenBreaksAtStop(checkout, false, now);
+    expect(await states(root)).toEqual(["unanswered"]);
+    git(root, "checkout", "--quiet", "main");
+    await commit(root, "wait(SETTLE_MS);");
+    git(root, "checkout", "--quiet", "next");
+    expect(await unansweredBreaksAtStop(checkout, now)).toBeNull();
     await settleWrittenBreaksAtStop(checkout, false, new Date(now.getTime() + 1));
     expect(await states(root)).toEqual(["corrected_later"]);
   });

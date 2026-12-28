@@ -549,6 +549,52 @@ describe("instruction capture assessment contract (ADR-0467)", () => {
         validateDurableInstructionCandidate({ ...candidate, checkedSupersedes: invalid }),
       ).toThrow("The durable-instruction candidate record is invalid.");
 
+    // The rules it replaces in part travel with the sentences, and are none of the rules it ends.
+    const part = {
+      ruleId: `rule_${"5".repeat(24)}`,
+      olderContentHash: `sha256:${"8".repeat(64)}`,
+      sentences: ["Ask once."],
+      checkRef: `sha256:${"9".repeat(64)}`,
+    };
+    const partly = createDurableInstructionCandidate({
+      plan,
+      provider: "claude",
+      sourceSnapshotId: `ksnap_${"3".repeat(24)}`,
+      instruction: rule as GroundedDurableInstruction,
+      now: new Date("2026-12-08T00:00:00.000Z"),
+      checkedSupersedes: [checked as never],
+      checkedReplacedParts: [part],
+    });
+    expect(validateDurableInstructionCandidate(partly).checkedReplacedParts).toEqual([part]);
+    expect(partly.candidateId).toBe(candidate.candidateId);
+    expect("checkedReplacedParts" in candidate).toBe(false);
+    for (const invalid of [
+      [],
+      [part, part],
+      Array.from({ length: 17 }, (_, index) => ({
+        ...part,
+        ruleId: `rule_${index.toString(16).padStart(24, "a")}`,
+      })),
+      [{ ...part, ruleId: candidate.ruleId }],
+      [{ ...part, ruleId: checked.ruleId }],
+      [{ ...part, ruleId: "rule_short" }],
+      [{ ...part, olderContentHash: "sha256:short" }],
+      [{ ...part, sentences: [] }],
+      [{ ...part, checkRef: "not a reference" }],
+      [{ ...part, extra: true }],
+      [null],
+    ])
+      expect(() =>
+        validateDurableInstructionCandidate({ ...partly, checkedReplacedParts: invalid }),
+      ).toThrow("The durable-instruction candidate record is invalid.");
+    // A rule replaced in part is not also a rule the check kept.
+    expect(() =>
+      validateDurableInstructionCandidate({
+        ...partly,
+        checkedKept: [{ ruleId: part.ruleId, reason: "unrelated" }],
+      }),
+    ).toThrow("The durable-instruction candidate record is invalid.");
+
     // The held rules the check kept, with why, travel with the candidate to its apply.
     const kept = { ruleId: `rule_${"6".repeat(24)}`, reason: "scope_not_shared" };
     const keeping = createDurableInstructionCandidate({

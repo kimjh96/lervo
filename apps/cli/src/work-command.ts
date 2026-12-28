@@ -48,6 +48,8 @@ import { pendingRulePoints } from "./work-rule-point-results.js";
 import { resolveCommandRoots } from "./terminal-roots.js";
 import { answerWait, isWaitRefused, type StartRunner } from "./work-wait.js";
 import { runWaitEndProcess } from "./work-wait-end.js";
+import { WorkOffers, workOffersDirectory } from "./work-turn-offers.js";
+import { wholeCallText } from "./work-whole-call.js";
 import { workWordsDirectory } from "./work-words-store.js";
 
 /** `lervo work` (ADR-0700): what the calling agent does to work records. Text says the rest. */
@@ -201,11 +203,24 @@ export async function runWorkCommand(
   }
 }
 
+/** What `list` shows: the caller's own work, or the whole of a call of the record it names. */
+async function answerList(
+  context: Context,
+  warn: (line: string) => void,
+  warnings: readonly string[] | null,
+): Promise<string> {
+  const { item: itemId, caller, environment } = context;
+  if (itemId === undefined) return answerOwnWork(context, warn, warnings);
+  const offers = new WorkOffers(workOffersDirectory(environment));
+  const text = await wholeCallText(offers, caller.sessionDigest, itemId, context.now);
+  return warnings === null ? `${text}\n` : answerJson({ itemId, text }, warnings);
+}
+
 /**
  * The caller's own work, with the answers it was given, what it is asked, and the problems standing on
  * it; `warnings` is null for a text caller.
  */
-async function answerList(
+async function answerOwnWork(
   { storage, repositoryRoot, caller, environment }: Context,
   warn: (line: string) => void,
   warnings: readonly string[] | null,

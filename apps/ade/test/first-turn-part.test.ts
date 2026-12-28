@@ -4,7 +4,7 @@ import { expect, it, vi } from "vitest";
 
 import { giveFirstTurn } from "../src/features/conversation/model";
 import { useRoomStore } from "../src/features/conversation/model/room-store";
-import { storedDrafts } from "./stored-drafts";
+import { noImages, storedDrafts } from "./stored-drafts";
 
 vi.mock("../src/features/conversation/model/room-first-turn", () => {
   throw new Error("The part is missing.");
@@ -17,6 +17,8 @@ it("says with its code that the mentions went unrouted when the part could not l
     drafts: storedDrafts(),
     leadAgentId: "agt_lead",
     images: [],
+    lent: noImages,
+    taken: () => undefined,
   };
   await giveFirstTurn({ ...turn, workspaceId: "wsp_1", text: "@Arin split this" });
   await giveFirstTurn({ ...turn, workspaceId: "wsp_2", text: "split this" });

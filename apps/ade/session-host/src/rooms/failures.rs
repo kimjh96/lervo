@@ -5,15 +5,38 @@ use std::collections::BTreeMap;
 use lervo_session_core::ports::{Core, RoomDelivery};
 use lervo_session_core::transcript::NoticeValue;
 
-use super::starts::StartFailure;
+use super::starts::{StartFailure, Starts};
 use crate::diagnostics::Field;
 use crate::host::Host;
+use crate::native::Outcome;
 use crate::session::Command;
 
 /// The room line's `stage` for an agent whose session failed at start.
 const STAGE_START: &str = "start";
 
 impl<C: Core> Host<C> {
+    /// Records how a session's run started. A session that failed at start shows one line in the
+    /// conversation whose mention set it off.
+    pub(super) async fn first_turn(&self, starts: &mut Starts, session: &str, outcome: Outcome) {
+        let reason = match outcome {
+            Outcome::Succeeded => {
+                starts.succeeded(session);
+                return;
+            }
+            Outcome::Failed(reason) => reason,
+        };
+        self.diagnostics.record(
+            "session.start_failed",
+            &[
+                ("session", Field::Code(session)),
+                ("reason", Field::Code(&reason)),
+            ],
+        );
+        if let Some(failure) = starts.failed(session) {
+            self.report_start_failed(&failure, reason).await;
+        }
+    }
+
     /// Records a delivery that failed and shows it as a line in the session whose mention set it
     /// off.
     pub(super) async fn report_failed(&self, delivery: &RoomDelivery, code: String) {

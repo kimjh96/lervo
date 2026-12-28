@@ -166,6 +166,32 @@ describe("asking for a comparison at a commit (ADR-0930)", () => {
     expect(openDecisionComparisonStore(root, "existing", { now })).toBeNull();
   });
 
+  it("asks nothing about a record that a merge of the default branch brought in", async () => {
+    const { root, git, write } = await checkout();
+    const third = "docs/decisions/0003-other.md";
+    await rm(resolve(root, NEWER));
+    git("switch", "-q", "-c", "mine");
+    await write("docs/notes.md", "# Notes\n");
+    git("add", "-A");
+    git("commit", "-q", "-m", "docs: notes");
+    git("switch", "-q", "main");
+    await write(NEWER, newer);
+    await write(OLDER, older.replace("ten", "nine"));
+    git("add", "-A");
+    git("commit", "-q", "-m", "docs: limit the wait");
+    git("switch", "-q", "mine");
+    git("merge", "-q", "--no-commit", "--no-ff", "main");
+    const ask = () => requestDecisionComparisons({ workingDirectory: root, scope: "staged", now });
+    expect(await ask()).toBeNull();
+    expect(openDecisionComparisonStore(root, "existing", { now })).toBeNull();
+    // What the merge commit itself decides is still this checkout's own.
+    await write(third, other);
+    await write(OLDER, older.replace("ten", "eight"));
+    git("add", "-A");
+    expect(await ask()).toBeNull();
+    expect(requests(root).map(({ path }) => path)).toEqual([OLDER, third]);
+  });
+
   it("says so when it could not ask, and does not hold the commit", async () => {
     const { root, git, write } = await checkout();
     git("add", "-A");

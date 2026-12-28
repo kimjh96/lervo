@@ -30,6 +30,10 @@ pub struct CarriedDecoder {
     /// before 2026-12-25 leaves this out, and carried no such decoder.
     #[serde(default)]
     pub unsure: bool,
+    /// Whether the provider runs on outdated settings (`StreamDecoder::settings_outdated`). A
+    /// program from before ADR-1076 leaves this out, and the core says it again.
+    #[serde(default)]
+    pub outdated: bool,
 }
 
 /// Why a decoder that never moves to another program is not carried.
@@ -124,6 +128,12 @@ pub trait StreamDecoder: Send + 'static {
     /// With them a stop needs no answer of the core.
     fn stop_input(&self) -> Option<Vec<u8>> {
         None
+    }
+
+    /// Whether the core said that the provider started from settings no launch writes any more. A
+    /// provider reads them only as it starts, so another start is what changes them (ADR-1076).
+    fn settings_outdated(&self) -> bool {
+        false
     }
 
     /// The session no longer counts its turn as running: the turn finished, or the provider ended.

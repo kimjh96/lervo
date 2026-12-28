@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 
-import type { GoverningIndex } from "../src/document-governing-index.js";
+import type { GoverningIndexPart } from "../src/governing-store.js";
 import { rankWithTaskCanon, taskCanonOf, type TaskCanon } from "../src/task-canon.js";
 import type { KnowledgeQueryHit } from "../src/types.js";
 
@@ -23,7 +23,13 @@ const order = (
     options.requested,
   ).map((item) => item.path);
 
-const index = (entries: Record<string, string[]>): GoverningIndex => {
+const index = (entries: Record<string, string[]>): GoverningIndexPart => {
+  const paths = Object.keys(entries).map((path) => path.replace(/\/$/u, ""));
+  const levels = paths.flatMap((path) =>
+    path.split("/").map((_, at, segments) => segments.slice(0, at + 1).join("/")),
+  );
+  const below = (level: string) =>
+    paths.filter((path) => path === level || path.startsWith(`${level}/`)).length;
   const documents = [...new Set(Object.values(entries).flat())].sort();
   return {
     documents,
@@ -34,6 +40,10 @@ const index = (entries: Record<string, string[]>): GoverningIndex => {
       ]),
     ),
     truncated: [],
+    governed: {
+      total: paths.length,
+      within: Object.fromEntries(levels.map((level) => [level, below(level)])),
+    },
   };
 };
 

@@ -14,8 +14,10 @@ import {
   serializeKnowledgeRuleProfile,
   sha256,
   unverifiedKnowledgeRuleViolations,
+  withReplacedParts,
   type KnowledgeRuleChangeDecision,
   type KnowledgeRuleChangeRequest,
+  type KnowledgeRuleLifecycle,
   type KnowledgeStoreLedger,
   type StoredKnowledgeRuleProfile,
 } from "@lervo/repository-knowledge";
@@ -57,6 +59,14 @@ export async function readKnowledgeRuleProfile(
       ? null
       : parseKnowledgeRuleProfile(await readKnowledgeContent(storage, item.contentHash));
   return currentKnowledgeRuleProfile(fromText, stored);
+}
+
+/** `profile` after a decided change; the lifecycle alone says which replaced parts are left. */
+function changedProfile(
+  profile: StoredKnowledgeRuleProfile,
+  next: KnowledgeRuleLifecycle,
+): StoredKnowledgeRuleProfile {
+  return withReplacedParts({ ...profile, ...next }, next.replacedParts ?? []);
 }
 
 /** The `state_changed` or `weight_changed` event a decided change records with its version. */
@@ -179,7 +189,7 @@ async function settledKnowledgeRuleChange(
   const before = currentKnowledgeRuleProfile(fromText, await profileAt(storage, history.at(-2)));
   const decision = decideKnowledgeRuleChange(before, request);
   if (decision.outcome === "refused") return null;
-  const made = serializeKnowledgeRuleProfile({ ...before, ...decision.next });
+  const made = serializeKnowledgeRuleProfile(changedProfile(before, decision.next));
   if (sha256(made) !== newest.contentHash) return null;
   const eventId =
     recordedRuleChange(storage, ruleId, newest.version) ??
@@ -241,7 +251,7 @@ async function attemptKnowledgeRuleChange(
       "knowledge_rule_change_refused",
       `Rule ${ruleId} cannot change that way: ${decision.refusal}.`,
     );
-  const next: StoredKnowledgeRuleProfile = { ...current, ...decision.next };
+  const next = changedProfile(current, decision.next);
   const bytes = serializeKnowledgeRuleProfile(next);
   const contentHash = sha256(bytes);
   const written = await writeKnowledge(storage, {
@@ -283,7 +293,10 @@ async function attemptKnowledgeRuleChange(
 export type KnowledgeRuleRestorer =
   { by: "owner" } | { by: "lervo"; evidenceRefs: readonly string[] };
 
-/** `lervo knowledge rules restore`: returns a rule to `active`, its text unchanged. */
+/**
+ * `lervo knowledge rules restore`: returns a rule to `active`, its text unchanged. A rule already
+ * active takes back the sentences later rules replaced.
+ */
 export function restoreKnowledgeRule(
   storage: KnowledgeStoreStorage,
   input: { ruleId: string; restorer: KnowledgeRuleRestorer; now?: Date },

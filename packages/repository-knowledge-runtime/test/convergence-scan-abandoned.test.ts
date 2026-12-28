@@ -8,7 +8,7 @@ import {
   recordMaintenanceObservation,
 } from "../src/maintenance-observation.js";
 import { runAutonomousKnowledgeWorker } from "../src/worker.js";
-import { fixture, NO_REQUESTED_COMPARISON } from "./fixture.js";
+import { fixture } from "./fixture.js";
 
 // An upgrade abandons a scan only while the scan runs, so on a small repository it depends on the
 // load whether it does. Here the scan of a named turn is abandoned before it reads, every time.
@@ -73,7 +73,6 @@ async function cycleAbandonedAt(scan: number, earlier?: KnowledgeConvergenceStat
 const yielded = {
   status: "busy",
   reason: "knowledge_cycle_yielded_to_upgrade",
-  comparedRequests: NO_REQUESTED_COMPARISON,
   outcomes: [],
 };
 

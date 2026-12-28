@@ -266,7 +266,7 @@ describe("rule part handlers (ADR-0719)", () => {
     const loaded = { set: set(30), miss: null };
     const fourth = repositoryRulePart(loaded, 4, 9000).text;
     expect(fourth).toMatch(
-      /\d+ more parts? of these rules come in full with your first tool call/u,
+      /\d+ more parts? of these rules come in full with your next tool calls, or before the act they cover/u,
     );
   });
 });

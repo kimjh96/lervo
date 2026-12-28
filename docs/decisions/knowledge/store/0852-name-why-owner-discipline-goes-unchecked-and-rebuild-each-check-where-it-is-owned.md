@@ -2,7 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-12-19
-Amends: [ADR-0744](0744-escalate-repeated-owner-rule-violations-and-check-lines-at-the-next-tool-call.md) (which lines the next tool call checks), [ADR-0743](0743-give-every-owner-rule-an-enforcement-point.md) (how a profile is accepted), [ADR-0552](../../execution/grounding/0552-check-changes-against-the-canon-that-names-them.md) (what governs a change), [ADR-0541](../../execution/grounding/0541-bind-agent-queries-to-the-turn-and-observe-path-references.md) (what a query records), [ADR-0847](../semantics/canonical-review/0847-carry-canonical-review-progress-to-the-obligation-that-supersedes-it.md) (what a successor obligation carries), [ADR-0548](../../execution/applications/0548-report-convergence-where-it-runs-and-record-when-stops-are-shown.md) (how the longest stop and its reporting are read)
+Amends: [ADR-0744](0744-escalate-repeated-owner-rule-violations-and-check-lines-at-the-next-tool-call.md) (which lines the next tool call checks), [ADR-0743](0743-give-every-owner-rule-an-enforcement-point.md) (how a profile is accepted), [ADR-0552](../../execution/grounding/0552-check-changes-against-the-canon-that-names-them.md) (what governs a change), [ADR-0541](../../execution/grounding/0541-bind-agent-queries-to-the-turn-and-observe-path-references.md) (what a query records), [ADR-0847](../semantics/canonical-review/0847-carry-canonical-review-progress-to-the-obligation-that-supersedes-it.md) (what a successor obligation carries), [ADR-0548](../../execution/applications/0548-report-convergence-where-it-runs-and-record-when-stops-are-shown.md) (how the longest stop and its reporting are read), [ADR-0556](../../execution/grounding/0556-rank-canonical-documents-that-name-the-task-paths-first.md) (nearest level only), [ADR-0631](../documents/links/0631-write-reverse-adr-header-lines-as-insert-only-freshness-edits.md) (when back links are written)
 Amended by: [ADR-0874](0874-count-a-selected-source-as-read-when-a-call-showed-its-lines.md) (section 5 reads), [ADR-0858](../semantics/canonical-review/0858-integrate-an-approved-batch-and-judge-its-undecided-sources-alone.md) (canonical upkeep is measured by the canonical pass first), [ADR-0853](0853-record-what-each-rule-delivery-carried-and-for-which-call.md) (delivery records), [ADR-0885](agent-memory/0885-keep-why-a-review-sent-work-back-as-its-authors-lesson.md) (why lessons miss), [ADR-0925](agent-memory/0925-check-every-memory-entry-against-each-owner-rule-once.md), [ADR-0930](../documents/links/0930-compare-each-new-decision-record-with-the-older-ones.md)
 Related: [ADR-0738](turn-judgment/0738-judge-each-turn-against-the-owner-rules-in-force-and-send-violations-back.md), [ADR-0770](turn-judgment/0770-hold-a-turn-only-for-missing-actions-and-count-language-breaks.md), [ADR-0796](turn-judgment/0796-judge-only-the-stops-own-turn-and-leave-earlier-turns-to-the-resident.md), [ADR-0755](../maintenance/admission/0755-keep-a-captures-assessment-across-a-deferred-cross-check-and-alternate-the-foreground-share.md), pli_556fdc15ffb9808ba66f8822
 
@@ -64,7 +64,7 @@ The turn judge reads the agent's own instructions in force as subjects beside th
 
 ### 4. The line check of ADR-0744 runs on every agent
 
-The check at the next tool call runs for every agent, not only one at step 2. A `PreToolUse` that finds new agent words since the last check hands them to the resident context server and does not wait. At most one check per session is in flight. Words that arrive meanwhile join the next one. Its subjects are the turn judge's. A later `PreToolUse` that reads a confirmed line denies that call once, with the quote, as ADR-0744 decided. Shown words are never held at `Stop` (ADR-0770), whatever they break. A denied call is not a hold. It sends the break back inside the turn that wrote it.
+The check at the next tool call runs for every agent, not only one at step 2. A `PreToolUse` that finds new agent words since the last check hands them to the resident context server and does not wait. At most one check per session is in flight. Words that arrive meanwhile join the next one. Its subjects are the turn judge's. A later `PreToolUse` that reads a confirmed line denies that call once, with the quote. Shown words are never held at `Stop` (ADR-0770), whatever they break.
 
 This replaces ADR-0744's triggers of step 2 and ten minutes. The cost, one small-model call per batch of lines, is measured as tokens per turn and gated like any other performance regression.
 
@@ -105,7 +105,7 @@ Smallest first where it restores a check that already exists:
 3. Sections 3 and 4.
 4. Section 2.
 
-Each step ships with its tests and release intent and is measured as below.
+Each step ships with its tests and release intent.
 
 ## Rejected alternatives
 
@@ -120,9 +120,7 @@ Each step ships with its tests and release intent and is measured as below.
 
 - Turns that the `Stop` leaves unchecked are judged by the resident again. Until it catches up, the unchecked count stays high and the attention item shows the oldest one's age.
 - Every agent's lines are checked inside their turn, at one small-model call per batch.
-- Agents' instructions get the same counts as owner rules.
 - `knowledge.query.answered` is a new event, and the governing count falls from every mention to selected canon.
-- `docs:check` refuses new unlinked documents and missing back links.
 
 ## Verification
 

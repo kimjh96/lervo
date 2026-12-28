@@ -20,7 +20,7 @@ import {
 
 import { knowledgeReviewCallCeiling } from "./change-review-host.js";
 import { acquireKnowledgeProviderAdmission } from "./provider-admission.js";
-import type { BESIDE_CYCLES_PURPOSE, OutsideSharePurpose } from "./foreground-share.js";
+import type { BesideCyclesPurpose, OutsideSharePurpose } from "./foreground-share.js";
 import type { ProviderJsonRequest } from "@lervo/schemas";
 
 export const INSTRUCTION_CAPTURE_STAGE = "instruction_capture";
@@ -135,7 +135,7 @@ interface GovernedCallIdentity {
    * Why the call is admitted while a turn runs, outside the share and without spending the cycle's
    * provider quantum; its caller's own bounds hold it instead. None for a share call.
    */
-  purpose?: OutsideSharePurpose | typeof BESIDE_CYCLES_PURPOSE;
+  purpose?: OutsideSharePurpose | BesideCyclesPurpose;
 }
 
 /** How a call is admitted and measured, before what it reads names it. */

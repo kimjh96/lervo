@@ -6,8 +6,8 @@ import type { AttachedFile, PreparedImage } from "../../../ports";
 import { attachedFiles } from "./files";
 import type { HeldReply } from "./held-replies";
 import { fileAt } from "./kept-files";
-import type { LentImages } from "./kept-images";
-import { newMessageNumber } from "./reply-sending";
+import type { Kept, LentImages } from "./kept-images";
+import { newMessageNumber } from "./message-number";
 
 /** What a reply takes out of the card, and what goes back into it when the reply does. */
 export interface CardContent {
@@ -35,6 +35,10 @@ export interface OutgoingReply {
   readonly card: CardContent;
   /** How many images it left the card with, also when the app ended and kept fewer. */
   readonly images: number;
+  /** Where those it still has are stored. */
+  readonly kept: readonly Kept[];
+  /** Whether they are, once the Mac has answered. */
+  readonly stored: Promise<boolean>;
   /** Whether the app ended and could not read the images it kept for it. */
   readonly unread: boolean;
   /** Whether the Mac refused to keep its images, so they would not outlast the app. */
@@ -116,6 +120,7 @@ export function outgoing(held: HeldReply): OutgoingReply {
     ...held,
     key: replyKey(),
     marks: [],
+    stored: Promise.resolve(true),
     unread: false,
     unkept: false,
     card: cardOf(held.text, []),

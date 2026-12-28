@@ -1,13 +1,17 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
-import { lervoRelativePaths } from "@lervo/project";
+import { eventStoreChannelLocation } from "@lervo/event-store-sqlite";
+import { applyInitPlan, createInitPlan, lervoRelativePaths } from "@lervo/project";
+import { openKnowledgeStoreStorage } from "@lervo/project-storage";
+import { sha256 } from "@lervo/repository-knowledge";
 import { expect, it, onTestFinished, vi } from "vitest";
 
 import type { AgentMemoryCanonResult } from "../src/agent-memory-canon.js";
 import { residentMemoryCanon, startResidentMemoryCanon } from "../src/resident-memory-canon.js";
 import type { AutonomousKnowledgeWorkerInput } from "../src/loop-options.js";
+import { activateEventWriter } from "./knowledge-store-checkout-fixture.js";
 
 const START = 1_000_000;
 const DELAY = 45_000;
@@ -20,9 +24,13 @@ const result = (change: Partial<AgentMemoryCanonResult>): AgentMemoryCanonResult
   calls: 0,
   oneRuleCalls: 0,
   oneRuleEntries: 0,
+  suspected: 0,
+  confirmed: 0,
+  cleared: 0,
   unanswered: 0,
   noGap: 0,
   due: 0,
+  waiting: 0,
   ended: "none_due",
   deferral: null,
   ...change,
@@ -64,6 +72,40 @@ it("goes on by itself while lessons are due, and waits for a cycle once none is"
   // The next cycle's end arms it for what was written since.
   r.canon.arm();
   expect(r.deadlines.at(-1)).toBe(START + DELAY);
+});
+
+it("looks a minute after a change in the store, once for many, and after a pass for one during it", async () => {
+  const r = resident([]);
+  let end = () => undefined as void;
+  r.check.mockImplementation(
+    () => new Promise((resolve) => (end = () => resolve(result({ calls: 1, checked: 1 })))),
+  );
+  r.canon.hurry();
+  r.canon.hurry();
+  expect(r.deadlines).toEqual([START + 60_000]);
+  const pass = r.canon.run();
+  await vi.waitFor(() => expect(r.check).toHaveBeenCalledTimes(1));
+  r.canon.hurry();
+  expect(r.deadlines).toHaveLength(1);
+  end();
+  await pass;
+  expect(r.deadlines).toEqual([START + 60_000, START + 60_000]);
+  // Nothing changed during this one, so nothing brings another.
+  const quiet = r.canon.run();
+  await vi.waitFor(() => expect(r.check).toHaveBeenCalledTimes(2));
+  end();
+  await quiet;
+  expect(r.deadlines).toHaveLength(2);
+});
+
+it("leaves a pass that is already armed where it is when the store changes", async () => {
+  const deferred = result({ due: 3, ended: "deferred", deferral: "knowledge_provider_paused" });
+  const r = resident([deferred]);
+  const pass = r.canon.run();
+  r.canon.hurry();
+  await pass;
+  r.canon.hurry();
+  expect(r.deadlines).toEqual([START + 5 * 60_000]);
 });
 
 it("reports a deferred pass that made no call, and no pass that had nothing to do", async () => {
@@ -152,4 +194,66 @@ it("reports a pass whose outcome its record could not keep, beside the pass's ow
   expect(failures).toHaveLength(2);
   expect(failures[0]).toMatch(/agent_memory_step_unkept: canon: .*\(step .+\)$/u);
   expect(failures[1]).not.toContain("agent_memory_step_unkept");
+});
+
+it("looks again after another process writes to the store, until the resident stops", async () => {
+  const root = await mkdtemp(resolve(tmpdir(), "lervo-canon-store-"));
+  vi.stubEnv("LERVO_USER_STATE_DIRECTORY", resolve(root, "user-state"));
+  const stop = new AbortController();
+  onTestFinished(async () => {
+    stop.abort();
+    vi.unstubAllEnvs();
+    await rm(root, { recursive: true, force: true });
+  });
+  await applyInitPlan(await createInitPlan({ root, projectId: "prj_canon_store001" }));
+  await activateEventWriter(root);
+  const deadlines: number[] = [];
+  const failures: unknown[] = [];
+  const canon = startResidentMemoryCanon(
+    {
+      storage: { paths: { repositoryRoot: root } },
+      provider: "claude",
+      onFailure: (error: unknown) => void failures.push(error),
+    } as unknown as AutonomousKnowledgeWorkerInput,
+    { signal: stop.signal, held: async () => false, setDeadline: (at) => void deadlines.push(at) },
+  );
+  await canon.run();
+  expect(failures).toEqual([]);
+  expect(deadlines).toEqual([]);
+  const store = await openKnowledgeStoreStorage(root);
+  onTestFinished(() => store.close());
+  const append = (eventId: string) =>
+    store.events.append({
+      eventId,
+      projectId: store.manifest.projectId,
+      runId: "run_canonstore",
+      sessionId: "ses_canonstore",
+      type: "knowledge.migration.recorded",
+      schemaVersion: 20,
+      occurredAt: "2026-12-01T07:00:00.000Z",
+      actor: { kind: "system" },
+      policyVersion: sha256("lervo.knowledge-store.v1"),
+      payload: {
+        projectId: store.manifest.projectId,
+        repositoryId: store.manifest.projectId,
+        planId: `kmp_${"4".repeat(24)}`,
+        phase: "applied",
+        itemCount: 0,
+        planDigest: sha256("plan"),
+        storeVersion: 0,
+        occurredAt: "2026-12-01T07:00:00.000Z",
+      },
+    });
+  const before = Date.now();
+  append("evt_canonstore1");
+  await vi.waitFor(() => expect(deadlines).toHaveLength(1));
+  expect(deadlines[0]! - before).toBeGreaterThanOrEqual(60_000);
+  // A stop gives back the channel it listened on.
+  const { run } = eventStoreChannelLocation(resolve(store.directory!, "events.sqlite"));
+  const listening = async () => (await readdir(run)).filter((name) => name.endsWith(".fifo"));
+  expect(await listening()).toHaveLength(1);
+  stop.abort();
+  expect(await listening()).toEqual([]);
+  append("evt_canonstore2");
+  expect(deadlines).toHaveLength(1);
 });

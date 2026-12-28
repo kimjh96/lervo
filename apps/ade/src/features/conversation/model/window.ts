@@ -181,6 +181,17 @@ export function applyAttachFailed(window: ConversationWindow): ConversationWindo
 }
 
 /**
+ * The rows of the last visit, `recent`, shown because the conversation did not open again. What
+ * arrived in `window` since is not known to follow them, so it waits as it does while attaching.
+ */
+export function applyRevisitFailed(
+  recent: ConversationWindow,
+  window: ConversationWindow,
+): ConversationWindow {
+  return applyAttachFailed(applyAppended(applyAttaching(recent), window.items));
+}
+
+/**
  * Applies the newest page to a window the same session already shows, as after a reconnect, a
  * resync, or a send that reopened the session. The window keeps what it holds, so the reader's
  * rows, earlier pages, and measured heights stay: known items are replaced, and a window that

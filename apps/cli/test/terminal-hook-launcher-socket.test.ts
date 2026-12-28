@@ -29,6 +29,7 @@ import {
 import {
   materializeHostTerminalRuntime,
   terminalHookRuntimeStorePath,
+  BATCH_HOOK_VARIABLE,
 } from "@lervo/repository-knowledge";
 
 const source = fileURLToPath(new URL("../src/terminal-hook-launcher.mjs", import.meta.url));
@@ -546,3 +547,41 @@ it.skipIf(process.platform === "win32")(
     );
   },
 );
+
+it("sends a batch of tool calls to the server without its results (ADR-1075)", async () => {
+  const f = await fixture();
+  const answer = commitThen({ ok: true, stdout: "titles\n", stderr: "", exitCode: 0 });
+  const server = await listen(f.store, answer);
+  const batch = JSON.stringify({
+    hook_event_name: "PostToolBatch",
+    session_id: "s",
+    tool_calls: [{ tool_name: "Read", tool_response: "x".repeat(300 * 1024) }],
+  });
+  expect(await launch(f, batch, {}, ["--every-reply"])).toMatchObject({ stdout: "titles\n" });
+  expect(server.requests[0]).toMatchObject({ kind: "batch" });
+  expect(JSON.parse(server.requests[0]!.input as string)).toEqual({
+    hook_event_name: "PostToolBatch",
+    session_id: "s",
+    tool_calls: 0,
+  });
+});
+
+it("sends a tool call with what its command says of the batch hook (ADR-1075)", async () => {
+  const call = JSON.stringify({
+    hook_event_name: "PreToolUse",
+    session_id: "s",
+    tool_name: "Read",
+  });
+  const sessionSent = async (more: Record<string, string>) => {
+    const f = await fixture();
+    const answer = commitThen({ ok: true, stdout: "answer\n", stderr: "", exitCode: 0 });
+    const server = await listen(f.store, answer);
+    expect(await launch(f, call, more, ["--knowledge"])).toMatchObject({ stdout: "answer\n" });
+    return server.requests[0]!.session;
+  };
+  expect(await sessionSent({ [BATCH_HOOK_VARIABLE]: "1" })).toHaveProperty(
+    BATCH_HOOK_VARIABLE,
+    "1",
+  );
+  expect(await sessionSent({})).not.toHaveProperty(BATCH_HOOK_VARIABLE);
+});

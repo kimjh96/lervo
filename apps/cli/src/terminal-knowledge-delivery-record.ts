@@ -6,6 +6,7 @@
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import { isSqliteLockContention } from "@lervo/sqlite-connection";
 import {
+  knowledgeRuleDeliveredToken,
   selectKnowledgeDelivery,
   sha256,
   type TerminalIntegrationProvider,
@@ -142,7 +143,10 @@ export function knowledgeDeliveryRecorder(
           ...(toolUseId === null ? {} : { toolUseId }),
           rules: rules.rules
             .filter((rule) => delivery.loadedRuleIds.includes(rule.ruleId))
-            .map((rule) => ({ ruleId: rule.ruleId, contentHash: rule.contentHash })),
+            .map((rule) => ({
+              ruleId: rule.ruleId,
+              contentHash: knowledgeRuleDeliveredToken(rule),
+            })),
           ...(endingRules.length === 0 ? {} : { endingRules }),
           ...(observedMemory.length === 0 ? {} : { memory: observedMemory }),
         },

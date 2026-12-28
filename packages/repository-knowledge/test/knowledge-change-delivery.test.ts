@@ -54,6 +54,35 @@ describe("the change a session has not acknowledged (delivery, Next tool call af
     ]);
   });
 
+  it("tells a session holding a rule which of its sentences a later rule replaced, once", () => {
+    const partly = {
+      ...kept,
+      replacedParts: [{ by: gone, sentences: ["Keep doing this."], checkRef: "sha256:c" }],
+    };
+    const held = { [unchanged]: kept.contentHash };
+    const changes = knowledgeRuleChanges([partly], { delivered: held });
+    expect(changes).toMatchObject([
+      { ruleId: unchanged, kind: "changed", earlierHash: kept.contentHash },
+    ]);
+    const told = composeKnowledgeChange({
+      header,
+      version: 4,
+      occasion: { kind: "held", action: "commit" },
+      changes,
+      earlierTexts: new Map([[kept.contentHash, kept.text]]),
+      touchedPaths: [],
+      delivered: held,
+      characterLimit: 2000,
+    });
+    const now = told.text.slice(told.text.indexOf("Now:"));
+    expect(now).toMatch(new RegExp(`${gone}[\\s\\S]*Keep doing this\\.`, "u"));
+    expect(knowledgeRuleChanges([partly], { delivered: told.delivered })).toEqual([]);
+    // Taken back, the rule is told again, and its earlier text is still found by its hash.
+    expect(knowledgeRuleChanges([kept], { delivered: told.delivered })).toMatchObject([
+      { ruleId: unchanged, kind: "changed", earlierHash: kept.contentHash },
+    ]);
+  });
+
   it("names a rule that could not be read with the text it last received, never as removed", () => {
     const changes = knowledgeRuleChanges([kept], { delivered }, [pathRule, unchanged, "rule_x"]);
     expect(changes.map((change) => [change.ruleId, change.kind])).toEqual([

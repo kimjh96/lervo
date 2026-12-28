@@ -6,9 +6,9 @@ import { describe, expect, it } from "vitest";
 import {
   checkHeld,
   type Holding,
-  newMessageNumber,
   replyTaken,
 } from "../src/features/conversation/model/reply-sending";
+import { newMessageNumber } from "../src/features/conversation/model/message-number";
 import { FailureLine } from "../src/features/conversation/view/FailureLine/FailureLine";
 import { activityText } from "../src/features/conversation/view/messages";
 import { everyMessage } from "./every-message";
