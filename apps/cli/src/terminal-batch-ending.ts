@@ -22,6 +22,12 @@ const BATCH_HOOK_SEEN_DIRECTORY = "batch-hook-seen";
 /** Past `maximum` marks the oldest go until `rest` are left; a session without one is seen again. */
 const KEPT_MARKS = { maximum: 512, rest: 384 } as const;
 
+/** What the batch hook says when it cannot keep its mark; the system's own code follows ours. */
+export const BATCH_HOOK_MARK_FAILURE = {
+  code: "batch_hook_mark_failed",
+  text: "Lervo could not keep the mark of this session's batch hook. Each tool call keeps the rule titles, and the next batch tries again.",
+} as const;
+
 /** Next to the repository registry in the user state directory, as the launch records are. */
 const marksDirectory = () =>
   resolve(dirname(defaultRepositoryRegistryPath()), BATCH_HOOK_SEEN_DIRECTORY);
@@ -70,18 +76,17 @@ export function callEndings(
 
 /**
  * Notes that the session's provider runs the batch hook. True when it was known before, so this
- * batch's calls left their titles to it; false at the first batch, whose calls carried them. A mark
- * that cannot be written stays unseen, and every call keeps its titles.
+ * batch's calls left their titles to it; false at the first batch, whose calls carried them. Rejects
+ * when the mark cannot be kept: the hook then stays unseen, and every call keeps its titles.
  */
 export async function noteBatchHook(
   provider: TerminalIntegrationProvider,
   providerSessionId: string,
 ): Promise<boolean> {
   if (await batchHookSeen(provider, providerSessionId)) return true;
-  await mkdir(marksDirectory(), { recursive: true, mode: 0o700 })
-    .then(() => writeFile(markOf(provider, providerSessionId), "", { flag: "wx", mode: 0o600 }))
-    .then(prune)
-    .catch(() => undefined);
+  await mkdir(marksDirectory(), { recursive: true, mode: 0o700 });
+  await writeFile(markOf(provider, providerSessionId), "", { mode: 0o600 });
+  await prune();
   return false;
 }
 

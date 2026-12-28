@@ -16,7 +16,10 @@ import { ruleId } from "./knowledge-store-fixture.js";
 const roots: string[] = [];
 const configured = process.env.LERVO_USER_STATE_DIRECTORY;
 let state: string;
+/** What the hooks of one test wrote to standard error. */
+const stderr: string[] = [];
 beforeEach(async () => {
+  stderr.length = 0;
   state = await mkdtemp(resolve(tmpdir(), "lervo-batch-ending-state-"));
   roots.push(state);
   process.env.LERVO_USER_STATE_DIRECTORY = state;
@@ -43,7 +46,7 @@ async function hook(
       cwd: root,
       stdin: async () => JSON.stringify({ session_id: "session-1", cwd: root, ...input }),
       stdout: (message) => stdout.push(message),
-      stderr: () => undefined,
+      stderr: (message) => stderr.push(message),
     },
     { createTerminalStageObservation: () => new DisabledTerminalStageObservation() },
   );
@@ -122,6 +125,7 @@ it("keeps the titles on each call when the mark cannot be written", async () => 
   const root = await everyReplyCheckout(roots, [ruleId]);
   await writeFile(join(state, "batch-hook-seen"), "not a directory");
   expect(await batchEnd(root)).toBe("");
+  expect(stderr.join("")).toMatch(/^batch_hook_mark_failed \([A-Z]+\): Lervo could not keep/u);
   expect(await fetchPage(root)).toBe(TITLES);
   expect(await batchEnd(root)).toBe("");
 });
