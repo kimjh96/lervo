@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, rm, utimes, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
@@ -164,6 +164,23 @@ describe("the calls offered to a running turn (ADR-0700, pli_e6d6146a)", () => {
     expect(left.map(({ itemId }) => itemId)).toEqual(["c", "d", "e"]);
   });
 
+  // Nari on #2823 (pli_d0fcca34): a file filled to its bound outgrew it by the notices given later.
+  it("leaves room for the notice an answer may give of a call, so the file can still be read", async () => {
+    const BOUND = 2 * 1024 * 1024;
+    const NOTICE = ',"noticed":true'.length;
+    const { offers: probe, directory } = await offers();
+    await probe.offer(SESSION, { ...offerOf("a"), text: "" });
+    const [file] = (await readdir(directory)).filter((name) => name.endsWith(".json"));
+    const room = BOUND - (await stat(resolve(directory, file!))).size;
+    const { offers: kept } = await offers();
+    const filling = (characters: number) => ({ ...offerOf("a"), text: "a".repeat(characters) });
+    expect(await kept.offer(SESSION, filling(room - NOTICE + 1))).toBe("full");
+    expect(await kept.offer(SESSION, filling(room - NOTICE))).toBe("offered");
+    await kept.take(SESSION, () => "take", LEFT);
+    await kept.shown(SESSION, [toldOf("a", { whole: false, tells: false })], now);
+    expect(await kept.readWhole(SESSION, "a", later)).toHaveLength(room - NOTICE);
+  });
+
   it("gives each call once at its take, and keeps it as told only once it was shown", async () => {
     const { offers: kept } = await offers();
     await kept.offer(SESSION, offerOf("a"));
@@ -309,6 +326,23 @@ describe("the calls offered to a running turn (ADR-0700, pli_e6d6146a)", () => {
     expect((await kept.of(SESSION)).has(offerOf("a"))).toBe(false);
     expect((await kept.of(OTHER)).has(offerOf("a"))).toBe(true);
     expect((await readdir(directory)).filter((name) => name.endsWith(".json"))).toHaveLength(1);
+  });
+
+  // Nari on #2823 (pli_d0fcca34): a write that overlapped the end of the turn brought the file back.
+  it("waits for a write that holds the file before the turn's end removes it", async () => {
+    const { offers: kept, directory } = await offers();
+    await kept.offer(SESSION, offerOf("a"));
+    const [file] = (await readdir(directory)).filter((name) => name.endsWith(".json"));
+    const path = resolve(directory, file!);
+    let cleared: Promise<void> | undefined;
+    await withPrivateFileLock(path, async () => {
+      const read = await readFile(path, "utf8");
+      cleared = kept.clear(SESSION);
+      await new Promise((done) => setTimeout(done, 100));
+      await writeFile(path, read);
+    });
+    await cleared;
+    expect((await readdir(directory)).filter((name) => name.endsWith(".json"))).toEqual([]);
   });
 
   it("removes a session's file older than a day at the next offer", async () => {
