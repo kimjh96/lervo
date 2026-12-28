@@ -162,6 +162,16 @@ export function knowledgeRuleUnenforced(
 }
 
 /**
+ * Whether a judge reads the agent's own words for the rule, whatever its scope names. Such a rule
+ * can be broken by a sentence alone, so every session holds it in full from its start (ADR-1050).
+ */
+export function knowledgeRuleWordsJudged(
+  enforcement: KnowledgeRuleEnforcement | null | undefined,
+): boolean {
+  return enforcement?.points.some(({ point }) => point === "turn_words") ?? false;
+}
+
+/**
  * Whether the turn judge receives the rule at `Stop` (ADR-0743, "The turn judge reads only the
  * rules it can see"): a rule with a `tool_call` point only in a turn whose tool calls or writes
  * delivered it, even when the judge reads that turn's words for it (`4506`); a rule with a
