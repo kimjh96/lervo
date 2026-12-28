@@ -214,6 +214,27 @@ export interface RecordWaitHanded {
   readonly forItemId: string;
 }
 
+/** The record `--for` names, which goes with nothing else. */
+function recordNamed(values: WorkValues, program: readonly string[]): string {
+  const forItemId = values.for!;
+  const others = [values.run === true, values.until, values.within, values.landed];
+  if (others.some((other) => other !== undefined && other !== false))
+    throw new WorkUsageError("--for goes alone, without --run, --within, --until, or --landed.");
+  if (program.length > 0) throw new WorkUsageError("--for takes no program after --.");
+  if (!ITEM_ID.test(forItemId)) throw new WorkUsageError("--for names a record, as pli_<24 hex>.");
+  return forItemId;
+}
+
+/** Refuses a `work wait` line that says no one end of the wait, before any record is read. */
+export function checkWaitArguments(
+  values: WorkValues,
+  program: readonly string[],
+  now: Date,
+): void {
+  if (values.for === undefined) deadlineOf(values, program, now);
+  else recordNamed(values, program);
+}
+
 /**
  * Makes the caller's record wait for another record it is not linked to. Nothing runs and no time
  * is set: the record has the `record` wait until that record ends.
@@ -224,13 +245,7 @@ export function handRecordWait(
     "storage" | "agent" | "itemId" | "values" | "program" | "now" | "executedBy"
   >,
 ): RecordWaitHanded {
-  const { values, program } = input;
-  const forItemId = values.for!;
-  const others = [values.run === true, values.until, values.within, values.landed];
-  if (others.some((other) => other !== undefined && other !== false))
-    throw new WorkUsageError("--for goes alone, without --run, --within, --until, or --landed.");
-  if (program.length > 0) throw new WorkUsageError("--for takes no program after --.");
-  if (!ITEM_ID.test(forItemId)) throw new WorkUsageError("--for names a record, as pli_<24 hex>.");
+  const forItemId = recordNamed(input.values, input.program);
   const { storage, itemId, agent, executedBy } = input;
   const move = moveWork(storage, (ledger) => waitForRecord(ledger, { itemId, agent, forItemId }), {
     now: input.now.toISOString(),
