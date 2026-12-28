@@ -31,7 +31,6 @@ export type TerminalWorkName =
   /** A tool call's line check of the session's new words (ADR-0854), parked from its first call. */
   | "line_check"
   | "merge_refusal_record"
-  | "note_recall"
   | "observation_close"
   | "old_messages"
   | "prompt_knowledge"
