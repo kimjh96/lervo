@@ -27,7 +27,11 @@ function adapter(answers) {
 }
 
 describe("reading the queue", () => {
-  const asked = { state: "PENDING", description: requestDescription({ review, limit: 3 }) };
+  const asked = {
+    state: "PENDING",
+    description: requestDescription({ review, limit: 3 }),
+    targetUrl: null,
+  };
   const node = (number, extra = {}) => ({
     number,
     title: `fix: ${number}`,
@@ -174,6 +178,30 @@ describe("building and merging a landing", () => {
     assert.deepEqual(calls[0].body, { state: "closed" });
   });
 
+  it("fails when a run could not be cancelled for another reason than that it ended", async () => {
+    const { github } = adapter({
+      "PATCH pulls/9": {},
+      "DELETE git/refs/heads/landing/1-a": {},
+      [runsOf(1)]: { workflow_runs: [{ id: 7, status: "in_progress" }] },
+      "POST actions/runs/7/cancel": 403,
+    });
+    const closing = github.close({ number: 9, branch: "landing/1-a", head: sha(1) });
+    await assert.rejects(
+      closing,
+      (error) => error instanceof GitHubCallError && error.status === 403,
+    );
+  });
+
+  it("reads the newest push runs of main", async () => {
+    const runs = [{ id: 8 }, { id: 7 }];
+    const { github } = adapter({
+      "GET actions/workflows/code-quality.yml/runs?branch=main&event=push&per_page=100": {
+        workflow_runs: runs,
+      },
+    });
+    assert.deepEqual(await github.mainRuns(), runs);
+  });
+
   it("creates a branch once, and hides no other refusal", async () => {
     const branch = "GET git/ref/heads/landing/1-a";
     const creating = (answers) => adapter(answers).github.createBranch("landing/1-a", sha(1));
@@ -188,6 +216,23 @@ describe("building and merging a landing", () => {
     await github.writeStatus(sha(1), "failure", "x".repeat(300));
     assert.equal(calls[0].body.description.length, STATUS_DESCRIPTION_LIMIT);
     assert.equal(calls[0].body.context, LANDING_CONTEXT);
+    assert.ok(!("target_url" in calls[0].body));
+    await github.writeStatus(sha(1), "pending", "x", github.pullRequestUrl(7));
+    assert.equal(calls[1].body.target_url, `https://github.com/${repository}/pull/7`);
+  });
+
+  it("reads the statuses of a head newest first, and the next page only when it is asked for", async () => {
+    const page = (number) => `GET commits/${sha(1)}/statuses?per_page=100&page=${number}`;
+    const landing = (state, url) => ({ context: LANDING_CONTEXT, state, target_url: url });
+    const { github, calls } = adapter({
+      [page(1)]: [landing("pending", "run/1"), ...Array(99).fill({ context: "other" })],
+      [page(2)]: [landing("error", null)],
+    });
+    const statuses = github.landingStatuses(sha(1));
+    const { value } = await statuses.next();
+    assert.deepEqual([value.state, value.targetUrl, calls.length], ["pending", "run/1", 1]);
+    const rest = await Array.fromAsync(statuses);
+    assert.deepEqual([rest.map(({ state }) => state), calls.length], [["error"], 2]);
   });
 
   it("reads the newest run and the landing status of a head", async () => {

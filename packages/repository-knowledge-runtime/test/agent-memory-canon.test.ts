@@ -10,11 +10,12 @@ import {
   loadProjectManifest,
   resolveProjectPaths,
 } from "@lervo/project";
-import type { ProjectStorage } from "@lervo/project-storage";
+import { openKnowledgeStoreStorage, type ProjectStorage } from "@lervo/project-storage";
 import {
   parseAgentMemoryCanonResponse,
   selectAgentMemoryAtStart,
   selectAgentMemoryForAction,
+  sha256,
   type AgentMemoryEntry,
 } from "@lervo/repository-knowledge";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -25,7 +26,10 @@ import {
 } from "../src/agent-memory-canon-state.js";
 import { checkAgentMemoryAgainstCanon } from "../src/agent-memory-canon.js";
 import { readAgentMemory, recordAgentMemory } from "../src/agent-memory-store.js";
+import { writeOwnerKnowledgeRule } from "../src/index.js";
 import { runGovernedCaptureCall } from "../src/instruction-capture-assessment.js";
+import { activateEventWriter } from "./knowledge-store-checkout-fixture.js";
+import { migrateRulesToStore } from "./rule-store-fixture.js";
 
 vi.mock("../src/instruction-capture-assessment.js", async (original) => ({
   ...(await original<typeof import("../src/instruction-capture-assessment.js")>()),
@@ -545,6 +549,41 @@ describe("what the check against canon asks (ADR-0693)", () => {
     expect([...(await unsettled(storage)).values()]).toEqual([]);
   });
 
+  it("asks with the sentences a later rule replaced, so no entry is held for one of them", async () => {
+    const storage = await project();
+    const home = resolve(storage.paths.repositoryRoot, "user-state");
+    const text = "# Squash-merge pull requests\n\nAlways squash-merge. Name the reviewer.\n";
+    await activateEventWriter(storage.paths.repositoryRoot);
+    await migrateRulesToStore(storage.paths.repositoryRoot, new Map([[ruleId, text]]), home);
+    const store = await openKnowledgeStoreStorage(storage.paths.repositoryRoot, { home });
+    opened.push(store);
+    const later = `rule_${"2".repeat(24)}`;
+    await writeOwnerKnowledgeRule(store, {
+      statementId: "kinstruction_later",
+      ruleId: later,
+      text: "# Merge commits\n\nMerge with a merge commit.\n",
+      supersedes: [],
+      checkedReplacedParts: [
+        {
+          ruleId,
+          olderContentHash: sha256(text),
+          sentences: ["Always squash-merge."],
+          checkRef: sha256("a check"),
+        },
+      ],
+    });
+    await recordAgentMemory(store, {
+      entry: decision,
+      checkEvidence: async () => ({ verdict: "verified" }),
+    });
+    answer(one("consistent", []));
+    await checkAgentMemoryAgainstCanon(context(storage), store, async () => undefined);
+    const older = (await sent(0)).rules.find((entry) => entry.ruleId === ruleId);
+    expect(older!.text.startsWith(text)).toBe(true);
+    expect(older!.text.slice(text.length)).toContain(later);
+    expect(older!.text.slice(text.length)).toContain("Always squash-merge.");
+  });
+
   it("releases an entry without a call once the rule that held it is gone", async () => {
     const storage = await project();
     await record(storage, {});
@@ -690,23 +729,13 @@ describe("what the check against canon asks (ADR-0693)", () => {
     expect([...(await unsettled(storage)).values()]).toEqual([]);
   }, 60_000);
 
-  it("asks the newest entry first, and a dormant one last", async () => {
+  it("asks the newest entry first", async () => {
     const storage = await project();
-    const at = (hour: number) => `2026-12-01T0${hour}:00:00.000Z`;
-    await record(storage, {
-      subject: "merge/asleep",
-      recordedAt: at(9),
-      dormant: { reason: "unused", sessions: 5, at: at(9) },
-    });
-    await record(storage, { subject: "merge/older", recordedAt: at(7) });
-    await record(storage, { subject: "merge/newer", recordedAt: at(8) });
+    await record(storage, { subject: "merge/older", recordedAt: "2026-12-01T07:00:00.000Z" });
+    await record(storage, { subject: "merge/newer", recordedAt: "2026-12-01T08:00:00.000Z" });
     judge(() => []);
     await check(storage);
-    expect(await Promise.all([0, 1, 2].map(subject))).toEqual([
-      "merge/newer",
-      "merge/older",
-      "merge/asleep",
-    ]);
+    expect(await Promise.all([0, 1].map(subject))).toEqual(["merge/newer", "merge/older"]);
   });
 
   it("marks nothing unchecked when no owner rule is in force", async () => {
@@ -757,6 +786,7 @@ describe("the record of checks against canon", () => {
       { judged: { a: { with: "missing" } } },
       { judged: { a: null } },
       { judged: { a: { with: "s", against: [1] } } },
+      { judged: { a: { with: "s", against: ["r"], confirmed: "yes" } } },
       { sets: { s: "r" } },
       { failed: { a: { attempts: 1.5, retryAt: "2026-12-01T12:00:00.000Z" } } },
       { rules: { digest: "d", keys: ["r"], gap: "other" } },

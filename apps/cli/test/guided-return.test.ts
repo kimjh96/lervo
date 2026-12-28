@@ -90,7 +90,7 @@ const call = (ledger: WorkLedger) =>
     landed: { landed: new Map(), misses: new Map() },
     message: { from: null, text: "Lervo gives you this work." },
     nameOf: (who) => (who.kind === "agent" ? who.agentId : who.kind),
-  });
+  }).text;
 
 // pli_928069bd: `return` and `drop` never act on the turn's own work, so a text that shows one
 // without its record sends the agent into a refusal.

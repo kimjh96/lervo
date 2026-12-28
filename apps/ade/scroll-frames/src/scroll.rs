@@ -6,7 +6,7 @@ use serde::Serialize;
 pub struct Limits {
     /// How long after the last wheel event a scroll is over: its last frames are then drawn.
     pub rest_ms: f64,
-    /// The most frames, and the most wheel events, one scroll holds. More are counted.
+    /// The most frames, the most places, and the most wheel events one scroll holds. More are counted.
     pub most: usize,
 }
 
@@ -44,6 +44,36 @@ pub struct Frame {
     pub page_wait_ms: Option<f64>,
 }
 
+/// Where the page stood just before a frame was due: the last place this app could still have given
+/// it. `Frame::top` is read when the display link calls, which may be before the page's own frame
+/// lets WebKit move the layer, so a place that comes late there may still be in time for the frame.
+#[derive(Clone, Copy, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Place {
+    /// When the frame was due, since the scroll began.
+    pub due_ms: f64,
+    /// How long before that the place was read. Below zero, a busy thread read it too late to say
+    /// what the frame showed.
+    pub left_ms: f64,
+    pub top: f64,
+}
+
+/// How long before a frame is due its last place is read: long enough for a timer on a free thread,
+/// which fires within a fraction of a millisecond, to come before the frame.
+const LEAD_MS: f64 = 1.0;
+
+/// The first frame due at least the lead after `now`, when frames are due `refresh` apart from
+/// `due`, and how long to wait before its last place is read.
+pub(crate) fn last_look(now: f64, due: f64, refresh: f64) -> (f64, f64) {
+    let missed = if refresh > 0.0 {
+        ((now + LEAD_MS - due) / refresh).ceil().max(0.0)
+    } else {
+        0.0
+    };
+    let due = missed.mul_add(refresh, due);
+    (due, (due - LEAD_MS - now).max(0.0))
+}
+
 /// Tells how late the main thread comes to each frame. A display link drops the refreshes a busy
 /// thread missed and names only the newest, whose own time therefore never shows the delay. What the
 /// link itself adds to every frame stays in: see `Frame::late_ms`.
@@ -70,7 +100,8 @@ pub struct Scroll {
     pub refresh_ms: f64,
     pub wheels: Vec<Wheel>,
     pub frames: Vec<Frame>,
-    /// Frames and wheel events past the most one scroll holds.
+    pub places: Vec<Place>,
+    /// Frames, places, and wheel events past the most one scroll holds.
     pub uncounted: u32,
     #[serde(skip)]
     most: usize,
@@ -83,6 +114,7 @@ impl Scroll {
             refresh_ms: 0.0,
             wheels: Vec::new(),
             frames: Vec::new(),
+            places: Vec::new(),
             uncounted: 0,
             most,
         }
@@ -99,6 +131,14 @@ impl Scroll {
     pub(crate) fn frame(&mut self, frame: Frame) {
         if self.frames.len() < self.most {
             self.frames.push(frame);
+        } else {
+            self.uncounted += 1;
+        }
+    }
+
+    pub(crate) fn place(&mut self, place: Place) {
+        if self.places.len() < self.most {
+            self.places.push(place);
         } else {
             self.uncounted += 1;
         }

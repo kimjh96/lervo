@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_423365028db73de38d686c05"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "Capture a held answer and the line under it in the real window, at rest, opened, and closed."

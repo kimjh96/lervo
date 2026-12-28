@@ -16,6 +16,7 @@ import {
 import {
   integer,
   optionalText,
+  PATH_RANGE_END,
   relationDocumentsOf,
   relationLineageOf,
   relationPackageOf,
@@ -36,9 +37,6 @@ export interface RelationNeighborhoodChange {
   deletedPaths: readonly string[];
 }
 
-/** The highest character a path below a directory can start with, for a primary-key range. */
-const RANGE_END = "\u{10FFFF}";
-
 /** Tracked files below each directory above a deleted path, counted on the primary key. */
 function countsAbove(database: DatabaseSync, deleted: readonly string[]): Map<string, number> {
   const count = database.prepare(
@@ -48,7 +46,7 @@ function countsAbove(database: DatabaseSync, deleted: readonly string[]): Map<st
   return new Map(
     [...directories].map((directory) => [
       directory,
-      integer(count.get(`${directory}/`, `${directory}/${RANGE_END}`) as Row, "files"),
+      integer(count.get(`${directory}/`, `${directory}/${PATH_RANGE_END}`) as Row, "files"),
     ]),
   );
 }
@@ -78,7 +76,7 @@ function adrNumbers(database: DatabaseSync, deleted: readonly string[]): string[
  * document carrying a number that one of these or `numbers` carries is there too, because a number
  * names a document only when a single one carries it.
  */
-function documentsWithTargets(
+export function documentsWithTargets(
   database: DatabaseSync,
   paths: readonly string[],
   numbers: readonly string[] = [],

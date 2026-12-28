@@ -3,7 +3,10 @@
 import { resolve } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 
+import { readRecordRoots } from "./document-record-roots.js";
+import { canonicalJson } from "./integrity.js";
 import { archiveScopes } from "./historical-documents.js";
+import { storedLinks } from "./link-web-store.js";
 import {
   MAXIMUM_CHANGED_PATHS,
   relationLayoutDigest,
@@ -19,6 +22,8 @@ import {
   relationWebTaxonomy,
   relationWorkspacePackages,
 } from "./relation-web-checkout.js";
+import { storedDerivedBasis, type DerivedBasis } from "./relation-web-derived-basis.js";
+import { derivingFromChange, recordRootsAfter } from "./relation-web-derived-rows.js";
 import { readRelationDocuments, relationWebReadsDocument } from "./relation-web-documents.js";
 import {
   checkoutMoved,
@@ -45,6 +50,8 @@ import {
 import { readStoredRelationWeb } from "./relation-web-store-schema.js";
 import { writeStoredRelationWeb } from "./relation-web-store-transaction.js";
 import {
+  differingPaths,
+  storedLineageIs,
   updateChangedRelationRows,
   type ChangedRelationRows,
 } from "./relation-web-store-update.js";
@@ -134,6 +141,17 @@ export interface RelationWebRefreshFailure {
   failure: string;
 }
 
+/** What a refresh that changed no document says of the summary set. */
+const NO_SUMMARIES = { before: { documents: new Map() }, after: { documents: new Map() } };
+
+const sameFile = (
+  left: RelationDocumentFile | undefined,
+  right: RelationDocumentFile | undefined,
+): boolean =>
+  left?.stamp === right?.stamp &&
+  left?.contentHash === right?.contentHash &&
+  left?.markedHistorical === right?.markedHistorical;
+
 type ChangeRefreshInput = {
   now: Date;
   deadlineAt?: number | undefined;
@@ -146,16 +164,28 @@ async function refreshFromChange(
   input: ChangeRefreshInput,
 ): Promise<RelationWebOfChange | null> {
   const store = resolve(root, RELATION_WEB_STATE_PATH);
-  const stored = readStoredRelationWeb(store, storedChangeBasis);
-  if (stored?.basis.extractorVersion !== RELATION_WEB_EXTRACTOR_VERSION) return null;
+  const stored = readStoredRelationWeb(store, (database) => ({
+    change: storedChangeBasis(database),
+    derived: storedDerivedBasis(database),
+  }));
+  const last = stored?.change ?? null;
+  const derived = stored?.derived ?? null;
+  if (last?.basis.extractorVersion !== RELATION_WEB_EXTRACTOR_VERSION || derived === null)
+    return null;
   const [looked, taxonomy, lineage] = await Promise.all([
-    pathsToLookAt(root, stored, input.deadlineAt),
+    pathsToLookAt(root, last, input.deadlineAt),
     relationWebTaxonomy(root),
     relationLineage(root),
   ]);
   stopPastDeadline(input.deadlineAt);
+  const nextDerived: DerivedBasis = {
+    ...recordRootsAfter(await readRecordRoots(root, taxonomy), derived),
+    wholeAt: derived.wholeAt,
+  };
+  // Other record roots change what every document governs.
+  if (canonicalJson(nextDerived.recordRoots) !== canonicalJson(derived.recordRoots)) return null;
   const layout = relationLayoutDigest(taxonomy);
-  if (looked === null || layout !== stored.basis.layout) return null;
+  if (looked === null || layout !== last.basis.layout) return null;
   const { checkout, paths, revision } = looked;
   const manifests = await manifestsOfSamePackages(root, store, paths, input.now);
   if (manifests === null) return null;
@@ -163,6 +193,7 @@ async function refreshFromChange(
   const kept = readStoredRelationWeb(store, (database) => ({
     documents: relationDocumentsAt(database, documentPaths).documents,
     files: relationDocumentFilesAt(database, documentPaths),
+    links: storedLinks(database, documentPaths),
   }));
   if (kept === null) return null;
   const read = await readRelationDocuments({
@@ -199,25 +230,53 @@ async function refreshFromChange(
     ...read.recheck,
   ]);
   const changed: ChangedRelationRows = { paths, documents, lineage };
+  const answer = (database: DatabaseSync): RelationWeb =>
+    relationWebNeighborhood(
+      database,
+      input.change,
+      relationHeaderReach(database, input.change.changedPaths),
+    );
   stopPastDeadline(input.deadlineAt);
+  const same =
+    revision === last.revision &&
+    canonicalJson(basis) === canonicalJson(last.basis) &&
+    canonicalJson(nextDerived) === canonicalJson(derived) &&
+    documentPaths.every((path) => sameFile(files.get(path), kept.files.get(path)));
+  // Nothing to write when the checkout is as the stored web has it: the common look.
+  const unchanged = same
+    ? readStoredRelationWeb(store, (database) =>
+        storedChangeBasis(database)?.token === last.token &&
+        differingPaths(database, changed).length === 0 &&
+        storedLineageIs(database, lineage)
+          ? answer(database)
+          : null,
+      )
+    : null;
+  if (unchanged !== null) return { web: unchanged, summaries: NO_SUMMARIES };
   return writeStoredRelationWeb(store, (database) => {
     // Another process may have stored a web since; what changed after that one is not known here.
-    if (storedChangeBasis(database)?.token !== stored.token) return null;
+    if (storedChangeBasis(database)?.token !== last.token) return null;
     const touched = summariesTouched(database, changed);
     const before = relationDocumentsAt(database, touched);
-    updateStoredBuild(database, {
-      observedRevision: revision,
-      builtAt: input.now.toISOString(),
-      basis,
-    });
-    updateChangedRelationRows(database, changed);
+    derivingFromChange(
+      database,
+      {
+        paths: differingPaths(database, changed),
+        links: read.links,
+        basis: nextDerived,
+      },
+      () => {
+        updateStoredBuild(database, {
+          observedRevision: revision,
+          builtAt: input.now.toISOString(),
+          basis,
+        });
+        updateChangedRelationRows(database, changed);
+      },
+    );
     updateRelationDocumentFiles(database, files, documentPaths);
     return {
-      web: relationWebNeighborhood(
-        database,
-        input.change,
-        relationHeaderReach(database, input.change.changedPaths),
-      ),
+      web: answer(database),
       summaries: { before, after: relationDocumentsAt(database, touched) },
     };
   });

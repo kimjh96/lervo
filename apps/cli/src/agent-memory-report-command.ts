@@ -4,9 +4,9 @@ import { parseArgs, promisify } from "node:util";
 import { execFile } from "@lervo/bounded-process";
 import { openKnowledgeStoreStorage, openProjectStorage } from "@lervo/project-storage";
 import {
+  AGENT_MEMORY_CORRECTION_TARGET,
   AGENT_MEMORY_FLATNESS,
   AGENT_MEMORY_JUDGED_WEEKS,
-  AGENT_MEMORY_REPEAT_LOOK_BACK_MS,
   AGENT_MEMORY_REPORT_MINIMUM,
   AGENT_MEMORY_SELECTION_P95_MICROSECONDS,
   AGENT_MEMORY_TEXTS_THAT_SHOULD_BE_USED,
@@ -14,6 +14,7 @@ import {
   type AgentMemoryTargets,
   type AgentMemoryVerdict,
   type CorrectionRate,
+  type RepeatedMistakes,
 } from "@lervo/repository-knowledge";
 import {
   reportAgentMemory,
@@ -22,14 +23,17 @@ import {
 } from "@lervo/repository-knowledge-runtime";
 
 import { CommandUsageError, writeCommandError } from "./command-error-output.js";
+import { REPEATED_MISTAKE_BASELINE } from "./repeated-mistake-baseline.js";
+import type { RepeatedMistakeJudging } from "./repeated-mistake-judging.js";
+import { repeatedMistakesOf } from "./repeated-mistake-window.js";
 import { resolveCommandRoots } from "./terminal-roots.js";
+import { openTurnJudgmentAsk, type OpenTurnJudgmentAsk } from "./turn-judgment-ask.js";
 import type { CliIo } from "./types.js";
 
 const execute = promisify(execFile);
-const HOUR_MS = 60 * 60 * 1000;
 
 export const agentMemoryReportUsage =
-  "  lervo agent memory report --since <time> [--until <time>] [--root <path>] [--json]";
+  "  lervo agent memory report --since <time> [--until <time>] [--judge] [--root <path>] [--json]";
 
 class AgentMemoryReportUsageError extends CommandUsageError {}
 
@@ -153,31 +157,43 @@ function judged(
 ): string {
   if (verdict === "too_few") return `${goal}; ${tooFew}, so not judged`;
   if (verdict === "no_baseline") return `${goal}; ${noBaseline}, so not judged`;
+  if (verdict === "undecided")
+    return `${goal}; the corrections without an answer could turn it either way, so not judged`;
   return `${goal}: ${verdict}`;
+}
+
+/** The repeated mistakes: how many are judged, and what is unknown of the rest. */
+function repeatedLine(
+  { corrections, judged: answered, repeated, undecided, least, most, outcomes }: RepeatedMistakes,
+  target: AgentMemoryTargets["repeated"],
+  baseline: AgentMemoryReport["baseline"],
+): string {
+  const minimum = AGENT_MEMORY_REPORT_MINIMUM;
+  return `- Repeated a mistake its agent was corrected for on other work: ${repeated} of ${answered} judged corrections (${percent(target.share)}); of ${corrections} corrections, ${outcomes.first} had none before them and ${undecided} have no answer (${outcomes.no_reason} without kept words, ${outcomes.unjudged} not judged, ${outcomes.unknown + outcomes.unquoted} unclear), so the share lies between ${percent(least)} and ${percent(most)}; ${judged(
+    `target at most ${percent(AGENT_MEMORY_CORRECTION_TARGET)} of the baseline's ${percent(target.baselineShare)} (${percent(target.target)}), from ${baseline.repeated.judged} judged corrections in ${baseline.since} to ${baseline.until}`,
+    target.verdict,
+    `fewer than ${minimum} judged corrections`,
+    `fewer than ${minimum} judged corrections in the baseline window`,
+  )}.`;
 }
 
 /** The report as lines of text; exported so each verdict's wording is tested on its own. */
 export function formatAgentMemoryReport(report: AgentMemoryReport): string {
   const { corrections, targets, baseline } = report;
   const minimum = AGENT_MEMORY_REPORT_MINIMUM;
-  const { repeated, used, unusedAgents } = targets;
+  const { used, unusedAgents } = targets;
   const lines = [
     `Agent memory report, ${report.since} to ${report.until} (ADR-0726).`,
     `Committed work corrected: ${corrected(corrections.all)}${corrections.pathsUnread === 0 ? "" : `; ${corrections.pathsUnread} with a commit Git could not read`}.`,
     `- With a lesson on its paths: ${corrected(corrections.withLesson)}; ${judged(
-      `target at most half the rate before (${percent(targets.withLesson.target)})`,
+      `target at most ${percent(AGENT_MEMORY_CORRECTION_TARGET)} of the rate before (${percent(targets.withLesson.target)})`,
       targets.withLesson.verdict,
       `fewer than ${minimum} works with a lesson`,
       `fewer than ${minimum} works on the same paths before the lessons`,
     )}.`,
     `- The same paths before their lessons: ${corrected(corrections.beforeLesson)}.`,
     `- Without a lesson: ${corrected(corrections.withoutLesson)}; reported beside the rate with a lesson, so a fall that is not memory's shows in both.`,
-    `- Repeated within ${AGENT_MEMORY_REPEAT_LOOK_BACK_MS / HOUR_MS} hours on files the same worker was corrected on: ${percent(repeated.share)} of a corrected work's files on average, at least one file in ${corrections.repeated.repeated} of ${corrections.repeated.corrected} corrected works; ${judged(
-      `target at most half the baseline's ${percent(repeated.baselineShare)} (${percent(repeated.target)}), from ${baseline.repeated.corrected} corrected works in ${baseline.since} to ${baseline.until}`,
-      repeated.verdict,
-      `fewer than ${minimum} corrected works`,
-      `fewer than ${minimum} corrected works in the baseline window`,
-    )}.`,
+    repeatedLine(report.repeated, targets.repeated, baseline),
     `Lessons used: ${used.used} of ${used.delivered} texts delivered (${percent(used.share)}); a text in a session that never acknowledged counts as not used; ${judged(
       `target at least ${percent(AGENT_MEMORY_USED_TARGET)}`,
       used.verdict,
@@ -194,8 +210,18 @@ export function formatAgentMemoryReport(report: AgentMemoryReport): string {
   return `${lines.join("\n")}\n`;
 }
 
+/** The code of a `--judge` run that left corrections without a verdict. */
+const JUDGING_INCOMPLETE = "repeated_mistake_judging_incomplete";
+
+const judgingLine = ({ asked, answered, failed }: RepeatedMistakeJudging) =>
+  `${JUDGING_INCOMPLETE}: Judged ${answered} of ${asked} open corrections; ${failed} calls gave no answer that reads and ${asked - answered - failed} were not made. The verdicts so far are kept, so the same command goes on with the rest once the provider answers.\n`;
+
 /** `lervo agent memory report`: the ADR-0726 measures over a window. */
-export async function runAgentMemoryReportCommand(args: string[], io: CliIo): Promise<number> {
+export async function runAgentMemoryReportCommand(
+  args: string[],
+  io: CliIo,
+  openAsk: OpenTurnJudgmentAsk = openTurnJudgmentAsk,
+): Promise<number> {
   const json = args.includes("--json");
   try {
     const { values, positionals } = parseArgs({
@@ -205,6 +231,7 @@ export async function runAgentMemoryReportCommand(args: string[], io: CliIo): Pr
       options: {
         since: { type: "string" },
         until: { type: "string" },
+        judge: { type: "boolean" },
         root: { type: "string" },
         json: { type: "boolean" },
       },
@@ -220,11 +247,19 @@ export async function runAgentMemoryReportCommand(args: string[], io: CliIo): Pr
     try {
       const knowledge = await openKnowledgeStoreStorage(roots.evidenceRoot);
       try {
+        const { repeated, judging } = await repeatedMistakesOf(
+          project,
+          { since, until },
+          values.judge === true ? openAsk : null,
+        );
+        if (judging !== null && judging.answered < judging.asked) io.stderr(judgingLine(judging));
         const report = await reportAgentMemory({
           project,
           knowledge,
           root: project.paths.repositoryRoot,
           changedPaths: gitChangedPaths(roots.executionRoot),
+          repeated,
+          baseline: REPEATED_MISTAKE_BASELINE,
           since,
           until,
         });

@@ -5,7 +5,7 @@ import {
 } from "@lervo/repository-knowledge-runtime";
 import { describe, expect, it } from "vitest";
 
-import { formatIntake } from "../src/knowledge-durable-instruction-command.js";
+import { formatIntake } from "../src/durable-instruction-intake-format.js";
 import { runCli } from "../src/main.js";
 import {
   CORRECTED,

@@ -4,7 +4,10 @@ Status: `accepted`
 Decision date: 2026-12-28
 Amends: [ADR-1038](../cycle-observation/1038-read-the-repository-once-in-one-convergence-discovery-and-name-what-it-waits-for.md) (when the layout check scans for itself)
 Amends: [ADR-0706](../../repository/source-intake/0706-share-one-repository-scan-across-a-knowledge-worker-cycle.md) (how long an author history is kept)
-Related: [ADR-0829](0829-reuse-an-unchanged-files-reading-across-query-processes.md), [ADR-0831](0831-store-query-preparation-caches-as-keyed-shards.md), [ADR-0838](0838-keep-a-stopped-querys-file-readings-and-extractions.md), [ADR-0842](0842-keep-only-unit-identities-in-a-querys-source-unit-cache.md) (the per-file caches)
+Amends: [ADR-0829](0829-reuse-an-unchanged-files-reading-across-query-processes.md) (`lervo knowledge lint` uses the file-reading cache too)
+Amends: [ADR-0842](0842-keep-only-unit-identities-in-a-querys-source-unit-cache.md) (`lervo knowledge lint` takes its units from the source-unit cache too, not only a query)
+Amends: [ADR-0499](../0499-reuse-content-bound-knowledge-preparation-projections.md) (`lervo knowledge lint` no longer extracts every source unit by default)
+Related: [ADR-0831](0831-store-query-preparation-caches-as-keyed-shards.md), [ADR-0838](0838-keep-a-stopped-querys-file-readings-and-extractions.md) (the per-file caches)
 Work records: `pli_26cda270`
 
 ## Context
@@ -50,7 +53,13 @@ The lint writes its histories only when both stamps are equal. Otherwise it answ
 
 Other changes move the stamp too, such as a commit or an index refresh in the main checkout, or packed refs. They cost one more read and never a wrong answer. In the busy checkout of this repository, the common Git directory changed 3 times in 100 seconds, and `refs/replace` did not change.
 
-One limit remains. On a filesystem with a coarse clock, a cut and its repair that both fall within one tick of the first stamp do not move it.
+The lint asks Git itself for the replacement refs (`git replace --list`), so refs that `GIT_REPLACE_REF_BASE` moves elsewhere count too.
+
+Three limits remain. In each, a cut and its repair within one lint do not move the stamp, so the cut history is kept:
+
+- Both fall within one tick of the first stamp, on a filesystem with a coarse clock.
+- The replacement ref is under a base that `GIT_REPLACE_REF_BASE` names. The stamp covers only `refs/replace`.
+- Something other than Git writes a loose ref into a folder that already exists below `refs/replace`, and removes it. `git update-ref` moves the stamp there.
 
 ### Only a settled repository's readings are kept
 

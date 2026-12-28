@@ -4,6 +4,7 @@
 import { sha256, type WorkLedger, type WorkRecord } from "@lervo/repository-knowledge";
 import {
   ownerWordsFrom,
+  ownerWordsNumbered,
   ownerWordsTo,
   type OwnerWordsReading,
 } from "@lervo/repository-knowledge-runtime";
@@ -13,6 +14,7 @@ import { isMessage, itemOfMessage, messageOfItem } from "./owner-message-ids.js"
 import {
   notShownText,
   originNotKeptText,
+  originNamedNowText,
   originNeededText,
   originUnreadText,
   originUnseenText,
@@ -75,16 +77,9 @@ function nearestWithOrigin(ledger: WorkLedger, nearId: string): OriginSource | n
 const namedForStep = ({ record, origin, step }: OriginSource): boolean =>
   step === null || record.requester.kind !== "owner" || origin === record.itemId;
 
-/**
- * Whether the message has the owner's record, or a record near the work leads to it, so its kept
- * words need not be read. Only those records are read, never the whole ledger.
- */
-const recorded = ({ ledger, near }: NamedOriginRequest, itemId: string): boolean =>
-  ledger.records.get(itemId)?.requester.kind === "owner" ||
-  near.some((nearId) => {
-    const source = nearestWithOrigin(ledger, nearId);
-    return source?.origin === itemId && namedForStep(source);
-  });
+/** What the records near the work lead to. Only those records are read, never the whole ledger. */
+const sourcesNear = ({ ledger, near }: NamedOriginRequest): OriginSource[] =>
+  [...new Set(near)].flatMap((nearId) => nearestWithOrigin(ledger, nearId) ?? []);
 
 export interface NamedOriginRequest {
   readonly root: string;
@@ -118,13 +113,26 @@ export async function namedOrigin(request: NamedOriginRequest): Promise<NamedOri
   if (NO_ORIGIN_FORM.test(from)) return noOrigin(from, await nearbyMessages(request));
   const itemId = itemOfMessage(from);
   const named = { origin: itemId, note: "" };
-  if (recorded(request, itemId)) return named;
+  // Its kept words need not be read when it has the owner's record or a near record leads to it.
+  const naming = sourcesNear(request).filter(({ origin }) => origin === itemId);
+  if (request.ledger.records.get(itemId)?.requester.kind === "owner" || naming.some(namedForStep))
+    return named;
   const read = await ownerWordsFrom(root, { messageId: from, now }).catch(() => null);
   if (read !== null && !("missing" in read)) return named;
   const nearby = await nearbyMessages(request);
-  throw read === null || read.unreadable > 0
-    ? new CommandFailure("work_origin_unread", originUnreadText(from, nearby, noneFor(nearby)))
-    : new CommandFailure("work_origin_unknown", originNotKeptText(from, nearby, noneFor(nearby)));
+  const none = noneFor(nearby);
+  if (read === null || read.unreadable > 0)
+    throw new CommandFailure("work_origin_unread", originUnreadText(from, nearby, none));
+  // A near record that names it was reached from a step, which may be older than the message.
+  const namedNow = naming.flatMap(({ record, step }) =>
+    step === null ? [] : [{ record: record.itemId, step: step.itemId }],
+  )[0];
+  throw new CommandFailure(
+    "work_origin_unknown",
+    namedNow === undefined
+      ? originNotKeptText(from, nearby, none)
+      : originNamedNowText(from, namedNow, nearby, none),
+  );
 }
 
 /**
@@ -154,50 +162,55 @@ function noneFor(nearby: NearbyMessages): string {
 
 /** The messages a refusal offers. */
 async function nearbyMessages(request: NamedOriginRequest): Promise<NearbyMessages> {
-  const { root, ledger, agentId, near, now } = request;
+  const { root, agentId, now } = request;
   try {
     const said = await ownerWordsTo(root, { agentId, through: now, now });
     const choices = said.turns
       .flatMap((turn) => choiceOf(turn, { record: null, step: null }))
       .slice(0, OFFERED_NEWEST);
     const unknown: UnknownOrigin[] = [];
+    let unread = said.unreadable > 0;
     const isListed = (message: string) => choices.some((choice) => choice.message === message);
-    for (const nearId of new Set(near)) {
-      const source = nearestWithOrigin(ledger, nearId);
-      if (source === null) continue;
+    for (const source of sourcesNear(request)) {
       if (namedForStep(source) && isListed(messageOfItem(source.origin))) continue;
-      const found = await messageBehind(request, source);
+      const { found, unreadable } = await messageBehind(request, source);
+      unread ||= unreadable > 0;
       if ("message" in found) {
         if (!isListed(found.message)) choices.push(found);
       } else if (!unknown.some(({ step }) => step === found.step)) unknown.push(found);
     }
-    return { choices, unknown, unread: said.unreadable > 0 };
+    return { choices, unknown, unread };
   } catch {
     return { choices: [], unknown: [], unread: true };
   }
 }
 
-/** The owner's message the source came from when its step was made, or that it is unknown. */
+/**
+ * The newest message the source is known to have come from when its step was made, or that it is
+ * unknown, and how many kept messages did not read, any of which may be the one looked for.
+ */
 async function messageBehind(
   { root, ledger, now }: NamedOriginRequest,
   source: OriginSource,
-): Promise<OriginChoice | UnknownOrigin> {
+): Promise<{ readonly found: OriginChoice | UnknownOrigin; readonly unreadable: number }> {
   const { record, origin, step } = source;
   if (step === null || namedForStep(source)) {
     const message = messageOfItem(origin);
     const from = { record: record.itemId, step: null };
     const read = await ownerWordsFrom(root, { messageId: message, now });
     const turn = "missing" in read ? undefined : read.turns[0];
-    return { message, saidAt: turn?.saidAt ?? null, words: turn?.words ?? null, ...from };
+    const said = { saidAt: turn?.saidAt ?? null, words: turn?.words ?? null };
+    return { found: { message, ...said, ...from }, unreadable: read.unreadable };
   }
   const from = { record: record.itemId, step: step.itemId };
-  const through = new Date(step.createdAt);
-  const said = await ownerWordsTo(root, { agentId: record.worker.agentId, through, now });
-  // Newest first, so the first that joined the record is the one it named at that time.
-  const [then] = said.turns
-    .flatMap((turn) => choiceOf(turn, from))
-    .filter(({ message }) => ledger.messages.get(itemOfMessage(message))?.itemId === record.itemId);
-  return then ?? from;
+  const joined = (message: string) =>
+    isMessage(message) && ledger.messages.get(itemOfMessage(message))?.itemId === record.itemId;
+  const { turns, unreadable } = await ownerWordsNumbered(root, { isWanted: joined, now });
+  const made = Date.parse(step.createdAt);
+  // Newest first, so the first said by then is the newest known. One never kept may be newer.
+  const then = turns.find(({ saidAt }) => Date.parse(saidAt) <= made);
+  const [choice] = then === undefined ? [] : choiceOf(then, from);
+  return { found: choice ?? { ...from, wroteSince: turns.length > 0 }, unreadable };
 }
 
 const choiceOf = (

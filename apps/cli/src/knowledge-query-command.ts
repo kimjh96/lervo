@@ -229,7 +229,7 @@ export async function runKnowledgeQuery(args: string[], io: CliIo): Promise<numb
       targetPaths: parsed.values.path ?? [],
     });
     // ADR-0556: canonical documents naming the target paths, given or written in the sentence.
-    const { canon, naming } = await targetGovernance(repositoryRoot, [
+    const { canon, naming } = targetGovernance(repositoryRoot, [
       ...new Set([...(parsed.values.path ?? []), ...repositoryPathsNamedIn(repositoryRoot, query)]),
     ]);
     const retrieval = await knowledgeQueryRetrieval(() =>

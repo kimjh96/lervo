@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_9dc9d25cc12c4dad7e957baa"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "A conversation whose first instruction could not be checked for mentions now says so with its code when it opens, until your next message there."

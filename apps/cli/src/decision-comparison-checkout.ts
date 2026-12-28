@@ -19,7 +19,10 @@ import {
   type CheckoutDecisionComparisons,
   type DecisionComparisonStore,
 } from "@lervo/repository-knowledge";
-import { checkoutChangedDocuments } from "@lervo/repository-knowledge-runtime";
+import {
+  checkoutChangedDocuments,
+  documentsDefaultBranchHolds,
+} from "@lervo/repository-knowledge-runtime";
 
 import {
   commitPaths,
@@ -35,6 +38,8 @@ const run = promisify(execFile);
 /** What a commit may spend to ask, and what a push, a merge, or a turn end may spend to read. */
 const DECISION_REQUEST_MS = 1_000;
 const DECISION_READ_MS = 500;
+/** What a step before the request may take of the time left, so a slow one does not cost the request. */
+const EARLY_STEP_TIME_SHARE = 0.5;
 
 /** The file's text in the checkout, or null when it has none. */
 export function checkoutText(root: string, path: string): string | null {
@@ -73,6 +78,22 @@ async function decisionBlobs(
   const { stdout } = await run("git", ["hash-object", "-w", "--", ...paths], options);
   const blobs = stdout.split("\n").filter(Boolean);
   return new Map(paths.map((path, index) => [path, blobs[index]!]));
+}
+
+/**
+ * Without the records the default branch already holds as they are: a commit that merges it brings
+ * in what others decided, and their answers are not this checkout's to hear (ADR-1065).
+ */
+async function checkoutOwnBlobs(
+  root: string,
+  blobs: Map<string, string>,
+  timeoutMs: number,
+): Promise<Map<string, string>> {
+  // When Git cannot say, every record is asked about; the resident drops a merged one unasked.
+  const held = await documentsDefaultBranchHolds(root, blobs, timeoutMs).catch(
+    () => new Set<string>(),
+  );
+  return new Map([...blobs].filter(([path]) => !held.has(path)));
 }
 
 /** Of the commit's paths, the decision records it adds or changes; a deleted one has no text. */
@@ -118,21 +139,25 @@ export async function requestDecisionComparisons(input: {
         await (input.listPaths ?? commitPaths)(executionRoot, input.scope, left()),
       );
       if (paths.length === 0) return null;
-      const blobs = await decisionBlobs(executionRoot, input.scope, paths, left());
+      const blobs = await checkoutOwnBlobs(
+        executionRoot,
+        await decisionBlobs(executionRoot, input.scope, paths, left()),
+        Math.ceil(left() * EARLY_STEP_TIME_SHARE),
+      );
+      if (blobs.size === 0) return null;
       const store = openDecisionComparisonStore(evidenceRoot, "create", {
         now: input.now,
         lockWaitMs: left(),
       })!;
       try {
         // First what earlier commits asked for: once this commit's own records are requested, the
-        // store cannot tell that a restart had lost the answers to them. It takes at most half of the
-        // time left, so that a slow list does not cost the request itself.
+        // store cannot tell that a restart had lost the answers to them.
         await restoreDecisionRequests({
           store,
           checkout: executionRoot,
           upTo: "committed",
           now: input.now,
-          timeoutMs: Math.ceil(left() / 2),
+          timeoutMs: Math.ceil(left() * EARLY_STEP_TIME_SHARE),
         });
         const requestedAt = input.now.toISOString();
         for (const [path, blob] of blobs)

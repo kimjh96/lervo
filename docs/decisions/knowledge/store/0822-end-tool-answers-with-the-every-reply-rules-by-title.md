@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-17
 Amends: [ADR-0728](0728-carry-the-owner-rules-for-every-reply-in-the-session-system-prompt.md) (what ends a tool answer), [knowledge delivery](../../../specifications/knowledge/knowledge-store/delivery.md#the-end-of-each-prompt-and-tool-answer)
+Amended by: [ADR-1075](delivery-evidence/1075-end-each-batch-of-tool-calls-once-with-the-every-reply-rule-titles.md) (calls made together end once)
 Related: [ADR-0729](0729-narrow-owner-rules-to-the-actions-they-govern-and-check-the-conversation-language.md), [ADR-0744](0744-escalate-repeated-owner-rule-violations-and-check-lines-at-the-next-tool-call.md)
 
 ## Context

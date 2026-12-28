@@ -1,5 +1,5 @@
 import type { AgentSummary, SentImage } from "@lervo/session-host-contract";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { mentionablesOf } from "../src/features/conversation/model/mentionables";
 import { routeFirstTurn } from "../src/features/conversation/model/room-first-turn";
@@ -8,7 +8,7 @@ import type { RoomMembers } from "../src/features/conversation/model/room-member
 import { routeTurn } from "../src/features/conversation/model/room-routing";
 import { useRoomStore } from "../src/features/conversation/model/room-store";
 import { type ApplicationCommands, RequestFailure, type SessionHost } from "../src/ports";
-import { storedDrafts } from "./stored-drafts";
+import { lentImages, noImages, storedDrafts } from "./stored-drafts";
 
 /**
  * A core whose `room.route` answers `agents`, or fails with `failing`: every time, or only until
@@ -301,7 +301,12 @@ describe("the images of a turn that mentions agents", () => {
     const { commands, calls } = core({ agents: ["agt_lead", "agt_arin"] });
     const text = "@Arin look";
     const lead = { workspaceId: "wsp_1", leadAgentId: "agt_lead" };
-    await routeFirstTurn({ commands, drafts: storedDrafts(), ...lead, text, images: [PICTURE] });
+    const drafts = storedDrafts();
+    const images = [PICTURE];
+    const taken = vi.fn();
+    const lent = lentImages(drafts, images);
+    await routeFirstTurn({ commands, drafts, ...lead, text, images, lent, taken });
+    expect(taken).toHaveBeenCalledOnce();
     expect(calls.at(-1)?.input).toEqual({
       workspaceId: "wsp_1",
       agentId: "agt_arin",
@@ -337,6 +342,8 @@ describe("routing a new conversation's first turn (ADR-0661)", () => {
       workspaceId: "wsp_1",
       leadAgentId: "agt_lead",
       images: [],
+      lent: noImages,
+      taken: () => undefined,
       text: "@Arin and @Iris, split this",
     });
     expect(calls.filter((call) => call.command === "room.join").map((call) => call.input)).toEqual([
@@ -353,6 +360,8 @@ describe("routing a new conversation's first turn (ADR-0661)", () => {
       workspaceId: "wsp_1",
       leadAgentId: "agt_lead",
       images: [],
+      lent: noImages,
+      taken: () => undefined,
       text: "@Arin",
     });
     expect(useRoomStore.getState().unrouted).toEqual({ wsp_1: "command_unsupported" });
@@ -371,6 +380,8 @@ describe("routing a new conversation's first turn (ADR-0661)", () => {
       workspaceId: "wsp_1",
       leadAgentId: "agt_lead",
       images: [],
+      lent: noImages,
+      taken: () => undefined,
       text: "@Arin",
     });
     expect(calls.map((call) => call.command)).toEqual([

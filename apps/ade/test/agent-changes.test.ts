@@ -7,14 +7,13 @@ import {
   tierChangeable,
   tierChoices,
 } from "../src/features/agents/model/model-choices";
-import { changeFailureCode } from "../src/features/agents/model/roles";
 import {
   renameAgent,
   setAgentModel,
   setAgentStatus,
 } from "../src/features/agents/model/controller";
 import { useAgentStore } from "../src/features/agents/model/store";
-import { type ApplicationCommands, RequestFailure } from "../src/ports";
+import { type ApplicationCommands, failureCode, RequestFailure } from "../src/ports";
 
 const ciel: AgentSummary = {
   agentId: `agt_${"c".repeat(24)}`,
@@ -95,7 +94,7 @@ describe("a change to an agent", () => {
       () => null,
       (error: unknown) => error,
     );
-    expect(changeFailureCode(failure)).toBe("agent_invalid");
+    expect(failureCode(failure)).toBe("agent_invalid");
     expect(useAgentStore.getState().agents[0]?.model).toMatchObject({ effort: "medium" });
   });
 

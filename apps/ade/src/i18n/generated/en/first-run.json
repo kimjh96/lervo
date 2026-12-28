@@ -25,16 +25,12 @@
   ],
   "start.firstRun.failed": [
     {
-      "type": 0,
-      "value": "Lervo could not add the project ("
-    },
-    {
       "type": 1,
       "value": "code"
     },
     {
       "type": 0,
-      "value": ")."
+      "value": ": Lervo could not add the project."
     }
   ],
   "start.firstRun.folder.detail": [

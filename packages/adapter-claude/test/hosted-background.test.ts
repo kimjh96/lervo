@@ -57,6 +57,20 @@ describe("Claude Code's background work", () => {
     expect(decoder.takeBackground()).toEqual([]);
   });
 
+  it("reports an empty list it hears first, as after the core started again while a task ran", () => {
+    const before = new ClaudeHostedStreamDecoder(() => 1_000);
+    before.output(changed([sleeping]));
+    expect(before.takeBackground()).toHaveLength(1);
+
+    // The session keeps that task until a report says otherwise, and the new decoder knows none.
+    const reopened = new ClaudeHostedStreamDecoder(() => 2_000);
+    expect(reopened.takeBackground()).toBeNull();
+    reopened.output(changed([]));
+    expect(reopened.takeBackground()).toEqual([]);
+    reopened.output(changed([]));
+    expect(reopened.takeBackground()).toBeNull();
+  });
+
   it("names subagents, bounds the list and each description, and skips malformed entries", () => {
     const decoder = new ClaudeHostedStreamDecoder(() => 5);
     const many = Array.from({ length: 40 }, (_, index) => ({

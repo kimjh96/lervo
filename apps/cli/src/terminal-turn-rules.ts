@@ -4,6 +4,7 @@
 // `terminal-turn-rules-record.ts`.
 import {
   KNOWLEDGE_NAMED_DELIVERY,
+  knowledgeRuleDeliveredToken,
   knowledgeRuleUnscoped,
   knowledgeScopeMatch,
   sha256,
@@ -45,7 +46,7 @@ export function turnRuleState(
   if (received === undefined) return "not_received";
   // A rule named by ID, whatever its text was then, was never held in full.
   if (received.startsWith(KNOWLEDGE_NAMED_DELIVERY)) return "title_only";
-  if (received !== rule.contentHash) return "older_text";
+  if (received !== knowledgeRuleDeliveredToken(rule)) return "older_text";
   // A dormant or `reference` rule is delivered by its title line, which the set cannot tell apart.
   return rule.state === "dormant" || rule.weight === "reference" ? "title_only" : "held";
 }
@@ -64,17 +65,34 @@ function selectedBy(
   );
 }
 
-/** Whether a rule that comes whole for any edited file is still to reach the session. */
+/**
+ * Whether a rule that comes whole for an edited file is still to reach the session: one for editing
+ * any file, or with `anyPath` also one for editing the files its paths name, whichever they are.
+ */
 export function editRulesAwaited(
   rules: readonly KnowledgeRuleProfile[],
   delivered: Readonly<Record<string, string>>,
+  anyPath: boolean,
 ): boolean {
-  return selectedBy(rules, { kind: "written", paths: [] }).some(
+  const awaited = rules.filter(
     (rule) =>
       rule.state !== "dormant" &&
       rule.weight !== "reference" &&
       turnRuleState(rule, delivered) !== "held",
   );
+  const edited: KnowledgeDeliveryTrigger = { kind: "written", paths: [] };
+  if (selectedBy(awaited, edited).length > 0) return true;
+  if (!anyPath) return false;
+  return awaited
+    .filter((rule) => rule.scope.paths.length > 0)
+    .some((rule) => {
+      const withoutPaths = { ...rule, scope: { ...rule.scope, paths: [] } };
+      return (
+        rule.state !== "superseded" &&
+        rule.state !== "retired" &&
+        knowledgeScopeMatch(withoutPaths, edited, ACTOR) !== null
+      );
+    });
 }
 
 /**

@@ -39,6 +39,12 @@ export interface LearnedNoticeEntry {
   links: string[];
   /** ADR-0561: generated owner rules this owner rule replaced in the same commit. */
   replaced?: string[];
+  /** Owner rules that stay in force with some sentences replaced by this one. */
+  partlyReplaced?: string[];
+  /** Rule IDs of older rules with sentences that hold again since this one was stated (ADR-1063). */
+  returned?: string[];
+  /** The rule's profile could not be read, so which rules it kept or replaced in part is unknown. */
+  profileUnread?: true;
   /** Rule IDs this owner rule's classifier listed as replaced, which stayed (issue #830). */
   kept?: string[];
   /**
@@ -166,6 +172,13 @@ function validNotice(value: unknown): value is LearnedNotice {
         (entry.replaced === undefined ||
           (Array.isArray(entry.replaced) &&
             entry.replaced.every((path) => typeof path === "string"))) &&
+        (entry.partlyReplaced === undefined ||
+          (Array.isArray(entry.partlyReplaced) &&
+            entry.partlyReplaced.every((path) => typeof path === "string"))) &&
+        (entry.returned === undefined ||
+          (Array.isArray(entry.returned) &&
+            entry.returned.every((id) => typeof id === "string"))) &&
+        (entry.profileUnread === undefined || entry.profileUnread === true) &&
         (entry.kept === undefined ||
           (Array.isArray(entry.kept) && entry.kept.every((id) => typeof id === "string"))) &&
         validKeptReasons(entry.keptReasons) &&

@@ -105,11 +105,11 @@ describe("the detail of Lervo could not start (pli_1ba304e2)", () => {
 
   it("names the code that tells why, for the core as for the session host", () => {
     expect(detail({ kind: "startFailed", of: "core", code: "core_program_not_found" })).toBe(
-      "Waiting work cannot start until Lervo starts (core_program_not_found).",
+      "core_program_not_found: Waiting work cannot start until Lervo starts.",
     );
     expect(
       detail({ kind: "startFailed", of: "sessionHost", code: "session_host_unavailable" }),
-    ).toBe("The session host did not start (session_host_unavailable).");
+    ).toBe("session_host_unavailable: Lervo could not start the session host.");
   });
 });
 
@@ -137,39 +137,39 @@ describe("a problem only a person can solve", () => {
   it("says what is wrong, the next step, and the code", () => {
     expect(said({ code: "git_index_lock_stale", path: "/work/.git/index.lock" })).toEqual([
       "A Git lock blocks commits",
-      "Lervo sees no program using the lock, but one it cannot see may. Close every editor, container, and computer that uses this repository, then delete /work/.git/index.lock (git_index_lock_stale).",
+      "git_index_lock_stale: Lervo sees no program using the lock, but one it cannot see may. Close every editor, container, and computer that uses this repository, then delete /work/.git/index.lock.",
     ]);
     expect(
       said({ code: "knowledge_save_kept", name: "docs/guide.md", path: "kept/docs/guide.md" }),
     ).toEqual([
       "Lervo kept an older save",
-      "docs/guide.md was saved twice while Lervo was writing it, and the newer save is in place. Compare it with kept/docs/guide.md, keep what you need, then delete the older file (knowledge_save_kept).",
+      "knowledge_save_kept: docs/guide.md was saved twice while Lervo was writing it, and the newer save is in place. Compare it with kept/docs/guide.md, keep what you need, then delete the older file.",
     ]);
     // The records' permissions or their content can be why they do not read.
     expect(said({ code: "agent_memory_unattributed", path: "/s/launches.json" })[1]).toBe(
-      "If your account cannot open /s/launches.json, make it readable. If it is damaged, start a conversation: Lervo keeps the damaged file and goes on from what still reads (agent_memory_unattributed).",
+      "agent_memory_unattributed: If your account cannot open /s/launches.json, make it readable. If it is damaged, start a conversation: Lervo keeps the damaged file and goes on from what still reads.",
     );
     expect(said({ code: "launch_records_set_aside", path: "/s" })).toEqual([
       "Lervo could not list its data folder",
-      "Make /s readable for your account (launch_records_set_aside).",
+      "launch_records_set_aside: Make /s readable for your account.",
     ]);
   });
 
   it("names the step that fits when one code has two", () => {
     const record = { code: "turn_judgments_unreadable", path: "judgments.json" };
     expect(said(record)[1]).toBe(
-      "Repair judgments.json or move it aside (turn_judgments_unreadable).",
+      "turn_judgments_unreadable: Repair judgments.json or move it aside.",
     );
     // The record may be a newer Lervo's, or damaged; moved aside, a newer one's judgments are lost.
     expect(said({ ...record, command: "lervo host upgrade" })[1]).toBe(
-      "A newer Lervo may have written judgments.json. Run lervo host upgrade to update this one. If this stays, repair the file; do not move it aside (turn_judgments_unreadable).",
+      "turn_judgments_unreadable: A newer version of Lervo may have written judgments.json. Run lervo host upgrade to update this one. If this stays, repair the file; do not move it aside.",
     );
     const resident = { code: "cli_resident_stale", name: "lervo x", command: "run it" };
     expect(said({ ...resident, reason: "host_follow" })[1]).toBe(
-      "Run run it to restart lervo x (cli_resident_stale).",
+      "cli_resident_stale: Run run it to restart lervo x.",
     );
     expect(said({ ...resident, reason: "knowledge_worker" })[1]).toBe(
-      "Stop lervo x with Ctrl-C in its terminal, then run run it again (cli_resident_stale).",
+      "cli_resident_stale: Stop lervo x with Ctrl-C in its terminal, then run run it again.",
     );
   });
 
@@ -191,14 +191,14 @@ describe("a problem only a person can solve", () => {
   it("still says where to look for a code only a newer core knows", () => {
     expect(said({ code: "something_new" })).toEqual([
       "Lervo needs you",
-      "Run lervo application attention to see what to do (something_new).",
+      "something_new: Run lervo application attention to see what to do.",
     ]);
   });
 
   it("says that it does not know when a check failed", () => {
     const notice = { kind: "attentionUnread", codes: ["core_unavailable", "x_failed"] };
     expect(text(render(NoticeDetail, { notice }))).toBe(
-      "Whether something needs you is not known. Lervo checks again on its own (core_unavailable, x_failed).",
+      "core_unavailable, x_failed: Whether something needs you is not known. Lervo checks again on its own.",
     );
   });
 });

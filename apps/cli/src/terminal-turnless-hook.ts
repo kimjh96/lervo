@@ -5,6 +5,7 @@ import type { TerminalIntegrationProvider } from "@lervo/repository-knowledge";
 
 import { answerPreCompact } from "./terminal-checkpoint-hook.js";
 import type {
+  ParsedPostToolBatchInput,
   ParsedPostToolUseInput,
   ParsedPreCompactInput,
   ParsedPreToolUseInput,
@@ -12,7 +13,7 @@ import type {
   ParsedTerminalHookInput,
 } from "./terminal-hook-contract.js";
 import { answerKnowledgeHook } from "./terminal-knowledge-hooks.js";
-import { answerEveryReplyHook } from "./terminal-every-reply-hook.js";
+import { answerBatchEnd, answerEveryReplyHook } from "./terminal-every-reply-hook.js";
 import { answerAnySessionStart } from "./terminal-session-start-hook.js";
 import type { TerminalStageObservationPort } from "./terminal-stage-observation.js";
 import type { OpenTurnJudgmentAsk } from "./turn-judgment-ask.js";
@@ -20,7 +21,11 @@ import type { CliIo } from "./types.js";
 import { answerClaimHook } from "./write-claims.js";
 
 export type TurnlessHookInput =
-  ParsedPreToolUseInput | ParsedPostToolUseInput | ParsedSessionStartInput | ParsedPreCompactInput;
+  | ParsedPreToolUseInput
+  | ParsedPostToolUseInput
+  | ParsedPostToolBatchInput
+  | ParsedSessionStartInput
+  | ParsedPreCompactInput;
 
 /** Whether the hook answers outside a turn, as every event but a prompt and a `Stop` does. */
 export function isTurnlessInput(
@@ -118,6 +123,7 @@ export function answerWithoutTurn(
   if (input.event === "SessionStart")
     return answerAnySessionStart(rulePart, io, provider, input, startedAt);
   if (input.event === "PreCompact") return answerPreCompact(io, provider, input, startedAt);
+  if (input.event === "PostToolBatch") return answerBatchEnd(input, provider, io).then(() => 0);
   return answerToolHook(handler, input, provider, io, {
     observation,
     startedAt,

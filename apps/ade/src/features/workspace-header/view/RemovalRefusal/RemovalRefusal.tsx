@@ -4,7 +4,7 @@ import { Button, InlineAlert, Popover, useOpenerThere, usePopover } from "@lervo
 
 import styles from "./RemovalRefusal.module.css";
 
-/** The refusals a person can act on; any other code shows the generic text with the code. */
+/** The refusals a person can act on; any other code shows the generic text. */
 const failureMessages: Readonly<Record<string, MessageDescriptor>> = {
   workspace_in_use: { id: "workspace.retire.failed.workspace_in_use" },
   workspace_has_changes: { id: "workspace.retire.failed.workspace_has_changes" },

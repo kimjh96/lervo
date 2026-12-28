@@ -16,13 +16,16 @@ const viewCatalogs = {
   "agent-sheets": () => import("./generated/en/agent-sheets.json"),
   attaching: () => import("./generated/en/attaching.json"),
   conversation: () => import("./generated/en/conversation.json"),
+  "failed-starts": () => import("./generated/en/failed-starts.json"),
   "first-run": () => import("./generated/en/first-run.json"),
   "footer-notices": () => import("./generated/en/footer-notices.json"),
   "hire-menu": () => import("./generated/en/hire-menu.json"),
+  measure: () => import("./generated/en/measure.json"),
   "notice-detail": () => import("./generated/en/notice-detail.json"),
   "project-sheet": () => import("./generated/en/project-sheet.json"),
   "project-switcher": () => import("./generated/en/project-switcher.json"),
   "removal-notes": () => import("./generated/en/removal-notes.json"),
+  "start-refusals": () => import("./generated/en/start-refusals.json"),
   "workspace-header": () => import("./generated/en/workspace-header.json"),
 } satisfies Record<string, () => Promise<{ default: unknown }>>;
 

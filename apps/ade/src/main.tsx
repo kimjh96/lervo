@@ -5,6 +5,7 @@ import { startMotionsOnTheirFrame } from "@lervo/ui";
 import { App } from "./app/App/App";
 import { restoreProjects } from "./features/projects";
 import { restoreWorkspaces } from "./features/workspaces";
+import { withMessages } from "./i18n/catalog";
 import { shellApplication } from "./platform/application";
 import { shellChoosers } from "./platform/choosers";
 import { webClipboard } from "./platform/clipboard";
@@ -65,6 +66,6 @@ createRoot(container).render(
 // The interface harness, only when the shell was started to measure (ADE performance).
 const measurement = (globalThis as { __LERVO_MEASURE__?: { scenario: string } }).__LERVO_MEASURE__;
 if (measurement !== undefined)
-  void import("./platform/measure").then(({ runMeasurement }) =>
+  void withMessages("measure", () => import("./platform/measure")).then(({ runMeasurement }) =>
     runMeasurement(measurement.scenario, host, adapters.commands),
   );

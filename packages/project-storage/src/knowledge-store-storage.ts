@@ -12,6 +12,7 @@ import {
   resolveProjectPaths,
 } from "@lervo/project";
 
+import { KNOWLEDGE_STORE_DATABASE } from "./knowledge-store-database.js";
 import { validateRepositoryRoot } from "./layout.js";
 import {
   type CloseableArtifactStore,
@@ -91,7 +92,7 @@ export async function openKnowledgeStoreStorage(
   const backends = options.backends ?? defaultBackends;
   const writableEventSchemaVersion = writer.coordinate.selectedEventSchemaVersion;
   const events = await backends.openEventStore({
-    path: join(directory, "events.sqlite"),
+    path: join(directory, KNOWLEDGE_STORE_DATABASE),
     projectId: manifest.projectId,
     writableEventSchemaVersion,
     ...(options.busyTimeoutMs === undefined ? {} : { busyTimeoutMs: options.busyTimeoutMs }),
@@ -142,7 +143,7 @@ export async function openReadOnlyKnowledgeStoreStorage(
     );
   const directory = knowledgeStoreDirectory(manifest.projectId, options.home);
   const events = await SQLiteEventStore.openReadOnly({
-    path: join(directory, "events.sqlite"),
+    path: join(directory, KNOWLEDGE_STORE_DATABASE),
     projectId: manifest.projectId,
   });
   let artifacts: CloseableArtifactStore;

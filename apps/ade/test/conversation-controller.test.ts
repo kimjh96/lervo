@@ -61,8 +61,11 @@ async function scriptedHost(
      * the newest sequence, then the session's status.
      */
     attachAnswers?: boolean;
+    /** Whether `ses_new` starts between its first attach, which is refused, and the next read. */
+    startsAfterAttach?: boolean;
   } = {},
 ) {
+  let starts = options.startsAfterAttach === true;
   let silentRanges = options.silentRanges ?? 0;
   let holdLatest = options.holdLatest ?? 0;
   /** How many reads of `ses_new`'s newest page it has had. */
@@ -94,13 +97,15 @@ async function scriptedHost(
         });
         answer({ kind: "session.status", sessionId: "ses_new", sequence: 2, status: "working" });
       }
-      if (message.kind === "session.attach" && message.sessionId !== "ses_new")
+      if (message.kind === "session.attach" && (message.sessionId !== "ses_new" || starts)) {
+        if (message.sessionId === "ses_new") starts = false;
         answer({
           kind: "request.failed",
           requestId: message.requestId,
           code: "session_not_found",
           parameters: {},
         });
+      }
       const answerStored =
         options.lateStored === true
           ? (reply: HostMessage) => late.push(() => answer(reply))
@@ -238,6 +243,22 @@ describe("the conversation controller", () => {
       expect(host.sent.filter((message) => message.kind === "session.open")).toHaveLength(1);
       controller.close();
     }
+  });
+
+  // A live page after a refused attach showed as a conversation that no live item ever reached.
+  it("attaches again when the session started after its attach was refused", async () => {
+    const host = await scriptedHost({ startsAfterAttach: true });
+    const controller = new ConversationController(
+      host.client,
+      { pagesNameSequence: () => false, workspaceId: "wsp_1", sessionId: "ses_new" },
+      () => undefined,
+    );
+    await controller.open();
+    const kinds = host.sent.map((message) => message.kind);
+    expect(kinds.filter((kind) => kind === "session.attach")).toHaveLength(2);
+    expect(kinds.filter((kind) => kind === "session.open")).toHaveLength(1);
+    expect(useConversationStore.getState()).toMatchObject({ sessionId: "ses_new", error: null });
+    controller.close();
   });
 
   it("reads an image from the session of the agent whose message carries it", async () => {

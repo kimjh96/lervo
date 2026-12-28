@@ -36,6 +36,7 @@ import {
   type AnswerWords,
 } from "./terminal-work-elsewhere.js";
 import { readSince, tellOnce, workToldPath } from "./terminal-work-told.js";
+import { callForms, type CallForm } from "./work-call-forms.js";
 import { WorkOffers, type OfferTake, type WorkOffer } from "./work-turn-offers.js";
 
 /** What heads the calls that came for the agent while its turn runs (ADR-0700). */
@@ -121,7 +122,15 @@ interface Told {
    * (pli_88758379): a call that does not fit is left for a later hook or for after the turn.
    */
   readonly room: number;
+  /** The most characters an answer with nothing else in it has for these lines. */
+  readonly emptyRoom: number;
 }
+
+/** A call an answer tells, in the form it tells it. */
+interface ToldForm extends Pick<WorkOffer, "itemId" | "revision">, CallForm {}
+
+/** How long a call waits for an answer with room to tell it before one gives notice of it. */
+const NOTICE_WAIT_MS = 60_000;
 
 /** What parts the lines a hook adds: each part counts it toward the room. */
 const LINES_SEPARATOR = "\n\n";
@@ -142,35 +151,59 @@ export interface WorkChangeLines {
  * The calls offered to the session that the records still call for, each taken once, under one
  * head (ADR-0700). Taken last, waiting no longer than the time left and taking nothing once the hook
  * answered without them, so they stay for the next. A call taken is told only by `shown`, and an
- * answer that went out without it puts it back (`withheld`), so a late answer loses none. A call is taken only when the very text the
- * hook would add with it and the calls before it fits the room; one that does not stays offered
- * (pli_88758379). The text is measured whole, since a call can change the lines beside it: the
- * record it tells leaves the other records' list, and a line that list hid may then show.
+ * answer that went out without it puts it back (`withheld`), so a late answer loses none. A call is
+ * told in the fullest of its forms with which the very text the hook would add, the calls before it
+ * included, fits the room (pli_c4d9db32); one no form of which fits stays offered (pli_88758379), and
+ * so does one offered within the last minute that an emptier answer could tell. The text is measured
+ * whole, since a call can change the lines beside it: the record it tells leaves the other records'
+ * list, and a line that list hid may then show.
  */
 async function callsTaken(
   ledger: WorkLedger,
   told: Told,
-  textOf: (calls: readonly WorkOffer[]) => string | null,
-): Promise<readonly WorkOffer[]> {
-  const chosen: WorkOffer[] = [];
-  const decide = (offer: WorkOffer): OfferTake => {
+  textOf: (calls: readonly ToldForm[]) => string | null,
+): Promise<readonly ToldForm[]> {
+  const chosen: ToldForm[] = [];
+  const decide = (offer: WorkOffer, before: ReadonlySet<string>): OfferTake => {
     if (!stillToTell(ledger, offer)) return "drop";
-    if ((textOf([...chosen, offer])?.length ?? 0) > told.room) return "leave";
-    chosen.push(offer);
+    const { itemId, revision } = offer;
+    const wordsShown = new Set([
+      ...before,
+      ...chosen.flatMap(({ ownerWordsShown }) => ownerWordsShown),
+    ]);
+    const forms = callForms(offer, wordsShown).map((each): ToldForm => ({
+      itemId,
+      revision,
+      ...each,
+    }));
+    // A notice costs the agent a command, so a call an emptier answer could tell waits for one first.
+    const later =
+      Date.parse(told.now) - Date.parse(offer.offeredAt) < NOTICE_WAIT_MS &&
+      forms.some((each) => each.tells && callsText([each]).length <= told.emptyRoom);
+    const form = forms.find(
+      (each) => (each.tells || !later) && (textOf([...chosen, each])?.length ?? 0) <= told.room,
+    );
+    if (form === undefined) return "leave";
+    chosen.push(form);
     return "take";
   };
-  return told.offers.take(told.digest, decide, {
+  await told.offers.take(told.digest, decide, {
     waitMs: told.deadlineMs - performance.now(),
     ...(told.answeredWithout === undefined ? {} : { answeredWithout: told.answeredWithout }),
   });
+  return chosen;
 }
+
+/** The calls under their head. */
+const callsText = (calls: readonly ToldForm[]): string =>
+  [CALLS_HEAD, ...calls.map(({ text }) => text)].join(LINES_SEPARATOR);
 
 /**
  * The text a hook adds with these calls: the calls under their head, the turn's own line, and the
  * other records' lines without the records the calls tell, each part once.
  */
 function linesText(
-  calls: readonly WorkOffer[],
+  calls: readonly ToldForm[],
   own: string | null,
   read: readonly WorkElsewhere[],
   self: WorkAgent,
@@ -178,9 +211,7 @@ function linesText(
 ): string | null {
   const called = new Set(calls.map(({ itemId }) => itemId));
   const parts = [
-    calls.length === 0
-      ? null
-      : [CALLS_HEAD, ...calls.map(({ text }) => text)].join(LINES_SEPARATOR),
+    calls.length === 0 ? null : callsText(calls),
     own,
     workElsewhereText(
       read.filter(({ record }) => !called.has(record.itemId)),
@@ -218,7 +249,7 @@ async function linesOf(
       ? change.text
       : null;
   // One builder both measures the calls and makes the text, so what is counted is what is said.
-  const textOf = (calls: readonly WorkOffer[]) => linesText(calls, own, read, self, words);
+  const textOf = (calls: readonly ToldForm[]) => linesText(calls, own, read, self, words);
   const taken = await callsTaken(ledger, told, textOf);
   const text = textOf(taken);
   if (text === null) return null;
@@ -269,6 +300,8 @@ export async function workChangeBeforeTool(input: {
   offers?: WorkOffers;
   /** The characters the hook's answer leaves for these lines; none sets no bound. */
   room?: number;
+  /** What they leave an answer with nothing else in it; `room` when none is given. */
+  emptyRoom?: number;
   /**
    * The subagent that made the call, if one did. The lines are the session's agent's, and that
    * agent never sees what a subagent's call is told, so such a call tells nothing and takes no
@@ -317,6 +350,7 @@ export async function workChangeBeforeTool(input: {
         deadlineMs: input.deadlineMs ?? Number.POSITIVE_INFINITY,
         answeredWithout: input.answeredWithout,
         room: input.room ?? Number.POSITIVE_INFINITY,
+        emptyRoom: input.emptyRoom ?? input.room ?? Number.POSITIVE_INFINITY,
       }),
     );
   } catch {

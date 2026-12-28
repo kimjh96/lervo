@@ -3,7 +3,10 @@
 // one (ADR-0708), so no background worker ends this wait.
 import type { KnowledgeLifecycleAttentionItemV1 } from "@lervo/application-contract";
 import { messageText } from "@lervo/message-catalog";
-import type { TerminalIntegrationInspection } from "@lervo/repository-knowledge";
+import {
+  KNOWLEDGE_MATERIALIZATION_RECOVERY_COMMAND,
+  type TerminalIntegrationInspection,
+} from "@lervo/repository-knowledge";
 import { shellWord } from "@lervo/repository-registry";
 
 import type { TerminalLifecycleInspection } from "./terminal-hook-contract.js";
@@ -14,6 +17,12 @@ const TERMINAL_INTEGRATION_BLOCKED = "terminal_integration_blocked";
 /** The command that brings a checkout's terminal hooks up to date, from any folder. */
 export function terminalHookRepairCommand(checkoutRoot: string): string {
   return `lervo upgrade --apply --root ${shellWord(checkoutRoot)}`;
+}
+
+/** The same for a checkout where a write was cut off: an upgrade refuses until that is settled. */
+export function interruptedHookRepairCommand(checkoutRoot: string): string {
+  const recover = `${KNOWLEDGE_MATERIALIZATION_RECOVERY_COMMAND} --root ${shellWord(checkoutRoot)}`;
+  return `${recover} && ${terminalHookRepairCommand(checkoutRoot)}`;
 }
 
 /** The files an upgrade cannot write until someone repairs them; it rewrites Lervo's own runtime. */
