@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   agentMemoryDormancyText,
+  agentMemoryGroundLinesSince,
   agentMemoryGroundNames,
   agentMemoryGroundWork,
   parseAgentMemoryGroundResponse,
@@ -23,7 +24,13 @@ const material: AgentMemoryGroundMaterial = {
       path: "src/cache.ts",
       exists: true,
       changesSince: ["2026-12-02 fix(cache): drop the newest entry first"],
-      linesNow: ["export function dropNewest() {", "  return entries.pop();", "…", "}"],
+      linesSince: [
+        "  export function dropNewest(entries) {",
+        "+   return entries.pop();",
+        "  }",
+        "…",
+        "-   return entries.shift();",
+      ],
     },
   ],
 };
@@ -45,24 +52,54 @@ describe("a judgment of an entry's ground (ADR-1071)", () => {
       verdict: "changed",
       shown: { in: "src/cache.ts", quote: words },
     });
-    // Over two shown lines, and with other white space than the file's.
-    expect(
-      read(answer("changed", "src/cache.ts", "dropNewest() {\n return entries.pop();")),
-    ).toEqual({
+    // Over two shown lines, with other white space than the file's, and with the mark or without.
+    const both = { in: "src/cache.ts", quote: "dropNewest(entries) { return entries.pop();" };
+    for (const quote of [
+      "dropNewest(entries) {\n return entries.pop();",
+      "dropNewest(entries) {\n+   return entries.pop();",
+    ])
+      expect(read(answer("changed", "src/cache.ts", quote))).toEqual({
+        verdict: "changed",
+        shown: both,
+      });
+    expect(read(answer("changed", "src/cache.ts", "- return entries.shift();"))).toEqual({
       verdict: "changed",
-      shown: { in: "src/cache.ts", quote: "dropNewest() { return entries.pop();" },
+      shown: { in: "src/cache.ts", quote: "return entries.shift();" },
     });
     expect(read(answer("over", done))).toEqual({ verdict: "over", shown: { in: done, quote: "" } });
     for (const [shownIn, quote] of [
       ["src/cache.ts", "drop the oldest entry first"],
       ["src/cache.ts", ""],
       ["src/cache.ts", "return"],
+      // It stood there when the entry was written, so it is no evidence against it.
+      ["src/cache.ts", "export function dropNewest(entries) {"],
       ["src/other.ts", words],
       ["", words],
       [open, ""],
       [`pli_${"9".repeat(24)}`, ""],
     ] as const)
       expect(read(answer("over", shownIn, quote))).toEqual({ verdict: "unproven" });
+  });
+
+  it("marks what came and went since the entry was written, and shows nothing when nothing did", () => {
+    const written = "// a\n// b\n// c\nkeepNewest() {\n  one;\n}\n// d\n// e";
+    const since = (now: string) => agentMemoryGroundLinesSince(written, now, ["keepNewest"]);
+    expect(since(written)).toEqual([]);
+    // Moved down, indented, and changed far from the name: the lines themselves are the same.
+    expect(since(`// new\n${written.replace("  one;", "    one;")}\n// more`)).toEqual([]);
+    expect(since(written.replace("  one;", "  two;"))).toEqual([
+      "  // b",
+      "  // c",
+      "  keepNewest() {",
+      "+   two;",
+      "  }",
+      "…",
+      "-   one;",
+    ]);
+    expect(since("")).toEqual(["- // b", "- // c", "- keepNewest() {", "-   one;", "- }"]);
+    expect(agentMemoryGroundLinesSince("", "keepNewest() {}", ["keepNewest"])).toEqual([
+      "+ keepNewest() {}",
+    ]);
   });
 
   it("takes keep and unsure as they are, and guesses nothing from another answer", () => {
@@ -75,8 +112,22 @@ describe("a judgment of an entry's ground (ADR-1071)", () => {
       { ...answer("keep"), schemaVersion: 2 },
       { ...answer("changed", done), quote: 1 },
       { ...answer("changed"), shownIn: undefined },
+      { ...answer("over", done), usefulPart: undefined },
     ])
       expect(() => read(value)).toThrow(TypeError);
+  });
+
+  it("keeps an entry whose answer names a part still of use, whatever else is out of date", () => {
+    for (const given of [
+      answer("changed", "src/cache.ts", "drop the newest entry first"),
+      answer("over", done),
+      answer("over", open),
+    ]) {
+      expect(
+        read({ ...given, usefulPart: "A cache that drops the oldest entry loses the owner's." }),
+      ).toEqual({ verdict: "keep" });
+      expect(read({ ...given, usefulPart: " \n" }).verdict).not.toBe("keep");
+    }
   });
 
   it("finds the names of code and the work records an entry's text uses, in any language", () => {

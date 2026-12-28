@@ -54,3 +54,41 @@ export function agentMemoryGroundLines(
   }
   return [...shown].sort((left, right) => left - right);
 }
+
+/** How a line of a file stands to the moment an entry was written. */
+export const AGENT_MEMORY_GROUND_LINE_MARK = { came: "+ ", gone: "- ", stood: "  " } as const;
+/** Stands for the lines left out between two that are shown. */
+const GAP = "…";
+
+/**
+ * The lines around `names`, each marked by whether it came or went since the entry was written, and
+ * none when no such line did (ADR-1071). A line that stood there already is older than the entry, so
+ * it cannot show the entry out of date: a lesson is mostly written before its own change lands.
+ */
+export function agentMemoryGroundLinesSince(
+  written: string,
+  now: string,
+  names: readonly string[],
+): string[] {
+  const { came, gone, stood } = AGENT_MEMORY_GROUND_LINE_MARK;
+  const marked = (from: string, other: string, mark: string, all: boolean) => {
+    const lines = from.split("\n");
+    const held = new Set(other.split("\n").map((line) => line.trim()));
+    const out: string[] = [];
+    let previous: number | null = null;
+    for (const index of agentMemoryGroundLines(lines, names)) {
+      const line = lines[index]!;
+      const moved = line.trim() !== "" && !held.has(line.trim());
+      if (!moved && !all) continue;
+      if (previous !== null && index > previous + 1) out.push(GAP);
+      out.push(`${moved ? mark : stood}${line}`);
+      previous = index;
+    }
+    return out;
+  };
+  const lines = marked(now, written, came, true);
+  const left = marked(written, now, gone, false);
+  const between = lines.length > 0 && left.length > 0 ? [GAP] : [];
+  const all = [...lines, ...between, ...left];
+  return all.some((line) => line.startsWith(came) || line.startsWith(gone)) ? all : [];
+}

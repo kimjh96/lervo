@@ -217,7 +217,13 @@ describe("memory whose ground moved (ADR-1071)", () => {
         path: "src/cache.ts",
         exists: true,
         changesSince: ["2026-12-02 drop the newest"],
-        linesNow: ["export function dropOldest() {", `  ${QUOTE}`, "}"],
+        linesSince: [
+          "  export function dropOldest() {",
+          `+   ${QUOTE}`,
+          "  }",
+          "…",
+          "-   return entries.shift();",
+        ],
       },
     ]);
     expect(governed.mock.calls[0]![0].call.purpose).toBe(AGENT_MEMORY_GROUND_PURPOSE);
@@ -293,6 +299,36 @@ describe("memory whose ground moved (ADR-1071)", () => {
       shown: { in: named, quote: "" },
     });
     expect((await live(it.storage, ids[0]!)).dormant ?? null).toBeNull();
+  });
+
+  it("shows no line older than an entry whose own change waits to land, and asks again once it landed", async () => {
+    const it = await project();
+    const now = WRITTEN;
+    const work = { itemId: named, title: "Drop the newest", doneWhen: "The newest goes first" };
+    moveWork(
+      it.storage,
+      (ledger) => assignWork(ledger, { ...work, by: agent, to: agent, after: [], now }),
+      { now },
+    );
+    moveWork(it.storage, (ledger) => dropWork(ledger, { itemId: named, by: agent, aside: false }), {
+      now,
+    });
+    // Written as its work ends, while the branch still holds the line its change replaces.
+    const text = `dropOldest() drops the newest entry now (${named}).`;
+    const itemId = await write(it.storage, { text });
+    await it.reach(itemId);
+    const older = says("changed", "src/cache.ts", "return entries.shift();");
+    answers(older);
+    expect(await pass(it.storage)).toMatchObject({ calls: 1, rested: 0, kept: 1, unproven: 1 });
+    expect(judged[0]!.material.files).toEqual([
+      { path: "src/cache.ts", exists: true, changesSince: [], linesSince: [] },
+    ]);
+    // Another commit than the entry's own brings the change, as after a rebase.
+    await turnAround(it, "2026-12-04T00:00:00Z");
+    answers(says("keep"));
+    expect(await pass(it.storage, WEEK_AFTER_LATER)).toMatchObject({ calls: 1, rested: 0 });
+    expect(judged[0]!.material.files[0]!.linesSince).toContain(`+   ${QUOTE}`);
+    expect((await live(it.storage, itemId)).dormant ?? null).toBeNull();
   });
 
   it("asks for moved lines at most once a week, and for ended work at once", async () => {
