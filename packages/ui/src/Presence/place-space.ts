@@ -99,6 +99,8 @@ export function usePlaceSpace(structure: string, axis: SpaceAxis) {
       return;
     }
     animation.current?.cancel();
+    // Along a line, layers whose words shorten to their room keep their width while it moves.
+    const keeps = axis === "inline" ? layers : [];
     const margins = marginsOf(place, axis);
     // A closed place gives back the gap its parent puts beside it too (rule 4).
     const closed = closedMargins(place, axis);
@@ -119,6 +121,7 @@ export function usePlaceSpace(structure: string, axis: SpaceAxis) {
       // While old content still lays out, the place would take the larger size, so it holds the
       // new size until the old content is gone; a closing place holds until it unmounts.
       hold: shown === undefined || old.length > 0,
+      keeps,
     });
   }, [structure, axis]);
   return useCallback((node: HTMLElement | null) => {

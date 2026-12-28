@@ -49,7 +49,7 @@ import { noticeDetail } from "./notice-detail";
 import { type Chosen, options } from "./options";
 import { refuse, removal } from "./removal";
 import { speakers } from "./speakers";
-import { title } from "./title";
+import { title, titles } from "./title";
 
 /** What each agent does, in the order their turns started; the first leads. */
 const DOING: readonly (readonly [name: string, activity: string])[] = [
@@ -283,7 +283,8 @@ function notice(): void {
       marksActive: typeof marksActive;
       arrivals: ReturnType<typeof arrivals>;
       options: (chosen?: Chosen) => void;
-      title: () => void;
+      title: (shown?: Parameters<typeof titles>[0]) => void;
+      titles: typeof titles;
       mentionTints: () => void;
       mentions: () => void;
       removal: (code: string, held?: boolean) => void;
@@ -311,7 +312,8 @@ function notice(): void {
   marksActive,
   arrivals: arrivals(root, intl),
   options: (chosen?: Chosen) => options(root, chosen),
-  title: () => title(root, intl),
+  title: (shown) => title(root, intl, shown),
+  titles,
   mentionTints: () => mentionTints(root),
   mentions: () => mentions(root, intl),
   removal: (code, held) => removal(root, intl, code, held),

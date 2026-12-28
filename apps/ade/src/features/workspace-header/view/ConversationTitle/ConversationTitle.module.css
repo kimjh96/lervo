@@ -1,23 +1,37 @@
 /* A sub-conversation's title follows its parent's, quieter, with a small chevron between
-   (ADR-0666). The title's fill reaches out by its padding, so the gap before it is that padding,
-   and the fill stops at the chevron rather than over it (Bora, #1572). */
+   (ADR-0666). Each has a column that shrinks under its words and grows no wider than them, so the
+   two share the line evenly once both do not fit, and one that fits its half stands whole. The gap
+   between them belongs to the parent, so a conversation without one starts at the line's edge. */
 .trail {
-  display: inline-flex;
-  gap: var(--space-8);
+  display: inline-grid;
+  grid-auto-columns: minmax(0, max-content);
+  grid-auto-flow: column;
   align-items: center;
-  min-width: 0;
   max-width: 100%;
   color: var(--color-text-tertiary);
 }
 
 /* The parent and its chevron, which come and go together in their own place, the chevron as far
-   from the parent's words as from the title's. */
+   from the parent's words as from the title's. The title's fill reaches out by its padding, so the
+   gap before it is that padding, and the fill stops at the chevron rather than over it (Bora,
+   #1572). */
 .parentTrail {
-  display: inline-flex;
-  flex: none;
+  display: flex;
   gap: var(--space-8);
   align-items: center;
-  /* The parent's words read regular beside the bold title, and never wrap. */
+  padding-inline-end: var(--space-8);
+  /* The parent's words read regular beside the bold title. */
   font-weight: var(--font-weight-regular);
-  white-space: nowrap;
+}
+
+/* The chevron keeps its size while the parent's words shorten. */
+.chevron {
+  display: flex;
+  flex: none;
+}
+
+/* A title nobody can rename here is text, which shortens as the name does. */
+.text {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }

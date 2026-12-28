@@ -50,10 +50,12 @@ function ParentTitle(props: { workspace: Workspace }) {
     <Presence as="span" contentKey={parent?.workspaceId ?? "none"}>
       {parent === undefined ? null : (
         <span className={styles.parentTrail}>
-          <TextButton tone="quiet" onClick={() => select(parent.workspaceId)}>
+          <TextButton tone="quiet" shortens onClick={() => select(parent.workspaceId)}>
             {parent.title ?? parent.branch}
           </TextButton>
-          <ChevronRightIcon size="sm" />
+          <span className={styles.chevron}>
+            <ChevronRightIcon size="sm" />
+          </span>
         </span>
       )}
     </Presence>
@@ -69,7 +71,7 @@ function OwnTitle(props: { workspace: Workspace }) {
   );
   const { workspace } = props;
   const title = workspace.title ?? workspace.branch;
-  if (!renames) return title;
+  if (!renames) return <span className={styles.text}>{title}</span>;
   return (
     <EditableName
       name={title}
