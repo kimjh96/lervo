@@ -28,6 +28,8 @@ export async function firstParentChanges(
   to: string,
 ): Promise<ReadonlySet<string> | null> {
   if (from === to) return new Set();
+  // `--first-parent` alone compares a merge this way only in the Git releases that know
+  // `--diff-merges`. An older one would leave the merge's changes out; naming it makes that one fail.
   const output = await optionalGitRead(root, [
     "log",
     "--first-parent",

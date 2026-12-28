@@ -157,14 +157,17 @@ describe("repository document layout enforcement", () => {
   it("judges by the scan it is given, also for a generated document that scan leaves out", async () => {
     const root = await repository();
     await writeFile(resolve(root, "GUIDE.md"), "# Guide\n");
-    const evaluate = (preparedScan?: RepositoryKnowledgeScan) =>
+    const evaluate = (preparedScan?: RepositoryKnowledgeScan, requireComplete = false) =>
       evaluateCurrentRepositoryDocumentLayout({
         repositoryRoot: root,
         operations: [],
+        requireComplete,
         ...(preparedScan === undefined ? {} : { preparedScan }),
       });
-    const scans = async (preparedScan: RepositoryKnowledgeScan) => {
-      const { value, cost } = await measureProcessCost(() => evaluate(preparedScan));
+    const scans = async (preparedScan: RepositoryKnowledgeScan, requireComplete = false) => {
+      const { value, cost } = await measureProcessCost(() =>
+        evaluate(preparedScan, requireComplete),
+      );
       const calls = Object.entries(cost.scopes)
         .filter(([name]) => name.split("/").at(-1) === "scan")
         .reduce((total, [, scope]) => total + scope.calls, 0);
@@ -198,6 +201,9 @@ describe("repository document layout enforcement", () => {
     expect(leavingOut.generatedPathsLeftOut).toEqual(["GENERATED.md"]);
     const whole = await evaluate();
     expect(await scans(leavingOut)).toEqual({ value: whole, calls: 0 });
+    // Its coverage says nothing about the page it left out, so a complete answer needs a new scan.
+    expect(await scans(leavingOut, true)).toEqual({ value: whole, calls: 1 });
+    expect(await scans(scan, true)).toMatchObject({ calls: 0 });
 
     // The page decides the answer, so equality above is not the page being ignored. A scan whose
     // left-out page is gone is no answer about this repository, and a new one is made.
