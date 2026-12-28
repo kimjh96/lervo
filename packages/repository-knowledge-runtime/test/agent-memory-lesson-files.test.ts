@@ -414,14 +414,14 @@ describe("giving older lessons their exact files (ADR-1074)", () => {
       expect((await filesHeld(storage))[check]).toHaveLength(512);
     });
 
-    it("come to a store an earlier filling already went through, once", async () => {
+    it.each([{}, { filling: 1 }])("come once after an earlier filling (%o)", async (earlier) => {
       const { root, storage, commit } = await broken();
       const scope = { paths: folders, files: changed, actions: [] };
       await write(storage, lesson(check, commit, { text, scope }));
       await mkdir(resolve(stateFile(root), ".."), { recursive: true });
       await writeFile(
         stateFile(root),
-        JSON.stringify({ schemaVersion: 1, doneAt: now.toISOString(), changed: 1, kept: 0 }),
+        JSON.stringify({ schemaVersion: 1, ...earlier, doneAt: now.toISOString() }),
         { mode: 0o600 },
       );
       expect(await run(root, storage)).toMatchObject({ status: "completed", changed: 1 });

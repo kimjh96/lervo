@@ -185,6 +185,16 @@ describe("keeping the failed checks of a pushed commit (ADR-0896)", () => {
     expect(written()[0]!.paths).toEqual(paths);
   });
 
+  it("names the place the check failed at though the checkout no longer has it", async () => {
+    const { root, git, commit } = await repository();
+    await push(root, [await commit("src/a.ts"), await commit("src/a.ts")]);
+    await git("rm", "-q", "src/outside.ts");
+    await git("commit", "-q", "-m", "remove");
+    const forge = forgeOf([failed], async () => "src/outside.ts:3");
+    await step(root, forge, minutes(10));
+    expect(written()[0]!.paths).toEqual(["src/a.ts", "src/outside.ts"]);
+  });
+
   it("lets every head go, with a count, when no forge holds the repository", async () => {
     const { root, commit } = await repository();
     await push(root, [await commit("a.ts"), await commit("b.ts")]);
