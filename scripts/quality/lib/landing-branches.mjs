@@ -15,8 +15,7 @@ export function landingBranches({ api, repository, git }) {
       return { outcome: merge === null ? "contained" : "joined" };
     } catch (error) {
       if (!refusedWith(error, 409)) throw error;
-      const merged = await mergeWithGit({ git, api, repository, branch, head, message });
-      return { outcome: merged ? "joined" : "conflicts" };
+      return { outcome: await mergeWithGit({ git, api, repository, branch, head, message }) };
     }
   };
 
@@ -41,7 +40,7 @@ export function landingBranches({ api, repository, git }) {
 
     /**
      * Merges `head` into `branch`. The `outcome` is `joined`, `contained` when it is already there,
-     * `conflicts`, or `refused` with GitHub's HTTP `status`: GitHub refused this head twice while it
+     * `conflicts`, `changed` when GitHub did not keep Git's merge as it is, or `refused` with GitHub's HTTP `status`: GitHub refused this head twice while it
      * still answered for the branch, so neither the branch nor the login's limits are the reason.
      */
     async join(branch, head, message) {

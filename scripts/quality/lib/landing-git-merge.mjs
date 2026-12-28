@@ -49,8 +49,9 @@ function mergedTree(git, tip, head) {
 }
 
 /**
- * Merges `head` into `branch` with Git, for a head GitHub calls a conflict. False when Git finds a
- * conflict too, or when GitHub would hold another tree than the one Git made.
+ * Merges `head` into `branch` with Git, for a head GitHub calls a conflict. Answers `joined`,
+ * `conflicts` when Git finds a conflict too, or `changed` when GitHub made another tree of Git's
+ * merge; the branch then stays as it was.
  */
 export async function mergeWithGit({ git, api, repository, branch, head, message }) {
   const at = (path) => `repos/${repository}/${path}`;
@@ -58,14 +59,14 @@ export async function mergeWithGit({ git, api, repository, branch, head, message
   const run = runner(git);
   fetchMissing({ git, run, commits: [tip, head] });
   const tree = mergedTree(git, tip, head);
-  if (tree === null) return false;
+  if (tree === null) return "conflicts";
   const post = (path, body) => api(at(path), { method: "POST", body });
   const changes = treeChanges(run, { tip, head, tree });
   // Without a change GitHub has the tree already, and it takes no empty list.
   if (changes.length > 0) {
     const written = await post("git/trees", { base_tree: tip, tree: changes });
     // Text that is not UTF-8 would arrive changed.
-    if (written.sha !== tree) return false;
+    if (written.sha !== tree) return "changed";
   }
   const commit = await post("git/commits", {
     message: `${message}\n\n${MADE_BY_GIT}`,
@@ -73,5 +74,5 @@ export async function mergeWithGit({ git, api, repository, branch, head, message
     parents: [tip, head],
   });
   await api(at(`git/refs/heads/${branch}`), { method: "PATCH", body: { sha: commit.sha } });
-  return true;
+  return "joined";
 }

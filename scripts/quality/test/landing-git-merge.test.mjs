@@ -140,14 +140,14 @@ describe("a head GitHub calls a conflict (ADR-1083)", () => {
     await assert.rejects(branches.join(LANDING, head, "Merge"), /git merge-tree: unknown option/u);
   });
 
-  it("keeps GitHub's answer when GitHub would hold another tree", async () => {
+  it("says so, and leaves the branch, when GitHub made another tree of the merge", async () => {
     const { tip, head } = crissCross();
     git("push", "-q", hosted, `${tip}:refs/heads/${LANDING}`);
     const { api } = gitDataApi({ directory: hosted, repository });
     const changed = async (path, options) =>
       path.endsWith("git/trees") ? { sha: "0".repeat(40) } : api(path, options);
     const branches = landingBranches({ api: changed, repository, git: gitPort(work) });
-    assert.deepEqual(await branches.join(LANDING, head, "Merge"), { outcome: "conflicts" });
+    assert.deepEqual(await branches.join(LANDING, head, "Merge"), { outcome: "changed" });
     assert.equal(gitIn(hosted, ["rev-parse", `refs/heads/${LANDING}`]), tip);
   });
 });

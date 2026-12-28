@@ -19,7 +19,7 @@ Agents build on each other's approved work, so this history comes back.
 ## Decision
 
 1. **Git decides whether a head conflicts.** When GitHub's merges API answers 409 for a head, the driver merges it with `git merge-tree`, which uses every merge base. A conflict there is a conflict. The queue then goes on as ADR-1047 says.
-2. **GitHub holds exactly the tree Git made.** The driver sends the changed entries to GitHub's tree API and compares the ID of the tree with Git's. Only an equal tree becomes a merge commit, with the branch and the head as its parents. The commit's message says how it was made. A different tree leaves GitHub's answer in place.
+2. **GitHub holds exactly the tree Git made.** The driver sends the changed entries to GitHub's tree API and compares the ID of the tree with Git's. Only an equal tree becomes a merge commit, with the branch and the head as its parents. The commit's message says how it was made. When the tree differs, the branch stays as it was, and only that head leaves the queue, with `landing_merge_changed`.
 3. **A Git that cannot answer blames no head.** The step fails and says why, and the next one tries again.
 4. **Nothing in the checkout changes.** The driver fetches the two commits without writing a ref, and writes no file. It pushes nothing: the commit is made through GitHub's API, as the other merges of a landing are.
 
@@ -32,7 +32,7 @@ Telling agents not to merge a head before it lands was not taken, because work t
 - **A head that never passed is not helped.** GitHub starts no pull request run while it calls the pull request conflicting, and `land` needs a pass. Merge `main` into such a branch. A run that exists already can be run again, because its plan merges with Git.
 - **The pull request page still says that the branch has conflicts** until the landing merges. The merge button stays closed; `land` is the way in.
 - **A landing can meet it too.** When `main` moves so that an open landing has two merge bases with it, GitHub calls the landing conflicting. The queue closes it and joins the same heads on the new `main`.
-- **Text that is not UTF-8 stays a conflict** when both sides changed it, because the tree API takes text as UTF-8.
+- **Text that is not UTF-8 cannot be joined this way** when both sides changed it, because the tree API takes text as UTF-8. The head leaves with `landing_merge_changed`, and merging `main` into it helps.
 - **Cost.** A refused head takes four more GitHub calls, and one more when Git finds a conflict too.
 - **Rollback.** Revert the change. Such a head then leaves the queue with `landing_conflicts_with_main`.
 

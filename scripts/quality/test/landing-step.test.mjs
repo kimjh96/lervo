@@ -303,6 +303,16 @@ describe("the steps of a landing (ADR-1047)", () => {
     }
   });
 
+  it("takes a head whose merge GitHub changed out of the queue, with its own code", async () => {
+    const double = waiting(3, { changes: ["h2"] });
+    assert.deepEqual(await drain(double), ["opened", "merged", "empty"]);
+    assert.deepEqual(double.state.main, ["h1", "h3"]);
+    const { state, description } = double.state.statuses.get("h2");
+    assert.equal(state, "failure");
+    assert.match(description, /^landing_merge_changed: /u);
+    assert.ok(description.length <= STATUS_DESCRIPTION_LIMIT, description);
+  });
+
   it("takes only the head GitHub refuses to join out of the queue", async () => {
     for (const refused of ["h1", "h2", "h3"]) {
       const double = waiting(3, { refuses: [refused] });
