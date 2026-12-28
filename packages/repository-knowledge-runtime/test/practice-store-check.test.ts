@@ -66,7 +66,10 @@ describe("the private-text check of a practice state write", () => {
           evidenceHash: "hash",
         } as unknown as PracticeState["evidence"][number]),
     ],
-    ["candidates", (state) => state.candidates.push(candidate(PRIVATE))],
+    [
+      "candidates",
+      (state) => state.candidates.push({ ...candidate("ordinary text"), candidateId: PRIVATE }),
+    ],
     [
       "generated",
       (state) =>
@@ -95,11 +98,51 @@ describe("the private-text check of a practice state write", () => {
     await expect(writePracticeState(root, state, now)).rejects.toThrow("Private practice state.");
   });
 
-  it("checks a record that only another list holds", async () => {
-    const state = await stored((value) => value.shapes.push(shape("first")));
-    state.assessed.push({ workDigest: "first", at });
+  it("checks a record that is stored in another list only", async () => {
+    const record = { ...shape("first"), at };
+    const state = await stored((value) => value.shapes.push(record));
+    state.assessed.push(record);
     await writePracticeState(root, state, now);
-    expect(checked.texts).toEqual([JSON.stringify([{ workDigest: "first", at }])]);
+    expect(checked.texts).toEqual([JSON.stringify([record])]);
+  });
+
+  it("closes an expired candidate whose stored draft the check of today refuses", async () => {
+    await stored((value) => value.candidates.push(candidate("ordinary text")));
+    // An earlier, looser check let this draft into the file.
+    const text = await readFile(file, "utf8");
+    await writeFile(file, text.replace(/("draft":\s*)"ordinary text"/u, `$1"${PRIVATE}"`), {
+      mode: 0o600,
+    });
+    const state = await readPracticeState(root);
+    expect(state.candidates[0]!.draft).toBe(PRIVATE);
+    await writePracticeState(root, state, new Date(now.getTime() + 7 * 86_400_000));
+    expect((await readPracticeState(root)).candidates).toMatchObject([
+      { state: "reviewed_rejected", reason: "assessment_expired", draft: null },
+    ]);
+  });
+
+  it("closes a candidate with a new private draft and keeps the rest of the write", async () => {
+    const state = await stored((value) => value.shapes.push(shape("first")));
+    state.candidates.push({ ...candidate(PRIVATE), candidateId: "candidate-new" });
+    state.shapes.push(shape("second"));
+    await writePracticeState(root, state, now);
+    expect(await readFile(file, "utf8")).not.toContain(PRIVATE);
+    const written = await readPracticeState(root);
+    expect(written.shapes).toHaveLength(2);
+    expect(written.candidates).toMatchObject([
+      { state: "reviewed_rejected", reason: "private_draft", draft: null },
+    ]);
+  });
+
+  it("lets go of the draft once it is a skill, and leaves the candidate where it stands", async () => {
+    const state = await stored((value) =>
+      value.candidates.push({ ...candidate("ordinary text"), state: "exposed" }),
+    );
+    // Past the time that closes an open candidate.
+    await writePracticeState(root, state, new Date(now.getTime() + 8 * 86_400_000));
+    expect((await readPracticeState(root)).candidates).toMatchObject([
+      { state: "exposed", draft: null },
+    ]);
   });
 
   it("does not check the records the file already holds", async () => {
@@ -110,6 +153,37 @@ describe("the private-text check of a practice state write", () => {
     await writePracticeState(root, state, now);
     expect(checked.texts).toEqual([JSON.stringify([shape("new")])]);
     expect((await readPracticeState(root)).shapes).toHaveLength(501);
+  });
+
+  it("does not check the drafts the file already holds", async () => {
+    const state = await stored((value) => {
+      for (let index = 0; index < 20; index += 1)
+        value.candidates.push({ ...candidate("ordinary text"), candidateId: `old-${index}` });
+    });
+    state.shapes.push(shape("new"));
+    await writePracticeState(root, state, now);
+    expect(checked.texts).toEqual([JSON.stringify([shape("new")])]);
+  });
+
+  it("checks a stored draft again once its candidate changed", async () => {
+    await stored((value) => value.candidates.push(candidate("ordinary text")));
+    // An earlier, looser check let this draft into the file.
+    const text = await readFile(file, "utf8");
+    await writeFile(file, text.replace(/("draft":\s*)"ordinary text"/u, `$1"${PRIVATE}"`), {
+      mode: 0o600,
+    });
+    const state = await readPracticeState(root);
+    state.shapes.push(shape("first"));
+    await writePracticeState(root, state, now);
+    // Unchanged, it waits for the next cycle and does not stop this write.
+    expect((await readPracticeState(root)).candidates).toMatchObject([
+      { state: "drafted", draft: PRIVATE },
+    ]);
+    state.candidates[0]!.evidenceHashes.push("another");
+    await writePracticeState(root, state, now);
+    expect((await readPracticeState(root)).candidates).toMatchObject([
+      { state: "reviewed_rejected", reason: "private_draft", draft: null },
+    ]);
   });
 
   it("checks every record when the stored file cannot be read", async () => {
