@@ -70,7 +70,9 @@ The core log of the installed product, from 2026-12-20 10:37Z to 2026-12-22 05:2
 - **Second installed day.** From 2026-12-25 08:49Z to 2026-12-26 08:49Z, on 0.105.20 to 0.106.2, 4 of 1,041 turn ends passed 10 seconds, the longest at 38.5 seconds. All four waited behind a look.
   - For the one at 04:46Z the cause is that the knowledge convergence read the whole repository for 44.6 seconds inside the store's write lock, so the look's own write waited; that capture now runs before the lock ([ADR-0566](../../operations/services/0566-fence-every-durable-convergence-write-exactly.md)).
   - No such capture was found at the times of the other three, and their cause is unknown. Two of them fell in minutes with a host load of 45 to 61.
-  - A day on a release with that change is still to be measured (`pli_8dca1c5b`).
+- **Third installed day, in part.** From 2026-12-27 02:06Z, where the log starts, to 19:27Z, on 0.106.5 to 0.106.7, 1 of 588 turn ends passed 10 seconds, at 12.5 seconds.
+  - It waited behind a look that spent 14.0 seconds putting the words of its 101 pending calls together. Each call read every kept message of the owner's again, against decision 7. The resident now reads each once ([what a look costs](../../../specifications/knowledge/work-records/reach.md#what-a-look-costs)).
+  - A whole day on a release with that change is still to be measured (`pli_8dca1c5b`).
 
 ## First installed day
 

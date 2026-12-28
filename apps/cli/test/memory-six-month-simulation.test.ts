@@ -19,17 +19,16 @@ import {
   type AgentMemoryEntry,
 } from "@lervo/repository-knowledge";
 import {
+  AGENT_MEMORY_UNUSED_SESSIONS,
   acknowledgeKnowledge,
   checkMemoryGrowth,
   readAgentMemory,
   readKnowledgeStore,
+  scanGonePaths,
+  scanUnusedMemory,
 } from "@lervo/repository-knowledge-runtime";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-// The resident's daily step, which its memory cycle runs, and the session count that retires an
-// unused entry: the package names neither outside.
-import { checkAgentMemoryAnchors } from "../../../packages/repository-knowledge-runtime/src/agent-memory-anchor-cycle.js";
-import { AGENT_MEMORY_UNUSED_SESSIONS } from "../../../packages/repository-knowledge-runtime/src/agent-memory-unused.js";
 import { runAgentMemoryCommand } from "../src/agent-memory-command.js";
 import { CommandFailure } from "../src/command-error-output.js";
 import { deliverTerminalKnowledge } from "../src/terminal-knowledge-delivery.js";
@@ -455,6 +454,16 @@ async function sampleWeek(store: Store, world: SimulationWorld, run: Run): Promi
 }
 
 /**
+ * The ways out of delivery that the resident takes each day, in its order and before it reads
+ * growth. A scan that could not finish fails the run, so no day passes as checked without one.
+ */
+async function retireMemory(root: string, store: Store, now: Date): Promise<void> {
+  const paths = await scanGonePaths({ store, root, now });
+  expect(["scanned", "unchanged"], now.toISOString()).toContain(paths.status);
+  await scanUnusedMemory({ store, root, now });
+}
+
+/**
  * Six simulated months. With `retirement`, every session is delivered its memory and acknowledges
  * what helped, and the resident runs its daily step; without it, agents only write, and the
  * resident only samples growth, as if no entry could ever rest.
@@ -513,25 +522,9 @@ async function simulate(
       }
     const evening = world.at(day, 23 * 60);
     vi.setSystemTime(evening);
-    if (retirement) {
-      const project = await openProjectStorage(root);
-      try {
-        await checkAgentMemoryAnchors({
-          root,
-          store,
-          storage: project,
-          readPlanLedger: () => {
-            throw new Error("No simulated entry has a plan anchor.");
-          },
-          now: evening,
-          unkept: (step, why) => {
-            throw new Error(`${step} was not kept: ${why}`);
-          },
-        });
-      } finally {
-        await project.close();
-      }
-    } else await checkMemoryGrowth({ root, store, now: evening });
+    if (retirement) await retireMemory(root, store, evening);
+    const growth = await checkMemoryGrowth({ root, store, now: evening });
+    expect(growth.unsent, `day ${day}`).toEqual({});
     for (const notice of await readEffectNotices(root))
       if (notice.effect === "agent_memory_growing") run.growthNotices.add(notice.noticeId);
     if (day % 7 === 6) await sampleWeek(store, world, run);

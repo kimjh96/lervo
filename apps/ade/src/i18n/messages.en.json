@@ -307,6 +307,10 @@
     "defaultMessage": "Folder",
     "description": "In the line under an attached folder, in place of a file's size."
   },
+  "conversation.files.gone": {
+    "defaultMessage": "Lervo could not find {names} ({code}). {count, plural, one {It may have been moved or deleted. Remove it, or attach it again from its new place.} other {They may have been moved or deleted. Remove them, or attach them again from their new places.}}",
+    "description": "Under a message's card when it opens again, such as after the app ended, and at least one attached file is no longer at its path. It stays in the card. {names} is the files' names as a list, {count} how many, and {code} the code."
+  },
   "conversation.files.missing": {
     "defaultMessage": "Moved or deleted",
     "description": "Under the name of a file a sent message named, when no file is at its path anymore."
@@ -315,29 +319,17 @@
     "defaultMessage": "Remove {name}",
     "description": "The accessible name of the button that takes an attached file out of the next message."
   },
-  "conversation.files.size.B": {
-    "defaultMessage": "{value} B",
-    "description": "A file's size on its chip; {value} is the number in the locale's format."
-  },
-  "conversation.files.size.GB": {
-    "defaultMessage": "{value} GB",
-    "description": "A file's size on its chip; {value} is the number in the locale's format."
-  },
-  "conversation.files.size.KB": {
-    "defaultMessage": "{value} KB",
-    "description": "A file's size on its chip; {value} is the number in the locale's format."
-  },
-  "conversation.files.size.MB": {
-    "defaultMessage": "{value} MB",
-    "description": "A file's size on its chip; {value} is the number in the locale's format."
-  },
-  "conversation.files.size.TB": {
-    "defaultMessage": "{value} TB",
-    "description": "A file's size on its chip; {value} is the number in the locale's format."
+  "conversation.files.size": {
+    "defaultMessage": "{value} {unit, select, B {B} KB {KB} MB {MB} GB {GB} other {TB}}",
+    "description": "A file's size on its chip, such as \"84 KB\"; {value} is the number in the locale's format, and {unit} its unit."
   },
   "conversation.files.tooMany": {
     "defaultMessage": "A message takes up to {files} files.",
     "description": "Under the card when more files were pasted or dropped than one message carries; {files} is the limit."
+  },
+  "conversation.files.unchecked": {
+    "defaultMessage": "Lervo could not check your attached files ({code}). They stay attached, but may have been moved or deleted.",
+    "description": "Under a message's card when it opens again, such as after the app ended, and Lervo got no answer about the files attached to it. {code} is the code."
   },
   "conversation.images.alt": {
     "defaultMessage": "Image {number} of {count}{sized, select, yes {, {width} × {height}} other {}}",

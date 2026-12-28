@@ -11,7 +11,7 @@ import type { Root } from "react-dom/client";
 import { type IntlShape, RawIntlProvider } from "react-intl";
 
 import "../../src/app/launch.css";
-import { useLaunchViewLeaves } from "../../src/app/launch";
+import { useLaunchViewLeaves } from "../../src/app/App/launch";
 import { useAgentStore, WorkingMarks } from "../../src/features/agents";
 import { useWorkspaceStore, type Workspace, WorkspaceList } from "../../src/features/workspaces";
 import { type Adapters, AdaptersProvider } from "../../src/ports";
@@ -76,7 +76,7 @@ function render(root: Root, intl: IntlShape, children: ReactNode): void {
   flushSync(() => {
     root.render(
       <RawIntlProvider value={intl}>
-        <AdaptersProvider adapters={NOTHING as Adapters}>
+        <AdaptersProvider value={NOTHING as Adapters}>
           <Fragment key={shown}>
             <div style={{ width: "260px" }}>
               <WorkspaceList projectId={PROJECT} connected rowSigns={working} />

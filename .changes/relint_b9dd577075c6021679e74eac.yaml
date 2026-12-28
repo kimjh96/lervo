@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_b9dd577075c6021679e74eac"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "The Git hook refuses an AI session's commit or push, with a code and next step, when Lervo is missing or its check fails. For a person the hook answers the rule check itself and says so."

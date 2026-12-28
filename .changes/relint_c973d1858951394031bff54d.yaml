@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_c973d1858951394031bff54d"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Answer over the core link what adding a project did with its provider hooks, and undo it there with project.hooks.undo."

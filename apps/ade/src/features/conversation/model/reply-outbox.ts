@@ -7,6 +7,7 @@ import { createStore, type StoreApi } from "zustand/vanilla";
 import type { Drafts, PreparedImage } from "../../../ports";
 import { HeldReplies } from "./held-replies";
 import {
+  cardOf,
   comesBack,
   holders,
   outgoing,
@@ -137,8 +138,10 @@ export class ReplyOutbox {
   ): Promise<void> {
     const key = replyKey();
     const has = [leadAgentId];
-    const card = { words: text, images, files: [] };
-    this.add({ key, text, marks: [], card }, { has, stage: "going", landed: true });
+    this.add(
+      { key, text, marks: [], card: cardOf(text, images) },
+      { has, stage: "going", landed: true },
+    );
     const cause = await give(this.handing({ key, has })).then(
       () => null,
       (failure: unknown) => ({ kind: "failed", failure }) as const,

@@ -1,13 +1,13 @@
-import { writerEventSchemaVersion } from "@lervo/event-contract";
+import {
+  knowledgeConvergenceEventSchemaVersion,
+  writerEventSchemaVersion,
+} from "@lervo/event-contract";
 import { EARLIER_WRITER_REFRESH_MILLISECONDS, heldRepositoryPresence } from "./held-presence.js";
 
 import { recordKnowledgeResidentHealth } from "./resident-health.js";
 
 /** A failed hold record retries after a second, doubling to this ceiling. */
 const HOLD_RECORD_RETRY_CEILING_MILLISECONDS = 15 * 60_000;
-
-/** The event writer schema the ADR-0466/0469 resident appends (owner lease, continuity). */
-export const KNOWLEDGE_RESIDENT_EVENT_SCHEMA_VERSION = 4;
 
 /**
  * ADR-0470: why a resident that should run for a checkout cannot start yet. A held resident is
@@ -36,12 +36,15 @@ export function isKnowledgeResidentHoldReason(
   return value !== null && value !== undefined && HOLD_REASONS.has(value);
 }
 
-/** Pure: null admits the resident; a reason holds it. */
+/**
+ * Pure: null admits the resident; a reason holds it. The ADR-0466/0469 resident appends knowledge
+ * convergence events (owner lease, continuity), so it needs a writer that has reached their version.
+ */
 export function knowledgeResidentHoldReason(
   writableEventSchemaVersion: number | undefined,
 ): KnowledgeResidentHoldReason | null {
   return writerEventSchemaVersion(writableEventSchemaVersion) <
-    KNOWLEDGE_RESIDENT_EVENT_SCHEMA_VERSION
+    knowledgeConvergenceEventSchemaVersion
     ? "event_schema_outdated"
     : null;
 }

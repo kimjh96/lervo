@@ -183,7 +183,8 @@ it(
       yieldUntil: null,
       observedAt: new Date().toISOString(),
     };
-    // `mustYield` is asked only between steps; `yieldToUpgrade` is also polled inside one.
+    // Asked only between two steps. `yieldToUpgrade` is polled inside a step too, so how often it is
+    // asked depends on how long the step takes.
     const run = (mustYield: () => Promise<boolean>) =>
       runAutonomousKnowledgeWorker({
         storage: f.storage,

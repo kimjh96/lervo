@@ -517,6 +517,7 @@ export {
   type OwnerQuoteRefusal,
   type OwnerTurn,
 } from "./instruction-capture-owner-turn.js";
+export { OwnerTurnsKept } from "./instruction-capture-owner-turns-kept.js";
 export {
   ownerTurnsBefore,
   ownerWordsFrom,
@@ -695,7 +696,6 @@ export {
   type ConvergenceContinuityInspection,
 } from "./continuity-inspection.js";
 export {
-  KNOWLEDGE_RESIDENT_EVENT_SCHEMA_VERSION,
   isKnowledgeResidentHoldReason,
   knowledgeResidentHoldReason,
   startKnowledgeResidentHold,

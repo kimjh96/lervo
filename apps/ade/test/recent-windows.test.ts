@@ -2,7 +2,11 @@ import type { ConversationItem } from "@lervo/session-host-contract";
 import { describe, expect, it } from "vitest";
 
 import { RecentWindows } from "../src/features/conversation/model/recent";
-import type { ConversationWindow } from "../src/features/conversation/model/window";
+import {
+  applyDelta,
+  type ConversationWindow,
+  MAX_WINDOW_ITEMS,
+} from "../src/features/conversation/model/window";
 
 const windowOf = (...items: ConversationItem[]): ConversationWindow => ({
   items,
@@ -69,6 +73,28 @@ describe("RecentWindows", () => {
     recent.remember("large", windowOf(toolLine(TEXT), toolLine(TEXT), toolLine(TEXT)));
     expect(recent.get("large")).toBeUndefined();
     expect(recent.get("small")).toBeDefined();
+  });
+
+  it("counts the text a reply had grown to when it closed", () => {
+    const recent = new RecentWindows(BUDGET);
+    const begun = message("");
+    recent.remember("grown", applyDelta(windowOf(begun), begun.itemId, TEXT.repeat(3)));
+    expect(recent.get("grown")).toBeUndefined();
+  });
+
+  it("counts what items cost besides their text", () => {
+    const recent = new RecentWindows(BUDGET);
+    const lines = Array.from({ length: BUDGET / 100 }, () => message(""));
+    recent.remember("many short lines", windowOf(...lines));
+    expect(recent.get("many short lines")).toBeUndefined();
+  });
+
+  it("keeps the last of a few long conversations by default, not all of them", () => {
+    const recent = new RecentWindows();
+    const long = windowOf(...Array.from({ length: MAX_WINDOW_ITEMS }, () => message(TEXT)));
+    for (const session of ["first", "second", "third", "fourth"]) recent.remember(session, long);
+    expect(recent.get("first")).toBeUndefined();
+    expect(recent.get("fourth")).toBeDefined();
   });
 
   it("counts a conversation remembered again once", () => {

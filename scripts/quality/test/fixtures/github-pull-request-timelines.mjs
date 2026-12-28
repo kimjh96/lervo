@@ -12,13 +12,23 @@ const PULL_REQUEST_ARGUMENTS = new Set(["states", "baseRefName", "first", "after
 const TIMELINE_ARGUMENTS = new Set(["first", "last", "itemTypes"]);
 const COMMIT_ARGUMENTS = new Set(["last"]);
 const CONTEXT_ARGUMENTS = new Set(["name"]);
-const PULL_REQUEST_FIELDS = ["number", "headRefOid", "baseRefOid"];
+const PULL_REQUEST_FIELDS = [
+  "number",
+  "title",
+  "isDraft",
+  "isCrossRepository",
+  "headRefName",
+  "headRefOid",
+  "baseRefOid",
+  "mergeStateStatus",
+];
 
 /**
  * The `POST graphql` route for `pullRequests`: each has `number`, `state` (OPEN by default),
  * `baseRefName` (`main` by default), `headRefOid`, `baseRefOid`, and `timeline`, its items oldest
  * first, each with `__typename` and the fields GitHub gives that type. `statuses` maps a context to
- * the state its head commit has, as GitHub writes it (`PENDING`).
+ * the state its head commit has, as GitHub writes it (`PENDING`), or to its `state` and
+ * `description`. A query gets the fields it selects of either.
  */
 export function pullRequestTimelines(pullRequests) {
   return ({ body }) => {
@@ -74,9 +84,17 @@ function headCommit(query, variables, { headRefOid, statuses = {} }) {
   if (last !== 1)
     throw new Error("the double knows only the newest commit: commits needs `last: 1`");
   const { name } = argumentsOf(query, "context", CONTEXT_ARGUMENTS, variables);
-  const state = statuses[name];
-  const status =
-    Object.keys(statuses).length === 0 ? null : { context: state === undefined ? null : { state } };
+  const found = typeof statuses[name] === "string" ? { state: statuses[name] } : statuses[name];
+  const [, selected] = /\bcontext\((?:"[^"]*"|[^)"])*\)\s*\{([^}]*)\}/u.exec(query);
+  const context =
+    found &&
+    Object.fromEntries(
+      selected
+        .trim()
+        .split(/\s+/u)
+        .map((field) => [field, found[field] ?? null]),
+    );
+  const status = Object.keys(statuses).length === 0 ? null : { context: context ?? null };
   return { nodes: [{ commit: { oid: headRefOid, status } }] };
 }
 

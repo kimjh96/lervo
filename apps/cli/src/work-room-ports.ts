@@ -8,6 +8,7 @@ import { openProjectStorage } from "@lervo/project-storage";
 import {
   keepPushedHeads,
   moveWork,
+  OwnerTurnsKept,
   readWorkLedger,
   WorkLedgerRead,
 } from "@lervo/repository-knowledge-runtime";
@@ -117,6 +118,7 @@ export function workRoomPorts(
   const offers = new WorkOffers();
   const runners = new HandedRunners();
   const mainAnswers = new DefaultBranchAnswers();
+  const ownerTurns = new OwnerTurnsKept();
   const landedJudgments: LandedKept = new LandedJudgments(mainAnswers);
   const reads = new Map<string, WorkLedgerRead>();
   const readOf = (root: string): WorkLedgerRead => {
@@ -190,7 +192,7 @@ export function workRoomPorts(
     keepPushed: (root, pushed) => keepPushedHeads(root, { ...pushed, at: new Date(now()) }),
     lastMessage: callWordsReader(sessionTranscript),
     reasons: readProblemReasons,
-    ownerWords: (root, origin) => readOriginWords(root, origin, new Date(now())),
+    ownerWords: (root, origin) => readOriginWords(root, origin, new Date(now()), ownerTurns),
     newItemId: newWorkItemId,
     sessionDigest: async (sessionId) => {
       const record = await latestHostedLaunchOfSession(hostedLaunchRecordsPath(), sessionId);

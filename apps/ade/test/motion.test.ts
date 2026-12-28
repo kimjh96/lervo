@@ -81,7 +81,7 @@ describe("the motion check", () => {
 
   it("lets only @lervo/ui turn a caret, not a view's stylesheet", () => {
     const css = `.caret { transition: transform var(--motion-duration-change) var(--motion-easing-standard); }`;
-    const view = "apps/ade/src/features/conversation/view/ToolLine.module.css";
+    const view = "apps/ade/src/features/conversation/view/ToolLine/ToolLine.module.css";
     expect(motionViolations(css, view)).toEqual([
       `${view}: a view turns its own transform; use DisclosureCaret`,
     ]);

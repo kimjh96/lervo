@@ -19,7 +19,7 @@ import {
   readRuleSource,
 } from "@lervo/repository-knowledge-runtime";
 
-import { CommandUsageError, writeCommandError } from "./command-error-output.js";
+import { CommandFailure, CommandUsageError, writeCommandError } from "./command-error-output.js";
 import { knowledgeCommandIdentity, launchedKnowledgeAgent } from "./knowledge-session-identity.js";
 import { PROVIDER_SESSION_VARIABLES } from "./terminal-open-turns.js";
 import {
@@ -252,10 +252,11 @@ export async function runKnowledgeRules(
         source: await readRuleSource(input.evidenceRoot, resolvedId),
       };
     });
-    if (rule === null) {
-      io.stderr(`No owner rule ${ruleId} exists.\n`);
-      return 1;
-    }
+    if (rule === null)
+      throw new CommandFailure(
+        "knowledge_rule_missing",
+        `No owner rule ${ruleId} exists. List them with \`lervo knowledge rules\`.`,
+      );
     io.stdout(
       json
         ? `${JSON.stringify({ schemaVersion: 1, ruleId: resolvedId, ...rule, source }, null, 2)}\n`
@@ -297,10 +298,11 @@ export async function runKnowledgeSkills(args: string[], io: CliIo): Promise<num
     const text = await withStorage(io, values.root, (input) =>
       readKnowledgeSkill(input.storage, name),
     );
-    if (text === null) {
-      io.stderr(`The store has no learned skill named ${name}.\n`);
-      return 1;
-    }
+    if (text === null)
+      throw new CommandFailure(
+        "knowledge_skill_missing",
+        `The store has no learned skill named ${name}. List them with \`lervo knowledge skills\`.`,
+      );
     io.stdout(json ? `${JSON.stringify({ schemaVersion: 1, name, text }, null, 2)}\n` : text);
     return 0;
   } catch (error) {

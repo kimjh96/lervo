@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import { pieces, reply } from "../harness/streaming/reply";
 import { BlockSplitter } from "../src/features/conversation/view/markdown/blocks";
-import Markdown from "../src/features/conversation/view/markdown/Markdown";
+import Markdown from "../src/features/conversation/view/markdown/Markdown/Markdown";
 import { settleTail } from "../src/features/conversation/view/markdown/settle";
 
 const render = (text: string, live: boolean) =>
