@@ -21,17 +21,26 @@ export type AgentMemoryCanonQuestion =
   | { kind: "one_rule"; entries: readonly AgentMemoryCanonDue[]; rule: AgentMemoryCanonRule };
 
 /**
- * The next question about the first entry due. An entry asked alone costs one call for each part of
+ * The next question. A rule suspected to decide an entry differently is asked about with nothing
+ * else, before any other question: calls about several entries are wrong too often to hold an entry
+ * by, and until the answer it is given out unchecked or held without cause (ADR-1062). There are few,
+ * and each call settles or puts off one.
+ *
+ * Otherwise the question is about the first entry due. An entry asked alone costs one call for each part of
  * the rules it misses. One that was judged before may cost less by the rule: each rule it misses
  * takes one call that other entries like it share. The way with fewer calls is taken, so a changed
  * rule is asked about many entries at once. A new entry is asked alone, and so is one whose last
- * check gave no answer, so it cannot cost others theirs. No call carries more than `most` entries.
+ * check gave no answer, so it cannot cost others theirs. A rule only one entry shares is asked in the
+ * words for one entry, whose answer needs no second question. No call carries more than `most` entries.
  */
 export function nextAgentMemoryCanonQuestion(
   due: readonly AgentMemoryCanonDue[],
   rules: ReadonlyMap<string, AgentMemoryCanonRule>,
   most: number,
 ): AgentMemoryCanonQuestion {
+  const suspect = due.find((item) => item.suspected.length > 0);
+  if (suspect !== undefined)
+    return { kind: "one_entry", entry: suspect, rules: [rules.get(suspect.suspected[0]!)!] };
   const first = due[0]!;
   const missed = new Set(first.missing);
   const parts = agentMemoryCanonRuleParts(
@@ -52,7 +61,10 @@ export function nextAgentMemoryCanonQuestion(
   const calls = byRule.reduce((sum, { entries }) => sum + 1 / entries.length, 0);
   if (calls >= parts.length) return alone;
   const [{ key, entries }] = byRule as [(typeof byRule)[number]];
-  return { kind: "one_rule", entries, rule: rules.get(key)! };
+  const rule = rules.get(key)!;
+  return entries.length === 1
+    ? { kind: "one_entry", entry: first, rules: [rule] }
+    : { kind: "one_rule", entries, rule };
 }
 
 /** The entries one call carries, whichever way it asks about them. */
