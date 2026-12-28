@@ -21,6 +21,8 @@ import {
   inspectConfiguredDocumentNormalization,
   observeDocumentFreshnessFindings,
 } from "../src/index.js";
+import { sha256 } from "../src/integrity.js";
+import type { RepositorySource } from "../src/types.js";
 
 const execute = promisify(execFile);
 const roots: string[] = [];
@@ -265,12 +267,18 @@ describe("tool-generated document evidence", () => {
     for (const [path, text] of Object.entries(texts)) await writeFile(resolve(root, path), text);
     const paths = Object.keys(texts);
     const taxonomy = { documentPolicy: { roles: [] } };
-    const held = (text: string | undefined) => (path: string) => ({
-      path,
-      status: "included",
-      byteCount: Buffer.byteLength(texts[path]!),
-      ...(text === undefined ? { content: texts[path]! } : { content: text }),
-    });
+    const held =
+      (text: string | undefined) =>
+      (path: string): RepositorySource => ({
+        sourceId: `src_${path}`,
+        path,
+        kind: "documentation",
+        status: "included",
+        classification: "ordinary",
+        byteCount: Buffer.byteLength(texts[path]!),
+        contentHash: sha256(texts[path]!),
+        content: text ?? texts[path]!,
+      });
     const fromFiles = new Set(
       (await observeToolGeneratedDocuments({ repositoryRoot: root, paths, roles: [] })).keys(),
     );
