@@ -56,25 +56,33 @@ interface FakeWatch {
   open: boolean;
 }
 
-/** Ends watched in a real directory; the system's watch is a fake one the test speaks through. */
-async function watchedEnds(watchFails: Error | null = null) {
+/**
+ * Ends watched in a real directory. The system's watch is a fake one the test speaks through, unless
+ * the test asks for the system's own.
+ */
+async function watchedEnds(watchFails: Error | null = null, systemWatch = false) {
   const root = await realpath(await mkdtemp(join(tmpdir(), "lervo-run-ends-")));
   onTestFinished(() => rm(root, { recursive: true, force: true }));
   await mkdir(join(root, ".lervo"), { recursive: true });
   const timers = new Timers();
   const watches: FakeWatch[] = [];
   const lines: string[] = [];
+  const fakeWatch = (
+    directory: string,
+    changed: FakeWatch["changed"],
+    failed: FakeWatch["failed"],
+  ): (() => void) => {
+    if (watchFails !== null) throw watchFails;
+    const opened: FakeWatch = { directory, changed, failed, open: true };
+    watches.push(opened);
+    return () => {
+      opened.open = false;
+    };
+  };
   const ends = new WatchedRunEnds({
     schedule: timers.schedule,
     report: (line) => lines.push(line),
-    watchDirectory: (directory, changed, failed) => {
-      if (watchFails !== null) throw watchFails;
-      const opened: FakeWatch = { directory, changed, failed, open: true };
-      watches.push(opened);
-      return () => {
-        opened.open = false;
-      };
-    },
+    ...(systemWatch ? {} : { watchDirectory: fakeWatch }),
   });
   const directoryOf = (itemId: string): string => handedWaitDirectory(root, itemId, SINCE);
   for (const itemId of [WORK, OTHER]) await mkdir(directoryOf(itemId), { recursive: true });
@@ -108,6 +116,27 @@ describe("the ends of handed programs no record says (ADR-1049)", () => {
     expect(ends.foundIn(root)).toBe(1);
     expect(ends.foundIn("/another")).toBe(0);
   });
+
+  it("hears of an exit file from the system's own watch, after its first check found none", async () => {
+    const { root, timers, ends, wake, directoryOf } = await watchedEnds(null, true);
+    onTestFinished(ends.start(wake));
+    ends.expect(root, held(WORK));
+    timers.fire();
+    await settled();
+    expect(timers.armed.size).toBe(0);
+
+    // Only the watch can ask for a check now. The system may begin to watch late, so the file is
+    // written until it is heard of.
+    await vi.waitFor(
+      async () => {
+        await writeJson(exitPath(directoryOf(WORK)), EXIT);
+        expect(timers.armed.size).toBe(1);
+      },
+      { timeout: 20_000, interval: 200 },
+    );
+    timers.fire();
+    await vi.waitFor(() => expect(wake).toHaveBeenCalledTimes(1));
+  }, 30_000);
 
   it("finds an exit file written before the system began to watch", async () => {
     const { root, timers, ends, wake, directoryOf } = await watchedEnds();
@@ -306,7 +335,20 @@ const assigned = (ledger: WorkLedger, now: string): WorkMove =>
 describe("the resident link in a quiet repository (ADR-1049)", () => {
   useSessionFixture();
 
-  it("ends a wait whose runner left only its exit file, while no record changes", async () => {
+  it("ends a wait whose runner left only its exit file, and stops watching with the app", async () => {
+    const stopRunEnds = vi.fn();
+    const begin = WatchedRunEnds.prototype.start;
+    const start = vi.spyOn(WatchedRunEnds.prototype, "start").mockImplementation(function (
+      this: WatchedRunEnds,
+      changed,
+    ) {
+      const stop = begin.call(this, changed);
+      return () => {
+        stopRunEnds();
+        stop();
+      };
+    });
+    onTestFinished(() => start.mockRestore());
     const { root } = await repository(22);
     await registerRepository({
       registryPath: defaultRepositoryRegistryPath(),
@@ -347,8 +389,10 @@ describe("the resident link in a quiet repository (ADR-1049)", () => {
         timeout: 25_000,
         interval: 200,
       });
+      expect(stopRunEnds).not.toHaveBeenCalled();
     } finally {
       watch.stop();
     }
+    await vi.waitFor(() => expect(stopRunEnds).toHaveBeenCalledTimes(1));
   }, 60_000);
 });
