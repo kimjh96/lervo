@@ -11,7 +11,7 @@ import {
   touchPreparationShard,
   writeFailureReason,
   writePreparationManifest,
-  writePreparationShard,
+  writePreparationShards,
   type PreparationPayload,
 } from "./preparation-cache-file.js";
 import type {
@@ -221,12 +221,10 @@ export class PreparationCacheStore {
         bytes,
         maximumBytes: MAXIMUM_PREPARATION_CACHE_BYTES,
       };
-    for (const payload of pending) {
-      const failed = await writePreparationShard(this.root, name, payload);
-      if (failed !== null) return failed;
-    }
     // The manifest replaces the old one only once every shard it names is stored.
-    const failed = await writePreparationManifest(this.root, name, manifest);
+    const failed =
+      (pending.length === 0 ? null : await writePreparationShards(this.root, name, pending)) ??
+      (await writePreparationManifest(this.root, name, manifest));
     if (failed !== null) return failed;
     // A later write from this store keeps what this one stored, as it keeps what a read found.
     this.loaded.set(name, written);
