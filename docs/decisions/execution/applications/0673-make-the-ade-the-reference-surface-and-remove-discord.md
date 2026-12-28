@@ -33,15 +33,15 @@ The core stays headless. The ADE renders and collects intent; it owns no reposit
 
 ### Remove Discord and the conversation service only it fed
 
-| Removed | Packages and modules |
-| --- | --- |
-| The Discord adapter and gateway | `packages/adapter-discord`, `packages/discord-gateway` |
-| The Node-hosted Discord conversation | Every `apps/node-runtime/src/discord-*` module, `deployment-conversation.ts`, `supervision-discord-request-provenance.ts`, `product-owner-supervision-policy.ts`, the `lervo-node discord-workforce-reconcile` route, and the Discord configuration keys |
+| Removed                                   | Packages and modules                                                                                                                                                                                                                                          |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The Discord adapter and gateway           | `packages/adapter-discord`, `packages/discord-gateway`                                                                                                                                                                                                        |
+| The Node-hosted Discord conversation      | Every `apps/node-runtime/src/discord-*` module, `deployment-conversation.ts`, `supervision-discord-request-provenance.ts`, `product-owner-supervision-policy.ts`, the `lervo-node discord-workforce-reconcile` route, and the Discord configuration keys      |
 | The conversation modules only Discord ran | The `conversation-*` and `repository-work-*` modules of `apps/node-runtime` that are unreachable from the Node entrypoints once the Discord deployment is gone, including the conversation knowledge-review modules that only tests reached, with their tests |
-| The conversation application | `apps/conversation` (`@lervo/conversation-app`). Its operation drain, which work admission and remote commands still use, moves to `apps/node-runtime/src/operation-drain.ts` as `OperationDrain` |
-| Packages left without an importer | `packages/conversation-platform`, `packages/conversation-platform-sqlite` |
-| Delivery reconciliation tooling | `scripts/distribution/reconcile-discord-delivery.mjs`, its libraries, the Discord channel-binding transition, and their tests |
-| The Discord deployment binding in the CLI | `lervo organization bind-runtime`, `bindAgentOrganizationRuntime`, and `apps/cli/src/agent-organization-deployment-binding.ts`. `lervo organization bind-team` binds a team without a Node configuration |
+| The conversation application              | `apps/conversation` (`@lervo/conversation-app`). Its operation drain, which work admission and remote commands still use, moves to `apps/node-runtime/src/operation-drain.ts` as `OperationDrain`                                                             |
+| Packages left without an importer         | `packages/conversation-platform`, `packages/conversation-platform-sqlite`                                                                                                                                                                                     |
+| Delivery reconciliation tooling           | `scripts/distribution/reconcile-discord-delivery.mjs`, its libraries, the Discord channel-binding transition, and their tests                                                                                                                                 |
+| The Discord deployment binding in the CLI | `lervo organization bind-runtime`, `bindAgentOrganizationRuntime`, and `apps/cli/src/agent-organization-deployment-binding.ts`. `lervo organization bind-team` binds a team without a Node configuration                                                      |
 
 Kept, with reason:
 
