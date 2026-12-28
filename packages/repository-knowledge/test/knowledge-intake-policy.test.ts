@@ -77,6 +77,18 @@ describe("compiled scanner exclusion", () => {
     }
   });
 
+  it("reads the character before a question mark as one that may be absent", () => {
+    const matched = (pattern: string, paths: readonly string[]) =>
+      paths.filter(compileRepositoryPathPatterns([pattern]));
+    expect(matched("**/*.mdx?", ["a/b.md", "a/b.mdx", "a/b.mdx?", "a/b.txt"])).toEqual([
+      "a/b.md",
+      "a/b.mdx",
+    ]);
+    expect(
+      matched("private/drafts?/**", ["private/draft", "private/draft/a.md", "private/drafts/a.md"]),
+    ).toEqual(["private/draft", "private/draft/a.md", "private/drafts/a.md"]);
+  });
+
   it("reads one policy for many paths as it reads each path alone", () => {
     const intake = knowledgeIntakePolicy({ exclude: ["out/**", "*.note"] });
     const paths = ["out", "out/a.ts", "a.note", "src/a.note", "src/a.ts", "a/.cache/data.json"];

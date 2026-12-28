@@ -34,7 +34,7 @@ The limit of ADR-1069 therefore holds for the lint as well: an edit that Git doe
 ### An unchanged lint asks less of each document
 
 - A link whose target the scan lists is not broken, so the lint looks there first. Before, it first asked of every link whether the target is a path Lervo generates, which takes about 40 path expressions.
-- A path expression runs only when the path holds the longest literal piece of its pattern. A path without it cannot match.
+- A path expression runs only when the path holds the longest literal piece of its pattern. A path without it cannot match. A pattern with a `?` or a NUL character always runs its expression: there `?` means that the character before it may be absent, so no piece is certain.
 - The unconnected-document check reads from the store the edges of the living documents only. It loaded every document and edge before. `document-freshness-connection.ts` holds the one rule, for the stored web and for one built in memory.
 
 ### Everything else reads as before
