@@ -3,16 +3,15 @@
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
-import {
-  newerSavesSentence,
-  sha256,
-  withNewerSaves,
-  type TerminalIntegrationPlan,
-} from "@lervo/repository-knowledge";
+import { sha256, type TerminalIntegrationPlan } from "@lervo/repository-knowledge";
 
 import { CommandFailure } from "./command-error-output.js";
 import { effectBackupUndoCommand, type EffectBackup } from "./effect-backup.js";
-import { dropBackupWithoutWrites, undoFailedEffect } from "./effect-backup-undo.js";
+import {
+  endBackupWithoutWrites,
+  undoFailedEffect,
+  withBackupOutcome,
+} from "./effect-backup-undo.js";
 import {
   terminalIntegrationUndoFailedText,
   terminalVerificationFailedText as said,
@@ -34,10 +33,10 @@ interface FailedTerminalApply {
   hookPaths: readonly string[];
 }
 
-/** Puts the hook files back and answers the paths left alone; a failure names both causes. */
-async function undoTerminalWrites(failed: FailedTerminalApply, error: unknown): Promise<string[]> {
+/** Puts the hook files back and answers what to tell of those left alone, as `undoFailedEffect`. */
+async function undoTerminalWrites(failed: FailedTerminalApply, error: unknown): Promise<string> {
   const { repositoryRoot, plan, backup } = failed;
-  if (backup === null) return [];
+  if (backup === null) return "";
   return undoFailedEffect(repositoryRoot, backup).catch((undoError: unknown) => {
     throw new CommandFailure(
       TERMINAL_UNDO_FAILED,
@@ -56,15 +55,14 @@ async function undoTerminalWrites(failed: FailedTerminalApply, error: unknown): 
 /**
  * Ends an apply that threw. Only writes still in place are undone (ADR-0561): an apply refused
  * because another start came first wrote nothing, and undoing the bytes both of them planned would
- * take out the other's hooks. Its backup covers no write, so it is not kept.
+ * take out the other's hooks. Its backup stays only when a file's earlier content is nowhere else.
  */
 export async function failTerminalApply(
   failed: FailedTerminalApply & { error: unknown; writesKept: boolean },
 ): Promise<never> {
   const { repositoryRoot, backup, error } = failed;
-  if (failed.writesKept) throw withNewerSaves(error, await undoTerminalWrites(failed, error));
-  if (backup !== null) await dropBackupWithoutWrites(repositoryRoot, backup, error);
-  throw error;
+  if (failed.writesKept) throw withBackupOutcome(error, await undoTerminalWrites(failed, error));
+  throw backup === null ? error : await endBackupWithoutWrites(repositoryRoot, backup, error);
 }
 
 /** The bytes of a file, or null when there is none. Any other failure to read is not an answer. */
@@ -99,15 +97,13 @@ export async function failTerminalVerification(
   const { plan, backup, problem } = failed;
   // Read before the undo, which puts the earlier bytes back.
   const judged = await holdsPlannedBytes(plan).catch(async (error: unknown) => {
-    throw withNewerSaves(error, await undoTerminalWrites(failed, error));
+    throw withBackupOutcome(error, await undoTerminalWrites(failed, error));
   });
   const unverified = judged ? said.unverified(problem) : said.changedMeanwhile(problem);
-  const newer = await undoTerminalWrites(failed, unverified);
+  const outcome = await undoTerminalWrites(failed, unverified);
   throw new CommandFailure(
     judged ? TERMINAL_VERIFICATION_FAILED : TERMINAL_CHANGED_DURING_VERIFICATION,
-    `${unverified} ${
-      backup === null ? said.nothingChanged : `${said.restored}${newerSavesSentence(newer)}`
-    }`,
+    `${unverified} ${backup === null ? said.nothingChanged : `${said.restored}${outcome}`}`,
     { planId: plan.planId },
   );
 }

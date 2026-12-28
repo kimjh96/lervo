@@ -4,7 +4,7 @@ import { dirname, relative, resolve, sep } from "node:path";
 import { sha256 } from "./integrity.js";
 import { createKnowledgeMigrationPlan } from "./compiler.js";
 import { createGuardedFileSwap } from "./guarded-file-swap.js";
-import { pathsWithNewerSaves, withNewerSaves } from "./planned-write-undo.js";
+import { withSavesFound } from "./planned-write-undo.js";
 import type {
   KnowledgeMigrationOperation,
   KnowledgeMaterializationReceipt,
@@ -249,7 +249,7 @@ export async function applyKnowledgeMigrationPlan(
             undefined,
             { cause: error },
           );
-    throw withNewerSaves(cause, await pathsWithNewerSaves(root, originals));
+    throw await withSavesFound(cause, root, originals);
   }
   // Recorded: a failed clean-up leaves every write in place.
   try {

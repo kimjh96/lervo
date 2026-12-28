@@ -10,6 +10,7 @@ A person can save a file while the transaction moves or publishes it. `applyDura
 
 - Each original is moved into the transaction folder first, and its bytes are compared after the move and again before the write is recorded. A difference stops the write with `knowledge_plan_stale` and undoes it.
 - An output is put in place by a hard link, which never replaces a file. A save that is already there stays, and the write stops the same way.
+- The disk decides whether a move or a link was made, not the error it reported. An output whose old name could not be removed is in its place, so an undo takes it out.
 - Undoing takes out an output only when it still holds what Lervo wrote. A newer save stays, and the original is not put over it. A moved file goes back to its old place with whatever it holds.
 - An operation that had not begun is left alone, whatever its file holds.
 - After a recorded write, the originals are compared once more before they are deleted. An editor that had a file open writes there, so such a save goes back to its place.
@@ -21,13 +22,15 @@ Recovery of an interrupted transaction follows the same rule, also when an earli
 
 Two cases are not covered. Bytes that an open editor writes after the last comparison are lost. On a disk without hard links, Lervo looks first and then moves, so a save between the two is not caught.
 
-`packages/repository-knowledge/test/durable-apply-person-save.test.ts` covers these cases. The writer for structural pages follows [the same rule](../../../specs/repository-knowledge-compilation/structural-publication/compilation-and-publication/publication-lifecycle.md#saves-made-during-a-write).
+`packages/repository-knowledge/test/durable-apply-person-save.test.ts` and `packages/repository-knowledge/test/file-placement-faults.test.ts` cover these cases. The writer for structural pages follows [the same rule](../../../specs/repository-knowledge-compilation/structural-publication/compilation-and-publication/publication-lifecycle.md#saves-made-during-a-write).
 
 ## Saves made while an effect around the write runs
 
 Commands such as `lervo migrate knowledge --apply` run a durable write inside a wider effect, which undoes itself when a later step fails.
 
-The outer undo runs only when the failed effect left writes of its own in place. Each effect gets a port, `onWritesKept` (`EffectApply` in `packages/repository-knowledge/src/planned-write-undo.ts`), and calls it once its writes stay: after a durable write was recorded or interrupted, or after its own last write. An effect that fails without that call wrote nothing or already put its own writes back. Lervo then changes no file, deletes the backup it took, and reports the effect's own error. When a write that put itself back finds a save made meanwhile, its error names that path, because no undo around it will. This matters when another process has landed the very bytes the effect planned: they are that process's result, and a comparison of bytes cannot tell them from Lervo's.
+The outer undo runs only when the failed effect left writes of its own in place. Each effect gets a port, `onWritesKept` (`EffectApply` in `packages/repository-knowledge/src/planned-write-undo.ts`), and calls it once its writes stay: after a durable write was recorded or interrupted, or after its own last write. An effect that fails without that call wrote nothing or already put its own writes back. Lervo then changes no file and reports the effect's own error. When a write that put itself back finds a save made meanwhile, its error names that path, because no undo around it will. A path that could not be read is named apart, because nobody knows whether it holds a save. This matters when another process has landed the very bytes the effect planned: they are that process's result, and a comparison of bytes cannot tell them from Lervo's.
+
+The backup is deleted then, unless it holds the only copy of something. A person can save over what the effect wrote before the effect takes it back, and the earlier content is then nowhere else. So Lervo looks at every backed-up file: when one holds neither its earlier content nor the planned content, or cannot be read, the backup stays for its usual time. The error names the backup, those paths, and the command that brings the content back once the save is moved away. The same is told when an undo from the backup left a save in place.
 
 The undo that does run follows the same rule. An effect says beforehand what it writes to each path. Its undo puts a path back only while the path still holds exactly that, or holds nothing. Anything else is a save made meanwhile: it stays, and the error names the path after its own message. The error keeps its code.
 

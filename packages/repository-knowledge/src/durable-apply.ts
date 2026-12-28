@@ -26,7 +26,7 @@ import {
   undoOperations,
 } from "./materialization-originals.js";
 import { materializationOwnerAlive } from "./materialization-owner.js";
-import { pathsWithNewerSaves, withNewerSaves } from "./planned-write-undo.js";
+import { withSavesFound } from "./planned-write-undo.js";
 import { ensureSafeParent, pruneEmptyParents } from "./safe-parent-directories.js";
 import { createPreparingFolder, disposeTransaction } from "./transaction-disposal.js";
 import type { KnowledgeFileOperation } from "./types.js";
@@ -305,7 +305,7 @@ async function rollBackFailedApply(
           undefined,
           { cause: error },
         );
-  throw withNewerSaves(cause, await pathsWithNewerSaves(root, originalsOf(journal.operations)));
+  throw await withSavesFound(cause, root, originalsOf(journal.operations));
 }
 
 async function applyOperationsUnderGate<T>(input: DurableApplyInput<T>): Promise<T> {

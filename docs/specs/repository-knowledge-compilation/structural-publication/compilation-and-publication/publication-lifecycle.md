@@ -20,4 +20,4 @@ The command around this write undoes itself by [the same rule](../../../../speci
 
 Bytes that an open editor writes after that last comparison are lost. A process killed during the write leaves the files moved aside in `.lervo/state/knowledge/apply-*`, and nothing deletes them.
 
-`packages/repository-knowledge/test/structural-write-person-save.test.ts` and `packages/repository-knowledge/test/guarded-file-swap.test.ts` cover these cases.
+`packages/repository-knowledge/test/structural-write-person-save.test.ts`, `packages/repository-knowledge/test/guarded-file-swap.test.ts`, and `packages/repository-knowledge/test/file-placement-faults.test.ts` cover these cases.

@@ -1,7 +1,7 @@
 import { lstat } from "node:fs/promises";
 import { resolve } from "node:path";
 
-import { withNewerSaves, type EffectApply, type PlannedWrites } from "@lervo/repository-knowledge";
+import type { EffectApply, PlannedWrites } from "@lervo/repository-knowledge";
 import { repositoryReleaseCommand } from "@lervo/repository-registry";
 import {
   applyCommittedKnowledgeEffect,
@@ -23,7 +23,11 @@ import {
   type UncompactedBackup,
   type UndeletedBackup,
 } from "./effect-backup.js";
-import { dropBackupWithoutWrites, undoFailedEffect } from "./effect-backup-undo.js";
+import {
+  endBackupWithoutWrites,
+  undoFailedEffect,
+  withBackupOutcome,
+} from "./effect-backup-undo.js";
 
 /**
  * Where a command-run effect left its change. `working_tree`: in the checkout, for whoever ran the
@@ -89,9 +93,10 @@ async function backupFiles(
  * bytes, uncommitted edits included, so `lervo state restore <backup-id>` undoes the effect
  * without Git. An apply that throws with its writes in place is undone from it, path by path: only
  * what the effect planned to write is replaced, so a save made meanwhile stays and the error names
- * it. One that throws with none in place undoes nothing, and its backup is deleted. The owner's
- * hold is read right before the first write. In a knowledge store view the effect applies as it always has,
- * without a commit, for harvest to carry.
+ * it. One that throws with none in place undoes nothing, and its backup is deleted unless a save
+ * left a file's earlier content only there. The owner's hold is read right before the first write.
+ * In a knowledge store view the effect applies as it always has, without a commit, for harvest to
+ * carry.
  */
 export async function applyWorkingTreeEffect<T>(input: {
   repositoryRoot: string;
@@ -133,18 +138,15 @@ export async function applyWorkingTreeEffect<T>(input: {
       writesKept = true;
     });
   } catch (error) {
-    if (!writesKept) {
-      await dropBackupWithoutWrites(repositoryRoot, backup, error);
-      throw error;
-    }
+    if (!writesKept) throw await endBackupWithoutWrites(repositoryRoot, backup, error);
     // An undo that fails too keeps both causes, so the effect's own error is never hidden.
-    const newer = await undoFailedEffect(repositoryRoot, backup).catch((undoError: unknown) => {
+    const outcome = await undoFailedEffect(repositoryRoot, backup).catch((undoError: unknown) => {
       throw new AggregateError(
         [error, undoError],
         `The effect failed and its backup ${backup.backupId} could not be restored.`,
       );
     });
-    throw withNewerSaves(error, newer);
+    throw withBackupOutcome(error, outcome);
   }
   await sealEffectBackup(repositoryRoot, backup);
   // The effect is applied and its undo works, so a backup that cannot shrink is only reported.

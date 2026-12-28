@@ -250,25 +250,38 @@ export function newerSavesSentence(paths: readonly string[]): string {
     : ` ${paths.length} path(s) hold a save made meanwhile, so Lervo left them as they are: ${paths.join(", ")}.`;
 }
 
-/**
- * After a write took itself back: the paths that hold something else than their original (its hash,
- * or null for no file), which someone saved there meanwhile. A path that cannot be read counts, as
- * it may be a save. An empty one does not: there is nothing to look at.
- */
-export async function pathsWithNewerSaves(
-  repositoryRoot: string,
-  originals: ReadonlyMap<string, string | null>,
-): Promise<string[]> {
-  const newer: string[] = [];
-  for (const [path, original] of originals) {
-    const held = await fileHash(resolve(repositoryRoot, path)).catch(() => "unreadable");
-    if (held !== null && held !== original) newer.push(path);
-  }
-  return newer;
-}
-
 /** Adds that sentence to an effect's own error, which keeps its class and code. */
 export function withNewerSaves(error: unknown, paths: readonly string[]): unknown {
   if (error instanceof Error) error.message += newerSavesSentence(paths);
+  return error;
+}
+
+function unreadPathsSentence(paths: readonly string[]): string {
+  return paths.length === 0
+    ? ""
+    : ` Lervo could not read ${paths.length} path(s), so it does not know whether they hold a save made meanwhile: ${paths.join(", ")}.`;
+}
+
+/**
+ * After a write took itself back: adds to its error the paths that hold something else than their
+ * original (its hash, or null for no file), which someone saved there meanwhile, and apart from
+ * them the paths that could not be read. An empty path is not named: there is nothing to look at.
+ */
+export async function withSavesFound(
+  error: unknown,
+  repositoryRoot: string,
+  originals: ReadonlyMap<string, string | null>,
+): Promise<unknown> {
+  const newer: string[] = [];
+  const unread: string[] = [];
+  for (const [path, original] of originals)
+    try {
+      const held = await fileHash(resolve(repositoryRoot, path));
+      if (held !== null && held !== original) newer.push(path);
+    } catch {
+      unread.push(path);
+    }
+  withNewerSaves(error, newer);
+  if (error instanceof Error) error.message += unreadPathsSentence(unread);
   return error;
 }
