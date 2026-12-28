@@ -57,15 +57,16 @@ Measured on 2026-12-25 from 00:00Z to 15:40Z, over 1,651 runs and their 8,739 jo
 
   | First pass before (UTC) | Merged | Closed | Open | Runs after the first pass: total, per merged head, most | Cancelled runs, counted apart | Overtaken passes: total, most on one head | Hours to the merge: median, 90th percentile, most |
   | ----------------------- | ------ | ------ | ---- | ------------------------------------------------------- | ----------------------------- | ----------------------------------------- | ------------------------------------------------- |
-  | 2026-12-25 21:23        | 145    | 12     | 0    | 61, 0.42, 6                                             | 13                            | 59, 7                                     | 0.2, 2.2, 20.5                                    |
-  | 2026-12-26 16:43        | 85     | 5      | 0    | 42, 0.49, 4                                             | 9                             | 68, 3                                     | 0.4, 12.0, 15.8                                   |
-  | 2026-12-27 12:58        | 105    | 2      | 0    | 27, 0.26, 2                                             | 25                            | 56, 3                                     | 0.9, 11.4, 21.1                                   |
+  | 2026-12-25 21:23        | 145    | 12     | 0    | 61, 0.42, 6                                             | 13                            | 53, 7                                     | 0.2, 2.2, 20.5                                    |
+  | 2026-12-26 16:43        | 85     | 5      | 0    | 42, 0.49, 4                                             | 9                             | 63, 3                                     | 0.4, 12.0, 15.8                                   |
+  | 2026-12-27 12:58        | 105    | 2      | 0    | 27, 0.26, 2                                             | 25                            | 54, 3                                     | 0.9, 11.4, 21.1                                   |
   | 2026-12-28 02:56        | 49     | 2      | 20   | 6, 0.12, 1                                              | 6                             | 29, 2                                     | 1.9, 8.8, 12.5                                    |
 
 - What the table counts:
   - The runs, cancelled runs, overtaken passes, and hours are those of merged heads.
-  - A run is one attempt that ended before the merge. Its own conclusion decides: a success, a failure, or a timeout counts, and a cancelled attempt does not, although its verification job ends as failed.
-  - A pass is overtaken when a merge holds the head again before the next attempt or the merge.
+  - A run is one attempt that ended before the merge. Its own conclusion decides: a success, a failure, or a timeout counts, and a cancelled attempt does not, although its verification job ends as failed. Attempt 2 of the run of #2419 has no end or conclusion on GitHub, so it is unknown and the first row does not count it.
+  - A passed attempt ends when its verification job ends. The run around it can end later, also after the merge.
+  - A pass is overtaken when a hold is open between the end of the pass and the next attempt or the merge. The hold may have opened while the attempt still ran. Holds opened after the pass alone overtook 17, 49, 40, and 28 passes.
   - Attempts started by `workflow_dispatch` count. In the four rows, 11, 3, 6, and 3 of the merged heads passed only that way.
   - Eight pull requests merged in this time without an earlier pass of their last head among the runs read, and are left out: #1575, #2427, #2433, #2561, #2566, #2572, #2643, and #2673. The runs read were created on 2026-12-21 or later. Of these eight, the head of #1575 passed on 2026-12-09, before them, and merged on 2026-12-25.
 - In the three finished periods, 354 heads passed: 335 merged, 19 closed, and none is still open. The merged heads needed at most 6 more runs. No head stayed held for good. This is what happened, not a limit the code keeps. Pull request #2417 at `8f5eee211` is in the first row: `main` overtook 4 of its 5 passes, and it merged after 4 more runs and 6.9 hours. The 20 open heads had their first pass less than 11 hours before the reading.
