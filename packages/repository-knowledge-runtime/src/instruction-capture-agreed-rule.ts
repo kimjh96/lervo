@@ -102,7 +102,8 @@ export async function storeAgreedInstruction(input: AgreedInstruction): Promise<
     const checked = await checkCapturedHeldReplacements({
       ...call,
       plan,
-      readRule: store?.readRule ?? null,
+      store,
+      ...(input.restates === undefined ? {} : { restates: input.restates }),
     });
     if (checked?.status === "deferred") return { deferred: checked.reason };
     if (checked !== null) state.budget.tokensToday += checked.tokens;

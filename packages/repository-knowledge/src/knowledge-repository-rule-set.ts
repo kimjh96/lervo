@@ -10,16 +10,18 @@ import {
   knowledgeRuleUnscoped,
 } from "./knowledge-rule-profile.js";
 import type { KnowledgeRuleProfile } from "./knowledge-rule-profile.js";
+import { knowledgeRuleDeliveredToken, replacedPartsNote } from "./knowledge-rule-replaced-parts.js";
 
 /**
- * One rule in full: its text without the frontmatter, then the documents it names as one compact
+ * One rule in full: its text without the frontmatter, the sentences later rules took the place of,
+ * then the documents it names as one compact
  * line, so the agent reads them before relying on the rule (delivery, "What is delivered").
  */
 export function knowledgeRuleBlock(rule: KnowledgeRuleProfile, changed = false): string {
   const note = changed ? " (changed since this session last received it)" : "";
   const documents = rule.documents ?? [];
   const named = documents.length === 0 ? "" : `\nDocuments it names: ${documents.join(" · ")}`;
-  return `Owner rule ${rule.ruleId}${note}:\n${knowledgeRuleDeliveredText(rule.text)}${named}`;
+  return `Owner rule ${rule.ruleId}${note}:\n${knowledgeRuleDeliveredText(rule.text)}${replacedPartsNote(rule.replacedParts)}${named}`;
 }
 
 /**
@@ -39,11 +41,12 @@ export function knowledgeRuleRepositoryWide(rule: KnowledgeRuleProfile): boolean
  * The version of a kept set. It rises when the rules that belong to a set change, so a hook builds
  * a set an earlier release kept again instead of delivering it without the rules it lacks.
  */
-export const REPOSITORY_RULE_SET_SCHEMA_VERSION = 2 as const;
+export const REPOSITORY_RULE_SET_SCHEMA_VERSION = 3 as const;
 
 /** One rule of a built set: what it is, by content hash, and the exact text delivered for it. */
 export interface RepositoryRuleSetRule {
   ruleId: string;
+  /** What a session that received the block holds of the rule: `knowledgeRuleDeliveredToken`. */
   contentHash: string;
   block: string;
   /**
@@ -95,7 +98,7 @@ export function buildRepositoryRuleSet(
       .sort((left, right) => (left.ruleId < right.ruleId ? -1 : left.ruleId > right.ruleId ? 1 : 0))
       .map((rule) => ({
         ruleId: rule.ruleId,
-        contentHash: rule.contentHash,
+        contentHash: knowledgeRuleDeliveredToken(rule),
         block: knowledgeRuleBlock(rule),
         ...(rule.everyReply === true ? { everyReply: true as const } : {}),
         ...(rule.everyReply === true && typeof rule.fixedLanguage === "string"

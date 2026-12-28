@@ -12,6 +12,7 @@ import {
   repositoryRulePartCharacters,
 } from "./knowledge-repository-rule-set.js";
 import { knowledgeRuleUnscoped, type KnowledgeRuleProfile } from "./knowledge-rule-profile.js";
+import { knowledgeRuleDeliveredToken } from "./knowledge-rule-replaced-parts.js";
 
 const WEIGHT_ORDER = { required: 0, normal: 1, reference: 2 } as const;
 /** What a session's delivered set holds for a rule named by ID in place of its text. */
@@ -95,9 +96,9 @@ export function deliveryCandidates(input: {
       // Only the full text counts as received: such a rule is never named in place of its text.
       const held = session.delivered[rule.ruleId];
       const candidate = { rule, narrowness: 0, changed: held !== undefined };
+      const token = knowledgeRuleDeliveredToken(rule);
       const long = fullBlock(candidate).length > longest;
-      if (held === (long ? `${KNOWLEDGE_NAMED_DELIVERY}${rule.contentHash}` : rule.contentHash))
-        alreadyDelivered += 1;
+      if (held === (long ? `${KNOWLEDGE_NAMED_DELIVERY}${token}` : token)) alreadyDelivered += 1;
       else (long ? tooLong : wide).push(candidate);
       continue;
     }
@@ -109,8 +110,9 @@ export function deliveryCandidates(input: {
       continue;
     }
     // A rule a read named by ID is not received: a write or action brings it whole (ADR-0729).
-    const named = received === `${KNOWLEDGE_NAMED_DELIVERY}${rule.contentHash}`;
-    if (received === rule.contentHash || (named && !wholeTrigger(trigger))) {
+    const token = knowledgeRuleDeliveredToken(rule);
+    const named = received === `${KNOWLEDGE_NAMED_DELIVERY}${token}`;
+    if (received === token || (named && !wholeTrigger(trigger))) {
       alreadyDelivered += 1;
       continue;
     }

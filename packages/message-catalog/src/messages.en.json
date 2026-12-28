@@ -154,5 +154,37 @@
   "landedReview.withoutApproved.title": {
     "defaultMessage": "Review {shortHead}, which landed for {itemId} without the commit you approved",
     "description": "Title of the review when the approved commit is not in the landed history."
+  },
+  "ownerRule.intake.partlyReplaced": {
+    "defaultMessage": "replaced in part, still in force: {paths}; see the sentences with lervo knowledge rules show <rule-id>",
+    "description": "Line after an owner rule was stored, naming the older rules it replaced only some sentences of."
+  },
+  "ownerRule.intake.returned": {
+    "defaultMessage": "holds again: {sentences} in {ruleId}, since the rule that had replaced it, {by}, ended; read it with lervo knowledge rules show {ruleId}",
+    "description": "Line after an owner rule was stored that ended another one: sentences of a still older rule that the ended rule had taken the place of and that are in force again."
+  },
+  "ownerRule.learned.stored": {
+    "defaultMessage": "stored owner rule {titled, select, yes {\"{title}\" ({path})} other {{path}}}{replacedCount, plural, =0 {} other { (replaced {replaced})}}{partlyCount, plural, =0 {} other { (replaced part of {partly}, still in force)}}{returnedCount, plural, =0 {} other { (sentences of {returned} hold again)}}{profile, select, unread { (rule_profile_unread: Lervo could not read what it kept or replaced in part; check: lervo knowledge rules)} other {}}{keptCount, plural, =0 {} other { (kept {kept}, not named as replaced; retire one with lervo knowledge instruction retire <rule-id>)}}",
+    "description": "One owner rule in the notice of what Lervo learned: its title and path, the rules it replaced whole or in part, the older rules with sentences that hold again, whether the record of what it changed could be read, and the rules it kept with why."
+  },
+  "ownerRule.related.partlyReplacedBy": {
+    "defaultMessage": "Replaced in part by {by}, only where the two differ: {sentences}; take it back with `lervo knowledge rules restore {ruleId}`",
+    "description": "Under a shown owner rule: the later rule, the quoted sentences it took the place of, and how to undo it."
+  },
+  "ownerRule.related.partlyReplaces": {
+    "defaultMessage": "Replaces part of: {rules}",
+    "description": "Under a shown owner rule: the older rules in force that it replaces some sentences of."
+  },
+  "ownerRule.related.returned": {
+    "defaultMessage": "Held again when stated: {sentences} in {ruleId}, since the rule that had replaced it, {by}, ended",
+    "description": "Under a shown owner rule: sentences of an older rule that came back into force when this rule was stated and ended the rule that had taken their place."
+  },
+  "ownerRule.related.unreadable": {
+    "defaultMessage": "rule_relation_unread: Lervo could not read {rules}, so how they stand to this rule is unknown; read one with `lervo knowledge rules show <rule-id>`",
+    "description": "Under a shown owner rule: the related rules that could not be read."
+  },
+  "ownerRule.shown.profileUnread": {
+    "defaultMessage": "rule_profile_unread: Lervo could not read where this rule applies, whether it is still in force, or what it replaced; check: lervo knowledge rules",
+    "description": "Under a shown owner rule whose own record of scope, state and relations could not be read."
   }
 }

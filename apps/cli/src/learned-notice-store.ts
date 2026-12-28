@@ -9,6 +9,7 @@ import {
 import {
   GENERATED_DURABLE_INSTRUCTION_DIRECTORY,
   knowledgeRuleEveryReply,
+  knowledgeRuleInForce,
   knowledgeRuleProfileItemId,
   knowledgeRuleTitle,
   parseKnowledgeRuleProfile,
@@ -187,24 +188,59 @@ function statedRules(rules: VersionRules): Map<string, unknown> {
 }
 
 /**
- * The held rules the owner's statement left in force, with why, as the profile its version
- * published records them (ADR-0782). A profile from a writer before that records none, which
- * reads as nothing kept, never as a kept rule without a reason.
+ * Whether the version changed the listed rule `olderId` and left it in force. The statement's list
+ * also names rules it replaced in part before: this version did not touch some of them and ended
+ * others. A profile that cannot be read stays named, as the statement's own list has it.
  */
-async function keptByStatement(
+async function changedInForce(
   storage: KnowledgeStoreStorage,
-  profileHash: string | undefined,
-): Promise<Pick<LearnedNoticeEntry, "kept" | "keptReasons">> {
+  rules: VersionRules,
+  olderId: string,
+): Promise<boolean> {
+  const profileHash = rules.profiles.get(knowledgeRuleProfileItemId(olderId));
+  if (profileHash === undefined) return false;
+  const older = await readKnowledgeContent(storage, profileHash).then(
+    parseKnowledgeRuleProfile,
+    () => null,
+  );
+  return older === null || knowledgeRuleInForce(older.state);
+}
+
+/**
+ * What the owner's statement did to the rules beside it, as the profile its version published
+ * records it: the held rules it left in force, with why (ADR-0782), and the rules it replaced only
+ * in part, whose profiles that version published too (ADR-1063). A profile from a writer before
+ * those fields records none, which reads as nothing kept, never as a kept rule without a reason.
+ * One that cannot be read is said, since what it records is then unknown.
+ */
+async function besideStatement(
+  storage: KnowledgeStoreStorage,
+  rules: VersionRules,
+  ruleId: string,
+): Promise<
+  Pick<LearnedNoticeEntry, "kept" | "keptReasons" | "partlyReplaced" | "returned" | "profileUnread">
+> {
+  const profileHash = rules.profiles.get(knowledgeRuleProfileItemId(ruleId));
   if (profileHash === undefined) return {};
   const profile = await readKnowledgeContent(storage, profileHash).then(
     parseKnowledgeRuleProfile,
     () => null,
   );
-  const kept = profile?.heldKept ?? [];
-  if (kept.length === 0) return {};
+  if (profile === null) return { profileUnread: true };
+  const kept = profile.heldKept ?? [];
+  const partly: string[] = [];
+  for (const olderId of profile.partlyReplaces ?? [])
+    if (await changedInForce(storage, rules, olderId)) partly.push(olderId);
+  const returned = [...new Set((profile.returnedParts ?? []).map((entry) => entry.ruleId))].sort();
   return {
-    kept: kept.map((entry) => entry.ruleId),
-    keptReasons: Object.fromEntries(kept.map((entry) => [entry.ruleId, entry.reason])),
+    ...(returned.length === 0 ? {} : { returned }),
+    ...(partly.length === 0 ? {} : { partlyReplaced: partly.map(storeRulePath).sort() }),
+    ...(kept.length === 0
+      ? {}
+      : {
+          kept: kept.map((entry) => entry.ruleId),
+          keptReasons: Object.fromEntries(kept.map((entry) => [entry.ruleId, entry.reason])),
+        }),
   };
 }
 
@@ -271,27 +307,29 @@ async function ruleEntries(
         retired: true,
       });
     }
+    // A rule replaced in part got its profile from the statement, so it is no scope decision.
+    const inPart = new Set<string>();
     for (const [ruleId, contentHash] of statedRules(rules)) {
       if (seen.has(ruleId) || rules.imported.has(ruleId)) continue;
       seen.add(ruleId);
       through ??= version;
       const replaced = rules.replaced.get(ruleId) ?? [];
+      // Only a statement records what it did; a restore carries an earlier statement's lists.
+      const beside = contentHash === undefined ? {} : await besideStatement(storage, rules, ruleId);
+      for (const path of beside.partlyReplaced ?? []) inPart.add(path);
       entries.push({
         kind: "owner_rule",
         path: storeRulePath(ruleId),
         title: await ruleTitle(storage, contentHash),
         links: [],
         ...(replaced.length > 0 ? { replaced: replaced.sort() } : {}),
-        // Only a statement records what it kept; a restore carries an earlier statement's list.
-        ...(contentHash === undefined
-          ? {}
-          : await keptByStatement(storage, rules.profiles.get(knowledgeRuleProfileItemId(ruleId)))),
+        ...beside,
       });
     }
     for (const [profileId, contentHash] of rules.profiles) {
       const ruleId = ruleOfProfile.get(profileId);
       if (ruleId === undefined || seen.has(ruleId) || rules.texts.has(ruleId)) continue;
-      if (rules.lifecycle.has(ruleId)) continue;
+      if (rules.lifecycle.has(ruleId) || inPart.has(storeRulePath(ruleId))) continue;
       const entry = await scopeEntry(storage, ruleId, contentHash);
       if (entry === null) continue;
       seen.add(ruleId);
