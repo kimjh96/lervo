@@ -1,7 +1,8 @@
-import { rm, writeFile } from "node:fs/promises";
+import { mkdir, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
 import type { KnowledgeConvergenceStatus } from "@lervo/repository-knowledge";
+import { withRepositoryKnowledgeWorkerLock } from "@lervo/repository-knowledge-compiler";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ConvergenceOwnerVerdict } from "../src/convergence-owner-verdict.js";
@@ -176,12 +177,33 @@ describe("the turn after one that never reached convergence (ADR-1053)", () => {
     expect((await turn()).steps).toEqual(["skills", "preparation"]);
   });
 
-  it("observes skills and ends the order on a host that converges nothing", async () => {
+  it("keeps no schedule on a host that converges nothing", async () => {
     const { turn, root } = await repository();
-    await turn({ givesWayAfter: "intake" });
+    // A directory in its place makes every write of the schedule fail.
+    await mkdir(resolve(root, MAINTENANCE_SCHEDULE_PATH), { recursive: true });
     const owner = { role: "waiting_owner" } as ConvergenceOwnerVerdict;
     expect((await turn({ owner })).steps).toEqual(["skills", "non-owner"]);
-    expect(await turnBeginsWithConvergence(root)).toBe(false);
+  });
+
+  it("fails before its first step when the schedule cannot be written", async () => {
+    const { turn, root } = await repository();
+    await mkdir(resolve(root, MAINTENANCE_SCHEDULE_PATH), { recursive: true });
+    await expect(turn()).rejects.toThrow();
+    expect(steps).toEqual([]);
+  });
+
+  it("leaves the order as it was when another worker holds the repository", async () => {
+    const { turn, root } = await repository();
+    const keptOut = async () => {
+      const held = await withRepositoryKnowledgeWorkerLock(root, () => turn());
+      return held.status === "processed" ? held.result : null;
+    };
+    expect(await keptOut()).toMatchObject({ steps: ["skills"], outcome: { status: "busy" } });
+    expect((await turn()).steps).toEqual(NORMAL);
+
+    await turn({ givesWayAfter: "intake" });
+    expect(await keptOut()).toMatchObject({ steps: [], outcome: { status: "busy" } });
+    expect((await turn()).steps).toEqual(CONVERGENCE_FIRST);
   });
 
   it("keeps the usual order when the schedule does not read", async () => {
