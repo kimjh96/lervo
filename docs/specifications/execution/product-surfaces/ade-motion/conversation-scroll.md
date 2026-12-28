@@ -233,6 +233,21 @@ In a full window the frame around each row is still drawn, since it carries the 
 
 This does not show that the process holds less memory. In six pairs of WebKit runs, made before the full window was fixed too, the build after ended lower in five and 2 MB higher in one, but the runs of one build differed by up to 175 MB. WebKit also does not collect by itself while the page rests: in one run each, readings stayed the same for minutes after such a burst, at 290 MB before and 227 after (pli_cde61fe2). Whether the installed app keeps its idle budget after a burst is not known.
 
+## What a changed title draws
+
+A title that became longer or shorter had the whole window drawn again: eight tiles of 4 MB at 1920 by 985 points and 2x (pli_00f8dd24). The header was laid out with the main area around it, so a change of one line's width laid out everything beside it. A change of the title's color alone drew one tile.
+
+The header's size comes from its view and a token, never from what it holds, so `PaneHeader` contains its size and its layout. Either alone is not enough: with only its layout contained, WebKit still drew eight tiles. With both it drew four, because a box after the title took up the free room and changed its width with each change of the title. That room is now the title's margin.
+
+Tiles drawn when the title grew, and when it shrank again, in an off-screen view of the system's WebKit, with the two builds taking turns:
+
+| Appearance | Runs of each | Before  | After   |
+| ---------- | ------------ | ------- | ------- |
+| Light      | 3            | 8 and 8 | 1 and 1 |
+| Dark       | 3            | 8 and 8 | 1 and 1 |
+
+Every run read the same. A change in the dock and one in the status line drew none of these tiles before the change, in one run in light, so nothing changed there. Not known: the figures in the installed app.
+
 ## The mechanism
 
 - **Order.** Index 0 is the oldest row of the window. The mounted rows lie in one flow, placed by layout (`inset-block-start`) where the first of them starts. A mark placed where the last row ends (`.end`) makes the log scroll as far as every row; no box is that tall ([What an arriving message draws](#what-an-arriving-message-draws)). Rows mounted above them only to be measured lie aside, hidden and out of that flow (`data-aside`, `firstInFlow`), so they displace nothing in view. No row is placed by a transform ([What the whole list as a layer costs](#what-the-whole-list-as-a-layer-costs)).
@@ -607,6 +622,8 @@ It opens a full window, and joins the pages of five agents, and fails when one t
 `apps/ade/scripts/drawn-rows-checks.mjs`, which `check-reading.mjs` runs, scrolls a full window up in steps, each once the last one's drawing rests, and fails when a step draws a row that stood before it, whole or only a component inside it. It holds the timers that end what a row shows dwelling (`motion.duration.dwell`), since a row draws again then whether or not anything scrolls, and a slow machine counted that as the step's. It then lets items of several kinds arrive, alone and with two agents joined, and fails when one draws a row that was there. In a full window it fails when one draws what a row that was there holds. It also fails when drawing has not come to rest within 600 frames, as when a row draws again in every one. Before the scroll's change above 22 of its 40 steps did, and 422 rows drew again beside the 45 the scroll brought.
 
 No other automated check judges the reader's scroll. The owner judges the list on the installed preview (rule_d098c545). `apps/ade/test/live-end.test.ts` checks the live-end judgment, places told late among it, `apps/ade/test/wheel-taker.test.ts` which wheels are the list's, `apps/ade/test/turn-of-key.test.ts` which keys scroll, `apps/ade/test/end-in-view-keys.test.ts` that such a key ends the following, also for a row that joins before its scroll shows, unless something in the list took it, `apps/ade/test/told-place.test.ts` when the list knows the place its element stands at, `apps/ade/test/key-scroll.test.ts` how long a key's scroll is waited for and that the list commits once a key that scrolled nothing is over, `row-estimate.test.ts` the estimates, `apps/ade/test/rows-to-mount.test.ts` which rows mount, which lie aside, and which lie apart at the place told, `row-marks.test.ts` what a row's height holds for and that a row is handed the same marks until its items change, `conversation-room.test.ts` which speaker lines show before and after the list of agents arrives, `apps/ade/test/measure-above.test.ts` that a changed mounted row is measured with its commit and again once it unmounts, as is one that unmounts while it opens, `apps/ade/test/waiting-page.test.ts` when rows of a waiting page are measured and when they land, `first-height.test.ts` from where a first height moves the reader, `apps/ade/test/jump-to-latest.test.ts` which keys make the jump to the end (drawn in the page of `apps/ade/test/empty-page.ts`), `apps/ade/test/shown-rows.test.ts` where a window's shown rows start, `apps/ade/test/start-room.test.ts` how much room the list keeps above its first row, `apps/ade/test/page-edges.test.ts` that the list asks for an earlier page as the scroll comes to rest with no scroll event, and `apps/ade/test/distance-scroll.test.ts` that a write keeps the wheel the page has not seen, that a place told from before one or two writes counts what is still to come, that a write the end cut off is written on once the list is longer, that a place at the end of a list that became shorter is taken as told, that a place within a pixel of a write's end has that write, and that a write of the new end, or of the place told with or without a row's change of height beside it, keeps the reader's place while the page tells one past the end.
+
+`apps/ade/scripts/layout-title.mjs`, which `check-layout.mjs` runs, makes the title of a conversation's header longer. It fails when the header does not contain its size and its layout, or when any part after the title changes its box. A headless WebKit cannot count the tiles, so it holds the two causes and not the drawing.
 
 ## Where the code is
 
