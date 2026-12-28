@@ -336,6 +336,7 @@ export {
   lookAtDocuments,
   readDocumentLinks,
   type DocumentLinkReadings,
+  type DocumentLook,
 } from "./document-link-readings.js";
 export { missingAmendmentBacklinks } from "./document-reverse-headers.js";
 export { repositorySourceKindForPath } from "./repository-source-classification.js";

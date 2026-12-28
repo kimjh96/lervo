@@ -52,7 +52,7 @@ describe("the repository's link web", () => {
       packages: [],
       commands: [],
       lineage: [],
-      archiveScopes: archiveScopes(input.taxonomy),
+      archiveScopes: archiveScopes(input.look.taxonomy),
       observedRevision: null,
     });
     const missing = missingAmendmentBacklinks(relation.web).map(
