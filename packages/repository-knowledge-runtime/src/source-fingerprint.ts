@@ -11,6 +11,7 @@ import type { OutboxStore } from "@lervo/storage-contract";
 import { observeConvergenceQueue } from "./convergence-queue-observation.js";
 import { captureExchangeFence } from "./instruction-capture-exchange-wait.js";
 import { readCiReadingState } from "./owner-rule-ci-runs.js";
+import { hiddenFromStatusDigest } from "./paths-hidden-from-status.js";
 import { baseBranchIdentityElsewhere, repositoryHeadIdentity } from "./repository-head-identity.js";
 import { earliestMoment, residentLocalWake } from "./resident-local-wake.js";
 import { convergenceSourceCaptureSettings } from "./source-capture-settings.js";
@@ -184,18 +185,6 @@ function observedBaseBranch(root: string): unknown {
   }
 }
 
-/** `ls-files -v` tags a `skip-worktree` path `S`, and an `assume-unchanged` path in lower case. */
-const HIDDEN_FROM_STATUS = /^[Sa-z]/u;
-
-/**
- * ADR-1051: the paths Git was told not to compare with the working tree. A sparse checkout removes
- * and restores files through this bit alone, so neither `status` nor the head shows it.
- */
-async function pathsHiddenFromStatus(root: string): Promise<string[]> {
-  const listed = await git(root, ["ls-files", "-v", "-z"]);
-  return listed.split("\0").filter((entry) => HIDDEN_FROM_STATUS.test(entry));
-}
-
 /**
  * The cheap change fence of ADR-0461. Any read failure propagates so the caller runs a full cycle;
  * equality proves only that the observed inputs did not change, never document currency. The index's
@@ -214,7 +203,7 @@ export async function convergenceRepositoryDigest(root: string): Promise<string>
       // Absent on the base branch, where `head` already moves with it.
       ...(base === null ? {} : { base }),
       status: sha256(status),
-      hidden: sha256(canonicalJson(await pathsHiddenFromStatus(root))),
+      hidden: await hiddenFromStatusDigest(root, () => git(root, ["ls-files", "-v", "-z"])),
       dirty: porcelainStatusPaths(status).map((path) => [path, metadata(resolve(root, path))]),
       policy: sha256(canonicalJson(settings.policy)),
       delegation: settings.delegationContentHash,

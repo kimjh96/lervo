@@ -19,11 +19,13 @@ On the installed CLI, 854 discovery cycles were counted in the host log. The cap
 
 **The fence holds the paths that `git status` does not compare.** They are the entries of `git ls-files -v` with the `skip-worktree` or the `assume-unchanged` bit. `git sparse-checkout set` and `disable` remove and restore files through the first bit, while the status, the head, and the metadata of modified paths stay the same. Without this part, discovery would reuse an observation of files that are gone, for up to 30 minutes.
 
-`convergenceRepositoryDigest` in `packages/repository-knowledge-runtime/src/source-fingerprint.ts` owns the fence. The digest of a host that does not own convergence ([ADR-0599](../0599-read-health-history-incrementally-and-fence-non-owners-without-git.md)) is a separate function and stays as it was.
+**The hidden paths are listed again only when the index was written.** Only the index holds the two bits, and Git replaces the index file on every write. While the file is the same, a look uses the answer of the last one. The listing reads every tracked path, so running it on every look would cost more as the repository grows, even when nothing changed. The file's identity decides only whether to list again; it does not enter the fence.
+
+`convergenceRepositoryDigest` in `packages/repository-knowledge-runtime/src/source-fingerprint.ts` owns the fence, and `paths-hidden-from-status.ts` beside it owns the listing and its last answer, one per repository and in memory only. The digest of a host that does not own convergence ([ADR-0599](../0599-read-health-history-incrementally-and-fence-non-owners-without-git.md)) is a separate function and stays as it was.
 
 ## States, privacy, and failure meaning
 
-No event, state, or code is new. A fingerprint stored by an older CLI differs once from the new one, so each repository runs one more full cycle after the upgrade.
+No event, stored state, or code is new. When the index file cannot be observed, every look lists the paths. A listing that fails fails the look, as `status` does. A fingerprint stored by an older CLI differs once from the new one, so each repository runs one more full cycle after the upgrade.
 
 ## Alternatives rejected
 
@@ -33,11 +35,12 @@ No event, state, or code is new. A fingerprint stored by an older CLI differs on
 
 ## Consequences
 
-- Each look runs one more Git command. A reviewer measured a median of 14 ms more on a repository of 10,266 files.
+- A look after the index was written runs one more Git command. A reviewer measured a median of 14 ms more on a repository of 10,266 files. Other looks read one file's metadata instead.
 - An edit of a file that already has one of the two bits does not move the fence. It did not before this decision either, unless something else rewrote the index.
 - Discovery's own `git diff` can still take the index lock for a moment. This decision does not change that.
 
 ## Verification
 
 - `packages/repository-knowledge-runtime/test/baseline-discovery.test.ts` holds five cases. When a file's times moved and its bytes did not, discovery scans once, both when another Git command writes the new times into the index and when discovery's own `git diff` does. When a change is staged during the scan, discovery scans again. When a sparse checkout or an `assume-unchanged` bit is set and then undone, the next discovery scans each time.
+- `packages/repository-knowledge-runtime/test/paths-hidden-from-status.test.ts` holds when the paths are listed: once while the index stays, again after every write, also one during the listing, apart for a linked worktree, and on every look when the index cannot be observed.
 - Not measured yet on an installed CLI. Count the capture calls of each discovery in the host log before and after the installation, by the same method.
