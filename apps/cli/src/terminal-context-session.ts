@@ -77,8 +77,8 @@ export function validTerminalContextSessionEnvironment(value: unknown): boolean 
 /**
  * Gives this process the session's values until the returned function restores its own. The server
  * runs one hook at a time, so the values reach exactly that hook and the work it leaves running
- * until the server drains it. A variable of a carried group or an optional one the session lacks is removed for the
- * duration.
+ * until the server drains it. A variable of a carried group or an optional one the session lacks is
+ * removed for the duration.
  */
 export function applyTerminalContextSessionEnvironment(
   session: TerminalContextSessionEnvironment | undefined,
