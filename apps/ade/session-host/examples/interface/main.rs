@@ -10,7 +10,9 @@
 //! Served `without-projects`, it lists nothing and can add a project, so the window shows the first
 //! run; its state directory then holds the folders it can add, where `projects.location` says.
 //! Served `with-held-answer`, the seeded conversation ends with a turn whose answer a hook held.
-//! Otherwise the scripted core lists four workspaces:
+//! Served `refusing`, it has a team, offers the changes a person makes and refuses each, and seeds
+//! two conversations with failure lines, so every place that shows a failure can be seen. Otherwise
+//! the scripted core lists four workspaces:
 //!
 //! - `wks_history`, a native conversation over the seeded items;
 //! - `wks_stream`, a native conversation whose provider streams timestamped deltas after each
@@ -18,15 +20,22 @@
 //! - `wks_echo`, a CLI conversation whose provider echoes what is typed;
 //! - `wks_deploy`, an empty native conversation in a second repository.
 //!
+//! It starts no work: a start whose instruction `starts` names fails after a while, as a refusal or
+//! with no answer in time, and any other fails at once.
+//!
 //! The providers are this example itself: `emit` streams, and `echo` answers each reply with
 //! itself, or slowly until stopped for a reply that starts with `slow`.
 
+mod commands;
 mod core;
 mod decoder;
 mod held;
+mod notices;
 mod projects;
 mod providers;
+mod refusals;
 mod seed;
+mod starts;
 mod team;
 mod workspaces;
 
@@ -40,13 +49,14 @@ use lervo_session_transport::token::create_private_directory;
 
 use crate::core::{InterfaceCore, Provider};
 use crate::projects::{AddedFolders, Projects};
+use crate::refusals::Changes;
 use crate::team::Team;
-use crate::workspaces::HISTORY_SESSION;
+use crate::workspaces::{DEPLOY_SESSION, HISTORY_SESSION, STREAM_SESSION};
 
 /// Items in the seeded conversation.
 const HISTORY_ITEMS: u64 = 100_000;
 const USAGE: &str = "usage: interface serve <state-dir> \
-    [without-provider | with-team | without-projects | with-held-answer] | emit | echo";
+    [without-provider | with-team | without-projects | with-held-answer | refusing] | emit | echo";
 /// The argument after the state directory that serves a core whose provider is missing.
 const WITHOUT_PROVIDER: &str = "without-provider";
 /// The argument after the state directory that serves a core with a team, for mention checks.
@@ -56,6 +66,8 @@ const WITHOUT_PROJECTS: &str = "without-projects";
 /// The argument after the state directory that serves a core whose conversation ends with a turn
 /// whose answer a hook held.
 const WITH_HELD_ANSWER: &str = "with-held-answer";
+/// The argument after the state directory that serves a core that refuses every change.
+const REFUSING: &str = "refusing";
 /// The folder of the state directory that holds the folders such a core can add.
 const FOLDERS: &str = "projects";
 
@@ -81,9 +93,19 @@ fn main() -> ExitCode {
             Some(core) if serving == Some(WITHOUT_PROJECTS) => {
                 let root = PathBuf::from(root);
                 match AddedFolders::made_in(root.join(FOLDERS)) {
-                    Ok(folders) => serve(root, core.adding(folders), Ending::Seeded),
+                    Ok(folders) => serve(&Layout::at(root), core.adding(folders), Ending::Seeded),
                     Err(error) => {
                         eprintln!("interface: the folders could not be made: {error}");
+                        ExitCode::FAILURE
+                    }
+                }
+            }
+            Some(core) if serving == Some(REFUSING) => {
+                let layout = Layout::at(PathBuf::from(root));
+                match failure_lines(&layout) {
+                    Ok(()) => serve(&layout, core, Ending::Seeded),
+                    Err(error) => {
+                        eprintln!("interface: the failure lines could not be seeded: {error}");
                         ExitCode::FAILURE
                     }
                 }
@@ -93,7 +115,7 @@ fn main() -> ExitCode {
                     Some(WITH_HELD_ANSWER) => Ending::HeldAnswer,
                     _ => Ending::Seeded,
                 };
-                serve(PathBuf::from(root), core, ending)
+                serve(&Layout::at(PathBuf::from(root)), core, ending)
             }
             None => usage(),
         },
@@ -113,13 +135,25 @@ fn served(serving: Option<&str>) -> Option<InterfaceCore> {
         Some(WITHOUT_PROVIDER) => (Provider::Missing, Team::None, Projects::Two),
         Some(WITH_TEAM) => (Provider::Present, Team::Hired, Projects::Two),
         Some(WITHOUT_PROJECTS) => (Provider::Present, Team::None, Projects::None),
+        Some(REFUSING) => (Provider::Present, Team::Hired, Projects::Two),
         Some(_) => return None,
     };
-    Some(InterfaceCore::new(provider, team, projects))
+    let changes = if serving == Some(REFUSING) {
+        Changes::Refused
+    } else {
+        Changes::NotOffered
+    };
+    Some(InterfaceCore::new(provider, team, projects).offering(changes))
 }
 
-fn serve(root: PathBuf, core: InterfaceCore, ending: Ending) -> ExitCode {
-    let layout = Layout::at(root);
+/// Seeds what a room could not do in one conversation and what failed in a turn in another.
+fn failure_lines(layout: &Layout) -> Result<(), Box<dyn std::error::Error>> {
+    create_private_directory(&layout.root)?;
+    notices::seed(&layout.indexes.join(DEPLOY_SESSION), notices::of_a_room())?;
+    notices::seed(&layout.indexes.join(STREAM_SESSION), notices::of_a_turn())
+}
+
+fn serve(layout: &Layout, core: InterfaceCore, ending: Ending) -> ExitCode {
     let history = layout.indexes.join(HISTORY_SESSION);
     let seeded = create_private_directory(&layout.root)
         .map_err(|error| error.to_string())
@@ -146,7 +180,7 @@ fn serve(root: PathBuf, core: InterfaceCore, ending: Ending) -> ExitCode {
         name: "lervo-session-host".to_owned(),
         version: env!("CARGO_PKG_VERSION").to_owned(),
     };
-    match runtime.block_on(run(&layout, core, identity, shutdown())) {
+    match runtime.block_on(run(layout, core, identity, shutdown())) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("interface: {error}");

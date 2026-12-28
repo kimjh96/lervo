@@ -30,6 +30,18 @@ export interface Drafts extends DraftImages {
   read(key: string): string;
   /** Stores the text; an empty text forgets the key. */
   write(key: string, text: string): void;
-  /** Stores everything written so far at once, which otherwise waits for a pause in typing. */
-  save(): void;
+  /**
+   * Stores everything written so far at once, which otherwise waits for a pause in typing. What is
+   * new is stored before anything is forgotten, so words that move between two keys in one save are
+   * under one of them whenever the app ends. Answers whether the storage took all of it; when it
+   * did not, the save forgets nothing, and the next one tries again.
+   */
+  save(): boolean;
+  /**
+   * Whether the last save could not store what is written under the key, so it is lost when the app
+   * ends before a later save can.
+   */
+  unkept(key: string): boolean;
+  /** Calls `changed` when what `unkept` answers may have changed, until the returned call. */
+  watch(changed: () => void): () => void;
 }

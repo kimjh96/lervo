@@ -1,4 +1,4 @@
-import { RequestFailure } from "../../../ports";
+import { failureCode, RequestFailure } from "../../../ports";
 
 /** The reason a session host refuses a session that another session host runs. */
 const HELD_ELSEWHERE = "session_held_elsewhere";
@@ -40,7 +40,7 @@ export function openFailed(failure: unknown, step: OpenStep): OpenFailed {
     return { code: "session_open_failed", process: null, step };
   const held =
     failure.code === "session_start_failed" && failure.parameters.reason === HELD_ELSEWHERE;
-  if (!held) return { code: failure.code, process: null, step };
+  if (!held) return { code: failureCode(failure), process: null, step };
   const process = failure.parameters.process;
   return { code: HELD_ELSEWHERE, process: typeof process === "string" ? process : null, step };
 }

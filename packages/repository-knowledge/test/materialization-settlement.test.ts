@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
@@ -194,6 +194,31 @@ describe("knowledge materialization settlement", () => {
     await expect(
       assertNoKnowledgeMaterializationTransaction({ repositoryRoot: root }),
     ).rejects.toThrow(KNOWLEDGE_MATERIALIZATION_RECOVERY_COMMAND);
+    await expect(describeKnowledgeMaterializationOwner({ repositoryRoot: root })).resolves.toEqual({
+      state: "interrupted",
+      journal: "readable",
+    });
+  });
+
+  const damage: [string, (journal: string) => Promise<unknown>][] = [
+    ["half written", async (path) => writeFile(path, (await readFile(path)).subarray(0, 60))],
+    ["missing", (path) => rm(path)],
+    ["not readable", (path) => chmod(path, 0)],
+  ];
+  it.each(damage)("still refuses, and says so, when the journal is %s", async (_, damaged) => {
+    const root = await repository();
+    await damaged(await writeMarker(root, await exitedProcess()));
+
+    await expect(describeKnowledgeMaterializationOwner({ repositoryRoot: root })).resolves.toEqual({
+      state: "interrupted",
+      journal: "unreadable",
+    });
+    await expect(
+      assertNoKnowledgeMaterializationTransaction({ repositoryRoot: root }),
+    ).rejects.toMatchObject({ code: "knowledge_recovery_required" });
+    await expect(
+      createKnowledgeMaterializationSettlement({ repositoryRoot: root }).run(async () => 1),
+    ).rejects.toMatchObject({ code: "knowledge_recovery_required" });
   });
 });
 

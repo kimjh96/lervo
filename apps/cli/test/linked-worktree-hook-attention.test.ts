@@ -125,7 +125,12 @@ describe("which worktrees count", () => {
     const none = await linked(main, base, "d", false);
     await rm(resolve(none, TERMINAL_HOOK_RUNTIME_PATH));
     const hooks = await readLinkedWorktreeHooks(main);
-    expect(hooks).toEqual({ status: "listed", outdated: [first, second], unreadable: [odd] });
+    expect(hooks).toEqual({
+      status: "listed",
+      interrupted: [],
+      outdated: [first, second],
+      unreadable: [odd],
+    });
     const [item] = linkedWorktreeHookAttentionItems(hooks);
     expect(item).toMatchObject({ outdated: 2, unreadable: 1 });
     expect(item!.worktrees.at(-1)).toEqual({ path: odd, state: "unreadable", command: null });
@@ -139,6 +144,7 @@ describe("which worktrees count", () => {
     await writeSelfContainedHook(view);
     expect(await readLinkedWorktreeHooks(main)).toEqual({
       status: "listed",
+      interrupted: [],
       outdated: [],
       unreadable: [],
     });
@@ -210,7 +216,12 @@ describe("the line a prompt carries", () => {
 
   it("names at most the bound and keeps the whole count", () => {
     const outdated = Array.from({ length: MAXIMUM_NAMED_WORKTREES + 3 }, (_, i) => `/w/${i}`);
-    const items = linkedWorktreeHookAttentionItems({ status: "listed", outdated, unreadable: [] });
+    const items = linkedWorktreeHookAttentionItems({
+      status: "listed",
+      interrupted: [],
+      outdated,
+      unreadable: [],
+    });
     const { outdatedWorktreeHooks: kept } = outdatedWorktreeHooks({ items } as never);
     expect(kept?.count).toBe(outdated.length);
     expect(kept?.paths).toEqual(outdated.slice(0, MAXIMUM_NAMED_WORKTREES));
