@@ -8,6 +8,9 @@ use serde::{Deserialize, Serialize};
 use crate::ports::Decoded;
 use crate::transcript::NoticeValue;
 
+/// The core command that prepares an agent's session in a conversation (Lervo ADE rooms, "Joining").
+pub const ROOM_JOIN: &str = "room.join";
+
 /// `room.join`'s argument that names the sessions the session host runs. The core knows which
 /// sessions an agent has in a conversation, and only the session host knows which of them run, so
 /// with it the core continues the agent's running session instead of starting a second one

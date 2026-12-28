@@ -16,7 +16,7 @@ use crate::native::FirstInput;
 use crate::session::{Command, Range, Reply, SessionHandle};
 use crate::stored_range::{self, StoredRange};
 use crate::subscriber::{Output, Subscriber};
-use lervo_session_core::ports::{ConversationMode, Core, SentImage};
+use lervo_session_core::ports::{ConversationMode, Core, ROOM_JOIN, SentImage};
 use serde_json::Value;
 
 impl<C: Core> Host<C> {
@@ -30,7 +30,7 @@ impl<C: Core> Host<C> {
             ClientMessage::ApplicationCommandMessage(mut command) => {
                 // An agent joining a conversation runs beside its lead, never as the workspace's
                 // session (Lervo ADE rooms).
-                let joins = command.command.as_str() == "room.join";
+                let joins = command.command.as_str() == ROOM_JOIN;
                 let starts = command.command.as_str() == "workspace.start";
                 // What the owner's instruction keeps as it arrives, so a stop of the session while
                 // it is prepared holds for it after later words lift that stop.

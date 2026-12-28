@@ -4,7 +4,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use lervo_session_core::ports::{CommandOutcome, Core, Launch, RENEWS_SESSION};
+use lervo_session_core::ports::{CommandOutcome, Core, Launch, RENEWS_SESSION, ROOM_JOIN};
 use serde_json::{Map, Value};
 
 use crate::diagnostics::Field;
@@ -21,8 +21,12 @@ const PREPARE_DEADLINE: Duration = Duration::from_secs(20);
 /// How a renewal went, as the diagnostics log names it.
 mod outcome {
     pub(super) const RENEWED: &str = "renewed";
-    /// The core prepared no launch that resumes this session, so its provider runs on.
+    /// The core failed to prepare the next launch, so the provider runs on.
     pub(super) const NOT_PREPARED: &str = "not_prepared";
+    /// The core prepared none within `PREPARE_DEADLINE`, so the provider runs on.
+    pub(super) const PREPARED_LATE: &str = "prepared_late";
+    /// What the core prepared does not resume this session, so the provider runs on.
+    pub(super) const NOT_RESUMED: &str = "not_resumed";
     /// The session got work meanwhile and runs on.
     pub(super) const OCCUPIED: &str = "occupied";
     /// The session ended by itself or by a stop, and nothing started in its place.
@@ -53,8 +57,9 @@ impl<C: Core> Host<C> {
     }
 
     async fn renewed(&self, session: &str) -> &'static str {
-        let Some((launch, role)) = self.next_start(session).await else {
-            return outcome::NOT_PREPARED;
+        let (launch, role) = match self.next_start(session).await {
+            Ok(next) => next,
+            Err(outcome) => return outcome,
         };
         let _serial = self.lifecycle.lock().await;
         let Some(handle) = self.running_session(session) else {
@@ -84,17 +89,20 @@ impl<C: Core> Host<C> {
         }
     }
 
-    /// The launch that resumes `session`, and its role; none when the core prepared none in time.
-    async fn next_start(&self, session: &str) -> Option<(Launch, Role)> {
+    /// The launch that resumes `session`, and its role, or the outcome that says why there is none.
+    async fn next_start(&self, session: &str) -> Result<(Launch, Role), &'static str> {
         let mut arguments = self.joining(Map::new()).await;
         arguments.insert(RENEWS_SESSION.to_owned(), Value::from(session));
-        let joining = self.core.command("room.join", arguments);
-        let joined = tokio::time::timeout(PREPARE_DEADLINE, joining).await;
-        let CommandOutcome { launch, result } = joined.ok()?.ok()?;
-        let launch = launch.filter(|launch| {
+        let joining = self.core.command(ROOM_JOIN, arguments);
+        let CommandOutcome { launch, result } = tokio::time::timeout(PREPARE_DEADLINE, joining)
+            .await
+            .map_err(|_| outcome::PREPARED_LATE)?
+            .map_err(|_| outcome::NOT_PREPARED)?;
+        let resumes = launch.filter(|launch| {
             // Another session, or one that starts anew, is not this one going on.
             launch.session_id == session && launch.initial_input.is_none()
-        })?;
-        Some((launch, Role::of_join(&result)))
+        });
+        let launch = resumes.ok_or(outcome::NOT_RESUMED)?;
+        Ok((launch, Role::of_join(&result)))
     }
 }

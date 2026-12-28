@@ -178,6 +178,12 @@ export async function joinWorkspaceRoom(
   return { ...joined, worktree: absent };
 }
 
+/** What a renewal that prepares nothing says. */
+const renewalRefusals = {
+  notRunning: "Only an agent's session that the session host runs can start again.",
+  worktreeGone: "The session's worktree is gone.",
+} as const;
+
 /**
  * Prepares the launch that starts a running session's provider again (ADR-1065). The session host
  * names only the session, which it runs, and the session's record says whose it is and where. It
@@ -189,17 +195,14 @@ async function renewSession(arguments_: Record<string, unknown>): Promise<RoomJo
   const running = runningSessions(arguments_);
   const own = await latestHostedLaunchOfSession(hostedLaunchRecordsPath(), sessionId);
   if (own?.agentId === undefined || !running.here(sessionId))
-    throw new CommandFailure(
-      "room_resume_unavailable",
-      "Only an agent's session that the session host runs can start again.",
-    );
+    throw new CommandFailure("room_resume_unavailable", renewalRefusals.notRunning);
   const located = await locateWorkspaceSession(own.room ?? own.workspaceId);
   const workingDirectory =
     own.room === undefined
       ? located.workingDirectory
       : await worktreeOfRecord(located.repositoryRoot, own);
   if (workingDirectory === null)
-    throw new CommandFailure("room_resume_unavailable", "The session's worktree is gone.");
+    throw new CommandFailure("room_resume_unavailable", renewalRefusals.worktreeGone);
   return continueSession(arguments_, own, { ...located, workingDirectory }, running);
 }
 

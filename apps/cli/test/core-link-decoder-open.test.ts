@@ -218,6 +218,21 @@ describe("a session on outdated settings (ADR-1065)", () => {
   });
 });
 
+describe("a slow read of a session's settings (ADR-1065)", () => {
+  it("holds the opening no longer than its bound, and reports that it was late", async () => {
+    const reports: string[] = [];
+    const core = link(async () => context, {
+      settingsOutdated: () => new Promise<boolean>(() => undefined),
+      report: (line) => void reports.push(line),
+    });
+    core.send({ ...open(1, "dec_1"), renews: true });
+    await vi.waitFor(() => expect(core.answer(1)).toBeDefined(), { timeout: 5_000 });
+    expect(core.answer(1)).not.toHaveProperty("settingsOutdated");
+    expect(reports).toEqual(["session_settings_unread late"]);
+    await core.end();
+  });
+});
+
 describe("a decoder's mark on a held answer (ADR-0985)", () => {
   it("reaches only a session host that asked for it when it opened the decoder", async () => {
     const answer = { kind: "item", content: { kind: "agent_message", text: "The answer." } };

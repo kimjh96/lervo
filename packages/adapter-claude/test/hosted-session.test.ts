@@ -287,7 +287,7 @@ describe("Claude Code hosted sessions", () => {
     // The window Lervo wrote until ADR-1055 stays with a process that started from it.
     expect(outdated({ autoCompactWindow: 200_000, ...written })).toBe(true);
     expect(outdated(written)).toBe(false);
-    // Handlers run the Lervo installed now, so an earlier list of them changes nothing.
+    // Handlers run whichever version of Lervo is installed, so an earlier list of them changes nothing.
     expect(outdated({ hooks: {} })).toBe(false);
     expect(outdated({})).toBe(false);
     // What is no settings file says nothing about the session.

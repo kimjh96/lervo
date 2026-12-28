@@ -5,8 +5,8 @@
 use std::sync::Arc;
 
 use lervo_session_core::ports::{
-    CLAIMED_SESSIONS, CommandOutcome, ConversationMode, Core, CoreCall, Launch, RUNNING_SESSIONS,
-    RoomDelivery, Running, TurnOutcome, TurnReport,
+    CLAIMED_SESSIONS, CommandOutcome, ConversationMode, Core, CoreCall, Launch, ROOM_JOIN,
+    RUNNING_SESSIONS, RoomDelivery, Running, TurnOutcome, TurnReport,
 };
 use lervo_session_protocol::{HostMessage, Identifier};
 use serde_json::{Map, Value};
@@ -339,7 +339,7 @@ impl<C: Core> Host<C> {
         arguments.insert("instruction".into(), Value::from(delivery.text.as_str()));
         let arguments = self.joining(arguments).await;
         let unavailable = || "room_session_unavailable".to_owned();
-        let (launch, result) = match self.core.command("room.join", arguments).await {
+        let (launch, result) = match self.core.command(ROOM_JOIN, arguments).await {
             Ok(CommandOutcome {
                 launch: Some(launch),
                 result,

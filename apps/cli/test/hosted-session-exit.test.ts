@@ -98,6 +98,29 @@ describe("the session host's exit report", () => {
     expect(appendProcessExit(store, record, 137, "2026-11-23T10:05:01.000Z")).toBe("skipped");
   });
 
+  it("finds the recorded end behind more events than one page holds", async () => {
+    const store = await storage(10);
+    const at = (minute: number, second: number) =>
+      new Date(Date.UTC(2026, 10, 20, 10, minute, second)).toISOString();
+    const earlier = Array.from({ length: 130 }, (_, n) =>
+      endedEvent(record, at(Math.floor(n / 60), n % 60), "other", null),
+    );
+    const others = Array.from({ length: 30 }, (_, n) =>
+      endedEvent(
+        { ...record, sessionId: `other-${n}` },
+        `2026-11-23T10:02:${String(n).padStart(2, "0")}.000Z`,
+        "other",
+        null,
+      ),
+    );
+    appendHostedSessionEvents(store, earlier);
+    appendHostedSessionEvents(store, [
+      endedEvent(record, "2026-11-23T10:01:00.000Z", "other", null),
+      ...others,
+    ]);
+    expect(appendProcessExit(store, record, 137, "2026-11-23T10:05:00.000Z")).toBe("skipped");
+  });
+
   it("records nothing below schema 10", async () => {
     const store = await storage(9);
     expect(appendProcessExit(store, record, 1, "2026-11-23T10:05:00.000Z")).toBe("inactive");

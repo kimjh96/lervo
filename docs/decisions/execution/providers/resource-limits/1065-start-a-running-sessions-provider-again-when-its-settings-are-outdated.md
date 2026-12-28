@@ -20,7 +20,7 @@ The window is one case. Any setting that Lervo stops writing or writes otherwise
 
 **A session that runs on outdated settings has its provider started again right before its next turn, under the same session, when that cuts nothing.**
 
-- **Who knows.** The settings file of a session holds what its provider started from. The adapter says whether a launch now writes a setting otherwise. Hook handlers do not count, because they run the installed Lervo. A launch that only names a running session leaves an outdated file as it is, so the file stays true.
+- **Who knows.** The settings file of a session holds what its provider started from. The adapter says whether a launch now writes a setting otherwise. Hook handlers do not count, because they always run the version of Lervo that is installed. A launch that only names a running session leaves an outdated file as it is, so the file stays true.
 - **When.** The core answers with the opening of a stream decoder. The session decides right before it writes any turn: one that waited in its queue, one that arrives, or one the owner wrote.
 - **What holds it off.** A running turn, a turn being stopped, a question for the person, and any background work the provider reports, also past the 30 minutes for which such work keeps a session from resting.
 - **How.** The next launch is prepared while the provider still runs. It resumes this session whatever its transcript's size. The session then checks again, ends its provider as a rest does, and the next one starts. Turns that wait, or come meanwhile, go to the new run once each: what the owner wrote first, then delivered turns in order.

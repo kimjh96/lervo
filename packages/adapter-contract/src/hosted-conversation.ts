@@ -382,7 +382,7 @@ export function hasSessionRecords(
 export interface HostedSettingsReading {
   /**
    * Whether a session that started from the settings file `content` runs on a setting that a launch
-   * writes otherwise now. Hook handlers do not count: they run the Lervo that is installed.
+   * writes otherwise now. Hook handlers do not count: they run whichever version of Lervo is installed.
    */
   settingsOutdated(content: string): boolean;
 }

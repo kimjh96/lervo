@@ -309,7 +309,10 @@ export class CoreLinkServer {
     const stopInput = stops ? Buffer.from(decoder.stopInput()).toString("base64") : undefined;
     let settingsOutdated: boolean | undefined;
     const settings = this.settingsRead(request)?.then((outdated) => (settingsOutdated = outdated));
-    const answer = () => this.decoded(request.id, [], { stopInput, settingsOutdated });
+    const answer = () => {
+      if (settings !== undefined && settingsOutdated === undefined) this.settingsUnread("late");
+      this.decoded(request.id, [], { stopInput, settingsOutdated });
+    };
     const awaited = [known, settings].filter((each) => each !== null && each !== undefined);
     if (awaited.length === 0) answer();
     else this.wait(within(Promise.all(awaited), DECODER_ROOM_WAIT_MS).then(answer));
@@ -322,11 +325,15 @@ export class CoreLinkServer {
     if (settingsOutdated === undefined) return null;
     return settingsOutdated(request.provider as string, request.sessionId).catch(
       (error: unknown) => {
-        const code = (error as NodeJS.ErrnoException).code ?? "unknown";
-        this.handlers.report?.(`session_settings_unread ${code}`);
+        this.settingsUnread((error as NodeJS.ErrnoException).code ?? "unknown");
         return false;
       },
     );
+  }
+
+  /** Reports that an opening could not say whether its session runs on outdated settings. */
+  private settingsUnread(why: string): void {
+    this.handlers.report?.(`session_settings_unread ${why}`);
   }
 
   /** The owner's answer to a question with choices. */

@@ -519,7 +519,10 @@ async fn never_ends_a_provider_that_left_work_running() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn goes_on_as_it_is_when_the_core_prepares_no_start_of_this_session() {
-    for prepares in [Prepares::Nothing, Prepares::AnotherSession] {
+    for (prepares, outcome) in [
+        (Prepares::Nothing, "not_prepared"),
+        (Prepares::AnotherSession, "not_resumed"),
+    ] {
         let directory = tempfile::tempdir().unwrap();
         let served = Served::start(directory.path(), prepares).await;
         served.deliver("one", None);
@@ -530,7 +533,7 @@ async fn goes_on_as_it_is_when_the_core_prepares_no_start_of_this_session() {
         // Asked again after a turn, and what the owner wrote is not held back by it either.
         client.says("owner").await;
         client.hears_say("run1:owner").await;
-        assert_eq!(served.renewals(2).await, ["not_prepared", "not_prepared"]);
+        assert_eq!(served.renewals(2).await, [outcome, outcome]);
         assert!(!directory.path().join("asked").exists());
         served.end().await;
     }
