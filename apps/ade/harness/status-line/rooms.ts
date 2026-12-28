@@ -5,7 +5,12 @@ import { at, none, r, type Records } from "./scene-records";
 
 /** A sentence whose highlighted clause is its last, where the room's edge falls. */
 const LAST_AT_WORK = r([at("Yuna", "", { needs: true }), at("Haru", "Searching")]);
-/** Wider than every form of it. */
+/** Two sentences that follow each other: one room can hold the short one and cut the long one. */
+const FOLLOWING = {
+  long: r([at("Haru", "Running the whole test suite again")]),
+  short: r([at("Haru", "Searching")]),
+};
+/** Wider than every form of them. */
 const WIDE_PX = 640;
 /** What WebKit's layout may round the words' edge and the room's edge to: a 64th of a pixel each. */
 const ROUNDED_PX = 2 / 64;
@@ -24,6 +29,8 @@ function shownSentence(): HTMLElement {
 /** Every form of the sentence the line measures, laid out out of sight beside the shown one. */
 const formsOf = () => [...(shownSentence().nextElementSibling?.children ?? [])];
 
+const widthOf = (element: Element): number => element.getBoundingClientRect().width;
+
 /** Shows the line in rooms close to its forms' widths, through the page's `render`. */
 export const roomsOf = (render: (records: Records, width: number) => void) => ({
   /** How many forms the sentence has. */
@@ -38,6 +45,22 @@ export const roomsOf = (render: (records: Records, width: number) => void) => ({
     const beside = WIDE_PX - shownSentence().getBoundingClientRect().width;
     const form = formsOf()[index]!.getBoundingClientRect().width;
     render(LAST_AT_WORK, beside + form + spare);
+  },
+  /** Page widths whose rooms hold both of the sentences that follow each other, and only the short. */
+  widths(): { both: number; short: number } {
+    const measured = (records: Records) => {
+      render(none, WIDE_PX);
+      render(records, WIDE_PX);
+      return { beside: WIDE_PX - widthOf(shownSentence()), forms: formsOf().map(widthOf) };
+    };
+    const { beside, forms } = measured(FOLLOWING.long);
+    const short = Math.max(...measured(FOLLOWING.short).forms);
+    render(none, WIDE_PX);
+    return { both: WIDE_PX, short: beside + (short + Math.min(...forms)) / 2 };
+  },
+  /** Gives the line the records of one of the two sentences, on a page `width` pixels wide. */
+  say(which: keyof typeof FOLLOWING, width: number): void {
+    render(FOLLOWING[which], width);
   },
   /**
    * The shown sentence's room and words, how far its last clause runs past the room, whether that is

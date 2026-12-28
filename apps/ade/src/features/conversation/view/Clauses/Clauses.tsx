@@ -11,11 +11,12 @@
 // (rule 2); newer words that come mid-change turn the crossing toward them from the opacities and
 // widths on screen, so only the latest ever settles (rule 1). The ring beside the line takes the tone
 // of the words that come, so it turns as they start to cross in, never beside the words they replace.
-import { type Ref, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type Ref, type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useIntl } from "react-intl";
 import { motion } from "@lervo/design-tokens";
 import { MetaWords, reducedMotion } from "@lervo/ui";
 import type { LineContent, SentencePart } from "../../model/line-content";
+import { fitsIn } from "../../model/line-fit";
 import {
   type Item,
   type Phase,
@@ -56,12 +57,36 @@ function useShownTone(
 }
 
 /**
+ * Whether the room cuts the words `sentence` shows, measured on them: while they dwell or cross,
+ * the records, and the form `cut` was measured for, already say something else. Its first words are
+ * that form's, and a sentence that crosses keeps what it last showed.
+ */
+function useShownCut(sentence: RefObject<HTMLSpanElement | null>, phase: Phase, cut: boolean) {
+  const [shownCut, setShownCut] = useState(cut);
+  useLayoutEffect(() => {
+    const shown = sentence.current;
+    if (phase.kind !== "still" || shown === null) return;
+    const measure = () => {
+      const room = shown.getBoundingClientRect();
+      const end = shown.lastElementChild?.getBoundingClientRect().right ?? room.left;
+      setShownCut(!fitsIn(end - room.left, room.width));
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(shown);
+    return () => observer.disconnect();
+    // `cut` changes when the words' own widths do, as when their font arrives.
+  }, [sentence, phase, cut]);
+  return shownCut;
+}
+
+/**
  * The sentence's clauses, changing to `form` on the line's one clock, and telling `onTone` the
  * `tone` of the words that show each time it changes.
  */
 export function Clauses(props: {
   form: readonly SentencePart[];
-  /** Whether the line cuts the sentence, so its words stand still under the ellipsis. */
+  /** Whether the room cuts `form`, so its words stand still under an ellipsis. */
   cut: boolean;
   tone: Tone;
   onTone: (tone: Tone) => void;
@@ -73,6 +98,7 @@ export function Clauses(props: {
   useShownTone(phase, target, { coming, now: props.tone }, props.onTone);
   const [dwelling, setDwelling] = useState(true);
   const sentence = useRef<HTMLSpanElement>(null);
+  const shownCut = useShownCut(sentence, phase, props.cut);
   // The animations this sentence started, the only ones a change cancels.
   const started = useRef(new Set<Animation>());
   // The crossing on screen: its animations, and when it ends on the clock timers read.
@@ -153,14 +179,15 @@ export function Clauses(props: {
     cancelStarted(started.current, sentence.current);
   }, [phase]);
 
-  if (phase.kind === "crossing") return <Crossing phase={phase} cut={props.cut} ref={sentence} />;
+  if (phase.kind === "crossing")
+    return <Crossing phase={phase} cut={props.cut} shownCut={shownCut} ref={sentence} />;
   return (
-    <span ref={sentence} className={styles.sentence} data-cut={props.cut ? "" : undefined}>
+    <span ref={sentence} className={styles.sentence} data-cut={shownCut ? "" : undefined}>
       {phase.items.map((item) => (
         <span key={item.key} data-place={item.key} className={styles.clause}>
           <Comma show={item.comma} />
           <span data-words="">
-            <ClauseWords kind={item.kind} still={props.cut}>
+            <ClauseWords kind={item.kind} still={shownCut}>
               {item.text}
             </ClauseWords>
           </span>
@@ -173,15 +200,18 @@ export function Clauses(props: {
 /**
  * The sentence while it changes: each clause in its place, a clause that leaves still there as it
  * closes, every words a place holds over one another at its start edge, and the new clauses
- * measured unseen so each place knows the width it moves to.
+ * measured unseen so each place knows the width it moves to. The words that come stand still where
+ * the room will cut them, and the words that go where it did.
  */
 function Crossing({
   phase,
   cut,
+  shownCut,
   ref,
 }: {
   phase: Extract<Phase, { kind: "crossing" }>;
   cut: boolean;
+  shownCut: boolean;
   ref: Ref<HTMLSpanElement>;
 }) {
   return (
@@ -199,17 +229,16 @@ function Crossing({
           <span data-box="" className={styles.box}>
             {place.layers.map((layer, index) => {
               const key = layerKey(layer.item);
+              const comes = place.target !== null && key === layerKey(place.target);
               return (
                 <span
                   key={key}
                   data-words={key}
                   className={index === 0 ? undefined : styles.over}
                   style={layer.mounts === 0 ? { opacity: 0 } : undefined}
-                  aria-hidden={
-                    place.target !== null && key === layerKey(place.target) ? undefined : true
-                  }
+                  aria-hidden={comes ? undefined : true}
                 >
-                  <ClauseWords kind={layer.item.kind} still={cut}>
+                  <ClauseWords kind={layer.item.kind} still={comes ? cut : shownCut}>
                     {layer.item.text}
                   </ClauseWords>
                 </span>

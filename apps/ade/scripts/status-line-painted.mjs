@@ -20,6 +20,22 @@ const LEAST_INK = 0.8;
  * step is finer than the part of a pixel a rounded width hides.
  */
 const SPARE_PX = { from: 0.5, to: -1, step: 1 / 16 };
+/**
+ * The sentences that follow each other, and the page width each is given at: what a person reads
+ * stays as it was until the new sentence shows, but for a room that changes under it.
+ */
+const FOLLOWS = [
+  { name: "cut, then one that fits", from: ["long", "short"], to: ["short", "short"], cut: true },
+  { name: "whole, then one cut", from: ["short", "short"], to: ["long", "short"], cut: false },
+  {
+    name: "whole, then a narrower room",
+    from: ["long", "both"],
+    to: ["short", "short"],
+    cut: true,
+  },
+];
+/** When the old sentence is read after the records change: it stays for `dwell`, 800 ms. */
+const HELD_MS = [0, 16, 400, 720];
 /** How long the shown line settles, in virtual milliseconds, and the page's clock when it starts. */
 const SETTLE_MS = 2000;
 const STEP_MS = 16;
@@ -126,6 +142,58 @@ async function thinCrossings(browser, site, scheme) {
   }
 }
 
+/** What the line shows now, and whether an ellipsis is drawn: drawing it with none tells. */
+async function seenIn(page) {
+  const rooms = (name, given) =>
+    page.evaluate(([call, value]) => globalThis.__line.rooms[call](value), [name, given]);
+  const drawn = await picture(page);
+  await rooms("bare", true);
+  const bare = await picture(page);
+  await rooms("bare", false);
+  return { ...(await rooms("read")), ellipsis: !drawn.equals(bare) };
+}
+
+/**
+ * The sentences whose ellipsis or sweep changes before their words do. The words stay for a while
+ * after the records change, so what is measured for the new ones says nothing about them.
+ */
+async function changedEarly(browser, site, scheme) {
+  const { page, run } = await openLine(browser, site, scheme, "reduce");
+  try {
+    const widths = await page.evaluate(() => globalThis.__line.rooms.widths());
+    const say = ([which, room]) =>
+      page.evaluate(
+        ([words, width]) => globalThis.__line.rooms.say(words, width),
+        [which, widths[room]],
+      );
+    const found = [];
+    for (const { name, from, to, cut } of FOLLOWS) {
+      await page.evaluate(() => globalThis.__line.clear());
+      await run(SETTLE_MS);
+      await say(from);
+      // Read again and again from the moment it shows, the old sentence has its whole stay ahead.
+      const { text } = await seenIn(page);
+      await say(to);
+      let now = 0;
+      for (const moment of HELD_MS) {
+        await run(moment - now);
+        now = moment;
+        const seen = await seenIn(page);
+        if (seen.text !== text) throw new Error(`${name}: "${text}" left at ${moment} ms`);
+        if (seen.ellipsis !== cut || seen.sweeps === cut)
+          found.push(
+            `early at ${moment} ms (${name}): "${text}" ${seen.ellipsis ? "has" : "lacks"} its ellipsis and ${seen.sweeps ? "sweeps" : "stands still"}`,
+          );
+      }
+      await run(SETTLE_MS);
+      if ((await seenIn(page)).text === text) throw new Error(`${name}: "${text}" never left`);
+    }
+    return found;
+  } finally {
+    await page.close();
+  }
+}
+
 /**
  * The rooms in which an ellipsis stands over a letter, or the edge cuts one. Whether an ellipsis is
  * drawn is read by drawing the sentence with none: the pictures differ only where it was. It may
@@ -146,12 +214,7 @@ async function lostLetters(browser, site, scheme) {
       for (let spare = SPARE_PX.from; spare >= SPARE_PX.to; spare -= SPARE_PX.step) {
         await rooms("show", form, spare);
         await run(STEP_MS);
-        const drawn = await picture(page);
-        await rooms("bare", true);
-        const bare = await picture(page);
-        await rooms("bare", false);
-        const { cut, over, room, sweeps, text } = await rooms("read");
-        const ellipsis = !drawn.equals(bare);
+        const { cut, ellipsis, over, room, sweeps, text } = await seenIn(page);
         if (sweeps) moving += 1;
         if (ellipsis && !sweeps) shortened += 1;
         if (ellipsis && sweeps)
@@ -170,9 +233,8 @@ async function lostLetters(browser, site, scheme) {
 
 /** What a person would see wrong in the line's pictures, in one color scheme. */
 export async function paintedFindings(browser, site, scheme) {
-  const [thin, lost] = await Promise.all([
-    thinCrossings(browser, site, scheme),
-    lostLetters(browser, site, scheme),
-  ]);
-  return [...thin, ...lost];
+  const findings = await Promise.all(
+    [thinCrossings, lostLetters, changedEarly].map((read) => read(browser, site, scheme)),
+  );
+  return findings.flat();
 }

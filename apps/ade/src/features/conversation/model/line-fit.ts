@@ -14,7 +14,7 @@ export interface LineFit {
 }
 
 /** Whether `width` fits in `room`, past the part of a pixel a browser rounds. */
-const fitsIn = (width: number, room: number): boolean => width <= room + 0.5;
+export const fitsIn = (width: number, room: number): boolean => width <= room + 0.5;
 
 /**
  * The stage to show for stage `widths` in `room`: the first that fits, or the last when none does.
