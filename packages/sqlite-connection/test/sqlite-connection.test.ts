@@ -10,6 +10,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   acquireSqliteFileLock,
   createPrivateSqliteFile,
+  restrictSqliteFileToOwner,
   isSqliteLockContention,
   isSqliteUnusableFile,
   openSqliteDatabase,
@@ -162,6 +163,19 @@ describe("a file lock", () => {
     expect(statSync(path).mode & 0o777).toBe(0o600);
     chmodSync(path, 0o400);
     expect(() => createPrivateSqliteFile(path)).toThrow("EACCES");
+  });
+
+  it("takes a file others may read from them, and leaves one that is owner-only untouched", async () => {
+    const root = await mkdtemp(resolve(tmpdir(), "lervo-file-lock-"));
+    roots.push(root);
+    const path = resolve(root, "state.sqlite");
+    createPrivateSqliteFile(path);
+    chmodSync(path, 0o644);
+    restrictSqliteFileToOwner(path);
+    const { mode, ctimeNs } = statSync(path, { bigint: true });
+    expect(mode & 0o777n).toBe(0o600n);
+    restrictSqliteFileToOwner(path);
+    expect(statSync(path, { bigint: true }).ctimeNs).toBe(ctimeNs);
   });
 
   it.each([

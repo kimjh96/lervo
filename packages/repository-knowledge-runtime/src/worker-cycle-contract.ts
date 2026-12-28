@@ -6,7 +6,6 @@ import type {
 
 import type { ConvergenceOwnerVerdict } from "./convergence-owner-verdict.js";
 import type { BackLinkStepResult } from "./back-link-step.js";
-import type { DecisionComparisonStepResult } from "./decision-comparison-step.js";
 import type { DocumentFreshnessCycleResult } from "./freshness-stage.js";
 import type { OwnerTurnCaptureWorkResult } from "./owner-turn-capture-work.js";
 import type { ConvergenceSourceObservation } from "./source-observation.js";
@@ -96,8 +95,6 @@ export type KnowledgeWorkerCycleOutcome =
        */
       ownerTurnsUnkept?: OwnerTurnCaptureWorkResult["unkeptOutcomes"];
       freshnessPreparation?: DocumentFreshnessCycleResult;
-      /** ADR-0930: kept when the cycle ended after the comparisons a commit asked for. */
-      comparedRequests?: DecisionComparisonStepResult;
       /** Kept when the cycle ended after change review. */
       outcomes?: RepositoryKnowledgeJobOutcome[];
       /**
@@ -107,8 +104,6 @@ export type KnowledgeWorkerCycleOutcome =
       convergence?: KnowledgeConvergenceStatus;
       /** When `convergence` was observed, if an earlier cycle did: the opening scan was abandoned. */
       convergenceObservedAt?: string;
-      /** ADR-0930: kept when the cycle ended after them. */
-      comparedBacklog?: DecisionComparisonStepResult;
       /** ADR-0852: kept when the cycle ended after them. */
       backLinks?: BackLinkStepResult;
     }
@@ -132,10 +127,6 @@ export type KnowledgeWorkerCycleOutcome =
       convergenceObservedAt?: string;
       /** ADR-1061: the reserved freshness preparation ended this turn, so every later step is undone. */
       onlyPrepared?: true;
-      /** ADR-0930: comparisons of the decision records this Mac's checkouts asked about. */
-      comparedRequests?: DecisionComparisonStepResult;
-      /** ADR-0930: comparisons of the merged decision records nobody asked about. */
-      comparedBacklog?: DecisionComparisonStepResult;
       /** ADR-0852: the back-link step, which runs whenever convergence is not mid-stage. */
       backLinks?: BackLinkStepResult;
       /** The step after convergence, which applies edits; `yielded` while convergence has work. */

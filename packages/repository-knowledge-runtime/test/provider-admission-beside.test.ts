@@ -6,7 +6,11 @@ import { DatabaseSync } from "node:sqlite";
 import { openSqliteDatabase } from "@lervo/sqlite-connection";
 import { afterEach, expect, it, vi } from "vitest";
 
-import { BESIDE_CYCLES_PURPOSE } from "../src/foreground-share.js";
+import {
+  AGENT_MEMORY_CANON_PURPOSE,
+  DECISION_COMPARISON_PURPOSE,
+  type BesideCyclesPurpose,
+} from "../src/foreground-share.js";
 import {
   acquireKnowledgeProviderAdmission,
   knowledgeProviderAdmissionState,
@@ -15,8 +19,8 @@ import {
 
 vi.mock("@lervo/sqlite-connection", { spy: true });
 
-// ADR-0973: the check of agents' memory calls the provider only into a gap, and is counted by none
-// of the calls that turns and cycles make.
+// ADR-0973, ADR-1065: the check of agents' memory and the comparison of decision records call the
+// provider only into a gap, and are counted by none of the calls that turns and cycles make.
 
 const directories: string[] = [];
 afterEach(async () => {
@@ -32,12 +36,8 @@ async function host() {
     input,
     cycle: (repositoryRoot: string) =>
       acquireKnowledgeProviderAdmission({ ...input, repositoryRoot }),
-    beside: (repositoryRoot: string) =>
-      acquireKnowledgeProviderAdmission({
-        ...input,
-        repositoryRoot,
-        purpose: BESIDE_CYCLES_PURPOSE,
-      }),
+    beside: (repositoryRoot: string, purpose: BesideCyclesPurpose = "agent_memory_canon") =>
+      acquireKnowledgeProviderAdmission({ ...input, repositoryRoot, purpose }),
     rows() {
       const db = new DatabaseSync(resolve(directory, "admission.sqlite"), { readOnly: true });
       try {
@@ -77,6 +77,41 @@ it("takes no slot from the calls of cycles, of its own repository or another", a
   expect(await knowledgeProviderAdmissionState(h.input)).toMatchObject({ activeCalls: 2 });
   await own!.release();
   await other!.release();
+});
+
+it.each([AGENT_MEMORY_CANON_PURPOSE, DECISION_COMPARISON_PURPOSE] as const)(
+  "runs %s only into a gap, under its own name",
+  async (purpose) => {
+    const h = await host();
+    const cycle = await h.cycle("/repo/a");
+    await expect(h.beside("/repo/b", purpose)).rejects.toMatchObject(yields);
+    await cycle!.release();
+    const beside = await h.beside("/repo/b", purpose);
+    expect(h.rows()).toMatchObject([{ purpose }]);
+    expect(await knowledgeProviderAdmissionState(h.input)).toMatchObject({ activeCalls: 0 });
+    // Counted by neither: a cycle still gets its call.
+    const during = await h.cycle("/repo/a");
+    expect(during).not.toBeNull();
+    await during!.release();
+    await beside!.release();
+    expect(h.rows()).toEqual([]);
+  },
+);
+
+it("runs one beside call at a time, also when one repository asks for two purposes", async () => {
+  const h = await host();
+  for (const [first, second] of [
+    ["agent_memory_canon", "decision_comparison"],
+    ["decision_comparison", "agent_memory_canon"],
+  ] as const) {
+    const running = await h.beside("/repo/a", first);
+    await expect(h.beside("/repo/a", second)).rejects.toMatchObject(yields);
+    // The refusal leaves the running call's row alone.
+    expect(h.rows()).toMatchObject([{ purpose: first }]);
+    await running!.release();
+    const next = await h.beside("/repo/a", second);
+    await next!.release();
+  }
 });
 
 it("takes no slot from the one call a running turn leaves", async () => {
