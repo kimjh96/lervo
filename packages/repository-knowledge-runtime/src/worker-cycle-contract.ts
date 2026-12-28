@@ -120,6 +120,11 @@ export type KnowledgeWorkerCycleOutcome =
       status: "processed";
       outcomes: RepositoryKnowledgeJobOutcome[];
       convergence: KnowledgeConvergenceStatus;
+      /**
+       * When `convergence` was observed, if an earlier cycle did: this one's work was the reserved
+       * freshness preparation and it did not look (ADR-1053).
+       */
+      convergenceObservedAt?: string;
       /** ADR-0930: comparisons of the decision records this Mac's checkouts asked about. */
       comparedRequests?: DecisionComparisonStepResult;
       /** ADR-0930: comparisons of the merged decision records nobody asked about. */

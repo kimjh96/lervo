@@ -1,5 +1,5 @@
 // ADR-0719: a session-start handler that carries one part of the owner rules that apply to every
-// action and, after them, of the rules for the files the running turn wrote (ADR-0970). A provider takes each hook answer into the model's context whole only up to its own
+// action and, after them, of the rules for the files the session last wrote (ADR-0970). A provider takes each hook answer into the model's context whole only up to its own
 // limit, Claude Code's being 10,000 characters per handler, so the set is split into whole-rule
 // parts and each part has its own handler. A handler reads only owner rules; it calls no model,
 // asks no context server, and runs under no deadline that could drop its part. It leaves the rules
@@ -68,10 +68,10 @@ function writtenParts(written: WrittenRulesAtStart | null, characterLimit: numbe
 
 /** What part 1 says of rules this start could not give back; the next tool calls bring them. */
 const WRITTEN_RULES_FAILED =
-  "Lervo could not bring back the rules for the files this turn wrote at this start (written_rules_failed); they come with your next tool calls.";
+  "Lervo could not bring back the rules for the files this session last wrote at this start (written_rules_failed); they come with your next tool calls.";
 
 /**
- * Part `part` (1-based) of the set, then of the rules for the files the turn wrote, or no text when
+ * Part `part` (1-based) of the set, then of the rules for the files the session last wrote, or no text when
  * there are fewer parts. Part 1 also names the rules no hook answer holds whole, rules that could
  * not be read, and a set Lervo could not check against the store; the last handler's part says how
  * many parts the first tool calls bring.

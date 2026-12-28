@@ -103,6 +103,7 @@ it("has no reconcile deadline when nothing is due, and only due times otherwise 
     residentNextCycleAt({
       now,
       cycle: {
+        outcome: { kind: "skipped" },
         state: {
           lastCycleAt: new Date(now).toISOString(),
           lastResult: input.lastResult,

@@ -1,7 +1,8 @@
 # ADR-1011: Give main's free test place to the newest waiting run
 
-Status: `accepted`
+Status: `superseded`
 Decision date: 2026-12-27
+Superseded by: [ADR-1044](1044-run-one-main-check-at-a-time-and-let-only-the-newest-push-wait.md) (one run at a time leaves no test place to give)
 Amends: [ADR-0983](0983-keep-one-main-run-testing-while-merges-continue.md), decisions 1, 2 and 5; [Code quality and commit CI](../../../../foundation/code-quality-and-commit-ci.md), "The main guard"
 Amended by: [ADR-1024](1024-leave-mains-tests-to-any-newer-run-that-checks-as-much.md) (decision 4)
 Amended by: [ADR-1037](1037-leave-a-main-runs-build-and-ade-checks-to-a-newer-run-at-its-plan.md) (decision 1)

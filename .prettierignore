@@ -2611,9 +2611,7 @@ apps/ade/src/i18n/generated/
 # sha256:3ccd36376761ffaaf7af9e991e85426a4301647d89b026a2f4cfd015fe19c924
 /docs/specs/background-knowledge-convergence/runtime/cli-wrappers/detached-launch.md
 # sha256:42f72498c4de461fa9b3f65eac19260929a47156c154de72eacf1cfe42292c09
-/docs/specs/background-knowledge-convergence/runtime/cli-wrappers/inspection.md
 # sha256:2da28433532d895988946fb6a8ad43343ccdd62d39134a1747b8db37504ac5fd
-/docs/specs/background-knowledge-convergence/runtime/cli-wrappers/provider-probe.md
 # sha256:313b451c0368ec317d8cefd6e69a2c1e3b4234cdc9b7d938ece35c684ef6d583
 /docs/specs/background-knowledge-convergence/runtime/cli-wrappers/worker-selection.md
 # sha256:ebb07b374d1f5ad7f2e407580b11e4369fd38de6b4b693a9cfe44726aa9ffae8
