@@ -1,6 +1,6 @@
 // The documents of one checkout as the relation web takes them: read again when their file was
 // written since the stored web, and kept from it otherwise.
-import { readFile, stat } from "node:fs/promises";
+import { lstat, readFile, stat } from "node:fs/promises";
 import { resolve } from "node:path";
 
 import type { DecisionTaxonomy } from "@lervo/project";
@@ -19,12 +19,21 @@ export function relationWebReadsDocument(path: string): boolean {
   return /\.mdx?$/iu.test(path) && !path.startsWith(LERVO_ROOT);
 }
 
-/** The file's stat, or null for a listed path no file has now. Any other failure is the caller's. */
-async function documentStat(file: string) {
+/** What a stat fails with when no file is at the path: nothing there, or a link that leads to itself. */
+const NO_FILE_CODES: readonly string[] = ["ENOENT", "ENOTDIR", "ELOOP"];
+
+/**
+ * The file's stat, a link's being that of the file it names, or null for a listed path no file has
+ * now. Any other failure is the caller's.
+ */
+async function documentStat(file: string, onLink: () => void) {
   try {
+    const own = await lstat(file, { bigint: true });
+    if (!own.isSymbolicLink()) return own;
+    onLink();
     return await stat(file, { bigint: true });
   } catch (error) {
-    if (["ENOENT", "ENOTDIR"].includes((error as NodeJS.ErrnoException).code ?? "")) return null;
+    if (NO_FILE_CODES.includes((error as NodeJS.ErrnoException).code ?? "")) return null;
     throw error;
   }
 }
@@ -51,10 +60,11 @@ function keptDocument(path: string, stamp: string, stored: StoredRelationDocumen
 }
 
 /**
- * Every document of `files`, and the stamps that vouch for what was read. The stat comes before the
- * read, so an edit between them leaves a stamp the file no longer has. A file that changed too
- * recently for its stamp to prove anything (`fileStampRacy`) gets none and is read again next time.
- * `beganAt` is a time no later than the stats; null vouches for nothing.
+ * Every document of `files`, and the stamps that vouch for what was read. A file gets none when it
+ * changed too recently for a stamp to prove anything (`fileStampRacy`), or while it was read.
+ * `beganAt` is a time no later than the stats; null vouches for nothing. `recheck` are the paths
+ * whose rows can be wrong while Git sees no difference: those without a stamp, also when no file
+ * was there to read, and symbolic links.
  */
 export async function readRelationDocuments(input: {
   root: string;
@@ -62,23 +72,35 @@ export async function readRelationDocuments(input: {
   taxonomy: DecisionTaxonomy;
   stored: StoredRelationDocuments;
   beganAt: Date | null;
-}): Promise<{ documents: RelationDocumentInput[]; stamps: Map<string, string> }> {
+}): Promise<{
+  documents: RelationDocumentInput[];
+  stamps: Map<string, string>;
+  recheck: string[];
+}> {
   const { root, stored, beganAt } = input;
   const stamps = new Map<string, string>();
+  const links = new Set<string>();
+  const paths = input.files.filter(relationWebReadsDocument);
   const documents = await Promise.all(
-    input.files.filter(relationWebReadsDocument).map(async (path) => {
+    paths.map(async (path) => {
       const file = resolve(root, path);
-      const info = await documentStat(file);
+      const info = await documentStat(file, () => links.add(path));
       if (info === null || !info.isFile() || info.size > MAXIMUM_DOCUMENT_BYTES) return null;
       const role = repositoryScanPriority(path, input.taxonomy);
       const stamp = fileStamp(info);
       const kept = keptDocument(path, stamp, stored);
-      if (kept !== null || (beganAt !== null && !fileStampRacy(info, beganAt.getTime())))
+      if (kept !== null) {
         stamps.set(path, stamp);
-      return kept === null
-        ? { path, role, content: await readFile(file, "utf8") }
-        : { path, role, kept };
+        return { path, role, kept };
+      }
+      const content = await readFile(file, "utf8");
+      if (beganAt !== null && !fileStampRacy(info, beganAt.getTime())) {
+        const after = await documentStat(file, () => {});
+        if (after !== null && fileStamp(after) === stamp) stamps.set(path, stamp);
+      }
+      return { path, role, content };
     }),
   );
-  return { documents: documents.filter((item) => item !== null), stamps };
+  const recheck = paths.filter((path) => links.has(path) || !stamps.has(path));
+  return { documents: documents.filter((item) => item !== null), stamps, recheck };
 }

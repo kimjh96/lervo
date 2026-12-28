@@ -101,10 +101,10 @@
     "packages/repository-knowledge/src/document-structure-merge.ts:createKnowledgeDocumentMergePlan": 354,
     "packages/repository-knowledge/src/document-structure-move.ts:createKnowledgeDocumentMovePlan": 230,
     "packages/repository-knowledge/src/document-structure-split.ts:createKnowledgeDocumentSplitPlan": 277,
-    "packages/repository-knowledge/src/durable-apply.ts:applyOperationsUnderGate": 255,
-    "packages/repository-knowledge/src/instruction-bridge.ts:createKnowledgeInstructionBridgePlan": 255,
+    "packages/repository-knowledge/src/durable-apply.ts:applyOperationsUnderGate": 238,
+    "packages/repository-knowledge/src/instruction-bridge.ts:createKnowledgeInstructionBridgePlan": 229,
     "packages/repository-knowledge/src/knowledge-convergence-owner.ts:processKnowledgeConvergence": 157,
-    "packages/repository-knowledge/src/lint-query.ts:lintRepositoryKnowledge": 372,
+    "packages/repository-knowledge/src/lint-query.ts:lintRepositoryKnowledge": 367,
     "packages/repository-knowledge/src/workstream.ts:createContinuationWorkstreamMigrationPlan": 216,
     "packages/work-controller/src/assignment-topology-plan.ts:createAssignmentTopologyPlan": 180,
     "packages/work-controller/src/managed-resource-projection.ts:projectManagedResourceGroups": 183,
@@ -129,7 +129,6 @@
     "scripts/release/first-publication/adapters/npm-interactive-first-publisher.mjs:prepareNpmInteractiveFirstPublisher": 167,
     "scripts/release/first-publication/adapters/npm-staged-package-review-observer.mjs:observeNpmStagedPackageReview": 182,
     "scripts/release/first-publication/stage/first-publication-stage-result-report.mjs:validateFirstPublicationStageResultReportDocument": 166,
-    "scripts/release/first-publication/workflow/first-publication-workflow-execution-report.mjs:validateFirstPublicationWorkflowExecutionReportDocument": 180,
-    "scripts/shared/release-artifact-manifest.mjs:validateReleaseArtifactManifest": 194
+    "scripts/release/first-publication/workflow/first-publication-workflow-execution-report.mjs:validateFirstPublicationWorkflowExecutionReportDocument": 180
   }
 }

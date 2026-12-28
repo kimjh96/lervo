@@ -5,8 +5,8 @@ import { itemsOver } from "../src/features/conversation/model/items-over";
 import { appendLive } from "../src/features/conversation/model/live-append";
 import { roomView } from "../src/features/conversation/model/room";
 import type { ConversationWindow } from "../src/features/conversation/model/window";
-import { rowRoom } from "../src/features/conversation/view/row-marks";
-import { firstSettledRow } from "../src/features/conversation/view/shown-rows";
+import { rowRoom } from "../src/features/conversation/view/conversation-list/row-marks";
+import { firstSettledRow } from "../src/features/conversation/view/conversation-list/shown-rows";
 
 const item = (at: number, content: Partial<ConversationItem>): ConversationItem =>
   ({ itemId: `i${at}`, createdAtMs: at, state: "complete", ...content }) as ConversationItem;

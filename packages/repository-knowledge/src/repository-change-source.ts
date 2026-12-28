@@ -6,7 +6,7 @@ import type { OutboxTransaction } from "@lervo/storage-contract";
 
 import type { RepositoryKnowledgeJobAdmission } from "./repository-knowledge-job-admission.js";
 import {
-  knowledgeIntakeDisposition,
+  compileKnowledgeIntakeDisposition,
   loadKnowledgeIntakePolicy,
   type KnowledgeIntakeDisposition,
 } from "./knowledge-intake-policy.js";
@@ -200,6 +200,6 @@ export async function planRepositoryChangeInRepository(
     ...change,
     before: { ...change.before, files: kept(change.before.files) },
     after: { ...change.after, files: kept(change.after.files) },
-    disposition: (path) => knowledgeIntakeDisposition(path, intake),
+    disposition: compileKnowledgeIntakeDisposition(intake),
   });
 }

@@ -47,6 +47,11 @@ export interface DocumentFreshnessUncheckedChange {
   /** Which step failed, such as `policy` or `git_range`, so the reason says what to look at. */
   failedStep?: string;
   /**
+   * What the failed step said, for whoever looks into it: at most `MAXIMUM_FAILURE_LENGTH`
+   * characters and no document text. Absent when nothing said why, and in older records.
+   */
+  failure?: string;
+  /**
    * The checkout the change is in. Only a turn end there can have checked a commit made there, and
    * a turn that moved can miss one check in each of its checkouts.
    */
@@ -55,6 +60,7 @@ export interface DocumentFreshnessUncheckedChange {
 
 const UNCHECKED_PATH = `${DOCUMENT_FRESHNESS_SUSPICION_ROOT}/unchecked.json`;
 const MAXIMUM_UNCHECKED_CHANGES = 256;
+const MAXIMUM_FAILURE_LENGTH = 500;
 const reasonCodes = new Set([
   "relation_web_missing",
   "relation_web_stale",
@@ -75,7 +81,7 @@ function validUncheckedChange(item: unknown): item is DocumentFreshnessUnchecked
     typeof change.changeDigest === "string" &&
     reasonCodes.has(change.reasonCode as string) &&
     validDocumentFreshnessTime(change.occurredAt) &&
-    ["baseRevision", "failedStep", "checkoutDigest"].every(
+    ["baseRevision", "failedStep", "failure", "checkoutDigest"].every(
       (key) => change[key] === undefined || typeof change[key] === "string",
     )
   );
@@ -256,8 +262,13 @@ export async function recordDocumentFreshnessUncheckedChange(
   root: string,
   change: DocumentFreshnessUncheckedChange,
 ): Promise<void> {
+  const { failure } = change;
+  const kept =
+    failure === undefined
+      ? change
+      : { ...change, failure: failure.slice(0, MAXIMUM_FAILURE_LENGTH) };
   await updateUncheckedChanges(root, new Date(change.occurredAt), ({ changes }) => ({
-    changes: [...changes.filter((item) => uncheckedKey(item) !== uncheckedKey(change)), change],
+    changes: [...changes.filter((item) => uncheckedKey(item) !== uncheckedKey(change)), kept],
     covered: 0,
   }));
 }

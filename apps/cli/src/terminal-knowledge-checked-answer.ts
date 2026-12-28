@@ -10,7 +10,11 @@ import {
 } from "@lervo/repository-knowledge";
 
 import type { ParsedPreToolUseInput } from "./terminal-hook-contract.js";
-import { terminalHookFailureReason, withinTerminalDeadline } from "./terminal-hook-budget.js";
+import {
+  terminalHookFailureReason,
+  TOOL_HOOK_STORE_BUSY_MS,
+  withinTerminalDeadline,
+} from "./terminal-hook-budget.js";
 import {
   deliverTerminalKnowledge,
   type TerminalKnowledgeAnswer,
@@ -35,11 +39,6 @@ import {
 import type { everyReplyEndingAt } from "./terminal-every-reply-rules.js";
 import { sendBackWithinHook } from "./rule-send-back-delivery.js";
 import { writtenSendBackWithinHook } from "./written-send-back-delivery.js";
-import {
-  comparisonWithinHook,
-  lessonComparisonKinds,
-  type LessonComparison,
-} from "./lesson-comparison-delivery.js";
 
 /**
  * Where the observer finds what this answer gives (ADR-0900). A subagent whose transcript the
@@ -112,8 +111,6 @@ export async function checkedKnowledgeAnswer({
   const checkId = (action: KnowledgeGateAction) =>
     providerCheckId(input.providerSessionId, occasion, action);
   let uncheckedCause: "deadline" | "check_failed" = "check_failed";
-  // Set inside the bounded work, read after it; a holder keeps its type through the closure.
-  const compared: { with: LessonComparison | null } = { with: null };
   const answer = await withinTerminalDeadline(deadline, "knowledge_delivery", async (abandoned) => {
     const { evidenceRoot, executionRoot, lookup } = await callSession({
       input,
@@ -138,18 +135,6 @@ export async function checkedKnowledgeAnswer({
       () => answering && !abandoned.aborted,
     );
     if (written !== null) return refusedWith(written);
-    // ADR-0928: refused the same way, once, for the agent to compare the step with its lessons.
-    const { agent } = session;
-    compared.with = await withProcessCostScope("lesson_comparison", () =>
-      comparisonBefore(
-        input,
-        provider,
-        { evidenceRoot, agent, calls, reading, now },
-        () => answering && !abandoned.aborted,
-      ),
-    );
-    const request = compared.with?.request ?? null;
-    if (request !== null) return refusedWith(request);
     return deliverTerminalKnowledge({
       evidenceRoot,
       executionRoot,
@@ -175,6 +160,7 @@ export async function checkedKnowledgeAnswer({
       // ADR-0726: a tool hook chooses memory alone in its process, so its clocks time only that.
       memoryMeter: memorySelectionMeter(),
       deadlineMs: deadline,
+      busyTimeoutMs: TOOL_HOOK_STORE_BUSY_MS,
       now,
       ...(input.transcriptPath === undefined || reading.modelContexts === undefined
         ? {}
@@ -202,9 +188,6 @@ export async function checkedKnowledgeAnswer({
     return null;
   });
   answering = false;
-  // A call this check refused did not run, so it answered no hold (ADR-0928).
-  if (answer?.decision === "deny")
-    await withProcessCostScope("comparison_refused", async () => compared.with?.answerRefused?.());
   const unrecorded =
     answer === null
       ? await withProcessCostScope("unchecked_record", () =>
@@ -290,52 +273,6 @@ async function writtenBefore(
   if (subagentId !== undefined) return null;
   return withProcessCostScope("written_send_back", () =>
     writtenSendBackWithinHook(roots, now, room, answering),
-  );
-}
-
-/** ADR-0928: the comparison this call is refused for once, only for the session agent's own call. */
-function comparisonBefore(
-  {
-    transcriptPath,
-    subagentId,
-    toolUseId,
-    toolName,
-    toolInput,
-    providerSessionId,
-  }: ParsedPreToolUseInput,
-  provider: TerminalIntegrationProvider,
-  {
-    evidenceRoot,
-    agent,
-    calls,
-    reading,
-    now,
-  }: {
-    evidenceRoot: string;
-    agent: SessionAgent | null;
-    calls: readonly TerminalKnowledgeCall[];
-    reading: KnowledgeDeliveryReading;
-    now: Date;
-  },
-  answering: () => boolean,
-): Promise<LessonComparison | null> {
-  if (agent === null || transcriptPath === undefined || subagentId !== undefined)
-    return Promise.resolve(null);
-  return comparisonWithinHook(
-    {
-      evidenceRoot,
-      provider,
-      providerSessionId,
-      agentId: agent.agentId,
-      transcriptPath,
-      toolUseId: toolUseId ?? null,
-      toolName,
-      toolInput,
-      kinds: lessonComparisonKinds(calls, reading.recordsWork(toolName, toolInput)),
-      callMessages: reading.callMessages,
-      now,
-    },
-    answering,
   );
 }
 

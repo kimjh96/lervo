@@ -1,4 +1,4 @@
-// `start --days <1-14> | stop | report` of a trial over agents' turns (ADR-0928, ADR-0974): one
+// `start --days <1-14> | stop | report` of a trial over agents' turns (ADR-0974): one
 // trial of its kind at a time in a repository. Each kind brings its own store and its own report.
 import { randomUUID } from "node:crypto";
 import { resolve } from "node:path";
@@ -22,7 +22,7 @@ const DAY_MS = 86_400_000;
 
 /** What one kind of trial brings to the command. */
 export interface TurnTrialKind<Turn extends TurnTrialTurn, Report> {
-  /** Its name in a sentence, such as `Lesson comparison`. */
+  /** Its name in a sentence, such as `Duty check`. */
   label: string;
   /** What its trial IDs start with. */
   idPrefix: string;

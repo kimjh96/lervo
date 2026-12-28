@@ -294,25 +294,6 @@ export {
   type LineCheckClaim,
 } from "./owner-rule-line-check-cursor.js";
 export {
-  coverCall,
-  LESSON_COMPARISON_ARMS,
-  LESSON_HOLD_STATES,
-  withoutUnsentHold,
-  withRefusedAnswer,
-  type DraftRelation,
-  type LessonComparisonArm,
-  type LessonComparisonTurn,
-  type LessonHoldState,
-} from "./lesson-comparison.js";
-export {
-  countUnnamedTurnCall,
-  readLessonComparisonTrial,
-  readLessonComparisonTurns,
-  startLessonComparisonTrial,
-  updateLessonComparisonTurn,
-  writeLessonComparisonTrial,
-} from "./lesson-comparison-store.js";
-export {
   DUTY_CHECK_ARMS,
   placeAnswer,
   withDuties,
@@ -540,6 +521,7 @@ export {
   type OwnerQuoteRefusal,
   type OwnerTurn,
 } from "./instruction-capture-owner-turn.js";
+export { OwnerTurnsKept } from "./instruction-capture-owner-turns-kept.js";
 export {
   ownerTurnsBefore,
   ownerWordsFrom,
@@ -718,7 +700,6 @@ export {
   type ConvergenceContinuityInspection,
 } from "./continuity-inspection.js";
 export {
-  KNOWLEDGE_RESIDENT_EVENT_SCHEMA_VERSION,
   isKnowledgeResidentHoldReason,
   knowledgeResidentHoldReason,
   startKnowledgeResidentHold,
@@ -964,6 +945,7 @@ export {
   type KnowledgeRuleEnforcementProfileInput,
 } from "./knowledge-rule-enforcement-write.js";
 export { readDecisionLanding, type DecisionLanding } from "./decision-landing-change.js";
+export type { DecisionNamesFile } from "./decision-record-names.js";
 export {
   checkoutChangedDocuments,
   checkoutRange,

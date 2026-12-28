@@ -4,6 +4,7 @@ import {
   createDurableInstructionPlan,
   generatedRuleReader,
   instructionCaptureRoute,
+  RULE_TEXT_INVALID,
   sha256,
   type DurableInstructionCatalogInspection,
   type InstructionCaptureAssessment,
@@ -12,7 +13,8 @@ import type { InstructionCaptureContext } from "./instruction-capture-assessment
 import { readStoreInstructionPlanning, storePlanReaders } from "./instruction-store-planning.js";
 import { restatedWordsOf, ruleOutOfForce } from "./durable-instruction-restatement-stop.js";
 import { crossCheckCapturedInstruction } from "./instruction-capture-cross-check.js";
-import { holdOwnerRule } from "./instruction-capture-held-rule.js";
+import { holdOwnerRule, type ProposedOwnerRule } from "./instruction-capture-held-rule.js";
+import { heldExceptionText } from "./instruction-capture-held-rule-text.js";
 import {
   LATER_WORDS_CONFLICT,
   newestSaidAt,
@@ -67,6 +69,8 @@ type CaptureOutcome =
   | "agent_instruction"
   /** The rule it would replace came from later owner words, so it is held, not stored. */
   | "later_words"
+  /** Its text still does not fit a rule on the last attempt, so the stage holds it as it is here. */
+  | { unfit: ProposedOwnerRule }
   /** ADR-0809: a restatement or a cited rule that settled without being stored, and why. */
   | RestatementHoldReason
   /** ADR-0979: covered by this rule, already stored from the same words. */
@@ -99,6 +103,23 @@ function held(input: {
   };
 }
 
+/** Holds one item; the same capture settled again, after a cycle that ended early, is one item. */
+function holdInState(state: InstructionCaptureState, entry: HeldCapture): void {
+  state.held = [...state.held.filter((item) => item.captureId !== entry.captureId), entry];
+}
+
+/** A rule whose text does not fit one, as it is held: with its exceptions. */
+function unfitRule({
+  title,
+  statement,
+  exceptions,
+}: InstructionCaptureAssessment["durableInstruction"]): ProposedOwnerRule {
+  return {
+    title: title ?? "",
+    statement: [statement ?? "", ...exceptions.map(heldExceptionText)].join("\n"),
+  };
+}
+
 async function materializeInstruction(input: {
   context: InstructionCaptureContext;
   capture: QueuedInstructionCapture;
@@ -108,7 +129,7 @@ async function materializeInstruction(input: {
   now: Date;
   /** The attempts of an ordinary turn end here, so what is not settled now is dropped. */
   lastAttempt: boolean;
-}): Promise<CaptureOutcome> {
+}): Promise<CaptureOutcome | "unfit_text"> {
   const { assessment, capture, catalog } = input;
   const root = input.context.storage.paths.repositoryRoot;
   // ADR-0687: once the store holds the owner rules, the statement is planned against them.
@@ -142,7 +163,8 @@ async function materializeInstruction(input: {
   const current = restates === null && !restated && plan.status === "current" ? plan.ruleId : null;
   if (restates === null && !restated && current === null && instruction.conflict === "covered")
     return settleCoveredRule({ ...input, store, readRule });
-  if (plan.status === "ungrounded") return "retry";
+  if (plan.status === "ungrounded")
+    return input.lastAttempt && plan.reasonIds.includes(RULE_TEXT_INVALID) ? "unfit_text" : "retry";
   if (plan.status !== "ready" && current === null) return "ignored";
   // A restatement that would leave the old rule in force beside it is no restatement.
   if (restates !== null && !plan.replacedPaths.includes(restates.path))
@@ -207,7 +229,8 @@ async function materializeInstruction(input: {
   }
   if (check.status === "disagree") {
     const { title, statement } = instruction;
-    input.state.held.push(
+    holdInState(
+      input.state,
       held({
         capture,
         kind: "cross_check_disagreement",
@@ -284,15 +307,17 @@ export async function settleInstructionCapture(input: {
     const routed =
       (await routeOwnerFeedbackToAgent(input)) ?? (await routeOwnerInstructionToAgent(input));
     if (routed !== null) return "outcome" in routed ? routed.outcome : routed;
-    return materializeInstruction(input);
+    const outcome = await materializeInstruction(input);
+    if (outcome !== "unfit_text") return outcome;
+    return { unfit: unfitRule(input.assessment.durableInstruction) };
   }
   const decision = input.assessment.decision!;
   const documented = await materializeInstruction({
     ...input,
     assessment: decisionAsInstruction(input.assessment),
   });
-  // Only a decision that cannot be grounded as a rule at all is held for later documentation.
-  if (documented !== "ignored") return documented;
+  // Only a decision whose text cannot be a rule is held for later documentation.
+  if (documented !== "unfit_text") return documented;
   const entry = held({
     capture: input.capture,
     kind: "decision",
@@ -301,7 +326,7 @@ export async function settleInstructionCapture(input: {
     subjectKey: decision.subjectKey,
     now: input.now,
   });
-  input.state.held.push(entry);
+  holdInState(input.state, entry);
   recordConversationCandidate({
     context: input.context,
     capture: input.capture,

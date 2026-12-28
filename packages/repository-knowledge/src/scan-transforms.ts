@@ -40,6 +40,7 @@ export function relocateRepositoryKnowledgeScanSources(
   scan: RepositoryKnowledgeScan,
   moves: ReadonlyArray<{ fromPath: string; toPath: string }>,
 ): RepositoryKnowledgeScan {
+  if (moves.length === 0) return scan;
   return withSnapshotIds(moves.reduce((current, move) => relocateSource(current, move), scan));
 }
 
@@ -196,6 +197,7 @@ export function upsertRepositoryKnowledgeScanSources(
   scan: RepositoryKnowledgeScan,
   changes: ReadonlyArray<{ path: string; content: string }>,
 ): RepositoryKnowledgeScan {
+  if (changes.length === 0) return scan;
   return withSnapshotIds(changes.reduce((current, change) => upsertSource(current, change), scan));
 }
 

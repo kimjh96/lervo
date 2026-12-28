@@ -2,7 +2,13 @@ import { access, mkdtemp, readFile, rm, writeFile, symlink, rename } from "node:
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { afterEach, expect, it } from "vitest";
-import { createEventReaderCapabilities } from "@lervo/event-contract";
+import {
+  createEventReaderCapabilities,
+  eventWriterTooOldMessages,
+  knowledgeMaintenanceEventSchemaVersion,
+  reportStorageEventSchemaVersion,
+  type ActivatableEventSchemaVersion,
+} from "@lervo/event-contract";
 import {
   applyInitPlan,
   createInitPlan,
@@ -20,7 +26,7 @@ const roots: string[] = [];
 afterEach(async () => {
   for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true });
 });
-async function fixture() {
+async function writerFixture(targetEventSchemaVersion: ActivatableEventSchemaVersion) {
   const root = await mkdtemp(resolve(tmpdir(), "lervo-report-selection-"));
   roots.push(root);
   const projectId = "prj_report_selection";
@@ -41,7 +47,7 @@ async function fixture() {
   const writerPlan = await planEventWriterActivation({
     repositoryRoot: root,
     evidence: eventEvidence,
-    targetEventSchemaVersion: 6,
+    targetEventSchemaVersion,
   });
   await applyEventWriterActivationPlan({
     plan: writerPlan,
@@ -64,6 +70,10 @@ async function fixture() {
     ],
     rollback: { artifactHash: `sha256:${"b".repeat(64)}`, readableStorageFormats: [3, 4] },
   };
+  return { root, evidence };
+}
+async function fixture() {
+  const { root, evidence } = await writerFixture(reportStorageEventSchemaVersion);
   const plan = await planReportStorageActivation({ repositoryRoot: root, evidence });
   return {
     root,
@@ -92,6 +102,12 @@ it("plans without effects and publishes immutable selection without creating the
   });
   expect((await planReportStorageActivation({ repositoryRoot: root, evidence })).status).toBe(
     "current",
+  );
+});
+it("refuses a writer below the version reports need, in its own words", async () => {
+  const { root, evidence } = await writerFixture(knowledgeMaintenanceEventSchemaVersion);
+  await expect(planReportStorageActivation({ repositoryRoot: root, evidence })).rejects.toThrow(
+    eventWriterTooOldMessages.reportActivation,
   );
 });
 it("requires current exact reader inventory, compatible artifacts and rollback evidence", async () => {

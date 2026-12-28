@@ -1,4 +1,4 @@
-import { canonicalHash } from "./integrity.js";
+import { canonicalHash, sha256 } from "./integrity.js";
 import type { SearchSourceInput } from "./types.js";
 import { SearchError } from "./types.js";
 import { assertSourceReference, assertText } from "./validation.js";
@@ -110,7 +110,9 @@ function ownedSource(input: SearchSourceInput): SearchSourceInput {
 
 /** What a source takes of the corpus's total characters. */
 function sourceCharacters(source: Pick<SearchSourceInput, "text" | "title" | "labels">): number {
-  return source.text.length + (source.title?.length ?? 0) + source.labels.join("").length;
+  let characters = source.text.length + (source.title?.length ?? 0);
+  for (const label of source.labels) characters += label.length;
+  return characters;
 }
 
 /**
@@ -153,9 +155,8 @@ export function prepareSearchCorpus(
     );
   }
   const seen = new Set<string>();
-  const recalled = new Map<SearchSourceInput, string>();
   let characters = 0;
-  const sources = inputs
+  const prepared = inputs
     .map((input) => {
       assertSourceReference(input);
       if (typeof input.text !== "string") {
@@ -184,23 +185,26 @@ export function prepareSearchCorpus(
           "The total search corpus size exceeds the safe limit.",
         );
       }
-      const source = ownedSource(input);
-      if (projection !== undefined) recalled.set(source, projection);
-      return source;
+      return { key, source: ownedSource(input), projection };
     })
-    .sort((left, right) => compareText(searchSourceKey(left), searchSourceKey(right)));
-  const indexSources = sources.map((source) => ({
-    kind: source.kind,
-    sourceId: source.sourceId,
+    .sort((left, right) => compareText(left.key, right.key));
+  // The fields are in canonical order, so plain JSON of them is their canonical JSON.
+  const indexSources = prepared.map(({ source, projection }) => ({
     contentHash: source.contentHash,
+    kind: source.kind,
     ...(source.path === undefined ? {} : { path: source.path }),
     searchProjectionHash:
-      recalled.get(source) ??
+      projection ??
       canonicalHash({
         title: source.title ?? null,
         labels: [...source.labels].sort(),
         text: source.text,
       }),
+    sourceId: source.sourceId,
   }));
-  return { sources, indexSources, corpusDigest: canonicalHash(indexSources) };
+  return {
+    sources: prepared.map(({ source }) => source),
+    indexSources,
+    corpusDigest: sha256(JSON.stringify(indexSources)),
+  };
 }

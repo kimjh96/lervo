@@ -2,6 +2,7 @@ import type {
   OperatingAttentionItemV1,
   RepositoryHealthAttentionV1,
 } from "@lervo/application-contract";
+import { messageText } from "@lervo/message-catalog";
 
 import { checkSlotStep } from "./check-slot-attention.js";
 import { conversationCleanupStep } from "./conversation-cleanup-attention.js";
@@ -24,10 +25,17 @@ import { knowledgeStopUnshownStep } from "./knowledge-stop-unshown-attention.js"
 import { failedStep } from "./failed-step-attention.js";
 import { knowledgeProposalStep } from "./knowledge-proposal-attention.js";
 import { launchRecordsStep } from "./launch-records-attention.js";
+import {
+  isTerminalIntegrationItem,
+  terminalIntegrationStep,
+} from "./terminal-integration-repair.js";
 import { workStep } from "./work-attention-items.js";
 import { KNOWLEDGE_RESIDENT_ACTOR } from "./knowledge-resident-actor.js";
 
 const ATTENTION = "lervo application attention --json";
+/** What an item's holder does next, when no other module names that item's step. */
+const RECOVER_STEP = "Recover within the existing delegation";
+const RESTORE_CONTINUITY_STEP = "Restore continuity within the installed policy limits";
 /** Kinds the owner reads without being asked to act: `actionOwner` is the user, and nothing waits. */
 const OWNER_READS = new Set<OperatingAttentionItemV1["kind"]>([
   "owner_rule_unenforced",
@@ -42,7 +50,7 @@ export function attributeOperatingAttention(
   const prior = item.attribution;
   let actor = "resident";
   let consequence: string | null = null;
-  let recommendation = "Recover within the existing delegation";
+  let recommendation = RECOVER_STEP;
   let inspectCommand = ATTENTION;
   let waitingSince: string | null = null;
   switch (item.kind) {
@@ -92,6 +100,7 @@ export function attributeOperatingAttention(
     case "git_hook_skipped_user_owned":
     case "git_push_verify_skipped":
     case "repository_rule_set_missed":
+    case "linked_worktree_hooks_outdated":
       ({ actor, waitingSince, recommendation } = hookStep(item));
       break;
     // ADR-0728 and ADR-0729: an agent's to act on in a reviewed change; never the owner's wait.
@@ -139,6 +148,7 @@ export function attributeOperatingAttention(
     case "knowledge_stop_unshown_unreadable":
     case "knowledge_convergence_continuity":
     case "knowledge_publication":
+    case "knowledge_lifecycle":
       ({ actor, waitingSince, recommendation, inspectCommand } = knowledgeResidentStep(item));
       break;
     case "knowledge_convergence_owner":
@@ -150,9 +160,6 @@ export function attributeOperatingAttention(
       actor = "replica coordinator";
       waitingSince = item.openedAt;
       recommendation = "Save the losing side to a backup branch and apply the configured side";
-      break;
-    // The resident retries a knowledge lifecycle issue within its delegation: the defaults hold.
-    case "knowledge_lifecycle":
       break;
     // ADR-0695: the sweep reports after the fact; nothing waits for the owner but its own file.
     case "conversations_cleaned":
@@ -186,7 +193,7 @@ export function attributeOperatingAttention(
   );
 }
 
-/** What the knowledge resident and its reviewer work through themselves; nothing waits on the owner. */
+/** What knowledge upkeep works through, except old hook files; nothing waits on the owner. */
 function knowledgeResidentStep(
   item: Extract<
     OperatingAttentionItemV1,
@@ -199,7 +206,8 @@ function knowledgeResidentStep(
         | "knowledge_stop_unshown"
         | "knowledge_stop_unshown_unreadable"
         | "knowledge_convergence_continuity"
-        | "knowledge_publication";
+        | "knowledge_publication"
+        | "knowledge_lifecycle";
     }
   >,
 ) {
@@ -209,14 +217,14 @@ function knowledgeResidentStep(
       return {
         actor: "canonical reviewer",
         waitingSince: item.createdAt,
-        recommendation: "Resolve the candidate in the next background review",
+        recommendation: messageText("attention.canonicalReview.next"),
         inspectCommand: `lervo knowledge canonicalization status ${item.candidateId} --json`,
       };
     case "document_freshness_applied":
       return {
         actor: "resident freshness cycle",
         waitingSince: null,
-        recommendation: "Recover within the existing delegation",
+        recommendation: RECOVER_STEP,
         inspectCommand: "lervo knowledge freshness status",
       };
     case "knowledge_cycle_slot":
@@ -233,7 +241,7 @@ function knowledgeResidentStep(
       return {
         actor: KNOWLEDGE_RESIDENT_ACTOR,
         waitingSince: item.observedAt,
-        recommendation: "Restore continuity within the installed policy limits",
+        recommendation: RESTORE_CONTINUITY_STEP,
         inspectCommand: "lervo knowledge convergence doctor --json",
       };
     // ADR-0708: publication is retired; this kind now carries held supersession and the
@@ -242,8 +250,18 @@ function knowledgeResidentStep(
       return {
         actor: KNOWLEDGE_RESIDENT_ACTOR,
         waitingSince: item.firstObservedAt,
-        recommendation: "Recover within the existing delegation",
+        recommendation: RECOVER_STEP,
         inspectCommand: "lervo knowledge convergence owner status",
+      };
+    case "knowledge_lifecycle":
+      // ADR-0708: only a foreground upgrade writes the hook files, so the resident never ends that.
+      if (isTerminalIntegrationItem(item))
+        return { ...terminalIntegrationStep(item), inspectCommand: ATTENTION };
+      return {
+        actor: "resident",
+        waitingSince: null,
+        recommendation: RECOVER_STEP,
+        inspectCommand: ATTENTION,
       };
   }
 }

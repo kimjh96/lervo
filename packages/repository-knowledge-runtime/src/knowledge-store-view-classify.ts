@@ -5,8 +5,8 @@ import {
   isInstructionBridgeRecordPath,
   knowledgeStoreMigrationDecision,
   knowledgeStoreMigrationItemId,
+  normalizationMayRewrite,
   normalizationRecordPaths,
-  GENERATED_DURABLE_INSTRUCTION_DIRECTORY,
   type KnowledgeItemKind,
 } from "@lervo/repository-knowledge";
 
@@ -38,12 +38,6 @@ const PROPOSED_STAYING = [
   ".lervo/knowledge/instruction-bridges/",
 ];
 
-const RULE_AND_SKILL_ROOTS = [
-  `${GENERATED_DURABLE_INSTRUCTION_DIRECTORY}/`,
-  ".agents/skills/",
-  ".claude/skills/",
-];
-
 /**
  * The disposition of one changed path, total over every path: a store item, a proposal, or a skip
  * that attention reports; nothing is dropped without one of these. `ownership` is the registry's
@@ -55,7 +49,8 @@ export function knowledgeStoreViewDisposition(
   path: string,
   ownership: string | null,
 ): KnowledgeStoreViewDisposition {
-  if (RULE_AND_SKILL_ROOTS.some((root) => path.startsWith(root)))
+  // The rule normalization chooses by, so a rewrite is never chosen that is not carried.
+  if (!normalizationMayRewrite(path))
     return { to: "skip", reason: "knowledge_store_view_rule_effect" };
   const decision = knowledgeStoreMigrationDecision(path);
   const item = (kind: KnowledgeItemKind): KnowledgeStoreViewDisposition => {

@@ -7,8 +7,8 @@ import {
   keyScroll,
   type KeyScroll,
   useKeyScroll,
-} from "../src/features/conversation/view/key-scroll";
-import { FRAMES_TOLD } from "../src/features/conversation/view/scroll-thread";
+} from "../src/features/conversation/view/conversation-list/key-scroll";
+import { FRAMES_TOLD } from "../src/features/conversation/view/conversation-list/scroll-thread";
 import { emptyPage } from "./empty-page";
 
 const VIEW_PX = 600;

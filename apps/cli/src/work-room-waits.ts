@@ -63,15 +63,17 @@ export async function endWatchedWaits(
 /**
  * Ends each run wait the agent handed Lervo whose end its runner left unwritten (ADR-0730): from its
  * exit file when the program ended, as `lost` when the runner is gone without one or is still not
- * done a grace after the deadline. Only the exit file makes a wait met (rule_71ba2fb3). A write that
- * fails leaves the wait held, and the next look tries again.
+ * done a grace after the deadline. Only the exit file makes a wait met (rule_71ba2fb3). The waits that
+ * hold are told before their files are read, so an end that comes after the read is watched for, and
+ * a write that fails is told too, so a later look tries it again (ADR-1049).
  */
 export async function endHandedRunWaits(
-  ports: WaitPorts & Pick<WorkRoomPorts, "handedRun">,
+  ports: WaitPorts & Pick<WorkRoomPorts, "handedRun" | "runEnds">,
   root: string,
   ledger: WorkLedger,
 ): Promise<WorkLedger> {
   const held = heldRunWaits(ledger);
+  ports.runEnds?.expect(root, held);
   if (held.length === 0) return ledger;
   const read = ports.handedRun ?? readHandedRun;
   let moved = false;
@@ -90,7 +92,12 @@ export async function endHandedRunWaits(
           ? { itemId, since, ended: "lost", exit: null }
           : null;
     if (end === null) continue;
-    const move = await ports.move(root, (latest) => handedWaitEnded(latest, end)).catch(() => null);
+    const move = await ports
+      .move(root, (latest) => handedWaitEnded(latest, end))
+      .catch(() => {
+        ports.runEnds?.unwritten(root);
+        return null;
+      });
     moved ||= move?.ok === true && move.events.length > 0;
   }
   return moved ? ports.ledger(root) : ledger;

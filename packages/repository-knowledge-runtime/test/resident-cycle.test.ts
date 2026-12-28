@@ -315,6 +315,18 @@ describe("change fence", () => {
         ceilingMilliseconds: CEILING,
       }),
     ).toBe(5 * 60_000);
+    // A cycle that gave way after convergence still has work, and wakes for the attempt too.
+    const gaveWay = await cycle({
+      previous: null,
+      earliestAvailableAt: NOW - 1_000,
+      result: {
+        status: "busy",
+        reason: "knowledge_cycle_yielded_to_waiting_repository",
+        convergence: retry(NOW + 25 * 60_000).convergence,
+      },
+    });
+    expect(gaveWay.state.lastResult).toBe("processed");
+    expect(gaveWay.earliestAvailableAt).toBe(NOW + 25 * 60_000);
     // Once the attempt is due, the cycle that leaves it unclaimed is work, not idle.
     expect(
       await cycle({ previous: null, result: retry(NOW - 1), earliestAvailableAt: NOW - 1 }),

@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_dc256753c73c6c357cacbd32"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "Show which provider hook files adding a project changed, with Undo, or the code and reason none did, and never cut a file badge's extension."

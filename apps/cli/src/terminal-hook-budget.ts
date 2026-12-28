@@ -13,6 +13,13 @@ import type { TerminalStageObservationPort } from "./terminal-stage-observation.
 export const TERMINAL_HOOK_BUDGET_MS = 15_000;
 
 /**
+ * How long one store write of the pre-tool hook waits for another writer of the event store. The
+ * wait blocks the hook's thread, so its deadline cannot fire during it: a few such waits must fit
+ * in the hook's time together (ADR-0855).
+ */
+export const TOOL_HOOK_STORE_BUSY_MS = 250;
+
+/**
  * How long a context server process lets one served hook and the work it left running take before
  * it exits instead (resident-context-socket.md).
  */

@@ -268,6 +268,8 @@ export async function applyTerminalIntegrationPlan(input: {
   runtimeAssets?: readonly TerminalRuntimeAsset[];
   now: Date;
   recordApplied: (receipt: TerminalIntegrationReceipt) => void | Promise<void>;
+  /** Called before a failure that leaves the writes in place; after any other there are none. */
+  onWritesKept?: () => void;
   failureInjector?: (
     checkpoint: KnowledgeMaterializationCheckpoint,
   ) => "interrupt" | void | Promise<"interrupt" | void>;
@@ -322,6 +324,7 @@ export async function applyTerminalIntegrationPlan(input: {
     }),
     receipt,
     recordApplied: input.recordApplied,
+    ...(input.onWritesKept === undefined ? {} : { onWritesKept: input.onWritesKept }),
     ...(input.failureInjector === undefined ? {} : { failureInjector: input.failureInjector }),
   });
 }

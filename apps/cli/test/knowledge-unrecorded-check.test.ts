@@ -272,11 +272,14 @@ describe("what runs before the record, which waits for the store's one writer (p
     await writeFile(join(root, "staged.txt"), "a change to commit\n");
     execFileSync("git", ["-C", root, "add", "staged.txt"]);
     const release = await lockedStore(root);
-    // The gate cannot tell who commits, so its check fails without a decision.
+    // A person's commit, whose check fails without a decision at its first read of the environment.
+    let failed = false;
     const environment = new Proxy<NodeJS.ProcessEnv>(
       {},
       {
         get: () => {
+          if (failed) return undefined;
+          failed = true;
           throw new Error("the environment does not read");
         },
       },

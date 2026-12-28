@@ -1,0 +1,24 @@
+/* The popover (`Popover` in `@lervo/ui`): the work's card at the popover's width, or one line as narrow as
+   its words. */
+.popover,
+.small {
+  font-size: var(--type-meta-size);
+  line-height: var(--type-meta-line-height);
+}
+
+.popover {
+  width: var(--layout-popover-width);
+  padding: var(--space-12) var(--space-14);
+}
+
+.small {
+  max-width: var(--layout-popover-width);
+  padding: var(--space-8) var(--space-12);
+}
+
+.caption {
+  margin: 0;
+  color: var(--color-text-tertiary);
+  font-size: var(--type-caption-size);
+  line-height: var(--type-caption-line-height);
+}

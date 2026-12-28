@@ -6,6 +6,8 @@ import { relative, resolve } from "node:path";
 
 import { parse } from "yaml";
 
+import { CI_SHARD_PLACEMENT_ENVIRONMENT } from "./test-user-state.mjs";
+
 /**
  * The toolchain digest G (ADR-0565): everything outside a test file's recorded closure that can
  * still change its result. A future reuse key is the recorded closure plus G, so any change here
@@ -63,24 +65,20 @@ async function filesBelow(root, directory) {
 
 /**
  * Variables whose value differs on every run or revision by construction, so a key that held them
- * could never match. Every other variable of the test process is part of G, including the ref,
- * the event and `NODE_OPTIONS`, so results are reused only within one environment. A test that
- * names one of these variables cannot be reused at all: the shadow predictor finds the names in
- * the file's recorded sources and in its dependencies (`run_environment_read`).
+ * could never match. The runner's step command files are the other such variables, and
+ * `stepCommandFiles` finds those by where they point. Every other variable the tests see is part
+ * of G, including the ref, the event and `NODE_OPTIONS`, so results are reused only within one
+ * environment. A test that names one of these variables cannot be reused at all: the shadow
+ * predictor finds the names in the file's recorded sources and in its dependencies
+ * (`run_environment_read`).
  */
-export const CI_TEST_RUN_UNIQUE_ENVIRONMENT = Object.freeze([
+const RUN_UNIQUE_ENVIRONMENT = Object.freeze([
   // The run, its attempt and number, and the revision under test.
   "GITHUB_RUN_ID",
   "GITHUB_RUN_NUMBER",
   "GITHUB_RUN_ATTEMPT",
   "GITHUB_SHA",
   "GITHUB_WORKFLOW_SHA",
-  // Per-step command files; their names hold a fresh identifier for every step.
-  "GITHUB_ENV",
-  "GITHUB_OUTPUT",
-  "GITHUB_PATH",
-  "GITHUB_STATE",
-  "GITHUB_STEP_SUMMARY",
   // The machine that ran the job, and the job's orchestration identifier.
   "RUNNER_NAME",
   "RUNNER_TRACKING_ID",
@@ -93,21 +91,56 @@ export const CI_TEST_RUN_UNIQUE_ENVIRONMENT = Object.freeze([
   "MEMORY_PRESSURE_WATCH",
 ]);
 
+/** Where the Actions runner makes every step command file, below its temporary directory. */
+const STEP_COMMAND_FILE_DIRECTORY = "_runner_file_commands";
+
+/**
+ * The variables that name a step command file, such as `GITHUB_OUTPUT`. The runner gives each
+ * file a fresh identifier for every step, and a newer runner adds new files.
+ */
+function stepCommandFiles(environment) {
+  const temporary = environment.RUNNER_TEMP;
+  if (!temporary) return [];
+  const directory = `${temporary}/${STEP_COMMAND_FILE_DIRECTORY}/`;
+  return Object.keys(environment)
+    .filter((name) => String(environment[name]).startsWith(directory))
+    .sort();
+}
+
+/**
+ * Every variable that G leaves out although a test can read it. `toolchains`: the components of
+ * the ledgers whose files are judged; each names the step command files its shard had.
+ */
+export function ciTestRunUniqueEnvironment(toolchains = []) {
+  return [
+    ...new Set([
+      ...RUN_UNIQUE_ENVIRONMENT,
+      ...toolchains.flatMap((components) => components?.stepCommandFiles ?? []),
+    ]),
+  ];
+}
+
 // Names that may hold a credential; their values are never digested one by one.
 const credentialName = /TOKEN|SECRET|PASSWORD|PASSPHRASE|CREDENTIAL|AUTH|KEY|COOKIE|SESSION/iu;
 
 /**
- * A digest of every environment variable except the run-unique ones, and the names of the
- * variables it covers. Values are never kept.
+ * A digest of every variable the tests see except the run-unique ones, and the names of the
+ * variables it covers and of the step command files it leaves out. Values are never kept.
  */
 function environmentComponents(environment) {
-  const excluded = new Set(CI_TEST_RUN_UNIQUE_ENVIRONMENT);
+  const commandFiles = stepCommandFiles(environment);
+  const excluded = new Set([
+    ...RUN_UNIQUE_ENVIRONMENT,
+    ...commandFiles,
+    ...CI_SHARD_PLACEMENT_ENVIRONMENT,
+  ]);
   const names = Object.keys(environment)
     .filter((name) => !excluded.has(name))
     .sort();
   return {
     environment: sha256(JSON.stringify(names.map((name) => [name, String(environment[name])]))),
     environmentNames: names,
+    stepCommandFiles: commandFiles,
   };
 }
 

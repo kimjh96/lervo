@@ -15,6 +15,7 @@ import { contentHash, readEntry } from "./filesystem.js";
 import {
   lervoCheckoutLocalEntries,
   lervoRelativePaths,
+  rootGitignorePath,
   previousBrandRelativePaths,
 } from "./layout.js";
 import {
@@ -164,24 +165,24 @@ async function planManagedFile(input: {
 }
 
 async function planRootGitignore(root: string): Promise<InitFileOperation> {
-  const entry = await readEntry(resolve(root, ".gitignore"));
+  const entry = await readEntry(resolve(root, rootGitignorePath));
   if (entry.kind === "missing")
     return {
       kind: "file",
-      path: ".gitignore",
+      path: rootGitignorePath,
       action: "create",
       content: rebuildableKnowledgeIgnore,
     };
   if (entry.kind === "file")
     return {
       kind: "file",
-      path: ".gitignore",
+      path: rootGitignorePath,
       action: "unchanged",
       expectedContentHash: contentHash(entry.content),
     };
   return {
     kind: "file",
-    path: ".gitignore",
+    path: rootGitignorePath,
     action: "conflict",
     reason: "The existing .gitignore entry is not a safe regular file.",
   };

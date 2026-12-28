@@ -20,7 +20,7 @@ import {
   pruneExpiredAgentTurns,
   recordPrecedingAgentTurn,
 } from "../src/instruction-capture-agent-turn.js";
-import { writeLessonComparisonTrial } from "../src/lesson-comparison-store.js";
+import { dutyCheckStore } from "../src/duty-check-store.js";
 import { updateSendBackRecord } from "../src/owner-rule-send-back-store.js";
 import { pruneLeftPrivateWrites, replacePrivateFile } from "../src/private-file-replace.js";
 import { RESIDENT_CYCLE_STATE_PATH, writeResidentCycleState } from "../src/resident-cycle-state.js";
@@ -220,9 +220,9 @@ describe("the stores that write through it", () => {
         ),
     },
     {
-      store: "lesson comparison",
+      store: "duty check",
       write: (root: string) =>
-        writeLessonComparisonTrial(root, { id: TRIAL, startedAt: at, endsAt: at }),
+        dutyCheckStore.writeTrial(root, { id: TRIAL, startedAt: at, endsAt: at }),
     },
     {
       store: RESIDENT_CYCLE_STATE_PATH,

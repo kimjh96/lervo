@@ -388,6 +388,10 @@ describe("held-capture review (ADR-0710)", () => {
       [PILL]: { verdict: "work_decision" },
     });
     await holdLervosItems(f.root);
+    const state = await readInstructionCaptureState(f.root);
+    const removeAfter = "2026-12-20T00:00:00.000Z";
+    const leaving = state.held.map((entry) => ({ ...entry, removeAfter }));
+    await writeInstructionCaptureState(f.root, { ...state, held: leaving }, at("00:30"));
     await f.cycle(at("01:00"));
     const closed = await readClosedHeldCaptures(f.root);
     const rule = closed.find((entry) => entry.title === REPHRASINGS[0])!;
@@ -403,6 +407,8 @@ describe("held-capture review (ADR-0710)", () => {
       capturedAt: decision.capturedAt,
     });
     expect(held.find((entry) => entry.title === PILL)).not.toHaveProperty("closed");
+    // Its new 30 days have a removal date of their own.
+    expect(held.find((entry) => entry.title === PILL)).not.toHaveProperty("removeAfter");
     // The review still says covered and work_decision, but never sees the reopened two again.
     await f.cycle(new Date("2026-12-06T02:00:00.000Z"));
     expect((await f.calls()).filter((call) => call.task === "held_capture_review")).toHaveLength(1);

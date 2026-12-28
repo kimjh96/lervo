@@ -3,7 +3,7 @@
 // governs; one that merely names an edited path does not. A governing source is missed when no call
 // of the turn showed the model its text before the turn first edited the path it names. A source
 // whose text could not be compared with what calls returned is unknown unless a file tool read it
-// in time, and so is a source a call showed only inside other text. A point where the turn may have
+// in time, and so is a source a call showed only inside other text or cut short. A point where the turn may have
 // written the path without proof, or any path, ends the stretch a read is proven early in: a read
 // after it and before the proven edit is unknown, since the edit may already have happened. A pure
 // decision: the caller reads the index, the turn's steps, and its query runs.
@@ -25,7 +25,7 @@ export interface TurnGovernanceVerdict {
   /**
    * Governing sources proven not read before the first edit of a path they name. Null when none is
    * proven missed but some read is unknown: the steps were not read, the source's text could not
-   * be compared with what calls returned, a call showed it only inside other text, or the read
+   * be compared with what calls returned, a call showed it only inside other text or cut short, or the read
    * came after a point where the path, or any path, may have been written.
    */
   readonly missed: readonly string[] | null;
@@ -76,7 +76,7 @@ export function turnGovernanceVerdict(input: {
  * A governing source the turn edited itself is not missed. An edit no file tool proves, such as one
  * a shell command made, is taken as the turn's last step. A read before the first point where the
  * path, or any path, may have been written is proven early; a read between that point and the
- * edit is unknown, and so is a source shown before the edit only inside other text.
+ * edit is unknown, and so is a source shown before the edit only inside other text or cut short.
  */
 function missedSources(
   governedBy: ReadonlyMap<string, readonly string[]>,

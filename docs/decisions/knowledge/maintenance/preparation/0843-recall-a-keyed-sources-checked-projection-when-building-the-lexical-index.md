@@ -3,6 +3,8 @@
 Status: `accepted`
 Decision date: 2026-12-19
 Amends: [ADR-0499](../0499-reuse-content-bound-knowledge-preparation-projections.md), [ADR-0831](0831-store-query-preparation-caches-as-keyed-shards.md)
+Amends: [ADR-0500](../0500-avoid-duplicate-knowledge-cache-representations.md) (the field analysis build is `v3` and stores one entry per source; a recalled source's text is not checked or hashed again)
+Amends: [ADR-0833](0833-prepare-a-query-from-its-own-terms-and-reusable-sidecars.md) ("Field analysis hashes each field": a keyed source's analysis is found by its key)
 Amended by: [ADR-0988](0988-search-a-stored-inverted-index.md)
 Related: [ADR-0837](0837-reuse-a-querys-prepared-corpus-while-what-it-read-holds.md), [ADR-0840](0840-read-the-evidence-window-apart-from-a-querys-scan.md), [ADR-0842](0842-keep-only-unit-identities-in-a-querys-source-unit-cache.md)
 
@@ -24,7 +26,7 @@ A search source may carry a `projectionKey`. Equal keys promise equal path, titl
 
 Repository knowledge keys each ranked document without reading its text:
 
-- Each prepared entry has a `searchKey`: a SHA-256 hash of the search text format, the publication's content hash, and the linked claims. The content hash is the SHA-256 hash of the publication's bytes, and the search text is those bytes decoded, a newline, and the claims, so the three determine the text. The format number changes whenever that derivation changes.
+- Each prepared entry has a `searchKey`: the JSON text of the search text format, the publication's content hash, and the linked claims. The content hash is the SHA-256 hash of the publication's bytes, and the search text is those bytes decoded, a newline, and the claims, so the three determine the text. The format number changes whenever that derivation changes.
 - Each ranked document's `projectionKey` is a SHA-256 hash of that search key, its title, its path, and its labels.
 - A stored corpus keeps judgments and publication text, not entries, and rebuilds every entry, its search key included, when it is reused. A corpus stored before this change therefore gives keyed entries too.
 

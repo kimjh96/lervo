@@ -1,14 +1,14 @@
 # CI test reuse shadow gaps
 
 Status: `active`
-As of: 2026-11-15
+As of: 2026-12-27
 
 These are the known gaps of the recorder and the [shadow comparison](ci-test-reuse-shadow.md) of [ADR-0565](../decisions/operations/services/0565-record-what-each-ci-test-file-reads-before-reusing-its-result.md). A gap that can hide a changed input must close before Stage 3 enables reuse.
 
 ## Inputs that can still go unseen
 
 - **Timestamps.** Modification and access times are not digested, and the recorder cannot see which fields of a `Stats` object a test reads without wrapping it. A test that asserts on a repository file's time can be predicted reusable.
-- **Writers outside the repository.** A child without a record of its own, started outside the repository, is assumed to write only there. One that writes into the repository through an absolute path is not seen.
+- **Writers outside the repository.** A child without a record of its own, started outside the repository, is assumed to write only there. A compared shard finds what it wrote in the repository anyway ([ADR-1031](../decisions/operations/services/test-reuse/1031-compare-the-shards-tree-instead-of-distrusting-every-unseen-writer.md)); a salvaged shard, which no reader reuses, does not.
 - **Temporary files.** Reads under temporary directories are not inputs, because tests create their own. A file that reads a temporary path another file of its shard wrote, or one a setup step left, such as the workflow event file, is not detected.
 - **Environment by computed name.** A process that reads a run-unique variable through a computed name, or by iterating `process.env`, is not found by the name scan.
 - **Unhooked readers.** Node's internal readers that bypass the public `fs` functions, such as the module resolver's existence checks and `package.json` reader, are covered only through resolution neighbourhoods and package scopes. Reads by the main Vitest process, including Vite's resolution, belong to no file.
@@ -26,11 +26,12 @@ These are the known gaps of the recorder and the [shadow comparison](ci-test-reu
 
 ## Costs of failing closed
 
-- **Unseen writers.** With every test passing, each shard has 15 to 18 files that start a child without a record of its own in the repository: mostly the `apps/node-runtime` supervision provider fixtures, then `ps`, `pnpm`, `chmod`, `esbuild`, `tar`, `mv` and `bash`. They start 20 to 140 seconds into the shard, so almost every file is `shard_written_input`. The next bounded changes are a write model for commands that write only their path operands, such as `chmod` and `ps`, and starting the provider fixtures with the recorder or outside the repository. Verify each with a shard ledger whose `unseenWriters` and `shard_written_input` counts fall.
-- **Host state.** In three passed `main` runs of 2026-12-26, no file had a complete closure: 2,310, 2,305 and 2,289 of 2,321, 2,316 and 2,300 files had `host_state`, sampled as `~/.cache/pnpm`, `~/.cargo` and `~/.rustup`, and nearly as many had `shard_written_input`.
+- **Unseen writers.** Only a shard whose trees were not compared still marks every later file for them ([ADR-1031](../decisions/operations/services/test-reuse/1031-compare-the-shards-tree-instead-of-distrusting-every-unseen-writer.md)). A compared shard marks the files whose own paths changed, including a file that wrote them itself.
+- **Host state.** Every test process looked for the pnpm and Rust folders of the home until [ADR-1031](../decisions/operations/services/test-reuse/1031-compare-the-shards-tree-instead-of-distrusting-every-unseen-writer.md), so no closure in five `main` runs of 2026-12-26 was complete. A shard now looks once. How many closures are complete in a full run since then is not measured yet.
 - **Short-lived recorded children.** A child that inherited the recorder but was killed before its first spool, within a second, has no record and counts as unseen.
 - **Strict G.** In run 43619547245, shards 1 and 4 ran on runner image build `20261111.370.1` and shards 2 and 3 on `20261111.127.1` of the same release. Such files rerun as `toolchain_changed` (`platform`). Dropping the build number needs evidence that both builds install the same tools.
-- **Run-unique environment.** A variable that changes on every run and is not excluded makes every file `toolchain_changed` (`environment`). In the 30 shards of five passed `main` runs of 2026-12-26, `GITHUB_ARTIFACTS`, `GITHUB_ARTIFACTS_LIST` and `npm_execpath` had 30 different values each, `npm_lifecycle_script` 6 (it holds the shard number), `LERVO_CI_TEST_PROFILE` 3, and `HCA_CLOUD_PROVIDER` and `SGX_AESM_ADDR` 2. So no two runs shared G. The names in G's components show which variables exist.
+- **Run-unique environment.** A variable that changes on every run and is not excluded makes every file `toolchain_changed` (`environment`). [ADR-1030](../decisions/operations/services/test-reuse/1030-let-main-runs-with-the-same-tools-share-a-toolchain-digest.md) removed the five that did so in 2026-12. The names in G's components show which variables exist.
+- **Two clouds.** `HCA_CLOUD_PROVIDER` and `SGX_AESM_ADDR` name the cloud a runner is on and stay in G, so a shard never reuses a result from the other cloud. In five `main` runs of 2026-12-26, 3 of 30 shards ran on the second one.
 - **Shard writes.** Overlap is by path containment and ignores order, so a write anywhere below a listed directory, or by any other process to the repository root, reruns the file.
 - **History.** A run that fails to load stops all reuse until a later shadow of the same event and branch reads it. A run that ran tests without a ledger stops it for 30 hours. A rerun attempt overwrites its shard's ledger, so an earlier attempt's failure is lost as revocation evidence. A run cancelled before its shadow job publishes no index, so its results are never reused.
 - **Stage 3.** The predictor takes each file's G from the current run's ledger. Stage 3 must compute G in the shard before it decides. The estimated shard duration keeps the current placement and two workers.

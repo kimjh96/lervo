@@ -2,7 +2,9 @@ import { afterEach, beforeEach, expect, it } from "vitest";
 
 import { CI_TEST_RERUN_REASONS, CI_TEST_SHADOW_TTL_MS } from "../lib/ci-test-shadow-prediction.mjs";
 import {
+  components,
   createShadowHarness,
+  G,
   hour,
   now,
   passed,
@@ -188,6 +190,18 @@ it("reruns a closure that names a run-unique variable in its sources", () => {
     expect(reusedWith(read)).toBe(false);
   // Binaries hold strings without quotes, so any whole token there counts.
   expect(reusedWith("", Buffer.from("\0\0GITHUB_SHA\0"))).toBe(false);
+});
+
+it("reruns a closure that names a step command file of the current shard", () => {
+  shadow.write("packages/core/src/step.ts", "export const file = process.env.GITHUB_NEW_FILE;\n");
+  const history = [
+    shadow.historyRun({ files: [shadow.record({ inputs: ["packages/core/src/step.ts"] })] }),
+  ];
+  expect(shadow.predict(history).reuse).toBe(true);
+  const withStepFile = { ...components, stepCommandFiles: ["GITHUB_NEW_FILE"] };
+  expect(
+    shadow.predict(history, { toolchain: { digest: G, components: withStepFile } }),
+  ).toMatchObject({ reason: "run_environment_read", detail: "packages/core/src/step.ts" });
 });
 
 it("reruns a closure whose loaded package names a run-unique variable or cannot be scanned", () => {
