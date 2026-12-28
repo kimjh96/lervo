@@ -3764,6 +3764,12 @@
       "value": "Upgraded the repository"
     }
   ],
+  "lervo.command.work.approved": [
+    {
+      "type": 0,
+      "value": "Checked whether a commit is approved"
+    }
+  ],
   "lervo.command.work.ask": [
     {
       "type": 0,

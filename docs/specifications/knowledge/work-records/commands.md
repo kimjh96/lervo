@@ -1,12 +1,13 @@
 # Work commands
 
 Status: `planned`
-As of: 2026-12-26
+As of: 2026-12-28
 
 An agent changes [work records](../work-records.md) with `lervo work` ([ADR-0700](../../../decisions/coordination/work-records/0700-call-agents-only-when-work-changes.md)). A change that calls another agent carries its own words ([the words of a change](#the-words-of-a-change)). Until the repository's event writer selects schema 22, a change is refused with `work_inactive`.
 
 ```text
 lervo work list
+lervo work approved --commit <sha>
 lervo work assign --to <agent-id> --title <text> --done-when <text> --from <message-id>|none [--message <text>] [--parent <item-id>] [--after <item-id>]... [--reviews <item-id>] [--in <workspace-id>]
 lervo work assign <item-id> --to <agent-id> [--message <text>] [--in <workspace-id>]
 lervo work done [<item-id>] [--commit <sha> [--branch <name>]] [--approve | --problem <reason>] [--message <text>] [--rule-kept <rule-id>]... [--rule-violated <rule-id>]...
@@ -35,6 +36,7 @@ Each field appears only when it has something to say.
 - **The session that really ran it.** Each change's event carries the session of the nearest process above the command that Lervo launched, as terminal events name it. An environment can name another session of the same user; the event then shows which one ran. It refuses nothing. When no such process is found, the event names no session.
 - **The turn.** Which record a turn is for comes from the ledger, by the session. Without `<item-id>`, `done` and `ask` mean that record. Such a `done` says what came of it with `--commit`, `--approve`, `--problem`, or `--learned`; one that says none of them is `work_usage` and closes nothing, so typing the command to read its usage never ends the turn's work (pli_2de677af).
 - **`list`** shows only the caller's own: its move, what it waits for, what waits for the owner, and what it gave away. To the owner's delegate it also shows what else the owner holds and did not stop ([ADR-0765](../../../decisions/coordination/work-records/0765-let-the-owners-delegate-act-on-what-the-owner-holds.md)); when the project's agents do not read, it lists the rest and warns.
+- **`approved`** says whether a reviewer approved a commit ([one commit](approvals.md#whether-one-commit-is-approved-pli_ecc4bea1)). It reads the records alone, so it needs no session and moves nothing.
 - **For the owner.** `done`, `return`, `drop`, and `assign <item-id>` on a record the owner holds read the project's agents to tell whether the caller is the owner's delegate. Agents that do not read are refused with `agent_registry_unreadable`, and nothing changes; a record the owner does not hold never reads them.
 - **`assign`** gives new work, or hands over the record it names. `--to` is an active teammate (`work_worker_unknown`). `--in` is another conversation of the project on this host (`work_conversation_unknown`); without it, the caller's own. New work goes under `--parent`, or under the caller's record that `--reviews` or `--after` names; otherwise it is a record of its own ([where new work goes](../work-records.md)). The turn's record never decides it. New work also names the owner's message it comes from ([below](#the-owners-message-new-work-comes-from)).
 - **A verdict's rules.** `done --approve` and `done --problem` take `--rule-kept` and `--rule-violated`, naming the owner rules with a `review` point that the verdict judged; an approval names no violated rule. Each is recorded for the day's rule report once the verdict is written ([ADR-0785](../../../decisions/knowledge/store/0785-count-review-ci-and-work-record-results-in-the-daily-owner-rule-report.md)). Rules in force that cannot be read are refused with `work_rule_unreadable`, and a rule not in force with a `review` point with `work_rule_not_reviewed`; nothing changes.

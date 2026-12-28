@@ -8,6 +8,7 @@ import { EXCHANGE_CHARACTERS } from "./work-words-store.js";
 
 export const workUsage = [
   "  lervo work list [--root <path>] [--json]",
+  "  lervo work approved --commit <sha> [--root <path>] [--json]",
   "  lervo work assign --to <agent-id> --title <text> --done-when <text> --from <message-id>|none [--message <text>] [--parent <item-id>] [--after <item-id>]... [--reviews <item-id>] [--in <workspace-id>] [--root <path>] [--json]",
   "  lervo work assign <item-id> --to <agent-id> [--message <text>] [--in <workspace-id>] [--root <path>] [--json]   (hands the work over)",
   "  lervo work done [<item-id>] [--commit <sha> [--branch <name>]] [--approve | --problem <reason>] [--message <text>] [--rule-kept <rule-id>...] [--rule-violated <rule-id>...] [--learned <text>|none [--learned-kind <result|decision|feedback>] [--learned-path <path>...] [--learned-subject <subject> | --learned-new-subject <subject>]] [--root <path>] [--json]",
@@ -36,6 +37,7 @@ export const workUsage = [
   "    installed runs this installed release of lervo with the arguments after -- and records the run, its release and the revision it was built from, as evidence for the installed_app check of the worker's role that --check names, on the work or on the work a review reviews; done judges that check from it (ADR-0851). A lervo that is not an installed release, or a check the role does not name, runs nothing.",
   "    tested runs the program after -- in your checkout and records the run, the commit HEAD names and whether the checkout stayed on it with no tracked file changed, as evidence for the tests check of the worker's role that --check names, on the work or on the work a review reviews; done judges that check from the latest unchanged run of the work's commit (ADR-0859). A checkout whose tracked files differ from HEAD, or a check the role does not name, runs nothing.",
   "    --message <text> is what the agent this change calls reads with the record, such as what the work is about or what came of it. Each agent it calls needs it, unless --problem, --answer, --question, or --reason reaches that agent: --problem reaches those the verdict calls for the problem, so work of another agent that the ended review makes ready needs --message beside it. The agent may start before your turn ends, so your last message does not go with it.",
+  "    approved says whether a reviewer approved that very commit, on any record, with no reviewer's problem standing on it or on the work the approval reviews. It changes nothing, needs no session, and exits with 0 for either answer; with --json, read `approved`.",
   "    --problem <reason> sends the review back with why: the call to each worker it reaches carries that reason, apart from the rest of your turn's words.",
   "    --answer <text> answers a question another agent asked, and such a return needs it: the asker reads the answer wherever it reads the record, at once, apart from the rest of your turn's words.",
   "    --question <text> is what you ask, and an ask needs it: the asked agent reads it with the record at once. The owner's list shows the --title, so a question for the owner has one, and --question says the rest.",
@@ -139,6 +141,9 @@ export const NEW_STEP = "new";
 export type WorkAction =
   "assign" | "done" | "ask" | "return" | "drop" | "next" | "wait" | "installed" | "tested";
 
+/** The actions that only read the records. */
+export type ReadAction = "list" | "approved";
+
 const LEARNED: readonly Option[] = [
   "learned",
   "learned-kind",
@@ -147,8 +152,9 @@ const LEARNED: readonly Option[] = [
   "learned-new-subject",
 ];
 
-const OPTIONS: Readonly<Record<WorkAction | "list", readonly Option[]>> = {
+const OPTIONS: Readonly<Record<WorkAction | ReadAction, readonly Option[]>> = {
   list: [],
+  approved: ["commit"],
   assign: [
     "to",
     "in",
@@ -211,14 +217,19 @@ export function checkWorkArguments(
 ): void {
   if (action === undefined || !Object.hasOwn(OPTIONS, action))
     throw new WorkUsageError(
-      "Specify a work action: list, assign, done, ask, return, drop, next, wait, installed, or tested.",
+      "Specify a work action: list, approved, assign, done, ask, return, drop, next, wait, installed, or tested.",
     );
-  if (action !== "next" && positionals.length > (action === "list" ? 1 : 2))
-    throw new WorkUsageError(`${action} takes ${action === "list" ? "no" : "one"} <item-id>.`);
+  const reads = action === "list" || action === "approved";
+  if (action !== "next" && positionals.length > (reads ? 1 : 2))
+    throw new WorkUsageError(`${action} takes ${reads ? "no" : "one"} <item-id>.`);
   if (action !== "next" && positionals[1] !== undefined && !ITEM_ID.test(positionals[1]))
     throw new WorkUsageError(`"${positionals[1]}" is not the ID of work.`);
   nextStepsOf(action, positionals, values);
-  const allowed: readonly string[] = [...OPTIONS[action as WorkAction], "root", "json"];
+  const allowed: readonly string[] = [
+    ...OPTIONS[action as WorkAction | ReadAction],
+    "root",
+    "json",
+  ];
   const other = Object.keys(values).find((name) => !allowed.includes(name));
   if (other !== undefined) throw new WorkUsageError(`${action} takes no --${other}.`);
   // The program's own output is on stdout, so an envelope could not be the whole of it.

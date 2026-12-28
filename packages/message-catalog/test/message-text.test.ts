@@ -102,6 +102,16 @@ const SHOWN: Readonly<Record<MessageId, MessageValues>> = {
   "landedReview.pastApproval.title": landed,
   "landedReview.withoutApproved.doneWhen": landed,
   "landedReview.withoutApproved.title": landed,
+  "workApproved.answer": { answer: "yes", commit: "c" },
+  "workApproved.commitUnknown": { commit: "c" },
+  "workApproved.verdict": {
+    kind: "approval",
+    reviewer: "r",
+    itemId: "pli_1",
+    at: "t",
+    named: "yes",
+    commit: "c",
+  },
 };
 
 describe("messageText", () => {

@@ -1,7 +1,7 @@
 # Which approvals count
 
 Status: `active`
-As of: 2026-12-27
+As of: 2026-12-28
 
 Part of [work records](../work-records.md) ([ADR-0700](../../../decisions/coordination/work-records/0700-call-agents-only-when-work-changes.md)). A reviewed result closes only when no review of it is open and every reviewer's last word approves its commit, or that reviewer approved it on another record. This page says when an approval approves a commit.
 
@@ -12,6 +12,21 @@ An approval approves a commit when it names that commit, or names a commit that 
 An approval that names no commit approves only the result it speaks of: the result present when it was said, or, when the work had none, the first one given after it. The ledger counts the results each record was given (`resultsGiven`) and keeps, for each verdict, the number of the result it speaks of (`resultOfVerdict`). Both are rebuilt from the stored events on every read, so order decides, never a clock. A result given after that one, such as a fix after a send-back, needs a new verdict. A result that closes at once, the owner's or one given to oneself, is judged as the next result before it is recorded. As before, `lervo work done --approve` needs `--commit` when the reviewed result has a commit, and a reviewer that approves before any result may leave it out; such an approval speaks of the next result only.
 
 **An approval said on another record (pli_46e2931a).** A reviewer with a word on this work also approves its result when that reviewer approved the result's commit, or a commit it lands, on any record, and has found no problem since: on a review of this work, whatever commit it names, or on any record about one of those commits. An approval of some other commit takes nothing back. An approval that names no commit, one on a dropped review, and one of the reviewer's own work do not count elsewhere, and an approval elsewhere speaks for no other reviewer. The rule is `standingApproval` in `packages/repository-knowledge/src/work-record-verdicts.ts`, which finds verdicts by the commit they name (`verdictsNaming`). The closing gate, the look that starts reviews of landed work, and the problem a list shows all use it ([ADR-1026](../../../decisions/coordination/work-records/reviews/1026-count-a-reviewers-approval-of-a-commit-wherever-it-was-said.md)).
+
+## Whether one commit is approved (pli_ecc4bea1)
+
+`lervo work approved --commit <sha>` answers this for a commit that no result names yet, so that a program can ask before it lands one. `commitApproval` in `packages/repository-knowledge/src/work-record-commit-approval.ts` decides it, from the same standing approvals as the closing gate. The commit is approved when both hold:
+
+- **An approval of it stands.** A reviewer approved this very commit, on any record, and has said no problem since on the commit or on the work that the approval reviews. An approval on a dropped review and one of the reviewer's own work do not count.
+- **No reviewer's problem stands.** A problem holds when it is a reviewer's last word on the commit, or on a work that a verdict on the commit reviews, and that reviewer did not approve the commit later. Once another reviewer approved the commit, the problem of a reviewer that is gone holds no more. The word of the work's own worker says nothing.
+
+Three things it does not do:
+
+- **It carries no approval over a merge.** A head that merged `main` after its approval is another commit. Of the 200 pull requests merged from 2026-12-27T03:23Z to 2026-12-28T10:34Z, 175 heads were approved by name and no standing problem held any. Of the other 25, eight were joined landings. The other 17 had a commit, or a conflict resolved by hand, after the last approved commit, or no approved commit in the last 12 steps. None was an approved head with only Git's own merges of `main` on top.
+- **An open review holds nothing.** It names no commit, so it may be about a later one. The closing gate, which judges the work and not one commit, still waits for it.
+- **It does not ask Git about a full commit ID.** A short name is resolved by Git, and refused with `work_commit_unknown` when Git knows none.
+
+Both answers exit with 0. With `--json` the answer is `{"commit", "approved", "approvals", "problems"}`. Each entry of the two lists has the record as `itemId`, the reviewer as `by`, the time as `at`, and the `commit` it named. A command that could not read the records fails as every other `lervo work` command does, and never answers `false`.
 
 ## What a merge lands (pli_9d2c82ed)
 
