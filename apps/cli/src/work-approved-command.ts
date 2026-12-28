@@ -27,7 +27,8 @@ async function askedCommit(root: string, named: string): Promise<string> {
   return commit;
 }
 
-function approvedText(commit: string, { approved, approvals, problems }: CommitApproval): string {
+function approvedText(commit: string, approval: CommitApproval): string {
+  const { approved, makers, works, approvals, problems } = approval;
   const answer = approved ? "yes" : problems.length > 0 ? "problem" : "none";
   const line = (kind: "approval" | "problem", { by, itemId, commit: on, at }: CommitVerdict) =>
     messageText("workApproved.verdict", {
@@ -42,6 +43,11 @@ function approvedText(commit: string, { approved, approvals, problems }: CommitA
     messageText("workApproved.answer", { answer, commit }),
     ...approvals.map((verdict) => line("approval", verdict)),
     ...problems.map((verdict) => line("problem", verdict)),
+    messageText("workApproved.makers", {
+      known: makers === null ? "no" : "yes",
+      makers: makers?.join(", ") ?? "",
+    }),
+    ...(works.length === 0 ? [messageText("workApproved.noWork")] : []),
   ]
     .map((text) => `${text}\n`)
     .join("");

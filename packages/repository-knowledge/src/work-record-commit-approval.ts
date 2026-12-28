@@ -2,7 +2,7 @@
 // commit asks this before any result names it; whether a result closes is decided in
 // work-record-approval.ts, by the same standing approvals.
 import type { WorkAgent, WorkLedger } from "./work-record.js";
-import { partyGone } from "./work-record-links.js";
+import { partyGone, reviewsOf } from "./work-record-links.js";
 import { type Said, saidOf, saidOn, standingApprovals } from "./work-record-verdicts.js";
 
 /** One verdict that decides whether the commit is approved. */
@@ -18,6 +18,16 @@ export interface CommitVerdict {
 export interface CommitApproval {
   /** Whether a reviewer's approval stands and no reviewer's problem does. */
   readonly approved: boolean;
+  /**
+   * The agents the records say made the commit, whose own approval never counts; null when no
+   * record says, so nothing here can tell an approval of one's own commit.
+   */
+  readonly makers: readonly string[] | null;
+  /**
+   * The works that brought the commit, whose reviews were read for problems; empty when no record
+   * names one, so a problem said about an earlier commit of its work is not seen here.
+   */
+  readonly works: readonly string[];
   /** Every standing approval of the commit, oldest first. */
   readonly approvals: readonly CommitVerdict[];
   /** The last problem of each reviewer whose problem stands, oldest first. */
@@ -33,51 +43,92 @@ const shown = ({ review, verdict: { by, at, commit } }: Said): CommitVerdict => 
 
 const oldestFirst = (left: Said, right: Said) => left.verdict.at.localeCompare(right.verdict.at);
 
-/** Each agent's last verdict among these. */
-function lastWords(said: readonly Said[]): Said[] {
-  const last = new Map<string, Said>();
-  for (const one of [...said].sort(oldestFirst)) last.set(one.verdict.by.agentId, one);
-  return [...last.values()];
+/** What the records say brought the commit: the works, and the agents that made it. */
+interface Origin {
+  readonly works: readonly string[];
+  readonly makers: ReadonlySet<string>;
 }
 
-const isProblem = ({ verdict }: Said): boolean => verdict.verdict === "problem";
+/**
+ * The works that brought the commit are those its verdicts review, those whose result names it, and
+ * a record with a verdict on it that is itself reviewed. Their workers made it, and so did the
+ * agent whose checkout pushed it. A push says only who: it is noted on the record of the turn it
+ * was made in, which may be another work's: read as one, it would have held 3 of the 200 pull
+ * requests merged up to 2026-12-28 for a problem about another pull request.
+ *
+ * It looks at each record once, since no index keeps results by commit and one command asks: 3 ms
+ * for the 7,328 records of 2026-12-28.
+ */
+function originOf(ledger: WorkLedger, commit: string, named: readonly Said[]): Origin {
+  const works = new Set<string>();
+  const makers = new Set<string>();
+  for (const { review } of named) {
+    if (review.reviews !== null) works.add(review.reviews);
+    else if (reviewsOf(ledger, review.itemId).length > 0) works.add(review.itemId);
+  }
+  // The result of a review names the commit it judged, not one its worker made.
+  for (const { itemId, reviews, result } of ledger.records.values())
+    if (reviews === null && result?.commit === commit && result.verdict === null) works.add(itemId);
+  for (const itemId of works) {
+    const worker = ledger.records.get(itemId)?.worker;
+    if (worker !== undefined) makers.add(worker.agentId);
+  }
+  for (const [itemId, { heads, dropped, landed, cleared }] of ledger.pushed) {
+    const commits = [...heads.map((head) => head.commit), landed?.commit, ...dropped, ...cleared];
+    const worker = commits.includes(commit) ? ledger.records.get(itemId)?.worker : undefined;
+    if (worker !== undefined) makers.add(worker.agentId);
+  }
+  return { works: [...works], makers };
+}
+
+/** Whether the agent gave itself the record it approved on: nobody asked it to judge the commit. */
+const selfGiven = ({ review: { reviews, requester, worker } }: Said): boolean =>
+  reviews === null && requester.kind === "agent" && requester.agentId === worker.agentId;
+
+/** The agent's last problem that is its last word on the commit or on one of the works. */
+function lastProblem(sources: readonly (readonly Said[])[], agentId: string): Said | undefined {
+  return sources
+    .flatMap((said) => {
+      const theirs = said.filter(({ verdict }) => verdict.by.agentId === agentId);
+      return [...theirs].sort(oldestFirst).at(-1) ?? [];
+    })
+    .filter(({ verdict }) => verdict.verdict === "problem")
+    .sort(oldestFirst)
+    .at(-1);
+}
 
 /**
- * Whether the commit is approved. The works judged are those its verdicts review. A reviewer's
- * problem stands when it is that reviewer's last word on the commit, or on a review of such a work,
- * and no later approval of the commit by the same reviewer answers it, as the closing gate judges
- * it. As there, the word of a worker on its own work says nothing, and another reviewer's approval
- * answers for one that is gone. A review still open holds nothing: it names no commit, so it may be
- * of a later one.
+ * Whether the commit is approved. A reviewer's problem stands when it is that reviewer's last word
+ * on the commit, or on a review of a work that brought it, and no later approval of the commit by
+ * the same reviewer answers it, as the closing gate judges it. As there, the word of who made it
+ * says nothing, and another reviewer's approval answers for one that is gone. When no record says
+ * who made it, an approval its agent gave itself to say does not count, and the rest do. A review
+ * still open holds nothing: it names no commit, so it may be of a later one.
  */
 export function commitApproval(ledger: WorkLedger, commit: string): CommitApproval {
   const named = saidOf(ledger, [commit]);
-  const works = [...new Set(named.map(({ review }) => review.reviews))];
-  const approvals = new Set<Said["verdict"]>();
-  const problems = new Map<string, Said>();
-  for (const work of works) {
-    const worker = work === null ? undefined : ledger.records.get(work)?.worker;
-    const onCommit = named.filter(({ review }) => review.reviews === work);
-    const onWork = work === null ? [] : saidOn(ledger, work);
-    const reviewers = new Set([...onCommit, ...onWork].map(({ verdict }) => verdict.by.agentId));
-    for (const agentId of reviewers) {
-      if (worker?.kind === "agent" && worker.agentId === agentId) continue;
-      const standing = standingApprovals(ledger, work, agentId, [commit]);
-      for (const { verdict } of standing) approvals.add(verdict);
-      if (standing.length > 0) continue;
-      const theirs = ({ verdict }: Said) => verdict.by.agentId === agentId;
-      const held = [...lastWords(onCommit.filter(theirs)), ...lastWords(onWork.filter(theirs))];
-      const problem = held.filter(isProblem).sort(oldestFirst).at(-1);
-      if (problem !== undefined) problems.set(agentId, problem);
-    }
+  const { works, makers } = originOf(ledger, commit, named);
+  const sources = [named, ...works.map((itemId) => saidOn(ledger, itemId))];
+  const reviewers = new Set(sources.flat().map(({ verdict }) => verdict.by.agentId));
+  const approvals: Said[] = [];
+  const problems: Said[] = [];
+  for (const agentId of reviewers) {
+    if (makers.has(agentId)) continue;
+    const standing = standingApprovals(ledger, works, agentId, [commit]).filter(
+      (said) => makers.size > 0 || !selfGiven(said),
+    );
+    approvals.push(...standing);
+    const problem = standing.length > 0 ? undefined : lastProblem(sources, agentId);
+    if (problem !== undefined) problems.push(problem);
   }
-  const standing = named.filter(({ verdict }) => approvals.has(verdict)).sort(oldestFirst);
-  const holding = [...problems.values()]
-    .filter(({ verdict }) => standing.length === 0 || !partyGone(ledger, verdict.by))
-    .sort(oldestFirst);
+  const holding = problems.filter(
+    ({ verdict }) => approvals.length === 0 || !partyGone(ledger, verdict.by),
+  );
   return {
-    approved: standing.length > 0 && holding.length === 0,
-    approvals: standing.map(shown),
-    problems: holding.map(shown),
+    approved: approvals.length > 0 && holding.length === 0,
+    makers: makers.size === 0 ? null : [...makers].sort(),
+    works,
+    approvals: approvals.sort(oldestFirst).map(shown),
+    problems: holding.sort(oldestFirst).map(shown),
   };
 }

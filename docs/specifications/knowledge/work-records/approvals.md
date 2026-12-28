@@ -17,16 +17,20 @@ An approval that names no commit approves only the result it speaks of: the resu
 
 `lervo work approved --commit <sha>` answers this for a commit that no result names yet, so that a program can ask before it lands one. `commitApproval` in `packages/repository-knowledge/src/work-record-commit-approval.ts` decides it, from the same standing approvals as the closing gate. The commit is approved when both hold:
 
-- **An approval of it stands.** A reviewer approved this very commit, on any record, and has said no problem since on the commit or on the work that the approval reviews. An approval on a dropped review and one of the reviewer's own work do not count.
-- **No reviewer's problem stands.** A problem holds when it is a reviewer's last word on the commit, or on a work that a verdict on the commit reviews, and that reviewer did not approve the commit later. Once another reviewer approved the commit, the problem of a reviewer that is gone holds no more. The word of the work's own worker says nothing.
+- **An approval of it stands.** A reviewer approved this very commit, on any record, and has said no problem since on the commit or on a work that brought it. An approval on a dropped review and one by an agent that made the commit do not count.
+- **No reviewer's problem stands.** A problem holds when it is a reviewer's last word on the commit, or on a work that brought it, and that reviewer did not approve the commit later. Once another reviewer approved the commit, the problem of a reviewer that is gone holds no more. The word of an agent that made it says nothing.
+
+**The works that brought it, and who made it.** The works are those that a verdict on the commit reviews, those whose result names it, and a record with a verdict on it that is itself reviewed. The makers are the workers of these works, and the worker of a record that the commit was pushed for. A push is no sign of the work: it is noted on the record of the turn that pushed, and read as the work it would have wrongly held 3 of the merged pull requests counted below.
+
+What the records do not say is shown, never guessed. `makers` is `null` when no record says who made the commit: an approval on a record that its agent gave itself then does not count, and any other does. `works` is empty when no record names the work: a problem about an earlier commit of that work is then not seen.
 
 Three things it does not do:
 
-- **It carries no approval over a merge.** A head that merged `main` after its approval is another commit. Of the 200 pull requests merged from 2026-12-27T03:23Z to 2026-12-28T10:34Z, 175 heads were approved by name and no standing problem held any. Of the other 25, eight were joined landings. The other 17 had a commit, or a conflict resolved by hand, after the last approved commit, or no approved commit in the last 12 steps. None was an approved head with only Git's own merges of `main` on top.
+- **It carries no approval over a merge.** A head that merged `main` after its approval is another commit. This was counted on 200 pull requests merged from 2026-12-26T16:40Z to 2026-12-28T10:34Z, against the records of 2026-12-28T11:00Z. 174 heads are approved; for 5 of them no record says who made the head, and for 15 none names its work. One is held by a problem said an hour after it merged. Of the other 25, eight were joined landings. The other 17 had a commit, or a conflict resolved by hand, after the last approved commit, or no approved commit in the last 12 steps. None was an approved head with only Git's own merges of `main` on top.
 - **An open review holds nothing.** It names no commit, so it may be about a later one. The closing gate, which judges the work and not one commit, still waits for it.
 - **It does not ask Git about a full commit ID.** A short name is resolved by Git, and refused with `work_commit_unknown` when Git knows none.
 
-Both answers exit with 0. With `--json` the answer is `{"commit", "approved", "approvals", "problems"}`. Each entry of the two lists has the record as `itemId`, the reviewer as `by`, the time as `at`, and the `commit` it named. A command that could not read the records fails as every other `lervo work` command does, and never answers `false`.
+Both answers exit with 0. With `--json` the answer is `{"commit", "approved", "makers", "works", "approvals", "problems"}`. Each entry of the last two lists has the record as `itemId`, the reviewer as `by`, the time as `at`, and the `commit` it named. A command that could not read the records fails as every other `lervo work` command does, and never answers `false`.
 
 ## What a merge lands (pli_9d2c82ed)
 

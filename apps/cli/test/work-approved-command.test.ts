@@ -63,7 +63,7 @@ async function judged(verdict: "approve" | "problem") {
   } finally {
     await storage.close();
   }
-  return { root, commit, orin };
+  return { root, commit, juno, orin };
 }
 
 async function ask(root: string, ...args: string[]) {
@@ -74,13 +74,15 @@ async function ask(root: string, ...args: string[]) {
 
 describe("lervo work approved (pli_ecc4bea1)", () => {
   it("answers without a session, and names the record that approved the commit", async () => {
-    const { root, commit, orin } = await judged("approve");
+    const { root, commit, juno, orin } = await judged("approve");
     const answer = await ask(root, "--commit", commit, "--json");
     expect(answer).toMatchObject({ exitCode: 0, stderr: "" });
     expect(JSON.parse(answer.stdout)).toEqual({
       schemaVersion: 1,
       commit,
       approved: true,
+      makers: [juno],
+      works: [item("1")],
       approvals: [
         {
           itemId: item("2"),
@@ -94,23 +96,28 @@ describe("lervo work approved (pli_ecc4bea1)", () => {
     // A short name means the commit Git says it does.
     const text = await ask(root, "--commit", commit.slice(0, 12));
     expect(text.stdout).toBe(
-      `${commit} is approved.\n  Approved by ${orin} in ${item("2")} at ${NOW} on ${commit}\n`,
+      `${commit} is approved.\n  Approved by ${orin} in ${item("2")} at ${NOW} on ${commit}\n  Made by ${juno}\n`,
     );
   });
 
   it("says no with the reason, and exits with 0, since the question was answered", async () => {
-    const { root, commit, orin } = await judged("problem");
+    const { root, commit, juno, orin } = await judged("problem");
     const held = await ask(root, "--commit", commit);
     expect(held).toEqual({
       exitCode: 0,
       stderr: "",
-      stdout: `${commit} is not approved: a reviewer's problem stands.\n  Problem by ${orin} in ${item("2")} at ${NOW} on ${commit}\n`,
+      stdout: `${commit} is not approved: a reviewer's problem stands.\n  Problem by ${orin} in ${item("2")} at ${NOW} on ${commit}\n  Made by ${juno}\n`,
     });
     // A full ID is asked of the records alone, also when this clone does not hold the commit.
     const unknown = "f".repeat(40);
-    expect((await ask(root, "--commit", unknown)).stdout).toBe(
-      `${unknown} is not approved: no standing approval names it.\n`,
-    );
+    const { stdout } = await ask(root, "--commit", unknown);
+    expect(stdout.split("\n").map((line) => line.slice(0, 18))).toEqual([
+      unknown.slice(0, 18),
+      "  Made by: unknown",
+      "  Work: unknown. N",
+      "",
+    ]);
+    expect(stdout).toContain("is not approved: no standing approval names it.");
   });
 
   it.each([

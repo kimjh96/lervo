@@ -43,18 +43,17 @@ function ofOwnWork(ledger: WorkLedger, { review, verdict }: Said): boolean {
 /**
  * The agent's approvals of these commits that stand, on whatever record they were said (ADR-1026).
  * An approval of another commit takes one back no more than it gives it; a problem the agent says
- * at the same time or later does, on a review of this work or of one of these commits. `itemId` is
- * the work judged; null for an approval said on a record that reviews none.
+ * at the same time or later does, on a review of one of these works or of one of these commits.
  */
 export function standingApprovals(
   ledger: WorkLedger,
-  itemId: string | null,
+  itemIds: readonly string[],
   agentId: string,
   commits: readonly string[],
 ): Said[] {
   const theirs = ({ verdict }: Said) => verdict.by.agentId === agentId;
   const named = saidOf(ledger, commits).filter(theirs);
-  const onWork = itemId === null ? [] : saidOn(ledger, itemId).filter(theirs);
+  const onWork = itemIds.flatMap((itemId) => saidOn(ledger, itemId).filter(theirs));
   const problemAt = [...named, ...onWork]
     .flatMap(({ verdict }) => (verdict.verdict === "problem" ? [verdict.at] : []))
     .reduce((last, at) => (at > last ? at : last), "");
@@ -70,7 +69,7 @@ export function standingApproval(
   agentId: string,
   commits: readonly string[],
 ): Said | null {
-  return standingApprovals(ledger, itemId, agentId, commits).reduce<Said | null>(
+  return standingApprovals(ledger, [itemId], agentId, commits).reduce<Said | null>(
     (last, said) => (last === null || said.verdict.at > last.verdict.at ? said : last),
     null,
   );

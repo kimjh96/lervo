@@ -163,6 +163,14 @@
     "defaultMessage": "{commit} is not a commit of this repository.",
     "description": "Refusal of `lervo work approved` when Git knows no commit by the name given."
   },
+  "workApproved.makers": {
+    "defaultMessage": "  {known, select, yes {Made by {makers}} other {Made by: unknown. No record says who made it, so an approval by its maker would not be told apart}}",
+    "description": "Line of `lervo work approved` on who made the commit, whose own approval never counts. makers is a list of agent IDs."
+  },
+  "workApproved.noWork": {
+    "defaultMessage": "  Work: unknown. No record names the work that brought it, so a problem about an earlier commit of that work is not seen",
+    "description": "Line of `lervo work approved` when no work record is known to have brought the commit."
+  },
   "workApproved.verdict": {
     "defaultMessage": "  {kind, select, approval {Approved} other {Problem}} by {reviewer} in {itemId} at {at}{named, select, yes { on {commit}} other { on no named commit}}",
     "description": "One line of `lervo work approved` for each verdict that decides the answer. itemId is the work record it was said on, at is a timestamp, and commit is the full commit ID the verdict named, when it named one."

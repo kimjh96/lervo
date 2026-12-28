@@ -104,6 +104,8 @@ const SHOWN: Readonly<Record<MessageId, MessageValues>> = {
   "landedReview.withoutApproved.title": landed,
   "workApproved.answer": { answer: "yes", commit: "c" },
   "workApproved.commitUnknown": { commit: "c" },
+  "workApproved.makers": { known: "yes", makers: "agt_1" },
+  "workApproved.noWork": {},
   "workApproved.verdict": {
     kind: "approval",
     reviewer: "r",
