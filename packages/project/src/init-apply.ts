@@ -15,6 +15,9 @@ import {
 const pathsLeftMessage = (paths: readonly string[]): string =>
   `Lervo could not take back ${paths.join(", ")}. Remove what is left, then run lervo init again.`;
 
+/** What a failed start says about the `.lervo` it published before it failed. */
+const publishedMessage = `${lervoRelativePaths.root} is set up, but Lervo could not write ${rootGitignorePath}. Run lervo init again.`;
+
 /** Names the tree this run builds beside `.lervo` before it publishes it. */
 const STAGING_PREFIX = `${lervoRelativePaths.root}.init-`;
 
@@ -94,6 +97,28 @@ async function writeNew(path: string, operation: CreateOperation): Promise<void>
   else await writeFile(path, operation.content, { encoding: "utf8", flag: "wx" });
 }
 
+/** Removes the start of a file that a failed write of this run left behind. */
+async function removeCutOff(path: string, operation: CreateOperation): Promise<void> {
+  if (operation.kind === "directory") return;
+  const entry = await readEntry(path);
+  if (
+    entry.kind === "file" &&
+    entry.content !== operation.content &&
+    operation.content.startsWith(entry.content)
+  )
+    await unlink(path);
+}
+
+/** The path with the reason its removal failed, or nothing when it is gone or another's. */
+async function leftAfter(path: string, removal: () => Promise<void>): Promise<string[]> {
+  try {
+    await removal();
+    return [];
+  } catch (error) {
+    return isNoLongerOwn(error) ? [] : [`${path} (${errorCode(error) ?? String(error)})`];
+  }
+}
+
 /**
  * Creates one planned path in the project; false when a root `.gitignore` file came since the plan.
  * A plan keeps any `.gitignore` file it finds, so that one is kept too: another start may have
@@ -105,7 +130,11 @@ async function createPath(root: string, operation: CreateOperation): Promise<boo
     await writeNew(path, operation);
     return true;
   } catch (error) {
-    if (!isTaken(error)) throw error;
+    if (!isTaken(error))
+      throw withPathsLeft(
+        error,
+        await leftAfter(operation.path, () => removeCutOff(path, operation)),
+      );
     if (operation.path === rootGitignorePath && (await readEntry(path)).kind === "file")
       return false;
     throw createdSincePlan(operation.path, error);
@@ -127,22 +156,20 @@ async function removeOwn(root: string, operation: CreateOperation): Promise<void
 /** Removes what this run created, and names each path that stays because its removal failed. */
 async function takeBack(root: string, created: readonly CreateOperation[]): Promise<string[]> {
   const left: string[] = [];
-  for (const operation of created.toReversed()) {
-    try {
-      await removeOwn(root, operation);
-    } catch (error) {
-      if (!isNoLongerOwn(error))
-        left.push(`${operation.path} (${errorCode(error) ?? String(error)})`);
-    }
-  }
+  for (const operation of created.toReversed())
+    left.push(...(await leftAfter(operation.path, () => removeOwn(root, operation))));
   return left;
 }
 
 /** The failure that ended the run, which also names the paths it could not take back. */
 function withPathsLeft(error: unknown, left: readonly string[]): unknown {
-  if (left.length === 0) return error;
+  return left.length === 0 ? error : withNote(error, pathsLeftMessage(left));
+}
+
+/** The same failure, by its code, with one more sentence for the reader. */
+function withNote(error: unknown, note: string): unknown {
   const reason = error instanceof Error ? error.message : String(error);
-  const message = `${reason} ${pathsLeftMessage(left)}`;
+  const message = `${reason} ${note}`;
   return error instanceof LervoProjectError
     ? new LervoProjectError(error.code, message, { cause: error })
     : Object.assign(new Error(message, { cause: error }), { code: errorCode(error) });
@@ -152,9 +179,8 @@ function withPathsLeft(error: unknown, left: readonly string[]): unknown {
 async function createEach(
   root: string,
   operations: readonly CreateOperation[],
-  already: readonly CreateOperation[] = [],
 ): Promise<CreateOperation[]> {
-  const created = [...already];
+  const created: CreateOperation[] = [];
   try {
     for (const operation of operations)
       if (await createPath(root, operation)) created.push(operation);
@@ -169,7 +195,8 @@ async function createEach(
  * and then only the staging tree is this run's to remove.
  */
 async function publishFreshTree(root: string, tree: readonly CreateOperation[]): Promise<void> {
-  const staging = resolve(root, `${STAGING_PREFIX}${randomUUID()}`);
+  const stagingPath = `${STAGING_PREFIX}${randomUUID()}`;
+  const staging = resolve(root, stagingPath);
   try {
     for (const operation of tree)
       await writeNew(
@@ -182,19 +209,26 @@ async function publishFreshTree(root: string, tree: readonly CreateOperation[]):
       },
     );
   } catch (error) {
-    await rm(staging, { recursive: true, force: true });
-    throw error;
+    throw withPathsLeft(
+      error,
+      await leftAfter(stagingPath, () => rm(staging, { recursive: true, force: true })),
+    );
   }
 }
 
+/**
+ * Sets up a project that has no `.lervo`. Once the tree is published it is whole, and another start
+ * may already have finished on it, so a later failure leaves it and the next start goes on from it.
+ */
 async function applyFreshTree(root: string, creates: readonly CreateOperation[]) {
-  const tree = creates.filter((operation) => operation.path !== rootGitignorePath);
+  const outside = (operation: CreateOperation) => operation.path === rootGitignorePath;
+  const tree = creates.filter((operation) => !outside(operation));
   await publishFreshTree(root, tree);
-  return createEach(
-    root,
-    creates.filter((operation) => operation.path === rootGitignorePath),
-    tree,
-  );
+  try {
+    return [...tree, ...(await createEach(root, creates.filter(outside)))];
+  } catch (error) {
+    throw withNote(error, publishedMessage);
+  }
 }
 
 export async function applyInitPlan(plan: InitPlan): Promise<InitApplyResult> {
