@@ -11,11 +11,17 @@ import {
   resolveProjectPaths,
 } from "@lervo/project";
 import type { ProjectStorage } from "@lervo/project-storage";
-import type { AgentMemoryEntry } from "@lervo/repository-knowledge";
+import {
+  agentMemoryItemId,
+  serializeAgentMemoryEntry,
+  sha256,
+  type AgentMemoryEntry,
+} from "@lervo/repository-knowledge";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { recallAgentMemory } from "../src/agent-memory-recall.js";
 import { recordAgentMemory } from "../src/agent-memory-store.js";
+import { readKnowledgeStore, writeKnowledge } from "../src/knowledge-store.js";
 
 const roots: string[] = [];
 const opened: { close(): unknown }[] = [];
@@ -67,10 +73,11 @@ function entry(overrides: Partial<AgentMemoryEntry>): AgentMemoryEntry {
   };
 }
 
+const verified = async () => ({ verdict: "verified" as const });
+
 describe("recall of an agent's own memory (ADR-0693)", () => {
   it("finds current and replaced entries by subject and text, for the asking agent only", async () => {
     const storage = await project();
-    const verified = async () => ({ verdict: "verified" as const });
     await recordAgentMemory(storage, { entry: entry({}), checkEvidence: verified });
     await recordAgentMemory(storage, {
       entry: entry({ text: "Parsers return strings now." }),
@@ -101,5 +108,77 @@ describe("recall of an agent's own memory (ADR-0693)", () => {
     expect(
       await recallAgentMemory(storage, { agentId, query: "", conversationId: null, limit: 5 }),
     ).toEqual([]);
+  });
+
+  it("finds a path by its parts and a word before a full stop, and a whole path alone", async () => {
+    const storage = await project();
+    const keep = (subject: string, text: string) =>
+      recordAgentMemory(storage, { entry: entry({ subject, text }), checkEvidence: verified });
+    await keep("apps/layout", "Keep one command per module under apps.");
+    await keep("apps/style", "Name each file after apps/cli/src/style.ts.");
+    const recall = async (query: string) =>
+      (await recallAgentMemory(storage, { agentId, query, conversationId: null, limit: 5 })).map(
+        (item) => item.entry.subject,
+      );
+    expect(await recall("apps layout")).toEqual(["apps/layout", "apps/style"]);
+    expect(await recall("layout")).toEqual(["apps/layout"]);
+    expect(await recall("apps/layout")).toEqual(["apps/layout"]);
+    expect(await recall("apps/cli/src/style.ts")).toEqual(["apps/style"]);
+    expect(await recall("module,")).toEqual(["apps/layout"]);
+    expect(await recall("... / -")).toEqual([]);
+  });
+
+  /** Publishes one version that gives each entry its text, or takes the item away for `null`. */
+  async function publish(
+    storage: ProjectStorage,
+    items: readonly { of: AgentMemoryEntry; removed?: true }[],
+  ): Promise<void> {
+    const contents = new Map<string, Uint8Array>();
+    const changes = items.map(({ of, removed }) => {
+      const itemId = agentMemoryItemId(of.agentId, of.subject);
+      if (removed) return { itemId, kind: "agent_memory" as const, contentHash: null };
+      const bytes = serializeAgentMemoryEntry(of);
+      const contentHash = sha256(bytes);
+      contents.set(contentHash, bytes);
+      return { itemId, kind: "agent_memory" as const, contentHash };
+    });
+    const baseVersion = readKnowledgeStore(storage).version;
+    const requestId = `kwr_${sha256(`write ${baseVersion}`).slice(7, 31)}`;
+    const decision = await writeKnowledge(storage, {
+      request: { requestId, origin: "lervo", baseVersion, afterRequestIds: [], changes },
+      contents,
+      writer: "local",
+    });
+    expect(decision.outcome).toBe("publish");
+  }
+
+  it("finds an agent's old and removed entries however much other agents wrote since", async () => {
+    const storage = await project();
+    const old = entry({ subject: "old/lesson", text: "Fold the ledger once." });
+    const gone = entry({ subject: "gone/lesson", text: "Fold the ledger twice." });
+    const theirs = entry({ agentId: other, subject: "their/lesson", text: "Fold the ledger." });
+    await publish(storage, [{ of: old }, { of: gone }, { of: theirs }]);
+    await publish(storage, [
+      { of: gone, removed: true },
+      { of: theirs, removed: true },
+    ]);
+    // Three versions of 200 texts: a recall used to look through the 512 newest of all agents.
+    for (let batch = 0; batch < 3; batch += 1)
+      await publish(
+        storage,
+        Array.from({ length: 200 }, (_, count) => ({
+          of: entry({ agentId: other, subject: `other/${batch}-${count}`, text: "Fold it." }),
+        })),
+      );
+    const found = await recallAgentMemory(storage, {
+      agentId,
+      query: "fold ledger",
+      conversationId: null,
+      limit: 5,
+    });
+    expect(found.map((item) => [item.entry.subject, item.current])).toEqual([
+      ["old/lesson", true],
+      ["gone/lesson", false],
+    ]);
   });
 });
