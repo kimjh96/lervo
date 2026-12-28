@@ -20,7 +20,7 @@ export function canonicalJson(value: unknown): string {
   return JSON.stringify(canonical(value));
 }
 
-const STABLE_ID_DIGITS = 24;
+export const STABLE_ID_DIGITS = 24;
 
 export function stableId(prefix: string, value: unknown, length = STABLE_ID_DIGITS): string {
   return stableIdOfJson(prefix, [canonicalJson(value)], length);

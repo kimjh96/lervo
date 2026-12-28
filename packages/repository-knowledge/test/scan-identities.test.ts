@@ -6,6 +6,7 @@ import { applyInitPlan, createInitPlan } from "@lervo/project";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { canonicalJson, sha256, stableId } from "../src/integrity.js";
+import { legacyPublicationSnapshotId } from "../src/legacy-snapshot-ids.js";
 import {
   repositoryKnowledgePublicationSnapshotId,
   repositorySourceCanEnterStructuralPublication,
@@ -30,18 +31,38 @@ beforeEach(async () => {
 });
 afterEach(() => rm(root, { recursive: true, force: true }));
 
-/** The publication identity as ADR-0544 defines it, over the parsed lists. */
+/** What a publication is bound to as ADR-0544 defines it, over the parsed lists. */
+function definedParts(of: RepositoryKnowledgeScan) {
+  const held = of.sources.filter(repositorySourceCanEnterStructuralPublication);
+  const ids = new Set(held.map((source) => source.sourceId));
+  return {
+    sources: held.map(({ content: _content, contentRetention: _retention, ...source }) => source),
+    units: of.units.filter((unit) => ids.has(unit.sourceId) && unit.unitKind === "file"),
+  };
+}
+
+/** The publication identity as ADR-1042 defines it: one digest for each group of paths. */
 function definedPublicationId(of: RepositoryKnowledgeScan): string {
-  const sources = of.sources.filter(repositorySourceCanEnterStructuralPublication);
-  const held = new Set(sources.map((source) => source.sourceId));
+  const { sources, units } = definedParts(of);
+  const groupOf = (path: string) => sha256(path).slice("sha256:".length, "sha256:".length + 2);
+  const names = [...new Set(sources.map((source) => groupOf(source.path)))].sort();
   return stableId("ksnap", {
-    sources: sources.map(
-      ({ content: _content, contentRetention: _retention, ...source }) => source,
-    ),
-    units: of.units
-      .filter((unit) => held.has(unit.sourceId) && unit.unitKind === "file")
-      .map((unit) => unit.unitVersionId),
+    scheme: 2,
+    groups: names.map((name) => {
+      const group = sources.filter((source) => groupOf(source.path) === name);
+      const ids = new Set(group.map((source) => source.sourceId));
+      const versions = units
+        .filter((unit) => ids.has(unit.sourceId))
+        .map((unit) => unit.unitVersionId);
+      return [name, sha256(canonicalJson({ sources: group, units: versions }))];
+    }),
   });
+}
+
+/** The identity stored before ADR-1042: one hash over every source and unit. */
+function definedLegacyPublicationId(of: RepositoryKnowledgeScan): string {
+  const { sources, units } = definedParts(of);
+  return stableId("ksnap", { sources, units: units.map((unit) => unit.unitVersionId) });
 }
 
 describe("the identities a scan is named by", () => {
@@ -58,6 +79,8 @@ describe("the identities a scan is named by", () => {
     expect(repositoryKnowledgePublicationSnapshotId(observed)).toBe(
       repositoryKnowledgePublicationSnapshotId(scan),
     );
+    expect(legacyPublicationSnapshotId(scan)).toBe(definedLegacyPublicationId(scan));
+    expect(legacyPublicationSnapshotId(observed)).toBe(definedLegacyPublicationId(scan));
   });
 
   it("digests the unit bindings as canonical JSON", () => {

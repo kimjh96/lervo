@@ -218,6 +218,33 @@ describe("freshness document pages", () => {
     expect(byPath("src/b.ts")).toEqual(lines);
   });
 
+  it("repeats the removed code names and their evidence on every page of paths", () => {
+    const bound = freshnessRequestBytesBound(30_000);
+    const heldIn = "src/held.ts";
+    const big = (name: string) => `+${name}\n`.repeat(3_000);
+    const plain = bundleOf("# Small\n", { "src/a.ts": big("a"), "src/b.ts": big("b") });
+    const removedNames = [
+      { name: "admitFinding", line: 1, heldIn, writtenIn: "c".repeat(40), removals: [] },
+    ];
+    const held = { path: heldIn, hash: hash(heldIn) };
+    const named = { ...plain, removedNames, evidence: [...plain.evidence, held] };
+    const pages = freshnessRequestPages(named, bound)!;
+    expect(pages.map((page) => page.changedPaths.length)).toEqual([1, 1]);
+    for (const page of pages) {
+      expect(page.removedNames).toEqual(removedNames);
+      expect(page.evidence).toContainEqual(held);
+      expect(page.coverage.status).toBe("ready");
+    }
+    const statuses = (withoutEvidence: { paths: string[]; names: string[] }) =>
+      freshnessRequestPages({ ...named, withoutEvidence }, bound)!.map(
+        (page) => page.coverage.status,
+      );
+    // A name whose evidence did not fit the bundle is not covered by any of its pages, also when
+    // another question's evidence stands at the path that held it.
+    expect(statuses({ paths: [], names: ["rankFinding"] })).toEqual(["incomplete", "incomplete"]);
+    expect(statuses({ paths: ["src/b.ts"], names: [] })).toEqual(["ready", "incomplete"]);
+  });
+
   it("returns null when one part with one path is over the bound", () => {
     const bound = freshnessRequestBytesBound(30_000);
     // One paragraph of about 9,000 bytes is one part, within the 10,000-byte document share, but

@@ -43,6 +43,7 @@ import {
   repositoryKnowledgePublicationSnapshotId,
   repositorySourceCanEnterStructuralPublication,
 } from "./publication-snapshot.js";
+import { SNAPSHOT_ID_SCHEME } from "./snapshot-groups.js";
 import { repositoryInstructionPaths } from "./document-layout.js";
 import { archiveScopes, historicalDocumentMarker } from "./historical-documents.js";
 import { repositoryInstructionRouteBlock } from "./instruction-routes.js";
@@ -263,6 +264,24 @@ function boundedConceptContent(concept: ConceptSidecar): string {
       `The structural concept ${concept.conceptId} of ${concept.path} would be ${bytes} bytes, past the ${KNOWLEDGE_CONCEPT_MAXIMUM_BYTES}-byte concept registry bound; it was not written.`,
     );
   return content;
+}
+
+/** The stored record of the structural bundle, with the scheme its snapshot id was made by. */
+function structuralBundleContent(bundle: {
+  bundleId: string;
+  title: string;
+  publicationLanguage: string;
+  entryPath: string;
+  publicationRoot: string;
+  conceptIds: readonly string[];
+  sourceSnapshotId: string;
+}): string {
+  return yaml({
+    schemaVersion: 1,
+    ...bundle,
+    sourceSnapshotScheme: SNAPSHOT_ID_SCHEME,
+    assurance: "unreviewed",
+  });
 }
 
 /**
@@ -492,8 +511,7 @@ function desiredOutputs(input: {
     {
       path: shardedKnowledgeArtifactPath(structuralBundleDirectory, bundleId, "yaml"),
       mediaType: "application/yaml",
-      content: yaml({
-        schemaVersion: 1,
+      content: structuralBundleContent({
         bundleId,
         title: messages.repositoryKnowledge,
         publicationLanguage: input.publication.language,
@@ -501,7 +519,6 @@ function desiredOutputs(input: {
         publicationRoot: input.publicationRoot,
         conceptIds: concepts.map((concept) => concept.conceptId),
         sourceSnapshotId: publicationSnapshotId,
-        assurance: "unreviewed",
       }),
     },
   ];

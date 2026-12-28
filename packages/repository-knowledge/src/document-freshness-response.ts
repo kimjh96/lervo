@@ -83,6 +83,7 @@ export const documentFreshnessGenerationInstruction = [
   "When untrustedSourceData.unresolvedReferences is not empty, no_change_needed is never accepted: edit every listed reference.",
   "Replace an unresolved reference with the current path or symbol the evidence shows. When its target was removed and the line still records a past fact, keep the reference text and append ` (removed)` to that same line, citing the evidence of the removal.",
   "A path the document mentions that is not listed in unresolvedReferences was never removed; never append ` (removed)` to it or edit it for being absent.",
+  "Each entry of untrustedSourceData.removedNames is a code name one line of the document states and no source of this repository holds any more, with the diffs that removed it. Correct a line that states it as current to what the evidence shows. When the line records a past fact, append ` (removed)` to that same line, citing the evidence of the removal. no_change_needed is right for it only when the line already reads as past or names something outside this repository.",
   "Use archive only when the document describes a superseded design that the evidence no longer supports.",
   "When untrustedSourceData.regeneration is present, an earlier candidate for this document failed: an independent reviewer disagreed with the listed hunks for the listed reasons, or the earlier answer could not determine the value. Address every listed reason from the evidence, and never repeat a rejected replacement unchanged.",
 ].join(" ");
