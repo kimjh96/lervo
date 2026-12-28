@@ -468,12 +468,12 @@ export async function lintRepositoryKnowledge(
       });
     const historicalPublicReadme =
       record.outputPaths.length === 1 && record.outputPaths[0] === "README.md";
-    // ADR-0594: a record whose outputs are all protected skill files is ignored; no candidate for
+    // ADR-0594: a record whose outputs are all protected files is ignored; no candidate for
     // it can ever be created, so its staleness is not work.
-    const protectedSkillFamily =
+    const protectedFamily =
       record.outputPaths.length > 0 &&
       record.outputPaths.every((path) => !normalizationMayRewrite(path));
-    if (record.status === "stale" && !historicalPublicReadme && !protectedSkillFamily)
+    if (record.status === "stale" && !historicalPublicReadme && !protectedFamily)
       issues.push({
         code: "document_normalization_stale",
         severity: "warning",

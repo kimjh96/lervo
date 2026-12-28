@@ -16,6 +16,9 @@ import type { FileDrag } from "../../src/ports/files";
 /** The reply card's drag listener, which the driver feeds as Finder would. */
 let drags: ((drag: FileDrag) => void) | null = null;
 
+/** The paths the Mac finds nothing at, as after the person moved or deleted them. */
+let gone: ReadonlySet<string> = new Set();
+
 /** Files the shell describes and image files it reads, for what the driver drops on the window. */
 export const FILES = {
   pasted: () => Promise.resolve([]),
@@ -26,7 +29,7 @@ export const FILES = {
         name: path.split("/").at(-1) ?? path,
         size: 84_000,
         directory: false,
-        exists: true,
+        exists: !gone.has(path),
       })),
     ),
   readImage: () => {
@@ -46,9 +49,13 @@ export const FILES = {
 
 const IMAGE_SIDE_PX = 64;
 
+/** Whether an image stays in preparation, as a large one does for a while. */
+let preparationHeld = false;
+
 /** Prepares an image as the shell does, to one flat color. */
 export const IMAGES = {
   prepare: () => {
+    if (preparationHeld) return new Promise<never>(() => undefined);
     const canvas = document.createElement("canvas");
     canvas.width = IMAGE_SIDE_PX;
     canvas.height = IMAGE_SIDE_PX;
@@ -127,6 +134,14 @@ export const replyCard = {
     queuedSince = can ? new Map([[LEAD_LANE, Date.now()]]) : NOTHING_QUEUED;
   },
   queuedSince: () => queuedSince,
+  /** Moves the files at `paths` away. */
+  moveAway: (paths: readonly string[]) => {
+    gone = new Set(paths);
+  },
+  /** Keeps every image added from now on in preparation. */
+  holdPreparation: () => {
+    preparationHeld = true;
+  },
   /** Drops files on the window, as Finder would. */
   drop: (paths: readonly string[]) => drags?.({ kind: "drop", paths }),
 };

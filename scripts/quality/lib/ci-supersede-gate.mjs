@@ -1,3 +1,4 @@
+import { adeVerificationRequired } from "./ci-ade-scope.mjs";
 import { classifyCiChanges } from "./ci-change-classification.mjs";
 import { MAIN_TEST_PLACE } from "./ci-main-test-progress.mjs";
 
@@ -17,9 +18,10 @@ export const UNREAD_REASONS = Object.freeze({
 
 /**
  * Whether a full `main` push run skips its tests and distribution checks because `main` moved
- * (ADR-0741, decision 1; ADR-0983; ADR-1011; ADR-1024). It skips only for a newer run that checks at least as
- * much: that commit's first-parent change selects the full suite, and runs the distribution checks
- * when this run needed them. A skipped commit's code is then tested by that run, or by the one that
+ * (ADR-0741, decision 1; ADR-0983; ADR-1011; ADR-1024), or everything after its plan but lint
+ * (ADR-1037). It skips only for a newer run that checks at least as much: that commit's first-parent
+ * change selects the full suite, and runs the distribution checks and the ADE jobs when this run
+ * needed them. A skipped commit's code is then tested by that run, or by the one that
  * run skips for in turn under the same rule, so a documentation-only push never leaves code
  * untested.
  *
@@ -37,9 +39,11 @@ export async function decideSupersede({
   revision,
   commits,
   distributionRequired,
+  adeRequired,
   git,
   testPlace,
 }) {
+  const required = { distribution: distributionRequired, ade: adeRequired };
   const run = (reason, head = null) => ({ superseded: false, reason, head });
   const listed = Array.isArray(commits) ? commits : [];
   if (listed.length >= listedCommitLimit || listed.some(preparesRelease))
@@ -59,14 +63,14 @@ export async function decideSupersede({
   if (head === revision) return run("head", head);
   let gap;
   try {
-    gap = missingChecks(git, head, distributionRequired);
+    gap = missingChecks(git, head, required);
   } catch {
     return run(UNREAD_REASONS.headChanges, head);
   }
   let place;
   try {
     place = await testPlace({
-      runsTheChecks: (commit) => missingChecks(git, commit, distributionRequired) === null,
+      runsTheChecks: (commit) => missingChecks(git, commit, required) === null,
       headRunsTheChecks: gap === null,
     });
   } catch {
@@ -82,14 +86,16 @@ export async function decideSupersede({
 }
 
 /** Why the commit's own run checks less than this one, or null when it checks at least as much. */
-function missingChecks(git, commit, distributionRequired) {
+function missingChecks(git, commit, required) {
   git(["fetch", "--quiet", "--no-tags", "--depth=2", "origin", commit]);
   const paths = git(["diff", "--no-renames", "--name-only", "-z", `${commit}^1`, commit])
     .split("\0")
     .filter(Boolean);
   if (classifyCiChanges(paths).coverage !== "full") return "head_runs_no_tests";
+  if (required.ade && !adeVerificationRequired({ eventName: "push", paths }))
+    return "head_skips_ade";
   const tree = git(["ls-tree", "--name-only", commit, ".changes/"]).split("\n").filter(Boolean);
-  return distributionRequired && tree.some((path) => pendingIntent.test(path))
+  return required.distribution && tree.some((path) => pendingIntent.test(path))
     ? "head_skips_distribution"
     : null;
 }

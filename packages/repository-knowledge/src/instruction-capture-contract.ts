@@ -19,6 +19,26 @@ import {
 } from "./instruction-capture-agent-feedback.js";
 
 import {
+  record,
+  exactKeys,
+  oneOf,
+  boundedText,
+  ruleText,
+  ruleTitle,
+  identifiers,
+  textList,
+  identifierPattern,
+  IDENTIFIER,
+  MAXIMUM_TITLE_CHARACTERS,
+  MAXIMUM_EXCEPTIONS,
+  MAXIMUM_IDENTIFIER_CHARACTERS,
+  MAXIMUM_PATH_CHARACTERS,
+  MAXIMUM_REASONS,
+  MAXIMUM_SCOPE_PATHS,
+  MAXIMUM_STATEMENT_CHARACTERS,
+  MAXIMUM_EXCEPTION_CHARACTERS,
+} from "./instruction-capture-answer-fields.js";
+import {
   parseCapturedPlanItems,
   planItemsResponseSchema,
   closedPlanItemsResponseSchema,
@@ -80,9 +100,6 @@ export interface InstructionCaptureAssessment {
   agentInstruction?: CapturedAgentInstruction | null;
 }
 
-const identifierPattern = "^[a-z][a-z0-9]*(?:[._/-][a-z0-9]+)*$";
-const IDENTIFIER = new RegExp(identifierPattern, "u");
-
 /** The durable-instruction intent shape shared by request grounding and capture assessment. */
 export const groundedDurableInstructionSchema = providerOutputSchema({
   type: "object",
@@ -103,33 +120,37 @@ export const groundedDurableInstructionSchema = providerOutputSchema({
         kind: { type: "string", enum: ["repository", "paths", "unspecified"] },
         paths: {
           type: "array",
-          maxItems: 16,
-          items: { type: "string", minLength: 1, maxLength: 500 },
+          maxItems: MAXIMUM_SCOPE_PATHS,
+          items: { type: "string", minLength: 1, maxLength: MAXIMUM_PATH_CHARACTERS },
         },
       },
       required: ["kind", "paths"],
     },
-    title: { type: ["string", "null"], maxLength: 160 },
-    statement: { type: ["string", "null"], maxLength: 2000 },
+    title: { type: ["string", "null"], maxLength: MAXIMUM_TITLE_CHARACTERS },
+    statement: { type: ["string", "null"], maxLength: MAXIMUM_STATEMENT_CHARACTERS },
     exceptions: {
       type: "array",
-      maxItems: 16,
-      items: { type: "string", minLength: 1, maxLength: 512 },
+      maxItems: MAXIMUM_EXCEPTIONS,
+      items: { type: "string", minLength: 1, maxLength: MAXIMUM_EXCEPTION_CHARACTERS },
     },
     risk: { type: "string", enum: ["low", "high", "unknown"] },
     conflict: { type: "string", enum: ["none", "covered", "possible", "unknown"] },
     confidence: { type: "string", enum: ["high", "medium", "low"] },
     reasonIds: {
       type: "array",
-      maxItems: 8,
+      maxItems: MAXIMUM_REASONS,
       uniqueItems: true,
-      items: { type: "string", maxLength: 160, pattern: identifierPattern },
+      items: {
+        type: "string",
+        maxLength: MAXIMUM_IDENTIFIER_CHARACTERS,
+        pattern: identifierPattern,
+      },
     },
     replaces: {
       type: "array",
-      maxItems: 16,
+      maxItems: MAXIMUM_REPLACED_RULES,
       uniqueItems: true,
-      items: { type: "string", minLength: 1, maxLength: 500 },
+      items: { type: "string", minLength: 1, maxLength: MAXIMUM_PATH_CHARACTERS },
     },
   },
   required: [
@@ -162,7 +183,7 @@ export const instructionCaptureResponseSchema = providerOutputSchema({
     schemaVersion: { const: 1 },
     captureClass: { type: "string", enum: instructionCaptureClasses },
     durableInstruction: groundedDurableInstructionSchema,
-    coveredBy: { type: ["string", "null"], maxLength: 500 },
+    coveredBy: { type: ["string", "null"], maxLength: MAXIMUM_PATH_CHARACTERS },
     decision: {
       oneOf: [
         { type: "null" },
@@ -170,12 +191,12 @@ export const instructionCaptureResponseSchema = providerOutputSchema({
           type: "object",
           additionalProperties: false,
           properties: {
-            title: { type: "string", minLength: 1, maxLength: 160 },
-            statement: { type: "string", minLength: 1, maxLength: 2000 },
+            title: { type: "string", minLength: 1, maxLength: MAXIMUM_TITLE_CHARACTERS },
+            statement: { type: "string", minLength: 1, maxLength: MAXIMUM_STATEMENT_CHARACTERS },
             subjectKey: {
               type: "string",
               minLength: 1,
-              maxLength: 160,
+              maxLength: MAXIMUM_IDENTIFIER_CHARACTERS,
               pattern: identifierPattern,
             },
           },
@@ -185,9 +206,13 @@ export const instructionCaptureResponseSchema = providerOutputSchema({
     },
     reasonIds: {
       type: "array",
-      maxItems: 8,
+      maxItems: MAXIMUM_REASONS,
       uniqueItems: true,
-      items: { type: "string", maxLength: 160, pattern: identifierPattern },
+      items: {
+        type: "string",
+        maxLength: MAXIMUM_IDENTIFIER_CHARACTERS,
+        pattern: identifierPattern,
+      },
     },
   },
   required: [
@@ -206,51 +231,6 @@ export const instructionCaptureResponseSchema = providerOutputSchema({
 } as const);
 
 export { instructionCaptureAssessmentInstruction } from "./instruction-capture-instruction.js";
-
-function record(value: unknown, field: string): Record<string, unknown> {
-  if (typeof value !== "object" || value === null || Array.isArray(value))
-    throw new TypeError(`The capture assessment ${field} must be an object.`);
-  return value as Record<string, unknown>;
-}
-
-function exactKeys(value: Record<string, unknown>, keys: readonly string[], field: string): void {
-  const actual = Object.keys(value);
-  if (actual.length !== keys.length || actual.some((key) => !keys.includes(key)))
-    throw new TypeError(`The capture assessment ${field} has unsupported or missing fields.`);
-}
-
-function oneOf<T extends string>(value: unknown, allowed: readonly T[], field: string): T {
-  if (typeof value !== "string" || !(allowed as readonly string[]).includes(value))
-    throw new TypeError(`The capture assessment ${field} is invalid.`);
-  return value as T;
-}
-
-function boundedText(value: unknown, maximum: number, field: string): string {
-  if (typeof value !== "string" || value.trim() === "" || value.length > maximum)
-    throw new TypeError(`The capture assessment ${field} is invalid.`);
-  return value;
-}
-
-function nullableText(value: unknown, maximum: number, field: string): string | null {
-  return value === null ? null : boundedText(value, maximum, field);
-}
-
-function identifiers(value: unknown, maximum: number, field: string): string[] {
-  if (
-    !Array.isArray(value) ||
-    value.length > maximum ||
-    value.some((item) => typeof item !== "string" || item.length > 160 || !IDENTIFIER.test(item)) ||
-    new Set(value).size !== value.length
-  )
-    throw new TypeError(`The capture assessment ${field} is invalid.`);
-  return value as string[];
-}
-
-function textList(value: unknown, maximumItems: number, maximum: number, field: string): string[] {
-  if (!Array.isArray(value) || value.length > maximumItems)
-    throw new TypeError(`The capture assessment ${field} is invalid.`);
-  return value.map((item) => boundedText(item, maximum, field));
-}
 
 function durableInstruction(value: unknown): GroundedDurableInstruction {
   const item = record(value, "durableInstruction");
@@ -283,17 +263,27 @@ function durableInstruction(value: unknown): GroundedDurableInstruction {
     operation: oneOf(item.operation, ["none", "add", "replace", "remove"], "operation"),
     scope: {
       kind: oneOf(scope.kind, ["repository", "paths", "unspecified"], "scope.kind"),
-      paths: textList(scope.paths, 16, 500, "scope.paths"),
+      paths: textList(scope.paths, MAXIMUM_SCOPE_PATHS, MAXIMUM_PATH_CHARACTERS, "scope.paths"),
     },
-    title: nullableText(item.title, 160, "title"),
-    statement: nullableText(item.statement, 2_000, "statement"),
-    exceptions: textList(item.exceptions, 16, 512, "exceptions"),
+    title: item.title === null ? null : ruleTitle(item.title, "title"),
+    statement:
+      item.statement === null
+        ? null
+        : ruleText(item.statement, MAXIMUM_STATEMENT_CHARACTERS, "statement"),
+    exceptions: textList(
+      item.exceptions,
+      MAXIMUM_EXCEPTIONS,
+      MAXIMUM_EXCEPTION_CHARACTERS,
+      "exceptions",
+    ),
     risk: oneOf(item.risk, ["low", "high", "unknown"], "risk"),
     conflict: oneOf(item.conflict, ["none", "covered", "possible", "unknown"], "conflict"),
     confidence: oneOf(item.confidence, ["high", "medium", "low"], "confidence"),
-    reasonIds: identifiers(item.reasonIds, 8, "durableInstruction.reasonIds"),
+    reasonIds: identifiers(item.reasonIds, MAXIMUM_REASONS, "durableInstruction.reasonIds"),
     replaces:
-      replaces === undefined ? [] : textList(replaces, MAXIMUM_REPLACED_RULES, 500, "replaces"),
+      replaces === undefined
+        ? []
+        : textList(replaces, MAXIMUM_REPLACED_RULES, MAXIMUM_PATH_CHARACTERS, "replaces"),
   };
 }
 
@@ -301,12 +291,16 @@ function decision(value: unknown): CapturedDecision | null {
   if (value === null) return null;
   const item = record(value, "decision");
   exactKeys(item, ["title", "statement", "subjectKey"], "decision");
-  const subjectKey = boundedText(item.subjectKey, 160, "decision.subjectKey");
+  const subjectKey = boundedText(
+    item.subjectKey,
+    MAXIMUM_IDENTIFIER_CHARACTERS,
+    "decision.subjectKey",
+  );
   if (!IDENTIFIER.test(subjectKey))
     throw new TypeError("The capture assessment decision.subjectKey is invalid.");
   return {
-    title: boundedText(item.title, 160, "decision.title"),
-    statement: boundedText(item.statement, 2_000, "decision.statement"),
+    title: ruleTitle(item.title, "decision.title"),
+    statement: ruleText(item.statement, MAXIMUM_STATEMENT_CHARACTERS, "decision.statement"),
     subjectKey,
   };
 }
@@ -346,7 +340,7 @@ export function parseInstructionCaptureAssessment(value: unknown): InstructionCa
     captureClass,
     durableInstruction: durableInstruction(body.durableInstruction),
     decision: decision(body.decision),
-    reasonIds: identifiers(body.reasonIds, 8, "reasonIds"),
+    reasonIds: identifiers(body.reasonIds, MAXIMUM_REASONS, "reasonIds"),
     coveredBy: typeof coveredBy === "string" && coveredBy.trim() !== "" ? coveredBy : null,
   };
   try {

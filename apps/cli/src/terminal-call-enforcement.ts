@@ -21,8 +21,8 @@ import { refuseRuleDeniedCall, type TerminalRuleCallInput } from "./terminal-rul
 export interface TerminalKnowledgeEnforcementInput {
   /**
    * What the session's launch records say of its agent: an agent's actions are checked, a session
-   * no record names is never held, and an `unreadable` one's actions run unchecked and are recorded
-   * as such.
+   * no record names is never held, and an `unreadable` one's actions are refused, since nobody
+   * knows which acknowledgement to compare.
    */
   agent: SessionAgentLookup;
   versionVerification: KnowledgeVersionVerification;
@@ -66,6 +66,7 @@ export async function enforceAndTell(
   texts: string[];
   denied: boolean;
   replayFailure: GateMarkerReplayFailure | null;
+  recordNotices: string[];
 }> {
   const { input } = context;
   const enforced = await enforceBeforeToolCall({
@@ -97,12 +98,14 @@ export async function enforceAndTell(
           outputCharacters: told.text.length,
         });
   const texts = told === null ? [] : [told.text];
+  const { replayFailure, recordNotices } = enforced;
   if (enforced.held !== null || enforcement.call === undefined)
     return {
       session,
       texts,
       denied: enforced.held !== null,
-      replayFailure: enforced.replayFailure,
+      replayFailure,
+      recordNotices,
     };
   const refused = await refuseRuleDeniedCall({
     evidenceRoot: input.evidenceRoot,
@@ -114,5 +117,5 @@ export async function enforceAndTell(
     now: input.now,
   });
   if (refused !== null) texts.push(refused);
-  return { session, texts, denied: refused !== null, replayFailure: enforced.replayFailure };
+  return { session, texts, denied: refused !== null, replayFailure, recordNotices };
 }

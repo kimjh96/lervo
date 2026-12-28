@@ -181,6 +181,7 @@ describe("a change says its own words (pli_50ee5baf)", () => {
     const kept = async () =>
       (await at.words(record!.itemId)).map(({ text, revision }) => [text, revision]);
     await words.keep(moveTo(7) as unknown as Parameters<typeof words.keep>[0]);
+    await words.forget();
     await words.keep(moveTo(8) as unknown as Parameters<typeof words.keep>[0]);
     expect(await kept()).toEqual([
       ["Look first.", record!.revision],

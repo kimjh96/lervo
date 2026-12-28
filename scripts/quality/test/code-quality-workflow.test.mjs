@@ -12,6 +12,7 @@ import { BASE_CHANGE_HOLD_TITLE } from "../lib/ci-main-moved-gate.mjs";
 import { MAIN_MOVED_WORKFLOW } from "../lib/ci-main-moved-sweep.mjs";
 import { MAIN_BRANCH } from "../lib/ci-main-moved.mjs";
 import { PASSED_BASE_STEP } from "../lib/ci-passed-base.mjs";
+import { GATE_MOMENT } from "../lib/ci-main-test-progress.mjs";
 import { CI_TEST_SHARD_COUNT, ciTestShardJobName } from "../lib/ci-test-shard-jobs.mjs";
 import { CI_VERIFICATION_CONTRACT } from "../lib/ci-verification-plan.mjs";
 import { STATUS_DESCRIPTION_LIMIT } from "./fixtures/github-commit-status.mjs";
@@ -58,7 +59,15 @@ describe("code-quality workflow", () => {
     assert.equal(workflow.jobs.plan.outputs.ade, "${{ steps.plan.outputs.ade }}");
     for (const name of ["ade", "ade-browser"]) {
       const job = workflow.jobs[name];
-      assert.deepEqual([job.needs, job.if], ["plan", "needs.plan.outputs.ade == 'true'"], name);
+      assert.equal(job.needs, "plan", name);
+      const runs = (ade, superseded) =>
+        holds(job.if, { needs: { plan: { outputs: { ade, superseded } } } });
+      // Only a main push that leaves its checks to a newer run skips them (ADR-1037).
+      assert.deepEqual(
+        [runs("true", ""), runs("false", ""), runs("true", "true")],
+        [true, false, false],
+        name,
+      );
       assert.ok(workflow.jobs.verification.needs.includes(name), name);
       const steps = job.steps.map(({ name: step }) => step);
       assert.equal(steps[0], "Check out repository", name);
@@ -119,6 +128,7 @@ describe("code-quality workflow", () => {
       "check-views",
       "check-image-viewer",
       "check-main-area",
+      "check-reading",
       "check-questions",
       "check-popovers",
       "check-status-line",
@@ -234,11 +244,11 @@ describe("code-quality workflow", () => {
     const runs = job.steps.map(({ run }) => run).filter(Boolean);
     assert.ok(
       runs.findIndex((run) => run.includes("ci-build.mjs restore")) <
-        runs.findIndex((run) => run.startsWith("pnpm test")),
+        runs.findIndex((run) => run.startsWith("pnpm exec vitest run")),
     );
     assert.equal(
-      runs.find((run) => run.startsWith("pnpm test")),
-      "pnpm test --maxWorkers=2 --config=scripts/quality/ci-vitest.config.mjs --shard=${{ matrix.shard }}/" +
+      runs.find((run) => run.startsWith("pnpm exec vitest run")),
+      "pnpm exec vitest run --maxWorkers=2 --config=scripts/quality/ci-vitest.config.mjs --shard=${{ matrix.shard }}/" +
         CI_TEST_SHARD_COUNT,
     );
     // A pull request's plan hands the shards the units it affects (ADR-0725).
@@ -399,12 +409,21 @@ describe("base-change required check steps", () => {
 
   // Runs a step's script with fake `gh`, `date`, and `sleep`. `gh` refuses `refusals` calls with
   // `error` before answering `42`, every call that names `refused`, and reports the budget reset at
-  // `reset`. The list of older runs answers each of `older` in turn, then its last one; an empty
-  // answer is a failed read. `sleep` moves the clock on. The pull request is into `main` unless `env` names another base.
+  // `reset`. The list of older Code quality runs answers each of `older` in turn, then its last one,
+  // and the list of older base-change runs does so from `olderBaseChanges`; an empty answer is a
+  // failed read. `sleep` moves the clock on. The pull request is into `main` unless `env` names another base.
   async function runStep(
     step,
     caller,
-    { env = {}, refusals = 0, refused = "", error, reset = NOW + 600, older = ["0"] } = {},
+    {
+      env = {},
+      refusals = 0,
+      refused = "",
+      error,
+      reset = NOW + 600,
+      older = ["0"],
+      olderBaseChanges = ["0"],
+    } = {},
   ) {
     const root = await mkdtemp(resolve(tmpdir(), "lervo-ci-base-change-"));
     try {
@@ -413,7 +432,11 @@ describe("base-change required check steps", () => {
       await writeFile(trace, "");
       await writeFile(output, "");
       await writeFile(resolve(root, "refusals"), String(refusals));
-      await writeFile(resolve(root, "older"), `${older.join("\n")}\n`);
+      for (const [workflow, answers] of [
+        ["code-quality.yml", older],
+        ["code-quality-base-change.yml", olderBaseChanges],
+      ])
+        await writeFile(resolve(root, `older-${workflow}`), `${answers.join("\n")}\n`);
       await writeFile(resolve(root, "now"), String(NOW));
       await writeFile(
         resolve(root, "gh"),
@@ -422,9 +445,10 @@ describe("base-change required check steps", () => {
           `if [ "$2" = rate_limit ]; then echo ${reset}; exit 0; fi`,
           `printf '%s\\n' "$*" >>"${trace}"`,
           `if [ -n "${refused}" ] && [[ "$*" == *"${refused}"* ]]; then echo 'gh: Not Found (HTTP 404)' >&2; exit 1; fi`,
-          `if [[ "$2" == *"/actions/workflows/code-quality.yml/runs?"* ]]; then`,
-          `  answer=$(head -1 "${root}/older")`,
-          `  if [ "$(wc -l <"${root}/older")" -gt 1 ]; then sed 1d "${root}/older" >"${root}/rest"; mv "${root}/rest" "${root}/older"; fi`,
+          `if [[ "$2" =~ /actions/workflows/([a-z.-]+)/runs\\? ]]; then`,
+          `  list="${root}/older-\${BASH_REMATCH[1]}"`,
+          `  { read -r answer; IFS= read -r -d '' rest; } <"$list"`,
+          `  [ -z "$rest" ] || printf '%s' "$rest" >"$list"`,
           "  [ -n \"$answer\" ] || { echo 'gh: HTTP 502' >&2; exit 1; }",
           '  echo "$answer"; exit 0',
           "fi",
@@ -546,10 +570,11 @@ describe("base-change required check steps", () => {
     const [step] = caller.jobs.settle.steps;
     const DISPATCH = `api --method POST repos/owner/lervo/actions/workflows/${MAIN_MOVED_WORKFLOW}/dispatches -f ref=${MAIN_BRANCH}`;
     // Only runs older than this one, and only those still going.
-    const OLDER_RUNS = new RegExp(
-      `^api repos/owner/lervo/actions/workflows/code-quality\\.yml/runs\\?event=pull_request&head_sha=${HEAD}&per_page=100 --jq .*\\.id < 7 and \\.status != "completed"`,
-      "u",
-    );
+    const olderRuns = (workflow) =>
+      new RegExp(
+        `^api repos/owner/lervo/actions/workflows/${workflow}\\.yml/runs\\?event=pull_request&head_sha=${HEAD}&per_page=100 --jq .*\\.id < 7 and \\.status != "completed"`,
+        "u",
+      );
     const settle = async (VERIFICATION, VERIFY_RESULT, CHECK_RUN = "41", options = {}) =>
       runStep(step, caller, { env: { VERIFICATION, VERIFY_RESULT, CHECK_RUN }, ...options });
     for (const [verification, result, conclusion] of [
@@ -565,11 +590,12 @@ describe("base-change required check steps", () => {
     ]) {
       const settled = await settle(verification, result);
       assert.equal(settled.status, 0, `${verification}:${result}`);
-      assert.equal(settled.calls.length, 3);
-      assert.match(settled.calls[0], OLDER_RUNS);
-      assert.equal(settled.calls[2], DISPATCH);
+      assert.equal(settled.calls.length, 4);
+      assert.match(settled.calls[0], olderRuns("code-quality"));
+      assert.match(settled.calls[1], olderRuns("code-quality-base-change"));
+      assert.equal(settled.calls[3], DISPATCH);
       assert.match(
-        settled.calls[1],
+        settled.calls[2],
         new RegExp(
           `^api --method PATCH repos/owner/lervo/check-runs/41 -f status=completed -f conclusion=${conclusion} `,
           "u",
@@ -580,7 +606,7 @@ describe("base-change required check steps", () => {
     // Without a held check run it creates a completed one under the required name.
     const created = await settle("success", "success", "");
     assert.match(
-      created.calls[1],
+      created.calls[2],
       new RegExp(
         `^api --method POST repos/owner/lervo/check-runs -f name=CI verification \\(lervo-ci-v1\\) -f head_sha=${HEAD} -f status=completed -f conclusion=success `,
         "u",
@@ -608,7 +634,7 @@ describe("base-change required check steps", () => {
       },
     });
     assert.equal(stacked.status, 0);
-    assert.equal(stacked.calls.length, 2);
+    assert.equal(stacked.calls.length, 3);
   }, 30_000);
 
   it("publishes its verdict only after the run it cancelled ended (ADR-1033)", async () => {
@@ -651,6 +677,18 @@ describe("base-change required check steps", () => {
       assert.equal(published(refused).length, 1);
       assert.match(published(refused)[0], new RegExp(` -f conclusion=failure .*${code}: `, "u"));
       assert.match(refused.stdout, new RegExp(`^::error::${code}: `, "mu"));
+    }
+    // The run of an earlier base change publishes a verdict too, a pass or a cancel (pli_41444020).
+    for (const verdict of ["failure", "success"]) {
+      const second = await runStep(step, caller, {
+        env: { VERIFICATION: verdict, VERIFY_RESULT: verdict, CHECK_RUN: "41" },
+        olderBaseChanges: ["1", "1", "", "0"],
+      });
+      assert.equal(second.status, 0);
+      assert.equal(waits(second), 3);
+      assert.equal(published(second).length, 1);
+      assert.ok(second.calls.indexOf(published(second)[0]) > second.calls.lastIndexOf(poll));
+      assert.match(published(second)[0], new RegExp(` -f conclusion=${verdict} `, "u"));
     }
     // The job outlives both of its waits.
     assert.ok(
@@ -870,7 +908,7 @@ it("records test input ledgers without changing which tests run or the verdict",
   assert.equal(run.env.LERVO_CI_TEST_LEDGER_DIRECTORY, "${{ runner.temp }}/lervo-ci-test-ledger");
   assert.equal(
     run.run,
-    "pnpm test --maxWorkers=2 --config=scripts/quality/ci-vitest.config.mjs --shard=${{ matrix.shard }}/" +
+    "pnpm exec vitest run --maxWorkers=2 --config=scripts/quality/ci-vitest.config.mjs --shard=${{ matrix.shard }}/" +
       CI_TEST_SHARD_COUNT,
   );
   const upload = job.steps.at(-1);
@@ -1273,9 +1311,11 @@ it("skips the tests of a main push that is no longer main's head (ADR-0741)", as
   assert.equal(build.outputs.superseded, "${{ steps.head.outputs.superseded }}");
   assert.equal(decide.run, "node scripts/quality/ci-supersede-gate.mjs");
   assert.deepEqual(decide.env, {
+    MOMENT: GATE_MOMENT.built,
     GH_TOKEN: "${{ github.token }}",
     REPOSITORY: "${{ github.repository }}",
     DISTRIBUTION_REQUIRED: "${{ needs.plan.outputs.distribution }}",
+    ADE_REQUIRED: "${{ needs.plan.outputs.ade }}",
   });
   const checkout = build.steps.find(({ uses }) => uses?.startsWith("actions/checkout@"));
   assert.equal(checkout.with["persist-credentials"], false);
@@ -1303,10 +1343,11 @@ it("skips the tests of a main push that is no longer main's head (ADR-0741)", as
     await mkdir(bin);
     // The cancel waits for lint, runs only on that decision after lint passed, and makes one
     // request; a lint failure fails the run instead of hiding in a cancelled one.
-    assert.deepEqual(supersede.needs, ["release-artifacts", "quality"]);
+    assert.deepEqual(supersede.needs, ["plan", "release-artifacts", "quality"]);
     assert.deepEqual(supersede.permissions, { actions: "write" });
     const gated = (quality, build = "success") => ({
       needs: {
+        plan: { result: "success", outputs: {} },
         "release-artifacts": { result: build, outputs: { superseded: "true" } },
         quality: { result: quality },
       },
@@ -1320,6 +1361,7 @@ it("skips the tests of a main push that is no longer main's head (ADR-0741)", as
     assert.equal(
       holds(supersede.if, {
         needs: {
+          plan: { result: "success", outputs: {} },
           "release-artifacts": { result: "success", outputs: {} },
           quality: { result: "success" },
         },
@@ -1401,6 +1443,69 @@ it("skips the tests of a main push that is no longer main's head (ADR-0741)", as
   for (const step of after) assert.doesNotMatch(step.if ?? "", /always\(\)/u, step.name);
 });
 
+it("starts only lint after the plan of a main push that a newer run carries (ADR-1037)", async () => {
+  const { jobs } = parse(await readFile(workflowPath, "utf8"));
+  const { plan } = jobs;
+  // It decides last: its shallow fetch cuts the history that the steps before it read.
+  const decide = plan.steps.at(-1);
+  assert.equal(decide.id, "head");
+  assert.equal(plan.outputs.superseded, "${{ steps.head.outputs.superseded }}");
+  assert.equal(decide.run, "node scripts/quality/ci-supersede-gate.mjs");
+  assert.deepEqual(decide.env, {
+    MOMENT: GATE_MOMENT.planned,
+    GH_TOKEN: "${{ github.token }}",
+    REPOSITORY: "${{ github.repository }}",
+    DISTRIBUTION_REQUIRED: "${{ steps.distribution.outputs.required }}",
+    ADE_REQUIRED: "${{ steps.plan.outputs.ade }}",
+  });
+  const asks = (event_name, ref, coverage) =>
+    holds(decide.if, { github: { event_name, ref }, steps: { plan: { outputs: { coverage } } } });
+  assert.equal(asks("push", "refs/heads/main", "full"), true);
+  assert.equal(asks("push", "refs/heads/main", "documentation_only"), false);
+  assert.equal(asks("push", "refs/heads/other", "full"), false);
+  for (const event of ["workflow_dispatch", "schedule", "pull_request"])
+    assert.equal(asks(event, "refs/heads/main", "full"), false);
+  // A decision that fails or hangs leaves no output, so every check runs and the plan still passes.
+  assert.equal(decide["continue-on-error"], true);
+  assert.ok(decide["timeout-minutes"] < plan["timeout-minutes"]);
+
+  const context = (superseded, builds) => ({
+    github: { event_name: "push", ref: "refs/heads/main" },
+    needs: {
+      plan: {
+        result: "success",
+        outputs: {
+          coverage: "full",
+          distribution: "true",
+          ade: "true",
+          reuseBuild: "",
+          superseded,
+        },
+      },
+      quality: { result: "success" },
+      "native-runtime-reuse": { result: builds, outputs: {} },
+      "native-runtime": { result: builds },
+      "release-artifacts": { result: builds, outputs: {} },
+    },
+  });
+  const checks = ["ade", "ade-browser", "native-runtime-reuse", "native-runtime"];
+  checks.push("release-artifacts", "test", "distribution");
+  for (const name of checks) {
+    assert.equal(holds(jobs[name].if, context("", "success")), true, name);
+    assert.equal(holds(jobs[name].if, context("true", "skipped")), false, name);
+  }
+  // Lint, the commit convention and the release intent are each push's own, so they always run.
+  assert.doesNotMatch(jobs.quality.if ?? "", /superseded/u);
+  // The cancel still waits for them, and a failure there fails the run instead of being cancelled.
+  assert.equal(holds(jobs.supersede.if, context("true", "skipped")), true);
+  assert.equal(holds(jobs.supersede.if, context("", "success")), false);
+  for (const result of ["failure", "cancelled", "skipped"]) {
+    const failed = context("true", "skipped");
+    failed.needs.quality.result = result;
+    assert.equal(holds(jobs.supersede.if, failed), false);
+  }
+});
+
 it("records a superseded run's receipt as superseded, and a failed cancel as failed", async () => {
   const root = await mkdtemp(resolve(tmpdir(), "lervo-ci-result-"));
   try {
@@ -1465,6 +1570,31 @@ it("records a superseded run's receipt as superseded, and a failed cancel as fai
           output: "status=failed\nsuperseded-by=\ncancelled=false\n",
         },
       );
+    // A run superseded at its plan built nothing and ran no ADE checks (ADR-1037).
+    const left = {
+      plan: {
+        result: "success",
+        outputs: { coverage: "full", testSelection: "full", ade: "true", superseded: "true" },
+      },
+      "release-artifacts": { result: "skipped" },
+      ade: { result: "skipped" },
+      "ade-browser": { result: "skipped" },
+    };
+    for (const cancelled of ["cancelled", "success"])
+      assert.deepEqual(await record(cancelled, "success", left), {
+        status: 0,
+        receipt: "superseded",
+        output: "status=superseded\nsuperseded-by=main_head\ncancelled=false\n",
+      });
+    for (const [cancel, lint] of [
+      ["failure", "success"],
+      ["skipped", "failure"],
+    ])
+      assert.deepEqual(await record(cancel, lint, left), {
+        status: 1,
+        receipt: "failed",
+        output: "status=failed\nsuperseded-by=\ncancelled=false\n",
+      });
     // Lint failed, so the cancel was skipped: the run fails and names the commit (pli_8f0ea657).
     assert.deepEqual(await record("skipped", "failure"), {
       status: 1,

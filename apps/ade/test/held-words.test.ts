@@ -12,8 +12,8 @@ import {
   withFolded,
 } from "../src/features/conversation/model/held-words";
 import { repeatedMessages } from "../src/features/conversation/model/repeated-messages";
-import { HeldMessage } from "../src/features/conversation/view/HeldMessage";
-import { ToolLinesProvider } from "../src/features/conversation/view/ToolLinesProvider";
+import { HeldMessage } from "../src/features/conversation/view/HeldMessage/HeldMessage";
+import { ToolLinesProvider } from "../src/features/conversation/view/ToolLinesProvider/ToolLinesProvider";
 import { everyMessage } from "./every-message";
 
 const base = (itemId: string) => ({ itemId, createdAtMs: 1, state: "complete" as const });

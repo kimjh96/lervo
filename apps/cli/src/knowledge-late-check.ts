@@ -82,14 +82,16 @@ export function checkClaimAt(path: string, show: (reason: string) => void): Chec
 
 /**
  * Shows a held decision's reason unless the hook already took the claim. A hook that takes it
- * between this look and the gate's link removed the output first, so the reason reaches no one.
+ * between this look and the gate's link removed the output first, so the reason reaches no one. A
+ * look that fails shows it: the gate then holds the action by its exit status, never without words.
  */
 async function showUnlessTaken(
   decision: CheckDecision,
   path: string,
   show: (reason: string) => void,
 ): Promise<void> {
-  if (decision.outcome === "held" && !(await claimTaken(path))) show(decision.reason);
+  if (decision.outcome === "held" && !(await claimTaken(path).catch(() => false)))
+    show(decision.reason);
 }
 
 /** Whether the claim link at `path` is there: the hook or this gate has settled the check. */

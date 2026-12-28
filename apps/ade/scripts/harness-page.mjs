@@ -1,11 +1,13 @@
 // What the interface's WebKit drivers share: building a page of `harness/`, serving it, opening it,
 // and starting Playwright's WebKit (ADE performance, "Measurement"). The WebKit is Playwright's
 // build, not the shell's system webview.
-import { createReadStream, existsSync, statSync } from "node:fs";
+import { createReadStream, existsSync, readFileSync, statSync } from "node:fs";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { dirname, extname, join, normalize, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+
+import { raiseRefusals } from "./page-refusals.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -55,6 +57,10 @@ const ISOLATION = {
   "cross-origin-embedder-policy": "require-corp",
 };
 
+/** The content security policy the shell gives its window, from the shell's own configuration. */
+const windowPolicy = () =>
+  JSON.parse(readFileSync(join(root, "src-tauri/tauri.conf.json"), "utf8")).app.security.csp;
+
 // How long the server remembers a closed connection, longer than any page load waits.
 const CLOSED_KEPT_MS = 60_000;
 
@@ -70,9 +76,16 @@ const CLOSED_KEPT_MS = 60_000;
  * isolation is for measurements, which read the clock finer than WebKit's 1 ms. A check page never
  * gets it: in WebKit, opening an isolated page moves it to a new process, and on a runner such a
  * load can take the server's full answer and never commit (pli_5d240b17).
+ *
+ * A page that is `guarded` is held to the app window's own content security policy, so what the
+ * window would refuse, the page refuses too, and `openServed` raises it as a page error.
  */
-export function serve(directory, { clock = Date.now, isolated = false } = {}) {
+export function serve(directory, { clock = Date.now, isolated = false, guarded = false } = {}) {
   const base = resolve(directory);
+  const headers = {
+    ...(isolated ? ISOLATION : {}),
+    ...(guarded ? { "content-security-policy": windowPolicy() } : {}),
+  };
   const answering = new Set();
   const links = new Set();
   const linkOf = new WeakMap();
@@ -96,7 +109,7 @@ export function serve(directory, { clock = Date.now, isolated = false } = {}) {
     }
     response.writeHead(200, {
       "content-type": TYPES[extname(file)] ?? "application/octet-stream",
-      ...(isolated ? ISOLATION : {}),
+      ...headers,
     });
     seen.state = "sending";
     createReadStream(file).pipe(response);
@@ -130,6 +143,7 @@ export function serve(directory, { clock = Date.now, isolated = false } = {}) {
           [...links].filter((link) => link.closed === undefined || link.closed >= since),
         close: () => server.close(),
         isolated,
+        guarded,
       }),
     );
   });
@@ -141,9 +155,11 @@ export function serve(directory, { clock = Date.now, isolated = false } = {}) {
  * a runner says which request held it (pli_a7c6bec8), and every connection open while it waited.
  * A page served `isolated` that loaded without its isolation stops with
  * `harness_page_not_isolated`: its clock would read whole milliseconds, and a measurement taken
- * with it would say nothing of that (Orin on #1775).
+ * with it would say nothing of that (Orin on #1775). A page served `guarded` raises
+ * `content_refused` for each thing the app window's policy refuses.
  */
 export async function openServed(page, site) {
+  if (site.guarded) await raiseRefusals(page);
   const start = Date.now();
   const started = new Map();
   const onRequest = (request) =>

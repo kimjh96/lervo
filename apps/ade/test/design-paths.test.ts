@@ -161,10 +161,10 @@ describe("the design path check", () => {
     );
     // The catalog's stylesheets are read too (ADR-0760).
     await expect(checkDesignPaths(temporary)).rejects.toThrow(missingSource("packages/catalog/"));
-    await mkdir(join(temporary, "packages/catalog/src"), { recursive: true });
+    await mkdir(join(temporary, "packages/catalog/src/Catalog"), { recursive: true });
     await writeFile(
-      join(temporary, "packages/catalog/src/Catalog.module.css"),
-      '@import "../../ui/src/base.css";',
+      join(temporary, "packages/catalog/src/Catalog/Catalog.module.css"),
+      '@import "../../../ui/src/base.css";',
     );
     expect(await checkDesignPaths(temporary)).toHaveLength(4);
   });

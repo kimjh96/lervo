@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
@@ -14,6 +14,7 @@ import {
   ownerWordsTo,
 } from "../src/instruction-capture-owner-conversation.js";
 import { recordOwnerTurn } from "../src/instruction-capture-owner-turn.js";
+import { OwnerTurnsKept } from "../src/instruction-capture-owner-turns-kept.js";
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -325,5 +326,79 @@ describe("what the owner said before a message", () => {
       expect(Buffer.byteLength(text)).toBeLessThanOrEqual(MAXIMUM_EARLIER_OWNER_TURN_BYTES);
       expect(text).not.toContain("\uFFFD");
     }
+  });
+});
+
+/** pli_8dca1c5b: a work look asks for the words of every waiting call, over the same kept files. */
+describe("the owner's words asked for again by one process", () => {
+  const wordsOf = async (root: string, n: number, kept: OwnerTurnsKept, now = at(10)) => {
+    const read = await ownerWordsFrom(root, { messageId: message(n), now }, kept);
+    return "missing" in read ? read : read.turns.map(({ words }) => words);
+  };
+  const fileOf = async (root: string, words: string): Promise<string> => {
+    for (const name of await readdir(resolve(root, directory))) {
+      const path = resolve(root, directory, name);
+      if ((await readFile(path, "utf8")).includes(words)) return path;
+    }
+    throw new Error(`no kept file says ${words}`);
+  };
+
+  it("reads a kept file once, and only the files that came since", async () => {
+    const root = await repository();
+    await said(root, 1, "First.", "agt_yuna");
+    const kept = new OwnerTurnsKept();
+    expect(await wordsOf(root, 1, kept)).toEqual(["First."]);
+    // Were the file read again, it could not be opened and the reading would fail.
+    await chmod(await fileOf(root, "First."), 0o000);
+    await said(root, 2, "Second.", "agt_yuna");
+    expect(await wordsOf(root, 2, kept)).toEqual(["Second.", "First."]);
+    await expect(wordsOf(root, 2, new OwnerTurnsKept())).rejects.toThrow();
+  });
+
+  it("gives no words whose file is gone or past its seven days, and keeps roots apart", async () => {
+    const [root, other] = [await repository(), await repository()];
+    await said(root, 1, "First.", "agt_yuna");
+    await said(root, 2, "Second.", "agt_yuna");
+    const kept = new OwnerTurnsKept();
+    expect(await wordsOf(root, 2, kept)).toEqual(["Second.", "First."]);
+    expect(await wordsOf(other, 2, kept)).toEqual({ missing: true, unreadable: 0 });
+    // Another repository's reading drops nothing of this one: neither file could be opened again.
+    const [first, second] = [await fileOf(root, "First."), await fileOf(root, "Second.")];
+    for (const path of [first, second]) await chmod(path, 0o000);
+    expect(await wordsOf(root, 2, kept)).toEqual(["Second.", "First."]);
+    await rm(first);
+    expect(await wordsOf(root, 2, kept)).toEqual(["Second."]);
+    const week = 7 * 24 * 60;
+    expect(await wordsOf(root, 2, kept, at(week + 3))).toEqual({ missing: true, unreadable: 0 });
+  });
+
+  it("forgets the words of a removed file at the next reading of its repository", async () => {
+    const root = await repository();
+    await said(root, 1, "First.", "agt_yuna");
+    await said(root, 2, "Second.", "agt_yuna");
+    const kept = new OwnerTurnsKept();
+    await wordsOf(root, 2, kept);
+    const path = await fileOf(root, "First.");
+    const whole = await readFile(path, "utf8");
+    await rm(path);
+    expect(await wordsOf(root, 2, kept)).toEqual(["Second."]);
+    // The name comes back with a file that cannot be opened: words still kept would be given.
+    await writeFile(path, whole, { mode: 0o000 });
+    await expect(wordsOf(root, 2, kept)).rejects.toThrow();
+  });
+
+  it("reads again a file that did not read, and one whose read failed", async () => {
+    const root = await repository();
+    await said(root, 1, "First.", "agt_yuna");
+    const path = await fileOf(root, "First.");
+    const whole = await readFile(path, "utf8");
+    const kept = new OwnerTurnsKept();
+    await writeFile(path, "{}");
+    expect(await wordsOf(root, 1, kept)).toEqual({ missing: true, unreadable: 1 });
+    await writeFile(path, whole);
+    await chmod(path, 0o000);
+    await expect(wordsOf(root, 1, kept)).rejects.toThrow();
+    await chmod(path, 0o600);
+    expect(await wordsOf(root, 1, kept)).toEqual(["First."]);
   });
 });

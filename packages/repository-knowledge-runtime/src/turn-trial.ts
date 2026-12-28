@@ -1,4 +1,4 @@
-// What every trial over agents' turns shares (ADR-0928, ADR-0974): one trial at a time with a start
+// What every trial over agents' turns shares (ADR-0974): one trial at a time with a start
 // and an end, half of its turns in each arm, told by the turn's name alone, and what names a turn
 // for the readers who grade it. `turn-trial-store.ts` keeps it.
 import { createHash } from "node:crypto";

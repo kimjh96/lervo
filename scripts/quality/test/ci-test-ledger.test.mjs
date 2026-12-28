@@ -1,9 +1,15 @@
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { resolve } from "node:path";
+
 import { expect, it } from "vitest";
 
 import {
   readBundleMetafile,
   readSchemaValidatorManifest,
 } from "../lib/ci-test-build-output-map.mjs";
+import { compareCiTestTrees, readCiTestTree } from "../lib/ci-test-ledger-changes.mjs";
 import {
   CI_TEST_LEDGER_CONTRACT,
   CI_TEST_UNCACHEABLE_REASONS,
@@ -48,7 +54,10 @@ const result = (file, overrides = {}) => ({
   ...overrides,
 });
 
-function ledgerOf(records, { tracked = [], generated = new Map(), workspaces = new Map() } = {}) {
+function ledgerOf(
+  records,
+  { tracked = [], generated = new Map(), workspaces = new Map(), changes = null } = {},
+) {
   return createCiTestLedger({
     results: [...new Set(records.map((record) => record.file).filter(Boolean))].map((file) =>
       result(file),
@@ -59,6 +68,7 @@ function ledgerOf(records, { tracked = [], generated = new Map(), workspaces = n
     workspaces,
     toolchain,
     run: { id: "1", shard: { index: 1, count: 4 } },
+    changes,
   });
 }
 
@@ -299,6 +309,70 @@ it("orders unseen writers: a file that finished before one started is untouched 
   expect(reasons["close.test.ts"]).toEqual(["shard_written_input"]);
   expect(reasons["later.test.ts"]).toEqual(["shard_written_input"]);
   expect(reasons["untimed.test.ts"]).toEqual(["shard_written_input"]);
+});
+
+it("lets the compared trees decide instead of an unseen writer, and keeps every seen write", () => {
+  const records = [
+    worker("blind.test.ts", { pid: 1, notes: ["unobserved_write"], writes: ["seen"] }),
+    worker("bystander.test.ts", { pid: 2, inputs: ["quiet"], dependencies: ["package:zod"] }),
+    worker("reader.test.ts", { pid: 3, inputs: ["touched"] }),
+    worker("seen.test.ts", { pid: 4, inputs: ["seen"] }),
+    worker("git.test.ts", { pid: 5, absent: [".git:HEAD"] }),
+  ];
+  const asked = [];
+  const changes = {
+    changed: ["touched"],
+    firstOf: ({ paths, dependencies }) => {
+      asked.push([...paths, ...dependencies]);
+      return paths.includes("touched") ? "touched" : null;
+    },
+  };
+  const compared = ledgerOf(records, { changes });
+  const written = Object.fromEntries(
+    compared.files.map(({ file, shardWritten }) => [file, shardWritten]),
+  );
+  expect(written).toMatchObject({
+    "bystander.test.ts": null,
+    "reader.test.ts": "touched",
+    "seen.test.ts": "seen",
+  });
+  expect(asked).toContainEqual(["bystander.test.ts", "quiet", "package:zod"]);
+  expect(asked.flat().filter((path) => path.startsWith(".git:"))).toEqual([]);
+  expect(compared.summary).toMatchObject({ changedPaths: 1, changedPathSamples: ["touched"] });
+  // Without a comparison the same shard keeps the strict rule, and says that it has none.
+  const strict = ledgerOf(records);
+  expect(
+    strict.files.find(({ file }) => file === "bystander.test.ts").uncacheableReasons,
+  ).toContain("shard_written_input");
+  expect(strict.summary).toMatchObject({ changedPaths: null, changedPathSamples: [] });
+});
+
+it("marks a file read from a directory that an unseen child replaced and put back", () => {
+  const root = mkdtempSync(resolve(tmpdir(), "lervo-ci-ledger-"));
+  try {
+    mkdirSync(resolve(root, "src/deep"), { recursive: true });
+    const tracked = ["src/deep/b.ts", "a.ts", "reader.test.ts", "bystander.test.ts"];
+    for (const path of tracked) writeFileSync(resolve(root, path), "one");
+    const before = readCiTestTree(root);
+    const replace =
+      "mv src/deep held && mkdir src/deep && printf other > src/deep/b.ts && cat src/deep/b.ts" +
+      " && rm -r src/deep && mv held src/deep";
+    expect(spawnSync("sh", ["-c", replace], { cwd: root, encoding: "utf8" }).stdout).toBe("other");
+    const changes = compareCiTestTrees(root, before, readCiTestTree(root));
+    const reasons = reasonsOf(
+      [
+        worker("reader.test.ts", { pid: 1, inputs: ["src/deep/b.ts"] }),
+        worker("bystander.test.ts", { pid: 2, inputs: ["a.ts"] }),
+      ],
+      { changes, tracked },
+    );
+    expect(reasons).toEqual({
+      "reader.test.ts": ["shard_written_input"],
+      "bystander.test.ts": [],
+    });
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
 
 it("treats a record that dropped writes as a process that could have written anything", () => {

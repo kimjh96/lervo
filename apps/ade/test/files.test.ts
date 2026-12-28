@@ -1,14 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import {
-  fileSize,
-  isAttachablePath,
-  isImagePath,
-} from "../src/features/conversation/model/file-kinds";
+import { isAttachablePath, isImagePath } from "../src/features/conversation/model/file-kinds";
 import {
   attachedFiles,
   baseName,
   fileBadge,
+  fileSize,
   folderName,
   withAttachedFiles,
 } from "../src/features/conversation/model/files";

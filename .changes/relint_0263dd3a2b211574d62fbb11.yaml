@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_0263dd3a2b211574d62fbb11"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A relation web refresh also notices a commit that ends while Git reads a checkout that keeps no log of HEAD."

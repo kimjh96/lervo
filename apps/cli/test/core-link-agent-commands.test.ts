@@ -3,10 +3,14 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 import { createClaudeHostedSessionAdapter } from "@lervo/adapter-claude";
-import { changeAgentRole, listAgents, registerAgent } from "@lervo/agent-workforce";
+import {
+  agentListingSourcePaths,
+  changeAgentRole,
+  listAgents,
+  registerAgent,
+} from "@lervo/agent-workforce";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { readAgentRegistryState } from "../../../packages/agent-workforce/src/agent-registry.js";
 import { agentLaunchModel } from "../src/agent-launch-model.js";
 import { pendingAgentOrigins, recordPendingAgentOrigins } from "../src/agent-origin-stage.js";
 import { runCoreLinkAgentCommand } from "../src/core-link-agent-commands.js";
@@ -455,7 +459,7 @@ describe("the core link's agent commands", () => {
       provider: "claude",
     });
     // A writer hired before ADR-0723 recorded its role's choice: the balanced tier at medium.
-    const { path } = await readAgentRegistryState(root, { readOnly: true });
+    const path = (await agentListingSourcePaths(root)).files[0]!;
     const registry = JSON.parse(await readFile(path, "utf8")) as {
       agents: { agentId: string; model?: unknown }[];
     };
