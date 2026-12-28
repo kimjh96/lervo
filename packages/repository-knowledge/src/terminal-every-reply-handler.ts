@@ -35,9 +35,10 @@ const EVERY_REPLY_BATCH_EVENTS: Readonly<
 /**
  * The variable a pre-tool handler's command sets when the same settings run the batch handler too.
  * A variable and not an option: a CLI put back to an earlier release refuses an option it does not
- * know, and then gives a call none of its rules, while it ignores a variable.
+ * know, and then gives a call none of its rules, while it ignores a variable. The context server gets
+ * every `LERVO_HOOK_` variable of a hook.
  */
-export const BATCH_HOOK_VARIABLE = "LERVO_BATCH_END";
+export const BATCH_HOOK_VARIABLE = "LERVO_HOOK_BATCH_END";
 
 /**
  * The `command` of a pre-tool handler that ends its answers with the titles, told when the same

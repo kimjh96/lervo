@@ -91,7 +91,7 @@ describe("terminal integration migration", () => {
         hooks: [
           {
             type: "command",
-            command: `LERVO_BATCH_END=1 ${terminalHookCommand("claude")} --knowledge`,
+            command: `LERVO_HOOK_BATCH_END=1 ${terminalHookCommand("claude")} --knowledge`,
             timeout: 10,
           },
         ],
@@ -102,7 +102,7 @@ describe("terminal integration migration", () => {
         hooks: [
           {
             type: "command",
-            command: `LERVO_BATCH_END=1 ${terminalHookCommand("claude")} --every-reply`,
+            command: `LERVO_HOOK_BATCH_END=1 ${terminalHookCommand("claude")} --every-reply`,
             timeout: 10,
           },
         ],
