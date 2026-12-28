@@ -1,8 +1,7 @@
-import { setTimeout as sleep } from "node:timers/promises";
-
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
   agentMemoryCanonRuleParts,
+  replacedPartsNote,
   type AgentMemoryCanonRule,
   type AgentMemoryCanonVerdict,
   type AgentMemoryEntry,
@@ -12,6 +11,7 @@ import { askAgainstCanon, type AgainstCanonJudged } from "./agent-memory-canon-c
 import {
   agentMemoryCanonDue,
   noteAgentMemoryCanonFailure,
+  refreshAgentMemoryCanonDue,
   type AgentMemoryCanonDue,
 } from "./agent-memory-canon-due.js";
 import {
@@ -21,7 +21,12 @@ import {
   noteAgentMemoryCanonMostEntries,
   type AgentMemoryCanonQuestion,
 } from "./agent-memory-canon-question.js";
-import { restBeforeNextCall, type AgentMemoryCanonCallEnd } from "./agent-memory-canon-pace.js";
+import {
+  PASS_MILLISECONDS,
+  restBeforeNextCall,
+  waitUnlessStopped,
+  type BesideCyclesCallEnd,
+} from "./beside-cycles-pace.js";
 import { readLastReached } from "./agent-memory-reached.js";
 import {
   AgentMemoryError,
@@ -32,11 +37,11 @@ import {
 import {
   agentMemoryCanonHeld,
   agentMemoryCanonKey,
-  agentMemoryCanonMissing,
   agentMemoryCanonRuleKey,
   noteAgentMemoryCanonAgainst,
   noteAgentMemoryCanonConsistent,
   noteAgentMemoryCanonRules,
+  noteAgentMemoryCanonSuspected,
   readAgentMemoryCanonState,
   writeAgentMemoryCanonState,
   type AgentMemoryCanonState,
@@ -47,9 +52,6 @@ import {
   type InstructionCaptureContext,
 } from "./instruction-capture-assessment.js";
 import { readDeliverableKnowledgeRules } from "./knowledge-store-reads.js";
-
-/** A pass reads the entries once; the next reads again, so new and just delivered ones come first. */
-const PASS_MILLISECONDS = 5 * 60_000;
 
 /** Why a pass asked nothing more. */
 export type AgentMemoryCanonEnd =
@@ -63,6 +65,7 @@ export type AgentMemoryCanonEnd =
 export interface AgentMemoryCanonResult {
   /** Entries this pass settled against every rule in force. */
   checked: number;
+  /** Entries this pass began to hold; one that stays held for the same rules is not counted. */
   held: number;
   released: number;
   failed: number;
@@ -71,12 +74,20 @@ export interface AgentMemoryCanonResult {
   /** Those of `calls` that asked about one rule for several entries, and the entries they carried. */
   oneRuleCalls: number;
   oneRuleEntries: number;
+  /** Contradictions the one-rule calls gave, each left to a question about its entry alone. */
+  suspected: number;
+  /** Suspicions, of this pass or an earlier one, that question confirmed. */
+  confirmed: number;
+  /** Suspicions it did not. */
+  cleared: number;
   /** Those of `calls` that gave no verdict on any entry they carried. */
   unanswered: number;
   /** Times a call was refused because another background call ran, and was asked again. */
   noGap: number;
   /** Entries still due a call when the pass ended. */
   due: number;
+  /** Entries no call asks about until an agent reads them: dormant, or unread for long (ADR-1079). */
+  waiting: number;
   ended: AgentMemoryCanonEnd;
   deferral: GovernedCallDeferral | null;
 }
@@ -108,7 +119,11 @@ async function canonRules(store: KnowledgeStoreStorage, root: string) {
   const read = await readDeliverableKnowledgeRules(store, root);
   const active = read.rules
     .filter((rule) => rule.state === "active")
-    .map((rule) => ({ ruleId: rule.ruleId, title: rule.title, text: rule.text }));
+    .map((rule) => ({
+      ruleId: rule.ruleId,
+      title: rule.title,
+      text: `${rule.text}${replacedPartsNote(rule.replacedParts)}`,
+    }));
   const rules = new Map<string, AgentMemoryCanonRule>(
     agentMemoryCanonRuleParts(active)
       .flat()
@@ -135,6 +150,13 @@ interface CanonPass {
   result: AgentMemoryCanonResult;
 }
 
+/** Whether the entry is held for exactly these rules already. */
+function heldFor({ entry }: StoredAgentMemory, ruleIds: readonly string[] | null): boolean {
+  const before = new Set(entry.heldAgainstCanon?.ruleIds ?? []);
+  const now = new Set(ruleIds ?? []);
+  return now.size > 0 && now.size === before.size && [...now].every((rule) => before.has(rule));
+}
+
 /** Writes what an entry's checks ask for, and counts it as settled only once that is written. */
 async function settle(
   pass: CanonPass,
@@ -145,8 +167,8 @@ async function settle(
   const held = agentMemoryCanonHeld(stored);
   const hold =
     ruleIds === null ? null : { ruleIds, ruleSetDigest: pass.digest, checkedAt: now.toISOString() };
-  const applied =
-    hold === null && !held ? "written" : await applyVerdict(pass.store, stored, hold, now);
+  const stands = heldFor(stored, ruleIds) || (hold === null && !held);
+  const applied = stands ? "written" : await applyVerdict(pass.store, stored, hold, now);
   if (applied === "refused") {
     // Asked again later: a hold or release that was not written is a check that did not finish.
     delete state.judged[key];
@@ -158,8 +180,9 @@ async function settle(
   // A newer version superseded the one checked; it is checked on its own, not counted here.
   if (applied === "superseded") return;
   result.checked += 1;
+  if (stands) return;
   if (hold !== null) result.held += 1;
-  else if (held) result.released += 1;
+  else result.released += 1;
 }
 
 /** Takes one verdict in; returns whether the entry still misses a rule this pass may ask about. */
@@ -167,26 +190,36 @@ async function takeVerdict(
   pass: CanonPass,
   item: AgentMemoryCanonDue,
   asked: readonly string[],
+  /** Whether the call carried other entries too, so a contradiction is only a suspicion. */
+  shared: boolean,
   verdict: AgentMemoryCanonVerdict | null,
 ): Promise<boolean> {
-  const { state, rules, now } = pass;
+  const { state, rules, now, result } = pass;
+  const inForce = new Set(rules.keys());
   if (verdict === null) {
     noteAgentMemoryCanonFailure(state, item.key, now);
-    pass.result.failed += 1;
+    result.failed += 1;
     return false;
   }
+  const settlesSuspicion = item.suspected.some((key) => asked.includes(key));
   if (verdict.verdict === "contradicts") {
     const named = new Set(verdict.ruleIds);
     const against = asked.filter((key) => named.has(rules.get(key)!.ruleId));
+    if (shared) {
+      noteAgentMemoryCanonSuspected(state, item.key, against);
+      refreshAgentMemoryCanonDue(state, item, inForce);
+      result.suspected += 1;
+      return true;
+    }
+    if (settlesSuspicion) result.confirmed += 1;
     noteAgentMemoryCanonAgainst(state, item.key, against);
     await settle(pass, item, verdict.ruleIds);
     return false;
   }
+  if (settlesSuspicion) result.cleared += 1;
   noteAgentMemoryCanonConsistent(state, item.key, asked);
   delete state.failed[item.key];
-  const inForce = new Set(rules.keys());
-  const held = agentMemoryCanonHeld(item.stored);
-  item.missing = agentMemoryCanonMissing(state, item.key, held, inForce) ?? [];
+  refreshAgentMemoryCanonDue(state, item, inForce);
   if (item.missing.length > 0) return true;
   if (pass.whole) await settle(pass, item, null);
   return false;
@@ -196,7 +229,7 @@ async function takeVerdict(
  * Takes an answer in; returns the entries this pass asks nothing more about. A call without a verdict
  * tells no entry from another, so none of several is put off: the next call carries fewer,
  * until the entry that costs the others their answer is the only one in a call and is put off by
- * itself. That holds for a call about one rule too: it may find a single entry that misses the rule.
+ * itself, whichever way the call asked.
  */
 async function takeAnswer(
   pass: CanonPass,
@@ -210,17 +243,18 @@ async function takeAnswer(
   if (!answered && entries.length > 1) return new Set();
   const rules = question.kind === "one_entry" ? question.rules : [question.rule];
   const asked = rules.map(agentMemoryCanonRuleKey);
+  const shared = question.kind === "one_rule";
   const over = new Set<AgentMemoryCanonDue>();
   const verdicts = answered ? judged.verdicts : [null];
   for (const [index, verdict] of verdicts.entries()) {
     const item = entries[index]!;
-    if (!(await takeVerdict(pass, item, asked, verdict))) over.add(item);
+    if (!(await takeVerdict(pass, item, asked, shared, verdict))) over.add(item);
   }
   return over;
 }
 
 /** How a call that did not end the pass ended, for the rest after it. */
-function callEnd(judged: AgainstCanonJudged): AgentMemoryCanonCallEnd {
+function callEnd(judged: AgainstCanonJudged): BesideCyclesCallEnd {
   if (judged.status === "deferred") return "no_gap";
   return judged.status === "judged" ? "answered" : "unanswered";
 }
@@ -240,21 +274,16 @@ function endBeforeCall(pass: CanonPass, due: number): AgentMemoryCanonEnd | null
   return context.now().getTime() - now.getTime() >= PASS_MILLISECONDS ? "time_spent" : null;
 }
 
-/** Waits, or returns at once when the resident stops. */
-async function waitUnlessStopped(milliseconds: number, signal: AbortSignal): Promise<void> {
-  await sleep(milliseconds, undefined, { signal }).catch((error: unknown) => {
-    if (!signal.aborted) throw error;
-  });
-}
-
 /**
  * ADR-0693 decision 3, "Against canon", in the knowledge resident, beside its full cycles
- * (ADR-0973). Every entry, whatever its kind, is judged once against each owner rule in force: a new
- * one alone, and a changed rule together with other entries it is asked about (ADR-0996). A
- * contradicted entry gets a new version that holds it back from delivery, naming the rules; one a
- * rule change made consistent is released the same way. A check that could not finish is never
- * passed: it is recorded, retried after a growing wait so it cannot starve the other entries, and
- * the entry is delivered marked unchecked until a check settles it.
+ * (ADR-0973). Every entry an agent reads, whatever its kind, is judged once against each owner rule
+ * in force, and one nobody reads waits for a reader (ADR-1079): a new
+ * one alone, and a changed rule together with other entries it is asked about (ADR-0996), whose
+ * contradictions are asked about alone before they count (ADR-1062). A contradicted entry gets a new
+ * version that holds it back from delivery, naming the rules; one a rule change made consistent is
+ * released the same way. A check that could not finish is never passed: it is recorded, retried after
+ * a growing wait so it cannot starve the other entries, and the entry is delivered marked unchecked
+ * until a check settles it.
  *
  * One pass: judges entries due a check, one call after another with the rest `restBeforeNextCall`
  * gives, until one of `AgentMemoryCanonEnd`. Each answer is kept before the next call starts, so an
@@ -279,9 +308,13 @@ export async function checkAgentMemoryAgainstCanon(
     calls: 0,
     oneRuleCalls: 0,
     oneRuleEntries: 0,
+    suspected: 0,
+    confirmed: 0,
+    cleared: 0,
     unanswered: 0,
     noGap: 0,
     due: 0,
+    waiting: 0,
     ended: "none_due",
     deferral: null,
   };
@@ -297,7 +330,9 @@ export async function checkAgentMemoryAgainstCanon(
   };
   const entries = (await readAgentMemory(store, null)).entries;
   const reached = await readLastReached(root, store, new Set(entries.map((item) => item.itemId)));
-  const all = agentMemoryCanonDue(state, entries, new Set(rules.keys()), now, reached);
+  const inForce = new Set(rules.keys());
+  const { due: all, waiting } = agentMemoryCanonDue(state, entries, inForce, now, reached);
+  result.waiting = waiting;
   // The rule that held it is gone and every other rule agrees: released without a call.
   if (pass.whole)
     for (const item of all) if (item.missing.length === 0) await settle(pass, item, null);

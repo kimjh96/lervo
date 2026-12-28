@@ -274,7 +274,6 @@ async function runKnowledgeWorkerCycle(
     runCycleIntake({
       cycle: input,
       ownerTurnWork,
-      comparisonContext: freshnessContext,
       practiceContext,
       reviewContext: context,
       mustYield,

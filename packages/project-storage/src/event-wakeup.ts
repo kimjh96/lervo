@@ -1,4 +1,4 @@
-import { basename, dirname } from "node:path";
+import { basename, dirname, join } from "node:path";
 import {
   listenEventStoreChanges,
   type EventStoreChannelIssue,
@@ -12,6 +12,7 @@ import {
   type ChangeTokenChannel,
   type ChangeTokenWatchHealth,
 } from "./change-token-watch.js";
+import { KNOWLEDGE_STORE_DATABASE } from "./knowledge-store-database.js";
 
 /** Test seam: the channel a watch listens on, defaulting to the event store's FIFO channel. */
 export interface ProjectEventWatchOptions {
@@ -83,5 +84,19 @@ export function watchProjectEventChanges(
         // An unreadable head leaves the last observation; the next wake records it.
       }
     },
+  });
+}
+
+/**
+ * Wakes on every commit to the knowledge store in `directory`, whichever Lervo process made it,
+ * without holding the store open. A process that does not ping wakes nothing, and a channel that
+ * cannot start is recorded with the store's others, so a caller keeps another occasion to look.
+ */
+export function watchKnowledgeStoreChanges(directory: string, notify: () => void): () => void {
+  let pings = 0;
+  // Only a commit pings, so every wake is a change and no head has to be read to tell.
+  return watchChangeToken(() => String((pings += 1)), notify, {
+    channel: (ping, unavailable) =>
+      listenEventStoreChanges(join(directory, KNOWLEDGE_STORE_DATABASE), ping, unavailable),
   });
 }

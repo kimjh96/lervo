@@ -3,9 +3,12 @@ export {
   validateDurableInstructionCandidate,
   type DurableInstructionCandidate,
   type DurableInstructionCaptureSource,
-  type DurableInstructionCheckedSupersede,
   type DurableInstructionCandidateInspection,
 } from "./durable-instruction-candidate.js";
+export type {
+  DurableInstructionCheckedReplacedPart,
+  DurableInstructionCheckedSupersede,
+} from "./durable-instruction-checked-rules.js";
 export type { DurableInstructionRestatedWords } from "./durable-instruction-restated-words.js";
 export {
   DURABLE_INSTRUCTION_CANDIDATE_ROOT,
@@ -34,6 +37,8 @@ export * from "./agent-memory-ref.js";
 export * from "./agent-memory-delivery.js";
 export * from "./agent-memory-corrections.js";
 export * from "./agent-memory-targets.js";
+export * from "./repeated-mistake-contract.js";
+export * from "./repeated-mistakes.js";
 export {
   agentMemoryCanonInstruction,
   agentMemoryCanonRequest,
@@ -292,6 +297,7 @@ export {
   type ReverseHeaderPlan,
 } from "./document-reverse-headers.js";
 export * from "./decision-comparison-contract.js";
+export { DECISION_COMPARISON_STATE_PATH } from "./decision-comparison-database.js";
 export * from "./decision-comparison-notice.js";
 export * from "./decision-comparison-older-records.js";
 export * from "./decision-comparison-report.js";
@@ -410,7 +416,12 @@ export * from "./knowledge-memory-change.js";
 export * from "./knowledge-delivery-scope.js";
 export { KNOWLEDGE_NAMED_DELIVERY } from "./knowledge-delivery-candidates.js";
 export * from "./knowledge-delivery-selection.js";
-export { repositoryRuleTooLongLine, writtenFilesLine } from "./knowledge-delivery-lines.js";
+export {
+  partsToComeLine,
+  repositoryRuleTooLongLine,
+  takenActionsLine,
+  writtenFilesLine,
+} from "./knowledge-delivery-lines.js";
 export * from "./knowledge-repository-rule-set.js";
 export * from "./knowledge-every-reply-rules.js";
 export * from "./knowledge-rule-conflict.js";
@@ -435,6 +446,7 @@ export {
   type KnowledgeRuleScopeReach,
 } from "./knowledge-rule-scope-record.js";
 export * from "./knowledge-rule-held-kept.js";
+export * from "./knowledge-rule-replaced-parts.js";
 export * from "./knowledge-rule-scope-contract.js";
 export {
   knowledgeRuleScopeProbeHits,

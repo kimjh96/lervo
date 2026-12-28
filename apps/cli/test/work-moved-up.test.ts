@@ -132,7 +132,7 @@ describe("a result that went up to an agent above", () => {
     expect(record.with).toEqual(eren);
     expect(heldResult(ledger, record, eren)).toBe(true);
     expect(heldResult(ledger, record, orinBelow)).toBe(false);
-    const text = workCallText({
+    const { text } = workCallText({
       ledger,
       record,
       shown: [],

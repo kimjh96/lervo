@@ -1,6 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 
+import { DECISION_COMPARISON_STATE_PATH } from "@lervo/repository-knowledge";
 import { defaultRepositoryHoldPath } from "@lervo/repository-registry";
 
 import { CONVERGENCE_OWNER_FENCE_PATH } from "./convergence-owner-fence.js";
@@ -12,10 +13,10 @@ import { residentProjectionInputPaths } from "./resident-projection-fence.js";
 /**
  * ADR-0602: the files a resident reacts to besides events and repository edits: the health
  * projection's inputs, the host hold store, this checkout's owner fence, which a release
- * command in another process rewrites, and its provider admission record, which an explicit
- * probe in another process clears. A watch that cannot be armed is visible as
- * `repository_watch_unavailable`; the hold store's directory is created so its first hold is
- * always seen.
+ * command in another process rewrites, its provider admission record, which an explicit probe in
+ * another process clears, and the store in which a commit asks for a comparison (ADR-1065). A
+ * watch that cannot be armed is visible as `repository_watch_unavailable`; the hold store's
+ * directory is created so its first hold is always seen.
  */
 export function watchResidentInputs(input: {
   repositoryRoot: string;
@@ -24,6 +25,7 @@ export function watchResidentInputs(input: {
   onHoldStore: () => void;
   onOwnerFence?: () => void;
   onProviderAdmission?: () => void;
+  onDecisionStore?: () => void;
 }): { stop(): Promise<void> } {
   const report = repositoryWatchReporter(input.repositoryRoot);
   const failed = (error: unknown) => void report.failed(error);
@@ -57,12 +59,21 @@ export function watchResidentInputs(input: {
           input.onProviderAdmission,
           failed,
         );
+  const decisions =
+    input.onDecisionStore === undefined
+      ? null
+      : watchFiles(
+          [resolve(input.repositoryRoot, DECISION_COMPARISON_STATE_PATH)],
+          input.onDecisionStore,
+          failed,
+        );
   return {
     stop: async () => {
       projection?.stop();
       hold.stop();
       fence?.stop();
       admission?.stop();
+      decisions?.stop();
       await report.armed();
     },
   };

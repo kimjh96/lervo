@@ -1,23 +1,20 @@
-<!-- lervo-release package="@lervo/ade" version="0.27.31" schema="1" -->
+<!-- lervo-release package="@lervo/ade" version="0.27.32" schema="1" -->
 
 Needs the Lervo CLI 0.105.2 or later.
 
 ## What's changed
 
-- A conversation whose first instruction could not be checked for mentions now says so with its code when it opens, until your next message there.
-- A reply opens its space smoothly with its first words, instead of taking their whole height in one frame.
-- Capture a held answer and the line under it in the real window, at rest, opened, and closed.
-- Each component of the app and the catalog sits in a folder of its own; nothing on screen changes.
-- Files attached to an unsent reply or draft come back after the app ends, and the card names those that are gone.
-- Lervo looks again before it closes a finished sub-conversation by itself: one you opened, or whose work goes on, stays open and its agents are not stopped. When a close fails before Lervo can say why, a line on the start screen names the conversation and the reason.
-- Load the steps of removing a conversation with the first removal instead of with the start screen, which leaves more room under its size budget.
-- Name 'lervo knowledge rules breaks' in the conversation's quiet line.
-- Offer no command to add the provider hooks again when their check failed, because the same change would fail again
-- Rows of a conversation no longer draw again by themselves 0.8 seconds after they show.
-- Run what a reader's scrolling meets in its own CI suite, apart from the conversation's checks.
-- Show an image at once in the reply card while it is prepared: the window now allows the picture the app itself made.
-- The app's checks open the built app and see that the sidebar footer can say Lervo could not start; nothing on screen changes.
-- The checks of the reply card and its questions run in a CI job of their own; the app itself is unchanged.
-- The conversation's sentence for the lervo knowledge lesson-comparison command is removed together with the command.
-- The start screen loads less code before it shows: the notices under the sidebar load right after the first paint, and say so there when their code cannot load.
-- Work whose mentioned agent could not join now opens and names the agents that may lack your message, with Try again, instead of returning to the start screen.
+- A refused start shows its code and the words that explain it at once, in one line that never changes afterwards, because those words load before a start can be refused.
+- An agent that never rests has its provider started again between two turns when it still runs on outdated settings, such as a fixed compaction window, with the same conversation and every waiting message kept
+- Keep a start's words, images, and files until Lervo has answered, so an app that ends meanwhile brings them back and says that the work may already exist, and keep a sent reply's images in the same case
+- Keep every unsent draft whole, however many or long they are, and say on the card, with its code, when the app has no room to save it.
+- Keep saying that a work may already exist when a refused start is opened into a card whose own start was cut off or got no answer.
+- Keep saying, after Lervo restarts, that a start which got no answer may already exist, until the draft in the start card is sent or changed.
+- Keep the words, images, and files of a sent reply or start when the app ends while they move between the card and the message on its way, also in a storage too full to hold them twice.
+- Name a start that failed while another view was open under New work, with its code, and open it with its words, images, and files, also after a restart. Say that work may exist when no answer came.
+- Open every message about work that could not start with its code, and say in each one what Lervo could not do.
+- Say what a Lervo command did in words that also hold when it changed nothing
+- Say what the agent did when it decided again when an owner rule is shown
+- Show the code first in every failure text that names one, also when a conversation could not be removed, and say plainly that a draft is not saved.
+- The app keeps a record of each time Jump to latest shows and for how long, so a blink at the end of a conversation can be counted on this Mac.
+- The record of a scroll holds where the page stood just before each frame was due, so a hitch on screen can be told from a late reading.

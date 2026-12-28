@@ -21,7 +21,11 @@ const KINDS: Readonly<Record<string, HostedBackgroundKind>> = {
 
 /** The provider's current background tasks, and whether a report changed them. */
 export class ClaudeBackgroundTasks {
-  private tasks: HostedBackgroundTask[] = [];
+  /**
+   * What the last report named; null before any. A decoder also opens while the provider runs, after
+   * the resident process started again, so its first report is news even when it names no task.
+   */
+  private tasks: readonly HostedBackgroundTask[] | null = null;
   private changed = false;
 
   constructor(private readonly now: () => number) {}
@@ -29,7 +33,7 @@ export class ClaudeBackgroundTasks {
   /** Takes a `background_tasks_changed` report's `tasks`; a malformed report changes nothing. */
   report(tasks: unknown): void {
     if (!Array.isArray(tasks)) return;
-    const seen = new Map(this.tasks.map((task) => [task.id, task.startedAtMs]));
+    const seen = new Map(this.tasks?.map((task) => [task.id, task.startedAtMs]));
     const next: HostedBackgroundTask[] = [];
     for (const entry of tasks) {
       const task = asRecord(entry);
@@ -45,10 +49,11 @@ export class ClaudeBackgroundTasks {
       });
       if (next.length === MAX_TASKS) break;
     }
+    const last = this.tasks;
     const same =
-      next.length === this.tasks.length &&
+      next.length === last?.length &&
       next.every((task, index) => {
-        const before = this.tasks[index];
+        const before = last[index];
         return before?.id === task.id && before.description === task.description;
       });
     this.tasks = next;

@@ -3,6 +3,7 @@ import type {
   KnowledgeRuleState,
   KnowledgeRuleWeight,
 } from "./knowledge-rule-profile.js";
+import type { KnowledgeRuleReplacedPart } from "./knowledge-rule-replaced-parts.js";
 
 /**
  * The rule lifecycle (ADR-0687, rule lifecycle): which state and weight changes are allowed, and
@@ -37,6 +38,12 @@ export interface KnowledgeRuleLifecycle {
   dormantBecause: KnowledgeRuleDormancy | null;
   supersededBy: string | null;
   retiredBecause: "owner_said" | "scope_gone" | null;
+  /**
+   * The sentences later rules took the place of, one entry per later rule (rule lifecycle, "The
+   * later statement"). The rest of the rule stays in force; the owner stating the rule again, or
+   * taking the replacement back, drops them. Absent when none was replaced.
+   */
+  replacedParts?: KnowledgeRuleReplacedPart[];
 }
 
 export type KnowledgeRuleChangeRequest =
@@ -169,6 +176,13 @@ function decideState(
   request: Extract<KnowledgeRuleChangeRequest, { kind: "state" }>,
 ): KnowledgeRuleChangeDecision {
   if (request.reason === "unused") return refused("disuse_measurement_off");
+  // An active rule is restored when sentences of it were replaced: it applies whole again.
+  if (request.reason === "restored" && rule.state === "active" && request.toState === "active") {
+    if ((rule.replacedParts ?? []).length === 0) return refused("unchanged");
+    const whole = { ...rule };
+    delete whole.replacedParts;
+    return { outcome: "change", next: whole, from: rule.state, to: request.toState };
+  }
   if (rule.state === request.toState) return refused("unchanged");
   const allowed = STATE_REASONS[request.toState].find((entry) => entry.reason === request.reason);
   if (allowed === undefined || !allowed.from.includes(rule.state))

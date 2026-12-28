@@ -2,6 +2,7 @@ import { asCliResident } from "./cli-resident-record.js";
 import { CommandUsageError, writeCommandError } from "./command-error-output.js";
 import { knowledgeHostCycleLine } from "./knowledge-host-cycle-line.js";
 import { startHostKnowledgeResidents } from "./knowledge-host-residents.js";
+import { residentDecisionComparisonLine } from "./resident-decision-comparison-line.js";
 import { residentMemoryCheckLine } from "./resident-memory-check-line.js";
 import {
   applyKnowledgeHostServiceEnvironment,
@@ -105,6 +106,15 @@ export async function runHostKnowledgeResidentsCommand(
     onMemoryCheck: (root, result) =>
       io.stdout(
         residentMemoryCheckLine({
+          stamp: stamp(),
+          repositoryRoot: root,
+          result,
+          conditions: conditions(),
+        }),
+      ),
+    onDecisionComparison: (root, result) =>
+      io.stdout(
+        residentDecisionComparisonLine({
           stamp: stamp(),
           repositoryRoot: root,
           result,

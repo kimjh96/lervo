@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   buildRepositoryRuleSet,
+  knowledgeRuleDeliveredToken,
   knowledgeRuleProfile,
   knowledgeRuleRepositoryWide,
   REPOSITORY_RULE_PART_HANDLERS,
@@ -82,6 +83,21 @@ describe("the set of rules that apply to every action", () => {
       version: 303,
       unreadable: [],
     });
+  });
+
+  it("names the sentences a later rule took the place of, after the rule's own text", () => {
+    const partly = {
+      ...rule("rule_a", "", "Ask first. Keep the log."),
+      replacedParts: [{ by: "rule_b", sentences: ["Ask first."], checkRef: "sha256:c" }],
+    };
+    const { block, contentHash } = buildRepositoryRuleSet(source, [partly]).rules[0]!;
+    // The set says what a session holds by the parts as well as the text.
+    expect(contentHash).toBe(knowledgeRuleDeliveredToken(partly));
+    expect(contentHash).not.toBe(partly.contentHash);
+    expect(block.startsWith("Owner rule rule_a:\n# Rule rule_a\n\nAsk first. Keep the log.")).toBe(
+      true,
+    );
+    expect(block.slice(block.indexOf("Keep the log."))).toMatch(/rule_b[\s\S]*Ask first\./u);
   });
 
   it("holds a narrower rule judged in the agent's words, and no other narrower rule (ADR-1050)", () => {

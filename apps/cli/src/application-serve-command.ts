@@ -4,7 +4,11 @@ import { cliCommandCatalog } from "./cli-command-catalog.js";
 import { CommandFailure } from "./command-error-output.js";
 import { dropWritesToClosedPipes } from "./core-link-pipes.js";
 import { type CoreLinkHandlers, CoreLinkServer } from "./core-link-server.js";
-import { createHostedStreamDecoder, listHostedProviders } from "./hosted-session-adapters.js";
+import {
+  createHostedStreamDecoder,
+  hostedSessionSettingsOutdated,
+  listHostedProviders,
+} from "./hosted-session-adapters.js";
 import { runCoreLinkAgentCommand } from "./core-link-agent-commands.js";
 import { runCoreLinkProjectCommand } from "./core-link-project-commands.js";
 import { runCoreLinkWorkspaceCommand } from "./core-link-workspace-commands.js";
@@ -85,6 +89,7 @@ export const coreLinkHandlers: CoreLinkHandlers = {
   readAttention: readOwnerAttention,
   openWorkspace,
   createDecoder: createHostedStreamDecoder,
+  settingsOutdated: hostedSessionSettingsOutdated,
   readTranscript: (workspaceId, read) => transcripts.read(workspaceId, read),
   retireWorkspace: (workspaceId, options) =>
     retireHostedWorkspace(workspaceId, hostedWorkspaceRetireEffects(), options),

@@ -12,7 +12,13 @@ export type TerminalKnowledgeCall =
   | { kind: "prompt" }
   | { kind: "read"; paths: readonly string[] }
   /** `possible`: the call may write, and names these paths (ADR-0860). */
-  | { kind: "write"; paths: readonly string[]; possible?: true }
+  | {
+      kind: "write";
+      paths: readonly string[];
+      possible?: true;
+      /** Where else than in the call's working directory such a program runs. */
+      directories?: readonly string[];
+    }
   | {
       kind: "action";
       action: KnowledgeToolAction;

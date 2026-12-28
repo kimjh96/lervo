@@ -116,6 +116,10 @@ describe("Claude Code knowledge reading (ADR-0687)", () => {
     expect(JSON.parse(claudeKnowledge.contextAnswer("rules"))).toEqual({
       hookSpecificOutput: { hookEventName: "PreToolUse", additionalContext: "rules" },
     });
+    // ADR-1075: Claude Code runs one hook after the calls of a reply.
+    expect(JSON.parse(claudeKnowledge.batchAnswer!("titles"))).toEqual({
+      hookSpecificOutput: { hookEventName: "PostToolBatch", additionalContext: "titles" },
+    });
     expect(JSON.parse(claudeKnowledge.denyAnswer("read these first"))).toEqual({
       hookSpecificOutput: {
         hookEventName: "PreToolUse",
@@ -125,6 +129,7 @@ describe("Claude Code knowledge reading (ADR-0687)", () => {
     });
     expect(claudeKnowledge.contextResetSources).not.toContain("resume");
     expect(claudeKnowledge.contextResetSources).toContain("compact");
+    expect(claudeKnowledge.compactionTakesInstruction).toBe(true);
   });
 
   it("shows a file's text only through a Read that ran without error (ADR-0852, section 5)", () => {

@@ -7,7 +7,7 @@
 #![cfg(unix)]
 
 use lervo_core_link::CoreLink;
-use lervo_session_core::ports::Core;
+use lervo_session_core::ports::{Core, StreamDecoder};
 use serde_json::{Map, Value, json};
 
 /// The stand-in of `release` that collects the requests it receives in `reports`.
@@ -101,6 +101,44 @@ async fn names_the_sessions_other_hosts_claim_only_to_a_core_that_lists_session_
             joins[0]["arguments"]["claimedSessionDigests"], expected,
             "{release}"
         );
+        let _ = std::fs::remove_file(&reports);
+    }
+}
+
+/// A decoder that heard it stays so over the program that replaces the session host, where the
+/// session's file may already name the settings of its next start.
+#[tokio::test]
+async fn hears_of_outdated_settings_only_from_a_core_that_lists_session_renews() {
+    for (release, renews) in [("claiming", false), ("renewing", true)] {
+        let reports =
+            std::env::temp_dir().join(format!("lervo-renews-{release}-{}.log", std::process::id()));
+        let _ = std::fs::remove_file(&reports);
+        let core = reporting(release, &reports);
+        let Value::Object(joining) = json!({"renewsSessionId": "ses_arin"}) else {
+            unreachable!()
+        };
+        let joined = core.command("room.join", joining).await.unwrap();
+        let mut decoder = core.decoder(&joined.launch.unwrap());
+        assert!(
+            !decoder.settings_outdated(),
+            "{release}: nobody said so yet"
+        );
+        decoder.output(b"finish\n").await;
+        assert_eq!(decoder.settings_outdated(), renews, "{release}");
+        let carried = decoder.carry().unwrap();
+        let next = reporting("claiming", &reports).carried_decoder(carried);
+        assert_eq!(next.unwrap().settings_outdated(), renews, "{release}");
+
+        let expected = if renews { json!(true) } else { Value::Null };
+        let opens = collected(&reports, "decoder.open");
+        assert_eq!(opens[0]["renews"], expected, "{release}");
+        let joins = collected(&reports, "room.join");
+        let named = if renews {
+            json!("ses_arin")
+        } else {
+            Value::Null
+        };
+        assert_eq!(joins[0]["arguments"]["renewsSessionId"], named, "{release}");
         let _ = std::fs::remove_file(&reports);
     }
 }

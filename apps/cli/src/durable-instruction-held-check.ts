@@ -3,11 +3,18 @@
 // with the statement before the candidate is stored, so a verified contradiction supersedes it in
 // the statement's own version (pli_36da0b0b). Only the store route carries the decisions.
 import type {
+  DurableInstructionCheckedReplacedPart,
   DurableInstructionCheckedSupersede,
   DurableInstructionPlan,
   KnowledgeRuleHeldKept,
 } from "@lervo/repository-knowledge";
-import { checkHeldReplacements, generatedRuleIdOf } from "@lervo/repository-knowledge-runtime";
+import {
+  checkHeldReplacements,
+  generatedRuleIdOf,
+  heldReplacementPathsToCheck,
+  MAXIMUM_RULES_CHECKED,
+  type StoreInstructionPlanning,
+} from "@lervo/repository-knowledge-runtime";
 
 import type { AskKnowledgeRuleScope } from "./knowledge-rule-scope-ask.js";
 
@@ -20,19 +27,28 @@ export type HeldReplacementKept = KnowledgeRuleHeldKept;
 
 export interface IntakeHeldCheck {
   supersedes: DurableInstructionCheckedSupersede[];
+  replacedParts: DurableInstructionCheckedReplacedPart[];
   kept: HeldReplacementKept[];
 }
 
-const NO_HELD: IntakeHeldCheck = { supersedes: [], kept: [] };
+const NO_HELD: IntakeHeldCheck = { supersedes: [], replacedParts: [], kept: [] };
 
 export async function checkIntakeHeldReplacements(input: {
   provider: "codex" | "claude";
   plan: DurableInstructionPlan;
-  readRule: ((path: string) => Promise<string | null>) | null;
+  store: StoreInstructionPlanning | null;
+  /** The rule this statement says again: what it had replaced in part passes on unjudged. */
+  restates?: string;
   ask: AskKnowledgeRuleScope | undefined;
 }): Promise<IntakeHeldCheck> {
-  const { plan } = input;
-  if (plan.heldReplacementPaths.length === 0) return NO_HELD;
+  const { plan, store } = input;
+  const subjects = {
+    heldPaths: plan.heldReplacementPaths,
+    endingPaths: plan.replacedPaths.filter((path) => path !== input.restates),
+    store: store ?? { readRule: async () => null, partlyReplacedBy: () => [] },
+  };
+  const paths = heldReplacementPathsToCheck(subjects);
+  if (paths.length === 0) return NO_HELD;
   const operation = plan.operations[0];
   const text =
     operation !== undefined && "content" in operation && typeof operation.content === "string"
@@ -40,21 +56,22 @@ export async function checkIntakeHeldReplacements(input: {
       : null;
   const notRun = (reason: HeldReplacementKept["reason"]): IntakeHeldCheck => ({
     supersedes: [],
-    kept: plan.heldReplacementPaths.flatMap((path) => {
+    replacedParts: [],
+    kept: paths.slice(0, MAXIMUM_RULES_CHECKED).flatMap((path) => {
       const ruleId = generatedRuleIdOf(path);
       return ruleId === undefined ? [] : [{ ruleId, reason }];
     }),
   });
-  if (input.readRule === null || input.ask === undefined || plan.ruleId === null || text === null)
+  if (store === null || input.ask === undefined || plan.ruleId === null || text === null)
     return notRun("check_not_run");
   const checked = await checkHeldReplacements({
     newer: { ruleId: plan.ruleId, text },
-    heldPaths: plan.heldReplacementPaths,
-    readRule: input.readRule,
+    subjects,
     ask: input.ask(input.provider),
   });
   if (checked.status === "deferred") return notRun("check_deferred");
-  return { supersedes: checked.supersedes, kept: checked.kept };
+  const { supersedes, replacedParts, kept } = checked;
+  return { supersedes, replacedParts, kept };
 }
 
 /**

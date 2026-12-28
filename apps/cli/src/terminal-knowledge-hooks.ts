@@ -35,7 +35,8 @@ import { answerWithHeavyCheck, contextRoom, heavyCheckHookRewrite } from "./heav
 import { knowledgeReading } from "./terminal-knowledge-reading.js";
 import { outgrownCommandLines } from "./terminal-outgrown-command.js";
 
-import { endedWithEveryReplyRules, everyReplyEndingAt } from "./terminal-every-reply-rules.js";
+import { callEndings } from "./terminal-batch-ending.js";
+import { endedWithEveryReplyRules } from "./terminal-every-reply-rules.js";
 import { startRuleLineCheck } from "./rule-line-check.js";
 import type { OpenTurnJudgmentAsk } from "./turn-judgment-ask.js";
 import { startWrittenCheck } from "./written-check.js";
@@ -135,9 +136,7 @@ async function knowledgeHookAnswer(
   const workingDirectory = input.workingDirectory ?? cwd;
   // ADR-0728: the rules for every reply end this answer, a refusal included, by title (ADR-0822);
   // read beside the rest.
-  const ending = withProcessCostScope("every_reply_rules", () =>
-    everyReplyEndingAt(workingDirectory, "pre_tool", now),
-  );
+  const { ending, recordedEnding } = callEndings(input, provider, workingDirectory, now);
   const deny = async (reason: string) =>
     only(reading.denyAnswer(endedWithEveryReplyRules(reason, await ending)));
   // ADR-0717: decided from the call alone, so an answer whose knowledge work ran out still has it.
@@ -168,6 +167,7 @@ async function knowledgeHookAnswer(
     budgetMs,
     reading,
     ending,
+    recordedEnding,
     call: { calls, classified, namedPaths, home },
   });
   // ADR-0974: after the delivery, so what it asks about was given; a refused call's next step is
@@ -246,7 +246,8 @@ async function knowledgeHookAnswer(
     outgrownCommandLines({ ...input, provider }, environment, roomBeside(null)),
   );
   const room = roomBeside(outgrown?.text ?? null);
-  const work = await workChangeWithin(session, provider, input, now, room);
+  const emptyRoom = contextRoom(reading.contextCharacterLimit, rewrite, [], endingText);
+  const work = await workChangeWithin(session, provider, input, now, { room, emptyRoom });
   const context = present([
     ...knowledge,
     duties,
@@ -279,7 +280,7 @@ function workChangeWithin(
     subagentId,
   }: Pick<ParsedPreToolUseInput, "providerSessionId" | "subagentId">,
   now: Date,
-  room: number,
+  rooms: { readonly room: number; readonly emptyRoom: number },
 ): Promise<WorkChangeLines | null> {
   if (session === null) return Promise.resolve(null);
   // The read stops at the budget too, so it leaves nothing running for the server to wait on.
@@ -292,7 +293,7 @@ function workChangeWithin(
       deadlineMs,
       answeredWithout,
       now,
-      room,
+      ...rooms,
       ...(subagentId === undefined ? {} : { subagentId }),
     });
     if (!answeredWithout.aborted) return lines;

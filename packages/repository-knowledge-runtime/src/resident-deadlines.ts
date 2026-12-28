@@ -6,12 +6,19 @@ import { ResidentDeadlineTimer } from "./resident-deadline-timer.js";
  * admission cannot starve it; the
  * health projection refreshes at its age bound; the reconcile deadline is the next due time or a
  * failure retry; ADR-0660's retention deadline runs a retention-only slice; ADR-0962's CI deadline
- * reads the day's workflow runs; ADR-0973's checks agents' memory against the owner rules. A wall-clock step or a sleep only ever makes a deadline late, never early: the
- * timer fires on the monotonic clock and then hands over only names whose wall-clock moment has
- * passed, re-arming for the rest.
+ * reads the day's workflow runs; ADR-0973's checks agents' memory against the owner rules;
+ * ADR-1065's compares decision records. A wall-clock step or a sleep only ever makes a deadline
+ * late, never early: the timer fires on the monotonic clock and then hands over only names whose
+ * wall-clock moment has passed, re-arming for the rest.
  */
 export type ResidentDeadline =
-  "reconcile" | "projection" | "continuity" | "retention" | "ci_runs" | "memory_canon";
+  | "reconcile"
+  | "projection"
+  | "continuity"
+  | "retention"
+  | "ci_runs"
+  | "memory_canon"
+  | "decision_comparison";
 
 export function residentDeadlines(
   handlers: Record<ResidentDeadline, () => void>,
@@ -24,6 +31,7 @@ export function residentDeadlines(
     "retention",
     "ci_runs",
     "memory_canon",
+    "decision_comparison",
   ];
   return new ResidentDeadlineTimer<ResidentDeadline>(
     (due) => {

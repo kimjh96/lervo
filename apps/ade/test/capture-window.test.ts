@@ -57,7 +57,7 @@ describe("capture-window", () => {
     const result = capture("--theme", "light", "--out", frames, "--core", "toString");
     expect(result.status).toBe(2);
     expect(result.stderr).toContain(
-      "--core must be with-projects or without-projects or with-held-answer",
+      "--core must be with-projects or without-projects or with-held-answer or refusing or with-team",
     );
   });
 });

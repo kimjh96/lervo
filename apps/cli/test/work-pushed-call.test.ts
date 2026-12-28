@@ -59,7 +59,7 @@ const call = (ledger: WorkLedger, record: Parameters<typeof workCallText>[0]["re
     landed: { landed: new Map(), misses: new Map() },
     message: { from: null, text: "Your work landed." },
     nameOf: (who) => (who.kind === "agent" ? who.agentId : who.kind),
-  });
+  }).text;
 
 describe("the call a pushed head's landing sends (ADR-0789)", () => {
   it("names the push on the default branch and the done command with its commit", () => {

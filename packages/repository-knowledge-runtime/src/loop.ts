@@ -4,7 +4,6 @@ import { residentContinuityTurns } from "./resident-continuity-turns.js";
 import { coalescedRefresh } from "./resident-projection-refresh.js";
 import { residentProgress, type ResidentStep } from "./resident-progress.js";
 import { residentCycleHealth } from "./resident-cycle-health.js";
-import type { KnowledgeResidentState } from "./resident-health.js";
 import { residentFullCycle } from "./resident-full-cycle.js";
 import { residentActivity } from "./resident-activity.js";
 import { residentFingerprint } from "./resident-fingerprint.js";
@@ -83,8 +82,6 @@ export function startAutonomousKnowledgeWorker(
     onFailure: input.onFailure,
   });
   const progress = residentProgress(Date.now);
-  const report = (state: KnowledgeResidentState, reason: string | null) =>
-    health.report(state, reason);
   const deadlines = residentDeadlines(
     {
       reconcile: () => cycle(),
@@ -173,7 +170,7 @@ export function startAutonomousKnowledgeWorker(
       state: health.state(),
       reason: health.reason(),
     });
-    report(cycleHealth.state, cycleHealth.reason);
+    health.report(cycleHealth.state, cycleHealth.reason);
     if (cycle.outcome.kind === "completed") input.onCycle?.(cycle.outcome.result, cost);
     else if (cycle.outcome.kind === "failed" && !signal.aborted)
       input.onFailure(cycle.outcome.error);
@@ -210,7 +207,7 @@ export function startAutonomousKnowledgeWorker(
     } catch (error) {
       step.moved();
       if (!signal.aborted) input.onFailure(error);
-      report("attention", "knowledge_resident_cycle_failed");
+      health.report("attention", "knowledge_resident_cycle_failed");
       failureStreak = Math.min(failureStreak + 1, 64);
       at = nextAfterFailures(failureStreak, { base, ceiling });
       await health.settled();
@@ -276,6 +273,7 @@ export function startAutonomousKnowledgeWorker(
       observeOwnership,
       onFailure: input.onFailure,
     }),
+    onDecisionStore: () => beside.decisionStoreChanged(),
     // ADR-0602: a host policy, owner-host or provider pause change reconciles at once.
     continuityInputs: input.continuity?.inputPaths() ?? [],
     onContinuityInput: () => void continuityTurns.run(),

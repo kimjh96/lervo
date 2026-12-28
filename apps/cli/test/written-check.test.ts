@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
@@ -8,13 +8,29 @@ import {
   type OwnerRuleTurnAsk,
   type WrittenRule,
 } from "@lervo/repository-knowledge-runtime";
-import { afterEach, describe, expect, it } from "vitest";
+import { acquireSqliteFileLock, isSqliteLockContention } from "@lervo/sqlite-connection";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { checkWrittenCommits, type WrittenCheckPorts } from "../src/written-check.js";
 import type { NewCommit } from "../src/written-commit-files.js";
 
+/** Whether a change of the record waits for its lock without end, instead of the check's own bound. */
+const staged = vi.hoisted(() => ({ waitsWithoutEnd: false }));
+vi.mock("@lervo/repository-knowledge-runtime", async (original) => {
+  const real = await original<typeof import("@lervo/repository-knowledge-runtime")>();
+  const updateWrittenRecord: typeof real.updateWrittenRecord = (root, checkout, change, options) =>
+    real.updateWrittenRecord(
+      root,
+      checkout,
+      change,
+      staged.waitsWithoutEnd ? { waitMs: Number.POSITIVE_INFINITY } : options,
+    );
+  return { ...real, updateWrittenRecord };
+});
+
 const roots: string[] = [];
 afterEach(async () => {
+  staged.waitsWithoutEnd = false;
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
 
@@ -130,10 +146,44 @@ describe("the check of what a checkout's commits wrote (ADR-0968)", () => {
     const { state, check, wrote, record } = await checkout();
     await check();
     wrote("c1");
-    const results = await Promise.all([check(), check()]);
-    expect(results.filter((result) => result === "finished")).toHaveLength(1);
+    // How long the disk takes must not decide this: neither check gives way to the other.
+    staged.waitsWithoutEnd = true;
+    // Both have read the record, and seen the commit as new, before either claims it.
+    let looking = 0;
+    let bothLook!: () => void;
+    const both = new Promise<void>((done) => (bothLook = done));
+    const commits = async () => {
+      looking += 1;
+      if (looking === 2) bothLook();
+      await both;
+      return state.commits;
+    };
+    const results = await Promise.all([check({ commits }), check({ commits })]);
+    expect(results.sort()).toEqual(["finished", "nothing_new"]);
     expect(state.opened).toHaveLength(1);
     expect((await record()).breaks).toHaveLength(1);
+  });
+
+  it("leaves a commit to the next check when the record stays locked", async () => {
+    const { root, state, check, wrote, record } = await checkout();
+    await check();
+    const before = await record();
+    wrote("c1");
+    // The lock the first check left beside the record.
+    const locks = (await readdir(root, { recursive: true })).filter((name) =>
+      name.endsWith(".lock"),
+    );
+    expect(locks).toHaveLength(1);
+    const release = await acquireSqliteFileLock(resolve(root, locks[0]!));
+    try {
+      await expect(check()).rejects.toSatisfy(isSqliteLockContention);
+    } finally {
+      release();
+    }
+    expect(state.opened).toEqual([]);
+    expect(await record()).toEqual(before);
+    expect(await check()).toBe("finished");
+    expect((await record()).commits).toMatchObject([{ hash: "c1", state: "done" }]);
   });
 
   it("opens no provider for commits that wrote nothing a rule covers", async () => {
