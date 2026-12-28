@@ -114,7 +114,7 @@ describe("the report of breaks in committed text (ADR-0968)", () => {
     const lines = formatWrittenBreakSummary(summary);
     expect(lines[0]).toContain("6 in 1 judged commits of 3 checkouts");
     expect(lines[0]).toContain(
-      "0 told, its turn has not ended; 1 corrected in the turn it was told; 0 corrected later; 0 told, and the turn's end could not look at the file; 1 told, still standing, and nothing said of it (1 of them told only as a number)",
+      "0 told, its turn has not ended; 1 corrected in the turn it was told; 0 corrected later; 0 told, and the turn's end could not read the line in the checkout or on its branch; 1 told, still standing, and nothing said of it (1 of them told only as a number)",
     );
     for (const said of [
       "1 commits not judged yet, 1 commits not read, 2 files not read whole, 1 places not decided",

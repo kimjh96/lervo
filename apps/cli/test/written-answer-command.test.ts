@@ -125,12 +125,15 @@ describe("lervo knowledge rules breaks (ADR-1041)", () => {
     expect((await asJson(root)).open.map((item) => item.id)).not.toContain(id);
   });
 
-  it("leaves out a corrected line and counts one on a commit that is not checked out", async () => {
+  it("leaves out a corrected line and counts one no branch holds", async () => {
     const { root } = await told();
+    const head = git(root, "rev-parse", "HEAD").trim();
     git(root, "checkout", "--quiet", "-b", "side", "HEAD~1");
+    expect(await asJson(root)).toMatchObject({ open: [{ quote: "wait(500)" }], elsewhere: 0 });
+    git(root, "branch", "--quiet", "-D", "main");
     expect(await asJson(root)).toEqual({ open: [], elsewhere: 1, untold: 0 });
     expect((await listed(root)).out).toContain("1 more are on commits");
-    git(root, "checkout", "--quiet", "main");
+    git(root, "checkout", "--quiet", "-b", "main", head);
     await writeFile(resolve(root, "src/a.ts"), "wait(SETTLE_MS);\n");
     expect(await asJson(root)).toEqual({ open: [], elsewhere: 0, untold: 0 });
   });
