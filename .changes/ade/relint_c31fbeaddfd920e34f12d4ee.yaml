@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_c31fbeaddfd920e34f12d4ee"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "Show an image at once in the reply card while it is prepared: the window now allows the picture the app itself made."

@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_d59585494b3b5cdf051767e4"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "The checks of the reply card and its questions run in a CI job of their own; the app itself is unchanged."
