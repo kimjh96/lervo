@@ -4,7 +4,7 @@ import { residentMemoryCheckLine } from "../src/resident-memory-check-line.js";
 
 it("writes one line a reader can tell from a cycle's, with what the pass did and why it ended", () => {
   const result = {
-    ...{ checked: 4, held: 1, released: 0, failed: 1, calls: 9, noGap: 2, due: 12 },
+    ...{ checked: 4, held: 1, released: 0, failed: 1, calls: 9, noGap: 2, due: 12, waiting: 7 },
     ...{ oneRuleCalls: 3, oneRuleEntries: 41, unanswered: 1 },
     ...{ suspected: 2, confirmed: 1, cleared: 1 },
     ended: "deferred" as const,
