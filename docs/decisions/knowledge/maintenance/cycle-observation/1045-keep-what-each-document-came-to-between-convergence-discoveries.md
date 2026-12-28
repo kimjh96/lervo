@@ -32,11 +32,13 @@ The plans, digests and snapshot identities keep their definitions.
 - After one edited document, a discovery computes that document's concept file, its category's concept file, and its references. No other document's are computed.
 - A discovery still does work that grows with the repository: it reads every file to verify its bytes, inspects normalization, writes the scan's identities once, and assembles the full output list from the kept parts.
 - The first discovery after a start computes everything.
+- **Memory has no bound while observations keep ending unfinished.** Each one adds what its edits came to, and a finished observation drops that only when the next one finishes. At 2,203 documents the kept values take about 6 MB of heap. An unfinished observation added 0.2 to 0.7 MB after an edit of one large document, and 5.7 MB after an edit of every document. No limit is set: a full set costs about 6 MB, one discovery makes at most three attempts, and a restart empties the values.
 - A refusal of a navigation line longer than a page names the page the line would have opened. Before, it named the page before that one.
 
 ## Verification
 
 - `packages/repository-knowledge/test/document-derivations.test.ts`: plans with and without kept values are equal after an edit, an added, a renamed and a removed document, and an edit computes two concept files and one set of references. Each part of a key changes the answer on its own.
+- `scan-identities.test.ts`: a source replaced by other text of the same length is a new source.
 - `scan-identities.test.ts` and `structural-navigation.test.ts`: the identities as defined, the page limits, and the refusals.
 - `packages/repository-knowledge-runtime/test/repository-derivation-retention.test.ts`: one owner for each repository path, the bound of eight, and no drop after an unfinished observation.
 - Built packages before and after, three alternating runs each at load 12 to 28, medians of CPU time for the discovery after one edited document. The discovery's digest was the same before and after in all runs:
