@@ -546,3 +546,21 @@ it.skipIf(process.platform === "win32")(
     );
   },
 );
+
+it("sends a batch of tool calls to the server without its results (ADR-1075)", async () => {
+  const f = await fixture();
+  const answer = commitThen({ ok: true, stdout: "titles\n", stderr: "", exitCode: 0 });
+  const server = await listen(f.store, answer);
+  const batch = JSON.stringify({
+    hook_event_name: "PostToolBatch",
+    session_id: "s",
+    tool_calls: [{ tool_name: "Read", tool_response: "x".repeat(300 * 1024) }],
+  });
+  expect(await launch(f, batch, {}, ["--every-reply"])).toMatchObject({ stdout: "titles\n" });
+  expect(server.requests[0]).toMatchObject({ kind: "batch" });
+  expect(JSON.parse(server.requests[0]!.input as string)).toEqual({
+    hook_event_name: "PostToolBatch",
+    session_id: "s",
+    tool_calls: 0,
+  });
+});

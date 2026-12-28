@@ -7,17 +7,18 @@ import { FORMAT } from "./terminal-integration-contract.js";
 import { isObject } from "./terminal-integration-files.js";
 
 export interface LervoHandlerGroup {
-  readonly event: "PreToolUse" | "PostToolUse" | "PostToolUseFailure";
+  readonly event: "PreToolUse" | "PostToolUse" | "PostToolUseFailure" | "PostToolBatch";
   /** Whether a handler's command runs this Lervo handler, through any launcher. */
   readonly isLervoCommand: (command: unknown) => boolean;
   readonly command: string;
-  readonly matcher: string;
+  /** The tools whose calls run the handler; absent for an event that is of no one tool. */
+  readonly matcher?: string;
   readonly timeoutSeconds: number;
 }
 
 function expectedGroup(group: LervoHandlerGroup) {
   return {
-    matcher: group.matcher,
+    ...(group.matcher === undefined ? {} : { matcher: group.matcher }),
     hooks: [{ type: "command", command: group.command, timeout: group.timeoutSeconds }],
   };
 }

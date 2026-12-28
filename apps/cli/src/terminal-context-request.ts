@@ -57,6 +57,8 @@ export const TERMINAL_CONTEXT_KINDS = {
   // The retired observation handler (ADR-0700), which sessions started with CLI 0.80.0 still run.
   tool_end: "PostToolUse",
   tool_failure: "PostToolUseFailure",
+  // What ends a reply's tool calls together (ADR-1075); its time is not a call's.
+  batch: "PostToolBatch",
 } as const;
 
 export type TerminalContextKind = keyof typeof TERMINAL_CONTEXT_KINDS;

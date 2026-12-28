@@ -1,4 +1,5 @@
 import type {
+  ParsedPostToolBatchInput,
   ParsedPostToolUseInput,
   ParsedPreToolUseInput,
   ParsedPreCompactInput,
@@ -28,11 +29,14 @@ export function parseTerminalHookInput(value: string): ParsedTerminalHookInput {
     input.event === "SessionStart" ||
     input.event === "PreCompact" ||
     input.event === "PreToolUse" ||
-    input.event === "PostToolUse"
+    input.event === "PostToolUse" ||
+    input.event === "PostToolBatch"
   )
     throw new TerminalHookInputError("hook_event_unsupported");
   return input;
 }
+
+const MAXIMUM_INPUT_BYTES = 256 * 1024;
 
 function parsedJson(value: string): unknown {
   if (value.trim() === "") throw new TerminalHookInputError("hook_input_empty");
@@ -43,6 +47,22 @@ function parsedJson(value: string): unknown {
   }
 }
 
+/**
+ * An input past the bound, which only a batch may be: it brings every result of its calls, and
+ * nothing here reads them (ADR-1075).
+ */
+function oversizedBatch(value: string): unknown {
+  let parsed: { hook_event_name?: unknown } | null = null;
+  try {
+    parsed = JSON.parse(value) as { hook_event_name?: unknown } | null;
+  } catch {
+    // Too large says more than what the text is not.
+  }
+  if (parsed?.hook_event_name !== "PostToolBatch")
+    throw new TerminalHookInputError("hook_input_too_large");
+  return parsed;
+}
+
 /** Any hook input the terminal runtime answers, including `SessionStart` and tool calls. */
 export function parseTerminalHookIngress(
   value: string,
@@ -51,10 +71,10 @@ export function parseTerminalHookIngress(
   | ParsedSessionStartInput
   | ParsedPreCompactInput
   | ParsedPreToolUseInput
-  | ParsedPostToolUseInput {
-  if (Buffer.byteLength(value) > 256 * 1024)
-    throw new TerminalHookInputError("hook_input_too_large");
-  const parsed = parsedJson(value) as {
+  | ParsedPostToolUseInput
+  | ParsedPostToolBatchInput {
+  const oversized = Buffer.byteLength(value) > MAXIMUM_INPUT_BYTES;
+  const parsed = (oversized ? oversizedBatch(value) : parsedJson(value)) as {
     hook_event_name?: unknown;
     source?: unknown;
     trigger?: unknown;
@@ -72,6 +92,7 @@ export function parseTerminalHookIngress(
     agent_id?: unknown;
   };
   if (
+    parsed?.hook_event_name !== "PostToolBatch" &&
     parsed?.hook_event_name !== "UserPromptSubmit" &&
     parsed?.hook_event_name !== "Stop" &&
     parsed?.hook_event_name !== "SessionStart" &&
@@ -94,13 +115,7 @@ export function parseTerminalHookIngress(
   ) {
     if (typeof parsed.tool_name !== "string" || !/^[A-Za-z][\w-]{0,127}$/u.test(parsed.tool_name))
       throw new TerminalHookInputError("hook_tool_name_invalid");
-    const workingDirectory =
-      typeof parsed.cwd === "string" &&
-      parsed.cwd.startsWith("/") &&
-      parsed.cwd.length <= 4096 &&
-      !parsed.cwd.includes("\0")
-        ? parsed.cwd
-        : null;
+    const workingDirectory = workingDirectoryOf(parsed);
     if (parsed.hook_event_name !== "PreToolUse")
       return {
         event: "PostToolUse",
@@ -137,6 +152,12 @@ export function parseTerminalHookIngress(
       ...subagentOf(parsed),
     };
   }
+  if (parsed.hook_event_name === "PostToolBatch")
+    return {
+      event: "PostToolBatch",
+      providerSessionId: parsed.session_id,
+      workingDirectory: workingDirectoryOf(parsed),
+    };
   if (parsed.hook_event_name === "PreCompact") return preCompactInput(parsed, parsed.session_id);
   if (parsed.hook_event_name === "SessionStart")
     return {
@@ -190,6 +211,12 @@ export function parseTerminalHookIngress(
       : {}),
   };
 }
+
+/** The absolute directory a hook input names as the session's, or null when it names none. */
+const workingDirectoryOf = ({ cwd }: { cwd?: unknown }): string | null =>
+  typeof cwd === "string" && cwd.startsWith("/") && cwd.length <= 4096 && !cwd.includes("\0")
+    ? cwd
+    : null;
 
 /** A hook that runs inside a subagent carries the subagent's id with the main session's id. */
 const subagentOf = ({ agent_id: id }: { agent_id?: unknown }): { subagentId?: string } =>

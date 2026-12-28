@@ -24,6 +24,23 @@ export const EVERY_REPLY_HOOK_TOOLS: Readonly<
  */
 export const EVERY_REPLY_HOOK_TIMEOUT_SECONDS = 10;
 
+/**
+ * The event each provider runs once after the tool calls of one reply, where the every-reply
+ * handler gives the titles for all of them (ADR-1075). Codex has no such event.
+ */
+const EVERY_REPLY_BATCH_EVENTS: Readonly<
+  Partial<Record<TerminalIntegrationProvider, "PostToolBatch">>
+> = { claude: "PostToolBatch" };
+
+/**
+ * The `command` of a pre-tool handler that ends its answers with the titles, told when the same
+ * settings also run the batch handler. A checkout can go back to settings without one while a
+ * session runs, so each handler learns it from its own command.
+ */
+export function preToolCommand(provider: TerminalIntegrationProvider, command: string): string {
+  return EVERY_REPLY_BATCH_EVENTS[provider] === undefined ? command : `${command} --batch-end`;
+}
+
 /** Whether `command` runs Lervo's terminal hook as the every-reply handler, through any launcher. */
 export function isEveryReplyCommand(command: unknown): boolean {
   return (
@@ -33,8 +50,9 @@ export function isEveryReplyCommand(command: unknown): boolean {
 }
 
 /**
- * The settings `output` with Lervo's one every-reply group for `command`. An earlier Lervo group
- * is replaced; a group that runs the handler beside a handler of the user's is a blocker.
+ * The settings `output` with Lervo's one every-reply group for `command` before the other tools'
+ * calls, and one after each batch of calls where the provider has that event. An earlier Lervo
+ * group is replaced; a group that runs the handler beside a handler of the user's is a blocker.
  */
 export function mergeEveryReplyHandler(
   output: string,
@@ -43,13 +61,19 @@ export function mergeEveryReplyHandler(
 ): { content: string } | { blocker: "invalid_hook_shape" | "conflicting_lervo_hook" } {
   const matcher = EVERY_REPLY_HOOK_TOOLS[provider];
   if (matcher === undefined) return { content: output };
-  return mergeLervoHandlerGroup(output, {
-    event: "PreToolUse",
+  const handler = {
     isLervoCommand: isEveryReplyCommand,
-    command,
-    matcher,
     timeoutSeconds: EVERY_REPLY_HOOK_TIMEOUT_SECONDS,
+  };
+  const before = mergeLervoHandlerGroup(output, {
+    ...handler,
+    event: "PreToolUse",
+    command: preToolCommand(provider, command),
+    matcher,
   });
+  const event = EVERY_REPLY_BATCH_EVENTS[provider];
+  if ("blocker" in before || event === undefined) return before;
+  return mergeLervoHandlerGroup(before.content, { ...handler, event, command });
 }
 
 /**
