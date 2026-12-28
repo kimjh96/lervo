@@ -40,6 +40,9 @@ async function repository(): Promise<string> {
 /** A clock past the racy window of every file a fixture wrote, so stamps alone vouch for bytes. */
 const settled = () => Date.now() + 60_000;
 
+/** A clock from before every write of a fixture, so every stamp is racy however slowly it ran. */
+const justWritten = () => 0;
+
 const scanned = (root: string, observations: RepositoryScanObservations) =>
   scanRepositoryKnowledgeFingerprinted(
     {
@@ -101,7 +104,7 @@ it("observes the repository anew when a scan attempt meets a change under it", a
 it("judges a stamp racy at the time its stat was asked for, not when the scan records it", async () => {
   const root = await repository();
 
-  const recent = await scanned(root, new RepositoryScanObservations(Date.now));
+  const recent = await scanned(root, new RepositoryScanObservations(justWritten));
   const later = await scanned(root, new RepositoryScanObservations(settled));
 
   expect(repositoryScanFingerprintRacy(recent.fingerprint!)).toBe(true);
@@ -113,7 +116,7 @@ async function scannedInGroups() {
   const root = await repository();
   for (let file = 0; file < 130; file++)
     await writeFile(resolve(root, `docs/more-${file}.md`), `# File ${file}\n`);
-  return scanned(root, new RepositoryScanObservations(Date.now));
+  return scanned(root, new RepositoryScanObservations(justWritten));
 }
 
 it("reads every racy file, so one with the same stamp but other bytes counts as changed", async () => {
@@ -124,7 +127,7 @@ it("reads every racy file, so one with the same stamp but other bytes counts as 
     repositoryScanFingerprintHolds(
       fingerprint!,
       contentHashOf,
-      new RepositoryScanObservations(Date.now),
+      new RepositoryScanObservations(justWritten),
     );
 
   expect(await holds((path) => contentHash(scan, path) ?? null)).toBe(true);
@@ -149,7 +152,7 @@ it("reads no further group of racy files once it is aborted", async () => {
         controller.abort(reason);
         return contentHash(scan, path) ?? null;
       },
-      new RepositoryScanObservations(Date.now),
+      new RepositoryScanObservations(justWritten),
       controller.signal,
     ),
   ).rejects.toBe(reason);
