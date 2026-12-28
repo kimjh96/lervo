@@ -6,7 +6,11 @@ import { DatabaseSync } from "node:sqlite";
 import { openSqliteDatabase } from "@lervo/sqlite-connection";
 import { afterEach, expect, it, vi } from "vitest";
 
-import { BESIDE_CYCLES_PURPOSES, type BesideCyclesPurpose } from "../src/foreground-share.js";
+import {
+  AGENT_MEMORY_CANON_PURPOSE,
+  DECISION_COMPARISON_PURPOSE,
+  type BesideCyclesPurpose,
+} from "../src/foreground-share.js";
 import {
   acquireKnowledgeProviderAdmission,
   knowledgeProviderAdmissionState,
@@ -75,21 +79,24 @@ it("takes no slot from the calls of cycles, of its own repository or another", a
   await other!.release();
 });
 
-it.each(BESIDE_CYCLES_PURPOSES)("runs %s only into a gap, under its own name", async (purpose) => {
-  const h = await host();
-  const cycle = await h.cycle("/repo/a");
-  await expect(h.beside("/repo/b", purpose)).rejects.toMatchObject(yields);
-  await cycle!.release();
-  const beside = await h.beside("/repo/b", purpose);
-  expect(h.rows()).toMatchObject([{ purpose }]);
-  expect(await knowledgeProviderAdmissionState(h.input)).toMatchObject({ activeCalls: 0 });
-  // Counted by neither: a cycle still gets its call.
-  const during = await h.cycle("/repo/a");
-  expect(during).not.toBeNull();
-  await during!.release();
-  await beside!.release();
-  expect(h.rows()).toEqual([]);
-});
+it.each([AGENT_MEMORY_CANON_PURPOSE, DECISION_COMPARISON_PURPOSE] as const)(
+  "runs %s only into a gap, under its own name",
+  async (purpose) => {
+    const h = await host();
+    const cycle = await h.cycle("/repo/a");
+    await expect(h.beside("/repo/b", purpose)).rejects.toMatchObject(yields);
+    await cycle!.release();
+    const beside = await h.beside("/repo/b", purpose);
+    expect(h.rows()).toMatchObject([{ purpose }]);
+    expect(await knowledgeProviderAdmissionState(h.input)).toMatchObject({ activeCalls: 0 });
+    // Counted by neither: a cycle still gets its call.
+    const during = await h.cycle("/repo/a");
+    expect(during).not.toBeNull();
+    await during!.release();
+    await beside!.release();
+    expect(h.rows()).toEqual([]);
+  },
+);
 
 it("runs one beside call at a time, also when one repository asks for two purposes", async () => {
   const h = await host();

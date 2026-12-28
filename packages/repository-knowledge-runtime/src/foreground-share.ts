@@ -59,7 +59,9 @@ export function isOutsideSharePurpose(purpose: string | undefined): purpose is O
  * (ADR-0973) and the comparison of decision records (ADR-1065). Its calls only fill gaps: admission
  * grants one while no other background call runs, and no cycle's or turn's call counts it.
  */
-export const BESIDE_CYCLES_PURPOSES = ["agent_memory_canon", "decision_comparison"] as const;
+export const AGENT_MEMORY_CANON_PURPOSE = "agent_memory_canon";
+export const DECISION_COMPARISON_PURPOSE = "decision_comparison";
+const BESIDE_CYCLES_PURPOSES = [AGENT_MEMORY_CANON_PURPOSE, DECISION_COMPARISON_PURPOSE] as const;
 
 export type BesideCyclesPurpose = (typeof BESIDE_CYCLES_PURPOSES)[number];
 

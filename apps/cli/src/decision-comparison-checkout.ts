@@ -38,6 +38,8 @@ const run = promisify(execFile);
 /** What a commit may spend to ask, and what a push, a merge, or a turn end may spend to read. */
 const DECISION_REQUEST_MS = 1_000;
 const DECISION_READ_MS = 500;
+/** What a step before the request may take of the time left, so a slow one does not cost the request. */
+const EARLY_STEP_TIME_SHARE = 0.5;
 
 /** The file's text in the checkout, or null when it has none. */
 export function checkoutText(root: string, path: string): string | null {
@@ -140,7 +142,7 @@ export async function requestDecisionComparisons(input: {
       const blobs = await checkoutOwnBlobs(
         executionRoot,
         await decisionBlobs(executionRoot, input.scope, paths, left()),
-        Math.ceil(left() / 2),
+        Math.ceil(left() * EARLY_STEP_TIME_SHARE),
       );
       if (blobs.size === 0) return null;
       const store = openDecisionComparisonStore(evidenceRoot, "create", {
@@ -149,14 +151,13 @@ export async function requestDecisionComparisons(input: {
       })!;
       try {
         // First what earlier commits asked for: once this commit's own records are requested, the
-        // store cannot tell that a restart had lost the answers to them. It takes at most half of the
-        // time left, so that a slow list does not cost the request itself.
+        // store cannot tell that a restart had lost the answers to them.
         await restoreDecisionRequests({
           store,
           checkout: executionRoot,
           upTo: "committed",
           now: input.now,
-          timeoutMs: Math.ceil(left() / 2),
+          timeoutMs: Math.ceil(left() * EARLY_STEP_TIME_SHARE),
         });
         const requestedAt = input.now.toISOString();
         for (const [path, blob] of blobs)

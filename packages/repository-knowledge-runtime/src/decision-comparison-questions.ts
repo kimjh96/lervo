@@ -26,6 +26,7 @@ import {
 } from "@lervo/repository-knowledge";
 import type { ProviderJsonRequest } from "@lervo/schemas";
 
+import { DECISION_COMPARISON_PURPOSE } from "./foreground-share.js";
 import {
   runGovernedCaptureCall,
   type GovernedCallDeferral,
@@ -105,7 +106,7 @@ async function ask(
       runPrefix: "decision",
       turnEventPrefix: "kdec",
       stage: DECISION_COMPARISON_STAGE,
-      purpose: "decision_comparison",
+      purpose: DECISION_COMPARISON_PURPOSE,
     },
     systemPrompt: question.systemPrompt,
     catalogEntries: [],
