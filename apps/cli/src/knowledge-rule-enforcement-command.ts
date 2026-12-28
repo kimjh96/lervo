@@ -37,7 +37,7 @@ import {
   type ReportedRules,
 } from "@lervo/repository-knowledge-runtime";
 
-import { CommandFailure, writeCommandError } from "./command-error-output.js";
+import { CommandFailure, CommandUsageError, writeCommandError } from "./command-error-output.js";
 import { actionCheckLines } from "./knowledge-rule-action-check-lines.js";
 import { ruleDeliveryLines } from "./knowledge-rule-delivery-lines.js";
 import { agentInstructionLines } from "./knowledge-rule-instruction-lines.js";
@@ -321,6 +321,15 @@ export function formatOwnerRuleDayReport(report: OwnerRuleDayReport): string {
   return `${lines.join("\n")}\n`;
 }
 
+/** The day `--day` names; one that is no day is a fault of the line. */
+function reportDayOf(value: string | undefined, now: Date): string {
+  try {
+    return ownerRuleReportDay(value, now);
+  } catch (error) {
+    throw new CommandUsageError("--day takes a UTC date such as 2026-12-06.", { cause: error });
+  }
+}
+
 /** `lervo knowledge rules report [--day <YYYY-MM-DD>] [--root <path>] [--json]`. */
 export async function runKnowledgeRuleReport(args: string[], io: CliIo): Promise<number> {
   const json = args.includes("--json");
@@ -332,7 +341,7 @@ export async function runKnowledgeRuleReport(args: string[], io: CliIo): Promise
       options: { day: { type: "string" }, root: { type: "string" }, json: { type: "boolean" } },
     });
     const now = new Date();
-    const day = ownerRuleReportDay(values.day, now);
+    const day = reportDayOf(values.day, now);
     const roots = await resolveCommandRoots(resolve(io.cwd, values.root ?? "."));
     // The judgment record keeps a week; an older day is only in the report the resident wrote.
     const kept = Date.parse(`${day}T00:00:00.000Z`) >= now.getTime() - TURN_JUDGMENT_RETENTION_MS;
@@ -382,7 +391,7 @@ export async function runKnowledgeRuleReport(args: string[], io: CliIo): Promise
     );
     return 0;
   } catch (error) {
-    writeCommandError(io, error, { json });
+    writeCommandError(io, error, { json, usage: knowledgeRuleEnforcementUsage });
     return 1;
   }
 }

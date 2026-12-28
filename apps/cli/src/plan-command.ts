@@ -40,6 +40,44 @@ function itemJson(item: PlanItem) {
   return { ...item };
 }
 
+interface PlanArguments {
+  readonly action: string;
+  readonly itemIds: readonly string[];
+  readonly values: {
+    readonly title?: string | undefined;
+    readonly parent?: string | undefined;
+    readonly kind?: string | undefined;
+    readonly reason?: string | undefined;
+    readonly by?: string | undefined;
+    readonly "root-level"?: boolean | undefined;
+  };
+}
+
+/** What the action needs of its own line, checked before the ledger opens (ADR-1032). */
+function checkPlanArguments({ action, itemIds, values }: PlanArguments): void {
+  if (action === "list") {
+    if (itemIds.length !== 0) throw new CommandUsageError("plan list takes no item id.");
+    return;
+  }
+  if (action === "add") {
+    if (itemIds.length !== 0 || values.title === undefined)
+      throw new CommandUsageError("plan add takes --title and no item id.");
+    if (values.kind !== undefined && !KINDS.has(values.kind as PlanItemKind))
+      throw new CommandUsageError(`--kind is one of ${[...KINDS].join(", ")}.`);
+    return;
+  }
+  if (itemIds.length !== 1) throw new CommandUsageError(`plan ${action} takes one item id.`);
+  if (action === "start") return;
+  if (action === "move") {
+    if ((values.parent === undefined) === (values["root-level"] !== true))
+      throw new CommandUsageError("plan move takes exactly one of --parent or --root-level.");
+    return;
+  }
+  if (values.reason === undefined) throw new CommandUsageError(`plan ${action} takes --reason.`);
+  if (action === "supersede" && values.by === undefined)
+    throw new CommandUsageError("plan supersede takes --by <item-id>.");
+}
+
 /**
  * ADR-0563: the agent-facing surface of the plan ledger. Items an agent adds here are kept as a
  * tree by Lervo, never dropped for space, and close as done only with evidence Lervo verifies.
@@ -75,11 +113,17 @@ export async function runPlanCommand(
     writeCommandError(io, error, { usage: planUsage });
     return 1;
   }
-  const [action, itemId] = parsed.positionals;
+  const [action, ...itemIds] = parsed.positionals;
   const values = parsed.values;
   const json = values.json === true;
   if (action === undefined || !ACTIONS.has(action)) {
     writeCommandError(io, new CommandUsageError("Specify a plan action."), { usage: planUsage });
+    return 1;
+  }
+  try {
+    checkPlanArguments({ action, itemIds, values });
+  } catch (error) {
+    writeCommandError(io, error, { json, usage: planUsage });
     return 1;
   }
   // A linked worktree's plan items belong to its registered repository, where its hooks read them.
@@ -103,15 +147,10 @@ export async function runPlanCommand(
       return 0;
     }
     if (action === "add") {
-      if (parsed.positionals.length !== 1 || values.title === undefined)
-        throw new CommandUsageError("plan add takes --title and no item id.");
-      const kind = (values.kind ?? "plan") as PlanItemKind;
-      if (!KINDS.has(kind))
-        throw new CommandUsageError(`--kind is one of ${[...KINDS].join(", ")}.`);
       const item = capturePlanItem(storage, {
         parentId: values.parent ?? null,
-        kind,
-        title: values.title,
+        kind: (values.kind ?? "plan") as PlanItemKind,
+        title: values.title!,
         source: {
           origin: "agent_command",
           provider: null,
@@ -121,21 +160,17 @@ export async function runPlanCommand(
       });
       return report(io, json, item, "Captured");
     }
-    if (itemId === undefined || parsed.positionals.length !== 2)
-      throw new CommandUsageError(`plan ${action} takes one item id.`);
+    const itemId = itemIds[0]!;
     if (action === "start")
       return report(io, json, updatePlanItem(storage, { itemId, state: "in_progress" }), "Started");
-    if (action === "move") {
-      if ((values.parent === undefined) === (values["root-level"] !== true))
-        throw new CommandUsageError("plan move takes exactly one of --parent or --root-level.");
+    if (action === "move")
       return report(
         io,
         json,
         updatePlanItem(storage, { itemId, parentId: values.parent ?? null }),
         "Moved",
       );
-    }
-    if (values.reason === undefined) throw new CommandUsageError(`plan ${action} takes --reason.`);
+    const reason = values.reason!;
     if (action === "done") {
       const evidence: PlanItemEvidence[] = [
         ...(values.commit ?? []).map((ref) => ({
@@ -150,19 +185,17 @@ export async function runPlanCommand(
         repositoryRoot,
         itemId,
         state: "done",
-        reason: values.reason,
+        reason,
         evidence,
       });
       await rememberClose({ storage, repositoryRoot, item: closed, io, environment });
       return report(io, json, closed, "Closed");
     }
-    if (action === "supersede" && values.by === undefined)
-      throw new CommandUsageError("plan supersede takes --by <item-id>.");
     const closed = await closePlanItem(storage, {
       repositoryRoot,
       itemId,
       state: action === "cancel" ? "cancelled" : "superseded",
-      reason: values.reason,
+      reason,
       supersededBy: values.by ?? null,
     });
     await rememberClose({ storage, repositoryRoot, item: closed, io, environment });

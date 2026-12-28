@@ -9,6 +9,7 @@ import {
   parseSkillAuthorizationPlan,
 } from "@lervo/skills";
 
+import { CommandUsageError } from "./command-error-output.js";
 import { effectBackupUndoCommand, sealEffectBackup, takeEffectBackup } from "./effect-backup.js";
 import { noticeEffect } from "./effect-notice.js";
 import type { CliIo } from "./types.js";
@@ -41,8 +42,6 @@ export async function runSkillAuthorizationCommand(args: string[], io: CliIo): P
     );
     return 0;
   }
-  const repositoryRoot = resolve(io.cwd, parsed.values.root ?? ".");
-  const project = await loadProjectManifest(repositoryRoot);
   const fromSaved = parsed.values.from !== undefined;
   if (
     fromSaved
@@ -51,9 +50,11 @@ export async function runSkillAuthorizationCommand(args: string[], io: CliIo): P
         parsed.values.reviewer !== undefined
       : parsed.values.skill === undefined || parsed.values.reviewer === undefined
   )
-    throw new Error(
+    throw new CommandUsageError(
       "Skill authorization takes --skill and --reviewer, or --from with --apply for a saved plan.",
     );
+  const repositoryRoot = resolve(io.cwd, parsed.values.root ?? ".");
+  const project = await loadProjectManifest(repositoryRoot);
   const plan = fromSaved
     ? parseSkillAuthorizationPlan(
         JSON.parse(await readFile(resolve(io.cwd, parsed.values.from!), "utf8")),

@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 
 import { loadProjectManifest } from "@lervo/project";
-import { createSearchAttempt } from "@lervo/search";
+import { createSearchAttempt, SEARCH_MAX_RESULTS } from "@lervo/search";
 import { LocalSearchObservationStore, runLocalOperationalSearch } from "@lervo/search-local";
 
 import { CommandUsageError, writeCommandError } from "./command-error-output.js";
@@ -12,6 +12,15 @@ import { SEARCH_FAILED, searchUsage } from "./search-command-common.js";
 import { formatSearchResponse } from "./search-format.js";
 import { productDefaultSearchEngine } from "./product-default-search.js";
 import type { CliIo } from "./types.js";
+
+const DEFAULT_RESULTS = 10;
+
+/** The number `--limit` names, or null when it is none a search takes. */
+function limitOf(value: string | undefined): number | null {
+  if (value === undefined) return DEFAULT_RESULTS;
+  const limit = Number(value);
+  return Number.isSafeInteger(limit) && limit >= 1 && limit <= SEARCH_MAX_RESULTS ? limit : null;
+}
 
 export async function runSearchQueryCommand(args: string[], io: CliIo): Promise<number> {
   let parsed;
@@ -36,6 +45,15 @@ export async function runSearchQueryCommand(args: string[], io: CliIo): Promise<
     });
     return 1;
   }
+  const limit = limitOf(parsed.values.limit);
+  if (limit === null) {
+    writeCommandError(
+      io,
+      new CommandUsageError(`--limit is a whole number from 1 to ${SEARCH_MAX_RESULTS}.`),
+      { usage: searchUsage },
+    );
+    return 1;
+  }
   const root = resolve(io.cwd, parsed.values.root ?? ".");
   try {
     const manifest = await loadProjectManifest(root);
@@ -45,7 +63,7 @@ export async function runSearchQueryCommand(args: string[], io: CliIo): Promise<
       registry: searchCandidateRegistry,
       productDefault: productDefaultSearchEngine,
       query: parsed.positionals[0]!,
-      limit: parsed.values.limit === undefined ? 10 : Number(parsed.values.limit),
+      limit,
     });
     const response = operational.response;
     const attempt = createSearchAttempt({

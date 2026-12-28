@@ -44,7 +44,7 @@ export async function runKnowledgeCanonicalization(args: string[], io: CliIo): P
       return 0;
     }
     if (parsed.positionals.length > 1)
-      throw new Error("Canonicalization status accepts at most one candidate ID.");
+      throw new CommandUsageError("Canonicalization status accepts at most one candidate ID.");
     const candidates = (await listCanonicalizationCandidates(root)).filter(
       (item) => parsed.positionals[0] === undefined || item.candidateId === parsed.positionals[0],
     );
