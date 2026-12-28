@@ -111,6 +111,9 @@ export function formatDocumentFreshnessStatus(status: DocumentFreshnessStatusRep
       ? []
       : [
           `evidence recovery: pending ${status.technicalRecovery.pending} · exhausted ${status.technicalRecovery.exhausted} · ${counts(status.technicalRecovery.reasonCounts)}`,
+          ...(Object.keys(status.technicalRecovery.gapCounts).length === 0
+            ? []
+            : [`evidence gaps: ${counts(status.technicalRecovery.gapCounts)}`]),
         ]),
     ...suspicionQueueLines(status.suspicionQueue),
     ...codeNameLines(status.codeNames),

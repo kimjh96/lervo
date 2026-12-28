@@ -256,6 +256,8 @@ export {
   admitDocumentFreshnessFindings,
   documentFreshnessPriorityClass,
   orderDocumentFreshnessFindings,
+  type DocumentFreshnessAdmission,
+  type DocumentFreshnessTurns,
   type PrioritizedDocumentFreshnessFinding,
 } from "./document-freshness-priority.js";
 export {

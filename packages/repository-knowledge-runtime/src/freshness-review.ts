@@ -60,7 +60,13 @@ export interface DocumentFreshnessStatusReport {
   recentApplies: Array<{ candidateId: string; documentPath: string; timeToFreshSeconds: number }>;
   summary: DocumentFreshnessSummary;
   lastCycleAt: string | null;
-  technicalRecovery?: { pending: number; exhausted: number; reasonCounts: Record<string, number> };
+  technicalRecovery?: {
+    pending: number;
+    exhausted: number;
+    reasonCounts: Record<string, number>;
+    /** Additive (ADR-1070): recoveries by what kept their evidence from being whole. */
+    gapCounts: Record<string, number>;
+  };
   /** Additive (ADR-0561): findings Lervo holds as its own debt, oldest first. */
   debt?: Array<
     Pick<DocumentFreshnessDebt, "documentPath" | "reason" | "since" | "attempts" | "retryAt">
@@ -113,6 +119,11 @@ export async function inspectDocumentFreshnessStatus(
         (item) => item.attempts >= 2 && item.nextCursor === null,
       ).length,
       reasonCounts: tally(Object.values(cycle.evidenceRecovery ?? {}).map((item) => item.reason)),
+      gapCounts: tally(
+        Object.values(cycle.evidenceRecovery ?? {}).flatMap((item) => [
+          ...new Set((item.gaps ?? []).map((gap) => gap.reason)),
+        ]),
+      ),
     },
     counts: {
       byState: tally(candidates.map((candidate) => candidate.state)),

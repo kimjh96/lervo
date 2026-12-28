@@ -12,13 +12,24 @@ import {
   type DocumentFreshnessFindingV1,
   type DocumentFreshnessDependencyWitness,
 } from "@lervo/repository-knowledge";
+import type { FreshnessEvidenceGap, FreshnessEvidenceGapReason } from "./freshness-evidence-gap.js";
 import { freshnessGit, freshnessObjects } from "./freshness-git-evidence.js";
+
+/** The witness of a finding's dependencies, or the gap that left it without one (ADR-1070). */
+export type FreshnessDependencyCapture =
+  | { witness: DocumentFreshnessDependencyWitness; gap: null }
+  | { witness: null; gap: FreshnessEvidenceGap };
+
+const unbound = (
+  reason: FreshnessEvidenceGapReason,
+  path: string | null = null,
+): FreshnessDependencyCapture => ({ witness: null, gap: { reason, path } });
 
 export async function captureFreshnessDependencies(input: {
   root: string;
   finding: DocumentFreshnessFindingV1;
   evidence: DocumentFreshnessDependencyWitness["evidence"];
-}): Promise<DocumentFreshnessDependencyWitness | null> {
+}): Promise<FreshnessDependencyCapture> {
   // What the judgment read: these stay bound to their exact Git objects.
   const judged = new Set([
     ...input.finding.connectedPathChanges.flatMap((change) => [
@@ -27,38 +38,48 @@ export async function captureFreshnessDependencies(input: {
     ]),
     ...input.evidence.map((item) => item.path),
   ]);
-  const paths = [
+  const barred = [...judged].find((path) => !freshnessEvidencePathAllowed(path));
+  if (barred !== undefined) return unbound("changed_path_not_readable", barred);
+  const connected = [
     ...new Set([...judged, ...input.finding.references.map((ref) => ref.target)]),
   ].sort();
-  if (
-    paths.length > MAXIMUM_FRESHNESS_DEPENDENCY_PATHS ||
-    paths.some((path) => !freshnessEvidencePathAllowed(path))
-  )
-    return null;
+  const paths = connected.filter(freshnessEvidencePathAllowed);
+  // ADR-1070: a path that is only linked and may not be read is named, never bound or read.
+  const unread = connected.filter((path) => !freshnessEvidencePathAllowed(path));
+  if (paths.length > MAXIMUM_FRESHNESS_DEPENDENCY_PATHS)
+    return unbound("too_many_dependency_paths");
   try {
     // ADR-0606: one Git process per batch of paths, not one per path.
     const found = await freshnessObjects(input.root, input.finding.currentRevision, paths);
     // ADR-0943: a directory that is only referred to depends on existing, not on its content.
-    const directories = paths.filter(
-      (path) => !judged.has(path) && found.get(path)?.kind === "tree",
-    );
-    const objects = paths
-      .filter((path) => !directories.includes(path))
-      .map((path) => ({ path, objectName: found.get(path)?.id ?? null }));
-    return {
+    const directories: string[] = [];
+    // ADR-1070: so does a file, though a later settlement still compares the object linked here.
+    const references: Array<{ path: string; objectName: string }> = [];
+    const objects: DocumentFreshnessDependencyWitness["objects"] = [];
+    for (const path of paths) {
+      const object = found.get(path) ?? null;
+      if (object === null || judged.has(path))
+        objects.push({ path, objectName: object?.id ?? null });
+      else if (object.kind === "tree") directories.push(path);
+      else references.push({ path, objectName: object.id });
+    }
+    const witness: DocumentFreshnessDependencyWitness = {
       schemaVersion: 1,
       policyHash: sha256(canonicalJson(await loadRepositoryKnowledgePolicy(input.root))),
       verificationContractHash: DOCUMENT_FRESHNESS_ASSESSMENT_CONTRACT,
       referenceDigest: sha256(canonicalJson(input.finding.references)),
       objects,
       ...(directories.length === 0 ? {} : { directories }),
+      ...(references.length === 0 ? {} : { references }),
+      ...(unread.length === 0 ? {} : { unread }),
       ...(input.finding.removedNames === undefined
         ? {}
         : { removedNames: input.finding.removedNames.map((item) => item.name) }),
       evidence: input.evidence,
     };
+    return { witness, gap: null };
   } catch {
-    return null;
+    return unbound("dependencies_unreadable");
   }
 }
 
@@ -83,6 +104,11 @@ export async function freshnessDependenciesCurrent(
       if (found.get(path)?.kind !== "tree") return false;
       // A new file below it changes the status, so only its presence in the working tree counts.
       if (!(await lstat(resolve(root, path))).isDirectory()) return false;
+    }
+    // The judgment never read these bytes: an edit of a linked file leaves its answer as it was.
+    for (const { path } of witness.references ?? []) {
+      if (found.get(path)?.kind !== "blob") return false;
+      if (!(await lstat(resolve(root, path))).isFile()) return false;
     }
     if (
       witness.objects.length > 0 &&

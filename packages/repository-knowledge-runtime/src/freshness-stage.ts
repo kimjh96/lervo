@@ -25,7 +25,7 @@ import {
 } from "./freshness-cross-check-schedule.js";
 import {
   freshnessBackoffDue,
-  freshnessZeroSuccessHoldActive,
+  freshnessAdmissionUnderHold,
   nextFreshnessDebt,
   nextFreshnessZeroSuccessHold,
 } from "./freshness-debt-state.js";
@@ -214,6 +214,7 @@ export async function runDocumentFreshnessCycle(input: {
     firstSeenBefore: state.firstSeen,
     policy,
     now,
+    turns: freshnessTurnsSoFar(state, candidates, day),
   });
   const admitted = admitDocumentFreshnessFindings({
     ordered: ordered.filter((entry) => {
@@ -228,17 +229,12 @@ export async function runDocumentFreshnessCycle(input: {
     now,
   });
   // ADR-0561: the zero-success hold pauses new generation; held cross-checks above still run.
-  const admission = freshnessZeroSuccessHoldActive(state, now)
-    ? {
-        ...admitted,
-        admitted: [],
-        skippedForHold: admitted.skippedForHold + admitted.admitted.length,
-      }
-    : admitted;
+  const admission = freshnessAdmissionUnderHold(admitted, state, now);
   const activeRecoveryKeys = new Set(ordered.map((entry) => freshnessRecoveryKey(entry, policy)));
   const findingWork = await processFreshnessFindings({
     context,
     admitted: admission.admitted,
+    standby: admission.standby,
     candidates,
     contents,
     ownershipOf,
@@ -247,7 +243,8 @@ export async function runDocumentFreshnessCycle(input: {
     now,
     autoApply: input.effects !== "prepare",
   });
-  const { candidateCount, deferred, recovery } = findingWork;
+  const { candidateCount, deferred, recovery, standbyTaken } = findingWork;
+  const admittedCount = admission.admitted.length + standbyTaken;
   const verifiedCount = findingWork.verifiedCount + crossChecks.verifiedCount;
   const appliedCount = findingWork.appliedCount + crossChecks.appliedCount;
   const tokensObserved = findingWork.tokensObserved + crossChecks.tokensObserved;
@@ -274,15 +271,16 @@ export async function runDocumentFreshnessCycle(input: {
     // ADR-0604: the usage count and pause outlive the cycle that recorded them.
     ...(state.usageUnavailable === undefined ? {} : { usageUnavailable: state.usageUnavailable }),
     ...activePageAnswers(state.pageAnswers, ordered),
+    ...(state.turns === undefined ? {} : { turns: state.turns }),
   };
   const payload = {
     cycleId,
     findingCount: observation.findings.length,
-    admittedCount: admission.admitted.length,
+    admittedCount,
     candidateCount,
     verifiedCount,
     appliedCount,
-    skippedForBudget: admission.skippedForBudget + findingWork.skippedForBudget,
+    skippedForBudget: admission.skippedForBudget - standbyTaken + findingWork.skippedForBudget,
     skippedForHold: admission.skippedForHold,
     usageObserved: tokensObserved,
     occurredAt: now.toISOString(),
@@ -298,7 +296,7 @@ export async function runDocumentFreshnessCycle(input: {
       outcomeDigest,
       outcome: {
         deferred,
-        admittedCount: admission.admitted.length,
+        admittedCount,
         candidateCount,
         verifiedCount,
         appliedCount,
@@ -331,7 +329,7 @@ export async function runDocumentFreshnessCycle(input: {
     status: "completed",
     cycleId,
     findingCount: observation.findings.length,
-    admittedCount: admission.admitted.length,
+    admittedCount,
     candidateCount,
     verifiedCount,
     appliedCount,
@@ -382,6 +380,7 @@ import {
 } from "./freshness-cycle-observation.js";
 
 import { freshnessRecoveryKey, processFreshnessFindings } from "./freshness-finding-work.js";
+import { freshnessTurnsSoFar } from "./freshness-turns.js";
 import { freshnessReviewDue } from "./freshness-request-pages.js";
 import { knowledgeStoreViewBaseOf, knowledgeStoreViewOf } from "./knowledge-store-view-location.js";
 import { isUpgradePreemption, observeUnlessUpgradeWaits } from "./upgrade-preemption.js";
