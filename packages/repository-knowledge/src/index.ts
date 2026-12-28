@@ -437,6 +437,9 @@ export * from "./knowledge-rule-held-kept.js";
 export * from "./knowledge-rule-replaced-parts.js";
 export * from "./knowledge-rule-ended-parts.js";
 export * from "./knowledge-rule-told-parts.js";
+export * from "./knowledge-rule-survey-contract.js";
+export * from "./knowledge-rule-ending-contract.js";
+export * from "./knowledge-rule-review.js";
 export * from "./knowledge-rule-scope-contract.js";
 export {
   knowledgeRuleScopeProbeHits,

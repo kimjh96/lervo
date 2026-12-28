@@ -16,21 +16,29 @@ export interface KnowledgeRuleToldParts {
 
 const PARTS_MARK = "+parts:";
 
-function quotedLines(sentences: readonly string[]): string {
-  return sentences.map((sentence) => `- "${normalizedRuleText(sentence)}"`).join("\n");
+/** What the agent is told of sentences that no longer hold; `rest` closes both, so it is one text. */
+const PART_WORDING = {
+  replaced: (by: string) =>
+    `A later owner rule, ${by}, takes the place of these sentences wherever the two differ`,
+  ended: (endsWhen: string) => `What these sentences ask for has ended (${endsWhen})`,
+  rest: "everything else in this rule still applies",
+} as const;
+
+function partNote(why: string, sentences: readonly string[]): string {
+  const quoted = sentences.map((sentence) => `- "${normalizedRuleText(sentence)}"`);
+  return `\n${why}; ${PART_WORDING.rest}:\n${quoted.join("\n")}`;
 }
 
 /** What delivery adds under the rule's text; empty when all of it still holds. */
 export function knowledgeRulePartsNote(rule: KnowledgeRuleToldParts): string {
-  const replaced = replacedSentencesByRule(rule.replacedParts).map(
-    (part) =>
-      `\nA later owner rule, ${part.by}, takes the place of these sentences wherever the two differ; everything else in this rule still applies:\n${quotedLines(part.sentences)}`,
-  );
-  const ended = (rule.endedParts ?? []).map(
-    (part) =>
-      `\nWhat these sentences ask for has ended (${normalizedRuleText(part.endsWhen)}); everything else in this rule still applies:\n${quotedLines(part.sentences)}`,
-  );
-  return [...replaced, ...ended].join("");
+  return [
+    ...replacedSentencesByRule(rule.replacedParts).map((part) =>
+      partNote(PART_WORDING.replaced(part.by), part.sentences),
+    ),
+    ...(rule.endedParts ?? []).map((part) =>
+      partNote(PART_WORDING.ended(normalizedRuleText(part.endsWhen)), part.sentences),
+    ),
+  ].join("");
 }
 
 /**
