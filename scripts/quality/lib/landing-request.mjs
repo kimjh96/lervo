@@ -8,11 +8,16 @@ import {
   leftQueueDescription,
   stepLine,
 } from "./landing-notices.mjs";
-import { isReviewRecord, parseRequest, requestDescription } from "./landing-queue.mjs";
+import { isReviewRecord, parseRequest, queueOf, requestDescription } from "./landing-queue.mjs";
 import { landingStep } from "./landing-step.mjs";
 
-// A landing takes about as long as one Code quality run, so a step every two minutes is enough.
+// A landing takes about as long as one Code quality run, so a step every two minutes is enough. All
+// requesters drive the same queue with one login's hourly calls, so each waits that long for every
+// head that waits, up to PACE_LIMIT, and together they still take about one step in two minutes.
 const STEP_MS = 120_000;
+/** The most steps' time a driver waits, so that a queue whose other drivers ended still moves. */
+const PACE_LIMIT = 5;
+const pauseFor = (waiting) => STEP_MS * Math.min(Math.max(waiting, 1), PACE_LIMIT);
 /** How many steps in a row may fail before the driver gives up; the request stays in the queue. */
 const FAILED_STEPS_LIMIT = 15;
 /** How many steps in a row GitHub may refuse a merge the checks allow before the driver says so. */
@@ -32,8 +37,10 @@ async function refusalOf({ github, number, head, review }) {
   return null;
 }
 
-/** Where the asked head stands: an outcome once it is settled, or null while it waits. */
-async function settled({ github, number, head }) {
+/** Where the asked head stands: an outcome once it is settled, or null while it waits in `queue`. */
+async function settled({ github, queue, number, head }) {
+  if (queue.requests.some((request) => request.number === number && request.head === head))
+    return null;
   const pullRequest = await github.pullRequest(number);
   if (pullRequest.merged) return landingOutcome("landed", { number });
   if (pullRequest.state !== "open" || pullRequest.head.sha !== head)
@@ -64,11 +71,14 @@ export async function requestAndDrive({
       "pending",
       requestDescription({ review, limit: standing?.limit }),
     );
-  for (let failed = 0, refusedMerges = 0; ; await sleep(STEP_MS)) {
+  let waiting = 1;
+  for (let failed = 0, refusedMerges = 0; ; await sleep(pauseFor(waiting))) {
     try {
-      const outcome = await settled({ github, number, head });
+      const queue = queueOf(await github.openPullRequests());
+      waiting = queue.requests.length;
+      const outcome = await settled({ github, queue, number, head });
       if (outcome) return outcome;
-      const taken = await landingStep({ github, readMainRed, template });
+      const taken = await landingStep({ github, queue, readMainRed, template });
       log(stepLine(taken));
       failed = 0;
       refusedMerges = taken.step === "merge_refused" ? refusedMerges + 1 : 0;

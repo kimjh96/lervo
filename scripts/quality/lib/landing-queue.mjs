@@ -1,6 +1,7 @@
 // The landing queue (ADR-1047): approved pull request heads that passed once wait here and reach
 // `main` together, through one pull request whose Code quality verifies them joined. A request is a
 // commit status on the exact head, so a later push is not in the queue until someone asks for it.
+import { createHash } from "node:crypto";
 
 /** The commit status that asks for a head to land. */
 export const LANDING_CONTEXT = "Landing (lervo-landing-v1)";
@@ -11,6 +12,11 @@ export const LANDING_BRANCH_PREFIX = "landing/";
  * which its train merges (ADR-0767), and the main guard's reverts, which repair a red `main`.
  */
 const SELF_MERGING_PREFIXES = [LANDING_BRANCH_PREFIX, "lervo/release-", "lervo/main-guard/"];
+/**
+ * How long drivers that would open the same landing agree on its branch. A driver that died before it
+ * opened the pull request leaves the branch behind, so the name changes after this time.
+ */
+export const OPENING_WINDOW_MS = 600_000;
 /** How many heads one landing joins. Hand-made bundles joined 5 to 14 in the week before. */
 export const LANDING_SIZE = 10;
 
@@ -52,6 +58,17 @@ export function nextBatch(requests) {
     room = shared;
   }
   return batch;
+}
+
+/**
+ * The branch of the landing that joins `batch` on `main`. Drivers that read the same queue get the
+ * same name, and GitHub creates a branch once, so only one of them opens the landing.
+ */
+export function landingBranch({ batch, main, now }) {
+  const window = Math.floor(now / OPENING_WINDOW_MS);
+  const contents = [main, window, ...batch.map(({ head }) => head)].join(" ");
+  const digest = createHash("sha256").update(contents).digest("hex").slice(0, 12);
+  return `${LANDING_BRANCH_PREFIX}${batch[0].number}-${digest}`;
 }
 
 /**
