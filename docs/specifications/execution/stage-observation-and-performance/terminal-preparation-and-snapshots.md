@@ -21,6 +21,19 @@ On 2026-11-25 the concurrent walk cut a warm capture of this repository on the M
 
 A capture that reaches its deadline still persists the stat-identity hashes it computed, merged over the earlier cache entries it had not reached, and then rejects as before. Those entries carry the same identity (device, inode, size, and modification and change times) a completed capture records, so reusing one is exactly as safe as reusing a completed capture's. Without this, a checkout whose cold capture outlasts one deadline would never warm: on 2026-11-25 a fresh worktree of this repository (8,936 files, 61 MB) took 7.0–11 s to capture cold and 0.48 s warm against the 7,500 ms deadline, so every prompt there degraded with `repository_snapshot_deadline_exceeded` and recorded no turn evidence. The 500 ms reserve lets the write finish before the hook's own timer fires: writing this repository's 2.35 MB cache took 3–7 ms on a loaded Mac. Concurrent writers, such as a workspace-start warm-up and a prompt hook, each rename a unique temporary file, so the last write wins and neither fails. A process remembers the cache it last wrote, with that file's device, inode, size, and modification time, and reuses it while the file keeps that identity; a long-lived process such as the context server then skips reading and checking its own cache on every prompt, and any other writer's file, which has another identity, is read again.
 
+A capture that finds every entry's identity and the ignored paths unchanged leaves the cache file as it is, and a long-lived process remembers the cache it read. Any difference, including a file whose times moved and whose bytes did not, replaces the file. On 2026-12-28, 30 alternating warm captures of this repository each way wrote the 2.9 MB cache 30 times before this rule and 0 times with it, with identical revisions. It saves the write, not time: the median went from 434 to 418 ms at a load average near 27, which is within the spread of the runs.
+
+### Open gap: a warm capture still visits every file
+
+A warm capture reads only changed files, but it takes the stat of every file. The product's rule is that a command costs what is shown or changed, so this visit is an open gap and not an accepted cost. It stays until a source of changed paths meets both conditions:
+
+- It reports every change, or says that it may have missed one, and the capture then visits every file. A write in place moves no directory time, so unchanged directories are no such source.
+- It answers a short-lived process without starting a watcher for each command, and it stays within the background bounds of the owner's Mac.
+
+A file watch that hands out a position to ask from, as Git's file system monitor does, is the candidate to measure. Until then the full visit keeps a revision from calling changed bytes current.
+
+The visit is a small part of the commands that wait for it. On 2026-12-28 the stats of all 11,255 files alone took a median of 74 ms and a p95 of 126 ms (20 runs, load average near 34). The installed `lervo application attention` 0.108.0 took a median of 2.25 s and a p95 of 3.82 s against its 1 s target (20 runs, load average 24 to 35). Removing the whole capture, a median of 209 ms, would not reach that target.
+
 The wrapper adds no alternate capture path. Its comment describes stat-identity hash reuse, but the imported implementation is required to establish cache validation, invalidation, filesystem safety, and behavior after cache corruption. This call site proves neither that every capture avoids rehashing nor a measured latency improvement.
 
 See [prompt assembly](prompt-assembly.md) for compact-mode delegation and [terminal repository changes](../repository-change-adapter-boundaries/terminal-turns.md) for before/after revision and manifest-binding checks. These source boundaries establish neither installed hook activation nor successful background knowledge review.
