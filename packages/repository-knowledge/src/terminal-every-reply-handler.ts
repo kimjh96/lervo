@@ -32,8 +32,12 @@ const EVERY_REPLY_BATCH_EVENTS: Readonly<
   Partial<Record<TerminalIntegrationProvider, "PostToolBatch">>
 > = { claude: "PostToolBatch" };
 
-/** The option that tells a pre-tool handler its settings run the batch handler too. */
-export const BATCH_END_OPTION = "batch-end";
+/**
+ * The variable a pre-tool handler's command sets when the same settings run the batch handler too.
+ * A variable and not an option: a CLI put back to an earlier release refuses an option it does not
+ * know, and then gives a call none of its rules, while it ignores a variable.
+ */
+export const BATCH_HOOK_VARIABLE = "LERVO_BATCH_END";
 
 /**
  * The `command` of a pre-tool handler that ends its answers with the titles, told when the same
@@ -43,7 +47,7 @@ export const BATCH_END_OPTION = "batch-end";
 export function preToolCommand(provider: TerminalIntegrationProvider, command: string): string {
   return EVERY_REPLY_BATCH_EVENTS[provider] === undefined
     ? command
-    : `${command} --${BATCH_END_OPTION}`;
+    : `${BATCH_HOOK_VARIABLE}=1 ${command}`;
 }
 
 /** Whether `command` runs Lervo's terminal hook as the every-reply handler, through any launcher. */

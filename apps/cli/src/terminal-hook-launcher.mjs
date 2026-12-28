@@ -209,7 +209,7 @@ const servedEvents = {
 function sessionEnvironment() {
   const values = Object.fromEntries(sessionNames.map((name) => [name, process.env[name] ?? null]));
   for (const [name, value] of Object.entries(process.env))
-    if (/^(GIT_[A-Z0-9_]{1,60}|LERVO_LAUNCH_ID)$/u.test(name) && value !== undefined)
+    if (/^(GIT_[A-Z0-9_]{1,60}|LERVO_(LAUNCH_ID|BATCH_END))$/u.test(name) && value !== undefined)
       values[name] = value;
   return values;
 }
@@ -285,7 +285,7 @@ async function readInput() {
   input = Buffer.concat(chunks);
   try {
     hookInput = JSON.parse(input.toString("utf8"));
-    // No hook reads results.
+    // Results go unread.
     if (hookInput.tool_calls) input = Buffer.from(JSON.stringify({ ...hookInput, tool_calls: 0 }));
   } catch {}
   Object.defineProperty(process, "stdin", {

@@ -3,6 +3,8 @@
 // child processes behave, and differ between a session and a service, so the server applies the
 // session's values for the duration of one served hook instead of declining.
 
+import { BATCH_HOOK_VARIABLE } from "@lervo/repository-knowledge";
+
 /** Named session variables; every `GIT_` variable and each optional name that is set is carried too. */
 export const TERMINAL_CONTEXT_SESSION_NAMES = [
   // Where `git`, `launchctl`, `systemctl`, and `ps` are found.
@@ -15,9 +17,12 @@ export const TERMINAL_CONTEXT_SESSION_NAMES = [
 /**
  * Variables carried only when the session sets them, and removed for the hook when it does not:
  * the launch whose session block the system prompt carries (ADR-0728), which no other session's
- * hook may take for its own.
+ * hook may take for its own; and what a hook's settings say of the batch hook (ADR-1075).
  */
-export const TERMINAL_CONTEXT_SESSION_OPTIONAL_NAMES = ["LERVO_LAUNCH_ID"] as const;
+export const TERMINAL_CONTEXT_SESSION_OPTIONAL_NAMES = [
+  "LERVO_LAUNCH_ID",
+  BATCH_HOOK_VARIABLE,
+] as const;
 
 const GIT_VARIABLE = /^GIT_[A-Z0-9_]{1,60}$/u;
 

@@ -91,7 +91,7 @@ describe("terminal integration migration", () => {
         hooks: [
           {
             type: "command",
-            command: `${terminalHookCommand("claude")} --knowledge --batch-end`,
+            command: `LERVO_BATCH_END=1 ${terminalHookCommand("claude")} --knowledge`,
             timeout: 10,
           },
         ],
@@ -102,13 +102,18 @@ describe("terminal integration migration", () => {
         hooks: [
           {
             type: "command",
-            command: `${terminalHookCommand("claude")} --every-reply --batch-end`,
+            command: `LERVO_BATCH_END=1 ${terminalHookCommand("claude")} --every-reply`,
             timeout: 10,
           },
         ],
       },
     ]);
     // ADR-1075: one handler ends each batch of calls, and only beside pre-tool handlers told so.
+    // They are told by a variable: 0.108.1 and earlier refuse any option but these, rules and all.
+    for (const { hooks } of claudeHooks.PreToolUse)
+      expect(hooks[0].command).toMatch(
+        / --provider claude --contract 2 --(?:knowledge|every-reply)$/u,
+      );
     expect(claudeHooks.PostToolBatch).toEqual([
       {
         hooks: [

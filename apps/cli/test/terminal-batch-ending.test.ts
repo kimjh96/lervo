@@ -4,8 +4,8 @@ import { mkdtemp, readdir, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
-import { EVERY_REPLY_RULE_TITLES_HEADING } from "@lervo/repository-knowledge";
-import { afterEach, beforeEach, expect, it } from "vitest";
+import { BATCH_HOOK_VARIABLE, EVERY_REPLY_RULE_TITLES_HEADING } from "@lervo/repository-knowledge";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { runTerminalHookCommand } from "../src/terminal-hook-command.js";
 import { DisabledTerminalStageObservation } from "../src/terminal-stage-observation.js";
@@ -66,23 +66,34 @@ const call = (name: string, toolInput: Record<string, unknown>, more = {}) => ({
   tool_use_id: `toolu_${name}`,
   ...more,
 });
-const read = (root: string, flags = ["--knowledge", "--batch-end"], more = {}) =>
-  hook(root, flags, call("Read", { file_path: "README.md" }, more));
-const fetchPage = (root: string, flags = ["--every-reply", "--batch-end"]) =>
-  hook(root, flags, call("WebFetch", { url: "https://x" }));
+/** Runs `work` as a hook whose settings run the batch hook too, as its command's variable says. */
+async function beside<T>(work: () => Promise<T>): Promise<T> {
+  vi.stubEnv(BATCH_HOOK_VARIABLE, "1");
+  try {
+    return await work();
+  } finally {
+    vi.unstubAllEnvs();
+  }
+}
+const readAlone = (root: string) =>
+  hook(root, ["--knowledge"], call("Read", { file_path: "README.md" }));
+const read = (root: string, more = {}) =>
+  beside(() => hook(root, ["--knowledge"], call("Read", { file_path: "README.md" }, more)));
+const fetchAlone = (root: string) =>
+  hook(root, ["--every-reply"], call("WebFetch", { url: "https://x" }));
+const fetchPage = (root: string) => beside(() => fetchAlone(root));
 const batchEnd = (root: string, more = {}) =>
   hook(root, ["--every-reply"], { hook_event_name: "PostToolBatch", tool_calls: [], ...more });
 
-it("gives a batch the titles once, after its calls, from the second batch on", async () => {
+it("gives a batch the titles once, after its calls, and on the calls until it is seen", async () => {
   const root = await everyReplyCheckout(roots, [ruleId]);
   // Nothing has shown yet that this provider runs the batch hook, so the calls keep the titles.
   expect(await read(root)).toContain(TITLES);
   expect(await fetchPage(root)).toBe(TITLES);
-  expect(await batchEnd(root)).toBe("");
+  expect(await batchEnd(root)).toBe(TITLES);
 
   expect(await read(root)).not.toContain(EVERY_REPLY_RULE_TITLES_HEADING);
   expect(await fetchPage(root)).toBe("");
-  expect(await batchEnd(root)).toBe(TITLES);
   expect(await batchEnd(root)).toBe(TITLES);
 });
 
@@ -96,8 +107,8 @@ it("gives a call in another directory the same, since a batch may change directo
 it("keeps the titles on each call under settings that register no batch hook", async () => {
   const root = await everyReplyCheckout(roots, [ruleId]);
   await batchEnd(root);
-  expect((await read(root, ["--knowledge"])).endsWith(TITLES)).toBe(true);
-  expect(await fetchPage(root, ["--every-reply"])).toBe(TITLES);
+  expect((await readAlone(root)).endsWith(TITLES)).toBe(true);
+  expect(await fetchAlone(root)).toBe(TITLES);
 });
 
 it("sees the provider again after a resume, and only then", async () => {
@@ -109,14 +120,22 @@ it("sees the provider again after a resume, and only then", async () => {
   expect(await fetchPage(root)).toBe("");
   await hook(root, [], { hook_event_name: "SessionStart", source: "resume" });
   expect(await fetchPage(root)).toBe(TITLES);
-  expect(await batchEnd(root)).toBe("");
+  await batchEnd(root);
   expect(await fetchPage(root)).toBe("");
+});
+
+it("ends a batch with the titles though its mark went after its calls left them out", async () => {
+  const root = await everyReplyCheckout(roots, [ruleId]);
+  await batchEnd(root);
+  expect(await fetchPage(root)).toBe("");
+  await hook(root, [], { hook_event_name: "SessionStart", source: "resume" });
+  expect(await batchEnd(root)).toBe(TITLES);
 });
 
 it("keeps another session's calls and Codex's as they were", async () => {
   const root = await everyReplyCheckout(roots, [ruleId]);
   await batchEnd(root);
-  expect(await read(root, undefined, { session_id: "session-2" })).toContain(TITLES);
+  expect(await read(root, { session_id: "session-2" })).toContain(TITLES);
   const codex = await hook(root, ["--knowledge"], call("Bash", { command: "ls" }), "codex");
   expect(codex.endsWith(TITLES)).toBe(true);
 });
@@ -124,10 +143,9 @@ it("keeps another session's calls and Codex's as they were", async () => {
 it("keeps the titles on each call when the mark cannot be written", async () => {
   const root = await everyReplyCheckout(roots, [ruleId]);
   await writeFile(join(state, "batch-hook-seen"), "not a directory");
-  expect(await batchEnd(root)).toBe("");
+  expect(await batchEnd(root)).toBe(TITLES);
   expect(stderr.join("")).toMatch(/^batch_hook_mark_failed \([A-Z]+\): Lervo could not keep/u);
   expect(await fetchPage(root)).toBe(TITLES);
-  expect(await batchEnd(root)).toBe("");
 });
 
 it("records the titles that end a call's batch on the call, as its own answer's were", async () => {
@@ -137,6 +155,20 @@ it("records the titles that end a call's batch on the call, as its own answer's 
   await read(root);
   const forms = (await deliveries(root)).flatMap(({ ruleForms }) => ruleForms as object[]);
   expect(forms).toContainEqual({ ruleId, form: "title" });
+});
+
+it("keeps the mark of a session at work, however long ago it began", async () => {
+  const root = await everyReplyCheckout(roots, [ruleId]);
+  await batchEnd(root);
+  const marks = join(state, "batch-hook-seen");
+  const [mark] = await readdir(marks);
+  await utimes(join(marks, mark!), 1, 1);
+  await batchEnd(root);
+  const younger = Array.from({ length: 512 }, (_, index) => join(marks, `other-${index}`));
+  await Promise.all(younger.map((path) => writeFile(path, "")));
+  await Promise.all(younger.map((path) => utimes(path, 2, 2)));
+  await batchEnd(root, { session_id: "session-2" });
+  expect(await readdir(marks)).toContain(mark);
 });
 
 it("keeps a bounded number of marks, the newest", async () => {

@@ -40,7 +40,7 @@ export interface ParsedPreToolUseInput {
    * are its own, so what the hook adds there is not seen by the session's agent.
    */
   subagentId?: string;
-  /** The settings that ran this hook also run the batch hook (`--batch-end`, ADR-1075). */
+  /** The settings that ran this hook also run the batch hook (`BATCH_HOOK_VARIABLE`, ADR-1075). */
   batchHookRegistered?: true;
 }
 

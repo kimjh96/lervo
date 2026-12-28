@@ -3,7 +3,7 @@ import { withTerminalSnapshotDeadline } from "./terminal-repository-snapshot.js"
 import { parseArgs } from "node:util";
 
 import { HOOK_NO_ANSWER } from "@lervo/adapter-contract";
-import { BATCH_END_OPTION, type TerminalIntegrationProvider } from "@lervo/repository-knowledge";
+import { BATCH_HOOK_VARIABLE, type TerminalIntegrationProvider } from "@lervo/repository-knowledge";
 
 import {
   newTerminalIdentifier,
@@ -60,7 +60,11 @@ function failedHookAnswer(args: readonly string[], failureReason: string): strin
 }
 
 /** The hook's provider, contract, and parsed input, or an ingress failure. */
-async function parseTerminalHookArguments(args: string[], io: CliIo) {
+async function parseTerminalHookArguments(
+  args: string[],
+  io: CliIo,
+  environment: NodeJS.ProcessEnv = process.env,
+) {
   const parsed = parseArgs({
     args,
     strict: true,
@@ -72,7 +76,6 @@ async function parseTerminalHookArguments(args: string[], io: CliIo) {
       knowledge: { type: "boolean" },
       "every-reply": { type: "boolean" },
       observe: { type: "boolean" },
-      [BATCH_END_OPTION]: { type: "boolean" },
       "rule-part": { type: "string" },
     },
   });
@@ -97,7 +100,7 @@ async function parseTerminalHookArguments(args: string[], io: CliIo) {
     throw new TerminalHookInputError("hook_observation_handler_required");
   if (input.event === "PostToolBatch" && handler !== "every-reply")
     throw new TerminalHookInputError("hook_every_reply_handler_required");
-  if (input.event === "PreToolUse" && parsed.values[BATCH_END_OPTION] === true)
+  if (input.event === "PreToolUse" && environment[BATCH_HOOK_VARIABLE] === "1")
     input.batchHookRegistered = true;
   return {
     rulePart: rulePartOf(parsed.values["rule-part"], input.event),
