@@ -3,7 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-28
 Amends: [ADR-0993](0993-name-the-owners-message-when-giving-work.md) (when `none` is taken, and which messages a refusal lists), [work commands](../../../../specifications/knowledge/work-records/commands.md), [Lervo rooms](../../../../specifications/execution/product-surfaces/ade-rooms.md)
-Related: [ADR-0882](../0882-carry-the-owners-words-with-handed-work.md), pli_06fcf30803d81607a68921f6, pli_62ef8d1cf98041f1f9c19baa
+Related: [ADR-0882](../0882-carry-the-owners-words-with-handed-work.md), pli_06fcf30803d81607a68921f6, pli_4a87781eb6b64266fdc0ddc4, pli_62ef8d1cf98041f1f9c19baa
 
 ## Context
 
@@ -23,9 +23,9 @@ The list itself also had a gap. It showed a near record's message only when that
 
 **A near record without an origin leads to the nearest record above it that has one.** Lervo reads up by parent and by reviewed record, nearest first, at most 16 records with the near one included. The message found is shown with the record it comes from, and can be named. It is never copied into the new record. That stays as ADR-0993 decided, because each copy can only keep an error or add one.
 
-**A record above shows the message of the time its step was made.** The record of an owner's message names the newest message that joined it, so its origin may have been said after the step below it was given. When the climb reaches such a record, Lervo shows the newest kept message that joined it no later than the record straight below was made, and says so. It never shows the later one. When no such message is found, the refusal names both records with `owner_words_origin_unknown`. With nothing else to list, plain `none` is still taken, and the answer says the same. A near record that is itself the owner's shows its newest message, because the new work is given now.
+**A record above shows the message of the time its step was made.** The record of an owner's message names the newest message that joined it, so its origin may have been said after the step below it was given. When the climb reaches such a record, Lervo shows the newest kept message that joined it no later than the record straight below was made, and says so. It never shows the later one. The ledger says which messages joined the record, so a kept message is found by its number alone: also when its kept words name no agent, and however much the owner wrote to that agent since. When no such message is kept, the refusal names both records with `owner_words_origin_unknown`. It says that the owner wrote there again only when a kept message joined the record after the step. When no message that joined it is kept, it says that the times are unknown. With nothing else to list, plain `none` is still taken, and the answer says the same. A near record that is itself the owner's shows its newest message, because the new work is given now.
 
-**Every refusal of `--from` shows the list.** `work_origin_unknown` and `work_origin_unread` list the messages near the work too, so the `none` they name is taken as it stands.
+**Every refusal of `--from` shows the list.** `work_origin_unknown` and `work_origin_unread` list the messages near the work too, so the `none` they name is taken as it stands. When a record above names the message now, but the message is not kept and so may be newer than the step, `work_origin_unknown` says that. It does not say that no record names it.
 
 `lervo workspace start` now also counts the record its turn is for as near, as `lervo work assign` did.
 
@@ -43,7 +43,8 @@ No event, field, or schema is new.
 - Work that comes from no message takes a second command whenever a message is near it. An agent that says `none` without reading the list can still copy the digits. Lervo proves that the list was shown, not that it was read.
 - The list may still lack the right message: one to another agent that no near record leads to, one older than the caller's 5 newest, or one beyond 16 records.
 - A blank with nothing near it still passes with plain `none` and no list. Replayed over the installed stores for the blanks since 2026-12-26 12:00 UTC, that is 172 of 374 in one project and 67 of 302 in the other. In 5 of the 172 the answer says that the message of that time is unknown. The numbers are approximate, because only 7 days and 256 messages are kept.
-- In the same replay, 28 climbs in the first project led to a message and 18 of them reached a later message on an owner's record. No earlier message was found among the kept ones for any of the 18, so Lervo says unknown. In the other project it was 2 of 5, and the message of that time was found for both.
+- In the same replay, 29 climbs in the first project led to a record with an origin, and 19 of them reached an owner's record that names a later message now. The message of that time was found for 2 of the 19. Their kept words name no agent, so a lookup by agent missed them. For the other 17 it is no longer kept, so Lervo says unknown. In the other project it was 2 of 5, and the message of that time was found for both.
+- When the owner's record was joined by a message that was never kept, an older kept one can be shown as the message of that time. Nothing kept tells the time of the missing one.
 - Records given before this change stay blank.
 
 ## Cost
@@ -62,7 +63,8 @@ The time grows with the near records' messages, because each one reads the kept 
 
 ## Verification
 
-- `apps/cli/test/work-named-origin.test.ts`: plain `none` and digits of another list are refused with the list, the digits of the shown list are taken, a new message is shown again, and plain `none` is taken when nothing is near. Kept messages that do not read are refused once and said, and give other digits than the same list read in full. A near record leads to its message by parent and by review, up to 16 records, and the message is not copied. A message that joined the owner's record after the step was made is not shown: the one of that time is, or Lervo says it is unknown. The `none` that `work_origin_unknown` names is taken.
+- `apps/cli/test/work-named-origin.test.ts`: plain `none` and digits of another list are refused with the list, the digits of the shown list are taken, a new message is shown again, and plain `none` is taken when nothing is near. Kept messages that do not read are refused once and said, and give other digits than the same list read in full. A near record leads to its message by parent and by review, up to 16 records, and the message is not copied. A message that joined the owner's record after the step was made is not shown: the one of that time is, also behind more than 8,000 characters of later words and when it names no agent, or Lervo says it is unknown and whether the owner is known to have written since. The `none` that `work_origin_unknown` names is taken.
+- `packages/repository-knowledge-runtime/test/owner-words-to.test.ts`: messages wanted by number are all given, newest first, whoever they were to and beyond the total bound.
 - `apps/cli/test/workspace-start-work.test.ts`: the same refusal for a started conversation, with the record its turn is for, before anything is made.
 - The 6 blanks above were checked against the installed stores, read only, as they stood when each work was given. The record each turn was for comes from the session of the change and the last `plan.work.called` with that session's digest. The list would have shown the message in 4 and not in 2: there the turn's record leads to another message, and no near record leads to the right one. This tells what would be shown, not what the agent would choose.
 - Installed: blanks before and after the release that holds this change are counted again under pli_62ef8d1cf98041f1f9c19baa. Until then the effect is unknown.
