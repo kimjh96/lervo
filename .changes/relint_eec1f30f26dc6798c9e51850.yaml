@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_eec1f30f26dc6798c9e51850"
+"package": "@lervo/cli"
+"impact": "minor"
+"summary": "lervo work approved says whether a reviewer approved a commit and which record says so"

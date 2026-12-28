@@ -501,6 +501,7 @@ export * from "./work-record.js";
 export * from "./work-record-adoption.js";
 export * from "./work-record-answers.js";
 export * from "./work-record-approval.js";
+export * from "./work-record-commit-approval.js";
 export * from "./work-record-calls.js";
 export * from "./work-record-changes.js";
 export * from "./work-record-circle.js";
