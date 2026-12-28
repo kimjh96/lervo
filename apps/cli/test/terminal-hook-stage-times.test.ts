@@ -119,20 +119,22 @@ it("reports the mean per answer of each step, longest first, and the time in no 
     Array.from({ length: 10 }, (_, index) => [`step_${index}`, [1, index * 2_000, 0] as const]),
   );
   const times = hookStageTimes({
-    knowledge: {
-      "200+": {
-        answers: 2,
-        runMicroseconds: 500_000,
-        cpuMicroseconds: 60_000,
-        namedMicroseconds: 420_000,
-        steps,
-      },
-      "0-100": {
-        answers: 3,
-        runMicroseconds: 90_000,
-        cpuMicroseconds: 3_000,
-        namedMicroseconds: 90_000,
-        steps: {},
+    unknown: {
+      knowledge: {
+        "200+": {
+          answers: 2,
+          runMicroseconds: 500_000,
+          cpuMicroseconds: 60_000,
+          namedMicroseconds: 420_000,
+          steps,
+        },
+        "0-100": {
+          answers: 3,
+          runMicroseconds: 90_000,
+          cpuMicroseconds: 3_000,
+          namedMicroseconds: 90_000,
+          steps: {},
+        },
       },
     },
   })!;
@@ -146,4 +148,49 @@ it("reports the mean per answer of each step, longest first, and the time in no 
   );
   expect(lines[2]).toMatch(/; step_9 9, .*step_2 2, 2 more steps in --json$/u);
   expect(hookStageTimes({})).toBeNull();
+});
+
+it("reports the same answers by the hooks beside them, so a step that grows with them shows", () => {
+  const sums = (answers: number, runMicroseconds: number, look: number) => ({
+    answers,
+    runMicroseconds,
+    cpuMicroseconds: 0,
+    namedMicroseconds: runMicroseconds,
+    steps: { look: [answers, look, 0] as const },
+  });
+  const times = hookStageTimes({
+    unknown: { claim: { "0-100": sums(1, 5_000, 1_000) } },
+    1: { claim: { "0-100": sums(1, 50_000, 30_000), "200+": sums(3, 750_000, 610_000) } },
+    0: {
+      knowledge: { "0-100": sums(1, 9_000, 1_000) },
+      claim: { "0-100": sums(2, 60_000, 20_000) },
+    },
+  })!;
+  expect(times.timed).toBe(8);
+  expect(times.bands.map(({ handler, run: band, answered }) => [handler, band, answered])).toEqual([
+    ["claim", "0-100", 4],
+    ["claim", "200+", 3],
+    ["knowledge", "0-100", 1],
+  ]);
+  expect(
+    times.beside.map(({ handler, beside, answered, meanRunMs, steps }) => [
+      handler,
+      beside,
+      answered,
+      meanRunMs,
+      steps[0]!.meanMs,
+    ]),
+  ).toEqual([
+    ["claim", "0", 2, 30, 10],
+    ["claim", "1", 4, 200, 160],
+    ["claim", "unknown", 1, 5, 1],
+    ["knowledge", "0", 1, 9, 1],
+  ]);
+  expect(times.beside[1]!.runs.map(({ run: band, meanRunMs }) => [band, meanRunMs])).toEqual([
+    ["0-100", 50],
+    ["200+", 250],
+  ]);
+  expect(hookStageLines(times)).toContain(
+    "      claim, 1 beside: 4 answered; mean run 200 ms, process CPU 0, in no named step 0; look 160",
+  );
 });

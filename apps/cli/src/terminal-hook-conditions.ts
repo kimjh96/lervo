@@ -9,6 +9,13 @@ const LOAD_PER_CORE_BOUNDS = [1, 2, 3, 4] as const;
 /** The band of a condition that could not be read; it is never counted as any other band. */
 export const TERMINAL_HOOK_CONDITION_UNKNOWN = "unknown";
 
+/** Orders the bands of one condition by the number each starts with, the unknown one last. */
+export function ascendingConditionBands(left: string, right: string): number {
+  const rank = (band: string) =>
+    band === TERMINAL_HOOK_CONDITION_UNKNOWN ? Number.POSITIVE_INFINITY : Number.parseInt(band, 10);
+  return left === right ? 0 : rank(left) - rank(right);
+}
+
 /** The band of each condition of one answer. */
 export interface TerminalHookConditions {
   /** Load per core, above the first number and at most the second, as `1-2`; `4+` is above 4. */

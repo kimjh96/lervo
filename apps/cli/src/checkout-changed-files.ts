@@ -1,12 +1,14 @@
 // The files a checkout shows as changed (ADR-0886): what a command wrote is read from the work
 // tree after it ran, never guessed from the program it ran. A read that fails is null, never an
 // empty list, so a caller cannot take an unfinished look for one that found nothing.
-import { lstat } from "node:fs/promises";
+import { lstat, open } from "node:fs/promises";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
 
 import { execFile } from "@lervo/bounded-process";
 
+import { readWithKeptIndex } from "./checkout-kept-index.js";
+import { gitDirectory } from "./git-directory-markers.js";
 import { porcelainPaths } from "./session-work-paths.js";
 
 const run = promisify(execFile);
@@ -14,14 +16,22 @@ const run = promisify(execFile);
 const LOOK_TIMEOUT_MS = 1_000;
 const MAXIMUM_LOOK_BYTES = 8 * 1024 * 1024;
 
-const git = async (executionRoot: string, args: readonly string[]): Promise<string> =>
+const runGit = async (
+  executionRoot: string,
+  args: readonly string[],
+  indexFile?: string,
+): Promise<string> =>
   (
-    await run("git", ["--no-optional-locks", ...args], {
+    await run("git", args, {
       cwd: executionRoot,
       timeout: LOOK_TIMEOUT_MS,
       maxBuffer: MAXIMUM_LOOK_BYTES,
+      ...(indexFile === undefined ? {} : { env: { ...process.env, GIT_INDEX_FILE: indexFile } }),
     })
   ).stdout;
+
+const git = (executionRoot: string, args: readonly string[]) =>
+  runGit(executionRoot, ["--no-optional-locks", ...args]);
 
 /** Whether Git answers yes to a question its exit code answers; a Git that cannot say rejects. */
 async function holds(executionRoot: string, args: readonly string[]): Promise<boolean> {
@@ -37,23 +47,40 @@ async function holds(executionRoot: string, args: readonly string[]): Promise<bo
 const named = (executionRoot: string, revision: string) =>
   holds(executionRoot, ["rev-parse", "-q", "--verify", revision]);
 
+const STATUS = ["status", "--porcelain", "-z", "--untracked-files=all", "--no-renames"] as const;
+
+/** Git's status of the checkout, read with Lervo's copy of its index when there can be one. */
+async function status(executionRoot: string, directory: string | null): Promise<string> {
+  const kept =
+    directory === null
+      ? null
+      : await readWithKeptIndex(directory, ({ indexFile, settings, fills }) =>
+          runGit(
+            executionRoot,
+            [...(fills ? [] : ["--no-optional-locks"]), ...settings, ...STATUS],
+            indexFile,
+          ),
+        );
+  return kept ?? git(executionRoot, STATUS);
+}
+
 /**
  * The repository-relative paths that differ from the last commit, untracked files included and
  * ignored ones not, or null when Git could not say in time. A renamed file has both its names.
  * While a merge waits for its commit, a file that is as the merged branch has it is that
  * branch's work and is left out.
  */
-async function changedCheckoutPaths(executionRoot: string): Promise<string[] | null> {
+async function changedCheckoutPaths(
+  executionRoot: string,
+  directory: string | null,
+): Promise<string[] | null> {
   try {
-    const status = await git(executionRoot, [
-      "status",
-      "--porcelain",
-      "-z",
-      "--untracked-files=all",
-      "--no-renames",
+    const [shown, merging] = await Promise.all([
+      status(executionRoot, directory),
+      named(executionRoot, "MERGE_HEAD"),
     ]);
-    const paths = porcelainPaths(status);
-    if (paths.length === 0 || !(await named(executionRoot, "MERGE_HEAD"))) return paths;
+    const paths = porcelainPaths(shown);
+    if (paths.length === 0 || !merging) return paths;
     const [differing, untracked] = await Promise.all([
       git(executionRoot, ["diff", "--name-only", "--no-renames", "-z", "MERGE_HEAD"]),
       git(executionRoot, ["ls-files", "--others", "--exclude-standard", "-z"]),
@@ -74,15 +101,57 @@ export interface WrittenFile {
   at: number;
 }
 
+/** How much of the end of the log of where HEAD has been is read before Git is asked. */
+const HEAD_LOG_TAIL_BYTES = 16 * 1024;
+const HEAD_LOG_LINE = /^[0-9a-f]+ [0-9a-f]+ [^\t]*> (\d+) [+-]\d{4}(?:\t|$)/u;
+
+/**
+ * Whether HEAD may have moved at `from` or later, in whole seconds: false only when the end of its
+ * log could be read and every move there is older. Git keeps each line's time from the same clock
+ * as the commit it names, so without such a move no commit was made here since.
+ */
+async function headMayHaveMoved(directory: string | null, from: number): Promise<boolean> {
+  if (directory === null) return true;
+  const log = await open(resolve(directory, "logs", "HEAD")).catch(() => null);
+  if (log === null) return true;
+  try {
+    const { size } = await log.stat();
+    const start = Math.max(0, size - HEAD_LOG_TAIL_BYTES);
+    const { buffer, bytesRead } = await log.read(
+      Buffer.alloc(size - start),
+      0,
+      size - start,
+      start,
+    );
+    const lines = buffer.toString("utf8", 0, bytesRead).split("\n");
+    // A line still being written, or none at all, says nothing about the last move.
+    if (lines.pop() !== "") return true;
+    const whole = start === 0 ? lines : lines.slice(1);
+    return (
+      whole.length === 0 ||
+      whole.some((line) => !(Number(HEAD_LOG_LINE.exec(line)?.[1] ?? Number.NaN) < from))
+    );
+  } catch {
+    return true;
+  } finally {
+    await log.close();
+  }
+}
+
 /**
  * The files of the commits made in this checkout at `since` or later, deleted files included. They
  * are read from the log of where HEAD has been, so a commit is seen after its branch is left too.
  * A commit HEAD only moved to, such as a pulled one, is older and left out; a merge names only the
  * files it has as neither side did. A checkout with commits but no such log rejects.
  */
-async function pathsCommittedSince(executionRoot: string, since: Date): Promise<WrittenFile[]> {
+async function pathsCommittedSince(
+  executionRoot: string,
+  directory: string | null,
+  since: Date,
+): Promise<WrittenFile[]> {
   // Git keeps whole seconds.
   const from = Math.floor(since.getTime() / 1_000);
+  if (!(await headMayHaveMoved(directory, from))) return [];
   const [kept, read] = await Promise.allSettled([
     holds(executionRoot, ["reflog", "exists", "HEAD"]),
     git(executionRoot, [
@@ -145,9 +214,10 @@ export async function lookAtCheckout(
   executionRoot: string,
   since: Date | null,
 ): Promise<CheckoutLook> {
+  const directory = await gitDirectory(executionRoot);
   const [changed, committed] = await Promise.all([
-    changedCheckoutPaths(executionRoot),
-    since === null ? [] : pathsCommittedSince(executionRoot, since).catch(() => null),
+    changedCheckoutPaths(executionRoot, directory),
+    since === null ? [] : pathsCommittedSince(executionRoot, directory, since).catch(() => null),
   ]);
   if (since === null) return { changed, written: [] };
   if (changed === null || committed === null) return { changed, written: null };

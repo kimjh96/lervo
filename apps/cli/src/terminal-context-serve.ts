@@ -42,7 +42,8 @@ import { terminalContextStats } from "./terminal-context-stats.js";
 import { TOOL_HOOK_KIND } from "./performance-targets.js";
 import { terminalHookConditions } from "./terminal-hook-conditions.js";
 import type { TerminalHookStages } from "./terminal-hook-stage-times.js";
-import { TERMINAL_HOOK_TIMES_DIRECTORY, terminalHookTimes } from "./terminal-hook-times.js";
+import { TERMINAL_HOOK_TIMES_DIRECTORY } from "./terminal-hook-times-file.js";
+import { terminalHookTimes } from "./terminal-hook-times.js";
 import { terminalContextWarmth, type TerminalContextWarmth } from "./terminal-context-warmth.js";
 import { keepTerminalCachedBase } from "./terminal-cached-base.js";
 

@@ -27,6 +27,14 @@
     "defaultMessage": "by the host's load per core as the answer left:",
     "description": "Heading in the hook time report over times grouped by the computer's load."
   },
+  "hookTimes.stages.beside.band": {
+    "defaultMessage": "{handler}, {beside} beside: {answered} answered; mean run {run} ms, process CPU {cpu}, in no named step {unnamed}",
+    "description": "One line of the hook time report for one handler's runs with this many other hooks beside them. handler and beside are names, such as knowledge and 1 or unknown. run, cpu and unnamed are mean milliseconds; the longest steps follow after a semicolon."
+  },
+  "hookTimes.stages.beside.heading": {
+    "defaultMessage": "the same answers' steps by handler and the most other hooks held at one moment beside them:",
+    "description": "Heading in the hook time report over the mean time of each step, grouped by how many other hooks ran at once."
+  },
   "knowledgeCycleSlot.summary": {
     "defaultMessage": "{holder, select, named {{repository}} unreadable {a repository Lervo could not name ({unreadable})} other {a repository this host does not name}} holds it since {heldSince}{bound, select, past {, past its bound} other {}} · {step, select, known {{stepName} since {stepSince}} sinceUnknown {{stepName} since unknown} other {step unknown}} · {waiting} waiting since {waitingSince}",
     "description": "One line: which repository holds the turn for knowledge upkeep on this computer, its step, and how many wait. Times are ISO times; unreadable is a failure code."

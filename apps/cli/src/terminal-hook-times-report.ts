@@ -6,7 +6,10 @@
 import { messageText } from "@lervo/message-catalog";
 
 import { TOOL_HOOK_KIND, TOOL_HOOK_P95_TARGET_MS } from "./performance-targets.js";
-import { TERMINAL_HOOK_CONDITION_UNKNOWN } from "./terminal-hook-conditions.js";
+import {
+  ascendingConditionBands,
+  TERMINAL_HOOK_CONDITION_UNKNOWN,
+} from "./terminal-hook-conditions.js";
 import {
   hookStageLines,
   hookStageTimes,
@@ -16,7 +19,7 @@ import {
   TERMINAL_HOOK_TIME_BOUNDS,
   type ConditionBuckets,
   type TerminalHookTimesRead,
-} from "./terminal-hook-times.js";
+} from "./terminal-hook-times-file.js";
 
 /** Fewer answers than this are reported but not judged. */
 const HOOK_TIMES_MINIMUM_SAMPLES = 30;
@@ -82,7 +85,7 @@ export interface HookKindTimes {
   /** Null for a kind without a target, whose conditions are not counted. */
   readonly conditions: HookTimeConditions | null;
   /**
-   * Where the hook's run went, by handler and run time. Null for a kind without a target, whose
+   * Where the hook's run went, by handler, run time, and hooks beside. Null for a kind without a target, whose
    * steps are not summed, and when no answer came with its steps, so they are unknown.
    */
   readonly stages: HookStageTimes | null;
@@ -149,13 +152,6 @@ function bandOf(band: string, buckets: readonly number[]): HookTimeBand {
   };
 }
 
-/** The bands in ascending order of the number each starts with, the unknown one last. */
-function ascending(left: string, right: string): number {
-  const rank = (band: string) =>
-    band === TERMINAL_HOOK_CONDITION_UNKNOWN ? Number.POSITIVE_INFINITY : Number.parseInt(band, 10);
-  return left === right ? 0 : rank(left) - rank(right);
-}
-
 /** Splits the answers of `kind`, all counted in `answered`, by what surrounded them. */
 function conditionsOf(
   kind: string,
@@ -175,10 +171,12 @@ function conditionsOf(
     buckets: answered.map((count, index) => count - known[index]!),
   });
   const by = (condition: "load" | "beside", within = cells) =>
-    [...new Set(within.map((cell) => cell[condition]))].sort(ascending).map((band) => {
-      const inBand = within.filter((cell) => cell[condition] === band);
-      return bandOf(band, sumOf(inBand.map((cell) => cell.buckets)));
-    });
+    [...new Set(within.map((cell) => cell[condition]))]
+      .sort(ascendingConditionBands)
+      .map((band) => {
+        const inBand = within.filter((cell) => cell[condition] === band);
+        return bandOf(band, sumOf(inBand.map((cell) => cell.buckets)));
+      });
   const load = by("load");
   return {
     load,
@@ -221,7 +219,7 @@ export function hookTimesReport(day: string, read: TerminalHookTimesRead): HookT
         wait: partOf(read.wait[kind]),
         run: partOf(read.run[kind]),
         conditions: kind === TOOL_HOOK_KIND ? conditionsOf(kind, buckets, read.conditions) : null,
-        stages: kind === TOOL_HOOK_KIND ? hookStageTimes(read.stages) : null,
+        stages: kind === TOOL_HOOK_KIND ? hookStageTimes(read.stagesBeside) : null,
         target:
           kind === TOOL_HOOK_KIND
             ? { p95AtMostMs: TOOL_HOOK_P95_TARGET_MS, judgment: judged(complete, answered, p95) }
