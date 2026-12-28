@@ -18,6 +18,9 @@ vi.mock("../src/resident-cycle.js", async (original) => ({
 vi.mock("../src/resident-ci-reading.js", () => ({
   startResidentCiReading: () => ({ run: vi.fn(), arm: vi.fn(), settled: async () => undefined }),
 }));
+vi.mock("../src/resident-memory-ground.js", () => ({
+  startResidentMemoryGround: () => ({ run: vi.fn(), arm: vi.fn(), settled: async () => undefined }),
+}));
 vi.mock("../src/agent-memory-canon.js", () => ({ checkAgentMemoryAgainstCanon: vi.fn() }));
 vi.mock("@lervo/project-storage", async (original) => ({
   ...(await original<typeof import("@lervo/project-storage")>()),
