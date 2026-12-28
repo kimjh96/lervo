@@ -1,11 +1,12 @@
 // ADR-0728: every prompt answer and every covered tool answer ends with the owner rules placed in
 // `every_reply` (ADR-0729), after all other Lervo context; the second `PreToolUse` group prints
 // only those rules. ADR-0822: a prompt answer carries them in full, a tool answer by title.
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 
-import { openKnowledgeStoreStorage } from "@lervo/project-storage";
+import { knowledgeStoreDirectoryOf, openKnowledgeStoreStorage } from "@lervo/project-storage";
 import {
   EVERY_REPLY_RULE_TITLES_HEADING,
   EVERY_REPLY_RULES_HEADING,
@@ -13,7 +14,13 @@ import {
 import { writeOwnerKnowledgeRule } from "@lervo/repository-knowledge-runtime";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { formatTerminalCachedBase } from "../src/terminal-cached-base.js";
+import { keepTerminalCachedBase } from "../src/terminal-cached-base.js";
+import {
+  everyReplyEndingFor,
+  everyReplyEndingInTime,
+  readEveryReplyEnding,
+} from "../src/terminal-every-reply-rules.js";
+import { terminalContextEnvironment } from "../src/terminal-context-request.js";
 import { runTerminalHookCommand } from "../src/terminal-hook-command.js";
 import { DisabledTerminalStageObservation } from "../src/terminal-stage-observation.js";
 import { everyReplyCheckout } from "./every-reply-fixture.js";
@@ -118,8 +125,7 @@ describe("the endings of every prompt and tool answer (ADR-0728)", () => {
 
   it("ends a prompt answer with the placed rules in full, after all other context", async () => {
     const root = await everyReplyCheckout(roots, [ruleId]);
-    // The fixture's stray lineage file degrades a prompt's knowledge inspection; a degraded
-    // answer carries no owner rule (ADR-0719), so it goes first.
+    // The fixture's stray lineage file fails a prompt's knowledge inspection, so it goes first.
     await rm(join(root, ".lervo/knowledge/source-lineage/ab"), { recursive: true });
     const prompt = await hook(root, [], {
       hook_event_name: "UserPromptSubmit",
@@ -150,6 +156,29 @@ describe("the endings of every prompt and tool answer (ADR-0728)", () => {
     ]);
   });
 
+  it("records an ending again after an answer the busy store did not record (ADR-0855)", async () => {
+    const root = await everyReplyCheckout(roots, [ruleId]);
+    await selectWriter(root, 31);
+    const titles = async () =>
+      (await deliveries(root)).filter(({ ruleForms }) =>
+        (ruleForms as { form: string }[] | undefined)?.some(({ form }) => form === "title"),
+      );
+    const read = () => hook(root, ["--knowledge"], tool("Read", { file_path: "README.md" }));
+    expect(await titles()).toEqual([]);
+    const path = resolve(await knowledgeStoreDirectoryOf(root), "events.sqlite");
+    const writer = new DatabaseSync(path);
+    writer.exec("BEGIN IMMEDIATE");
+    try {
+      expect(await read()).toContain("knowledge_delivery_unrecorded");
+    } finally {
+      writer.exec("ROLLBACK");
+      writer.close();
+    }
+    expect(await titles()).toEqual([]);
+    expect(await read()).not.toContain("knowledge_delivery_unrecorded");
+    expect(await titles()).toHaveLength(1);
+  });
+
   it("ends nothing with a rule that is not placed in every_reply", async () => {
     const root = await everyReplyCheckout(roots, []);
     expect(await hook(root, ["--every-reply"], tool("WebFetch", { url: "https://x" }))).toBeNull();
@@ -157,12 +186,78 @@ describe("the endings of every prompt and tool answer (ADR-0728)", () => {
     expect(bash ?? "").not.toContain(EVERY_REPLY_RULE_TITLES_HEADING);
   });
 
-  it("ends no cached base: a base up to 30 minutes old could carry a retired rule (ADR-0719)", () => {
-    const answer = (
-      JSON.parse(formatTerminalCachedBase(["pointer", "x".repeat(400)], new Date(0)))
-        .hookSpecificOutput as { additionalContext: string }
-    ).additionalContext;
-    expect(answer).toContain("carries none rather than part of them");
-    expect(answer).not.toContain(EVERY_REPLY_RULES_HEADING);
+  it("ends a prompt whose context could not be prepared with the whole placed rules", async () => {
+    // Its stray lineage file fails the knowledge inspection.
+    const root = await everyReplyCheckout(roots, [ruleId]);
+    const context = await hook(root, [], {
+      hook_event_name: "UserPromptSubmit",
+      prompt: "Fix the README",
+    });
+    expect(context).toContain("Lervo context degraded (knowledge_inspection_failed)");
+    expect(context).toContain("this prompt's answer ends with the rules for every reply in full");
+    expect(context?.endsWith(ENDING)).toBe(true);
+  });
+
+  it("reads a prompt's rules until the hook's deadline, and makes a ready answer wait 1.5 s at most", async () => {
+    const root = await everyReplyCheckout(roots, [ruleId]);
+    const slow = {
+      storeDirectory: async (evidenceRoot: string) => {
+        await new Promise((done) => setTimeout(done, 1_800));
+        return knowledgeStoreDirectoryOf(evidenceRoot);
+      },
+      openStore: openKnowledgeStoreStorage,
+    };
+    const reading = everyReplyEndingFor(
+      {
+        evidenceRoot: root,
+        executionRoot: root,
+        hook: "prompt",
+        form: "full",
+        now: new Date(),
+        deadline: performance.now() + 15_000,
+      },
+      slow,
+    );
+    expect(await everyReplyEndingInTime(reading)).toBeNull();
+    expect((await reading)?.text).toBe(ENDING);
+  });
+
+  it("tells a set that cannot be read apart from one that places no rule for every reply", async () => {
+    const root = await everyReplyCheckout(roots, []);
+    const input = {
+      evidenceRoot: root,
+      executionRoot: root,
+      hook: "prompt",
+      form: "full" as const,
+      now: new Date(),
+    };
+    expect(await readEveryReplyEnding(input)).toBeNull();
+    const unreadable = {
+      storeDirectory: () => Promise.reject(new Error("no store")),
+      openStore: () => Promise.reject(new Error("no store")),
+    };
+    await expect(readEveryReplyEnding(input, unreadable)).rejects.toThrow("could not be read");
+    expect(await everyReplyEndingFor(input, unreadable)).toBeNull();
+  });
+
+  it("ends the cached base a real preparation gives with the whole placed rules", async () => {
+    const root = await everyReplyCheckout(roots, [ruleId]);
+    const store = await mkdtemp(resolve(tmpdir(), "lervo-every-reply-base-"));
+    roots.push(store);
+    const kept = await keepTerminalCachedBase({
+      store,
+      cwd: root,
+      args: ["--provider", "claude", "--contract", "2"],
+      environment: terminalContextEnvironment(process.env),
+      ports: { claimed: async () => false },
+    });
+    expect(kept.refreshed).toBe(true);
+    const base = join(store, "base");
+    const name = (await readdir(base)).find((each) => each.endsWith(".json"))!;
+    const answer = JSON.parse(await readFile(join(base, name), "utf8")) as {
+      hookSpecificOutput: { additionalContext: string };
+    };
+    expect(answer.hookSpecificOutput.additionalContext).toContain("Lervo cached base context");
+    expect(answer.hookSpecificOutput.additionalContext.endsWith(ENDING)).toBe(true);
   });
 });

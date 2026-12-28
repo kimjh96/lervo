@@ -27,6 +27,7 @@ import { generatedKnowledgePaths } from "./repository-publication-files.js";
 import { RepositoryScanObservations } from "./scan-observations.js";
 import { repositoryScanInputsDigest } from "./scan-reuse.js";
 import type { RepositoryKnowledgeScanInput } from "./scanner-intake.js";
+import { StoppedPatchReadings } from "./stopped-patch-readings.js";
 import { SupplementalEvidenceUnits } from "./supplemental-evidence-units.js";
 import type { TaskCanon } from "./task-canon.js";
 import type {
@@ -53,7 +54,7 @@ export class RepositoryKnowledgeQueryIndex {
     preparationCache?: "reuse" | "disabled";
     /**
      * Stops preparation between stages once the caller gives up; only the per-file caches of the
-     * scan it reached are stored then (ADR-0838).
+     * scan it reached (ADR-0838), or the files its patch finished (ADR-0990), are stored then.
      */
     signal?: AbortSignal;
   }): Promise<RepositoryKnowledgeQueryIndex> {
@@ -88,23 +89,33 @@ export class RepositoryKnowledgeQueryIndex {
       store === undefined
         ? undefined
         : { build: await queryPreparationBuild(), inputs: repositoryScanInputsDigest(scan) };
-    const { corpus, fresh } = await preparedCorpus({
-      scan,
-      store: store === undefined || key === undefined ? undefined : { cache: store, key },
-      observations: new RepositoryScanObservations(Date.now),
-      ...(evidence === undefined ? {} : { evidence }),
-      ...(signal === undefined ? {} : { signal }),
-    });
-    signal?.throwIfAborted();
-    const ranker = await input.ranker?.prepare(
-      rankedDocuments(corpus.entries),
-      store === undefined ? undefined : { previousProjection: await store.read("ranker") },
-    );
-    signal?.throwIfAborted();
-    const unstoredPreparationCaches =
+    const kept =
       store === undefined || key === undefined
-        ? []
-        : await storePreparation({ store, key, fresh, ranker });
+        ? undefined
+        : { cache: store, key, readings: new StoppedPatchReadings(store, key) };
+    const prepared = async () => {
+      const { corpus, fresh } = await preparedCorpus({
+        scan,
+        store: kept,
+        observations: new RepositoryScanObservations(Date.now),
+        ...(evidence === undefined ? {} : { evidence }),
+        ...(signal === undefined ? {} : { signal }),
+      });
+      signal?.throwIfAborted();
+      const ranker = await input.ranker?.prepare(
+        rankedDocuments(corpus.entries),
+        store === undefined ? undefined : { previousProjection: await store.read("ranker") },
+      );
+      signal?.throwIfAborted();
+      return { corpus, fresh, ranker };
+    };
+    const { corpus, fresh, ranker } = await prepared().catch(async (error: unknown) => {
+      // Whichever stage was stopped, what the patch finished before it is not read again.
+      if (signal?.aborted === true) await kept?.readings.keep();
+      throw error;
+    });
+    const unstoredPreparationCaches =
+      kept === undefined ? [] : await storePreparation({ store: kept, fresh, ranker });
     return new RepositoryKnowledgeQueryIndex({
       ...corpus,
       unstoredPreparationCaches,
@@ -118,13 +129,22 @@ export class RepositoryKnowledgeQueryIndex {
   }
 }
 
+/** Where one preparation reads and leaves its caches, and the readings its patch may leave. */
+interface PreparationStore {
+  cache: PreparationCacheStore;
+  key: PreparedCorpusKey;
+  readings: StoppedPatchReadings;
+}
+
 /**
  * The kept corpus when nothing it was read from moved, the kept corpus with the edited files read
  * again when only they moved (ADR-0990), and otherwise one prepared from the whole repository. One
  * observation of the repository serves the check, the patch, and the scan after a miss.
  */
 async function preparedCorpus(
-  input: Parameters<typeof prepareKnowledgeQueryCorpus>[0],
+  input: Omit<Parameters<typeof prepareKnowledgeQueryCorpus>[0], "store"> & {
+    store: PreparationStore | undefined;
+  },
 ): Promise<{ corpus: PreparedCorpus; fresh: FreshPreparedCorpus | null }> {
   const { store, scan, observations, evidence, signal } = input;
   if (store !== undefined) {
@@ -144,6 +164,7 @@ async function preparedCorpus(
             scan,
             store,
             kept: kept.changed,
+            readings: store.readings,
             ...(evidence === undefined ? {} : { evidence }),
             ...(signal === undefined ? {} : { signal }),
           });
@@ -155,15 +176,16 @@ async function preparedCorpus(
 
 /**
  * Stores what this preparation computed. A fresh corpus's caches and concept reads are stored
- * first, and its witness only once every concept read it names is stored.
+ * first, and its witness only once every concept read it names is stored. What stopped patches left
+ * goes last: until the witness is stored, the next patch still starts from the corpus before it.
  */
 async function storePreparation(input: {
-  store: PreparationCacheStore;
-  key: PreparedCorpusKey;
+  store: PreparationStore;
   fresh: FreshPreparedCorpus | null;
   ranker: PreparedRepositoryKnowledgeQueryRanker | undefined;
 }): Promise<UnstoredPreparationCache[]> {
-  const { store, fresh } = input;
+  const { fresh } = input;
+  const { cache: store, key, readings } = input.store;
   const unstored = [
     ...(fresh?.unstoredScanCaches ?? []),
     ...(await store.write([
@@ -175,7 +197,7 @@ async function storePreparation(input: {
     fresh === null
       ? null
       : preparedCorpusWitness({
-          key: input.key,
+          key,
           corpus: fresh.corpus,
           entries: fresh.witnessed,
           fingerprint: fresh.fingerprint,
@@ -183,7 +205,9 @@ async function storePreparation(input: {
           evidence: fresh.evidence,
         });
   if (witness === null || unstored.some(({ cache }) => cache === "corpus")) return unstored;
-  return [...unstored, ...(await store.write([witness]))];
+  unstored.push(...(await store.write([witness])));
+  if (unstored.some(({ cache }) => cache === "corpus-witness")) return unstored;
+  return [...unstored, ...(await readings.empty())];
 }
 
 export async function queryRepositoryKnowledge(input: {

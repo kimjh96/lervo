@@ -2,8 +2,9 @@
 
 Status: `accepted`
 Decision date: 2026-12-27
-Amends: [ADR-0712](../continuous-integration/0712-release-from-a-verified-commit-and-never-cancel-a-main-check.md), decision 1 (how pull request and dispatched runs are cancelled); [ADR-0783](../continuous-integration/0783-let-a-pull-request-run-a-base-change-cancelled-give-way-to-its-hold.md), decision 1 (what cancels the older run); [ADR-0899](../continuous-integration/0899-never-rerun-a-held-head-beside-its-other-verification.md), Context (the shared group); [ADR-1000](../merge-admission/1000-refuse-the-merge-of-a-held-head-with-a-commit-status.md), decisions 2 and 4; [Code quality and commit CI](../../../../foundation/code-quality-and-commit-ci.md)
-Related: [ADR-0971](../continuous-integration/0971-rerun-a-few-held-heads-at-a-time.md), [ADR-0564](../0564-prepare-the-release-inside-the-feature-pull-request.md), `pli_9a4733db93febba3cb283af3`
+Amended by: [ADR-1044](../main-test-place/1044-run-one-main-check-at-a-time-and-let-only-the-newest-push-wait.md) (pushes to `main` share one group, and the gate is gone)
+Amends: [ADR-0564](../0564-prepare-the-release-inside-the-feature-pull-request.md), "Prepared feature pull request" (a replaced dispatched run posts no status); [ADR-0712](../continuous-integration/0712-release-from-a-verified-commit-and-never-cancel-a-main-check.md), decision 1 (how pull request and dispatched runs are cancelled); [ADR-0783](../continuous-integration/0783-let-a-pull-request-run-a-base-change-cancelled-give-way-to-its-hold.md), decision 1 (what cancels the older run); [ADR-0899](../continuous-integration/0899-never-rerun-a-held-head-beside-its-other-verification.md), Context (the shared group); [ADR-1000](../merge-admission/1000-refuse-the-merge-of-a-held-head-with-a-commit-status.md), decisions 2 and 4; [Code quality and commit CI](../../../../foundation/code-quality-and-commit-ci.md)
+Related: [ADR-0971](../continuous-integration/0971-rerun-a-few-held-heads-at-a-time.md), `pli_9a4733db93febba3cb283af3`
 
 ## Context
 
@@ -20,7 +21,7 @@ Code quality and its base-change workflow shared one concurrency group for each 
 - **What is cancelled.** `scripts/quality/ci-older-runs.mjs` runs early in the plan job of a pull request or dispatched run. It cancels each unfinished run of `code-quality.yml` and `code-quality-base-change.yml` that has a lower run identifier, the same event, and the same branch. A pull request run must also name exactly this pull request. A rerun keeps its identifier, so an old run never cancels a newer one.
 - **A refused cancel is a warning.** `ci_older_runs_not_cancelled` names the call, and the new run goes on. An older run left alone only uses runners. The step has two minutes.
 - **What stays the same.** A push to `main` is never cancelled by another run. Only its own gate cancels it. The daily run keeps its one group. The cancelled run still reports its result.
-- **The base-change verdict comes last.** A cancelled run gives way with a pass, and that pass can now land after the hold. `settle` therefore publishes its verdict only after every older Code quality run of the head has ended. If one has not ended after 45 minutes, it publishes `failure` with `ci_base_change_older_run_unended`. If GitHub refuses the list four times in a row, or at that limit, the code is `ci_base_change_older_runs_unread`.
+- **The base-change verdict comes last.** A cancelled Code quality run gives way with a pass, and that pass can now land after the hold. When the base changes twice, the run of the first change publishes a verdict too, and it can end after the second run. `settle` therefore publishes its verdict only after every older run of both workflows on the head has ended. If one has not ended after 45 minutes, it publishes `failure` with `ci_base_change_older_run_unended`. If GitHub refuses the list four times in a row, or at that limit, the code is `ci_base_change_older_runs_unread`.
 - **The commit status follows the verdict given last.** `owedGate` used the check run that started last. It now uses the one completed last, and a hold decides a tie. An open hold still makes the status `pending`.
 - **A replaced dispatched run leaves the status alone.** `dispatched-status` writes nothing when a newer dispatched run of the same commit exists.
 
@@ -33,12 +34,13 @@ Three alternatives were not taken. A concurrency group on the called job would r
 - **An old pass admits the merge a little longer after a base change.** Until `hold` lands, a run on the old base can still pass, as before. The cancel now waits for the new plan job's runner, so this gap can grow. `hold` does not wait for the cancelled run any more, which shortens it.
 - **A cancelled run can ask for one more verification.** In a short race it may open a hold again after the new run settled it. The sweep then reruns the head once. No merge is admitted by this.
 - **A late failure can stay on a reopened pull request.** If its cancelled run fails after the new run passed on the same held head, the status can stay `failure` until a rerun or a push.
+- **A rerun of an earlier base change can still speak last.** The run of the later change has ended by then, so it cannot wait. Rerun the newest run instead.
 - **Runs of a fork end by themselves.** Their token cannot cancel, and GitHub names no pull request for them.
 - **Not proved yet:** the wait after this change. The same script reads it on `main` over 48 hours after the merge. The extra runner time of the old runs is not measured either.
 
 ## Verification
 
 - `scripts/quality/test/ci-older-runs.test.mjs`: which runs are cancelled, an ended run, and refused calls.
-- `scripts/quality/test/code-quality-workflow.test.mjs`: the groups, the permissions, `settle` waiting for an older run and failing when it cannot, and a replaced dispatched run.
+- `scripts/quality/test/code-quality-workflow.test.mjs`: the groups, the permissions, `settle` waiting for an older run of either workflow and failing when it cannot, and a replaced dispatched run.
 - `scripts/quality/test/ci-main-moved-gate.test.mjs`: the verdict completed last, the tie, and the open hold.
 - 13 conditions, permissions, codes, and orders were each broken in turn, and the tests failed every time.

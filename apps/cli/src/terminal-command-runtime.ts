@@ -147,12 +147,10 @@ export async function runTerminalCommand(
     } catch (error) {
       io.stderr(
         error instanceof RepositoryKnowledgeError
-          ? `Terminal lifecycle inspection failed: ${
-              error.publicDiagnostic === undefined
-                ? error.code
-                : `${error.publicDiagnostic.code}: ${error.publicDiagnostic.message}`
+          ? `${error.publicDiagnostic?.code ?? error.code}: Terminal lifecycle inspection failed.${
+              error.publicDiagnostic === undefined ? "" : ` ${error.publicDiagnostic.message}`
             }\n`
-          : "Terminal lifecycle inspection failed. Run lervo migrate knowledge, then lervo knowledge lint, and retry status.\n",
+          : "terminal_lifecycle_inspection_failed: Terminal lifecycle inspection failed. Run lervo migrate knowledge, then lervo knowledge lint, and retry status.\n",
       );
       return 1;
     }

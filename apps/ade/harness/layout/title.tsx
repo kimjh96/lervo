@@ -9,7 +9,7 @@ import type { Root } from "react-dom/client";
 import { type IntlShape, RawIntlProvider } from "react-intl";
 
 import { useWorkspaceStore } from "../../src/features/workspaces/model";
-import { ConversationTitle } from "../../src/features/workspace-header/view/ConversationTitle";
+import { ConversationTitle } from "../../src/features/workspace-header/view/ConversationTitle/ConversationTitle";
 import { type Adapters, AdaptersProvider } from "../../src/ports/context";
 
 /** Adapters that do nothing: the harness renames nothing anywhere. */
@@ -48,7 +48,7 @@ export function title(root: Root, intl: IntlShape): void {
   flushSync(() => {
     root.render(
       <RawIntlProvider value={intl}>
-        <AdaptersProvider adapters={ADAPTERS}>
+        <AdaptersProvider value={ADAPTERS}>
           <div style={{ width: "720px" }}>
             <PaneHeader title={<ConversationTitle workspace={CHILD} />} />
           </div>

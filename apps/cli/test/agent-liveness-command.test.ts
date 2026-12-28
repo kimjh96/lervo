@@ -2,6 +2,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
+import { eventWriterTooOldMessages } from "@lervo/event-contract";
 import { openProjectStorage } from "@lervo/project-storage";
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -46,6 +47,39 @@ async function activateEventWriterV2(root: string): Promise<void> {
 afterEach(async () =>
   Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true }))),
 );
+
+describe("agent heartbeat on a writer too old for it", () => {
+  it("is refused in its own words", async () => {
+    const root = await mkdtemp(resolve(tmpdir(), "lervo-agent-liveness-writer-"));
+    roots.push(root);
+    expect(await runCli(["init", "--root", root, "--name", "old-writer"], io(root))).toBe(0);
+    const hired: string[] = [];
+    const hire = ["agent", "hire", "--role", "developer", "--provider", "claude"];
+    expect(await runCli([...hire, "--root", root, "--write", "--json"], io(root, hired))).toBe(0);
+    const { agentId, revision } = JSON.parse(hired.join("")) as {
+      agentId: string;
+      revision: number;
+    };
+    const stderr: string[] = [];
+    const heartbeat = ["agent", "heartbeat", "--agent", agentId, "--revision", String(revision)];
+    expect(
+      await runCli(
+        [
+          ...heartbeat,
+          "--provider",
+          "claude",
+          "--session",
+          "ses_private_runtime_01",
+          "--write",
+          "--root",
+          root,
+        ],
+        io(root, [], stderr),
+      ),
+    ).toBe(1);
+    expect(stderr.join("")).toContain(eventWriterTooOldMessages.rootAgentHeartbeat);
+  });
+});
 
 describe("agent inspection of a child agent", () => {
   it("reports the root ancestor's liveness instead of refusing", async () => {

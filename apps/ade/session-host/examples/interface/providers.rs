@@ -19,6 +19,8 @@ const SLOW_REPLY: &str = "slow";
 /// Lines a slow reply writes at most, one every `SLOW_INTERVAL`.
 const SLOW_LINES: u32 = 600;
 const SLOW_INTERVAL: Duration = Duration::from_millis(150);
+/// Lines in each paragraph of a slow reply; an empty line ends one.
+const SLOW_PARAGRAPH: u32 = 4;
 
 fn now_us() -> u128 {
     SystemTime::now()
@@ -27,8 +29,8 @@ fn now_us() -> u128 {
 }
 
 /// The echoing provider. It answers each reply with the reply itself. A reply that starts with
-/// `slow` writes a line every `SLOW_INTERVAL` instead, until the stop line arrives, so Stop can
-/// be checked in the real window.
+/// `slow` writes a line every `SLOW_INTERVAL` instead, in paragraphs, until the stop line arrives,
+/// so Stop and a long reply that grows can be checked in the real window.
 pub fn echo() -> ExitCode {
     let (sender, lines) = std::sync::mpsc::channel::<String>();
     std::thread::spawn(move || {
@@ -68,7 +70,12 @@ pub fn echo() -> ExitCode {
                 Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => return ExitCode::SUCCESS,
             }
-            if writeln!(out, "Line {written} of a slow reply.")
+            let gap = if (written + 1) % SLOW_PARAGRAPH == 0 {
+                "\n"
+            } else {
+                ""
+            };
+            if writeln!(out, "Line {written} of a slow reply.{gap}")
                 .and_then(|()| out.flush())
                 .is_err()
             {

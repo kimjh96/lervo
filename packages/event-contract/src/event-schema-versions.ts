@@ -30,6 +30,8 @@ export const repositoryReplicaEventSchemaVersion = 4 as const;
 export const knowledgeMaintenanceEventSchemaVersion = 5 as const;
 /** The writer version that report storage, and the context quality reports in it, need. */
 export const reportStorageEventSchemaVersion = 6 as const;
+/** The writer version that records the plan ledger (ADR-0563). */
+export const planLedgerEventSchemaVersion = 9 as const;
 /** The writer version that carries the ADE's hosted session events (ADR-0613). */
 export const hostedSessionEventSchemaVersion = 10 as const;
 /** The writer version whose `resource.usage.recorded` may carry a hosted session (ADR-0632). */

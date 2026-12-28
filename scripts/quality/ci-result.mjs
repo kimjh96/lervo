@@ -47,13 +47,8 @@ let status = aggregateCiVerification({
   distributionRequired: plan.distribution === "true",
   // A plan that asks for no ADE verdict the run can check fails it (ADR-0800).
   ...adeInputs,
-  // Only a `main` push run's build job can supersede the run (ADR-0741, ADR-0983). A
-  // cancel request that failed leaves the tests skipped and the run failed, never passed.
-  superseded:
-    jobs["release-artifacts"].outputs?.superseded === "true" &&
-    ["success", "cancelled"].includes(jobs.supersede?.result),
 });
-let supersededBy = status === "superseded" ? "main_head" : null;
+let supersededBy = null;
 
 /** Whether a base-change run holds the required check on this head; an unread hold is no hold. */
 async function heldByBaseChange() {
@@ -127,8 +122,7 @@ const receipt = {
   // `refused`: a null above may hide a verified run; `skipped`: no lookup was made (ADR-0718).
   reuseLookup: plan.reuseLookup || "unknown",
   status,
-  // `main_head`: a newer main commit runs the tests; `base_change`: a base-change run holds the
-  // required check on this head.
+  // `base_change`: a base-change run holds the required check on this head.
   supersededBy,
   jobs: Object.fromEntries(Object.entries(jobs).map(([name, job]) => [name, job.result])),
 };
@@ -139,11 +133,9 @@ await appendFile(
 process.stdout.write(`${JSON.stringify(receipt)}\n`);
 // A run the base change superseded is no longer failed, so only a failed run reports a cancel.
 const cancelled = status === "failed" && cancelledWithoutVerdict;
-// The next steps name a superseded run, so release admission reads it from the run's jobs.
 await appendFile(
   process.env.GITHUB_OUTPUT,
   `status=${status}\nsuperseded-by=${supersededBy ?? ""}\ncancelled=${cancelled}\n`,
 );
-// A superseded run is no verdict, not a failure; the gate's or the base change's cancellation ends
-// the run.
+// A superseded run is no verdict, not a failure; the base change's cancellation ends the run.
 if (status === "failed") process.exitCode = 1;

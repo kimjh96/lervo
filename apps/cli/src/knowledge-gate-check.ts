@@ -219,6 +219,9 @@ const ALLOWED: CheckDecision = { outcome: "allowed" };
  * written, leaves the checkout's marker for the next Lervo call. Never throws: a Git hook has
  * already let its action run, and a claim is refused with its own reason. Answers null once the record is kept in either
  * place, and otherwise the kind of the failure that left it in neither, for the caller to say.
+ * `bounds` is for a caller with a deadline: how long the store write waits for another writer, and
+ * the signal that the caller went on and keeps the check itself, after which nothing is written
+ * here, so one check is not recorded twice.
  */
 export async function recordFailedOpenCheck(
   workingDirectory: string,
@@ -226,13 +229,16 @@ export async function recordFailedOpenCheck(
   enforcementPoint: KnowledgeActionCheck["enforcementPoint"],
   now: Date,
   failure: KnowledgeActionCheckFailure,
+  bounds: { busyTimeoutMs?: number; abandoned?: AbortSignal } = {},
 ): Promise<string | null> {
+  const { abandoned, ...store } = bounds;
   let executionRoot = workingDirectory;
   try {
     const roots = await resolveTerminalRoots(workingDirectory);
     executionRoot = roots.executionRoot;
-    const storage = await openKnowledgeStoreStorage(roots.evidenceRoot);
+    const storage = await openKnowledgeStoreStorage(roots.evidenceRoot, store);
     try {
+      if (abandoned?.aborted === true) return null;
       if (knowledgeStoreWritable(storage)) {
         recordKnowledgeActionCheck(
           storage,
@@ -257,6 +263,7 @@ export async function recordFailedOpenCheck(
   } catch {
     // The marker below keeps the gap.
   }
+  if (abandoned?.aborted === true) return null;
   return markFailedOpenCheck(executionRoot, action, enforcementPoint, now, failure);
 }
 

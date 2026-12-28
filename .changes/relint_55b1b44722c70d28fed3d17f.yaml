@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_55b1b44722c70d28fed3d17f"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "A reviewer that already approved a merged commit in another work record is no longer given a second review of it, and the call names that approval with its record."

@@ -25,6 +25,8 @@ vi.mock("@lervo/repository-knowledge-runtime", async (original) => ({
 }));
 afterEach(() => vi.resetAllMocks());
 
+const sentence = "Lervo could not read the state of knowledge convergence.";
+
 it("closes inspection storage and reports the typed source stop without private error details", async () => {
   const close = vi.fn().mockResolvedValue(undefined);
   ports.open.mockResolvedValue({ close });
@@ -36,7 +38,7 @@ it("closes inspection storage and reports the typed source stop without private 
   const stderr: string[] = [];
   const stdout: string[] = [];
   expect(
-    await runKnowledgeConvergenceCommand(["inspect", "--json"], {
+    await runKnowledgeConvergenceCommand(["inspect"], {
       cwd: "/fixture",
       stdout: (value) => stdout.push(value),
       stderr: (value) => stderr.push(value),
@@ -44,25 +46,33 @@ it("closes inspection storage and reports the typed source stop without private 
   ).toBe(1);
   expect(close).toHaveBeenCalledOnce();
   expect(stdout).toEqual([]);
-  expect(stderr).toEqual(["knowledge_source_kind_unsupported\n"]);
+  expect(stderr).toEqual([`knowledge_source_kind_unsupported: ${sentence}\n`]);
 });
 
-it.each([new Error("Private open failure"), { code: "/private/source", message: "secret" }])(
-  "normalizes an untyped or unsafe storage-open failure without claiming currency",
-  async (error) => {
+it.each([
+  [new Error("Private open failure"), "knowledge_inspection_failed"],
+  [{ code: "/private/source", message: "secret" }, "knowledge_inspection_failed"],
+  [Object.assign(new Error("ENOENT: /private/source"), { code: "ENOENT" }), "ENOENT"],
+])(
+  "answers JSON for the storage-open failure %# with its public code and no private words",
+  async (error, code) => {
     ports.open.mockRejectedValue(error);
+    const stdout: string[] = [];
     const stderr: string[] = [];
     expect(
       await runKnowledgeConvergenceCommand(["inspect", "--json"], {
         cwd: "/fixture",
-        stdout: () => {
-          throw new Error("Failed inspection must not emit successful status");
-        },
+        stdout: (value) => stdout.push(value),
         stderr: (value) => stderr.push(value),
       }),
     ).toBe(1);
     expect(ports.inspect).not.toHaveBeenCalled();
-    expect(stderr).toEqual(["knowledge_inspection_failed\n"]);
+    expect(stderr).toEqual([]);
+    expect(JSON.parse(stdout.join(""))).toEqual({
+      schemaVersion: 1,
+      status: "failed",
+      error: { code, message: sentence },
+    });
   },
 );
 

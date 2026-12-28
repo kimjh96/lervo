@@ -10,7 +10,6 @@ import {
   blockedPreparationNotice,
   coversEveryTestShard,
   evaluateReleaseCi,
-  supersededStep,
 } from "../lib/ci-release-admission.mjs";
 import {
   mainContains,
@@ -136,52 +135,34 @@ describe("release effect CI admission", () => {
     });
   });
 
-  it("refuses a superseded main push run by name, and only one whose receipt says so", () => {
-    // The gate cancelled the run before its shards; its verification job named it superseded.
+  it("refuses a cancelled main push run without claiming why, whatever jobs it has (ADR-1044)", () => {
+    // GitHub drops a waiting run that a newer push overtakes before any of its jobs exists.
     const cancelled = { ...run, conclusion: "cancelled" };
-    const recorded = [
-      { name: "ESLint and Prettier", conclusion: "success" },
-      { name: "Release manifest and SBOM", conclusion: "success" },
-      ...workflowShards.map((name) => ({ name, conclusion: "skipped" })),
-      {
-        name: "CI verification (lervo-ci-v1)",
-        conclusion: "success",
-        steps: [
-          { name: "Record complete verification disposition", conclusion: "success" },
-          { name: supersededStep, conclusion: "success" },
-        ],
-      },
-    ];
     for (const requireFull of [false, true])
-      expect(evaluateReleaseCi({ ...input, run: cancelled, jobs: recorded, requireFull })).toEqual({
-        status: "blocked",
-        reason: "release_tests_superseded",
-      });
-    // A cancelled run without that step, or with it skipped, is only a run that did not pass.
-    const unnamed = recorded.map((job) =>
-      job.steps ? { ...job, steps: [{ ...job.steps[1], conclusion: "skipped" }] } : job,
-    );
-    for (const recordedJobs of [unnamed, jobs])
-      expect(evaluateReleaseCi({ ...input, run: cancelled, jobs: recordedJobs }).reason).toBe(
-        "release_ci_identity_or_result_invalid",
-      );
-    // Another revision's superseded run says nothing about this one.
+      for (const ownJobs of [[], jobs])
+        expect(evaluateReleaseCi({ ...input, run: cancelled, jobs: ownJobs, requireFull })).toEqual(
+          {
+            status: "blocked",
+            reason: "release_tests_cancelled",
+          },
+        );
+    // Another revision's cancelled run says nothing about this one.
     expect(
       evaluateReleaseCi({
         ...input,
         run: { ...cancelled, head_sha: "b".repeat(40) },
-        jobs: recorded,
+        jobs: [],
       }).reason,
     ).toBe("release_ci_identity_or_result_invalid");
     // Release preparation reads the run it was started for and names why it prepares nothing.
     const request = (path) => {
       if (path.endsWith("workflows/code-quality.yml")) return { id: 3 };
       if (path.endsWith("runs/7")) return cancelled;
-      return { jobs: recorded, total_count: recorded.length };
+      throw new Error(`a dropped run has no jobs to read: ${path}`);
     };
     expect(
       observeReleaseCi({ repository, revision, runId: 7, request, contains: () => true }),
-    ).toEqual({ status: "blocked", reason: "release_tests_superseded" });
+    ).toEqual({ status: "blocked", reason: "release_tests_cancelled" });
     // A run that failed is not read for jobs, and the result stays not found.
     const requested = [];
     const failed = (path) => {
@@ -194,19 +175,6 @@ describe("release effect CI admission", () => {
         .reason,
     ).toBe("release_exact_ci_not_found");
     expect(requested).toHaveLength(2);
-  });
-
-  it("reads the step that Code quality's verification job runs for a superseded run", async () => {
-    const workflow = parse(
-      await readFile(
-        resolve(import.meta.dirname, "../../../.github/workflows/code-quality.yml"),
-        "utf8",
-      ),
-    );
-    const step = workflow.jobs.verification.steps.find(({ name }) => name === supersededStep);
-    // `always()` keeps the step when the cancel lands while the job runs (ADR-0741, decision 1).
-    // Only a newer main commit names it; a base change has its own step (ADR-0783).
-    expect(step?.if).toBe("always() && steps.disposition.outputs.superseded-by == 'main_head'");
   });
 
   it("admits a dispatched preparation run only for the tag of a contained preparation", () => {
@@ -317,7 +285,7 @@ describe("release effect CI admission", () => {
       "Close a stale lervo/release-cli or lervo/release-ade candidate",
     );
     const superseded = blockedPreparationNotice({
-      result: { status: "blocked", reason: "release_tests_superseded" },
+      result: { status: "blocked", reason: "release_tests_cancelled" },
       revision,
       eventName: "workflow_dispatch",
     });

@@ -25,18 +25,16 @@ import { menuEntries } from "./entries-menus";
 import { sheetEntries } from "./entries-sheets";
 import { textEntries } from "./entries-text";
 import { FailedImageDemo } from "./FailedImageDemo/FailedImageDemo";
-import { ImageButtonDemo } from "./ImageButtonDemo";
-import { MovingRowsDemo } from "./MovingRowsDemo";
-import { ScrollEdgesDemo } from "./ScrollEdgesDemo";
+import { ImageButtonDemo } from "./ImageButtonDemo/ImageButtonDemo";
+import { MovingRowsDemo } from "./MovingRowsDemo/MovingRowsDemo";
+import { ScrollEdgesDemo } from "./ScrollEdgesDemo/ScrollEdgesDemo";
 
-import {
-  AttachmentTrayDemo,
-  CardDemo,
-  FileChipDemo,
-  FolderChipDemo,
-  ImageViewerDemo,
-  SegmentedDemo,
-} from "./demos";
+import { AttachmentTrayDemo } from "./AttachmentTrayDemo/AttachmentTrayDemo";
+import { CardDemo } from "./CardDemo/CardDemo";
+import { FileChipDemo } from "./FileChipDemo/FileChipDemo";
+import { FolderChipDemo } from "./FolderChipDemo/FolderChipDemo";
+import { ImageViewerDemo } from "./ImageViewerDemo/ImageViewerDemo";
+import { SegmentedDemo } from "./SegmentedDemo/SegmentedDemo";
 
 export interface Variant {
   readonly name: string;

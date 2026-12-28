@@ -16,7 +16,7 @@ import { createCiTestInputSnapshot } from "./ci-test-shadow-inputs.mjs";
 import { CI_TEST_SHADOW_TTL_MS, predictCiTestReuse } from "./ci-test-shadow-prediction.mjs";
 import { createCiTestShadowReport, renderCiTestShadowReport } from "./ci-test-shadow-report.mjs";
 import { CI_TEST_SHARD_JOB } from "./ci-test-shard-jobs.mjs";
-import { CI_TEST_RUN_UNIQUE_ENVIRONMENT } from "./ci-test-toolchain-digest.mjs";
+import { ciTestRunUniqueEnvironment } from "./ci-test-toolchain-digest.mjs";
 import { readGitHubApiBudget } from "./github-api-budget.mjs";
 
 /**
@@ -104,7 +104,10 @@ export async function runCiTestShadow({
     })),
     history,
     head: snapshot,
-    environment: createCiTestEnvironmentScan(repositoryRoot, CI_TEST_RUN_UNIQUE_ENVIRONMENT),
+    environment: createCiTestEnvironmentScan(
+      repositoryRoot,
+      ciTestRunUniqueEnvironment(ledgers.map((ledger) => ledger.toolchain?.components)),
+    ),
     now,
   });
   const { jobs = [] } = await request(ciTestRunJobsPath({ repository, runId: run.id }));

@@ -5,7 +5,10 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 import { knowledgeStoreDirectoryOf, openKnowledgeStoreStorage } from "@lervo/project-storage";
-import { withPolicyKnowledgeAuthority } from "@lervo/repository-knowledge";
+import {
+  REPOSITORY_RULE_SET_SCHEMA_VERSION,
+  withPolicyKnowledgeAuthority,
+} from "@lervo/repository-knowledge";
 import {
   applyKnowledgeStoreMigration,
   planKnowledgeStoreMigration,
@@ -91,7 +94,7 @@ async function part(root: string, index: number): Promise<string | null> {
 
 function set(rules: number): RepositoryRuleSetFile {
   return {
-    schemaVersion: 1,
+    schemaVersion: REPOSITORY_RULE_SET_SCHEMA_VERSION,
     authority: "store",
     emptyHost: false,
     version: 9,

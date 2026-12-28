@@ -27,7 +27,7 @@ Each also takes `--root <path>` and `--json`, before the `--` of `wait --run`; `
 **Notices.** With `--json`, stderr stays empty on success and on refusal alike. What a text caller is told on stderr goes into the answer instead (pli_b8a1cd3b):
 
 - **The worktree warning.** In a linked worktree whose main checkout is not registered and keeps no Lervo store, a command warns that the worktree keeps its own evidence, which is deleted with it. A successful answer carries it in `warnings`, a list of lines. A refusal changed nothing, so it leaves this warning out.
-- **A memory not kept.** When `done` makes a memory that cannot be written ([ADR-0701](../../../decisions/knowledge/store/0701-take-agent-memory-from-work-records-not-from-reading-turns.md)), the change still stands. The answer carries `"memory": {"kept": false, "reason": "<code>"}`; as text, stderr says `Lervo kept no agent memory of this change (<code>).`
+- **A memory not kept.** When `done` makes a memory that cannot be written ([ADR-0701](../../../decisions/knowledge/store/0701-take-agent-memory-from-work-records-not-from-reading-turns.md)), the change still stands. The answer carries `"memory": {"kept": false, "reason": "<code>"}`; as text, stderr says `<code>: Lervo kept no agent memory of this change.`
 
 Each field appears only when it has something to say.
 

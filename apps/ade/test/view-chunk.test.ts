@@ -56,7 +56,7 @@ describe("a view loaded as its own chunk (pli_f916baa2)", () => {
     const html = renderToStaticMarkup(
       createElement(
         AdaptersProvider,
-        { adapters: onlyApplication() },
+        { value: onlyApplication() },
         createElement(
           IntlProvider,
           { locale: "en", messages: everyMessage },

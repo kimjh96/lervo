@@ -6,6 +6,17 @@ import { sanitizePracticeText } from "@lervo/repository-knowledge";
 
 export const PRACTICE_ROOT = ".lervo/state/knowledge/practice";
 const DAY = 86_400_000;
+const MAXIMUM_STATE_BYTES = 16 * 1024 * 1024;
+/** Every list of records the state holds. */
+const RECORD_LISTS = [
+  "works",
+  "evidence",
+  "candidates",
+  "generated",
+  "shapes",
+  "assessed",
+  "funnel",
+] as const satisfies readonly (keyof PracticeState)[];
 
 async function assertPrivateParents(root: string): Promise<void> {
   let path = resolve(root);
@@ -25,23 +36,12 @@ export async function readPracticeState(root: string): Promise<PracticeState> {
   await assertPrivateParents(root);
   const result = await readPrivateJsonFile(
     resolve(root, PRACTICE_ROOT, "state.json"),
-    16 * 1024 * 1024,
+    MAXIMUM_STATE_BYTES,
   );
   if (result.status === "invalid") throw new Error("Invalid private practice state.");
   if (result.status === "read") {
     const value = result.value as PracticeState;
-    if (
-      value.schemaVersion !== 1 ||
-      ![
-        value.works,
-        value.evidence,
-        value.candidates,
-        value.generated,
-        value.shapes,
-        value.assessed,
-        value.funnel,
-      ].every(Array.isArray)
-    )
+    if (value.schemaVersion !== 1 || !RECORD_LISTS.every((name) => Array.isArray(value[name])))
       throw new Error("Invalid private practice state.");
     return value;
   }
@@ -109,6 +109,20 @@ export function compactPracticeState(state: PracticeState, now: Date): void {
   if (state.generated.length > 1024) throw new Error("Practice skill registry is full.");
 }
 
+/**
+ * The records of `state` that the stored state does not hold byte for byte. A stored record passed
+ * the private-text check when it was written, so only these need it. Checking the whole state cost
+ * 0.7 s of CPU for each observed turn once the lists were full.
+ */
+function recordsNotStored(state: PracticeState, stored: unknown): unknown[] {
+  const lists = (stored ?? {}) as Partial<Record<keyof PracticeState, unknown>>;
+  return RECORD_LISTS.flatMap((name) => {
+    const list = lists[name];
+    const kept = new Set(Array.isArray(list) ? list.map((record) => JSON.stringify(record)) : []);
+    return (state[name] as unknown[]).filter((record) => !kept.has(JSON.stringify(record)));
+  });
+}
+
 export async function writePracticeState(
   root: string,
   state: PracticeState,
@@ -116,9 +130,6 @@ export async function writePracticeState(
 ): Promise<void> {
   compactPracticeState(state, now);
   for (const work of state.works) work.reply = sanitizePracticeText(work.reply);
-  const serialized = JSON.stringify(state);
-  if (sanitizePracticeText(serialized) !== serialized)
-    throw new TypeError("Private practice state.");
   let path = resolve(root);
   for (const part of PRACTICE_ROOT.split("/")) {
     path = resolve(path, part);
@@ -130,11 +141,14 @@ export async function writePracticeState(
       throw new Error("Unsafe practice state directory.");
     await chmod(path, 0o700);
   }
-  if (Buffer.byteLength(JSON.stringify(state)) > 16 * 1024 * 1024)
+  const serialized = JSON.stringify(state);
+  if (Buffer.byteLength(serialized) > MAXIMUM_STATE_BYTES)
     throw new Error("Practice state exceeds its bound.");
   const target = resolve(root, PRACTICE_ROOT, "state.json");
-  const previous = await readPrivateJsonFile(target, 16 * 1024 * 1024);
-  if (previous.status === "read" && JSON.stringify(previous.value) === JSON.stringify(state))
-    return;
+  const previous = await readPrivateJsonFile(target, MAXIMUM_STATE_BYTES);
+  const stored = previous.status === "read" ? previous.value : null;
+  if (stored !== null && JSON.stringify(stored) === serialized) return;
+  const added = JSON.stringify(recordsNotStored(state, stored));
+  if (sanitizePracticeText(added) !== added) throw new TypeError("Private practice state.");
   await writePrivateJsonFile(target, state);
 }

@@ -2,7 +2,7 @@
 
 The owner-only journal validates the plan and current bytes, stages outputs, backs up originals, publishes or deletes, lints, commits the event, then cleans backups and empty parents.
 
-Pre-commit failure restores originals. Post-commit cleanup failure preserves outputs and requires recovery. Interrupted transactions block mutation. Rollback recreates only parents pruned by that transaction before restoring exact backups, including deleted shards and moved documents.
+Pre-commit failure restores originals. Post-commit cleanup failure preserves outputs and requires recovery. Interrupted transactions block mutation. `lervo knowledge materialize --recover` settles one, and so does a start of a project (`lervo init`, `lervo project add`) before it installs the hooks ([terminal integration](../provider-adapters/terminal-integration.md)); background work never does. An apply that fails tells its caller through `onWritesKept` when its writes are still in place, so a caller with its own backup undoes only those. Rollback recreates only parents pruned by that transaction before restoring exact backups, including deleted shards and moved documents.
 
 ## Saves made during a write
 

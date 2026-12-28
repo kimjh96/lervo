@@ -11,7 +11,7 @@ import { type IntlShape, RawIntlProvider } from "react-intl";
 import {
   loadNoticeDetails,
   NoticeDetail,
-} from "../../src/features/connection/view/LazyNoticeDetail";
+} from "../../src/features/connection/view/NoticeDetail/LazyNoticeDetail";
 import { type Adapters, AdaptersProvider, type Application } from "../../src/ports";
 
 const application = {
@@ -29,7 +29,7 @@ export async function noticeDetail(root: Root, intl: IntlShape): Promise<void> {
   await loadNoticeDetails();
   flushSync(() => {
     root.render(
-      <AdaptersProvider adapters={adapters}>
+      <AdaptersProvider value={adapters}>
         <RawIntlProvider value={intl}>
           <div style={{ width: "260px", paddingBlockStart: "40vh" }}>
             <NoticeDetail notice={{ kind: "knowledgeEmpty" }} />

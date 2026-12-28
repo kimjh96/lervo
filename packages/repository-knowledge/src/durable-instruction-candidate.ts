@@ -4,6 +4,11 @@ import {
   type DurableInstructionRestatedWords,
 } from "./durable-instruction-restated-words.js";
 import { MAXIMUM_REPLACED_RULES } from "./durable-instruction-replacement.js";
+import {
+  MAXIMUM_RULE_EXCEPTION_BYTES,
+  MAXIMUM_RULE_STATEMENT_BYTES,
+  MAXIMUM_RULE_TITLE_BYTES,
+} from "./durable-instruction-text.js";
 import { sha256, stableId } from "./integrity.js";
 import {
   validKnowledgeRuleHeldKept,
@@ -235,14 +240,17 @@ function validInstruction(value: unknown): value is GroundedDurableInstruction {
     new Set(item.scope.paths).size === item.scope.paths.length &&
     typeof item.title === "string" &&
     item.title.length > 0 &&
-    Buffer.byteLength(item.title) <= 160 &&
+    Buffer.byteLength(item.title) <= MAXIMUM_RULE_TITLE_BYTES &&
     typeof item.statement === "string" &&
     item.statement.length > 0 &&
-    Buffer.byteLength(item.statement) <= 2_000 &&
+    Buffer.byteLength(item.statement) <= MAXIMUM_RULE_STATEMENT_BYTES &&
     Array.isArray(item.exceptions) &&
     item.exceptions.length <= 16 &&
     item.exceptions.every(
-      (entry) => typeof entry === "string" && entry.length > 0 && Buffer.byteLength(entry) <= 512,
+      (entry) =>
+        typeof entry === "string" &&
+        entry.length > 0 &&
+        Buffer.byteLength(entry) <= MAXIMUM_RULE_EXCEPTION_BYTES,
     ) &&
     Array.isArray(item.reasonIds) &&
     item.reasonIds.length <= 8 &&

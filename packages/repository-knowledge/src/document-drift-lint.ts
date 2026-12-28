@@ -4,7 +4,7 @@ import {
   lintDocumentReferences,
   currentMarkdownDocumentSources,
   MAXIMUM_REFERENCE_FINDINGS_PER_CODE,
-  referenceTargetIgnored,
+  ignoredReferenceTargets,
   repositoryPathOracle,
 } from "./document-reference-lint.js";
 import type { DocumentStalenessReport } from "./document-staleness-evaluation.js";
@@ -113,12 +113,7 @@ export async function lintDocumentDrift(input: {
       content: source.content!,
     })),
     normalizationRecords: input.normalizationRecords,
-    ignored: (target) =>
-      referenceTargetIgnored({
-        target,
-        policy: input.policy,
-        generatedPaths: input.generatedPaths,
-      }),
+    ignored: ignoredReferenceTargets(input),
     topLevel: oracle.topLevel,
     git: gitDocumentStalenessPort(input.root),
     now: input.now ?? new Date(),

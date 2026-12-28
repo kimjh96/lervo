@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
 
+import { ignoredReferenceTargets } from "../src/document-reference-lint.js";
 import { extractDocumentReferences } from "../src/document-references.js";
 import {
   archiveScopes,
   historicalDocumentMarker,
   queryTargetsHistory,
 } from "../src/historical-documents.js";
+import { defaultRepositoryKnowledgePolicy } from "../src/policy.js";
 
 describe("document reference extraction", () => {
   it("extracts links, backticked paths, path symbols, and fence paths deterministically", () => {
@@ -37,6 +39,23 @@ describe("document reference extraction", () => {
       { kind: "markdown_link", target: "docs/archive/v1.md", line: 7, fromRoot: true },
       { kind: "fence_path", target: "v2/argo_v2/model.py", line: 9 },
     ]);
+  });
+});
+
+describe("reference targets the lint leaves out", () => {
+  it("leaves out Lervo's state directory and what is in it, and no path that only starts alike", () => {
+    const ignored = ignoredReferenceTargets({
+      policy: { ...defaultRepositoryKnowledgePolicy, exclude: [] },
+      generatedPaths: new Set(["docs/made.md"]),
+    });
+    const targets = [
+      ".lervo/state",
+      ".lervo/state/workstreams/current.json",
+      "docs/made.md",
+      ".lervo/state-notes.md",
+      "src/a.ts",
+    ];
+    expect(targets.map(ignored)).toEqual([true, true, true, false, false]);
   });
 });
 

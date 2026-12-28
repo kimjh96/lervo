@@ -403,6 +403,74 @@ describe("release metadata verification", () => {
   });
 });
 
+describe("a main push after dropped pushes (ADR-1044)", () => {
+  /** A documentation push on a code push that never ran, both after the last pass. */
+  async function pushed() {
+    const root = await mkdtemp(resolve(tmpdir(), "lervo-ci-main-push-"));
+    roots.push(root);
+    const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8" }).trim();
+    git("init", "--quiet");
+    git("config", "user.name", "CI Fixture");
+    git("config", "user.email", "ci@lervo.invalid");
+    const commit = async (path, content) => {
+      await mkdir(resolve(root, path, ".."), { recursive: true });
+      await writeFile(resolve(root, path), content);
+      git("add", "-A");
+      git("commit", "--quiet", "-m", "fixture: change");
+      return git("rev-parse", "HEAD");
+    };
+    await commit("apps/cli/package.json", '{"name":"@lervo/cli","version":"0.1.0"}\n');
+    git("tag", "-a", "v0.1.0", "-m", "Release @lervo/cli v0.1.0");
+    const passed = await commit("docs/a.md", "a\n");
+    const dropped = await commit("apps/cli/src/main.ts", "export {};\n");
+    const head = await commit("docs/b.md", "b\n");
+    const plan = (mainPassedPush, before = dropped) =>
+      createCiVerificationPlan({
+        repositoryRoot: root,
+        event: { eventName: "push", before, after: head },
+        ...(mainPassedPush === undefined ? {} : { mainPassedPush }),
+      });
+    return { passed, dropped, plan };
+  }
+
+  it("verifies the dropped push's code with the documentation push that follows it", async () => {
+    const { passed, dropped, plan } = await pushed();
+    expect(plan(undefined)).toMatchObject({
+      coverage: "documentation_only",
+      baseRevision: dropped,
+    });
+    expect(plan({ status: "read", base: passed })).toMatchObject({
+      coverage: "full",
+      baseRevision: passed,
+      changedPathCount: 2,
+    });
+    // A pass right before this push leaves only the documentation to verify.
+    expect(plan({ status: "read", base: dropped })).toMatchObject({
+      coverage: "documentation_only",
+      changedPathCount: 1,
+    });
+  });
+
+  it("verifies everything when no earlier pass is known, without asking for release bytes", async () => {
+    const { dropped, plan } = await pushed();
+    for (const unknown of [
+      { status: "none" },
+      { status: "unread", detail: "refused" },
+      // A pass this checkout lacks cannot bound the change either.
+      { status: "read", base: "a".repeat(40) },
+    ]) {
+      const answer = plan(unknown);
+      expect(answer, unknown.status).toMatchObject({
+        coverage: "full",
+        releaseMetadata: "generated",
+      });
+      expect(answer.baseRevision).toBe(unknown.base ?? dropped);
+    }
+    // Neither range is readable, so the release files may have changed.
+    expect(plan({ status: "none" }, "b".repeat(40)).releaseMetadata).toBe("exact");
+  });
+});
+
 describe("aggregate verification", () => {
   const complete = {
     coverage: "full",
@@ -448,7 +516,7 @@ describe("aggregate verification", () => {
       "packages/session-host-contract/src/x.ts",
       "packages/design-tokens/tokens.json",
       "packages/ui/src/Sheet/Sheet.tsx",
-      "packages/catalog/src/Catalog.tsx",
+      "packages/catalog/src/Catalog/Catalog.tsx",
       // The "ADE checks" job runs the ADE release checker, which imports the release modules.
       "scripts/release/commands/check-ade-release.mjs",
       "scripts/release/lib/release-intent.mjs",
@@ -512,19 +580,6 @@ describe("aggregate verification", () => {
         { ade: { result: "success" }, "ade-browser": { result: "success" } },
       ),
     ).toEqual({ legacy: false, status: "passed" });
-  });
-  it("names a run the gate cancelled superseded, never passed or failed (ADR-0741)", () => {
-    expect(aggregateCiVerification({ ...complete, superseded: true })).toBe("superseded");
-    // Its shards and distribution checks were skipped, and the cancel came after lint passed.
-    const cancelled = { ...complete, tests: "skipped", distribution: "skipped", superseded: true };
-    expect(aggregateCiVerification(cancelled)).toBe("superseded");
-    expect(aggregateCiVerification({ ...complete, tests: "skipped" })).toBe("failed");
-    // What the run did check still fails it: a superseded run never hides a lint failure, or
-    // a build that failed after it decided.
-    for (const job of ["plan", "quality", "build"])
-      for (const result of ["failure", "cancelled", "skipped"])
-        expect(aggregateCiVerification({ ...cancelled, [job]: result })).toBe("failed");
-    expect(aggregateCiVerification({ ...cancelled, coverage: undefined })).toBe("failed");
   });
   it("explicitly distinguishes a documentation-only pass from full coverage", () => {
     expect(

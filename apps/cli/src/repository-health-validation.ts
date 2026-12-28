@@ -1,5 +1,7 @@
 import type { RepositoryHealthProjectionV1 } from "@lervo/application-contract";
 
+import { validOutdatedWorktreeHooks } from "./linked-worktree-hook-line.js";
+
 const KEYS = [
   "convergence",
   "longestStop",
@@ -209,7 +211,8 @@ export function validHealthProjection(value: unknown): value is RepositoryHealth
     typeof value.repositoryRevision !== "string" ||
     !/^sha256:[a-f0-9]{64}$/u.test(value.repositoryRevision) ||
     !time(value.observedAt) ||
-    !object(value.measures)
+    !object(value.measures) ||
+    !validOutdatedWorktreeHooks(value.outdatedWorktreeHooks)
   )
     return false;
   const measures = value.measures;

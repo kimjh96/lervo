@@ -1,43 +1,21 @@
-import {
-  appendFile,
-  mkdir,
-  readFile,
-  readdir,
-  rename,
-  rm,
-  stat,
-  truncate,
-  writeFile,
-} from "node:fs/promises";
+import { appendFile, mkdir, rename, rm, truncate, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { expect, it } from "vitest";
 import { openProjectStorage } from "@lervo/project-storage";
 import { sha256 } from "@lervo/repository-knowledge";
-import {
-  queuedTerminalSkillTurns,
-  TERMINAL_SKILL_QUEUE,
-} from "../../../packages/repository-knowledge-runtime/src/terminal-skill-queue.js";
 import { singleOpenTerminalTurn } from "../src/terminal-open-turns.js";
 import { parseTerminalHookInput } from "../src/terminal-hook-input.js";
-import { fixture, now, body, skillLine } from "./terminal-native-skill-fixture.js";
+import { fixture, now, body, keptByLervo, skillLine } from "./terminal-native-skill-fixture.js";
 
-it("hooks retain range coordinates and a prefix digest; the resident records one installed Claude invocation with path and hash", async () => {
+it("the Stop keeps no transcript content; the resident records one installed Claude invocation with path and hash", async () => {
   const f = await fixture();
   await appendFile(f.transcriptPath, skillLine("eli5"));
   const stop = await f.stop();
   expect(await singleOpenTerminalTurn(f.root, now)).toBeNull();
-  const queue = await queuedTerminalSkillTurns(f.root, now);
-  expect(queue).toHaveLength(1);
-  expect(queue[0]).toMatchObject({
-    start: f.start,
-    end: { offset: (await stat(f.transcriptPath)).size },
-    turnEventId: stop.eventId,
-  });
-  const path = resolve(f.root, TERMINAL_SKILL_QUEUE, `${f.contextEventId}.json`);
-  expect((await stat(path)).mode & 0o777).toBe(0o600);
-  const queued = await readFile(path, "utf8");
-  expect(queued).not.toContain("private-tool-content");
-  expect(queued).not.toContain("earlier-private-user-skill");
+  const kept = await keptByLervo(f.root);
+  expect(kept).toContain(stop.eventId);
+  expect(kept).not.toContain("private-tool-content");
+  expect(kept).not.toContain("earlier-private-user-skill");
   const storage = await openProjectStorage(f.root);
   try {
     expect(
@@ -61,7 +39,6 @@ it("hooks retain range coordinates and a prefix digest; the resident records one
   );
   expect(JSON.stringify(observed)).not.toContain(f.transcriptPath);
   expect(JSON.stringify(observed)).not.toContain("private-tool-content");
-  expect(await readdir(resolve(f.root, TERMINAL_SKILL_QUEUE))).toEqual([]);
   expect((await f.resident()).filter((e) => e.type === "terminal.skill.observed")).toHaveLength(1);
 });
 

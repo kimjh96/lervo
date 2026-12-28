@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { opensFrom, pageStep, standsFrom } from "../src/features/conversation/view/waiting-page";
+import {
+  opensFrom,
+  pageStep,
+  standsFrom,
+} from "../src/features/conversation/view/conversation-list/waiting-page";
 
 const FAR = { rests: false, live: false, above: 40 };
 const TOP = { rests: false, live: false, above: 0 };

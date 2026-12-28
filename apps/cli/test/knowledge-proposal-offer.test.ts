@@ -25,15 +25,8 @@ import { claudeKnowledge } from "@lervo/adapter-claude/knowledge";
 import * as prettier from "prettier";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import {
-  documentProposalEventId,
-  documentProposalItemId,
-  encodeDocumentProposal,
-  type DocumentProposal,
-  type StoredDocumentProposal,
-} from "../../../packages/repository-knowledge-runtime/src/knowledge-store-document-proposal.js";
-import { recordAgedDocumentProposals } from "../../../packages/repository-knowledge-runtime/src/knowledge-proposal-lifecycle.js";
-import { planHarvestGroup } from "../../../packages/repository-knowledge-runtime/src/knowledge-store-view-harvest-plan.js";
+import { normalizationProposal } from "../../../packages/repository-knowledge-runtime/test/document-proposal-fixture.js";
+
 import { hostedLaunchRecordsPath, recordHostedLaunch } from "../src/hosted-launch-records.js";
 import { providerSessionDigest } from "../src/hosted-session-events.js";
 import {
@@ -60,6 +53,11 @@ const { frozenFormatListProblems } = (await import(formatOwnership)) as {
   ): Promise<string[]>;
 };
 import { FakeForge, git, storeRepository } from "./knowledge-store-fixture.js";
+import {
+  KNOWLEDGE_CYCLE_TEST_TIMEOUT_MS,
+  moveKnowledgeToStore,
+  runKnowledgeCycle,
+} from "./knowledge-store-view-cycle.js";
 
 const roots: string[] = [];
 const configured = process.env.LERVO_USER_STATE_DIRECTORY;
@@ -81,6 +79,7 @@ const STAGED = "# Guide\n\nFirst line.\n\nSecond line, edited by the agent.\n";
 const SESSION = "session-proposal";
 const AGENT = `agt_${"d".repeat(24)}`;
 const at = new Date("2026-12-02T09:00:00.000Z");
+const DAY_MS = 86_400_000;
 
 async function withStore<T>(root: string, use: (storage: KnowledgeStoreStorage) => Promise<T>) {
   const storage = await openKnowledgeStoreStorage(root);
@@ -91,58 +90,47 @@ async function withStore<T>(root: string, use: (storage: KnowledgeStoreStorage) 
   }
 }
 
-/**
- * A checkout at store authority with one pending normalization proposal for each of `paths`, each
- * a document holding GUIDE; `proposalId` names the first.
- */
-async function checkoutWithProposal(
-  proposed = PROPOSED,
-  paths: readonly string[] = ["docs/guide.md"],
-): Promise<{ root: string; proposalId: string; proposalIds: string[] }> {
-  const root = await storeRepository(roots, Object.fromEntries(paths.map((path) => [path, GUIDE])));
-  const forge = new FakeForge();
-  const proposalIds = await withStore(root, async (storage) => {
+/** Moves the checkout's knowledge to its store; the cleanup branch stays unmerged. */
+async function planAndApplyMigration(root: string): Promise<void> {
+  await withStore(root, async (storage) => {
     const context = {
       repositoryRoot: root,
       evidenceRoot: root,
       storage,
-      forge,
+      forge: new FakeForge(),
       restoreReady: true,
     };
     const { plan } = await planKnowledgeStoreMigration(context, { record: true });
     await applyKnowledgeStoreMigration(context, { planId: plan.planId });
-    const base = Buffer.from(GUIDE);
-    const proposedBytes = Buffer.from(proposed);
-    await storage.artifacts.put(base);
-    await storage.artifacts.put(proposedBytes);
-    const proposals = paths.map((path) => {
-      const bytes = encodeDocumentProposal({
-        schemaVersion: 1,
-        path,
-        baseHash: sha256(base),
-        contentHash: sha256(proposedBytes),
-        checkoutDigest: sha256(root),
-        kinds: ["normalization"],
-      });
-      return { itemId: documentProposalItemId(path, sha256(base)), bytes };
-    });
-    await writeKnowledge(storage, {
-      request: {
-        requestId: `kwr_${"7".repeat(24)}`,
-        origin: "lervo",
-        baseVersion: readKnowledgeStore(storage).version,
-        afterRequestIds: [],
-        changes: proposals.map(({ itemId, bytes }) => ({
-          itemId,
-          kind: "document_proposal" as const,
-          contentHash: sha256(bytes),
-        })),
-      },
-      contents: new Map(proposals.map(({ bytes }) => [sha256(bytes), bytes])),
-      writer: "local",
-      now: at,
-    });
-    return proposals.map(({ itemId }) => documentProposalEventId(itemId));
+  });
+}
+
+/**
+ * A checkout at store authority with one pending normalization proposal for each of `paths`, each
+ * a document holding GUIDE; `proposalId` names the first. `storedAt` says when each was stored,
+ * and `move` how the knowledge got to the store: a background cycle needs `moveKnowledgeToStore`.
+ */
+async function checkoutWithProposal(
+  proposed = PROPOSED,
+  paths: readonly string[] = ["docs/guide.md"],
+  {
+    storedAt = () => at,
+    move = planAndApplyMigration,
+  }: {
+    storedAt?: (path: string) => Date;
+    move?: (root: string) => Promise<void>;
+  } = {},
+): Promise<{ root: string; proposalId: string; proposalIds: string[] }> {
+  const root = await storeRepository(roots, Object.fromEntries(paths.map((path) => [path, GUIDE])));
+  await move(root);
+  const proposalIds = await withStore(root, async (storage) => {
+    await storage.artifacts.put(Buffer.from(GUIDE));
+    const eventIds: string[] = [];
+    for (const path of paths) {
+      const target = { path, storedAt: storedAt(path) };
+      eventIds.push((await storeProposalContent(storage, root, proposed, target)).eventId);
+    }
+    return eventIds;
   });
   await recordHostedLaunch(hostedLaunchRecordsPath(), {
     schemaVersion: 1,
@@ -203,36 +191,31 @@ function land(root: string): string {
   return git(root, "rev-parse", "HEAD").trim();
 }
 
-/** Stores `proposed` as the proposal for docs/guide.md over GUIDE, as harvest does; its item hash. */
+/** Stores `proposed` as the proposal for a document over GUIDE, as harvest does. */
 async function storeProposalContent(
   storage: KnowledgeStoreStorage,
-  itemId: string,
   root: string,
   proposed: string,
-): Promise<string> {
-  const proposedBytes = Buffer.from(proposed);
-  await storage.artifacts.put(proposedBytes);
-  const bytes = encodeDocumentProposal({
-    schemaVersion: 1,
-    path: "docs/guide.md",
-    baseHash: sha256(Buffer.from(GUIDE)),
-    contentHash: sha256(proposedBytes),
-    checkoutDigest: sha256(root),
-    kinds: ["normalization"],
-  });
+  { path, storedAt }: { path: string; storedAt: Date } = { path: "docs/guide.md", storedAt: at },
+): Promise<{ itemId: string; eventId: string; contentHash: string }> {
+  await storage.artifacts.put(Buffer.from(proposed));
+  const baseHash = sha256(Buffer.from(GUIDE));
+  const { itemId, eventId, bytes } = normalizationProposal(root, { path, baseHash, proposed });
+  const contentHash = sha256(bytes);
+  const baseVersion = readKnowledgeStore(storage).version;
   await writeKnowledge(storage, {
     request: {
-      requestId: `kwr_${sha256(bytes).slice(7, 31)}`,
+      requestId: `kwr_${sha256(`${baseVersion}\0${contentHash}`).slice(7, 31)}`,
       origin: "lervo",
-      baseVersion: readKnowledgeStore(storage).version,
+      baseVersion,
       afterRequestIds: [],
-      changes: [{ itemId, kind: "document_proposal", contentHash: sha256(bytes) }],
+      changes: [{ itemId, kind: "document_proposal", contentHash }],
     },
-    contents: new Map([[sha256(bytes), bytes]]),
+    contents: new Map([[contentHash, bytes]]),
     writer: "local",
-    now: at,
+    now: storedAt,
   });
-  return sha256(bytes);
+  return { itemId, eventId, contentHash };
 }
 
 /**
@@ -268,7 +251,7 @@ function documentProposals(root: string) {
   );
 }
 
-describe("the proposal gate", () => {
+describe("the proposal gate", { timeout: KNOWLEDGE_CYCLE_TEST_TIMEOUT_MS }, () => {
   it("offers a pending proposal once to a session whose staged change includes its document", async () => {
     const { root, proposalId } = await checkoutWithProposal();
     // Nothing staged touches the document: nothing is offered.
@@ -338,7 +321,9 @@ describe("the proposal gate", () => {
   });
 
   it("judges nothing landed on a checkout whose origin names no default branch", async () => {
-    const { root, proposalId } = await checkoutWithProposal();
+    const { root, proposalId } = await checkoutWithProposal(PROPOSED, ["docs/guide.md"], {
+      move: moveKnowledgeToStore,
+    });
     await writeFile(join(root, "docs/guide.md"), PROPOSED);
     git(root, "commit", "--quiet", "-am", "docs: normalize by hand");
     // Without origin/HEAD the base is still origin/main, so the unpushed commit settles nothing.
@@ -370,11 +355,9 @@ describe("the proposal gate", () => {
     const listed = io(root);
     expect(await runKnowledgeProposal(["list"], listed.value)).toBe(1);
     expect(listed.err.join("")).toContain("proposal_base_ref_unresolved: origin names no default");
-    await expect(
-      withStore(root, (storage) =>
-        recordAgedDocumentProposals(storage, root, new Date(at.getTime() + 8 * 86_400_000)),
-      ),
-    ).rejects.toMatchObject({ code: "proposal_base_ref_unresolved" });
+    // A background cycle, for which the proposal is old enough, records nothing about it either.
+    await runKnowledgeCycle(root);
+    expect(await proposalEvents(root)).toEqual([]);
     // Once origin's branch is read again, the check finishes and the landed commit settles it.
     git(root, "fetch", "--quiet", "origin");
     expect(await offer(root)).toEqual({ status: "none" });
@@ -421,7 +404,9 @@ describe("the proposal gate", () => {
   it("declines a proposal stored again with the same content, and harvest stores it no more", async () => {
     // kpr_e388793d: declined at 09:27Z on 2026-12-06, stored again with the same content at
     // 09:37Z, and a second decline printed Declined while the store kept it (pli_e5069900).
-    const { root, proposalId } = await checkoutWithProposal();
+    const { root, proposalId } = await checkoutWithProposal(PROPOSED, ["docs/guide.md"], {
+      move: moveKnowledgeToStore,
+    });
     const agentSession = {
       ...process.env,
       CLAUDE_CODE_SESSION_ID: SESSION,
@@ -437,57 +422,8 @@ describe("the proposal gate", () => {
       return { code, out: declined.out.join(""), err: declined.err.join("") };
     };
     expect((await decline()).code).toBe(0);
-    const item = documentProposalItemId("docs/guide.md", sha256(Buffer.from(GUIDE)));
-    const harvest = (storage: KnowledgeStoreStorage, existing: StoredDocumentProposal) =>
-      planHarvestGroup({
-        group: ["docs/guide.md"],
-        changed: new Map([["docs/guide.md", Buffer.from(PROPOSED)]]),
-        committed: new Map([["docs/guide.md", Buffer.from(GUIDE)]]),
-        ownership: new Map(),
-        aliases: new Map(),
-        existing: new Map([[item, existing]]),
-        baseProposals: new Map(),
-        superseded: () => [],
-        stored: () => false,
-        freshnessApplied: new Map(),
-        storage,
-        checkout: sha256(root),
-      });
-    const proposed = await withStore(root, async (storage) => {
-      // A writer that does not ask stores the same content again, as harvest did before.
-      const proposal: DocumentProposal = {
-        schemaVersion: 1,
-        path: "docs/guide.md",
-        baseHash: sha256(Buffer.from(GUIDE)),
-        contentHash: sha256(Buffer.from(PROPOSED)),
-        checkoutDigest: sha256(root),
-        kinds: ["normalization"],
-      };
-      const bytes = encodeDocumentProposal(proposal);
-      await writeKnowledge(storage, {
-        request: {
-          requestId: `kwr_${"8".repeat(24)}`,
-          origin: "lervo",
-          baseVersion: readKnowledgeStore(storage).version,
-          afterRequestIds: [],
-          changes: [{ itemId: item, kind: "document_proposal", contentHash: sha256(bytes) }],
-        },
-        contents: new Map([[sha256(bytes), bytes]]),
-        writer: "local",
-        now: at,
-      });
-      const planned = await harvest(storage, {
-        ...proposal,
-        itemId: item,
-        itemContentHash: sha256(bytes),
-      });
-      return "plan" in planned ? planned.plan : null;
-    });
-    // The declined bytes for this base are not proposed again, and the stored copy is removed.
-    expect(proposed).toMatchObject({ proposals: 0 });
-    expect(proposed?.changes).toEqual([
-      { itemId: item, kind: "document_proposal", contentHash: null },
-    ]);
+    // A writer that does not ask stores the same content again, as harvest did before.
+    await withStore(root, (storage) => storeProposalContent(storage, root, PROPOSED));
     const again = await decline();
     expect(again).toMatchObject({ code: 0, err: "" });
     expect(again.out).toContain(`Declined ${proposalId}`);
@@ -502,30 +438,26 @@ describe("the proposal gate", () => {
     const gone = await decline();
     expect(gone.code).toBe(1);
     expect(gone.err).toContain("knowledge_proposal_unknown");
+    // Upkeep that comes back to the declined bytes proposes them no more: the proposal it had
+    // stored meanwhile is removed, and the next harvest stores nothing for the same view.
+    await withStore(root, (storage) => storeProposalContent(storage, root, STAGED));
+    const viewGuide = join(await runKnowledgeCycle(root), "docs/guide.md");
+    expect(await readFile(viewGuide, "utf8")).toBe(STAGED);
+    await writeFile(viewGuide, PROPOSED);
+    await runKnowledgeCycle(root);
+    expect(await documentProposals(root)).toEqual([]);
+    expect(await readFile(viewGuide, "utf8")).toBe(GUIDE);
+    await writeFile(viewGuide, PROPOSED);
+    await runKnowledgeCycle(root);
+    expect(await documentProposals(root)).toEqual([]);
     // Other bytes for the same base are a new proposal, and harvest stores them.
-    const other = await withStore(root, async (storage) => {
-      const planned = await planHarvestGroup({
-        group: ["docs/guide.md"],
-        changed: new Map([["docs/guide.md", Buffer.from(STAGED)]]),
-        committed: new Map([["docs/guide.md", Buffer.from(GUIDE)]]),
-        ownership: new Map(),
-        aliases: new Map(),
-        existing: new Map(),
-        baseProposals: new Map(),
-        superseded: () => [],
-        stored: () => false,
-        freshnessApplied: new Map(),
-        storage,
-        checkout: sha256(root),
-      });
-      return "plan" in planned ? planned.plan.proposals : null;
-    });
-    expect(other).toBe(1);
+    await writeFile(viewGuide, STAGED);
+    await runKnowledgeCycle(root);
+    expect(await documentProposals(root)).toHaveLength(1);
   });
 
   it("declines nothing when another writer replaced or settled the proposal after it was read", async () => {
     const { root, proposalId } = await checkoutWithProposal();
-    const item = documentProposalItemId("docs/guide.md", sha256(Buffer.from(GUIDE)));
     const decline = { id: proposalId, reasonCode: "superseded" as const, sessionDigest, now: at };
     await withStore(root, async (storage) => {
       const read = {
@@ -535,7 +467,11 @@ describe("the proposal gate", () => {
         ...(await inspectDocumentProposals(storage, root)),
       };
       // Harvest stores other bytes for the same base after the command read the proposal.
-      const replaced = await storeProposalContent(storage, item, root, STAGED);
+      const { itemId: item, contentHash: replaced } = await storeProposalContent(
+        storage,
+        root,
+        STAGED,
+      );
       await expect(declineProposal(read, decline)).rejects.toMatchObject({
         code: "knowledge_proposal_changed",
       });
@@ -553,7 +489,6 @@ describe("the proposal gate", () => {
 
   it("declines nothing when another writer settles the proposal just before the decline's lock", async () => {
     const { root, proposalId } = await checkoutWithProposal();
-    const item = documentProposalItemId("docs/guide.md", sha256(Buffer.from(GUIDE)));
     await withStore(root, async (storage) => {
       const read = {
         storage,
@@ -581,7 +516,11 @@ describe("the proposal gate", () => {
       expect(await competing).toBe("settled");
       // A write that settles what it read is refused once another writer replaced that item.
       const version = readKnowledgeStore(storage).version;
-      const other = await storeProposalContent(storage, item, root, STAGED);
+      const { itemId: item, contentHash: other } = await storeProposalContent(
+        storage,
+        root,
+        STAGED,
+      );
       await expect(
         writeKnowledge(storage, {
           request: {
@@ -604,7 +543,6 @@ describe("the proposal gate", () => {
 
   it("declines nothing when the decline's request was already applied to another change", async () => {
     const { root, proposalId } = await checkoutWithProposal();
-    const item = documentProposalItemId("docs/guide.md", sha256(Buffer.from(GUIDE)));
     const decline = { id: proposalId, reasonCode: "superseded" as const, sessionDigest, now: at };
     await withStore(root, async (storage) => {
       const read = {
@@ -646,13 +584,10 @@ describe("the proposal gate", () => {
       );
       expect(requestId).toMatch(/^kwr_[a-f0-9]{24}$/u);
       // An earlier write under that request ID, as the first decline's was on 0.90.0.
-      const other = encodeDocumentProposal({
-        schemaVersion: 1,
+      const other = normalizationProposal(root, {
         path: "docs/other.md",
         baseHash: null,
-        contentHash: sha256(Buffer.from(STAGED)),
-        checkoutDigest: sha256(root),
-        kinds: ["normalization"],
+        proposed: STAGED,
       });
       await storage.artifacts.put(Buffer.from(STAGED));
       const earlier = await writeKnowledge(storage, {
@@ -663,18 +598,19 @@ describe("the proposal gate", () => {
           afterRequestIds: [],
           changes: [
             {
-              itemId: documentProposalItemId("docs/other.md", null),
+              itemId: other.itemId,
               kind: "document_proposal",
-              contentHash: sha256(other),
+              contentHash: sha256(other.bytes),
             },
           ],
         },
-        contents: new Map([[sha256(other), other]]),
+        contents: new Map([[sha256(other.bytes), other.bytes]]),
         writer: "local",
         now: at,
       });
       expect(earlier.outcome).toBe("publish");
       // The replay removes nothing, and the decline says so instead of reporting it declined.
+      const item = read.proposals[0]!.itemId;
       const held = readKnowledgeStore(storage).items.get(item)?.contentHash;
       await expect(declineProposal(read, decline)).rejects.toThrow(
         `The proposal ${item} was not settled (already_applied).`,
@@ -685,22 +621,21 @@ describe("the proposal gate", () => {
   });
 
   it("records aged once after 7 days unapplied and raises it as Lervo debt", async () => {
-    const { root, proposalId } = await checkoutWithProposal();
-    const sixDays = new Date(at.getTime() + 6 * 86_400_000);
-    const eightDays = new Date(at.getTime() + 8 * 86_400_000);
-    expect(
-      await withStore(root, (storage) => recordAgedDocumentProposals(storage, root, sixDays)),
-    ).toBe(0);
-    expect(
-      await withStore(root, (storage) => recordAgedDocumentProposals(storage, root, eightDays)),
-    ).toBe(1);
-    expect(
-      await withStore(root, (storage) => recordAgedDocumentProposals(storage, root, eightDays)),
-    ).toBe(0);
+    const now = new Date();
+    const storedAt = (path: string) =>
+      new Date(now.getTime() - (path === "docs/guide.md" ? 8 : 6) * DAY_MS);
+    const { root, proposalId } = await checkoutWithProposal(
+      PROPOSED,
+      ["docs/guide.md", "docs/other.md"],
+      { storedAt, move: moveKnowledgeToStore },
+    );
+    // The second cycle finds the event of the first; the proposal of six days is not due.
+    await runKnowledgeCycle(root);
+    await runKnowledgeCycle(root);
     expect(await proposalEvents(root)).toEqual([
       expect.objectContaining({ proposalId, state: "aged", kind: "normalization" }),
     ]);
-    const attention = await readKnowledgeProposalAttention(root, root, eightDays);
+    const attention = await readKnowledgeProposalAttention(root, root, now);
     expect(attention.aged).toEqual({ count: 1, since: expect.any(String) });
     const [item] = knowledgeProposalAttentionItems(attention);
     expect(item).toMatchObject({ kind: "knowledge_proposal_aged", state: "lervo_debt", count: 1 });
@@ -709,7 +644,7 @@ describe("the proposal gate", () => {
     await writeFile(join(root, "docs/guide.md"), STAGED);
     git(root, "commit", "--quiet", "-am", "docs: move on");
     land(root);
-    expect((await readKnowledgeProposalAttention(root, root, eightDays)).aged).toBeNull();
+    expect((await readKnowledgeProposalAttention(root, root, now)).aged).toBeNull();
   });
 
   it("lists a touched and an aged proposal in one session each under its own heading", async () => {

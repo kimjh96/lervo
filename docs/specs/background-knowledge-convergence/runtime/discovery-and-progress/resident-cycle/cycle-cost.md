@@ -8,7 +8,8 @@ Each completed host-resident cycle reports what it spent, so fence and capture w
 
 - `gitProcesses`: Git processes the cycle started.
 - `wallMilliseconds` and `cpuMicroseconds`: elapsed time and process CPU (`process.cpuUsage()`, user plus system) for the cycle.
-- `scopes`: per scope, `{ calls, wallMilliseconds, cpuMicroseconds, gitProcesses }`, where `gitProcesses` maps each Git subcommand, such as `rev-parse` or `ls-files`, to a count.
+- `loopActiveMilliseconds`: how long the process's main thread was busy in that time (`performance.eventLoopUtilization()`), for the cycle and for each scope. It tells what a long cycle waited for ([ADR-1038](../../../../../decisions/knowledge/maintenance/cycle-observation/1038-read-the-repository-once-in-one-convergence-discovery-and-name-what-it-waits-for.md)). Far more busy time than CPU time means that the thread had work and did not run: it waited for a processor, or stood in a blocking call. Little busy time in a long wall time means that it waited for something else, such as Git, a file, or a provider. A line without the field is from a build before it, and the reading is unknown.
+- `scopes`: per scope, `{ calls, wallMilliseconds, cpuMicroseconds, loopActiveMilliseconds, gitProcesses }`, where `gitProcesses` maps each Git subcommand, such as `rev-parse` or `ls-files`, to a count.
 
 The cost covers the fence observation and the full cycle. Publication and health projection refreshes run afterwards and are not included.
 
@@ -16,6 +17,8 @@ The cost covers the fence observation and the full cycle. Publication and health
 
 - `freshness` is the step after convergence, which takes a full turn. `yielded` means convergence still had work, so the step waits; with a standing backlog that is every cycle.
 - `freshnessPreparation` is the step before the other stages, which runs on every third turn of the schedule, checks the repository, and applies one verified edit only in the knowledge store view while no convergence stage is in flight ([ADR-0909](../../../../../decisions/knowledge/documents/freshness/0909-apply-freshness-edits-in-the-store-view-beside-queued-convergence.md)). Once preparation has finished, every result the cycle returns carries what it found, also when an upgrade abandons a later stage midway. `completed` or `unchanged` here means the check ran, whatever `freshness` says. When the turn also ran the review of its own proposal, the counts cover both cycles, and `reviewDue` says whether a proposal still waits for a review that the day's budget can pay ([ADR-1025](../../../../../decisions/knowledge/documents/freshness/1025-settle-a-stale-document-finding-in-one-reserved-turn.md)).
+
+A turn that only prepared did not look at convergence. Its result carries the last observation, and `convergenceObservedAt` says when that was made; the recorded observation keeps its own time ([ADR-1053](../../../../../decisions/knowledge/maintenance/admission/1053-begin-a-turn-with-convergence-after-one-that-never-reached-it.md)).
 
 An absent `freshnessPreparation` does not say that the cycle had no preparation to do. Either it was not this cycle's turn, or the cycle ended before preparation finished, for example because an upgrade abandoned its scan. When a later stage fails, the cycle returns no `result`: the log holds that failure only, and a preparation that recorded an outcome is found in its `document.freshness.cycle.completed` event.
 
@@ -38,26 +41,27 @@ The check runs beside the cycles ([ADR-0973](../../../../../decisions/knowledge/
 
 ## Scopes
 
-Scope names are fixed labels in code, joined by `/` and nested at most four deep:
+Scope names are fixed labels in code, joined by `/` and nested at most five deep:
 
 - `fingerprint`: the change fence.
 - `admission_wait`: the time a cycle waits for the host's [one full-cycle admission](admission.md), while other repositories' cycles or an upgrade hold it. `admission_release` is the time it takes to give the admission back. `packages/repository-knowledge-runtime/src/resident-full-cycle.ts` opens both, and `packages/repository-knowledge-runtime/test/loop.test.ts` tests them. A line written before these scopes existed holds the wait only in `wallMilliseconds`.
 - Worker phases: `terminal_skills`, `artifact_retention`, `freshness_prepare`, `retention`, `owner_turns`, `decision_comparison`, `practice`, `change_review`, `convergence`, `back_links` and `freshness`. `decision_comparison` holds both comparison lanes of a cycle ([ADR-0930](../../../../../decisions/knowledge/documents/links/0930-compare-each-new-decision-record-with-the-older-ones.md)).
 - Within `owner_turns`: `owner_rules`, the apply of stored owner rules. It runs between capture and scope derivation, so a captured rule is due for derivation in the cycle that stores it ([ADR-0732](../../../../../decisions/knowledge/store/0732-place-an-owner-rules-scope-where-the-rule-is-written.md)), and its time counts in `owner_turns` too. Each step has its own scope: `instruction_capture`, `agent_turn_cleanup`, `private_write_cleanup`, `rule_scope`, `rule_enforcement`, `turn_judgment`, `rule_report`, `rule_repeats` and `agent_memory`. `rule_report` holds no request to GitHub: the CI runs it counts are read outside the cycle ([ADR-0962](../../../../../decisions/knowledge/maintenance/admission/0962-read-the-days-ci-runs-outside-the-full-cycle.md)). Before they had one, 1,199 of the 1,857 owner-turn CPU seconds in an 11.5 h host log named no step ([Mac host resource use](../../../../../evidence/operations/mac-host-resource-use-2026-12-08.md)).
 - Within `convergence`: `discover`, `dependency`, and `<stage>.<phase>` for each host call, where the phase is `prepare`, `assert_current`, `run`, `settle` or `settle_authority`. `settle` is the exact capture before the write transaction, and `settle_authority` the authority check inside it. Calls made before the owner claims a stage use `discovery` as the stage.
+- Within `convergence/discover`: `fence` (the change fence before and after), `scan`, `capture`, `normalization`, `currency`, `candidates`, `history`, `dispositions` and `publication_pages`. Within `currency`: `bootstrap`, `layout`, `migration`, `bridge`, `lint`, `lifecycle`, and the one closing `scan`, or `scan_reuse_check` when that scan is reused. Time in `discover` that none of them holds has no name.
 - Nested work: `provider_poll` (the once-per-second check during a provider call), `capture` (one complete source capture), `scan` and `tool_ownership`.
 - Within `terminal_skills`: `catalog` (reading the installed skill catalog), `transcript` (one turn's verified transcript range), `practice_observation` and `usage_refresh` (the skill usage projection).
 - Within `artifact_retention`: `roots` (the retention roots from the event log), `files` (listing the store's objects), `classify`, `references` (reading objects for references) and `sweep`.
 
 While a cycle runs, the first two levels of the scope it is in are also the step shown for the [holder of the full-cycle admission](admission.md) ([ADR-0960](../../../../../decisions/knowledge/maintenance/admission/0960-show-who-holds-the-knowledge-cycle-slot.md)).
 
-Git processes count only in the innermost scope. Wall and CPU time are inclusive: a scope's time also contains its nested scopes.
+Git processes count only in the innermost scope. Wall, CPU and busy time are inclusive: a scope's time also contains its nested scopes.
 
 The outermost scopes of a cycle run one after another, so a repository's cycle time parts into three: `admission_wait` is waiting for other work on the host, the other outermost scopes are this cycle's own work, and `wallMilliseconds` minus all outermost scopes is time no scope names. Read the last part as unknown, never as waiting. Provider calls count as this cycle's work.
 
 ## Attribution and bounds
 
-Git processes are attributed through the async context that started them, so work for another repository in the same host process is never counted. Asynchronous spawns are observed through Node's `child_process` diagnostics channel. Synchronous spawns publish nothing there, so each synchronous Git call site records itself. CPU time is the whole process's, so concurrent residents share it.
+Git processes are attributed through the async context that started them, so work for another repository in the same host process is never counted. Asynchronous spawns are observed through Node's `child_process` diagnostics channel. Synchronous spawns publish nothing there, so each synchronous Git call site records itself. CPU and busy time are the whole process's, so concurrent residents share them.
 
 A report holds at most 256 scopes and 48 subcommands per scope; further ones count under `other`. A label that is not a lowercase identifier also counts as `other`. A subcommand is named only when it is one of the Git commands Lervo runs; an alias, or a value read where a command was expected, counts as `other`. Report objects have no prototype, so no name can shadow an inherited property.
 

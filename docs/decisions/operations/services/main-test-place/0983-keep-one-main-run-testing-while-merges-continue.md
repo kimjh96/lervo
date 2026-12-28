@@ -1,12 +1,14 @@
 # ADR-0983: Keep one main run testing while merges continue
 
-Status: `accepted`
+Status: `superseded`
 Decision date: 2026-12-26
+Superseded by: [ADR-1044](1044-run-one-main-check-at-a-time-and-let-only-the-newest-push-wait.md) (GitHub drops an overtaken waiting run before it starts a job, so no superseded run starts an ADE, lint, or SBOM job or needs a runner to end)
 Amends: [ADR-0741](../continuous-integration/0741-run-main-checks-within-the-runner-cap.md), decision 1; [Code quality and commit CI](../../../../foundation/code-quality-and-commit-ci.md), "The main guard"
 Amends: [ADR-0712](../continuous-integration/0712-release-from-a-verified-commit-and-never-cancel-a-main-check.md) (decision 1)
 Amends: [ADR-0725](../continuous-integration/0725-test-what-a-pull-request-affects-guard-main-and-merge-a-release-only-up-to-date.md) (every push to main ran the full suite or reused its receipt)
 Amended by: [ADR-1011](1011-give-mains-free-test-place-to-the-newest-waiting-run.md) (decisions 1, 2 and 5)
 Amended by: [ADR-1024](1024-leave-mains-tests-to-any-newer-run-that-checks-as-much.md) (decisions 1 and 5)
+Amended by: [ADR-1037](1037-leave-a-main-runs-build-and-ade-checks-to-a-newer-run-at-its-plan.md) (decision 1)
 Related: [ADR-0712](../continuous-integration/0712-release-from-a-verified-commit-and-never-cancel-a-main-check.md), [ADR-0767](../continuous-integration/0767-tag-a-pinned-release-candidate-before-it-merges-and-never-hold-main.md), [ADR-0718](../continuous-integration/0718-merge-only-up-to-date-pull-requests-and-keep-actions-api-headroom-for-releases.md), `pli_b93b362fd2ac36558b8df84a`, `pli_98740582404d483f985a614c`
 
 ## Context

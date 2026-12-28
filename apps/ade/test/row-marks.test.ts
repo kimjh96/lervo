@@ -1,7 +1,7 @@
 import type { ConversationItem } from "@lervo/session-host-contract";
 import { describe, expect, it } from "vitest";
 
-import { rowRoom, rowRooms } from "../src/features/conversation/view/row-marks";
+import { rowRoom, rowRooms } from "../src/features/conversation/view/conversation-list/row-marks";
 
 const NONE: ReadonlySet<string> = new Set();
 const message = (

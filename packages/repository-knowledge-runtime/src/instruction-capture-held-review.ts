@@ -118,7 +118,7 @@ async function record(
     state.held[index] = { ...entry, reviewed: review.reviewed! };
     return;
   }
-  const { reviewed: _reviewed, ...rest } = entry;
+  const { reviewed: _reviewed, removeAfter: _removeAfter, ...rest } = entry;
   state.held.splice(index, 1);
   state.closed = [...(state.closed ?? []), { ...rest, closed: review.closed }];
 }

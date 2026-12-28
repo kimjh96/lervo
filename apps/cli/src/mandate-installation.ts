@@ -4,7 +4,11 @@ import {
   openRepositorySupervisionLeases,
   SupervisionMandateJournal,
 } from "@lervo/agent-workforce";
-import { writerEventSchemaVersion, supervisionEventSchemaVersion } from "@lervo/event-contract";
+import {
+  eventWriterTooOldMessages,
+  writerEventSchemaVersion,
+  supervisionEventSchemaVersion,
+} from "@lervo/event-contract";
 import { openProjectStorage, type ProjectStorage } from "@lervo/project-storage";
 import { readCurrentWorkstreamState } from "@lervo/repository-knowledge";
 import { loadProjectManifest } from "@lervo/project";
@@ -19,10 +23,6 @@ import {
   selectOperatingWorkScope,
 } from "@lervo/work-controller";
 import { observeMandateInstallationSource } from "./mandate-installation-source.js";
-
-const preflightWriterTooOldMessage = `Preflight resolution requires event writer version ${supervisionEventSchemaVersion}.`;
-
-const revocationWriterTooOldMessage = `Mandate revocation requires event writer version ${supervisionEventSchemaVersion}.`;
 
 /** Bounds the work-scope events retained, never the length of project history. */
 const maximumWorkScopeEvents = 32_768;
@@ -216,7 +216,7 @@ export async function revokeRepositoryMandate(input: {
     if (
       writerEventSchemaVersion(storage.writableEventSchemaVersion) < supervisionEventSchemaVersion
     )
-      throw new Error(revocationWriterTooOldMessage);
+      throw new Error(eventWriterTooOldMessages.mandateRevocation);
     const inspected = await journal(
       storage,
       input.supervisionId,
@@ -276,7 +276,7 @@ export async function resolveRepositoryPreflight(input: {
     if (
       writerEventSchemaVersion(storage.writableEventSchemaVersion) < supervisionEventSchemaVersion
     )
-      throw new Error(preflightWriterTooOldMessage);
+      throw new Error(eventWriterTooOldMessages.preflightResolution);
     const inspected = await journal(
       storage,
       input.supervisionId,

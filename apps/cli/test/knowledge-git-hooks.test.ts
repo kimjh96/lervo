@@ -148,14 +148,14 @@ describe("Lervo's pre-commit hook under a real commit", () => {
     }
     const git = (await execute("sh", ["-c", "command -v git"])).stdout.trim();
     const PATH = [bin, dirname(git), "/usr/bin", "/bin"].join(":");
-    const commit = async () => {
+    const commit = async (session: Record<string, string> = {}) => {
       await writeFile(resolve(root, "file.txt"), `${Math.random()}\n`);
       await execute("git", ["-C", root, "add", "file.txt"], { env: { PATH } });
       const started = performance.now();
       const result = await execute(
         "git",
         ["-C", root, "-c", "user.name=T", "-c", "user.email=t@lervo.invalid", "commit", "-qm", "x"],
-        { env: { PATH, HOME: root } },
+        { env: { PATH, HOME: root, ...session } },
       ).then(
         ({ stderr }) => ({ committed: true, stderr }),
         (error: { stderr: string }) => ({ committed: false, stderr: error.stderr }),
@@ -228,23 +228,77 @@ describe("Lervo's pre-commit hook under a real commit", () => {
     expect(await marker()).toBeNull();
   });
 
-  it("fails open with a marker naming the cause when lervo fails, is missing, or takes longer than two seconds", async () => {
+  it("lets a person's commit run, saying so with a code and marking the cause, when lervo fails, is missing, or takes longer than two seconds", async () => {
     const TIME = String.raw`\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z`;
     const CHECK_ID = String.raw`lervo-gate\.[A-Za-z0-9]{10}`;
-    for (const [body, line] of [
-      ["exit 2", `gate_failed ${CHECK_ID}`],
-      [null, "lervo_missing"],
-      ["sleep 6", `deadline ${CHECK_ID}`],
+    // No check looked for suspect documents when no gate answered; a late one still does.
+    const answered =
+      "No AI session runs this commit, .* the commit goes on\\. Lervo did not look for documents";
+    for (const [body, line, code, told] of [
+      ["exit 2", `gate_failed ${CHECK_ID}`, "knowledge_gate_failed", answered],
+      [null, "lervo_missing", "knowledge_gate_lervo_missing", answered],
+      ["sleep 6", `deadline ${CHECK_ID}`, "knowledge_gate_deadline", "commit goes on unchecked"],
     ] as const) {
       const { commit, marker } = await committing(body);
       const result = await commit();
       expect(result.committed, String(body)).toBe(true);
       expect(result.seconds).toBeLessThan(5);
       // A gate the watchdog gave up on shows only in the marker, never as the shell's job report.
-      expect(result.stderr, String(body)).not.toMatch(/Terminated/u);
+      const said = result.stderr.trimEnd().split("\n");
+      expect(said, String(body)).toHaveLength(1);
+      expect(said[0]).toMatch(new RegExp(`^${code}: .*${told}`, "u"));
+      // The one who removed Lervo learns which file to delete.
+      expect(said[0]!.includes(".git/hooks/pre-commit")).toBe(body === null);
       expect(await marker()).toMatch(new RegExp(`^commit git_hook ${TIME} ${line}\n$`, "u"));
     }
   }, 30_000);
+
+  it("refuses an AI session's commit with a code when lervo is missing or its gate fails, and marks the cause", async () => {
+    for (const [body, session, code, cause] of [
+      [null, { CLAUDE_CODE_SESSION_ID: "s" }, "knowledge_gate_lervo_missing", "lervo_missing"],
+      ["exit 2", { CODEX_THREAD_ID: "t" }, "knowledge_gate_failed", "gate_failed"],
+      ["kill -ABRT $$", { LERVO_AGENT_ID: "agt_1" }, "knowledge_gate_failed", "gate_failed"],
+    ] as const) {
+      const { root, commit, marker } = await committing(body);
+      const result = await commit(session);
+      expect(result.committed, String(body)).toBe(false);
+      expect(result.stderr, String(body)).toMatch(new RegExp(`^${code}: Lervo could not`, "mu"));
+      expect(result.stderr).toContain("The commit is refused");
+      // The one who removed Lervo learns which file to delete.
+      expect(result.stderr.includes(".git/hooks/pre-commit"), root).toBe(body === null);
+      expect(await marker()).toMatch(new RegExp(` ${cause}( lervo-gate\\.\\S+)?\n$`, "u"));
+    }
+  });
+
+  it("refuses an AI session's commit when the check has nowhere to write", async () => {
+    const { root, commit, marker } = await committing("exit 0");
+    const session = { CLAUDE_CODE_SESSION_ID: "s" };
+    // The output file cannot be made.
+    const unwritable = await commit({ ...session, TMPDIR: resolve(root, "missing") });
+    expect(unwritable.committed).toBe(false);
+    expect(unwritable.stderr).toMatch(/^knowledge_gate_failed: /mu);
+    // The claims' directory cannot be made.
+    await rm(resolve(root, ".git/lervo/checks"), { recursive: true, force: true });
+    await writeFile(resolve(root, ".git/lervo/checks"), "a file");
+    const unclaimable = await commit(session);
+    expect(unclaimable.committed).toBe(false);
+    expect(unclaimable.stderr).toMatch(/^knowledge_gate_failed: /mu);
+    expect((await marker())!.match(/ gate_failed/gu)).toHaveLength(2);
+  });
+
+  it("tells an AI session with a code that its commit runs unchecked past the deadline", async () => {
+    const { root, commit, marker } = await committing(claimingGate(3, "held"));
+    const result = await commit({ CLAUDE_CODE_SESSION_ID: "s" });
+    expect(result.committed).toBe(true);
+    expect(result.stderr).toMatch(
+      /^knowledge_gate_deadline: .* within 2 seconds, so the commit goes on unchecked\./u,
+    );
+    expect(result.stderr.trimEnd().split("\n")).toHaveLength(1);
+    expect(await marker()).toMatch(/ deadline lervo-gate\.\S+\n$/u);
+    // The check it names does go on to its end.
+    await new Promise((settle) => setTimeout(settle, 2_000));
+    expect(await readFile(resolve(root, "settled"), "utf8")).toBe("hook\n");
+  }, 15_000);
 
   it("shows what a gate that answered said: notices after an allowed claim, a failure, a crash", async () => {
     // ADR-0716: the gate takes its claim, then prints the documents a commit makes suspect.
@@ -545,6 +599,25 @@ describe("the repository's own hook after Lervo's gate", () => {
     );
     const written = Date.parse((await marker())!.split(" ")[2]!);
     expect(Math.abs(written - Date.now())).toBeLessThan(120_000);
+  });
+
+  it("sends nothing, runs no repository hook, and leaves no temporary file when it refuses an AI session's push", async () => {
+    const { root, remote, run, marker } = await pushing(
+      `[ "$4" = push ] && exit 2; exit 0`,
+      '#!/bin/sh\ntouch "$(git rev-parse --show-toplevel)/ran"\n',
+    );
+    const TMPDIR = await temporary("lervo-git-hooks-tmp-");
+    const session = { TMPDIR, CLAUDE_CODE_SESSION_ID: "s" };
+    const refused = await run(["push", "-q", "origin", "main"], undefined, session);
+    expect(refused.ran).toBe(false);
+    expect(refused.stderr).toMatch(/^knowledge_gate_failed: .*The push is refused/mu);
+    expect(await readdir(TMPDIR)).toEqual([]);
+    await expect(lstat(resolve(root, "ran"))).rejects.toThrow();
+    expect(await marker()).toBeNull();
+    expect((await execute("git", ["-C", remote, "for-each-ref"])).stdout).toBe("");
+    // A person's push meets the same failure and goes on to the repository's own hook.
+    expect((await run(["push", "-q", "origin", "main"], undefined, { TMPDIR })).ran).toBe(true);
+    await expect(lstat(resolve(root, "ran"))).resolves.toBeDefined();
   });
 
   it("leaves no temporary file behind, whether the gate holds the push, lets it run, or is stopped", async () => {

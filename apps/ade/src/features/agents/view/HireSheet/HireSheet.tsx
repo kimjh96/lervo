@@ -1,0 +1,170 @@
+import { useEffect, useRef, useState } from "react";
+import { FormattedMessage, useIntl } from "react-intl";
+import {
+  InlineAlert,
+  Presence,
+  Sheet,
+  SheetActions,
+  SheetButton,
+  SheetField,
+  SheetHeading,
+  sheetStyles,
+  TextField,
+  Waiting,
+} from "@lervo/ui";
+
+import { useApplicationCommands } from "../../../../ports";
+import { useWorkspaceStore } from "../../../workspaces";
+import { changeFailureCode, hireWithRole, NEW_ROLE, ownRole } from "../../model/roles";
+import { closeAgentSheet, openRoleSheet } from "../../model/sheets";
+import { useAgentStore } from "../../model/store";
+import { RoleFields } from "../RoleFields/RoleFields";
+import { RoleMenu } from "../RoleMenu/RoleMenu";
+import { type RoleWords, wordsReady } from "../RoleFields/role-words";
+
+/** The template a new role starts from unless the person picks another. */
+const DEFAULT_TEMPLATE = "developer";
+
+/**
+ * The "Hire an Agent" sheet (Lervo ADE agents, "Hiring"; ADR-0662): the agent's name, a nickname
+ * such as Bora, and its role, which carries its specialty. "New role" asks the new role's name,
+ * what it does, and the template it starts from, and the core adds it before hiring. A project
+ * role chosen here can be edited from its own sheet.
+ */
+export function HireSheet(props: {
+  roleId: string | null;
+  dismissed: boolean;
+  onGone: () => void;
+}) {
+  const intl = useIntl();
+  const commands = useApplicationCommands();
+  const projectId = useAgentStore((store) => store.projectId);
+  const roles = useAgentStore((store) => store.roles);
+  const addsRoles = useWorkspaceStore(
+    (store) => store.advertisedCommands?.includes("role.add") === true,
+  );
+  const [name, setName] = useState("");
+  const [roleId, setRoleId] = useState(props.roleId ?? NEW_ROLE);
+  const [words, setWords] = useState<RoleWords>({ name: "", description: "" });
+  const [from, setFrom] = useState(
+    roles.some((role) => role.roleId === DEFAULT_TEMPLATE)
+      ? DEFAULT_TEMPLATE
+      : (roles[0]?.roleId ?? ""),
+  );
+  const [hiring, setHiring] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
+  const field = useRef<HTMLInputElement>(null);
+  useEffect(() => field.current?.focus(), []);
+
+  const creating = roleId === NEW_ROLE;
+  const chosen = roles.find((role) => role.roleId === roleId);
+  const ready = !hiring && (creating ? wordsReady(words) && from !== "" : chosen !== undefined);
+  const submit = () => {
+    if (!ready || projectId === null) return;
+    setHiring(true);
+    setFailure(null);
+    const role = creating
+      ? { name: words.name.trim(), description: words.description.trim(), from }
+      : roleId;
+    hireWithRole(commands, projectId, { name, role }, setRoleId)
+      .then(closeAgentSheet)
+      .catch((error: unknown) => setFailure(changeFailureCode(error)))
+      .finally(() => setHiring(false));
+  };
+
+  return (
+    <Sheet
+      labelledBy="hire-sheet-title"
+      dismissed={props.dismissed}
+      onClose={closeAgentSheet}
+      onGone={props.onGone}
+    >
+      {(close) => (
+        <>
+          <SheetHeading
+            id="hire-sheet-title"
+            title={<FormattedMessage id="agents.sheet.hire.title" />}
+            subtitle={<FormattedMessage id="agents.sheet.hire.subtitle" />}
+          />
+          <SheetField label={<FormattedMessage id="agents.sheet.name" />}>
+            <TextField
+              ref={field}
+              look="boxed"
+              value={name}
+              maxLength={40}
+              spellCheck={false}
+              placeholder={intl.formatMessage({ id: "agents.sheet.name.placeholder" })}
+              disabled={hiring}
+              onChange={setName}
+              onEnter={submit}
+            />
+          </SheetField>
+          <div>
+            <SheetField label={<FormattedMessage id="agents.sheet.role" />}>
+              <RoleMenu
+                roles={roles}
+                value={roleId}
+                disabled={hiring}
+                {...(addsRoles
+                  ? {
+                      extra: {
+                        value: NEW_ROLE,
+                        text: intl.formatMessage({ id: "agents.sheet.role.new" }),
+                      },
+                    }
+                  : {})}
+                onChange={setRoleId}
+              />
+            </SheetField>
+            {/* A new role's fields open their space and fade in, and close it as they leave, so
+                the sheet grows and shrinks instead of jumping (ADE motion, "Coming and going").
+                They sit under the role field, in one item of the sheet's column, so a closed
+                place adds no gap. */}
+            <Presence dwell={false}>
+              {creating ? (
+                <div className={sheetStyles.following}>
+                  <RoleFields words={words} disabled={hiring} onChange={setWords} />
+                  <SheetField label={<FormattedMessage id="agents.sheet.from" />}>
+                    <RoleMenu roles={roles} value={from} disabled={hiring} onChange={setFrom} />
+                  </SheetField>
+                </div>
+              ) : null}
+            </Presence>
+          </div>
+          <Presence dwell={false} className={sheetStyles.failure}>
+            {/* motion: Inline errors */}
+            {failure === null ? null : (
+              <InlineAlert size="caption">
+                <FormattedMessage id="agents.sheet.failed" values={{ code: failure }} />
+              </InlineAlert>
+            )}
+          </Presence>
+          <SheetActions>
+            <Presence dwell={false} as="span" className={sheetStyles.apart}>
+              {ownRole(chosen) && !creating ? (
+                <SheetButton
+                  variant="secondary"
+                  disabled={hiring}
+                  onClick={() => openRoleSheet(roleId)}
+                >
+                  <FormattedMessage id="agents.sheet.role.edit" />
+                </SheetButton>
+              ) : null}
+            </Presence>
+            <Presence as="span">
+              {hiring ? (
+                <Waiting label={intl.formatMessage({ id: "agents.sheet.hire.hiring" })} />
+              ) : null}
+            </Presence>
+            <SheetButton variant="secondary" onClick={close}>
+              <FormattedMessage id="agents.sheet.cancel" />
+            </SheetButton>
+            <SheetButton variant="primary" disabled={!ready} onClick={submit}>
+              <FormattedMessage id="agents.sheet.hire.submit" />
+            </SheetButton>
+          </SheetActions>
+        </>
+      )}
+    </Sheet>
+  );
+}
