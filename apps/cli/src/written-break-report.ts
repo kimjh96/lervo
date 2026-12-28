@@ -156,7 +156,7 @@ const STATE_TEXT: Record<WrittenBreakState, string> = {
   delivered: "told, its turn has not ended",
   corrected_in_turn: "corrected in the turn it was told",
   corrected_later: "corrected later",
-  unseen: "told, and the turn's end could not look at the file",
+  unseen: "told, and the turn's end could not read the line in the checkout or on its branch",
   unanswered: "told, still standing, and nothing said of it",
   postponed: "left for later under an open work record",
   disputed: "answered and waiting for its review",
