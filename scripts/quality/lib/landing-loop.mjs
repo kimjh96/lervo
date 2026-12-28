@@ -1,7 +1,7 @@
 // The one part of a landing command that runs the starting checkout's code (ADR-1080): it loads the
 // driver of `main` before each turn and pauses as long as that driver says. It decides nothing else.
 import { LandingCodeError } from "./landing-code.mjs";
-import { landingOutcome } from "./landing-notices.mjs";
+import { failedStepLine, landingOutcome } from "./landing-notices.mjs";
 
 /** How many times in a row `main`'s code may be unreadable before the command ends. */
 const UNREAD_LIMIT = 15;
@@ -21,7 +21,7 @@ export async function driveLanding({ load, args, log, sleep = defaultSleep }) {
       const outcome = landingOutcome("codeUnread", { cause: error.message, asked: turn !== null });
       // Before the request is written there is nothing to go on with.
       if (turn === null || (unread += 1) >= UNREAD_LIMIT) return outcome;
-      log(`${outcome.code}: ${error.message}. The next step tries again.`);
+      log(failedStepLine(`${outcome.code}: ${error.message}`));
       await sleep(UNREAD_PAUSE_MS);
       continue;
     }

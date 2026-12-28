@@ -50,7 +50,7 @@ describe("the loop of a landing command (ADR-1080)", () => {
     };
     const once = await drive([() => driver, unread, () => driver]);
     assert.equal(once.outcome, landed);
-    assert.match(once.logs[0], /^landing_code_unread: .*no route/u);
+    assert.match(once.logs[0], /^landing_step_failed: landing_code_unread: .*no route/u);
     const never = await drive([() => driver, unread]);
     assert.deepEqual([never.outcome.code, never.pauses.length], ["landing_code_unread", 14]);
     assert.match(never.outcome.text, /The request stays in the queue/u);
