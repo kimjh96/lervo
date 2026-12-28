@@ -102,7 +102,7 @@ export interface WrittenLinesLook extends WrittenPlaces {
 }
 
 /** The whole lines of `text` that `quote` stands on, each as often as it does. */
-function linesHolding(text: string, quote: string): string[] {
+export function linesHolding(text: string, quote: string): string[] {
   const lines: string[] = [];
   for (let at = text.indexOf(quote); at >= 0 && lines.length < KEPT_LINES;) {
     const from = text.lastIndexOf("\n", at) + 1;

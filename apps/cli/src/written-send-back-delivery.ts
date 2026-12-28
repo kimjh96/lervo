@@ -23,6 +23,7 @@ import {
 import { ownerRuleStandings, standingReadsWithin } from "./ended-owner-rules.js";
 import { withinTerminalDeadline } from "./terminal-hook-budget.js";
 import { uncheckedWrittenBreaks, unansweredBlock, writtenDenial } from "./written-break-words.js";
+import { toldLinesNow } from "./written-branch-lines.js";
 import { writtenLinesNow } from "./written-checkout.js";
 
 /** How long delivery, or a turn end's look, may take of its hook. */
@@ -144,7 +145,7 @@ async function ask(
   const record = await readWrittenRecord(evidenceRoot, executionRoot);
   const open = record === null ? [] : unansweredWrittenBreaks(record);
   if (open.length === 0) return null;
-  const look = await writtenLinesNow(executionRoot, open, record?.outside);
+  const look = await toldLinesNow(executionRoot, open, record?.outside);
   const here = open.filter((item) => look.presence(item) === "present");
   if (here.length === 0) return null;
   const standing = await ownerRuleStandings(
@@ -213,7 +214,7 @@ export function settleWrittenBreaksAtStop(
       const record = await readWrittenRecord(evidenceRoot, executionRoot);
       const followed = record === null ? [] : followedWrittenBreaks(record);
       if (followed.length === 0) return;
-      const look = await writtenLinesNow(executionRoot, followed, record?.outside);
+      const look = await toldLinesNow(executionRoot, followed, record?.outside);
       await updateWrittenRecord(
         evidenceRoot,
         executionRoot,
