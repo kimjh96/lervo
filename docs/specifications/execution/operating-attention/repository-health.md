@@ -259,15 +259,16 @@ rebuildable state, never canonical authority.
 
 ## Old hooks in linked worktrees
 
-A linked worktree can hold a hook that runs its own old code, and that hook cannot
-say so. The sessions of the registered repository say it instead, without being
+A linked worktree can hold a hook that runs its own old code, or hooks that a
+cut-off write left half changed, and such a hook cannot say so. The sessions of the registered repository say it instead, without being
 asked. The projection carries the optional field `outdatedWorktreeHooks`: `count`,
 and `paths`, at most 16 absolute worktree paths, both from the attention item
 [`linked_worktree_hooks_outdated`](report-contract.md). The field is absent when no
-worktree is known to be outdated, also when Git could not list them; the item says
-which of the two it is.
+worktree is known to need a repair, also when Git could not list them; the item
+says which of the two it is. `count` covers the interrupted and the outdated ones.
 
-A prompt looks again at the named paths only, by file size, and then prepares one
+A prompt looks again at the named paths only, by the marker of a cut-off write and
+by file size, and then prepares one
 line of at most 360 bytes after the health section: the count and the command for
 the first worktree. A worktree updated since the projection is no longer counted.
 When the command does not fit, the line points to
