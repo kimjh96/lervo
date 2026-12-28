@@ -12,7 +12,7 @@ import {
   readTerminalHookTimes,
   TERMINAL_HOOK_TIMES_DIRECTORY,
   utcDayOf,
-} from "./terminal-hook-times.js";
+} from "./terminal-hook-times-file.js";
 import type { CliIo } from "./types.js";
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/u;

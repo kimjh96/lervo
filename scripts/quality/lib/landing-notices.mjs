@@ -68,6 +68,8 @@ const LEFT_QUEUE = {
   withdrawn: () => `${OUTCOMES.withdrawn.code}: ask again to land this head.`,
   checksFailed: ({ number, runUrl }) =>
     `landing_checks_failed: failed alone in #${number}. Fix it and ask again. ${runUrl}`,
+  jobTimedOut: ({ number, job }) =>
+    `landing_job_timed_out: "${job}" ran out of time in #${number}. Read the job, then ask again.`,
   requiredCheckFailed: ({ number, name }) =>
     `landing_required_check_failed: "${name}" failed alone in #${number}. Fix it and ask again.`,
   checksStopped: ({ number, runUrl }) =>

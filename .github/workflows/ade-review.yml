@@ -18,6 +18,7 @@ on:
 
 permissions:
   contents: read
+  pull-requests: read
 
 concurrency:
   group: ade-review-${{ github.ref }}
@@ -47,9 +48,17 @@ jobs:
           token: ""
           node-version: 22.13.0
           package-manager-cache: false
+      - name: Find the pull request's base as it is now
+        id: base
+        env:
+          # The event keeps the base commit of the last push, so a merged parent's changes would
+          # count as this pull request's (ADR-0828).
+          PULL_REQUEST: ${{ github.event.pull_request.number }}
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/quality/ci-current-merge.mjs base
       - name: Check the answers to the ADE review checklist
         env:
           PULL_REQUEST_BODY: ${{ github.event.pull_request.body }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BASE_SHA: ${{ steps.base.outputs.base }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: node scripts/quality/check-ade-review.mjs --base "$BASE_SHA" --head "$HEAD_SHA"

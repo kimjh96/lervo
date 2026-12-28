@@ -94,6 +94,7 @@ export function landingGitHubDouble({
         conclusion: null,
         run_attempt: run.run_attempt + 1,
         jobFailed: undefined,
+        timedOutJob: undefined,
         updated_at: new Date(now()).toISOString(),
       });
       return true;
@@ -102,7 +103,9 @@ export function landingGitHubDouble({
       return `main-${main.length}`;
     },
     async createBranch(branch) {
+      if (branches.has(branch)) return false;
       branches.set(branch, [...main]);
+      return true;
     },
     async deleteBranch(branch) {
       branches.delete(branch);
@@ -118,7 +121,7 @@ export function landingGitHubDouble({
     },
     async open({ branch, title, body }) {
       const number = 1000 + pullRequests.size;
-      const head = `head-of-${branch}`;
+      const head = `head-of-${number}`;
       const openedAt = new Date(now()).toISOString();
       pullRequests.set(number, {
         number,
@@ -141,9 +144,11 @@ export function landingGitHubDouble({
         html_url: `run/${number}`,
       });
     },
-    async close(number, branch) {
+    async close({ number, branch, head }) {
       mark(number, { state: "closed" });
       branches.delete(branch);
+      for (const run of runs.filter((entry) => entry.head === head && entry.status !== "completed"))
+        Object.assign(run, { status: "completed", conclusion: "cancelled" });
     },
     async merge(number) {
       if (state.held > 0) {

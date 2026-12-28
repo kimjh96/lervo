@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
 import { applyInitPlan, createInitPlan } from "@lervo/project";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   applyDocumentNormalizationPlan,
@@ -227,6 +227,39 @@ describe("document content normalization", () => {
     });
     const lifecycle = await inspectConfiguredDocumentNormalization({ repositoryRoot: root });
     expect(lifecycle.pendingDocuments).toEqual(["docs/operations/new.md"]);
+  });
+
+  it("says that an interrupted normalization left its writes", async () => {
+    const root = await repository();
+    await mkdir(resolve(root, "docs/operations"), { recursive: true });
+    await writeFile(resolve(root, "docs/operations/alpha.md"), "# Alpha\n\nOriginal.\n");
+    const candidate = await compileConfiguredDocumentNormalizationCandidate({
+      repositoryRoot: root,
+      compiler: {
+        descriptor: compiler([]).descriptor,
+        normalize: async (envelope) => normalizedResponse(envelope),
+      },
+      signal: new AbortController().signal,
+      sourcePaths: ["docs/operations/alpha.md"],
+    });
+    const now = new Date("2026-09-04T00:00:00.000Z");
+    const plan = await createDocumentNormalizationPlan({ repositoryRoot: root, candidate, now });
+    const onWritesKept = vi.fn();
+    await expect(
+      applyDocumentNormalizationPlan({
+        plan,
+        candidate,
+        approvals: plan.items.map(({ operationId, approvalHash }) => ({
+          operationId,
+          approvalHash,
+        })),
+        now,
+        recordApplied: () => undefined,
+        onWritesKept,
+        failureInjector: (checkpoint) => (checkpoint === "published:0" ? "interrupt" : undefined),
+      }),
+    ).rejects.toMatchObject({ code: "knowledge_recovery_required" });
+    expect(onWritesKept).toHaveBeenCalledTimes(1);
   });
 
   it("reads a candidate whose source grew past the single-pass bound as stale", async () => {

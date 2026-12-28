@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
 import { applyInitPlan, createInitPlan } from "@lervo/project";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   applyHandoffWorkstreamMigrationPlan,
@@ -531,6 +531,31 @@ describe("repository workstreams", () => {
     expect(await readFile(resolve(root, "HANDOFF.md"), "utf8")).toContain("Preserve all bytes");
     expect(await readFile(resolve(root, "AGENTS.md"), "utf8")).toContain("HANDOFF.md");
     expect(await readCurrentWorkstream(root)).toBeNull();
+  });
+
+  it("says that an interrupted migration left its writes", async () => {
+    const root = await repository();
+    await writeFile(
+      resolve(root, "HANDOFF.md"),
+      "# Recovery handoff\n\n## Current objective\n\nPreserve all bytes.\n",
+    );
+    const plan = await createHandoffWorkstreamMigrationPlan({
+      repositoryRoot: root,
+      projectId: "prj_workstream_test",
+    });
+    const onWritesKept = vi.fn();
+    await expect(
+      applyHandoffWorkstreamMigrationPlan({
+        plan,
+        approvedOperationId: plan.operationId!,
+        approvedHash: plan.approvalHash!,
+        now: new Date(),
+        recordApplied: () => undefined,
+        onWritesKept,
+        failureInjector: (checkpoint) => (checkpoint === "published:0" ? "interrupt" : undefined),
+      }),
+    ).rejects.toMatchObject({ code: "knowledge_recovery_required" });
+    expect(onWritesKept).toHaveBeenCalledTimes(1);
   });
 
   it("requires an exact revision increment for explicit updates", async () => {

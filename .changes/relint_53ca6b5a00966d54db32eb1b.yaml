@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_53ca6b5a00966d54db32eb1b"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Repository health reads only the documents written since its last look at the document links, instead of every document, and says why when it could not keep what it read."

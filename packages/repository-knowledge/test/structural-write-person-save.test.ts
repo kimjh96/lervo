@@ -1,9 +1,9 @@
 import { mkdtemp, open, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { resolve } from "node:path";
+import { relative, resolve } from "node:path";
 
 import { applyInitPlan, createInitPlan } from "@lervo/project";
-import { afterEach, beforeEach, expect, it } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { applyKnowledgeMigrationPlan, createKnowledgeMigrationPlan } from "../src/index.js";
 
@@ -41,16 +41,20 @@ it.each([
   ["in the same file", (page: string) => writeFile(page, SAVED)],
 ])("keeps a page saved %s when the write then fails", async (_, save) => {
   const page = await pageToUpdate();
+  const onWritesKept = vi.fn();
+  const record = async () => {
+    await save(page);
+    throw new Error("the record failed");
+  };
   await expect(
-    applyKnowledgeMigrationPlan(await plan(), new Date(), async () => {
-      await save(page);
-      throw new Error("the record failed");
-    }),
+    applyKnowledgeMigrationPlan(await plan(), new Date(), record, { onWritesKept }),
   ).rejects.toMatchObject({
     code: "knowledge_apply_failed",
     cause: { message: "the record failed" },
+    message: `the record failed 1 path(s) hold a save made meanwhile, so Lervo left them as they are: ${relative(root, page)}.`,
   });
   expect(await at(page)).toBe(SAVED);
+  expect(onWritesKept).not.toHaveBeenCalled();
 });
 
 it("keeps a save to a page that did not exist before a write that fails", async () => {
@@ -87,16 +91,21 @@ it("keeps a page saved while a successful write is recorded", async () => {
 it("names the place of the older save when two saves reach one page", async () => {
   const page = await pageToUpdate();
   const editor = await open(page, "r+");
-  const failure = await applyKnowledgeMigrationPlan(await plan(), new Date(), async () => {
+  const onWritesKept = vi.fn();
+  const record = async () => {
     await editor.truncate();
     await editor.writeFile("# The older save\n");
     await editor.close();
     await saveAsNewFile(page);
+  };
+  const failure = await applyKnowledgeMigrationPlan(await plan(), new Date(), record, {
+    onWritesKept,
   }).then(
     () => null,
     (error: Error & { code: string }) => error,
   );
   expect(failure?.code).toBe("knowledge_finalization_failed");
+  expect(onWritesKept).toHaveBeenCalledTimes(1);
   expect(await at(page)).toBe(SAVED);
   const keptAt = /at (\S+)\.$/u.exec(failure!.message)?.[1];
   expect(await at(resolve(root, keptAt!))).toBe("# The older save\n");

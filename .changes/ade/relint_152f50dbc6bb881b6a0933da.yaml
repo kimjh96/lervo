@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_152f50dbc6bb881b6a0933da"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Rows of a conversation no longer draw again by themselves 0.8 seconds after they show."

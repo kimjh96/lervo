@@ -14,6 +14,11 @@ const mocks = vi.hoisted(() => ({
   catalog: vi.fn(),
   roots: [".agents/skills"],
   sameAgent: false,
+  route: vi.fn(),
+}));
+vi.mock("../src/practice-store-materialization.js", async (load) => ({
+  ...(await load<typeof import("../src/practice-store-materialization.js")>()),
+  materializePracticeByRoute: mocks.route,
 }));
 vi.mock("../src/practice-provider.js", () => ({ callPracticeProvider: mocks.call }));
 vi.mock("../src/practice-catalog.js", async (load) => ({
@@ -51,6 +56,7 @@ afterEach(async () => {
 });
 beforeEach(() => {
   mocks.call.mockReset();
+  mocks.route.mockReset().mockResolvedValue(true);
   mocks.roots = [".agents/skills"];
   mocks.sameAgent = false;
   mocks.catalog.mockResolvedValue({
@@ -334,6 +340,36 @@ describe("practice comparison, independent review and authority", () => {
     expect(accepted.review!.catalogDigest).toBe(sha256("changed catalog"));
     expect(accepted.review!.evidenceHashes).toEqual(hashes);
     expect(mocks.call).toHaveBeenCalledTimes(4);
+  });
+
+  it("closes an accepted draft the private-text check of today refuses, before any skill is written", async () => {
+    const { root, context, state, candidate } = await setup();
+    mocks.call.mockImplementation(async (input) =>
+      input.kind === "draft"
+        ? { overlap: "new", target: null, targetPath: null, practice }
+        : { decision: "accept", reasonCode: "accepted" },
+    );
+    await draftOrReviewPractice(context, state, candidate);
+    await draftOrReviewPractice(context, state, candidate);
+    const clean = structuredClone(candidate);
+    // An earlier, looser check let this line through, and the reviewer accepted it.
+    candidate.draft = `${candidate.draft!}\npassword=fixture-credential\n`;
+    candidate.draftHash = sha256(candidate.draft);
+    candidate.review!.draftHash = candidate.draftHash;
+    await materializePractice(context, state, candidate);
+    expect(mocks.route).not.toHaveBeenCalled();
+    expect(candidate).toMatchObject({
+      state: "reviewed_rejected",
+      reason: "private_draft",
+      draft: null,
+    });
+    expect(state.funnel.at(-1)!.drops).toMatchObject({ "accepted:private_draft": 1 });
+    await writePracticeState(root, state, now);
+    expect((await readPracticeState(root)).candidates[0]!.state).toBe("reviewed_rejected");
+
+    state.candidates = [clean];
+    await materializePractice(context, state, clean);
+    expect(mocks.route).toHaveBeenCalledOnce();
   });
 
   it("waits for missing write roots without writing the draft", async () => {

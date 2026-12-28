@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_1358dd5ec4e811a756b8b4e0"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Lervo looks again before it closes a finished sub-conversation by itself: one you opened, or whose work goes on, stays open and its agents are not stopped. When a close fails before Lervo can say why, a line on the start screen names the conversation and the reason."
