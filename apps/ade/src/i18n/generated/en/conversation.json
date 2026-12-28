@@ -2811,7 +2811,7 @@
   "lervo.command.application.serve": [
     {
       "type": 0,
-      "value": "Started the app"
+      "value": "Ran the service the app talks to"
     }
   ],
   "lervo.command.assignment.acknowledge": [

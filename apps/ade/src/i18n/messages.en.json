@@ -1049,8 +1049,8 @@
     "description": "What Lervo did when the agent ran `lervo application attention`, as a quiet line in the conversation."
   },
   "lervo.command.application.serve": {
-    "defaultMessage": "Started the app",
-    "description": "What Lervo did when the agent ran `lervo application serve`, as a quiet line in the conversation."
+    "defaultMessage": "Ran the service the app talks to",
+    "description": "What Lervo did when the agent ran `lervo application serve`, as a quiet line in the conversation. The sentence holds for every way the command can succeed, so a translation claims no more."
   },
   "lervo.command.assignment.acknowledge": {
     "defaultMessage": "Acknowledged an assignment",
