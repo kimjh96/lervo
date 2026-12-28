@@ -1,7 +1,7 @@
 // `lervo upgrade --apply` cut off in a linked worktree while it changes the hook files. The apply's
 // own checkpoints cut it, as a kill at that moment would: nothing puts the files back, and the
 // transaction stays open. What the repository then shows and tells is read through the CLI.
-import { mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
 import type {
@@ -68,6 +68,7 @@ async function cutUpgrade(root: string, at: KnowledgeMaterializationCheckpoint):
   ).rejects.toMatchObject({ code: "knowledge_recovery_required" });
   expect(await describeKnowledgeMaterializationOwner({ repositoryRoot: root })).toEqual({
     state: "interrupted",
+    journal: "readable",
   });
   return plan.operations.map(({ path }) => path);
 }
@@ -168,6 +169,35 @@ describe("an upgrade cut off while it changes a linked worktree's hooks", () => 
       unreadable: [cut],
     });
   }, 120_000);
+});
+
+describe("a cut-off write whose record cannot be read", () => {
+  const damage: [string, (journal: string) => Promise<unknown>][] = [
+    ["is half written", async (path) => writeFile(path, (await readFile(path)).subarray(0, 200))],
+    ["is gone", (path) => rm(path)],
+    ["may not be read", (path) => chmod(path, 0)],
+  ];
+
+  it.each(damage)(
+    "is shown as unreadable, without a command, when the record %s",
+    async (_, damaged) => {
+      const { base, main } = await currentHookRepository();
+      const cut = await oldWorktree(main, base);
+      await cutUpgrade(cut, "published:0");
+      await damaged(resolve(cut, TRANSACTION, "journal.json"));
+
+      // The first step of the command for an interrupted worktree would stop here.
+      const recovery = await cli(cut, ["knowledge", "materialize", "--recover"]);
+      expect(recovery.code).toBe(1);
+      expect(await shownItem(main)).toMatchObject({
+        worktrees: [{ path: cut, state: "unreadable", command: null }],
+        interrupted: 0,
+        unreadable: 1,
+      });
+      expect((await cli(main, ["application", "attention"])).stdout).toContain(TRANSACTION);
+    },
+    120_000,
+  );
 });
 
 describe("cut-off and old hooks together", () => {

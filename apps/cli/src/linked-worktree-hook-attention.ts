@@ -49,12 +49,19 @@ function absent(error: unknown): boolean {
 /**
  * Whether a write was cut off in the checkout and its hooks are not current. The write's own marker
  * answers first, so a checkout without one costs a single look. A write still running settles on
- * its own. Throws when the marker or the hooks cannot be read.
+ * its own. One whose record cannot be read is `unreadable`: the recovery command refuses it.
  */
-async function cutOffWithOldHooks(checkoutRoot: string): Promise<boolean> {
-  const owner = await describeKnowledgeMaterializationOwner({ repositoryRoot: checkoutRoot });
-  if (owner.state !== "interrupted") return false;
-  return (await inspectTerminalIntegration(checkoutRoot)).status !== "current";
+async function cutOffWithOldHooks(
+  checkoutRoot: string,
+): Promise<"no" | "interrupted" | "unreadable"> {
+  try {
+    const owner = await describeKnowledgeMaterializationOwner({ repositoryRoot: checkoutRoot });
+    if (owner.state !== "interrupted") return "no";
+    if ((await inspectTerminalIntegration(checkoutRoot)).status === "current") return "no";
+    return owner.journal === "readable" ? "interrupted" : "unreadable";
+  } catch {
+    return "unreadable";
+  }
 }
 
 /**
@@ -64,9 +71,8 @@ async function cutOffWithOldHooks(checkoutRoot: string): Promise<boolean> {
 export async function checkoutHookState(
   checkoutRoot: string,
 ): Promise<"none" | "launcher" | LinkedWorktreeHookV1["state"]> {
-  const cutOff = await cutOffWithOldHooks(checkoutRoot).catch(() => null);
-  if (cutOff === null) return "unreadable";
-  if (cutOff) return "interrupted";
+  const cutOff = await cutOffWithOldHooks(checkoutRoot);
+  if (cutOff !== "no") return cutOff;
   try {
     const entry = await lstat(resolve(checkoutRoot, TERMINAL_HOOK_RUNTIME_PATH));
     if (!entry.isFile()) return "unreadable";
