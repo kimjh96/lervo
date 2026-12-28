@@ -13,7 +13,10 @@ import { lervoGitDirectory, markerGone } from "./git-directory-markers.js";
 const DIRECTORY = "look-index";
 const COPY = /^\d+-\d+-\d+-\d+\.index$/u;
 const TEMPORARY = /^[a-f0-9]{16}\.tmp(?:\.lock)?$/u;
-/** A copy still being filled is younger; an older one was left by a process that ended. */
+/**
+ * A copy still being filled is younger; an older one was left by a process that ended. Its age is
+ * read from its change time, since its write time is set to that of the index it was made from.
+ */
 const LEFT_AFTER_MS = 60_000;
 
 /** The settings under which Git fills and reads the cache; they change no answer. */
@@ -35,7 +38,10 @@ const CACHE_SETTINGS = [
 export interface KeptIndexRead {
   readonly indexFile: string;
   readonly settings: readonly string[];
-  /** Whether Git writes what it learned into `indexFile`. */
+  /**
+   * Whether Git writes what it learned into `indexFile`. A Git that may write does so in each
+   * submodule it looks into as well, where the index is the owner's, so it must look into none.
+   */
   readonly fills: boolean;
 }
 
@@ -56,7 +62,7 @@ async function removeOthers(directory: string, own: string): Promise<void> {
     const path = resolve(directory, name);
     const left = COPY.test(name)
       ? name !== own
-      : TEMPORARY.test(name) && ((await lstat(path).catch(markerGone))?.mtimeMs ?? oldest) < oldest;
+      : TEMPORARY.test(name) && ((await lstat(path).catch(markerGone))?.ctimeMs ?? oldest) < oldest;
     if (left) await rm(path, { force: true });
   }
 }

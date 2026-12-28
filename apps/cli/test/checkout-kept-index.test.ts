@@ -16,7 +16,7 @@ import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
 
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { lookAtCheckout } from "../src/checkout-changed-files.js";
 import { readWithKeptIndex, type KeptIndexRead } from "../src/checkout-kept-index.js";
@@ -135,6 +135,48 @@ describe("a look with Lervo's copy of the index (ADR-1056)", () => {
     expect(await look()).toEqual(["new.ts"]);
   });
 
+  it("leaves a submodule's index and hooks alone, and names the submodule's changes", async () => {
+    await git("clone", "-q", root, resolve(root, "sub"));
+    await git("-c", "advice.addEmbeddedRepo=false", "add", "sub");
+    await git("commit", "-q", "-m", "with a submodule");
+    const inside = resolve(root, "sub/.git");
+    const hook = resolve(inside, "hooks/post-index-change");
+    await mkdir(resolve(inside, "hooks"), { recursive: true });
+    await writeFile(hook, `#!/bin/sh\ntouch "${inside}/hook-ran"\n`);
+    await chmod(hook, 0o755);
+    // Only its time changed, which a Git that may write puts into the index.
+    const old = new Date(Date.now() - 500_000);
+    await utimes(resolve(root, "sub/a.ts"), old, old);
+    const index = resolve(inside, "index");
+    const state = async () => {
+      const { ino, mtimeNs } = await stat(index, { bigint: true });
+      return [ino, mtimeNs, await readFile(index, "hex")];
+    };
+    const before = await state();
+    // The first look fills a copy, and the second reads it.
+    expect(await look()).toEqual([]);
+    expect(await copies()).toHaveLength(1);
+    expect(await look()).toEqual([]);
+    await put("sub/new.ts", "n\n");
+    expect(await look()).toEqual(["sub"]);
+    await rm(kept, { recursive: true });
+    expect(await look()).toEqual(["sub"]);
+    expect(await copies()).toHaveLength(1);
+    expect(await state()).toEqual(before);
+    expect(await readdir(inside)).not.toContain("hook-ran");
+    // A changed file and a commit the checkout has not taken are named by both kinds of look too.
+    await rm(resolve(root, "sub/new.ts"));
+    for (const change of [
+      () => put("sub/a.ts", "changed\n"),
+      () => git("-C", "sub", "commit", "-q", "-a", "-m", "moved"),
+    ]) {
+      await change();
+      await rm(kept, { recursive: true });
+      expect(await look()).toEqual(["sub"]);
+      expect(await look()).toEqual(["sub"]);
+    }
+  });
+
   it("lets Git name the untracked files without reading a directory that did not change", async () => {
     await put("deep/er/new.ts", "n\n");
     await look();
@@ -235,16 +277,31 @@ describe("the copy a read uses", () => {
 
   it("clears what ended processes left, and nothing it does not know or that is still filling", async () => {
     await mkdir(kept, { recursive: true });
-    const old = new Date(Date.now() - 120_000);
     const left = `${"a".repeat(16)}.tmp`;
-    const filling = `${"b".repeat(16)}.tmp`;
-    for (const name of [left, `${left}.lock`, filling, "1-2-3-4.index", "notes.txt"])
+    for (const name of [left, `${left}.lock`, "1-2-3-4.index", "notes.txt"])
       await writeFile(resolve(kept, name), "");
-    for (const name of [left, `${left}.lock`, "notes.txt"])
-      await utimes(resolve(kept, name), old, old);
     await readWithKeptIndex(directory(), answer);
     const [copy] = await copies();
-    expect((await readdir(kept)).sort()).toEqual([copy, filling, "notes.txt"].sort());
+    expect((await readdir(kept)).sort()).toEqual([copy, left, `${left}.lock`, "notes.txt"].sort());
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 120_000 });
+    try {
+      await rm(resolve(kept, copy!));
+      await readWithKeptIndex(directory(), answer);
+    } finally {
+      vi.useRealTimers();
+    }
+    expect((await readdir(kept)).sort()).toEqual([copy, "notes.txt"].sort());
+  });
+
+  it("is not cleared by a read beside it while it is filled from an index that is old", async () => {
+    const old = new Date(Date.now() - 600_000);
+    await utimes(resolve(root, ".git/index"), old, old);
+    const outer = await readWithKeptIndex(directory(), async (index) => {
+      expect(await readWithKeptIndex(directory(), answer)).toBe("filled");
+      return answer(index);
+    });
+    expect(outer).toBe("filled");
+    expect(await copies()).toHaveLength(1);
   });
 
   it("is never put or removed through a link", async () => {

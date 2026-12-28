@@ -7,7 +7,7 @@ import { promisify } from "node:util";
 
 import { execFile } from "@lervo/bounded-process";
 
-import { readWithKeptIndex } from "./checkout-kept-index.js";
+import { readWithKeptIndex, type KeptIndexRead } from "./checkout-kept-index.js";
 import { gitDirectory } from "./git-directory-markers.js";
 import { porcelainPaths } from "./session-work-paths.js";
 
@@ -49,18 +49,41 @@ const named = (executionRoot: string, revision: string) =>
 
 const STATUS = ["status", "--porcelain", "-z", "--untracked-files=all", "--no-renames"] as const;
 
+/** How `ls-files --stage` starts the entry of a submodule. */
+const SUBMODULE_ENTRY = /(?:^|\0)160000 /u;
+
+/** Whether the index names a submodule; one that could not be read may. */
+const mayHoldSubmodules = (executionRoot: string, indexFile: string): Promise<boolean> =>
+  runGit(executionRoot, ["--no-optional-locks", "ls-files", "--stage", "-z"], indexFile).then(
+    (entries) => SUBMODULE_ENTRY.test(entries),
+    () => true,
+  );
+
+/**
+ * Git's status with a copy of the index. The read that fills the copy leaves submodules out, since
+ * Git would write their indexes too; where there are any, a second read over the filled copy, which
+ * writes nothing, names their changes.
+ */
+async function statusWithCopy(
+  executionRoot: string,
+  { indexFile, settings, fills }: KeptIndexRead,
+): Promise<string> {
+  const readOnly = () =>
+    runGit(executionRoot, ["--no-optional-locks", ...settings, ...STATUS], indexFile);
+  if (!fills) return readOnly();
+  const [shown, submodules] = await Promise.all([
+    runGit(executionRoot, [...settings, ...STATUS, "--ignore-submodules=all"], indexFile),
+    mayHoldSubmodules(executionRoot, indexFile),
+  ]);
+  return submodules ? readOnly() : shown;
+}
+
 /** Git's status of the checkout, read with Lervo's copy of its index when there can be one. */
 async function status(executionRoot: string, directory: string | null): Promise<string> {
   const kept =
     directory === null
       ? null
-      : await readWithKeptIndex(directory, ({ indexFile, settings, fills }) =>
-          runGit(
-            executionRoot,
-            [...(fills ? [] : ["--no-optional-locks"]), ...settings, ...STATUS],
-            indexFile,
-          ),
-        );
+      : await readWithKeptIndex(directory, (index) => statusWithCopy(executionRoot, index));
   return kept ?? git(executionRoot, STATUS);
 }
 
