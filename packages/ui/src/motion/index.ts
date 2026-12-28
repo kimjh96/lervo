@@ -17,6 +17,7 @@ export {
 } from "./leaving";
 export { dropAfterShown, useMoved, usePlaceKeys } from "./moving";
 export { enteringMs, leavingMs, reducedMotion } from "./reduced-motion";
+export { type StatusTone, useStrength } from "./strength";
 export {
   closedMargins,
   holdSpace,

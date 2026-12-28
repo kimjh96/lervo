@@ -3,7 +3,7 @@ import { FormattedMessage, type MessageDescriptor, useIntl } from "react-intl";
 import { Presence, SectionHeading, Select } from "@lervo/ui";
 
 import { useApplicationCommands } from "../../../../ports";
-import { setAgentModel } from "../../model/controller";
+import { setAgentModel } from "../../model/agent-changes";
 import { autoModelName, effortChange, tierChoices } from "../../model/model-choices";
 import { useAgentStore } from "../../model/store";
 import styles from "../AgentProfile/AgentProfile.module.css";

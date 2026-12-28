@@ -69,6 +69,7 @@ export function AttachmentTray(props: {
             disabled={image.preparing === true}
             onClick={() => props.onOpenImage(props.images.indexOf(image))}
           />
+          <span className={styles.sweep} aria-hidden="true" />
           {/* The remove button fades in once the image is ready, rather than appearing in one
               frame; it overhangs the tile, so its place takes no space. */}
           <Presence as="span">

@@ -250,12 +250,12 @@ function dotOf(place: Element) {
  */
 function stalledOf(place: Element): string[] {
   return [...place.querySelectorAll("*")].flatMap((element) => {
-    const text = (element.textContent ?? "").trim();
     const style = getComputedStyle(element);
-    if (text === "" || style.animationName === "none") return [];
-    if (!style.animationIterationCount.includes("infinite")) return [];
-    if (seen(element) < 0.05 || element.closest("[aria-hidden=true]") !== null) return [];
-    return element.getAnimations().length === 0 ? [text] : [];
+    if (style.animationName === "none") return [];
+    if (!style.animationIterationCount.includes("infinite") || seen(element) < 0.05) return [];
+    // A sweep and a dot are drawn and never read, so they are named by the words they stand with.
+    const beside = element.closest("[aria-hidden=true]")?.parentElement ?? element;
+    return element.getAnimations().length === 0 ? [(beside.textContent ?? "").trim()] : [];
   });
 }
 

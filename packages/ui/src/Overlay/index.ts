@@ -1,1 +1,2 @@
-export { OverlayBackdrop, overlayStyles, useOverlayClosing } from "./Overlay";
+export { OverlayBackdrop } from "./Overlay";
+export { overlayStyles, useOverlayClosing } from "./overlay-motion";

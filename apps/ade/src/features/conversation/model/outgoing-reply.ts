@@ -3,7 +3,7 @@
 import type { ImageMark } from "@lervo/session-host-contract";
 
 import type { AttachedFile, PreparedImage } from "../../../ports";
-import { attachedFiles } from "./files";
+import { attachedFiles } from "./message-files";
 import type { HeldReply } from "./held-replies";
 import { fileAt } from "./kept-files";
 import type { Kept, LentImages } from "./kept-images";

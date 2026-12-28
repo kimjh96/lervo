@@ -95,7 +95,7 @@ function Line(props: {
 }) {
   const { content, background } = props;
   const intl = useIntl();
-  const [room, measured, index, , ready] = useFittedStage(
+  const [room, measured, index, cut, ready] = useFittedStage(
     content.forms.map(formKey).join("||"),
     content.forms.length,
   );
@@ -125,7 +125,7 @@ function Line(props: {
         {/* The sentence renders once its forms are measured, in the same commit, before the first
             frame paints, so its first paint is the form that fits (ADE motion, rule 5). */}
         {/* motion: Fixed parts */}
-        {ready ? <Clauses form={form} tone={content.tone} onTone={setTone} /> : null}
+        {ready ? <Clauses form={form} cut={cut} tone={content.tone} onTone={setTone} /> : null}
         <span ref={measured} className={styles.measure} aria-hidden="true">
           {content.forms.map((each) => (
             <span key={formKey(each)} className={styles.candidate}>
@@ -182,7 +182,9 @@ function Sentence(props: { form: readonly SentencePart[] }) {
               </MetaWords>
             </span>
           )}
-          <ClauseWords kind={part.kind}>{part.text}</ClauseWords>
+          <ClauseWords kind={part.kind} still>
+            {part.text}
+          </ClauseWords>
         </span>
       ))}
     </span>

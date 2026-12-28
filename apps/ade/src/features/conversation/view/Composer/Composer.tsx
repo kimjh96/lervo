@@ -13,7 +13,7 @@ import { AttachmentTray, Button, InlineAlert, InputCard, InputField, Presence } 
 import { failureCode, RequestFailure, useFiles } from "../../../../ports";
 import { MentionText, useAgentStore } from "../../../agents";
 import styles from "./Composer.module.css";
-import { withAttachedFiles } from "../../model/files";
+import { withAttachedFiles } from "../../model/message-files";
 import type { NoticeWords } from "./attaching";
 import { useAttachments, viewable } from "./attachments";
 import { useOpenImages } from "../ImageOpener/ImageOpener";

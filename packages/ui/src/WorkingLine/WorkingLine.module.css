@@ -15,28 +15,93 @@
   background: var(--color-status-working);
 }
 
-/* The words stay in the tertiary color, and a band of light sweeps across them: brighter words
-   in dark mode, lighter words in light mode, where a darker band would barely show. */
 .label {
+  position: relative;
+  color: var(--color-text-tertiary);
+}
+
+/* The page holds the words once, in the label, to be read and selected. While the light runs, the
+   two copies below draw them. A box of its own line gives the copies the line the words stand on. */
+.swept {
+  display: inline-block;
   color: transparent;
-  background: linear-gradient(
-      90deg,
-      var(--color-text-tertiary) 0%,
-      var(--color-text-tertiary) 35%,
-      var(--color-text-highlight) 50%,
-      var(--color-text-tertiary) 65%,
-      var(--color-text-tertiary) 100%
-    )
-    0 0 / 300% 100%;
-  background-clip: text;
+}
+
+.light {
+  position: absolute;
+  inset: 0;
+  overflow: clip;
+  color: var(--color-text-tertiary);
+  pointer-events: none;
+}
+
+/* A band of light crosses the words: brighter words in dark mode, lighter words in light mode, where
+   a darker band would barely show. The band carries two copies, one seen through the light and one
+   through a hole of the same shape, and the copies move back as far, so the words stand still. Both
+   movements run on the compositor and no frame repaints the line (ADE motion, "Performance"). */
+.band {
+  position: absolute;
+  inset: 0;
   animation: global(lervo-sweep) var(--motion-duration-shimmer) var(--motion-easing-shimmer)
     infinite;
 }
 
+.unlit,
+.lit {
+  position: absolute;
+  inset: 0;
+}
+
+/* Three times as wide as the words, so the hole's sides still cover them when the band has left. Its
+   even stops put the hole where the light is and as wide. */
+.unlit {
+  inset-inline: -100%;
+  padding-inline: 100%;
+  mask-image: linear-gradient(
+    to right,
+    currentColor,
+    currentColor,
+    currentColor,
+    transparent,
+    currentColor,
+    currentColor,
+    currentColor
+  );
+}
+
+/* Added to the other copy, not laid over it: what one mask leaves out the other lets through, so the
+   edges of the letters keep their strength. Laid over it, the darker words would show around them. */
+.lit {
+  mix-blend-mode: plus-lighter;
+  mask-image: linear-gradient(to right, transparent, currentColor, transparent);
+}
+
+.copy {
+  display: block;
+  white-space: nowrap;
+  animation: global(lervo-sweep-still) var(--motion-duration-shimmer) var(--motion-easing-shimmer)
+    infinite;
+}
+
+.lit .copy {
+  color: var(--color-text-highlight);
+}
+
+.copy::before {
+  content: attr(data-words);
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .label {
+  .swept {
     color: var(--color-text-tertiary);
-    background: none;
+  }
+
+  .light {
+    display: none;
+  }
+
+  .band,
+  .copy {
     animation: none;
   }
 }

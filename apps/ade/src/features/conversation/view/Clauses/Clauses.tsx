@@ -61,6 +61,8 @@ function useShownTone(
  */
 export function Clauses(props: {
   form: readonly SentencePart[];
+  /** Whether the line cuts the sentence, so its words stand still under the ellipsis. */
+  cut: boolean;
   tone: Tone;
   onTone: (tone: Tone) => void;
 }) {
@@ -151,14 +153,16 @@ export function Clauses(props: {
     cancelStarted(started.current, sentence.current);
   }, [phase]);
 
-  if (phase.kind === "crossing") return <Crossing phase={phase} ref={sentence} />;
+  if (phase.kind === "crossing") return <Crossing phase={phase} cut={props.cut} ref={sentence} />;
   return (
     <span ref={sentence} className={styles.sentence}>
       {phase.items.map((item) => (
         <span key={item.key} data-place={item.key} className={styles.clause}>
           <Comma show={item.comma} />
           <span data-words="">
-            <ClauseWords kind={item.kind}>{item.text}</ClauseWords>
+            <ClauseWords kind={item.kind} still={props.cut}>
+              {item.text}
+            </ClauseWords>
           </span>
         </span>
       ))}
@@ -173,9 +177,11 @@ export function Clauses(props: {
  */
 function Crossing({
   phase,
+  cut,
   ref,
 }: {
   phase: Extract<Phase, { kind: "crossing" }>;
+  cut: boolean;
   ref: Ref<HTMLSpanElement>;
 }) {
   return (
@@ -203,7 +209,9 @@ function Crossing({
                     place.target !== null && key === layerKey(place.target) ? undefined : true
                   }
                 >
-                  <ClauseWords kind={layer.item.kind}>{layer.item.text}</ClauseWords>
+                  <ClauseWords kind={layer.item.kind} still={cut}>
+                    {layer.item.text}
+                  </ClauseWords>
                 </span>
               );
             })}
@@ -216,7 +224,9 @@ function Crossing({
         {phase.next.map((item, at) => (
           <span key={item.key} data-candidate={item.key} className={styles.candidate}>
             <span data-words="">
-              <ClauseWords kind={item.kind}>{item.text}</ClauseWords>
+              <ClauseWords kind={item.kind} still>
+                {item.text}
+              </ClauseWords>
             </span>
             <Comma show={at < phase.next.length - 1} after />
           </span>

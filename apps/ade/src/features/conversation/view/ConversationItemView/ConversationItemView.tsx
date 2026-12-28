@@ -3,7 +3,7 @@ import { type ComponentType, type ReactNode } from "react";
 import { FormattedMessage, FormattedTime, type MessageDescriptor } from "react-intl";
 import { Presence, TextButton } from "@lervo/ui";
 
-import { attachedFiles } from "../../model/files";
+import { attachedFiles } from "../../model/message-files";
 import { laneOf } from "../../model/questions";
 import { useRoomStore } from "../../model/room-store";
 import { useConversationStore } from "../../model/store";
