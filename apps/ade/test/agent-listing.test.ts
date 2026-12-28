@@ -104,7 +104,7 @@ describe("listing a project's agents", () => {
     expect(useAgentStore.getState()).toMatchObject({
       projectId: "prj_argo",
       loaded: false,
-      failure: "application_failed",
+      failure: "workforce_busy",
     });
     expect(names()).toEqual([]);
     // The failure shows in the agents' place.
@@ -139,7 +139,7 @@ describe("listing a project's agents", () => {
     expect(useAgentStore.getState()).toMatchObject({
       projectId: "prj_axli",
       loaded: true,
-      failure: "application_failed",
+      failure: "workforce_busy",
     });
   });
 });

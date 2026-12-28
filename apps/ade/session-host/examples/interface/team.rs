@@ -1,5 +1,6 @@
 //! The scripted team: whether the core has one, and what it then offers and lists.
 
+use crate::commands::{LIST_AGENTS, ROUTE_ROOM};
 use lervo_session_core::ports::{Failure, FailureCode};
 use serde_json::{Value, json};
 
@@ -18,7 +19,7 @@ impl Team {
     pub fn commands(self) -> &'static [&'static str] {
         match self {
             Self::None => &[],
-            Self::Hired => &["agents.list", "room.route"],
+            Self::Hired => &[LIST_AGENTS, ROUTE_ROOM],
         }
     }
 

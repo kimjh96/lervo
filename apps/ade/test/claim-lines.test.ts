@@ -38,7 +38,9 @@ describe("the claim lines", () => {
     );
     expect(
       render(line("claim_conflict", { ...conflict, holder: "", code: "outside_responsibility" })),
-    ).toContain(">src/retry.ts</code> (outside_responsibility)</p>");
+    ).toMatch(
+      />outside_responsibility: Ciel was stopped at <code[^>]*>src\/retry\.ts<\/code><\/p>/u,
+    );
   });
 
   it("names a turn's unresolved paths with their holders, then counts the rest", () => {
@@ -61,7 +63,7 @@ describe("the claim lines", () => {
           workspace: "",
         }),
       ),
-    ).toContain(">src/c.ts</code> stays unresolved (path_outside_workspace)</p>");
+    ).toMatch(/>path_outside_workspace: <code[^>]*>src\/c\.ts<\/code> stays unresolved<\/p>/u);
     expect(render(line("claim_unresolved_more", { count: "1" }))).toContain(
       "1 more path stays unresolved",
     );

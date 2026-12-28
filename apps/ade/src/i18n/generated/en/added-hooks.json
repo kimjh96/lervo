@@ -1,8 +1,12 @@
 {
   "start.addedHooks.blocked": [
     {
+      "type": 1,
+      "value": "code"
+    },
+    {
       "type": 0,
-      "value": "Lervo could not merge "
+      "value": ": Lervo could not merge "
     },
     {
       "type": 1,
@@ -10,15 +14,7 @@
     },
     {
       "type": 0,
-      "value": " ("
-    },
-    {
-      "type": 1,
-      "value": "code"
-    },
-    {
-      "type": 0,
-      "value": ")."
+      "value": "."
     }
   ],
   "start.addedHooks.copied": [
@@ -35,16 +31,12 @@
   ],
   "start.addedHooks.copyFailed": [
     {
-      "type": 0,
-      "value": "Lervo could not copy the command ("
-    },
-    {
       "type": 1,
       "value": "code"
     },
     {
       "type": 0,
-      "value": "). Try again."
+      "value": ": Lervo could not copy the command. Try again."
     }
   ],
   "start.addedHooks.copyRelease": [
@@ -177,8 +169,12 @@
   ],
   "start.addedHooks.notInstalled": [
     {
+      "type": 1,
+      "value": "code"
+    },
+    {
       "type": 0,
-      "value": "Lervo could not add its hooks to "
+      "value": ": Lervo could not add its hooks to "
     },
     {
       "type": 1,
@@ -186,15 +182,7 @@
     },
     {
       "type": 0,
-      "value": " ("
-    },
-    {
-      "type": 1,
-      "value": "code"
-    },
-    {
-      "type": 0,
-      "value": "). Until it does, sessions you start in a terminal there do not get your rules."
+      "value": ". Until it does, sessions you start in a terminal there do not get your rules."
     }
   ],
   "start.addedHooks.undo": [
@@ -211,58 +199,42 @@
   ],
   "start.addedHooks.undoConflict": [
     {
-      "type": 0,
-      "value": "Lervo could not undo its hooks ("
-    },
-    {
       "type": 1,
       "value": "code"
     },
     {
       "type": 0,
-      "value": "). The files are no longer as Lervo left them, so it changed nothing."
+      "value": ": Lervo could not undo its hooks. The files are no longer as Lervo left them, so it changed nothing."
     }
   ],
   "start.addedHooks.undoFailed": [
     {
-      "type": 0,
-      "value": "Lervo could not undo its hooks ("
-    },
-    {
       "type": 1,
       "value": "code"
     },
     {
       "type": 0,
-      "value": "). Try again."
+      "value": ": Lervo could not undo its hooks. Try again."
     }
   ],
   "start.addedHooks.undoFinished": [
     {
-      "type": 0,
-      "value": "Lervo already undid these hooks ("
-    },
-    {
       "type": 1,
       "value": "code"
     },
     {
       "type": 0,
-      "value": "), so it changed nothing now."
+      "value": ": Lervo already undid these hooks, so it changed nothing now."
     }
   ],
   "start.addedHooks.undoImpossible": [
     {
-      "type": 0,
-      "value": "Lervo could not undo its hooks ("
-    },
-    {
       "type": 1,
       "value": "code"
     },
     {
       "type": 0,
-      "value": "). The backup of the files cannot be used."
+      "value": ": Lervo could not undo its hooks. The backup of the files cannot be used."
     }
   ],
   "start.addedHooks.undoing": [
@@ -287,16 +259,12 @@
   ],
   "start.addedHooks.unfinished": [
     {
-      "type": 0,
-      "value": "Lervo could not finish one step after adding the hooks ("
-    },
-    {
       "type": 1,
       "value": "code"
     },
     {
       "type": 0,
-      "value": "): "
+      "value": ": Lervo could not finish one step after adding the hooks: "
     },
     {
       "type": 1,
