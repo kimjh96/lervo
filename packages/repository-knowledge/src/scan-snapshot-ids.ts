@@ -1,4 +1,10 @@
-import { canonicalJson, stableIdOfJson } from "./integrity.js";
+import { canonicalJson } from "./integrity.js";
+import {
+  snapshotGroupDigest,
+  snapshotGroupOf,
+  snapshotGroups,
+  snapshotIdOfGroups,
+} from "./snapshot-groups.js";
 import type { RepositoryKnowledgeScan, RepositorySource, RepositorySourceUnit } from "./types.js";
 
 /**
@@ -27,50 +33,45 @@ function sourceJson(source: RepositorySource): string {
 }
 
 /**
- * The snapshot id over sources and unit versions, each given as the elements of a canonical JSON
- * array without its brackets: what `stableId("ksnap", { sources, units })` gives the parsed lists.
- */
-export function snapshotIdOfJson(
-  sources: string | Uint8Array,
-  unitVersions: string | Uint8Array,
-): string {
-  return stableIdOfJson("ksnap", ['{"sources":[', sources, '],"units":[', unitVersions, "]}"]);
-}
-
-/** The unit versions as the elements of a JSON array, in the order given. */
-export function unitVersionsJson(
-  units: ReadonlyArray<Pick<RepositorySourceUnit, "unitVersionId">>,
-): string {
-  return JSON.stringify(units.map((unit) => unit.unitVersionId)).slice(1, -1);
-}
-
-/**
  * The two identities of a scan over its sources and units. `snapshotId` covers everything the scan
  * holds; `contentSnapshotId` leaves out the revision and the host's evidence.
  */
 export function scanSnapshotIds(scan: {
   sources: readonly RepositorySource[];
-  units: ReadonlyArray<Pick<RepositorySourceUnit, "unitKind" | "unitVersionId">>;
+  units: ReadonlyArray<Pick<RepositorySourceUnit, "unitKind" | "unitVersionId" | "sourceId">>;
 }): Pick<RepositoryKnowledgeScan, "snapshotId" | "contentSnapshotId"> {
-  const sources = scan.sources.map((source) => ({ source, json: snapshotSourceJson(source) }));
-  const contentSources = sources.filter(
-    ({ source }) =>
-      source.kind !== "revision_metadata" &&
-      source.kind !== "verification_result" &&
-      source.kind !== "execution_event",
+  const sources = scan.sources.map((source) => ({
+    kind: source.kind,
+    sourceId: source.sourceId,
+    group: snapshotGroupOf(source.path),
+    json: snapshotSourceJson(source),
+  }));
+  const groups = snapshotGroups(sources, scan.units);
+  const contentGroups = snapshotGroups(
+    sources.filter(
+      ({ kind }) =>
+        kind !== "revision_metadata" &&
+        kind !== "verification_result" &&
+        kind !== "execution_event",
+    ),
+    scan.units.filter(
+      ({ unitKind }) =>
+        unitKind !== "revision" && unitKind !== "verification" && unitKind !== "event",
+    ),
   );
-  const contentUnits = scan.units.filter(
-    (unit) =>
-      unit.unitKind !== "revision" && unit.unitKind !== "verification" && unit.unitKind !== "event",
+  const digests = new Map(
+    [...groups].map(([name, group]) => [name, snapshotGroupDigest(group)] as const),
   );
+  const contentDigests = [...contentGroups].map(([name, content]) => {
+    const whole = groups.get(name);
+    // A group that nothing was left out of is the same group.
+    const same =
+      whole?.sources.length === content.sources.length &&
+      whole.unitVersionIds.length === content.unitVersionIds.length;
+    return [name, same ? digests.get(name)! : snapshotGroupDigest(content)] as const;
+  });
   return {
-    snapshotId: snapshotIdOfJson(
-      sources.map(({ json }) => json).join(","),
-      unitVersionsJson(scan.units),
-    ),
-    contentSnapshotId: snapshotIdOfJson(
-      contentSources.map(({ json }) => json).join(","),
-      unitVersionsJson(contentUnits),
-    ),
+    snapshotId: snapshotIdOfGroups(digests),
+    contentSnapshotId: snapshotIdOfGroups(contentDigests),
   };
 }

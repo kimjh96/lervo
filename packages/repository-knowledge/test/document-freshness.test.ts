@@ -168,6 +168,24 @@ describe("document freshness priority and admission", () => {
     ).toBe("safety");
   });
 
+  it("counts the line that states a removed code name as touched", () => {
+    const stated = (line: number) =>
+      documentFreshnessPriorityClass({
+        finding: finding({
+          suspicion: null,
+          sources: ["code_name_missing"],
+          connectedPathChanges: [],
+          references: [],
+          removedNames: [
+            { name: "admitFinding", line, heldIn: "v2/engine.py", writtenIn: "c".repeat(40) },
+          ],
+        }),
+        content,
+        policy: defaultDocumentFreshnessPolicy,
+      });
+    expect([stated(4), stated(3)]).toEqual(["safety", "entrypoint"]);
+  });
+
   it("orders by class and admits within the cycle count and daily token budget", () => {
     const entries = ["d.md", "b.md", "a.md", "c.md"].map((path, index) => ({
       finding: finding({ documentPath: path, detectedAt: `2026-10-0${index + 1}T00:00:00.000Z` }),

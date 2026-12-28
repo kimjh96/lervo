@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_cbae425a36a1827c58a78482"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A knowledge query after an edit makes its snapshot ids and its stored index from only the groups of files that changed"

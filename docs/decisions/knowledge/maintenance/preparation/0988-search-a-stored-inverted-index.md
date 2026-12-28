@@ -4,6 +4,7 @@ Status: `accepted`
 Decision date: 2026-12-26
 Amends: [ADR-0499](../0499-reuse-content-bound-knowledge-preparation-projections.md), [ADR-0500](../0500-avoid-duplicate-knowledge-cache-representations.md), [ADR-0833](0833-prepare-a-query-from-its-own-terms-and-reusable-sidecars.md), [ADR-0843](0843-recall-a-keyed-sources-checked-projection-when-building-the-lexical-index.md)
 Amends: [ADR-0837](0837-reuse-a-querys-prepared-corpus-while-what-it-read-holds.md) ("Field hashing is kept")
+Amends: [ADR-0839](0839-keep-a-querys-concept-and-publication-reads-across-edits.md) (field analysis is no longer kept)
 Related: [ADR-0831](0831-store-query-preparation-caches-as-keyed-shards.md)
 
 ## Context
@@ -51,7 +52,7 @@ The field analysis cache and the per-process term postings are removed. ADR-0833
 ## Limits
 
 - This does not reach the 1 second target. It removes the index's share of a query's cost, and the measurements name the parts that remain.
-- The cost of a query still grows with the repository: checking that no file changed reads the stat of every file, and the stored corpus is decoded whole. After an edit, the scan, its snapshot ids, and the corpus preparation run over the whole repository again. [ADR-0990](0990-prepare-only-what-an-edit-changed.md) takes the work after an edit, and names the open records for the rest.
+- The cost of a query still grows with the repository: checking that no file changed reads the stat of every file, and the stored corpus is decoded whole. After an edit, the scan, its snapshot ids, and the corpus preparation run over the whole repository again. [ADR-0990](0990-prepare-only-what-an-edit-changed.md) takes the work after an edit, and [ADR-1043](1043-observe-a-reuse-checks-files-on-one-thread-beside-git.md) makes the check cheaper and says why it and the corpus read still cover everything.
 - Finding a term searches the string of all terms, and the vocabulary of titles, paths, and labels is read from every exact term's postings. Both grow with the vocabulary, inside the 34 ms above.
 - The first query after upgrading analyzes every document again.
 - The before and after pairs measured the built CLI under load. The installed CLI was measured later, loaded and idle, in the same evidence page.

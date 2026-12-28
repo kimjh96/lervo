@@ -11,8 +11,9 @@ import {
   DOCUMENT_FRESHNESS_EVIDENCE_CONTRACT,
   DOCUMENT_FRESHNESS_ASSESSMENT_CONTRACT,
   documentFreshnessDependencyDigest,
-  storeDocumentFreshnessAssessment,
+  answeredCodeNames,
   readDocumentFreshnessAssessments,
+  storeDocumentFreshnessAssessment,
   type DocumentFreshnessAssessmentV1,
   type DocumentFreshnessCandidateV1,
   type DocumentFreshnessRejection,
@@ -52,10 +53,23 @@ export async function settleFreshnessAssessment(input: {
     !(await freshnessDependenciesCurrent(context.storage.paths.repositoryRoot, dependency))
   )
     return candidate;
+  const root = context.storage.paths.repositoryRoot;
+  // ADR-1066: the store keeps one assessment per document, so this one carries the earlier answers.
+  const answeredNames = [
+    ...new Set([
+      ...answeredCodeNames(
+        await readDocumentFreshnessAssessments(root),
+        candidate.documentPath,
+        candidate.sourceHash,
+      ),
+      ...(dependency.removedNames ?? []),
+    ]),
+  ].sort();
   const assessment: DocumentFreshnessAssessmentV1 = {
     schemaVersion: 1,
     documentPath: candidate.documentPath,
     documentHash: candidate.sourceHash,
+    ...(answeredNames.length === 0 ? {} : { answeredNames }),
     assessedRevision: input.revision,
     assessedAt: context.now().toISOString(),
     dependency,
@@ -83,7 +97,7 @@ export async function settleFreshnessAssessment(input: {
     })
   )
     return candidate;
-  await storeDocumentFreshnessAssessment(context.storage.paths.repositoryRoot, {
+  await storeDocumentFreshnessAssessment(root, {
     receiptHash: receipt.contentHash,
     assessment,
   });

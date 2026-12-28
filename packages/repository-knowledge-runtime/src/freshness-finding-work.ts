@@ -52,6 +52,7 @@ export function freshnessRecoveryKey(
       FRESHNESS_DOCUMENT_PAGING,
       FRESHNESS_DIFF_PIECES,
       FRESHNESS_PAGES_ACROSS_DAYS,
+      ...(entry.finding.removedNames === undefined ? [] : [entry.finding.removedNames]),
     ]),
   );
 }

@@ -1,8 +1,19 @@
-import { mkdir, mkdtemp, readdir, rm, stat, symlink, utimes, writeFile } from "node:fs/promises";
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  open,
+  readdir,
+  rm,
+  stat,
+  symlink,
+  utimes,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   MAXIMUM_PREPARATION_CACHE_BYTES,
@@ -87,6 +98,39 @@ describe("a keyed preparation projection", () => {
     ).toEqual([]);
     expect(sorted(await new PreparationCacheStore(path, Date.now).read("source-units"))).toEqual(
       sorted(stored),
+    );
+  });
+
+  it("stores a projection without forcing any of its files to the disk", async () => {
+    const path = await root();
+    const probe = await open(path, "r");
+    const sync = vi.spyOn(Object.getPrototypeOf(probe) as typeof probe, "sync");
+    const datasync = vi.spyOn(Object.getPrototypeOf(probe) as typeof probe, "datasync");
+    await probe.close();
+    try {
+      await new PreparationCacheStore(path, Date.now).write([["source-units", projection(300)]]);
+      expect((await shardFiles(path)).length).toBeGreaterThan(32);
+      expect(sync.mock.calls.length + datasync.mock.calls.length).toBe(0);
+    } finally {
+      sync.mockRestore();
+      datasync.mockRestore();
+    }
+  });
+
+  it("keeps the old manifest when a shard could not be stored", async () => {
+    const path = await root();
+    const store = new PreparationCacheStore(path, Date.now);
+    await store.write([["source-units", projection(300)]]);
+    await chmod(shardDirectory(path), 0o500);
+    try {
+      expect(await store.write([["source-units", projection(301)]])).toEqual([
+        { cache: "source-units", code: "preparation_cache_write_failed", reason: "EACCES" },
+      ]);
+    } finally {
+      await chmod(shardDirectory(path), 0o700);
+    }
+    expect(sorted(await new PreparationCacheStore(path, Date.now).read("source-units"))).toEqual(
+      sorted(projection(300)),
     );
   });
 
