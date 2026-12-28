@@ -4,7 +4,8 @@ Status: `accepted`
 Decision date: 2026-12-28
 Amends: [ADR-0837](0837-reuse-a-querys-prepared-corpus-while-what-it-read-holds.md) (how and in what order the reuse check observes files)
 Amends: [ADR-0835](0835-walk-a-querys-repository-concurrently-in-recorded-order.md) (its thread pool stays for a scan's walk, not for the check)
-Related: [ADR-0988](0988-search-a-stored-inverted-index.md), [ADR-0990](0990-prepare-only-what-an-edit-changed.md), [ADR-0825](../admission/0825-abandon-a-repository-observation-for-a-waiting-upgrade.md)
+Amends: [ADR-0825](../admission/0825-abandon-a-repository-observation-for-a-waiting-upgrade.md) (the reuse check sees an abort after every 256 paths, not at each file stamp)
+Related: [ADR-0988](0988-search-a-stored-inverted-index.md), [ADR-0990](0990-prepare-only-what-an-edit-changed.md)
 
 ## Context
 
