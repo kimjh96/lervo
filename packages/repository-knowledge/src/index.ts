@@ -333,6 +333,7 @@ export * from "./document-link-web.js";
 export {
   keepDocumentLinks,
   linksOfDocuments,
+  lookAtDocuments,
   readDocumentLinks,
   type DocumentLinkReadings,
 } from "./document-link-readings.js";

@@ -4,7 +4,12 @@ import { resolve } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 
 import { documentLinksOf, type DocumentLinks } from "./document-link-web.js";
-import { readDocumentFiles } from "./relation-web-documents.js";
+import { fileStamp } from "./file-stamp.js";
+import {
+  readDocumentFiles,
+  statDocumentFiles,
+  type DocumentFileStats,
+} from "./relation-web-documents.js";
 import { relationContentHash } from "./relation-web-extraction.js";
 import { repositoryTrackedFiles } from "./relation-web-git-change.js";
 import { RELATION_WEB_EXTRACTOR_VERSION } from "./relation-web-model.js";
@@ -25,13 +30,37 @@ interface DocumentLinkReading {
   linksJson: string;
 }
 
-export interface DocumentLinkReadings {
+/** The documents of a checkout by their files alone: no text and nothing stored was read. */
+export interface DocumentLook {
   /** Every tracked file, and every untracked one that is not ignored. */
   files: readonly string[];
+  stats: DocumentFileStats;
+  /** Digest of every document's path and file stamp. */
+  stampDigest: string;
+}
+
+export interface DocumentLinkReadings {
+  /**
+   * The digest a look has for as long as no document is written, added, or removed. Null when a
+   * document's stamp does not vouch for the text that was read.
+   */
+  stampDigest: string | null;
   /** The documents, ordered by path. */
   documents: ReadonlyMap<string, DocumentLinkReading>;
   /** The documents whose text was read, with the stamp that vouches for it, or null for none. */
   read: ReadonlyMap<string, string | null>;
+}
+
+const stampDigestOf = (documents: readonly { path: string; stamp: string }[]) =>
+  relationContentHash(documents.map(({ path, stamp }) => `${path}\0${stamp}\n`).join(""));
+
+export async function lookAtDocuments(root: string): Promise<DocumentLook> {
+  const files = await repositoryTrackedFiles(root);
+  const stats = await statDocumentFiles(root, [...files].sort());
+  const stampDigest = stampDigestOf(
+    stats.found.map(({ path, info }) => ({ path, stamp: fileStamp(info) })),
+  );
+  return { files, stats, stampDigest };
 }
 
 /** What the store keeps of the documents, each with the stamp its file had. */
@@ -56,19 +85,20 @@ function keptReadings(root: string): Map<string, DocumentLinkReading & { stamp: 
 
 /**
  * Reads the links of every document, without writing. A document whose file was not written since
- * its links were kept is not read. `now` is a time no later than this call.
+ * its links were kept is not read. `beganAt` is a time no later than the look.
  */
-export async function readDocumentLinks(root: string, now: Date): Promise<DocumentLinkReadings> {
-  const files = await repositoryTrackedFiles(root);
-  const stored = keptReadings(root);
+export async function readDocumentLinks(
+  look: DocumentLook,
+  beganAt: Date,
+): Promise<DocumentLinkReadings> {
+  const stored = keptReadings(look.stats.root);
   const { documents, stamps } = await readDocumentFiles({
-    root,
-    files: [...files].sort(),
+    stats: look.stats,
     keptAt: (path, stamp) => {
       const kept = stored.get(path);
       return kept?.stamp === stamp ? kept : null;
     },
-    beganAt: now,
+    beganAt,
   });
   const read = new Map<string, string | null>();
   const readings = documents.map((document): [string, DocumentLinkReading] => {
@@ -79,7 +109,12 @@ export async function readDocumentLinks(root: string, now: Date): Promise<Docume
     const { markedHistorical, links } = documentLinksOf(document);
     return [path, { contentHash, markedHistorical, linksJson: JSON.stringify(links) }];
   });
-  return { files, documents: new Map(readings), read };
+  const vouched = documents.flatMap(({ path }) => {
+    const stamp = stamps.get(path);
+    return stamp === undefined ? [] : [{ path, stamp }];
+  });
+  const stampDigest = vouched.length === documents.length ? stampDigestOf(vouched) : null;
+  return { stampDigest, documents: new Map(readings), read };
 }
 
 /**

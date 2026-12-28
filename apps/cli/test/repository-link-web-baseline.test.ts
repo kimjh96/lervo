@@ -10,7 +10,7 @@ import {
   missingAmendmentBacklinks,
 } from "@lervo/repository-knowledge";
 
-import { linkWebOf, readLinkWebInput } from "../src/link-web-projection.js";
+import { linkWebOf, lookAtLinkWeb, readLinkWebInput } from "../src/link-web-projection.js";
 
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const BASELINE = "apps/cli/test/repository-link-web-baseline.json";
@@ -38,7 +38,7 @@ describe("the repository's link web", () => {
     const baseline = JSON.parse(
       await readFile(resolve(repositoryRoot, BASELINE), "utf8"),
     ) as LinkWebBaseline;
-    const input = await readLinkWebInput(repositoryRoot, new Date());
+    const input = await readLinkWebInput(await lookAtLinkWeb(repositoryRoot), new Date());
     const web = linkWebOf(input);
     const relation = buildRelationWeb({
       documents: await Promise.all(
@@ -48,7 +48,7 @@ describe("the repository's link web", () => {
           role: "canonical_documents",
         })),
       ),
-      trackedFiles: input.readings.files,
+      trackedFiles: input.look.documents.files,
       packages: [],
       commands: [],
       lineage: [],

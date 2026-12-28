@@ -55,20 +55,22 @@ If the build or the write fails, the previous web stays in place and the refresh
 
 ### The links of the link web
 
-The health prefetch looks at the link web ([ADR-0551](../../decisions/knowledge/documents/links/0551-measure-the-document-link-web-deterministically.md)) in the background. `readDocumentLinks` in `packages/repository-knowledge/src/document-link-readings.ts` reads only a document whose file stamp is not the stored one. The table `document_links` holds the links of the others, each with the content hash and extractor version they were found with. Links count only while the stored file has the same content hash, because a refresh of the web can store a newer file without them. The table is additive: a store without it stays valid, and its documents are read once.
+The health prefetch looks at the link web ([ADR-0551](../../decisions/knowledge/documents/links/0551-measure-the-document-link-web-deterministically.md)) in the background. `lookAtDocuments` in `packages/repository-knowledge/src/document-link-readings.ts` lists the files and makes one digest of every document's path and file stamp. When that digest and the layout are those of the last summary, nothing was written, and the look ends there: it reads no document and nothing stored.
 
-`keepDocumentLinks` writes the links and the file stamps of the documents it read in one transaction. It never makes a store, because an empty one would pass for the web of a checkout without documents. A write that fails costs the next look its time and changes no answer. The reason is in `linksNotKept` of `.lervo/state/link-web.json` until the links are kept.
+Otherwise `readDocumentLinks` reads only a document whose file stamp is not the stored one. The table `document_links` holds the links of the others, each with the content hash and extractor version they were found with. Links count only while the stored file has the same content hash, because a refresh of the web can store a newer file without them. The table is additive: a store without it stays valid, and its documents are read once. `linksOfDocuments` parses the links, which only building the web needs.
 
-A look at unchanged documents compares content hashes and parses no links; `linksOfDocuments` parses them only when the web is built again. A look still lists the files, takes one stat for each document, and loads its stored row. Those steps follow the number of documents, because only a stat finds a file that `git status` hides. Loading the rows with their links took 7.7 ms for 8,000 documents, and a query that only compares the hashes took 9.2 ms, so the links are not left out of it. Parsing them took 20 ms more. Medians of one look in milliseconds, as elapsed time and CPU time. Each version had its own copy of the same checkout and they took turns, 8 pairs for each case, load average 21 to 33:
+`keepDocumentLinks` writes the links and the file stamps of the documents it read in one transaction. It never makes a store, because an empty one would pass for the web of a checkout without documents. A write that fails costs the next look its time and changes no answer. The reason is in `linksNotKept` of `.lervo/state/link-web.json` until the links are kept, and until then the summary keeps no digest of the stamps. It keeps none either when a file changed too recently for its stamp to prove anything.
+
+The file list and one stat for each document are what finds the change, also in a file that `git status` hides. Medians of one look in milliseconds, as elapsed time and CPU time. Each version had its own copy of the same checkout and they took turns, 8 pairs for each case, load average 17 to 23 at the end of each size:
 
 | Documents | Nothing changed, before | after     | One document edited, before | after         |
 | --------- | ----------------------- | --------- | --------------------------- | ------------- |
-| 2,128     | 245 / 365               | 154 / 132 | 3,284 / 844                 | 3,035 / 476   |
-| 1,904     | 172 / 294               | 68 / 87   | 792 / 670                   | 400 / 340     |
-| 3,808     | 369 / 547               | 139 / 137 | 1,366 / 1,253               | 961 / 549     |
-| 7,618     | 1,155 / 1,058           | 294 / 266 | 5,565 / 2,318               | 3,634 / 1,106 |
+| 2,128     | 325 / 376               | 122 / 109 | 3,603 / 870                 | 2,376 / 466   |
+| 1,904     | 203 / 307               | 81 / 84   | 848 / 678                   | 521 / 373     |
+| 3,808     | 460 / 563               | 160 / 131 | 1,620 / 1,291               | 1,370 / 559   |
+| 7,618     | 647 / 1,091             | 228 / 222 | 3,018 / 2,237               | 3,384 / 1,073 |
 
-The first row is this repository; the others hold copies of its documents. The counts were equal in all 64 pairs, and the new version used less CPU in each. Elapsed time swung with the load of the minute, up to 11 seconds for one edit, so compare the CPU time. An edit also refreshes the relation web and makes the governing index again. These are development measurements; the time in an installed host is unknown.
+The first row is this repository; the others hold copies of its documents. The counts were equal in all 64 pairs, and the new version used less CPU in each. Elapsed time swung with the load of the minute, and after one edit at 7,618 documents its median was longer, so compare the CPU time. An edit also refreshes the relation web and makes the governing index again. These are development measurements; the time in an installed host is unknown.
 
 ### The part one commit reads
 

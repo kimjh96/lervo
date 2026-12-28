@@ -1,9 +1,10 @@
 import { execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 
-import { serializeDecisionTaxonomy } from "@lervo/project";
+import { defaultDecisionTaxonomy, serializeDecisionTaxonomy } from "@lervo/project";
 import { RELATION_WEB_STATE_PATH } from "@lervo/repository-knowledge";
 import { openSqliteDatabase } from "@lervo/sqlite-connection";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -24,6 +25,12 @@ const { readLinkWeb, refreshLinkWeb } = await import("../src/link-web-projection
 
 const GUIDE = "docs/guide.md";
 const OTHER = "docs/other.md";
+const OTHER_LAYOUT = serializeDecisionTaxonomy({
+  ...defaultDecisionTaxonomy,
+  maxLeafDocuments: 20,
+});
+const REFUSED =
+  "CREATE TRIGGER refused BEFORE INSERT ON document_links BEGIN SELECT RAISE(ABORT, 'refused'); END";
 
 describe("a look at the link web", () => {
   let root: string;
@@ -69,6 +76,46 @@ describe("a look at the link web", () => {
     expect({ ...later.summary, observedAt: "" }).toEqual({ ...first.summary, observedAt: "" });
   });
 
+  it("reads nothing stored while no document is written", async () => {
+    const first = await look();
+    // Without the kept links, a look that needs them reads every document.
+    await rm(join(root, RELATION_WEB_STATE_PATH));
+    expect(await look()).toEqual({ summary: first.summary, documents: [] });
+  });
+
+  it.each([
+    ["a file no document is", () => put("gone.txt", ""), []],
+    ["a removed document", () => rm(join(root, OTHER)), []],
+    ["another layout", () => put(".lervo/knowledge/document-layout.yaml", OTHER_LAYOUT), []],
+  ])("looks closer after %s", async (_name, step, documents) => {
+    const first = await look();
+    await step();
+    const next = await look();
+    expect(next.documents).toEqual(documents);
+    expect(next.summary.inputDigest).not.toBe(first.summary.inputDigest);
+    expect(next.summary.lookDigest).not.toBe(first.summary.lookDigest);
+  });
+
+  it("trusts no stamp that is too recent to say a document was not written since", async () => {
+    const recent = await refreshLinkWeb(root, new Date());
+    expect(recent).not.toHaveProperty("lookDigest");
+    expect((await look()).summary).toHaveProperty("lookDigest");
+  });
+
+  it("says why links are not kept when only looking again finds it", async () => {
+    await refreshLinkWeb(root, new Date());
+    change(REFUSED);
+    expect((await look()).summary).toMatchObject({ linksNotKept: "refused" });
+  });
+
+  it("makes a lost governing index again, though no document is written", async () => {
+    await look();
+    const index = join(root, ".lervo/state/governing-index.json");
+    await rm(index);
+    await look();
+    expect(existsSync(index)).toBe(true);
+  });
+
   it("reads only the document that was written, and counts as a first look does", async () => {
     await look();
     await put(GUIDE, "# Guide\n\n[other](other.md)\n\n[lost](lost.md)\n");
@@ -84,15 +131,16 @@ describe("a look at the link web", () => {
   it("reads a document written again with the same bytes once", async () => {
     const first = await look();
     await put(GUIDE, "# Guide\n\n[other](other.md)\n");
-    expect(await look()).toEqual({ summary: first.summary, documents: [GUIDE] });
-    expect(await look()).toEqual({ summary: first.summary, documents: [] });
+    const again = await look();
+    expect(again.documents).toEqual([GUIDE]);
+    expect(again.summary).toEqual({ ...first.summary, lookDigest: again.summary.lookDigest });
+    expect(again.summary.lookDigest).not.toBe(first.summary.lookDigest);
+    expect(await look()).toEqual({ summary: again.summary, documents: [] });
   });
 
   it("says why links were not kept, and stops saying it once they are", async () => {
     await look();
-    change(
-      "CREATE TRIGGER refused BEFORE INSERT ON document_links BEGIN SELECT RAISE(ABORT, 'refused'); END",
-    );
+    change(REFUSED);
     await put(GUIDE, "# Guide\n\n[lost](lost.md)\n");
     const unkept = await look();
     expect(unkept.summary).toMatchObject({ brokenCount: 2, linksNotKept: "refused" });

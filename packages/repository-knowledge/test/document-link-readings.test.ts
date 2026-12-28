@@ -19,7 +19,7 @@ vi.mock("node:fs/promises", async (original) => {
   return { ...real, readFile, default: { ...real, readFile } };
 });
 
-const { keepDocumentLinks, linksOfDocuments, readDocumentLinks } =
+const { keepDocumentLinks, linksOfDocuments, lookAtDocuments, readDocumentLinks } =
   await import("../src/document-link-readings.js");
 const { refreshRelationWeb } = await import("../src/relation-web-refresh.js");
 const { RELATION_WEB_STATE_PATH } = await import("../src/relation-web-store.js");
@@ -41,13 +41,17 @@ describe("the links of documents that were not written since", () => {
     database.exec(sql);
     database.close();
   };
+  const readAll = async (at: string, now = later()) => {
+    const seen = await lookAtDocuments(at);
+    return { files: seen.files, readings: await readDocumentLinks(seen, now) };
+  };
   /** One reading that keeps what it read, and the documents it read. */
   const look = async (now = later()) => {
     read.length = 0;
-    const readings = await readDocumentLinks(root, now);
+    const { files, readings } = await readAll(root, now);
     const documents = read.map((path) => relative(root, path)).sort();
     expect(documents).toEqual([...readings.read.keys()].sort());
-    return { readings, documents, notKept: keepDocumentLinks(root, readings) };
+    return { files, readings, documents, notKept: keepDocumentLinks(root, readings) };
   };
   /** What a checkout without anything kept answers. */
   const fresh = async () => {
@@ -55,8 +59,8 @@ describe("the links of documents that were not written since", () => {
     try {
       execFileSync("cp", ["-R", `${root}/.`, elsewhere]);
       await rm(join(elsewhere, ".lervo"), { recursive: true, force: true });
-      const readings = await readDocumentLinks(elsewhere, later());
-      return { files: readings.files, documents: plain(readings) };
+      const { files, readings } = await readAll(elsewhere);
+      return { files, documents: plain(readings) };
     } finally {
       await rm(elsewhere, { recursive: true, force: true });
     }
@@ -104,10 +108,10 @@ describe("the links of documents that were not written since", () => {
     ];
     for (const [name, step, expected] of steps) {
       await step();
-      const { readings, documents, notKept } = await look();
+      const { files: listed, readings, documents, notKept } = await look();
       expect({ name, documents, notKept }).toEqual({ name, documents: expected, notKept: null });
       const { files, documents: all } = await fresh();
-      expect({ name, files: readings.files, documents: plain(readings) }).toEqual({
+      expect({ name, files: listed, documents: plain(readings) }).toEqual({
         name,
         files,
         documents: all,
@@ -116,11 +120,30 @@ describe("the links of documents that were not written since", () => {
     }
   });
 
+  it("gives a digest that a look has until a document is written, added, or removed", async () => {
+    const seen = async () => (await lookAtDocuments(root)).stampDigest;
+    const steps: (() => Promise<unknown>)[] = [
+      () => put(GUIDE, "# Guide\n"),
+      () => put(GUIDE, "# Guide\n"),
+      () => put("docs/new.md", "# New\n"),
+      () => rm(join(root, "docs/new.md")),
+    ];
+    for (const step of steps) {
+      const { stampDigest } = (await look()).readings;
+      expect(await seen()).toBe(stampDigest);
+      await step();
+      expect(await seen()).not.toBe(stampDigest);
+    }
+    // Too recent for a stamp to say that nothing was written since.
+    await put(GUIDE, "# Again\n");
+    expect((await look(new Date())).readings.stampDigest).toBeNull();
+  });
+
   it("parses no kept links to tell that nothing changed", async () => {
     await look();
     const parse = vi.spyOn(JSON, "parse");
     try {
-      const readings = await readDocumentLinks(root, later());
+      const { readings } = await readAll(root);
       expect(parse).not.toHaveBeenCalled();
       linksOfDocuments(readings);
       expect(parse).toHaveBeenCalledTimes(2);
