@@ -139,7 +139,7 @@ export async function prefetchRepositoryHealth(
         () => null,
       ),
       // ADR-0551: rebuilt here only when tracked Markdown changed; a failure leaves it unknown.
-      refreshLinkWeb(root, now).catch(() => null),
+      refreshLinkWeb(root, now, snapshot.revision).catch(() => null),
       // ADR-0561: Node supervision and workstream replication debt join the Lervo debt line.
       state<NonNullable<HealthProjectionSources["nodeHealth"]>>(
         root,

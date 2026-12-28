@@ -27,6 +27,8 @@ const STATE = "link-web.json";
 const MAXIMUM_STATE_BYTES = 256 * 1024;
 const SAMPLE = 16;
 const REOBSERVE_MS = 60 * 60_000;
+/** The rules that say what a document names and which ones govern. */
+const RULE_VERSIONS = [RELATION_WEB_EXTRACTOR_VERSION, GOVERNING_INDEX_RULE_VERSION] as const;
 
 export interface LinkWebSummary {
   /** 2: missing back-links come from the relation web; version 1 is rebuilt, never read. */
@@ -39,6 +41,11 @@ export interface LinkWebSummary {
    * nothing stored. Absent when a stamp could not vouch for the text, or the links were not kept.
    */
   lookDigest?: string;
+  /**
+   * Digest of the repository snapshot a look with the same `lookDigest` followed, and of the rules.
+   * While it holds, no file is listed or looked at. Absent until such a look.
+   */
+  snapshotDigest?: string;
   documentCount: number;
   linkCount: number;
   brokenCount: number;
@@ -91,7 +98,7 @@ export async function lookAtLinkWeb(root: string): Promise<LinkWebLook> {
  */
 function digestOf(look: LinkWebLook, documents: string): string {
   const { taxonomy, recordRoots } = look;
-  const rules = [RELATION_WEB_EXTRACTOR_VERSION, GOVERNING_INDEX_RULE_VERSION, recordRoots];
+  const rules = [...RULE_VERSIONS, recordRoots];
   const digest = createHash("sha256")
     .update(`${documents}\0${look.documents.files.join("\0")}`)
     .update(`\0${JSON.stringify(taxonomy)}\0${JSON.stringify(rules)}`);
@@ -136,28 +143,42 @@ export function linkWebOf(input: LinkWebInput): DocumentLinkWeb {
   });
 }
 
+/** The snapshot holds every file's content but not the rules, which a release can change. */
+const snapshotDigestOf = (repositoryRevision: string) =>
+  `sha256:${createHash("sha256")
+    .update(JSON.stringify([repositoryRevision, ...RULE_VERSIONS]))
+    .digest("hex")}`;
+
+/** What a summary keeps so that the next call can stop early, or why it cannot. */
+type KeptLook = Pick<LinkWebSummary, "lookDigest" | "linksNotKept" | "snapshotDigest">;
+
+// Unchanged input is re-observed, so an idle repository's measure does not expire.
+const expiring = (previous: LinkWebSummary, now: Date) =>
+  now.getTime() - Date.parse(previous.observedAt) >= REOBSERVE_MS;
+
 /** The previous summary for unchanged input, written again only when it says something new. */
 async function reuseLinkWeb(
   root: string,
   previous: LinkWebSummary,
-  kept: Pick<LinkWebSummary, "lookDigest" | "linksNotKept">,
+  kept: KeptLook,
   now: Date,
 ): Promise<LinkWebSummary> {
-  const { lookDigest, linksNotKept, ...summary } = previous;
-  // Unchanged input is re-observed, so an idle repository's measure does not expire.
-  const expiring = now.getTime() - Date.parse(previous.observedAt) >= REOBSERVE_MS;
-  if (!expiring && lookDigest === kept.lookDigest && linksNotKept === kept.linksNotKept)
+  const { lookDigest, linksNotKept, snapshotDigest, ...summary } = previous;
+  const observeAgain = expiring(previous, now);
+  if (
+    !observeAgain &&
+    lookDigest === kept.lookDigest &&
+    linksNotKept === kept.linksNotKept &&
+    snapshotDigest === kept.snapshotDigest
+  )
     return previous;
-  const next = { ...summary, ...kept, ...(expiring ? { observedAt: now.toISOString() } : {}) };
+  const next = { ...summary, ...kept, ...(observeAgain ? { observedAt: now.toISOString() } : {}) };
   await writePrivateStateView(root, STATE, next, MAXIMUM_STATE_BYTES);
   return next;
 }
 
 /** What a summary says of the documents read for it, once their links are kept or could not be. */
-function keepLinks(
-  root: string,
-  { readings, lookDigest }: LinkWebInput,
-): Pick<LinkWebSummary, "lookDigest" | "linksNotKept"> {
+function keepLinks(root: string, { readings, lookDigest }: LinkWebInput): KeptLook {
   // Nothing read leaves nothing to keep. A file written again with the same bytes gets its new
   // stamp here, or every look would read it.
   const linksNotKept = readings.read.size === 0 ? null : keepDocumentLinks(root, readings);
@@ -169,13 +190,35 @@ function keepLinks(
  * ADR-0551: rebuilds the link web only when tracked Markdown changed, off the prompt path.
  * Untracked but not ignored Markdown counts, so a new document is linked before it is committed.
  * `now` is a time no later than this call.
+ *
+ * `repositoryRevision` is the revision of a repository snapshot the caller took just before. As for
+ * the layout plan (ADR-0601), an unchanged one ends the call for up to an hour; then the files are looked
+ * at again, for what a snapshot leaves out. Its digest is kept only by a look that finds nothing written
+ * since the one before, so a file written between the snapshot and the look is not taken for part of
+ * that revision.
  */
-export async function refreshLinkWeb(root: string, now: Date): Promise<LinkWebSummary> {
-  const look = await lookAtLinkWeb(root);
+export async function refreshLinkWeb(
+  root: string,
+  now: Date,
+  repositoryRevision?: string,
+): Promise<LinkWebSummary> {
   const previous = await readLinkWeb(root);
   const reusable = previous !== null && (await governingIndexSettled(root));
-  if (reusable && previous.lookDigest === digestOf(look, look.documents.stampDigest))
-    return reuseLinkWeb(root, previous, { lookDigest: previous.lookDigest }, now);
+  const snapshot =
+    repositoryRevision === undefined
+      ? {}
+      : { snapshotDigest: snapshotDigestOf(repositoryRevision) };
+  if (
+    reusable &&
+    snapshot.snapshotDigest !== undefined &&
+    previous.snapshotDigest === snapshot.snapshotDigest &&
+    !expiring(previous, now)
+  )
+    return previous;
+  const look = await lookAtLinkWeb(root);
+  const lookDigest = digestOf(look, look.documents.stampDigest);
+  if (reusable && previous.lookDigest === lookDigest)
+    return reuseLinkWeb(root, previous, { lookDigest, ...snapshot }, now);
   const input = await readLinkWebInput(look, now);
   const { inputDigest } = input;
   if (reusable && previous.inputDigest === inputDigest)

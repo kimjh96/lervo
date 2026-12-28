@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
 
+import { readLinkWeb, refreshLinkWeb } from "../src/link-web-projection.js";
+import { readGoverningIndex } from "../src/turn-governance.js";
+
 describe("link web projection", () => {
   it("rebuilds only when tracked Markdown changes and ignores generated outputs", async () => {
     const { execFileSync } = await import("node:child_process");
@@ -7,7 +10,6 @@ describe("link web projection", () => {
     const { tmpdir } = await import("node:os");
     const { join } = await import("node:path");
     const { serializeDecisionTaxonomy } = await import("@lervo/project");
-    const { readLinkWeb, refreshLinkWeb } = await import("../src/link-web-projection.js");
     const root = await mkdtemp(join(tmpdir(), "lervo-link-web-"));
     execFileSync("git", ["-C", root, "init", "-q"]);
     await mkdir(join(root, ".lervo/knowledge"), { recursive: true });
@@ -48,8 +50,6 @@ describe("link web projection", () => {
     const { serializeDecisionTaxonomy } = await import("@lervo/project");
     const { defaultRepositoryKnowledgePolicy, documentsLeftOutAt, documentsNamingFile } =
       await import("@lervo/repository-knowledge");
-    const { refreshLinkWeb } = await import("../src/link-web-projection.js");
-    const { readGoverningIndex } = await import("../src/turn-governance.js");
     const root = await mkdtemp(join(tmpdir(), "lervo-link-web-"));
     try {
       execFileSync("git", ["-C", root, "init", "-q"]);
@@ -92,8 +92,6 @@ describe("link web projection", () => {
     const { tmpdir } = await import("node:os");
     const { join } = await import("node:path");
     const { serializeDecisionTaxonomy } = await import("@lervo/project");
-    const { readLinkWeb, refreshLinkWeb } = await import("../src/link-web-projection.js");
-    const { readGoverningIndex } = await import("../src/turn-governance.js");
     const root = await mkdtemp(join(tmpdir(), "lervo-link-web-"));
     execFileSync("git", ["-C", root, "init", "-q"]);
     const decisions = join(root, "docs/decisions");
@@ -150,7 +148,6 @@ describe("link web projection", () => {
     const { serializeDecisionTaxonomy } = await import("@lervo/project");
     const { readRelationWebStore, RELATION_WEB_STATE_PATH } =
       await import("@lervo/repository-knowledge");
-    const { readLinkWeb, refreshLinkWeb } = await import("../src/link-web-projection.js");
     const root = await mkdtemp(join(tmpdir(), "lervo-link-web-"));
     execFileSync("git", ["-C", root, "init", "-q"]);
     const decisions = join(root, "docs/decisions");
