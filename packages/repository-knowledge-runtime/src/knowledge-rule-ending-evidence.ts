@@ -34,8 +34,16 @@ const WRITTEN_DOWN_WITHIN = 24 * 60 * 60 * 1000;
 const EXAMPLE_FILES = 5;
 const MAXIMUM_SUBJECT_CHARACTERS = 200;
 const MAXIMUM_DETAIL_CHARACTERS = 600;
-/** One commit per NUL-ended record: its hash, its time, and its whole message. */
-const COMMIT_RECORDS = ["--no-color", "-z", "--format=%H%x09%cI%x09%B"] as const;
+/**
+ * One commit per NUL-ended record: its hash, its time, and its whole message. A repository set to
+ * show signatures would have Git print what it found of each before the record.
+ */
+const COMMIT_RECORDS = [
+  "--no-color",
+  "--no-show-signature",
+  "-z",
+  "--format=%H%x09%cI%x09%B",
+] as const;
 const DATE_CHARACTERS = "YYYY-MM-DD".length;
 
 /** What the evidence is read from: one checkout at one commit, and its closed work. */

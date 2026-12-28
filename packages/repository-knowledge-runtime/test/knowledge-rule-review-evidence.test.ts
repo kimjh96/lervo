@@ -37,11 +37,14 @@ const commit = async (day: number, subject: string, files: Record<string, string
     await (text === null ? rm(resolve(root, path)) : writeFile(resolve(root, path), text));
   }
   await git("add", "-A");
+  // From a file, since a long message does not fit one argument on every system.
+  const message = resolve(root, ".git", "message.txt");
+  await writeFile(message, subject);
   await execute(
     "git",
     [
       ...["-C", root, "-c", "user.name=T", "-c", "user.email=t@t.invalid"],
-      ...["commit", "-q", "-m", subject],
+      ...["commit", "-q", "-F", message],
     ],
     { env: { ...process.env, GIT_COMMITTER_DATE: at(day), GIT_AUTHOR_DATE: at(day) } },
   );
@@ -453,6 +456,30 @@ describe("what shows that something ended", () => {
     } finally {
       vi.unstubAllEnvs();
     }
+  });
+
+  it("reads signed commits in a repository set to show their signatures", async () => {
+    const key = resolve(root, ".git", "signing-key");
+    await execute("ssh-keygen", ["-q", "-t", "ed25519", "-N", "", "-C", "t", "-f", key]);
+    for (const [name, value] of [
+      ["gpg.format", "ssh"],
+      ["user.signingkey", key],
+      ["commit.gpgsign", "true"],
+      ["log.showSignature", "true"],
+    ] as const)
+      await git("config", name, value);
+    await commit(3, "refactor: remove legacyMode", {
+      "a.txt": "a",
+      [generatedRulePath(A)]: "Remove legacyMode.",
+    });
+    // The setting is in force: Git's own answer names the signature before the commit.
+    expect((await execute("git", ["-C", root, "log", "--format=%s"])).stdout).toMatch(
+      /signature.*\nrefactor: remove legacyMode/iu,
+    );
+    const first = await read(2);
+    expect(subjects(first.facts)).toEqual(["refactor: remove legacyMode"]);
+    const known = (await knowledgeRuleStatementTimes(root, ledger([A, B]), [A])).get(A)!;
+    expect(new Date(known.earliest).toISOString()).toBe(iso(3));
   });
 
   it("reads a commit whose message comes from Git in several pieces", async () => {

@@ -95,7 +95,8 @@ async function formerFileTimes(root: string, ruleId: string): Promise<FormerTime
       : null;
   const times: FormerTimes = new Map(since?.times);
   const log = await git(
-    ...["log", "--no-renames", "--diff-filter=AM", "--name-only", "--format=%x00%cI"],
+    ...["log", "--no-show-signature", "--no-renames", "--diff-filter=AM", "--name-only"],
+    "--format=%x00%cI",
     ...[since === null ? head : `${since.head}..${head}`, "--", formerRuleFolder(ruleId)],
   );
   for (const commit of log.split(COMMIT_MARK).slice(1)) {

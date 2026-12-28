@@ -94,7 +94,9 @@ describe("what a session is told of the parts", () => {
   it("names each ended sentence and what ended it under the rule's text", () => {
     expect(knowledgeRulePartsNote({})).toBe("");
     const note = knowledgeRulePartsNote({ replacedParts: [replaced], endedParts: [part] });
-    expect(note).toContain(`${later}, takes the place of these sentences`);
+    expect(note).toContain(
+      `${later} (\`lervo knowledge rules show ${later}\`), takes the place of these sentences`,
+    );
     expect(note).toContain(
       'has ended (Every project was moved.); everything else in this rule still applies:\n- "Move every project."',
     );

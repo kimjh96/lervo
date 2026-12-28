@@ -219,6 +219,7 @@ describe("what a checked ending decides", () => {
     facts: ["f1"],
     endedSentences: ["Move every  project."],
     remains: [],
+    asksNothing: ["# Move", "Keep notes."],
     checkRef,
   };
   const decide = (part: Partial<KnowledgeRuleEndingVerdict>) =>
@@ -251,6 +252,37 @@ describe("what a checked ending decides", () => {
     ).toMatchObject({ decision: { part: { sentences: ["Move every project."] } } });
   });
 
+  it.each([
+    ["a sentence", ["# Move"]],
+    ["a heading", ["Keep notes."]],
+  ])("ends only what the answer named while it says nothing of %s", (_name, asksNothing) => {
+    expect(decide({ asksNothing })).toMatchObject({
+      outcome: "ended",
+      decision: { kind: "ended_part", part: { sentences: ["Move every project."] } },
+    });
+  });
+
+  it("asks for no word about what is only a mark in the text", () => {
+    const marked = "# Move\n\n- Move every project.\n\n---\n";
+    expect(
+      decideKnowledgeRuleEnding({
+        text: marked,
+        candidate,
+        facts,
+        verdict: { ...verdict, asksNothing: ["# Move"] },
+      }),
+    ).toMatchObject({ decision: { kind: "state", toState: "retired" } });
+  });
+
+  it("keeps a sentence that the answer names within one that remains", () => {
+    expect(
+      decide({ endedSentences: ["Move every project.", "notes."], remains: ["Keep notes."] }),
+    ).toMatchObject({ decision: { part: { sentences: ["Move every project."] } } });
+    expect(
+      decide({ endedSentences: ["Move every project. Keep notes."], remains: ["Keep notes."] }),
+    ).toEqual({ outcome: "stands", reason: "unverified" });
+  });
+
   it("leaves the rule for an answer that is not an end", () => {
     expect(decide({ outcome: "not_ended" })).toEqual({ outcome: "stands", reason: "not_ended" });
     expect(decide({ outcome: "unknown" })).toEqual({ outcome: "stands", reason: "unknown" });
@@ -261,6 +293,7 @@ describe("what a checked ending decides", () => {
     ["a fact it was not given", { facts: ["f1", "f2"] }],
     ["a sentence the rule lacks", { endedSentences: ["Move every project.", "Move all."] }],
     ["a remainder the rule lacks", { remains: ["Keep everything."] }],
+    ["words that ask nothing and the rule lacks", { asksNothing: ["# Move", "Why: order."] }],
     ["no ended sentence", { endedSentences: [] }],
     ["a sentence that remains as well", { remains: ["Move every project."] }],
     ["another sentence than the one in question", { endedSentences: ["Keep notes."] }],
@@ -270,25 +303,28 @@ describe("what a checked ending decides", () => {
 
   it("reads an answer in contract and refuses any other", () => {
     const answer = {
-      schemaVersion: 1,
+      schemaVersion: 2,
       outcome: "ended",
       facts: ["f1", "f1"],
       endedSentences: ["Move every project."],
       remains: [],
+      asksNothing: ["# Move"],
     };
     expect(parseKnowledgeRuleEndingResponse(answer)).toMatchObject({
       outcome: "ended",
+      asksNothing: ["# Move"],
       facts: ["f1"],
       checkRef: expect.stringMatching(/^sha256:/u) as string,
     });
     for (const wrong of [
       null,
       [],
-      { ...answer, schemaVersion: 2 },
+      { ...answer, schemaVersion: 1 },
       { ...answer, outcome: "maybe" },
       { ...answer, facts: Array(9).fill("f1") },
       { ...answer, endedSentences: [""] },
       { ...answer, remains: undefined },
+      { ...answer, asksNothing: undefined },
     ])
       expect(() => parseKnowledgeRuleEndingResponse(wrong)).toThrow(TypeError);
     expect(knowledgeRuleEndingRequest({ text, candidate, facts })).toMatchObject({

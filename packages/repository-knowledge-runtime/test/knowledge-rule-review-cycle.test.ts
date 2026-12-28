@@ -7,9 +7,10 @@ import { resolve } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { changeKnowledgeRule } from "../src/knowledge-rule-changes.js";
+import { changeKnowledgeRule, readKnowledgeRuleProfile } from "../src/knowledge-rule-changes.js";
+import { knowledgeRuleRelationsNow } from "../src/knowledge-rule-relations-now.js";
 import { knowledgeRulesTakenBack } from "../src/knowledge-rule-taken-back.js";
-import { readKnowledgeStore } from "../src/knowledge-store.js";
+import { readKnowledgeContent, readKnowledgeStore } from "../src/knowledge-store.js";
 import {
   readKnowledgeRuleReviewState,
   updateKnowledgeRuleReviewState,
@@ -237,12 +238,13 @@ describe("a rule that asks for something that ends", () => {
     endsOn,
     probes,
   });
-  const ended = (facts: string[], remains: string[] = []) => ({
-    schemaVersion: 1,
+  const ended = (facts: string[], remains: string[] = [], title = "Remove the switch") => ({
+    schemaVersion: 2,
     outcome: "ended",
     facts,
     endedSentences: [REMOVE],
     remains,
+    asksNothing: [`# ${title}`],
   });
   const surveyed = async (...sentences: string[]) => {
     await scene.commit(DAY(1), "feat: add a switch", {
@@ -278,6 +280,75 @@ describe("a rule that asks for something that ends", () => {
       state: "active",
       endedParts: [{ sentences: [REMOVE] }],
     });
+  });
+
+  it("leaves in force the sentences that the answer says nothing of", async () => {
+    await surveyed(REMOVE, KEEP, WIDTH, COLOR);
+    await scene.commit(DAY(4), "refactor: remove legacyMode", { "hook.ts": "export {};\n" });
+    await scene.cycle({ ending: () => ended(["fact_2"]) }, DAY(5));
+    const profile = await scene.profile(OLDER);
+    expect(profile).toMatchObject({ state: "active" });
+    expect(profile.endedParts!.map(({ sentences }) => sentences)).toEqual([[REMOVE]]);
+  });
+
+  it("keeps what a finished rule replaced replaced, until the owner takes the rule back", async () => {
+    const OLD_MODE = "Start every hook with legacyMode on.";
+    await scene.commit(DAY(1), "feat: add a switch", {
+      "hook.ts": "export const legacyMode = 1;\n",
+    });
+    await scene.state(OTHER, ruleText("Hooks", OLD_MODE, WIDTH), DAY(1, 1));
+    await scene.state(OLDER, ruleText("Remove the switch", REMOVE), DAY(2, 1));
+    await scene.cycle({ survey: () => survey([[OLDER, OTHER]], [ending()]) }, DAY(3));
+    const replaces = {
+      ...pair("contradict", [WIDTH]),
+      citations: [
+        { rule: "older", sentence: OLD_MODE },
+        { rule: "newer", sentence: REMOVE },
+      ],
+    };
+    const stands = () => ({ ...ended([]), outcome: "not_ended", endedSentences: [] });
+    await scene.cycle({ pair: () => replaces, ending: stands }, DAY(3, 1));
+    const now = () =>
+      scene.store(async (storage) => {
+        const ledger = readKnowledgeStore(storage);
+        const rule = async (ruleId: string) => ({
+          ruleId,
+          text: new TextDecoder().decode(
+            await readKnowledgeContent(storage, ledger.items.get(ruleId)!.contentHash),
+          ),
+          profile: await readKnowledgeRuleProfile(storage, ledger, ruleId),
+        });
+        return {
+          hooks: await knowledgeRuleRelationsNow(storage, ledger, await rule(OTHER)),
+          removal: await knowledgeRuleRelationsNow(storage, ledger, await rule(OLDER)),
+        };
+      });
+    const replaced = [{ by: OLDER, sentences: [OLD_MODE] }];
+    expect((await now()).hooks.profile).toMatchObject({ replacedParts: replaced });
+
+    await scene.commit(DAY(4), "refactor: remove legacyMode", { "hook.ts": "export {};\n" });
+    const again = () => survey([], [ending()]);
+    await scene.cycle({ survey: again, ending: () => ended(["fact_2"]) }, DAY(5));
+    expect(await scene.profile(OLDER)).toMatchObject({
+      state: "retired",
+      retiredBecause: "ended",
+    });
+    const finished = await now();
+    expect(finished.hooks.profile).toMatchObject({ replacedParts: replaced });
+    expect(finished.removal).toMatchObject({ partlyReplaces: [OTHER] });
+
+    // The owner takes the rule back: its replacement was the owner's word only through it.
+    await scene.store(async (storage) => {
+      const by = { kind: "state", by: "owner", evidenceRefs: [] } as const;
+      for (const change of [
+        { ...by, toState: "active", reason: "restored" },
+        { ...by, toState: "retired", reason: "owner_said" },
+      ] as const)
+        await changeKnowledgeRule(storage, { ruleId: OLDER, request: change });
+    });
+    const takenBack = await now();
+    expect(takenBack.hooks.profile).not.toHaveProperty("replacedParts");
+    expect(takenBack.removal).not.toHaveProperty("partlyReplaces");
   });
 
   const gone = (day: number, hour = 0) =>
@@ -389,7 +460,9 @@ describe("a rule that asks for something that ends", () => {
     );
     expect(await scene.cycle({}, DAY(3, 1))).toMatchObject({ calls: 0 });
     expect(await scene.cycle({}, DAY(10))).toMatchObject({ calls: 0 });
-    expect(await scene.cycle({ ending: () => ended(["fact_1"]) }, DAY(11))).toMatchObject({
+    expect(
+      await scene.cycle({ ending: () => ended(["fact_1"], [], "Trial") }, DAY(11)),
+    ).toMatchObject({
       changed: 1,
     });
   });

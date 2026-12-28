@@ -9,12 +9,13 @@ import {
   knowledgeRuleInForce,
   knowledgeRuleLinks,
   maximumKnowledgeRuleMergedFrom,
+  replacingRuleStanding,
   returnedReplacedParts,
   withReplacedParts,
   withReplacedPartsBy,
+  type KnowledgeReplacingRuleStanding,
   type KnowledgeRuleReplacedPart,
   type KnowledgeRuleReturnedPart,
-  type KnowledgeRuleState,
   type KnowledgeStoreLedger,
   type StoredKnowledgeRuleProfile,
 } from "@lervo/repository-knowledge";
@@ -46,7 +47,7 @@ function standingAfter(
   statementRuleId: string,
   { ruleIds: endedNow, statedAgain }: EndedOwnerRules,
 ) {
-  const states = new Map<string, KnowledgeRuleState | "absent" | "unknown" | "ended">([
+  const states = new Map<string, KnowledgeReplacingRuleStanding | "ended">([
     [statementRuleId, "active"],
     ...[...endedNow].map((ruleId) => [ruleId, "ended"] as const),
   ]);
@@ -58,7 +59,7 @@ function standingAfter(
           (later) =>
             statedAgain && later?.supersededBy === statementRuleId
               ? ("ended" as const)
-              : (later?.state ?? ("absent" as const)),
+              : replacingRuleStanding(later),
           // That it ended would be a guess, so what it replaced stays replaced.
           () => "unknown" as const,
         );

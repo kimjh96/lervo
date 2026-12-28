@@ -4,6 +4,8 @@ import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
   currentReplacedParts,
   knowledgeRuleInForce,
+  replacingRuleHolds,
+  replacingRuleStanding,
   type KnowledgeStoreLedger,
   type StoredKnowledgeRuleProfile,
 } from "@lervo/repository-knowledge";
@@ -20,7 +22,7 @@ export interface KnowledgeRuleRelations {
    * since its merge is history the profile keeps, not a rule merged into this one now.
    */
   merged?: string[];
-  /** The rules in force that this one replaces in part. */
+  /** The rules in force that this one replaces in part, also once it is finished itself. */
   partlyReplaces?: string[];
   /** The rules beside this one that could not be read, so how they stand to it is unknown. */
   unreadable?: string[];
@@ -48,7 +50,8 @@ export async function knowledgeRuleRelationsNow(
     if (source?.state === "superseded" && source.supersededBy === ruleId) merged.push(sourceId);
   }
   const partlyReplaces: string[] = [];
-  for (const olderId of knowledgeRuleInForce(profile.state) ? (profile.partlyReplaces ?? []) : []) {
+  const replaces = replacingRuleHolds(replacingRuleStanding(profile));
+  for (const olderId of replaces ? (profile.partlyReplaces ?? []) : []) {
     const older = await beside(olderId);
     if (older === null || !knowledgeRuleInForce(older.state)) continue;
     const mine = older.replacedParts?.filter((part) => part.by === ruleId);

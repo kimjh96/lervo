@@ -18,8 +18,9 @@ const PARTS_MARK = "+parts:";
 
 /** What the agent is told of sentences that no longer hold; `rest` closes both, so it is one text. */
 const PART_WORDING = {
+  // The later rule may be finished, and so not delivered itself; the command shows what it says.
   replaced: (by: string) =>
-    `A later owner rule, ${by}, takes the place of these sentences wherever the two differ`,
+    `A later owner rule, ${by} (\`lervo knowledge rules show ${by}\`), takes the place of these sentences wherever the two differ`,
   ended: (endsWhen: string) => `What these sentences ask for has ended (${endsWhen})`,
   rest: "everything else in this rule still applies",
 } as const;

@@ -55,6 +55,7 @@ function storedRule(entry: LearnedNoticeEntry): string {
     partly: ids(entry.partlyReplaced),
     returnedCount: entry.returned?.length ?? 0,
     returned: (entry.returned ?? []).join(", "),
+    text: entry.textUnread === true ? "unread" : "read",
     profile: entry.profileUnread === true ? "unread" : "read",
     keptCount: keptBesideReturned(entry).length,
     kept: keptRules(entry),
@@ -68,6 +69,9 @@ function describe(entry: LearnedNoticeEntry): string {
       outcome: entry.review.outcome,
       ruleId: ruleId(entry.path),
       by: entry.review.by ?? "",
+      returnedCount: entry.returned?.length ?? 0,
+      returned: (entry.returned ?? []).join(", "),
+      profile: entry.profileUnread === true ? "unread" : "read",
     });
   if (entry.kind === "owner_rule" && entry.changeUnread === true)
     return messageText("ownerRule.learned.changeUnread", { ruleId: ruleId(entry.path) });

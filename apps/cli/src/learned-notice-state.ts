@@ -49,6 +49,8 @@ export interface LearnedNoticeEntry {
   kind: "owner_rule" | "skill" | "canonical" | "freshness" | "effect" | "updated";
   path: string;
   title: string | null;
+  /** The rule's text could not be read, so its title is unknown. */
+  textUnread?: true;
   /** Repository-relative Markdown link targets the change added; canonical documents only. */
   links: string[];
   /** ADR-0561: generated owner rules this owner rule replaced in the same commit. */
@@ -204,6 +206,7 @@ function validNotice(value: unknown): value is LearnedNotice {
         (entry.returned === undefined ||
           (Array.isArray(entry.returned) &&
             entry.returned.every((id) => typeof id === "string"))) &&
+        (entry.textUnread === undefined || entry.textUnread === true) &&
         (entry.profileUnread === undefined || entry.profileUnread === true) &&
         (entry.changeUnread === undefined || entry.changeUnread === true) &&
         (entry.kept === undefined ||

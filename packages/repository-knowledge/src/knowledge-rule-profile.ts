@@ -32,6 +32,8 @@ export const KNOWLEDGE_RULE_ACTIONS = [
 export type KnowledgeRuleAction = (typeof KNOWLEDGE_RULE_ACTIONS)[number];
 export type KnowledgeRulePhase = "design" | "implementation" | "review";
 export type KnowledgeRuleDormancy = "scope_unmatched" | "imported" | "unused";
+/** Why a rule was retired: the owner said so, or what it applied to or asked for is over. */
+export type KnowledgeRuleRetirement = "owner_said" | "scope_gone" | "ended";
 
 export interface KnowledgeRuleScope {
   /** Repository-relative globs: `*` within a segment, `**` across segments. */
@@ -75,6 +77,8 @@ export interface KnowledgeRuleProfile {
   enforcement?: KnowledgeRuleEnforcement | null;
   state: KnowledgeRuleState;
   dormantBecause: KnowledgeRuleDormancy | null;
+  /** Why the rule is retired; absent while the repository holds its rules. */
+  retiredBecause?: KnowledgeRuleRetirement | null;
   /** The sentences later rules took the place of; delivery names them under the text. */
   replacedParts?: KnowledgeRuleReplacedPart[];
   /** The sentences whose request has ended; delivery names them under the text. */

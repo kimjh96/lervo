@@ -92,11 +92,12 @@ describe("an ending decided while its rule changes", () => {
     probes: ["neverWritten"],
   };
   const ended = {
-    schemaVersion: 1,
+    schemaVersion: 2,
     outcome: "ended",
     facts: ["fact_1"],
     endedSentences: [TABS],
     remains: [],
+    asksNothing: ["# Tabs"],
   };
   const surveyed = async () => {
     await scene.state(FIRST, ruleText("Tabs", TABS), DAY(1));
@@ -161,7 +162,8 @@ describe("an ending decided while its rule changes", () => {
   it("changes nothing of a rule without a title, which has no lifecycle", async () => {
     await scene.state(FIRST, `${TABS}\n`, DAY(1));
     await scene.cycle({ survey: () => survey([], [ending]) }, DAY(2));
-    expect(await scene.cycle({ ending: () => ended }, DAY(5))).toMatchObject({
+    const untitled = () => ({ ...ended, asksNothing: [] });
+    expect(await scene.cycle({ ending: untitled }, DAY(5))).toMatchObject({
       calls: 1,
       changed: 0,
     });

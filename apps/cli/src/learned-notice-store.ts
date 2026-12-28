@@ -89,16 +89,18 @@ export function newRuleEvents(
   }
 }
 
+/** The rule's title; null for a version that published no text, or a text that names none. */
 async function ruleTitle(
   storage: KnowledgeStoreStorage,
   contentHash: unknown,
-): Promise<string | null> {
-  if (typeof contentHash !== "string") return null;
-  const text = await readKnowledgeContent(storage, contentHash).then(
-    (bytes) => new TextDecoder().decode(bytes),
-    () => null,
+): Promise<Pick<LearnedNoticeEntry, "title" | "textUnread">> {
+  if (typeof contentHash !== "string") return { title: null };
+  return readKnowledgeContent(storage, contentHash).then(
+    (bytes) => ({
+      title: knowledgeRuleTitle(new TextDecoder().decode(bytes))?.slice(0, 80) ?? null,
+    }),
+    () => ({ title: null, textUnread: true }),
   );
-  return text === null ? null : (knowledgeRuleTitle(text)?.slice(0, 80) ?? null);
 }
 
 /** What one version did to owner rules: rules it stated, retired, and replaced. */
@@ -247,6 +249,23 @@ async function besideStatement(
   };
 }
 
+/** The older rules with sentences that hold again since `by` took the place of the rule `ended`. */
+async function returnedBy(
+  storage: KnowledgeStoreStorage,
+  rules: VersionRules,
+  ended: string,
+  by: string,
+): Promise<Pick<LearnedNoticeEntry, "returned" | "profileUnread">> {
+  const profileHash = rules.profiles.get(knowledgeRuleProfileItemId(by));
+  if (profileHash === undefined) return {};
+  const profile = await publishedRuleProfile(storage, profileHash);
+  if (profile === null) return { profileUnread: true };
+  const returned = (profile.returnedParts ?? [])
+    .filter((entry) => entry.by === ended)
+    .map((entry) => entry.ruleId);
+  return returned.length === 0 ? {} : { returned: [...new Set(returned)].sort() };
+}
+
 /** Each rule's latest change after the cursor: stored (or back in force), ended, or scoped. */
 async function ruleEntries(
   storage: KnowledgeStoreStorage,
@@ -288,6 +307,7 @@ async function ruleEntries(
         title: null,
         links: [],
         review: { outcome: "replaced", by },
+        ...(await returnedBy(storage, rules, ruleId, by)),
       });
     }
     // A rule replaced in part got its profile from the statement, so it is no scope decision.
@@ -303,7 +323,7 @@ async function ruleEntries(
       entries.push({
         kind: "owner_rule",
         path: storeRulePath(ruleId),
-        title: await ruleTitle(storage, contentHash),
+        ...(await ruleTitle(storage, contentHash)),
         links: [],
         ...(replaced.length > 0 ? { replaced: replaced.sort() } : {}),
         ...beside,

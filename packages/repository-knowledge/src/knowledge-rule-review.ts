@@ -14,7 +14,7 @@ import {
   type KnowledgeRuleForCheck,
 } from "./knowledge-rule-conflict.js";
 import type { KnowledgeRuleChangeRequest } from "./knowledge-rule-lifecycle.js";
-import { normalizedRuleText } from "./knowledge-rule-replaced-parts.js";
+import { normalizedRuleText, ruleTextWithout } from "./knowledge-rule-replaced-parts.js";
 import type { KnowledgeRuleEndingCandidate } from "./knowledge-rule-survey-contract.js";
 
 /** When the owner stated a rule's present text, as an interval: a record may give only its bounds. */
@@ -64,6 +64,9 @@ export function decideStandingRulePair(input: {
   return { outcome: "decided", decision };
 }
 
+/** What a sentence is made of; list marks and heading marks left between sentences are not words. */
+const WORDS = /[\p{L}\p{N}]/u;
+
 export type KnowledgeRuleEndingDecision =
   | {
       outcome: "ended";
@@ -76,7 +79,8 @@ export type KnowledgeRuleEndingDecision =
 /**
  * What a checked ending decides. It ends something only when the answer cites a fact it was given
  * and every sentence it names is in the rule's text, the sentence in question among the ended ones.
- * A sentence it names both as ended and as remaining remains.
+ * What it names both as ended and as remaining remains. The whole rule ends only when the answer
+ * leaves no word of it out: words it names in no list were not judged, so they still hold.
  */
 export function decideKnowledgeRuleEnding(input: {
   text: string;
@@ -88,19 +92,25 @@ export function decideKnowledgeRuleEnding(input: {
   if (verdict.outcome !== "ended") return { outcome: "stands", reason: verdict.outcome };
   const text = normalizedRuleText(input.text);
   const offered = new Map(input.facts.map((fact) => [fact.id, fact]));
-  const remains = new Set(verdict.remains.map(normalizedRuleText));
+  const remains = verdict.remains.map(normalizedRuleText);
+  const asksNothing = verdict.asksNothing.map(normalizedRuleText);
   const named = [...new Set(verdict.endedSentences.map(normalizedRuleText))];
   if (
     verdict.facts.length === 0 ||
     !verdict.facts.every((id) => offered.has(id)) ||
-    ![...named, ...remains].every((sentence) => sentence !== "" && text.includes(sentence))
+    ![...named, ...remains, ...asksNothing].every(
+      (sentence) => sentence !== "" && text.includes(sentence),
+    )
   )
     return { outcome: "stands", reason: "unverified" };
-  const sentences = named.filter((sentence) => !remains.has(sentence));
+  const sentences = named.filter(
+    (sentence) => !remains.some((held) => held.includes(sentence) || sentence.includes(held)),
+  );
   const quote = normalizedRuleText(input.candidate.quote);
   if (!sentences.some((sentence) => sentence.includes(quote) || quote.includes(sentence)))
     return { outcome: "stands", reason: "unverified" };
-  if (remains.size > 0)
+  const unjudged = WORDS.test(ruleTextWithout(text, [...sentences, ...asksNothing]));
+  if (remains.length > 0 || unjudged)
     return {
       outcome: "ended",
       decision: {

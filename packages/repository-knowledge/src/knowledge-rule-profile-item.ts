@@ -324,6 +324,7 @@ export function withStoredKnowledgeRuleProfile(
     fixedLanguage: knowledgeRuleFixedLanguage(current)?.tag ?? null,
     enforcement: current.enforcement?.basedOn === rule.contentHash ? current.enforcement : null,
     dormantBecause: current.dormantBecause,
+    retiredBecause: current.retiredBecause,
     ...(current.replacedParts === undefined ? {} : { replacedParts: current.replacedParts }),
     ...(endedParts.length === 0 ? {} : { endedParts }),
   };

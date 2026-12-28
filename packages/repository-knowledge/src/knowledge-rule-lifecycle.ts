@@ -1,5 +1,6 @@
 import type {
   KnowledgeRuleDormancy,
+  KnowledgeRuleRetirement,
   KnowledgeRuleState,
   KnowledgeRuleWeight,
 } from "./knowledge-rule-profile.js";
@@ -30,9 +31,6 @@ export type KnowledgeRuleWeightReason = "stated" | "violations" | "violations_st
 
 /** Who decided: the owner by saying so, or Lervo on evidence. */
 export type KnowledgeRuleDecider = "owner" | "lervo";
-
-/** Why a rule was retired: the owner said so, or what it applied to or asked for is over. */
-export type KnowledgeRuleRetirement = "owner_said" | "scope_gone" | "ended";
 
 export interface KnowledgeRuleLifecycle {
   ruleId: string;
