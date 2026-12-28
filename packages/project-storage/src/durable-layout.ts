@@ -1,7 +1,7 @@
 import { lstat, mkdir, readdir, rename, rm } from "node:fs/promises";
 import { resolve } from "node:path";
 
-import { inspectExistingEventStore } from "@lervo/event-store-sqlite";
+import { inspectExistingEventStore, storeMoveMarkerPath } from "@lervo/event-store-sqlite";
 import type { LervoProjectPaths } from "@lervo/project";
 
 import { ProjectStorageError } from "./types.js";
@@ -118,6 +118,28 @@ const LEGACY_ENTRIES: ReadonlySet<string> = new Set([
     DATABASE_SUFFIXES.map((suffix) => `${name}${suffix}`),
   ),
 ]);
+
+/** The state tree's entries; a repository that never opened its storage has no state tree. */
+async function stateEntries(state: string): Promise<string[]> {
+  try {
+    return await readdir(state);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+    throw error;
+  }
+}
+
+/**
+ * Whether the project ever got a store: its event database, durable records an older release left
+ * in the state tree, or the marker of a store that moved to another checkout.
+ */
+export async function hasProjectStore(paths: LervoProjectPaths): Promise<boolean> {
+  return (
+    (await exists(paths.eventDatabase)) ||
+    (await exists(storeMoveMarkerPath(paths.eventDatabase))) ||
+    (await stateEntries(paths.state)).some((name) => LEGACY_ENTRIES.has(name))
+  );
+}
 
 /**
  * Moves pre-data-boundary durable records out of the deletable state tree, and says whether it
