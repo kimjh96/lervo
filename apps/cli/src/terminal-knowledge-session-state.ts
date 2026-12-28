@@ -116,6 +116,11 @@ export interface UnprovenWrites {
   lookedAt?: string;
   /** Set when such a command also commits, so the next call looks whatever rules are awaited. */
   committed?: true;
+  /**
+   * Set when a look found files on a call that was held, whose reason carries rules only, so the
+   * next call looks whatever rules are awaited and brings their lessons (ADR-1074).
+   */
+  lessonsDue?: true;
 }
 
 export interface CommittedElsewhere {
@@ -278,6 +283,7 @@ function unprovenWritesField(value: unknown): { unprovenWrites?: UnprovenWrites 
       since: unproven.since,
       ...(isTime(unproven.lookedAt) ? { lookedAt: unproven.lookedAt } : {}),
       ...(unproven.committed === true ? { committed: true as const } : {}),
+      ...(unproven.lessonsDue === true ? { lessonsDue: true as const } : {}),
     },
   };
 }

@@ -45,9 +45,9 @@ const rules = {
   rules: [],
   unreadable: [],
 };
-/** A rule for the file that a write waits for, of about `characters` characters. */
-function required(characters: number) {
-  const ruleId = `rule_${"b".repeat(24)}`;
+/** A rule for some files that a write waits for, of about `characters` characters. */
+function required(characters: number, digit = "b", paths = "apps/cli/**") {
+  const ruleId = `rule_${digit.repeat(24)}`;
   const text = [
     "---",
     "lervo:",
@@ -55,7 +55,7 @@ function required(characters: number) {
     `    ruleId: ${ruleId}`,
     "    weight: required",
     "    scope:",
-    "      paths: [apps/cli/**]",
+    `      paths: [${paths}]`,
     "---",
     "",
     "# A rule for the file",
@@ -144,5 +144,70 @@ describe("the room of the memory each step brings (ADR-1074)", () => {
     const text = answer({ steps, written: null, writtenMemory: null }, 8_000, [], [required(100)]);
     expect(text).toContain("A rule for the file");
     expect(lessons(text)).toBe(0);
+  });
+
+  it("carries no memory of any step when a later step denies the call", () => {
+    const write = { kind: "write" as const, paths: [FILE] };
+    const other = { kind: "read" as const, paths: ["docs/a.md"] };
+    const steps = [
+      { call: other, rules: other, memory: written },
+      { call: write, rules: write, memory: null },
+    ];
+    const text = answer({ steps, written: null, writtenMemory: null }, 8_000, [], [required(100)]);
+    expect(text).toContain("A rule for the file");
+    expect(lessons(text)).toBe(0);
+    // The same steps without the denial bring them.
+    expect(lessons(answer({ steps, written: null, writtenMemory: null }))).toBe(5);
+  });
+
+  it("gives every step's rules their room before the memory of any step", () => {
+    const other = { kind: "read" as const, paths: ["docs/a.md"] };
+    const steps = [
+      { call: other, rules: other, memory: written },
+      { call, rules: read, memory: null },
+    ];
+    const text = answer(
+      { steps, written: null, writtenMemory: null },
+      3_000,
+      [],
+      [required(1_200)],
+    );
+    expect(text).toContain("z".repeat(1_200));
+    expect(lessons(text)).toBeGreaterThan(0);
+    expect(text.length).toBeLessThanOrEqual(3_000);
+    // The version line leads the answer once, whichever step's text comes first.
+    expect(text.startsWith("Lervo knowledge v1.")).toBe(false);
+    expect(text.match(/Lervo knowledge v1\./gu)).toHaveLength(1);
+  });
+
+  it("says the version once for the rules of two steps, and leaves out a step that brings nothing", () => {
+    const other = { kind: "read" as const, paths: ["docs/a.md"] };
+    const none = { kind: "read" as const, paths: ["web/a.ts"] };
+    const steps = [other, none, read].map((rules) => ({ call, rules, memory: null }));
+    const texts: string[] = [];
+    const held = [required(300), required(300, "c", "docs/**")];
+    const text = answer({ steps, written: null, writtenMemory: null }, 8_000, texts, held);
+    expect(texts).toHaveLength(2);
+    expect(text.match(/A rule for the file/gu)).toHaveLength(2);
+    expect(text.match(/Lervo knowledge v1\./gu)).toHaveLength(1);
+  });
+
+  it("leaves the rules for files already written to the next call when this one is denied", () => {
+    const write = { kind: "write" as const, paths: [FILE] };
+    const steps = [{ call: write, rules: write, memory: null }];
+    const found = { kind: "written" as const, paths: ["docs/a.md"] };
+    const held = [required(100), required(100, "c", "docs/**")];
+    const text = answer({ steps, written: found, writtenMemory: found }, 8_000, [], held);
+    expect(text.match(/A rule for the file/gu)).toHaveLength(1);
+  });
+
+  it("counts the lines between two parts of the answer in every room", () => {
+    const steps = [{ call, rules: read, memory: written, ofCommit: true as const }];
+    const held = [required(100)];
+    // One lesson's length of limits passes the point where a lesson just fits.
+    for (let limit = 1_600; limit < 2_300; limit += 1)
+      expect(
+        answer({ steps, written: null, writtenMemory: null }, limit, [], held).length,
+      ).toBeLessThanOrEqual(limit);
   });
 });

@@ -54,10 +54,13 @@ export interface ShellWrites {
   writtenMemory: Extract<KnowledgeDeliveryTrigger, { kind: "written" }> | null;
   /** Whether a commit, of this call or an earlier one, took what Lervo could not look at. */
   uncheckedCommit: boolean;
-  /** The session after the answer: what it still has to look for. */
+  /**
+   * The session after the answer: what it still has to look for. `remembers` when the session has
+   * an agent, whose lessons a held answer leaves for the next call.
+   */
   after: (
     session: TerminalKnowledgeSession,
-    answer: { denied: boolean; writtenRulesLeft: boolean },
+    answer: { denied: boolean; writtenRulesLeft: boolean; remembers: boolean },
   ) => TerminalKnowledgeSession;
 }
 
@@ -80,13 +83,10 @@ function looksNow(
   const due = session.writtenRulesDue === true;
   if (due && unproven.lookedAt === undefined) return true;
   // What such a command wrote is already committed, so no later commit brings its rules.
-  if (unproven.committed === true && unproven.lookedAt === undefined) return true;
-  if (
-    !due &&
-    unproven.committed !== true &&
-    !editRulesAwaited(rules.rules, session.delivered, mayCommit)
-  )
-    return false;
+  // A held call showed the files without their lessons, and its rules may be all there were.
+  const owed = unproven.committed === true || unproven.lessonsDue === true;
+  if (owed && unproven.lookedAt === undefined) return true;
+  if (!due && !owed && !editRulesAwaited(rules.rules, session.delivered, mayCommit)) return false;
   if (mayCommit && unproven.lookedAt === undefined) return true;
   return now.getTime() - Date.parse(unproven.lookedAt ?? unproven.since) >= LOOK_INTERVAL_MS;
 }
@@ -305,9 +305,13 @@ export async function readShellWrites(input: {
       const left =
         unproven === undefined || (looks && !failed && !answer.denied && !answer.writtenRulesLeft)
           ? undefined
-          : failed
-            ? { ...unproven, lookedAt: now.toISOString() }
-            : unproven;
+          : {
+              ...unproven,
+              ...(failed ? { lookedAt: now.toISOString() } : {}),
+              ...(answer.denied && answer.remembers && found.length > 0
+                ? { lessonsDue: true as const }
+                : {}),
+            };
       // The rules stay due as long: the files a failed look missed may have rules of their own.
       const rest =
         writtenRulesDue === true && (left !== undefined || answer.writtenRulesLeft)

@@ -295,6 +295,53 @@ describe("agent memory through terminal hooks (ADR-0693)", () => {
     expect(await said("Read", { file_path: resolve(root, "notes.md") })).toContain(lesson);
   });
 
+  // A session that holds the lesson from its start, whose memory outgrew it at a compaction, and
+  // whose command then wrote a file the lesson is on, long enough ago for the next look.
+  async function commandWroteUnderApps() {
+    const root = await agentRepository(34);
+    await launchSession(hookSession);
+    servedBy(null);
+    await sessionStart(root, "startup");
+    await rememberMany(root, 20);
+    await sessionStart(root, "compact");
+    const call = async (name: string, input: Record<string, unknown>) => {
+      const answer = (await tool(root, name, input)).hookSpecificOutput;
+      const said = `${answer?.permissionDecisionReason ?? ""}${answer?.additionalContext ?? ""}`;
+      return {
+        denied: answer?.permissionDecision === "deny",
+        rule: said.includes("Split CLI modules"),
+        lesson: said.includes("Keep one command per module under apps."),
+      };
+    };
+    await call("Bash", { command: "python3 make.py" });
+    await writeFile(resolve(root, "apps/made.ts"), "export {};\n");
+    return call;
+  }
+
+  it("brings a written file's lesson on the first call allowed after a held one (ADR-1074)", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const call = await commandWroteUnderApps();
+      vi.setSystemTime(Date.now() + 15_000);
+      const land = { command: "sh land.sh" };
+      expect(await call("Bash", land)).toEqual({ denied: true, rule: true, lesson: false });
+      expect(await call("Bash", land)).toEqual({ denied: false, rule: false, lesson: true });
+      expect(await call("Bash", land)).toEqual({ denied: false, rule: false, lesson: false });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps a written file's lesson off a held commit, and brings it when the commit runs (ADR-1074)", async () => {
+    const call = await commandWroteUnderApps();
+    const commit = { command: "git add -A && git commit -m made" };
+    const answers = [];
+    for (let at = 0; at < 4; at += 1) answers.push(await call("Bash", commit));
+    expect(answers[0]!.denied).toBe(true);
+    const allowed = answers.findIndex(({ denied }) => !denied);
+    expect(answers.map(({ lesson }) => lesson)).toEqual(answers.map((_, at) => at === allowed));
+  });
+
   it("keeps a compaction's reset when its record fails, and says the start could not deliver (pli_dcd2902f)", async () => {
     const root = await agentRepository(24);
     await launchSession(hookSession);
