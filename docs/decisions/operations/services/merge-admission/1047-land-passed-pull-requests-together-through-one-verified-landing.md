@@ -81,4 +81,4 @@ Three alternatives were not taken. More reruns at once need runners the account 
 - `code-quality-workflow.test.mjs` checks that the jobs of decision 5 are the ones the Code quality check needs.
 - `landing-github.test.mjs` checks each GitHub call, and `landing-queue.test.mjs` the batches and the pull request body against the repository's own title and ADE review checks.
 - `ci-main-moved.test.mjs` and `ci-main-moved-give-way.test.mjs` cover which held heads the sweep still reruns and that a landing goes first.
-- **Not proved yet:** fewer attempts for each merged pull request. After one day on `main`, the attempts after a pass, and the time from it to the merge, are read again.
+- **One day on `main`:** 4 attempts after a pass instead of 69. The [roadmap](../../../../roadmap/operations/ci-cost-and-duration.md) has the counts.

@@ -308,8 +308,23 @@ Rollback the workflow graph to the prior full verification configuration if admi
 
 [ADR-1047](../../decisions/operations/services/merge-admission/1047-land-passed-pull-requests-together-through-one-verified-landing.md) verifies the passed pull requests that wait once, joined, instead of each again after every merge:
 
-- [ ] The landing queue is on `main`, and the sweep leaves passed held heads to it (Sena, `pli_c53584f9490b4f057f51b792`). Done when its pull request merges.
-- [ ] One day after the merge, attempts after a pass and cancelled ones are counted as before, and the time from the first pass to the merge is read for both periods (Sena, `pli_c53584f9490b4f057f51b792`). From 2026-12-25 to 2026-12-27 there were 242 such attempts: 130 passed, 73 cancelled, 35 failed, and 4 unfinished. Done when attempts after a pass no longer grow with the number of waiting pull requests.
+- [x] The landing queue is on `main`, and the sweep leaves passed held heads to it (Sena, `pli_c53584f9490b4f057f51b792`). #2713 merged on 2026-12-27T22:16:15Z as `7685501fb3`.
+- [x] One day after the merge, attempts after a pass and cancelled ones are counted as before, and the time from the first pass to the merge is read for both periods (Sena, `pli_c53584f9490b4f057f51b792`). From 2026-12-25 to 2026-12-27 there were 242 such attempts: 130 passed, 73 cancelled, 35 failed, and 4 unfinished. Done when attempts after a pass no longer grow with the number of waiting pull requests.
+
+The same tool counted 24 hours on each side of the merge:
+
+| Code quality runs of pull requests                                       | Day before     | Day after                    |
+| ------------------------------------------------------------------------ | -------------- | ---------------------------- |
+| Attempts after a pass                                                    | 69 on 48 heads | 4 on 4 heads                 |
+| Attempts started                                                         | 301            | 280, 50 of them for landings |
+| Cancelled attempts                                                       | 89             | 50                           |
+| Merged pull requests                                                     | 100            | 145                          |
+| Hours from the first pass to the merge: median, 90th percentile, longest | 0.3, 7.8, 13.0 | 2.3, 4.8, 6.3                |
+
+- **All 4 attempts after a pass were landings** that a push to `main` held again. 33 pull requests were open and not drafts at the end of the day.
+- **The median wait grew.** A passed pull request now waits for the landing before it. The 73 that landed that way and had a known first pass waited a median of 2.9 hours. The longest waits became shorter.
+- **`main` stayed green.** Its own runs that day were 25 passed, 8 cancelled for a newer commit, 1 still queued, and none failed.
+- **Limits.** Yuna stopped six of the cancelled runs by hand at 08:11Z, all of landings that were already closed. For 41 of the 145 merged pull requests no first pass was found, 32 of them in one hand-made bundle, and for 13 of the 100 the day before.
 
 ## Related contracts
 
