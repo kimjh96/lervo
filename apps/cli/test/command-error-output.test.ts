@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import {
   CommandFailure,
   CommandUsageError,
+  withheldFailure,
   writeCommandError,
 } from "../src/command-error-output.js";
 import type { CliIo } from "../src/types.js";
@@ -128,4 +129,30 @@ it("leaves no command that writes its own message and usage", async () => {
     if (/stderr\(\s*`[^`]*\$\{[^`]*\\n\$\{\w*[uU]sage/u.test(text)) own.push(file);
   }
   expect(own).toEqual([]);
+});
+
+describe("withheldFailure (ADR-1032)", () => {
+  const written = (error: unknown) => {
+    const output = capture();
+    writeCommandError(output.io, withheldFailure(error, "state_unreadable", "Not read."), {
+      usage: "Usage: lervo x",
+    });
+    return output.stderr.join("");
+  };
+
+  it.each([
+    ["Lervo's own code", new CommandFailure("source_changed", "/private"), "source_changed"],
+    ["Node's code", Object.assign(new Error("/private"), { code: "ENOENT" }), "ENOENT"],
+    ["no code", new Error("/private"), "state_unreadable"],
+    ["a code that holds a path", { code: "/private/source" }, "state_unreadable"],
+    ["a value that is no error", null, "state_unreadable"],
+  ])("writes %s with the fixed sentence only", (_, error, code) => {
+    expect(written(error)).toBe(`${code}: Not read.\n`);
+  });
+
+  it("keeps the words and the usage of a wrong command line", () => {
+    expect(written(new CommandUsageError("Name one."))).toBe(
+      "command_arguments_invalid: Name one.\nUsage: lervo x\n",
+    );
+  });
 });
