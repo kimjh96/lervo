@@ -25,6 +25,7 @@ import { knowledgeWorkerFailureLine } from "./knowledge-worker-failure.js";
 import { untilTerminated } from "./process-termination.js";
 import { asCliResident } from "./cli-resident-record.js";
 import { residentLogConditions } from "./resident-log-conditions.js";
+import { residentDecisionComparisonLine } from "./resident-decision-comparison-line.js";
 import { residentMemoryCheckLine } from "./resident-memory-check-line.js";
 import {
   residentLogStamper,
@@ -170,6 +171,15 @@ export async function runKnowledgeWorkerCommand(
         onMemoryCheck: (result) =>
           io.stdout(
             residentMemoryCheckLine({
+              stamp: stamp(),
+              repositoryRoot: storage.paths.repositoryRoot,
+              result,
+              conditions: conditions(),
+            }),
+          ),
+        onDecisionComparison: (result) =>
+          io.stdout(
+            residentDecisionComparisonLine({
               stamp: stamp(),
               repositoryRoot: storage.paths.repositoryRoot,
               result,

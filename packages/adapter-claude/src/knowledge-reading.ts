@@ -242,6 +242,8 @@ export const claudeKnowledge: KnowledgeDeliveryReading = {
   knowledgeTools: CLAUDE_KNOWLEDGE_TOOLS,
   // A resume keeps the transcript, so the model still holds what it was given.
   contextResetSources: ["startup", "clear", "compact"],
+  // Claude Code 2.1.358 did in a compaction it started itself and in one asked for with `/compact`.
+  compactionTakesInstruction: true,
   toolCalls: claudeKnowledgeToolCalls,
   turnCall: claudeTurnCall,
   // `Read` shows the file's text, or the range it asked for; `Grep` and `Glob` show names, counts,
@@ -260,6 +262,10 @@ export const claudeKnowledge: KnowledgeDeliveryReading = {
   contextAnswer: (context) =>
     `${JSON.stringify({
       hookSpecificOutput: { hookEventName: "PreToolUse", additionalContext: context },
+    })}\n`,
+  batchAnswer: (context) =>
+    `${JSON.stringify({
+      hookSpecificOutput: { hookEventName: "PostToolBatch", additionalContext: context },
     })}\n`,
   denyAnswer: (reason) =>
     `${JSON.stringify({

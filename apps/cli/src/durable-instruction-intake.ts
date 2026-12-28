@@ -149,6 +149,7 @@ export async function intakeDurableInstruction(
         now: input.now,
         instructionCatalogDigest: catalogDigest(catalog),
         checkedSupersedes: held.supersedes,
+        checkedReplacedParts: held.replacedParts,
         checkedKept: held.kept,
         ...(corrects === undefined
           ? {}
@@ -257,8 +258,10 @@ async function applyHere(
       status: applied.status,
       planId: applied.planId,
       replacedPaths: applied.replacedPaths,
+      partlyReplacedPaths: applied.partlyReplacedPaths ?? [],
       heldReplacementPaths: applied.heldReplacementPaths,
       heldReplacementKept: heldAfterApply(stored.heldReplacementKept, applied),
+      returnedParts: applied.returnedParts ?? [],
       commitHash: applied.commitHash,
       scope: intakeScopeReport(
         placement,

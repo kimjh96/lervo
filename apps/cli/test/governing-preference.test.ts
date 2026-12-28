@@ -8,7 +8,7 @@ import {
   repositoryPathsNamedIn,
   targetGovernance,
 } from "../src/governing-preference.js";
-import { writeGoverningIndex } from "../src/turn-governance.js";
+import { storeGoverningIndex } from "./governing-index-fixture.js";
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -39,21 +39,20 @@ it("finds only existing repository paths written in a query sentence", async () 
 
 it("reads the canon of the target paths from the stored governing index", async () => {
   const path = await root();
-  expect(await governingPreference(path, ["apps/cli/src/query.ts"])).toEqual({
+  expect(governingPreference(path, ["apps/cli/src/query.ts"])).toEqual({
     named: [],
     nearby: [],
   });
   // Without an index a named document still governs itself.
-  expect(await governingPreference(path, ["docs/a.md"])).toEqual({
+  expect(governingPreference(path, ["docs/a.md"])).toEqual({
     named: [{ path: "docs/a.md", weight: 1 }],
     nearby: [],
   });
-  await writeGoverningIndex(path, {
-    documents: ["docs/a.md", "docs/b.md"],
-    entries: { "apps/cli/src/query.ts": [0, 1], "package.json": [0] },
-    truncated: [],
+  await storeGoverningIndex(path, {
+    "docs/a.md": ["apps/cli/src/query.ts", "package.json"],
+    "docs/b.md": ["apps/cli/src/query.ts"],
   });
-  expect(await governingPreference(path, ["apps/cli/src/query.ts", "package.json"])).toEqual({
+  expect(governingPreference(path, ["apps/cli/src/query.ts", "package.json"])).toEqual({
     named: [
       { path: "docs/a.md", weight: 2 },
       { path: "docs/b.md", weight: 1 },
@@ -67,60 +66,51 @@ it("names the documents of each target file itself, never of a directory, a docu
   const targets = ["apps/cli/src/query.ts", "package.json", "scripts", "docs/a.md", "gone.ts"];
   await mkdir(resolve(path, "docs"), { recursive: true });
   await writeFile(resolve(path, "docs/a.md"), "");
-  expect((await targetGovernance(path, targets)).naming).toEqual({
+  expect(targetGovernance(path, targets).naming).toEqual({
     status: "unknown",
     files: ["apps/cli/src/query.ts", "package.json"],
   });
-  expect((await targetGovernance(path, ["scripts"])).naming).toEqual({
+  expect(targetGovernance(path, ["scripts"]).naming).toEqual({
     status: "read",
     named: [],
     unnamed: [],
     leftOut: [],
   });
-  await writeGoverningIndex(path, {
-    documents: ["docs/a.md", "docs/b.md"],
-    entries: { "apps/cli/src/query.ts": [1], scripts: [0], "gone.ts": [0] },
-    truncated: [],
+  await storeGoverningIndex(path, {
+    "docs/a.md": ["scripts", "gone.ts"],
+    "docs/b.md": ["apps/cli/src/query.ts"],
   });
-  expect((await targetGovernance(path, targets)).naming).toMatchObject({
+  expect(targetGovernance(path, targets).naming).toMatchObject({
     named: [{ path: "apps/cli/src/query.ts", documents: ["docs/b.md"] }],
     unnamed: ["package.json"],
   });
-  await writeGoverningIndex(path, {
-    documents: ["docs/a.md"],
-    entries: { "apps/": [0] },
-    truncated: [],
-  });
-  expect(await targetGovernance(path, ["apps/cli/src/query.ts"])).toEqual({
-    canon: await governingPreference(path, ["apps/cli/src/query.ts"]),
+  await storeGoverningIndex(path, { "docs/a.md": ["apps/"] });
+  expect(targetGovernance(path, ["apps/cli/src/query.ts"])).toEqual({
+    canon: governingPreference(path, ["apps/cli/src/query.ts"]),
     naming: { status: "read", named: [], unnamed: ["apps/cli/src/query.ts"], leftOut: [] },
   });
 });
 
 it("names what names a target file without governing it, for a named file and an unnamed one", async () => {
   const path = await root();
-  await writeGoverningIndex(path, {
-    documents: ["docs/a.md"],
-    entries: { "apps/cli/src/query.ts": [0] },
-    truncated: [],
-    leftOut: {
-      documents: ["docs/evidence/x.md", "docs/roadmap/y.md"],
-      entries: {
-        "apps/cli/src/query.ts": { record: { count: 3, documents: [0] } },
-        "package.json": { roadmap: { count: 1, documents: [1] } },
-        scripts: { record: { count: 1, documents: [0] } },
-      },
-    },
+  await storeGoverningIndex(path, {
+    "docs/a.md": ["apps/cli/src/query.ts"],
+    "docs/evidence/x.md": ["apps/cli/src/query.ts", "scripts"],
+    "docs/evidence/y.md": ["apps/cli/src/query.ts"],
+    "docs/evidence/z.md": ["apps/cli/src/query.ts"],
+    "docs/roadmap/y.md": ["package.json"],
   });
   const targets = ["apps/cli/src/query.ts", "package.json", "scripts"];
-  expect((await targetGovernance(path, targets)).naming).toEqual({
+  expect(targetGovernance(path, targets).naming).toEqual({
     status: "read",
     named: [{ path: "apps/cli/src/query.ts", documents: ["docs/a.md"] }],
     unnamed: ["package.json"],
     leftOut: [
       {
         path: "apps/cli/src/query.ts",
-        groups: [{ reason: "record", count: 3, documents: ["docs/evidence/x.md"] }],
+        groups: [
+          { reason: "record", count: 3, documents: ["docs/evidence/x.md", "docs/evidence/y.md"] },
+        ],
       },
       {
         path: "package.json",

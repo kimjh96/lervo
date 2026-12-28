@@ -23,7 +23,7 @@ import { prepareLaunchWithSessionPrompt } from "./hosted-session-prompt.js";
 import {
   hostedSessionHooks,
   settingsFileDigest,
-  writeHostedSessionSettings,
+  writeLaunchSettings,
 } from "./hosted-session-settings.js";
 import { hostedTerminalHooks, writtenTerminalHooks } from "./hosted-terminal-hooks.js";
 import {
@@ -153,7 +153,10 @@ export async function openWorkspace(
     },
     sessionNames(previous.agentId, workspaceId, { provider: adapter.provider, sessionId }),
   );
-  if (launch.settingsFile !== null) await writeHostedSessionSettings(launch.settingsFile);
+  // `lervo workspace open` names no running session, so the processes say whether it runs. When they
+  // cannot be read, the file stays: a start from it is due for another at once, a wrong file never.
+  const runs = () => processNamesSession(sessionId).catch(() => true);
+  if (launch.settingsFile !== null) await writeLaunchSettings(adapter, launch.settingsFile, runs);
   await writeSessionPrompt();
   const written =
     terminal === undefined ? undefined : writtenTerminalHooks(terminal, launch.settingsFile);

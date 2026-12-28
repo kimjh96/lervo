@@ -27,8 +27,10 @@ pub(crate) const MAX_RETAINED_ENDED: usize = 32;
 const COMMAND_QUEUE: usize = 64;
 
 mod command;
+mod renewal;
 
 pub(crate) use command::{Command, Range, Reply};
+pub(crate) use renewal::{Followers, Left, Renewal};
 
 /// Where a session reports each status change for connections that watch every session.
 pub(crate) type StatusSink = crate::watch::WatchSender;
@@ -333,6 +335,11 @@ impl Fanout {
             .retain(|subscriber| subscriber.connection() != connection);
     }
 
+    /// Gives away who follows the session, who then hear nothing more of it from here.
+    pub(crate) fn take_followers(&mut self) -> Followers {
+        Followers::new(self.session.clone(), std::mem::take(&mut self.subscribers))
+    }
+
     fn status_message(&self) -> HostMessage {
         let sequence = NonZeroU64::new(self.status_at).unwrap_or(NonZeroU64::MIN);
         messages::status(&self.session, sequence, self.status, &self.signals)
@@ -354,18 +361,11 @@ pub(crate) async fn linger(commands: &mut mpsc::Receiver<Command>, mut serve: im
     }
 }
 
-/// Closes the queue of a session that ends without lingering and answers the deliveries still
-/// in it, by `deliveryId`. They were queued while the provider ended and reach no session, so
-/// the actor reports them instead of dropping them with the queue.
-pub(crate) fn undelivered(commands: &mut mpsc::Receiver<Command>) -> Vec<String> {
+/// Closes the queue of a session and answers what is still in it. It was queued while the provider
+/// ended and reaches no provider, so the actor answers it instead of dropping it with the queue.
+pub(crate) fn unserved(commands: &mut mpsc::Receiver<Command>) -> Vec<Command> {
     commands.close();
-    let mut deliveries = Vec::new();
-    while let Ok(command) = commands.try_recv() {
-        if let Command::Deliver { delivery_id, .. } = command {
-            deliveries.push(delivery_id);
-        }
-    }
-    deliveries
+    std::iter::from_fn(|| commands.try_recv().ok()).collect()
 }
 
 #[cfg(test)]

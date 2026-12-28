@@ -33,7 +33,7 @@ describe("the sidebar's wait for the first lists", () => {
         createElement(
           IntlProvider,
           { locale: "en", messages: everyMessage },
-          createElement(WorkspaceList, { projectId: null, connected }),
+          createElement(WorkspaceList, { projectId: null, connected, newWorkShown: true }),
         ),
       ).match(/role="status"/gu)?.length ?? 0;
     expect(waits(true)).toBe(1);

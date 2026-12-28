@@ -10,7 +10,7 @@ import { acquireFullCycleAdmission } from "../src/full-cycle-admission.js";
 import { readMaintenanceObservation } from "../src/maintenance-observation.js";
 import { runPracticeLearningCycle } from "../src/practice-stage.js";
 import { runAutonomousKnowledgeWorker } from "../src/worker.js";
-import { fixture, NO_REQUESTED_COMPARISON } from "./fixture.js";
+import { fixture } from "./fixture.js";
 
 vi.mock("../src/agent-memory-cycle.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../src/agent-memory-cycle.js")>();
@@ -128,7 +128,6 @@ it(
     expect(result).toEqual({
       status: "busy",
       reason: "knowledge_cycle_yielded_to_upgrade",
-      comparedRequests: NO_REQUESTED_COMPARISON,
       outcomes: [],
       convergence: expect.objectContaining({ state: "queued", outstanding: 1 }),
     });
@@ -303,9 +302,8 @@ it(
 );
 
 it.each([
-  ["before the backlog comparison", "convergence", 1, []],
-  ["before back links", "convergence", 2, ["comparedBacklog"]],
-  ["before freshness", "back_links", 1, ["comparedBacklog", "backLinks"]],
+  ["before back links", "convergence", 1, []],
+  ["before freshness", "back_links", 1, ["backLinks"]],
 ] as const)(
   "keeps and records where convergence stood when it gives way %s",
   { timeout: 120_000 },
@@ -320,7 +318,7 @@ it.each([
       status: { state: result.convergence?.state, reason: result.convergence?.reason },
     });
     // Only the steps that ended say how.
-    const steps = ["comparedBacklog", "backLinks", "freshness"];
+    const steps = ["backLinks", "freshness"];
     expect(steps.filter((step) => step in result)).toEqual(finished);
   },
 );

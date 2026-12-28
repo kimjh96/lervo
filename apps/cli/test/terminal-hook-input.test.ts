@@ -132,3 +132,20 @@ it("reads Codex's spawned agent as the subagent and its main thread as the agent
     subagentId: "01a28514-0a6a-78c3-a185-d126aae57437",
   });
 });
+
+it("reads a batch of tool calls whatever the size of its results (ADR-1075)", () => {
+  const batch = {
+    hook_event_name: "PostToolBatch",
+    session_id: "s",
+    cwd: "/repo",
+    tool_calls: [{ tool_name: "Read", tool_response: "x".repeat(300 * 1024) }],
+  };
+  expect(parseTerminalHookIngress(JSON.stringify(batch))).toEqual({
+    event: "PostToolBatch",
+    providerSessionId: "s",
+    workingDirectory: "/repo",
+  });
+  expect(() =>
+    parseTerminalHookIngress(JSON.stringify({ ...batch, hook_event_name: "PreToolUse" })),
+  ).toThrow("exceeds the bounded input limit");
+});

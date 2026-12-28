@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_f96bece24f70d6969d960025"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "Work whose mentioned agent could not join now opens and names the agents that may lack your message, with Try again, instead of returning to the start screen."

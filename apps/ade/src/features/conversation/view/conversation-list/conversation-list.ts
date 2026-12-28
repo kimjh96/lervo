@@ -75,6 +75,8 @@ interface ListInput<W extends ShownWindow> {
   arriving: boolean;
   /** Notes how far each write moves the scroll, for the record of the view's moves. */
   writes: ReturnType<typeof useViewMoves>["writes"];
+  /** Notes each judgment of whether the view stands at the end, for the same record. */
+  judged: ReturnType<typeof useViewMoves>["judged"];
   onLoadEarlier: () => void;
   onLoadLater: () => void;
   /**
@@ -130,7 +132,7 @@ export function useConversationList<W extends ShownWindow>(input: ListInput<W>):
   const live = atEnd && !window.hasLater;
   const { width, height } = useViewSize(scroller);
   const { items } = window;
-  const { over, held, changes } = input;
+  const { over, held, changes, judged } = input;
   const rooms = useMemo(() => rowRooms(items, over, changes, width), [items, over, changes, width]);
   const landing = usePageLanding(window, live, height, over, held, rooms.shows);
   const { behind, shown } = landing;
@@ -183,7 +185,14 @@ export function useConversationList<W extends ShownWindow>(input: ListInput<W>):
     },
   });
   useToldLiveEnd(live, window.readBack === true, input.onLiveEnd);
-  const follow = useJump(virtualizer, reader, window.hasLater, setAtEnd);
+  const tellsAtEnd = useCallback(
+    (stands: boolean, up: boolean) => {
+      judged(stands, up);
+      setAtEnd(stands);
+    },
+    [judged],
+  );
+  const follow = useJump(virtualizer, reader, window.hasLater, tellsAtEnd);
   const keyed = useKeyScroll(virtualizer);
   const settled = useEndInView({
     scroller,
@@ -194,7 +203,7 @@ export function useConversationList<W extends ShownWindow>(input: ListInput<W>):
     whole: !landing.waits,
     rows: shown,
     endRoom,
-    onAtEnd: setAtEnd,
+    onAtEnd: tellsAtEnd,
   });
   const mounted = virtualizer.getVirtualItems();
   const { range } = virtualizer;
@@ -257,7 +266,7 @@ function useJump(
   virtualizer: Virtualizer<HTMLDivElement, Element>,
   reader: ReadersScroll,
   hasLater: boolean,
-  onAtEnd: (atEnd: boolean) => void,
+  onAtEnd: (atEnd: boolean, up: boolean) => void,
 ): (showLatest: ShowLatest) => void {
   const [jumps, setJumps] = useState(0);
   const jumping = useRef<ShowLatest | null>(null);
@@ -273,7 +282,7 @@ function useJump(
     jumping.current = null;
     virtualizer.scrollToEnd();
     reader.standsAt(virtualizer.scrollElement?.scrollTop ?? 0);
-    onAtEnd(true);
+    onAtEnd(true, false);
   }, [virtualizer, reader, jumps, hasLater, onAtEnd]);
   return useCallback((showLatest: ShowLatest) => {
     jumping.current = showLatest;

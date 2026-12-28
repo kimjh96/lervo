@@ -1,4 +1,4 @@
-import { type ApplicationCommands, failureCode, RequestFailure } from "../../../ports";
+import { type ApplicationCommands, failureCode } from "../../../ports";
 import { LEFT_READ_UNSUPPORTED, readable, useLeftFolders } from "./left-folders";
 import { useWorkspaceStore } from "./store";
 
@@ -34,8 +34,7 @@ export async function readLeftFolders(
     const { leftWorktrees } = await commands.run("workspace.left", { workspaceId });
     noteLeftFolders(workspaceId, leftWorktrees);
   } catch (failure) {
-    const core = failure instanceof RequestFailure ? failure.parameters.coreCode : undefined;
-    unknown(typeof core === "string" ? core : failureCode(failure));
+    unknown(failureCode(failure));
   }
 }
 

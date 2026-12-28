@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   knowledgeRuleHeldKept,
-  knowledgeRuleMergedFrom,
+  knowledgeRuleLinks,
   parseKnowledgeRuleProfile,
   serializeKnowledgeRuleProfile,
   validKnowledgeRuleHeldKept,
@@ -21,8 +21,8 @@ describe("the held rules a statement keeps", () => {
         ownRuleId: own,
         heldRuleIds: [rule("c"), rule("a"), rule("b"), rule("a"), own, rule("d")],
         checkedKept: [{ ruleId: rule("a"), reason: "scope_not_shared" }],
-        checkedSupersededRuleIds: [rule("b"), rule("d")],
-        supersededRuleIds: [rule("d")],
+        checkedReplacedRuleIds: [rule("b"), rule("d")],
+        replacedRuleIds: [rule("d")],
       }),
     ).toEqual([
       { ruleId: rule("a"), reason: "scope_not_shared" },
@@ -42,11 +42,26 @@ describe("the held rules a statement keeps", () => {
       ownRuleId: own,
       heldRuleIds: held,
       checkedKept: [],
-      checkedSupersededRuleIds: [],
-      supersededRuleIds: [],
+      checkedReplacedRuleIds: [],
+      replacedRuleIds: [],
     });
     expect(kept).toHaveLength(16);
     expect(validKnowledgeRuleHeldKept(kept, own)).toBe(true);
+  });
+
+  it("leaves out the rules given last past the bound, whatever their IDs", () => {
+    const held = Array.from(
+      { length: 18 },
+      (_, index) => `rule_${(100 - index).toString(16).padStart(24, "0")}`,
+    );
+    const kept = knowledgeRuleHeldKept({
+      ownRuleId: own,
+      heldRuleIds: held,
+      checkedKept: [],
+      checkedReplacedRuleIds: [],
+      replacedRuleIds: [],
+    });
+    expect(kept.map((entry) => entry.ruleId)).toEqual(held.slice(0, 16).reverse());
   });
 
   it("refuses a record that is not a list of distinct rules with a closed reason", () => {
@@ -68,24 +83,15 @@ describe("the held rules a statement keeps", () => {
 });
 
 describe("the sources a rule lists", () => {
-  it("adds each merged rule after the ones it listed, once, and drops the oldest past the bound", () => {
-    expect(knowledgeRuleMergedFrom(undefined, [])).toBeUndefined();
-    expect(knowledgeRuleMergedFrom(undefined, [rule("b"), rule("a")])).toEqual([
-      rule("a"),
-      rule("b"),
-    ]);
-    expect(knowledgeRuleMergedFrom([rule("c")], [rule("a"), rule("c")])).toEqual([
-      rule("c"),
-      rule("a"),
-    ]);
+  it("adds each rule after the ones it listed, once, and leaves none out", () => {
+    expect(knowledgeRuleLinks(undefined, [])).toBeUndefined();
+    expect(knowledgeRuleLinks(undefined, [rule("b"), rule("a")])).toEqual([rule("a"), rule("b")]);
+    expect(knowledgeRuleLinks([rule("c")], [rule("a"), rule("c")])).toEqual([rule("c"), rule("a")]);
     const listed = Array.from(
       { length: 64 },
       (_, index) => `rule_${index.toString(16).padStart(24, "0")}`,
     );
-    const merged = knowledgeRuleMergedFrom(listed, [rule("f")])!;
-    expect(merged).toHaveLength(64);
-    expect(merged[0]).toBe(listed[1]);
-    expect(merged.at(-1)).toBe(rule("f"));
+    expect(knowledgeRuleLinks(listed, [rule("f")])).toEqual([...listed, rule("f")]);
   });
 });
 
@@ -118,6 +124,15 @@ describe("the profile that records them", () => {
   it("never reads a malformed record as one", () => {
     expect(parsed({ ...profile, heldKept: [{ ruleId: own, reason: "unrelated" }] })).toBeNull();
     expect(parsed({ ...profile, heldKept: [{ ruleId: rule("a"), reason: "maybe" }] })).toBeNull();
+    expect(parsed({ ...profile, partlyReplaces: [rule("c")] })).not.toBeNull();
+    expect(parsed({ ...profile, partlyReplaces: [own] })).toBeNull();
+    const many = Array.from(
+      { length: 65 },
+      (_, index) => `rule_${(index + 1).toString(16).padStart(24, "0")}`,
+    );
+    expect(parsed({ ...profile, partlyReplaces: many })).not.toBeNull();
+    expect(parsed({ ...profile, mergedFrom: many })).toBeNull();
+    expect(parsed({ ...profile, mergedFrom: many.slice(1) })).not.toBeNull();
     expect(parsed({ ...profile, mergedFrom: [] })).toBeNull();
     expect(parsed({ ...profile, mergedFrom: [own] })).toBeNull();
     expect(parsed({ ...profile, mergedFrom: [rule("a"), rule("a")] })).toBeNull();

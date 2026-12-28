@@ -1,7 +1,6 @@
 import { useAgentStore } from "../../agents/model";
 import { useWorkspaceStore, type Workspace } from "../../workspaces/model";
-import { settleStart } from "./start";
-import { type PendingStart, useStartStore } from "./store";
+import { type PendingStart, settleStart, useStartStore } from "./store";
 
 /**
  * What the main area shows: the start screen, the pending workspace of work just sent, or a
@@ -55,6 +54,13 @@ export function surfaceOf(
     continuing,
   };
 }
+
+/**
+ * Whether the main area shows new work: the start screen, or the work just sent from it. An
+ * agent's profile takes its place, so only the agent's row then reads as current.
+ */
+export const showsNewWork = (surface: Surface): boolean =>
+  surface.kind === "start" || surface.kind === "pending";
 
 /** The current surface, from the workspace and start stores. */
 export function useSurface(): Surface {

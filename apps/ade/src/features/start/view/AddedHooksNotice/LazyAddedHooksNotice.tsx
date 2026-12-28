@@ -1,6 +1,4 @@
-import { Presence } from "@lervo/ui";
-
-import { ChunkFailure, useViewChunk, viewChunk } from "../../../../chunks";
+import { ShownView, viewChunk } from "../../../../chunks";
 import { withMessages } from "../../../../i18n/catalog";
 import { useAddedHooks } from "../../../projects";
 
@@ -24,16 +22,5 @@ export function preloadAddedHooksNotice(): void {
  */
 export function AddedHooksNotice() {
   const shown = useAddedHooks((state) => state.added !== null);
-  const state = useViewChunk(chunk, shown);
-  if (state.kind === "failed")
-    return (
-      <Presence dwell={false}>
-        {/* motion: Coming and going */}
-        {shown ? <ChunkFailure code={state.code} size="caption" place="inline" /> : null}
-      </Presence>
-    );
-  if (state.kind === "waiting") return null;
-  const View = state.view;
-  // motion: Coming and going
-  return <View />;
+  return <ShownView chunk={chunk} shown={shown} />;
 }

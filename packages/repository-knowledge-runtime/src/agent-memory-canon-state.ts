@@ -45,8 +45,14 @@ export type AgentMemoryCanonUnchecked =
 interface AgentMemoryCanonJudged {
   /** The rules it was judged consistent with, by the ID of their set in `sets`. */
   with: string;
-  /** The rules that decide it differently, by key. It settles the entry only while it is held. */
+  /** The rules an answer said decide it differently, by key. */
   against?: string[];
+  /**
+   * `against` came from a question about this entry alone, so it settles the entry while it is held.
+   * Absent, `against` is a suspicion to ask about alone (ADR-1062): a call about several entries gave
+   * it, or a build that did not keep which kind of call did.
+   */
+  confirmed?: true;
 }
 
 interface AgentMemoryCanonRulesSeen {
@@ -113,7 +119,8 @@ function validState(value: Record<string, unknown>): boolean {
         isRecord(item) &&
         typeof item.with === "string" &&
         sets[item.with] !== undefined &&
-        (item.against === undefined || isStrings(item.against)),
+        (item.against === undefined || isStrings(item.against)) &&
+        (item.confirmed === undefined || item.confirmed === true),
     ) &&
     isRecord(failed) &&
     Object.values(failed).every(
@@ -147,9 +154,13 @@ export async function readAgentMemoryCanonState(root: string): Promise<AgentMemo
 const keyOf = (value: unknown): string =>
   sha256(JSON.stringify(value)).slice("sha256:".length, "sha256:".length + KEY_CHARACTERS);
 
-/** The entry's content; a change to it is checked against every rule again. */
+/**
+ * The entry's content; a change to it is checked against every rule again. What only Lervo writes on
+ * an entry is left out: a hold, the time, and whether the entry rests (ADR-1079) change no word of
+ * it, so an entry that wakes keeps its verdicts.
+ */
 export function agentMemoryCanonKey(stored: CanonStored): string {
-  const { heldAgainstCanon: _held, recordedAt: _at, ...content } = stored.entry;
+  const { heldAgainstCanon: _held, recordedAt: _at, dormant: _rest, ...content } = stored.entry;
   return keyOf(content);
 }
 
@@ -179,7 +190,16 @@ export function noteAgentMemoryCanonRules(
   state.rules = { digest: read.digest, keys: [...read.rules.keys()], gap: read.gap, lastRead };
 }
 
-/** Adds rules to those an entry was judged consistent with. */
+/** The rules suspected to decide an entry differently, which nothing settled yet. */
+export const agentMemoryCanonSuspected = (
+  state: AgentMemoryCanonState,
+  key: string,
+): readonly string[] => {
+  const judged = state.judged[key];
+  return judged?.confirmed === true ? [] : (judged?.against ?? []);
+};
+
+/** Adds rules to those an entry was judged consistent with, and clears a suspicion of them. */
 export function noteAgentMemoryCanonConsistent(
   state: AgentMemoryCanonState,
   key: string,
@@ -189,36 +209,51 @@ export function noteAgentMemoryCanonConsistent(
   const keys = [...new Set([...before, ...ruleKeys])].sort();
   const id = keyOf(keys);
   state.sets[id] = keys;
-  state.judged[key] = { with: id };
+  const suspected = agentMemoryCanonSuspected(state, key).filter(
+    (rule) => !ruleKeys.includes(rule),
+  );
+  state.judged[key] = { with: id, ...(suspected.length === 0 ? {} : { against: suspected }) };
 }
 
-/** Records the rules that decide an entry differently. */
+/** Records rules an answer about several entries said decide this one differently. */
+export function noteAgentMemoryCanonSuspected(
+  state: AgentMemoryCanonState,
+  key: string,
+  ruleKeys: readonly string[],
+): void {
+  noteAgentMemoryCanonConsistent(state, key, []);
+  const judged = state.judged[key]!;
+  judged.against = [...new Set([...(judged.against ?? []), ...ruleKeys])];
+}
+
+/** Records the rules that decide an entry differently, by an answer about it alone. */
 export function noteAgentMemoryCanonAgainst(
   state: AgentMemoryCanonState,
   key: string,
   ruleKeys: readonly string[],
 ): void {
   noteAgentMemoryCanonConsistent(state, key, []);
-  state.judged[key]!.against = [...ruleKeys];
+  Object.assign(state.judged[key]!, { against: [...ruleKeys], confirmed: true });
 }
 
 export const agentMemoryCanonHeld = ({ entry }: Pick<CanonStored, "entry">): boolean =>
   (entry.heldAgainstCanon ?? null) !== null;
 
 /**
- * Whether a rule still in force decides the entry differently and the entry is held for it. The
- * judgment alone settles nothing: a hold can go while the judgment stays, when its rule went and
+ * Whether a rule still in force is confirmed to decide the entry differently and the entry is held
+ * for it. The judgment alone settles nothing: a hold can go while the judgment stays, when its rule went and
  * came back or the agent wrote the same text again, and the entry would then pass as checked.
  */
 const contradicted = (
   judged: AgentMemoryCanonJudged | undefined,
   held: boolean,
   inForce: ReadonlySet<string>,
-): boolean => held && judged?.against?.some((rule) => inForce.has(rule)) === true;
+): boolean =>
+  held && judged?.confirmed === true && judged.against?.some((rule) => inForce.has(rule)) === true;
 
 /**
- * The rules in force an entry still has to be judged against. `null` while it is held for a rule
- * still in force: that settles it whatever the other rules say.
+ * The rules in force an entry still has to be judged against. `null` while it is held for a
+ * confirmed rule still in force: that settles it whatever the other rules say.
  */
 export function agentMemoryCanonMissing(
   state: AgentMemoryCanonState,
@@ -297,10 +332,14 @@ function withRules(
     renamed.set(id, next);
     return next;
   };
-  const entries = Object.entries(judged).map(([key, item]) => [
-    key,
-    { ...item, with: narrowed(item.with) },
-  ]);
+  const entries = Object.entries(judged).map(([key, { against, ...item }]) => {
+    // A suspicion of words no longer in force can never be asked about.
+    const kept = item.confirmed ? against : against?.filter((rule) => rules.has(rule));
+    return [
+      key,
+      { ...item, with: narrowed(item.with), ...(kept?.length ? { against: kept } : {}) },
+    ] as const;
+  });
   return { judged: Object.fromEntries(entries), sets: kept };
 }
 

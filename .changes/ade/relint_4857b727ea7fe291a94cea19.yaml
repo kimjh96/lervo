@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_4857b727ea7fe291a94cea19"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "The start screen loads less code before it shows: the notices under the sidebar load right after the first paint, and say so there when their code cannot load."

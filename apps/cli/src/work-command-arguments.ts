@@ -7,7 +7,7 @@ import { CommandUsageError } from "./command-error-output.js";
 import { EXCHANGE_CHARACTERS } from "./work-words-store.js";
 
 export const workUsage = [
-  "  lervo work list [--root <path>] [--json]",
+  "  lervo work list [<item-id>] [--root <path>] [--json]",
   "  lervo work assign --to <agent-id> --title <text> --done-when <text> --from <message-id>|none [--message <text>] [--parent <item-id>] [--after <item-id>]... [--reviews <item-id>] [--in <workspace-id>] [--root <path>] [--json]",
   "  lervo work assign <item-id> --to <agent-id> [--message <text>] [--in <workspace-id>] [--root <path>] [--json]   (hands the work over)",
   "  lervo work done [<item-id>] [--commit <sha> [--branch <name>]] [--approve | --problem <reason>] [--message <text>] [--rule-kept <rule-id>...] [--rule-violated <rule-id>...] [--learned <text>|none [--learned-kind <result|decision|feedback>] [--learned-path <path>...] [--learned-subject <subject> | --learned-new-subject <subject>]] [--root <path>] [--json]",
@@ -23,6 +23,7 @@ export const workUsage = [
   "  lervo work installed [<item-id>] --check <check-id> [--root <path>] -- <lervo argument>...",
   "  lervo work tested [<item-id>] --check <check-id> [--root <path>] -- <program> [<argument>...]",
   "    The caller is the session's agent, never a flag. Without <item-id>, done and ask mean the work this turn is for; such a done says what came of it with --commit, --approve, --problem, or --learned.",
+  "    list shows your work. list <item-id> shows the whole text of a call for that work which your running turn was told without some of its words; it is kept until the turn ends.",
   "    New work goes under --parent, or under your record that --reviews or --after names; otherwise it is work of its own.",
   "    --from names the owner's message the new work comes from, the one whose words ask for it, so whoever does the work reads them; none says it comes from no message, or you cannot tell which. Without --from nothing is given, and the refusal lists the messages near the work; so does none until you were shown them, and the refusal gives the none:<value> to use then.",
   "    ask --to owner on your own work makes a question record; work assigned --after it starts when the owner answers.",
@@ -213,8 +214,8 @@ export function checkWorkArguments(
     throw new WorkUsageError(
       "Specify a work action: list, assign, done, ask, return, drop, next, wait, installed, or tested.",
     );
-  if (action !== "next" && positionals.length > (action === "list" ? 1 : 2))
-    throw new WorkUsageError(`${action} takes ${action === "list" ? "no" : "one"} <item-id>.`);
+  if (action !== "next" && positionals.length > 2)
+    throw new WorkUsageError(`${action} takes one <item-id>.`);
   if (action !== "next" && positionals[1] !== undefined && !ITEM_ID.test(positionals[1]))
     throw new WorkUsageError(`"${positionals[1]}" is not the ID of work.`);
   nextStepsOf(action, positionals, values);

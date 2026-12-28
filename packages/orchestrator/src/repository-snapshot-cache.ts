@@ -34,6 +34,19 @@ export function partialRepositorySnapshotCache(
     : { schemaVersion: 1, cacheKey: state.cacheKey, entries: [...state.entries] };
 }
 
+/** Whether a capture ended with exactly the entries and ignored paths `previous` holds. */
+function sameCache(previous: RepositorySnapshotCacheState, state: SnapshotCaptureState): boolean {
+  if (previous.cacheKey !== state.cacheKey || previous.entries.length !== state.entries.size)
+    return false;
+  if (previous.ignoredPaths?.length !== state.ignoredPaths?.size) return false;
+  return (
+    (previous.ignoredPaths ?? []).every((path) => state.ignoredPaths?.has(path)) &&
+    // A capture reuses the hash of an entry whose identity is the same, so that settles the entry.
+    previous.entries.every(([path, entry]) => state.entries.get(path)?.identity === entry.identity)
+  );
+}
+
+/** Returns `previous` itself as the cache when nothing changed, so its keeper need not store it. */
 export async function captureRepositorySnapshotIncrementally(input: {
   repositoryRoot: string;
   previous?: RepositorySnapshotCacheState;
@@ -59,6 +72,8 @@ export async function captureRepositorySnapshotIncrementally(input: {
           },
     readFile: input.readFile ?? readRepositoryFile,
   });
+  if (input.previous !== undefined && sameCache(input.previous, result.state))
+    return { snapshot: result.snapshot, cache: input.previous };
   return {
     snapshot: result.snapshot,
     cache: {

@@ -299,6 +299,22 @@ export async function readDefaultBranchFiles(
   return readRevisionFiles(root, await defaultBranchCommit(root), paths);
 }
 
+/** Of the given documents, by blob, those the default branch holds with the same bytes. */
+export async function documentsDefaultBranchHolds(
+  checkout: string,
+  blobs: ReadonlyMap<string, string>,
+  timeoutMs = GIT_TIMEOUT_MS,
+): Promise<Set<string>> {
+  const ref = await defaultBranchRef(checkout);
+  const listed = await git(checkout, ["ls-tree", "-z", ref, "--", ...blobs.keys()], timeoutMs);
+  const held = new Set<string>();
+  for (const entry of listed.split("\0").filter(Boolean)) {
+    const [state, path] = entry.split("\t") as [string, string];
+    if (state.split(" ")[2] === blobs.get(path)) held.add(path);
+  }
+  return held;
+}
+
 /**
  * The commit where `HEAD` left the default branch. Where the two merged each other there is more
  * than one, and `git diff --merge-base` refuses to choose; this takes the one Git names first.

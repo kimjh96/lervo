@@ -35,7 +35,6 @@ import {
   terminalTurnSettlementFailures,
 } from "../src/terminal-turn-settlement-failures.js";
 import { withPrivateFileLock } from "../src/private-file-lock.js";
-import { writeGoverningIndex } from "../src/turn-governance.js";
 import { readTurnGovernance } from "../src/turn-governance-record.js";
 import { inspectOperatingAttention } from "../src/operating-attention-inspection.js";
 import {
@@ -48,6 +47,7 @@ import {
   terminalHook as hook,
   terminalHookRepository as repository,
 } from "./terminal-hook-repository-fixture.js";
+import { storeGoverningIndex } from "./governing-index-fixture.js";
 
 /** Where Stop and the settlement worker queue a turn for its skill assessment. */
 const skillQueue = ".lervo/state/knowledge/terminal-skills/queue";
@@ -575,8 +575,7 @@ describe("the governance check of a turn that ended without a Stop (ADR-0862)", 
     await rm(resolve(root, setAside));
   };
   /** No governing document names login.ts. */
-  const nameNothing = (root: string) =>
-    writeGoverningIndex(root, { documents: ["AGENTS.md"], entries: {}, truncated: [] });
+  const nameNothing = (root: string) => storeGoverningIndex(root, { "AGENTS.md": [] });
 
   it("records the turn's own paths and asks the same session to name them", async () => {
     const root = await repository(12);

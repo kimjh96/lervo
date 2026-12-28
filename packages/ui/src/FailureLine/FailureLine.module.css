@@ -1,0 +1,54 @@
+/* A failure that opens where it can be put right. The pointer's tint covers the whole line. */
+.line {
+  border-radius: var(--radius-sm);
+  color: var(--color-text-primary);
+  font-size: var(--type-meta-size);
+  line-height: var(--type-meta-line-height);
+  transition: background-color var(--motion-duration-color) var(--motion-easing-standard);
+}
+
+.line:hover {
+  background: var(--color-surface-hover);
+}
+
+.body {
+  display: flex;
+  gap: var(--space-10);
+  align-items: flex-start;
+  padding: var(--space-6) var(--space-10);
+}
+
+/* The dot sits in the rows' icon column, in the middle of the first line of words. */
+.lead {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--size-row-leading);
+  height: calc(var(--type-meta-size) * var(--type-meta-line-height));
+}
+
+.dot {
+  width: var(--size-dot-attention);
+  height: var(--size-dot-attention);
+  border-radius: var(--radius-full);
+  background: var(--color-status-failed);
+}
+
+.text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.more {
+  display: inline-block;
+  margin-inline-start: var(--space-4);
+  padding-inline: var(--space-4);
+  border-radius: var(--radius-full);
+  color: var(--color-text-secondary);
+  font-size: var(--type-caption-size);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--type-caption-line-height);
+  white-space: nowrap;
+  background: var(--color-surface-hover-filled);
+}

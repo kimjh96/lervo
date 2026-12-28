@@ -5,6 +5,14 @@ use serde_json::{Value, json};
 
 /// The session whose index holds the seeded conversation.
 pub const HISTORY_SESSION: &str = "ses_history";
+/// The session whose provider streams.
+pub const STREAM_SESSION: &str = "ses_stream";
+/// The session of the second project's workspace.
+pub const DEPLOY_SESSION: &str = "ses_deploy";
+/// The project the scripted core lists first.
+pub const FIRST_PROJECT: &str = "prj_interface_lervo";
+/// The project it lists second.
+pub const SECOND_PROJECT: &str = "prj_interface_shiflo";
 
 /// What the scripted core answers when a workspace is removed, with the Lervo core's own codes.
 /// It removes nothing itself, so its list stays the same after every answer.
@@ -38,9 +46,9 @@ pub struct Workspace {
 }
 
 impl Workspace {
-    /// How `workspace.list` answers it, last opened in `mode`.
-    pub fn listed(&self, mode: ConversationMode) -> Value {
-        json!({
+    /// How `workspace.list` answers it, last opened in `mode` and led by `lead`.
+    pub fn listed(&self, mode: ConversationMode, lead: Option<&str>) -> Value {
+        let mut listed = json!({
             "workspaceId": self.id,
             "projectId": self.project,
             "repositoryName": self.repository,
@@ -50,7 +58,12 @@ impl Workspace {
             "conversationMode": mode.code(),
             "sessionId": self.session,
             "preparedAt": "2026-11-23T00:00:00.000Z",
-        })
+        });
+        // A core without a team names no agent, as the measurements' listing always did.
+        if let Some(lead) = lead {
+            listed["agentId"] = json!(lead);
+        }
+        listed
     }
 }
 
@@ -59,7 +72,7 @@ pub static WORKSPACES: [Workspace; 4] = [
         id: "wks_history",
         session: HISTORY_SESSION,
         repository: "lervo",
-        project: "prj_interface_lervo",
+        project: FIRST_PROJECT,
         branch: "desktop-design",
         title: "Design the desktop app",
         mode: ConversationMode::Native,
@@ -68,9 +81,9 @@ pub static WORKSPACES: [Workspace; 4] = [
     },
     Workspace {
         id: "wks_stream",
-        session: "ses_stream",
+        session: STREAM_SESSION,
         repository: "lervo",
-        project: "prj_interface_lervo",
+        project: FIRST_PROJECT,
         branch: "stream-replies",
         title: "Stream a long reply",
         mode: ConversationMode::Native,
@@ -81,7 +94,7 @@ pub static WORKSPACES: [Workspace; 4] = [
         id: "wks_echo",
         session: "ses_echo",
         repository: "lervo",
-        project: "prj_interface_lervo",
+        project: FIRST_PROJECT,
         branch: "terminal-echo",
         title: "Echo in the terminal",
         mode: ConversationMode::Cli,
@@ -96,9 +109,9 @@ pub static WORKSPACES: [Workspace; 4] = [
     },
     Workspace {
         id: "wks_deploy",
-        session: "ses_deploy",
+        session: DEPLOY_SESSION,
         repository: "shiflo",
-        project: "prj_interface_shiflo",
+        project: SECOND_PROJECT,
         branch: "deploy-checks",
         title: "Tidy the deploy checks",
         mode: ConversationMode::Native,
