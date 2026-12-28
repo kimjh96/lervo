@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_0efca8ac48d4bf458d0e88a3"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Knowledge maintenance goes on a minute after a turn that only prepared stale documents, instead of resting until the repository changes."
