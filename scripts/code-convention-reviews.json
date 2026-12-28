@@ -18,7 +18,7 @@
     },
     {
       "path": "apps/cli/src/managed-run.ts",
-      "contentHash": "sha256:9df0ccb7693624a2ce4d25ea30ba9eafeb5e59f3db07d0826ffde03a1ff3caee",
+      "contentHash": "sha256:8227e610dc1dd5d4aca73c7ab731794fc1c5bae23c26226cee58a58d31b3bdb4",
       "responsibility": "Managed provider run command orchestration",
       "rationale": "The module sequences one admitted run through context, execution, outcome checks, writing publication, finalization, and cleanup. Public command contracts, provider construction, grounded capability selection and package ceilings, and outcome verification are separate modules. Existing research, role, skill, workspace and project-verification owners retain their boundaries; the remaining lifecycle shares one ordered failure and storage-cleanup contract.",
       "disposition": "cohesive"
