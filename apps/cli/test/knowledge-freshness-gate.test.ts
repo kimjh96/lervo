@@ -310,6 +310,22 @@ describe("ADR-0716 commit gate in the CLI", () => {
     expect([starts(root), starts(linked)]).toEqual([[second], [first]]);
   });
 
+  it("keeps a linked worktree's miss in the main checkout, which outlives it", async () => {
+    const root = await stagedCodeChange();
+    const linked = resolve(root, "../", `${basename(root)}-linked`);
+    roots.push(linked);
+    execFileSync("git", ["-C", root, "worktree", "add", "-q", "-b", "side", linked]);
+    // Its event store is what makes the main checkout the one that keeps the project's evidence.
+    await mkdir(resolve(root, ".lervo/data"), { recursive: true });
+    await writeFile(resolve(root, ".lervo/data/events.sqlite"), "");
+    await freshnessNoticeAtCommit({
+      workingDirectory: linked,
+      now: new Date(),
+      listPaths: () => Promise.reject(new Error("no listing")),
+    });
+    expect([handedMisses(root).length, handedMisses(linked).length]).toEqual([1, 0]);
+  });
+
   /** A `PATH` whose Git runs `script` first. */
   async function gitRunningFirst(script: (folder: string) => string) {
     const folder = await mkdtemp(resolve(tmpdir(), "lervo-gate-git-"));

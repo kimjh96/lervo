@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_7d58a72dc927cd93d6a982b8"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Name the command that updates an old terminal hook, and tell a session about old hooks in linked worktrees before it asks."

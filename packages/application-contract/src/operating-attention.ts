@@ -3,6 +3,7 @@ import type {
   AgentMemoryUnattributedAttentionItemV1,
 } from "./agent-memory-attention.js";
 import type { GitPushVerifySkippedAttentionItemV1 } from "./git-push-attention.js";
+import type { LinkedWorktreeHooksOutdatedAttentionItemV1 } from "./linked-worktree-hook-attention.js";
 import type { KnowledgeObserverFailedAttentionItemV1 } from "./knowledge-observer-attention.js";
 import type { TurnSettlementFailedAttentionItemV1 } from "./turn-settlement-attention.js";
 import type { OwnerTurnStepFailedAttentionItemV1 } from "./owner-turn-step-attention.js";
@@ -550,6 +551,7 @@ export type OperatingAttentionItemV1 =
   | PrivateRecordsSetAsideAttentionItemV1
   | WorkspaceWorktreeForeignAttentionItemV1
   | GitHookSkippedUserOwnedAttentionItemV1
+  | LinkedWorktreeHooksOutdatedAttentionItemV1
   | GitPushVerifySkippedAttentionItemV1
   | RepositoryRuleSetMissedAttentionItemV1
   | SessionBlockLargeAttentionItemV1

@@ -17,6 +17,7 @@ import { observeHealthFreshnessSource } from "./repository-health-freshness-sour
 import { healthLayoutPlan } from "./repository-health-layout.js";
 import { projectLearnedNotice } from "./learned-notice-projection.js";
 import { refreshLinkWeb } from "./link-web-projection.js";
+import { outdatedWorktreeHooks } from "./linked-worktree-hook-line.js";
 import { readTurnGovernance } from "./turn-governance-record.js";
 import { turnGovernanceSummary } from "./turn-governance-tally.js";
 import {
@@ -176,7 +177,11 @@ export async function prefetchRepositoryHealth(
     });
     // ADR-0601: the label is the revision captured before any read, so a racing repository edit
     // leaves a projection whose label readers already see as an earlier revision, never current.
-    await publishRepositoryHealth(root, projection, generation);
+    await publishRepositoryHealth(
+      root,
+      { ...projection, ...outdatedWorktreeHooks(attention) },
+      generation,
+    );
     // ADR-0852 decision 7: an ended stop no turn was told of waits to be shown once. Recorded after
     // health is published, and its failure is returned rather than thrown, so a record it cannot
     // write neither hides health nor stops the steps after it; the caller reports it.

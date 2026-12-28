@@ -25,6 +25,7 @@ import {
   inspectTerminalRepositoryKnowledge,
   readRecordedTerminalRepositoryKnowledge,
 } from "./terminal-knowledge-lifecycle-inspection.js";
+import { terminalIntegrationIssues } from "./terminal-integration-repair.js";
 import { inspectTerminalRepositoryReplicaService } from "./terminal-repository-replica-service-inspection.js";
 import { inspectTurnDeclaration } from "./terminal-turn-declaration-inspection.js";
 import { inspectTerminalWorkspace } from "./terminal-workspace-lifecycle.js";
@@ -193,14 +194,7 @@ export async function inspectTerminalLifecycle(
     await workstreamStorage.close();
   }
   const terminal = await inspectTerminalIntegration(checkoutRoot);
-  if (terminal.status !== "current")
-    issues.push({
-      code:
-        terminal.status === "blocked"
-          ? "terminal_integration_blocked"
-          : "terminal_integration_stale",
-      command: "lervo migrate knowledge",
-    });
+  issues.push(...terminalIntegrationIssues(terminal, checkoutRoot));
   const knowledge =
     (expected === undefined || issues.length === 0) && repositoryKnowledgeInspectionRequired
       ? await inspectLifecycleKnowledge(
