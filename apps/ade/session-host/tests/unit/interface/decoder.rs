@@ -8,7 +8,6 @@ use serde_json::{Value, json};
 use tokio::time::Instant;
 
 use super::{HELD_FOR, HELD_SEND, ScriptDecoder};
-use crate::images::NOT_BASE64;
 
 /// The first bytes of a PNG of 640 by 400: its signature, and its header's length, name and sides.
 const PNG: [u8; 24] = [
@@ -81,7 +80,7 @@ async fn an_image_that_is_not_base64_fails_the_reply_and_starts_no_turn() {
     let sent = decoder
         .send_message("Look", &[image("image/png", &PNG), unreadable], &message())
         .await;
-    let failure = Failure::new(FailureCode::ImagesUnsupported).because(NOT_BASE64);
+    let failure = Failure::new(FailureCode::ImagesUnsupported);
     assert_eq!(sent.map(|(line, _)| line), Err(failure));
     assert!(!decoder.in_turn);
 }
