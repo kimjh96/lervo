@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import type { DocumentFreshnessAdmission } from "@lervo/repository-knowledge";
+
 import { generateFreshnessCandidate } from "../src/freshness-candidate-generation.js";
+import { freshnessAdmissionUnderHold } from "../src/freshness-debt-state.js";
 import { processFreshnessFindings } from "../src/freshness-finding-work.js";
 import {
   freshnessTurnsSoFar,
@@ -10,6 +13,11 @@ import {
 
 vi.mock("../src/freshness-candidate-generation.js", () => ({
   generateFreshnessCandidate: vi.fn(),
+}));
+// What a call spent is kept in memory here, so the test needs no repository.
+vi.mock("../src/freshness-state-store.js", async (original) => ({
+  ...(await original<typeof import("../src/freshness-state-store.js")>()),
+  writeFreshnessCycleState: vi.fn(async () => undefined),
 }));
 /** Far inside and far beyond what a cycle spends on waiting findings. */
 const A_FEW_SECONDS = 5_000;
@@ -55,7 +63,7 @@ const answered = {
 /** One admitted document and two that wait; `answers` says what each document's turn gives. */
 function cycle(
   answers: Record<string, Outcome>,
-  options: { milliseconds?: number; signal?: AbortSignal } = {},
+  options: { milliseconds?: number; signal?: AbortSignal; spends?: Record<string, number> } = {},
 ) {
   let at = NOW.getTime();
   const asked: Array<{ path: string; tokensAvailable: number | undefined }> = [];
@@ -63,6 +71,8 @@ function cycle(
     const path = request.entry.finding.documentPath;
     asked.push({ path, tokensAvailable: request.tokensAvailable });
     at += options.milliseconds ?? 0;
+    const spent = options.spends?.[path];
+    if (spent !== undefined) await request.recordSpend?.(spent);
     return answers[path]!;
   });
   const state = { evidenceRecovery: {}, budget: { tokensUsed: 0, attempts: 0, verified: 0 } };
@@ -143,8 +153,22 @@ describe("the slot of a document that asked nothing (ADR-1070)", () => {
     expect(work.state.turns).not.toHaveProperty(["first.md"]);
 
     work.state.evidenceRecovery = recovery;
-    await work.run();
+    work.state.evidenceRecovery = (await work.run()).recovery;
     expect(work.state.turns).toHaveProperty(["first.md"], NOW.toISOString());
+
+    // From then on nothing is read for it, and its slot goes straight to the next document.
+    const before = work.paths().length;
+    expect(await work.run()).toMatchObject({ standbyTaken: 1 });
+    expect(work.paths().slice(before)).toEqual(["second.md"]);
+  });
+
+  it("stays with a document whose call spent tokens before its evidence was withheld", async () => {
+    const work = cycle(
+      { "first.md": deferredEvidence(), "second.md": answered },
+      { spends: { "first.md": 9_300 } },
+    );
+    expect(await work.run()).toMatchObject({ standbyTaken: 0, tokensObserved: 9_300 });
+    expect(work.paths()).toEqual(["first.md"]);
   });
 
   it("gives no turn to a document the provider or the day's budget did not serve", async () => {
@@ -209,5 +233,25 @@ describe("what one document may spend and which turns are kept (ADR-1070)", () =
     expect(continuing).toContain("carried");
     expect(continuing).toContain("disputed");
     expect(continuing).not.toContain("refused");
+  });
+});
+
+describe("the hold after a day without one verified answer (ADR-0561)", () => {
+  it("asks neither an admitted finding nor one that waits for its slot, until the hold ends", () => {
+    const admission = {
+      admitted: [entry("docs/first.md")],
+      standby: [entry("docs/waiting.md")],
+      skippedForHold: 0,
+    } as unknown as DocumentFreshnessAdmission;
+    const until = new Date(NOW.getTime() + AN_HOUR);
+    const state = {
+      zeroSuccessHold: { since: NOW.toISOString(), until: until.toISOString(), level: 0 },
+    } as Parameters<typeof freshnessAdmissionUnderHold>[1];
+    expect(freshnessAdmissionUnderHold(admission, state, NOW)).toMatchObject({
+      admitted: [],
+      standby: [],
+      skippedForHold: 1,
+    });
+    expect(freshnessAdmissionUnderHold(admission, state, until)).toBe(admission);
   });
 });

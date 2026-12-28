@@ -2,6 +2,7 @@ import { readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  defaultDocumentFreshnessPolicy,
   lintRepositoryKnowledge,
   MAXIMUM_FRESHNESS_DEPENDENCY_PATHS,
   observeDocumentFreshnessFindings,
@@ -9,11 +10,13 @@ import {
   REPOSITORY_KNOWLEDGE_POLICY_PATH,
 } from "@lervo/repository-knowledge";
 
+import { admitRequest } from "../src/freshness-candidate-request.js";
 import {
   captureFreshnessDependencies,
   freshnessDependenciesCurrent,
 } from "../src/freshness-dependencies.js";
 import { expandFreshnessPathChanges } from "../src/freshness-directory-evidence.js";
+import { buildFreshnessEvidenceBundle } from "../src/freshness-evidence-bundle.js";
 import { inspectDocumentFreshnessStatus } from "../src/freshness-review.js";
 import { listFreshnessCandidates, readFreshnessCycleState } from "../src/freshness-state-store.js";
 import { freshnessFixture, type FreshnessFixture } from "./freshness-fixture.js";
@@ -94,7 +97,6 @@ describe("the changes of a folder (ADR-1070)", () => {
 
   it("reads the policy below .lervo and leaves the store's records out", async () => {
     const folder = ".lervo/knowledge";
-    const record = `${folder}/source-lineage/a.json`;
     const f = await documented({ folder });
     const policy = resolve(f.root, folder, "policy.yaml");
     await writeFile(policy, `${await readFile(policy, "utf8")}\n`);
@@ -108,14 +110,84 @@ describe("the changes of a folder (ADR-1070)", () => {
       });
 
     const withPolicy = await head();
-    await f.write(record, "{}\n");
-    await f.commit("add a store record");
+    // More records than one witness binds, which do not count: none of them is ever evidence.
+    for (let index = 0; index <= MAXIMUM_FRESHNESS_DEPENDENCY_PATHS; index += 1)
+      await f.write(`${folder}/source-lineage/${index}.json`, "{}\n");
+    await f.commit("add the store's records");
     const both = await read(finding.verifiedRevision);
     expect(both.changes.map((change) => change.path)).toEqual([`${folder}/policy.yaml`]);
     expect(both.gaps).toEqual([]);
     expect(await read(withPolicy)).toMatchObject({
       changes: [],
       gaps: [{ reason: "changed_path_not_readable", path: folder }],
+    });
+  });
+
+  it("leaves out a file whose new name may not be read", async () => {
+    const settings = "export const settings = { retries: 3, timeout: 200, verbose: false };\n";
+    const f = await documented({ files: { "src/settings.ts": settings } });
+    await f.write("src/runtime.ts", "export const alive = false;\n");
+    await f.remove("src/settings.ts");
+    await f.write("src/.lervo/settings.ts", settings);
+    await f.commit("move the settings");
+    const { changes, gaps } = await expandFreshnessPathChanges({
+      repositoryRoot: f.root,
+      finding: await folderFinding(f, "src", "src/runtime.ts"),
+    });
+    expect(changes.map((change) => change.path)).toEqual(["src/runtime.ts"]);
+    expect(gaps).toEqual([]);
+  });
+
+  it("keeps each change whole when many share one bundle", async () => {
+    const f = await documented();
+    const lines = (index: number) =>
+      Array.from(
+        { length: 30 },
+        (_, line) => `export const part${index}x${line} = "${"y".repeat(50)}";`,
+      );
+    for (let index = 0; index < 40; index += 1)
+      await f.write(`src/part${index}.ts`, `${lines(index).join("\n")}\n`);
+    await f.commit("add the parts");
+    const finding = await folderFinding(f, "src", "src/part0.ts");
+    const { bundle } = await buildFreshnessEvidenceBundle({
+      repositoryRoot: f.root,
+      finding,
+      content: await readFile(resolve(f.root, GUIDE)),
+    });
+    expect(bundle.changedPaths).toHaveLength(40);
+    expect(bundle.changedPaths.filter((change) => change.diff === null)).toEqual([]);
+    expect(bundle.evidenceTruncated).toBe(false);
+  });
+});
+
+describe("a request no judgment could be bound to (ADR-1070)", () => {
+  it("is not sent, and says which path left it without a witness", async () => {
+    const f = await documented();
+    const finding = await findingOf(f, "src", "src/runtime.ts");
+    const { bundle } = await buildFreshnessEvidenceBundle({
+      repositoryRoot: f.root,
+      finding,
+      content: await readFile(resolve(f.root, GUIDE)),
+    });
+    const gap = { reason: "too_many_dependency_paths", path: null } as const;
+    expect(
+      await admitRequest({
+        root: f.root,
+        bundle: { ...bundle, coverage: { ...bundle.coverage, status: "ready" } },
+        dependencies: { witness: null, gap },
+        receiptHash: "receipt",
+        estimatedTokens: 1,
+        policy: defaultDocumentFreshnessPolicy,
+        tokensAvailable: defaultDocumentFreshnessPolicy.maximumTokensPerDay,
+      }),
+    ).toEqual({
+      withheld: {
+        status: "evidence_deferred",
+        reason: "freshness_evidence_unavailable",
+        receiptHash: "receipt",
+        nextCursor: null,
+        gaps: [gap],
+      },
     });
   });
 });
