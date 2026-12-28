@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_f522b8e65410f366545d5cf9"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Report the same failure code for lervo knowledge proposal in text and under --json, and refuse arguments that plan list, knowledge store, and work list do not take"

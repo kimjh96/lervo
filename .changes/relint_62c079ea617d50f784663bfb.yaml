@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_62c079ea617d50f784663bfb"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Stop asking about documents an agent already confirmed while the document and what its confirmation named stay the same."

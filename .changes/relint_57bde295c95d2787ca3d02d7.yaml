@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_57bde295c95d2787ca3d02d7"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "A result or answer reaches the running turn at once however long the owner's words with it are, and lervo work list <item-id> shows the rest"
