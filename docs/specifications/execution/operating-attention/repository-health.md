@@ -162,15 +162,14 @@ checked); see lervo knowledge convergence status.`
 - **Broken links:** the link web over current Markdown gives broken links,
   amendments not linked back, and unlinked canonical documents
   ([ADR-0551](../../../decisions/knowledge/documents/links/0551-measure-the-document-link-web-deterministically.md)).
-  Background health prefetch rebuilds it only when its input digest changes:
-  the content hash of every tracked or untracked-but-not-ignored Markdown file,
-  the full path set that link targets resolve against, and the layout taxonomy
-  that decides canonical and archive scopes. An unchanged digest is re-observed
-  after an hour so an idle repository's measure does not expire.
-  The first two findings are gaps. A summary older than one day, or a failed
-  rebuild, is unknown. Amendments not linked back come from the relation web
-  ([ADR-0880](../../../decisions/knowledge/documents/links/0880-count-a-missing-back-link-by-the-planners-own-answer.md));
-  when it cannot refresh, only that count is unknown and coverage is partial.
+  Background health prefetch keeps these answers in the relation web's store and
+  brings them to the files that changed since its last look
+  ([ADR-1069](../../../decisions/knowledge/documents/links/1069-keep-what-the-links-and-names-of-documents-answer-in-the-relation-web-store.md)).
+  The first two findings are gaps. Counts older than one day are
+  unknown. Amendments not linked back follow
+  [ADR-0880](../../../decisions/knowledge/documents/links/0880-count-a-missing-back-link-by-the-planners-own-answer.md).
+  When the store cannot be brought to the checkout, the whole measure is unknown
+  with `relation_web_stale`.
   This measure never invokes lint.
 - **Find:** the reader folds every stage record into a stop ledger of open stops
   and every stop that closed in the last eight days, and keeps every per-turn activity record of the
@@ -189,8 +188,8 @@ checked); see lervo knowledge convergence status.`
   ([ADR-0852](../../../decisions/knowledge/store/0852-name-why-owner-discipline-goes-unchecked-and-rebuild-each-check-where-it-is-owned.md)
   section 5, amending [ADR-0552](../../../decisions/execution/grounding/0552-check-changes-against-the-canon-that-names-them.md)).
   When those counts began less than seven days ago, `countedSince` and the Find line say how far
-  back they reach. When the governing index is over its 4 MiB bound the check records nothing, so Find
-  is partial with `governing_index_too_large`; `.lervo/state/link-web.json` holds the size. Future events are
+  back they reach. When the knowledge policy does not read, the index keeps the last known
+  record folders and Find is partial with `knowledge_policy_unreadable`. Future events are
   excluded. No local injection event means `last recorded injection unknown`; it
   cannot prove no injection occurred. Complete recorded counts may be zero.
   Prepared, injected, referenced and used remain distinct.
