@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_37a1e8d472563587bbe119b4"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Keep the owner rules and lessons a session start delivered in its answer when the base block fails or runs out of time"
