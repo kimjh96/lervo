@@ -43,6 +43,8 @@ A one-shot timer replaces the fixed 60-second interval. Its delay is `min(ceilin
 
 A cycle that ended `busy` left its work undone, so the resident wakes again after the base delay, or at an earlier due time ([ADR-1048](../../../../../decisions/knowledge/maintenance/wakes/1048-wake-a-cycle-that-gave-way-after-its-base-delay.md)). The owner's hold is the exception: only a change of the hold wakes it.
 
+A turn that its reserved freshness preparation ended also left its later steps undone. It says so in `onlyPrepared`, counts as work whatever convergence state it carries, and gets the same wake ([ADR-1061](../../../../../decisions/knowledge/maintenance/wakes/1061-wake-a-turn-that-only-prepared-after-its-base-delay.md)).
+
 Canonical event appends and repository edits wake the resident and reset the streak. The Node `knowledge-worker` child subscribes to `watchProjectEventChanges` and `watchRepositoryChanges`. A failed repository watcher wakes the resident once and restarts after 60 seconds. Wakeups retain the 30-second quiet window and 60-second maximum delay; the woken cycle still passes through the fence.
 
 ## Private cycle state

@@ -11,14 +11,20 @@ const MAXIMUM_LOOKUPS = 300_000;
 export interface GitPathRevision {
   revision: string;
   committedAt: string;
-  /** Zero for HEAD's own change; larger values are older first-parent changes. */
+  /** Ranks changes within one answer: a larger value is an older first-parent change. */
   order: number;
 }
 
 export interface DocumentStalenessGitPort {
   headRevision(): Promise<string>;
-  /** Latest first-parent change for each matching path, newest first. */
-  latestPathRevisions(pathspecs: readonly string[]): Promise<Map<string, GitPathRevision>>;
+  /**
+   * Latest first-parent change for each matching path, newest first: from HEAD, or from `tip` and
+   * only after `since`, a commit on the first-parent line of `tip`.
+   */
+  latestPathRevisions(
+    pathspecs: readonly string[],
+    range?: { tip: string; since?: string },
+  ): Promise<Map<string, GitPathRevision>>;
   /** Object name for each `revision:path` lookup, or null when absent at that revision. A path that ends with `/` is present only as a directory. */
   objectNames(lookups: readonly string[]): Promise<Map<string, string | null>>;
 }
@@ -61,7 +67,7 @@ export function gitDocumentStalenessPort(repositoryRoot: string): DocumentStalen
         throw new DocumentStalenessGitUnavailable("HEAD is not a commit.");
       return output;
     },
-    async latestPathRevisions(pathspecs) {
+    async latestPathRevisions(pathspecs, { tip, since } = { tip: "HEAD" }) {
       const output = await git(
         [
           "log",
@@ -71,6 +77,7 @@ export function gitDocumentStalenessPort(repositoryRoot: string): DocumentStalen
           "--no-renames",
           "-z",
           "--format=%x01%H %cI",
+          since === undefined ? tip : `${since}..${tip}`,
           "--",
           ...pathspecs,
         ],

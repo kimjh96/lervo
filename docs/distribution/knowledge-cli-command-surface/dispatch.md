@@ -24,7 +24,7 @@ Reconcile collects local supplemental sources and builds a reconciliation plan. 
 
 ### Lint
 
-Lint collects local supplemental sources and prints JSON or validity, concept count, error and warning counts, and issue details. It returns zero only when `result.valid` is truthy. Once JSON mode is parsed, caught errors use `writeCommandError`; otherwise it prints the code and message, and the usage text only after a wrong command line.
+Lint collects local supplemental sources and prints JSON or validity, concept count, error and warning counts, and issue details. Outside a knowledge transaction it keeps its readings in local preparation caches for the next lint and query, and names each cache it could not store; the lint of `lervo upgrade` keeps none ([ADR-1058](../../decisions/knowledge/maintenance/preparation/1058-lint-a-repository-from-one-scan-and-keep-its-git-histories-between-lints.md)). It returns zero only when `result.valid` is truthy. Once JSON mode is parsed, caught errors use `writeCommandError`; otherwise it prints the code and message, and the usage text only after a wrong command line.
 
 ### Query
 

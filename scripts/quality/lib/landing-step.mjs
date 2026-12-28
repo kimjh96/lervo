@@ -1,12 +1,11 @@
 // One step of the landing queue (ADR-1047). Every requester runs the same steps, and all state is on
-// GitHub, so any of them can go on where another stopped. When two open a landing at the same time,
-// the lower number stays and the other closes.
+// GitHub, so any of them can go on where another stopped. Drivers that read the same queue build the
+// same branch, which only one can create. When two landings open anyway, the lower number stays.
 import {
-  LANDING_BRANCH_PREFIX,
+  landingBranch,
   limitAfterFailure,
   mainMayBeRed,
   nextBatch,
-  queueOf,
   requestDescription,
 } from "./landing-queue.mjs";
 import { leftQueueDescription } from "./landing-notices.mjs";
@@ -35,7 +34,7 @@ async function splitEnded({ github, landing, members, reason, values }) {
     for (const { head, review } of members)
       await github.writeStatus(head, "pending", requestDescription({ review, limit }));
   }
-  await github.close(landing.number, landing.branch);
+  await github.close(landing);
 }
 
 /** Moves the open `landing` on; returns what happened. */
@@ -45,11 +44,11 @@ async function advance({ github, landing, requests, readMainRed, now }) {
   const waiting = new Set(requests.map(({ head }) => head));
   if (!members?.length || members.some(({ head }) => !waiting.has(head))) {
     // A push, a withdrawal, or a merge of its own took a head out of the queue.
-    await github.close(landing.number, landing.branch);
+    await github.close(landing);
     return "members_changed";
   }
   if (landing.mergeState === CONFLICTING) {
-    await github.close(landing.number, landing.branch);
+    await github.close(landing);
     return "conflicts_with_main";
   }
   if (MERGEABLE.has(landing.mergeState))
@@ -66,7 +65,7 @@ async function advance({ github, landing, requests, readMainRed, now }) {
   if (verdict.state === "verifying") return "verifying";
   if (mainMayBeRed(readMainRed())) {
     // The end may be `main`'s own, so it says nothing about these heads.
-    await github.close(landing.number, landing.branch);
+    await github.close(landing);
     return "main_red";
   }
   const { reason, values } = verdict;
@@ -95,8 +94,8 @@ async function joinBatch({ github, branch, batch }) {
 async function openLanding({ github, requests, template, now }) {
   const batch = nextBatch(requests);
   const main = await github.mainHead();
-  const branch = `${LANDING_BRANCH_PREFIX}${batch[0].number}-${now().toString(36)}`;
-  await github.createBranch(branch, main);
+  const branch = landingBranch({ batch, main, now: now() });
+  if (!(await github.createBranch(branch, main))) return "opening_elsewhere";
   try {
     const { members, leftOut } = await joinBatch({ github, branch, batch });
     // Every head is on `main` already, or none merges with it.
@@ -116,11 +115,11 @@ async function openLanding({ github, requests, template, now }) {
   }
 }
 
-/** Reads the queue and takes the one step it needs. Returns the step's name and the landing's number. */
-export async function landingStep({ github, readMainRed, template, now = Date.now }) {
-  const { requests, landings } = queueOf(await github.openPullRequests());
+/** Takes the one step that `queue`, as just read, needs. Returns the step's name and the landing's number. */
+export async function landingStep({ github, queue, readMainRed, template, now = Date.now }) {
+  const { requests, landings } = queue;
   const [landing, ...later] = landings;
-  for (const { number, branch } of later) await github.close(number, branch);
+  for (const duplicate of later) await github.close(duplicate);
   if (landing) {
     const step = await advance({ github, landing, requests, readMainRed, now });
     return { step, landing: landing.number };

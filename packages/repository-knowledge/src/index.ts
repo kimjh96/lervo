@@ -207,6 +207,7 @@ export {
 } from "./knowledge-intake-policy.js";
 export * from "./knowledge-build-state.js";
 export * from "./lint-query.js";
+export type { LintPreparationCache } from "./lint-scan.js";
 export {
   documentDriftAttentionCodes,
   documentDriftAttentionIssues,
@@ -332,6 +333,14 @@ export * from "./publication-snapshot.js";
 export * from "./query.js";
 export { repositoryScanPriority } from "./scan-priority.js";
 export * from "./document-link-web.js";
+export {
+  keepDocumentLinks,
+  linksOfDocuments,
+  lookAtDocuments,
+  readDocumentLinks,
+  type DocumentLinkReadings,
+  type DocumentLook,
+} from "./document-link-readings.js";
 export { missingAmendmentBacklinks } from "./document-reverse-headers.js";
 export { repositorySourceKindForPath } from "./repository-source-classification.js";
 export { archiveScopes, historicalDocumentMarker } from "./historical-documents.js";

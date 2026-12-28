@@ -381,11 +381,15 @@ export async function applyKnowledgeStage(
 /**
  * Pre-existing repository content errors stay visible in the receipt and never stop the
  * independent Node, event-writer, and service stages (ordered-stage convergence). Only a lint
- * command that could not produce a report stops the apply.
+ * command that could not produce a report stops the apply. It keeps no readings: the repository
+ * may be held (ADR-0561), and this command already shares one scan (ADR-0582).
  */
 export async function lintKnowledge(root: string): Promise<{ valid: boolean; issueCount: number }> {
   const result = await capture(
-    (io) => runKnowledgeCommand(["lint", "--root", root, "--json"], io),
+    (io) =>
+      runKnowledgeCommand(["lint", "--root", root, "--json"], io, {
+        lintPreparationCache: "disabled",
+      }),
     root,
   );
   if (typeof result.value?.valid !== "boolean" || !Array.isArray(result.value?.issues))

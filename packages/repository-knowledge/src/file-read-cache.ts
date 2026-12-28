@@ -62,6 +62,11 @@ export class RepositoryFileReadCache {
   constructor(
     loaded: KeyedPreparationProjection | null,
     private readonly now: () => number,
+    /**
+     * The paths whose text the caller reads from the scan. Their bytes are read even when the stamp
+     * has not moved, and their verdict is made from those bytes.
+     */
+    private readonly holdsText: (path: string) => boolean = () => false,
   ) {
     const header = loaded?.header as { schemaVersion?: unknown } | null | undefined;
     this.changed = header?.schemaVersion !== FILE_READ_CACHE_SCHEMA_VERSION;
@@ -95,7 +100,7 @@ export class RepositoryFileReadCache {
     this.statistics.read = 0;
   }
 
-  /** Decides one admitted candidate, reading its bytes only when its stamp moved. */
+  /** Decides one admitted candidate, reading its bytes when its stamp moved or its text is held. */
   async source(
     absolute: string,
     walked: BigIntStats,
@@ -103,7 +108,7 @@ export class RepositoryFileReadCache {
   ): Promise<RepositorySource> {
     const key = entryKey(source.path, fileStamp(walked));
     const cached = this.previous.get(key);
-    if (cached !== undefined && cached[0] === source.byteCount) {
+    if (cached !== undefined && cached[0] === source.byteCount && !this.holdsText(source.path)) {
       this.current.set(key, cached);
       this.deferred.set(source.path, key);
       this.statistics.reused++;
@@ -117,13 +122,18 @@ export class RepositoryFileReadCache {
     this.statistics.read++;
     const verdict = repositoryFileVerdict(reading);
     if (!fileStampRacy(stats, this.now())) {
-      this.current.set(entryKey(source.path, fileStamp(stats)), [
-        verdict.byteCount,
-        verdict.contentHash,
-        verdict.notText,
-      ]);
-      this.changed = true;
-      this.learned = true;
+      const readKey = entryKey(source.path, fileStamp(stats));
+      const known = this.previous.get(readKey);
+      this.current.set(readKey, [verdict.byteCount, verdict.contentHash, verdict.notText]);
+      if (
+        known === undefined ||
+        known[0] !== verdict.byteCount ||
+        known[1] !== verdict.contentHash ||
+        known[2] !== verdict.notText
+      ) {
+        this.changed = true;
+        this.learned = true;
+      }
     }
     return repositoryFileSource(source, verdict, reading.content ?? undefined);
   }

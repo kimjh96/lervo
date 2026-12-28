@@ -9,7 +9,7 @@ import {
   repositoryPathOracle,
 } from "./document-reference-lint.js";
 import type { DocumentStalenessReport } from "./document-staleness-evaluation.js";
-import { gitDocumentStalenessPort } from "./document-staleness-git.js";
+import type { DocumentStalenessGitPort } from "./document-staleness-git.js";
 import {
   observeRepositoryDocumentStaleness,
   type DocumentStalenessObservationMode,
@@ -23,6 +23,7 @@ import type {
   KnowledgeLintResult,
   RepositoryKnowledgePolicy,
   RepositoryKnowledgeScan,
+  RepositorySourceUnitIdentity,
 } from "./types.js";
 
 export type DocumentStalenessLintMode = DocumentStalenessObservationMode | "skip";
@@ -86,12 +87,13 @@ export function documentStalenessLintIssues(
  */
 export async function lintDocumentDrift(input: {
   root: string;
-  scan: RepositoryKnowledgeScan;
+  scan: RepositoryKnowledgeScan<RepositorySourceUnitIdentity>;
   policy: RepositoryKnowledgePolicy;
   generatedPaths: ReadonlySet<string>;
   taxonomy: DecisionTaxonomy | null;
   normalizationRecords: ReadonlyArray<{ path: string; outputPaths: readonly string[] }>;
   staleness: DocumentStalenessLintMode;
+  stalenessGit: DocumentStalenessGitPort;
   now?: Date;
   derivations?: DocumentDerivations | undefined;
 }): Promise<{
@@ -118,7 +120,7 @@ export async function lintDocumentDrift(input: {
     normalizationRecords: input.normalizationRecords,
     ignored: ignoredReferenceTargets(input),
     topLevel: oracle.topLevel,
-    git: gitDocumentStalenessPort(input.root),
+    git: input.stalenessGit,
     now: input.now ?? new Date(),
     referencesOf,
   });

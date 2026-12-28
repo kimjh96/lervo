@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-04
 Amends: [ADR-0582](../../../distribution/0582-reuse-one-repository-scan-across-an-upgrade-command.md) (the knowledge worker cycle opens the same scope; a scope closes and empties when its run settles), [ADR-0494](../../maintenance/0494-recover-missing-document-evidence-before-requesting-owner-input.md) (an evidence recovery event's identity includes its time)
+Amended by: [ADR-1058](../../maintenance/preparation/1058-lint-a-repository-from-one-scan-and-keep-its-git-histories-between-lints.md) (a lint stores author histories for the next one)
 Related: [ADR-0602](../../maintenance/0602-wait-on-change-tokens-and-guard-idle-timers.md), [ADR-0595](../../maintenance/0595-back-off-held-and-failing-residents-and-refresh-health-only-on-change.md)
 
 ## Context
@@ -39,7 +40,7 @@ A timer or promise created inside the scope keeps its async context after the ru
 
 Amended 2026-12-26. Tool ownership (ADR-0473) asks Git which authors touched every document, in one `git log` per 256 documents. On the owner's Mac, 53 `lervo` cycles of one day asked 625 times and started 4,705 `git log` processes for 83 minutes of wall time, while HEAD moved 35 times.
 
-Inside the scope, a chunk's history is kept under its repository, commit, and exact paths. A commit names everything it can reach, so a kept answer needs no check, and a moved HEAD is another commit and is read. The 512-commit window still belongs to the whole chunk, so no answer changes. A history Git could not read is not kept. At most 64 chunks are kept, and they are released when the run settles. The histories are read and kept in `packages/repository-knowledge/src/document-author-history.ts`.
+Inside the scope, a chunk's history is kept under its repository, commit, and exact paths. A commit names everything it can reach, so a kept answer needs no check, and a moved HEAD is another commit and is read. The 512-commit window still belongs to the whole chunk, so no answer changes. A history Git could not read is not kept. At most 64 chunks are kept, and they are released when the run settles. `lervo knowledge lint` also stores them for the next lint (amended 2026-12-28 by [ADR-1058](../../maintenance/preparation/1058-lint-a-repository-from-one-scan-and-keep-its-git-histories-between-lints.md)). The histories are read and kept in `packages/repository-knowledge/src/document-author-history.ts`.
 
 Twelve checks of 2,153 documents took 111.4, 57.1, and 82.4 seconds with 108 `git log` processes before, and 5.4, 10.9, and 19.1 seconds with 9 after, with equal results (three alternating pairs from source, load 50 to 55). The installed cycle is not measured yet.
 

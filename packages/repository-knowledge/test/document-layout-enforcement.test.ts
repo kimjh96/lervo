@@ -13,6 +13,7 @@ import {
   contentBoundTransformDescriptor,
   evaluateCurrentRepositoryDocumentLayout,
   inspectRepositoryDocumentRewriters,
+  measureProcessCost,
   providerSurfaceRoles,
   scanCompleteConfiguredRepositoryKnowledge,
   sha256,
@@ -153,17 +154,27 @@ describe("repository document layout enforcement", () => {
     );
   });
 
-  it("reads the scan it is given, and scans itself only for a generated document that scan leaves out", async () => {
+  it("judges by the scan it is given, also for a generated document that scan leaves out", async () => {
     const root = await repository();
     await writeFile(resolve(root, "GUIDE.md"), "# Guide\n");
-    const evaluate = (preparedScan?: RepositoryKnowledgeScan) =>
+    const evaluate = (preparedScan?: RepositoryKnowledgeScan, requireComplete = false) =>
       evaluateCurrentRepositoryDocumentLayout({
         repositoryRoot: root,
         operations: [],
+        requireComplete,
         ...(preparedScan === undefined ? {} : { preparedScan }),
       });
+    const scans = async (preparedScan: RepositoryKnowledgeScan, requireComplete = false) => {
+      const { value, cost } = await measureProcessCost(() =>
+        evaluate(preparedScan, requireComplete),
+      );
+      const calls = Object.entries(cost.scopes)
+        .filter(([name]) => name.split("/").at(-1) === "scan")
+        .reduce((total, [, scope]) => total + scope.calls, 0);
+      return { value, calls };
+    };
     const { scan } = await scanCompleteConfiguredRepositoryKnowledge(root);
-    expect(await evaluate(scan)).toEqual(await evaluate());
+    expect(await scans(scan)).toEqual({ value: await evaluate(), calls: 0 });
     // Only the given scan can lack a document that is on disk.
     const partial = {
       ...scan,
@@ -171,7 +182,6 @@ describe("repository document layout enforcement", () => {
     };
     expect(await evaluate(partial)).not.toEqual(await evaluate());
 
-    // A recorded output that is no longer there changes nothing the scan could have missed.
     const directory = resolve(root, ".lervo/generated/semantic-manifests");
     await mkdir(directory, { recursive: true });
     await writeFile(
@@ -185,17 +195,21 @@ describe("repository document layout enforcement", () => {
         outputs: [{ path: "GENERATED.md", contentHash: sha256("# Generated\n") }],
       }),
     );
-    const withoutPage = (await scanCompleteConfiguredRepositoryKnowledge(root)).scan;
-    const lacking = {
-      ...withoutPage,
-      sources: withoutPage.sources.filter((source) => source.path !== "GUIDE.md"),
-    };
-    expect(await evaluate(lacking)).not.toEqual(await evaluate());
-
     await writeFile(resolve(root, "GENERATED.md"), "# Generated\n");
-    expect(await evaluate(lacking)).toEqual(await evaluate());
+    const leavingOut = (await scanCompleteConfiguredRepositoryKnowledge(root)).scan;
+    expect(leavingOut.sources.map(({ path }) => path)).not.toContain("GENERATED.md");
+    expect(leavingOut.generatedPathsLeftOut).toEqual(["GENERATED.md"]);
+    const whole = await evaluate();
+    expect(await scans(leavingOut)).toEqual({ value: whole, calls: 0 });
+    // Its coverage says nothing about the page it left out, so a complete answer needs a new scan.
+    expect(await scans(leavingOut, true)).toEqual({ value: whole, calls: 1 });
+    expect(await scans(scan, true)).toMatchObject({ calls: 0 });
+
+    // The page decides the answer, so equality above is not the page being ignored. A scan whose
+    // left-out page is gone is no answer about this repository, and a new one is made.
     await unlink(resolve(root, "GENERATED.md"));
-    expect(await evaluate(lacking)).not.toEqual(await evaluate());
+    expect(await evaluate()).not.toEqual(whole);
+    expect(await scans(leavingOut)).toEqual({ value: await evaluate(), calls: 1 });
   });
 
   it("bounds the owner-rule folder by what context delivers, not the authored default", async () => {

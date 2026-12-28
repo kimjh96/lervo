@@ -297,6 +297,7 @@ async function runKnowledgeWorkerCycle(
         return {
           outcomes: [],
           ...(await lastKnownConvergence(input.storage, record)),
+          onlyPrepared: true as const,
           freshness: prepared,
         };
       }
