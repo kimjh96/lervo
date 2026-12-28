@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
+import { JumpShowings } from "../src/features/conversation/model/jump-shown";
 import { type ViewFrame, ViewMoves } from "../src/features/conversation/model/view-moves";
 import { shellViewMoves } from "../src/platform/view-moves";
 import type { ViewMove } from "../src/ports";
@@ -165,7 +166,30 @@ describe("the shell's log of moves", () => {
     expect(invoke.mock.calls[0]?.[1]).toMatchObject({ dropped: 6, moves: { length: 64 } });
     log.record(move);
     await vi.advanceTimersByTimeAsync(1000);
-    expect(invoke.mock.calls[1]).toEqual(["record_view_moves", { moves: [move], dropped: 70 }]);
+    expect(invoke.mock.calls[1]).toEqual([
+      "record_view_moves",
+      { moves: [move], jumps: [], dropped: 70 },
+    ]);
+    vi.useRealTimers();
+  });
+
+  it("brings the times the jump showed in the same call, under the same bound", async () => {
+    vi.useFakeTimers();
+    invoke.mockReset().mockResolvedValue(undefined);
+    const [move] = movesOf({ shift: 9 });
+    if (move === undefined) throw new Error("The frame made no move.");
+    const jumps = new JumpShowings();
+    jumps.take(still, { shown: true, atEnd: true, left: null });
+    const shown = jumps.end(100);
+    if (shown === null) throw new Error("The jump did not show.");
+    const log = shellViewMoves();
+    for (let count = 0; count < 63; count += 1) log.record(move);
+    log.jumpShown(shown);
+    log.jumpShown(shown);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(invoke.mock.calls).toMatchObject([
+      ["record_view_moves", { moves: { length: 63 }, jumps: [shown], dropped: 1 }],
+    ]);
     vi.useRealTimers();
   });
 });
