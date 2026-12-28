@@ -16,7 +16,11 @@ import { readKnowledgeContent, readKnowledgeStore } from "@lervo/repository-know
 
 import { hostKnowledgeAuthority } from "./knowledge-host-authority.js";
 import { learnedRuleProfileChange, publishedRuleProfile } from "./learned-notice-rule-profile.js";
-import type { LearnedNoticeEntry, LearnedStoreUnread } from "./learned-notice-state.js";
+import {
+  MAXIMUM_TITLE_CHARACTERS,
+  type LearnedNoticeEntry,
+  type LearnedStoreUnread,
+} from "./learned-notice-state.js";
 
 const PUBLISHED = "knowledge.version.published";
 const STATE_CHANGED = "knowledge.rule.state_changed";
@@ -97,7 +101,9 @@ async function ruleTitle(
   if (typeof contentHash !== "string") return { title: null };
   return readKnowledgeContent(storage, contentHash).then(
     (bytes) => ({
-      title: knowledgeRuleTitle(new TextDecoder().decode(bytes))?.slice(0, 80) ?? null,
+      title:
+        knowledgeRuleTitle(new TextDecoder().decode(bytes))?.slice(0, MAXIMUM_TITLE_CHARACTERS) ??
+        null,
     }),
     () => ({ title: null, textUnread: true }),
   );

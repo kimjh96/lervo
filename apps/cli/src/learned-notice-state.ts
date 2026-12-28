@@ -126,6 +126,8 @@ export interface LearnedNoticeCursor {
 
 const NOTICE = "learned-notice.json";
 const CURSOR = "learned-notice-cursor.json";
+/** The most characters of a title a notice keeps. */
+export const MAXIMUM_TITLE_CHARACTERS = 80;
 const MAXIMUM_NOTICE_BYTES = 64 * 1024;
 const MAXIMUM_CURSOR_BYTES = 4096;
 const COMMIT = /^[a-f0-9]{40,64}$/u;
