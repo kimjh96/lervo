@@ -196,4 +196,40 @@ describe("who made the commit, and the work that brought it", () => {
     judge(orin, head, "approve");
     expect(records()).toMatchObject({ approved: true, problems: [] });
   });
+
+  /** Bora counts as a maker in each scene, and found a problem in the commit; Orin approved it. */
+  it.each<[string, (scene: ReturnType<typeof setting>) => string]>([
+    [
+      "noted the commit on a result without a verdict",
+      ({ room, root, judge }) => {
+        expect(room.done(bora, room.given(yuna, bora, root), head).ok).toBe(true);
+        return judge(bora, head, "problem");
+      },
+    ],
+    [
+      "pushed the commit in its review's turn",
+      ({ room, work }) => {
+        const review = room.review(juno, bora, work, work);
+        pushed(room, review);
+        expect(room.done(bora, review, head, "problem").ok).toBe(true);
+        return review;
+      },
+    ],
+    [
+      "judged it on a plain record that was itself reviewed",
+      ({ room, root }) => {
+        const asked = room.given(yuna, bora, root);
+        const review = room.review(bora, haru, asked, asked);
+        expect(room.done(haru, review, null, "approve").ok).toBe(true);
+        expect(room.done(bora, asked, head, "problem").ok).toBe(true);
+        return asked;
+      },
+    ],
+  ])("keeps the problem of a reviewer that %s", (_, scene) => {
+    const all = setting();
+    const problem = scene(all);
+    const approval = all.judge(orin, head, "approve");
+    expect(commitApproval(all.room.ledger, head).makers).toContain(bora.agentId);
+    expect(all.records()).toEqual({ approved: false, approvals: [approval], problems: [problem] });
+  });
 });

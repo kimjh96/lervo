@@ -3,7 +3,7 @@
 // work-record-approval.ts, by the same standing approvals.
 import type { WorkAgent, WorkLedger } from "./work-record.js";
 import { partyGone, reviewsOf } from "./work-record-links.js";
-import { type Said, saidOf, saidOn, standingApprovals } from "./work-record-verdicts.js";
+import { ofOwnWork, type Said, saidOf, saidOn, standingApprovals } from "./work-record-verdicts.js";
 
 /** One verdict that decides whether the commit is approved. */
 export interface CommitVerdict {
@@ -100,23 +100,28 @@ function lastProblem(sources: readonly (readonly Said[])[], agentId: string): Sa
 /**
  * Whether the commit is approved. A reviewer's problem stands when it is that reviewer's last word
  * on the commit, or on a review of a work that brought it, and no later approval of the commit by
- * the same reviewer answers it, as the closing gate judges it. As there, the word of who made it
- * says nothing, and another reviewer's approval answers for one that is gone. When no record says
+ * the same reviewer answers it, as the closing gate judges it. As there, a word on one's own work
+ * says nothing, and another reviewer's approval answers for one that is gone. Who made the commit
+ * cannot approve it, but a problem it found in reviewing another's work stands: a reviewer that
+ * pushed the head, or noted it on a result, counts as a maker too. When no record says
  * who made it, an approval its agent gave itself to say does not count, and the rest do. A review
  * still open holds nothing: it names no commit, so it may be of a later one.
  */
 export function commitApproval(ledger: WorkLedger, commit: string): CommitApproval {
   const named = saidOf(ledger, [commit]);
   const { works, makers } = originOf(ledger, commit, named);
-  const sources = [named, ...works.map((itemId) => saidOn(ledger, itemId))];
+  const sources = [named, ...works.map((itemId) => saidOn(ledger, itemId))].map((said) =>
+    said.filter((one) => !ofOwnWork(ledger, one)),
+  );
   const reviewers = new Set(sources.flat().map(({ verdict }) => verdict.by.agentId));
   const approvals: Said[] = [];
   const problems: Said[] = [];
   for (const agentId of reviewers) {
-    if (makers.has(agentId)) continue;
-    const standing = standingApprovals(ledger, works, agentId, [commit]).filter(
-      (said) => makers.size > 0 || !selfGiven(said),
-    );
+    const standing = makers.has(agentId)
+      ? []
+      : standingApprovals(ledger, works, agentId, [commit]).filter(
+          (said) => makers.size > 0 || !selfGiven(said),
+        );
     approvals.push(...standing);
     const problem = standing.length > 0 ? undefined : lastProblem(sources, agentId);
     if (problem !== undefined) problems.push(problem);

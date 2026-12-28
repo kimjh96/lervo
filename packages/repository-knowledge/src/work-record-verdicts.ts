@@ -35,7 +35,7 @@ export function saidOf(ledger: WorkLedger, commits: readonly string[]): Said[] {
 }
 
 /** Whether the verdict is its own reviewer's work: nobody approves its own. */
-function ofOwnWork(ledger: WorkLedger, { review, verdict }: Said): boolean {
+export function ofOwnWork(ledger: WorkLedger, { review, verdict }: Said): boolean {
   const work = review.reviews === null ? undefined : ledger.records.get(review.reviews);
   return work?.worker.kind === "agent" && work.worker.agentId === verdict.by.agentId;
 }
