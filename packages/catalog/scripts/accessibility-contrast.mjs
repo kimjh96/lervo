@@ -23,8 +23,8 @@ const textsOf = (section) =>
     const inFade = (list, box) => {
       const style = getComputedStyle(list);
       const edge = list.getBoundingClientRect();
+      const fade = Number.parseFloat(style.getPropertyValue("--size-scroll-edge"));
       return EDGES.some((side) => {
-        const fade = Number.parseFloat(style.getPropertyValue(`--scroll-edge-${side}`)) || 0;
         if (!hides(list, side)) return false;
         return side === "top" || side === "left"
           ? box[side] < edge[side] + fade

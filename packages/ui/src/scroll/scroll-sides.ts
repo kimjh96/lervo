@@ -1,3 +1,5 @@
+import { reducedMotion } from "../motion";
+
 import styles from "./scroll-edges.module.css";
 import { followFocus, followSize, useFollowed } from "./scroll-focus";
 
@@ -28,18 +30,25 @@ function followSides(element: HTMLElement): () => void {
     const sides = scrollSides(element);
     if (sides.left === marked?.left && sides.right === marked.right) return;
     // A block that shows with its words, as history does, shows with its fades; only a later change moves them.
-    if (marked !== null) element.toggleAttribute("data-fades-move", true);
+    if (marked !== null && !reducedMotion()) element.toggleAttribute("data-fades-move", true);
     marked = sides;
     element.toggleAttribute("data-hidden-left", sides.left);
     element.toggleAttribute("data-hidden-right", sides.right);
   };
+  // The mask goes once the fades of a block that came to fit are over.
+  const rest = (event: TransitionEvent) => {
+    if (event.target !== element || marked === null || marked.left || marked.right) return;
+    element.removeAttribute("data-fades-move");
+  };
   element.addEventListener("scroll", mark, { passive: true });
+  element.addEventListener("transitionend", rest);
   const stop = followSize(element, () => {
     followFocus(element);
     mark();
   });
   return () => {
     element.removeEventListener("scroll", mark);
+    element.removeEventListener("transitionend", rest);
     stop();
   };
 }

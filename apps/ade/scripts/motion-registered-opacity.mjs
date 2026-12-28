@@ -4,11 +4,15 @@
 
 import { readSheet } from "./stylesheet-read.mjs";
 
+/** The black of a mask at a registered strength: the opacity of what the mask shows there. */
+const MASK_ALPHA = /rgb\(\s*0 0 0 \/ var\(\s*--[\w-]+\s*\)\s*\)/gu;
+
 /**
  * The registered numbers an opacity is made of, such as a status ring's strength and the shared
  * breath (ADE motion, "Working status"): each is an `@property` of `<number>` syntax that every
- * stylesheet reads only inside an opacity or inside another such number. They move as the opacity
- * they make, so a transition or a keyframe may move them.
+ * stylesheet reads only inside an opacity, as the alpha of a mask's black, which is the opacity of
+ * what the mask shows there (ADE motion, "Scroll edges"), or inside another such number. They move
+ * as the opacity they make, so a transition or a keyframe may move them.
  */
 export function opacityParts(sheets) {
   const sources = sheets.map((sheet) => readSheet(sheet).source);
@@ -24,7 +28,10 @@ export function opacityParts(sheets) {
     for (const source of sources)
       for (const [, property, value] of source.matchAll(/(--[\w-]+|[a-z-]+)\s*:\s*([^;{}]+)/gu))
         if (property !== "opacity" && !parts.has(property))
-          for (const [, name] of value.matchAll(/var\(\s*(--[\w-]+)/gu))
+          for (const [, name] of (property === "mask-image"
+            ? value.replaceAll(MASK_ALPHA, "")
+            : value
+          ).matchAll(/var\(\s*(--[\w-]+)/gu))
             changed = parts.delete(name) || changed;
   }
   return parts;

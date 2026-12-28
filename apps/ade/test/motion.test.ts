@@ -71,18 +71,23 @@ describe("the motion check", () => {
     ]);
   });
 
-  it("lets only the scroll edges' mask lengths move among custom properties", () => {
-    const css = `
-      .a { transition: --scroll-edge-top var(--motion-duration-change) var(--motion-easing-fade); }
-      .b { transition: --row-height var(--motion-duration-change) var(--motion-easing-fade); }
-      .c { transition: --scroll-edge-right var(--motion-duration-change) var(--motion-easing-fade),
-        mask-image var(--motion-duration-change) step-end allow-discrete; }
-      .d { transition: mask-image var(--motion-duration-change) var(--motion-easing-fade); }
+  it("lets a scroll edge move by the opacity of what its mask shows there, never by a length", () => {
+    const edge = (mask: string) => `
+      @property --edge { syntax: "<number>"; inherits: false; initial-value: 1; }
+      .a { mask-image: linear-gradient(to right, ${mask});
+        transition: --edge var(--motion-duration-change) var(--motion-easing-fade); }
     `;
-    expect(motionViolations(css, "x.css")).toEqual([
-      "x.css: transition moves --row-height",
-      "x.css: transition moves mask-image",
-    ]);
+    const strength = edge("rgb(0 0 0 / var(--edge)) 0, #000 var(--size-scroll-edge)");
+    expect(motionViolations(strength, "x.css", opacityParts([strength]))).toEqual([]);
+    for (const mask of [
+      "transparent 0, #000 calc(var(--edge) * var(--size-scroll-edge))",
+      "rgb(0 0 0 / var(--edge)) 0, #000 calc(var(--edge) * 100%)",
+    ]) {
+      const length = edge(mask);
+      expect(motionViolations(length, "x.css", opacityParts([length]))).toEqual([
+        "x.css: transition moves --edge",
+      ]);
+    }
   });
 
   it("lets only @lervo/ui turn a caret, not a view's stylesheet", () => {
