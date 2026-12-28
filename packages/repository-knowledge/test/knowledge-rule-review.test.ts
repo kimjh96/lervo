@@ -212,7 +212,7 @@ describe("what a checked ending decides", () => {
   const candidate = { quote: "Move every project.", endsWhen: "No project is left." };
   const facts: KnowledgeRuleEndingFact[] = [
     { id: "date", kind: "date", today: "2026-12-28", statedOn: "2026-12-01" },
-    { id: "f1", kind: "commit", probe: "orca", on: "2026-12-09", subject: "Moved all" },
+    { id: "f1", kind: "commit", on: "2026-12-09", subject: "Moved all", detail: "" },
   ];
   const verdict: KnowledgeRuleEndingVerdict = {
     outcome: "ended",

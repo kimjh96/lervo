@@ -26,6 +26,8 @@ export function governedKnowledgeRuleReviewAsk(
         runPrefix: RUN_PREFIX,
         turnEventPrefix: TURN_EVENT_PREFIX,
         stage: KNOWLEDGE_RULE_REVIEW_STAGE,
+        // The CLI's default model left rules that contradict each other out of the survey (ADR-1068).
+        tier: "strong",
       },
       systemPrompt,
       catalogEntries: [],

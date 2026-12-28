@@ -245,7 +245,7 @@ describe("a rule that asks for something that ends", () => {
     await scene.commit(DAY(1), "feat: add a switch", {
       "hook.ts": "export const legacyMode = 1;\n",
     });
-    await scene.state(OLDER, ruleText("Remove the switch", ...sentences), DAY(2));
+    await scene.state(OLDER, ruleText("Remove the switch", ...sentences), DAY(2, 1));
     await scene.cycle({ survey: () => survey([], [ending()]) }, DAY(3));
     scene.asked.length = 0;
   };

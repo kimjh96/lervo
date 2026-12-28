@@ -2,11 +2,15 @@
 import { execFile } from "node:child_process";
 import { mkdir, mkdtemp, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, resolve } from "node:path";
+import { delimiter, dirname, resolve } from "node:path";
 import { promisify } from "node:util";
 
-import { generatedRulePath, type KnowledgeRuleEndingCandidate } from "@lervo/repository-knowledge";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+  generatedRulePath,
+  type KnowledgeRuleEndingCandidate,
+  type KnowledgeRuleEndingFact,
+} from "@lervo/repository-knowledge";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   knowledgeRuleEndingEvidenceReader,
@@ -204,29 +208,90 @@ describe("what shows that something ended", () => {
     probes: ["legacyMode"],
   };
   const read = async (
-    stated: number,
+    stated: number | string,
     source: Partial<KnowledgeRuleEndingSource> = {},
     over: Partial<KnowledgeRuleEndingCandidate> = {},
-  ) =>
-    knowledgeRuleEndingEvidenceReader({
+  ) => {
+    const written = typeof stated === "string" ? stated : at(stated);
+    return knowledgeRuleEndingEvidenceReader({
       root,
       head: (await git("rev-parse", "HEAD")).trim(),
       work: null,
       now: new Date(at(20)),
       ...source,
-    })({ ...candidate, ...over }, { earliest: at(stated), latest: at(stated) });
+    })({ ...candidate, ...over }, { earliest: written, latest: written });
+  };
 
-  it("keeps the first and the last two commits since the statement", async () => {
-    await commit(1, "feat: legacyMode 1", { "a.txt": "1" });
-    for (const day of [3, 4, 5, 6, 7, 8])
-      await commit(day, `fix: legacyMode ${day}`, { "a.txt": `${day}` });
+  const subjects = (facts: readonly KnowledgeRuleEndingFact[]) =>
+    facts.flatMap((fact) => (fact.kind === "commit" ? [fact.subject] : []));
+
+  it("keeps the ten commits closest to the sentence, however many hold one of its words", async () => {
+    await commit(3, "fix: remove what legacyMode left behind", { "a.txt": "3" });
+    for (let index = 0; index < 12; index += 1)
+      await commit(4, `docs: paint button ${index} and remove nothing`, { "a.txt": `n${index}` });
     const { facts } = await read(2);
-    expect(facts.flatMap((fact) => (fact.kind === "commit" ? [fact.subject] : []))).toEqual([
-      "fix: legacyMode 8",
-      "fix: legacyMode 7",
-      "fix: legacyMode 4",
-      "fix: legacyMode 3",
-    ]);
+    expect(subjects(facts)).toHaveLength(10);
+    expect(subjects(facts)).toContain("fix: remove what legacyMode left behind");
+  });
+
+  it("looks for the quote's, the end's, and the probes' words", async () => {
+    await commit(3, "one alpha", { "a.txt": "1" });
+    await commit(4, "two beta", { "a.txt": "2" });
+    await commit(5, "three gamma", { "a.txt": "3" });
+    await commit(6, "four delta", { "a.txt": "4" });
+    const { facts } = await read(2, {}, { quote: "Alpha.", endsWhen: "beta", probes: ["gamma"] });
+    expect(subjects(facts)).toEqual(["three gamma", "two beta", "one alpha"]);
+  });
+
+  it("shows the start of a commit's body beside its subject, and matches the body too", async () => {
+    await commit(3, `refactor: tidy the hooks\n\nDrops legacyMode.\n${"x".repeat(700)}`, {
+      "a.txt": "1",
+    });
+    const [, fact] = (await read(2)).facts;
+    expect(fact).toMatchObject({ kind: "commit", on: iso(3).slice(0, 10) });
+    const { subject, detail } = fact as { subject: string; detail: string };
+    expect(subject).toBe("refactor: tidy the hooks");
+    expect(detail.startsWith("Drops legacyMode.\nxxx")).toBe(true);
+    expect(detail).toHaveLength(600);
+  });
+
+  it("counts what was made up to a day before the rule was written down, and nothing older", async () => {
+    await commit(3, "feat: legacyMode goes, long before", { "a.txt": "legacyMode" });
+    await commit(4, "feat: legacyMode goes, the day before", { "a.txt": "none" });
+    const { facts } = await read("2026-06-04T12:00:00+00:00");
+    expect(subjects(facts)).toEqual(["feat: legacyMode goes, the day before"]);
+    expect(facts.find((fact) => fact.kind === "files")).toMatchObject({
+      filesBefore: 1,
+      filesNow: 0,
+    });
+  });
+
+  it("leaves out merges, which repeat the commits they bring", async () => {
+    await commit(1, "chore: start", { "a.txt": "a" });
+    await git("checkout", "-q", "-b", "side");
+    await commit(3, "fix: legacyMode is out", { "b.txt": "b" });
+    await git("checkout", "-q", "main");
+    await commit(4, "docs: elsewhere", { "c.txt": "c" });
+    await git("merge", "-q", "--no-ff", "-m", "Merge legacyMode", "side");
+    expect(subjects((await read(2)).facts)).toEqual(["fix: legacyMode is out"]);
+  });
+
+  it("is not new for one more file with the string, and is new once none holds it", async () => {
+    await commit(1, "chore: start", { "a.txt": "legacyMode" });
+    const first = await read(3);
+    await commit(5, "docs: elsewhere", { "b.txt": "legacyMode" });
+    const more = await read(3);
+    expect(more.facts).not.toEqual(first.facts);
+    expect(more.digest).toBe(first.digest);
+    await commit(6, "docs: elsewhere", { "a.txt": "none", "b.txt": "none" });
+    expect((await read(3)).digest).not.toBe(first.digest);
+  });
+
+  it("is new when a commit close to the sentence arrives", async () => {
+    await commit(1, "chore: start", { "a.txt": "a" });
+    const first = await read(3);
+    await commit(5, "refactor: remove legacyMode", { "a.txt": "b" });
+    expect((await read(3)).digest).not.toBe(first.digest);
   });
 
   it("says nothing of the files when no commit is older than the statement", async () => {
@@ -244,16 +309,17 @@ describe("what shows that something ended", () => {
     ]);
   });
 
-  it("names the work done about it since, newest first, and neither dropped nor older work", async () => {
+  it("names the work done about it since, the closest four, and neither dropped nor older work", async () => {
     await commit(1, "feat: start", { "a.txt": "a" });
     const closed = [
+      ["dropped", "dropped", 9],
       ["elsewhere", "done", 8],
       ["old", "done", 1],
+      ["day3", "done", 3],
       ["day4", "done", 4],
       ["day5", "done", 5],
       ["day6", "done", 6],
       ["day7", "done", 7],
-      ["dropped", "dropped", 9],
     ] as const;
     // The two reads of a work ledger this evidence takes: a record by ID, and what changed since.
     const work = {
@@ -271,11 +337,11 @@ describe("what shows that something ended", () => {
       changedAt: { linkedFrom: () => closed.map(([itemId, , day]) => [itemId, iso(day)]) },
     } as unknown as NonNullable<KnowledgeRuleEndingSource["work"]>;
     const { facts } = await read(2, { work });
-    expect(facts.flatMap((fact) => (fact.kind === "work" ? [fact.title] : []))).toEqual([
-      "End LEGACYMODE day7",
-      "End LEGACYMODE day6",
-      "End LEGACYMODE day5",
-    ]);
+    const titles = facts.flatMap((fact) => (fact.kind === "work" ? [fact.title] : []));
+    expect(titles).toHaveLength(4);
+    expect(titles.every((title) => /^End LEGACYMODE day[3-7]$/u.test(title))).toBe(true);
+    const { digest } = await read(2, { work });
+    expect(digest).not.toBe((await read(2)).digest);
   });
 
   it("is new when the rule's own date passes, and not when only a day does", async () => {
@@ -290,5 +356,29 @@ describe("what shows that something ended", () => {
   it("fails when the project cannot be read, rather than showing nothing", async () => {
     await commit(1, "feat: start", { "a.txt": "a" });
     await expect(read(2, { head: "0".repeat(40) })).rejects.toThrow();
+  });
+
+  it("fails when Git stops partway through the commits, rather than ranking those it named", async () => {
+    await commit(3, "refactor: remove legacyMode", { "a.txt": "a" });
+    const { stdout } = await execute("which", ["git"]);
+    const bin = resolve(root, "bin");
+    await mkdir(bin);
+    // Git itself, except that a listing of commits ends as one that met a damaged object does.
+    await writeFile(
+      resolve(bin, "git"),
+      `#!/bin/sh\n"${stdout.trim()}" "$@" || exit $?\n[ "$3" = log ] && exit 128\nexit 0\n`,
+      { mode: 0o755 },
+    );
+    vi.stubEnv("PATH", `${bin}${delimiter}${process.env.PATH ?? ""}`);
+    try {
+      await expect(read(2)).rejects.toThrow("(128)");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("reads a commit whose message comes from Git in several pieces", async () => {
+    await commit(3, `refactor: remove legacyMode\n\n${"long ".repeat(60_000)}`, { "a.txt": "a" });
+    expect(subjects((await read(2)).facts)).toEqual(["refactor: remove legacyMode"]);
   });
 });
