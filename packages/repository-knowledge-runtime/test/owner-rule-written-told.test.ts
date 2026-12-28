@@ -8,6 +8,8 @@ import {
 import { firstWrittenRecord, type WrittenRecord } from "../src/owner-rule-written-record.js";
 import {
   askWrittenBreaks,
+  leaveOutWrittenBreaks,
+  openWrittenBreaks,
   returnWrittenBreaks,
   settleWrittenBreaks,
   takeWrittenBreaks,
@@ -48,13 +50,20 @@ const states = (record: WrittenRecord) => record.breaks.map(writtenBreakState);
 const told = () => takeWrittenBreaks(holding(broken("1")), look(), at(3)).record;
 
 describe("a written break told by a denied call (ADR-0968)", () => {
-  it("goes with two others at most, and once", () => {
-    const record = holding(...["1", "2", "3", "4"].map((id) => broken(id)));
-    const first = takeWrittenBreaks(record, look(), at(3));
-    expect(first.taken.map((item) => item.told.id)).toEqual(["1", "2", "3"]);
-    const second = takeWrittenBreaks(first.record, look(), at(4));
-    expect(second.taken.map((item) => item.told.id)).toEqual(["4"]);
-    expect(takeWrittenBreaks(second.record, look(), at(5)).record).toBe(second.record);
+  it("goes with every other one at once, and once (ADR-1041)", () => {
+    const ids = Array.from({ length: 64 }, (_, index) => `${index}`);
+    const first = takeWrittenBreaks(holding(...ids.map((id) => broken(id))), look(), at(3));
+    expect(first.taken.map((item) => item.told.id)).toEqual(ids);
+    expect(takeWrittenBreaks(first.record, look(), at(4)).record).toBe(first.record);
+  });
+
+  it("is only counted until a turn's end names it or it is told again (ADR-1041)", () => {
+    const record = leaveOutWrittenBreaks(told(), new Set(["1"]));
+    expect(record.breaks[0]!.leftOut).toBe(true);
+    const asked = askWrittenBreaks(record, look(), at(4)).record.breaks[0]!;
+    expect([asked.leftOut, asked.askedAt]).toEqual([undefined, iso(4)]);
+    const again = holding({ ...record.breaks[0]!, turnEndedAt: iso(4), tellAgain: "upheld" });
+    expect(takeWrittenBreaks(again, look(), at(5)).record.breaks[0]!.leftOut).toBeUndefined();
   });
 
   it("is not told when its line is gone, its rule ended, or it was not looked at", () => {
@@ -87,10 +96,28 @@ describe("a written break told by a denied call (ADR-0968)", () => {
   });
 });
 
+describe("the breaks a checkout still owes an answer for (ADR-1041)", () => {
+  it("are the told ones that stand or cannot be read; the others are counted or left out", () => {
+    const found = (seen: ReturnType<typeof look>) => {
+      const { open, elsewhere, untold } = openWrittenBreaks(
+        { ...told(), breaks: [...told().breaks, broken("2")] },
+        seen,
+      );
+      return [open.map(({ id }) => id), elsewhere, untold];
+    };
+    expect(found(look())).toEqual([["1"], 0, 1]);
+    expect(found(look("unknown", { lines: null }))).toEqual([["1"], 0, 1]);
+    expect(found(look("not_looked", { lines: null }))).toEqual([[], 1, 1]);
+    expect(found(look("gone"))).toEqual([[], 0, 1]);
+    expect(found(look("present", { lines: ["wait(500); // settle"] }))).toEqual([[], 0, 1]);
+    expect(found(look("present", { ended: true }))).toEqual([[], 0, 1]);
+  });
+});
+
 describe("a told break at a turn's end (ADR-1020)", () => {
   it("is asked about while its line stands as it was told and nothing was said of it", () => {
     const { record, asked } = askWrittenBreaks(told(), look(), at(4));
-    expect(asked.map(({ id }) => id)).toEqual(["1"]);
+    expect(asked.map((item) => item.told.id)).toEqual(["1"]);
     // The held end is not the end of its turn; the next one is, and says nothing was said.
     const held = settleWrittenBreaks(record, look(), true, at(4));
     expect(states(held)).toEqual(["delivered"]);
@@ -98,6 +125,25 @@ describe("a told break at a turn's end (ADR-1020)", () => {
     expect(states(over)).toEqual(["unanswered"]);
     // Each later turn asks once more, until something is said.
     expect(askWrittenBreaks(over, look(), at(6)).asked).toHaveLength(1);
+  });
+
+  it("is as it was before when the end that asked gave no answer, asked before or not", () => {
+    const counted = broken("1", { deliveredAt: iso(3), leftOut: true });
+    for (const before of [
+      counted,
+      { ...counted, turnEndedAt: iso(4) },
+      { ...counted, askedAt: iso(4), turnEndedAt: iso(5) },
+    ]) {
+      const { record, asked } = askWrittenBreaks(holding(before), look(), at(6));
+      expect(record.breaks[0]!.leftOut).toBeUndefined();
+      expect(returnWrittenBreaks(record, asked).breaks).toEqual([before]);
+      // Another process ended the turn since: what it wrote stays.
+      // So does what another turn's end asked meanwhile.
+      for (const since of [{ turnEndedAt: iso(7) }, { askedAt: iso(7) }]) {
+        const later = { ...record, breaks: [{ ...record.breaks[0]!, ...since }] };
+        expect(returnWrittenBreaks(later, asked)).toEqual(later);
+      }
+    }
   });
 
   it("is not asked about when it is gone, unread, reworded, answered, or its rule ended", () => {
