@@ -62,13 +62,29 @@ const INDEX_FILE = "index";
 /** Git adds a line for each commit, reset, and switch of the checkout, unless it keeps no such log. */
 const HEAD_LOG_FILE = "logs/HEAD";
 
-/** The private Git directory of the checkout at `root`: a linked worktree's `.git` file names it. */
-async function gitDirectory(root: string): Promise<string> {
+/** Where a checkout lies: its private Git directory, and what Git puts before each of its paths. */
+interface CheckoutPlace {
+  directory: string;
+  /** Empty when `root` is the top of its Git checkout, otherwise its path from there and a slash. */
+  prefix: string;
+}
+
+/** Null when no Git checkout holds `root`. A linked worktree's `.git` file names its directory. */
+async function checkoutPlace(root: string): Promise<CheckoutPlace | null> {
   const own = resolve(root, ".git");
-  if ((await lstat(own)).isDirectory()) return own;
-  const named = /^gitdir: (.+)$/mu.exec(await readFile(own, "utf8"))?.[1];
-  if (named === undefined) throw new Error("The checkout's .git file names no Git directory.");
-  return resolve(root, named);
+  if (existsSync(own)) {
+    if ((await lstat(own)).isDirectory()) return { directory: own, prefix: "" };
+    const named = /^gitdir: (.+)$/mu.exec(await readFile(own, "utf8"))?.[1];
+    if (named === undefined) throw new Error("The checkout's .git file names no Git directory.");
+    return { directory: resolve(root, named), prefix: "" };
+  }
+  try {
+    const answer = await git(root, ["rev-parse", "--show-prefix", "--absolute-git-dir"]);
+    const [prefix, directory] = answer.split("\n");
+    return { directory: directory!, prefix: prefix! };
+  } catch {
+    return null;
+  }
 }
 
 /** Equal positions mean that no other index, and no commit the log names, was put there between them. */
@@ -78,8 +94,7 @@ interface CheckoutPosition {
   headLog: string | null;
 }
 
-async function checkoutPosition(root: string): Promise<CheckoutPosition> {
-  const directory = await gitDirectory(root);
+async function checkoutPosition(directory: string): Promise<CheckoutPosition> {
   const stamp = async (name: string) => {
     try {
       return fileStamp(await lstat(resolve(directory, name), { bigint: true }));
@@ -94,6 +109,8 @@ async function checkoutPosition(root: string): Promise<CheckoutPosition> {
 
 /** The commit a checkout is on, and each path whose index entry or file differs from it. */
 export interface CheckoutDifference {
+  /** The checkout's private Git directory. */
+  directory: string;
   /** Where the checkout was just before Git was asked, for `checkoutMoved`. */
   position: CheckoutPosition;
   /** Null when the checkout has no commit. */
@@ -108,13 +125,16 @@ const FIELDS_BEFORE_PATH: Readonly<Record<string, number>> = { "1": 8, u: 10, "?
 const DELETED_FROM_INDEX = "D";
 
 /**
- * One `git status` names the commit and the differences together. Null when `root` is not the top of
- * its checkout, because `status` names paths from there and `ls-files` from `root`. Git compares the
- * bytes of a file its index cannot vouch for, so an edit in the same instant as a checkout is seen.
+ * One `git status` names the commit and the differences together. Null when no Git checkout holds
+ * `root`. Below the top of one, only the paths under `root` count, and they are named from there as
+ * `ls-files` names them. Git compares the bytes of a file its index cannot vouch for, so an edit in
+ * the same instant as a checkout is seen.
  */
 export async function readCheckoutDifference(root: string): Promise<CheckoutDifference | null> {
-  if (!existsSync(resolve(root, ".git"))) return null;
-  const position = await checkoutPosition(root);
+  const place = await checkoutPlace(root);
+  if (place === null) return null;
+  const { directory, prefix } = place;
+  const position = await checkoutPosition(directory);
   const stdout = await git(root, [
     "status",
     "--porcelain=v2",
@@ -123,6 +143,7 @@ export async function readCheckoutDifference(root: string): Promise<CheckoutDiff
     "--untracked-files=all",
     "--no-renames",
     "--ignore-submodules=dirty",
+    ...(prefix === "" ? [] : ["--", "."]),
   ]);
   let revision: string | null = null;
   const paths = new Map<string, boolean>();
@@ -132,12 +153,12 @@ export async function readCheckoutDifference(root: string): Promise<CheckoutDiff
       revision = /^[0-9a-f]+$/u.test(fields[2]!) ? fields[2]! : null;
     const before = FIELDS_BEFORE_PATH[fields[0]!];
     if (before === undefined) continue;
-    const path = fields.slice(before).join(" ");
+    const path = fields.slice(before).join(" ").slice(prefix.length);
     if (!relationPath(path)) continue;
     // A file deleted from the index and still present has two lines; Git names untracked files last.
     paths.set(path, fields[0] !== "1" || !fields[1]!.startsWith(DELETED_FROM_INDEX));
   }
-  return { position, revision, paths };
+  return { directory, position, revision, paths };
 }
 
 /**
@@ -148,7 +169,7 @@ export async function readCheckoutDifference(root: string): Promise<CheckoutDiff
  * a commit that was also taken back.
  */
 export async function checkoutMoved(root: string, checkout: CheckoutDifference): Promise<boolean> {
-  const { index, headLog } = await checkoutPosition(root);
+  const { index, headLog } = await checkoutPosition(checkout.directory);
   if (index !== checkout.position.index || headLog !== checkout.position.headLog) return true;
   return headLog === null && (await headRevision(root)) !== checkout.revision;
 }
@@ -175,7 +196,16 @@ export async function readCommittedDifference(
   if (from === to) return new Map();
   let stdout: string;
   try {
-    stdout = await git(root, ["diff-tree", "-r", "-z", "--name-status", "--no-renames", from, to]);
+    stdout = await git(root, [
+      "diff-tree",
+      "-r",
+      "-z",
+      "--name-status",
+      "--no-renames",
+      "--relative",
+      from,
+      to,
+    ]);
   } catch {
     return null;
   }

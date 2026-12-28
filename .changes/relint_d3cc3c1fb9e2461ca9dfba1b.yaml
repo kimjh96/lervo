@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_d3cc3c1fb9e2461ca9dfba1b"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Check document links, back-links, and the documents that govern a file by reading only what changed since the last look, and keep the three answers in one store so none stays behind after a failed save"

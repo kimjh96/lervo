@@ -12,6 +12,9 @@ import type {
 
 export type Row = Record<string, unknown>;
 
+/** The highest character a path below a directory can start with, for a primary-key range. */
+export const PATH_RANGE_END = "\u{10FFFF}";
+
 export function text(row: Row, key: string): string {
   const value = row[key];
   if (typeof value !== "string") throw new Error(`relation web column ${key} is not text`);
@@ -37,7 +40,7 @@ export function rows(
   return database.prepare(sql).all(...lists.map((list) => JSON.stringify(list))) as Row[];
 }
 
-function relationEdgeOf(row: Row): RelationEdge {
+export function relationEdgeOf(row: Row): RelationEdge {
   const part = optionalText(row, "part");
   return {
     kind: text(row, "kind") as RelationEdgeKind,

@@ -3,6 +3,7 @@ import {
   compileKnowledgeIntakeDisposition,
   loadKnowledgeIntakePolicy,
   nearestGoverningLevelFor,
+  readGoverningIndex,
   REPOSITORY_KNOWLEDGE_POLICY_PATH,
   type GoverningIndex,
 } from "@lervo/repository-knowledge";
@@ -11,11 +12,6 @@ import {
   codePathsNamedByEditedCanon,
   type CodePathsUnknownReason,
 } from "./turn-governance-edited-canon.js";
-import {
-  PrivateViewTooLargeError,
-  readPrivateStateView,
-  writePrivateStateView,
-} from "./private-state-file.js";
 import type { CheckoutChange, TurnChanges } from "./terminal-turn-changes.js";
 import type { TurnFileSteps } from "./terminal-turn-reads.js";
 import type { TurnQueryRuns } from "./knowledge-query-answered.js";
@@ -23,9 +19,6 @@ import { updateTurnGovernance, type TurnGovernanceState } from "./turn-governanc
 import { countTurn, TURN_GOVERNANCE_WINDOW_MS } from "./turn-governance-tally.js";
 import { turnGovernanceVerdict } from "./turn-governance-verdict.js";
 
-const INDEX = "governing-index.json";
-/** Bounds both the index's reader and its writer. */
-const MAXIMUM_INDEX_BYTES = 4 * 1024 * 1024;
 const MAXIMUM_SHOWN_DOCUMENTS = 5;
 const MAXIMUM_SHOWN_CHANGES = 3;
 /** Provider sessions whose unshown check is kept; the oldest go first. */
@@ -49,61 +42,6 @@ const PENDING_CHECK_TEXT = {
     `${reason}: Lervo could not check whether canon names the code an earlier turn of this session changed. Correct ${UNREADABLE_FILE[reason]} in that checkout; Lervo checks the next turn that changes code there.`,
   line: (sentences: readonly string[]) => `Lervo check: ${sentences.join(" ")}`,
 };
-
-/** What stands in the index's place when the index is over its bound. */
-interface GoverningIndexTooLarge {
-  schemaVersion: 1;
-  tooLarge: { bytes: number; maximumBytes: number };
-}
-
-/**
- * Keeps the index, or says how large it is when it is over its bound. The note then takes the
- * index's place, so the one before it, which no longer matches the documents, is not read as
- * current. Any other failure throws.
- */
-export async function writeGoverningIndex(
-  root: string,
-  index: GoverningIndex,
-): Promise<{ tooLargeBytes: number | null }> {
-  try {
-    await writePrivateStateView(root, INDEX, { schemaVersion: 1, ...index }, MAXIMUM_INDEX_BYTES);
-    return { tooLargeBytes: null };
-  } catch (error) {
-    if (!(error instanceof PrivateViewTooLargeError)) throw error;
-    const note: GoverningIndexTooLarge = {
-      schemaVersion: 1,
-      tooLarge: { bytes: error.bytes, maximumBytes: MAXIMUM_INDEX_BYTES },
-    };
-    await writePrivateStateView(root, INDEX, note, MAXIMUM_INDEX_BYTES);
-    return { tooLargeBytes: error.bytes };
-  }
-}
-
-/**
- * Whether the last write left its answer: the index, or the note that it is over this bound. The
- * same documents would give the same answer, so neither is made again until they change.
- */
-export async function governingIndexSettled(root: string): Promise<boolean> {
-  if ((await readGoverningIndex(root)) !== null) return true;
-  const value = (await readPrivateStateView(
-    root,
-    INDEX,
-    MAXIMUM_INDEX_BYTES,
-  )) as Partial<GoverningIndexTooLarge> | null;
-  return value?.schemaVersion === 1 && value.tooLarge?.maximumBytes === MAXIMUM_INDEX_BYTES;
-}
-
-/** The index, or null when there is none to judge by: absent, not readable, or over its bound. */
-export async function readGoverningIndex(root: string): Promise<GoverningIndex | null> {
-  const value = (await readPrivateStateView(root, INDEX, MAXIMUM_INDEX_BYTES)) as
-    (GoverningIndex & { schemaVersion?: unknown }) | null;
-  return value?.schemaVersion === 1 &&
-    Array.isArray(value.documents) &&
-    value.entries !== null &&
-    typeof value.entries === "object"
-    ? value
-    : null;
-}
 
 /**
  * ADR-0862: the changed code paths no governing document names, in the index or in a document the
@@ -191,7 +129,10 @@ export async function recordTurnGovernance(input: {
   const { told, untold } = input.changes;
   const changedPaths = [...new Set(told.flatMap((change) => change.paths))];
   if (changedPaths.length === 0 && untold.length === 0) return;
-  const index = await readGoverningIndex(input.root);
+  const index = readGoverningIndex(input.root, {
+    paths: changedPaths,
+    documents: input.selectedPaths,
+  });
   if (index === null) return;
   const verdict = turnGovernanceVerdict({
     ...input,
@@ -240,7 +181,11 @@ export async function recordTurnGovernance(input: {
     // Names that cannot be told leave the paths asked, never answered.
     const since = await namedByEdits(told, asked);
     const answered = since.unknown === null ? since.named : new Set<string>();
-    const still = unnamedCodePaths(index, asked, [], answered).unnamed;
+    const askedIndex = asked.length === 0 ? null : readGoverningIndex(input.root, { paths: asked });
+    const still =
+      askedIndex === null
+        ? asked.filter((path) => !answered.has(path))
+        : unnamedCodePaths(askedIndex, asked, [], answered).unnamed;
     const toName = [...new Set([...unnamed, ...still])];
     const suggested = new Set([...nameIn, ...(still.length > 0 ? (waiting?.nameIn ?? []) : [])]);
     const pending = [
