@@ -23,13 +23,14 @@ A capture that reaches its deadline still persists the stat-identity hashes it c
 
 A capture that finds every entry's identity and the ignored paths unchanged leaves the cache file as it is, and a long-lived process remembers the cache it read. Any difference, including a file whose times moved and whose bytes did not, replaces the file. On 2026-12-28, 30 alternating warm captures of this repository each way wrote the 2.9 MB cache 30 times before this rule and 0 times with it, with identical revisions. It saves the write, not time: the median went from 434 to 418 ms at a load average near 27, which is within the spread of the runs.
 
-### Why a warm capture still visits every file
+### Open gap: a warm capture still visits every file
 
-A warm capture reads only changed files, but it takes the stat of every file, so its cost grows with the number of files and not only with the changed ones. No cheaper source answers "which files changed" for a short-lived process:
+A warm capture reads only changed files, but it takes the stat of every file. The product's rule is that a command costs what is shown or changed, so this visit is an open gap and not an accepted cost. It stays until a source of changed paths meets both conditions:
 
-- A write in place moves no directory time, so an unchanged directory does not prove its files unchanged.
-- Git answers the same question with a stat of every tracked file.
-- A resident's file watch may be absent, late, or have dropped events, and a revision that trusted it would call changed bytes current.
+- It reports every change, or says that it may have missed one, and the capture then visits every file. A write in place moves no directory time, so unchanged directories are no such source.
+- It answers a short-lived process without starting a watcher for each command, and it stays within the background bounds of the owner's Mac.
+
+A file watch that hands out a position to ask from, as Git's file system monitor does, is the candidate to measure. Until then the full visit keeps a revision from calling changed bytes current.
 
 The visit is a small part of the commands that wait for it. On 2026-12-28 the stats of all 11,255 files alone took a median of 74 ms and a p95 of 126 ms (20 runs, load average near 34). The installed `lervo application attention` 0.108.0 took a median of 2.25 s and a p95 of 3.82 s against its 1 s target (20 runs, load average 24 to 35). Removing the whole capture, a median of 209 ms, would not reach that target.
 
