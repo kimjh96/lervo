@@ -19,7 +19,7 @@ export function ConversationDock(props: {
   dock: (live: boolean) => ReactNode;
 }) {
   // Drawn again as the view leaves or reaches the live end, never for a step of a scroll.
-  const { ref, dock, live, onJump } = props;
+  const { ref, dock, live, onJump, jumpRef } = props;
   const docked = useMemo(() => dock(live), [dock, live]);
   return (
     <div ref={ref} className={styles.dock} data-live={live ? "true" : undefined}>
@@ -29,7 +29,7 @@ export function ConversationDock(props: {
         <LatestFailureCard live={live} />
         <Presence arrival="rise">
           {live ? null : (
-            <FloatingButton ref={props.jumpRef} onClick={onJump}>
+            <FloatingButton ref={jumpRef} onClick={onJump}>
               <FormattedMessage id="conversation.jumpToLatest" />
             </FloatingButton>
           )}
