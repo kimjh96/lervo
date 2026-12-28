@@ -173,7 +173,7 @@ function keepLinks(
 export async function refreshLinkWeb(root: string, now: Date): Promise<LinkWebSummary> {
   const look = await lookAtLinkWeb(root);
   const previous = await readLinkWeb(root);
-  const reusable = previous !== null && (await governingIndexSettled(root));
+  const reusable = previous !== null && (await governingIndexSettled(root, previous.inputDigest));
   if (reusable && previous.lookDigest === digestOf(look, look.documents.stampDigest))
     return reuseLinkWeb(root, previous, { lookDigest: previous.lookDigest }, now);
   const input = await readLinkWebInput(look, now);
@@ -192,6 +192,7 @@ export async function refreshLinkWeb(root: string, now: Date): Promise<LinkWebSu
           await writeGoverningIndex(
             root,
             governingIndexFromRelationWeb(relation.web, input.look.recordRoots),
+            inputDigest,
           )
         ).tooLargeBytes
       : null;

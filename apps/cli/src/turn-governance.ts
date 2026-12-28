@@ -53,25 +53,30 @@ const PENDING_CHECK_TEXT = {
 /** What stands in the index's place when the index is over its bound. */
 interface GoverningIndexTooLarge {
   schemaVersion: 1;
+  inputDigest?: string | undefined;
   tooLarge: { bytes: number; maximumBytes: number };
 }
 
 /**
  * Keeps the index, or says how large it is when it is over its bound. The note then takes the
  * index's place, so the one before it, which no longer matches the documents, is not read as
- * current. Any other failure throws.
+ * current. Any other failure throws. Either names `inputDigest`, the documents it was made from; one
+ * that names none is made again at the next look.
  */
 export async function writeGoverningIndex(
   root: string,
   index: GoverningIndex,
+  inputDigest?: string,
 ): Promise<{ tooLargeBytes: number | null }> {
   try {
-    await writePrivateStateView(root, INDEX, { schemaVersion: 1, ...index }, MAXIMUM_INDEX_BYTES);
+    const view = { schemaVersion: 1, inputDigest, ...index };
+    await writePrivateStateView(root, INDEX, view, MAXIMUM_INDEX_BYTES);
     return { tooLargeBytes: null };
   } catch (error) {
     if (!(error instanceof PrivateViewTooLargeError)) throw error;
     const note: GoverningIndexTooLarge = {
       schemaVersion: 1,
+      inputDigest,
       tooLarge: { bytes: error.bytes, maximumBytes: MAXIMUM_INDEX_BYTES },
     };
     await writePrivateStateView(root, INDEX, note, MAXIMUM_INDEX_BYTES);
@@ -80,29 +85,37 @@ export async function writeGoverningIndex(
 }
 
 /**
- * Whether the last write left its answer: the index, or the note that it is over this bound. The
- * same documents would give the same answer, so neither is made again until they change.
+ * Whether the stored answer, the index or the note that it is over this bound, was made from the
+ * documents `inputDigest` names. The same documents would give the same answer, so it is not made
+ * again until they change. The link web's summary is another file, so it cannot vouch for this one:
+ * a save of only one of the two leaves them naming different documents.
  */
-export async function governingIndexSettled(root: string): Promise<boolean> {
-  if ((await readGoverningIndex(root)) !== null) return true;
-  const value = (await readPrivateStateView(
-    root,
-    INDEX,
-    MAXIMUM_INDEX_BYTES,
-  )) as Partial<GoverningIndexTooLarge> | null;
-  return value?.schemaVersion === 1 && value.tooLarge?.maximumBytes === MAXIMUM_INDEX_BYTES;
+export async function governingIndexSettled(root: string, inputDigest: string): Promise<boolean> {
+  const value = (await readPrivateStateView(root, INDEX, MAXIMUM_INDEX_BYTES)) as
+    (Partial<GoverningIndex> & Partial<GoverningIndexTooLarge>) | null;
+  if (value?.inputDigest !== inputDigest) return false;
+  return isGoverningIndex(value) || isCurrentNote(value);
 }
 
 /** The index, or null when there is none to judge by: absent, not readable, or over its bound. */
 export async function readGoverningIndex(root: string): Promise<GoverningIndex | null> {
-  const value = (await readPrivateStateView(root, INDEX, MAXIMUM_INDEX_BYTES)) as
-    (GoverningIndex & { schemaVersion?: unknown }) | null;
-  return value?.schemaVersion === 1 &&
-    Array.isArray(value.documents) &&
-    value.entries !== null &&
-    typeof value.entries === "object"
-    ? value
-    : null;
+  const value = await readPrivateStateView(root, INDEX, MAXIMUM_INDEX_BYTES);
+  return isGoverningIndex(value) ? value : null;
+}
+
+function isGoverningIndex(value: unknown): value is GoverningIndex {
+  const index = value as (Partial<GoverningIndex> & { schemaVersion?: unknown }) | null;
+  return (
+    index?.schemaVersion === 1 &&
+    Array.isArray(index.documents) &&
+    index.entries !== null &&
+    typeof index.entries === "object"
+  );
+}
+
+/** A note about another bound says nothing of this one. */
+function isCurrentNote(value: Partial<GoverningIndexTooLarge>): boolean {
+  return value.schemaVersion === 1 && value.tooLarge?.maximumBytes === MAXIMUM_INDEX_BYTES;
 }
 
 /**

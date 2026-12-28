@@ -24,6 +24,21 @@ vi.mock("../src/terminal-repository-snapshot.js", async (original) => {
   return { ...real, captureTerminalRepositorySnapshot };
 });
 
+// Whether the summary of the link web can be saved.
+const summarySave = vi.hoisted(() => ({ refused: false, refusals: 0 }));
+
+vi.mock("../src/private-state-file.js", async (original) => {
+  const real = await original<typeof import("../src/private-state-file.js")>();
+  const writePrivateStateView: typeof real.writePrivateStateView = async (...args) => {
+    if (summarySave.refused && args[1] === "link-web.json") {
+      summarySave.refusals += 1;
+      throw new Error("ENOSPC");
+    }
+    return real.writePrivateStateView(...args);
+  };
+  return { ...real, writePrivateStateView };
+});
+
 const { readLinkWeb } = await import("../src/link-web-projection.js");
 const { prefetchRepositoryHealth } = await import("../src/repository-health-prefetch.js");
 
@@ -51,6 +66,7 @@ describe("the link web of a health prefetch", () => {
     await prefetchRepositoryHealth(root);
     return (await readLinkWeb(root))?.brokenCount;
   };
+  const index = () => readFile(join(root, ".lervo/state/governing-index.json"), "utf8");
   /** Prefetches until nothing more is kept, so the next one reuses all that it can. */
   const settle = async () => {
     await prefetch();
@@ -95,11 +111,23 @@ describe("the link web of a health prefetch", () => {
   });
 
   it("reads an edited document in a folder the snapshot leaves out", async () => {
-    const index = () => readFile(join(root, ".lervo/state/governing-index.json"), "utf8");
     expect(await index()).toContain("src/a.ts");
     await put(BUILT, "# Page\n\n[gone](gone.md)\n");
     expect(await prefetch()).toBe(1);
     expect(await index()).not.toContain("src/a.ts");
+  });
+
+  it("makes the governing index again when a document is put back after a failed save", async () => {
+    const text = await readFile(join(root, BUILT), "utf8");
+    await put(BUILT, "# Page\n\n[gone](gone.md)\n");
+    summarySave.refused = true;
+    await prefetch();
+    summarySave.refused = false;
+    expect(summarySave.refusals).toBeGreaterThan(0);
+    expect(await index()).not.toContain("src/a.ts");
+    await put(BUILT, text);
+    expect(await prefetch()).toBe(0);
+    expect(await index()).toContain("src/a.ts");
   });
 
   it("finds the link to a removed file in a folder the snapshot leaves out", async () => {

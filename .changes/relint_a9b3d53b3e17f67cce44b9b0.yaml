@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_a9b3d53b3e17f67cce44b9b0"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "The index of which documents govern a file is made again when it was made from other documents than the kept link summary, so a failed save no longer leaves an old index in place."
