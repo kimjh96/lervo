@@ -53,16 +53,16 @@ Status: built (pli_0dfcc5e2, decided in pli_c5e7f406). Not yet measured in the i
 
 **Evidence.** The built CLI ran in a home of its own with the session host of ADE 0.27.32, the repository's hooks, and Claude Code 2.1.358, on 2026-12-29. The test set the old window again before each pause. Every run used `claude-haiku-5-5` except one long conversation on `claude-sonnet-5-6`. No call was missing or ran twice, and no message was lost or done twice.
 
-| Scene | Runs | Calls | New starts | Result |
-| --- | --- | --- | --- | --- |
-| Plain turn | 1 | 24 | 3 | |
-| Past 200k tokens of context | 2 | 48 | 6 | no compaction, no call that wrote over 50k tokens to the prompt cache |
-| A subagent in the foreground | 2 | 32 of subagents, 16 of the main agent | 4 | each new start came after the subagent's last call |
-| Background work | 2 | 40 in the background, 52 of the main agent | 1 | each run paused once with no new start while background work ran; the second run used the later build and started again after that work ended |
-| The owner writes at the pause | 3 | 90 and 12 messages | 10 | messages done 3.5 to 9.7 seconds after they were sent in two runs, within 6 seconds of the pause in the third; 2.5 to 5.8 seconds with no pause near |
-| The owner's message asks for long work | 1 | 16 and 12 | 2 | both works done, the second new start inside the owner's work |
-| The owner presses Stop within 6 seconds | 1 | 4 stops | 2 | 4 of 4 stayed stopped and answered the next message |
-| Owner rules and a lesson | 2 | 36 | 6 | the rule for every reply was given again after each start (6 of 6), the lesson too in the run that had one (3 of 3); both rules were followed after the last pause |
+| Scene                                   | Runs | Calls                                      | New starts | Result                                                                                                                                                             |
+| --------------------------------------- | ---- | ------------------------------------------ | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Plain turn                              | 1    | 24                                         | 3          |                                                                                                                                                                    |
+| Past 200k tokens of context             | 2    | 48                                         | 6          | no compaction, no call that wrote over 50k tokens to the prompt cache                                                                                              |
+| A subagent in the foreground            | 2    | 32 of subagents, 16 of the main agent      | 4          | each new start came after the subagent's last call                                                                                                                 |
+| Background work                         | 2    | 40 in the background, 52 of the main agent | 1          | each run paused once with no new start while background work ran; the second run used the later build and started again after that work ended                      |
+| The owner writes at the pause           | 3    | 90 and 12 messages                         | 10         | messages done 3.5 to 9.7 seconds after they were sent in two runs, within 6 seconds of the pause in the third; 2.5 to 5.8 seconds with no pause near               |
+| The owner's message asks for long work  | 1    | 16 and 12                                  | 2          | both works done, the second new start inside the owner's work                                                                                                      |
+| The owner presses Stop within 6 seconds | 1    | 4 stops                                    | 2          | 4 of 4 stayed stopped and answered the next message                                                                                                                |
+| Owner rules and a lesson                | 2    | 36                                         | 6          | the rule for every reply was given again after each start (6 of 6), the lesson too in the run that had one (3 of 3); both rules were followed after the last pause |
 
 From the end of the core to the new start took 3.5 to 4.0 seconds in the plain turn and 8.6 to 19.3 seconds past 200k tokens.
 
