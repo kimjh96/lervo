@@ -68,8 +68,11 @@ async function setup() {
   };
   // The kept words are ordered by their time, so no two messages may share a millisecond.
   let saidAt = Date.now();
-  /** The kept words of a message the owner wrote to the agent, now or that many seconds ago. */
-  const said = (agentId: string, digit: string, words: string, secondsAgo = 0) =>
+  /**
+   * The kept words of a message the owner wrote to the agent, now or that many seconds ago. Without
+   * an agent they name none, as those kept before ADR-0882.
+   */
+  const said = (agentId: string | undefined, digit: string, words: string, secondsAgo = 0) =>
     enqueueInstructionCapture({
       repositoryRoot: root,
       source: "conversation",
@@ -79,7 +82,7 @@ async function setup() {
       now: new Date((saidAt += 1)),
       saidAt: new Date(saidAt - secondsAgo * 1_000),
       messageId: message(digit),
-      addressedAgentId: agentId,
+      ...(agentId === undefined ? {} : { addressedAgentId: agentId }),
     });
   const run = async (agentId: string, ...args: string[]): Promise<Answer> => {
     const session = io(root);
@@ -413,12 +416,63 @@ describe("a record near the work that has no origin of its own", () => {
     expect(lines[0]).toContain(message("2"));
   });
 
+  it("leads to no message that joined another record of the owner's", async () => {
+    const at = await under(["parentId"], ["2"]);
+    await at.said(at.orin, "2", "And the lexer.", 50);
+    // Newer than message 2 and before the record, but it made a record of Juno's.
+    await at.owner(at.juno, "4");
+    await at.said(undefined, "4", "Said to Juno.", 40);
+    await wroteLater(at);
+    const { lines } = await shownAfter(at);
+    const then = lines.filter((line) => line.includes(`came from when ${at.last} was made`));
+    expect(then).toHaveLength(1);
+    expect(then[0]).toContain(message("2"));
+  });
+
+  it("leads to the message of that time however much the owner wrote to the agent since it", async () => {
+    const at = await under(["parentId"]);
+    await at.said(at.orin, "1", "Fix the parser.", 100);
+    // More than one reading of the words to an agent gives, all before the record was made.
+    for (const digit of ["4", "5", "6", "7"])
+      await at.said(at.orin, digit, "x".repeat(2_100), 60 - Number(digit));
+    await wroteLater(at);
+    const { lines } = await shownAfter(at);
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toMatch(new RegExp(`^- ${message("1")} .*Fix the parser\\.$`, "u"));
+  });
+
+  it("leads to the message of that time when its kept words name no agent", async () => {
+    const at = await under(["parentId"]);
+    await at.said(undefined, "1", "Fix the parser.", 60);
+    await wroteLater(at);
+    const { lines } = await shownAfter(at);
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain(message("1"));
+  });
+
+  it("is said to be unknown, and not that the owner wrote again, when no message there is kept", async () => {
+    const at = await under(["parentId"], ["2"]);
+    const { text, lines } = await shownAfter(at);
+    expect(lines).toEqual([]);
+    expect(text).toContain("owner_words_origin_unknown");
+    expect(text).toContain("no message the owner wrote there is kept");
+    expect(text).not.toContain("again since");
+    // The record names the message now, and the refusal does not say that none does.
+    const named = await at.assign("Test it", "--after", at.last, "--from", message("2"));
+    expect(named.error).toMatchObject({ code: "work_origin_unknown" });
+    expect(named.error!.message).toContain(`${item("1")} names ${message("2")} now`);
+    expect(named.error!.message).toContain(`before ${at.last} was made`);
+    const other = await at.assign("Test it", "--after", at.last, "--from", message("9"));
+    expect(other.error!.message).toContain("no record near this work names it");
+  });
+
   it("is said to be unknown when the message of that time is not kept", async () => {
     const at = await under(["parentId"]);
     await wroteLater(at);
     const { text, lines } = await shownAfter(at);
     expect(lines).toEqual([]);
     expect(text).toContain("owner_words_origin_unknown");
+    expect(text).toContain("the owner wrote there again since");
     expect(text).not.toContain(message("3"));
     // Nothing can be named, so none is taken at once, and the answer still says it.
     const given = await at.assign("Test it", "--after", at.last, "--from", "none");
