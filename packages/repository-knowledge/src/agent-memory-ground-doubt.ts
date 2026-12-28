@@ -1,54 +1,69 @@
 /**
  * What two separate judgments of one lesson agree on (ADR-1087). One judgment that finds a lesson
- * out of date only raises the doubt; what is done is what the second, asked on its own, also found.
+ * out of date, or a mark on it wrong, only raises the doubt; what is done is what the second, asked
+ * on its own, also found.
  */
 import type {
+  AgentMemoryGroundJudgment,
   AgentMemoryGroundShown,
   AgentMemoryGroundVerdict,
 } from "./agent-memory-ground-contract.js";
 
-/** A verdict that finds something out of date, as the first judgment left it. */
-export type AgentMemoryGroundDoubt = Extract<AgentMemoryGroundVerdict, { shown: unknown }>;
-export type AgentMemoryGroundWhole = Extract<
-  AgentMemoryGroundDoubt,
-  { verdict: "changed" | "over" }
->;
-type Part = Extract<AgentMemoryGroundDoubt, { verdict: "partly" }>;
+/** A verdict that finds something out of date. */
+type Found = Extract<AgentMemoryGroundVerdict, { shown: unknown }>;
+export type AgentMemoryGroundWhole = Extract<Found, { verdict: "changed" | "over" }>;
+type Part = Extract<Found, { verdict: "partly" }>;
 
 export type AgentMemoryGroundOutcome =
-  | { act: "ask_again"; doubted: AgentMemoryGroundDoubt }
+  | { act: "ask_again"; doubted: AgentMemoryGroundJudgment }
   | { act: "rest"; found: AgentMemoryGroundWhole }
-  | { act: "mark"; words: string; shown: AgentMemoryGroundShown }
-  | { act: "keep" };
+  /** `mark` is new on the lesson, or null; the marks on the words of `unmark` come off. */
+  | {
+      act: "keep";
+      mark: { words: string; shown: AgentMemoryGroundShown } | null;
+      unmark: string[];
+    };
 
-/** Whether both name words of `text` that lie over each other. */
-function overlap(text: string, left: string, right: string): boolean {
-  const plain = text.replace(/\s+/gu, " ");
-  const [from, other] = [plain.indexOf(left), plain.indexOf(right)];
-  if (from < 0 || other < 0) return false;
-  return from < other + right.length && other < from + left.length;
+const isFound = (verdict: AgentMemoryGroundVerdict): verdict is Found => "shown" in verdict;
+const isPart = (verdict: Found): verdict is Part => verdict.verdict === "partly";
+/** Whether one of them names all the words of the other. */
+const covers = (left: string, right: string) => left.includes(right) || right.includes(left);
+
+/** The words both answers find no longer so: the fewer, since the other answer names them too. */
+function foundByBoth(first: Found, second: Found): Part | null {
+  if (isPart(first) && isPart(second)) {
+    if (!covers(first.words, second.words)) return null;
+    return first.words.length < second.words.length ? first : second;
+  }
+  const [part, whole] = isPart(first) ? [first, second] : [second, first];
+  // Work that ended says nothing about whether a word of the lesson is still so.
+  return isPart(part) && whole.verdict === "changed" ? part : null;
 }
 
-const isPart = (verdict: AgentMemoryGroundDoubt): verdict is Part => verdict.verdict === "partly";
-
-/** `first` is null when no judgment on this ground raised a doubt yet. */
+/**
+ * `first` is null when no judgment on this ground raised a doubt yet, and `marked` holds the words
+ * already marked on the lesson.
+ */
 export function agentMemoryGroundOutcome(
-  text: string,
-  first: AgentMemoryGroundDoubt | null,
-  verdict: AgentMemoryGroundVerdict,
+  first: AgentMemoryGroundJudgment | null,
+  judged: AgentMemoryGroundJudgment,
+  marked: readonly string[],
 ): AgentMemoryGroundOutcome {
-  if (!("shown" in verdict)) return { act: "keep" };
-  if (first === null) return { act: "ask_again", doubted: verdict };
-  if (!isPart(first) && !isPart(verdict)) return { act: "rest", found: verdict };
-  const mark = ({ words, shown }: Part) => ({ act: "mark" as const, words, shown });
-  if (isPart(first) && isPart(verdict)) {
-    if (!overlap(text, first.words, verdict.words)) return { act: "keep" };
-    // The fewer words are what both found.
-    return mark(first.words.length < verdict.words.length ? first : verdict);
+  const known = (words: string) => marked.some((mark) => covers(mark, words));
+  if (first === null) {
+    const { verdict, soNow } = judged;
+    const finds = isFound(verdict) && !(isPart(verdict) && known(verdict.words));
+    return finds || soNow.length > 0
+      ? { act: "ask_again", doubted: judged }
+      : { act: "keep", mark: null, unmark: [] };
   }
-  const [part, whole] = isPart(first)
-    ? [first, verdict as AgentMemoryGroundWhole]
-    : [verdict as Part, first];
-  // Work that ended says nothing about whether a word of the lesson is still so.
-  return whole.verdict === "changed" ? mark(part) : { act: "keep" };
+  const [one, other] = [first.verdict, judged.verdict];
+  const both = isFound(one) && isFound(other);
+  if (both && !isPart(one) && !isPart(other)) return { act: "rest", found: other };
+  const part = both ? foundByBoth(one, other) : null;
+  return {
+    act: "keep",
+    mark: part === null || known(part.words) ? null : { words: part.words, shown: part.shown },
+    unmark: first.soNow.filter((words) => judged.soNow.includes(words)),
+  };
 }

@@ -1,5 +1,5 @@
 import type { recordEffectNotice } from "@lervo/project";
-import type { AgentMemoryGroundDoubt } from "@lervo/repository-knowledge";
+import type { AgentMemoryGroundJudgment } from "@lervo/repository-knowledge";
 
 import { AGENT_MEMORY_STATE_BYTES, AGENT_MEMORY_STATE_ROOT } from "./agent-memory-git.js";
 import type { AgentMemoryRetry } from "./agent-memory-retry.js";
@@ -26,8 +26,8 @@ export interface TrackedMemory {
   ground: MemoryGround;
   /** What moved since the entry was last settled; ended work goes before lines. */
   moved: "work" | "lines" | null;
-  /** What one judgment on this ground found out of date; a second one decides (ADR-1087). */
-  doubted?: AgentMemoryGroundDoubt;
+  /** What one judgment on this ground put in doubt; a second one decides (ADR-1087). */
+  doubted?: AgentMemoryGroundJudgment;
   judgedAt?: string;
   failed?: AgentMemoryRetry;
 }
@@ -51,15 +51,26 @@ export interface MemoryGroundState {
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
 
+function isVerdict(value: unknown): boolean {
+  if (!isRecord(value)) return false;
+  const { verdict, words, shown } = value;
+  if (verdict === "keep" || verdict === "unsure" || verdict === "unproven") return true;
+  return (
+    (verdict === "partly"
+      ? typeof words === "string"
+      : verdict === "changed" || verdict === "over") &&
+    isRecord(shown) &&
+    typeof shown.in === "string" &&
+    typeof shown.quote === "string"
+  );
+}
+
 function isDoubt(value: unknown): boolean {
   return (
     isRecord(value) &&
-    (value.verdict === "partly"
-      ? typeof value.words === "string"
-      : value.verdict === "changed" || value.verdict === "over") &&
-    isRecord(value.shown) &&
-    typeof value.shown.in === "string" &&
-    typeof value.shown.quote === "string"
+    isVerdict(value.verdict) &&
+    Array.isArray(value.soNow) &&
+    value.soNow.every((words) => typeof words === "string")
   );
 }
 

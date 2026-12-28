@@ -9,12 +9,12 @@ export function agentMemoryWrittenAt(
 }
 
 /**
- * The next version of `entry` with only Lervo's own marks changed: a hold, a rest, or an outdated
- * part. It keeps when the words were written, so what they rest on is still compared with that time.
+ * The next version of `entry` with only Lervo's own marks changed: a hold, a rest, or outdated
+ * parts. It keeps when the words were written, so what they rest on is still compared with that time.
  */
 export function agentMemoryRemarked(
   entry: AgentMemoryEntry,
-  marks: Partial<Pick<AgentMemoryEntry, "heldAgainstCanon" | "dormant" | "outdatedPart">>,
+  marks: Partial<Pick<AgentMemoryEntry, "heldAgainstCanon" | "dormant" | "outdatedParts">>,
   at: string,
 ): AgentMemoryEntry {
   return { ...entry, ...marks, writtenAt: agentMemoryWrittenAt(entry), recordedAt: at };

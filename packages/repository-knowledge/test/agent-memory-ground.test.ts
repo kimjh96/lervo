@@ -5,9 +5,11 @@ import {
   agentMemoryGroundLinesSince,
   agentMemoryGroundNames,
   agentMemoryGroundOutcome,
+  agentMemoryGroundQuestion,
   agentMemoryGroundWork,
   parseAgentMemoryGroundResponse,
   type AgentMemoryEntry,
+  type AgentMemoryGroundJudgment,
   type AgentMemoryGroundMaterial,
 } from "../src/index.js";
 
@@ -47,7 +49,7 @@ const answer = (verdict: string, shownIn = "", quote = "") => ({
   quote,
   verdict,
 });
-const read = (value: unknown) => parseAgentMemoryGroundResponse(value, material);
+const read = (value: unknown) => parseAgentMemoryGroundResponse(value, material).verdict;
 
 describe("a judgment of an entry's ground (ADR-1071)", () => {
   it("takes evidence only when the material holds it", () => {
@@ -89,6 +91,14 @@ describe("a judgment of an entry's ground (ADR-1071)", () => {
     const written = "// a\n// b\n// c\nkeepNewest() {\n  one;\n}\n// d\n// e";
     const since = (now: string) => agentMemoryGroundLinesSince(written, now, ["keepNewest"]);
     expect(since(written)).toEqual([]);
+    // A lesson with marks gets them all the same: they can show that its words are so again.
+    expect(agentMemoryGroundLinesSince(written, written, ["keepNewest"], true)).toEqual([
+      "  // b",
+      "  // c",
+      "  keepNewest() {",
+      "    one;",
+      "  }",
+    ]);
     // Moved down, indented, and changed far from the name: the lines themselves are the same.
     expect(since(`// new\n${written.replace("  one;", "    one;")}\n// more`)).toEqual([]);
     expect(since(written.replace("  one;", "  two;"))).toEqual([
@@ -153,31 +163,93 @@ describe("a judgment of an entry's ground (ADR-1071)", () => {
     expect(() => part(words, { outdatedPart: undefined })).toThrow(TypeError);
   });
 
-  it("does only what both judgments found", () => {
+  describe("two judgments (ADR-1087)", () => {
     const shown = { in: "src/cache.ts", quote: "return entries.pop();" };
-    const partly = (words: string) => ({ verdict: "partly" as const, words, shown });
-    const whole = (verdict: "changed" | "over") => ({ verdict, shown });
+    const says = (verdict: AgentMemoryGroundJudgment["verdict"], ...soNow: string[]) => ({
+      verdict,
+      soNow,
+    });
+    const partly = (words: string) => says({ verdict: "partly", words, shown });
+    const whole = (verdict: "changed" | "over") => says({ verdict, shown });
+    const keep = (...soNow: string[]) => says({ verdict: "keep" }, ...soNow);
     const [long, short, other] = [
       partly("The oldest entry goes first."),
       partly("oldest entry goes"),
       partly("Copy the entries"),
     ];
-    const outcome = (first: Parameters<typeof agentMemoryGroundOutcome>[1], second: typeof first) =>
-      agentMemoryGroundOutcome(TEXT, first, second!);
-    const marks = { act: "mark", words: short.words, shown };
-    expect(outcome(null, long)).toEqual({ act: "ask_again", doubted: long });
-    expect(outcome(long, short)).toEqual(marks);
-    expect(outcome(short, long)).toEqual(marks);
-    expect(outcome(long, other)).toEqual({ act: "keep" });
-    expect(outcome(whole("changed"), short)).toEqual(marks);
-    expect(outcome(short, whole("changed"))).toEqual(marks);
-    expect(outcome(whole("over"), short)).toEqual({ act: "keep" });
-    expect(outcome(short, whole("over"))).toEqual({ act: "keep" });
-    expect(outcome(whole("changed"), whole("over"))).toEqual({ act: "rest", found: whole("over") });
-    for (const verdict of ["keep", "unsure", "unproven"] as const)
-      expect(agentMemoryGroundOutcome(TEXT, whole("changed"), { verdict })).toEqual({
-        act: "keep",
+    const nothing = { act: "keep", mark: null, unmark: [] };
+    const mark = { words: "oldest entry goes", shown };
+
+    it("do only what both found", () => {
+      const outcome = (first: AgentMemoryGroundJudgment | null, second: typeof keepNothing) =>
+        agentMemoryGroundOutcome(first, second, []);
+      const keepNothing: AgentMemoryGroundJudgment = keep();
+      const marks = { act: "keep", mark, unmark: [] };
+      expect(outcome(null, long)).toEqual({ act: "ask_again", doubted: long });
+      expect(outcome(null, keepNothing)).toEqual(nothing);
+      expect(outcome(long, short)).toEqual(marks);
+      expect(outcome(short, long)).toEqual(marks);
+      expect(outcome(long, other)).toEqual(nothing);
+      // They share only an edge, so no words are what both found.
+      expect(outcome(partly("The oldest entry"), partly("entry goes first."))).toEqual(nothing);
+      expect(outcome(whole("changed"), short)).toEqual(marks);
+      expect(outcome(short, whole("changed"))).toEqual(marks);
+      expect(outcome(whole("over"), short)).toEqual(nothing);
+      expect(outcome(short, whole("over"))).toEqual(nothing);
+      const found = { verdict: "over", shown };
+      expect(outcome(whole("changed"), whole("over"))).toEqual({ act: "rest", found });
+      for (const verdict of ["keep", "unsure", "unproven"] as const)
+        expect(outcome(whole("changed"), says({ verdict }))).toEqual(nothing);
+    });
+
+    it("mark no words twice, and take a mark off only when both find it wrong", () => {
+      const marked = ["The oldest entry goes first.", "before a loop drops them"];
+      const outcome = (first: AgentMemoryGroundJudgment | null, second: typeof long) =>
+        agentMemoryGroundOutcome(first, second, marked);
+      // What is marked already raises no doubt; other words do, and so does a mark that is wrong.
+      expect(outcome(null, short)).toEqual(nothing);
+      for (const doubted of [other, whole("changed"), keep(marked[1]!)])
+        expect(outcome(null, doubted)).toEqual({ act: "ask_again", doubted });
+      expect(outcome(whole("changed"), short)).toEqual(nothing);
+      expect(outcome(other, other)).toMatchObject({ mark: { words: "Copy the entries" } });
+      expect(outcome(keep(marked[0]!), keep())).toEqual(nothing);
+      expect(outcome(keep(marked[0]!), keep(marked[1]!))).toEqual(nothing);
+      expect(outcome(keep(...marked), keep(marked[1]!))).toEqual({
+        ...nothing,
+        unmark: [marked[1]],
       });
+    });
+  });
+
+  it("asks about marks only when the lesson has some, and reads them by number", () => {
+    const plain = agentMemoryGroundQuestion(material);
+    expect(plain.instruction).not.toContain("soNow");
+    expect(plain.request).not.toHaveProperty("untrustedMarks");
+    expect(parseAgentMemoryGroundResponse(answer("keep"), material).soNow).toEqual([]);
+    const shown = { in: done, quote: "" };
+    const marked = [
+      { words: "goes first.", shown },
+      { words: "Copy the entries", shown: { in: "src/cache.ts", quote: "return entries.pop();" } },
+    ];
+    const withMarks = { ...material, lesson: { ...material.lesson, marked } };
+    const { instruction, request } = agentMemoryGroundQuestion(withMarks);
+    expect(instruction).toContain("soNow");
+    expect(request.untrustedLesson).toEqual(material.lesson);
+    expect(request.untrustedMarks).toEqual([
+      { number: 1, words: "goes first.", shownIn: done, quote: "" },
+      {
+        number: 2,
+        words: "Copy the entries",
+        shownIn: "src/cache.ts",
+        quote: "return entries.pop();",
+      },
+    ]);
+    const soNow = (value: unknown) =>
+      parseAgentMemoryGroundResponse({ ...answer("keep"), soNow: value }, withMarks);
+    expect(soNow([])).toEqual({ verdict: { verdict: "keep" }, soNow: [] });
+    expect(soNow([2]).soNow).toEqual(["Copy the entries"]);
+    for (const value of [undefined, [0], [3], [1, 3], ["1"]])
+      expect(() => soNow(value)).toThrow(TypeError);
   });
 
   it("finds the names of code and the work records an entry's text uses, in any language", () => {

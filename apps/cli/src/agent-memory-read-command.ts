@@ -5,6 +5,7 @@ import { openKnowledgeStoreStorage } from "@lervo/project-storage";
 import {
   agentMemoryDormancyText,
   agentMemoryOutdatedNote,
+  agentMemoryWrittenAt,
   sha256,
   type AgentMemoryEntry,
 } from "@lervo/repository-knowledge";
@@ -48,7 +49,7 @@ function source(entry: AgentMemoryEntry): string {
   const conversation = entry.workspaceId ?? "no conversation";
   const turn =
     entry.source.workDigest === null ? "" : `, turn ${entry.source.workDigest.slice(7, 19)}`;
-  return `${entry.source.origin} in ${conversation}${turn}, ${entry.recordedAt}`;
+  return `${entry.source.origin} in ${conversation}${turn}, ${agentMemoryWrittenAt(entry)}`;
 }
 
 /** Canon wins over memory: a held entry is named so wherever it is read. */

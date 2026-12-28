@@ -165,7 +165,7 @@ export function agentMemoryCanonKey(stored: CanonStored): string {
     recordedAt: _at,
     writtenAt: _written,
     dormant: _rest,
-    outdatedPart: _outdated,
+    outdatedParts: _outdated,
     ...content
   } = stored.entry;
   return keyOf(content);

@@ -24,7 +24,7 @@ An entry seen first is compared with the lines that branch held when its words w
 
 ## The question and its answer
 
-`agent_memory_ground_check` is a governed no-capability call with the purpose `agent_memory_ground`. It carries one entry, at most five of its work records, and at most six of its files: whether each exists, the last eight commits to it since the entry was written, and at most 7,000 characters of its lines. Each line is marked by how it stands to the moment the entry was written: `+` came since, `-` stood there then and is gone from the file, and no mark stood there then and still does. A file none of whose shown lines came or went carries no lines at all, and neither does any file of an entry older than the branch. `packages/repository-knowledge-runtime/src/agent-memory-ground-material.ts` gathers it, and `packages/repository-knowledge/src/agent-memory-ground-contract.ts` holds the words and reads the answer.
+`agent_memory_ground_check` is a governed no-capability call with the purpose `agent_memory_ground`. It carries one entry, at most five of its work records, and at most six of its files: whether each exists, the last eight commits to it since the entry was written, and at most 7,000 characters of its lines. Each line is marked by how it stands to the moment the entry was written: `+` came since, `-` stood there then and is gone from the file, and no mark stood there then and still does. A file none of whose shown lines came or went carries no lines at all, and neither does any file of an entry older than the branch. For an entry with marks, the lines come even when none came or went. `packages/repository-knowledge-runtime/src/agent-memory-ground-material.ts` gathers it, and `packages/repository-knowledge/src/agent-memory-ground-contract.ts` holds the words and reads the answer.
 
 | Answer    | Meaning                                                                                                | Effect                                       |
 | --------- | ------------------------------------------------------------------------------------------------------ | -------------------------------------------- |
@@ -43,11 +43,13 @@ The second question is a call of its own. What is done is what both answers foun
 | The two answers, in either order             | Effect                                             |
 | -------------------------------------------- | -------------------------------------------------- |
 | `changed` or `over`, and `changed` or `over` | The entry rests                                    |
-| `partly` and `partly`, words that overlap    | The fewer words are marked, and the entry is given |
+| `partly` and `partly`, one holds the other   | The fewer words are marked, and the entry is given |
 | `partly` and `changed`                       | The words are marked, and the entry is given       |
 | Anything else                                | The entry is given as it was                       |
 
-Marking writes `outdatedPart` onto the version that was judged. The mark is no new ground, so nothing is asked until a line or a work record moves. When the entry is judged again and the first answer is `keep`, the mark comes off if the material no longer holds what showed it. It stays when it still does, because one answer can miss what two found.
+Marking adds to `outdatedParts` of the version that was judged, beside the marks already there. A mark is no new ground, so nothing is asked until a line or a work record moves.
+
+An entry with marks is asked about with each mark's number, words, and what showed it. Its answer also gives `soNow`, the numbers of the marks that are wrong now: the change was taken back, or the words only tell of that time. A number raises a doubt as an outdated part does, and the mark comes off when the second answer gives it too. Words that a mark covers, or that cover one, raise no doubt. That the material no longer holds what showed a mark says nothing about it. An answer that names a mark that is not there is a failed call.
 
 Every version Lervo writes to mark an entry goes through `packages/repository-knowledge/src/agent-memory-rewrite.ts`, which keeps `writtenAt`; `apps/cli/src/agent-memory-promote-command.ts` retires an entry the same way. `apps/cli/src/agent-memory-read-command.ts` shows the mark in a listing. The check against owner rules leaves the mark and that time out of what it asks about (`packages/repository-knowledge-runtime/src/agent-memory-canon-state.ts`).
 

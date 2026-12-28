@@ -22,11 +22,13 @@ const entry: AgentMemoryEntry = {
   level: "agent",
   recordedAt: WRITTEN,
 };
-const outdatedPart = {
-  words: "The oldest entry goes first.",
-  shown: { in: "src/cache.ts", quote: "return entries.pop();" },
-  at: LATER,
-};
+const outdatedParts = [
+  {
+    words: "The oldest entry goes first.",
+    shown: { in: "src/cache.ts", quote: "return entries.pop();" },
+    at: LATER,
+  },
+];
 const stored = (value: AgentMemoryEntry) => ({
   itemId: `memory_${"1".repeat(24)}`,
   contentHash: `sha256:${"1".repeat(64)}`,
@@ -35,14 +37,14 @@ const stored = (value: AgentMemoryEntry) => ({
 });
 
 describe("a version Lervo records to mark an entry (ADR-1087)", () => {
-  const marked = agentMemoryRemarked(entry, { outdatedPart }, LATER);
+  const marked = agentMemoryRemarked(entry, { outdatedParts }, LATER);
 
   it("keeps when the words were written, over any number of marks", () => {
     expect(marked).toMatchObject({ text: entry.text, recordedAt: LATER, writtenAt: WRITTEN });
     expect(agentMemoryRemarked(marked, { dormant: null }, LAST)).toMatchObject({
       recordedAt: LAST,
       writtenAt: WRITTEN,
-      outdatedPart,
+      outdatedParts,
     });
   });
 

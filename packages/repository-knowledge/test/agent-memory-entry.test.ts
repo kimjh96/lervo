@@ -53,13 +53,22 @@ describe("agent memory entries (ADR-0693)", () => {
     const shown = { in: "src/schema.ts", quote: "" };
     const outdatedPart = { words: "Schema 21", shown, at: "2026-12-02T10:00:00.000Z" };
     const marked = entry({
-      outdatedPart,
+      outdatedParts: [outdatedPart],
+      unmerged: [
+        {
+          text: "Another text.",
+          kind: "decision",
+          sessionDigest: null,
+          recordedAt: "2026-12-01T09:00:00.000Z",
+          outdatedParts: [outdatedPart],
+        },
+      ],
       writtenAt: "2026-12-01T10:00:00.000Z",
       recordedAt: "2026-12-02T10:00:00.000Z",
     });
     expect(parseAgentMemoryEntry(serializeAgentMemoryEntry(marked))).toEqual(marked);
     expect(agentMemorySaidAt(marked)).toBe(Date.parse("2026-12-01T10:00:00.000Z"));
-    expect(agentMemoryEntryProblem(entry({ outdatedPart: null }))).toBeNull();
+    expect(agentMemoryEntryProblem(entry({ outdatedParts: null }))).toBeNull();
     expect(agentMemoryEntryProblem(entry({ writtenAt: "before" }))).toMatch(/writtenAt/u);
     for (const damaged of [
       { ...outdatedPart, words: "" },
@@ -67,8 +76,17 @@ describe("agent memory entries (ADR-0693)", () => {
       { words: "Schema 21", at: outdatedPart.at },
     ])
       expect(
-        agentMemoryEntryProblem(entry({ outdatedPart: damaged as typeof outdatedPart })),
+        agentMemoryEntryProblem(
+          entry({ outdatedParts: [outdatedPart, damaged as typeof outdatedPart] }),
+        ),
       ).toMatch(/outdated part/u);
+    const [kept] = marked.unmerged!;
+    for (const outdatedParts of [[], Array.from({ length: 17 }, () => outdatedPart)]) {
+      expect(agentMemoryEntryProblem(entry({ outdatedParts }))).toMatch(/outdated parts/u);
+      expect(agentMemoryEntryProblem(entry({ unmerged: [{ ...kept!, outdatedParts }] }))).toMatch(
+        /outdated parts/u,
+      );
+    }
   });
 
   it("keeps pathsFrom only as answered_turn, and holds by its paths only without it", () => {

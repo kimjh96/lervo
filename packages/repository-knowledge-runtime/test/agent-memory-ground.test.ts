@@ -129,6 +129,7 @@ const live = async (storage: ProjectStorage, itemId: string) =>
 
 interface Judged {
   asking: string;
+  marks: string[];
   material: AgentMemoryGroundMaterial;
 }
 const judged: Judged[] = [];
@@ -151,6 +152,9 @@ const partly = (outdatedPart: string, quote = QUOTE) => ({
   outdatedPart,
 });
 
+/** Keeps the entry, and finds the marks of these numbers wrong now. */
+const keepsWith = (...soNow: number[]) => ({ ...says("keep"), soNow });
+
 /** Answers each call with the next of `answers`; a string defers it for that reason. */
 function answers(...given: (object | string | (() => Promise<object>))[]) {
   judged.length = 0;
@@ -163,9 +167,11 @@ function answers(...given: (object | string | (() => Promise<object>))[]) {
       untrustedLesson: AgentMemoryGroundMaterial["lesson"];
       untrustedWork: AgentMemoryGroundMaterial["work"];
       untrustedFiles: AgentMemoryGroundMaterial["files"];
+      untrustedMarks?: { words: string }[];
     };
     judged.push({
       asking: input.call.captureId,
+      marks: request.untrustedMarks?.map(({ words }) => words) ?? [],
       material: {
         lesson: request.untrustedLesson,
         work: request.untrustedWork,
@@ -209,13 +215,16 @@ describe("a lesson that is out of date in part (ADR-1087)", () => {
     return { ...it, itemId, result: await pass(it.storage) };
   }
 
+  const marksOf = async ({ storage, itemId }: { storage: ProjectStorage; itemId: string }) =>
+    ((await live(storage, itemId)).outdatedParts ?? []).map(({ words }) => words);
+
   it("marks the words two separate judgments find no longer so, and keeps delivering the entry", async () => {
     const it = await judgedPart(partly(`dropOldest() ${OUTDATED}`), partly(OUTDATED));
     expect(it.result).toMatchObject({ calls: 2, rested: 0, kept: 1, marked: 1 });
     const entry = await live(it.storage, it.itemId);
     expect(entry).toMatchObject({
       text: TWO_PARTS,
-      outdatedPart: { words: OUTDATED, shown: { in: "src/cache.ts", quote: QUOTE }, at: LATER },
+      outdatedParts: [{ words: OUTDATED, shown: { in: "src/cache.ts", quote: QUOTE }, at: LATER }],
       recordedAt: LATER,
       writtenAt: WRITTEN,
     });
@@ -242,55 +251,78 @@ describe("a lesson that is out of date in part (ADR-1087)", () => {
     ]) {
       const it = await judgedPart(...given);
       expect(it.result).toMatchObject({ rested: 0, marked: 1 });
-      expect((await live(it.storage, it.itemId)).outdatedPart?.words).toBe(OUTDATED);
+      expect(await marksOf(it)).toEqual([OUTDATED]);
     }
   });
 
-  it("takes a mark off once what showed it is gone and nothing is found, and not before", async () => {
-    const it = await judgedPart(partly(OUTDATED), partly(OUTDATED));
-    // Another line around the name moves, while the one that showed it still stands.
-    await it.land(
-      LATER,
-      "src/cache.ts",
-      `export function dropOldest() {\n  ${QUOTE}\n  log();\n}\n`,
-    );
-    answers(says("keep"));
-    expect(await pass(it.storage, WEEK_AFTER_LATER)).toMatchObject({ kept: 1, unmarked: 0 });
-    expect((await live(it.storage, it.itemId)).outdatedPart?.words).toBe(OUTDATED);
-    // The first behavior comes back, so the words are so again.
-    await it.land(WEEK_AFTER_LATER, "src/cache.ts", CACHE.replace("}", "  log();\n}"));
-    answers(says("keep"));
-    expect(await pass(it.storage, TWO_WEEKS_AFTER_LATER)).toMatchObject({ kept: 1, unmarked: 1 });
-    expect((await live(it.storage, it.itemId)).outdatedPart ?? null).toBeNull();
-  });
+  const SUBJECT = "drop the newest";
+  /** The words are marked, and only the subject of the commit that changed the line showed it. */
+  const markedBySubject = () => judgedPart(partly(OUTDATED, SUBJECT), partly(OUTDATED, SUBJECT));
 
-  it("writes no version for words it already marked, and keeps the mark while two judgments differ", async () => {
-    const it = await judgedPart(partly(OUTDATED), partly(OUTDATED));
-    const first = await live(it.storage, it.itemId);
-    await it.land(
-      LATER,
-      "src/cache.ts",
-      `export function dropOldest() {\n  ${QUOTE}\n  log();\n}\n`,
-    );
-    answers(partly(OUTDATED), partly(OUTDATED));
-    expect(await pass(it.storage, WEEK_AFTER_LATER)).toMatchObject({ kept: 1, marked: 0 });
-    expect(await live(it.storage, it.itemId)).toEqual(first);
-    // What showed it is gone, but one of two judgments still finds something out of date.
-    const counted = "countDropped(entries.length);";
-    await it.land(WEEK_AFTER_LATER, "src/cache.ts", CACHE.replace("}", `  ${counted}\n}`));
-    answers(partly(OUTDATED, counted), says("keep"));
+  it("takes a mark off when two judgments find its words so again, whatever showed it", async () => {
+    const it = await markedBySubject();
+    expect(await marksOf(it)).toEqual([OUTDATED]);
+    await it.land(LATER, "src/cache.ts", CACHE, "put the order back");
+    answers(keepsWith(1), keepsWith());
+    expect(await pass(it.storage, WEEK_AFTER_LATER)).toMatchObject({ calls: 2, unmarked: 0 });
+    expect(await marksOf(it)).toEqual([OUTDATED]);
+    // The question shows the mark, and the lines, though none differs from when it was written.
+    expect(judged.map(({ marks }) => marks)).toEqual([[OUTDATED], [OUTDATED]]);
+    expect(judged[0]!.material.files[0]).toMatchObject({
+      changesSince: ["2026-12-03 put the order back", `2026-12-02 ${SUBJECT}`],
+      linesSince: ["  export function dropOldest() {", "    return entries.shift();", "  }"],
+    });
+    await it.land(WEEK_AFTER_LATER, "src/cache.ts", CACHE.replace("}", "  log();\n}"), "log");
+    answers(keepsWith(1), keepsWith(1));
     expect(await pass(it.storage, TWO_WEEKS_AFTER_LATER)).toMatchObject({
       calls: 2,
       kept: 1,
+      unmarked: 1,
+    });
+    expect((await live(it.storage, it.itemId)).outdatedParts).toBeNull();
+    expect((await live(it.storage, it.itemId)).writtenAt).toBe(WRITTEN);
+  });
+
+  it("keeps a mark when later commits push what showed it out of the question", async () => {
+    const it = await markedBySubject();
+    const line = `export function dropOldest() {\n  ${QUOTE}\n`;
+    for (let count = 0; count < 8; count += 1)
+      await it.land(LATER, "src/cache.ts", `${line}  log(${count});\n}\n`, `log ${count}`);
+    answers(keepsWith());
+    expect(await pass(it.storage, WEEK_AFTER_LATER)).toMatchObject({
+      calls: 1,
+      kept: 1,
       unmarked: 0,
     });
+    expect(judged[0]!.material.files[0]!.changesSince.join()).not.toContain(SUBJECT);
+    expect(await marksOf(it)).toEqual([OUTDATED]);
+  });
+
+  it("marks another part beside the first, and takes off only the one that is so again", async () => {
+    const it = await judgedPart(partly(OUTDATED), partly(OUTDATED));
+    const first = await live(it.storage, it.itemId);
+    const line = `export function dropOldest() {\n  ${QUOTE}\n`;
+    await it.land(LATER, "src/cache.ts", `${line}  log();\n}\n`);
+    // Words marked already raise no doubt: one answer, and no new version.
+    answers({ ...partly(OUTDATED), soNow: [] });
+    expect(await pass(it.storage, WEEK_AFTER_LATER)).toMatchObject({ calls: 1, marked: 0 });
     expect(await live(it.storage, it.itemId)).toEqual(first);
+    await it.land(WEEK_AFTER_LATER, "src/cache.ts", `${line}  log(1);\n}\n`);
+    const second = "Copy the entries before a loop drops them.";
+    answers({ ...partly(second), soNow: [] }, { ...partly(second), soNow: [] });
+    expect(await pass(it.storage, TWO_WEEKS_AFTER_LATER)).toMatchObject({ calls: 2, marked: 1 });
+    expect(await marksOf(it)).toEqual([OUTDATED, second]);
+    const last = "2026-12-24T00:00:00.000Z";
+    await it.land(TWO_WEEKS_AFTER_LATER, "src/cache.ts", CACHE.replace("}", "  log(1);\n}"));
+    answers(keepsWith(1), keepsWith(1));
+    expect(await pass(it.storage, last)).toMatchObject({ marked: 0, unmarked: 1 });
+    expect(await marksOf(it)).toEqual([second]);
   });
 
   it("drops the mark when the agent writes the subject again, and does not ask again", async () => {
     const it = await judgedPart(partly(OUTDATED), partly(OUTDATED));
     await write(it.storage, { text: TWO_PARTS, recordedAt: WEEK_AFTER_LATER });
-    expect((await live(it.storage, it.itemId)).outdatedPart).toBeUndefined();
+    expect((await live(it.storage, it.itemId)).outdatedParts).toBeUndefined();
     answers();
     expect(await pass(it.storage, TWO_WEEKS_AFTER_LATER)).toMatchObject({ calls: 0 });
   });

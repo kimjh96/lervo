@@ -54,7 +54,7 @@ export function awakeAgentMemoryLesson(stored: StoredAgentMemory): boolean {
     entry.anchors.length === 0 &&
     (entry.dormant ?? null) === null &&
     (entry.heldAgainstCanon ?? null) === null &&
-    (entry.outdatedPart ?? null) === null
+    (entry.outdatedParts ?? null) === null
   );
 }
 

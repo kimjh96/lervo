@@ -68,10 +68,11 @@ function levelNote(entry: AgentMemoryEntry): string {
 }
 
 /** Which of the entry's words are no longer so, and what shows it (ADR-1087). */
-export function agentMemoryOutdatedNote({ outdatedPart }: AgentMemoryEntry): string {
-  return outdatedPart == null
-    ? ""
-    : ` (no longer so, as ${outdatedPart.shown.in} shows: "${outdatedPart.words}")`;
+export function agentMemoryOutdatedNote({
+  outdatedParts,
+}: Pick<AgentMemoryEntry, "outdatedParts">): string {
+  const parts = (outdatedParts ?? []).map(({ words, shown }) => `as ${shown.in} shows: "${words}"`);
+  return parts.length === 0 ? "" : ` (no longer so, ${parts.join("; ")})`;
 }
 
 /** What a line says beside its subject: whose lesson, held, its wait, and what is out of date. */

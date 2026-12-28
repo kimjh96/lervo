@@ -2,11 +2,10 @@ import { recordEffectNotice } from "@lervo/project";
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
   agentMemoryGroundOutcome,
-  agentMemoryGroundShows,
   agentMemoryRemarked,
   type AgentMemoryEntry,
-  type AgentMemoryGroundMaterial,
-  type AgentMemoryGroundVerdict,
+  type AgentMemoryGroundJudgment,
+  type AgentMemoryGroundOutcome,
   type AgentMemoryGroundWhole,
 } from "@lervo/repository-knowledge";
 
@@ -106,7 +105,7 @@ function settle(state: MemoryGroundState, itemId: string, now: Date): void {
 async function remark(
   { store, state, context }: GroundPass,
   stored: StoredAgentMemory,
-  marks: Partial<Pick<AgentMemoryEntry, "dormant" | "outdatedPart">>,
+  marks: Partial<Pick<AgentMemoryEntry, "dormant" | "outdatedParts">>,
 ): Promise<"written" | "superseded" | "refused"> {
   try {
     await recordAgentMemory(store, {
@@ -143,19 +142,23 @@ async function rest(
   await recordEffectNotice(root, told).catch(() => state.pendingNotices.push(told));
 }
 
-/** Keeps an entry in delivery, with `outdatedPart` as its mark when that is given. */
+/** Keeps an entry in delivery, with the marks both judgments put on it or took off. */
 async function keep(
   pass: GroundPass,
   stored: StoredAgentMemory,
-  outdatedPart?: AgentMemoryEntry["outdatedPart"],
+  { mark, unmark }: Extract<AgentMemoryGroundOutcome, { act: "keep" }>,
 ): Promise<void> {
   const { state, result, context } = pass;
-  if (outdatedPart !== undefined) {
-    const written = await remark(pass, stored, { outdatedPart });
+  if (mark !== null || unmark.length > 0) {
+    const parts = (stored.entry.outdatedParts ?? []).filter(({ words }) => !unmark.includes(words));
+    if (mark !== null) parts.push({ ...mark, at: context.now().toISOString() });
+    const written = await remark(pass, stored, {
+      outdatedParts: parts.length === 0 ? null : parts,
+    });
     if (written === "refused") fail(pass, stored.itemId);
     if (written !== "written") return;
-    if (outdatedPart === null) result.unmarked += 1;
-    else result.marked += 1;
+    if (mark !== null) result.marked += 1;
+    if (unmark.length > 0) result.unmarked += 1;
   }
   settle(state, stored.itemId, context.now());
   result.kept += 1;
@@ -167,17 +170,16 @@ function fail({ state, result, context }: GroundPass, itemId: string): void {
   result.failed += 1;
 }
 
-/** Takes one verdict in; returns whether the entry is asked about again now. */
-async function takeVerdict(
+/** Takes one judgment in; returns whether the entry is asked about again now. */
+async function takeJudgment(
   pass: GroundPass,
   stored: StoredAgentMemory,
-  material: AgentMemoryGroundMaterial,
-  verdict: AgentMemoryGroundVerdict,
+  judgment: AgentMemoryGroundJudgment,
 ): Promise<boolean> {
-  const { state, result, context } = pass;
+  const { state, result } = pass;
   const tracked = state.items[stored.itemId]!;
-  const marked = stored.entry.outdatedPart ?? null;
-  const outcome = agentMemoryGroundOutcome(stored.entry.text, tracked.doubted ?? null, verdict);
+  const marked = (stored.entry.outdatedParts ?? []).map(({ words }) => words);
+  const outcome = agentMemoryGroundOutcome(tracked.doubted ?? null, judgment, marked);
   switch (outcome.act) {
     case "ask_again":
       tracked.doubted = outcome.doubted;
@@ -186,25 +188,11 @@ async function takeVerdict(
     case "rest":
       await rest(pass, stored, outcome.found);
       return false;
-    case "mark": {
-      const { words, shown } = outcome;
-      const same = marked?.words === words;
-      const at = context.now().toISOString();
-      await keep(pass, stored, same ? undefined : { words, shown, at });
+    case "keep":
+      if (judgment.verdict.verdict === "unsure") result.unsure += 1;
+      if (judgment.verdict.verdict === "unproven") result.unproven += 1;
+      await keep(pass, stored, outcome);
       return false;
-    }
-    case "keep": {
-      if (verdict.verdict === "unsure") result.unsure += 1;
-      if (verdict.verdict === "unproven") result.unproven += 1;
-      // A mark outlives an answer that only misses it, but not what showed it.
-      const over =
-        verdict.verdict === "keep" &&
-        tracked.doubted === undefined &&
-        marked !== null &&
-        !agentMemoryGroundShows(material, marked.shown);
-      await keep(pass, stored, over ? null : undefined);
-      return false;
-    }
   }
 }
 
@@ -223,7 +211,6 @@ function endBeforeCall(
 async function takeAnswer(
   pass: GroundPass,
   due: StoredAgentMemory[],
-  material: AgentMemoryGroundMaterial,
   asked: GroundAsked,
 ): Promise<number | null> {
   const { result } = pass;
@@ -243,7 +230,7 @@ async function takeAnswer(
     due.shift();
     return restBeforeNextCall("unanswered", asked.answeredIn);
   }
-  if (!(await takeVerdict(pass, stored, material, asked.verdict))) due.shift();
+  if (!(await takeJudgment(pass, stored, asked.judgment))) due.shift();
   return restBeforeNextCall("answered", asked.answeredIn);
 }
 
@@ -314,7 +301,7 @@ export async function judgeMemoryGround(
     const material = await memoryGroundMaterial(root, tree, findWork, stored);
     const asking = state.items[stored.itemId]!.doubted === undefined ? "first" : "second";
     const asked = await askAboutGround(context, material, { tip: tree.tip, asking });
-    const restFor = await takeAnswer(pass, due, material, asked);
+    const restFor = await takeAnswer(pass, due, asked);
     if (asked.status === "judged" || asked.status === "unanswered")
       await writeMemoryGroundState(root, state);
     if (restFor === null) {

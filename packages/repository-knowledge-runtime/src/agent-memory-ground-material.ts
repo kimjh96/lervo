@@ -69,6 +69,7 @@ export async function memoryGroundMaterial(
 ): Promise<AgentMemoryGroundMaterial> {
   const writtenAt = agentMemoryWrittenAt(entry);
   const names = agentMemoryGroundNames(entry.text);
+  const marked = entry.outdatedParts ?? [];
   const paths = entry.scope.paths.slice(0, MOST_FILES);
   const texts = await tree.read(paths);
   // Null before the branch's first commit, when nothing tells a line that came since from an older.
@@ -80,7 +81,12 @@ export async function memoryGroundMaterial(
     const lines =
       written === null
         ? []
-        : agentMemoryGroundLinesSince(written.get(path) ?? "", texts.get(path) ?? "", names);
+        : agentMemoryGroundLinesSince(
+            written.get(path) ?? "",
+            texts.get(path) ?? "",
+            names,
+            marked.length > 0,
+          );
     const linesSince = within(lines, Math.floor(left / (paths.length - index)));
     left -= linesSince.reduce((sum, line) => sum + line.length, 0);
     files.push({
@@ -96,6 +102,9 @@ export async function memoryGroundMaterial(
       subject: entry.subject,
       writtenAt,
       text: entry.text,
+      ...(marked.length === 0
+        ? {}
+        : { marked: marked.map(({ words, shown }) => ({ words, shown })) }),
     },
     work: agentMemoryGroundWork(entry)
       .slice(0, MOST_WORK)

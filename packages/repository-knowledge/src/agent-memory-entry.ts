@@ -52,7 +52,17 @@ export interface AgentMemoryUnmergedText {
   kind: AgentMemoryKind;
   /** sha256 of the provider session ID that wrote it, never the ID itself. */
   sessionDigest: string | null;
+  /** When its words were written. */
   recordedAt: string;
+  outdatedParts?: AgentMemoryOutdatedPart[];
+}
+
+/** Words of a text that are no longer so, copied from it, and what shows it (ADR-1087). */
+export interface AgentMemoryOutdatedPart {
+  words: string;
+  /** The path or work record that shows it, and the words there; empty for a work record. */
+  shown: { in: string; quote: string };
+  at: string;
 }
 
 export interface AgentMemoryEntry {
@@ -98,16 +108,11 @@ export interface AgentMemoryEntry {
    */
   dormant?: AgentMemoryDormancy | null;
   /**
-   * Set when two judgments found that some of the entry's words are no longer so while the rest is
-   * still of use (ADR-1087): the words, copied from `text`, and what shows it. Delivery says it
-   * beside the text. An agent that writes the subject again clears it.
+   * The words of `text` that two judgments found to be no longer so while the rest is still of use
+   * (ADR-1087). Delivery says them beside the text. An agent that writes the subject again clears
+   * them, and so do two judgments that find them so.
    */
-  outdatedPart?: {
-    words: string;
-    /** The path or work record that shows it, and the words there; empty for a work record. */
-    shown: { in: string; quote: string };
-    at: string;
-  } | null;
+  outdatedParts?: AgentMemoryOutdatedPart[] | null;
   /** `agent` when written; `role` and `repository` only after it rises (ADR-0693 decision 8). */
   level: AgentMemoryLevel;
   /**
@@ -224,7 +229,7 @@ export function agentMemoryEntryProblem(entry: AgentMemoryEntry): string | null 
     return "subjectFrom is paths or agent.";
   if (entry.pathsFrom !== undefined && entry.pathsFrom !== "answered_turn")
     return "pathsFrom is answered_turn or absent.";
-  const outdatedProblem = agentMemoryOutdatedProblem(entry.outdatedPart ?? null);
+  const outdatedProblem = agentMemoryOutdatedProblem(entry.outdatedParts);
   if (outdatedProblem !== null) return outdatedProblem;
   const wait = entry.waitsOn ?? null;
   if (wait !== null && entry.kind !== "commitment") return "Only a commitment waits on an event.";
@@ -237,16 +242,19 @@ export function agentMemoryEntryProblem(entry: AgentMemoryEntry): string | null 
   return null;
 }
 
-function agentMemoryOutdatedProblem(
-  part: NonNullable<AgentMemoryEntry["outdatedPart"]> | null,
-): string | null {
-  if (part === null) return null;
-  const named = [part.words, part.shown?.in, part.shown?.quote, part.at];
-  return named.every((value) => typeof value === "string") &&
-    part.words !== "" &&
-    part.shown.in !== ""
-    ? null
-    : "An outdated part names its words and what shows it.";
+function agentMemoryOutdatedProblem(parts: AgentMemoryEntry["outdatedParts"]): string | null {
+  if (parts === undefined || parts === null) return null;
+  if (!Array.isArray(parts) || parts.length === 0 || parts.length > AGENT_MEMORY_LIST_LIMIT)
+    return `An entry marks one to ${AGENT_MEMORY_LIST_LIMIT} outdated parts, or has none.`;
+  const whole = parts.every(
+    (part) =>
+      [part?.words, part?.shown?.in, part?.shown?.quote, part?.at].every(
+        (value) => typeof value === "string",
+      ) &&
+      part.words !== "" &&
+      part.shown.in !== "",
+  );
+  return whole ? null : "An outdated part names its words and what shows it.";
 }
 
 function agentMemoryTextProblem(text: string): string | null {
@@ -267,6 +275,8 @@ function agentMemoryUnmergedProblem(unmerged: readonly AgentMemoryUnmergedText[]
     if (other.sessionDigest !== null && !DIGEST.test(other.sessionDigest))
       return "A source digest is a sha256 digest.";
     if (!Number.isFinite(Date.parse(other.recordedAt))) return "An unmerged text names its time.";
+    const outdatedProblem = agentMemoryOutdatedProblem(other.outdatedParts);
+    if (outdatedProblem !== null) return outdatedProblem;
   }
   return null;
 }
