@@ -14,13 +14,16 @@ use objc2_quartz_core::CADisplayLink;
 
 use crate::cpu::{self, Meter};
 use crate::layers::Scrollers;
-use crate::scroll::{Frame, Limits, Refreshes, Scroll, Wheel};
+use crate::scroll::{Frame, Limits, Place, Refreshes, Scroll, Wheel, last_look};
+use crate::strict_timer::StrictTimer;
 
 /// A scroll under way.
 struct Turning {
     scroll: Scroll,
     scrollers: Scrollers,
     refreshes: Refreshes,
+    /// When the frame is due before which the page's place is read next.
+    next_due: f64,
     /// On the system's uptime clock, which events and frames are stamped by.
     began: f64,
     last_wheel: f64,
@@ -33,6 +36,7 @@ struct Watch {
     limits: Limits,
     keep: Box<dyn Fn(Scroll)>,
     link: OnceCell<Retained<CADisplayLink>>,
+    before_due: OnceCell<StrictTimer>,
     turning: RefCell<Option<Turning>>,
     tick_ms: Option<f64>,
 }
@@ -94,6 +98,7 @@ impl Recorder {
                 scroll: Scroll::begin(time_of_day_ms(), watch.limits.most),
                 scrollers: Scrollers::of(&watch.web_view),
                 refreshes: Refreshes::default(),
+                next_due: now,
                 began: now,
                 last_wheel: now,
                 app: Meter::of(i32::try_from(std::process::id()).ok(), watch.tick_ms),
@@ -134,6 +139,11 @@ impl Recorder {
             });
         }
         if now - turning.last_wheel < watch.limits.rest_ms {
+            let (due, wait_ms) = last_look(now, due, turning.scroll.refresh_ms);
+            turning.next_due = due;
+            if let Some(timer) = watch.before_due.get() {
+                timer.call_after(wait_ms);
+            }
             return;
         }
         link.setPaused(true);
@@ -141,6 +151,22 @@ impl Recorder {
         drop(slot);
         if let Some(ended) = ended.filter(|ended| ended.scroll.moved()) {
             (watch.keep)(ended.scroll);
+        }
+    }
+
+    /// Reads where the page stands just before a frame is due.
+    fn look(&self) {
+        let mut slot = self.ivars().turning.borrow_mut();
+        // The scroll may have ended since.
+        let Some(turning) = slot.as_mut() else {
+            return;
+        };
+        if let Some(top) = turning.scrollers.top() {
+            turning.scroll.place(Place {
+                due_ms: turning.next_due - turning.began,
+                left_ms: turning.next_due - uptime_ms(),
+                top,
+            });
         }
     }
 }
@@ -161,6 +187,7 @@ pub fn record_scrolls(
         limits,
         keep: Box::new(keep),
         link: OnceCell::new(),
+        before_due: OnceCell::new(),
         turning: RefCell::new(None),
         tick_ms: cpu::tick_ms(),
     });
@@ -182,7 +209,11 @@ pub fn record_scrolls(
         link.addToRunLoop_forMode(&NSRunLoop::mainRunLoop(), NSRunLoopCommonModes);
         link
     };
-    if recorder.ivars().link.set(link).is_err() {
+    let looking = recorder.clone();
+    let before_due = StrictTimer::new(main_thread, move || looking.look());
+    if recorder.ivars().link.set(link).is_err()
+        || recorder.ivars().before_due.set(before_due).is_err()
+    {
         return false;
     }
     let heard = RcBlock::new(move |event: NonNull<NSEvent>| {
