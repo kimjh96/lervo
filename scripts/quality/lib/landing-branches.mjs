@@ -1,20 +1,22 @@
-// The branch that joins the heads of a landing (ADR-1047). It is built with GitHub's own merges, so no
-// checkout and no worktree is needed on the machine that drives it.
+// The branch that joins the heads of a landing (ADR-1047). It is built with GitHub's own merges. Only a
+// head GitHub calls a conflict is merged again with Git (ADR-1083); that touches no checkout either.
 import { refusedCall, refusedWith } from "./ci-github-rest.mjs";
 import { MAIN_BRANCH } from "./ci-main-moved.mjs";
+import { mergeWithGit } from "./landing-git-merge.mjs";
 
-export function landingBranches({ api, repository }) {
+export function landingBranches({ api, repository, git }) {
   const at = (path) => `repos/${repository}/${path}`;
   const post = (path, body) => api(at(path), { method: "POST", body });
 
-  /** GitHub's merge of `head` into `branch`, as the outcome of `join`; anything else throws. */
+  /** The merge of `head` into `branch`, as the outcome of `join`; anything else throws. */
   const mergeInto = async (branch, head, message) => {
     try {
       const merge = await post("merges", { base: branch, head, commit_message: message });
       return { outcome: merge === null ? "contained" : "joined" };
     } catch (error) {
-      if (refusedWith(error, 409)) return { outcome: "conflicts" };
-      throw error;
+      if (!refusedWith(error, 409)) throw error;
+      const merged = await mergeWithGit({ git, api, repository, branch, head, message });
+      return { outcome: merged ? "joined" : "conflicts" };
     }
   };
 

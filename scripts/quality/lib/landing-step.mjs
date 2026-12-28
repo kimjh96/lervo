@@ -77,7 +77,7 @@ async function advance({ github, landing, requests, readMainRed, now }) {
   return "split";
 }
 
-/** Joins `batch` on `branch`; a head GitHub cannot merge into `main` itself leaves the queue. */
+/** Joins `batch` on `branch`; a head that conflicts with `main` itself leaves the queue. */
 async function joinBatch({ github, branch, batch }) {
   const members = [];
   const leftOut = [];

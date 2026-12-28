@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { MAIN_BRANCH } from "./ci-main-moved.mjs";
+import { fetchMissing } from "./landing-git-objects.mjs";
 import { PULL_REQUEST_TEMPLATE } from "./landing-pull-request.mjs";
 
 const LIBRARY = "scripts/quality/lib";
@@ -35,9 +36,7 @@ export function mainLandingCode({ git, log, remote = "origin", temporary = tmpdi
   function mainCommit() {
     const [commit] = run("ls-remote", remote, `refs/heads/${MAIN_BRANCH}`).split(/\s/u);
     if (!commit) throw new LandingCodeError(`${remote} has no ${MAIN_BRANCH}`);
-    // Other drivers fetch in the same repository, so this writes no ref and no FETCH_HEAD.
-    if (git(["cat-file", "-e", `${commit}^{commit}`]).status !== 0)
-      run("fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--refmap=", remote, commit);
+    fetchMissing({ git, run, remote, commits: [commit] });
     return commit;
   }
 
