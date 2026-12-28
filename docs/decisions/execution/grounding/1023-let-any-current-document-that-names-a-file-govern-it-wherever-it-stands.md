@@ -12,7 +12,7 @@ The governing index held only documents in the folders that Lervo's default layo
 
 That fits `lervo`, which keeps the default layout. A repository with its own layout got little or nothing. In private A, whose documents stand directly in `docs/`, no document governed any file. In private B the notes, and in private C those under `docs/design` and `docs/handoff`, were left out (`pli_441ce553`).
 
-The cause is the direction of the rule. A document had to be in a known folder to govern, so each new layout would need one more folder in a list.
+The cause is the direction of the rule: a document had to be in a known folder to govern, so each new layout would need one more folder in a list.
 
 ## Decision
 
