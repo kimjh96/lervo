@@ -90,14 +90,20 @@ const OUTCOMES = {
   rejoined: {
     code: "landing_rejoined",
     exitCode: EXIT.done,
-    text: ({ landing, cause, numbers }) =>
-      `${numbers.map((number) => `#${number}`).join(", ")} can land together again. \`${cause}\` says why #${landing} failed without them as the cause.`,
+    text: ({ landing, cause, freed: [first, ...others] }) =>
+      `${[first, ...others].map(({ number }) => `#${number}`).join(", ")} can land together again. \`${cause}\` says why #${landing} failed without them as the cause. The queue moves only while a requester's \`land\` command runs, and one that ended with \`landing_set_aside\` does not. If none runs, start it with \`land --pull-request ${first.number} --head ${first.head} --review ${first.review}\`.`,
   },
   codeUnread: {
     code: "landing_code_unread",
     exitCode: EXIT.codeUnread,
     text: ({ cause, asked }) =>
       `Lervo could not read the landing code of ${MAIN_BRANCH}. ${cause}. ${asked ? "The request stays in the queue. " : ""}Check the connection to GitHub, then run the command again.`,
+  },
+  driverUnready: {
+    code: "landing_driver_unready",
+    exitCode: EXIT.codeUnread,
+    text: ({ cause, asked }) =>
+      `Lervo could not start the landing code of ${MAIN_BRANCH}. ${cause}. ${asked ? "The request stays in the queue. " : ""}Check \`gh auth status\` and the connection to GitHub, then run the command again.`,
   },
   withdrawn: {
     code: "landing_withdrawn",

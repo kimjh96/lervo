@@ -56,6 +56,15 @@ describe("the loop of a landing command (ADR-1080)", () => {
     assert.match(never.outcome.text, /The request stays in the queue/u);
   });
 
+  it("tells a driver that could not start from code that could not be read", async () => {
+    const driver = { start: async () => ({ state: {}, pauseMs: 0 }) };
+    const down = () => {
+      throw new LandingCodeError("gh: no connection", "driverUnready");
+    };
+    const { outcome, pauses } = await drive([() => driver, down]);
+    assert.deepEqual([outcome.code, pauses.length], ["landing_driver_unready", 14]);
+  });
+
   it("reads each command, and none it does not know", () => {
     const head = "a".repeat(40);
     assert.deepEqual(

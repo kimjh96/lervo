@@ -14,7 +14,7 @@
 import { constants } from "node:os";
 import { resolve } from "node:path";
 
-import { mainLandingCode } from "./lib/landing-code.mjs";
+import { mainLandingCode, mainLandingDriver } from "./lib/landing-code.mjs";
 import { driveLanding } from "./lib/landing-loop.mjs";
 import { gitPort } from "./lib/main-red-marker.mjs";
 
@@ -26,16 +26,8 @@ process.once("exit", () => code.remove());
 for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"])
   process.once(signal, () => process.exit(128 + constants.signals[signal]));
 
-let made;
-/** The driver of `main`'s code as it is now, made once for each version of it. */
-async function load() {
-  const module = await code.load();
-  if (made?.module !== module) made = { module, driver: module.landingDriver({ checkout, log }) };
-  return made.driver;
-}
-
 const outcome = await driveLanding({
-  load,
+  load: mainLandingDriver({ code, checkout, log }),
   args: process.argv.slice(2),
   log,
 });

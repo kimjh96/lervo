@@ -3,7 +3,7 @@
 import { LandingCodeError } from "./landing-code.mjs";
 import { failedStepLine, landingOutcome } from "./landing-notices.mjs";
 
-/** How many times in a row `main`'s code may be unreadable before the command ends. */
+/** How many times in a row `main`'s driver may be missing before the command ends. */
 const UNREAD_LIMIT = 15;
 const UNREAD_PAUSE_MS = 120_000;
 const defaultSleep = (ms) => new Promise((done) => setTimeout(done, ms));
@@ -18,7 +18,7 @@ export async function driveLanding({ load, args, log, sleep = defaultSleep }) {
       unread = 0;
     } catch (error) {
       if (!(error instanceof LandingCodeError)) throw error;
-      const outcome = landingOutcome("codeUnread", { cause: error.message, asked: turn !== null });
+      const outcome = landingOutcome(error.notice, { cause: error.message, asked: turn !== null });
       // Before the request is written there is nothing to go on with.
       if (turn === null || (unread += 1) >= UNREAD_LIMIT) return outcome;
       log(failedStepLine(`${outcome.code}: ${error.message}`));

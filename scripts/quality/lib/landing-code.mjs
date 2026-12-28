@@ -2,7 +2,7 @@
 // which may be older than `main`, so the code is read from `main` itself, again before each step. It is
 // unpacked beside the repository, never into the checkout, and imports only Node's own modules.
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -17,8 +17,13 @@ const LANDING_PATHS = [LIBRARY, PULL_REQUEST_TEMPLATE];
 /** The module of `main` that answers `landingDriver`. */
 export const DRIVER_MODULE = `${LIBRARY}/landing-driver.mjs`;
 
-/** `main`'s landing code could not be read. */
-export class LandingCodeError extends Error {}
+/** `main`'s landing code cannot run now; `notice` names the outcome that tells the requester. */
+export class LandingCodeError extends Error {
+  constructor(message, notice = "codeUnread") {
+    super(message);
+    this.notice = notice;
+  }
+}
 
 /**
  * The landing code of `main` at `remote`, read with the `git` port of a checkout. `load` answers the
@@ -30,7 +35,7 @@ export function mainLandingCode({ git, log, remote = "origin", temporary = tmpdi
     if (status !== 0) throw new LandingCodeError(`git ${args[0]}: ${stderr.trim()}`);
     return stdout.trim();
   };
-  let directory;
+  const folders = [];
   let current;
 
   function mainCommit() {
@@ -40,18 +45,14 @@ export function mainLandingCode({ git, log, remote = "origin", temporary = tmpdi
     return commit;
   }
 
-  function unpack(commit, version) {
-    directory ??= mkdtempSync(join(temporary, "lervo-landing-"));
-    const target = join(directory, version);
-    const archive = `${target}.tar`;
-    mkdirSync(target);
+  function unpack(commit, target) {
+    const archive = join(target, "code.tar");
     run("archive", `--output=${archive}`, commit, ...LANDING_PATHS);
     const { status, stderr } = spawnSync("tar", ["-xf", archive, "-C", target], {
       encoding: "utf8",
     });
     if (status !== 0) throw new LandingCodeError(`tar: ${stderr}`);
     rmSync(archive);
-    return target;
   }
 
   return {
@@ -59,19 +60,43 @@ export function mainLandingCode({ git, log, remote = "origin", temporary = tmpdi
       const commit = mainCommit();
       const objects = run("rev-parse", ...LANDING_PATHS.map((path) => `${commit}:${path}`));
       if (current?.objects === objects) return current.module;
-      const target = unpack(commit, commit);
       try {
+        // A new folder each time, so an attempt that fails leaves nothing in the way of the next.
+        const target = mkdtempSync(join(temporary, "lervo-landing-"));
+        folders.push(target);
+        unpack(commit, target);
         const module = await import(pathToFileURL(join(target, DRIVER_MODULE)).href);
         current = { objects, module };
       } catch (error) {
-        rmSync(target, { recursive: true, force: true });
+        if (error instanceof LandingCodeError) throw error;
         throw new LandingCodeError(`${DRIVER_MODULE} of ${commit}: ${error.message}`);
       }
       log(`landing_code ${MAIN_BRANCH} ${commit}`);
       return current.module;
     },
     remove() {
-      if (directory) rmSync(directory, { recursive: true, force: true });
+      for (const folder of folders) rmSync(folder, { recursive: true, force: true });
     },
+  };
+}
+
+/**
+ * Answers the driver of `main` as it is now, made once for each version of `code`. Making one asks
+ * `gh` for the repository and the login, which can fail for a moment as reading the code can.
+ */
+export function mainLandingDriver({ code, checkout, log }) {
+  let made;
+  return async () => {
+    const module = await code.load();
+    if (made?.module === module) return made.driver;
+    try {
+      made = { module, driver: module.landingDriver({ checkout, log }) };
+    } catch (error) {
+      throw new LandingCodeError(
+        error.message.trim().replaceAll(/\s*\n\s*/gu, " "),
+        "driverUnready",
+      );
+    }
+    return made.driver;
   };
 }

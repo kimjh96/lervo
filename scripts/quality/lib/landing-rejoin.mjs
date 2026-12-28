@@ -34,11 +34,7 @@ export async function rejoin({ github, landing, cause }) {
       request: { review: request.review },
       link: failed.url,
     });
-  const outcome = landingOutcome("rejoined", {
-    landing,
-    cause,
-    numbers: freed.map(({ number }) => number),
-  });
+  const outcome = landingOutcome("rejoined", { landing, cause, freed });
   await github.comment(landing, `${outcome.code}: ${outcome.text}`);
   return outcome;
 }
