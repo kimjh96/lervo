@@ -34,6 +34,8 @@ export * from "./agent-memory-ref.js";
 export * from "./agent-memory-delivery.js";
 export * from "./agent-memory-corrections.js";
 export * from "./agent-memory-targets.js";
+export * from "./repeated-mistake-contract.js";
+export * from "./repeated-mistakes.js";
 export {
   agentMemoryCanonInstruction,
   agentMemoryCanonRequest,

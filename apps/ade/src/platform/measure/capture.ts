@@ -5,10 +5,26 @@
 
 import type { ApplicationCommands } from "../../ports/session-host";
 import { hooksBlocked, hooksInstalled, hooksUndone } from "./added-hooks";
+import {
+  failedStart,
+  failedStartElsewhere,
+  failedStarts,
+  refusedStartOpened,
+  unansweredStartOpened,
+} from "./failed-start";
+import { draftNotSaved, roomLines, turnLines } from "./failure-lines";
 import { firstRun, firstRunLit } from "./first-run";
 import { heldAnswer, heldAnswerClosed, heldAnswerOpened } from "./held-answer";
 import { imagePreparing } from "./image-preparing";
-import { startScreen, type Report } from "./page";
+import { startScreen, type Report, type WindowSize } from "./page";
+import {
+  agentRenameRefused,
+  agentsUnread,
+  attentionUnread,
+  hireRefused,
+  projectRenameRefused,
+  titleRefused,
+} from "./refused-changes";
 import {
   folderLeft,
   foldersUnread,
@@ -16,7 +32,6 @@ import {
   PARTLY_REMOVED,
   removalRefused,
   UNREADABLE,
-  type WindowSize,
 } from "./removal";
 
 /** Stages one state, running the core's commands where the state needs them. */
@@ -76,10 +91,24 @@ export const captureScenes: Record<string, Scene> = {
   "held-answer-closed-dark": shown(heldAnswerClosed),
   "image-preparing-light": shown(imagePreparing),
   "image-preparing-dark": shown(imagePreparing),
+  ...everyWindow("failed-start", failedStart),
+  ...everyWindow("failed-starts", failedStarts),
+  ...everyWindow("failed-elsewhere", failedStartElsewhere),
+  ...everyWindow("start-unanswered", unansweredStartOpened),
+  ...everyWindow("start-refused", refusedStartOpened),
   ...everyWindow("removal-refused", (size) => removalRefused(HOLDS_ONLY_COPY, size)),
   ...everyWindow("partly-removed", (size) => removalRefused(PARTLY_REMOVED, size)),
   ...everyWindow("folder-left", folderLeft),
   ...everyWindow("removal-unread", (size) => removalRefused(UNREADABLE, size)),
   ...everyWindow("folders-unread", (size) => foldersUnread(size)),
   ...everyWindow("members-unknown", (size) => foldersUnread(size, true)),
+  ...everyWindow("agents-unread", agentsUnread),
+  ...everyWindow("hire-refused", hireRefused),
+  ...everyWindow("agent-refused", agentRenameRefused),
+  ...everyWindow("project-refused", projectRenameRefused),
+  ...everyWindow("title-refused", titleRefused),
+  ...everyWindow("attention-unread", attentionUnread),
+  ...everyWindow("room-lines", roomLines),
+  ...everyWindow("turn-lines", turnLines),
+  ...everyWindow("draft-not-saved", draftNotSaved),
 };

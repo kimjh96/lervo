@@ -23,7 +23,12 @@ export default defineConfig({
     outDir: "dist",
     // WebKit preloads modules itself since Safari 17. An older one only starts a view's chunks when
     // they are imported, from the app's own files, so the start screen does not carry the polyfill.
-    modulePreload: { polyfill: false },
+    // Each view's chunk still names its stylesheets here, since a view never shows without them; the
+    // scripts it shares with others it imports itself, so the start screen carries no list of them.
+    modulePreload: {
+      polyfill: false,
+      resolveDependencies: (_, files) => files.filter((file) => file.endsWith(".css")),
+    },
     rolldownOptions: {
       output: {
         // Every module the start screen loads goes into one chunk. Left to itself, Rolldown puts

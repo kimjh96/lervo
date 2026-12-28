@@ -1,0 +1,4 @@
+/* The line's room under "New work" opens and closes with it. */
+.space {
+  padding-block: var(--space-2) var(--space-4);
+}

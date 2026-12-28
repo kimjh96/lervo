@@ -24,9 +24,12 @@ import {
   useCurrentProject,
 } from "../../features/projects";
 import {
+  FailedStarts,
   preloadAddedHooksNotice,
+  preloadFailedStarts,
   preloadFirstRunWelcome,
   preloadRemovalNotes,
+  showsNewWork,
   StartScreen,
   type Surface,
   useFirstRun,
@@ -162,8 +165,8 @@ export function Frame() {
   const sidebar = useSidebarFold(folded);
   useClosesFinished();
   // The sidebar footer's notices, the workspace's chunks, its conversation and header, the sheets, the
-  // hire menu, and the start screen's welcome, removal notes, and added project's notice load once the
-  // start screen has painted.
+  // hire menu, and the start screen's welcome, removal notes, failed starts, and added project's
+  // notice load once the start screen has painted.
   useEffect(() => {
     const timer = setTimeout(() => {
       preloadFooterNotices();
@@ -175,6 +178,7 @@ export function Frame() {
       preloadProjectSheet();
       preloadFirstRunWelcome();
       preloadRemovalNotes();
+      preloadFailedStarts();
       preloadAddedHooksNotice();
     }, 0);
     return () => clearTimeout(timer);
@@ -190,6 +194,8 @@ export function Frame() {
         <WorkspaceList
           projectId={project?.projectId ?? null}
           connected={connected}
+          newWorkShown={showsNewWork(surface)}
+          underNewWork={<FailedStarts />}
           beforeRows={<AgentList projectId={project?.projectId ?? null} />}
           rowSigns={(workspace, folded) => <WorkingMarks workspace={workspace} folded={folded} />}
           conversationsHeading={agentsManaged && agentsShown}

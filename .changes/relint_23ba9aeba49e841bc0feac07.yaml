@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_23ba9aeba49e841bc0feac07"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Name a linked worktree whose hooks a cut-off upgrade left stale or blocked, with the command that repairs it."

@@ -32,10 +32,13 @@ export {
   type ConnectionState,
   type HostIdentity,
   type HostReplacement,
+  coreGaveNoAnswer,
   gotNoAnswer,
+  mayBeDone,
+  NOT_SENT,
   type Request,
   RequestFailure,
   type SessionHost,
 } from "./session-host";
 export type { PageFrame, PageScroll, PageScrollLog, PageWheel, ScrollLimits } from "./page-scrolls";
-export type { LastInput, ViewMove, ViewMoveLog } from "./view-moves";
+export type { JumpShown, LastInput, ViewMove, ViewMoveLog } from "./view-moves";

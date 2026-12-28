@@ -55,7 +55,7 @@ export const failedReadChecks = (theme, open) => [
       await settle(page);
       await page.getByRole("button", { name: "Jump to latest" }).click();
       await settle(page);
-      const latest = `Lervo could not show the latest messages (${CODE}).`;
+      const latest = `${CODE}: Lervo could not show the latest messages.`;
       assert.deepEqual(
         (await alerts(page)).filter((text) => text === latest),
         [latest],
@@ -71,7 +71,7 @@ export const failedReadChecks = (theme, open) => [
       await settle(page);
       const start = await page.locator('[role="log"] [role="alert"]').allTextContents();
       assert.equal(start.length, 1, `${theme}: the failed earlier page says nothing`);
-      assert.ok(start[0].includes(`(${CODE})`), `${theme}: the earlier page says ${start[0]}`);
+      assert.ok(start[0].startsWith(`${CODE}: `), `${theme}: the earlier page says ${start[0]}`);
     },
   ],
   [

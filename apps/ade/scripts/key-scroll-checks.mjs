@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 
 import { endOf } from "./live-end-full-window.mjs";
-import { settle } from "./page-settle.mjs";
+import { scrollDrawn, settle } from "./page-settle.mjs";
 
 /** Enough rows above the first view that they land in several lots. */
 const LANDING_ITEMS = 580;
@@ -18,8 +18,12 @@ const ROOMY = 100;
 /** Between the key and its first scroll, which came 17 to 38 ms after it. */
 const ARRIVES_AFTER_MS = 4;
 const ARRIVAL_SEED = 90_000;
-/** Past the whole scroll of a key, in ms. */
+/** Past the whole scroll of a key, in ms, by the clock of the frames that draw it. */
 const SCROLLED_MS = 700;
+/** How far a key's scroll has gone, in px, when the page stops drawing: well short of half a view. */
+const STOPS_DRAWING_AT_PX = 100;
+/** Until when after the key it draws nothing: past `SCROLLED_MS`, so a wait of that long ends first. */
+const DRAWS_AGAIN_AFTER_MS = SCROLLED_MS + 300;
 /** Most of the page a Page Up scrolls, which is a little less than the view. */
 const MOST_OF_VIEW = 0.5;
 
@@ -50,10 +54,36 @@ const holdNextKeyUntilRest = (page) =>
     [LANDED_PX, RESTS_AFTER_MS],
   );
 
+/**
+ * Has the page draw nothing from the middle of the next key's scroll until `DRAWS_AGAIN_AFTER_MS`
+ * after the key. A runner does so by chance: one drew no frame for 640 ms there (pli_7ebb261c).
+ */
+const stopDrawingMidScroll = (page) =>
+  page.evaluate(
+    ([gone, until]) => {
+      const log = document.querySelector('[role="log"]');
+      const from = log.scrollTop;
+      addEventListener(
+        "keydown",
+        () => {
+          const pressed = performance.now();
+          const scrolled = () => {
+            if (from - log.scrollTop < gone) return;
+            log.removeEventListener("scroll", scrolled);
+            while (performance.now() < pressed + until);
+          };
+          log.addEventListener("scroll", scrolled);
+        },
+        { once: true },
+      );
+    },
+    [STOPS_DRAWING_AT_PX, DRAWS_AGAIN_AFTER_MS],
+  );
+
 /** Presses Page Up and fails unless the view went up and stopped following its end. */
 const pageUpLeaves = async (page, theme) => {
   await page.keyboard.press("PageUp");
-  await page.waitForTimeout(SCROLLED_MS);
+  await scrollDrawn(page, '[role="log"]', SCROLLED_MS);
   const { follows, above } = await endOf(page);
   const view = await page.locator('[role="log"]').evaluate((log) => log.clientHeight);
   assert.ok(!follows, `${theme}: the view still followed after Page Up, ${above} px above the end`);
@@ -74,6 +104,19 @@ export const keyScrollChecks = (theme) => [
       );
       await focusList(page);
       await holdNextKeyUntilRest(page);
+      await pageUpLeaves(page, theme);
+    },
+  ],
+  [
+    `Page Up is read once the page has drawn it, though it draws nothing for a while, in ${theme}`,
+    async (page) => {
+      await page.evaluate(
+        ([count, shown]) => globalThis.__mainArea.show(count, shown),
+        [ROOMY, theme],
+      );
+      await settle(page);
+      await focusList(page);
+      await stopDrawingMidScroll(page);
       await pageUpLeaves(page, theme);
     },
   ],

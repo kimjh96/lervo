@@ -1,6 +1,6 @@
 import type { HireableRole } from "@lervo/session-host-contract";
 
-import { type ApplicationCommands, failureCode, RequestFailure } from "../../../ports";
+import type { ApplicationCommands } from "../../../ports";
 import { changeAgent } from "./controller";
 import { refreshProjectAgents } from "./listing";
 
@@ -12,13 +12,6 @@ import { refreshProjectAgents } from "./listing";
 
 /** The choice in the hire sheet's role menu that adds a role before hiring. */
 export const NEW_ROLE = "new-role";
-
-/** The core's code for a refused change, else the failure's own code. */
-export function changeFailureCode(failure: unknown): string {
-  if (!(failure instanceof RequestFailure)) return failureCode(failure);
-  const core = failure.parameters.coreCode;
-  return typeof core === "string" ? core : failure.code;
-}
 
 /** Whether the project wrote the role itself, so it can be edited and removed. */
 export const ownRole = (role: HireableRole | undefined): boolean => role?.source === "repository";

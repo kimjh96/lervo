@@ -11,6 +11,7 @@ import {
   MAXIMUM_OWNER_WORDS_TOTAL,
   ownerTurnsBefore,
   ownerWordsFrom,
+  ownerWordsNumbered,
   ownerWordsTo,
 } from "../src/instruction-capture-owner-conversation.js";
 import { recordOwnerTurn } from "../src/instruction-capture-owner-turn.js";
@@ -75,6 +76,25 @@ describe("the owner's words to one agent", () => {
       "Yuna, second.",
       "Yuna, first.",
     ]);
+  });
+
+  it("gives every wanted message by its number, newest first, whoever it was to and however many", async () => {
+    const root = await repository();
+    const long = "가".repeat(MAXIMUM_OWNER_WORDS_PER_TURN + 7);
+    const turns = Math.ceil(MAXIMUM_OWNER_WORDS_TOTAL / MAXIMUM_OWNER_WORDS_PER_TURN) + 2;
+    await said(root, 1, "Kept before agents were kept.");
+    for (let minute = 2; minute <= turns; minute += 1) await said(root, minute, long, "agt_yuna");
+    await said(root, turns + 1, "Not wanted.", "agt_yuna");
+    const reading = await ownerWordsNumbered(root, {
+      isWanted: (id) => id !== message(turns + 1),
+      now: at(turns + 1),
+    });
+    expect(reading.unreadable).toBe(0);
+    expect(reading.turns.map(({ messageId }) => messageId)).toEqual(
+      Array.from({ length: turns }, (_, index) => message(turns - index)),
+    );
+    expect(reading.turns[0]).toMatchObject({ cut: 7, saidAt: at(turns).toISOString() });
+    expect(reading.turns.at(-1)).toMatchObject({ words: "Kept before agents were kept.", cut: 0 });
   });
 
   it("cuts each turn and the whole reading at their bounds and counts what it leaves", async () => {

@@ -1,6 +1,7 @@
-// The linked worktrees of a repository that still hold a self-contained terminal hook. Every other
-// generation runs the host's current runtime (ADR-0539, ADR-0708); this one runs the program in its
-// own file, so it answers as the version of Lervo that wrote it did. The registered repository's
+// The linked worktrees of a repository whose terminal hooks an upgrade must repair. A self-contained
+// hook runs the program in its own file, so it answers as the version of Lervo that wrote it did;
+// every other generation runs the host's current runtime (ADR-0539, ADR-0708). A write that was cut
+// off can leave hooks of two versions, or none that runs. The registered repository's
 // sessions and its attention report name it. Nothing here writes: the hook files belong to that
 // checkout's branch.
 import { lstat, realpath } from "node:fs/promises";
@@ -12,11 +13,16 @@ import type {
 } from "@lervo/application-contract";
 import { messageText } from "@lervo/message-catalog";
 import {
+  describeKnowledgeMaterializationOwner,
+  inspectTerminalIntegration,
   TERMINAL_HOOK_LAUNCHER_MAXIMUM_BYTES,
   TERMINAL_HOOK_RUNTIME_PATH,
 } from "@lervo/repository-knowledge";
 
-import { terminalHookRepairCommand } from "./terminal-integration-repair.js";
+import {
+  interruptedHookRepairCommand,
+  terminalHookRepairCommand,
+} from "./terminal-integration-repair.js";
 import { listWorktrees } from "./workspace-start-effects.js";
 
 /** Worktrees one report names; the counts still cover the rest. */
@@ -27,7 +33,12 @@ const REPOSITORY_STATE_DIRECTORY = ".lervo/state";
 
 /** A repository's linked worktrees by their hook; `unlisted` when Git could not list them. */
 export type LinkedWorktreeHooks =
-  | { readonly status: "listed"; readonly outdated: string[]; readonly unreadable: string[] }
+  | {
+      readonly status: "listed";
+      readonly interrupted: string[];
+      readonly outdated: string[];
+      readonly unreadable: string[];
+    }
   | { readonly status: "unlisted" };
 
 function absent(error: unknown): boolean {
@@ -36,12 +47,32 @@ function absent(error: unknown): boolean {
 }
 
 /**
- * What a checkout's tracked hook file is. Its size tells a self-contained program from a launcher,
- * so no file of several megabytes is read.
+ * Whether a write was cut off in the checkout and its hooks are not current. The write's own marker
+ * answers first, so a checkout without one costs a single look. A write still running settles on
+ * its own. One whose record cannot be read is `unreadable`: the recovery command refuses it.
+ */
+async function cutOffWithOldHooks(
+  checkoutRoot: string,
+): Promise<"no" | "interrupted" | "unreadable"> {
+  try {
+    const owner = await describeKnowledgeMaterializationOwner({ repositoryRoot: checkoutRoot });
+    if (owner.state !== "interrupted") return "no";
+    if ((await inspectTerminalIntegration(checkoutRoot)).status === "current") return "no";
+    return owner.journal === "readable" ? "interrupted" : "unreadable";
+  } catch {
+    return "unreadable";
+  }
+}
+
+/**
+ * What a checkout's tracked hooks are. The size of the runtime file tells a self-contained program
+ * from a launcher, so no file of several megabytes is read for that.
  */
 export async function checkoutHookState(
   checkoutRoot: string,
 ): Promise<"none" | "launcher" | LinkedWorktreeHookV1["state"]> {
+  const cutOff = await cutOffWithOldHooks(checkoutRoot);
+  if (cutOff !== "no") return cutOff;
   try {
     const entry = await lstat(resolve(checkoutRoot, TERMINAL_HOOK_RUNTIME_PATH));
     if (!entry.isFile()) return "unreadable";
@@ -49,6 +80,17 @@ export async function checkoutHookState(
   } catch (error) {
     return absent(error) ? "none" : "unreadable";
   }
+}
+
+/** The command that repairs the hooks of a checkout in this state, or null when none is known to. */
+export function linkedWorktreeHookCommand(
+  path: string,
+  state: LinkedWorktreeHookV1["state"],
+): string | null {
+  if (state === "unreadable") return null;
+  return state === "interrupted"
+    ? interruptedHookRepairCommand(path)
+    : terminalHookRepairCommand(path);
 }
 
 /** Whether the root is a Git checkout; without one there is no worktree to list. */
@@ -63,7 +105,7 @@ export async function readLinkedWorktreeHooks(
   repositoryRoot: string,
 ): Promise<LinkedWorktreeHooks> {
   if (!(await hasGitDirectory(repositoryRoot)))
-    return { status: "listed", outdated: [], unreadable: [] };
+    return { status: "listed", interrupted: [], outdated: [], unreadable: [] };
   let linked: string[];
   try {
     // Git names worktrees by their real paths.
@@ -80,18 +122,26 @@ export async function readLinkedWorktreeHooks(
   );
   const named = (wanted: LinkedWorktreeHookV1["state"]) =>
     states.filter(({ state }) => state === wanted).map(({ path }) => path);
-  return { status: "listed", outdated: named("outdated"), unreadable: named("unreadable") };
+  return {
+    status: "listed",
+    interrupted: named("interrupted"),
+    outdated: named("outdated"),
+    unreadable: named("unreadable"),
+  };
 }
 
-/** One item for the repository, or none while every linked worktree's hook is known to be newer. */
+/** One item for the repository, or none while no linked worktree's hooks need a repair. */
 export function linkedWorktreeHookAttentionItems(
   hooks: LinkedWorktreeHooks | null | undefined,
 ): LinkedWorktreeHooksOutdatedAttentionItemV1[] {
   if (hooks === null || hooks === undefined) return [];
   const listed = hooks.status === "listed";
-  const outdated = listed ? hooks.outdated : [];
-  const unreadable = listed ? hooks.unreadable : [];
-  if (listed && outdated.length + unreadable.length === 0) return [];
+  const { interrupted, outdated, unreadable } = listed
+    ? hooks
+    : { interrupted: [], outdated: [], unreadable: [] };
+  if (listed && interrupted.length + outdated.length + unreadable.length === 0) return [];
+  const named = (paths: string[], state: LinkedWorktreeHookV1["state"]) =>
+    paths.map((path) => ({ path, state, command: linkedWorktreeHookCommand(path, state) }));
   return [
     {
       schemaVersion: 1,
@@ -99,13 +149,11 @@ export function linkedWorktreeHookAttentionItems(
       itemId: "linked_worktree_hooks_outdated",
       state: "observed",
       worktrees: [
-        ...outdated.map((path) => ({
-          path,
-          state: "outdated" as const,
-          command: terminalHookRepairCommand(path),
-        })),
-        ...unreadable.map((path) => ({ path, state: "unreadable" as const, command: null })),
+        ...named(interrupted, "interrupted"),
+        ...named(outdated, "outdated"),
+        ...named(unreadable, "unreadable"),
       ].slice(0, MAXIMUM_NAMED_WORKTREES),
+      interrupted: listed ? interrupted.length : null,
       outdated: listed ? outdated.length : null,
       unreadable: listed ? unreadable.length : null,
       actionOwner: "agent",
@@ -113,6 +161,7 @@ export function linkedWorktreeHookAttentionItems(
       blocking: false,
       instruction: messageText("attention.linkedWorktreeHooks.instruction", {
         listing: listed ? "listed" : "unlisted",
+        interrupted: interrupted.length,
         outdated: outdated.length,
         unreadable: unreadable.length,
       }),
@@ -137,9 +186,9 @@ export function linkedWorktreeHookStep(item: LinkedWorktreeHooksOutdatedAttentio
           ? messageText("attention.linkedWorktreeHooks.unreadableNext", {
               path: item.worktrees[0]?.path ?? "",
             })
-          : messageText("attention.linkedWorktreeHooks.outdatedNext", {
+          : messageText("attention.linkedWorktreeHooks.repairNext", {
               command: first.command ?? "",
-              more: item.outdated - 1,
+              more: (item.interrupted ?? 0) + item.outdated - 1,
             }),
   };
 }
@@ -149,6 +198,7 @@ export function linkedWorktreeHookSummary(
 ): string {
   return messageText("attention.linkedWorktreeHooks.summary", {
     listing: item.outdated === null ? "unlisted" : "listed",
+    interrupted: item.interrupted ?? 0,
     outdated: item.outdated ?? 0,
     unreadable: item.unreadable ?? 0,
     paths: item.worktrees.map(({ path }) => path).join(", "),

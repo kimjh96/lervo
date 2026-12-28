@@ -6,9 +6,28 @@ import assert from "node:assert/strict";
 
 const WORDS = "Look at these.";
 const IMAGES = ["/Users/me/Pictures/a.png", "/Users/me/Pictures/b.png"];
-const LOST = /Lervo could not keep every image you added.*\(draft_images_lost\)/u;
-const UNREADABLE = /Lervo could not read the images.*\(draft_images_unreadable\)/u;
-const UNKEPT = /Lervo could not save these images.*\(draft_images_unkept\)/u;
+const LOST = /draft_images_lost: Lervo could not keep every image you added/u;
+const UNREADABLE = /draft_images_unreadable: Lervo could not read the images/u;
+const UNKEPT = /draft_images_unkept: Lervo could not save these images/u;
+const DRAFT_UNKEPT = /^draft_unkept: Lervo could not save this draft/u;
+
+/** Fills the webview's storage of drafts to its last character, as many long drafts do. */
+const fillDrafts = (page) =>
+  page.evaluate(() => {
+    let filled = "";
+    for (let size = 2 ** 23; size >= 1; size /= 2)
+      try {
+        const more = filled + "x".repeat(size);
+        localStorage.setItem("filled", more);
+        filled = more;
+      } catch {
+        // This much does not fit; half of it may.
+      }
+  });
+
+/** Saves the drafts as leaving the page does; the harness does not save after a pause in typing. */
+const saveDrafts = (page) =>
+  page.evaluate(() => void globalThis.dispatchEvent(new Event("visibilitychange")));
 
 /** The webview refuses every image it is asked to store, as with a full disk, until it loads again. */
 const refuseWrites = (page) =>
@@ -134,6 +153,24 @@ function waitingChecks(theme, { show, settle, shoot }) {
         await settle(page);
         assert.deepEqual(await card(page), { words: WORDS, images: IMAGES.length }, theme);
       },
+    [`words that could not be saved are named until they are, in ${theme}`]: async (page) => {
+      await show(page, "L2", theme);
+      await fillDrafts(page);
+      await page.locator("textarea").fill(WORDS);
+      await saveDrafts(page);
+      const line = page.getByText(DRAFT_UNKEPT);
+      await line.waitFor();
+      await settle(page);
+      assert.deepEqual(await card(page), { words: WORDS, images: 0 }, theme);
+      await shoot(page, `kept-words-unkept-${theme}`);
+      await page.evaluate(() => localStorage.removeItem("filled"));
+      await page.locator("textarea").fill(`${WORDS} Both.`);
+      await saveDrafts(page);
+      await line.waitFor({ state: "detached" });
+      await startAgain(page, theme, show);
+      await send(page).waitFor();
+      assert.deepEqual(await card(page), { words: `${WORDS} Both.`, images: 0 }, theme);
+    },
     [`images that could not be saved are named at once and still go, in ${theme}`]: async (
       page,
     ) => {
@@ -214,9 +251,9 @@ function sentChecks(theme, { show, settle, shoot }) {
       },
     [`a reply on its way says that its images could not be saved, in ${theme}`]: async (page) => {
       await show(page, "L2", theme);
+      await refuseWrites(page);
       await write(page, settle);
       await page.evaluate(() => globalThis.__questions.hold([]));
-      await refuseWrites(page);
       await page.locator("textarea").press("Enter");
       await page.getByText(UNKEPT).waitFor();
       await settle(page);
@@ -224,6 +261,25 @@ function sentChecks(theme, { show, settle, shoot }) {
       await shoot(page, `kept-reply-images-unkept-${theme}`);
       await page.evaluate(() => globalThis.__questions.answer());
       await page.getByText(UNKEPT).waitFor({ state: "detached" });
+    },
+    [`a reply keeps the images its card had saved though the app cannot save, in ${theme}`]: async (
+      page,
+    ) => {
+      await show(page, "L2", theme);
+      await write(page, settle);
+      await page.evaluate(() => globalThis.__questions.hold([]));
+      await refuseWrites(page);
+      await page.locator("textarea").press("Enter");
+      await settle(page);
+      assert.deepEqual(await card(page), { words: "", images: 0 }, theme);
+      assert.equal(await page.getByRole("alert").count(), 0, theme);
+      await startAgain(page, theme, show, (started) =>
+        started.evaluate(() => globalThis.__questions.restartUnshown("absent")),
+      );
+      await send(page).waitFor();
+      await settle(page);
+      assert.deepEqual(await card(page), { words: WORDS, images: IMAGES.length }, theme);
+      assert.equal(await page.getByRole("alert").count(), 0, theme);
     },
     [`a reply that only some agents took goes on with its images, in ${theme}`]: async (page) => {
       await post(page, ["agt_yuna", "agt_sena"]);

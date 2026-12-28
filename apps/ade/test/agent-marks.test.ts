@@ -3,10 +3,9 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import { chooseAgentMark, clearAgentMark } from "../src/features/agents/model/mark-choice";
 import { type AgentMarkDependencies, bindAgentMarks } from "../src/features/agents/model/marks";
-import { changeFailureCode } from "../src/features/agents/model/roles";
 import { useAgentStore } from "../src/features/agents/model/store";
 import { useProjectStore } from "../src/features/projects/model/store";
-import { type ApplicationCommands, ImageFailure } from "../src/ports";
+import { type ApplicationCommands, failureCode, ImageFailure } from "../src/ports";
 
 const sha = "a".repeat(64);
 const ciel: AgentSummary = {
@@ -72,7 +71,7 @@ describe("an agent's image", () => {
     const failure = await chooseAgentMark(value, "prj_1", ciel, "Choose an image").catch(
       (error: unknown) => error,
     );
-    expect(changeFailureCode(failure)).toBe("image_unreadable");
+    expect(failureCode(failure)).toBe("image_unreadable");
     expect(ran).toEqual([]);
   });
 

@@ -9,7 +9,7 @@ import { send, startAgain } from "./kept-image-checks.mjs";
 const WORDS = "Compare these.";
 const QUOTE = "/Users/me/Downloads/quote.pdf";
 const NOTES = "/Users/me/Downloads/notes.txt";
-const GONE = /Lervo could not find quote\.pdf \(draft_files_gone\)/u;
+const GONE = /draft_files_gone: Lervo could not find quote\.pdf\./u;
 
 /** The names on the card's chips and where each stands, in one frame. */
 const chips = (page) =>
