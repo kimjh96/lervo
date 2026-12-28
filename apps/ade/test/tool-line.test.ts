@@ -8,11 +8,11 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { IntlProvider } from "react-intl";
 import { describe, expect, it } from "vitest";
 
-import { ToolLine } from "../src/features/conversation/view/ToolLine";
+import { ToolLine } from "../src/features/conversation/view/ToolLine/ToolLine";
 import {
   createToolLinesStore,
   ToolLinesProvider,
-} from "../src/features/conversation/view/ToolLinesProvider";
+} from "../src/features/conversation/view/ToolLinesProvider/ToolLinesProvider";
 import { everyMessage } from "./every-message";
 
 type ToolItem = Extract<ConversationItem, { kind: "tool_activity" }>;

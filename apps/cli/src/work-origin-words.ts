@@ -1,6 +1,10 @@
 // The owner's words a work record comes from (ADR-0882): read from the private store of the owner's
 // turns by the number of the message the record names, never from an event, which carries no text.
-import { ownerWordsFrom, type OwnerWordsReading } from "@lervo/repository-knowledge-runtime";
+import {
+  ownerWordsFrom,
+  type OwnerTurnsKept,
+  type OwnerWordsReading,
+} from "@lervo/repository-knowledge-runtime";
 
 import { messageOfItem } from "./owner-message-ids.js";
 
@@ -20,9 +24,10 @@ export async function readOriginWords(
   root: string,
   origin: string,
   now: Date,
+  kept?: OwnerTurnsKept,
 ): Promise<OriginWords> {
   try {
-    const read = await ownerWordsFrom(root, { messageId: messageOfItem(origin), now });
+    const read = await ownerWordsFrom(root, { messageId: messageOfItem(origin), now }, kept);
     return "missing" in read
       ? {
           origin,

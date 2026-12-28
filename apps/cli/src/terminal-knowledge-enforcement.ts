@@ -12,7 +12,7 @@ import {
 import {
   gateKnowledgeAction,
   knowledgeGateAction,
-  recordKnowledgeGateCheck,
+  knowledgeGateCheckRecord,
   sessionUnreadableReason,
   sessionGateDigest,
   tellKnowledgeChange,
@@ -26,12 +26,20 @@ import {
   replayGateMarkers,
   type GateMarkerReplayFailure,
 } from "./knowledge-gate-marker-replay.js";
-import type { KnowledgeActionCheckFailureCause } from "@lervo/repository-knowledge-runtime";
+import type {
+  KnowledgeActionCheck,
+  KnowledgeActionCheckFailureCause,
+} from "@lervo/repository-knowledge-runtime";
 
 import type { SessionAgentLookup } from "./session-agent.js";
-import { markFailedOpenCheck, recordFailedOpenCheck } from "./knowledge-gate-check.js";
-import { recordOrKeepCheck } from "./knowledge-unrecorded-check.js";
-import { withinTerminalDeadline } from "./terminal-hook-budget.js";
+import { failedOpenReplayKind } from "./knowledge-failed-open-marker.js";
+import {
+  markFailedOpenCheck,
+  recordFailedOpenCheck,
+  unrecordedCheckNotice,
+} from "./knowledge-gate-check.js";
+import { keptCheckNotice, recordOrKeepCheck } from "./knowledge-unrecorded-check.js";
+import { TOOL_HOOK_STORE_BUSY_MS, withinTerminalDeadline } from "./terminal-hook-budget.js";
 import type { TerminalKnowledgeCall } from "./terminal-knowledge-trigger.js";
 import {
   MAXIMUM_WRITTEN_PATHS,
@@ -54,6 +62,11 @@ export interface KnowledgeEnforcement {
    * the call is checked all the same, and the session is told once (pli_376ccf8b).
    */
   replayFailure: GateMarkerReplayFailure | null;
+  /**
+   * What to say of each check the store refused to record: the marker keeps it, or nothing does.
+   * It is said after the rest of the answer and never decides the call (ADR-0855).
+   */
+  recordNotices: string[];
   session: TerminalKnowledgeSession;
 }
 
@@ -111,6 +124,11 @@ export async function enforceBeforeToolCall(input: {
 }): Promise<KnowledgeEnforcement> {
   const replayFailure = await replayGateMarkers(input.storage, input.executionRoot);
   const actor = input.agent.status === "agent" ? "agent" : "unmanaged";
+  const recordNotices: string[] = [];
+  const keepCheck = async (check: KnowledgeActionCheck): Promise<void> => {
+    const notice = await recordCheckNotice(input.storage, input.executionRoot, check, input.now);
+    if (notice !== null && !recordNotices.includes(notice)) recordNotices.push(notice);
+  };
   let session = replayFailure === null ? forgettingReplayFailure(input.session) : input.session;
   for (const trigger of input.triggers) {
     if (trigger.kind !== "action" || !knowledgeGateAction(trigger.action)) continue;
@@ -122,20 +140,18 @@ export async function enforceBeforeToolCall(input: {
     if (input.agent.status === "unreadable") {
       if (!knowledgeStoreWritable(input.storage)) continue;
       const refusing = input.answering();
-      await recordOrKeepCheck(
-        input.storage,
-        input.executionRoot,
+      await keepCheck(
         unidentifiedCheckRecord({
           executionRoot: input.executionRoot,
           action: trigger.action,
           enforcementPoint: "provider_hook",
           checkId: input.checkId(trigger.action),
         }),
-        input.now,
       );
       if (!refusing) continue;
       const text = sessionUnreadableReason(trigger.action);
-      return { held: { text, shownRuleIds: [] }, change: null, replayFailure, session };
+      const held = { text, shownRuleIds: [] };
+      return { held, change: null, replayFailure, recordNotices, session };
     }
     const gated = await gateKnowledgeAction({
       storage: input.storage,
@@ -146,28 +162,29 @@ export async function enforceBeforeToolCall(input: {
       executionRoot: input.executionRoot,
       characterLimit: input.characterLimit,
     });
-    // ADR-0855: a check the hook stopped waiting for still records what it decided, as late.
-    recordKnowledgeGateCheck(
-      input.storage,
-      {
-        decision: gated.decision,
-        actor,
-        providerSessionId: input.providerSessionId,
-        executionRoot: input.executionRoot,
-        action: trigger.action,
-        enforcementPoint: "provider_hook",
-        versionVerification: input.versionVerification,
-        checkId: input.checkId(trigger.action),
-        late: !input.answering(),
-      },
-      input.now,
-    );
+    // ADR-0855: a check the hook stopped waiting for still records what it decided, as late. A
+    // store that refuses the record never undoes the decision; one that takes none holds none.
+    if (knowledgeStoreWritable(input.storage))
+      await keepCheck(
+        knowledgeGateCheckRecord({
+          decision: gated.decision,
+          actor,
+          providerSessionId: input.providerSessionId,
+          executionRoot: input.executionRoot,
+          action: trigger.action,
+          enforcementPoint: "provider_hook",
+          versionVerification: input.versionVerification,
+          checkId: input.checkId(trigger.action),
+          late: !input.answering(),
+        }),
+      );
     session = gated.session;
     if (gated.reason !== null)
       return {
         held: { text: gated.reason, shownRuleIds: gated.shownRuleIds },
         change: null,
         replayFailure,
+        recordNotices,
         session,
       };
   }
@@ -177,7 +194,7 @@ export async function enforceBeforeToolCall(input: {
     sessionGateDigest(input.rules, session) === current ||
     session.changeToldDigest === current
   )
-    return { held: null, change: null, replayFailure, session };
+    return { held: null, change: null, replayFailure, recordNotices, session };
   const told = await tellKnowledgeChange({
     storage: input.storage,
     rules: input.rules,
@@ -190,9 +207,25 @@ export async function enforceBeforeToolCall(input: {
     held: null,
     change: { text: told.text, shownRuleIds: told.shownRuleIds },
     replayFailure,
+    recordNotices,
     session: told.session,
   };
 }
+
+/**
+ * Records a check the hook decided, or keeps it in the checkout's marker, and answers what to say
+ * when the store did not take it. Never throws: the decision stands whether or not it is recorded.
+ */
+const recordCheckNotice = (
+  storage: KnowledgeStoreStorage,
+  executionRoot: string,
+  check: KnowledgeActionCheck,
+  now: Date,
+): Promise<string | null> =>
+  recordOrKeepCheck(storage, executionRoot, check, now).then(
+    (kept) => (kept.place === "store" ? null : keptCheckNotice(kept.error)),
+    (error: unknown) => unrecordedCheckNotice(failedOpenReplayKind(error)),
+  );
 
 /**
  * The notice of a failed replay with the session that remembers its kind, or null when the replay
@@ -264,7 +297,11 @@ export async function recordUncheckedActions(
     const kind = await withinTerminalDeadline(
       performance.now() + UNCHECKED_RECORD_MS,
       "unchecked_record",
-      () => recordFailedOpenCheck(workingDirectory, action, "provider_hook", now, failure),
+      (abandoned) =>
+        recordFailedOpenCheck(workingDirectory, action, "provider_hook", now, failure, {
+          busyTimeoutMs: TOOL_HOOK_STORE_BUSY_MS,
+          abandoned,
+        }),
     ).catch(() => markFailedOpenCheck(workingDirectory, action, "provider_hook", now, failure));
     if (kind !== null) unrecorded.add(unrecordedActionNotice(action, kind));
   }

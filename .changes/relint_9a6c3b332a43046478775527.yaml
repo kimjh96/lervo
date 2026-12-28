@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_9a6c3b332a43046478775527"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Background knowledge upkeep now records where convergence stood even when the cycle then gives way to an upgrade or another repository, and wakes on time for a scheduled retry."

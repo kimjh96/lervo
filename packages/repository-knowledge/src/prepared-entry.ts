@@ -1,6 +1,5 @@
 import { documentConceptTitle } from "./document-concepts.js";
 import { historicalDocumentMarker, type archiveScopes } from "./historical-documents.js";
-import { sha256 } from "./integrity.js";
 import type { PreparedKnowledgeEntry } from "./query-evaluation.js";
 import type { PublicationText } from "./query-publications.js";
 import type { StoredClaim, StoredConcept } from "./store-reader.js";
@@ -95,9 +94,7 @@ export function preparedKnowledgeEntry(
       byteCount: publication.byteCount,
     },
     searchText: `${publication.content}\n${judgment.claims}`,
-    searchKey: sha256(
-      JSON.stringify([SEARCH_TEXT_FORMAT, publication.contentHash, judgment.claims]),
-    ),
+    searchKey: JSON.stringify([SEARCH_TEXT_FORMAT, publication.contentHash, judgment.claims]),
     historical: judgment.historical,
   };
 }

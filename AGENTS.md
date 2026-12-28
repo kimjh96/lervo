@@ -17,6 +17,8 @@ For implementation changes, run `pnpm release:completion:check --base <task-base
 
 Before opening or updating a pull request, read [the repository pull-request template](.github/PULL_REQUEST_TEMPLATE.md) and apply the existing [`writing_en-human` policy](packages/core/src/writing-contract.ts) to its title and body. Start the body at H2; GitHub renders the title separately, so never duplicate it with an H1. Preserve every section, replace guidance with exact evidence, and use `N/A: <reason>` where needed. Evaluate each checklist item directly: check it only after observing and recording supporting evidence; record blockers for unchecked items. Never submit prose-only summaries or pre-checked boilerplate.
 
+Merge approved heads with `scripts/quality/landing.mjs land` (ADR-1047).
+
 Follow [the repository code convention](docs/foundation/code-convention.md) as the completion contract. Before editing source, identify its responsibility and dependency boundary. Apply module-split signals and the review checklist to every touched source file; resolve structural violations before completion. Lint and formatting are insufficient.
 
 If a required split materially increases delivery risk, record one bounded follow-up with the exact responsibility and verification. Repeat structural review before refreshing a long-module review hash; the registry records cohesive modules, not unresolved exceptions.

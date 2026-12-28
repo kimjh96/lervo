@@ -112,6 +112,8 @@ it("keeps a test's own repository apart from one a Git hook handed the run", () 
   git("-C", real, "commit", "--quiet", "--allow-empty", "-m", "real");
   const state = () => [
     git("-C", real, "for-each-ref"),
+    // A commit that is reset afterwards leaves every ref as it was, and only this tells of it.
+    git("-C", real, "reflog", "--all"),
     readFileSync(resolve(real, ".git/config"), "utf8"),
   ];
   const before = state();
@@ -165,6 +167,22 @@ it("leaves Rust the toolchain it already has, without which no test can build", 
     CARGO_HOME: null,
   });
   expect(afterSetup({ ...unset, RUSTUP_HOME: "/opt/rustup" }).RUSTUP_HOME).toBe("/opt/rustup");
+});
+
+it("looks for the tool folders once, so a worker of a CI shard never reads the host for them", () => {
+  const home = resolve(run, "shard-developer");
+  mkdirSync(resolve(home, ".rustup"), { recursive: true });
+  // The shard names the folders; `.cargo` appears only afterwards, as it could between two workers.
+  const script = `const state = await import(process.argv[1]); const { mkdirSync } = await import("node:fs"); state.nameBuildToolFolders(); mkdirSync(process.env.HOME + "/.cargo"); state.isolateTestUserState(process.argv[2]); console.log(JSON.stringify([process.env.RUSTUP_HOME ?? null, process.env.CARGO_HOME ?? null]));`;
+  const output = execFileSync(
+    process.execPath,
+    ["--input-type=module", "--eval", script, setup.href, run],
+    {
+      encoding: "utf8",
+      env: sessionEnvironment({ HOME: home, RUSTUP_HOME: undefined, CARGO_HOME: undefined }),
+    },
+  );
+  expect(JSON.parse(output)).toEqual([resolve(home, ".rustup"), null]);
 });
 
 it("keeps the directory it made for every test file of one process", () => {

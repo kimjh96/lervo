@@ -2,7 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-12-27
-Amends: [ADR-0739](../0739-show-scope-derivation-where-each-areas-work-lives.md) (what the derivation reads, and which derived scopes are decided again), [ADR-0891](0891-doubt-about-a-further-area-leaves-a-rule-its-scope.md) (what the check is told), [rule lifecycle](../../../../specifications/knowledge/knowledge-store/rule-lifecycle.md#deriving-scope) (proposal, check, and scopes decided before the search)
+Amends: [ADR-0739](../0739-show-scope-derivation-where-each-areas-work-lives.md) (what the derivation reads, and which derived scopes are decided again), [ADR-0891](0891-doubt-about-a-further-area-leaves-a-rule-its-scope.md) (what the check is told), [ADR-0946](0946-show-scope-derivation-the-test-files-too.md) (stored scopes stay: a path scope decided without the search is derived once more), [rule lifecycle](../../../../specifications/knowledge/knowledge-store/rule-lifecycle.md#deriving-scope) (proposal, check, and scopes decided before the search)
 Related: [owner rule scope replay](../../../../evidence/quality/owner-rule-scope-replay.md#what-a-scope-leaves-out-2026-12-27)
 
 ## Context

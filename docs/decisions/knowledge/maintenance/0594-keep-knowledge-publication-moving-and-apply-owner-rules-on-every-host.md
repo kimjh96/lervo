@@ -6,6 +6,7 @@ Amends: [ADR-0473](../documents/0473-publish-knowledge-within-its-write-scope-an
 Amended by: [ADR-0596](0596-recover-knowledge-publication-from-failed-checks.md) (failed checks on an unchanged head), [ADR-0600](0600-rewind-an-obligation-whose-own-commits-were-undone.md) (an open obligation whose commits a reset undid)
 Amended by: [ADR-0603](0603-derive-knowledge-publication-from-repository-policy-and-judge-it-by-content.md)
 Amended by: [ADR-0683](../documents/capture/0683-park-an-owner-rule-the-document-layout-refuses.md) (a layout-capacity refusal waits for its layout to change or for an hour)
+Amended by: [ADR-1029](../semantics/normalization/1029-never-normalize-a-document-the-store-harvest-refuses.md) (owner rule documents are not normalized either)
 
 ## Context
 

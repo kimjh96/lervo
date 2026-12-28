@@ -1,26 +1,28 @@
-import type { ConversationItem } from "@lervo/session-host-contract";
-
 import { type ConversationWindow, settled } from "./window";
 
-/** What the kept windows may hold at most, estimated from their text. */
+/** What the kept windows may hold at most, estimated from everything their items hold. */
 const BUDGET_BYTES = 8 * 1024 * 1024;
-/** What an item costs besides its text: identifiers, times, and object overhead. */
-const ITEM_BYTES = 256;
+/** Two bytes for each UTF-16 code unit of text, as WebKit stores text beyond Latin-1. */
+const CHARACTER_BYTES = 2;
+/** What a value costs besides its text: its place in the object or list that holds it, and its header. */
+const VALUE_BYTES = 48;
 
-function textOf(item: ConversationItem): string {
-  return "text" in item ? item.text : "";
-}
-
-/** The estimated memory of a window: two bytes per UTF-16 code unit of text, plus overhead. */
-export function windowBytes(window: ConversationWindow): number {
-  let bytes = 0;
-  for (const item of window.items) bytes += ITEM_BYTES + textOf(item).length * 2;
+/**
+ * The estimated memory of a value and all it holds. It walks the whole value instead of naming the
+ * fields that matter, so a field an item gains later counts too: a conversation of agents is mostly
+ * the output previews of their tools, not the text of its messages (pli_8321c313).
+ */
+function bytesOf(value: unknown): number {
+  if (typeof value === "string") return VALUE_BYTES + value.length * CHARACTER_BYTES;
+  let bytes = VALUE_BYTES;
+  if (typeof value === "object" && value !== null)
+    for (const held of Object.values(value)) bytes += bytesOf(held);
   return bytes;
 }
 
 /**
- * Windows of conversations that closed recently, so reopening one shows it at once. It is an LRU
- * cache bounded by estimated bytes (ADE performance, "Caches are LRU by bytes"): remembering a
+ * Windows of conversations that closed recently, which show again when reopening one fails. It is
+ * an LRU cache bounded by estimated bytes (ADE performance, "Caches are LRU by bytes"): remembering a
  * window forgets the least recently remembered ones until the rest fit.
  */
 export class RecentWindows {
@@ -36,7 +38,7 @@ export class RecentWindows {
   remember(sessionId: string, closing: ConversationWindow): void {
     this.forget(sessionId);
     const window = settled(closing);
-    const bytes = windowBytes(window);
+    const bytes = bytesOf(window.items);
     if (window.items.length === 0 || bytes > this.budget) return;
     this.windows.set(sessionId, { window, bytes });
     this.total += bytes;

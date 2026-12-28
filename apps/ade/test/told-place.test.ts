@@ -1,7 +1,7 @@
 import type { Virtualizer } from "@tanstack/react-virtual";
 import { expect, it } from "vitest";
 
-import { knowsItsPlace } from "../src/features/conversation/view/told-place";
+import { knowsItsPlace } from "../src/features/conversation/view/conversation-list/told-place";
 
 type List = Virtualizer<HTMLDivElement, Element>;
 

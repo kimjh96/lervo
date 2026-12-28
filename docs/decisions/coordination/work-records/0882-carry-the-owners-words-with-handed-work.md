@@ -60,7 +60,7 @@ A record an agent gave with no origin says `owner_words_origin_unknown` ([ADR-09
 
 ## Privacy
 
-The `plan.work.changed` event carries `origin` with the other record fields: an item ID, never the words. The words stay in `owner-turns`, which is Git-ignored and 0600, and are read only when a call is made. A call shows them to an agent of the same project, as the owner's message already reached the first agent.
+The `plan.work.changed` event carries `origin` with the other record fields: an item ID, never the words. The words stay in `owner-turns`, which is Git-ignored and 0600, and are read only when a call is made. The resident core keeps what it read in memory, so it does not read it again for each call. The words of a removed or expired file leave that memory at the next reading of the same repository, not when the file goes; until then no call gives them. A call shows them to an agent of the same project, as the owner's message already reached the first agent.
 
 ## Cost
 

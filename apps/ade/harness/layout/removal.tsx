@@ -6,7 +6,7 @@ import { flushSync } from "react-dom";
 import type { Root } from "react-dom/client";
 import { type IntlShape, RawIntlProvider } from "react-intl";
 
-import { WorkspaceHeader } from "../../src/features/workspace-header/view/WorkspaceHeader";
+import { WorkspaceHeader } from "../../src/features/workspace-header/view/WorkspaceHeader/WorkspaceHeader";
 import { type Workspace, useWorkspaceStore } from "../../src/features/workspaces";
 import { RequestFailure } from "../../src/ports";
 import { type Adapters, AdaptersProvider } from "../../src/ports/context";
@@ -49,7 +49,7 @@ export function removal(root: Root, intl: IntlShape, code: string, held = false)
   flushSync(() => {
     root.render(
       <RawIntlProvider value={intl}>
-        <AdaptersProvider adapters={adapters}>
+        <AdaptersProvider value={adapters}>
           <div style={{ marginInlineStart: "var(--layout-sidebar-width)" }}>
             <WorkspaceHeader workspaceId={WORKSPACE.workspaceId} starting={null} />
             {/* Wordless: only the check presses it. */}

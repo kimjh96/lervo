@@ -14,7 +14,7 @@ import {
   stillQueued,
 } from "../src/features/conversation/model/turns";
 import { followedKind, showsNothing } from "../src/features/conversation/model/shown-items";
-import { ConversationItemView } from "../src/features/conversation/view/renderers";
+import { ConversationItemView } from "../src/features/conversation/view/ConversationItemView/ConversationItemView";
 import { everyMessage } from "./every-message";
 
 const user = (id: string, at: number): ConversationItem => ({

@@ -21,7 +21,7 @@ import {
   retarget,
   returning,
   same,
-} from "../src/features/conversation/view/clause-change";
+} from "../src/features/conversation/view/Clauses/clause-change";
 import { linePause, lineWords } from "../src/features/conversation/view/messages";
 import { everyMessage } from "./every-message";
 
@@ -400,19 +400,20 @@ describe("how the sentence changes", () => {
 describe("the status line's surfaces", () => {
   const stylesheet = (path: string) =>
     readFileSync(join(import.meta.dirname, path), "utf8").replace(/\/\*[\s\S]*?\*\//gu, "");
-  const css = (name: string) => stylesheet(`../src/features/conversation/view/${name}`);
+  const css = (component: string) =>
+    stylesheet(`../src/features/conversation/view/${component}/${component}.module.css`);
   const rule = (text: string, selector: string) =>
     new RegExp(`(?:^|\\})\\s*${selector}\\s*\\{([^}]*)\\}`, "u").exec(text)?.[1] ?? "";
 
   it("keeps one row at the marks' height that never wraps", () => {
-    const line = rule(css("StatusLine.module.css"), "\\.line");
+    const line = rule(css("StatusLine"), "\\.line");
     expect(line).toContain("height: var(--size-mark-sm);");
     expect(line).toContain("white-space: nowrap;");
   });
 
   it("opens one list above the line on the shared popover's glass (ADE craft rules, 1 and 14)", () => {
     const source = readFileSync(
-      join(import.meta.dirname, "../src/features/conversation/view/StatusLine.tsx"),
+      join(import.meta.dirname, "../src/features/conversation/view/StatusLine/StatusLine.tsx"),
       "utf8",
     );
     expect(source).toContain('{ side: "above", gap: sizes.space["8"], withinOpener: true }');
@@ -422,7 +423,7 @@ describe("the status line's surfaces", () => {
       stylesheet("../../../packages/ui/src/PopoverScroll/PopoverScroll.module.css"),
       "\\.scroll",
     );
-    const opened = rule(css("StatusLine.module.css"), "\\.opened");
+    const opened = rule(css("StatusLine"), "\\.opened");
     expect(lists).toContain("max-height: var(--layout-overlay-max-height);");
     expect(lists).toContain("overflow: auto;");
     // The glass reaches past the popover, so the popover itself neither clips nor scrolls.
@@ -434,14 +435,12 @@ describe("the status line's surfaces", () => {
   });
 
   it("starts a background task's row under its agent's name (owner, 2026-12-06)", () => {
-    expect(rule(css("BackgroundList.module.css"), "\\.item")).toContain(
+    expect(rule(css("BackgroundList"), "\\.item")).toContain(
       "padding-inline: calc(var(--space-8) + var(--size-mark-sm) + var(--space-8)) var(--space-8);",
     );
     // The agent rows and the background's agent row start their marks at the same inset.
-    expect(rule(css("AgentList.module.css"), "\\.item")).toContain(
-      "padding: var(--space-6) var(--space-8);",
-    );
-    expect(rule(css("BackgroundList.module.css"), "\\.who")).toContain(
+    expect(rule(css("AgentList"), "\\.item")).toContain("padding: var(--space-6) var(--space-8);");
+    expect(rule(css("BackgroundList"), "\\.who")).toContain(
       "padding: var(--space-6) var(--space-8);",
     );
   });

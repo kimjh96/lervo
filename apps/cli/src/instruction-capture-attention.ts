@@ -34,6 +34,7 @@ import {
 } from "./capture-source-attention.js";
 import { ownerTurnsTooLongItem } from "./long-owner-turns-attention.js";
 import { citedSectionDivergedItems, citedSectionDivergedStep } from "./cited-section-attention.js";
+import { heldCaptureText } from "./held-capture-attention-text.js";
 import type { DroppedOwnerWords } from "./owner-words-held.js";
 import { KNOWLEDGE_RESIDENT_ACTOR } from "./knowledge-resident-actor.js";
 import {
@@ -144,13 +145,6 @@ function candidateItem(
   };
 }
 
-/** When a held rule is about to be removed, so it never goes without a word. */
-function leaving(entry: HeldCapture): string {
-  return entry.removeAfter === undefined
-    ? ""
-    : ` It is removed on ${entry.removeAfter.slice(0, 10)} unless it is stored first.`;
-}
-
 function heldItem(entry: HeldCapture): CapturedDecisionAttentionItemV1 {
   const heldKind = entry.kind === "decision" ? "decision" : "cross_check_disagreement";
   return {
@@ -166,14 +160,7 @@ function heldItem(entry: HeldCapture): CapturedDecisionAttentionItemV1 {
     actionOwner: "agent",
     requiresUserAction: false,
     blocking: false,
-    instruction:
-      heldKind === "decision"
-        ? `Lervo debt: this owner decision could not be grounded as a canonical rule, so the knowledge resident has not documented it yet. Clear it with lervo knowledge instruction capture --dismiss ${entry.captureId}.`
-        : entry.kind === "owner_words_unmatched" && entry.restates !== undefined
-          ? `Lervo debt: the knowledge resident restated owner rule ${entry.restates} from its owner's words and the document sections it cites as they are now, and the restatement was not stored (${(entry.reasonIds ?? []).join(", ")}). The rule stays in force as it is. Read the restatement with lervo knowledge instruction capture and the rule with lervo knowledge rules show ${entry.restates}; restate it through lervo knowledge instruction intake or retire it, then clear this with lervo knowledge instruction capture --dismiss ${entry.captureId}.${leaving(entry)}`
-          : entry.kind === "owner_words_unmatched"
-            ? `Lervo debt: an agent submitted this rule, and the owner's words did not confirm it (${(entry.reasonIds ?? []).join(", ")}), so it is not in force. Read it with lervo knowledge instruction capture. If the owner states it, record it with their sentences in ownerWords; otherwise clear it with lervo knowledge instruction capture --dismiss ${entry.captureId}.${leaving(entry)}`
-            : `Lervo debt: the independent cross-check rejected this captured rule, so it was not stored. A later owner turn that states it again is captured again; clear it with lervo knowledge instruction capture --dismiss ${entry.captureId}.`,
+    instruction: heldCaptureText(entry, heldKind),
   };
 }
 

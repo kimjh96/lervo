@@ -3,7 +3,7 @@
  * the feature's index.ts, which also loads its views (ADE convention, "Features in the UI").
  */
 export { attachedFiles, baseName, fileBadge, folderName, withAttachedFiles } from "./files";
+export { giveFirstTurn } from "./first-turn";
 export { imageMarks, remember, sentImages } from "./images";
 export { JOIN_IMAGES_UNSUPPORTED, keepJoiningImages } from "./joining-images";
 export { goesToLead } from "./room-mention-check";
-export { routeFirstTurn } from "./room-first-turn";

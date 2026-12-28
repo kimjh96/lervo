@@ -1,18 +1,11 @@
 import type { DocumentLifecycleEvidence } from "./document-lifecycle-model.js";
 import type { DocumentLifecycleGitPort } from "./document-lifecycle-git.js";
+import { previousHeaderExtractions } from "./document-freshness-previous-headers.js";
 import { resolveLifecycleReason } from "./document-lifecycle-resolution.js";
-import { extractRelationDocument } from "./relation-web-extraction.js";
-import {
-  relationNodeParts,
-  type RelationDocumentExtraction,
-  type RelationWorkspacePackage,
-} from "./relation-web-model.js";
+import { relationPackageDirectory, relationPackageManifest } from "./relation-web-checkout.js";
+import { relationNodeParts, type RelationWorkspacePackage } from "./relation-web-model.js";
 import { relationSuspectsFor } from "./relation-web-suspects.js";
 import type { RelationWeb } from "./relation-web.js";
-
-const manifestPattern = /^(?:apps|packages)\/[^/]+\/package\.json$/u;
-const markdownPattern = /\.mdx?$/iu;
-const declarationKinds = new Set(["supersedes", "supersedes_part", "amends"]);
 
 /** Documents assessed through the same baseline revision, evaluated with one diff. */
 export interface DocumentLifecycleGroup {
@@ -37,39 +30,12 @@ export function unknownCatalogCommands(web: RelationWeb): string[] {
   return unknown.sort();
 }
 
-async function previousExtractions(
-  web: RelationWeb,
-  git: DocumentLifecycleGitPort,
-  baseline: string,
-  changedPaths: readonly string[],
-): Promise<Map<string, RelationDocumentExtraction>> {
-  // Only a document that declares a header relation now can have declared it before.
-  const declaring = changedPaths.filter(
-    (path) =>
-      markdownPattern.test(path) &&
-      (web.documents
-        .get(path)
-        ?.edges.some(
-          (edge) => declarationKinds.has(edge.kind) && edge.evidence.sourceDocument === path,
-        ) ??
-        false),
-  );
-  const blobs = await git.blobs(declaring.map((path) => `${baseline}:${path}`));
-  const extractions = new Map<string, RelationDocumentExtraction>();
-  for (const path of declaring) {
-    const content = blobs.get(`${baseline}:${path}`);
-    if (content !== null && content !== undefined)
-      extractions.set(path, extractRelationDocument({ path, content, observedRevision: baseline }));
-  }
-  return extractions;
-}
-
 async function deletedPackages(
   git: DocumentLifecycleGitPort,
   baseline: string,
   deletedPaths: readonly string[],
 ): Promise<RelationWorkspacePackage[]> {
-  const manifests = deletedPaths.filter((path) => manifestPattern.test(path));
+  const manifests = deletedPaths.filter(relationPackageManifest);
   const blobs = await git.blobs(manifests.map((path) => `${baseline}:${path}`));
   const packages: RelationWorkspacePackage[] = [];
   for (const path of manifests) {
@@ -77,7 +43,7 @@ async function deletedPackages(
       const name = (JSON.parse(blobs.get(`${baseline}:${path}`) ?? "{}") as { name?: unknown })
         .name;
       if (typeof name === "string")
-        packages.push({ name, directory: path.slice(0, -"/package.json".length) });
+        packages.push({ name, directory: relationPackageDirectory(path) });
     } catch {
       // An unreadable deleted manifest names no package; its directory is still a removed path.
     }
@@ -103,7 +69,12 @@ export async function evaluateDocumentLifecycleGroup(input: {
   const suspects = relationSuspectsFor(web, {
     ...change,
     removedCommands: input.unknownCommands,
-    previousExtractions: await previousExtractions(web, git, group.baseline, change.changedPaths),
+    previousExtractions: await previousHeaderExtractions(
+      git,
+      web,
+      group.baseline,
+      change.changedPaths,
+    ),
     deletedPackages: await deletedPackages(git, group.baseline, change.deletedPaths),
   });
   const members = new Set(group.documents);

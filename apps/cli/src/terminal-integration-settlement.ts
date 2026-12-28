@@ -7,6 +7,10 @@ import {
   type PreparedTerminalIntegration,
   type TerminalIntegrationApplication,
 } from "./terminal-integration-stage.js";
+import {
+  TERMINAL_CHANGED_DURING_VERIFICATION,
+  TERMINAL_VERIFICATION_FAILED,
+} from "./terminal-integration-undo.js";
 import { heldEffectNotReleased } from "./terminal-integration-unfinished.js";
 import { terminalIntegrationHoldSubject } from "./upgrade-terminal-inspection.js";
 
@@ -18,7 +22,9 @@ export type TerminalIntegrationSettlement =
   /** The owner holds the repository, so nothing was written. */
   | { status: "owner_hold" }
   /** The result did not verify: the backup is restored, and this exact plan is held as debt. */
-  | { status: "verification_failed_restored" };
+  | { status: "verification_failed_restored" }
+  /** Someone else changed the files during the check, so nothing is held and a retry can succeed. */
+  | { status: "changed_during_verification"; detail: string };
 
 /**
  * Applies a planned terminal integration and settles its held effect (ADR-0561): an apply that
@@ -38,10 +44,10 @@ export async function settleTerminalIntegration(input: {
   try {
     application = await applyTerminalIntegrationStage(input);
   } catch (error) {
-    if (!(
-      error instanceof CommandFailure && error.code === "terminal_integration_verification_failed"
-    ))
-      throw error;
+    if (!(error instanceof CommandFailure)) throw error;
+    if (error.code === TERMINAL_CHANGED_DURING_VERIFICATION)
+      return { status: "changed_during_verification", detail: error.message };
+    if (error.code !== TERMINAL_VERIFICATION_FAILED) throw error;
     await holdEffect({
       repositoryRoot,
       effect: "upgrade_terminal_integration",

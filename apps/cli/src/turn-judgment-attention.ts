@@ -34,7 +34,11 @@ import { ownerRuleRepeatedItems, ownerRuleRepeatedStep } from "./owner-rule-repe
 import { ownerRuleViolatedItems } from "./owner-rule-violated-attention.js";
 import { settledReads } from "./settled-reads.js";
 import { countedOnlyRuleIds } from "./turn-judgment-rules.js";
-import { laterWordsSentence, turnAgentName } from "./turn-judgment-wording.js";
+import {
+  SEND_BACKS_UNREADABLE,
+  uncheckedTurnsInstruction,
+  uncountedSendBacksText,
+} from "./turn-judgment-wording.js";
 import { subjectName } from "./turn-subject-words.js";
 
 export type OwnerRuleTurnAttentionItem =
@@ -71,34 +75,17 @@ function uncountedSendBacks(
       unreadable: null,
       mayBeCut: null,
       oldestAt: [from.toISOString()],
-      text: " Lervo could not read the send-back records, so how many breaks went back at a tool call is unknown.",
+      text: SEND_BACKS_UNREADABLE,
     };
   const { rows, unreadable, mayBeCut } = ruleSendBackCounts(sendBacks, entries, { from });
   const foundAt = rows.flatMap((row) => (row.agent.status === "unknown" ? row.foundAt : []));
-  const text = [
-    ...(foundAt.length === 0
-      ? []
-      : [
-          ` ${foundAt.length} break${foundAt.length === 1 ? "" : "s"} recorded to send back at a tool call name${foundAt.length === 1 ? "s" : ""} no agent, so no agent's item counts ${foundAt.length === 1 ? "it" : "them"}.`,
-        ]),
-    ...(unreadable === 0
-      ? []
-      : [
-          ` ${unreadable} session send-back record${unreadable === 1 ? "" : "s"} could not be read, so what ${unreadable === 1 ? "it" : "they"} sent back is unknown.`,
-        ]),
-    ...(mayBeCut
-      ? [
-          " The send-back records reached the most they keep, so older ones of the day may be missing.",
-        ]
-      : []),
-  ].join("");
   const incomplete = unreadable > 0 || mayBeCut;
   return {
     unattributed: foundAt.length,
     unreadable,
     mayBeCut,
     oldestAt: [...foundAt, ...(incomplete ? [from.toISOString()] : [])],
-    text,
+    text: uncountedSendBacksText({ unattributed: foundAt.length, unreadable, mayBeCut }),
   };
 }
 
@@ -148,22 +135,7 @@ export function ruleComplianceUncheckedItems(
       .filter(turnAwaitsResident)
       .map((entry) => entry.at)
       .sort()[0] ?? null;
-  const waited =
-    oldestUncheckedAt === null
-      ? ""
-      : ` The oldest turn the knowledge resident still has to judge ended ${Math.floor((now.getTime() - Date.parse(oldestUncheckedAt)) / HOUR_MS)} h ago.`;
   const named = corrections.slice(0, MAXIMUM_NAMED_TURNS);
-  const correctionText =
-    corrections.length === 0
-      ? ""
-      : ` ${corrections.length} turn${corrections.length === 1 ? " was" : "s were"} sent back and no judgment reached the correction (${named
-          .map(
-            (correction) =>
-              `${turnAgentName(correction.agentId)} at ${correction.at} for ${correction.ruleIds.join(", ")}: ${correction.reason}`,
-          )
-          .join(
-            "; ",
-          )}${corrections.length > named.length ? "; and older ones" : ""}); none counts as put right.`;
   return [
     {
       ...BASE,
@@ -182,7 +154,19 @@ export function ruleComplianceUncheckedItems(
       sendBacksMayBeCut: uncounted.mayBeCut,
       oldestAt,
       oldestUncheckedAt,
-      instruction: `${unchecked.length} turn${unchecked.length === 1 ? " is" : "s are"} not yet judged against the owner rules, ${unjudged.length} went unjudged in the last day, and ${recent.length} could not be recorded.${waited} None counts as kept: each session's next Stop and the knowledge resident's next cycles judge the unchecked ones, while turns run too.${correctionText}${laterWordsSentence(laterWords, MAXIMUM_NAMED_TURNS)}${uncounted.text} See \`lervo knowledge rules violations\`.`,
+      instruction: uncheckedTurnsInstruction({
+        unchecked: unchecked.length,
+        unjudged: unjudged.length,
+        unrecorded: recent.length,
+        oldestWaitedHours:
+          oldestUncheckedAt === null
+            ? null
+            : Math.floor((now.getTime() - Date.parse(oldestUncheckedAt)) / HOUR_MS),
+        corrections,
+        laterWords,
+        maximumNamed: MAXIMUM_NAMED_TURNS,
+        uncounted: uncounted.text,
+      }),
     },
   ];
 }

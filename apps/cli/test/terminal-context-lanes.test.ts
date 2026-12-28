@@ -117,6 +117,42 @@ it("runs no lane until a hook overflows, then starts one lane at a time", () => 
   ]);
 });
 
+it("says when a lane may take a hook again: it loaded, its hook ended, or its connection was lost", () => {
+  const { start, started } = fakeLanes();
+  const lanes = startTerminalContextLanes({ start });
+  const taken: boolean[] = [];
+  // As the server does: it offers a waiting prompt to the lane that became free.
+  let offer = false;
+  lanes.onFree(() => taken.push(offer && hand(lanes)));
+  hand(lanes);
+  expect(taken).toEqual([]);
+  ready(started[0]!);
+  expect(taken).toEqual([false]);
+  const lost = socket();
+  expect(lanes.hand(lost, request, Buffer.alloc(0))).toBe(true);
+  offer = true;
+  lost.emit("close");
+  expect(taken).toEqual([false, true]);
+  started[0]!.emit("message", { type: "idle" });
+  expect(taken).toEqual([false, true, true]);
+});
+
+it("does not offer a lane again when a connection could not be sent to it", () => {
+  const { start, started } = fakeLanes();
+  const lanes = startTerminalContextLanes({ start });
+  hand(lanes);
+  ready(started[0]!);
+  const freed = vi.fn();
+  lanes.onFree(freed);
+  Object.assign(started[0]!, {
+    send: () => {
+      throw new Error("channel closed");
+    },
+  });
+  expect(hand(lanes)).toBe(false);
+  expect(freed).not.toHaveBeenCalled();
+});
+
 it("names the lanes that hold a hook, and says so of each it hands one, already counted as held", () => {
   const { start, started } = fakeLanes();
   const taken: [number, number[]][] = [];

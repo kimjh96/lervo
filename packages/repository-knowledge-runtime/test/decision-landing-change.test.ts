@@ -5,7 +5,12 @@ import { dirname, resolve } from "node:path";
 
 import { describe, expect, it, onTestFinished } from "vitest";
 
-import { checkoutChangedDocuments, checkoutRange, readDecisionLanding } from "../src/index.js";
+import {
+  checkoutChangedDocuments,
+  checkoutRange,
+  readDecisionLanding,
+  type DecisionNamesFile,
+} from "../src/index.js";
 
 const RECORD = "docs/decisions/0001-wait.md";
 const TEXT = "# ADR-0001: Wait\n\nStatus: `proposed`\n\n## Decision\n\nA caller waits.\n";
@@ -30,7 +35,8 @@ async function branch() {
   git("config", "user.email", "someone@example.com");
   await commit({ [RECORD]: TEXT, "src/old.ts": "// ADR-0001\nexport const old = 1;\n" });
   git("switch", "-q", "-c", "work");
-  const read = async () => readDecisionLanding(root, await checkoutRange(root), TIMEOUT_MS);
+  const read = async (names?: DecisionNamesFile) =>
+    readDecisionLanding(root, await checkoutRange(root), TIMEOUT_MS, { names: names ?? null });
   return { root, git, commit, read };
 }
 
@@ -109,5 +115,93 @@ describe("what a branch adds beyond the default branch (ADR-0995)", () => {
     git("switch", "-q", "--orphan", "apart");
     await commit({ "src/wait.ts": "// ADR-0001\n" });
     await expect(read()).rejects.toThrow("no merge base");
+  });
+});
+
+/** Keeps the numbered documents in memory; `held` is what the last check left. */
+function namesInMemory(held: string | null = null) {
+  const file = {
+    held,
+    read: () => Promise.resolve(file.held),
+    write: (text: string) => {
+      file.held = text;
+      return Promise.resolve();
+    },
+  };
+  return file;
+}
+
+describe("the numbered documents kept between checks (ADR-0995)", () => {
+  const MOVED = "docs/later/0001-wait.md";
+  const paths = (names: { held: string | null }) =>
+    (JSON.parse(names.held!) as { paths: string[] }).paths.sort();
+
+  it("follows records that commits add, move, delete, and bring back", async () => {
+    const { git, commit, read } = await branch();
+    const names = namesInMemory();
+    const steps = [
+      () => commit({ "src/wait.ts": "// ADR-0001, ADR-0002\n" }),
+      () => commit({ "adr/0002-new name.md": "# ADR-0002: New\n", "adr/notes.md": "Notes.\n" }),
+      async () => {
+        await mkdir(resolve(git("rev-parse", "--show-toplevel"), "docs/later"));
+        git("mv", RECORD, MOVED);
+        await commit({ "src/more.ts": "export const more = 1;\n" });
+      },
+      async () => {
+        git("rm", "-q", "adr/0002-new name.md");
+        await commit({ "src/less.ts": "export const less = 1;\n" });
+      },
+      () => Promise.resolve(void git("reset", "-q", "--hard", "HEAD~2")),
+    ];
+    const seen: string[][] = [];
+    for (const step of steps) {
+      await step();
+      const followed = await read(names);
+      const whole = namesInMemory();
+      expect(followed).toEqual(await read(whole));
+      expect(paths(names)).toEqual(paths(whole));
+      seen.push(paths(names));
+    }
+    expect(seen).toEqual([
+      [RECORD],
+      ["adr/0002-new name.md", RECORD],
+      ["adr/0002-new name.md", MOVED],
+      [MOVED],
+      ["adr/0002-new name.md", RECORD],
+    ]);
+  });
+
+  it("reads only what differs from the commit the list is about", async () => {
+    const { git, commit, read } = await branch();
+    await commit({ "src/wait.ts": "// ADR-0001\n" });
+    // A list that lacks the record shows that the whole commit is not listed again.
+    const names = namesInMemory(JSON.stringify({ commit: git("rev-parse", "main"), paths: [] }));
+    expect((await read(names)).records).toEqual([]);
+    expect(JSON.parse(names.held!)).toEqual({ commit: git("rev-parse", "HEAD"), paths: [] });
+  });
+
+  it.each([
+    ["half a file", '{"commit":"'],
+    ["another shape", '{"commit":"--output=x","paths":[]}'],
+    ["paths that are no text", '{"commit":"HEAD","paths":[1]}'],
+    ["a commit Git no longer has", `{"commit":"${"a".repeat(40)}","paths":[]}`],
+  ])("lists the commit again after %s", async (_, held) => {
+    const { git, commit, read } = await branch();
+    await commit({ "src/wait.ts": "// ADR-0001\n" });
+    const names = namesInMemory(held.replace("HEAD", git("rev-parse", "HEAD")));
+    expect((await read(names)).records).toEqual([{ path: RECORD, adr: "0001", content: TEXT }]);
+    expect(paths(names)).toEqual([RECORD]);
+  });
+
+  it("answers the same when the list can be neither read nor kept, and gives the reason", async () => {
+    const { commit, read } = await branch();
+    await commit({ "src/wait.ts": "// ADR-0001\n" });
+    const refused = () => Promise.reject(new Error("EACCES"));
+    const kept = await read(namesInMemory());
+    expect(kept.namesUnkept).toBeNull();
+    expect(await read({ read: refused, write: refused })).toEqual({
+      ...kept,
+      namesUnkept: "EACCES",
+    });
   });
 });

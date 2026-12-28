@@ -6,8 +6,8 @@ import { flushSync } from "react-dom";
 import type { Root } from "react-dom/client";
 import { type IntlShape, RawIntlProvider } from "react-intl";
 
-import { Composer } from "../../src/features/conversation/view/Composer";
-import { ConversationImagesProvider } from "../../src/features/conversation/view/ConversationImages";
+import { Composer } from "../../src/features/conversation/view/Composer/Composer";
+import { ConversationImagesProvider } from "../../src/features/conversation/view/ConversationImagesProvider/ConversationImagesProvider";
 import type { Mentionable } from "../../src/features/conversation/model/mentionables";
 import { outboxFor } from "../../src/features/conversation/model/outboxes";
 import { type Adapters, AdaptersProvider } from "../../src/ports/context";
@@ -36,7 +36,7 @@ export function mentions(root: Root, intl: IntlShape): void {
   flushSync(() => {
     root.render(
       <RawIntlProvider value={intl}>
-        <AdaptersProvider adapters={ADAPTERS}>
+        <AdaptersProvider value={ADAPTERS}>
           <div style={{ width: "640px", paddingBlockStart: "60vh" }}>
             <ConversationImagesProvider read={() => Promise.resolve("")}>
               <Composer outbox={OUTBOX} mentionables={MENTIONABLES} />

@@ -8,6 +8,7 @@
 import { AGENT_MEMORY_TEXT_LIMIT, type AgentMemoryEntry } from "./agent-memory-entry.js";
 import { namedFiles } from "./agent-memory-paths.js";
 import { sha256 } from "./integrity.js";
+import { shortCommit } from "./short-commit.js";
 
 const SUBJECT_PREFIX = "sent-back/";
 /** Parts one reason takes at most: four held 414 of 435 reasons whole (ADR-0885). */
@@ -60,7 +61,7 @@ function reasonParts(reason: string, limit: number): { parts: string[]; omitted:
  * so a record sent back twice keeps both reasons, and the same one again is no new item.
  */
 export function sentBackLessons(work: SentBackWork): { subject: string; text: string }[] {
-  const at = work.commit === null ? "" : ` at ${work.commit.slice(0, 9)}`;
+  const at = work.commit === null ? "" : ` at ${shortCommit(work.commit)}`;
   const label = (part: number, count: number) =>
     `Sent back${at}${count === 1 ? "" : ` (${part}/${count})`}: `;
   const left = (count: number) => (count === 0 ? "" : ` [${count} more characters not kept]`);

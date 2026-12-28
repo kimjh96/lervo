@@ -43,7 +43,7 @@ zbus = { version = "6.9", default-features = false, features = ["tokio"] }
 
 [target.'cfg(all(unix, not(target_os = "macos")))'.dev-dependencies]
 # The other end of the bus in `tests/unit/notifications/session_bus.rs`.
-tokio = { version = "1", features = ["macros"] }
+tokio = { version = "1", features = ["macros", "test-util"] }
 zbus = { version = "6.9", default-features = false, features = ["p2p", "service"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]

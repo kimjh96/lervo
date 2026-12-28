@@ -23,11 +23,11 @@ import "@lervo/ui/motion.css";
 import { useAgentStore } from "../../src/features/agents";
 import { backgroundLineOf } from "../../src/features/conversation/model/background-line";
 import type { LineAgent } from "../../src/features/conversation/model/working-line";
-import { StatusLine } from "../../src/features/conversation/view/StatusLine";
-import { ToolLine } from "../../src/features/conversation/view/ToolLine";
-import { ToolLinesProvider } from "../../src/features/conversation/view/ToolLinesProvider";
-import { UnsureMessage } from "../../src/features/conversation/view/UnsureMessage";
-import { NoticeLine } from "../../src/features/connection/view/NoticeLine";
+import { StatusLine } from "../../src/features/conversation/view/StatusLine/StatusLine";
+import { ToolLine } from "../../src/features/conversation/view/ToolLine/ToolLine";
+import { ToolLinesProvider } from "../../src/features/conversation/view/ToolLinesProvider/ToolLinesProvider";
+import { UnsureMessage } from "../../src/features/conversation/view/UnsureMessage/UnsureMessage";
+import { NoticeLine } from "../../src/features/connection/view/NoticeLine/NoticeLine";
 import { WholeMessages } from "../../src/features/conversation/view/whole-messages";
 import { useWorkspaceStore } from "../../src/features/workspaces";
 import { defaultLocale, messagesFor, withMessages } from "../../src/i18n/catalog";
@@ -160,7 +160,7 @@ function unsure(text: string, opened: boolean): void {
     root.render(
       <RawIntlProvider value={intl}>
         <div style={{ width: "320px", paddingBlockStart: "40vh" }}>
-          <WholeMessages read={undefined}>
+          <WholeMessages value={undefined}>
             <ToolLinesProvider
               key={String(opened)}
               conversation={CONVERSATION}
