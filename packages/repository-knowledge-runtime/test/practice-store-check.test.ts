@@ -66,7 +66,10 @@ describe("the private-text check of a practice state write", () => {
           evidenceHash: "hash",
         } as unknown as PracticeState["evidence"][number]),
     ],
-    ["candidates", (state) => state.candidates.push(candidate(PRIVATE))],
+    [
+      "candidates",
+      (state) => state.candidates.push({ ...candidate("ordinary text"), candidateId: PRIVATE }),
+    ],
     [
       "generated",
       (state) =>
@@ -115,6 +118,30 @@ describe("the private-text check of a practice state write", () => {
     await writePracticeState(root, state, new Date(now.getTime() + 7 * 86_400_000));
     expect((await readPracticeState(root)).candidates).toMatchObject([
       { state: "reviewed_rejected", reason: "assessment_expired", draft: null },
+    ]);
+  });
+
+  it("closes a candidate with a new private draft and keeps the rest of the write", async () => {
+    const state = await stored((value) => value.shapes.push(shape("first")));
+    state.candidates.push({ ...candidate(PRIVATE), candidateId: "candidate-new" });
+    state.shapes.push(shape("second"));
+    await writePracticeState(root, state, now);
+    expect(await readFile(file, "utf8")).not.toContain(PRIVATE);
+    const written = await readPracticeState(root);
+    expect(written.shapes).toHaveLength(2);
+    expect(written.candidates).toMatchObject([
+      { state: "reviewed_rejected", reason: "private_draft", draft: null },
+    ]);
+  });
+
+  it("lets go of the draft once it is a skill, and leaves the candidate where it stands", async () => {
+    const state = await stored((value) =>
+      value.candidates.push({ ...candidate("ordinary text"), state: "exposed" }),
+    );
+    // Past the time that closes an open candidate.
+    await writePracticeState(root, state, new Date(now.getTime() + 8 * 86_400_000));
+    expect((await readPracticeState(root)).candidates).toMatchObject([
+      { state: "exposed", draft: null },
     ]);
   });
 

@@ -5,7 +5,6 @@ import {
   authorizeCurrentRepositoryDocumentLayout,
   canonicalJson,
   practiceReviewValid,
-  sanitizePracticeText,
   sha256,
   type KnowledgeConvergenceInput,
 } from "@lervo/repository-knowledge";
@@ -28,7 +27,7 @@ import type { ConvergenceRuntimeContext } from "./stage-context.js";
 import { sealCanonicalDrafts } from "./canonical-workspace.js";
 import { prepareCanonicalGitIntegration } from "./canonical-integration-candidate.js";
 import { recordConvergenceMaterialization } from "./materialization-event.js";
-import { writePracticeState } from "./practice-store.js";
+import { closePrivateDraft, writePracticeState } from "./practice-store.js";
 import { requestPracticeWriteScope } from "./practice-scope.js";
 import { commitKnowledgeOutputPaths } from "./freshness-commit.js";
 import { assertPracticeCheckoutBase } from "./practice-checkout-base.js";
@@ -124,13 +123,8 @@ function reviewedDraftToWrite(state: PracticeState, candidate: PracticeCandidate
   const { draft, draftHash, review, drafterAgentId, drafterSessionId } = candidate;
   if (!draft || !draftHash || !review || !drafterAgentId || !drafterSessionId)
     throw new Error("review_invalid");
-  if (sanitizePracticeText(draft) === draft)
-    return { draft, draftHash, review, drafterAgentId, drafterSessionId };
-  candidate.state = "reviewed_rejected";
-  candidate.reason = "private_draft";
-  candidate.draft = null;
-  practiceFunnel(state, now, "accepted", "private_draft");
-  return null;
+  if (closePrivateDraft(state, candidate, now)) return null;
+  return { draft, draftHash, review, drafterAgentId, drafterSessionId };
 }
 
 /** Exact review, current catalog and target preimage precede every delegated repository effect. */

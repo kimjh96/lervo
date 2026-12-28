@@ -1,7 +1,12 @@
 import { chmod, lstat, mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { readPrivateJsonFile, writePrivateJsonFile } from "./private-state-file.js";
-import { practiceFunnel, type PracticeState } from "./practice-state.js";
+import {
+  practiceFunnel,
+  type PracticeCandidate,
+  type PracticeCandidateState,
+  type PracticeState,
+} from "./practice-state.js";
 import { sanitizePracticeText } from "@lervo/repository-knowledge";
 
 export const PRACTICE_ROOT = ".lervo/state/knowledge/practice";
@@ -24,6 +29,20 @@ const RECORD_LISTS = Object.keys({
   [Name in PracticeMember]: PracticeState[Name] extends readonly unknown[] ? true : never;
 }) as PracticeMember[];
 type PracticeMember = Exclude<keyof PracticeState, "schemaVersion">;
+const OPEN_STATES = new Set<PracticeCandidateState>([
+  "assessed",
+  "unresolved",
+  "drafted",
+  "reviewed_accepted",
+]);
+/** The states of a candidate whose draft became a skill. */
+const WRITTEN_STATES = new Set<PracticeCandidateState>([
+  "materialized",
+  "published",
+  "exposed",
+  "used",
+  "retired",
+]);
 
 async function assertPrivateParents(root: string): Promise<void> {
   let path = resolve(root);
@@ -64,34 +83,47 @@ export async function readPracticeState(root: string): Promise<PracticeState> {
   };
 }
 
+function closeCandidate(
+  state: PracticeState,
+  candidate: PracticeCandidate,
+  now: Date,
+  reason: "assessment_expired" | "private_draft",
+): void {
+  candidate.state = "reviewed_rejected";
+  candidate.reason = reason;
+  // Nothing reads a closed draft, and one that today's check refuses would fail a later write.
+  candidate.draft = null;
+  practiceFunnel(state, now, "accepted", reason);
+}
+
+/**
+ * Closes a candidate whose stored draft the private-text check of now refuses, and says whether it
+ * did. The draft passed the check of its day; kept, it would fail every write that changes the
+ * candidate, and that write holds everything else the cycle did.
+ */
+export function closePrivateDraft(
+  state: PracticeState,
+  candidate: PracticeCandidate,
+  now: Date,
+): boolean {
+  if (!candidate.draft || sanitizePracticeText(candidate.draft) === candidate.draft) return false;
+  closeCandidate(state, candidate, now, "private_draft");
+  return true;
+}
+
 export function compactPracticeState(state: PracticeState, now: Date): void {
   const age = (at: string) => now.getTime() - Date.parse(at);
   for (const candidate of state.candidates) {
-    if (
-      age(candidate.observedAt) >= 7 * DAY &&
-      ["assessed", "unresolved", "drafted", "reviewed_accepted"].includes(candidate.state) &&
-      !candidate.commit
-    ) {
-      candidate.state = "reviewed_rejected";
-      candidate.reason = "assessment_expired";
-      // Nothing reads a closed draft, and one that today's check refuses would fail every write.
-      candidate.draft = null;
-      practiceFunnel(state, now, "accepted", "assessment_expired");
-    }
+    // The skill holds the text now, and the record still changes as the skill is used.
+    if (WRITTEN_STATES.has(candidate.state)) candidate.draft = null;
+    if (!OPEN_STATES.has(candidate.state)) continue;
+    if (age(candidate.observedAt) >= 7 * DAY && !candidate.commit)
+      closeCandidate(state, candidate, now, "assessment_expired");
+    else closePrivateDraft(state, candidate, now);
   }
   const retained = new Set(
     state.candidates
-      .filter(
-        (c) =>
-          ![
-            "reviewed_rejected",
-            "materialized",
-            "published",
-            "exposed",
-            "used",
-            "retired",
-          ].includes(c.state),
-      )
+      .filter((c) => c.state !== "reviewed_rejected" && !WRITTEN_STATES.has(c.state))
       .flatMap((c) => c.workDigests),
   );
   state.works = state.works

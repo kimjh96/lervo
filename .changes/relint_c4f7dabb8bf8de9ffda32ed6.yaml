@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_c4f7dabb8bf8de9ffda32ed6"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "A learned-skill draft passes the private-text check of today before Lervo writes it as a skill, and an expired draft that this check refuses no longer blocks every later write of the practice state."
