@@ -159,13 +159,9 @@
     "defaultMessage": "replaced in part, still in force: {paths}; see the sentences with lervo knowledge rules show <rule-id>",
     "description": "Line after an owner rule was stored, naming the older rules it replaced only some sentences of."
   },
-  "ownerRule.learned.partlyReplaced": {
-    "defaultMessage": "(replaced part of {rules}, still in force)",
-    "description": "Added to a stored owner rule in the notice of what Lervo learned; {rules} is a list of rule IDs."
-  },
-  "ownerRule.learned.profileUnread": {
-    "defaultMessage": "(rule_profile_unread: Lervo could not read what it kept or replaced in part; check: lervo knowledge rules)",
-    "description": "Added to a stored owner rule in that notice when the record of what the rule changed could not be read."
+  "ownerRule.learned.stored": {
+    "defaultMessage": "stored owner rule {titled, select, yes {\"{title}\" ({path})} other {{path}}}{replacedCount, plural, =0 {} other { (replaced {replaced})}}{partlyCount, plural, =0 {} other { (replaced part of {partly}, still in force)}}{profile, select, unread { (rule_profile_unread: Lervo could not read what it kept or replaced in part; check: lervo knowledge rules)} other {}}{keptCount, plural, =0 {} other { (kept {kept}, not named as replaced; retire one with lervo knowledge instruction retire <rule-id>)}}",
+    "description": "One owner rule in the notice of what Lervo learned: its title and path, the rules it replaced whole or in part, whether the record of what it changed could be read, and the rules it kept with why."
   },
   "ownerRule.related.partlyReplacedBy": {
     "defaultMessage": "Replaced in part by {by}: {sentences}; take it back with `lervo knowledge rules restore {ruleId}`",

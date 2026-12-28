@@ -38,6 +38,22 @@ function keptRules(entry: LearnedNoticeEntry): string {
     .join(", ");
 }
 
+function storedRule(entry: LearnedNoticeEntry): string {
+  const ids = (paths: readonly string[] = []) => paths.map(ruleId).join(", ");
+  return messageText("ownerRule.learned.stored", {
+    titled: entry.title === null ? "no" : "yes",
+    title: entry.title ?? "",
+    path: entry.path,
+    replacedCount: entry.replaced?.length ?? 0,
+    replaced: ids(entry.replaced),
+    partlyCount: entry.partlyReplaced?.length ?? 0,
+    partly: ids(entry.partlyReplaced),
+    profile: entry.profileUnread === true ? "unread" : "read",
+    keptCount: entry.kept?.length ?? 0,
+    kept: keptRules(entry),
+  });
+}
+
 function describe(entry: LearnedNoticeEntry): string {
   const name = entry.title === null ? entry.path : `"${entry.title}" (${entry.path})`;
   if (entry.kind === "owner_rule" && entry.retired === true)
@@ -54,8 +70,7 @@ function describe(entry: LearnedNoticeEntry): string {
       ? `confirmed owner rule ${id} applies to every action`
       : `scoped owner rule ${id} to ${where.slice(0, 2).join(", ")}${where.length > 2 ? ` and ${where.length - 2} more` : ""} (undo: lervo knowledge rules restore ${id} --scope)`;
   }
-  if (entry.kind === "owner_rule")
-    return `stored owner rule ${name}${entry.replaced?.length ? ` (replaced ${entry.replaced.map(ruleId).join(", ")})` : ""}${entry.partlyReplaced?.length ? ` ${messageText("ownerRule.learned.partlyReplaced", { rules: entry.partlyReplaced.map(ruleId).join(", ") })}` : ""}${entry.profileUnread === true ? ` ${messageText("ownerRule.learned.profileUnread")}` : ""}${entry.kept?.length ? ` (kept ${keptRules(entry)}, not named as replaced; retire one with lervo knowledge instruction retire <rule-id>)` : ""}`;
+  if (entry.kind === "owner_rule") return storedRule(entry);
   if (entry.kind === "skill") return `skill ${entry.title ?? entry.path}`;
   if (entry.kind === "freshness" && entry.freshness !== undefined)
     return `${entry.freshness.effect === "archive" ? "archived" : "refreshed"} ${entry.path} (${noticeClause(entry.freshness)})`;
