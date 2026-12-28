@@ -5,7 +5,7 @@ Decision date: 2026-12-28
 Amends: [ADR-0970](0970-print-the-rules-for-written-files-at-the-start-that-emptied-them.md) (whose files' rules a start prints)
 Amends: [ADR-0908](0908-check-a-file-against-the-rules-held-when-it-was-written.md#an-emptied-context-gets-the-turns-rules-back-at-its-first-tool-call) (when the rules for written files are due, and when they stop being due)
 Amended by: [ADR-1067](1067-hold-a-program-lervo-does-not-read-until-the-rules-for-written-files-are-whole.md) (a command that may commit is held for the remembered files too)
-Amended by: [ADR-1075](1075-give-an-emptied-context-the-rules-for-the-acts-its-session-took.md) (a session also remembers the kinds of action it took)
+Amended by: [ADR-1078](1078-give-an-emptied-context-the-rules-for-the-acts-its-session-took.md) (a session also remembers the kinds of action it took)
 Related: [ADR-0852](../0852-name-why-owner-discipline-goes-unchecked-and-rebuild-each-check-where-it-is-owned.md), [ADR-0886](0886-bring-the-rules-for-editing-at-proven-writes-and-before-the-commit.md), [ADR-0860](0860-hold-a-shell-statement-lervo-does-not-model-as-a-possible-write-for-the-rules-for-editing.md)
 
 ## Context

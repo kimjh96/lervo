@@ -1,5 +1,5 @@
 // The kinds of consequential action a session's calls named, whose rules a start that emptied the
-// context gives back (ADR-1075). Without them the next commit, push, or hand-over is held for rules
+// context gives back (ADR-1078). Without them the next commit, push, or hand-over is held for rules
 // the session already followed, and the agent sends the whole call again. Pure: the session's state
 // keeps the kinds, and the start's part handlers print their rules.
 import {

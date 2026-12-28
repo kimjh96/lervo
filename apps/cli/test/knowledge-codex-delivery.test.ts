@@ -85,7 +85,7 @@ describe("Codex knowledge delivery (ADR-0687)", () => {
     expect(next.writtenRulesDue).toBeUndefined();
   });
 
-  it("remembers no earlier turn's actions, whose rules every prompt would bring again (ADR-1075)", async () => {
+  it("remembers no earlier turn's actions, whose rules every prompt would bring again (ADR-1078)", async () => {
     const root = await repository();
     await codexTool(root, "git commit -m x");
     expect((await readTerminalKnowledgeSession(root, "codex", thread)).actionsTaken).toEqual([

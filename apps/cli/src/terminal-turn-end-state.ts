@@ -4,7 +4,7 @@ import { filesLastWritten, type TerminalKnowledgeSession } from "./terminal-know
 /**
  * A context's state once its turn ended, and what the turn left in it. With `remembers`, the files
  * of its last turn that wrote stay, with an earlier turn's whose rules are still due, and so do the
- * kinds of action its calls named, so an emptied context gets their rules back (ADR-1054, ADR-1075).
+ * kinds of action its calls named, so an emptied context gets their rules back (ADR-1054, ADR-1078).
  */
 export function withoutTurnFields(
   state: TerminalKnowledgeSession,

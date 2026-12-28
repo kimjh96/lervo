@@ -1,4 +1,4 @@
-# ADR-1075: Give an emptied context the rules for the acts its session took
+# ADR-1078: Give an emptied context the rules for the acts its session took
 
 Status: `accepted`
 Decision date: 2026-12-28

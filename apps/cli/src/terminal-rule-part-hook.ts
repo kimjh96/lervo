@@ -1,6 +1,6 @@
 // ADR-0719: a session-start handler that carries one part of the owner rules that apply to every
 // action and, after them, of the rules for the files the session last wrote (ADR-0970) and the actions
-// it took (ADR-1075). A provider takes each hook answer into the model's context whole only up to
+// it took (ADR-1078). A provider takes each hook answer into the model's context whole only up to
 // its own limit, Claude Code's being 10,000 characters per handler, so the set is split into
 // whole-rule parts and each part has its own handler. A handler reads only owner rules; it calls no model,
 // asks no context server, and runs under no deadline that could drop its part. It leaves the rules

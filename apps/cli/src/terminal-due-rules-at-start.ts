@@ -1,6 +1,6 @@
 // The narrower rules a session start that emptied the context gives back: those for the files the
 // session's last turn that wrote did, the running one included (ADR-0970, ADR-1054), and those for
-// the kinds of action the session's calls named (ADR-1075). The session goes on after a compaction,
+// the kinds of action the session's calls named (ADR-1078). The session goes on after a compaction,
 // so these rules go out with the start's part handlers, before its next tool call. They are the ones
 // a call would bring, chosen the same way. Each part handler reads them itself and changes no state:
 // a rule counts as delivered only by the evidence its part leaves. One no part printed comes with

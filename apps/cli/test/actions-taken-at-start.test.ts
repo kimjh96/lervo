@@ -1,4 +1,4 @@
-// ADR-1075: a context emptied by a compaction gets back the rules for the kinds of action its
+// ADR-1078: a context emptied by a compaction gets back the rules for the kinds of action its
 // session took, before the next one, so that action is not held for rules the session followed
 // already. A rule that did not come back still holds the act: it always arrives before the act runs.
 import { appendFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -101,7 +101,7 @@ async function committed(prepare: (root: string) => Promise<void> = async () => 
   return root;
 }
 
-describe("the rules for actions a session took, after its context was emptied (ADR-1075)", () => {
+describe("the rules for actions a session took, after its context was emptied (ADR-1078)", () => {
   it.each([
     ["in the same turn", false],
     ["after a prompt", true],

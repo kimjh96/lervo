@@ -130,9 +130,16 @@
     },
     {
       "path": "packages/repository-knowledge/src/agent-memory-delivery.ts",
-      "contentHash": "sha256:a33ad9d56ce9679745ad70387554a3f75275cbed079d2b448e8db7d48a620549",
+      "contentHash": "sha256:209de1e03f6230563eb1861543c00610148f123df31e75d1a54bc8c490b55146",
       "responsibility": "Pure selection of the agent memory a session receives at each moment",
-      "rationale": "Session start, a read or action, a recall, and a handoff choose from the same entries under one contract: what rests or was already given is left out, the same canon note and acknowledgement line go with each text, and one selection shape reports what was loaded and cut. The module reads no store, clock, or anchor; the store read, anchor states, and the canon check live in their own modules. A split by moment would copy the shared text layout and the given-once rule.",
+      "rationale": "Session start, a read or action, a recall, and a handoff choose from the same entries under one contract: what rests or was already given is left out, the same canon note and acknowledgement line go with each text, and one selection shape reports what was loaded and cut. The module reads no store, clock, or anchor; the store read, anchor states, and the canon check live in their own modules, and so does how closely a scope concerns a call. A split by moment would copy the shared text layout and the given-once rule.",
+      "disposition": "cohesive"
+    },
+    {
+      "path": "packages/repository-knowledge/src/agent-memory-entry.ts",
+      "contentHash": "sha256:63c60efbb22d0e057bd562e63071b65d8c78214d0e0c51238689dc8a7bd12b24",
+      "responsibility": "The agent memory entry: its shape, its limits, what makes one well formed, and its stored bytes.",
+      "rationale": "The type, the validation of each field, the item IDs, and the parse and serialize pair change together whenever the entry gains a field, as with a scope's exact files. Selection, closeness, marks, and the store read live in their own modules. Moving the field checks out would separate the contract from the shape it checks.",
       "disposition": "cohesive"
     },
     {

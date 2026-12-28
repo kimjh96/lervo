@@ -349,7 +349,7 @@ describe("the parts of the rules for written files", () => {
     expect(parts(1, [written(1)])[0]!.text).toContain("(part 1 of 1)");
   });
 
-  it("lead each group by what it covers, and share a part between groups (ADR-1075)", () => {
+  it("lead each group by what it covers, and share a part between groups (ADR-1078)", () => {
     const acts = { cover: "These rules cover acts.", rules: rules(5, 1_500, "c") };
     const [, shared, rest, none] = parts(1, [written(3), acts]);
     // Five such rules fill a part: three for files and two for acts, then the other three.
