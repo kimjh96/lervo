@@ -4,7 +4,8 @@ Status: `accepted`
 Decision date: 2026-12-28
 Amends: [ADR-0970](0970-print-the-rules-for-written-files-at-the-start-that-emptied-them.md) (which rules a start prints after the set, and how groups share a part)
 Amends: [ADR-1054](1054-give-an-emptied-context-the-rules-for-the-files-the-session-last-wrote.md) (what a session remembers for its next emptied context)
-Related: [ADR-0729](../0729-narrow-owner-rules-to-the-actions-they-govern-and-check-the-conversation-language.md), [ADR-0823](../0823-fill-a-denied-calls-answer-with-the-rules-it-selects.md), [ADR-0856](0856-bring-an-action-rule-only-at-the-acts-it-governs-and-at-the-hand-over-that-decides-them.md), [ADR-0728](../0728-carry-the-owner-rules-for-every-reply-in-the-session-system-prompt.md)
+Amends: [ADR-0856](0856-bring-an-action-rule-only-at-the-acts-it-governs-and-at-the-hand-over-that-decides-them.md) (A read brings only rules that name no action: the start after an emptied context also prints the rules for the kinds of act the session took)
+Related: [ADR-0729](../0729-narrow-owner-rules-to-the-actions-they-govern-and-check-the-conversation-language.md), [ADR-0823](../0823-fill-a-denied-calls-answer-with-the-rules-it-selects.md), [ADR-0728](../0728-carry-the-owner-rules-for-every-reply-in-the-session-system-prompt.md)
 
 ## Context
 
