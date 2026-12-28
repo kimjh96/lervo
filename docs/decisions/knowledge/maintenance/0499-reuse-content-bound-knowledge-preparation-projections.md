@@ -7,6 +7,7 @@ Amended by: [ADR-0500](0500-avoid-duplicate-knowledge-cache-representations.md),
 Amended by: [ADR-0838](preparation/0838-keep-a-stopped-querys-file-readings-and-extractions.md) (a stopped or failed preparation stores its finished file readings and extractions)
 Amended by: [ADR-0833](preparation/0833-prepare-a-query-from-its-own-terms-and-reusable-sidecars.md) (a sidecar with unknown fields is stored when it is plain data)
 Amended by: [ADR-0837](preparation/0837-reuse-a-querys-prepared-corpus-while-what-it-read-holds.md) (a query that reuses its corpus skips the publication reads), [ADR-0842](preparation/0842-keep-only-unit-identities-in-a-querys-source-unit-cache.md) (what a source-unit record holds)
+Amended by: [ADR-1058](preparation/1058-lint-a-repository-from-one-scan-and-keep-its-git-histories-between-lints.md) (`lervo knowledge lint` no longer extracts every source unit by default)
 Related: [ADR-0495](0495-separate-fast-maintenance-status-from-expensive-verification.md), [ADR-0498](0498-prepare-fresh-knowledge-reads-in-order.md)
 
 ## Context

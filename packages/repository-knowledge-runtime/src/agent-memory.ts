@@ -66,7 +66,14 @@ export {
   reportAgentMemory,
   type AgentMemoryReport,
   type ChangedPaths,
+  type RepeatedMistakesBaseline,
 } from "./agent-memory-report.js";
+export {
+  readRepeatOutcomes,
+  type RepeatOutcomeRead,
+  type RepeatQuestion,
+  type SentBackReasonOf,
+} from "./repeated-mistake-questions.js";
 export {
   agentMemoryCanonUnchecked,
   type AgentMemoryCanonUnchecked,

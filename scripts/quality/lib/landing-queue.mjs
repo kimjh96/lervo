@@ -21,7 +21,8 @@ export const OPENING_WINDOW_MS = 600_000;
 export const LANDING_SIZE = 10;
 
 const REVIEW_RECORD = /^pli_[0-9a-f]{24}$/u;
-const REQUEST = /^requested review=(pli_[0-9a-f]{24})(?: limit=([1-9][0-9]*))?$/u;
+const REQUEST =
+  /^requested review=(pli_[0-9a-f]{24})(?: limit=([1-9][0-9]*))?(?: awaits-main=([1-9][0-9]*))?$/u;
 
 export const isLandingBranch = (ref) => String(ref ?? "").startsWith(LANDING_BRANCH_PREFIX);
 
@@ -31,17 +32,25 @@ export const mergesItself = (ref) =>
 
 export const isReviewRecord = (value) => REVIEW_RECORD.test(value ?? "");
 
-/** The status description of a request; `limit` is the most heads its next landing may join. */
-export function requestDescription({ review, limit }) {
-  return `requested review=${review}${limit === undefined ? "" : ` limit=${limit}`}`;
+/**
+ * The status description of a request. `limit` is the most heads its next landing may join, and
+ * `awaitsMain` the landing it failed in alone while nobody knew whether `main` was the cause.
+ */
+export function requestDescription({ review, limit, awaitsMain }) {
+  const part = (name, value) => (value === undefined ? "" : ` ${name}=${value}`);
+  return `requested review=${review}${part("limit", limit)}${part("awaits-main", awaitsMain)}`;
 }
 
 /** The request a commit status makes, or null when the status asks for nothing. */
 export function parseRequest(status) {
   if (String(status?.state).toLowerCase() !== "pending") return null;
-  const [, review, limit] = REQUEST.exec(status.description ?? "") ?? [];
+  const [, review, limit, awaitsMain] = REQUEST.exec(status.description ?? "") ?? [];
   if (!review) return null;
-  return { review, ...(limit === undefined ? {} : { limit: Number(limit) }) };
+  return {
+    review,
+    ...(limit === undefined ? {} : { limit: Number(limit) }),
+    ...(awaitsMain === undefined ? {} : { awaitsMain: Number(awaitsMain) }),
+  };
 }
 
 /**

@@ -6,6 +6,7 @@
 import { HOOK_NO_ANSWER } from "@lervo/adapter-contract";
 import type { TerminalIntegrationProvider } from "@lervo/repository-knowledge";
 
+import { compactionInstruction } from "./compaction-instruction.js";
 import { launchDetachedKnowledgeWorker } from "./detached-knowledge-worker.js";
 import {
   CHECKPOINT_MESSAGE_CHARACTERS,
@@ -75,9 +76,14 @@ export async function takeSessionCheckpoint(
   }).catch(() => false);
 }
 
+/** How long the hook may take to learn whose session it is, beside the checkpoint. */
+const COMPACTION_AGENT_BUDGET_MS = CHECKPOINT_BUDGET_MS;
+
 /**
- * `PreCompact` answers nothing; it only writes where the session stands. A subagent's compaction
- * says nothing about that, so it writes nothing (ADR-0941).
+ * `PreCompact` writes where the session stands and answers with what the summary need not repeat.
+ * A subagent's compaction says nothing about the session, so it writes nothing (ADR-0941), and no
+ * start gives a subagent the session's state back, so it answers nothing either. An agent that
+ * could not be read in time compacts as its provider does alone.
  */
 export async function answerPreCompact(
   io: CliIo,
@@ -85,8 +91,22 @@ export async function answerPreCompact(
   input: ParsedPreCompactInput,
   startedAt: number,
 ): Promise<number> {
-  if (input.subagentId === undefined)
-    await takeSessionCheckpoint(io, provider, input, "pre_compact", startedAt);
-  io.stdout(HOOK_NO_ANSWER);
+  if (input.subagentId !== undefined) {
+    io.stdout(HOOK_NO_ANSWER);
+    return 0;
+  }
+  const [instruction] = await Promise.all([
+    withinTerminalDeadline(
+      startedAt + COMPACTION_AGENT_BUDGET_MS,
+      "compaction_instruction",
+      async () =>
+        compactionInstruction(
+          provider,
+          await lookUpSessionAgent(provider, input.providerSessionId),
+        ),
+    ).catch(() => null),
+    takeSessionCheckpoint(io, provider, input, "pre_compact", startedAt),
+  ]);
+  io.stdout(instruction === null ? HOOK_NO_ANSWER : `${instruction}\n`);
   return 0;
 }

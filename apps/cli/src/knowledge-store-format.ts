@@ -1,3 +1,4 @@
+import { messageText } from "@lervo/message-catalog";
 import {
   restatedOwnerWords,
   type KnowledgeRuleListing,
@@ -13,6 +14,7 @@ import {
   knowledgeRuleEveryReply,
   knowledgeRuleInForce,
   knowledgeRuleUnscoped,
+  replacedSentencesByRule,
   type KnowledgeRuleScopeAnsweredBy,
   type KnowledgeUseCount,
   type KnowledgeUseMeasurement,
@@ -20,6 +22,7 @@ import {
 } from "@lervo/repository-knowledge";
 
 import { formatRuleChecks } from "./knowledge-rule-check-format.js";
+import { quotedSentences, returnedPartValues } from "./knowledge-rule-parts-format.js";
 import { SCOPE_TAKEN_BACK } from "./knowledge-rule-scope-taken-back.js";
 
 /** Shown wherever this host holds none of a moved repository's knowledge (ADR-0687, "A fresh host"). */
@@ -138,18 +141,37 @@ function ruleScopeAnswerLine(answer: KnowledgeRuleScopeAnsweredBy): string {
  * The rules this one took in or left beside it (ADR-0782): the held rules it merged, its sources
  * (rule lifecycle, "Merging"), and the held rules its last statement left in force, with why.
  * Empty when it records neither, as a rule written before the record does. `merged` is the
- * profile's sources this rule still supersedes, so a restored source is not listed.
+ * profile's sources this rule still supersedes, so a restored source is not listed. A rule replaced
+ * only in part names the sentences and the later rule, and that rule names it back.
  */
 export function formatRuleRelations(
   profile: StoredKnowledgeRuleProfile,
   merged: readonly string[],
+  partlyReplaces: readonly string[] = [],
+  unreadable: readonly string[] = [],
 ): string {
   const lines: string[] = [];
   if (merged.length > 0) lines.push(`Merged from: ${merged.join(", ")}`);
+  if (partlyReplaces.length > 0)
+    lines.push(
+      messageText("ownerRule.related.partlyReplaces", { rules: partlyReplaces.join(", ") }),
+    );
+  for (const part of replacedSentencesByRule(profile.replacedParts ?? []))
+    lines.push(
+      messageText("ownerRule.related.partlyReplacedBy", {
+        by: part.by,
+        sentences: quotedSentences(part.sentences),
+        ruleId: profile.ruleId,
+      }),
+    );
+  for (const entry of profile.returnedParts ?? [])
+    lines.push(messageText("ownerRule.related.returned", returnedPartValues(entry)));
   if ((profile.heldKept ?? []).length > 0)
     lines.push(
       `Kept beside it when stated: ${profile.heldKept!.map((kept) => `${kept.ruleId} (${kept.reason})`).join(", ")}; retire one with \`lervo knowledge instruction retire <rule-id>\``,
     );
+  if (unreadable.length > 0)
+    lines.push(messageText("ownerRule.related.unreadable", { rules: unreadable.join(", ") }));
   return lines.length === 0 ? "" : `--- Related rules ---\n${lines.join("\n")}\n`;
 }
 
@@ -159,6 +181,9 @@ export function formatKnowledgeRule(
     pending: string[];
     profile?: StoredKnowledgeRuleProfile;
     merged?: string[];
+    partlyReplaces?: string[];
+    unreadable?: string[];
+    profileUnread?: true;
   },
   source: RuleSource | null,
 ): string {
@@ -176,8 +201,10 @@ export function formatKnowledgeRule(
   const ended = profile !== undefined && !knowledgeRuleInForce(profile.state);
   const standing =
     profile === undefined
-      ? ""
-      : `${ended ? formatRuleEnd(profile) : formatRuleScope(profile.ruleId, profile)}\n${formatRuleRelations(profile, rule.merged ?? [])}`;
+      ? rule.profileUnread
+        ? `${messageText("ownerRule.shown.profileUnread", {})}\n`
+        : ""
+      : `${ended ? formatRuleEnd(profile) : formatRuleScope(profile.ruleId, profile)}\n${formatRuleRelations(profile, rule.merged ?? [], rule.partlyReplaces, rule.unreadable)}`;
   return `${text}\n${standing}${formatRuleSource(source, ended)}`;
 }
 

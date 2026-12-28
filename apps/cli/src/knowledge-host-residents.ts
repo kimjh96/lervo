@@ -20,6 +20,7 @@ import {
   hostKnowledgeResidentStatusPath,
   startAutonomousKnowledgeWorker,
   type AgentMemoryCanonResult,
+  type DecisionComparisonPassResult,
   type HostKnowledgeResidentLock,
   type HostResidentRepository,
   type ResidentActivity,
@@ -89,35 +90,31 @@ function observedRepositories(
 function residentReports(
   root: string,
   host: Pick<
-    Parameters<typeof startHostKnowledgeResidents>[0],
-    "activity" | "onCycle" | "onMemoryCheck" | "onFailure"
+    HostKnowledgeResidentsInput,
+    "activity" | "onCycle" | "onMemoryCheck" | "onDecisionComparison" | "onFailure"
   >,
 ): Pick<
   Parameters<typeof startAutonomousKnowledgeWorker>[0],
-  "activity" | "onCycle" | "onMemoryCheck" | "onFailure"
+  "activity" | "onCycle" | "onMemoryCheck" | "onDecisionComparison" | "onFailure"
 > {
   return {
     ...(host.activity === undefined ? {} : { activity: host.activity }),
     onCycle: (result, cost) => host.onCycle?.(root, result, cost),
     onMemoryCheck: (result) => host.onMemoryCheck?.(root, result),
+    onDecisionComparison: (result) => host.onDecisionComparison?.(root, result),
     onFailure: (error, subject) => host.onFailure(root, error, subject),
   };
 }
 
-/**
- * ADR-0469 host resident, with ADR-0470 admission: one process keeps a knowledge resident for
- * every repository this host knows that is not served by its own Node. A checkout whose event
- * writer is older than the resident's schema is activated automatically when it is local-only;
- * otherwise it is held with a heartbeat that names the cause, and retried on every scan. Only one
- * host resident serves a host; another one waits on standby.
- */
-export function startHostKnowledgeResidents(input: {
+interface HostKnowledgeResidentsInput {
   provider: ResidentProvider | null;
   launch?: "service" | "manual";
   /** `cost` holds counts, scope names, and timings only; it carries no path or argument. */
   onCycle?: (root: string, result: unknown, cost: unknown) => void;
   /** A pass of the check of agents' memory against the owner rules, beside the cycles (ADR-0973). */
   onMemoryCheck?: (root: string, result: AgentMemoryCanonResult) => void;
+  /** A pass of the comparison of decision records, beside the cycles (ADR-1065). */
+  onDecisionComparison?: (root: string, result: DecisionComparisonPassResult) => void;
   onFailure: (root: string, error: unknown, subject?: ResidentFailureSubject) => void;
   /** Counts the cycles of every repository this process serves. */
   activity?: ResidentActivity;
@@ -127,7 +124,18 @@ export function startHostKnowledgeResidents(input: {
   materializeRuntime?: () => Promise<unknown>;
   /** Test seam: the terminal runtime store whose pointer a rescan repairs. */
   runtimeStore?: string;
-}): () => Promise<void> {
+}
+
+/**
+ * ADR-0469 host resident, with ADR-0470 admission: one process keeps a knowledge resident for
+ * every repository this host knows that is not served by its own Node. A checkout whose event
+ * writer is older than the resident's schema is activated automatically when it is local-only;
+ * otherwise it is held with a heartbeat that names the cause, and retried on every scan. Only one
+ * host resident serves a host; another one waits on standby.
+ */
+export function startHostKnowledgeResidents(
+  input: HostKnowledgeResidentsInput,
+): () => Promise<void> {
   const workerId = `cli-host-${process.pid}`;
   const activate = input.activate ?? ((root: string) => activateLocalEventWriter(root));
   const now = input.now ?? (() => new Date());

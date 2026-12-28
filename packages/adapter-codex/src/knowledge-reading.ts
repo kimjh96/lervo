@@ -126,6 +126,8 @@ export const codexKnowledge: KnowledgeDeliveryReading = {
   knowledgeTools: CODEX_KNOWLEDGE_TOOLS,
   // Lervo observes no Codex compaction, so each prompt carries its most relevant rules again.
   contextResetSources: "each_prompt",
+  // `PreCompact` is registered for Claude only, and no Codex run has shown what it would do.
+  compactionTakesInstruction: false,
   toolCalls: codexKnowledgeToolCalls,
   turnCall: codexTurnCall,
   // Codex reads files only through shell commands, whose output Lervo does not read.

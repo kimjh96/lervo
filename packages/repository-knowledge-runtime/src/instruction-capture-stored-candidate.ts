@@ -84,6 +84,7 @@ export async function storeCheckedInstruction(input: {
       ),
       capture: { source: capture.source, captureId: capture.captureId },
       checkedSupersedes: checked?.supersedes ?? [],
+      checkedReplacedParts: checked?.replacedParts ?? [],
       // Why each other held rule stays; the apply records it in the rule's version (ADR-0782).
       checkedKept: checked?.kept ?? [],
       ...(input.restates === undefined ? {} : { restates: input.restates }),

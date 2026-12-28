@@ -210,6 +210,8 @@ export {
 } from "./knowledge-rule-scope-derive.js";
 export {
   checkHeldReplacements,
+  heldReplacementPathsToCheck,
+  MAXIMUM_RULES_CHECKED,
   type HeldReplacementCheck,
   type HeldReplacementKeptReason,
 } from "./knowledge-rule-conflict-check.js";
@@ -442,6 +444,7 @@ export type {
   AutonomousKnowledgeWorkerResult,
   ResidentFailureSubject,
 } from "./loop-options.js";
+export type { DecisionComparisonPassResult } from "./decision-comparison-pass.js";
 export {
   residentActivity,
   type ResidentActivity,
@@ -525,6 +528,7 @@ export { OwnerTurnsKept } from "./instruction-capture-owner-turns-kept.js";
 export {
   ownerTurnsBefore,
   ownerWordsFrom,
+  ownerWordsNumbered,
   ownerWordsTo,
   type OwnerWordsReading,
 } from "./instruction-capture-owner-conversation.js";
@@ -951,6 +955,7 @@ export {
   checkoutRange,
   checkoutRangeBefore,
   defaultBranchHeads,
+  documentsDefaultBranchHolds,
   readDefaultBranchFiles,
   type CheckoutRange,
 } from "./decision-merged-records.js";

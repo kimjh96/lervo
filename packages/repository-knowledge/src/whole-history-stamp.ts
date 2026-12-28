@@ -48,7 +48,8 @@ export async function wholeHistoryStamp(root: string): Promise<string | null> {
     );
     const [shallow, replaced, ungrafted] = await Promise.all([
       optionalGitRead(root, ["rev-parse", "--is-shallow-repository"]),
-      optionalGitRead(root, ["for-each-ref", "--count=1", "--format=%(refname)", "refs/replace"]),
+      // Git lists them from where it reads them, which GIT_REPLACE_REF_BASE can move.
+      optionalGitRead(root, ["replace", "--list"]),
       absent(grafts),
     ]);
     return shallow?.trim() === "false" && replaced === "" && ungrafted ? stamps.join("\n") : null;

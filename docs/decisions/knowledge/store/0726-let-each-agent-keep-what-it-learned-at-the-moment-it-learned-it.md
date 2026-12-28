@@ -4,7 +4,7 @@ Status: `accepted`
 Accepted: 2026-12-06 by the owner (pli_819ed4d3)
 Decision date: 2026-12-05
 Amends: [ADR-0693](0693-keep-agent-memory-as-merged-entries-in-the-knowledge-store.md) (session-start delivery, what retires an entry, and the notes it removes), [ADR-0701](0701-take-agent-memory-from-work-records-not-from-reading-turns.md) (what becomes memory), [ADR-0648](../../coordination/conversations/agent-organization/0648-attest-a-conversation-note-by-its-delivery-receipt.md) (no note is written)
-Amended by: [ADR-0885](agent-memory/0885-keep-why-a-review-sent-work-back-as-its-authors-lesson.md) (a verdict's reason), [ADR-0941](delivery-evidence/0941-keep-what-each-subagent-received-apart-from-its-session.md) (a new version starts from the one any context of the session received, a subagent's included)
+Amended by: [ADR-0885](agent-memory/0885-keep-why-a-review-sent-work-back-as-its-authors-lesson.md) (a verdict's reason), [ADR-0941](delivery-evidence/0941-keep-what-each-subagent-received-apart-from-its-session.md) (a new version starts from the one any context of the session received, a subagent's included), [ADR-1073](../../execution/providers/resource-limits/1073-ask-a-compaction-to-say-each-thing-once.md) (`PreCompact`)
 
 ## Context
 
