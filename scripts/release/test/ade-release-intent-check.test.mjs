@@ -56,7 +56,7 @@ async function fixture() {
   await write(root, "apps/ade/src-tauri/src/lib.rs", "pub fn shell() {}\n");
   await write(root, "apps/ade/session-host/src/lib.rs", "pub fn host() {}\n");
   await write(root, "apps/ade/session-host/tests/host.rs", "#[test]\nfn host() {}\n");
-  await write(root, "apps/ade/harness/main.tsx", "export const harness = 1;\n");
+  await write(root, "apps/ade/test/harness/main.tsx", "export const harness = 1;\n");
   await write(root, "apps/ade/scripts/bundle-app.mjs", "export const bundle = 1;\n");
   await write(
     root,
@@ -163,7 +163,7 @@ describe("ADE release intent check", () => {
       "apps/ade/session-host/tests/host.rs",
       "apps/ade/session-host/src/host/tests.rs",
       "apps/ade/session-host/src/native/tests.rs",
-      "apps/ade/harness/main.tsx",
+      "apps/ade/test/harness/main.tsx",
       "apps/ade/scripts/bundle-app.mjs",
       "apps/ade/src/main.test.ts",
       "packages/other/src/index.ts",

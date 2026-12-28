@@ -76,7 +76,7 @@ ruleTester.run(
       // Names that point at each other end the search.
       { code: "const A = B;\nconst B = A;\nexport { A };", filename: view("a.ts") },
       // The rule's own places only.
-      { code: "export const Demo = () => <i />;", filename: at("apps/ade/harness/demo.tsx") },
+      { code: "export const Demo = () => <i />;", filename: at("apps/ade/test/harness/demo.tsx") },
       {
         code: "const Inner = () => <i />;\nconst Middle = memo(Inner);\nexport const Row = memo(Middle);",
         filename: at("packages/ui/src/Row/Row.tsx"),
@@ -217,23 +217,23 @@ ruleTester.run(
   },
 );
 
-const page = (path) => at(`apps/ade/harness/${path}`);
+const page = (path) => at(`apps/ade/test/harness/${path}`);
 const sheet = "src/features/a/view/Row/Row.module.css";
 ruleTester.run("harness-stylesheet", harnessStylesheetRule(root), {
   valid: [
     { code: 'import styles from "./page.module.css";', filename: page("rows/main.tsx") },
-    { code: 'import "../../src/app/global.css";', filename: page("rows/main.tsx") },
+    { code: 'import "../../../src/app/global.css";', filename: page("rows/main.tsx") },
     {
-      code: 'import { Row } from "../../src/features/a/view/Row/Row";',
+      code: 'import { Row } from "../../../src/features/a/view/Row/Row";',
       filename: page("rows/main.tsx"),
     },
     // The app's own files answer to `component-folder`.
     { code: 'import styles from "./Row.module.css";', filename: view("Row/Row.tsx") },
   ],
   invalid: [
-    `import row from "../../${sheet}";`,
-    `export { default } from "../../${sheet}";`,
-    `const row = import("../../${sheet}");`,
+    `import row from "../../../${sheet}";`,
+    `export { default } from "../../../${sheet}";`,
+    `const row = import("../../../${sheet}");`,
     'import card from "@lervo/ui/src/Card/Card.module.css";',
   ].map((code) => ({
     code,
