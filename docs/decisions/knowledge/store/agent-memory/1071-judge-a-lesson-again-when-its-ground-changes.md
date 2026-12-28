@@ -27,13 +27,23 @@ One stronger model made this judgment. An agent read the 9 entries found out of 
 3. **Two things open an entry.** Lines that carried such a name when it was written, or when it was last judged, are not what they were. Or work it names ended. A file that changed elsewhere opens nothing, and neither do lines that first appear: they are often the entry's own work landing.
 4. **Only what agents read is asked about.** An entry whose text reached no session, a dormant one, a held one, and a commitment are left alone. The one that reached a session last goes first.
 5. **For moved lines, an entry is asked about at most once in seven days.** Work ends once, so that is asked about at once.
-6. **Two separate answers put an entry to rest.** The question shows the entry, the work it names, the commits to its files since, and their lines that came or went since. The answer is `changed`, `over`, `keep`, or `unsure`, and the first two must name the path or record that shows it, with the words there. A program checks that the material holds them, and that a quoted line is not older than the entry. Most lessons are written before their own change lands, so the branch still holds the lines that change replaces, and those say nothing against the lesson. This compares lines and not commits, because a rebased commit never arrives under its own name. The first such answer only raises a doubt. An answer that names nothing it was shown keeps the entry.
+6. **Two separate answers put an entry to rest.** The question shows the entry, the work it names, the commits to its files since, and their lines that came or went since. The answer is `changed`, `over`, `keep`, or `unsure`, and the first two must name the path or record that shows it, with the words there. A program checks that the material holds them, and that a quoted line is not older than the entry. Most lessons are written before their own change lands, so the branch still holds the lines that change replaces, and those say nothing against the lesson. This compares lines and not commits, because a rebased commit never arrives under its own name. The answer also names what an agent could still use in other work: a cause, a trap, a way of checking. An answer that names such a part keeps the entry, whatever else in it is out of date. The first answer that rests an entry only raises a doubt. An answer that names nothing it was shown keeps the entry.
 7. **Nothing is lost.** The entry goes dormant with the reason `outdated`, the verdict, and what showed it. `recall` still finds its text, the after-the-fact notice names it, and its agent wakes it by recording the subject again. The same words are then not judged again until their ground moves.
 8. **It runs beside the cycles,** at the pace of ADR-0991 and into the host's one gap, under its own purpose `agent_memory_ground`. Its state is kept after every answer, holds digests and no line of a file, and says what was asked and what failed.
 
 ## What it is expected to do
 
-**The question.** The shipped question, answer check, and two-answer rule ran over the same 120 entries on 2026-12-29, in 132 calls. It put to rest all 9 entries the reference found out of date, and 2 more, both in lervo. An agent read those two: one only names the assertions of a failed check, the other lists the fixes of a review that is done. The reference had called the first one's useful part "little".
+**The question.** The shipped question, answer check, and two-answer rule ran on 2026-12-29 over three sets:
+
+| Set                                                                        | Asked | Put to rest |
+| -------------------------------------------------------------------------- | ----- | ----------- |
+| The sample above, without one entry that was no longer live                | 119   | 8           |
+| lervo entries whose own commit landed later, as the branch stood before it | 60    | 7           |
+| The same 60, once their commit had landed                                  | 60    | 13          |
+
+- Of the 9 entries the reference found out of date, it rests 4. It keeps the other 5, and in each of them the reference had also named a part of some use.
+- It rests 4 that the reference kept. An agent read them: three report a finished review, and one a failed check. One of the three also holds a trap, which its decision record states as well.
+- Before the commit had landed, all 7 rested as `over`: reports of work that is done. None rested as `changed`. In three made-up scenes of a fix that had not landed, 0 of 12 answers rested the entry; with the branch's lines as they stood, 12 of 12 had.
 
 **When it asks.** Of the 120, 77 would be asked about under decision 3, among them all 9. Of the other 43, whose files at most changed elsewhere, none was out of date. So up to about 8% of such entries may be missed.
 
@@ -58,6 +68,7 @@ The memory is the peak over a process that already held 220 MB. It is highest wh
 
 ## Consequences
 
+- An entry with a part still of use stays in delivery with what is out of date in it, and nothing marks that part yet.
 - An entry can be out of date for up to seven days after an answer kept it, when a later change to its lines makes it so.
 - A lesson that names no code and no work is not asked about. The other ways to rest still apply to it.
 - A lesson recorded as its work ends is asked about once, soon after it first reaches a session.
@@ -66,6 +77,7 @@ The memory is the peak over a process that already held 220 MB. It is highest wh
 
 ## Alternatives
 
+- **Rest every entry of which some part is no longer so.** Without the useful part, the same question rested 6 of the 9, and 17 of the 60 after landing. Among those were two notes that still hold: a tool that silently repeats a call, and a cancelled run that leaves a required check failed.
 - **Rest an entry when its work ends or its file changes.** 68 of the 77 entries whose ground moved were still worth giving.
 - **Ask about every entry on a schedule.** It makes more calls, most about ground that did not move.
 - **One answer instead of two.** In two earlier runs of a like question, each run called one entry out of date that the other run and the reference kept.
@@ -73,7 +85,7 @@ The memory is the peak over a process that already held 220 MB. It is highest wh
 
 ## Verification
 
-- `packages/repository-knowledge-runtime/test/agent-memory-ground.test.ts`: what opens an entry and what does not, the seven days to the second, two answers, a pass cut short, an overruled judgment, and a commit that is gone. Ten planted defects each failed it.
-- `packages/repository-knowledge/test/agent-memory-ground.test.ts`: the evidence check and the names a text uses.
+- `packages/repository-knowledge-runtime/test/agent-memory-ground.test.ts`: what opens an entry and what does not, the seven days to the second, two answers, a pass cut short, an overruled judgment, and a commit that is gone. A lesson written before its own change lands is not told that the old lines are gone, and is once they are. Ten planted defects each failed it.
+- `packages/repository-knowledge/test/agent-memory-ground.test.ts`: the evidence check, the marked lines, the part still of use, and the names a text uses. Seven planted defects in the marked lines each failed one of the two.
 - `packages/repository-knowledge-runtime/test/agent-memory-retire.test.ts`: a local branch ahead of its copy on `origin`.
-- On the installed build, not measured yet: the share out of date in a new sample drawn the same way, the entries put to rest and how many of those an agent woke, and the calls of one day. If agents wake more than 1 in 10 of the entries it rests, decision 6 is looked at again.
+- On the installed build, not measured yet: the share out of date in a new sample drawn the same way, the entries put to rest, `over` apart from `changed`, and how many of those an agent woke, the calls of one day, and how long the check against canon now waits. If agents wake more than 1 in 10 of the entries it rests, decision 6 is looked at again.
