@@ -3,8 +3,9 @@
 // the agent's next line. Two things have to hold before a call's own answer leaves them out: the
 // settings that ran its hook register the batch hook too, and this session's provider was seen to
 // run it, since an older provider ignores an event it does not know. Otherwise the call's answer
-// keeps them, so no reply goes without.
-import { lstat, mkdir, readdir, rm, writeFile } from "node:fs/promises";
+// keeps them. The batch hook gives them every time it runs, also when it is first seen: a mark can
+// go between a call and its batch's end, and that batch would have none.
+import { lstat, mkdir, readdir, rm, utimes, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 
 import {
@@ -25,7 +26,7 @@ const KEPT_MARKS = { maximum: 512, rest: 384 } as const;
 /** What the batch hook says when it cannot keep its mark; the system's own code follows ours. */
 export const BATCH_HOOK_MARK_FAILURE = {
   code: "batch_hook_mark_failed",
-  text: "Lervo could not keep the mark of this session's batch hook. Each tool call keeps the rule titles, and the next batch tries again.",
+  text: "Lervo could not keep the mark of this session's batch hook. The rule titles may repeat on each tool call, and the next batch tries again.",
 } as const;
 
 /** Next to the repository registry in the user state directory, as the launch records are. */
@@ -75,19 +76,25 @@ export function callEndings(
 }
 
 /**
- * Notes that the session's provider runs the batch hook. True when it was known before, so this
- * batch's calls left their titles to it; false at the first batch, whose calls carried them. Rejects
- * when the mark cannot be kept: the hook then stays unseen, and every call keeps its titles.
+ * Notes that the session's provider runs the batch hook, so that later calls leave their titles to
+ * it. Rejects when the mark cannot be kept. Each batch makes its mark new again, so the marks that go
+ * first are of sessions long at rest.
  */
 export async function noteBatchHook(
   provider: TerminalIntegrationProvider,
   providerSessionId: string,
-): Promise<boolean> {
-  if (await batchHookSeen(provider, providerSessionId)) return true;
+): Promise<void> {
+  const seen = await utimes(markOf(provider, providerSessionId), new Date(), new Date()).then(
+    () => true,
+    (error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOENT") return false;
+      throw error;
+    },
+  );
+  if (seen) return;
   await mkdir(marksDirectory(), { recursive: true, mode: 0o700 });
   await writeFile(markOf(provider, providerSessionId), "", { mode: 0o600 });
   await prune();
-  return false;
 }
 
 /** A resumed session may run in another version of its provider, so it is seen again. */
@@ -105,10 +112,10 @@ async function prune(): Promise<void> {
   const dated = await Promise.all(
     names.map(async (name) => ({
       name,
-      writtenAt: (await lstat(resolve(directory, name)).catch(() => null))?.mtimeMs ?? 0,
+      usedAt: (await lstat(resolve(directory, name)).catch(() => null))?.mtimeMs ?? 0,
     })),
   );
-  dated.sort((left, right) => left.writtenAt - right.writtenAt);
+  dated.sort((left, right) => left.usedAt - right.usedAt);
   for (const { name } of dated.slice(0, dated.length - KEPT_MARKS.rest))
     await rm(resolve(directory, name), { force: true });
 }

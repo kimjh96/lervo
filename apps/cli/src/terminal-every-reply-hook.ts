@@ -52,20 +52,7 @@ export async function answerEveryReplyHook(
   give(io, reading === null || titles === null ? HOOK_NO_ANSWER : reading.contextAnswer(titles));
 }
 
-/** Whether the batch's calls left their titles to it; a mark that could not be kept is told. */
-function leftToBatch(
-  input: ParsedPostToolBatchInput,
-  provider: TerminalIntegrationProvider,
-  io: BatchHookIo,
-): Promise<boolean> {
-  return noteBatchHook(provider, input.providerSessionId).catch((error: NodeJS.ErrnoException) => {
-    const { code, text } = BATCH_HOOK_MARK_FAILURE;
-    io.stderr(`${code} (${error.code ?? "unknown"}): ${text}\n`);
-    return false;
-  });
-}
-
-/** The one answer after the tool calls of a reply; the session's first batch had them per call. */
+/** The one answer after the tool calls of a reply. A mark that could not be kept is told. */
 export async function answerBatchEnd(
   input: ParsedPostToolBatchInput,
   provider: TerminalIntegrationProvider,
@@ -73,9 +60,14 @@ export async function answerBatchEnd(
   now: Date = new Date(),
 ): Promise<void> {
   const batchAnswer = knowledgeReading(provider)?.batchAnswer;
-  const titles =
-    batchAnswer !== undefined && (await leftToBatch(input, provider, io))
-      ? await titlesAt(input, io, now)
-      : null;
-  give(io, batchAnswer === undefined || titles === null ? HOOK_NO_ANSWER : batchAnswer(titles));
+  if (batchAnswer === undefined) {
+    give(io, HOOK_NO_ANSWER);
+    return;
+  }
+  await noteBatchHook(provider, input.providerSessionId).catch((error: NodeJS.ErrnoException) => {
+    const { code, text } = BATCH_HOOK_MARK_FAILURE;
+    io.stderr(`${code} (${error.code ?? "unknown"}): ${text}\n`);
+  });
+  const titles = await titlesAt(input, io, now);
+  give(io, titles === null ? HOOK_NO_ANSWER : batchAnswer(titles));
 }

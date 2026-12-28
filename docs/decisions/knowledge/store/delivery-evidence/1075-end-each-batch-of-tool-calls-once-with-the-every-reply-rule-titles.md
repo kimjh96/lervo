@@ -9,7 +9,7 @@ Related: [ADR-0728](../0728-carry-the-owner-rules-for-every-reply-in-the-session
 
 ADR-0822 ends every tool answer with the title of each rule placed in `every_reply`. An agent often makes several calls in one message, a batch. Claude Code then runs one `PreToolUse` hook for each call and puts what they add into one text after all the results. The same titles stand in that text once per call, and only the last copy is next to what the agent writes.
 
-On the owner's Mac, from 2026-12-28T03:20Z to 13:50Z, hosted Claude sessions of all projects made 16,912 such calls in 10,640 batches, 4,683 of them with two or more calls. The titles took 5.12 million tokens.
+On the owner's Mac, from 2026-12-28T03:20Z to 14:22Z, hosted Claude sessions of all projects made 17,681 such calls in 11,171 batches, 4,874 of them with two or more calls. The titles took 5.33 million tokens.
 
 A `PreToolUse` hook cannot fix this by itself. It runs before its later siblings are known, so it cannot tell whether it is the last. Leaving the titles out of a later call would keep them once, but not last: other context would follow them.
 
@@ -19,14 +19,16 @@ Claude Code 2.1.358 also runs a `PostToolBatch` hook, once after all calls of a 
 
 **Where the provider runs a hook after a batch, that hook gives the titles once for the whole batch, and the calls' own answers leave them out.** The text, the rules in it, and its place right before the agent's next line stay as ADR-0728 and ADR-0822 decided.
 
-- **The handler.** Claude's settings get a `PostToolBatch` group that runs `--every-reply`. It prints the titles for the directory the session works in when the batch ends.
-- **A call leaves its titles out only when two things hold.** Otherwise it keeps them, so no batch goes without:
-  - **The settings register the batch handler.** The pre-tool handlers of the same settings carry `--batch-end`. A checkout can go back to a commit with older settings while a session runs. Its pre-tool commands then lack the option, and each call ends with the titles again.
-  - **The provider was seen to run it.** A provider version without the event ignores it in silence. The batch handler therefore leaves a mark for the session at its first run and prints nothing, since that batch's calls carried their titles. From the next batch on it prints them. A resumed session may run in another version, so its start removes the mark.
+- **The handler.** Claude's settings get a `PostToolBatch` group that runs `--every-reply`. It prints the titles for the directory the session works in when the batch ends, every time it runs.
+- **A call leaves its titles out only when two things hold.** Otherwise it keeps them:
+  - **The settings register the batch handler.** The commands of the pre-tool handlers in the same settings set the variable `LERVO_BATCH_END=1`. A checkout can go back to a commit with older settings while a session runs. Its pre-tool commands then lack the variable, and each call ends with the titles again.
+  - **The provider was seen to run it.** A provider version without the event ignores it in silence. The batch handler therefore leaves a mark for the session at its first run, and calls leave their titles out from the next batch on. The first batch has them on each call and once more at its end. A resumed session may run in another version, so its start removes the mark.
+- **A variable, not an option.** The host can go back to an earlier CLI while a repository keeps the newer settings. CLI 0.108.1 refuses an option it does not know and then gives a call nothing: no titles, no scoped rules, no lessons. It ignores a variable, so each call ends with the titles as that release does. The launcher hands the variable to the context server among the session's variables.
 - **A refused call** keeps its reason and leaves the titles to its batch, as any other call does.
 - **Codex** declares no such hook (`KnowledgeDeliveryReading.batchAnswer` is absent), so its calls keep their titles. So does a hosted session whose merged settings predate the group.
 - **The record.** A call's delivery record still names the titles, as what ends its batch. As before, it says what Lervo chose to give, and not that the model saw it.
-- **The mark** is an empty private file in `batch-hook-seen` in the user state directory, named by the digest of the provider and its session. It does not depend on the working directory, which a call may change inside a batch. Past 512 marks the oldest go until 384 are left. When the mark cannot be kept, the hook says so with the error code on standard error, which the transcript keeps, and each call keeps its titles.
+- **The mark** is an empty private file in `batch-hook-seen` in the user state directory, named by the digest of the provider and its session. It does not depend on the working directory, which a call may change inside a batch. Each batch renews its mark, and past 512 marks the ones unused the longest go until 384 are left. When the mark cannot be kept, the hook says so with the error code on standard error, which the transcript keeps, and still prints the titles.
+- **A batch can still end without titles** when its calls left them out and the batch handler then fails or runs out of time. One such failure costs the whole batch, where a failed call hook costs one call. The next prompt and the next batch bring the titles again. On 2026-12-28 the installed call hooks left 140 of 18,341 calls (0.8%) without titles, and 6 of 5,185 batches of two or more calls had none at all. A mark that goes between a call and its batch's end takes nothing away, since the handler prints without it.
 
 A batch's hook input holds every result of its calls. No handler reads them, so the launcher drops them before it asks the context server, and their size never refuses the input.
 
@@ -34,20 +36,22 @@ A batch's hook input holds every result of its calls. No handler reads them, so 
 
 | Measure                                                    | Before                | After               |
 | ---------------------------------------------------------- | --------------------- | ------------------- |
-| Title tokens, the 10,640 batches above                     | 5.12 million          | 3.30 million (−35%) |
+| Title tokens, the 11,171 batches above                     | 5.33 million          | 3.49 million (−35%) |
 | Korean progress lines after a tool result, 16 runs         | 70 of 70              | 54 of 54            |
 | Titles in those runs, 384 calls in 128 batches in each arm | 384                   | 128                 |
 | Hook processes for a batch of _n_ calls                    | _n_, before the calls | _n_, and one after  |
 
-- **Tokens** are a recount of recorded answers. The first batch of each of 143 starts and resumes keeps one copy per call, as the code does. Later requests that read the titles from the cache again are not counted.
+- **Tokens** are a recount of recorded answers. The first batch of each of 153 starts and resumes keeps one copy per call and gets one more at its end, as the code does. Later requests that read the titles from the cache again are not counted.
 - **Progress lines** are lines in a message that also calls a tool. Both arms ran the same English review task on `claude-opus-5-6`, with English results and other English context, and differed only in where the titles stood. The bar is ADR-0728's: 90% in a group of at least 30 lines.
-- **The built CLI** ran in one real session of four batches: the first kept its titles per call, and each of the other three ended with them once.
-- **Time.** An agent now waits for one more hook after each batch. The installed `--every-reply` handler does the same work before a call, and Claude Code waited 78 ms for it at the median and 174 ms at the 95th percentile (212 calls that day). That is within the 200 ms target for a hook, but it adds to the calls' own hooks.
+- **The built CLI** ran in one real session of four batches: the first had its titles on each call and at its end, and each of the other three ended with them once.
+- **The installed 0.108.1** ran with the new pre-tool commands: both gave the titles, and the knowledge handler's answer to the same read was the same 393 characters with and without the variable. With an option in its place, both gave nothing. It refuses the batch event with an error line and exit code 0.
+- **Time.** An agent now waits for one more hook after each batch. The installed `--every-reply` handler does the same work before a call, and Claude Code waited 78 ms for it at the median and 174 ms at the 95th percentile (212 calls that day). That is within the 200 ms target for a hook, but it adds to the calls' own hooks. A batch of one call, 6,297 of the 11,171, gets this hook and saves nothing.
 
-Limits: the language runs used stand-in hooks that print the installed text, on one short task. Nothing here was measured on an installed release.
+Limits: the language runs used stand-in hooks that print the installed text, on one short task. A second set by the reviewer started from an English history, 6 runs for each arm. Text in Korean was 0 of 26 without titles, 6 of 12 with titles per call, and 6 of 12 with titles per batch. The two arms with titles wrote no progress lines there, so progress lines after an English history are unknown. The batch hook itself was not measured on an installed release.
 
 ## Rejected alternatives
 
+- **Tell the handlers with an option, after a release that knows it.** Any CLI from before that release would still refuse the settings.
 - **Leave the titles out of a call when an earlier call of the message had them.** It saves 0.73 million tokens where the later answer holds nothing else. Elsewhere the titles would no longer be last.
 - **Turn on by provider version.** It needs a list of versions, and the settings file is shared by hosts with different ones. The mark reads what the provider did.
 - **Rely on the mark alone.** A session whose checkout goes back to older settings would lose the titles until its next start.
@@ -55,9 +59,9 @@ Limits: the language runs used stand-in hooks that print the installed text, on 
 
 ## Verification
 
-- `apps/cli/test/terminal-batch-ending.test.ts`: the first and later batches, another directory, settings without the batch handler, a resume, another session, Codex, a mark that cannot be written, the record, and the bound on marks.
-- `packages/repository-knowledge/test/terminal-integration.test.ts`: the merged settings of Claude and Codex.
-- `apps/cli/test/terminal-hook-launcher-socket.test.ts` and `apps/cli/test/terminal-hook-input.test.ts`: a batch whose results pass the input bound.
+- `apps/cli/test/terminal-batch-ending.test.ts`: the first and later batches, another directory, settings without the batch handler, a resume, a mark that goes inside a batch, another session, Codex, a mark that cannot be written, the record, and which marks go first.
+- `packages/repository-knowledge/test/terminal-integration.test.ts`: the merged settings of Claude and Codex, and that the pre-tool commands pass only options 0.108.1 knows.
+- `apps/cli/test/terminal-hook-launcher-socket.test.ts` and `apps/cli/test/terminal-hook-input.test.ts`: a batch whose results pass the input bound, and the variable of a call's command.
 - **After release and install**, over the first whole UTC day:
   - Count titles for each batch from the second one on. More than one, or none, in a batch of a session whose settings register the handler is a defect.
   - Run ADR-0728's language scan on lines after a tool result. Below 90% in a group of at least 30 lines, the calls carry their titles again before anything else is tried.
