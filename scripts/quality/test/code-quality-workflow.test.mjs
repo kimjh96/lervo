@@ -1418,6 +1418,28 @@ it("gives every main push its own commit and release intent checks (ADR-1044)", 
   assert.equal(base("pull_request"), "last-pass");
 });
 
+it("compares a pull request with its base as it is now, never the commit its event keeps (ADR-0828)", async () => {
+  const directory = resolve(repositoryRoot, ".github/workflows");
+  for (const file of (await readdir(directory)).filter((name) => /\.ya?ml$/u.test(name))) {
+    const source = await readFile(resolve(directory, file), "utf8");
+    assert.doesNotMatch(source, /github\.event\.pull_request\.base\.sha/u, file);
+  }
+  for (const [file, job, check] of [
+    ["ade-review.yml", "answers", "check-ade-review.mjs"],
+    ["commit-convention.yml", "commitlint", "commit:lint --from"],
+  ]) {
+    const workflow = parse(await readFile(resolve(directory, file), "utf8"));
+    const { steps } = workflow.jobs[job];
+    const found = steps.findIndex(({ id }) => id === "base");
+    const compares = steps.findIndex(({ run }) => run?.includes(check));
+    assert.ok(found >= 0 && found < compares, file);
+    assert.equal(steps[found].run, "node scripts/quality/ci-current-merge.mjs base", file);
+    assert.equal(steps[found].env.PULL_REQUEST, "${{ github.event.pull_request.number }}", file);
+    assert.equal(steps[compares].env.BASE_SHA, "${{ steps.base.outputs.base }}", file);
+    assert.equal(workflow.permissions["pull-requests"], "read", file);
+  }
+});
+
 // ADR-0718: actions/setup-node reads its version manifest from the GitHub API with the token it is
 // given, once per job. With the default `github.token` that came to about 350 of the repository's
 // 1,000 Actions requests an hour on 2026-12-04, and reuse lookups on main were refused.
