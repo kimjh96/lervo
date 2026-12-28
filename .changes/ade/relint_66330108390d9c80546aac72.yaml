@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_66330108390d9c80546aac72"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Say what a Lervo command did in words that also hold when it changed nothing"

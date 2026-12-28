@@ -1,6 +1,8 @@
+import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { appendFile, rm } from "node:fs/promises";
-import { resolve } from "node:path";
+import { appendFile, mkdir, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
+import { dirname, resolve } from "node:path";
+import { promisify } from "node:util";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { RepositoryKnowledgeError } from "@lervo/repository-knowledge";
 
@@ -8,7 +10,7 @@ import { cycleScopedConvergenceDiscovery } from "../src/baseline.js";
 import { RETAINED_OBSERVATION_MAXIMUM_AGE_MILLISECONDS } from "../src/repository-observation-retention.js";
 import { isUpgradePreemption } from "../src/upgrade-preemption.js";
 import { runAutonomousKnowledgeWorker } from "../src/worker.js";
-import { fixture, NO_REQUESTED_COMPARISON } from "./fixture.js";
+import { fixture } from "./fixture.js";
 
 const scan = vi.hoisted(() => ({
   concurrentChanges: 0,
@@ -16,6 +18,8 @@ const scan = vi.hoisted(() => ({
   /** Holds a scan that can be abandoned until it is, as a long scan under Background QoS. */
   holdAbandonable: false,
   held: 0,
+  /** What another process does to the repository while the first scan runs. */
+  meanwhile: null as (() => Promise<unknown>) | null,
   /** Runs once, right after the next normalization inspection of a discovery. */
   afterNormalization: undefined as (() => Promise<void>) | undefined,
 }));
@@ -28,6 +32,9 @@ vi.mock("@lervo/repository-knowledge", async (importOriginal) => {
       ...args: Parameters<typeof actual.scanCompleteConfiguredRepositoryKnowledge>
     ) => {
       scan.calls += 1;
+      const { meanwhile } = scan;
+      scan.meanwhile = null;
+      await meanwhile?.();
       const signal = args[1]?.signal;
       if (scan.holdAbandonable && signal !== undefined) {
         scan.held += 1;
@@ -56,12 +63,14 @@ vi.mock("@lervo/repository-knowledge", async (importOriginal) => {
   };
 });
 
+const execute = promisify(execFile);
 const fixtures: Awaited<ReturnType<typeof fixture>>[] = [];
 afterEach(async () => {
   scan.concurrentChanges = 0;
   scan.calls = 0;
   scan.holdAbandonable = false;
   scan.held = 0;
+  scan.meanwhile = null;
   scan.afterNormalization = undefined;
   for (const f of fixtures.splice(0)) {
     await f.storage.close();
@@ -104,6 +113,104 @@ it("stops retrying after a bounded number of concurrent changes", { timeout: 60_
   ).rejects.toBeInstanceOf(RepositoryKnowledgeError);
   // Three attempts were made; the remaining simulated changes were never consumed.
   expect(scan.concurrentChanges).toBe(2);
+});
+
+describe("the index beside a running discovery (ADR-1051)", () => {
+  /** How often one discovery scans when `prepare` came before it and `meanwhile` during it. */
+  async function scansBesideIndexWrite(
+    prepare: (path: (name: string) => string) => Promise<unknown>,
+    meanwhile?: string[],
+  ) {
+    const f = await fixture(true);
+    fixtures.push(f);
+    const path = (name: string) => resolve(f.root, name);
+    await prepare(path);
+    const indexTime = async () => (await stat(path(".git/index"), { bigint: true })).mtimeNs;
+    const before = await indexTime();
+    if (meanwhile !== undefined)
+      scan.meanwhile = () => execute("git", ["-C", f.root, ...meanwhile]);
+    await cycleScopedConvergenceDiscovery(f.root, f.events, f.artifacts)();
+    expect(await indexTime(), "the index was written").not.toBe(before);
+    return scan.calls;
+  }
+  const touch = (file: string) => utimes(file, new Date(0), new Date(0));
+
+  it("scans once when another Git command writes down new times", { timeout: 60_000 }, async () => {
+    expect(await scansBesideIndexWrite((path) => touch(path("README.md")), ["status"])).toBe(1);
+  });
+
+  it("scans once when its own diff writes down new times", { timeout: 60_000 }, async () => {
+    expect(
+      await scansBesideIndexWrite(async (path) => {
+        await touch(path("README.md"));
+        // A document modified in the working tree makes the capture ask `git diff HEAD`.
+        await appendFile(path("docs/specs/runtime.md"), "\nEdited.\n");
+      }),
+    ).toBe(1);
+  });
+
+  it("scans again when a change is staged meanwhile", { timeout: 60_000 }, async () => {
+    expect(
+      await scansBesideIndexWrite(
+        (path) => appendFile(path("README.md"), "\nEdited.\n"),
+        ["add", "README.md"],
+      ),
+    ).toBe(2);
+  });
+
+  // `git status` shows neither: the files leave and return, or stop being compared, by a bit alone.
+  it.each([
+    [
+      "a sparse checkout",
+      ["sparse-checkout", "set", "--no-cone", "/*", "!/docs/"],
+      ["sparse-checkout", "disable"],
+    ],
+    [
+      "assume-unchanged",
+      ["update-index", "--assume-unchanged", "README.md"],
+      ["update-index", "--no-assume-unchanged", "README.md"],
+    ],
+  ])(
+    "observes again after %s is set and after it is undone",
+    { timeout: 60_000 },
+    async (_, set, undo) => {
+      const f = await fixture(true);
+      fixtures.push(f);
+      const scans: number[] = [];
+      for (const change of [[], [], set, undo]) {
+        if (change.length > 0) await execute("git", ["-C", f.root, ...change]);
+        scan.calls = 0;
+        await cycleScopedConvergenceDiscovery(f.root, f.events, f.artifacts)();
+        scans.push(scan.calls);
+      }
+      expect(scans).toEqual([1, 0, 1, 1]);
+    },
+  );
+
+  it(
+    "observes again after a file outside a sparse checkout is put back and removed by hand",
+    { timeout: 60_000 },
+    async () => {
+      const f = await fixture(true);
+      fixtures.push(f);
+      const file = resolve(f.root, "docs/specs/runtime.md");
+      const content = await readFile(file);
+      await execute("git", ["-C", f.root, "sparse-checkout", "set", "--no-cone", "/*", "!/docs/"]);
+      const scans: number[] = [];
+      for (const change of [
+        () => Promise.resolve(),
+        () => Promise.resolve(),
+        () => mkdir(dirname(file), { recursive: true }).then(() => writeFile(file, content)),
+        () => rm(file),
+      ]) {
+        await change();
+        scan.calls = 0;
+        await cycleScopedConvergenceDiscovery(f.root, f.events, f.artifacts)();
+        scans.push(scan.calls);
+      }
+      expect(scans).toEqual([1, 0, 1, 1]);
+    },
+  );
 });
 
 it(
@@ -240,7 +347,6 @@ describe("discovery for a waiting upgrade (ADR-0825)", () => {
       expect(result).toEqual({
         status: "busy",
         reason: "knowledge_cycle_yielded_to_upgrade",
-        comparedRequests: NO_REQUESTED_COMPARISON,
         outcomes: [],
       });
     },

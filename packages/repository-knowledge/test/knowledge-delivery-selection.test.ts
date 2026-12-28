@@ -234,6 +234,22 @@ describe("delivery scope", () => {
     expect(blind.text).toContain("Lervo could not see which files");
   });
 
+  it("holds a program that may commit the written files until their rules arrive whole (ADR-1067)", () => {
+    const written = { kind: "written", paths: ["apps/x.ts"], held: true } as const;
+    const edit = rule("e1", "scope:\n  actions: [edit]", "E".repeat(900));
+    const here = rule("p1", "scope:\n  paths: [apps/**]", "P".repeat(900));
+    const first = select([edit, here], written);
+    expect(first).toMatchObject({ decision: "deny", loadedRuleIds: [here.ruleId] });
+    expect(first.text).toContain("This call did not run");
+    expect(first.text).toContain("when you repeat it");
+    expect(first.deferredRuleIds).toEqual([edit.ruleId]);
+    const next = select([edit, here], written, first.session);
+    expect(next).toMatchObject({ decision: "deny", loadedRuleIds: [edit.ruleId] });
+    // The rules held, the same call runs; the hold leaves no once-per-scope denial.
+    expect(select([edit, here], written, next.session).decision).toBe("none");
+    expect(next.session.deniedScopes).toEqual([]);
+  });
+
   it("selects by trigger: session start takes every rule that applies to every action", () => {
     const required = rule("r1", "weight: required");
     const requiredScoped = rule("r2", "weight: required\nscope:\n  paths: [apps/**]");

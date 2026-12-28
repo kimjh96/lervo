@@ -31,6 +31,7 @@ export function wireResidentWakes(input: {
   onHoldStore: () => void;
   onOwnerFence: () => void;
   onProviderAdmission?: () => void;
+  onDecisionStore?: () => void;
   /** Host-local continuity inputs outside every other watch, and the handler for their change. */
   continuityInputs?: readonly string[];
   onContinuityInput?: () => void;
@@ -51,6 +52,7 @@ export function wireResidentWakes(input: {
     ...(input.onProviderAdmission === undefined
       ? {}
       : { onProviderAdmission: input.onProviderAdmission }),
+    ...(input.onDecisionStore === undefined ? {} : { onDecisionStore: input.onDecisionStore }),
   });
   const root = input.storage.paths.repositoryRoot;
   const cleared = clearRepositoryWatchIssues(root, RETIRED_HUB_WATCH_ISSUES);

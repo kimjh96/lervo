@@ -16,6 +16,13 @@ import { confirmationTurnOf } from "./knowledge-freshness-open-turn.js";
 import { knowledgeCommandIdentity } from "./knowledge-session-identity.js";
 import { resolveTerminalRoots } from "./terminal-roots.js";
 
+/** What the agent reads when its confirmation could not say what the paths behind it held. */
+const CONFIRMED_PATHS_TEXT: Record<"recorded" | "unreadable", string> = {
+  recorded: "",
+  unreadable:
+    "confirmed_paths_unreadable: Lervo could not read what the paths behind it hold. The confirmation is kept, and the background may ask about this document again.\n",
+};
+
 type Write = (value: unknown, text: string) => void;
 
 function formatSuspects(
@@ -106,7 +113,7 @@ export async function runFreshnessSuspicionAction(
     );
   write(
     { schemaVersion: 1, documentPath, ...result },
-    `Confirmed ${documentPath} still holds (${result.documentHash.slice(0, 19)}).\n`,
+    `Confirmed ${documentPath} still holds (${result.documentHash.slice(0, 19)}).\n${CONFIRMED_PATHS_TEXT[result.confirmedPaths]}`,
   );
   return 0;
 }

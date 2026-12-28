@@ -1,4 +1,4 @@
-import type { PlannedWrites } from "@lervo/repository-knowledge";
+import type { EffectApply, PlannedWrites } from "@lervo/repository-knowledge";
 import type { KnowledgeEffectNotice } from "@lervo/repository-knowledge-runtime";
 
 import { CommandFailure } from "./command-error-output.js";
@@ -38,7 +38,7 @@ export async function applyCrossCheckedEffect<T>(input: {
   notice: Omit<KnowledgeEffectNotice, "crossCheck">;
   /** The document moves of a layout effect, which a restore of its backup records as reverted. */
   layoutMoves?: readonly BackedUpLayoutMove[];
-  apply(crossCheck: PlanCrossCheckVerdict): Promise<T>;
+  apply: EffectApply<T>;
 }): Promise<{ receipt: T; report: CrossCheckedEffectReport }> {
   await assertNoOwnerHold(input.repositoryRoot, input.notice.planId);
   const crossCheck = await input.crossCheckPlan({
@@ -59,7 +59,7 @@ export async function applyCrossCheckedEffect<T>(input: {
     writes: input.writes,
     ...(input.layoutMoves === undefined ? {} : { layoutMoves: input.layoutMoves }),
     notice: { ...input.notice, crossCheck: `${crossCheck.reviewer} agreed` },
-    apply: () => input.apply(crossCheck),
+    apply: input.apply,
   });
   return { receipt, report: { crossCheck, effect, undo } };
 }

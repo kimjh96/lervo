@@ -3,7 +3,7 @@
 Status: `accepted`
 Decision date: 2026-11-01
 Amends: [ADR-0535](../../../execution/applications/0535-project-core-health-with-actor-owned-attention.md) (broken-links measure)
-Amended by: [ADR-0562](../../../foundation/0562-one-relation-web-one-context-assembler-and-a-stop-ledger.md), [ADR-0880](0880-count-a-missing-back-link-by-the-planners-own-answer.md) (missing back-links come from the relation web)
+Amended by: [ADR-0562](../../../foundation/0562-one-relation-web-one-context-assembler-and-a-stop-ledger.md), [ADR-0880](0880-count-a-missing-back-link-by-the-planners-own-answer.md) (missing back-links come from the relation web), [ADR-1069](1069-keep-what-the-links-and-names-of-documents-answer-in-the-relation-web-store.md) (where the answers are kept, and what a look reads)
 Related: [ADR-0464](../0464-report-document-drift-and-historical-documents.md) (historical documents and link findings)
 
 ## Context
@@ -28,13 +28,13 @@ The first measurement on 2026-11-01 found these gaps in the Mac checkout of `ler
 
 Historical documents are frozen records. They are not checked, need no inbound links, and their links do not count. Markdown under `.lervo/` is a generated projection and is left out.
 
-### Built in the background, reused until Markdown changes
+### Kept in the background, brought to what changed
 
-The health prefetch rebuilds the web only when its input digest changes: the content hash of every tracked or untracked-but-not-ignored Markdown file, plus the full path set that link targets resolve against, and the layout taxonomy that decides canonical and archive scopes. An unchanged digest is re-observed after an hour, so an idle repository's measure does not expire. It writes `.lervo/state/link-web.json` with counts and at most 16 examples of each finding. On the Mac checkout of `lervo` a rebuild takes about 0.2 seconds.
+The answers cover every tracked or untracked, not ignored, Markdown file, and link targets resolve against the full path set. They are rows of the relation web's store, and the health prefetch brings them to the documents that changed since its last look ([ADR-1069](1069-keep-what-the-links-and-names-of-documents-answer-in-the-relation-web-store.md)). [The specification](../../../../specs/repository-knowledge-compilation/relation-web.md#the-answers-kept-with-the-web) says what a look costs.
 
 ### Health reports it
 
-The broken-links measure reads that summary. Broken links or missing back-links are a gap; the orphan count is reported with them, because an orphan is unconnected knowledge, not an error. The summary expires after one day. The line names the freshness cycle, which already repairs broken links through reviewed candidates.
+The broken-links measure reads those answers. Broken links or missing back-links are a gap; the orphan count is reported with them, because an orphan is unconnected knowledge, not an error. They expire one day after the look that found them. The line names the freshness cycle, which already repairs broken links through reviewed candidates.
 
 ## Limits
 
@@ -42,11 +42,12 @@ Repairing missing back-links and connecting orphans is not decided here. Both ed
 
 ## State, events, privacy, and failure meaning
 
-- `.lervo/state/link-web.json`: `schemaVersion: 1`, `observedAt`, `inputDigest`, document, link, and finding counts, and bounded examples with repository paths and line numbers. `governingIndexTooLargeBytes` is there only when the governing index of [ADR-0552](../../../execution/grounding/0552-check-changes-against-the-canon-that-names-them.md) was over its bound; the link counts do not depend on that index and are kept without it. The file is private, mode `0600`, and deletable. `apps/cli/src/link-web-projection.ts` writes it, never over the bound it reads it with.
+- The answers are in `.lervo/state/relation-web.sqlite`, private and deletable. Until ADR-1069 they were in `.lervo/state/link-web.json`, which is removed.
 - The broken-links value gains optional `missingBacklinkCount` and `orphanCount`.
-- No event is added. A failed rebuild leaves the measure `unknown` with `link_web_unavailable`.
+- No event is added. A look that cannot bring the store to the checkout leaves the measure `unknown` with `relation_web_stale`.
 
 ## Verification
 
-- `apps/cli/test/link-web.test.ts` covers broken links, orphans, missing back-links, the extraction bound, historical and generated exclusion, rebuilds on content-only and target-only changes, and re-observation.
+- `packages/repository-knowledge/test/document-link-web.test.ts` covers broken links, orphans, the extraction bound, and historical exclusion.
+- `packages/repository-knowledge/test/repository-link-web.test.ts` compares each look with one of a checkout that never kept anything, after edits, moves, and removals, and names the documents each look reads.
 - `apps/cli/test/repository-health-projection.test.ts` covers the gap rule, the wording, and expiry.

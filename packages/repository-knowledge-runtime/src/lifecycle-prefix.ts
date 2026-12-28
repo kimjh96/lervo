@@ -248,13 +248,14 @@ async function applyLifecyclePrefixPlan(input: {
       };
       await authority.assertCurrent();
       context.assertSourceExact(state);
-      const apply = async () =>
+      const apply = async (onWritesKept: () => void) =>
         plan.planKind === "repository_layout"
           ? await applyRepositoryLayoutMigrationPlan({
               plan,
               itemBindings: repositoryLayoutItemBindings(plan),
               now: new Date(),
               recordApplied: record,
+              onWritesKept,
             })
           : await applyKnowledgeInstructionBootstrapPlan({
               plan,
@@ -262,6 +263,7 @@ async function applyLifecyclePrefixPlan(input: {
               approvedHash: plan.approvalHash!,
               now: new Date(),
               recordApplied: record,
+              onWritesKept,
             });
       const { receipt, commit } = await applyLifecycleEffect({
         repositoryRoot: root,

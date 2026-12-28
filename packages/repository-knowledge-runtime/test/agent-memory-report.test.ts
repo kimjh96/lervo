@@ -13,7 +13,9 @@ import {
 import type { ProjectStorage } from "@lervo/project-storage";
 import {
   assignWork,
+  countRepeatOutcomes,
   finishWork,
+  measureRepeatedMistakes,
   ownerWrote,
   returnWork,
   type AgentMemoryEntry,
@@ -26,6 +28,17 @@ import { reportAgentMemory } from "../src/agent-memory-report.js";
 import { recordAgentMemory } from "../src/agent-memory-store.js";
 import { recordKnowledgeDelivery } from "../src/knowledge-store-delivery.js";
 import { moveWork } from "../src/work-record-store.js";
+
+/** The caller measures these; the report carries them to its targets. */
+const nothingJudged = measureRepeatedMistakes(countRepeatOutcomes([]));
+const repeats = {
+  repeated: nothingJudged,
+  baseline: {
+    since: "2026-12-15T14:19:00.000Z",
+    until: "2026-12-22T14:19:00.000Z",
+    repeated: nothingJudged,
+  },
+};
 
 const roots: string[] = [];
 const opened: { close(): unknown }[] = [];
@@ -281,6 +294,7 @@ describe("lervo agent memory report (ADR-0726)", () => {
         project: storage,
         knowledge: storage,
         root: storage.paths.repositoryRoot,
+        ...repeats,
         changedPaths,
         since,
         until,
@@ -294,7 +308,6 @@ describe("lervo agent memory report (ADR-0726)", () => {
       withLesson: { works: 1, corrected: 0, share: 0 },
       beforeLesson: { works: 1, corrected: 1, share: 1 },
       withoutLesson: { works: 1, corrected: 1, share: 1 },
-      repeated: { corrected: 1, repeated: 0, fileShare: 0 },
     });
     expect(all.use.byAgent[juno.agentId]).toMatchObject({ loaded: 0, loadedUnacknowledged: 1 });
 
@@ -336,6 +349,7 @@ describe("lervo agent memory report (ADR-0726)", () => {
       project: storage,
       knowledge: storage,
       root: storage.paths.repositoryRoot,
+      ...repeats,
       changedPaths: async () => new Map(),
       since: at(t0, -60),
       until: at(t0, 60),
@@ -379,6 +393,7 @@ describe("lervo agent memory report (ADR-0726)", () => {
       project: storage,
       knowledge: storage,
       root: storage.paths.repositoryRoot,
+      ...repeats,
       changedPaths: async (commits) =>
         new Map(commits.filter((commit) => commit === A1).map((commit) => [commit, ["apps/a.ts"]])),
       since: at(t0, -60),
@@ -408,6 +423,7 @@ describe("lervo agent memory report (ADR-0726)", () => {
       project: storage,
       knowledge: storage,
       root: storage.paths.repositoryRoot,
+      ...repeats,
       changedPaths: async (commits) => new Map(commits.map((commit) => [commit, ["apps/a.ts"]])),
       since: at(t0, -60),
       until: at(delivered, 60),
@@ -432,6 +448,7 @@ describe("lervo agent memory report (ADR-0726)", () => {
       project: storage,
       knowledge: storage,
       root: storage.paths.repositoryRoot,
+      ...repeats,
       changedPaths: async () => new Map(),
       since: at(t0, -60),
       until: at(Date.now(), 60),
@@ -478,48 +495,11 @@ describe("lervo agent memory report (ADR-0726)", () => {
       project: storage,
       knowledge: storage,
       root: storage.paths.repositoryRoot,
+      ...repeats,
       changedPaths: async (commits) => new Map(commits.map((commit) => [commit, ["apps/a.ts"]])),
       since: "2026-12-23T00:00:00.000Z",
       until: "2026-12-24T00:00:00.000Z",
     });
     expect(report.corrections.all).toEqual({ works: 1, corrected: 0, share: 0 });
-  });
-
-  it("measures the baseline window's repeated corrections for the repeated target", async () => {
-    const storage = await project();
-    ownerMessage(storage, "2026-12-16T00:00:00.000Z");
-    // Juno is sent back twice on the same file inside the baseline window: the second repeats.
-    for (const [n, commit, day] of [
-      [2, A1, "16"],
-      [3, B1, "17"],
-    ] as const) {
-      committed(storage, {
-        itemId: id(n),
-        to: juno,
-        commit,
-        given: `2026-12-${day}T09:00:00.000Z`,
-        done: `2026-12-${day}T10:00:00.000Z`,
-      });
-      expect(
-        moveWork(storage, (ledger) => returnWork(ledger, { itemId: id(n), by: yuna }), {
-          now: `2026-12-${day}T11:00:00.000Z`,
-        }),
-      ).toMatchObject({ ok: true });
-    }
-    const report = await reportAgentMemory({
-      project: storage,
-      knowledge: storage,
-      root: storage.paths.repositoryRoot,
-      changedPaths: async (commits) => new Map(commits.map((commit) => [commit, ["apps/a.ts"]])),
-      since: "2026-12-23T00:00:00.000Z",
-      until: "2026-12-24T00:00:00.000Z",
-    });
-    expect(report.corrections.all.works).toBe(0);
-    expect(report.baseline).toEqual({
-      since: "2026-12-15T14:19:00.000Z",
-      until: "2026-12-22T14:19:00.000Z",
-      repeated: { corrected: 2, repeated: 1, fileShare: 0.5 },
-    });
-    expect(report.targets.repeated).toMatchObject({ baselineShare: 0.5, verdict: "too_few" });
   });
 });

@@ -22,7 +22,6 @@ import { CommandFailure } from "./command-error-output.js";
 import type { WorkCaller } from "./work-caller.js";
 import {
   askedWordsOf,
-  ITEM_ID,
   lineOf,
   questionOf,
   verdictOf,
@@ -33,11 +32,11 @@ import {
 import { readDoneLanded, type RefusalMisses } from "./work-done-landed.js";
 import { readTakeOnMain } from "./work-main-holds.js";
 import { receiverOf, resultCommit } from "./work-named-inputs.js";
-import { isNamedOrigin, namedOrigin } from "./work-named-origin.js";
-import { ORIGIN_FORM_TEXT } from "./work-named-origin-text.js";
+import { namedOrigin } from "./work-named-origin.js";
 import { broughtChanges, sentBackCommit } from "./work-newness.js";
 import { decideWithSteps, nameNextSteps, type NextStepsCaller } from "./work-next-steps.js";
 import { ownerDelegateFor } from "./work-owner-delegate.js";
+import { namedItem } from "./work-move-arguments.js";
 import { withWorkMoveLock } from "./work-move-lock.js";
 import { givesNewWords } from "./work-question-words.js";
 import { refuseRuleDeniedMove } from "./work-rule-move-refusal.js";
@@ -96,11 +95,6 @@ const assign: Action = async (context, ledger) => {
   const { values, caller } = context;
   const to = await receiverOf(context);
   if (context.item !== undefined) {
-    const extra = (["title", "done-when", "from", "parent", "after", "reviews"] as const).find(
-      (name) => values[name] !== undefined,
-    );
-    if (extra !== undefined)
-      throw new WorkUsageError(`Handing work over changes only its worker; drop --${extra}.`);
     const itemId = context.item;
     const handed = ledger.records.get(itemId);
     // A record that is not there is refused by the move itself, which says why.
@@ -124,10 +118,6 @@ const assign: Action = async (context, ledger) => {
   const named = [values.parent, ...(values.after ?? []), values.reviews].filter(
     (value) => value !== undefined,
   );
-  if (!named.every((value) => ITEM_ID.test(value)))
-    throw new WorkUsageError("--parent, --after, and --reviews take the ID of work.");
-  if (values.from !== undefined && !isNamedOrigin(values.from))
-    throw new WorkUsageError(ORIGIN_FORM_TEXT);
   const turnItem = turnItemOf(context, ledger);
   const { origin, note } = await namedOrigin({
     root: context.repositoryRoot,
@@ -233,13 +223,8 @@ const ask: Action = async (context, ledger) => {
   return (latest) => askWork(latest, { itemId, by: agent, ...asked, changedFiles });
 };
 
-function namedItem(context: Context): string {
-  if (context.item === undefined) throw new WorkUsageError("Name the work with <item-id>.");
-  return context.item;
-}
-
 const giveBack: Action = async (context, ledger) => {
-  const itemId = namedItem(context);
+  const itemId = namedItem(context.item);
   const record = ledger.records.get(itemId);
   // A fix the result does not name is named by whoever sends it back. The rules count any other
   // commit as something new, so only one that is new reaches them.
@@ -258,7 +243,7 @@ const giveBack: Action = async (context, ledger) => {
 };
 
 const drop: Action = async (context, ledger) => {
-  const itemId = namedItem(context);
+  const itemId = namedItem(context.item);
   const owner = await delegateOf(context, ledger, itemId);
   return (latest) => {
     if (!owner.current(latest)) throw new WorkChangedMeanwhile();

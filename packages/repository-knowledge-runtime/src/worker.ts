@@ -152,22 +152,36 @@ async function recordConvergence(
   return convergence;
 }
 
+interface KnownConvergence {
+  convergence: KnowledgeConvergenceStatus;
+  convergenceObservedAt?: string;
+}
+
 /**
  * What a turn that did not look at convergence says of it: the last observation and when that was
- * made. It records nothing, because a new time would show an old reason as today's. Without an
- * observation it looks, and records what it found.
+ * made, or null without one. It records nothing, because a new time would show an old reason as
+ * today's.
  */
-async function lastKnownConvergence(
-  storage: ProjectStorage,
-  record: (status: KnowledgeConvergenceStatus) => Promise<KnowledgeConvergenceStatus>,
-): Promise<{ convergence: KnowledgeConvergenceStatus; convergenceObservedAt?: string }> {
+async function observedConvergence(storage: ProjectStorage): Promise<KnownConvergence | null> {
   const observed = await readMaintenanceObservation(
     storage.paths.repositoryRoot,
     storage.manifest.projectId,
   );
-  if (observed === null)
-    return { convergence: await record((await inspectConvergenceDebt(storage)).status) };
-  return { convergence: observed.status, convergenceObservedAt: observed.observedAt };
+  return observed === null
+    ? null
+    : { convergence: observed.status, convergenceObservedAt: observed.observedAt };
+}
+
+/** The same for a turn that has the time to look when there is no observation; it records that. */
+async function lastKnownConvergence(
+  storage: ProjectStorage,
+  record: (status: KnowledgeConvergenceStatus) => Promise<KnowledgeConvergenceStatus>,
+): Promise<KnownConvergence> {
+  return (
+    (await observedConvergence(storage)) ?? {
+      convergence: await record((await inspectConvergenceDebt(storage)).status),
+    }
+  );
 }
 
 /** What every provider call of a cycle needs, whichever step makes it. */
@@ -260,7 +274,6 @@ async function runKnowledgeWorkerCycle(
     runCycleIntake({
       cycle: input,
       ownerTurnWork,
-      comparisonContext: freshnessContext,
       practiceContext,
       reviewContext: context,
       mustYield,
@@ -283,6 +296,7 @@ async function runKnowledgeWorkerCycle(
         return {
           outcomes: [],
           ...(await lastKnownConvergence(input.storage, record)),
+          onlyPrepared: true as const,
           freshness: prepared,
         };
       }
@@ -308,6 +322,8 @@ async function runKnowledgeWorkerCycle(
         }),
       );
     } catch (error) {
+      // An upgrade abandoned the opening scan, so this turn looked at nothing.
+      if (isUpgradePreemption(error)) Object.assign(kept, await observedConvergence(input.storage));
       const stopped = await convergenceStopReason(error, root);
       if (stopped === "busy") return MATERIALIZATION_BUSY;
       const recovery = await record(convergenceRecoveryStatus(input.storage));

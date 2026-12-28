@@ -8,6 +8,8 @@ import { checklistItems, checklistPath, reviewProblems } from "../lib/ade-review
 import { landingBody, landingMembers, landingTitle } from "../lib/landing-pull-request.mjs";
 import {
   LANDING_SIZE,
+  OPENING_WINDOW_MS,
+  landingBranch,
   limitAfterFailure,
   nextBatch,
   parseRequest,
@@ -26,6 +28,9 @@ describe("a request to land", () => {
       const read = (request) => parseRequest({ state, description: requestDescription(request) });
       assert.deepEqual(read({ review }), { review });
       assert.deepEqual(read({ review, limit: 5 }), { review, limit: 5 });
+      assert.deepEqual(read({ review, awaitsMain: 1001 }), { review, awaitsMain: 1001 });
+      const both = { review, limit: 5, awaitsMain: 1001 };
+      assert.deepEqual(read(both), both);
     }
   });
 
@@ -57,6 +62,18 @@ describe("the next landing", () => {
     assert.deepEqual(numbers(nextBatch(lone)), [100, 101, 103]);
   });
 
+  it("has one branch name for all who read the same queue, main, and window", () => {
+    const batch = [
+      { number: 7, head: "a" },
+      { number: 9, head: "b" },
+    ];
+    const named = (values) => landingBranch({ batch, main: "m", now: 0, ...values });
+    assert.match(named(), /^landing\/7-[0-9a-f]{12}$/u);
+    assert.equal(named({ now: OPENING_WINDOW_MS - 1 }), named());
+    for (const other of [{ now: OPENING_WINDOW_MS }, { main: "n" }, { batch: batch.slice(0, 1) }])
+      assert.notEqual(named(other), named());
+  });
+
   it("halves down to one", () => {
     assert.deepEqual([10, 5, 3, 2, 1].map(limitAfterFailure), [5, 2, 1, 1, 1]);
   });
@@ -84,7 +101,10 @@ describe("a landing's pull request", async () => {
     const filled = body.split(/^## /mu).slice(1);
     for (const section of filled)
       assert.notEqual(section.split("\n").slice(1).join("").trim(), "", section);
-    assert.match(body, /conflict with a head above: #14\./u);
+    assert.match(
+      body,
+      /conflict with a head above or with `main`: #14\. The next landing tells which\./u,
+    );
   });
 
   it("passes the ADE review check when a joined change touches the interface", async () => {

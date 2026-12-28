@@ -16,10 +16,16 @@ const landed = {
 /** Values that show every part a message can show; a message added without a row fails the types. */
 const SHOWN: Readonly<Record<MessageId, MessageValues>> = {
   "attention.canonicalReview.next": {},
-  "attention.linkedWorktreeHooks.instruction": { listing: "listed", outdated: 2, unreadable: 1 },
-  "attention.linkedWorktreeHooks.outdatedNext": { command: "c", more: 2 },
+  "attention.linkedWorktreeHooks.instruction": {
+    listing: "listed",
+    interrupted: 1,
+    outdated: 2,
+    unreadable: 1,
+  },
+  "attention.linkedWorktreeHooks.repairNext": { command: "c", more: 2 },
   "attention.linkedWorktreeHooks.summary": {
     listing: "listed",
+    interrupted: 1,
     outdated: 2,
     unreadable: 1,
     paths: "p",

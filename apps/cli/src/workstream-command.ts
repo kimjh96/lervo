@@ -286,11 +286,12 @@ async function runUpdate(args: string[], io: CliIo): Promise<number> {
 
 export async function runWorkstreamCommand(args: string[], io: CliIo): Promise<number> {
   const subcommand = args[0];
-  if (subcommand === undefined || subcommand === "--help" || subcommand === "-h") {
+  if (subcommand === "--help" || subcommand === "-h") {
     io.stdout(`Usage:\n${workstreamUsage}\n`);
-    return subcommand === undefined ? 1 : 0;
+    return 0;
   }
   try {
+    if (subcommand === undefined) throw new CommandUsageError("Specify a workstream action.");
     if (subcommand === "sync" || subcommand === "reconcile")
       throw new CommandUsageError(RETIRED_HUB_SUBCOMMANDS);
     if (

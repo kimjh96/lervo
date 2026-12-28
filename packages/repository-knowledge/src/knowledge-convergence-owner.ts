@@ -115,6 +115,26 @@ interface OwnerInput {
    * Absent means the reviewed `CONVERGENCE_DIGEST_REFERENCES_WRITABLE`.
    */
   digestReferences?: boolean;
+  /**
+   * Whether `error` says the host abandoned a repository scan for someone who waits, rather than
+   * that the scan failed. Absent, every error of the closing scan fails the turn.
+   */
+  scanAbandoned?: (error: unknown) => boolean;
+}
+
+/**
+ * The debt left after the stages. An abandoned scan leaves it unknown: the opening counts are from
+ * before the stages, and the queue still says where convergence stands.
+ */
+async function closingDebt(
+  input: OwnerInput,
+): Promise<Pick<KnowledgeConvergenceStatus, "debtCounts">> {
+  try {
+    return await input.host.discover();
+  } catch (error) {
+    if (input.scanAbandoned?.(error) !== true) throw error;
+    return { debtCounts: null };
+  }
 }
 
 /** Startup, event wakeups, and the idle timer use this same provider-neutral durable owner. */
@@ -269,7 +289,7 @@ export async function processKnowledgeConvergence(
     deliveries === 0 && (input.events.latest()?.eventHash ?? null) === discoveredHead;
   return convergenceStatus(
     input,
-    unchanged ? baseline : await input.host.discover(),
+    unchanged ? baseline : await closingDebt(input),
     now(),
     "ready",
     replay(),

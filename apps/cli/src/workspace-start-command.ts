@@ -31,11 +31,26 @@ async function runStart(args: string[], io: CliIo): Promise<number> {
     "done-when": { type: "string" },
     json: { type: "boolean" },
   });
-  if (values.repository === undefined)
-    throw new CommandFailure("launch_intent_invalid", "--repository is required.");
+  if (values.repository === undefined) throw new LaunchUsageError("--repository is required.");
+  const mode = modeOf(values.mode);
+  const startedBy = values["started-by"];
+  if (startedBy === undefined && values.lead !== undefined)
+    throw new LaunchUsageError("--lead needs --started-by.");
+  if (startedBy === undefined && values.parent !== undefined)
+    throw new LaunchUsageError("--parent needs --started-by.");
+  if (values.parent !== undefined && !ITEM_ID.test(values.parent))
+    throw new LaunchUsageError("--parent takes the ID of work.");
+  if (startedBy === undefined && values.from !== undefined)
+    throw new LaunchUsageError("--from needs --started-by.");
+  if (values.from !== undefined && !isNamedOrigin(values.from))
+    throw new LaunchUsageError(ORIGIN_FORM_TEXT);
+  const doneWhen = values["done-when"]?.trim() ?? "";
+  if (startedBy !== undefined && !isWorkLine(doneWhen))
+    throw new LaunchUsageError(
+      `--started-by needs --done-when: one line of 1 to ${MAXIMUM_WORK_LINE} characters.`,
+    );
   if (io.stdin === undefined)
     throw new CommandFailure("launch_intent_invalid", "The instruction must arrive on stdin.");
-  const mode = parseConversationMode(values.mode);
   const options = {
     instruction: await io.stdin(MAX_INSTRUCTION_BYTES),
     repository: values.repository,
@@ -44,23 +59,6 @@ async function runStart(args: string[], io: CliIo): Promise<number> {
     ...(values.model === undefined ? {} : { model: values.model }),
     ...(values.title === undefined ? {} : { title: values.title }),
   };
-  const startedBy = values["started-by"];
-  if (startedBy === undefined && values.lead !== undefined)
-    throw new CommandFailure("launch_intent_invalid", "--lead needs --started-by.");
-  if (startedBy === undefined && values.parent !== undefined)
-    throw new CommandFailure("launch_intent_invalid", "--parent needs --started-by.");
-  if (values.parent !== undefined && !ITEM_ID.test(values.parent))
-    throw new CommandFailure("launch_intent_invalid", "--parent takes the ID of work.");
-  if (startedBy === undefined && values.from !== undefined)
-    throw new CommandFailure("launch_intent_invalid", "--from needs --started-by.");
-  if (values.from !== undefined && !isNamedOrigin(values.from))
-    throw new CommandFailure("launch_intent_invalid", ORIGIN_FORM_TEXT);
-  const doneWhen = values["done-when"]?.trim() ?? "";
-  if (startedBy !== undefined && !isWorkLine(doneWhen))
-    throw new CommandFailure(
-      "launch_intent_invalid",
-      `--started-by needs --done-when: one line of 1 to ${MAXIMUM_WORK_LINE} characters.`,
-    );
   // A conversation an agent starts, for itself or a teammate to lead, opens when its turn ends
   // (ADR-0657, ADR-0700).
   const result =
@@ -89,9 +87,8 @@ async function runOpen(args: string[], io: CliIo): Promise<number> {
     mode: { type: "string" },
     json: { type: "boolean" },
   });
-  if (values.workspace === undefined)
-    throw new CommandFailure("launch_intent_invalid", "--workspace is required.");
-  const result = await openWorkspace(values.workspace, parseConversationMode(values.mode));
+  if (values.workspace === undefined) throw new LaunchUsageError("--workspace is required.");
+  const result = await openWorkspace(values.workspace, modeOf(values.mode));
   io.stdout(
     values.json === true
       ? `${JSON.stringify(result, null, 2)}\n`
@@ -105,6 +102,17 @@ class LaunchUsageError extends CommandUsageError {
   constructor(message: string, options?: ErrorOptions) {
     super(message, { ...options, code: "launch_intent_invalid" });
     this.name = "LaunchUsageError";
+  }
+}
+
+/** The mode `--mode` names; one that is no mode is a fault of the line. */
+function modeOf(value: string | undefined) {
+  try {
+    return parseConversationMode(value);
+  } catch (error) {
+    if (error instanceof CommandFailure)
+      throw new LaunchUsageError(error.message, { cause: error });
+    throw error;
   }
 }
 

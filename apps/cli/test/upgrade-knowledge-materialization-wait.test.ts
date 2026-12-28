@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { access, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
@@ -223,10 +223,14 @@ describe("foreground commands and a knowledge materialization marker", () => {
     const ownerPid = liveProcess();
     await writeMarker(root, ownerPid);
 
+    const kept = resolve(root, ".lervo/state/knowledge/indexes/query-preparation");
+    await rm(kept, { recursive: true });
     vi.stubEnv("LERVO_KNOWLEDGE_TRANSACTION", `${ownerPid}:${PLAN_ID}`);
     const enclosed = fakeTiming();
     expect(await lint(enclosed.timing)).toEqual(settled);
     expect(enclosed.sleeps).toEqual([]);
+    // What an unsettled repository reads as is not kept for a later lint.
+    await expect(access(kept)).rejects.toMatchObject({ code: "ENOENT" });
 
     // Another plan's identity grants nothing: the live owner is waited for as before.
     vi.stubEnv("LERVO_KNOWLEDGE_TRANSACTION", `${ownerPid}:knormplan_${"e".repeat(24)}`);

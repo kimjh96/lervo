@@ -1,11 +1,11 @@
 // The one way to write the stored relation web: one transaction on a store of this release's version.
-import { chmodSync, rmSync } from "node:fs";
+import { rmSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
 
 import {
-  OWNER_ONLY_FILE_MODE,
   createPrivateSqliteFile,
   openSqliteDatabase,
+  restrictSqliteFileToOwner,
   SQLITE_BUSY_TIMEOUT_MS,
 } from "@lervo/sqlite-connection";
 
@@ -23,7 +23,7 @@ function removeStore(path: string): void {
 
 function openStore(path: string): DatabaseSync {
   createPrivateSqliteFile(path);
-  chmodSync(path, OWNER_ONLY_FILE_MODE);
+  restrictSqliteFileToOwner(path);
   return openSqliteDatabase(path, { busyTimeoutMs: SQLITE_BUSY_TIMEOUT_MS });
 }
 

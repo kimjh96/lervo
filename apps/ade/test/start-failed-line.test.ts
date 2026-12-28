@@ -29,18 +29,18 @@ const start = { code: "error_during_execution", stage: "start", agentId: haruId 
 
 describe("the line of an agent that fails at start", () => {
   it("names the agent and the provider's reason, then the failures in a row", () => {
-    expect(words({ ...start, attempts: 1 })).toBe("Haru could not start (error_during_execution).");
+    expect(words({ ...start, attempts: 1 })).toBe("error_during_execution: Haru could not start.");
     expect(words({ ...start, attempts: 2 })).toBe(
-      "Haru could not start again (error_during_execution, 2 times in a row).",
+      "error_during_execution: Haru could not start, 2 times in a row.",
     );
   });
 
   it("shows an agent the team does not list by its ID, and any other failed delivery as before", () => {
     expect(render(line({ ...start, attempts: 1 }))).toContain(
-      `>${haruId} could not start (error_during_execution).</p>`,
+      `>error_during_execution: ${haruId} could not start.</p>`,
     );
     expect(render(line({ code: "mention_target_inactive" }))).toContain(
-      ">Lervo could not deliver a mention (mention_target_inactive).</p>",
+      ">mention_target_inactive: Lervo could not deliver a mention.</p>",
     );
   });
 });

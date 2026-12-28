@@ -46,15 +46,23 @@ const cycle = (repositoryRoot: string) =>
     } as never,
   });
 
-it("names the view's assembled commit to the observation, and none in a checkout (ADR-0887)", async () => {
+it("names the view's assembled commit and its checkout to the observation, and none in a checkout (ADR-0887, ADR-1064)", async () => {
   observe.mockResolvedValue({ status: "unavailable" });
   const { checkoutRoot, viewRoot } = await checkoutWithView("a".repeat(40));
   await cycle(viewRoot);
   expect(observe).toHaveBeenLastCalledWith(
-    expect.objectContaining({ repositoryRoot: viewRoot, assembledCommit: "a".repeat(40) }),
+    expect.objectContaining({
+      repositoryRoot: viewRoot,
+      assembledCommit: "a".repeat(40),
+      agentCheckout: checkoutRoot,
+    }),
   );
   await cycle(checkoutRoot);
   expect(observe).toHaveBeenLastCalledWith(
-    expect.objectContaining({ repositoryRoot: checkoutRoot, assembledCommit: null }),
+    expect.objectContaining({
+      repositoryRoot: checkoutRoot,
+      assembledCommit: null,
+      agentCheckout: null,
+    }),
   );
 });

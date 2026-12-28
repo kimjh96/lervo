@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_5235709f771911cb6d2541c3"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A repository capture that finds nothing changed no longer rewrites its multi-megabyte stat cache, so prompts and Stops in an unchanged checkout write nothing to it."

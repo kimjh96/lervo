@@ -8,6 +8,7 @@ import {
 } from "../../../ports";
 import { sentImages } from "./images";
 import { withImages } from "./joining-images";
+import type { LentImages } from "./kept-images";
 import { outboxFor, replyDraftKey } from "./outboxes";
 import { mentionedAgents } from "./room-mention-check";
 import { noteRouting } from "./room-store";
@@ -20,6 +21,9 @@ export interface FirstTurn {
   readonly leadAgentId: string;
   readonly text: string;
   readonly images: readonly PreparedImage[];
+  readonly lent: LentImages;
+  /** The conversation has stored the turn, so the start no longer has to. */
+  readonly taken: () => void;
 }
 
 /**
@@ -36,6 +40,7 @@ export interface FirstTurn {
 export async function routeFirstTurn(turn: FirstTurn): Promise<void> {
   const { commands, drafts, workspaceId, leadAgentId, text, images } = turn;
   await outboxFor(drafts, replyDraftKey(workspaceId)).handOver(turn, async (handing) => {
+    turn.taken();
     let agents: readonly string[];
     try {
       agents = await mentionedAgents(commands, workspaceId, text);

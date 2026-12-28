@@ -10,6 +10,15 @@
 // module could not be fetched (pli_6e6faee6), so the detail never opened.
 /* global document, Element, getComputedStyle, MutationObserver, requestAnimationFrame -- handed to the page */
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+const MESSAGES = JSON.parse(
+  readFileSync(new URL("../src/i18n/messages.en.json", import.meta.url), "utf8"),
+);
+const words = (id) => MESSAGES[id].defaultMessage;
+/** What a part whose chunk could not load says, as the app's catalog words it, then its button. */
+const CHUNK_FAILED =
+  words("chunk.failed").replace("{code}", "view_unavailable") + words("chunk.restart");
 
 const LINE = "[data-pressable]";
 const OPENS = `${LINE} button[aria-expanded]`;
@@ -162,7 +171,7 @@ export const footerNoticeChecks = {
       { footer: FOOTER, failure: FAILURE },
     );
     assert.deepEqual(placed, {
-      text: "Lervo could not load this part of the window (view_unavailable).Restart",
+      text: CHUNK_FAILED,
       inside: true,
       cut: false,
     });

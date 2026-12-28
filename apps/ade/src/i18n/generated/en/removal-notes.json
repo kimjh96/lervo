@@ -25,16 +25,12 @@
   ],
   "start.keptChanges.failed": [
     {
-      "type": 0,
-      "value": "Lervo could not restore the changes ("
-    },
-    {
       "type": 1,
       "value": "code"
     },
     {
       "type": 0,
-      "value": "). Try again."
+      "value": ": Lervo could not restore the changes. Try again."
     }
   ],
   "start.keptChanges.maybe": [
@@ -45,16 +41,12 @@
   ],
   "start.keptChanges.missing": [
     {
-      "type": 0,
-      "value": "Lervo no longer has these changes ("
-    },
-    {
       "type": 1,
       "value": "code"
     },
     {
       "type": 0,
-      "value": ")."
+      "value": ": Lervo no longer has these changes."
     }
   ],
   "start.keptChanges.none": [
@@ -65,16 +57,12 @@
   ],
   "start.keptChanges.notRetired": [
     {
-      "type": 0,
-      "value": "This workspace still exists, so there is nothing to restore ("
-    },
-    {
       "type": 1,
       "value": "code"
     },
     {
       "type": 0,
-      "value": ")."
+      "value": ": This workspace still exists, so there is nothing to restore."
     }
   ],
   "start.keptChanges.restore": [
@@ -121,18 +109,71 @@
       "value": "Dismiss"
     }
   ],
-  "start.unreadFolders": [
+  "start.unclosedConversations": [
     {
-      "type": 0,
-      "value": "Lervo could not check whether a removal left folders on disk ("
-    },
+      "type": 6,
+      "value": "count",
+      "options": {
+        "one": {
+          "value": [
+            {
+              "type": 0,
+              "value": "Lervo could not close the finished conversation \""
+            },
+            {
+              "type": 1,
+              "value": "title"
+            },
+            {
+              "type": 0,
+              "value": "\" ("
+            },
+            {
+              "type": 1,
+              "value": "code"
+            },
+            {
+              "type": 0,
+              "value": "). It stays open, and Lervo tries again when it next starts."
+            }
+          ]
+        },
+        "other": {
+          "value": [
+            {
+              "type": 0,
+              "value": "Lervo could not close "
+            },
+            {
+              "type": 7
+            },
+            {
+              "type": 0,
+              "value": " finished conversations ("
+            },
+            {
+              "type": 1,
+              "value": "code"
+            },
+            {
+              "type": 0,
+              "value": "). They stay open, and Lervo tries again when it next starts."
+            }
+          ]
+        }
+      },
+      "offset": 0,
+      "pluralType": "cardinal"
+    }
+  ],
+  "start.unreadFolders": [
     {
       "type": 1,
       "value": "code"
     },
     {
       "type": 0,
-      "value": ")."
+      "value": ": Lervo could not check whether a removal left folders on disk."
     }
   ],
   "start.unreadFolders.again": [
@@ -149,30 +190,22 @@
   ],
   "start.unreadFolders.workspace_members_unknown": [
     {
-      "type": 0,
-      "value": "A removal may have left agents' folders on disk, but Lervo may no longer have the records that name them. To look for them, run git worktree list in the project. ("
-    },
-    {
       "type": 1,
       "value": "code"
     },
     {
       "type": 0,
-      "value": ")"
+      "value": ": A removal may have left agents' folders on disk, but Lervo may no longer have the records that name them. To look for them, run git worktree list in the project."
     }
   ],
   "start.unreadFolders.worktrees_unreadable": [
     {
-      "type": 0,
-      "value": "A removal may have left folders on disk, but Lervo could not read them. Make sure the project's disk is connected and readable, then check again. ("
-    },
-    {
       "type": 1,
       "value": "code"
     },
     {
       "type": 0,
-      "value": ")"
+      "value": ": A removal may have left folders on disk, but Lervo could not read them. Make sure the project's disk is connected and readable, then check again."
     }
   ]
 }

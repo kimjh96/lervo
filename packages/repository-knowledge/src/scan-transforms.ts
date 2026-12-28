@@ -12,9 +12,12 @@ import { scanSnapshotIds, snapshotSourceJson } from "./scan-snapshot-ids.js";
 import type { RepositoryKnowledgeScan, RepositorySource } from "./types.js";
 import { RepositoryKnowledgeError } from "./types.js";
 
-export function serializableScan(scan: RepositoryKnowledgeScan): RepositoryKnowledgeScan {
+export function serializableScan(
+  scan: RepositoryKnowledgeScan,
+): Omit<RepositoryKnowledgeScan, "generatedPathsLeftOut"> {
+  const { generatedPathsLeftOut: _leftOut, ...held } = scan;
   return {
-    ...scan,
+    ...held,
     sources: scan.sources.map(({ content: _content, ...source }) => source),
   };
 }

@@ -13,7 +13,7 @@ import {
   type KnowledgeRuleScopePlacement,
 } from "@lervo/repository-knowledge-runtime";
 
-import { writeCommandError } from "./command-error-output.js";
+import { CommandUsageError, writeCommandError } from "./command-error-output.js";
 import type { AskKnowledgeRuleScope } from "./knowledge-rule-scope-ask.js";
 import { describeKnowledgeRuleScopeNotPlaced } from "./knowledge-rule-scope-not-placed.js";
 import { resolveCommandRoots } from "./terminal-roots.js";
@@ -49,6 +49,9 @@ function describe(
   }
 }
 
+export const knowledgeRuleScopeDeriveUsage =
+  "  lervo knowledge rules derive <rule-id> --provider <codex|claude> [--root <path>] [--json]";
+
 /** `lervo knowledge rules derive <rule-id> --provider <codex|claude> [--root <path>] [--json]`. */
 export async function runKnowledgeRuleScopeDerive(
   args: string[],
@@ -69,9 +72,11 @@ export async function runKnowledgeRuleScopeDerive(
     });
     const [ruleId] = positionals;
     if (ruleId === undefined || positionals.length !== 1)
-      throw new Error("Scope derivation requires one rule ID.");
+      throw new CommandUsageError("Scope derivation requires one rule ID.");
     if (values.provider !== "codex" && values.provider !== "claude")
-      throw new Error("Scope derivation requires --provider codex or --provider claude.");
+      throw new CommandUsageError(
+        "Scope derivation requires --provider codex or --provider claude.",
+      );
     if (ask === undefined) throw new Error("The rule scope derivation call is unavailable.");
     // The rule's scope is the project's: a linked worktree derives it from the registered checkout.
     const roots = await resolveCommandRoots(resolve(io.cwd, values.root ?? "."));
@@ -88,7 +93,7 @@ export async function runKnowledgeRuleScopeDerive(
     );
     return placement.status === "not_placed" ? 1 : 0;
   } catch (error) {
-    writeCommandError(io, error, { json });
+    writeCommandError(io, error, { json, usage: knowledgeRuleScopeDeriveUsage });
     return 1;
   }
 }

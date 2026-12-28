@@ -20,21 +20,16 @@ import {
   teamAgents,
   useAgentStore,
 } from "../../../agents";
-import { useHostKnows } from "../../../connection";
-import {
-  ImageOpener,
-  useAttachments,
-  useFileDrop,
-  useOpenImages,
-  viewable,
-} from "../../../conversation";
+import { ImageOpener, useFileDrop, useOpenImages, viewable } from "../../../conversation";
 import { useCurrentProject } from "../../../projects";
 import { chooseProvider, useProviderStore } from "../../../providers";
 import { useWorkspaceStore } from "../../../workspaces";
-import { canStart, type StartDraft, startWork } from "../../model/start";
-import { useStartStore } from "../../model/store";
+import { canStart } from "../../model/draft";
+import { whenStartLoads } from "../../model/starting";
+import { type StartDraft, useStartStore } from "../../model/store";
 import { AddedHooksNotice } from "../AddedHooksNotice/LazyAddedHooksNotice";
 import { startView, useFirstRun } from "./first-run";
+import { useStartAttachments } from "./start-attachments";
 import { FirstRunWelcome, useFirstRunWelcome } from "../FirstRunWelcome/LazyFirstRunWelcome";
 import { RemovalNotes } from "../RemovalNotes/LazyRemovalNotes";
 import { StartAlert } from "../StartAlert/StartAlert";
@@ -145,29 +140,11 @@ function StartForm() {
   const provider = chooseProvider(registry, draft.provider);
   // The registry holds only providers with the native conversation; one needs no choice.
   const offered = registry.status === "loaded" ? registry.providers : [];
-  // Images go only through a session host that knows them, to a core that carries them (Lervo ADE
-  // sessions, "Images in a message").
-  const hostTakesImages = useHostKnows("images");
-  const joinTakesImages = useHostKnows("joinImages");
-  const coreTakesImages = useWorkspaceStore(
-    (store) => store.advertisedCommands?.includes("decoder.images") === true,
-  );
-  const returnedImages = useStartStore((store) => store.returnedImages);
-  const returnedFiles = useStartStore((store) => store.returnedFiles);
   const error = useStartStore((store) => store.error);
-  const attachments = useAttachments({
-    acceptsImages: hostTakesImages && coreTakesImages,
-    resetKey: "start",
-    initialImages: returnedImages,
-    initialFiles: returnedFiles,
-  });
+  const { attachments, joinTakesImages } = useStartAttachments();
   // With no project yet, the card adds the first one.
   const firstRun = useFirstRun();
   const dragging = useFileDrop(attachments.drop);
-  useEffect(() => {
-    if (returnedImages.length > 0 || returnedFiles.length > 0)
-      useStartStore.setState({ returnedImages: [], returnedFiles: [] });
-  }, [returnedImages, returnedFiles]);
   const ready = canStart({ ...draft, repository }, attachments.holds) && !attachments.preparing;
   // The conversation starts with the project's team agents the person chose, or its default;
   // only a core that takes participants is sent them (Lervo ADE agents, "Participants").
@@ -190,14 +167,25 @@ function StartForm() {
     if (!ready) return;
     // The manifest name, which the workspace list reports for the workspace that results.
     const name = project?.name ?? "";
-    const chosen = {
-      ...draft,
-      repository,
-      provider: provider?.provider ?? "",
-      participants,
-    };
-    const taken = attachments.take();
-    void startWork({ commands, drafts }, chosen, name, taken.images, taken.files, joinTakesImages);
+    whenStartLoads((startWork) => {
+      const chosen = {
+        // As it is now: the person may have typed on while the part loaded.
+        ...useStartStore.getState().draft,
+        repository,
+        provider: provider?.provider ?? "",
+        participants,
+      };
+      const taken = attachments.take();
+      void startWork(
+        { commands, drafts },
+        chosen,
+        name,
+        taken.images,
+        taken.files,
+        joinTakesImages,
+        taken.lent,
+      );
+    });
   };
 
   return (

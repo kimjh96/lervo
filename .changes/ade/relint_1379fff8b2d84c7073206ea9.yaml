@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_1379fff8b2d84c7073206ea9"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "Each component of the app and the catalog sits in a folder of its own; nothing on screen changes."

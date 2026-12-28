@@ -29,6 +29,11 @@ export type KnowledgeToolCall =
        * but none of its paths counts as written.
        */
       readonly possible?: true;
+      /**
+       * The absolute directories, other than the call's working directory, that such a program runs
+       * in, so what it wrote there can be looked for.
+       */
+      readonly directories?: readonly string[];
     }
   /**
    * Runs a consequential action: `git commit`, `git push`, `gh pr merge`, a Lervo claim, or one of
@@ -135,6 +140,11 @@ export interface KnowledgeDeliveryReading {
    * provider with no observable signal: the set empties at every prompt and every start.
    */
   readonly contextResetSources: readonly KnowledgeSessionStartSource[] | "each_prompt";
+  /**
+   * Whether the provider adds what the hook before a compaction prints to its own instructions for
+   * the summary. False for a provider that does not, or where no run has shown it.
+   */
+  readonly compactionTakesInstruction: boolean;
   /**
    * What one tool call does, in order, read from its direct statements; empty for a call delivery
    * has nothing to say about. What another program the call runs does is not read (ADR-0808).

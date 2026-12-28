@@ -158,6 +158,20 @@ describe("ADR-0716 commit gate in the CLI", () => {
     expect(again.err()).toContain("has no open freshness suspicion");
   });
 
+  it("says so when a confirmation could not read what the paths behind it hold", async () => {
+    const root = await stagedCodeChange();
+    await runKnowledgeGate(["--action", "commit"], io(root).io, environment);
+    await writeFile(resolve(root, ".git/index"), "not an index");
+    const confirmed = io(root);
+    expect(
+      await runKnowledgeFreshness(["confirm", "docs/architecture/system.md"], confirmed.io),
+    ).toBe(0);
+    expect(confirmed.out()).toContain("Confirmed docs/architecture/system.md still holds");
+    expect(confirmed.out()).toMatch(
+      /^confirmed_paths_unreadable: Lervo could not read .+ the background may ask about this document again\.$/mu,
+    );
+  });
+
   it("says it is unknown what is suspect when the recorded suspicions cannot be read", async () => {
     const root = await stagedCodeChange();
     await runKnowledgeGate(["--action", "commit"], io(root).io, environment);

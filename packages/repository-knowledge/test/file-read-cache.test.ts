@@ -142,6 +142,29 @@ describe("file readings reused across processes", () => {
     expect(second.snapshot()).toBeNull();
   });
 
+  it("reads the unchanged files whose text the caller asked for, and stores nothing new", async () => {
+    const input = await fixture();
+    const full = await scanRepositoryKnowledge(input);
+    const first = new RepositoryFileReadCache(null, later);
+    await scanRepositoryKnowledge({ ...input, fileReadCache: first });
+    const store = new PreparationCacheStore(input.repositoryRoot, later);
+    await store.read("file-reads");
+    await store.write([["file-reads", first.snapshot()]]);
+    const holding = new RepositoryFileReadCache(
+      await new PreparationCacheStore(input.repositoryRoot, later).read("file-reads"),
+      later,
+      (path) => path.endsWith(".md"),
+    );
+    vi.mocked(readRepositoryFile).mockClear();
+    const scan = await scanRepositoryKnowledge({ ...input, fileReadCache: holding });
+    expect(vi.mocked(readRepositoryFile)).toHaveBeenCalledTimes(1);
+    expect(deferredPaths(scan)).toEqual(["src/main.ts"]);
+    const text = (from: RepositoryKnowledgeScan) =>
+      from.sources.find(({ path }) => path === "README.md");
+    expect(text(scan)).toEqual(text(full));
+    expect(holding.snapshot()).toBeNull();
+  });
+
   it("reads no text at all when the unit cache also holds every unchanged source", async () => {
     const input = await fixture();
     const full = await scanRepositoryKnowledge(input);

@@ -37,6 +37,8 @@ export * from "./agent-memory-ref.js";
 export * from "./agent-memory-delivery.js";
 export * from "./agent-memory-corrections.js";
 export * from "./agent-memory-targets.js";
+export * from "./repeated-mistake-contract.js";
+export * from "./repeated-mistakes.js";
 export {
   agentMemoryCanonInstruction,
   agentMemoryCanonRequest,
@@ -138,6 +140,7 @@ export {
   withNewerSaves,
   type CutOffUndoSave,
   type PathContent,
+  type EffectApply,
   type PlannedWrites,
 } from "./planned-write-undo.js";
 export { listKeptSaves, type KeptSave } from "./kept-saves.js";
@@ -209,6 +212,7 @@ export {
 } from "./knowledge-intake-policy.js";
 export * from "./knowledge-build-state.js";
 export * from "./lint-query.js";
+export type { LintPreparationCache } from "./lint-scan.js";
 export {
   documentDriftAttentionCodes,
   documentDriftAttentionIssues,
@@ -293,6 +297,7 @@ export {
   type ReverseHeaderPlan,
 } from "./document-reverse-headers.js";
 export * from "./decision-comparison-contract.js";
+export { DECISION_COMPARISON_STATE_PATH } from "./decision-comparison-database.js";
 export * from "./decision-comparison-notice.js";
 export * from "./decision-comparison-older-records.js";
 export * from "./decision-comparison-report.js";
@@ -334,6 +339,8 @@ export * from "./publication-snapshot.js";
 export * from "./query.js";
 export { repositoryScanPriority } from "./scan-priority.js";
 export * from "./document-link-web.js";
+export { refreshRepositoryLinkWeb, type RepositoryLinkWeb } from "./repository-link-web.js";
+export { readGoverningIndex, type GoverningIndexPart } from "./governing-store.js";
 export { missingAmendmentBacklinks } from "./document-reverse-headers.js";
 export { repositorySourceKindForPath } from "./repository-source-classification.js";
 export { archiveScopes, historicalDocumentMarker } from "./historical-documents.js";
@@ -545,6 +552,7 @@ export { relationWebSuccessors } from "./relation-web-supersession.js";
 export { stopPastDeadline, WorkDeadlineExceededError } from "./work-deadline.js";
 export { relationWebTaxonomy } from "./relation-web-checkout.js";
 export { repositoryTrackedFiles } from "./relation-web-git-change.js";
+export type { RelationWebRefreshFailure } from "./relation-web-change-refresh.js";
 export { refreshRelationWeb, type RelationWebRefresh } from "./relation-web-refresh.js";
 export { relationWebReadsDocument } from "./relation-web-documents.js";
 export * from "./document-lifecycle-model.js";

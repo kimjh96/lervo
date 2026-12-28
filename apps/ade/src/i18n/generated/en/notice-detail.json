@@ -1,8 +1,12 @@
 {
   "connection.notice.attention.agent_memory_unattributed.detail": [
     {
+      "type": 1,
+      "value": "code"
+    },
+    {
       "type": 0,
-      "value": "If your account cannot open "
+      "value": ": If your account cannot open "
     },
     {
       "type": 8,
@@ -16,21 +20,17 @@
     },
     {
       "type": 0,
-      "value": ", make it readable. If it is damaged, start a conversation: Lervo keeps the damaged file and goes on from what still reads ("
-    },
+      "value": ", make it readable. If it is damaged, start a conversation: Lervo keeps the damaged file and goes on from what still reads."
+    }
+  ],
+  "connection.notice.attention.cli_resident_stale.detail": [
     {
       "type": 1,
       "value": "code"
     },
     {
       "type": 0,
-      "value": ")."
-    }
-  ],
-  "connection.notice.attention.cli_resident_stale.detail": [
-    {
-      "type": 0,
-      "value": "Run "
+      "value": ": Run "
     },
     {
       "type": 8,
@@ -58,21 +58,17 @@
     },
     {
       "type": 0,
-      "value": " ("
-    },
+      "value": "."
+    }
+  ],
+  "connection.notice.attention.cli_resident_stale.terminal.detail": [
     {
       "type": 1,
       "value": "code"
     },
     {
       "type": 0,
-      "value": ")."
-    }
-  ],
-  "connection.notice.attention.cli_resident_stale.terminal.detail": [
-    {
-      "type": 0,
-      "value": "Stop "
+      "value": ": Stop "
     },
     {
       "type": 8,
@@ -100,21 +96,17 @@
     },
     {
       "type": 0,
-      "value": " again ("
-    },
-    {
-      "type": 1,
-      "value": "code"
-    },
-    {
-      "type": 0,
-      "value": ")."
+      "value": " again."
     }
   ],
   "connection.notice.attention.conversation_cleanup_degraded.detail": [
     {
+      "type": 1,
+      "value": "code"
+    },
+    {
       "type": 0,
-      "value": "Move "
+      "value": ": Move "
     },
     {
       "type": 8,
@@ -128,21 +120,17 @@
     },
     {
       "type": 0,
-      "value": " aside, but keep it: it can bring closed conversations back ("
-    },
-    {
-      "type": 1,
-      "value": "code"
-    },
-    {
-      "type": 0,
-      "value": ")."
+      "value": " aside, but keep it: it can bring closed conversations back."
     }
   ],
   "connection.notice.attention.git_index_lock_stale.detail": [
     {
+      "type": 1,
+      "value": "code"
+    },
+    {
       "type": 0,
-      "value": "Lervo sees no program using the lock, but one it cannot see may. Close every editor, container, and computer that uses this repository, then delete "
+      "value": ": Lervo sees no program using the lock, but one it cannot see may. Close every editor, container, and computer that uses this repository, then delete "
     },
     {
       "type": 8,
@@ -156,21 +144,17 @@
     },
     {
       "type": 0,
-      "value": " ("
-    },
-    {
-      "type": 1,
-      "value": "code"
-    },
-    {
-      "type": 0,
-      "value": ")."
+      "value": "."
     }
   ],
   "connection.notice.attention.knowledge_convergence_owner.detail": [
     {
+      "type": 1,
+      "value": "code"
+    },
+    {
       "type": 0,
-      "value": "Lervo saves no knowledge until you delete "
+      "value": ": Lervo saves no knowledge until you delete "
     },
     {
       "type": 8,
@@ -184,18 +168,18 @@
     },
     {
       "type": 0,
-      "value": " ("
-    },
+      "value": "."
+    }
+  ],
+  "connection.notice.attention.knowledge_save_kept.detail": [
     {
       "type": 1,
       "value": "code"
     },
     {
       "type": 0,
-      "value": ")."
-    }
-  ],
-  "connection.notice.attention.knowledge_save_kept.detail": [
+      "value": ": "
+    },
     {
       "type": 8,
       "value": "mono",
@@ -222,21 +206,17 @@
     },
     {
       "type": 0,
-      "value": ", keep what you need, then delete the older file ("
-    },
+      "value": ", keep what you need, then delete the older file."
+    }
+  ],
+  "connection.notice.attention.launch_records_set_aside.detail": [
     {
       "type": 1,
       "value": "code"
     },
     {
       "type": 0,
-      "value": ")."
-    }
-  ],
-  "connection.notice.attention.launch_records_set_aside.detail": [
-    {
-      "type": 0,
-      "value": "Make "
+      "value": ": Make "
     },
     {
       "type": 8,
@@ -250,21 +230,17 @@
     },
     {
       "type": 0,
-      "value": " readable for your account ("
-    },
+      "value": " readable for your account."
+    }
+  ],
+  "connection.notice.attention.other.detail": [
     {
       "type": 1,
       "value": "code"
     },
     {
       "type": 0,
-      "value": ")."
-    }
-  ],
-  "connection.notice.attention.other.detail": [
-    {
-      "type": 0,
-      "value": "Run "
+      "value": ": Run "
     },
     {
       "type": 8,
@@ -278,21 +254,17 @@
     },
     {
       "type": 0,
-      "value": " to see what to do ("
-    },
+      "value": " to see what to do."
+    }
+  ],
+  "connection.notice.attention.repair.detail": [
     {
       "type": 1,
       "value": "code"
     },
     {
       "type": 0,
-      "value": ")."
-    }
-  ],
-  "connection.notice.attention.repair.detail": [
-    {
-      "type": 0,
-      "value": "Repair "
+      "value": ": Repair "
     },
     {
       "type": 8,
@@ -306,18 +278,18 @@
     },
     {
       "type": 0,
-      "value": " or move it aside ("
-    },
+      "value": " or move it aside."
+    }
+  ],
+  "connection.notice.attention.session_block_unsupported.detail": [
     {
       "type": 1,
       "value": "code"
     },
     {
       "type": 0,
-      "value": ")."
-    }
-  ],
-  "connection.notice.attention.session_block_unsupported.detail": [
+      "value": ": "
+    },
     {
       "type": 8,
       "value": "mono",
@@ -330,21 +302,17 @@
     },
     {
       "type": 0,
-      "value": " starts without Lervo's rules. Update it ("
-    },
+      "value": " starts without Lervo's rules. Update it."
+    }
+  ],
+  "connection.notice.attention.turn_judgments_unreadable.newer.detail": [
     {
       "type": 1,
       "value": "code"
     },
     {
       "type": 0,
-      "value": ")."
-    }
-  ],
-  "connection.notice.attention.turn_judgments_unreadable.newer.detail": [
-    {
-      "type": 0,
-      "value": "A newer Lervo may have written "
+      "value": ": A newer version of Lervo may have written "
     },
     {
       "type": 8,
@@ -372,21 +340,17 @@
     },
     {
       "type": 0,
-      "value": " to update this one. If this stays, repair the file; do not move it aside ("
-    },
+      "value": " to update this one. If this stays, repair the file; do not move it aside."
+    }
+  ],
+  "connection.notice.attention.work_ledger_fold_unkept.detail": [
     {
       "type": 1,
       "value": "code"
     },
     {
       "type": 0,
-      "value": ")."
-    }
-  ],
-  "connection.notice.attention.work_ledger_fold_unkept.detail": [
-    {
-      "type": 0,
-      "value": "Let Lervo write the "
+      "value": ": Let Lervo write the "
     },
     {
       "type": 8,
@@ -400,21 +364,17 @@
     },
     {
       "type": 0,
-      "value": " folder in its data folder ("
-    },
-    {
-      "type": 1,
-      "value": "code"
-    },
-    {
-      "type": 0,
-      "value": ")."
+      "value": " folder in its data folder."
     }
   ],
   "connection.notice.attention.work_records_unavailable.detail": [
     {
+      "type": 1,
+      "value": "code"
+    },
+    {
       "type": 0,
-      "value": "Agents start no work in "
+      "value": ": Agents start no work in "
     },
     {
       "type": 8,
@@ -428,21 +388,17 @@
     },
     {
       "type": 0,
-      "value": ". Ask an agent to look at it ("
-    },
-    {
-      "type": 1,
-      "value": "code"
-    },
-    {
-      "type": 0,
-      "value": ")."
+      "value": ". Ask an agent to look at it."
     }
   ],
   "connection.notice.attention.workspace_worktree_foreign.detail": [
     {
+      "type": 1,
+      "value": "code"
+    },
+    {
       "type": 0,
-      "value": "Git does not list "
+      "value": ": Git does not list "
     },
     {
       "type": 8,
@@ -456,29 +412,17 @@
     },
     {
       "type": 0,
-      "value": " as a worktree. Save what it holds, then move it away ("
-    },
-    {
-      "type": 1,
-      "value": "code"
-    },
-    {
-      "type": 0,
-      "value": ")."
+      "value": " as a worktree. Save what it holds, then move it away."
     }
   ],
   "connection.notice.attentionUnread.detail": [
-    {
-      "type": 0,
-      "value": "Whether something needs you is not known. Lervo checks again on its own ("
-    },
     {
       "type": 1,
       "value": "codes"
     },
     {
       "type": 0,
-      "value": ")."
+      "value": ": Whether something needs you is not known. Lervo checks again on its own."
     }
   ],
   "connection.notice.knowledgeEmpty.detail": [
@@ -517,44 +461,32 @@
   ],
   "connection.notice.restartFailed.detail": [
     {
-      "type": 0,
-      "value": "Nothing stopped ("
-    },
-    {
       "type": 1,
       "value": "code"
     },
     {
       "type": 0,
-      "value": ")."
+      "value": ": Nothing stopped."
     }
   ],
   "connection.notice.startFailed.core": [
     {
-      "type": 0,
-      "value": "Waiting work cannot start until Lervo starts ("
-    },
-    {
       "type": 1,
       "value": "code"
     },
     {
       "type": 0,
-      "value": ")."
+      "value": ": Waiting work cannot start until Lervo starts."
     }
   ],
   "connection.notice.startFailed.detail": [
     {
-      "type": 0,
-      "value": "The session host did not start ("
-    },
-    {
       "type": 1,
       "value": "code"
     },
     {
       "type": 0,
-      "value": ")."
+      "value": ": Lervo could not start the session host."
     }
   ],
   "connection.notice.updated.keepsWorking": [

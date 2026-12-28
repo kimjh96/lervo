@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { lstat, mkdir, open, readFile, rename, rm } from "node:fs/promises";
+import { lstat, mkdir, open, rename, rm } from "node:fs/promises";
 import { dirname } from "node:path";
 
 import {
@@ -72,15 +72,8 @@ export async function capturePersistentRepositorySnapshot(
   fileReader?: RepositorySnapshotFileReader,
   options?: { onCacheTemperature?: (temperature: RepositorySnapshotCacheTemperature) => void },
 ): Promise<RepositorySnapshot> {
-  let previous = await rememberedCache(cachePath);
-  if (previous === undefined) {
-    try {
-      const value: unknown = JSON.parse(await readFile(cachePath, "utf8"));
-      if (validCache(value)) previous = value;
-    } catch {
-      previous = undefined;
-    }
-  }
+  const stored = (await rememberedCache(cachePath)) ?? (await readStoredCache(cachePath));
+  const previous = stored?.cache;
   let captured: { snapshot: RepositorySnapshot; cache: RepositorySnapshotCacheState };
   try {
     captured = await captureRepositorySnapshotIncrementally({
@@ -97,17 +90,25 @@ export async function capturePersistentRepositorySnapshot(
     if (partial !== undefined) await persistCache(cachePath, partial);
     throw error;
   }
-  await persistCache(cachePath, captured.cache);
+  // The file already holds these bytes: a capture that found nothing changed writes nothing.
+  if (stored !== undefined && captured.cache === stored.cache) remember(cachePath, stored);
+  else await persistCache(cachePath, captured.cache);
   return captured.snapshot;
 }
 
+/** A cache and the identity of the file that holds it. */
+interface StoredCache {
+  identity: string;
+  cache: RepositorySnapshotCacheState;
+}
+
 /**
- * The cache this process last wrote, by path, with the written file's identity. A long-lived
- * process, such as the context server, then reuses it instead of reading and checking its own
- * 2.4 MB file again on every prompt. Any other writer replaces the file, which changes its identity,
- * so the file is read again.
+ * The cache this process last wrote or found unchanged, by path, with its file's identity. A
+ * long-lived process, such as the context server, then reuses it instead of reading and checking
+ * the same 2.4 MB file again on every prompt. Any other writer replaces the file, which changes its
+ * identity, so the file is read again.
  */
-const written = new Map<string, { identity: string; cache: RepositorySnapshotCacheState }>();
+const written = new Map<string, StoredCache>();
 let rememberedCacheLimit = 8;
 
 /**
@@ -130,15 +131,38 @@ function fileIdentity(stats: { dev: bigint; ino: bigint; size: bigint; mtimeNs: 
   return `${stats.dev}:${stats.ino}:${stats.size}:${stats.mtimeNs}`;
 }
 
-async function rememberedCache(
-  cachePath: string,
-): Promise<RepositorySnapshotCacheState | undefined> {
+async function rememberedCache(cachePath: string): Promise<StoredCache | undefined> {
   const remembered = written.get(cachePath);
   if (remembered === undefined) return undefined;
   const stats = await lstat(cachePath, { bigint: true }).catch(() => null);
   return stats !== null && stats.isFile() && fileIdentity(stats) === remembered.identity
-    ? remembered.cache
+    ? remembered
     : undefined;
+}
+
+/** The file's cache; a missing or invalid one is none, so the capture hashes every file. */
+async function readStoredCache(cachePath: string): Promise<StoredCache | undefined> {
+  try {
+    const handle = await open(cachePath, "r");
+    try {
+      // One handle for both: a writer that replaces the file between them cannot pair its identity
+      // with the earlier bytes.
+      const identity = fileIdentity(await handle.stat({ bigint: true }));
+      const cache: unknown = JSON.parse(await handle.readFile("utf8"));
+      return validCache(cache) ? { identity, cache } : undefined;
+    } finally {
+      await handle.close();
+    }
+  } catch {
+    return undefined;
+  }
+}
+
+function remember(cachePath: string, stored: StoredCache): void {
+  written.delete(cachePath);
+  if (rememberedCacheLimit <= 0) return;
+  if (written.size >= rememberedCacheLimit) written.delete(written.keys().next().value!);
+  written.set(cachePath, stored);
 }
 
 async function persistCache(cachePath: string, cache: RepositorySnapshotCacheState): Promise<void> {
@@ -158,10 +182,7 @@ async function persistCache(cachePath: string, cache: RepositorySnapshotCacheSta
       await handle.close();
     }
     await rename(temporary, cachePath);
-    if (rememberedCacheLimit > 0) {
-      if (written.size >= rememberedCacheLimit) written.delete(written.keys().next().value!);
-      written.set(cachePath, { identity, cache });
-    }
+    remember(cachePath, { identity, cache });
   } catch {
     // The cache is an optimization; failing to persist it never fails the capture.
     await rm(temporary, { force: true }).catch(() => undefined);
