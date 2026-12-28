@@ -272,6 +272,8 @@ async function preparePass(
   startedAt: Date,
 ): Promise<ComparisonPass | null> {
   const root = context.storage.paths.repositoryRoot;
+  // Read before the web, so a pass that cannot have one leaves its retry to the clock, not to them.
+  seen.look(store.requests());
   if (!(await relationWebAtHead(root, startedAt))) return null;
   const web = readRelationWebStore(resolve(root, RELATION_WEB_STATE_PATH));
   if (web === null) return null;

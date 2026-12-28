@@ -1,14 +1,14 @@
 // ADR-0930: the private database of decision comparisons, under the evidence root that every
 // worktree of the repository shares: its tables, its version, and a file that cannot be used.
-import { chmodSync, existsSync, mkdirSync, renameSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, renameSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 
 import {
-  OWNER_ONLY_FILE_MODE,
   createPrivateSqliteFile,
   isSqliteUnusableFile,
   openSqliteDatabase,
+  restrictSqliteFileToOwner,
   SQLITE_BUSY_TIMEOUT_MS,
 } from "@lervo/sqlite-connection";
 
@@ -63,7 +63,7 @@ export interface DecisionComparisonOpening {
 /** Creates the file owner-only before SQLite opens it; its journal takes the same mode. */
 function openPrivateFile(path: string, busyTimeoutMs: number): DatabaseSync {
   createPrivateSqliteFile(path);
-  chmodSync(path, OWNER_ONLY_FILE_MODE);
+  restrictSqliteFileToOwner(path);
   return openSqliteDatabase(path, { busyTimeoutMs });
 }
 
