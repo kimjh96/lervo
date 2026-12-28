@@ -25,13 +25,14 @@ use crate::watch::CoreReach;
 mod failures;
 mod incoming;
 mod performed;
+mod renewal;
 mod reports;
 mod starts;
 
 pub(crate) use incoming::CarriedRoom;
 use incoming::Incoming;
 use performed::Performed;
-pub(crate) use reports::{MESSAGE, NOT_WRITTEN, OWNER_STOPPED};
+pub(crate) use reports::{MESSAGE, NOT_WRITTEN, OWNER_STOPPED, SESSION_ENDED};
 use reports::{Reports, report_of, returned};
 use starts::Starts;
 
@@ -66,6 +67,8 @@ pub(crate) enum RoomWork {
     Message(TurnReport),
     /// The core heard that nobody can tell whether a turn was written, so it may offer it anew.
     Settled(String),
+    /// The session's next turn waits because its provider runs on outdated settings (ADR-1065).
+    Renews(String),
     /// How the first finished turn of a session's run went, by session.
     FirstTurn { session: String, outcome: Outcome },
     /// The next program is about to take over and asks for what the worker goes on from. The
@@ -160,6 +163,11 @@ impl<C: Core> Host<C> {
                 }
                 RoomWork::Settled(delivery_id) => {
                     performed.forget(&delivery_id);
+                    continue;
+                }
+                RoomWork::Renews(session) => {
+                    // Beside the deliveries: another session's turn does not wait for this one.
+                    tokio::spawn(Arc::clone(&self).renew(session));
                     continue;
                 }
                 RoomWork::FirstTurn { session, outcome } => {
@@ -363,13 +371,7 @@ impl<C: Core> Host<C> {
                     .then(|| launch.session_id.clone())
                     .ok_or_else(unavailable);
             }
-            // The lead of a conversation it started opens the conversation's own session, so the
-            // interface opening it finds it running.
-            let role = if result.get("lead") == Some(&Value::Bool(true)) {
-                Role::Lead
-            } else {
-                Role::Member
-            };
+            let role = Role::of_join(&result);
             let answer = self.start_as(&request, &launch, role, first_input).await;
             messages::failure_reason(&answer)
         };

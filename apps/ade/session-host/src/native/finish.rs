@@ -7,21 +7,30 @@ use lervo_session_core::ports::{Decoded, StreamDecoder};
 use lervo_session_core::status::{EndReason, SessionEvent};
 use lervo_session_core::transcript::Input;
 use lervo_session_stream::StreamProcess;
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, oneshot};
 
 use super::Native;
 use super::ending::{EXIT_GRACE, Ending};
-use crate::session::{Command, linger, undelivered};
+use crate::session::{Command, Left, linger, unserved};
 
 /// How long the end of a provider that was ended waits for the core, which may be why.
 const LONGEST_CLOSE: Duration = Duration::from_millis(200);
 
+/// How the actor of an ended session leaves.
+pub(super) enum Leave {
+    /// It still answers for a while.
+    Lingers,
+    /// It rested until it stopped.
+    Rested,
+    /// Its provider starts again at once, and what it leaves goes here (ADR-1065).
+    Renews(oneshot::Sender<Left>),
+}
+
 /// How a session came to its end.
 pub(super) struct End {
-    /// A stop or the session's rest asked for it.
+    /// A stop, the session's rest, or its renewal asked for it.
     pub(super) stopped: bool,
-    /// The session rested until it stopped.
-    pub(super) idled: bool,
+    pub(super) leave: Leave,
     pub(super) ending: Ending,
 }
 
@@ -35,7 +44,7 @@ impl<D: StreamDecoder> Native<D> {
     ) {
         let End {
             mut stopped,
-            idled,
+            leave,
             mut ending,
         } = end;
         // A turn the provider ran when it ended may have started what nothing ties to it any more.
@@ -48,8 +57,10 @@ impl<D: StreamDecoder> Native<D> {
             self.first_turn_ended(outcome);
         }
         self.set_turn(false);
-        self.drop_waiting();
-        self.drop_held();
+        if !matches!(leave, Leave::Renews(_)) {
+            self.drop_waiting();
+            self.drop_held();
+        }
         process.close_input().await;
         if !forced {
             let ended = ending.finish(&mut process, &self.known, mid_turn).await;
@@ -85,15 +96,36 @@ impl<D: StreamDecoder> Native<D> {
         } else {
             EndReason::of_exit(stopped, exited_cleanly)
         };
-        self.fanout.change(SessionEvent::Exited(reason));
-        // A session that rested until it stopped does not linger: the next attach finds none, and
-        // the interface opens it again, which resumes the provider's session.
-        if !idled {
-            linger(&mut commands, |command| self.command(command)).await;
+        match leave {
+            Leave::Lingers => {
+                self.fanout.change(SessionEvent::Exited(reason));
+                linger(&mut commands, |command| self.command(command)).await;
+            }
+            // It does not linger: the next attach finds none, and the interface opens it again,
+            // which resumes the provider's session.
+            Leave::Rested => self.fanout.change(SessionEvent::Exited(reason)),
+            // Its followers hear of the session again once it runs, not of this end.
+            Leave::Renews(_) => {
+                for command in unserved(&mut commands) {
+                    self.keep_for_next(command, &leave);
+                }
+                let left = self.leave_for_next();
+                if let Leave::Renews(next) = leave
+                    && let Err(left) = next.send(left)
+                {
+                    // The session host waited no longer, and starts nothing.
+                    left.give_back(&self.room);
+                }
+                self.fanout.change(SessionEvent::Exited(reason));
+            }
         }
-        // A delivery still queued when the actor ends reaches no session.
-        undelivered(&mut commands)
-            .into_iter()
-            .for_each(|delivery| self.too_late(delivery));
+        self.answer_unserved(&mut commands);
+    }
+
+    /// Answers what is still queued as the actor ends, which reaches no provider.
+    fn answer_unserved(&mut self, commands: &mut mpsc::Receiver<Command>) {
+        for command in unserved(commands) {
+            self.command(command);
+        }
     }
 }

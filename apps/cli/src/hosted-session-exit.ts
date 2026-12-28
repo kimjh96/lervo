@@ -21,18 +21,23 @@ import type { HostedLaunchRecord } from "./hosted-launch-records.js";
 /** What the report did: `skipped` when the hook already recorded this launch's end. */
 export type HostedSessionExitOutcome = HostedSessionEventOutcome | "skipped" | "unknown_session";
 
-/** Whether an end of `record`'s launch is already recorded, by its hook or an earlier report. */
+/**
+ * Whether an end of `record`'s launch is already recorded, by its hook or an earlier report. An end
+ * the session started again after is the earlier run's: a renewal prepares the launch while that
+ * one still runs (ADR-1065).
+ */
 export function launchEndRecorded(
   store: HostedSessionEventStore,
   record: HostedLaunchRecord,
 ): boolean {
   const digest = providerSessionDigest(record.provider, record.sessionId);
-  return store.events
-    .list({ runId: hostedSessionRunId(record.workspaceId), types: ["terminal.session.ended"] })
-    .some(
-      (event) =>
-        event.payload.providerSessionDigest === digest && event.occurredAt >= record.preparedAt,
-    );
+  const last = (type: "terminal.session.launched" | "terminal.session.ended") =>
+    store.events
+      .list({ runId: hostedSessionRunId(record.workspaceId), types: [type] })
+      .filter((event) => event.payload.providerSessionDigest === digest)
+      .reduce((latest, { occurredAt }) => (occurredAt > latest ? occurredAt : latest), "");
+  const ended = last("terminal.session.ended");
+  return ended >= record.preparedAt && ended >= last("terminal.session.launched");
 }
 
 /** Records `process_exited` for `record` unless its launch's end is already recorded. */

@@ -6,6 +6,7 @@ import {
   type HostedSessionAdapter,
   type HostedSessionCapabilities,
   type HostedSessionRecords,
+  type HostedSettingsReading,
   type HostedTerminalHooks,
   type HostedTranscriptReading,
   type HostedTranscriptResuming,
@@ -178,6 +179,33 @@ export function claudeSessionSettings(command: string, terminal?: HostedTerminal
   return `${JSON.stringify({ hooks }, null, 2)}\n`;
 }
 
+/** What the settings file `content` sets apart from hooks, by key; none when it is no settings. */
+function settingsBesideHooks(content: string): ReadonlyMap<string, string> | null {
+  let settings: unknown;
+  try {
+    settings = JSON.parse(content);
+  } catch {
+    return null;
+  }
+  if (typeof settings !== "object" || settings === null || Array.isArray(settings)) return null;
+  const set = Object.entries(settings).filter(([key]) => key !== "hooks");
+  return new Map(set.map(([key, value]) => [key, JSON.stringify(value)]));
+}
+
+/**
+ * Whether Claude Code, started from the settings file `content`, runs on a setting
+ * {@link claudeSessionSettings} writes otherwise now, such as the compaction window Lervo wrote
+ * until ADR-1055. Claude Code 2.1.358 keeps the window it started with: neither a changed file nor
+ * `apply_flag_settings` moves it. A file that is no settings file says nothing about the session.
+ */
+export function claudeSettingsOutdated(content: string): boolean {
+  const started = settingsBesideHooks(content);
+  const written = settingsBesideHooks(claudeSessionSettings(""));
+  if (started === null || written === null) return false;
+  if (started.size !== written.size) return true;
+  return [...started].some(([key, value]) => written.get(key) !== value);
+}
+
 /**
  * The arguments that append the session block, for a new session and a resume alike: with the
  * snapshot off, a resume sends this launch's text instead of the first launch's (ADR-0728).
@@ -199,6 +227,7 @@ export function createClaudeHostedSessionAdapter(
   HostedTranscriptReading &
   HostedTranscriptResuming &
   HostedSessionRecords &
+  HostedSettingsReading &
   HostedClaimAnswering {
   const capabilities: HostedSessionCapabilities = {
     ...claudeHostedCapabilities,
@@ -211,6 +240,7 @@ export function createClaudeHostedSessionAdapter(
     sessionRecordBytes: (session) => claudeTranscriptBytes(session),
     keepsSessionRecord: (session) => claudeKeepsSessionRecord(session),
     removeSessionRecord: (session) => removeClaudeTranscript(session),
+    settingsOutdated: claudeSettingsOutdated,
     provider: "claude",
     displayName: "Claude Code",
     capabilities,

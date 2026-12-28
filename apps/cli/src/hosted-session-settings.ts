@@ -2,10 +2,14 @@
 // holds Lervo's hook handler for one session, lives in the user state directory with mode 0600,
 // and leaves the user's own settings files unchanged.
 import { createHash } from "node:crypto";
-import { readdir, rm } from "node:fs/promises";
+import { readdir, readFile, rm } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 
-import type { HostedSessionAdapter, HostedSessionHooks } from "@lervo/adapter-contract";
+import {
+  type HostedSessionAdapter,
+  type HostedSessionHooks,
+  readsSettings,
+} from "@lervo/adapter-contract";
 import { writePrivateTextFile } from "@lervo/repository-knowledge-runtime";
 import { defaultRepositoryRegistryPath } from "@lervo/repository-registry";
 
@@ -56,6 +60,52 @@ export async function writeHostedSessionSettings(file: {
   readonly content: string;
 }): Promise<void> {
   await writePrivateTextFile(file.path, file.content);
+}
+
+/** The settings file at `path`; null when there is none. */
+async function readSettings(path: string): Promise<string | null> {
+  try {
+    return await readFile(path, "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw error;
+  }
+}
+
+/**
+ * Writes a launch's settings file, unless the session `runs` on settings no launch writes any more:
+ * the file is all that says so (`hostedSettingsOutdated`), and a launch that only names a running
+ * session starts nothing from it. `runs` is asked only then.
+ */
+export async function writeLaunchSettings(
+  adapter: HostedSessionAdapter,
+  file: { readonly path: string; readonly content: string },
+  runs: () => Promise<boolean>,
+): Promise<void> {
+  if (readsSettings(adapter)) {
+    const started = await readSettings(file.path);
+    if (started !== null && adapter.settingsOutdated(started) && (await runs())) return;
+  }
+  await writeHostedSessionSettings(file);
+}
+
+/**
+ * Whether the session's provider runs on settings a launch writes otherwise now (ADR-1065). The
+ * session's file holds what its provider started from (`writeLaunchSettings`).
+ * False for a provider that cannot tell, and for a session with no file, which started from none.
+ */
+export async function hostedSettingsOutdated(
+  adapter: HostedSessionAdapter,
+  sessionId: string,
+  environment: NodeJS.ProcessEnv = process.env,
+): Promise<boolean> {
+  if (!readsSettings(adapter)) return false;
+  const path = resolve(
+    hostedSessionSettingsDirectory(environment),
+    `${sessionId}${SETTINGS_SUFFIX}`,
+  );
+  const started = await readSettings(path);
+  return started !== null && adapter.settingsOutdated(started);
 }
 
 /** Removes the settings and session block files of sessions that no kept launch record names. */

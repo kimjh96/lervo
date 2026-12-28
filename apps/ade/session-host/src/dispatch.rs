@@ -8,6 +8,7 @@ use lervo_session_protocol::{
     ClientMessage, ConversationRangeMessageDirection, Identifier, RequestFailedMessageCode,
 };
 
+use crate::clock::now_ms;
 use crate::host::Host;
 use crate::images;
 use crate::messages;
@@ -170,6 +171,7 @@ impl<C: Core> Host<C> {
                         .collect(),
                     message_id: send.message_id.map(|number| number.to_string()),
                     arrived,
+                    pressed_at_ms: now_ms(),
                     reply: Reply::new(output),
                 };
                 self.request(&send.session_id, &send.request_id, command, &reply)
@@ -299,6 +301,7 @@ impl<C: Core> Host<C> {
             images,
             message_id: None,
             arrived,
+            pressed_at_ms: now_ms(),
             reply,
         };
         self.send(&session, command).await;

@@ -12,7 +12,11 @@ import {
 import { afterEach, describe, expect, it } from "vitest";
 
 import type { HostedLaunchRecord } from "../src/hosted-launch-records.js";
-import { appendHostedSessionEvents, endedEvent } from "../src/hosted-session-events.js";
+import {
+  appendHostedSessionEvents,
+  endedEvent,
+  launchedEvent,
+} from "../src/hosted-session-events.js";
 import { appendProcessExit } from "../src/hosted-session-exit.js";
 
 const record: HostedLaunchRecord = {
@@ -82,6 +86,16 @@ describe("the session host's exit report", () => {
       ["other", null],
       ["process_exited", null],
     ]);
+  });
+
+  it("does not count the end of the run a renewal replaced, whose launch was prepared before it", async () => {
+    const store = await storage(10);
+    appendHostedSessionEvents(store, [
+      endedEvent(record, "2026-11-23T10:00:01.000Z", "other", null),
+      launchedEvent(record, "2026-11-23T10:00:02.000Z"),
+    ]);
+    expect(appendProcessExit(store, record, 137, "2026-11-23T10:05:00.000Z")).toBe("recorded");
+    expect(appendProcessExit(store, record, 137, "2026-11-23T10:05:01.000Z")).toBe("skipped");
   });
 
   it("records nothing below schema 10", async () => {

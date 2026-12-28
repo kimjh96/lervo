@@ -300,15 +300,33 @@ export class CoreLinkServer {
    * Answers a decoder's opening; a routed one once its conversation is known, at most
    * {@link DECODER_ROOM_WAIT_MS} later. The session host sends the decoder's first request only
    * after this answer, so a turn that ends at once is routed, as is one a restart's reopening
-   * sends again. Other requests are answered meanwhile.
+   * sends again. Other requests are answered meanwhile. One that `renews` also hears by then
+   * whether its session runs on outdated settings (ADR-1065).
    */
   private openedOnce(request: Request, known: Promise<void> | null): void {
     const decoder = this.decoders.get(request.decoderId as string);
     const stops = request.stopInput === true && decoder !== undefined && interruptsTurns(decoder);
-    const extras = stops ? { stopInput: Buffer.from(decoder.stopInput()).toString("base64") } : {};
-    const answer = () => this.decoded(request.id, [], extras);
-    if (known === null) answer();
-    else this.wait(within(known, DECODER_ROOM_WAIT_MS).then(answer));
+    const stopInput = stops ? Buffer.from(decoder.stopInput()).toString("base64") : undefined;
+    let settingsOutdated: boolean | undefined;
+    const settings = this.settingsRead(request)?.then((outdated) => (settingsOutdated = outdated));
+    const answer = () => this.decoded(request.id, [], { stopInput, settingsOutdated });
+    const awaited = [known, settings].filter((each) => each !== null && each !== undefined);
+    if (awaited.length === 0) answer();
+    else this.wait(within(Promise.all(awaited), DECODER_ROOM_WAIT_MS).then(answer));
+  }
+
+  /** Whether the opening's session runs on outdated settings; null when it does not ask. */
+  private settingsRead(request: Request): Promise<boolean> | null {
+    const { settingsOutdated } = this.handlers;
+    if (request.renews !== true || typeof request.sessionId !== "string") return null;
+    if (settingsOutdated === undefined) return null;
+    return settingsOutdated(request.provider as string, request.sessionId).catch(
+      (error: unknown) => {
+        const code = (error as NodeJS.ErrnoException).code ?? "unknown";
+        this.handlers.report?.(`session_settings_unread ${code}`);
+        return false;
+      },
+    );
   }
 
   /** The owner's answer to a question with choices. */

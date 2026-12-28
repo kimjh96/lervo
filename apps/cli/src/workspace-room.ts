@@ -6,7 +6,9 @@ import { MAXIMUM_ROOM_AGENTS } from "@lervo/session-host-contract";
 import { refreshClaimHandler, reportClaimHandlerSkip } from "./claim-handler-settings.js";
 import { CommandFailure } from "./command-error-output.js";
 import {
+  hostedLaunchRecordsPath,
   isConversationLead,
+  latestHostedLaunchOfSession,
   launchArgumentDigest,
   listedTime,
   type HostedLaunchRecord,
@@ -21,7 +23,7 @@ import {
 import {
   hostedSessionHooks,
   settingsFileDigest,
-  writeHostedSessionSettings,
+  writeLaunchSettings,
 } from "./hosted-session-settings.js";
 import { hostedTerminalHooks, writtenTerminalHooks } from "./hosted-terminal-hooks.js";
 import { mentionedAgents } from "./room-mentions.js";
@@ -110,6 +112,7 @@ export async function joinWorkspaceRoom(
   arguments_: Record<string, unknown>,
   room?: RoomJoinKnowledge,
 ): Promise<RoomJoinResult> {
+  if (arguments_.renewsSessionId !== undefined) return renewSession(arguments_);
   const workspaceId = stringArgument(arguments_, "workspaceId");
   const agentId = stringArgument(arguments_, "agentId");
   if (!AGENT_ID.test(agentId))
@@ -173,6 +176,31 @@ export async function joinWorkspaceRoom(
   const workingDirectory = unstartableWorktreePath();
   const joined = await continueSession(arguments_, own, { ...located, workingDirectory }, running);
   return { ...joined, worktree: absent };
+}
+
+/**
+ * Prepares the launch that starts a running session's provider again (ADR-1065). The session host
+ * names only the session, which it runs, and the session's record says whose it is and where. It
+ * starts nothing in the session's place: one that cannot go on under its ID fails, and its provider
+ * runs on.
+ */
+async function renewSession(arguments_: Record<string, unknown>): Promise<RoomJoinResult> {
+  const sessionId = stringArgument(arguments_, "renewsSessionId");
+  const running = runningSessions(arguments_);
+  const own = await latestHostedLaunchOfSession(hostedLaunchRecordsPath(), sessionId);
+  if (own?.agentId === undefined || !running.here(sessionId))
+    throw new CommandFailure(
+      "room_resume_unavailable",
+      "Only an agent's session that the session host runs can start again.",
+    );
+  const located = await locateWorkspaceSession(own.room ?? own.workspaceId);
+  const workingDirectory =
+    own.room === undefined
+      ? located.workingDirectory
+      : await worktreeOfRecord(located.repositoryRoot, own);
+  if (workingDirectory === null)
+    throw new CommandFailure("room_resume_unavailable", "The session's worktree is gone.");
+  return continueSession(arguments_, own, { ...located, workingDirectory }, running);
 }
 
 type LocatedConversation = Awaited<ReturnType<typeof locateWorkspaceSession>>;
@@ -289,7 +317,9 @@ async function continueSession(
     },
     { agentId, conversationId: workspaceId, session: { provider: adapter.provider, sessionId } },
   );
-  if (launch.settingsFile !== null) await writeHostedSessionSettings(launch.settingsFile);
+  const starts = arguments_.renewsSessionId === sessionId || !running.anywhere(sessionId);
+  if (launch.settingsFile !== null)
+    await writeLaunchSettings(adapter, launch.settingsFile, async () => !starts);
   await writeSessionPrompt();
   const written =
     terminal === undefined ? undefined : writtenTerminalHooks(terminal, launch.settingsFile);

@@ -62,6 +62,8 @@ mod busy {
     pub(super) const TURN_STOPPING: &str = "turn_stopping";
     /// What the owner wrote waits for a stop.
     pub(super) const WORDS_HELD: &str = "words_held";
+    /// Its provider is about to start again on other settings.
+    pub(super) const PROVIDER_RENEWING: &str = "provider_renewing";
     /// A message is shown whose end has not come.
     pub(super) const MESSAGE_OPEN: &str = "message_open";
 }
@@ -139,6 +141,7 @@ impl<D: StreamDecoder> Native<D> {
         let half_done = [
             (ending, busy::PROVIDER_ENDING),
             (self.stopping(), busy::TURN_STOPPING),
+            (self.renewal.is_underway(), busy::PROVIDER_RENEWING),
             (!self.held.is_empty(), busy::WORDS_HELD),
             (self.transcript.open().is_some(), busy::MESSAGE_OPEN),
         ];

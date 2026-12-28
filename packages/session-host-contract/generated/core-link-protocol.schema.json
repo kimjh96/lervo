@@ -2805,6 +2805,9 @@
         },
         "inTurn": {
           "type": "boolean"
+        },
+        "renews": {
+          "type": "boolean"
         }
       }
     },
@@ -3102,6 +3105,9 @@
         "stopInput": {
           "type": "string",
           "maxLength": 65536
+        },
+        "settingsOutdated": {
+          "type": "boolean"
         },
         "deliveries": {
           "type": "array",

@@ -43,6 +43,7 @@ impl LinkDecoder {
             in_turn: self.in_turn,
             stop_input: self.stop_input.clone(),
             unsure: self.late.is_unsure(),
+            outdated: self.outdated,
         })
     }
 
@@ -52,6 +53,7 @@ impl LinkDecoder {
         let mut decoder = Self {
             in_turn: carried.in_turn,
             stop_input: carried.stop_input,
+            outdated: carried.outdated,
             opened_before: true,
             ..Self::new(core, decoder_id, carried.provider, carried.session_id)
         };
