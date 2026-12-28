@@ -197,8 +197,11 @@ async function runKnowledgeWorkerCycle(
   // lost: queued owner turns and pending stages stay due until the owner releases the hold.
   if ((await readRepositoryHold(root)) !== null)
     return { status: "busy", reason: "repository_owner_hold" };
-  // ADR-1053: the turn after one that never reached convergence begins with it.
-  const convergenceFirst = await turnBeginsWithConvergence(root);
+  const owner = input.owner === undefined ? null : await input.owner();
+  // ADR-1053: the turn after one that never reached convergence begins with it. A host that
+  // converges nothing has only the one order, so it neither reads nor writes the schedule.
+  const convergenceFirst =
+    (owner === null || owner.role === "owner") && (await turnBeginsWithConvergence(root));
   const observeTerminalSkills = () => observeTerminalSkillsUnlessUpgradeWaits(input, kept);
   if (!convergenceFirst && !(await observeTerminalSkills())) return yielded(input);
   const signal = input.signal ?? new AbortController().signal;
@@ -225,11 +228,7 @@ async function runKnowledgeWorkerCycle(
     );
   // ADR-0660: under this host's retention turn, so the host-wide pace holds in full cycles too.
   await fullCycleRetentionSlice(input, liveWorkPending, signal, boundaries.at);
-  const owner = input.owner === undefined ? null : await input.owner();
   if (owner !== null && owner.role !== "owner") {
-    // This host converges nothing, so its turns have only the one order.
-    await convergenceNoLongerOverdue(root);
-    if (convergenceFirst && !(await observeTerminalSkills())) return yielded(input);
     return runNonOwnerCycle({
       storage: input.storage,
       owner,
@@ -321,7 +320,12 @@ async function runKnowledgeWorkerCycle(
     if (freshness === null) return YIELDED;
     return { ...taken, convergence, freshness };
   });
-  if (result.status === "busy" || result.result === MATERIALIZATION_BUSY) return { status: "busy" };
+  if (result.status === "busy") {
+    // The worker that holds the repository takes this turn, so a mark this one set goes with it.
+    if (!convergenceFirst) await convergenceNoLongerOverdue(root);
+    return { status: "busy" };
+  }
+  if (result.result === MATERIALIZATION_BUSY) return { status: "busy" };
   if (result.result === YIELDED) return yielded(input);
   if (convergenceFirst && ((await mustYield()) || !(await observeTerminalSkills())))
     return yielded(input);
