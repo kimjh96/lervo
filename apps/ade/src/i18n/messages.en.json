@@ -2328,6 +2328,10 @@
     "defaultMessage": "Dismiss",
     "description": "Closes the note that names the folders Lervo left, or the one that says they are not known."
   },
+  "start.unclosedConversations": {
+    "defaultMessage": "{count, plural, one {Lervo could not close the finished conversation \"{title}\" ({code}). It stays open, and Lervo tries again when it next starts.} other {Lervo could not close # finished conversations ({code}). They stay open, and Lervo tries again when it next starts.}}",
+    "description": "Under the start card when Lervo could not close conversations whose work is done, which it does by itself; title is the conversation's own name, shown when there is one, and code is why, such as view_unavailable or application_timeout."
+  },
   "start.unreadFolders": {
     "defaultMessage": "Lervo could not check whether a removal left folders on disk ({code}).",
     "description": "Under the start card after a removal that failed or whose answer was lost, when reading the folders it left failed too; code is the core's or the transport's, such as application_timeout."

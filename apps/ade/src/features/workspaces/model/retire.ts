@@ -6,6 +6,7 @@ import {
 } from "../../../ports";
 
 import { reloadWorkspaces } from "./controller";
+import { finishedSubConversations } from "./decisions";
 import { useKeptChanges } from "./kept-changes";
 import { noteLeftFolders, readLeftFolders } from "./read-left-folders";
 import { useWorkspaceStore } from "./store";
@@ -75,13 +76,13 @@ async function removed(input: {
   lists: ListCache;
   workspaceId: string;
   discardChanges?: boolean;
-  finished?: boolean;
+  finished?: string;
 }) {
   try {
     return await input.commands.run("workspace.retire", {
       workspaceId: input.workspaceId,
       ...(input.discardChanges === true ? { discardChanges: true } : {}),
-      ...(input.finished === true ? { finished: true } : {}),
+      ...(input.finished === undefined ? {} : { finished: true }),
     });
   } catch (failure) {
     if (!(failure instanceof RequestFailure) || !UNANSWERED.has(failure.code)) throw failure;
@@ -101,10 +102,23 @@ async function removed(input: {
 export type RetireStep = "stopping" | "removing";
 
 /**
+ * Whether this ending of the sub-conversation's work still stands: it is listed with it, no session
+ * of it works, and the person is not reading it.
+ */
+function stillFinished(workspaceId: string, doneAt: string): boolean {
+  const { workspaces, statuses, selected } = useWorkspaceStore.getState();
+  return finishedSubConversations(workspaces, statuses, selected).some(
+    (workspace) => workspace.workspaceId === workspaceId && workspace.doneAt === doneAt,
+  );
+}
+
+/**
  * Retires a workspace (Lervo ADE sessions, "Retiring a workspace"): it stops its sessions, asks
  * the core to remove the workspace, which refuses one with changes, and returns to the start
  * screen. `onStep` hears each step as it begins. A failure rejects with the `RequestFailure`,
- * whose `coreCode` parameter names the core's refusal.
+ * whose `coreCode` parameter names the core's refusal. A close Lervo makes by itself answers
+ * "left", and goes no further, once the conversation is no longer finished: time passes before this
+ * code has loaded, before a retry, and while the sessions stop.
  */
 export async function retireWorkspace(input: {
   host: SessionHost;
@@ -113,14 +127,20 @@ export async function retireWorkspace(input: {
   workspaceId: string;
   /** Removes the workspace with its uncommitted changes, which the core keeps a copy of first. */
   discardChanges?: boolean;
-  /** Lervo closes a finished sub-conversation: the core checks that nothing is lost (ADR-0700). */
-  finished?: boolean;
+  /**
+   * Lervo closes a finished sub-conversation by itself: when its work ended (`doneAt`), which names
+   * the ending this close is for. The core checks that nothing is lost (ADR-0700).
+   */
+  finished?: string;
   onStep?: (step: RetireStep) => void;
-}): Promise<void> {
+}): Promise<"retired" | "left"> {
+  const { workspaceId, finished } = input;
+  const left = () => finished !== undefined && !stillFinished(workspaceId, finished);
+  if (left()) return "left";
   const workspace = useWorkspaceStore
     .getState()
-    .workspaces.find((item) => item.workspaceId === input.workspaceId);
-  if (workspace === undefined) return;
+    .workspaces.find((item) => item.workspaceId === workspaceId);
+  if (workspace === undefined) return "left";
   // The lead's session and every agent's that joined: any of them still running in the worktree
   // makes the core refuse with `workspace_in_use`.
   const sessionIds = [
@@ -130,29 +150,31 @@ export async function retireWorkspace(input: {
   if (sessionIds.some((id) => statuses[id] !== undefined && statuses[id] !== "ended"))
     input.onStep?.("stopping");
   await Promise.all(sessionIds.map((sessionId) => stopSession(input.host, sessionId)));
+  if (left()) return "left";
   input.onStep?.("removing");
   // The read is not waited for: a loaded core may take long, and the outcome is known already.
   const result = await removed(input).catch((failure: unknown) => {
-    if (mayHaveLeft(failure)) void readLeftFolders(input.commands, input.workspaceId);
+    if (mayHaveLeft(failure)) void readLeftFolders(input.commands, workspaceId);
     throw failure;
   });
-  if (result === null) void readLeftFolders(input.commands, input.workspaceId);
-  else noteLeftFolders(input.workspaceId, result.leftWorktrees ?? []);
+  if (result === null) void readLeftFolders(input.commands, workspaceId);
+  else noteLeftFolders(workspaceId, result.leftWorktrees ?? []);
   // Only a removal the person made keeps changes, so a finished sub-conversation's close, which
   // comes by itself, leaves what the last one kept on offer.
-  if (input.finished !== true) {
+  if (finished === undefined) {
     // A removal whose answer was lost may have kept changes, which Restore finds by the workspace.
     const uncertain = result === null;
     useKeptChanges.setState({
       restore: result?.keptChanges?.restore ?? null,
-      workspaceId: uncertain || result.keptChanges !== undefined ? input.workspaceId : null,
+      workspaceId: uncertain || result.keptChanges !== undefined ? workspaceId : null,
       uncertain,
       restoring: false,
       failure: null,
     });
   }
   const store = useWorkspaceStore.getState();
-  if (store.selected === input.workspaceId) store.select(null);
+  if (store.selected === workspaceId) store.select(null);
   // A removal the core finished late was found by loading the list again already.
   if (result !== null) await reloadWorkspaces(input.commands, input.lists).catch(() => undefined);
+  return "retired";
 }
