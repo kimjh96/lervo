@@ -131,7 +131,7 @@ export const decoderDecodedResponseSchema = {
     stopInput: { type: "string", maxLength: 65536 },
     /**
      * Says, for a `decoder.open` with `renews`, that the session's provider started from settings no
-     * launch writes any more, which only another start changes (ADR-1065). Absent otherwise, also
+     * launch writes any more, which only another start changes (ADR-1076). Absent otherwise, also
      * when the core could not read them.
      */
     settingsOutdated: { type: "boolean" },

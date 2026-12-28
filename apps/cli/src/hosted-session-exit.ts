@@ -29,7 +29,7 @@ const RUN_EVENTS_PAGE = 20;
 /**
  * Whether an end of `record`'s launch is already recorded, by its hook or an earlier report. An end
  * the session started again after is the earlier run's: a renewal prepares the launch while that
- * one still runs (ADR-1065).
+ * one still runs (ADR-1076).
  */
 export function launchEndRecorded(
   store: HostedSessionEventStore,

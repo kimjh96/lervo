@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { writeLaunchSettings } from "../src/hosted-session-settings.js";
 
-describe("the settings file of a launch (ADR-1065)", () => {
+describe("the settings file of a launch (ADR-1076)", () => {
   const adapter = createClaudeHostedSessionAdapter("claude");
   const written = claudeSessionSettings("lervo hook");
   const outdated = JSON.stringify({ autoCompactWindow: 200_000, hooks: {} });

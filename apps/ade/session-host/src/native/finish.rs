@@ -22,7 +22,7 @@ pub(super) enum Leave {
     Lingers,
     /// It rested until it stopped.
     Rested,
-    /// Its provider starts again at once, and what it leaves goes here (ADR-1065).
+    /// Its provider starts again at once, and what it leaves goes here (ADR-1076).
     Renews(oneshot::Sender<Left>),
 }
 

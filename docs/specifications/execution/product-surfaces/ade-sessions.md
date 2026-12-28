@@ -192,7 +192,7 @@ A provider process holds about 150 MB. Without a limit, every conversation opene
 
 ## Sessions on outdated settings
 
-A provider reads its settings file only as it starts, and a session whose turns follow each other never rests. Such a session has its provider started again before its next turn, under the same session ([ADR-1065](../../../decisions/execution/providers/resource-limits/1065-start-a-running-sessions-provider-again-when-its-settings-are-outdated.md)).
+A provider reads its settings file only as it starts, and a session whose turns follow each other never rests. Such a session has its provider started again before its next turn, under the same session ([ADR-1076](../../../decisions/execution/providers/resource-limits/1076-start-a-running-sessions-provider-again-when-its-settings-are-outdated.md)).
 
 - **What is outdated.** A session's settings file holds what its provider started from. The adapter's `settingsOutdated` compares it with what a launch writes now, except for hook handlers. A launch that only names a running session leaves an outdated file unchanged. A session without a file, or with one that cannot be read as settings, is not outdated.
 - **When it starts again.** The session checks right before it writes a turn, whether the turn waited in its queue, arrives, or is the owner's own message. It does not start again while a turn runs or is being stopped, a question waits for the person, or the provider reports any background work, however old.

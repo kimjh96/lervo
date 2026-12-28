@@ -185,7 +185,7 @@ const renewalRefusals = {
 } as const;
 
 /**
- * Prepares the launch that starts a running session's provider again (ADR-1065). The session host
+ * Prepares the launch that starts a running session's provider again (ADR-1076). The session host
  * names only the session, which it runs, and the session's record says whose it is and where. It
  * starts nothing in the session's place: one that cannot go on under its ID fails, and its provider
  * runs on.

@@ -62,7 +62,7 @@ Compactions fall by about two thirds, and the time agents spend in them should f
 ## Consequences
 
 - The window follows Claude Code's updates. When Anthropic retunes it, hosted sessions follow without a Lervo release, and the numbers above stop describing them.
-- The settings file is written at a launch. A session takes the new window when its provider starts again, as it does for a rested agent's next turn. Sessions that never rested kept the old window, so since [ADR-1065](1065-start-a-running-sessions-provider-again-when-its-settings-are-outdated.md) their provider starts again before their next turn.
+- The settings file is written at a launch. A session takes the new window when its provider starts again, as it does for a rested agent's next turn. Sessions that never rested kept the old window, so since [ADR-1076](1076-start-a-running-sessions-provider-again-when-its-settings-are-outdated.md) their provider starts again before their next turn.
 - The user's own `autoCompactWindow` now reaches hosted sessions. Before, the session settings hid it.
 - A session on a Claude Code that compacts only near 1M carries far more context per call. That was the state ADR-0740 repaired, and the remedy is now to update Claude Code.
 - Claude Code can also compact a conversation that sits idle, by its documentation from 200k tokens on. A hosted session never reached that size before. How often it happens in hosted sessions is unknown until the installed day is counted, where it shows as a compaction that starts well below 367k.

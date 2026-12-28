@@ -1,4 +1,4 @@
-# ADR-1065: Start a running session's provider again when its settings are outdated
+# ADR-1076: Start a running session's provider again when its settings are outdated
 
 Status: `accepted`
 Decision date: 2026-12-28
@@ -45,6 +45,7 @@ The window is one case. Any setting that Lervo stops writing or writes otherwise
 - A renewal resumes the session, so its first call may miss the provider's prompt cache once. The cost per renewal is not measured.
 - A turn waits for its renewal: at most 20 seconds for the core to prepare, at most 8 seconds for the provider to end before it is killed, and the start itself.
 - **Schedules.** Claude Code restores unexpired `CronCreate` tasks when a session is resumed, by its documentation. A pending `ScheduleWakeup` is not reported as background work and may be lost. The newest 60 transcripts held 2 such wakeups, both 25 minutes long, which the 10-minute rest already ends today, and no `CronCreate`.
+- Between the end of one run and the start of the next, no run holds the session. A message the owner sends in that moment is refused with `session_not_found`, and the app opens the session again and sends the message once more. This happened 3 times in 60 randomized runs (Orin, pli_223e73ab).
 - A session without an agent is not renewed. It takes current settings after its next rest.
 - A change of the user's own settings is not compared. It applies at the provider's next start.
 - Claude Code's own window is outside Lervo. A session renewed after an update of Claude Code also runs on that version.

@@ -281,7 +281,7 @@ describe("room.join when another session host claims one of the agent's sessions
   });
 });
 
-describe("room.join for a session that runs on outdated settings (ADR-1065)", () => {
+describe("room.join for a session that runs on outdated settings (ADR-1076)", () => {
   it("keeps the file it started from until a join renews it, which resumes it past the bound", async () => {
     const { workspaceId, agentId, working } = await twoSessions();
     const turn = {

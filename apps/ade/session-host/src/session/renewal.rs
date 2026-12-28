@@ -1,5 +1,5 @@
 //! Ending a session's provider so that it starts again under the same session, because it runs on
-//! settings that only a start changes (ADR-1065).
+//! settings that only a start changes (ADR-1076).
 
 use std::time::Duration;
 

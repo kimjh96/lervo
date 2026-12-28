@@ -25,7 +25,7 @@ pub const CLAIMED_SESSIONS: &str = "claimedSessionDigests";
 
 /// `room.join`'s argument that names, instead of a conversation and its agent, the session whose
 /// provider the session host starts again from the launch this answers, though it still runs
-/// (ADR-1065).
+/// (ADR-1076).
 pub const RENEWS_SESSION: &str = "renewsSessionId";
 
 /// A turn for another agent of the conversation (Lervo ADE rooms, "The core link and the session

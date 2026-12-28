@@ -17,7 +17,7 @@ export interface DecodedExtras {
   readonly input?: string | undefined;
   /** The bytes that stop a turn, only for the opening of a decoder that asked for them. */
   readonly stopInput?: string | undefined;
-  /** The session runs on outdated settings, only for an opening that asked (ADR-1065). */
+  /** The session runs on outdated settings, only for an opening that asked (ADR-1076). */
   readonly settingsOutdated?: boolean | undefined;
   readonly deliveries?: readonly RoomDelivery[] | undefined;
   /** The provider's background tasks, only when the decoder's output changed them. */

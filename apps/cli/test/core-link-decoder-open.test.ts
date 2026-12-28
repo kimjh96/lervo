@@ -177,7 +177,7 @@ describe("opening a routed decoder", () => {
   });
 });
 
-describe("a session on outdated settings (ADR-1065)", () => {
+describe("a session on outdated settings (ADR-1076)", () => {
   const renewing = (id: number) => ({ ...open(id, `dec_${id}`), renews: true });
 
   it("is told only to a session host that renews, with the opening's answer", async () => {
@@ -218,7 +218,7 @@ describe("a session on outdated settings (ADR-1065)", () => {
   });
 });
 
-describe("a slow read of a session's settings (ADR-1065)", () => {
+describe("a slow read of a session's settings (ADR-1076)", () => {
   it("holds the opening no longer than its bound, and reports that it was late", async () => {
     const reports: string[] = [];
     const core = link(async () => context, {

@@ -67,7 +67,7 @@ pub(crate) enum RoomWork {
     Message(TurnReport),
     /// The core heard that nobody can tell whether a turn was written, so it may offer it anew.
     Settled(String),
-    /// The session's next turn waits because its provider runs on outdated settings (ADR-1065).
+    /// The session's next turn waits because its provider runs on outdated settings (ADR-1076).
     Renews(String),
     /// How the first finished turn of a session's run went, by session.
     FirstTurn { session: String, outcome: Outcome },
@@ -238,28 +238,6 @@ impl<C: Core> Host<C> {
         };
         for handle in running {
             handle.send(Command::CoreReached).await;
-        }
-    }
-
-    /// Records how a session's run started. A session that failed at start shows one line in the
-    /// conversation whose mention set it off.
-    async fn first_turn(&self, starts: &mut Starts, session: &str, outcome: Outcome) {
-        let reason = match outcome {
-            Outcome::Succeeded => {
-                starts.succeeded(session);
-                return;
-            }
-            Outcome::Failed(reason) => reason,
-        };
-        self.diagnostics.record(
-            "session.start_failed",
-            &[
-                ("session", Field::Code(session)),
-                ("reason", Field::Code(&reason)),
-            ],
-        );
-        if let Some(failure) = starts.failed(session) {
-            self.report_start_failed(&failure, reason).await;
         }
     }
 

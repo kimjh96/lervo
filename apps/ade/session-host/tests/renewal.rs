@@ -1,5 +1,5 @@
 //! A session whose turns follow each other never rests, so its provider starts again before the
-//! next delivered turn once it runs on outdated settings (ADR-1065): with nothing cut, no turn
+//! next delivered turn once it runs on outdated settings (ADR-1076): with nothing cut, no turn
 //! lost, and whoever shows the conversation following it on.
 
 // A failing setup step should stop the test at once, so this test file may unwrap.
@@ -7,6 +7,7 @@
 #![cfg(unix)]
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
@@ -57,6 +58,8 @@ struct Upgraded {
     calls: Arc<OnceLock<CallSink>>,
     joins: Arc<Mutex<Vec<Map<String, Value>>>>,
     reports: Arc<Mutex<Vec<String>>>,
+    /// A decoder told its session of background work.
+    busy: Arc<AtomicBool>,
 }
 
 /// Answers each line it reads. `waits` answers once the file `go` is there, `leaves` says first that
@@ -80,6 +83,7 @@ struct Lines {
     outdated: bool,
     /// Whether a request opened it, whose answer is what tells of the settings.
     opened: bool,
+    busy: Arc<AtomicBool>,
     partial: Vec<u8>,
 }
 
@@ -110,6 +114,7 @@ impl StreamDecoder for Lines {
             let line: Vec<u8> = self.partial.drain(..=end).collect();
             let line = String::from_utf8(line).unwrap().trim().to_owned();
             if line == "holds" {
+                self.busy.store(true, Ordering::SeqCst);
                 decoded.push(Decoded::Background(vec![BackgroundTask {
                     id: "task".to_owned(),
                     kind: BackgroundKind::Command,
@@ -136,6 +141,7 @@ impl Core for Upgraded {
         Lines {
             outdated: launch.environment.contains(&run),
             opened: false,
+            busy: Arc::clone(&self.busy),
             partial: Vec::new(),
         }
     }
@@ -162,7 +168,10 @@ impl Core for Upgraded {
         };
         if renews && self.prepares == Prepares::OnceBusy {
             std::fs::write(self.files.join("preparing"), "").unwrap();
-            tokio::time::sleep(Duration::from_millis(500)).await;
+            // The session reads what its decoder told before it hears of the prepared start.
+            while !self.busy.load(Ordering::SeqCst) {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
         }
         let session = match self.prepares {
             Prepares::Nothing if renews => {
