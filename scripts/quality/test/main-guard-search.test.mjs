@@ -127,6 +127,8 @@ function github(pushRuns) {
     const url = new URL(path, "https://api.invalid/");
     const query = url.searchParams;
     if (url.pathname.endsWith("/workflows/code-quality.yml/runs")) {
+      if (query.get("event") === "push" && !query.get("head_sha"))
+        return JSON.stringify({ workflow_runs: state.newestPush ? [state.newestPush] : [] });
       if (query.get("event") === "push") {
         const run = pushRuns[query.get("head_sha")];
         return JSON.stringify({ workflow_runs: run ? [run] : [] });
@@ -278,6 +280,28 @@ describe("superseded runs (ADR-0741, decision 2)", () => {
     expect(action.action).toBe("none");
     expect(readMainRed(git).commit).toBe(before);
     expect(madeNoChange(hub)).toBe(true);
+  });
+
+  it("reruns the dropped run only while no newer push run exists (ADR-1044)", async () => {
+    const { work, commits } = await mainline([{ number: 1201 }]);
+    const guard = (newestPush, attempt = "1") => {
+      const hub = github({});
+      hub.state.newestPush = newestPush;
+      const { action } = runMainGuard({
+        ...context(work, hub),
+        environment: {
+          GITHUB_REPOSITORY: "o/r",
+          RUN_ID: "7",
+          HEAD_SHA: commits[1],
+          CONCLUSION: "cancelled",
+          RUN_ATTEMPT: attempt,
+        },
+      });
+      return [action, hub.state.calls.filter((args) => args[0] === "run")];
+    };
+    expect(guard({ id: 7 })).toEqual(["rerun_all", [["run", "rerun", "7", "--repo", "o/r"]]]);
+    expect(guard({ id: 8 })).toEqual(["none", []]);
+    expect(guard({ id: 7 }, "2")).toEqual(["none", []]);
   });
 
   it("counts a guard probe's pass on a superseded commit as the parent's pass", async () => {
@@ -873,14 +897,13 @@ describe("the guard's workflows (ADR-0741, decision 3)", () => {
       .filter(([, job]) => job.permissions?.actions === "write")
       .map(([name]) => name)
       .sort();
-    // ADR-0741: the superseded gate's cancel job. ADR-0786: the verification job, whose settle
+    // ADR-0786: the verification job, whose settle
     // step dispatches the main-moved sweep when its tested base lacks a hold's `main` commit.
     // ADR-1033: the plan job, which cancels the older runs its run replaces.
     expect(writers).toEqual([
       "native-runtime-quarantine",
       "plan",
       "release-matrix",
-      "supersede",
       "verification",
       "wake-guard",
     ]);

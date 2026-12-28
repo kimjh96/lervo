@@ -1,7 +1,8 @@
 # ADR-1024: Leave main's tests to any newer run that checks as much
 
-Status: `accepted`
+Status: `superseded`
 Decision date: 2026-12-27
+Superseded by: [ADR-1044](1044-run-one-main-check-at-a-time-and-let-only-the-newest-push-wait.md) (the next run verifies everything since the last pass)
 Amends: [ADR-0983](0983-keep-one-main-run-testing-while-merges-continue.md), decisions 1 and 5; [ADR-1011](1011-give-mains-free-test-place-to-the-newest-waiting-run.md), decision 4; [ADR-0741](../continuous-integration/0741-run-main-checks-within-the-runner-cap.md), decision 1 (which newer run may carry a push's code); [Code quality and commit CI](../../../../foundation/code-quality-and-commit-ci.md), "The main guard"
 Amended by: [ADR-1037](1037-leave-a-main-runs-build-and-ade-checks-to-a-newer-run-at-its-plan.md) (decision 1)
 Related: `pli_2f37387bcc0882d2c1bebcc2`, `pli_c455bbb3dc5134b2417329e3`
