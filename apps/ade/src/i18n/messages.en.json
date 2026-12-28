@@ -1612,8 +1612,8 @@
     "description": "What Lervo did when the agent ran `lervo work ask`, as a quiet line in the conversation."
   },
   "lervo.command.work.assign": {
-    "defaultMessage": "Assigned work",
-    "description": "What Lervo did when the agent ran `lervo work assign`, as a quiet line in the conversation."
+    "defaultMessage": "Assigned work or sent it on",
+    "description": "What Lervo did when the agent ran `lervo work assign`, as a quiet line in the conversation. The sentence names each way the command can succeed, so a translation keeps every part."
   },
   "lervo.command.work.done": {
     "defaultMessage": "Gave or accepted a work result",

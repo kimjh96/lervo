@@ -3741,7 +3741,7 @@
   "lervo.command.work.assign": [
     {
       "type": 0,
-      "value": "Assigned work"
+      "value": "Assigned work or sent it on"
     }
   ],
   "lervo.command.work.done": [
