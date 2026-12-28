@@ -16,8 +16,24 @@ const landed = {
 /** Values that show every part a message can show; a message added without a row fails the types. */
 const SHOWN: Readonly<Record<MessageId, MessageValues>> = {
   "attention.canonicalReview.next": {},
+  "attention.linkedWorktreeHooks.instruction": { listing: "listed", outdated: 2, unreadable: 1 },
+  "attention.linkedWorktreeHooks.outdatedNext": { command: "c", more: 2 },
+  "attention.linkedWorktreeHooks.summary": {
+    listing: "listed",
+    outdated: 2,
+    unreadable: 1,
+    paths: "p",
+  },
+  "attention.linkedWorktreeHooks.unlistedNext": {},
+  "attention.linkedWorktreeHooks.unreadableNext": { path: "p" },
   "attention.ownerTurnStep.instruction": { step: "s", failures: 2, firstAt: "t", code: "c" },
   "attention.ownerTurnStep.next": { step: "s" },
+  "attention.terminalIntegration.blocked": { files: "f" },
+  "attention.terminalIntegration.blockedNext": { command: "c" },
+  "attention.terminalIntegration.stale": {},
+  "attention.terminalIntegration.staleNext": { command: "c" },
+  "context.outdatedWorktreeHooks": { count: 2, command: "c" },
+  "context.outdatedWorktreeHooksPointer": { count: 2 },
   "health.find": {
     turns: "counted",
     selectedTurns: 1,
