@@ -9,6 +9,7 @@ import {
 import {
   GENERATED_DURABLE_INSTRUCTION_DIRECTORY,
   knowledgeRuleEveryReply,
+  knowledgeRuleInForce,
   knowledgeRuleProfileItemId,
   knowledgeRuleTitle,
   parseKnowledgeRuleProfile,
@@ -187,6 +188,25 @@ function statedRules(rules: VersionRules): Map<string, unknown> {
 }
 
 /**
+ * Whether the version changed the listed rule `olderId` and left it in force. The statement's list
+ * also names rules it replaced in part before: this version did not touch some of them and ended
+ * others. A profile that cannot be read stays named, as the statement's own list has it.
+ */
+async function changedInForce(
+  storage: KnowledgeStoreStorage,
+  rules: VersionRules,
+  olderId: string,
+): Promise<boolean> {
+  const profileHash = rules.profiles.get(knowledgeRuleProfileItemId(olderId));
+  if (profileHash === undefined) return false;
+  const older = await readKnowledgeContent(storage, profileHash).then(
+    parseKnowledgeRuleProfile,
+    () => null,
+  );
+  return older === null || knowledgeRuleInForce(older.state);
+}
+
+/**
  * What the owner's statement did to the rules beside it, as the profile its version published
  * records it: the held rules it left in force, with why (ADR-0782), and the rules it replaced only
  * in part, whose profiles that version published too (ADR-1063). A profile from a writer before
@@ -208,9 +228,9 @@ async function besideStatement(
   );
   if (profile === null) return { profileUnread: true };
   const kept = profile.heldKept ?? [];
-  const partly = (profile.partlyReplaces ?? []).filter((id) =>
-    rules.profiles.has(knowledgeRuleProfileItemId(id)),
-  );
+  const partly: string[] = [];
+  for (const olderId of profile.partlyReplaces ?? [])
+    if (await changedInForce(storage, rules, olderId)) partly.push(olderId);
   const returned = [...new Set((profile.returnedParts ?? []).map((entry) => entry.ruleId))].sort();
   return {
     ...(returned.length === 0 ? {} : { returned }),

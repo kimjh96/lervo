@@ -72,28 +72,24 @@ function standingAfter(
 }
 
 /**
- * The rules whose profile names a part replaced by a rule the statement ends. An ended rule's own
- * list keeps only its newest links, so the marks themselves are looked for. A profile that cannot
- * be read belongs to a rule delivery leaves out too, so it brings no sentence back.
+ * The older rules the statement may give a sentence back to: the ones each rule it ends lists as
+ * replaced in part. The same text stated again ends no rule, so what its own version recorded as
+ * held again counts. A profile that cannot be read stops the write, since its links are not known.
  */
-async function rulesMarkedBy(
+async function rulesLinkedToEnded(
   storage: KnowledgeStoreStorage,
   ledger: KnowledgeStoreLedger,
-  standing: ReturnType<typeof standingAfter>,
+  statementRuleId: string,
+  { ruleIds, statedAgain }: EndedOwnerRules,
 ): Promise<string[]> {
-  const marked: string[] = [];
-  for (const item of ledger.items.values()) {
-    if (item.kind !== "owner_rule") continue;
-    const parts = await currentRuleProfile(storage, ledger, item.itemId).then(
-      async (profile) => {
-        await standing.look(profile?.replacedParts);
-        return profile?.replacedParts;
-      },
-      () => undefined,
-    );
-    if (parts?.some((part) => standing.ended(part.by))) marked.push(item.itemId);
+  const linked: string[] = [];
+  for (const ruleId of ruleIds)
+    linked.push(...((await currentRuleProfile(storage, ledger, ruleId))?.partlyReplaces ?? []));
+  if (statedAgain) {
+    const own = await currentRuleProfile(storage, ledger, statementRuleId);
+    linked.push(...(own?.returnedParts ?? []).map((entry) => entry.ruleId));
   }
-  return marked;
+  return linked;
 }
 
 /**
@@ -123,11 +119,10 @@ export async function partlyReplacedRules(
     ...(input.restates === undefined ? [] : [input.restates]),
   ]);
   const standing = standingAfter(storage, ledger, input.ruleId, ended);
-  const looked = new Set([...checked.keys(), ...(await rulesMarkedBy(storage, ledger, standing))]);
-  // A rule a repeated one names must be readable, or the parts it passes on would be lost.
-  for (const ruleId of repeated)
-    for (const older of (await currentRuleProfile(storage, ledger, ruleId))?.partlyReplaces ?? [])
-      looked.add(older);
+  const looked = new Set([
+    ...checked.keys(),
+    ...(await rulesLinkedToEnded(storage, ledger, input.ruleId, ended)),
+  ]);
   const changes: PendingRuleChange[] = [];
   const partlyReplacedRuleIds: string[] = [];
   const partlyReplaces: string[] = [];

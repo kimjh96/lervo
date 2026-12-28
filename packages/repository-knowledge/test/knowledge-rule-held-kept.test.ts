@@ -83,7 +83,7 @@ describe("the held rules a statement keeps", () => {
 });
 
 describe("the sources a rule lists", () => {
-  it("adds each merged rule after the ones it listed, once, and drops the oldest past the bound", () => {
+  it("adds each rule after the ones it listed, once, and leaves none out", () => {
     expect(knowledgeRuleLinks(undefined, [])).toBeUndefined();
     expect(knowledgeRuleLinks(undefined, [rule("b"), rule("a")])).toEqual([rule("a"), rule("b")]);
     expect(knowledgeRuleLinks([rule("c")], [rule("a"), rule("c")])).toEqual([rule("c"), rule("a")]);
@@ -91,10 +91,7 @@ describe("the sources a rule lists", () => {
       { length: 64 },
       (_, index) => `rule_${index.toString(16).padStart(24, "0")}`,
     );
-    const merged = knowledgeRuleLinks(listed, [rule("f")])!;
-    expect(merged).toHaveLength(64);
-    expect(merged[0]).toBe(listed[1]);
-    expect(merged.at(-1)).toBe(rule("f"));
+    expect(knowledgeRuleLinks(listed, [rule("f")])).toEqual([...listed, rule("f")]);
   });
 });
 
@@ -129,6 +126,13 @@ describe("the profile that records them", () => {
     expect(parsed({ ...profile, heldKept: [{ ruleId: rule("a"), reason: "maybe" }] })).toBeNull();
     expect(parsed({ ...profile, partlyReplaces: [rule("c")] })).not.toBeNull();
     expect(parsed({ ...profile, partlyReplaces: [own] })).toBeNull();
+    const many = Array.from(
+      { length: 65 },
+      (_, index) => `rule_${(index + 1).toString(16).padStart(24, "0")}`,
+    );
+    expect(parsed({ ...profile, partlyReplaces: many })).not.toBeNull();
+    expect(parsed({ ...profile, mergedFrom: many })).toBeNull();
+    expect(parsed({ ...profile, mergedFrom: many.slice(1) })).not.toBeNull();
     expect(parsed({ ...profile, mergedFrom: [] })).toBeNull();
     expect(parsed({ ...profile, mergedFrom: [own] })).toBeNull();
     expect(parsed({ ...profile, mergedFrom: [rule("a"), rule("a")] })).toBeNull();

@@ -297,6 +297,37 @@ async function replaceInPart(root: string): Promise<void> {
   });
 }
 
+/** Removes the stored content of the rule's profile, so it cannot be read. */
+async function loseProfile(root: string, lostRuleId: string): Promise<void> {
+  const state = process.env.LERVO_USER_STATE_DIRECTORY!;
+  await withStore(root, async (storage) => {
+    const digest = readKnowledgeStore(storage)
+      .items.get(knowledgeRuleProfileItemId(lostRuleId))!
+      .contentHash.slice("sha256:".length);
+    const files = (await readdir(state, { recursive: true })).filter((path) =>
+      path.replaceAll("/", "").endsWith(digest),
+    );
+    expect(files).toHaveLength(1);
+    await rm(join(state, files[0]!));
+  });
+}
+
+it("names a rule replaced in part whose own profile it cannot read", async () => {
+  const { root, head } = await moved();
+  const first = await projectLearnedNotice({ root, shownThrough: head, now: new Date() });
+  await replaceInPart(root);
+  await loseProfile(root, ruleId);
+  const notice = await projectLearnedNotice({
+    root,
+    shownThrough: head,
+    ...(first!.storeThrough === undefined ? {} : { storeShownThrough: first!.storeThrough }),
+    now: new Date(),
+  });
+  expect(notice!.entries[0]).toMatchObject({
+    partlyReplaced: [`docs/instructions/generated/${ruleId}.md`],
+  });
+});
+
 it("names a rule the statement replaced only in part", async () => {
   const { root, head } = await moved();
   const first = await projectLearnedNotice({ root, shownThrough: head, now: new Date() });
@@ -335,6 +366,25 @@ it("names a rule the statement replaced only in part", async () => {
   });
   expect(again!.entries).toHaveLength(1);
   expect(again!.entries[0]).not.toHaveProperty("partlyReplaced");
+
+  // It still lists the rule when it ends it whole, which is then no rule still in force.
+  await withStore(root, async (storage) => {
+    await writeOwnerKnowledgeRule(storage, {
+      statementId: "statement-korean-whole",
+      ruleId: newRuleId,
+      text: newRuleText,
+      supersedes: [ruleId],
+    });
+  });
+  const whole = await projectLearnedNotice({
+    root,
+    shownThrough: head,
+    storeShownThrough: again!.storeThrough!,
+    now: new Date(),
+  });
+  const entry = whole!.entries.find((each) => each.path?.includes(newRuleId));
+  expect(entry).toBeDefined();
+  expect(entry).not.toHaveProperty("partlyReplaced");
 });
 
 it("names a rule with sentences that hold again since the rule was stated", async () => {
@@ -368,17 +418,7 @@ it("says when it cannot read what a stored rule kept or replaced in part", async
   const { root, head } = await moved();
   const first = await projectLearnedNotice({ root, shownThrough: head, now: new Date() });
   await replaceInPart(root);
-  const state = process.env.LERVO_USER_STATE_DIRECTORY!;
-  await withStore(root, async (storage) => {
-    const digest = readKnowledgeStore(storage)
-      .items.get(knowledgeRuleProfileItemId(newRuleId))!
-      .contentHash.slice("sha256:".length);
-    const files = (await readdir(state, { recursive: true })).filter((path) =>
-      path.replaceAll("/", "").endsWith(digest),
-    );
-    expect(files).toHaveLength(1);
-    await rm(join(state, files[0]!));
-  });
+  await loseProfile(root, newRuleId);
   const notice = await projectLearnedNotice({
     root,
     shownThrough: head,

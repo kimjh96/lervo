@@ -371,7 +371,7 @@ describe("what a rule shows of the parts replaced", () => {
     });
   });
 
-  it("keeps the rules it replaced in part when it is stated again, until it ends one whole", async () => {
+  it("keeps the rules it replaced in part when it is stated again, and shows none it ended whole", async () => {
     await withSafetyRule(async (scene) => {
       await scene.stated();
       expect(await scene.profile(DEFLECTION)).toMatchObject({ partlyReplaces: [SAFETY] });
@@ -379,7 +379,22 @@ describe("what a rule shows of the parts replaced", () => {
       await scene.write(DEFLECTION, again);
       expect(await scene.shown(DEFLECTION)).toContain(`Replaces part of: ${SAFETY}`);
       await scene.write(DEFLECTION, deflectionText, { supersedes: [SAFETY] });
-      expect(await scene.profile(DEFLECTION)).not.toHaveProperty("partlyReplaces");
+      expect(await scene.shown(DEFLECTION)).not.toContain("Replaces part of");
+    });
+  });
+
+  it("keeps its link to a rule it ended whole, whose mark counts again once restored", async () => {
+    await withSafetyRule(async (scene) => {
+      await scene.stated();
+      await scene.write(DEFLECTION, `${deflectionText}\nStated again.\n`, { supersedes: [SAFETY] });
+      await restoreKnowledgeRule(scene.storage, { ruleId: SAFETY, restorer: { by: "owner" } });
+      expect(await scene.delivered()).toEqual([partBy(DEFLECTION)]);
+      const written = await scene.write(THIRD, "# Asking\n\nAsk twice.\n", {
+        supersedes: [DEFLECTION],
+      });
+      expect(written.returnedParts).toEqual([
+        { ruleId: SAFETY, by: DEFLECTION, sentences: [UNKNOWN, ASK] },
+      ]);
     });
   });
 });
@@ -649,11 +664,26 @@ describe("a statement that ends a rule which had replaced a part of an older one
     });
   });
 
-  it("finds the older rule even when the ended rule's own list does not name it", async () => {
+  it("is not stored while an older rule the ended rule links to cannot be read", async () => {
     await withSafetyRule(async (scene) => {
       await scene.stated();
-      const { partlyReplaces: _dropped, ...rest } = (await scene.profile(DEFLECTION))!;
-      await scene.writeProfile(rest);
+      await scene.loseProfile(SAFETY);
+      const { version } = readKnowledgeStore(scene.storage);
+      await expect(scene.write(THIRD, AGAIN, { supersedes: [DEFLECTION] })).rejects.toThrow();
+      expect(readKnowledgeStore(scene.storage).version).toBe(version);
+    });
+  });
+
+  it("finds the older rule however many rules the ended one lists after it", async () => {
+    await withSafetyRule(async (scene) => {
+      await scene.stated();
+      const later = Array.from(
+        { length: 80 },
+        (_, index) => `rule_${index.toString(16).padStart(24, "0")}`,
+      );
+      const stored = (await scene.profile(DEFLECTION))!;
+      await scene.writeProfile({ ...stored, partlyReplaces: [SAFETY, ...later] });
+      await scene.write(DEFLECTION, `${deflectionText}\nStated again.\n`);
       const written = await scene.write(THIRD, AGAIN, { supersedes: [DEFLECTION] });
       expect(written.returnedParts).toEqual(returned);
     });
@@ -708,6 +738,20 @@ describe("a statement that merges rules which had replaced parts of an older one
       const parts = rules.find((entry) => entry.ruleId === SAFETY)!.replacedParts!;
       expect(parts.map((part) => part.by)).toEqual([THIRD, THIRD]);
       expect(parts.flatMap((part) => part.sentences)).toEqual(lines);
+    });
+  });
+
+  it("lists the newest 64 of the rules merged into it", async () => {
+    await withSafetyRule(async (scene) => {
+      await scene.stated();
+      await scene.write(THIRD, "# Asking\n\nAsk once.\n");
+      const merged = Array.from(
+        { length: 64 },
+        (_, index) => `rule_${(index + 1).toString(16).padStart(24, "0")}`,
+      );
+      await scene.writeProfile({ ...(await scene.profile(THIRD))!, mergedFrom: merged });
+      await scene.write(THIRD, "# Asking\n\nAsk once, always.\n", scene.merging());
+      expect((await scene.profile(THIRD))!.mergedFrom).toEqual([...merged.slice(1), DEFLECTION]);
     });
   });
 

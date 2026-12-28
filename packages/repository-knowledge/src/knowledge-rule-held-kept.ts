@@ -36,8 +36,8 @@ export interface KnowledgeRuleHeldKept {
 
 /** A statement holds at most 16 rules, the classifier's `replaces` bound. */
 export const maximumKnowledgeRuleHeldKept = 16;
-/** The rules one rule lists as merged into it, or as replaced by it in part; the newest stay. */
-export const maximumKnowledgeRuleLinks = 64;
+/** The rules one rule lists as merged into it; the newest stay. */
+export const maximumKnowledgeRuleMergedFrom = 64;
 
 const RULE_ID = /^rule_[a-f0-9]{24}$/u;
 const REASONS = new Set<string>(knowledgeRuleHeldKeptReasons);
@@ -70,7 +70,6 @@ export function validKnowledgeRuleLinks(value: unknown, ownRuleId: string): bool
   return (
     Array.isArray(value) &&
     value.length > 0 &&
-    value.length <= maximumKnowledgeRuleLinks &&
     new Set(value).size === value.length &&
     value.every(
       (ruleId) => typeof ruleId === "string" && RULE_ID.test(ruleId) && ruleId !== ownRuleId,
@@ -114,13 +113,13 @@ export function knowledgeRuleHeldKept(input: {
 /**
  * The rules a rule lists after a version added `added`, oldest first: its sources (`mergedFrom`)
  * or the rules it replaces in part (`partlyReplaces`). The ones it listed come first, then each new
- * one in rule ID order; `undefined` when it has none. Past `maximumKnowledgeRuleLinks` the oldest
- * drop out.
+ * one in rule ID order; `undefined` when it has none. None is left out here: a rule that ends finds
+ * the sentences it had replaced only through `partlyReplaces`.
  */
 export function knowledgeRuleLinks(
   listed: readonly string[] | undefined,
   added: readonly string[],
 ): string[] | undefined {
   const all = [...new Set([...(listed ?? []), ...[...added].sort()])];
-  return all.length === 0 ? undefined : all.slice(-maximumKnowledgeRuleLinks);
+  return all.length === 0 ? undefined : all;
 }

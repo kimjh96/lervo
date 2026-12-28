@@ -1,5 +1,6 @@
 import { canonicalJson } from "./integrity.js";
 import {
+  maximumKnowledgeRuleMergedFrom,
   validKnowledgeRuleHeldKept,
   validKnowledgeRuleLinks,
   type KnowledgeRuleHeldKept,
@@ -101,7 +102,9 @@ export function parseKnowledgeRuleProfile(bytes: Uint8Array): StoredKnowledgeRul
     (value.enforcement !== undefined &&
       knowledgeRuleEnforcementProblem(value.enforcement) !== null) ||
     (value.heldKept !== undefined && !validKnowledgeRuleHeldKept(value.heldKept, value.ruleId)) ||
-    (value.mergedFrom !== undefined && !validKnowledgeRuleLinks(value.mergedFrom, value.ruleId)) ||
+    (value.mergedFrom !== undefined &&
+      (!validKnowledgeRuleLinks(value.mergedFrom, value.ruleId) ||
+        value.mergedFrom.length > maximumKnowledgeRuleMergedFrom)) ||
     (value.partlyReplaces !== undefined &&
       !validKnowledgeRuleLinks(value.partlyReplaces, value.ruleId)) ||
     (value.replacedParts !== undefined &&

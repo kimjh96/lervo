@@ -7,6 +7,7 @@ import {
   canonicalJson,
   knowledgeRuleHeldKept,
   knowledgeRuleLinks,
+  maximumKnowledgeRuleMergedFrom,
   knowledgeRuleProfile,
   knowledgeRuleUncoveredActions,
   ownerStatedKnowledgeRuleProfile,
@@ -77,7 +78,6 @@ async function withHeldDecisions(
   replaced: {
     checkedRuleIds: readonly string[];
     mergedRuleIds: readonly string[];
-    supersededRuleIds: readonly string[];
     partlyReplacedRuleIds: readonly string[];
     partlyReplaces: readonly string[];
     returnedParts: readonly KnowledgeRuleReturnedPart[];
@@ -114,11 +114,11 @@ async function withHeldDecisions(
           checkedReplacedRuleIds: checkedReplaced,
           replacedRuleIds: [...replaced.checkedRuleIds, ...replaced.partlyReplacedRuleIds],
         });
-  const mergedFrom = knowledgeRuleLinks(listed, replaced.mergedRuleIds);
-  const partlyReplaces = knowledgeRuleLinks(
-    listedInPart?.filter((ruleId) => !replaced.supersededRuleIds.includes(ruleId)),
-    replaced.partlyReplaces,
+  const mergedFrom = knowledgeRuleLinks(listed, replaced.mergedRuleIds)?.slice(
+    -maximumKnowledgeRuleMergedFrom,
   );
+  // Every link stays, also to a rule this version ends: its marks come back when it is restored.
+  const partlyReplaces = knowledgeRuleLinks(listedInPart, replaced.partlyReplaces);
   return {
     profile: {
       ...rest,
