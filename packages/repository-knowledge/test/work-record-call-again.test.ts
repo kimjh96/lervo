@@ -246,12 +246,49 @@ describe("an owner's message a turn for other work answered (ADR-1085)", () => {
     expect(room.calls()).toContain(`haru:${root}`);
   });
 
-  it("is given when a later message was not answered", () => {
-    const { room, work, root, answered } = joined(2);
-    wait(room, root);
+  // Orin (#2876): the end judged the record for the answered message and put its urgency out, and with
+  // work under it open, the message nobody read waited for that work.
+  it.each(["its record waits", "work under its record is open"])(
+    "is given with another message the turn did not answer, while %s",
+    (resting) => {
+      for (const read of [0, 1]) {
+        const { room, work, root, answered } = joined(2);
+        if (resting === "its record waits") wait(room, root);
+        else room.given(haru, juno, root, "what the first message asks");
+        room.done(haru, work);
+        room.end(haru, work, { answered: answered.slice(read, read + 1) });
+        expect(room.record(root).urgent).toBe(true);
+        expect(room.calls()).toContain(`haru:${root}`);
+      }
+    },
+  );
+
+  it("is not given again when only messages that were told before stand beside it", () => {
+    const { room, work, root } = joined();
     room.done(haru, work);
-    room.end(haru, work, { answered: answered.slice(0, 1) });
+    room.end(haru, work);
     expect(room.calls()).toContain(`haru:${root}`);
+    const other = room.given(yuna, haru, null, "more");
+    room.calls();
+    wait(room, root);
+    room.owner(haru, false);
+    room.done(haru, other);
+    room.end(haru, other, { answered: [...room.ledger.messages.keys()].slice(1) });
+    expect(room.calls().filter((call) => call.endsWith(root))).toEqual([]);
+  });
+
+  // Orin (#2876): one revision says what a record was called for, so the later message covered it.
+  it("is given when a limit ended the turn that read it, and a later turn answered the next one", () => {
+    const { room, work, root, answered } = joined();
+    room.given(haru, juno, root, "what the first message asks");
+    room.end(haru, work, { answered, ending: { kind: "limited", until: RESET } });
+    const again = room.pending(later(61)).find((call) => call.itemId === work)!;
+    room.deliver(again);
+    room.owner(haru, false);
+    const second = [...room.ledger.messages.keys()].slice(1);
+    room.done(haru, work);
+    room.end(haru, work, { answered: second });
+    expect(room.calls(later(62))).toContain(`haru:${root}`);
   });
 
   it.each(["limited", "failed", "cut_off", "interrupted"] as const)(

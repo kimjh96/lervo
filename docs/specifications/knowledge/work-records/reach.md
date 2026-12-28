@@ -68,9 +68,10 @@ A message of the owner's that joins a turn for other work makes its own record's
 - At a turn's end the core reads the session's transcript for each of its messages that is not struck yet. `messageIn` in `apps/cli/src/work-room-ports.ts` answers `absent`, `shown`, or `answered`. `answered` means that the turn's last words stand after the message in the order of the lines; their times are not compared, because a provider can write a joined message under the time it came.
 - A turn that ended normally takes the calls of the messages it answered as made in it (`answeredMessageCalls` in `packages/repository-knowledge/src/work-record-told.ts`), and rule 2 judges their records with the turn's own. A record that waits rests; one with nothing under it is given once more.
 - Anything else is given after the turn, as before: a message the next turn began with, a transcript that does not read or lacks the last words, a later message the turn did not read, and a turn that failed, was cut off, or met a usage limit.
+- A record with one message still to be told keeps the calls of all its messages, also of those the turn answered. The ledger keeps one called revision for each record, so it cannot say that one was told and another was not. The messages of a record are read through the kept link `MESSAGE_RECORD_LINK` (`packages/repository-knowledge/src/work-ledger-kept.ts`), never by reading every message.
 - An end held while the turn's command runs keeps the messages it answered until it is judged (`answeredBy` in `apps/cli/src/work-room-held-ends.ts`).
 
-No event or field is new. The log and the records carry no words of the message. The scenes are in `packages/repository-knowledge/test/work-record-call-again.test.ts`, `apps/cli/test/work-arrivals.test.ts`, and `apps/cli/test/work-room-held-ends.test.ts`.
+No event or field is new; the kept fold gains that link and is folded again once. The log and the records carry no words of the message. The scenes are in `packages/repository-knowledge/test/work-record-call-again.test.ts`, `apps/cli/test/work-arrivals.test.ts`, and `apps/cli/test/work-room-held-ends.test.ts`.
 
 ## Why a call did not go out
 
