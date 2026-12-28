@@ -203,7 +203,7 @@ export async function convergenceRepositoryDigest(root: string): Promise<string>
       // Absent on the base branch, where `head` already moves with it.
       ...(base === null ? {} : { base }),
       status: sha256(status),
-      hidden: await hiddenFromStatusDigest(root, () => git(root, ["ls-files", "-v", "-z"])),
+      hidden: await hiddenFromStatusDigest(root, (args) => git(root, [...args])),
       dirty: porcelainStatusPaths(status).map((path) => [path, metadata(resolve(root, path))]),
       policy: sha256(canonicalJson(settings.policy)),
       delegation: settings.delegationContentHash,

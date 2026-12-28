@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { appendFile, rm, stat, utimes } from "node:fs/promises";
-import { resolve } from "node:path";
+import { appendFile, mkdir, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
+import { dirname, resolve } from "node:path";
 import { promisify } from "node:util";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { RepositoryKnowledgeError } from "@lervo/repository-knowledge";
@@ -150,6 +150,31 @@ describe("the index beside a running discovery (ADR-1051)", () => {
       const scans: number[] = [];
       for (const change of [[], [], set, undo]) {
         if (change.length > 0) await execute("git", ["-C", f.root, ...change]);
+        scan.calls = 0;
+        await cycleScopedConvergenceDiscovery(f.root, f.events, f.artifacts)();
+        scans.push(scan.calls);
+      }
+      expect(scans).toEqual([1, 0, 1, 1]);
+    },
+  );
+
+  it(
+    "observes again after a file outside a sparse checkout is put back and removed by hand",
+    { timeout: 60_000 },
+    async () => {
+      const f = await fixture(true);
+      fixtures.push(f);
+      const file = resolve(f.root, "docs/specs/runtime.md");
+      const content = await readFile(file);
+      await execute("git", ["-C", f.root, "sparse-checkout", "set", "--no-cone", "/*", "!/docs/"]);
+      const scans: number[] = [];
+      for (const change of [
+        () => Promise.resolve(),
+        () => Promise.resolve(),
+        () => mkdir(dirname(file), { recursive: true }).then(() => writeFile(file, content)),
+        () => rm(file),
+      ]) {
+        await change();
         scan.calls = 0;
         await cycleScopedConvergenceDiscovery(f.root, f.events, f.artifacts)();
         scans.push(scan.calls);
