@@ -1,9 +1,8 @@
-import { type ReactNode, useContext, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useContext, useLayoutEffect, useRef, useState } from "react";
 import { Arriving } from "@lervo/ui";
 
-import { withFolded } from "../../model/held-words";
 import styles from "./Conversation.module.css";
-import { HeldWordsProvider, useHeldWords } from "../held-words-context";
+import { HeldWordsProvider } from "../held-words-context";
 import { Questions } from "../questions-context";
 import { useQuestionsView } from "./questions-view";
 import type { ReplyOutbox } from "../../model/reply-outbox";
@@ -16,7 +15,8 @@ import { ConversationDock } from "../ConversationDock/ConversationDock";
 import { ConversationRow } from "../ConversationRow/ConversationRow";
 import { EarlierFailureLine } from "../EarlierFailureLine/EarlierFailureLine";
 import { useBoxHeight } from "./box-height";
-import { useOver } from "../conversation-list";
+import { useFoldedRows } from "./folded-rows";
+import { ListEnd } from "../ListEnd/ListEnd";
 import { useArrivals } from "./arrivals";
 import { useOutgoing } from "./outgoing";
 import { useTimeline } from "../timeline";
@@ -77,10 +77,7 @@ export function Conversation(props: {
   const dock = useRef<HTMLDivElement>(null);
   const earlier = useRef<HTMLDivElement>(null);
   const earlierHeight = useBoxHeight(earlier);
-  const over = useOver(window.items);
-  const held = useHeldWords(window.items);
-  // The rows that show nothing while the lines are closed.
-  const silent = useMemo(() => withFolded(over, held), [over, held]);
+  const { over, held, silent } = useFoldedRows(window.items);
   const { writes, rowsShown, jump: jumpDrawn } = useViewMoves(scroller, flow);
   const list = useConversationList({
     scroller,
@@ -170,13 +167,7 @@ export function Conversation(props: {
                 </HeldWordsProvider>
               </ListPaces>
             </div>
-            {/* The list is as long as this mark is far down. A box that tall, given a new height at
-                each arrival, had the whole window drawn again (`.end`). */}
-            <div
-              className={styles.end}
-              data-list-end=""
-              style={{ insetBlockEnd: `calc(100% - ${virtualizer.getTotalSize()}px)` }}
-            />
+            <ListEnd length={virtualizer.getTotalSize()} />
           </div>
         </div>
         <ConversationDock
