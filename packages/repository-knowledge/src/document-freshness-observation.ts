@@ -1,33 +1,39 @@
 import { lstatSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { promisify } from "node:util";
 
-import { execFile } from "@lervo/bounded-process";
 import { loadDecisionTaxonomy, type DecisionTaxonomy } from "@lervo/project";
 
+import {
+  observeRemovedCodeNames,
+  statedRemovedNames,
+  type DocumentCodeNameHealth,
+} from "./document-code-names.js";
 import { documentFreshnessDocumentOwnership } from "./document-freshness-classification.js";
 import type {
   DocumentFreshnessFindingSource,
   DocumentFreshnessFindingV1,
   DocumentFreshnessOwnership,
-  DocumentFreshnessPathChange,
   DocumentFreshnessPublicationGroup,
   DocumentFreshnessReference,
+  DocumentFreshnessRemovedName,
 } from "./document-freshness-contract.js";
 import { documentFreshnessFinding } from "./document-freshness-finding.js";
 import { documentFreshnessRecord } from "./document-freshness-kind.js";
+import { connectedPathChanges } from "./document-freshness-path-changes.js";
 import { documentFreshnessPolicy } from "./document-freshness-policy.js";
 import {
   queuedLivingSuspicions,
   type DocumentFreshnessQueueHealth,
-  suspicionChangedPaths,
   suspicionInput,
   suspicionSettled,
 } from "./document-freshness-queued-findings.js";
-import type { QueuedDocumentFreshnessSuspicion } from "./document-freshness-suspicion-queue.js";
-import { readDocumentFreshnessAssessments } from "./document-freshness-assessment-store.js";
+import {
+  answeredCodeNames,
+  readDocumentFreshnessAssessments,
+} from "./document-freshness-assessment-store.js";
 import { filesystemDocumentFreshnessOracle } from "./document-freshness-filesystem-oracle.js";
 import { documentFreshnessPublicationGroup } from "./document-freshness-publication-group.js";
+import { residentGit } from "./document-freshness-resident-git.js";
 import { neverTrackedReferenceTargets } from "./document-freshness-reference-history.js";
 import { recordDocumentLifecycle } from "./document-lifecycle-observation.js";
 import {
@@ -37,7 +43,6 @@ import {
   freshnessReferenceMissing,
   markNeverTrackedReferences,
 } from "./document-freshness-references.js";
-import { gitDocumentStalenessPort } from "./document-staleness-git.js";
 import { archiveScopes } from "./historical-documents.js";
 import { observeToolGeneratedDocuments } from "./document-tool-ownership-observation.js";
 import { sha256 } from "./integrity.js";
@@ -47,10 +52,8 @@ import { readCurrentRelationWeb } from "./relation-web-refresh.js";
 import { relationWebSuccessors } from "./relation-web-supersession.js";
 import type { KnowledgeLintResult } from "./types.js";
 
-const execute = promisify(execFile);
 const MAXIMUM_FINDINGS = 256;
 const MAXIMUM_TEXT_BYTES = 1024 * 1024;
-const MAXIMUM_MISSING_TARGET_LOOKUPS = 32;
 const findingCodes: ReadonlyMap<string, DocumentFreshnessFindingSource> = new Map([
   ["entrypoint_reference_missing", "entrypoint_reference_missing"],
   ["markdown_link_target_missing", "markdown_link_target_missing"],
@@ -62,101 +65,18 @@ export interface DocumentFreshnessObservation {
   queuedSuspicions: number;
   /** ADR-0716: the resident check and capacity drops behind the queue; null when unobserved. */
   suspicionQueue: DocumentFreshnessQueueHealth | null;
+  /** ADR-1066: what the check for removed code names could not say; null when unobserved. */
+  codeNames: DocumentCodeNameHealth | null;
   findings: DocumentFreshnessFindingV1[];
   truncated: number;
   /**
    * False when a bound left out a document a source reported: the documents past
    * `MAXIMUM_FINDINGS`, or reference findings the lint report collapsed into one truncation issue,
-   * or when the agents' answers could not be read or decided (ADR-1064).
+   * or when the agents' answers could not be read or decided (ADR-1064), or when the check for
+   * removed code names failed or has documents left (ADR-1066).
    * A finding missing from an incomplete observation may still stand.
    */
   complete: boolean;
-}
-
-async function git(root: string, args: string[], maxBuffer = 16 * 1024 * 1024): Promise<string> {
-  const { stdout } = await execute("git", ["--no-optional-locks", "-C", root, ...args], {
-    encoding: "utf8",
-    maxBuffer,
-    env: { ...process.env, GIT_OPTIONAL_LOCKS: "0", GIT_TERMINAL_PROMPT: "0", LC_ALL: "C" },
-    timeout: 60_000,
-    windowsHide: true,
-  });
-  return stdout;
-}
-
-async function renameTarget(
-  root: string,
-  path: string,
-): Promise<{ deletedIn: string | null; renamedTo: string | null }> {
-  try {
-    const deletedIn = (
-      await git(root, ["log", "-1", "--first-parent", "--format=%H", "--diff-filter=D", "--", path])
-    ).trim();
-    if (!/^[a-f0-9]{40,64}$/u.test(deletedIn)) return { deletedIn: null, renamedTo: null };
-    const records = (
-      await git(root, ["diff", "--name-status", "-z", "-M50%", `${deletedIn}^`, deletedIn])
-    ).split("\0");
-    for (let index = 0; index < records.length; index += 1) {
-      const status = records[index]!;
-      if (status.startsWith("R")) {
-        const from = records[index + 1];
-        const to = records[index + 2];
-        index += 2;
-        if (from === path && to !== undefined) return { deletedIn, renamedTo: to };
-      } else if (status !== "") index += 1;
-    }
-    return { deletedIn, renamedTo: null };
-  } catch {
-    return { deletedIn: null, renamedTo: null };
-  }
-}
-
-async function connectedPathChanges(input: {
-  root: string;
-  head: string;
-  queued: QueuedDocumentFreshnessSuspicion | undefined;
-  missingTargets: readonly string[];
-}): Promise<DocumentFreshnessPathChange[]> {
-  const changes = new Map<string, DocumentFreshnessPathChange>();
-  const verified = input.queued?.baseRevision ?? null;
-  const after = input.queued?.headRevision ?? input.head;
-  const changed = suspicionChangedPaths(input.queued);
-  if (verified !== null && changed.length > 0) {
-    const lookups = changed.flatMap((path) => [`${verified}:${path}`, `${after}:${path}`]);
-    const objects = await gitDocumentStalenessPort(input.root).objectNames(lookups);
-    for (const path of changed) {
-      const before = objects.get(`${verified}:${path}`) ?? null;
-      const afterObject = objects.get(`${after}:${path}`) ?? null;
-      const removed = before !== null && afterObject === null;
-      const rename = removed ? await renameTarget(input.root, path) : null;
-      changes.set(path, {
-        path,
-        beforeHash: before === null ? null : sha256(before),
-        afterHash: afterObject === null ? null : sha256(afterObject),
-        disposition:
-          before === null
-            ? "added"
-            : removed
-              ? rename?.renamedTo
-                ? "renamed"
-                : "deleted"
-              : "modified",
-        renamedTo: rename?.renamedTo ?? null,
-      });
-    }
-  }
-  for (const path of input.missingTargets.slice(0, MAXIMUM_MISSING_TARGET_LOOKUPS)) {
-    if (changes.has(path)) continue;
-    const rename = await renameTarget(input.root, path);
-    changes.set(path, {
-      path,
-      beforeHash: null,
-      afterHash: null,
-      disposition: rename.renamedTo === null ? "deleted" : "renamed",
-      renamedTo: rename.renamedTo,
-    });
-  }
-  return [...changes.values()];
 }
 
 /**
@@ -218,6 +138,7 @@ interface ObservedDocument {
   documentHash: string;
   publicationGroup: DocumentFreshnessPublicationGroup;
   references: DocumentFreshnessReference[];
+  removedNames: DocumentFreshnessRemovedName[];
 }
 
 /** Reads each document once and keeps only what a finding needs, never the bodies. */
@@ -227,15 +148,18 @@ function observedDocuments(input: {
   publicationRoot: string;
   scopes: ReturnType<typeof archiveScopes>;
   rolePaths: ReadonlySet<string>;
+  removedNames: ReadonlyMap<string, readonly DocumentFreshnessRemovedName[]>;
+  assessments: Awaited<ReturnType<typeof readDocumentFreshnessAssessments>>;
 }): ObservedDocument[] {
   const oracle = filesystemDocumentFreshnessOracle(input.root);
   return input.paths.flatMap((path) => {
     const bytes = boundedDocumentBytes(resolve(input.root, path));
     if (bytes === null) return [];
     const content = bytes.toString("utf8");
+    const documentHash = sha256(bytes);
     return {
       path,
-      documentHash: sha256(bytes),
+      documentHash,
       publicationGroup: documentFreshnessPublicationGroup({
         path,
         content,
@@ -244,8 +168,26 @@ function observedDocuments(input: {
         rolePaths: input.rolePaths,
       }),
       references: documentFreshnessReferences({ path, content, oracle }),
+      removedNames: statedRemovedNames(
+        content,
+        input.removedNames.get(path) ?? [],
+        answeredCodeNames(input.assessments, path, documentHash),
+      ),
     };
   });
+}
+
+/** Whether no question is missing because an answer store or the code name check went unread. */
+function everyQuestionRead(
+  queue: Awaited<ReturnType<typeof queuedLivingSuspicions>>["health"],
+  names: DocumentCodeNameHealth,
+): boolean {
+  return (
+    queue.answers !== "agent_store_unreadable" &&
+    queue.answers !== "undecided" &&
+    names.status === "read" &&
+    names.waitingDocuments === 0
+  );
 }
 
 export async function observeDocumentFreshnessFindings(input: {
@@ -260,13 +202,14 @@ export async function observeDocumentFreshnessFindings(input: {
   const root = resolve(input.repositoryRoot);
   let head: string;
   try {
-    head = (await git(root, ["rev-parse", "--verify", "HEAD^{commit}"])).trim();
+    head = (await residentGit(root, ["rev-parse", "--verify", "HEAD^{commit}"])).trim();
   } catch {
     return {
       status: "unavailable",
       currentRevision: null,
       queuedSuspicions: 0,
       suspicionQueue: null,
+      codeNames: null,
       findings: [],
       truncated: 0,
       complete: false,
@@ -300,6 +243,12 @@ export async function observeDocumentFreshnessFindings(input: {
     const source = findingCodes.get(issue.code);
     if (source !== undefined) add(issue.path, source);
   }
+  const codeNames = await observeRemovedCodeNames({
+    ...{ root, policy, recordRoots },
+    commit: head,
+    assembledCommit: input.assembledCommit ?? null,
+  });
+  for (const path of codeNames.removed.keys()) add(path, "code_name_missing");
   const taxonomy: DecisionTaxonomy | null = await loadDecisionTaxonomy(root).catch(() => null);
   const scopes = archiveScopes(taxonomy);
   const rolePaths = new Set((taxonomy?.documentPolicy.roles ?? []).map((role) => role.path));
@@ -311,10 +260,16 @@ export async function observeDocumentFreshnessFindings(input: {
     roles: taxonomy?.documentPolicy.roles ?? [],
   });
   const paths = [...sources.keys()].filter((path) => !toolGenerated.has(path)).sort();
+  const assessments =
+    queued.size === 0 && codeNames.removed.size === 0
+      ? []
+      : await readDocumentFreshnessAssessments(root);
   const documents = observedDocuments({
     ...{ root, scopes, rolePaths },
     paths: paths.slice(0, MAXIMUM_FINDINGS),
     publicationRoot: policy.publicationRoot,
+    removedNames: codeNames.removed,
+    assessments,
   });
   // ADR-0558: one history lookup for every absent target in this observation that may need it.
   const neverTracked = await neverTrackedReferenceTargets({
@@ -327,7 +282,6 @@ export async function observeDocumentFreshnessFindings(input: {
     ),
   });
   const findings: DocumentFreshnessFindingV1[] = [];
-  const assessments = queued.size === 0 ? [] : await readDocumentFreshnessAssessments(root);
   for (const document of documents) {
     const { path } = document;
     const suspicion = queued.get(path);
@@ -342,7 +296,9 @@ export async function observeDocumentFreshnessFindings(input: {
         ? undefined
         : suspicion;
     const documentSources = [...sources.get(path)!].filter(
-      (source) => source !== "document_suspect" || open !== undefined,
+      (source) =>
+        (source !== "document_suspect" || open !== undefined) &&
+        (source !== "code_name_missing" || document.removedNames.length > 0),
     );
     if (documentSources.length === 0) continue;
     const references = markNeverTrackedReferences(document.references, neverTracked);
@@ -362,6 +318,7 @@ export async function observeDocumentFreshnessFindings(input: {
         missingTargets,
       }),
       references,
+      removedNames: document.removedNames,
       publicationGroup: document.publicationGroup,
       supersededBy: successors.get(path) ?? null,
       detectedAt: input.now.toISOString(),
@@ -374,12 +331,12 @@ export async function observeDocumentFreshnessFindings(input: {
     currentRevision: head,
     queuedSuspicions: queued.size,
     suspicionQueue: reading.health,
+    codeNames: codeNames.health,
     findings,
     truncated: Math.max(0, paths.length - MAXIMUM_FINDINGS),
     complete:
       !lintCutFindings(lint) &&
       paths.length <= MAXIMUM_FINDINGS &&
-      reading.health.answers !== "agent_store_unreadable" &&
-      reading.health.answers !== "undecided",
+      everyQuestionRead(reading.health, codeNames.health),
   };
 }

@@ -1,14 +1,12 @@
 import {
   canonicalJson,
+  freshnessEvidencePathAllowed,
+  RENAME_DETECTION,
   sha256,
   type DocumentFreshnessFindingV1,
   type DocumentFreshnessPathChange,
 } from "@lervo/repository-knowledge";
-import {
-  freshnessEvidencePathAllowed,
-  freshnessGit,
-  freshnessObject,
-} from "./freshness-git-evidence.js";
+import { freshnessGit, freshnessObject } from "./freshness-git-evidence.js";
 
 export interface FreshnessDirectoryWitness {
   path: string;
@@ -63,7 +61,7 @@ export async function expandFreshnessPathChanges(input: {
         "diff",
         "--name-status",
         "-z",
-        "-M50%",
+        RENAME_DETECTION,
         finding.verifiedRevision,
         finding.currentRevision,
         "--",

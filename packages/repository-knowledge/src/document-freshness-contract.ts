@@ -14,7 +14,9 @@ export type DocumentFreshnessReason =
   /** ADR-0716: a document this document names was superseded, amended, or became suspect. */
   | "related_document_changed"
   /** ADR-0716: a CLI command or command group this document names left the catalog. */
-  | "connected_command_removed";
+  | "connected_command_removed"
+  /** ADR-1066: the document states a code name its sources held and hold no more. */
+  | "code_name_removed";
 
 export type DocumentFreshnessPublicationGroup =
   "entrypoint" | "canonical" | "historical" | "generated" | "other";
@@ -55,7 +57,19 @@ export type DocumentFreshnessFindingSource =
   | "document_suspect"
   | "document_stale"
   | "entrypoint_reference_missing"
-  | "markdown_link_target_missing";
+  | "markdown_link_target_missing"
+  /** ADR-1066: no source holds a name the sources held when the document's line was written. */
+  | "code_name_missing";
+
+/** ADR-1066: a code name a document still states after its sources lost it. */
+export interface DocumentFreshnessRemovedName {
+  name: string;
+  /** One-based line in the document. */
+  line: number;
+  /** A source that held the name at `writtenIn`, the commit that wrote the line. */
+  heldIn: string;
+  writtenIn: string;
+}
 
 /** ADR-0716: one queued suspicion behind a finding; it names what changed, never document text. */
 export interface DocumentFreshnessFindingSuspicion {
@@ -83,6 +97,8 @@ export interface DocumentFreshnessFindingV1 {
   supersededBy: string | null;
   /** Additive (ADR-0716): the queued suspicions this finding carries; absent on older findings. */
   suspicions?: DocumentFreshnessFindingSuspicion[];
+  /** Additive (ADR-1066): the removed code names the document states; absent when it states none. */
+  removedNames?: DocumentFreshnessRemovedName[];
   detectedAt: string;
 }
 
