@@ -15,6 +15,9 @@ const landed = {
 
 /** Values that show every part a message can show; a message added without a row fails the types. */
 const SHOWN: Readonly<Record<MessageId, MessageValues>> = {
+  "agentMemory.lessonFiles.reason": { marked: 2, kept: 1, version: 7 },
+  "agentMemory.lessonFiles.reviewer": {},
+  "agentMemory.lessonFiles.undo": { version: 7 },
   "attention.canonicalReview.next": {},
   "attention.linkedWorktreeHooks.instruction": {
     listing: "listed",
@@ -129,6 +132,7 @@ const SHOWN: Readonly<Record<MessageId, MessageValues>> = {
   "ownerRule.related.returned": { sentences: "s", ruleId: "r", by: "b" },
   "ownerRule.related.unreadable": { rules: "r" },
   "ownerRule.shown.profileUnread": {},
+  "sentBackLesson.onFolders": { files: 513, limit: 512 },
 };
 
 describe("messageText", () => {

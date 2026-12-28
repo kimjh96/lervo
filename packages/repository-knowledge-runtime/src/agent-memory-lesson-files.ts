@@ -1,9 +1,10 @@
+import { messageText } from "@lervo/message-catalog";
 import { recordEffectNotice } from "@lervo/project";
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
   AGENT_MEMORY_FILE_LIMIT,
-  canonicalJson,
   isJudgedLesson,
+  knowledgeStoreRequestId,
   parseAgentMemoryEntry,
   serializeAgentMemoryEntry,
   sha256,
@@ -13,6 +14,7 @@ import {
 
 import { AGENT_MEMORY_STATE_ROOT, baseRef } from "./agent-memory-git.js";
 import { changedFiles } from "./agent-memory-pushed-change.js";
+import type { AgentMemoryEvidenceCheck } from "./agent-memory-store.js";
 import { readKnowledgeContent, readKnowledgeStore, writeKnowledge } from "./knowledge-store.js";
 import { readPrivate, writePrivate } from "./instruction-capture-private-file.js";
 
@@ -20,8 +22,10 @@ import { readPrivate, writePrivate } from "./instruction-capture-private-file.js
  * Lessons from a review or a check kept before a scope held exact files name the folders of a large
  * change, so they came with every file beside those they are about (ADR-1074). The knowledge
  * resident reads the change again from the commit each one rests on and adds its files, as one store
- * version. The folders stay, and a lesson whose commit Git cannot read, or whose files do not cover
- * its folders, stays as it was: it is never narrowed on a guess. The judgment depends only on the
+ * version. The folders stay, and a lesson whose commit Git no longer holds, or whose files do not
+ * cover its folders, stays as it was: it is never narrowed on a guess. A commit Git holds and could
+ * not read fails the step after the others are written, so its reason is told and the next cycle
+ * tries again. The judgment depends only on the
  * shared store and Git, so another checkout marks nothing twice; the state file only spares a read.
  */
 const STATE_FILE = "lesson-files.json";
@@ -41,9 +45,7 @@ const isFolder = (path: string) => path.endsWith("/");
 /** Whether the entry is a judged lesson that names a folder for files it does not hold. */
 function namesFolders(entry: AgentMemoryEntry): boolean {
   return (
-    isJudgedLesson(entry) &&
-    entry.scope.files === undefined &&
-    entry.scope.paths.some(isFolder)
+    isJudgedLesson(entry) && entry.scope.files === undefined && entry.scope.paths.some(isFolder)
   );
 }
 
@@ -57,19 +59,34 @@ function filesOf(paths: readonly string[], changed: readonly string[]): string[]
   return files.length > AGENT_MEMORY_FILE_LIMIT ? null : files;
 }
 
-/** The lessons to mark with their files, and how many keep only their folders. */
+/** The files a commit changed, null when Git holds no such commit, or why Git gave no answer. */
+type Change = { files: string[] | null } | { unread: string };
+
+/** The lessons to mark with their files, how many keep only their folders, and the reads failed. */
 async function plan(
   store: KnowledgeStoreStorage,
   ledger: KnowledgeStoreLedger,
   root: string,
-): Promise<{ marks: Marked[]; kept: number }> {
+  checkEvidence: AgentMemoryEvidenceCheck,
+): Promise<{ marks: Marked[]; kept: number; unread: string[] }> {
   const base = await baseRef(root);
   // Several lessons rest on one judged commit.
-  const changes = new Map<string, Promise<string[] | null>>();
-  const changeOf = (commit: string) => {
-    const read = changes.get(commit) ?? changedFiles(root, commit, base).catch(() => null);
-    changes.set(commit, read);
-    return read;
+  const changes = new Map<string, Change>();
+  const read = async (commit: string): Promise<Change> => {
+    const held = await checkEvidence({ kind: "commit", sha: commit }, "feedback");
+    if (held.verdict === "missing") return { files: null };
+    if (held.verdict === "unverified") return { unread: `${commit}: ${held.reason}` };
+    return changedFiles(root, commit, base).then(
+      (files) => ({ files }),
+      (error: unknown) => ({
+        unread: `${commit}: ${error instanceof Error ? error.message : String(error)}`,
+      }),
+    );
+  };
+  const changeOf = async (commit: string): Promise<Change> => {
+    const change = changes.get(commit) ?? (await read(commit));
+    changes.set(commit, change);
+    return change;
   };
   const marks: Marked[] = [];
   let kept = 0;
@@ -81,12 +98,14 @@ async function plan(
     );
     if (entry === null || !namesFolders(entry)) continue;
     const commit = entry.source.evidence.find((each) => each.kind === "commit");
-    const changed = commit === undefined ? null : await changeOf(commit.sha);
-    const files = changed === null ? null : filesOf(entry.scope.paths, changed);
+    const change = commit === undefined ? { files: null } : await changeOf(commit.sha);
+    if ("unread" in change) continue;
+    const files = change.files === null ? null : filesOf(entry.scope.paths, change.files);
     if (files === null) kept += 1;
     else marks.push({ itemId: item.itemId, entry: { ...entry, scope: { ...entry.scope, files } } });
   }
-  return { marks, kept };
+  const unread = [...changes.values()].flatMap((each) => ("unread" in each ? [each.unread] : []));
+  return { marks, kept, unread };
 }
 
 type Notice = Parameters<typeof recordEffectNotice>[1];
@@ -119,12 +138,16 @@ function noticeOf(marks: readonly Marked[], kept: number, version: number, at: s
     occurredAt: at,
     effect: "agent_memory_lesson_files",
     targets: marks.map(({ itemId }) => itemId),
-    reason: `${marks.length} lessons kept on the folders of a large change were given the files of that change, read from the commit each one rests on; ${kept} keep only their folders because Git could not tell their files. Store version ${version} changed only that field`,
+    reason: messageText("agentMemory.lessonFiles.reason", {
+      marked: marks.length,
+      kept,
+      version,
+    }),
     crossCheck: {
-      reviewers: ["the files of each lesson's commit in Git"],
+      reviewers: [messageText("agentMemory.lessonFiles.reviewer")],
       verdict: "agreed",
     },
-    undo: `none needed for any text: each item's content before store version ${version} is its previous version, and differs only by scope.files`,
+    undo: messageText("agentMemory.lessonFiles.undo", { version }),
   };
 }
 
@@ -132,21 +155,20 @@ function noticeOf(marks: readonly Marked[], kept: number, version: number, at: s
 export async function backfillLessonFiles(input: {
   store: KnowledgeStoreStorage;
   root: string;
+  checkEvidence: AgentMemoryEvidenceCheck;
   now: Date;
 }): Promise<LessonFilesBackfill> {
-  const { store, root, now } = input;
+  const { store, root, checkEvidence, now } = input;
   const state = (await readPrivate(
     root,
     AGENT_MEMORY_STATE_ROOT,
     STATE_FILE,
   )) as BackfillState | null;
-  if (typeof state?.doneAt === "string") {
-    if ((state.unsent ?? null) !== null)
-      await writeState(root, { ...state, unsent: await tell(state.unsent!, root) });
-    return { status: "done_before" };
-  }
+  if ((state?.unsent ?? null) !== null)
+    await writeState(root, { ...state, unsent: await tell(state!.unsent!, root) });
+  if (typeof state?.doneAt === "string") return { status: "done_before" };
   const ledger = readKnowledgeStore(store);
-  const { marks, kept } = await plan(store, ledger, root);
+  const { marks, kept, unread } = await plan(store, ledger, root, checkEvidence);
   const at = now.toISOString();
   let version: number | null = null;
   let notice: Notice | null = null;
@@ -160,7 +182,7 @@ export async function backfillLessonFiles(input: {
     });
     const decision = await writeKnowledge(store, {
       request: {
-        requestId: `kwr_${sha256(canonicalJson(["lesson_files", ledger.version, changes])).slice(7, 31)}`,
+        requestId: knowledgeStoreRequestId(["lesson_files", ledger.version, changes]),
         origin: "lervo",
         // An item written since it was read refuses the whole version, and the next cycle reads again.
         baseVersion: ledger.version,
@@ -179,11 +201,16 @@ export async function backfillLessonFiles(input: {
     notice = noticeOf(marks, kept, version, at);
   }
   await writeState(root, {
-    doneAt: at,
+    // A read that failed leaves the step undone, and the next cycle reads what is still unmarked.
+    ...(unread.length === 0 ? { doneAt: at } : {}),
     changed: marks.length,
     kept,
     version,
     unsent: await tell(notice, root),
   });
+  if (unread.length > 0)
+    throw new Error(
+      `Git could not tell the files of every commit (${unread.length} unread): ${unread[0]}`,
+    );
   return { status: "completed", changed: marks.length, kept, version };
 }

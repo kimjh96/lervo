@@ -2,6 +2,7 @@
 // next edit there brings it: a review's `--problem` (ADR-0885), and the `--reason` a result is
 // returned with (ADR-0895). The call that sends the work back carries the reason once; the lesson is
 // what later sessions on the same files are given.
+import { messageText } from "@lervo/message-catalog";
 import type { ProjectStorage } from "@lervo/project-storage";
 import {
   AGENT_MEMORY_FILE_LIMIT,
@@ -142,7 +143,10 @@ export async function keepSentBackLesson(
     about.length <= AGENT_MEMORY_FILE_LIMIT
       ? []
       : [
-          `The lesson names the folders of its ${about.length} files, since it holds at most ${AGENT_MEMORY_FILE_LIMIT} files, so it also comes with others in them.`,
+          messageText("sentBackLesson.onFolders", {
+            files: about.length,
+            limit: AGENT_MEMORY_FILE_LIMIT,
+          }),
         ];
   return [...incomplete, ...folders].join(" ");
 }
