@@ -48,7 +48,11 @@ export function landingGitHubDouble({
   const runs = [];
   const main = [];
   const mainRuns = [];
-  const state = { pullRequests, branches, statuses, runs, main, mainRuns, held, onHold: false };
+  const comments = [];
+  const state = {
+    ...{ pullRequests, branches, statuses, runs, main, mainRuns, comments, held },
+    onHold: false,
+  };
   const verifyMain = (at) =>
     mainRuns.push({
       id: mainRuns.length + 1,
@@ -70,7 +74,7 @@ export function landingGitHubDouble({
       const entry = pullRequests.get(number);
       return {
         ...entry,
-        head: { sha: entry.head },
+        head: { sha: entry.head, ref: entry.branch },
         base: { ref: "main" },
         merged: entry.merged === true,
       };
@@ -92,6 +96,9 @@ export function landingGitHubDouble({
       yield* statuses.written.filter((entry) => entry.head === head);
     },
     pullRequestUrl: (number) => `pull/${number}`,
+    async comment(number, body) {
+      comments.push({ number, body });
+    },
     async writeStatus(head, status, description, targetUrl) {
       statuses.set(head, { state: status, description, ...(targetUrl ? { targetUrl } : {}) });
     },

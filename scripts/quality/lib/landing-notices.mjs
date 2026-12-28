@@ -4,14 +4,22 @@ import { MAIN_BRANCH } from "./ci-main-moved.mjs";
 import { RUN_ATTEMPTS_LIMIT, SILENCE_LIMIT_HOURS } from "./landing-verdict.mjs";
 
 /** The exit codes of `landing.mjs`. */
-const EXIT = { done: 0, refused: 2, leftQueue: 3, headReplaced: 4, mergeRefused: 5, setAside: 6 };
+const EXIT = {
+  done: 0,
+  refused: 2,
+  leftQueue: 3,
+  headReplaced: 4,
+  mergeRefused: 5,
+  setAside: 6,
+  codeUnread: 7,
+};
 
 const OUTCOMES = {
   badArguments: {
     code: "landing_arguments",
     exitCode: EXIT.refused,
     text: () =>
-      "Use `land --pull-request <n> --head <full sha> --review <pli_...>` or `withdraw --head <full sha>`.",
+      "Use `land --pull-request <n> --head <full sha> --review <pli_...>`, `withdraw --head <full sha>`, or `rejoin --landing <n> --cause <pli_...>`.",
   },
   reviewMissing: {
     code: "landing_review_missing",
@@ -61,6 +69,35 @@ const OUTCOMES = {
     exitCode: EXIT.setAside,
     text: ({ end, link }) =>
       `${end} Failed run: ${link} . The head stays in the queue, because ${MAIN_BRANCH} may be the cause. If it is not, push a fix and ask for the new head. To wait for the verdict on ${MAIN_BRANCH}, ask for this head again: that also moves the queue when no other driver is left.`,
+  },
+  causeMissing: {
+    code: "landing_cause_missing",
+    exitCode: EXIT.refused,
+    text: () =>
+      "Name the record that shows why no head of this landing caused its failure with `--cause <pli_...>`.",
+  },
+  notFailed: {
+    code: "landing_not_failed",
+    exitCode: EXIT.refused,
+    text: ({ landing }) => `#${landing} is not a landing that closed without merging.`,
+  },
+  nothingHeldBack: {
+    code: "landing_nothing_held_back",
+    exitCode: EXIT.refused,
+    text: ({ landing }) =>
+      `No head waits in a smaller group, or for ${MAIN_BRANCH}, because of #${landing}. A head that left the queue is asked for again with \`land\`.`,
+  },
+  rejoined: {
+    code: "landing_rejoined",
+    exitCode: EXIT.done,
+    text: ({ landing, cause, numbers }) =>
+      `${numbers.map((number) => `#${number}`).join(", ")} can land together again. \`${cause}\` says why #${landing} failed without them as the cause.`,
+  },
+  codeUnread: {
+    code: "landing_code_unread",
+    exitCode: EXIT.codeUnread,
+    text: ({ cause, asked }) =>
+      `Lervo could not read the landing code of ${MAIN_BRANCH}. ${cause}. ${asked ? "The request stays in the queue. " : ""}Check the connection to GitHub, then run the command again.`,
   },
   withdrawn: {
     code: "landing_withdrawn",

@@ -2,58 +2,42 @@
 //
 //   node scripts/quality/landing.mjs land --pull-request <n> --head <sha> --review <pli_...>
 //   node scripts/quality/landing.mjs withdraw --head <sha>
+//   node scripts/quality/landing.mjs rejoin --landing <n> --cause <pli_...>
 //
-// `land` asks for the head, then moves the queue on until that head is on `main`. It acts with the
-// login of `gh`, because GitHub starts no workflow for a merge made with an Actions token. Run it as
-// a Lervo wait: `lervo work wait <item> --run -- node scripts/quality/landing.mjs land ...`.
-import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+// `land` asks for the head, then moves the queue on until that head is on `main`. `rejoin` lets the
+// heads of a failed landing stand together again when a record shows that its cause is none of them.
+// It acts with the login of `gh`, because GitHub starts no workflow for a merge made with an Actions
+// token. Run `land` as a Lervo wait:
+// `lervo work wait <item> --run -- node scripts/quality/landing.mjs land ...`.
+//
+// The commands are those of `main`, whatever checkout this file is in (ADR-1080).
+import { constants } from "node:os";
 import { resolve } from "node:path";
-import { parseArgs } from "node:util";
 
-import { githubApi, retryTransient } from "./lib/ci-github-rest.mjs";
-import { isRevision } from "./lib/ci-main-moved.mjs";
-import { landingGitHub } from "./lib/landing-github.mjs";
-import { landingOutcome } from "./lib/landing-notices.mjs";
-import { PULL_REQUEST_TEMPLATE } from "./lib/landing-pull-request.mjs";
-import { requestAndDrive, withdraw } from "./lib/landing-request.mjs";
-import { gitPort, readMainRed } from "./lib/main-red-marker.mjs";
+import { mainLandingCode } from "./lib/landing-code.mjs";
+import { driveLanding } from "./lib/landing-loop.mjs";
+import { gitPort } from "./lib/main-red-marker.mjs";
 
-const repositoryRoot = resolve(import.meta.dirname, "../..");
-const gh = (...args) => execFileSync("gh", args, { cwd: repositoryRoot, encoding: "utf8" }).trim();
+const checkout = resolve(import.meta.dirname, "../..");
 const log = (line) => process.stdout.write(`${new Date().toISOString()} ${line}\n`);
 
-const { positionals, values } = parseArgs({
-  allowPositionals: true,
-  options: {
-    "pull-request": { type: "string" },
-    head: { type: "string" },
-    review: { type: "string" },
-  },
-});
-const [mode] = positionals;
-if (!["land", "withdraw"].includes(mode) || !isRevision(values.head)) {
-  const { code, text, exitCode } = landingOutcome("badArguments");
-  process.stderr.write(`${code}: ${text}\n`);
-  process.exit(exitCode);
+const code = mainLandingCode({ git: gitPort(checkout), log });
+process.once("exit", () => code.remove());
+for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"])
+  process.once(signal, () => process.exit(128 + constants.signals[signal]));
+
+let made;
+/** The driver of `main`'s code as it is now, made once for each version of it. */
+async function load() {
+  const module = await code.load();
+  if (made?.module !== module) made = { module, driver: module.landingDriver({ checkout, log }) };
+  return made.driver;
 }
 
-const repository = gh("repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner");
-const github = landingGitHub({
-  api: retryTransient(githubApi({ token: gh("auth", "token") })),
-  repository,
+const outcome = await driveLanding({
+  load,
+  args: process.argv.slice(2),
+  log,
 });
-const outcome =
-  mode === "withdraw"
-    ? await withdraw({ github, head: values.head })
-    : await requestAndDrive({
-        github,
-        number: Number(values["pull-request"]),
-        head: values.head,
-        review: values.review,
-        template: readFileSync(resolve(repositoryRoot, PULL_REQUEST_TEMPLATE), "utf8"),
-        readMainRed: () => readMainRed(gitPort(repositoryRoot)),
-        log,
-      });
 log(`${outcome.code}: ${outcome.text}`);
 process.exitCode = outcome.exitCode;
