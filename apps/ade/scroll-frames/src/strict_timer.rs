@@ -1,5 +1,3 @@
-use std::time::Duration;
-
 use block2::RcBlock;
 use dispatch2::{
     _dispatch_source_type_timer, DispatchObject, DispatchQueue, DispatchRetained, DispatchSource,
@@ -35,9 +33,12 @@ impl StrictTimer {
 
     /// Calls once after `wait_ms`, in place of a wait still under way.
     pub(crate) fn call_after(&self, wait_ms: f64) {
-        let wait = Duration::from_secs_f64(wait_ms.max(0.0) / 1e3);
-        if let Ok(at) = DispatchTime::try_from(wait) {
-            self.0.set_timer(at, u64::MAX, 0);
-        }
+        #[allow(
+            clippy::cast_possible_truncation,
+            reason = "a part of a nanosecond is no wait"
+        )]
+        let wait_ns = (wait_ms * 1e6) as i64;
+        self.0
+            .set_timer(DispatchTime::NOW.time(wait_ns), u64::MAX, 0);
     }
 }
