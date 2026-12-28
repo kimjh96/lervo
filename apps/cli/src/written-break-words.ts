@@ -1,6 +1,7 @@
-// ADR-0968 and ADR-1020: how a break of written text is said to the agent that must act on it, and
-// the ways it may answer. A denied call and a held turn end say the same.
-import type { WrittenBreak } from "@lervo/repository-knowledge-runtime";
+// ADR-0968, ADR-1020, and ADR-1041: how a break of written text is said to the agent that must act on
+// it, and the ways it may answer. A denied call, a held turn end, and the command that lists the open
+// breaks say the same.
+import type { OpenWrittenBreaks, WrittenBreak } from "@lervo/repository-knowledge-runtime";
 
 import { OWNER_RULE_MAY_HAVE_ENDED, type OwnerRuleStanding } from "./ended-owner-rules.js";
 import { failedOpenReplayKind } from "./knowledge-failed-open-marker.js";
@@ -13,13 +14,26 @@ const SHORT_HASH = 9;
 const WRITTEN_BREAK_WAYS =
   'Correct each one and commit it; a line you remove or reword needs no answer. For one you do not correct, or whose words must stand though the break is gone, run `lervo knowledge rules answer <break-id>` with one of: `--not-a-break "<why the rule, or a document it names, allows it>"`, `--corrected "<how>"`, or `--later <work record id>` for an open record that holds the correction. Add `--see <path>` for a file that shows it, or `--rule <rule-id>` for another owner rule that requires what the line does. A session that did not write the text reviews the answer against the rule and the documents it names, and any rule you named. That nearby code is written the same way is no reason.';
 
+/** Names what an answer had no room for. */
+const LIST_COMMAND = "`lervo knowledge rules breaks`";
+
 const SAID = {
-  denied: (count: string) =>
-    `Lervo (ADR-0968) denied this one call: text committed in this checkout breaks ${count}.`,
+  denied: (places: number, rules: string) =>
+    `Lervo (ADR-0968) denied this one call: text committed in this checkout breaks ${rules} in ${places} ${places === 1 ? "place" : "places"}.`,
+  leftOut: (count: number) =>
+    `${count} more did not fit here. ${LIST_COMMAND} names them; no later call is denied for them.`,
   callRuns: "Do it now, in this turn. Then make this call as you meant to; it runs.",
   unanswered:
     "Lervo (ADR-1020): these committed lines were sent back to this checkout as breaks of owner rules. They still stand, and nothing was said of them.",
-  more: (count: number) => `${count} more are asked about at a later turn's end.`,
+  more: (count: number) =>
+    `${count} more are asked about at a later turn's end. ${LIST_COMMAND} names them now.`,
+  open: (count: number) =>
+    `${count} told breaks of owner rules in this checkout's commits have no answer and were not seen corrected.`,
+  onlyCounted: "Told only as a number so far.",
+  elsewhere: (count: number) =>
+    `${count} more are on commits this checkout does not stand on, so their lines were not looked for.`,
+  untold: (count: number) =>
+    `${count} more were found and not told yet; a tool call where their commit is checked out tells them.`,
   unchecked: (kind: string) =>
     `written_breaks_unchecked (${kind}): Lervo could not check whether this checkout still holds told breaks of owner rules that nothing was said of. The next turn's end checks once more. \`lervo knowledge rules violations\` lists every told break; correct or answer those of this checkout.`,
 } as const;
@@ -36,20 +50,66 @@ function toldAgainBecause({ tellAgain, upheld }: WrittenBreak): string {
   return ` An earlier answer was reviewed and the place still breaks the rule: ${upheld.reason}`;
 }
 
-/** One break: its rule, its place, and why, under the ID an answer names. */
-function writtenBreakWords(item: WrittenBreak, standing: OwnerRuleStanding): string {
-  const ended = standing === "unknown" ? ` ${OWNER_RULE_MAY_HAVE_ENDED}` : "";
-  return `[${item.id}] ${sentenceStart(subjectName(item.ruleId))}: "${item.rule}"${ended} In ${item.path}, commit ${item.commit.slice(0, SHORT_HASH)}: "${item.quote}". Why: ${item.reason}${toldAgainBecause(item)}`;
+/** One break under its rule: the ID an answer names, its place, and why. */
+const placeWords = (item: WrittenBreak): string =>
+  `- [${item.id}] In ${item.path}, commit ${item.commit.slice(0, SHORT_HASH)}: "${item.quote}". Why: ${item.reason}${toldAgainBecause(item)}`;
+
+/** `breaks` under their rules, in the order each rule first comes. */
+function byRule(breaks: readonly WrittenBreak[]): WrittenBreak[][] {
+  const groups = new Map<string, WrittenBreak[]>();
+  for (const item of breaks) groups.set(item.ruleId, [...(groups.get(item.ruleId) ?? []), item]);
+  return [...groups.values()];
 }
 
-/** Why a call is denied: what to correct, and how to answer for what is not corrected. */
-export function writtenDenial(breaks: readonly WrittenBreak[], standing: StandingOf): string {
-  return [
-    SAID.denied(brokenCount(breaks.map(({ ruleId }) => ruleId))),
-    ...breaks.map((item) => writtenBreakWords(item, standing(item.ruleId))),
-    WRITTEN_BREAK_WAYS,
-    SAID.callRuns,
-  ].join(" ");
+/** The same for a list the agent asked for, which says of each whether a denied call named it. */
+const listedPlaceWords = (item: WrittenBreak): string =>
+  item.leftOut === true ? `${placeWords(item)} ${SAID.onlyCounted}` : placeWords(item);
+
+/** The breaks as lines: each rule's text once, then every place that breaks it, as `place` says it. */
+function writtenBreakLines(
+  breaks: readonly WrittenBreak[],
+  standing: StandingOf,
+  place: (item: WrittenBreak) => string = placeWords,
+): string[] {
+  return byRule(breaks).flatMap((places) => {
+    const { ruleId, rule } = places[0]!;
+    const ended = standing(ruleId) === "unknown" ? ` ${OWNER_RULE_MAY_HAVE_ENDED}` : "";
+    return [`${sentenceStart(subjectName(ruleId))}: "${rule}"${ended}`, ...places.map(place)];
+  });
+}
+
+/** What a denied call says, and the breaks it had no room to name. */
+export interface WrittenDenial {
+  text: string;
+  leftOut: ReadonlySet<string>;
+}
+
+/**
+ * Why a call is denied: what to correct, and how to answer for what is not corrected. It names as
+ * many breaks as `room` characters hold, one at least, and counts the rest beside the command that
+ * lists them (ADR-1041).
+ */
+export function writtenDenial(
+  breaks: readonly WrittenBreak[],
+  standing: StandingOf,
+  room: number,
+): WrittenDenial {
+  const ordered = byRule(breaks).flat();
+  const denied = SAID.denied(
+    ordered.length,
+    brokenCount([...new Set(ordered.map(({ ruleId }) => ruleId))]),
+  );
+  const naming = (count: number) =>
+    [
+      denied,
+      ...writtenBreakLines(ordered.slice(0, count), standing),
+      ...(count === ordered.length ? [] : [SAID.leftOut(ordered.length - count)]),
+      WRITTEN_BREAK_WAYS,
+      SAID.callRuns,
+    ].join("\n");
+  let named = ordered.length;
+  while (named > 1 && naming(named).length > room) named -= 1;
+  return { text: naming(named), leftOut: new Set(ordered.slice(named).map(({ id }) => id)) };
 }
 
 /** What a held turn end asks: an answer for each told break that still stands. */
@@ -60,9 +120,23 @@ export function unansweredBlock(
 ): string {
   return [
     SAID.unanswered,
-    ...asked.map((item) => `- ${writtenBreakWords(item, standing(item.ruleId))}`),
+    ...writtenBreakLines(asked, standing),
     ...(more === 0 ? [] : [SAID.more(more)]),
     WRITTEN_BREAK_WAYS,
+  ].join("\n");
+}
+
+/** What `lervo knowledge rules breaks` prints. */
+export function openBreaksText(
+  { open, elsewhere, untold }: OpenWrittenBreaks,
+  standing: StandingOf,
+): string {
+  return [
+    SAID.open(open.length),
+    ...writtenBreakLines(open, standing, listedPlaceWords),
+    ...(elsewhere === 0 ? [] : [SAID.elsewhere(elsewhere)]),
+    ...(untold === 0 ? [] : [SAID.untold(untold)]),
+    ...(open.length === 0 ? [] : [WRITTEN_BREAK_WAYS]),
   ].join("\n");
 }
 
