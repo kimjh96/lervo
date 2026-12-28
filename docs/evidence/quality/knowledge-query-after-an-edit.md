@@ -1,7 +1,7 @@
 # Measurements of a query right after an edit
 
 Status: `measured`
-As of: 2026-12-27
+As of: 2026-12-28
 
 This page records how [ADR-0990](../../decisions/knowledge/maintenance/preparation/0990-prepare-only-what-an-edit-changed.md) was measured. [The evidence](knowledge-query-after-an-edit.json) holds each run.
 
@@ -52,6 +52,58 @@ All 48 runs exited 0, and in all 24 pairs both builds gave the same digest.
 - With 150 and with 1,000 ordinary files, the query is patched and uses less CPU time in every pair.
 - The 1,000 files of the last case hold one that a scan leaves out by its name, `packages/design-tokens/test/design-tokens.test.ts`. Both builds then scan in full, and no saving is shown. In an earlier build of the change the patch read files before it met that one, and used more CPU time than before in 6 of 6 pairs; the evidence holds those runs as `earlierBuildThousandWithExcluded`.
 - With one edited file no difference is shown beyond the spread of the runs.
+
+## Ids made of group hashes
+
+Added on 2026-12-28 for [ADR-1042](../../decisions/knowledge/maintenance/preparation/1042-make-a-snapshot-id-from-one-hash-per-group-of-sources.md). Before is `5457e58b4`, with 11,091 tracked files. After is `a8f4741f8`, the first commit of the change. Its source changed again after these runs; [the last commit](#the-last-commit-with-and-without-a-bundle-of-the-old-scheme) was measured on its own. The evidence holds the runs under `groupedSnapshotIds`.
+
+### Each part
+
+The sources and unit identities of a scan of this repository were loaded from its stored index: 11,015 sources and 206,415 units. The larger size holds them ten times, each copy with its own paths and ids. One edited file has 8 units. Each number is the median of 9 calls in one process under `nice -n 5`; before and after ran one after the other. The load was 36.7 and 45.1 for the two rounds at this size and 36.5 for the one round at ten times it.
+
+| Part of a query after one edit            |        Before |       After | Before, ten times | After, ten times |
+| ----------------------------------------- | ------------: | ----------: | ----------------: | ---------------: |
+| Replace the edited file and make the id   | 22.9, 16.9 ms | 1.0, 3.0 ms |          313.9 ms |           9.5 ms |
+| Make the publication snapshot id          |   6.4, 7.9 ms | 0.1, 0.1 ms |          176.2 ms |           0.1 ms |
+| Read the unit versions of the edited file |  7.3, 10.2 ms | 0.2, 0.5 ms |           46.7 ms |           2.0 ms |
+| Stored size of the index                  |       16.4 MB |      9.2 MB |          164.6 MB |          91.9 MB |
+
+- The first row still grows with the repository, because one of 256 groups does.
+- A repository whose compiled bundle has an id of the old scheme also pays for that id until its next compile: 182 and 278 ms in the same two rounds, and 1,148 ms at ten times the size. The last commit reads only whole-file units for it, which costs less, as shown below.
+- Making the ids and the index of a full scan costs more. One process that made both once used 239 to 308 ms of CPU time before and 413 to 456 ms after, in five runs each.
+
+### Built CLIs
+
+The method is the one of the first section, at this size only. Sixteen pairs ran after a line was added to one document, under a load of 33.9 to 39.4. Eight pairs ran after a document was added, which scans in full, under a load of 31.0 to 36.8.
+
+| Case           | Part      | Before p50 | After p50 | Before highest | After highest | Pairs lower | Paired median difference |
+| -------------- | --------- | ---------: | --------: | -------------: | ------------: | ----------: | -----------------------: |
+| Edited         | CPU time  |   1,188 ms |  1,094 ms |       1,268 ms |      1,165 ms |    15 of 16 |                   −92 ms |
+| Edited         | Wall time |   2,395 ms |  2,243 ms |       2,937 ms |      2,938 ms |    11 of 16 |                   −91 ms |
+| Added document | CPU time  |   2,970 ms |  3,010 ms |       3,109 ms |      3,062 ms |      5 of 8 |                   −31 ms |
+| Added document | Wall time |   6,793 ms |  6,828 ms |       7,796 ms |      8,771 ms |      4 of 8 |                  +245 ms |
+
+All 56 runs exited 0, and in all 24 pairs both builds gave the same digest. With an added document no difference is shown beyond the spread of the runs. The 1 second target is a p95 of the installed CLI, which was not measured.
+
+### The last commit, with and without a bundle of the old scheme
+
+A review found that a bundle of the old scheme could cost a query more than the change saves. The commit under review, `58a509df9`, read all 206,415 units to make the old publication id, which needs only the whole-file units. `92c3e6881`, the last commit that changes source, reads only those. In a fresh process the first call took 71, 120, and 264 ms at `58a509df9` and 22, 27, and 44 ms at `92c3e6881`; at ten times the size, one call each, 2,840 and 302 ms. Both gave the same id. At `92c3e6881` replacing the edited file took 0.8 and 1.5 ms, and 4.1 ms at ten times the size.
+
+Twenty pairs per case ran after a line was added to one document, each against `5457e58b4`, under a load of 15.6 to 24.2. The bundle is the one this repository's main checkout holds, with its `docs/knowledge` pages, copied into both repositories.
+
+| Case and build                 | Part      | Before p50 | After p50 | Before highest | After highest | Pairs lower | Paired median difference |
+| ------------------------------ | --------- | ---------: | --------: | -------------: | ------------: | ----------: | -----------------------: |
+| No bundle, `92c3e6881`         | CPU time  |     992 ms |    967 ms |       1,103 ms |      1,064 ms |    17 of 20 |                   −28 ms |
+| No bundle, `92c3e6881`         | Wall time |     685 ms |    698 ms |       1,371 ms |      1,430 ms |     7 of 20 |                   +20 ms |
+| Old-scheme bundle, `92c3e6881` | CPU time  |   1,126 ms |  1,160 ms |       1,248 ms |      1,234 ms |     7 of 20 |                   +24 ms |
+| Old-scheme bundle, `92c3e6881` | Wall time |     824 ms |    820 ms |       1,406 ms |      1,526 ms |    10 of 20 |                    +2 ms |
+| Old-scheme bundle, `58a509df9` | CPU time  |   1,143 ms |  1,200 ms |       1,245 ms |      1,280 ms |     2 of 20 |                   +51 ms |
+| Old-scheme bundle, `58a509df9` | Wall time |     880 ms |    940 ms |       1,067 ms |      1,550 ms |     7 of 20 |                   +73 ms |
+
+All 132 runs exited 0, and in all 60 pairs both builds gave the same digest.
+
+- With no bundle of the old scheme the query uses less CPU time in 17 of 20 pairs. The saving is smaller than in the first runs, which had about twice the load. No difference in wall time is shown.
+- With one, `58a509df9` used more CPU time in 18 of 20 pairs. `92c3e6881` still uses more in 13 of 20, 24 ms at the paired median, and no difference in wall time is shown.
 
 ## Unchanged repository
 
