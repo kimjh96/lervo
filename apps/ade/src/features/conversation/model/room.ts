@@ -15,6 +15,22 @@ export interface MemberRows extends Pick<MemberLane, "agentId" | "sessionId"> {
   readonly window: Pick<ConversationWindow, "items">;
 }
 
+/** A joined agent's items as the timeline names them, by the item its session holds. */
+export type LaneItems = WeakMap<ConversationItem, ConversationItem>;
+
+/**
+ * A joined agent's item under the name the timeline gives it, which carries its session. It stays
+ * the same object while the session's item does, so its row is not drawn again for what arrives.
+ */
+function laneItem(named: LaneItems, sessionId: string, item: ConversationItem): ConversationItem {
+  const itemId = `${sessionId}:${item.itemId}`;
+  const known = named.get(item);
+  if (known?.itemId === itemId) return known;
+  const made = { ...item, itemId };
+  named.set(item, made);
+  return made;
+}
+
 /** The conversation as one timeline, and the agent that said or did each item. */
 export interface RoomView {
   readonly window: ConversationWindow;
@@ -62,12 +78,14 @@ export const recordedSender: SenderOf = (item) => item.fromAgentId;
  * (ADR-0670). The owner's turn sent to several agents shows once, however late the last one
  * joined. A member's items older than the lead's window wait until that window reaches them, so
  * earlier pages stay in order. A conversation without members keeps the lead's window as it is.
+ * Whoever works the timeline out again as items arrive gives the same `named` each time.
  */
 export function roomView(
   lead: ConversationWindow,
   leadAgentId: string | null,
   members: readonly MemberRows[],
   senderOf: SenderOf = recordedSender,
+  named: LaneItems = new WeakMap(),
 ): RoomView {
   if (members.length === 0) {
     const { speakers, changes } = speakersOf(
@@ -84,7 +102,7 @@ export function roomView(
     member.window.items.forEach((item, order) => {
       if (item.createdAtMs < start) return;
       tagged.push({
-        item: { ...item, itemId: `${member.sessionId}:${item.itemId}` },
+        item: laneItem(named, member.sessionId, item),
         agentId: member.agentId,
         order: lead.items.length + order,
       });

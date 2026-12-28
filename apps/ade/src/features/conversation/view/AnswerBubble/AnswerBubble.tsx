@@ -4,7 +4,6 @@ import { useAgentStore } from "../../../agents";
 import { type AnswerOf, answerRows } from "../../model/question-fates";
 import styles from "./AnswerBubble.module.css";
 import { SpanText } from "../SpanText/SpanText";
-import { useQuestions } from "../questions-context";
 
 /**
  * The owner's answer to an agent's questions with choices, in their bubble (Lervo ADE sessions,
@@ -15,12 +14,14 @@ import { useQuestions } from "../questions-context";
  */
 export function AnswerBubble(props: {
   answer: AnswerOf;
+  /** The agent that asked; null in a conversation without agents. */
+  askerId: string | null;
   text: string;
   createdAtMs: number;
   className: string | undefined;
 }) {
+  const { askerId } = props;
   const { question, late } = props.answer;
-  const askerId = useQuestions().askerOf(question.itemId);
   const name = useAgentStore(
     (store) => store.agents.find((agent) => agent.agentId === askerId)?.displayName ?? null,
   );

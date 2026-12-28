@@ -33,7 +33,7 @@ import { useHeldWord } from "../held-words-context";
 import { useNoticeOver } from "../notices-over-context";
 import { UnsureMessage } from "../UnsureMessage/UnsureMessage";
 import { QuestionLine } from "../QuestionLine/QuestionLine";
-import { useAnswerQuestion, useQuestions } from "../questions-context";
+import { useAnswerQuestion, useRowQuestion } from "../questions-context";
 
 type Renderer<Kind extends ConversationItem["kind"]> = ComponentType<{
   item: Extract<ConversationItem, { kind: Kind }>;
@@ -45,13 +45,14 @@ type Renderer<Kind extends ConversationItem["kind"]> = ComponentType<{
  * message" and "Files in a message").
  */
 function UserMessage({ item }: { item: Extract<ConversationItem, { kind: "user_message" }> }) {
-  const answer = useQuestions().threads.answers.get(item.itemId);
+  const asked = useRowQuestion();
   const images = item.images ?? [];
   const { text, paths } = attachedFiles(item.text);
-  if (answer !== undefined && images.length === 0 && paths.length === 0)
+  if (asked?.answer !== undefined && images.length === 0 && paths.length === 0)
     return (
       <AnswerBubble
-        answer={answer}
+        answer={asked.answer}
+        askerId={asked.askerId}
         text={text}
         createdAtMs={item.createdAtMs}
         className={styles.user}
@@ -95,8 +96,8 @@ function AgentMessage({ item }: { item: Extract<ConversationItem, { kind: "agent
   // The reply streams until its item completes and the pacer has shown all of it.
   const live = item.state === "streaming" || text.length < item.text.length;
   // A message a later copy repeats gives its space back (`repeatedMessages`).
-  const repeated = useNoticeOver(item.itemId);
-  const held = useHeldWord(item.itemId);
+  const repeated = useNoticeOver();
+  const held = useHeldWord();
   const words = <AgentText text={text} live={live} className={styles.agent} />;
   // A message after an answer a hook held stands behind that answer's line (`heldWords`).
   if (held !== undefined)
@@ -208,7 +209,7 @@ function StartedLine({ item }: { item: Extract<ConversationItem, { kind: "lervo_
 }
 
 function LervoNotice({ item }: { item: Extract<ConversationItem, { kind: "lervo_notice" }> }) {
-  const over = useNoticeOver(item.itemId);
+  const over = useNoticeOver();
   if (showsNothing(item)) return null;
   if (!goesWhenOver(item)) return <NoticeLine item={item} />;
   // A line that is over gives its space back; one that was over before it showed never had any.

@@ -10,7 +10,6 @@ import { type IntlShape, RawIntlProvider } from "react-intl";
 import { roomView } from "../../src/features/conversation/model/room";
 import { SpeakerPlace } from "../../src/features/conversation/view/SpeakerPlace/SpeakerPlace";
 import rowStyles from "../../src/features/conversation/view/Conversation/Conversation.module.css";
-import { NoticesOver } from "../../src/features/conversation/view/notices-over-context";
 import { ConversationItemView } from "../../src/features/conversation/view/ConversationItemView/ConversationItemView";
 import { rowMarks } from "../../src/features/conversation/view/conversation-list/row-marks";
 import speakerStyles from "../../src/features/conversation/view/SpeakerLineView/SpeakerLineView.module.css";
@@ -77,28 +76,26 @@ export function speakers(root: Root, intl: IntlShape): void {
     root.render(
       <RawIntlProvider value={intl}>
         <ToolLinesProvider conversation={LINES} opened={[]}>
-          <NoticesOver value={NONE}>
-            <div style={{ width: "560px" }} data-speaker-line={speakerStyles.speaker}>
-              {items.map((item, index) => (
-                <div
-                  key={item.itemId}
-                  className={rowStyles.row}
-                  style={{ position: "static" }}
-                  data-row={item.itemId}
-                  data-change={ROOM.changes.has(item.itemId) ? "true" : undefined}
-                  {...rowMarks(items, index, NONE)}
-                >
-                  <SpeakerPlace
-                    history={undefined}
-                    speaks={ROOM.changes.has(item.itemId)}
-                    agentId={ROOM.speakers.get(item.itemId)}
-                    item={item}
-                  />
-                  <ConversationItemView item={item} />
-                </div>
-              ))}
-            </div>
-          </NoticesOver>
+          <div style={{ width: "560px" }} data-speaker-line={speakerStyles.speaker}>
+            {items.map((item, index) => (
+              <div
+                key={item.itemId}
+                className={rowStyles.row}
+                style={{ position: "static" }}
+                data-row={item.itemId}
+                data-change={ROOM.changes.has(item.itemId) ? "true" : undefined}
+                {...rowMarks(items, index, NONE)}
+              >
+                <SpeakerPlace
+                  history={undefined}
+                  speaks={ROOM.changes.has(item.itemId)}
+                  agentId={ROOM.speakers.get(item.itemId)}
+                  item={item}
+                />
+                <ConversationItemView item={item} />
+              </div>
+            ))}
+          </div>
         </ToolLinesProvider>
       </RawIntlProvider>,
     );

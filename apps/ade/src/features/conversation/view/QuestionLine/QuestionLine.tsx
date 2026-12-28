@@ -5,11 +5,10 @@ import { MetaLine, MetaWords, Presence, StatusDot, TextButton } from "@lervo/ui"
 import { useAgentStore } from "../../../agents";
 import type { ChoiceQuestion, QuestionFate } from "../../model/question-fates";
 import { SpanText } from "../SpanText/SpanText";
-import { useQuestions } from "../questions-context";
+import { useRowQuestion } from "../questions-context";
 
 /** The name of the agent that asked, or null in a conversation without agents. */
-function useAskerName(itemId: string): string | null {
-  const askerId = useQuestions().askerOf(itemId);
+function useAskerName(askerId: string | null): string | null {
   return useAgentStore(
     (store) => store.agents.find((agent) => agent.agentId === askerId)?.displayName ?? null,
   );
@@ -18,13 +17,13 @@ function useAskerName(itemId: string): string | null {
 /** What the line says for each fate, with the words that do not move. */
 function FateWords(props: { question: ChoiceQuestion; fate: QuestionFate }) {
   const { question, fate } = props;
-  const { show, reveal } = useQuestions();
-  const name = useAskerName(question.itemId);
+  const row = useRowQuestion();
+  const name = useAskerName(row?.askerId ?? null);
   const count = question.choices.questions.length;
   switch (fate.kind) {
     case "waiting":
       return (
-        <TextButton tone="quiet" onClick={() => show(question.itemId, "options")}>
+        <TextButton tone="quiet" onClick={() => row?.show(question.itemId, "options")}>
           <StatusDot label={null} />
           <FormattedMessage id="conversation.question.waiting" values={{ count }} />
         </TextButton>
@@ -37,7 +36,7 @@ function FateWords(props: { question: ChoiceQuestion; fate: QuestionFate }) {
             values={{
               after: <SpanText ms={fate.afterMs} />,
               link: (chunks: ReactNode) => (
-                <TextButton tone="link" onClick={() => reveal(fate.answerId)}>
+                <TextButton tone="link" onClick={() => row?.reveal(fate.answerId)}>
                   {chunks}
                 </TextButton>
               ),
@@ -80,9 +79,7 @@ function FateWords(props: { question: ChoiceQuestion; fate: QuestionFate }) {
  * became of them. A change crossfades in place.
  */
 export function QuestionLine(props: { question: ChoiceQuestion }) {
-  const fate = useQuestions().threads.fates.get(props.question.itemId) ?? {
-    kind: "unknown" as const,
-  };
+  const fate = useRowQuestion()?.fate ?? { kind: "unknown" as const };
   return (
     <MetaLine>
       <Presence contentKey={fate.kind} enterOnMount={false}>
