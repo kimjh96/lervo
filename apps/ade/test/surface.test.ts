@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { bindStartDraft } from "../src/features/start/model/draft";
-import { bindStart, surfaceOf } from "../src/features/start/model/surface";
+import { bindStart, showsNewWork, surfaceOf } from "../src/features/start/model/surface";
 import { useStartStore } from "../src/features/start/model/store";
 import { useWorkspaceStore } from "../src/features/workspaces/model/store";
 import type { Workspace } from "../src/features/workspaces/model/types";
@@ -48,6 +48,18 @@ describe("the main surface", () => {
     const cli = { ...workspace, conversationMode: "cli" as const };
     expect(surfaceOf(cli, null).key).toBe(surfaceOf(workspace, null).key);
     expect(surfaceOf(cli, null).background).toBe("native");
+  });
+
+  it("shows an agent's profile while no conversation is chosen", () => {
+    expect(surfaceOf(undefined, null, "agt_1")).toMatchObject({ kind: "agent", agentId: "agt_1" });
+    expect(surfaceOf(undefined, null, null).kind).toBe("start");
+  });
+
+  it("shows new work on the start screen and in the work just sent, and nowhere else", () => {
+    expect(showsNewWork(surfaceOf(undefined, null))).toBe(true);
+    expect(showsNewWork(surfaceOf(undefined, pending(null)))).toBe(true);
+    expect(showsNewWork(surfaceOf(undefined, null, "agt_1"))).toBe(false);
+    expect(showsNewWork(surfaceOf(workspace, null))).toBe(false);
   });
 });
 

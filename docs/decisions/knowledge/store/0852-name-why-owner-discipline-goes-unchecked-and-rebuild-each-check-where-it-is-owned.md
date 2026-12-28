@@ -2,7 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-12-19
-Amends: [ADR-0744](0744-escalate-repeated-owner-rule-violations-and-check-lines-at-the-next-tool-call.md) (which lines the next tool call checks), [ADR-0743](0743-give-every-owner-rule-an-enforcement-point.md) (how a profile is accepted), [ADR-0552](../../execution/grounding/0552-check-changes-against-the-canon-that-names-them.md) (what governs a change), [ADR-0541](../../execution/grounding/0541-bind-agent-queries-to-the-turn-and-observe-path-references.md) (what a query records), [ADR-0847](../semantics/canonical-review/0847-carry-canonical-review-progress-to-the-obligation-that-supersedes-it.md) (what a successor obligation carries), [ADR-0548](../../execution/applications/0548-report-convergence-where-it-runs-and-record-when-stops-are-shown.md) (how the longest stop and its reporting are read), [ADR-0556](../../execution/grounding/0556-rank-canonical-documents-that-name-the-task-paths-first.md) (which named level wins), [ADR-0631](../documents/links/0631-write-reverse-adr-header-lines-as-insert-only-freshness-edits.md) (when back links are written)
+Amends: [ADR-0744](0744-escalate-repeated-owner-rule-violations-and-check-lines-at-the-next-tool-call.md) (which lines the next tool call checks), [ADR-0743](0743-give-every-owner-rule-an-enforcement-point.md) (how a profile is accepted), [ADR-0552](../../execution/grounding/0552-check-changes-against-the-canon-that-names-them.md) (what governs a change), [ADR-0541](../../execution/grounding/0541-bind-agent-queries-to-the-turn-and-observe-path-references.md) (what a query records), [ADR-0847](../semantics/canonical-review/0847-carry-canonical-review-progress-to-the-obligation-that-supersedes-it.md) (what a successor obligation carries), [ADR-0548](../../execution/applications/0548-report-convergence-where-it-runs-and-record-when-stops-are-shown.md) (how the longest stop and its reporting are read), [ADR-0556](../../execution/grounding/0556-rank-canonical-documents-that-name-the-task-paths-first.md) (nearest level only), [ADR-0631](../documents/links/0631-write-reverse-adr-header-lines-as-insert-only-freshness-edits.md) (when back links are written)
 Amended by: [ADR-0874](0874-count-a-selected-source-as-read-when-a-call-showed-its-lines.md) (section 5 reads), [ADR-0858](../semantics/canonical-review/0858-integrate-an-approved-batch-and-judge-its-undecided-sources-alone.md) (canonical upkeep is measured by the canonical pass first), [ADR-0853](0853-record-what-each-rule-delivery-carried-and-for-which-call.md) (delivery records), [ADR-0885](agent-memory/0885-keep-why-a-review-sent-work-back-as-its-authors-lesson.md) (why lessons miss), [ADR-0925](agent-memory/0925-check-every-memory-entry-against-each-owner-rule-once.md), [ADR-0930](../documents/links/0930-compare-each-new-decision-record-with-the-older-ones.md)
 Related: [ADR-0738](turn-judgment/0738-judge-each-turn-against-the-owner-rules-in-force-and-send-violations-back.md), [ADR-0770](turn-judgment/0770-hold-a-turn-only-for-missing-actions-and-count-language-breaks.md), [ADR-0796](turn-judgment/0796-judge-only-the-stops-own-turn-and-leave-earlier-turns-to-the-resident.md), [ADR-0755](../maintenance/admission/0755-keep-a-captures-assessment-across-a-deferred-cross-check-and-alternate-the-foreground-share.md), pli_556fdc15ffb9808ba66f8822
 
@@ -16,7 +16,7 @@ Each area has one cause; none is a missing rule, and none is fixed by a list of 
 
 **Cause.** The resident that judges turns the `Stop` could not finish has judged nothing since 2026-12-17T20:02Z. Its oldest target names a transcript that no longer exists: the cycle returns `unavailable`, the drain ends on that status, no attempt is recorded, and the same target comes first again.
 
-On 2026-12-18, 303 of 672 turns ended with no verdict, which ADR-0796 leaves to the resident. No count treats an unchecked turn as kept; each keeps `unchecked` apart.
+On 2026-12-18, 303 of 672 turns ended with no verdict, which [ADR-0796](turn-judgment/0796-judge-only-the-stops-own-turn-and-leave-earlier-turns-to-the-resident.md) leaves to the resident. No count treats an unchecked turn as kept; each keeps `unchecked` apart.
 
 **Second cause.** `rule_5a3a21b0`'s scope is `assign`, `edit`, and `review`; its points are `review` and `turn_words`. No check ties each scope action to a point.
 
@@ -30,7 +30,7 @@ The turn judge's subjects are the owner rules and Lervo's promise records: 0 of 
 
 **Cause.** Lervo records a query only when it returns sources, and never records what a turn read, so it cannot tell a turn that read its canon from one that did not, and the one check it has names every document that mentions a path.
 
-Queries that return sources are `context.selected` with origin `agent_query` (ADR-0541); queries that return nothing or run out of budget leave no record. `loaded` was `not_run` in 933 of 933 turns, and `referenced` was 0 in 942 of 942. Turn governance (ADR-0552) counts every canonical document that names an edited path, so it fired on 51 of the 55 recorded turns on 2026-12-18; the other 4 had no governing document.
+Queries that return sources are `context.selected` with origin `agent_query` ([ADR-0541](../../execution/grounding/0541-bind-agent-queries-to-the-turn-and-observe-path-references.md)); queries that return nothing or run out of budget leave no record. `loaded` was `not_run` in 933 of 933 turns, and `referenced` was 0 in 942 of 942. Turn governance (ADR-0552) counts every canonical document that names an edited path, so it fired on 51 of the 55 recorded turns on 2026-12-18; the other 4 had no governing document.
 
 **Find.** A query returned the edited canonical document in 6 of 9 turns, and 26 of the 63 governing documents a blind reviewer named for 24 turns, all among the 60 on `main` at query time ([Find evidence](../../../evidence/quality/knowledge-query-find-2026-12-18.md)). The phrase branch, weighted 3, adds raw term counts, so 4 documents over 100 KB sit in 91 to 103 of 128 results; without it, 49 of the 60 rank in the top 20, against 34. Preference counts the named paths a document governs, up to `apps/` and `packages/`, so their conventions take the first five places. A named document never prefers itself, and none of the 37 misses names a path its turn edited.
 
@@ -42,7 +42,7 @@ Queries that return sources are `context.selected` with origin `agent_query` (AD
 
 **Cause.** While agents work, a new commit opens a successor obligation about every half hour, and the successor starts again at assessment. It drops every stage its predecessor finished, so no obligation reaches normalization, which has never run.
 
-All 354 outcomes to 2026-12-19T08:53Z are `superseded` with `source_bytes_changed`, and normalization debt grew from 874 to 1284. ADR-0847 carries review retries and parked sources, but no finished assessment or approval. The baseline's Convergence section also shows four findings: back links wait on parked convergence; the 38-hour stop that ended on 2026-12-01 reads as never shown; memory checks settle nothing, as 66 owner rules exceed the cap of one check; and normalization debt cannot fall before the canonical pass over all 1,267 sources, while 29 of 35 reviews since 12-05 rejected their batch.
+All 354 outcomes to 2026-12-19T08:53Z are `superseded` with `source_bytes_changed`, and normalization debt grew from 874 to 1284. ADR-0847 carries review retries and parked sources, but no finished assessment or approval. The [baseline evidence](../../../evidence/quality/owner-discipline-baseline-2026-12-18.md#convergence) also shows four findings: back links wait on parked convergence; the 38-hour stop that ended on 2026-12-01 reads as never shown; memory checks settle nothing, as 66 owner rules exceed the cap of one check; and normalization debt cannot fall before the canonical pass over all 1,267 sources, while 29 of 35 reviews since 12-05 rejected their batch.
 
 ## Decision
 
@@ -64,7 +64,7 @@ The turn judge reads the agent's own instructions in force as subjects beside th
 
 ### 4. The line check of ADR-0744 runs on every agent
 
-The check at the next tool call runs for every agent, not only one at step 2. A `PreToolUse` that finds new agent words since the last check hands them to the resident context server and does not wait. At most one check per session is in flight. Words that arrive meanwhile join the next one. Its subjects are the turn judge's. A later `PreToolUse` that reads a confirmed line denies that call once, with the quote, as ADR-0744 decided. Shown words are never held at `Stop` (ADR-0770), whatever they break. A denied call is not a hold. It sends the break back inside the turn that wrote it.
+The check at the next tool call runs for every agent, not only one at step 2. A `PreToolUse` that finds new agent words since the last check hands them to the resident context server and does not wait. At most one check per session is in flight. Words that arrive meanwhile join the next one. Its subjects are the turn judge's. A later `PreToolUse` that reads a confirmed line denies that call once, with the quote. Shown words are never held at `Stop` (ADR-0770), whatever they break.
 
 This replaces ADR-0744's triggers of step 2 and ten minutes. The cost, one small-model call per batch of lines, is measured as tokens per turn and gated like any other performance regression.
 
@@ -105,7 +105,7 @@ Smallest first where it restores a check that already exists:
 3. Sections 3 and 4.
 4. Section 2.
 
-Each step ships with its tests and release intent and is measured as below.
+Each step ships with its tests and release intent.
 
 ## Rejected alternatives
 
@@ -120,9 +120,7 @@ Each step ships with its tests and release intent and is measured as below.
 
 - Turns that the `Stop` leaves unchecked are judged by the resident again. Until it catches up, the unchecked count stays high and the attention item shows the oldest one's age.
 - Every agent's lines are checked inside their turn, at one small-model call per batch.
-- Agents' instructions get the same counts as owner rules.
 - `knowledge.query.answered` is a new event, and the governing count falls from every mention to selected canon.
-- `docs:check` refuses new unlinked documents and missing back links.
 
 ## Verification
 

@@ -1,6 +1,4 @@
-import { Presence } from "@lervo/ui";
-
-import { ChunkFailure, useViewChunk, viewChunk } from "../../../../chunks";
+import { ShownView, viewChunk } from "../../../../chunks";
 import { withMessages } from "../../../../i18n/catalog";
 import {
   keptNotice,
@@ -37,16 +35,5 @@ export function RemovalNotes() {
     (state) => unclosedNotice(failures, state.workspaces) !== null,
   );
   const shown = kept || left || unclosed;
-  const state = useViewChunk(chunk, shown);
-  if (state.kind === "failed")
-    return (
-      <Presence dwell={false}>
-        {/* motion: Coming and going */}
-        {shown ? <ChunkFailure code={state.code} size="caption" place="inline" /> : null}
-      </Presence>
-    );
-  if (state.kind === "waiting") return null;
-  const View = state.view;
-  // motion: Coming and going
-  return <View />;
+  return <ShownView chunk={chunk} shown={shown} />;
 }

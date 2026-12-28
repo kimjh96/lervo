@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_104953b73778c21a1bcb45d2"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Keep saying that a work may already exist when a refused start is opened into a card whose own start was cut off or got no answer."

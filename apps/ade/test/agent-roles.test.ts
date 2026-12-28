@@ -2,7 +2,6 @@ import type { AgentSummary, HireableRole } from "@lervo/session-host-contract";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import {
-  changeFailureCode,
   hireWithRole,
   moveAgentRole,
   ownRole,
@@ -10,7 +9,7 @@ import {
 } from "../src/features/agents/model/roles";
 import { closeAgentSheet, openHireSheet } from "../src/features/agents/model/sheets";
 import { useAgentStore } from "../src/features/agents/model/store";
-import { type ApplicationCommands, ImageFailure, RequestFailure } from "../src/ports";
+import { type ApplicationCommands, failureCode, ImageFailure, RequestFailure } from "../src/ports";
 
 const lumi: AgentSummary = {
   agentId: `agt_${"a".repeat(24)}`,
@@ -81,9 +80,7 @@ describe("hiring and the project's roles", () => {
     await expect(hiring).rejects.toBeInstanceOf(RequestFailure);
     expect(ran[0]).toBe('agent.hire:{"projectId":"prj_a","role":"designer"}');
     expect(ran.at(-1)).toBe('agents.list:{"projectId":"prj_a"}');
-    expect(changeFailureCode(await hiring.catch((error: unknown) => error))).toBe(
-      "agent_not_authorized",
-    );
+    expect(failureCode(await hiring.catch((error: unknown) => error))).toBe("agent_not_authorized");
   });
 
   it("shows an agent's new role at once and keeps the core's refusal of a held role", async () => {
@@ -95,10 +92,10 @@ describe("hiring and the project's roles", () => {
     });
     await moving;
     const removing = removeRole(commands, "prj_a", "drawing-review");
-    expect(changeFailureCode(await removing.catch((error: unknown) => error))).toBe("role_in_use");
-    expect(changeFailureCode(new Error("offline"))).toBe("session_host_unavailable");
-    expect(changeFailureCode(new ImageFailure("image_unreadable"))).toBe("image_unreadable");
-    expect(changeFailureCode(new ImageFailure("image_drawing_unavailable"))).toBe(
+    expect(failureCode(await removing.catch((error: unknown) => error))).toBe("role_in_use");
+    expect(failureCode(new Error("offline"))).toBe("session_host_unavailable");
+    expect(failureCode(new ImageFailure("image_unreadable"))).toBe("image_unreadable");
+    expect(failureCode(new ImageFailure("image_drawing_unavailable"))).toBe(
       "image_drawing_unavailable",
     );
   });

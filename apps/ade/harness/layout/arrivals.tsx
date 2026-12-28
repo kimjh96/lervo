@@ -55,7 +55,7 @@ function show(root: Root, intl: IntlShape, projectId: string): void {
       <RawIntlProvider value={intl}>
         <AdaptersProvider value={ADAPTERS}>
           <div style={{ width: "260px", height: "600px", display: "flex" }}>
-            <WorkspaceList projectId={projectId} connected />
+            <WorkspaceList newWorkShown projectId={projectId} connected />
           </div>
         </AdaptersProvider>
       </RawIntlProvider>,

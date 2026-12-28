@@ -28,11 +28,20 @@ use lervo_session_transport::paths::Layout;
 
 use crate::commands::Relay;
 
+/// What the harness's terminal says after the code of a measurement that did not start.
+const NOT_MEASURED: &str = "Lervo could not start this measurement.";
+
 fn main() -> ExitCode {
     let started = std::time::SystemTime::now();
     let path = login_path::LoginPath::resolve();
     let relay = Relay::new(host_program::HostProgram::locate(path), Layout::for_user());
-    let measurement = measure::Measurement::from_environment(started);
+    let measurement = match measure::Measurement::from_environment(started) {
+        Ok(measurement) => measurement,
+        Err(code) => {
+            eprintln!("{code}: {NOT_MEASURED}");
+            return ExitCode::FAILURE;
+        }
+    };
     let focus = window::LaunchFocus::for_launch(measurement.is_some());
     let builder = tauri::Builder::default();
     #[cfg(target_os = "macos")]

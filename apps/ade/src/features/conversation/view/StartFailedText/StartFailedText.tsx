@@ -2,8 +2,8 @@ import { FormattedMessage } from "react-intl";
 import { type Notice } from "../StartFailedLine/start-failed";
 
 /**
- * The words of an agent's start failure: "Haru could not start (error_during_execution)", then
- * the failures in a row.
+ * The words of an agent's start failure: "error_during_execution: Haru could not start", then the
+ * failures in a row.
  */
 export function StartFailedText({
   parameters,
