@@ -37,10 +37,10 @@ describe("a look at the link web", () => {
   let minutes: number;
   const put = (path: string, content: string) => writeFile(join(root, path), content);
   /** One look a minute after the last one, and the documents whose text it read. */
-  const look = async (after = 1, revision?: string) => {
+  const look = async (after = 1) => {
     read.length = 0;
     minutes += after;
-    const summary = await refreshLinkWeb(root, new Date(Date.now() + minutes * 60_000), revision);
+    const summary = await refreshLinkWeb(root, new Date(Date.now() + minutes * 60_000));
     expect(await readLinkWeb(root)).toEqual(summary);
     return { summary, documents: [...new Set(read.map((path) => relative(root, path)))].sort() };
   };
@@ -81,64 +81,6 @@ describe("a look at the link web", () => {
     // Without the kept links, a look that needs them reads every document.
     await rm(join(root, RELATION_WEB_STATE_PATH));
     expect(await look()).toEqual({ summary: first.summary, documents: [] });
-  });
-
-  it("looks at no file for an hour while the repository snapshot stays the same", async () => {
-    await look(1, "one");
-    const settled = await look(1, "one");
-    // Only a look at the files finds what the given revision does not say.
-    await put(GUIDE, "# Guide\n\n[lost](lost.md)\n");
-    expect(await look(1, "one")).toEqual({ summary: settled.summary, documents: [] });
-    expect((await look(120, "one")).documents).toEqual([GUIDE]);
-  });
-
-  it("looks at the files for another snapshot, and for none", async () => {
-    await look(1, "one");
-    await look(1, "one");
-    await put(GUIDE, "# Guide\n\n[lost](lost.md)\n");
-    expect((await look(1, "two")).documents).toEqual([GUIDE]);
-    await look(1, "two");
-    await put(OTHER, "# Other\n");
-    expect((await look()).documents).toEqual([OTHER]);
-  });
-
-  it("looks at the files again when a release changed the rules", async () => {
-    await look(1, "one");
-    const { summary } = await look(1, "one");
-    vi.doMock("@lervo/repository-knowledge", async (original) => ({
-      ...(await original<typeof import("@lervo/repository-knowledge")>()),
-      GOVERNING_INDEX_RULE_VERSION: -1,
-    }));
-    vi.resetModules();
-    try {
-      const release = await import("../src/link-web-projection.js");
-      const next = await release.refreshLinkWeb(root, new Date(Date.now() + 3 * 60_000), "one");
-      expect(next.inputDigest).not.toBe(summary.inputDigest);
-    } finally {
-      vi.doUnmock("@lervo/repository-knowledge");
-      vi.resetModules();
-    }
-  });
-
-  it("makes a lost governing index again, though the snapshot stays the same", async () => {
-    await look(1, "one");
-    await look(1, "one");
-    const index = join(root, ".lervo/state/governing-index.json");
-    await rm(index);
-    await look(1, "one");
-    expect(existsSync(index)).toBe(true);
-  });
-
-  it("does not take a file written after the snapshot for part of it", async () => {
-    await look(1, "one");
-    await look(1, "one");
-    await put(GUIDE, "# Guide\n\n[other](other.md)\n");
-    expect((await look(1, "rewritten")).summary).not.toHaveProperty("snapshotDigest");
-    // Written after snapshot "two" was taken and before the look that follows it.
-    await put(GUIDE, "# Guide\n\n[lost](lost.md)\n");
-    expect((await look(1, "two")).summary).not.toHaveProperty("snapshotDigest");
-    await put(GUIDE, "# Guide\n\n[other](other.md)\n");
-    expect((await look(1, "two")).documents).toEqual([GUIDE]);
   });
 
   it.each([

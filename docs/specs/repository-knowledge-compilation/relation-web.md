@@ -55,24 +55,24 @@ If the build or the write fails, the previous web stays in place and the refresh
 
 ### The links of the link web
 
-The health prefetch looks at the link web ([ADR-0551](../../decisions/knowledge/documents/links/0551-measure-the-document-link-web-deterministically.md)) in the background, right after it took a snapshot of the repository. While the snapshot's revision and the rules stay the same, the look ends before it lists or opens a file of the repository, for up to an hour, as for the layout plan of [ADR-0601](../../decisions/knowledge/maintenance/0601-read-queues-health-inputs-and-retention-roots-once-per-change.md). The hourly look finds what a snapshot leaves out, such as the text behind a link that leads out of the repository.
+The health prefetch looks at the link web ([ADR-0551](../../decisions/knowledge/documents/links/0551-measure-the-document-link-web-deterministically.md)) in the background. `lookAtDocuments` in `packages/repository-knowledge/src/document-link-readings.ts` lists the files and makes one digest of every document's path and file stamp. When that digest and the layout are those of the last summary, nothing was written, and the look ends there: it reads no document and nothing stored.
 
-After another snapshot, `lookAtDocuments` in `packages/repository-knowledge/src/document-link-readings.ts` lists the files and makes one digest of every document's path and file stamp. When that digest and the layout are those of the last summary, nothing was written, and the look ends there: it reads no document and nothing stored, and keeps the snapshot for the next one. Only such a look keeps it, because a file written between the snapshot and the look is not part of that snapshot.
+The look does not end at the revision of the repository snapshot that the prefetch took just before. That revision covers the files on disk, except in folders the snapshot leaves out by name, such as `build` and `vendor`. The link web also follows Git's list of files, and a tracked document in such a folder. Committing a removal, or editing such a document, changes the answer and leaves the revision as it was. `apps/cli/test/repository-health-link-web.test.ts` holds these cases.
 
 Otherwise `readDocumentLinks` reads only a document whose file stamp is not the stored one. The table `document_links` holds the links of the others, each with the content hash and extractor version they were found with. Links count only while the stored file has the same content hash, because a refresh of the web can store a newer file without them. The table is additive: a store without it stays valid, and its documents are read once. `linksOfDocuments` parses the links, which only building the web needs.
 
 `keepDocumentLinks` writes the links and the file stamps of the documents it read in one transaction. It never makes a store, because an empty one would pass for the web of a checkout without documents. A write that fails costs the next look its time and changes no answer. The reason is in `linksNotKept` of `.lervo/state/link-web.json` until the links are kept, and until then the summary keeps no digest of the stamps. It keeps none either when a file changed too recently for its stamp to prove anything.
 
-After a change, the file list and one stat for each document find which documents it was, also one that `git status` hides. Medians of one look in milliseconds, as elapsed time and CPU time. Each version had its own copy of the same checkout and they took turns, 8 pairs for each case, load average 22 to 31 at the end of each size:
+The file list and one stat for each document are what finds the change, also in a file that `git status` hides. Medians of one look in milliseconds, as elapsed time and CPU time. Each version had its own copy of the same checkout and they took turns, 8 pairs for each case, load average 17 to 23 at the end of each size:
 
-| Documents | Nothing changed, before | after   | One document edited, before | after         |
-| --------- | ----------------------- | ------- | --------------------------- | ------------- |
-| 2,128     | 319 / 366               | 6 / 17  | 3,432 / 861                 | 2,624 / 459   |
-| 1,904     | 571 / 326               | 12 / 19 | 1,765 / 693                 | 1,364 / 394   |
-| 3,808     | 516 / 568               | 12 / 17 | 1,407 / 1,148               | 1,112 / 589   |
-| 7,618     | 1,110 / 1,026           | 10 / 18 | 2,985 / 2,224               | 1,918 / 1,039 |
+| Documents | Nothing changed, before | after     | One document edited, before | after         |
+| --------- | ----------------------- | --------- | --------------------------- | ------------- |
+| 2,128     | 325 / 376               | 122 / 109 | 3,603 / 870                 | 2,376 / 466   |
+| 1,904     | 203 / 307               | 81 / 84   | 848 / 678                   | 521 / 373     |
+| 3,808     | 460 / 563               | 160 / 131 | 1,620 / 1,291               | 1,370 / 559   |
+| 7,618     | 647 / 1,091             | 228 / 222 | 3,018 / 2,237               | 3,384 / 1,073 |
 
-The first row is this repository; the others hold copies of its documents. The counts were equal in all 64 pairs, and the new version used less CPU in each. The snapshot is not in these times: the prefetch takes it for all of health, before and after this change. A look at an unchanged repository no longer follows the number of documents. A look after an edit still does, at about half the CPU time. An edit also refreshes the relation web and makes the governing index again. These are development measurements; the time in an installed host is unknown.
+The first row is this repository; the others hold copies of its documents. The counts were equal in all 64 pairs, and the new version used less CPU in each. Elapsed time swung with the load of the minute, and after one edit at 7,618 documents its median was longer, so compare the CPU time. A look at an unchanged repository still follows the number of files, because of the list and the stats: 84 ms of CPU time at 1,904 documents and 222 ms at 7,618. An edit also refreshes the relation web and makes the governing index again. These are development measurements; the time in an installed host is unknown.
 
 ### The part one commit reads
 
