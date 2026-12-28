@@ -129,6 +129,33 @@ describe("owner_rule_violated counts both paths (ADR-0945)", () => {
     );
   });
 
+  it("counts a hold whose judgment did not finish once: broken again when it confirmed that", () => {
+    const again = { ...violation, index: 1, quote: "Again." };
+    const other = { ...again, ruleId: "rule_other" };
+    const unfinished = (
+      violations: (typeof violation)[],
+      change: Partial<TurnJudgmentEntry> = {},
+    ) =>
+      entry({
+        ...heldUnjudged,
+        afterHold: { status: "unchecked", reason: "check_unfinished", violations },
+        ...change,
+      });
+    const counts = (...entries: TurnJudgmentEntry[]) =>
+      ownerRuleViolatedItems(entries, now, [], read([])).find(({ ruleId }) => ruleId === RULE);
+    const broken = { sentBack: 1, brokenAgain: 1, notKnown: 0, correctionUnchecked: 0 };
+    const unknown = { sentBack: 1, brokenAgain: 0, notKnown: 1, correctionUnchecked: 1 };
+    expect(counts(unfinished([again]))).toMatchObject(broken);
+    // A break of another rule says nothing of this one.
+    expect(counts(unfinished([other]))).toMatchObject(unknown);
+    // Held by a later turn (ADR-0753): what that turn wrote after speaks for the hold.
+    const heldBy = "turn-holder";
+    const earlier = entry({ violations: [violation], held: true, heldBy, heldFor: [RULE] });
+    const marked = { ...earlier, afterHold: { status: "judged" as const, violations: [], heldBy } };
+    const holder = unfinished([again], { turnKey: heldBy, violations: [], heldFor: [] });
+    expect(counts(marked, holder)).toMatchObject(broken);
+  });
+
   it("shows the counts at a tool call as unknown when the records could not be read", () => {
     const [found] = ownerRuleViolatedItems([heldPutRight], now, [], null);
     expect(found).toMatchObject({ sentBack: 1, putRight: 1, atNextCall: null });
