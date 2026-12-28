@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  knowledgeRuleEndingResponseSchema,
   decideKnowledgeRuleEnding,
   decideStandingRulePair,
   knowledgeRuleEndingRequest,
@@ -324,6 +325,15 @@ describe("what a checked ending decides", () => {
     ["another sentence than the one in question", { endedSentences: ["Keep notes."] }],
   ])("leaves the rule for an end shown by %s", (_name, part) => {
     expect(decide(part)).toEqual({ outcome: "stands", reason: "unverified" });
+  });
+
+  it("asks the provider for every list the decision reads", () => {
+    const { properties, required } = knowledgeRuleEndingResponseSchema as {
+      properties: Record<string, unknown>;
+      required: string[];
+    };
+    expect(required).toContain("asksNothing");
+    expect([...required].sort()).toEqual(Object.keys(properties).sort());
   });
 
   it("reads an answer in contract and refuses any other", () => {

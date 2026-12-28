@@ -46,6 +46,7 @@ const [FIRST, SECOND, THIRD] = [ruleId("c"), ruleId("b"), ruleId("d")];
 const TABS = "Indent every file with tabs.";
 const WIDTH = "Keep each line under one hundred characters.";
 const SPACES = "Indent every file with spaces.";
+const ANY_WIDTH = "Let a line be as long as it needs to be.";
 const EITHER = "Indent each file the way it already is.";
 const DAY = (day: number, hour = 0) => new Date(Date.UTC(2026, 5, day, hour)).toISOString();
 
@@ -66,13 +67,18 @@ const reversed = (older: string, newer: string, olderRemains: string[] = []) => 
 });
 const unrelated = { ...reversed(TABS, EITHER), relation: "unrelated", citations: [] };
 
-const change = (storage: KnowledgeStoreStorage, rule: string, toState: "retired" | "active") =>
+const change = (
+  storage: KnowledgeStoreStorage,
+  rule: string,
+  toState: "retired" | "active",
+  reason: "restored" | "owner_said" | "ended" = toState === "active" ? "restored" : "owner_said",
+) =>
   changeKnowledgeRule(storage, {
     ruleId: rule,
     request: {
       kind: "state",
       toState,
-      reason: toState === "active" ? "restored" : "owner_said",
+      reason,
       by: "owner",
       evidenceRefs: [],
     },
@@ -239,6 +245,21 @@ describe("a rule that had replaced part of another", () => {
     expect(await scene.cycle({ pair }, DAY(5, 1))).toMatchObject({ calls: 2, changed: 1 });
     expect(await scene.profile(SECOND)).toMatchObject({ state: "superseded" });
     expect(await toldOfFirst()).toBe("");
+  });
+
+  it("stays marked by a finished rule when a later rule reverses another sentence", async () => {
+    await scene.state(FIRST, ruleText("Tabs", TABS, WIDTH, EITHER), DAY(1));
+    await scene.state(SECOND, ruleText("Spaces", SPACES), DAY(2));
+    await scene.cycle({ survey: () => survey([[SECOND, FIRST]]) }, DAY(3));
+    await scene.cycle({ pair: () => reversed(TABS, SPACES, [WIDTH, EITHER]) }, DAY(3, 1));
+    await scene.store((storage) => change(storage, SECOND, "retired", "ended"));
+    await scene.state(THIRD, ruleText("Any width", ANY_WIDTH), DAY(4));
+    await scene.cycle({ survey: () => survey([[THIRD, FIRST]]) }, DAY(5));
+    await scene.cycle({ pair: () => reversed(WIDTH, ANY_WIDTH, [EITHER]) }, DAY(5, 1));
+    expect((await scene.profile(FIRST)).replacedParts).toMatchObject([
+      { by: SECOND, sentences: [TABS] },
+      { by: THIRD, sentences: [WIDTH] },
+    ]);
   });
 
   it("marks nothing on the older one the owner took back during the check", async () => {

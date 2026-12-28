@@ -64,4 +64,10 @@ describe("a quote of a sentence that is over", () => {
     expect(quoteIsOver("the switch", over)).toBe(true);
     expect(quoteIsOver("Remove the switch today. Then tell the owner.", over)).toBe(false);
   });
+
+  it("is over when sentences that are over fill it, and not while one of them holds", () => {
+    const quote = "Remove the switch today. Then tell the owner.";
+    expect(quoteIsOver(quote, new Set([...over, "Then tell the owner."]))).toBe(true);
+    expect(quoteIsOver(quote, new Set([...over, "Then tell"]))).toBe(false);
+  });
 });

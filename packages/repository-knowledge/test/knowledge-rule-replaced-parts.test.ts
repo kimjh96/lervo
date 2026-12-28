@@ -18,6 +18,7 @@ import {
   returnedReplacedParts,
   validKnowledgeRuleReturnedParts,
   withReplacedPartsBy,
+  withStoredKnowledgeRuleProfile,
   type KnowledgeRuleConflictVerdict,
   type KnowledgeRuleState,
 } from "../src/index.js";
@@ -229,6 +230,27 @@ describe("the replaced parts of a rule", () => {
     const alone = rules("active").slice(0, 1);
     expect(withCurrentReplacedParts(alone, [])[0]).not.toHaveProperty("replacedParts");
     expect(withCurrentReplacedParts(alone, [newer])[0]!.replacedParts).toEqual([part]);
+  });
+
+  it("keeps holding when the later rule is read from the store as finished", () => {
+    const read = (id: string, body: string) => {
+      const file = `---\nrule_id: "${id}"\ntitle: "A rule"\n---\n\n${body}`;
+      return knowledgeRuleProfile(id, file, sha256(file))!;
+    };
+    const replaced = { ...read(older, text), replacedParts: [part] };
+    const later = read(newer, "# Later\n\nUse the value.\n");
+    const stored = (retiredBecause: "ended" | "owner_said") =>
+      withStoredKnowledgeRuleProfile(later, {
+        ...initialKnowledgeRuleProfile(later),
+        state: "retired",
+        retiredBecause,
+      });
+    expect(withCurrentReplacedParts([replaced, stored("ended")], [])[0]!.replacedParts).toEqual([
+      part,
+    ]);
+    expect(withCurrentReplacedParts([replaced, stored("owner_said")], [])[0]).not.toHaveProperty(
+      "replacedParts",
+    );
   });
 
   it("tells the reader which rule replaced which sentences, and that the rest applies", () => {

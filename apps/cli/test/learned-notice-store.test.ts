@@ -228,6 +228,24 @@ it("shows each held rule the statement kept, with the reason its version recorde
     expect.objectContaining({ path: `docs/instructions/generated/${newRuleId}.md` }),
   ]);
   expect(restored!.entries[0]).not.toHaveProperty("kept");
+  // A restore states no new text, so there was none to read: that is not a text left unread.
+  expect(restored!.entries[0]!.title).toBeNull();
+  expect(restored!.entries[0]).not.toHaveProperty("textUnread");
+});
+
+it("keeps only the first 80 characters of a long rule title", async () => {
+  const { root, head } = await moved();
+  const longTitle = "Answer in Korean ".repeat(8).trim();
+  await withStore(root, (storage) =>
+    writeOwnerKnowledgeRule(storage, {
+      statementId: "statement-long-title",
+      ruleId: newRuleId,
+      text: newRuleText.replace("# Answer in Korean", `# ${longTitle}`),
+      supersedes: [],
+    }),
+  );
+  const notice = await projectLearnedNotice({ root, shownThrough: head, now: new Date() });
+  expect(notice!.entries.map((entry) => entry.title)).toEqual([longTitle.slice(0, 80)]);
 });
 
 /** One scope cycle whose provider narrows the standing rule to apps/chat. */
