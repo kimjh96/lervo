@@ -48,7 +48,6 @@ async function launchKnowledgeWorkAfterStop(turn: {
   executionRoot: string;
   provider: TerminalIntegrationProvider;
   input: ParsedTerminalHookInput;
-  occurredAt: string;
   timing: TerminalStageObservationPort;
   io: CliIo;
 }): Promise<void> {
@@ -59,11 +58,6 @@ async function launchKnowledgeWorkAfterStop(turn: {
     provider,
     providerSessionId: turn.input.providerSessionId,
   });
-  // ADR-1082: this turn's answer brings a paused provider's next try forward. One that could not
-  // be kept is said again by the next turn that ends, and the hourly schedule stands meanwhile.
-  await recordKnowledgeProviderAnswer({ provider, answeredAt: new Date(turn.occurredAt) }).catch(
-    () => false,
-  );
   await launchWithin(timing, () => startStopKnowledgeWorker({ root, provider })).catch(
     () => "failed",
   );
@@ -197,15 +191,14 @@ export async function completeTerminalHookTurn({
       return { capturePending: false };
     }),
   );
-  await launchKnowledgeWorkAfterStop({
-    root,
-    executionRoot,
-    provider,
-    input,
-    occurredAt,
-    timing,
-    io,
-  });
+  // ADR-1082: this turn's answer brings a paused provider's next try forward. One that could not be
+  // kept is this turn's recorded failure, and the next turn that ends says it again.
+  await recordKnowledgeProviderAnswer({ provider, answeredAt: new Date(occurredAt) }).catch(
+    (error: unknown) => {
+      failure ??= storageFailureRecord(error);
+    },
+  );
+  await launchKnowledgeWorkAfterStop({ root, executionRoot, provider, input, timing, io });
   // A turn an earlier worker never settled: the session's next hook picks it up.
   await launchWithin(timing, () => launchTerminalTurnSettlements(root, executionRoot)).catch(
     () => false,

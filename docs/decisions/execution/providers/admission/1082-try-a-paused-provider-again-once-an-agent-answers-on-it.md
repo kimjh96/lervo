@@ -26,7 +26,7 @@ The background ends are the first line of any project that shows a provider agai
 1. **A turn that ends as it should is evidence that its provider answers.** At `Stop`, the hook tells the host's pause that an agent on this provider answered, and when. A turn that met the limit ends without a `Stop`.
 2. **The evidence brings the next try forward; it does not clear the pause.** The agent may use another account than background work does. The native probe of ADR-0536, with observed usage, still decides.
 3. **After such an answer, the delay counts from a minute instead of an hour.** It is measured from the last refusal and still doubles with each try, up to a day. So a host whose agents answer on another account makes at most 10 tries in the first 17 hours, not one a minute.
-4. **Only an answer after the last refusal counts,** and only the first one is written. A host with no such pause is read, never written, and a busy store is not waited for: the next turn that ends says the same.
+4. **Only an answer after the last refusal counts,** and only the first one is written. A host with no such pause is read, never written, and a busy store is not waited for: the turn records the failure, and the next turn that ends says the same.
 5. **A pause with a known end keeps it.** Claude's failure gives none, and what an answer should mean beside a named end is not decided here.
 
 ## State and privacy
@@ -48,6 +48,6 @@ The private `provider_pauses` row gains a nullable `answered_at`: the time of th
 ## Verification
 
 - `packages/repository-knowledge-runtime/test/provider-pause-reprobe.test.ts`: the minute and its doubling to the millisecond, an answer at or before the refusal, a second answer, a known end, and an absent store.
-- `apps/cli/test/terminal-stop-hook-failures.test.ts`: `Stop` says who answered and when, and a store that fails changes nothing for the turn.
+- `apps/cli/test/terminal-stop-hook-failures.test.ts`: `Stop` says who answered and when, and a store that fails is recorded and changes nothing else for the turn.
 - Eight planted defects each failed one of them.
 - On the installed build, not measured yet: the time from the first agent's finished turn after a limit to the first admitted background call, against the table above.

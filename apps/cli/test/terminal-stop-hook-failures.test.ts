@@ -124,13 +124,16 @@ describe("a turn's answer as evidence about its provider (ADR-1082)", () => {
     ]);
   });
 
-  it("ends the turn as before when the evidence cannot be kept", async () => {
+  it("ends the turn as before, and records the failure, when the evidence cannot be kept", async () => {
     ports.answered.mockRejectedValue(new Error("database is locked"));
     const { pending } = invoke(false);
     expect(await pending).toBe(0);
     expect(ports.receipt).toHaveBeenCalledWith(
       "/repository",
       expect.objectContaining({ result: "completion_allowed" }),
+    );
+    expect(ports.stages).toHaveBeenCalledWith(
+      expect.objectContaining({ failureReason: "event_persistence_failed" }),
     );
   });
 });

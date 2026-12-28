@@ -405,24 +405,25 @@ describe("an agent's answer after the refusal (ADR-1082)", () => {
       answeredAt: after(milliseconds),
     });
 
-  it.each(["claude", "codex"] as const)(
-    "tries %s again a minute after the refusal, and the native answer clears the pause",
-    async (provider) => {
-      const f = await fixture(provider);
-      expect(await answer(f, 1)).toBe(true);
-      expect(await f.state()).toMatchObject({
-        paused: true,
-        nextReprobeAt: after(minute).toISOString(),
-      });
-      vi.setSystemTime(after(minute - 1));
-      expect((await f.run()).selected).toBeNull();
-      expect(probeProviderCli).not.toHaveBeenCalled();
-      if (provider === "codex") return;
-      vi.setSystemTime(after(minute));
-      expect((await f.run()).selected?.provider).toBe(provider);
-      expect(await f.state()).toMatchObject({ paused: false });
-    },
-  );
+  it.each(["claude", "codex"] as const)("makes %s due a minute after the refusal", async (name) => {
+    const f = await fixture(name);
+    expect(await answer(f, 1)).toBe(true);
+    expect(await f.state()).toMatchObject({
+      paused: true,
+      nextReprobeAt: after(minute).toISOString(),
+    });
+  });
+
+  it("tries again at that minute, and the native answer clears the pause", async () => {
+    const f = await fixture();
+    await answer(f, 1);
+    vi.setSystemTime(after(minute - 1));
+    expect((await f.run()).selected).toBeNull();
+    expect(probeProviderCli).not.toHaveBeenCalled();
+    vi.setSystemTime(after(minute));
+    expect((await f.run()).selected?.provider).toBe("claude");
+    expect(await f.state()).toMatchObject({ paused: false });
+  });
 
   it("keeps the hour for an answer that is not after the refusal", async () => {
     const f = await fixture();
