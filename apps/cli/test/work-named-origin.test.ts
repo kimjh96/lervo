@@ -2,7 +2,7 @@ import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { openProjectStorage } from "@lervo/project-storage";
-import { ownerWrote, sha256, type WorkRecord } from "@lervo/repository-knowledge";
+import { assignWork, ownerWrote, sha256, type WorkRecord } from "@lervo/repository-knowledge";
 import {
   enqueueInstructionCapture,
   moveWork,
@@ -20,6 +20,7 @@ import {
   useSessionFixture,
 } from "./agent-session-fixture.js";
 import { withLearned } from "./work-learned-fixture.js";
+import { noneShown } from "./work-origin-fixture.js";
 
 useSessionFixture();
 
@@ -31,6 +32,7 @@ const TURNS = ".lervo/state/knowledge/instruction-capture/owner-turns";
 interface Answer {
   readonly code: number;
   readonly record?: WorkRecord;
+  readonly warnings?: readonly string[];
   readonly error?: { readonly code: string; readonly message: string };
 }
 
@@ -90,7 +92,13 @@ async function setup() {
   };
   const assign = (title: string, ...extra: string[]) =>
     run(juno, "assign", "--to", orin, "--title", title, "--done-when", "It is done", ...extra);
-  return { root, juno, orin, ledger, owner, said, run, assign };
+  /** The words the owner's messages are kept in cannot be listed. */
+  const wordsUnreadable = async () => {
+    await rm(join(root, TURNS), { recursive: true, force: true });
+    await mkdir(join(root, TURNS, ".."), { recursive: true });
+    await writeFile(join(root, TURNS), "not a directory");
+  };
+  return { root, juno, orin, ledger, owner, said, run, assign, wordsUnreadable };
 }
 
 describe("the owner's message new work names", () => {
@@ -155,14 +163,6 @@ describe("the owner's message new work names", () => {
     expect(text.match(/Words \d\./gu)).toEqual([6, 5, 4, 3, 2].map((digit) => `Words ${digit}.`));
   });
 
-  it("is absent with none, whatever the turn and the parent come from", async () => {
-    const at = await setup();
-    await at.owner(at.juno, "1");
-    const given = await at.assign("Fix it", "--parent", item("1"), "--from", "none");
-    expect(given.code).toBe(0);
-    expect(given.record!.origin).toBeUndefined();
-  });
-
   it("is refused when neither a record nor the kept words know it", async () => {
     const at = await setup();
     await at.owner(at.juno, "1");
@@ -174,9 +174,7 @@ describe("the owner's message new work names", () => {
   it("is unread, not unknown, when the kept words did not read, and the list says so", async () => {
     const at = await setup();
     await at.owner(at.juno, "1");
-    await rm(join(at.root, TURNS), { recursive: true, force: true });
-    await mkdir(join(at.root, TURNS, ".."), { recursive: true });
-    await writeFile(join(at.root, TURNS), "not a directory");
+    await at.wordsUnreadable();
     expect(await at.assign("Fix it", "--from", message("9"))).toMatchObject({
       error: { code: "work_origin_unread" },
     });
@@ -206,8 +204,164 @@ describe("the owner's message new work names", () => {
     expect((await at.assign("Fix it", "--from", message("1"))).record!.itemId).toBe(
       given.record!.itemId,
     );
-    expect(await at.assign("Fix it", "--from", "none")).toMatchObject({
+    const none = noneShown((await at.assign("Fix it", "--from", "none")).error!.message)!;
+    expect(await at.assign("Fix it", "--from", none)).toMatchObject({
       error: { code: "work_open_other_origin" },
     });
+  });
+});
+
+// ADR-1057: none is an answer about messages the agent was shown.
+describe("none, for work that names no message of the owner's", () => {
+  it("is refused with the messages near the work, and taken with the value they were shown with", async () => {
+    const at = await setup();
+    await at.owner(at.juno, "1");
+    await at.said(at.juno, "2", "Fix the parser first.");
+    const refused = await at.assign("Fix it", "--parent", item("1"), "--from", "none");
+    expect(refused).toMatchObject({ code: 1, error: { code: "work_origin_unseen" } });
+    expect(refused.error!.message).toContain(`${message("2")} (`);
+    expect(refused.error!.message).toContain("Fix the parser first.");
+    expect(refused.error!.message).toContain(`${message("1")} (what ${item("1")} comes from)`);
+    expect((await at.ledger()).records.size).toBe(1);
+    const none = noneShown(refused.error!.message)!;
+    const given = await at.assign("Fix it", "--parent", item("1"), "--from", none);
+    expect(given.code).toBe(0);
+    expect(given.record!.origin).toBeUndefined();
+    expect(given.warnings ?? []).toEqual([]);
+  });
+
+  it("has the same value where --from is missing, so the agent is refused once", async () => {
+    const at = await setup();
+    await at.said(at.juno, "2", "Fix the parser first.");
+    const none = noneShown((await at.assign("Fix it")).error!.message)!;
+    expect((await at.assign("Fix it", "--from", none)).code).toBe(0);
+  });
+
+  it("is refused again when a message came since, and with a value nothing was shown with", async () => {
+    const at = await setup();
+    await at.said(at.juno, "2", "Fix the parser first.");
+    const before = noneShown((await at.assign("Fix it")).error!.message)!;
+    await at.said(at.juno, "3", "And the lexer.");
+    const refused = await at.assign("Fix it", "--from", before);
+    expect(refused).toMatchObject({ error: { code: "work_origin_unseen" } });
+    expect(refused.error!.message).toContain("And the lexer.");
+    expect(noneShown(refused.error!.message)).not.toBe(before);
+    expect(await at.assign("Fix it", "--from", "none:00000000")).toMatchObject({
+      error: { code: "work_origin_unseen" },
+    });
+    expect(await at.assign("Fix it", "--from", "none:seen")).toMatchObject({
+      error: { code: "work_usage" },
+    });
+    expect((await at.ledger()).records.size).toBe(0);
+  });
+
+  it("is taken at once when no message is near the work", async () => {
+    const at = await setup();
+    await at.said(at.orin, "3", "Orin, only yours.");
+    const given = await at.assign("Fix it", "--from", "none");
+    expect(given.code).toBe(0);
+    expect(given.record!.origin).toBeUndefined();
+    expect(given.warnings ?? []).toEqual([]);
+  });
+
+  it("is taken, and says so, when the kept words did not read", async () => {
+    const at = await setup();
+    await at.wordsUnreadable();
+    const given = await at.assign("Fix it", "--from", "none");
+    expect(given.code).toBe(0);
+    expect(given.warnings!.join("\n")).toContain("owner_words_unreadable");
+  });
+
+  it("says when one kept message did not read, with a list and without one", async () => {
+    const at = await setup();
+    await mkdir(join(at.root, TURNS), { recursive: true });
+    await writeFile(
+      join(at.root, TURNS, `${String(Date.now()).padStart(15, "0")}-${"0".repeat(24)}.json`),
+      "{}",
+    );
+    const given = await at.assign("Fix it", "--from", "none");
+    expect(given.code).toBe(0);
+    expect(given.warnings!.join("\n")).toContain("owner_words_unreadable");
+    await at.said(at.juno, "2", "Fix the parser first.");
+    const refused = await at.assign("Fix the lexer", "--from", "none");
+    expect(refused.error).toMatchObject({ code: "work_origin_unseen" });
+    expect(refused.error!.message).toContain("Fix the parser first.");
+    expect(refused.error!.message).toContain("owner_words_unreadable");
+  });
+});
+
+describe("a record near the work that has no origin of its own", () => {
+  /**
+   * Orin's record of the owner's message, with records written straight below it: steps of
+   * Orin's, one under another, or a review Juno took up by itself, which has no parent. None names
+   * an origin, and Juno's turn is for no work.
+   */
+  async function under(records: readonly ("reviews" | "parentId")[]) {
+    const at = await setup();
+    await at.owner(at.orin, "1");
+    const agent = (agentId: string) =>
+      ({ kind: "agent", agentId, workspaceId: CONVERSATION }) as const;
+    const now = new Date().toISOString();
+    const storage = await openProjectStorage(at.root);
+    let last = item("1");
+    try {
+      for (const [index, link] of records.entries()) {
+        const itemId = `pli_${String(index).padStart(24, "a")}`;
+        const moved = moveWork(
+          storage,
+          (ledger) =>
+            assignWork(ledger, {
+              itemId,
+              by: agent(link === "reviews" ? at.juno : at.orin),
+              to: agent(link === "reviews" ? at.juno : at.orin),
+              title: `Record ${index}`,
+              doneWhen: "It is done",
+              after: [],
+              [link]: last,
+              now,
+            }),
+          { now },
+        );
+        expect(moved).toMatchObject({ ok: true });
+        // A review reaches the message by what it reviews alone.
+        if (link === "reviews")
+          expect(readWorkLedger(storage).records.get(itemId)!.parentId).toBeNull();
+        last = itemId;
+      }
+    } finally {
+      await storage.close();
+    }
+    return { ...at, last };
+  }
+
+  it("leads to the message by its parent, which is shown, can be named, and is never copied", async () => {
+    const at = await under(["parentId", "parentId"]);
+    const refused = await at.assign("Test it", "--after", at.last, "--from", "none");
+    expect(refused.error).toMatchObject({ code: "work_origin_unseen" });
+    expect(refused.error!.message).toContain(`${message("1")} (what ${item("1")} comes from)`);
+    const none = noneShown(refused.error!.message)!;
+    const blank = await at.assign("Test it", "--after", at.last, "--from", none);
+    expect(blank.code).toBe(0);
+    expect(blank.record!.origin).toBeUndefined();
+    const named = await at.assign("Test more", "--after", at.last, "--from", message("1"));
+    expect(named.record).toMatchObject({ origin: item("1") });
+  });
+
+  it("leads to the message by the record it reviews", async () => {
+    const at = await under(["parentId", "reviews"]);
+    const refused = await at.assign("Test it", "--after", at.last, "--from", "none");
+    expect(refused.error).toMatchObject({ code: "work_origin_unseen" });
+    expect(refused.error!.message).toContain(`${message("1")} (what ${item("1")} comes from)`);
+  });
+
+  it("is read up to 16 records, itself included", async () => {
+    const steps = (count: number) => Array.from({ length: count }, () => "parentId" as const);
+    const within = await under(steps(15));
+    expect(await within.assign("Within", "--after", within.last, "--from", "none")).toMatchObject({
+      error: { code: "work_origin_unseen" },
+    });
+    const beyond = await under(steps(16));
+    const given = await beyond.assign("Beyond", "--after", beyond.last, "--from", "none");
+    expect(given.code, given.error?.message).toBe(0);
   });
 });

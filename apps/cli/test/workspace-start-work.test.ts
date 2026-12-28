@@ -1,3 +1,6 @@
+import { mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+
 import { openProjectStorage, type ProjectStorage } from "@lervo/project-storage";
 import {
   assignWork,
@@ -26,6 +29,7 @@ import {
   sessionOf,
   useSessionFixture,
 } from "./agent-session-fixture.js";
+import { noneShown } from "./work-origin-fixture.js";
 import { migrateRulesToStore, STORE_COMMAND_RULE_ID } from "./knowledge-store-command-fixture.js";
 
 useSessionFixture();
@@ -125,11 +129,24 @@ describe("the work of a conversation an agent starts (ADR-0700)", () => {
     await expect(unnamed).rejects.toMatchObject({ code: "work_origin_needed" });
     await expect(unnamed).rejects.toThrow(`${OWNERS_MESSAGE} (what ${ROOT_ITEM} comes from)`);
     expect(await store((storage) => readWorkLedger(storage).records.size)).toBe(1);
-    await (
-      await give(orin, ROOT_ITEM, "Port it", undefined, "none")
-    )(THERE);
+    // ADR-1057: none is taken once the messages were shown, those of the turn's record too.
+    const unseen = give(orin, null, "Port it", undefined, "none");
+    await expect(unseen).rejects.toMatchObject({ code: "work_origin_unseen" });
+    const none = await unseen.catch((error: Error) => noneShown(error.message)!);
+    expect(await store((storage) => readWorkLedger(storage).records.size)).toBe(1);
+    const given = await give(orin, ROOT_ITEM, "Port it", undefined, none as string);
+    expect(await given(THERE)).toBe("");
     const ledger = await store((storage) => readWorkLedger(storage));
     expect([...ledger.records.values()].at(-1)!.origin).toBeUndefined();
+  });
+
+  it("tells the starter when none was taken without the owner's kept messages", async () => {
+    const { root, orin, give } = await setup();
+    const kept = join(root, ".lervo/state/knowledge/instruction-capture");
+    await mkdir(kept, { recursive: true });
+    await writeFile(join(kept, "owner-turns"), "not a directory");
+    const given = await give(orin, null, "Port it", undefined, "none");
+    expect(await given(THERE)).toContain("owner_words_unreadable");
   });
 
   it("may be the starter's own, in the conversation it leads there", async () => {

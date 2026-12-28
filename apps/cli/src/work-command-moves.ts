@@ -70,6 +70,8 @@ export interface Context {
   readonly misses: RefusalMisses;
   /** ADR-0743: the owner rule results the move records once it is written. */
   readonly rulePoints: RulePointsPending;
+  /** What an action tells the caller beside its answer; a set, as an action may start over. */
+  readonly notes: Set<string>;
 }
 
 /** Decides from one copy of the records; what Git says of them is asked before. */
@@ -127,7 +129,7 @@ const assign: Action = async (context, ledger) => {
   if (values.from !== undefined && !isNamedOrigin(values.from))
     throw new WorkUsageError(ORIGIN_FORM_TEXT);
   const turnItem = turnItemOf(context, ledger);
-  const origin = await namedOrigin({
+  const { origin, note } = await namedOrigin({
     root: context.repositoryRoot,
     ledger,
     from: values.from,
@@ -135,6 +137,7 @@ const assign: Action = async (context, ledger) => {
     near: [...named, ...(turnItem === null ? [] : [turnItem])],
     now: context.now,
   });
+  if (note !== "") context.notes.add(note);
   addCheckedMove(
     context.rulePoints,
     await refuseRuleDeniedMove(context, to.agentId, "assign", values.reviews !== undefined, {
