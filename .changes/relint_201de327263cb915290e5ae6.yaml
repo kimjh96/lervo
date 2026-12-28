@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_201de327263cb915290e5ae6"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "lervo init now names the knowledge store in the policy file when an earlier run could move the knowledge but not write that file."
