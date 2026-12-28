@@ -99,9 +99,11 @@ async function watchedList() {
 }
 
 it("tells a showing by how the list let the view go for it", async () => {
-  const { judged, showings, turnUp, draw } = await watchedList();
+  const { judged, showings, frames, turnUp, draw } = await watchedList();
   turnUp();
   judged(false, true);
+  // A frame can be read between the judgment and the button it brings.
+  frames(1);
   draw(true);
   judged(true, false);
   draw(false);
