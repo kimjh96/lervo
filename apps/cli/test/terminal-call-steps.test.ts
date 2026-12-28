@@ -1,6 +1,7 @@
 import {
   AGENT_MEMORY_WRITTEN_CHARACTERS,
   KNOWLEDGE_ACTION_CHARACTERS,
+  knowledgeRuleProfile,
   type DeliverableAgentMemory,
 } from "@lervo/repository-knowledge";
 import { describe, expect, it } from "vitest";
@@ -44,6 +45,26 @@ const rules = {
   rules: [],
   unreadable: [],
 };
+/** A rule for the file that a write waits for, of about `characters` characters. */
+function required(characters: number) {
+  const ruleId = `rule_${"b".repeat(24)}`;
+  const text = [
+    "---",
+    "lervo:",
+    "  durableInstruction:",
+    `    ruleId: ${ruleId}`,
+    "    weight: required",
+    "    scope:",
+    "      paths: [apps/cli/**]",
+    "---",
+    "",
+    "# A rule for the file",
+    "",
+    "z".repeat(characters),
+    "",
+  ].join("\n");
+  return knowledgeRuleProfile(ruleId, text, digest)!;
+}
 const memory = {
   entries: Array.from({ length: 10 }, (_, index) => lesson(index + 1)),
   states: new Map(),
@@ -57,11 +78,12 @@ function answer(
   shell: Parameters<typeof answerCallSteps>[0]["shell"],
   wholeCharacterLimit = 8_000,
   texts: string[] = [],
+  held: ReturnType<typeof required>[] = [],
 ) {
   const said = texts.length;
   answerCallSteps({
     room: { characterLimit: KNOWLEDGE_ACTION_CHARACTERS, wholeCharacterLimit },
-    rules,
+    rules: { ...rules, rules: held },
     memory,
     meter: undefined,
     versionLine: "Lervo knowledge v1.",
@@ -106,5 +128,21 @@ describe("the room of the memory each step brings (ADR-1074)", () => {
     expect(lessons(text)).toBe(2);
     expect(said.length + "\n\n".length + text.length).toBeLessThanOrEqual(2_500);
     expect(answer(shell, 1_000, [said])).toBe("");
+  });
+
+  it("leaves the memory of a step the room its rules did not take", () => {
+    const steps = [{ call, rules: read, memory: read }];
+    const text = answer({ steps, written: null, writtenMemory: null }, 8_000, [], [required(500)]);
+    expect(text).toContain("A rule for the file");
+    expect(lessons(text)).toBe(1);
+    expect(text.length).toBeLessThanOrEqual(KNOWLEDGE_ACTION_CHARACTERS);
+  });
+
+  it("carries rules alone when the step is denied for them", () => {
+    const write = { kind: "write" as const, paths: [FILE] };
+    const steps = [{ call: write, rules: write, memory: write }];
+    const text = answer({ steps, written: null, writtenMemory: null }, 8_000, [], [required(100)]);
+    expect(text).toContain("A rule for the file");
+    expect(lessons(text)).toBe(0);
   });
 });

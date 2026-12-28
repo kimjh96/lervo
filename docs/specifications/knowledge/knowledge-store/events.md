@@ -23,7 +23,7 @@ Privacy for every event: events carry IDs, hashes, counts, and enumerated reason
 
 ### `knowledge.version.published`
 
-- **Required fields:** `projectId`, `version`, `manifestDigest`, `baseVersion`, `requestId`, `writer` (`local` or `hub`), `ruleSetDigest`, and `itemChanges`, each with item ID, kind (`rule_profile`, a rule's lifecycle profile, from schema 20; `agent_memory`, an agent's memory entry, from schema 21; any kind of the pattern is read from schema 21), `added`, `changed`, or `removed`, and the new `contentHash` (`null` for a removal).
+- **Required fields:** `projectId`, `version`, `manifestDigest`, `baseVersion`, `requestId`, `writer` (`local` or `hub`), `ruleSetDigest`, and `itemChanges`, each with item ID, kind (`rule_profile`, a rule's lifecycle profile, from schema 20; `agent_memory`, an agent's memory entry, from schema 21; any kind of the pattern is read from schema 21), `added`, `changed`, or `removed`, and the new `contentHash` (`null` for a removal). `packages/repository-knowledge/src/knowledge-request-identity.ts` makes a request ID from the digest of what the request says.
 - **Failure meaning:** none. A write request without a matching version did not happen.
 
 ### `knowledge.write.held`

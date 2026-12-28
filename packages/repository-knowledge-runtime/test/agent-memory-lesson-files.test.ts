@@ -261,7 +261,7 @@ describe("giving older lessons their exact files (ADR-1074)", () => {
 
   it("gives a lesson that names a file beside its folders that file too", async () => {
     const { root, storage } = await gitProject();
-    const commit = await commitFiles(root, [...changed, "package.json"]);
+    const commit = await commitFiles(root, [...changed, "package.json", "package.json5"]);
     const scope = { paths: ["apps/cli/src/", "package.json"], actions: [] };
     await write(storage, lesson("sent-back/a/b", commit, { scope }));
     expect(
@@ -336,6 +336,11 @@ describe("giving older lessons their exact files (ADR-1074)", () => {
     } finally {
       vi.mocked(changedFiles).mockImplementation(real);
     }
+    // One not read is neither marked nor counted as kept on its folders for good.
+    expect(JSON.parse(await readFile(stateFile(root), "utf8"))).toMatchObject({
+      changed: 1,
+      kept: 0,
+    });
     // The one it could read is marked all the same.
     expect(await filesHeld(storage)).toMatchObject({
       "sent-back/read/a": expect.any(Array),
