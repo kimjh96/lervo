@@ -123,7 +123,7 @@ describe("taking a host check slot (ADR-0717)", () => {
     });
     expect(run.started).toEqual([]);
     expect(run.reports.at(-1)).toBe(
-      "Lervo: gave up after 5s waiting for a host check slot (1 of 1 held, 1st in line). The command did not run. Run it again, or give the call a longer timeout.\n",
+      "check_slot_wait_gave_up: Lervo gave up after 5s waiting for a host check slot (1 of 1 held, 1st in line). The command did not run. Run it again, or give the call a longer timeout.\n",
     );
     const snapshot = setup.store.snapshot(setup.clock.now);
     expect(snapshot).toMatchObject({ holding: 1, waiting: 0 });
@@ -140,7 +140,7 @@ describe("taking a host check slot (ADR-0717)", () => {
       status: 143,
     });
     expect(run.reports.at(-1)).toBe(
-      "Lervo: stopped by SIGTERM after 1s waiting for a host check slot. The command did not run.\n",
+      "check_slot_wait_stopped: Lervo was stopped by SIGTERM after 1s waiting for a host check slot. The command did not run.\n",
     );
     expect(setup.store.snapshot(setup.clock.now)).toMatchObject({
       waiting: 0,
@@ -184,7 +184,7 @@ describe("taking a host check slot (ADR-0717)", () => {
       await acquireCheckSlot({ shellPid: 77, maxWaitSeconds: 3 }, { ...run.ports, store }),
     ).toEqual({ outcome: "gave_up", status: 75 });
     expect(run.reports).toEqual([
-      "Lervo: gave up after 3s waiting for a host check slot (the slot database stayed busy). The command did not run. Run it again, or give the call a longer timeout.\n",
+      "check_slot_wait_gave_up: Lervo gave up after 3s waiting for a host check slot (the slot database stayed busy). The command did not run. Run it again, or give the call a longer timeout.\n",
     ]);
   });
 
@@ -197,7 +197,7 @@ describe("taking a host check slot (ADR-0717)", () => {
       status: 0,
     });
     expect(run.reports).toEqual([
-      "Lervo could not use the host check slots (its holder did not start), so this command runs without a slot.\n",
+      "check_slots_unavailable: Lervo could not use the host check slots (its holder did not start), so this command runs without a slot.\n",
     ]);
     expect(setup.store.snapshot(setup.clock.now)).toMatchObject({ holding: 0, waiting: 0 });
   });
