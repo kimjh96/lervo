@@ -1,23 +1,26 @@
-import { lstat, mkdir, readFile } from "node:fs/promises";
+import { lstat, mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
-import { promisify } from "node:util";
-
-import { execFile } from "@lervo/bounded-process";
-import {
-  defaultDecisionTaxonomy,
-  LervoProjectError,
-  loadDecisionTaxonomy,
-  loadProjectManifest,
-  type DecisionTaxonomy,
-} from "@lervo/project";
 
 import { archiveScopes } from "./historical-documents.js";
+import {
+  relationLayoutDigest,
+  relationWebChangeBasis,
+  type RelationWebChangeBasis,
+} from "./relation-web-change-basis.js";
+import {
+  relationLineage,
+  relationWebTaxonomy,
+  relationWorkspacePackages,
+} from "./relation-web-checkout.js";
 import { readRelationDocuments } from "./relation-web-documents.js";
 import {
-  RELATION_WEB_EXTRACTOR_VERSION,
-  type RelationLineageRecord,
-  type RelationWorkspacePackage,
-} from "./relation-web-model.js";
+  checkoutMoved,
+  headRevision,
+  readCheckoutDifference,
+  readFilesOf,
+  repositoryTrackedFiles,
+} from "./relation-web-git-change.js";
+import { RELATION_WEB_EXTRACTOR_VERSION } from "./relation-web-model.js";
 import {
   readRelationDocumentFiles,
   type RelationDocumentFile,
@@ -30,11 +33,7 @@ import {
   writeRelationWebStore,
 } from "./relation-web-store.js";
 import { buildRelationWeb, type RelationWeb, type RelationWebDocuments } from "./relation-web.js";
-import { loadDocumentMoveLineages } from "./source-lineage.js";
 import { stopPastDeadline, WorkDeadlineExceededError } from "./work-deadline.js";
-
-const execute = promisify(execFile);
-const manifestPattern = /^(?:apps|packages)\/[^/]+\/package\.json$/u;
 
 /**
  * The outcome of one relation web refresh (ADR-0562).
@@ -60,126 +59,6 @@ export type RelationWebRefresh =
       web: RelationWeb | null;
     };
 
-/** Tracked and untracked, not ignored, files; private state is never a relation target. */
-export async function repositoryTrackedFiles(root: string): Promise<string[]> {
-  const { stdout } = await execute(
-    "git",
-    [
-      "-C",
-      root,
-      "-c",
-      "core.quotePath=false",
-      "ls-files",
-      "-z",
-      "--cached",
-      "--others",
-      "--exclude-standard",
-    ],
-    { timeout: 30_000, maxBuffer: 64 * 1024 * 1024 },
-  );
-  return [
-    ...new Set(
-      stdout.split("\0").filter((path) => path.length > 0 && !path.startsWith(".lervo/state/")),
-    ),
-  ];
-}
-
-async function headRevision(root: string): Promise<string | null> {
-  try {
-    const { stdout } = await execute("git", ["-C", root, "rev-parse", "--verify", "HEAD"], {
-      timeout: 10_000,
-    });
-    return stdout.trim();
-  } catch {
-    return null;
-  }
-}
-
-/**
- * The layout the relation web classifies a checkout's documents with: an uninitialized checkout has
- * no tracked layout yet; an invalid one is a failure.
- */
-export async function relationWebTaxonomy(root: string): Promise<DecisionTaxonomy> {
-  try {
-    return await loadDecisionTaxonomy(root);
-  } catch (error) {
-    if (error instanceof LervoProjectError && error.code === "not_initialized")
-      return defaultDecisionTaxonomy;
-    throw error;
-  }
-}
-
-async function workspacePackages(
-  root: string,
-  files: readonly string[],
-): Promise<RelationWorkspacePackage[]> {
-  const packages = await Promise.all(
-    files
-      .filter((path) => manifestPattern.test(path))
-      .map(async (path) => {
-        try {
-          const name = (
-            JSON.parse(await readFile(resolve(root, path), "utf8")) as { name?: unknown }
-          ).name;
-          return typeof name === "string"
-            ? { name, directory: path.slice(0, -"/package.json".length) }
-            : null;
-        } catch {
-          return null;
-        }
-      }),
-  );
-  return packages.filter((item): item is RelationWorkspacePackage => item !== null);
-}
-
-/**
- * Reviewed document moves, splits, and merges. A deleted or merged move closure retires or
- * redirects the moved path; a split record keeps its source and names one destination.
- */
-async function lineage(root: string): Promise<RelationLineageRecord[]> {
-  let projectId: string | undefined;
-  try {
-    projectId = (await loadProjectManifest(root)).projectId;
-  } catch {
-    return [];
-  }
-  if (projectId === undefined) return [];
-  const { records, structure } = await loadDocumentMoveLineages({
-    repositoryRoot: root,
-    projectId,
-  });
-  const moves = records.flatMap(({ file, value }): RelationLineageRecord[] => {
-    const moved: RelationLineageRecord = {
-      kind: "moved_to",
-      from: value.fromPath,
-      to: value.toPath,
-      record: file,
-    };
-    if (value.closure?.kind === "document_deleted")
-      return [moved, { kind: "retired", from: value.toPath, record: file }];
-    if (value.closure?.kind === "document_merged")
-      return [
-        moved,
-        {
-          kind: "merged_into",
-          from: value.toPath,
-          to: value.closure.destinationPath,
-          record: file,
-        },
-      ];
-    return [moved];
-  });
-  return [
-    ...moves,
-    ...structure.map((item): RelationLineageRecord => ({
-      kind: item.kind,
-      from: item.sourcePath,
-      to: item.destinationPath,
-      record: item.file,
-    })),
-  ];
-}
-
 /** The private store path; the state directory is created with mode 0700 and never followed. */
 export async function relationWebStorePath(root: string): Promise<string> {
   const directory = resolve(root, ".lervo/state");
@@ -197,6 +76,8 @@ export interface RelationWebBuildResult {
   reused: number;
   /** What this build knows of the documents' files, for `writeRelationWebStore`. */
   files: ReadonlyMap<string, RelationDocumentFile>;
+  /** What lets the next refresh look only at what changed, for `writeRelationWebStore`. */
+  basis: RelationWebChangeBasis | null;
 }
 
 /**
@@ -215,19 +96,24 @@ export async function buildRepositoryRelationWeb(
     deadlineAt?: number | undefined;
   },
 ): Promise<RelationWebBuildResult> {
-  const files = await repositoryTrackedFiles(root);
+  // The difference comes before every read, so what changes meanwhile differs from it next time.
+  // What changes and is put back meanwhile does not: `moved` and the rechecked paths answer for it.
+  const checkout = input.now === undefined ? null : await readCheckoutDifference(root);
+  const files = await (checkout === null
+    ? repositoryTrackedFiles(root)
+    : readFilesOf(root, checkout));
   stopPastDeadline(input.deadlineAt);
-  const [taxonomy, packages, lineageRecords, revision] = await Promise.all([
+  const [taxonomy, workspace, lineageRecords, revision] = await Promise.all([
     relationWebTaxonomy(root),
-    workspacePackages(root, files),
-    lineage(root),
-    headRevision(root),
+    relationWorkspacePackages(root, files, input.now ?? null),
+    relationLineage(root),
+    checkout === null ? headRevision(root) : checkout.revision,
   ]);
   stopPastDeadline(input.deadlineAt);
   // Reading never creates the state directory, so a read-only caller writes nothing.
   const store = resolve(root, RELATION_WEB_STATE_PATH);
   const previous = readRelationWebBuildBase(store);
-  const { documents, stamps } = await readRelationDocuments({
+  const { documents, stamps, recheck } = await readRelationDocuments({
     root,
     files,
     taxonomy,
@@ -237,16 +123,19 @@ export async function buildRepositoryRelationWeb(
     },
     beganAt: input.now ?? null,
   });
+  const moved = checkout !== null && (await checkoutMoved(root, checkout));
   stopPastDeadline(input.deadlineAt);
   const build = buildRelationWeb(
     {
       documents,
       trackedFiles: files,
-      packages,
+      packages: workspace.packages,
       commands: input.commands === "stored" ? (previous?.commands ?? []) : input.commands,
       lineage: lineageRecords,
       archiveScopes: archiveScopes(taxonomy),
-      observedRevision: revision,
+      // Rows of two commits describe neither: no reader may take this web for that of one, and
+      // without a revision its basis is not stored either.
+      observedRevision: moved ? null : revision,
     },
     previous?.documents,
   );
@@ -266,6 +155,14 @@ export async function buildRepositoryRelationWeb(
     extracted: build.extracted,
     reused: build.reused,
     files: known,
+    basis:
+      checkout === null
+        ? null
+        : relationWebChangeBasis(relationLayoutDigest(taxonomy), [
+            ...checkout.paths.keys(),
+            ...workspace.recheck,
+            ...recheck,
+          ]),
   };
 }
 
@@ -312,7 +209,14 @@ export async function refreshRelationWeb(
     path = await relationWebStorePath(root);
     const build = await buildRepositoryRelationWeb(root, input);
     stopPastDeadline(input.deadlineAt);
-    writeRelationWebStore(path, build.web, input.now.toISOString(), "keep", build.files);
+    writeRelationWebStore(
+      path,
+      build.web,
+      input.now.toISOString(),
+      "keep",
+      build.files,
+      build.basis,
+    );
     return {
       status: "current",
       web: build.web,

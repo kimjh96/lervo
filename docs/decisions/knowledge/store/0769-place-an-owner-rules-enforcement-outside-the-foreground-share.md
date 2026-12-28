@@ -2,7 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-12-08
-Amends: [ADR-0733](0733-place-a-new-owner-rule-outside-the-foreground-share.md) (what a placement call is), [ADR-0743](0743-give-every-owner-rule-an-enforcement-point.md) (rules with no profile are placed by the resident), [knowledge delivery](../../../specifications/knowledge/knowledge-store/delivery.md) (Placed by the resident)
+Amends: [ADR-0733](0733-place-a-new-owner-rule-outside-the-foreground-share.md) (what a placement call is), [ADR-0743](0743-give-every-owner-rule-an-enforcement-point.md) (rules with no profile are placed by the resident), [ADR-0675](../maintenance/0675-give-background-knowledge-a-bounded-share-while-turns-run.md) (a rule text's first enforcement proposal and check skip the share's spacing and record no share grant), [knowledge delivery](../../../specifications/knowledge/knowledge-store/delivery.md) (Placed by the resident)
 
 ## Context
 
@@ -30,6 +30,6 @@ On 2026-12-08 the product owner opened pli_2e597b58: two rules in force, `rule_e
 
 ## Verification
 
-- `apps/cli/test/knowledge-rule-enforcement-governed-placement.test.ts`: while a turn runs and the turn's call is spent, the resident's own cycle sends a rule's first proposal and check to admission as placements and stores the profile.
+- `packages/repository-knowledge-runtime/test/knowledge-rule-enforcement-governed-placement.test.ts`: while a turn runs and the turn's call is spent, the resident's own cycle sends a rule's first proposal and check to admission as placements and stores the profile.
 - `apps/cli/test/knowledge-store-writers.test.ts`: a text's first derivation asks on placement terms and a retry after a day through the share. A rule whose calls keep being held back gives the other rule its turn, the rule held back longest ago goes next, and a restated text goes before a rule that waited on an earlier text. A held-back check records `waited`, a derivation that ran clears it, and a call that threw spends the attempt. A text never derived goes before a kept proposal whose check was held back.
-- `apps/cli/test/knowledge-rule-enforcement-cycle-failures.test.ts`: a derivation whose profile store write or result write throws waits a day and makes no call meanwhile; an attempt that cannot be recorded makes no call; a kept proposal whose check throws keeps the proposal and its `waited` and waits a day; a kept proposal whose check ran and placed nothing is dropped. Nine mutants of the cycle's ordering, attempt record, and day wait each fail one of these tests.
+- `packages/repository-knowledge-runtime/test/knowledge-rule-enforcement-cycle-failures.test.ts`: a derivation whose profile store write or result write throws waits a day and makes no call meanwhile; an attempt that cannot be recorded makes no call; a kept proposal whose check throws keeps the proposal and its `waited` and waits a day; a kept proposal whose check ran and placed nothing is dropped. Nine mutants of the cycle's ordering, attempt record, and day wait each fail one of these tests.

@@ -1268,8 +1268,15 @@
               "maxLength": 8192
             },
             "retry": {
-              "type": "string",
-              "maxLength": 8192
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 8192
+                },
+                {
+                  "type": "null"
+                }
+              ]
             }
           }
         }

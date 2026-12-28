@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_8cd1740e97368dfebfc5567f"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "A refused work change keeps its own error when its words cannot be taken back, and names the records they stayed with."

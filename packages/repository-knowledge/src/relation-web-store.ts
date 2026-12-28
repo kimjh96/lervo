@@ -1,12 +1,4 @@
-import { chmodSync, rmSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
-
-import {
-  OWNER_ONLY_FILE_MODE,
-  createPrivateSqliteFile,
-  openSqliteDatabase,
-  SQLITE_BUSY_TIMEOUT_MS,
-} from "@lervo/sqlite-connection";
 
 import type {
   DocumentLifecycleEntry,
@@ -21,14 +13,9 @@ import {
   rows,
   text,
 } from "./relation-web-store-rows.js";
-import {
-  readStoredRelationWeb,
-  RELATION_WEB_SCHEMA_VERSION,
-  relationWebAdditions,
-  relationWebTables,
-  storedRevision,
-  storedVersion,
-} from "./relation-web-store-schema.js";
+import type { RelationWebChangeBasis } from "./relation-web-change-basis.js";
+import { readStoredRelationWeb, storedRevision } from "./relation-web-store-schema.js";
+import { writeStoredRelationWeb } from "./relation-web-store-transaction.js";
 import {
   updateRelationDocumentFiles,
   type RelationDocumentFile,
@@ -42,17 +29,6 @@ import {
 
 /** Repository-relative location of the private, rebuildable relation web (ADR-0562). */
 export const RELATION_WEB_STATE_PATH = ".lervo/state/relation-web.sqlite";
-
-function removeStore(path: string): void {
-  for (const suffix of ["", "-journal", "-wal", "-shm"])
-    rmSync(`${path}${suffix}`, { force: true });
-}
-
-function openStore(path: string): DatabaseSync {
-  createPrivateSqliteFile(path);
-  chmodSync(path, OWNER_ONLY_FILE_MODE);
-  return openSqliteDatabase(path, { busyTimeoutMs: SQLITE_BUSY_TIMEOUT_MS });
-}
 
 const storedDocuments = (database: DatabaseSync) =>
   relationDocumentsOf(
@@ -142,12 +118,11 @@ function writeLifecycle(
 }
 
 /**
- * Brings the stored web to `web` in one transaction, writing only the rows that differ
- * (`relation-web-store-update.ts`). A failure rolls back, so the previous web stays in place; the
- * caller reports `relation_web_stale`. A store that cannot be opened or migrated is deleted and
- * created again, because it is a rebuildable projection. `lifecycle` replaces the lifecycle rows,
- * or `"keep"` keeps the rows of documents that still exist. `files` replaces what is known of the
- * documents' files; without it that stays, because it names the bytes it was read from.
+ * Brings the stored web to `web` in one transaction (`writeStoredRelationWeb`), writing only the
+ * rows that differ (`relation-web-store-update.ts`). `lifecycle` replaces the lifecycle rows, or
+ * `"keep"` keeps the rows of documents that still exist. `files` replaces what is known of the
+ * documents' files; without it that stays, because it names the bytes it was read from. `basis` lets
+ * the next refresh look only at what changed; without it that one looks at every file.
  */
 export function writeRelationWebStore(
   path: string,
@@ -155,35 +130,11 @@ export function writeRelationWebStore(
   builtAt: string,
   lifecycle: readonly DocumentLifecycleEntry[] | "keep",
   files?: ReadonlyMap<string, RelationDocumentFile>,
+  basis: RelationWebChangeBasis | null = null,
 ): void {
-  let database: DatabaseSync | undefined;
-  try {
-    database = openStore(path);
-    const version = storedVersion(database);
-    if (version !== 0 && version !== RELATION_WEB_SCHEMA_VERSION)
-      throw new Error("other schema version");
-  } catch {
-    database?.close();
-    removeStore(path);
-    database = openStore(path);
-  }
-  try {
-    database.exec("BEGIN IMMEDIATE");
-    try {
-      if (storedVersion(database) !== RELATION_WEB_SCHEMA_VERSION) {
-        for (const statement of relationWebTables) database.exec(statement);
-        database.exec(`PRAGMA user_version = ${RELATION_WEB_SCHEMA_VERSION}`);
-      }
-      for (const statement of relationWebAdditions) database.exec(statement);
-      updateStoredRelationWeb(database, web, builtAt);
-      writeLifecycle(database, web, lifecycle);
-      if (files !== undefined) updateRelationDocumentFiles(database, files);
-      database.exec("COMMIT");
-    } catch (error) {
-      database.exec("ROLLBACK");
-      throw error;
-    }
-  } finally {
-    database.close();
-  }
+  writeStoredRelationWeb(path, (database) => {
+    updateStoredRelationWeb(database, web, builtAt, basis);
+    writeLifecycle(database, web, lifecycle);
+    if (files !== undefined) updateRelationDocumentFiles(database, files);
+  });
 }

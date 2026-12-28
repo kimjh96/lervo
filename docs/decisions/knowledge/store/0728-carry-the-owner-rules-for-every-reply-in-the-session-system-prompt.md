@@ -4,6 +4,7 @@ Status: `accepted`
 Decision date: 2026-12-06
 Amends: [ADR-0719](0719-deliver-every-repository-wide-owner-rule-in-full-from-a-set-built-once.md) (hosted sessions, and the prompt answer)
 Amended by: [ADR-0738](turn-judgment/0738-judge-each-turn-against-the-owner-rules-in-force-and-send-violations-back.md), [ADR-0822](0822-end-tool-answers-with-the-every-reply-rules-by-title.md), [ADR-0919](delivery-evidence/0919-answer-a-session-start-with-whole-sections-within-the-providers-limit.md) (the room guide in the block), [ADR-0941](delivery-evidence/0941-keep-what-each-subagent-received-apart-from-its-session.md) (not for subagents), [ADR-0949](delivery-evidence/0949-stop-counting-an-earlier-launchs-rules-once-another-launch-runs.md)
+Amended by: [ADR-1046](delivery-evidence/1046-end-every-prompt-answer-with-the-owner-rules-for-every-reply.md)
 Related: [ADR-0729](0729-narrow-owner-rules-to-the-actions-they-govern-and-check-the-conversation-language.md) (which rules are for every reply), [knowledge delivery](../../../specifications/knowledge/knowledge-store/delivery.md), [Lervo ADE sessions](../../../specifications/execution/product-surfaces/ade-sessions.md), [progress line language replay](../../../evidence/quality/progress-line-language-replay.md)
 
 ## Context
@@ -68,7 +69,7 @@ The first line names only the rule-set digest and the instructions' digest. The 
 - **Size.** On 2026-12-06 the rules would be the language rule alone, 157 characters a prompt or tool call.
 - **Which tools.** Lervo's pre-tool handler runs only for `Read|Grep|Glob|Bash|Edit|Write|MultiEdit|NotebookEdit`, and its answer ends with the rules. A second Lervo `PreToolUse` group covers `Agent|Task|WebFetch|WebSearch|Skill|ToolSearch|TodoWrite|mcp__.*` and prints only the rules, with no delivery selection or claim. Project settings and a hosted launch's settings both get it, merged as the part handlers of ADR-0719 are. A tool in neither list gets no ending, and the scan counts lines after it apart.
 - **When.** Every prompt and every covered tool call in every session: hosted or started in a terminal, Claude or Codex, and whether or not the session block reached it.
-- **Unchanged when the hook fails.** An answer whose hook failed or was not served carries no owner rule, as ADR-0719 says, and says so.
+- **When the hook fails.** A failed or unserved prompt's answer ends with them too (ADR-1046), or says that it carries none.
 - **What the replay tested.** Condition C's prompt answer held the language rule alone. The decision puts the rules after Lervo's English context instead, and after tool results too. The replay tested neither. The scan after release is that test, run on the shipped placement (Verification).
 
 ### Hooks in a session whose launch carried the block

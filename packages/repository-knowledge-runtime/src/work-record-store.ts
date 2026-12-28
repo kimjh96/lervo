@@ -1,5 +1,6 @@
 import {
   type EventDraftV22,
+  eventWriterTooOldMessages,
   workOriginEventSchemaVersion,
   workRecordEventSchemaVersion,
   writerEventSchemaVersion,
@@ -70,9 +71,7 @@ export class WorkRecordsInactiveError extends Error {
   readonly code = "work_inactive";
 
   constructor() {
-    super(
-      "Work records are schema 22 events, which this repository activates once every reader supports them (`lervo upgrade`).",
-    );
+    super(eventWriterTooOldMessages.workRecords);
     this.name = "WorkRecordsInactiveError";
   }
 }

@@ -10,9 +10,9 @@ import {
   readAgainCanSucceed,
 } from "../src/features/conversation/model/image-reads";
 import { ImageCache, imageCache, sentImages } from "../src/features/conversation/model/images";
-import { ConversationImagesProvider } from "../src/features/conversation/view/ConversationImages";
-import { shownSize } from "../src/features/conversation/view/MessageImages";
-import { ConversationItemView } from "../src/features/conversation/view/renderers";
+import { ConversationImagesProvider } from "../src/features/conversation/view/ConversationImagesProvider/ConversationImagesProvider";
+import { shownSize } from "../src/features/conversation/view/MessageImages/MessageImages";
+import { ConversationItemView } from "../src/features/conversation/view/ConversationItemView/ConversationItemView";
 import { everyMessage } from "./every-message";
 import { RequestFailure } from "../src/ports";
 import { ImageFailure, type Images } from "../src/ports/images";

@@ -49,7 +49,7 @@ function show(name: string, state: number): void {
   flushSync(() => {
     root.render(
       <RawIntlProvider value={intl}>
-        <AdaptersProvider adapters={ADAPTERS}>
+        <AdaptersProvider value={ADAPTERS}>
           <div style={{ paddingBlockStart: "40vh", paddingInline: "var(--space-24)" }}>
             <div ref={own} data-place="" style={{ width: scene.width ?? 320 }}>
               {scene.states[state]?.()}

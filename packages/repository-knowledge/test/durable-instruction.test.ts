@@ -275,6 +275,32 @@ describe("semantic durable instruction intake", () => {
     expect(large).toContain("schema=2");
   });
 
+  it.each([
+    ["title", { title: "가".repeat(54) }, { title: "가".repeat(53) }],
+    ["title line", { title: "One\ntwo" }, { title: "One two" }],
+    ["statement", { statement: "가".repeat(667) }, { statement: "가".repeat(666) }],
+    ["exception", { exceptions: ["가".repeat(171)] }, { exceptions: ["가".repeat(170)] }],
+  ])(
+    "plans a rule whose %s does not fit as ungrounded with its reason",
+    async (_name, bad, good) => {
+      const root = await repository();
+      const plan = (change: object) =>
+        createDurableInstructionPlan({
+          repositoryRoot: root,
+          projectId: "prj_durable_instruction",
+          requestDigest: `sha256:${"e".repeat(64)}`,
+          resolverResultDigest: `sha256:${"f".repeat(64)}`,
+          instruction: { ...canonicalInstruction, ...change } as typeof canonicalInstruction,
+        });
+      expect(await plan(bad)).toMatchObject({
+        status: "ungrounded",
+        operations: [],
+        reasonIds: expect.arrayContaining(["rule_text_invalid"]),
+      });
+      expect((await plan(good)).status).toBe("ready");
+    },
+  );
+
   it("bounds multibyte catalog excerpts by UTF-8 bytes", () => {
     const entry = durableInstructionCatalogEntry({
       path: "docs/instructions/korean.md",

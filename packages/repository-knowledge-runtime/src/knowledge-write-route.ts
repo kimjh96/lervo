@@ -3,7 +3,7 @@
 // checkout's event writer is older than the store's schema. A repository that has not moved is
 // `repository`: Lervo commits none of its own work there (ADR-0708). Every owner-knowledge writer
 // asks here before it writes.
-import { writerEventSchemaVersion } from "@lervo/event-contract";
+import { heldKnowledgeWriteMessage, writerEventSchemaVersion } from "@lervo/event-contract";
 import { openKnowledgeStoreStorage, type KnowledgeStoreStorage } from "@lervo/project-storage";
 import { knowledgeAuthority } from "@lervo/repository-knowledge";
 
@@ -73,9 +73,7 @@ export class KnowledgeWriterUpgradePendingError extends Error {
   readonly code = KNOWLEDGE_WRITER_UPGRADE_PENDING;
 
   constructor(readonly writableEventSchemaVersion: number) {
-    super(
-      `Held, not in force: this project's knowledge is in the Lervo store, which takes event schema 20, and this checkout writes schema ${writableEventSchemaVersion}. It applies after this checkout upgrades (lervo upgrade); nothing is lost.`,
-    );
+    super(heldKnowledgeWriteMessage(writableEventSchemaVersion));
     this.name = "KnowledgeWriterUpgradePendingError";
   }
 }

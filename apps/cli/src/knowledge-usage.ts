@@ -40,7 +40,6 @@ export const knowledgeUsage = `  lervo knowledge refresh [--root <path>] [--rebu
   lervo knowledge rules report [--day <YYYY-MM-DD>] [--root <path>] [--json]
 ${writtenAnswerUsage}
 ${knowledgeRuleScopeDeriveUsage}
-  lervo knowledge lesson-comparison (start --days <1-14> | stop | report) [--root <path>] [--json]
   lervo knowledge duties (start --days <1-14> | stop | report) [--root <path>] [--json]
   lervo knowledge duties (<rule-id> | <memory-id>) [--root <path>] (the duties on standard input)
   lervo knowledge skills [show <name>] [--root <path>] [--json]

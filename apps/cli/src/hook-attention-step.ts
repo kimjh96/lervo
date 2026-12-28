@@ -1,9 +1,11 @@
-// Attribution for attention items a hook observed: a Git hook that did not run, or a provider or
-// knowledge hook that refused or missed. Nothing in them waits on the owner.
+// Attribution for attention items about hooks: a Git hook that did not run, a provider or knowledge
+// hook that refused or missed, or an old hook in a linked worktree. Nothing in them waits on the owner.
 import type { OperatingAttentionItemV1 } from "@lervo/application-contract";
 
+import { linkedWorktreeHookStep } from "./linked-worktree-hook-attention.js";
+
 /**
- * What a hook refused, missed, or could not run as: nothing waits on the owner, since each hook
+ * What a hook refused, missed, or could not run as, or is too old to do: nothing waits on the owner, since each hook
  * already held the agent or told the session what it delivered.
  */
 export function hookStep(
@@ -11,10 +13,14 @@ export function hookStep(
     OperatingAttentionItemV1,
     {
       kind:
-        "git_hook_skipped_user_owned" | "git_push_verify_skipped" | "repository_rule_set_missed";
+        | "git_hook_skipped_user_owned"
+        | "git_push_verify_skipped"
+        | "repository_rule_set_missed"
+        | "linked_worktree_hooks_outdated";
     }
   >,
 ) {
+  if (item.kind === "linked_worktree_hooks_outdated") return linkedWorktreeHookStep(item);
   // ADR-0719: each miss delivered the whole set or said so; the next hook rebuilds it.
   if (item.kind === "repository_rule_set_missed")
     return {

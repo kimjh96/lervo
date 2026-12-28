@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_913570df374a2f602638ecf8"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Finish knowledge maintenance in a repository that committed its generated pages, and name the check that stopped the last stage."

@@ -46,4 +46,10 @@ describe("a held restatement of a diverged owner rule (ADR-0809)", () => {
   it("keeps saying a submitted rule the owner's words did not confirm is not in force", () => {
     expect(instruction(held)).toContain("so it is not in force");
   });
+
+  it("says a rule held for its length is too long, not that the owner's words did not confirm it", () => {
+    const text = instruction({ ...held, reasonIds: ["rule_text_invalid"] });
+    expect(text).toContain("too long for one rule (rule_text_invalid), so it is not in force");
+    expect(text).not.toContain("did not confirm");
+  });
 });

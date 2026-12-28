@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_2b8c30e28145a780fc7f52f7"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Refresh the document relation web with one index assembly and a cheaper role check, and read only its revision where that is enough"

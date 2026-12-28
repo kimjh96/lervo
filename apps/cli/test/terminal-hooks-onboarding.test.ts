@@ -8,6 +8,10 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { holdEffect } from "../src/held-effect-debt.js";
 import { runCli } from "../src/main.js";
 import { onboardTerminalHooks } from "../src/terminal-hooks-onboarding.js";
+import {
+  inspectTerminalIntegration,
+  terminalIntegrationHoldSubject,
+} from "../src/upgrade-terminal-inspection.js";
 
 const CLAUDE_SETTINGS = ".claude/settings.json";
 const CODEX_HOOKS = ".codex/hooks.json";
@@ -94,6 +98,7 @@ describe("the provider hooks at a project's start", () => {
     const said = await start(root);
     expect(said).toContain("terminal hooks: not installed [provider_configuration_blocked]");
     expect(said).toMatch(/^ {2}\[[a-z_]+\] \.claude\/settings\.json$/mu);
+    expect(said).toContain("Fix the files named above, and then lervo upgrade ");
     expect(await text(root, CLAUDE_SETTINGS)).toBe("{ not json");
     await expect(text(root, CODEX_HOOKS)).rejects.toMatchObject({ code: "ENOENT" });
   });
@@ -126,8 +131,9 @@ describe("the provider hooks at a project's start", () => {
     expect(await text(root, CLAUDE_SETTINGS)).toBe(theirs);
     await expect(text(root, CODEX_HOOKS)).rejects.toMatchObject({ code: "ENOENT" });
     expect(said).toContain("terminal hooks: not installed [owner_hold]");
-    expect(said).toContain(`lervo repository release --root '${root}'`);
-    expect(said).toContain(`lervo upgrade --root '${root}' --apply`);
+    expect(said).toContain(
+      `lervo repository release --root '${root}' && lervo upgrade --root '${root}' --apply ends the hold`,
+    );
     expect(said).toContain(
       `pending: knowledge (the owner holds it: owner_hold; lervo repository release --root '${root}' ends the hold)`,
     );
@@ -146,15 +152,44 @@ describe("the provider hooks at a project's start", () => {
       subject: "backup",
       reasonCode: "owner_restored",
     });
-    expect(await onboardTerminalHooks(root, NOW)).toEqual({
+    const held = await onboardTerminalHooks(root, NOW);
+    expect(held).toEqual({
       status: "not_installed",
       code: "owner_restored",
       detail: null,
       blockers: [],
       ownerRelease: `lervo repository release --root ${root}`,
       upgrade: `lervo upgrade --root ${root}`,
-      retry: `lervo upgrade --root ${root} --apply`,
+      retry: `lervo repository release --root ${root} && lervo upgrade --root ${root} --apply`,
     });
+    await expect(text(root, CLAUDE_SETTINGS)).rejects.toMatchObject({ code: "ENOENT" });
+
+    // The retry's first command ends the hold, so the stage its second one runs can install them.
+    const silent = { cwd: tmpdir(), stdout: () => undefined, stderr: () => undefined };
+    const [release] = (held as { retry: string }).retry.split(" && ");
+    expect(await runCli(release!.split(" ").slice(1), silent)).toBe(0);
+    expect(await onboardTerminalHooks(root, NOW)).toMatchObject({ status: "installed" });
+  });
+
+  it("offer no retry while the same change is held for its failed verification", async () => {
+    const root = await temporary("lervo-hooks-onboarding-");
+    await applyInitPlan(await createInitPlan({ root, projectId: "prj_hooks_onboarding" }));
+    const { prepared } = await inspectTerminalIntegration(root);
+    await holdEffect({
+      repositoryRoot: root,
+      effect: "upgrade_terminal_integration",
+      subject: terminalIntegrationHoldSubject(prepared.plan),
+      reasonCode: "verification_failed",
+    });
+    expect(await onboardTerminalHooks(root, NOW)).toMatchObject({
+      status: "not_installed",
+      code: "verification_failed",
+      retry: null,
+    });
+    const said = await start(root);
+    expect(said).toContain("terminal hooks: not installed [verification_failed]");
+    expect(said).toContain("the same change would fail again");
+    expect(said).not.toContain(`lervo upgrade --root ${root} --apply`);
     await expect(text(root, CLAUDE_SETTINGS)).rejects.toMatchObject({ code: "ENOENT" });
   });
 });

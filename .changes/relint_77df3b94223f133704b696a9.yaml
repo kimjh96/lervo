@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_77df3b94223f133704b696a9"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Agents and turn ends wait less while many work calls are pending: Lervo reads each kept owner message once instead of once for every call."

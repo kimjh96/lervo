@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_e738e68764187bc4fbbac0ec"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Background document upkeep no longer rewrites owner rule documents. The store never took those rewrites, so each cost an agent turn and stayed counted as waiting work."

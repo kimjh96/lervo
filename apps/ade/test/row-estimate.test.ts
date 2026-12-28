@@ -2,7 +2,7 @@ import type { ConversationItem } from "@lervo/session-host-contract";
 import { describe, expect, it } from "vitest";
 
 import { NONE_HELD } from "../src/features/conversation/model/held-words";
-import { estimatedRowHeight } from "../src/features/conversation/view/row-estimate";
+import { estimatedRowHeight } from "../src/features/conversation/view/conversation-list/row-estimate";
 
 const base = { itemId: "i1", createdAtMs: 0, state: "complete" } as const;
 const reply = (text: string): ConversationItem => ({ ...base, kind: "agent_message", text });

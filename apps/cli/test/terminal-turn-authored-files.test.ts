@@ -7,7 +7,7 @@ import { promisify } from "node:util";
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import { WorkDeadlineExceededError } from "../../../packages/repository-knowledge/src/work-deadline.js";
+import { WorkDeadlineExceededError } from "@lervo/repository-knowledge";
 
 import {
   createdCommits,
