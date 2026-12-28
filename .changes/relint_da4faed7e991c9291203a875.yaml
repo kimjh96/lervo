@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_da4faed7e991c9291203a875"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Refusals of a repository whose event writer is too old keep their words, and the version each one names now comes from the event contract"

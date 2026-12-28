@@ -1,6 +1,7 @@
 // At each turn's end, the owner rules whose scope selects a path the turn wrote, split by whether
 // the session held each one in full when it wrote (pli_c15a8772, delivery, "Rules a turn's writes
 // were checked against"). Only rule IDs, counts, and digests; never a path or rule text.
+import { eventWriterTooOldMessages } from "@lervo/event-contract";
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 
 import { appendKnowledgeStoreEvent } from "./knowledge-store.js";
@@ -40,7 +41,7 @@ export function recordKnowledgeTurnRulesChecked(
   if (!turnRulesCheckedWritable(storage))
     throw new KnowledgeStoreError(
       "knowledge_store_inactive",
-      "A turn's rule check writes event schema 23, which this repository activates once every reader supports it.",
+      eventWriterTooOldMessages.turnRulesCheck,
     );
   return appendKnowledgeStoreEvent(
     storage,

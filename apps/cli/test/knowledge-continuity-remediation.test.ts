@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
 import { continuityRemediation } from "../src/knowledge-continuity-remediation.js";
+import {
+  HOST_RESIDENT_ACTIVATION_RETRY_CEILING_MILLISECONDS,
+  HOST_RESIDENT_ACTIVATION_RETRY_MILLISECONDS,
+} from "../src/knowledge-host-activation-retry.js";
 
 describe("continuity remediation for resident admission (ADR-0470)", () => {
   it("names the failed cycle code and the JSON doctor command", () => {
@@ -57,6 +61,9 @@ describe("continuity remediation for resident admission (ADR-0470)", () => {
     expect(
       continuityRemediation({ code: "resident_start_failed", severity: "attention", detail: null }),
     ).toContain("(unknown)");
+    expect(failed).toContain(
+      `every ${HOST_RESIDENT_ACTIVATION_RETRY_MILLISECONDS / 60_000} minutes, doubling to ${HOST_RESIDENT_ACTIVATION_RETRY_CEILING_MILLISECONDS / 3_600_000} hours`,
+    );
   });
 
   it("tells a hold for a newer event schema apart from an outdated writer", () => {
@@ -67,7 +74,7 @@ describe("continuity remediation for resident admission (ADR-0470)", () => {
     });
     expect(newer).toContain("newer than the release running its knowledge resident reads");
     expect(newer).toContain("event_writer_schema_newer");
-    expect(newer).not.toContain("older than schema 4");
+    expect(newer).not.toContain("older than schema");
   });
 
   it("names the missing or conflicting delegation-bound definition and its remedy (ADR-0477)", () => {
