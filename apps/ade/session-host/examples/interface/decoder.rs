@@ -1,12 +1,19 @@
 //! The decoder for the scripted providers.
 
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use lervo_session_core::ports::{Decoded, Failure, StreamDecoder};
+use lervo_session_core::ports::{Decoded, Failure, OwnerMessage, SentImage, StreamDecoder};
 use lervo_session_core::status::SessionEvent;
 use lervo_session_core::transcript::{Content, Input};
 
+use crate::images::marks;
 use crate::providers::{STOP_LINE, TURN_END};
+
+/// A reply that starts with these words is held for `HELD_FOR` before it reaches the provider, as
+/// on a busy Mac, so the interface can be seen while it sends.
+pub const HELD_SEND: &str = "Send this while the Mac is busy";
+/// How long a held reply waits: longer than a capture stays open after its scene reports.
+pub const HELD_FOR: Duration = Duration::from_secs(60);
 
 /// Decodes the scripted providers: each reply starts a turn with the user's message and a
 /// streaming agent message, each output line extends it, and the turn-end line completes it. A
@@ -19,8 +26,9 @@ pub struct ScriptDecoder {
     stopping: bool,
 }
 
-impl StreamDecoder for ScriptDecoder {
-    async fn send(&mut self, text: &str) -> (Vec<u8>, Vec<Decoded>) {
+impl ScriptDecoder {
+    /// The provider's line for a reply of `text`, and the turn it starts, `images` marked in it.
+    fn turn(&mut self, text: &str, images: &[SentImage]) -> (Vec<u8>, Vec<Decoded>) {
         let now = now_ms();
         self.in_turn = true;
         (
@@ -30,7 +38,7 @@ impl StreamDecoder for ScriptDecoder {
                 Decoded::Conversation(Input::Item {
                     content: Content::UserMessage {
                         text: text.to_owned(),
-                        images: None,
+                        images: marks(images),
                     },
                     created_at_ms: now,
                 }),
@@ -40,6 +48,24 @@ impl StreamDecoder for ScriptDecoder {
                 }),
             ],
         )
+    }
+}
+
+impl StreamDecoder for ScriptDecoder {
+    async fn send(&mut self, text: &str) -> (Vec<u8>, Vec<Decoded>) {
+        self.turn(text, &[])
+    }
+
+    async fn send_message(
+        &mut self,
+        text: &str,
+        images: &[SentImage],
+        _: &OwnerMessage,
+    ) -> Result<(Vec<u8>, Vec<Decoded>), Failure> {
+        if text.starts_with(HELD_SEND) {
+            tokio::time::sleep(HELD_FOR).await;
+        }
+        Ok(self.turn(text, images))
     }
 
     async fn output(&mut self, bytes: &[u8]) -> Vec<Decoded> {
@@ -87,3 +113,7 @@ fn now_ms() -> u64 {
             u64::try_from(since.as_millis()).unwrap_or(u64::MAX)
         })
 }
+
+#[cfg(test)]
+#[path = "../../tests/unit/interface/decoder.rs"]
+mod tests;

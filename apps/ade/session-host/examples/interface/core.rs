@@ -9,16 +9,18 @@ use lervo_session_core::ports::{
 use serde_json::{Map, Value, json};
 
 use crate::commands::{
-    ADD_PROJECT, INTERRUPT_DECODER, LIST_AGENTS, LIST_REPOSITORIES, LIST_WORKSPACES,
-    READ_LEFT_FOLDERS, READ_PROJECTS_LOCATION, RETIRE_WORKSPACE, START_WORKSPACE, TAKE_IMAGES,
-    UNDO_PROJECT_HOOKS,
+    ADD_PROJECT, INTERRUPT_DECODER, JOIN_ROOM, LIST_AGENTS, LIST_REPOSITORIES, LIST_WORKSPACES,
+    READ_LEFT_FOLDERS, READ_PROJECTS_LOCATION, RETIRE_WORKSPACE, ROUTE_ROOM, START_WORKSPACE,
+    TAKE_IMAGES, UNDO_PROJECT_HOOKS,
 };
 use crate::decoder::ScriptDecoder;
+use crate::launches::{Runs, launch};
 use crate::projects::{AddedFolders, Projects};
 use crate::refusals::Changes;
+use crate::rooms;
 use crate::starts;
 use crate::team::Team;
-use crate::workspaces::{Removal, WORKSPACES, Workspace};
+use crate::workspaces::{Removal, STREAM_SESSION, WORKSPACES, Workspace};
 
 /// Whether the scripted providers can start. A core whose provider is missing refuses every open
 /// as the Lervo core does when the provider's CLI is not installed, so the open failure shows in
@@ -153,39 +155,12 @@ impl Core for InterfaceCore {
             }
             None => self.mode(workspace),
         };
-        let (program, arguments) = match (workspace.id, mode) {
-            (_, ConversationMode::Cli) => ("/bin/cat".to_owned(), Vec::new()),
-            ("wks_stream", ConversationMode::Native) => (
-                std::env::current_exe()
-                    .map_err(|_| Failure::new(FailureCode::ApplicationFailed))?
-                    .display()
-                    .to_string(),
-                vec!["emit".to_owned()],
-            ),
-            // Other native providers answer each reply with the reply itself.
-            _ => (
-                std::env::current_exe()
-                    .map_err(|_| Failure::new(FailureCode::ApplicationFailed))?
-                    .display()
-                    .to_string(),
-                vec!["echo".to_owned()],
-            ),
+        let runs = match (workspace.session, mode) {
+            (_, ConversationMode::Cli) => Runs::Terminal,
+            (STREAM_SESSION, ConversationMode::Native) => Runs::Emit,
+            (_, ConversationMode::Native) => Runs::Echo,
         };
-        Ok(Launch {
-            session_id: workspace.session.to_owned(),
-            workspace_id: workspace.id.to_owned(),
-            mode,
-            program,
-            arguments,
-            environment: Vec::new(),
-            working_directory: std::env::temp_dir(),
-            provider: "claude".to_owned(),
-            initial_input: None,
-            initial_images: Vec::new(),
-            environment_remove: Vec::new(),
-            transcript: false,
-            continues: None,
-        })
+        launch(workspace.session.to_owned(), workspace.id, runs, None)
     }
 
     async fn command(
@@ -201,7 +176,7 @@ impl Core for InterfaceCore {
                 let workspaces: Vec<Value> = self
                     .workspaces()
                     .iter()
-                    .map(|workspace| workspace.listed(self.mode(workspace)))
+                    .map(|workspace| workspace.listed(self.mode(workspace), self.team.lead()))
                     .collect();
                 // Like a current core, it advertises stopping a turn and removing a workspace.
                 let mut commands = vec![
@@ -219,6 +194,13 @@ impl Core for InterfaceCore {
                 json!({ "workspaces": workspaces, "commands": commands })
             }
             LIST_AGENTS => self.team.agents(arguments.get("projectId"))?,
+            ROUTE_ROOM if self.team == Team::Hired => {
+                let text = arguments.get("text").and_then(Value::as_str);
+                rooms::route(text.unwrap_or_default())
+            }
+            JOIN_ROOM if self.team == Team::Hired => {
+                return rooms::join(self.named(&arguments)?, &arguments);
+            }
             LIST_REPOSITORIES => {
                 let mut repositories = self.projects.repositories();
                 repositories.extend(self.added.listed());
