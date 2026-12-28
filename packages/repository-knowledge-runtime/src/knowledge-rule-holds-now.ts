@@ -5,6 +5,7 @@ import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
   currentEndedParts,
   currentReplacedParts,
+  normalizedRuleText,
   type KnowledgeRuleEndedPart,
   type KnowledgeRuleReplacedPart,
   type KnowledgeRuleState,
@@ -44,4 +45,30 @@ export async function knowledgeRulePartsNow(
     endedParts: currentEndedParts(profile.endedParts, text),
     unreadable,
   };
+}
+
+/** The sentences of the rule that do not hold now, whether they ended or a later rule replaced them. */
+export async function knowledgeRuleSentencesOver(
+  storage: KnowledgeStoreStorage,
+  ledger: KnowledgeStoreLedger,
+  ruleId: string,
+  text: string,
+): Promise<ReadonlySet<string>> {
+  const profile = await currentRuleProfile(storage, ledger, ruleId);
+  if (profile === null) return new Set();
+  const { replacedParts, endedParts } = await knowledgeRulePartsNow(storage, ledger, profile, text);
+  return new Set(
+    [...replacedParts, ...endedParts].flatMap(({ sentences }) => sentences.map(normalizedRuleText)),
+  );
+}
+
+/** Whether nothing of `quote` holds: a sentence that is over holds it, or such sentences fill it. */
+export function quoteIsOver(quote: string, over: ReadonlySet<string>): boolean {
+  let left = normalizedRuleText(quote);
+  // Longest first, so a sentence that is part of another does not break the longer one apart.
+  for (const sentence of [...over].sort((a, b) => b.length - a.length)) {
+    if (sentence.includes(left)) return true;
+    left = normalizedRuleText(left.replaceAll(sentence, " "));
+  }
+  return left === "";
 }

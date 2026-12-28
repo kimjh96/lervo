@@ -276,6 +276,73 @@ describe("a rule that asks for something that ends", () => {
     });
   });
 
+  const gone = (day: number, hour = 0) =>
+    scene.commit(DAY(day, hour), `refactor: remove legacyMode ${day}`, {
+      "hook.ts": "export {};\n",
+    });
+  const outcome = async () =>
+    (await readKnowledgeRuleReviewState(scene.root)).endings[0]!.checked?.outcome;
+
+  it("asks nothing more about a sentence that ended, whatever the project shows next", async () => {
+    await surveyed(REMOVE, KEEP);
+    await gone(4);
+    await scene.cycle({ ending: () => ended(["fact_2"], [KEEP]) }, DAY(5));
+    await scene.commit(DAY(5, 1), "docs: say that legacyMode is gone", { "note.md": "gone\n" });
+    // The rules read differently now, so the survey is due again; it names the sentence once more.
+    const again = { survey: () => survey([], [ending()]) };
+    expect(await scene.cycle(again, DAY(6))).toMatchObject({ calls: 1, changed: 0 });
+    expect(await outcome()).toBe("already_over");
+  });
+
+  it("judges a replaced sentence only once it holds again", async () => {
+    await surveyed(REMOVE, KEEP);
+    await scene.state(NEWER, ruleText("Keep the switch", SPACES), DAY(3, 1));
+    const replaced = {
+      ...pair("contradict", [KEEP]),
+      citations: [
+        { rule: "older", sentence: REMOVE },
+        { rule: "newer", sentence: SPACES },
+      ],
+    };
+    const both = () => survey([[NEWER, OLDER]], [ending()]);
+    const stands = () => ({ ...ended([]), outcome: "not_ended", endedSentences: [] });
+    await scene.cycle({ survey: both, ending: stands }, DAY(4, 1));
+    await scene.cycle({ pair: () => replaced }, DAY(4, 2));
+    await gone(4, 3);
+    await scene.cycle({ survey: both }, DAY(6));
+    expect(await outcome()).toBe("already_over");
+    await scene.store((storage) =>
+      changeKnowledgeRule(storage, {
+        ruleId: NEWER,
+        request: {
+          kind: "state",
+          toState: "retired",
+          reason: "owner_said",
+          by: "owner",
+          evidenceRefs: [],
+        },
+      }),
+    );
+    await scene.cycle({ survey: both, ending: () => ended(["fact_2"], [KEEP]) }, DAY(8));
+    expect((await scene.profile(OLDER))!.endedParts).toMatchObject([{ sentences: [REMOVE] }]);
+  });
+
+  it("goes on asking about the rest of a quote, and stores the same part once", async () => {
+    const both = `${REMOVE} ${KEEP}`;
+    await scene.commit(DAY(1), "feat: add a switch", {
+      "hook.ts": "export const legacyMode = 1;\n",
+    });
+    await scene.state(OLDER, ruleText("Remove the switch", both), DAY(2));
+    await scene.cycle({ survey: () => survey([], [ending(both)]) }, DAY(3));
+    await gone(4);
+    const partly = () => ended(["fact_2"], [KEEP]);
+    expect(await scene.cycle({ ending: partly }, DAY(5))).toMatchObject({ changed: 1 });
+    await scene.commit(DAY(5, 1), "docs: say that legacyMode is gone", { "note.md": "gone\n" });
+    const again = { ending: partly, survey: () => survey([], [ending(both)]) };
+    expect(await scene.cycle(again, DAY(6))).toMatchObject({ calls: 2, changed: 0 });
+    expect(await outcome()).toBe("already_over");
+  });
+
   it("asks again only when the project shows something new, and looks once a day", async () => {
     await surveyed(REMOVE);
     const stands = () => ({ ...ended([]), outcome: "not_ended", endedSentences: [] });

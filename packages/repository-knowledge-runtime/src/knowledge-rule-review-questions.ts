@@ -15,6 +15,7 @@ import {
   knowledgeRuleSurveyDigest,
   knowledgeRuleSurveyInstruction,
   knowledgeRuleSurveyRequest,
+  normalizedRuleText,
   parseKnowledgeRuleEndingResponse,
   parseKnowledgeRuleSurveyResponse,
   sha256,
@@ -28,6 +29,7 @@ import {
   type StoreInstructionPlanning,
 } from "./instruction-store-planning.js";
 import { checkOlderRules } from "./knowledge-rule-conflict-check.js";
+import { knowledgeRuleSentencesOver, quoteIsOver } from "./knowledge-rule-holds-now.js";
 import {
   isoDay,
   type knowledgeRuleEndingEvidenceReader,
@@ -52,6 +54,7 @@ import { knowledgeRulesTakenBack } from "./knowledge-rule-taken-back.js";
 import { readKnowledgeStore } from "./knowledge-store.js";
 
 const NOT_APPLIED = "not_applied";
+const ALREADY_OVER = "already_over";
 
 /** The rules in force as one question of the review reads them. */
 export interface ReviewedRules {
@@ -193,6 +196,11 @@ async function checkEnding(
   const statedAt = rules.statedAt.get(candidate.ruleId) ?? null;
   if (statedAt === null) return settled("statement_time_unknown");
   if (rules.takenBack.has(candidate.ruleId)) return settled("taken_back");
+  const stored = rules.texts.get(candidate.ruleId)!;
+  const ledger = readKnowledgeStore(review.store);
+  const over = await knowledgeRuleSentencesOver(review.store, ledger, candidate.ruleId, stored);
+  // No evidence is kept, so a sentence that holds again is judged on all of it.
+  if (quoteIsOver(candidate.quote, over)) return settled(ALREADY_OVER);
   const evidence = await evidenceOf(candidate, statedAt);
   const { digest: evidenceDigest, facts } = evidence;
   if (evidenceDigest === ending.evidenceDigest)
@@ -200,7 +208,7 @@ async function checkEnding(
   // Today's date alone shows an ending only when the rule named the day.
   if (facts.length === 1 && !evidence.deadlinePassed)
     return { ...settled("no_evidence"), evidenceDigest };
-  const text = knowledgeRuleDeliveredText(rules.texts.get(candidate.ruleId)!);
+  const text = knowledgeRuleDeliveredText(stored);
   const answer = await review.ask({
     stage: "check",
     systemPrompt: knowledgeRuleEndingInstruction,
@@ -216,15 +224,21 @@ async function checkEnding(
     verdict: parseKnowledgeRuleEndingResponse(answer.value),
   });
   if (decided.outcome === "stands") return { ...settled(decided.reason), evidenceDigest };
+  const { decision } = decided;
+  if (
+    decision.kind === "ended_part" &&
+    decision.part.sentences.every((sentence) => over.has(normalizedRuleText(sentence)))
+  )
+    return { ...settled(ALREADY_OVER), evidenceDigest };
   const written = await writeKnowledgeRuleEnding(review.store, {
     root: review.root,
     ruleId: candidate.ruleId,
     contentHash,
-    decision: decided.decision,
+    decision,
     now: review.now,
   });
   return {
-    ...settled(decided.decision.kind === "ended_part" ? "ended_part" : "ended", written),
+    ...settled(decision.kind === "ended_part" ? "ended_part" : "ended", written),
     evidenceDigest,
   };
 }
