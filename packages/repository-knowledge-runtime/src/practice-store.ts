@@ -1,16 +1,11 @@
 import { chmod, lstat, mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { readPrivateJsonFile, writePrivateJsonFile } from "./private-state-file.js";
-import {
-  practiceFunnel,
-  type PracticeCandidate,
-  type PracticeCandidateState,
-  type PracticeState,
-} from "./practice-state.js";
+import { compactPracticeState } from "./practice-retention.js";
+import type { PracticeState } from "./practice-state.js";
 import { sanitizePracticeText } from "@lervo/repository-knowledge";
 
 export const PRACTICE_ROOT = ".lervo/state/knowledge/practice";
-const DAY = 86_400_000;
 const MAXIMUM_STATE_BYTES = 16 * 1024 * 1024;
 /**
  * Every list of records the state holds. The type asks for each member of the state, so a new list
@@ -29,20 +24,6 @@ const RECORD_LISTS = Object.keys({
   [Name in PracticeMember]: PracticeState[Name] extends readonly unknown[] ? true : never;
 }) as PracticeMember[];
 type PracticeMember = Exclude<keyof PracticeState, "schemaVersion">;
-const OPEN_STATES = new Set<PracticeCandidateState>([
-  "assessed",
-  "unresolved",
-  "drafted",
-  "reviewed_accepted",
-]);
-/** The states of a candidate whose draft became a skill. */
-const WRITTEN_STATES = new Set<PracticeCandidateState>([
-  "materialized",
-  "published",
-  "exposed",
-  "used",
-  "retired",
-]);
 
 async function assertPrivateParents(root: string): Promise<void> {
   let path = resolve(root);
@@ -81,73 +62,6 @@ export async function readPracticeState(root: string): Promise<PracticeState> {
     assessed: [],
     funnel: [],
   };
-}
-
-function closeCandidate(
-  state: PracticeState,
-  candidate: PracticeCandidate,
-  now: Date,
-  reason: "assessment_expired" | "private_draft",
-): void {
-  candidate.state = "reviewed_rejected";
-  candidate.reason = reason;
-  // Nothing reads a closed draft, and one that today's check refuses would fail a later write.
-  candidate.draft = null;
-  practiceFunnel(state, now, "accepted", reason);
-}
-
-/**
- * Closes a candidate whose stored draft the private-text check of now refuses, and says whether it
- * did. The draft passed the check of its day; kept, it would fail every write that changes the
- * candidate, and that write holds everything else the cycle did.
- */
-export function closePrivateDraft(
-  state: PracticeState,
-  candidate: PracticeCandidate,
-  now: Date,
-): boolean {
-  if (!candidate.draft || sanitizePracticeText(candidate.draft) === candidate.draft) return false;
-  closeCandidate(state, candidate, now, "private_draft");
-  return true;
-}
-
-export function compactPracticeState(state: PracticeState, now: Date): void {
-  const age = (at: string) => now.getTime() - Date.parse(at);
-  for (const candidate of state.candidates) {
-    // The skill holds the text now, and the record still changes as the skill is used.
-    if (WRITTEN_STATES.has(candidate.state)) candidate.draft = null;
-    if (!OPEN_STATES.has(candidate.state)) continue;
-    if (age(candidate.observedAt) >= 7 * DAY && !candidate.commit)
-      closeCandidate(state, candidate, now, "assessment_expired");
-    else closePrivateDraft(state, candidate, now);
-  }
-  const retained = new Set(
-    state.candidates
-      .filter((c) => c.state !== "reviewed_rejected" && !WRITTEN_STATES.has(c.state))
-      .flatMap((c) => c.workDigests),
-  );
-  state.works = state.works
-    .filter(
-      (w) =>
-        age(w.observedAt) < 7 * DAY &&
-        (!state.assessed.some((a) => a.workDigest === w.workDigest) || retained.has(w.workDigest)),
-    )
-    .slice(-128);
-  state.evidence = state.evidence
-    .filter((e) => retained.has(e.work.workDigest) && age(e.work.observedAt) < 7 * DAY)
-    .slice(-64);
-  state.shapes = state.shapes.filter((s) => age(s.observedAt) < 30 * DAY).slice(-2048);
-  state.assessed = state.assessed.filter((a) => age(a.at) < 8 * DAY).slice(-1024);
-  state.candidates = state.candidates
-    .filter(
-      (c) =>
-        age(c.observedAt) < 90 * DAY ||
-        retained.has(c.workDigests[0]!) ||
-        state.generated.some((g) => g.candidateId === c.candidateId),
-    )
-    .slice(-1024);
-  state.funnel = state.funnel.filter((row) => age(`${row.day}T00:00:00Z`) < 32 * DAY).slice(-32);
-  if (state.generated.length > 1024) throw new Error("Practice skill registry is full.");
 }
 
 /**
