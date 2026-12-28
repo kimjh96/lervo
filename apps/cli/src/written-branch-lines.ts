@@ -3,12 +3,13 @@
 import type { WrittenBreak, WrittenLinePresence } from "@lervo/repository-knowledge-runtime";
 
 import { turnGit } from "./terminal-turn-git.js";
+import { linesTakenOut, type MissingLine } from "./written-branch-removal.js";
 import { linesHolding, writtenLinesNow, type WrittenLinesLook } from "./written-checkout.js";
 
 /** How long Git may take to read the files of the branches the checkout is not on. */
 const BRANCH_READ_MS = 400;
 /** The header `git cat-file --batch` writes before an object it has. */
-const OBJECT_HEADER = /^[a-f0-9]+ [a-z]+ (\d+)$/u;
+const OBJECT_HEADER = /^([a-f0-9]+) [a-z]+ (\d+)$/u;
 
 type Look = typeof writtenLinesNow;
 
@@ -29,55 +30,92 @@ const reviewedAt = (item: WrittenBreak) => [
   ...(item.answer?.kind === "not_a_break" ? [item.commit] : []),
 ];
 
-/** The objects `names` stand for, null for one Git does not have; null when Git does not answer. */
+interface GitObject {
+  readonly id: string;
+  readonly text: string;
+}
+
+/** The objects `names` stand for, null for one Git does not give; null when Git does not answer. */
 async function objectsOf(
   root: string,
   names: string[],
-): Promise<Map<string, string | null> | null> {
+  deadlineAt: number,
+): Promise<Map<string, GitObject | null> | null> {
   // Latin-1 keeps one character for each byte, which is what the headers count.
-  const output = await turnGit(root, ["cat-file", "--batch"], performance.now() + BRANCH_READ_MS, {
+  const output = await turnGit(root, ["cat-file", "--batch"], deadlineAt, {
     input: `${names.join("\n")}\n`,
     encoding: "latin1",
   }).catch(() => null);
   if (output === null) return null;
-  const objects = new Map<string, string | null>();
+  const objects = new Map<string, GitObject | null>();
   let at = 0;
   for (const name of names) {
     const end = output.indexOf("\n", at);
     if (end < 0) return null;
-    const size = OBJECT_HEADER.exec(output.slice(at, end))?.[1];
+    const header: (string | undefined)[] = OBJECT_HEADER.exec(output.slice(at, end)) ?? [];
+    const [, id, size] = header;
     at = end + 1;
-    if (size === undefined) objects.set(name, null);
+    if (id === undefined) objects.set(name, null);
     else {
-      const bytes = output.slice(at, at + Number(size));
-      objects.set(name, Buffer.from(bytes, "latin1").toString("utf8"));
-      at += Number(size) + 1;
+      const bytesEnd = at + Number(size);
+      // An output that stops inside an object is not that object.
+      if (output[bytesEnd] !== "\n") return null;
+      const text = Buffer.from(output.slice(at, bytesEnd), "latin1").toString("utf8");
+      objects.set(name, { id, text });
+      at = bytesEnd + 1;
     }
   }
   return objects;
 }
 
-/** The file of each item on the first of its `revisions` that Git has; null text for no such file. */
-async function textsOnRevisions(
+/** A break's file on the tip of its branch, whose text does not show the line. */
+interface MissingOn extends MissingLine {
+  readonly item: WrittenBreak;
+  readonly text: string | null;
+}
+
+/** What a revision says of a break: its file's text there, and whether that still shows the line. */
+interface Said {
+  readonly presence: "present" | "gone";
+  readonly text: string | null;
+}
+
+/** What the first of each item's `revisions` that can say it says of its line. */
+async function saidOnRevisions(
   root: string,
   items: readonly WrittenBreak[],
   revisions: (item: WrittenBreak) => string[],
-): Promise<Map<string, string | null>> {
-  const texts = new Map<string, string | null>();
+): Promise<Map<string, Said>> {
+  const said = new Map<string, Said>();
   // A line of Git's input is one name, so a path that holds a line break cannot be asked for.
   const asked = items.filter(({ path }) => !path.includes("\n"));
   const commitName = (revision: string) => `${revision}^{commit}`;
   const names = asked.flatMap((item) =>
     revisions(item).flatMap((revision) => [commitName(revision), `${revision}:${item.path}`]),
   );
-  if (names.length === 0) return texts;
-  const objects = await objectsOf(root, [...new Set(names)]);
-  for (const item of asked) {
-    const revision = revisions(item).find((name) => objects?.get(commitName(name)) != null);
-    if (revision !== undefined)
-      texts.set(item.id, objects?.get(`${revision}:${item.path}`) ?? null);
-  }
-  return texts;
+  if (names.length === 0) return said;
+  const deadlineAt = performance.now() + BRANCH_READ_MS;
+  const objects = await objectsOf(root, [...new Set(names)], deadlineAt);
+  const missing: MissingOn[] = [];
+  for (const item of asked)
+    for (const revision of revisions(item)) {
+      const tip = objects?.get(commitName(revision))?.id;
+      if (tip === undefined) continue;
+      const file = objects?.get(`${revision}:${item.path}`) ?? null;
+      const text = file?.text ?? null;
+      if (text?.includes(item.quote) === true) {
+        said.set(item.id, { presence: "present", text });
+        break;
+      }
+      const { commit, path } = item;
+      if (revision !== commit)
+        missing.push({ item, commit, path, ref: revision, tip, object: file?.id ?? null, text });
+    }
+  if (missing.length === 0) return said;
+  const taken = await linesTakenOut(root, missing, deadlineAt);
+  // The branch comes before the commit itself, so a line taken out there is gone.
+  for (const line of taken) said.set(line.item.id, { presence: "gone", text: line.text });
+  return said;
 }
 
 async function linesAt(
@@ -86,13 +124,10 @@ async function linesAt(
 ): Promise<ToldLinesLook> {
   const look = await writtenLinesNow(root, items, known);
   const away = items.filter((item) => look.presence(item) === "not_looked");
-  const texts = await textsOnRevisions(root, away, revisions);
-  const presence = (item: WrittenBreak): WrittenLinePresence => {
-    const text = texts.get(item.id);
-    if (text === undefined) return look.presence(item);
-    return text?.includes(item.quote) === true ? "present" : "gone";
-  };
-  const revisionText = ({ id }: WrittenBreak) => texts.get(id) ?? null;
+  const said = await saidOnRevisions(root, away, revisions);
+  const presence = (item: WrittenBreak): WrittenLinePresence =>
+    said.get(item.id)?.presence ?? look.presence(item);
+  const revisionText = ({ id }: WrittenBreak) => said.get(id)?.text ?? null;
   const lines = (item: WrittenBreak) => {
     const text = revisionText(item);
     return text === null ? look.lines(item) : linesHolding(text, item.quote);
@@ -102,7 +137,8 @@ async function linesAt(
 
 /**
  * Whether the line of each told break stands now: in the checkout where it stands on the commit, else
- * on the tip of the commit's branch. It is `not_looked` where that branch is gone, or Git does not say.
+ * on the tip of the commit's branch. It is `not_looked` where that branch is gone or was moved off the
+ * commit, or Git does not say.
  */
 export const toldLinesNow = (...look: Parameters<Look>): Promise<ToldLinesLook> =>
   linesAt(branchOf, ...look);

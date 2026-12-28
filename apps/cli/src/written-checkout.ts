@@ -13,6 +13,7 @@ import type {
 } from "@lervo/repository-knowledge-runtime";
 
 import { turnGit } from "./terminal-turn-git.js";
+import { commitsOutside, uncarriedCommits } from "./written-carried-commits.js";
 
 /** How long Git may take to name HEAD where the repository's files do not. */
 const HEAD_GIT_MS = 200;
@@ -51,49 +52,68 @@ async function textOf(path: string): Promise<string | null | undefined> {
   }
 }
 
-/** Those of `commits` that the commit `head` does not contain; null when Git does not say. */
-async function commitsOutside(
-  root: string,
-  head: string,
-  commits: readonly string[],
-): Promise<string[] | null> {
-  const listed = await turnGit(
-    root,
-    ["rev-list", "--ignore-missing", ...commits, "--not", head],
-    performance.now() + HEAD_GIT_MS,
-  ).then(
-    (output) => new Set(output.split("\n")),
-    () => null,
-  );
-  return listed && commits.filter((commit) => listed.has(commit));
+/** Where the checkout is, and the commits it does not stand on, as the record and Git say. */
+interface Standing {
+  readonly branch: string | null;
+  readonly head: string | null;
+  readonly outside: Set<string>;
+  /** Git's new answers of commits outside HEAD, for the record to keep; null when it gave none. */
+  said: OutsideHead | null;
 }
 
+const onBranch = ({ branch }: WrittenBreak, standing: Standing) =>
+  branch !== null && branch === standing.branch;
+
 /**
- * Which of `items` the checkout stands on: those made on its branch, which may have amended their
- * commit since, and those whose commit HEAD contains, whatever branch is checked out. A commit Git no
- * longer has is on no HEAD, so its line is looked for wherever the checkout is. Git is asked only of
- * the commits `known` does not already place outside this HEAD, and `said` is its answer.
+ * Which commits of `items` the checkout stands on: those made on its branch, which may have amended
+ * them since, and those HEAD contains, whatever branch is checked out. Git is asked only of the
+ * commits `known` does not already place outside this HEAD.
  */
 async function standsOn(
   root: string,
   items: readonly WrittenBreak[],
   known: OutsideHead | undefined,
-): Promise<{ isHere: (item: WrittenBreak) => boolean; said: OutsideHead | null }> {
-  const branch = await checkedOutBranch(root);
-  const onBranch = (item: WrittenBreak) => item.branch !== null && item.branch === branch;
-  const elsewhere = [...new Set(items.flatMap((item) => (onBranch(item) ? [] : [item.commit])))];
-  if (elsewhere.length === 0) return { isHere: () => true, said: null };
-  const head = await checkedOutHead(root);
+): Promise<Standing> {
+  const [branch, head] = await Promise.all([checkedOutBranch(root), checkedOutHead(root)]);
   const outside = new Set(known !== undefined && known.head === head ? known.commits : []);
-  const unasked = elsewhere.filter((commit) => !outside.has(commit));
+  const standing: Standing = { branch, head, outside, said: null };
+  const elsewhere = items.filter((item) => !onBranch(item, standing)).map(({ commit }) => commit);
+  const unasked = [...new Set(elsewhere)].filter((commit) => !outside.has(commit));
+  if (unasked.length === 0) return standing;
   const found =
-    head === null || unasked.length === 0 ? null : await commitsOutside(root, head, unasked);
+    head === null
+      ? null
+      : await commitsOutside(root, head, unasked, performance.now() + HEAD_GIT_MS).catch(
+          () => null,
+        );
   // Where Git does not say, a commit is on no HEAD that is known to hold it.
   for (const commit of found ?? unasked) outside.add(commit);
-  return {
-    isHere: (item) => onBranch(item) || !outside.has(item.commit),
-    said: head === null || found === null ? null : { head, commits: found },
-  };
+  if (head !== null && found !== null) standing.said = { head, commits: found };
+  return standing;
+}
+
+/**
+ * Notes in `standing` which commits of the `missing` lines the checked-out branch no longer carries,
+ * since a line that is not there says nothing of those. Where Git does not say, it is none it is
+ * known to carry, and the record keeps no answer.
+ */
+async function noteUncarried(
+  root: string,
+  missing: readonly WrittenBreak[],
+  standing: Standing,
+): Promise<void> {
+  const { branch, head, outside } = standing;
+  const unasked = [...new Set(missing.map(({ commit }) => commit))].filter(
+    (commit) => !outside.has(commit),
+  );
+  if (unasked.length === 0) return;
+  const tip = head === null ? null : { ref: `refs/heads/${branch}`, tip: head };
+  const lost =
+    tip &&
+    (await uncarriedCommits(root, tip, unasked, performance.now() + HEAD_GIT_MS).catch(() => null));
+  for (const commit of lost ?? unasked) outside.add(commit);
+  if (head !== null && lost !== null)
+    standing.said = { head, commits: [...(standing.said?.commits ?? []), ...lost] };
 }
 
 /** How the lines of some breaks stand now, and what Git newly said of HEAD, for the record to keep. */
@@ -116,17 +136,17 @@ export function linesHolding(text: string, quote: string): string[] {
 
 /**
  * Whether the line of each of `items` stands in its file now. Where the checkout does not stand on
- * its commit, a line that is not there says nothing, so that one is `not_looked`. `known` is what the
- * record keeps of Git's earlier answer.
+ * its commit, or its branch no longer carries that commit, a line that is not there says nothing, so
+ * that one is `not_looked`. `known` is what the record keeps of Git's earlier answer.
  */
 export async function writtenLinesNow(
   root: string,
   items: readonly WrittenBreak[],
   known?: OutsideHead,
 ): Promise<WrittenLinesLook> {
-  const { isHere, said } = await standsOn(root, items, known);
-  const here = items.filter(isHere);
-  const looked = new Set(here.map(({ id }) => id));
+  const standing = await standsOn(root, items, known);
+  const { outside } = standing;
+  const here = items.filter((item) => onBranch(item, standing) || !outside.has(item.commit));
   const texts = new Map(
     await Promise.all(
       [...new Set(here.map(({ path }) => path))].map(
@@ -134,15 +154,23 @@ export async function writtenLinesNow(
       ),
     ),
   );
-  const presence = ({ id, path, quote }: WrittenBreak): WrittenLinePresence => {
-    if (!looked.has(id)) return "not_looked";
+  const isMissing = ({ path, quote }: WrittenBreak) => {
     const text = texts.get(path);
-    if (text === undefined) return "unknown";
-    return text?.includes(quote) === true ? "present" : "gone";
+    return text === null || text?.includes(quote) === false;
+  };
+  const missing = here.filter((item) => onBranch(item, standing) && isMissing(item));
+  await noteUncarried(root, missing, standing);
+  const looked = new Set(
+    here.filter((item) => !outside.has(item.commit) || !isMissing(item)).map(({ id }) => id),
+  );
+  const presence = (item: WrittenBreak): WrittenLinePresence => {
+    if (!looked.has(item.id)) return "not_looked";
+    if (texts.get(item.path) === undefined) return "unknown";
+    return isMissing(item) ? "gone" : "present";
   };
   const lines = ({ id, path, quote }: WrittenBreak): string[] | null => {
     const text = looked.has(id) ? texts.get(path) : undefined;
     return typeof text === "string" ? linesHolding(text, quote) : null;
   };
-  return { presence, lines, said };
+  return { presence, lines, said: standing.said };
 }
