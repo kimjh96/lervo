@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_a421f0f1960dbdd6371d2e43"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Background knowledge work takes back a lock left empty by a worker that died, and a worker kept out by another one no longer changes the order of the next turn."

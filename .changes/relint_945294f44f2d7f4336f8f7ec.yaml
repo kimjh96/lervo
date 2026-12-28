@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_945294f44f2d7f4336f8f7ec"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A background knowledge cycle that gave way to an upgrade or another repository now runs again after 60 seconds, instead of waiting until the repository changes."

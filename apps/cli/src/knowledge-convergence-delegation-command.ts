@@ -20,7 +20,10 @@ export async function runKnowledgeConvergenceDelegationCommand(
   io: CliIo,
 ): Promise<number> {
   if (args[0] === "scope-response") {
-    io.stderr(`${REMOVED_SCOPE_RESPONSE}\n`);
+    writeCommandError(io, new CommandUsageError(REMOVED_SCOPE_RESPONSE), {
+      json: args.includes("--json"),
+      usage,
+    });
     return 1;
   }
   if (args[0] === "renewal-policy")

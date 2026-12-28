@@ -3,7 +3,10 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
-import type { RepositoryRuleSet } from "@lervo/repository-knowledge";
+import {
+  REPOSITORY_RULE_SET_SCHEMA_VERSION,
+  type RepositoryRuleSet,
+} from "@lervo/repository-knowledge";
 import { readPrivateJsonFile, writePrivateJsonFile } from "@lervo/repository-knowledge-runtime";
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -24,7 +27,7 @@ afterEach(async () => {
 
 function set(rules: number, characters = 100): RepositoryRuleSet {
   return {
-    schemaVersion: 1,
+    schemaVersion: REPOSITORY_RULE_SET_SCHEMA_VERSION,
     authority: "store",
     emptyHost: false,
     version: 551,

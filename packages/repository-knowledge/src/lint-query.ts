@@ -1,3 +1,4 @@
+import type { DocumentDerivations } from "./document-derivations.js";
 import { lstat, readFile, readdir } from "node:fs/promises";
 import { relative, resolve, sep } from "node:path";
 
@@ -453,6 +454,7 @@ export type RepositoryKnowledgeLintOptions = {
   preparedNormalization?: DocumentNormalizationLifecycleInspection;
   /** Background passes record the staleness projection; foreground lint only reads it. */
   documentStaleness?: DocumentStalenessLintMode;
+  derivations?: DocumentDerivations | undefined;
   /**
    * With "reuse", what each unchanged file came to is kept for the next lint and query (ADR-1058).
    * The default reads every file and writes nothing.
@@ -586,6 +588,7 @@ async function lintRepositoryOnce(
         ? "skip"
         : (options.documentStaleness ?? "evaluate"),
     stalenessGit,
+    derivations: options.derivations,
   });
   issues.push(...drift.issues);
   const checkedConcepts = await lintStoredKnowledge({
