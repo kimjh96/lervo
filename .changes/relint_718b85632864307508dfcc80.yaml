@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_718b85632864307508dfcc80"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A background task that ended after the core started again no longer stays shown as running, which also kept its session from resting and from taking current settings"

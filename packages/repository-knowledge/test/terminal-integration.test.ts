@@ -76,6 +76,7 @@ describe("terminal integration migration", () => {
       await readFile(resolve(root, ".claude/settings.json"), "utf8"),
     ).hooks;
     expect(Object.keys(claudeHooks).sort()).toEqual([
+      "PostToolBatch",
       "PreCompact",
       "PreToolUse",
       "SessionStart",
@@ -88,12 +89,33 @@ describe("terminal integration migration", () => {
       {
         matcher: "Read|Grep|Glob|Bash|Edit|Write|MultiEdit|NotebookEdit",
         hooks: [
-          { type: "command", command: `${terminalHookCommand("claude")} --knowledge`, timeout: 10 },
+          {
+            type: "command",
+            command: `LERVO_HOOK_BATCH_END=1 ${terminalHookCommand("claude")} --knowledge`,
+            timeout: 10,
+          },
         ],
       },
       // ADR-0728: the other tools' answers end with the rules for every reply.
       {
         matcher: "Agent|Task|WebFetch|WebSearch|Skill|ToolSearch|TodoWrite|mcp__.*",
+        hooks: [
+          {
+            type: "command",
+            command: `LERVO_HOOK_BATCH_END=1 ${terminalHookCommand("claude")} --every-reply`,
+            timeout: 10,
+          },
+        ],
+      },
+    ]);
+    // ADR-1075: one handler ends each batch of calls, and only beside pre-tool handlers told so.
+    // They are told by a variable: 0.108.1 and earlier refuse any option but these, rules and all.
+    for (const { hooks } of claudeHooks.PreToolUse)
+      expect(hooks[0].command).toMatch(
+        / --provider claude --contract 2 --(?:knowledge|every-reply)$/u,
+      );
+    expect(claudeHooks.PostToolBatch).toEqual([
+      {
         hooks: [
           {
             type: "command",

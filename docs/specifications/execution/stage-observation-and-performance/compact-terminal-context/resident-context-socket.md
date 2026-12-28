@@ -44,14 +44,14 @@ ADR-0562 sets the target: a prompt hook p95 under 200 milliseconds end to end. A
 ## Request and response
 
 - **Request** (`terminal.context.request`, version 1):
-  - `version`: 1, and `kind`: `prompt` for `UserPromptSubmit`, `stop` for `Stop`, or, from launcher version 7, `tool` for the claim handler's `PreToolUse` ([Claims](#claims)). The client parses the input first and sends only those three; `SessionStart` and the workspace recording hooks stay in process. The server declines a request whose input names another event than its kind as `invalid_request`, so a request runs exactly the hook its kind names.
+  - `version`: 1, and `kind`: `prompt` for `UserPromptSubmit`, `stop` for `Stop`, or, from launcher version 7, `tool` for the claim handler's `PreToolUse` ([Claims](#claims)), or, from launcher version 12, `batch` for `PostToolBatch` ([ADR-1075](../../../../decisions/knowledge/store/delivery-evidence/1075-end-each-batch-of-tool-calls-once-with-the-every-reply-rule-titles.md)). The client parses the input first and sends only those; `SessionStart` and the workspace recording hooks stay in process. The server declines a request whose input names another event than its kind as `invalid_request`, so a request runs exactly the hook its kind names.
   - `runtime`: the content hash the store's pointer names, which is the runtime the launcher would load.
   - `cwd`: the realpath of the hook's working directory. The served hook resolves the repository, a linked worktree's execution and evidence roots, and everything else from it, as the in-process hook does.
   - `args`: the launcher's arguments, which carry the provider and the contract.
   - `environment`: the values of every variable the hook path reads that can change what it prints or records: `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `HOME`, `LERVO_USER_CAPABILITY_ROOT`, `LERVO_USER_STATE_DIRECTORY`, `LERVO_WORKSPACES_HOME`, `XDG_CONFIG_HOME`, and `XDG_STATE_HOME`. The list is closed; a test keeps the launcher's copy equal to the server's. The server compares what each value means: an unset variable stands for its default, so a service that sets `LERVO_USER_STATE_DIRECTORY` to the default path matches a session that leaves it unset.
   - `elapsed`: the client's time spent so far, in milliseconds. The served hook's budget and its recorded `total` include it.
   - `startedAt`: from launcher version 11, when the client process started, in milliseconds since the epoch on the host's clock (`performance.timeOrigin`). The server times the whole hook from it ([Hook times](#hook-times)). Older clients omit it; a value that is present but not a positive finite number is `invalid_request`.
-  - `input`: the provider's hook input exactly as read from standard input, at most 200 KiB; a larger input, such as a Stop with a long final message, stays in process.
+  - `input`: the provider's hook input exactly as read from standard input, except that a batch's calls and results are dropped, at most 200 KiB; a larger input, such as a Stop with a long final message, stays in process.
   - `session`: the session's values the served hook runs with (see Session environment). Older clients omit it, and the hook then runs with the server's values.
   - `umask`: the session's file mode creation mask, which the served hook's writes use. Older clients omit it.
 - **Response** (`terminal.context.response`, version 1):
@@ -71,6 +71,7 @@ The compared variables choose which stores a hook reads, so a difference decline
 - `PATH`, where `git`, `launchctl`, `systemctl`, and `ps` are found.
 - `XDG_RUNTIME_DIR` and `DBUS_SESSION_BUS_ADDRESS`, which decide on Linux whether Stop's replica service inspection can reach the user's service manager. A service has them where an SSH session may not, so Stop would otherwise record a different lifecycle result.
 - Every `GIT_` variable, which redirects Git; a `GIT_` variable only the server has is removed for the request.
+- `LERVO_LAUNCH_ID`, which names the hosted launch, and every `LERVO_HOOK_` variable, which a hook's own command in the settings sets, such as `LERVO_HOOK_BATCH_END` ([ADR-1075](../../../../decisions/knowledge/store/delivery-evidence/1075-end-each-batch-of-tool-calls-once-with-the-every-reply-rule-titles.md)). They are carried only when set, and the server's own are removed for the request.
 - The file mode creation mask. The service runs with `0077`, which keeps the socket private, while a session's files are usually `0644`.
 
 The server and each lane serve one request at a time, so each applies these to its own process for the request and restores its own values once the hook's leftover work drained. Provider variables such as `CLAUDE_PROJECT_DIR` are not carried: neither hook reads them.

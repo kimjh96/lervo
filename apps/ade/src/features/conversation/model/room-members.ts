@@ -1,8 +1,9 @@
 // The sessions of the agents that joined the open conversation (Lervo ADE rooms, "The ADE").
 import type { HostMessage } from "@lervo/session-host-contract";
 
-import { failureCode, RequestFailure, type SessionHost } from "../../../ports";
+import { failureCode, type SessionHost } from "../../../ports";
 import { forgetArrivals, useWorkspaceStore, withoutArrivals } from "../../workspaces/model";
+import { sendAttach, type SentAttach } from "./attach";
 import { DeltaBuffer } from "./deltas";
 import { withFailedRead } from "./failed-read";
 import { rowsBegun } from "./live-append";
@@ -219,17 +220,24 @@ export class RoomMembers {
   private async read(member: RoomMember): Promise<void> {
     const { sessionId } = member;
     const unbroken = this.attached.has(sessionId);
+    const ran = running(sessionId);
+    let attach: SentAttach | undefined;
     if (!unbroken && this.lanes.windowOf(sessionId) !== undefined)
       this.lane(member, (lane) => ({ ...lane, window: applyAttaching(lane.window) }));
     try {
       // A running session attaches at once, even before its status report arrives.
-      if (!unbroken && (await this.receives(member))) this.attached.set(sessionId, "unread");
+      if (!unbroken) {
+        attach = await this.sendAttach(member);
+        this.attached.set(sessionId, "unread");
+      }
       const page = await this.pages.read(sessionId, "latest");
       this.lanes.read(sessionId);
       // A stored page comes from the index of a session that does not run.
       if (page.stored === true) this.attached.delete(sessionId);
       else if (this.attached.has(sessionId)) this.attached.set(sessionId, "read");
       this.lane(member, (lane) => ({ ...lane, window: applyPage(emptyWindow, page, "latest") }));
+      // A live page after a refused attach: the session started between the two.
+      if (attach?.refused() === true && page.stored !== true) this.again.add(sessionId);
     } catch (failure) {
       this.lanes.read(sessionId);
       const code = failureCode(failure);
@@ -240,23 +248,31 @@ export class RoomMembers {
           ...lane,
           window: withFailedRead(lane.window, { code, atMs: Date.now(), unbroken }),
         }));
+    } finally {
+      if (attach !== undefined) this.settle(sessionId, attach, ran);
     }
   }
 
-  /** Asks for the session's live items; false when the session host has none running. */
-  private async receives(member: RoomMember): Promise<boolean> {
-    try {
-      await this.client.post(() => ({
-        kind: "session.attach",
-        sessionId: member.sessionId,
-        afterSequence: 0,
-        ...(this.follows() ? { follows: true } : {}),
-      }));
-      return true;
-    } catch (failure) {
-      if (failure instanceof RequestFailure && failure.code === "session_not_found") return false;
-      throw failure;
-    }
+  /**
+   * Counts an attach the session host refused as none, so the session is attached once it runs. A
+   * session reported to run during the read (`ran` says whether it was before) is attached right
+   * after it, since that report found the lane still reading.
+   */
+  private settle(sessionId: string, attach: SentAttach, ran: boolean): void {
+    attach.letGo();
+    if (!attach.refused()) return;
+    this.attached.delete(sessionId);
+    if (!ran && running(sessionId)) this.again.add(sessionId);
+  }
+
+  /** Asks for the session's live items, which the session host refuses while it runs none. */
+  private sendAttach(member: RoomMember): Promise<SentAttach> {
+    return sendAttach(this.client, () => ({
+      kind: "session.attach",
+      sessionId: member.sessionId,
+      afterSequence: 0,
+      ...(this.follows() ? { follows: true } : {}),
+    }));
   }
 
   private receive(message: HostMessage): void {
