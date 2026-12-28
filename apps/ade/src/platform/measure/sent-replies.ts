@@ -36,10 +36,16 @@ const drawn = () =>
     (image) => image.naturalWidth > 0,
   ).length;
 
-/** The line over the reply card, once it says that the reply is on its way. */
+/**
+ * The words over the reply card that say the reply is on its way, as they are drawn: the line's
+ * status element only names who works, and its hidden copies only measure which words fit.
+ */
 const sending = () =>
-  [...document.querySelectorAll<HTMLElement>('main [role="status"]')].find((line) =>
-    line.textContent?.includes(words("conversation.activity.sending")),
+  [...document.querySelectorAll<HTMLElement>("main span")].find(
+    (span) =>
+      span.childElementCount === 0 &&
+      span.closest('[aria-hidden="true"]') === null &&
+      span.textContent.includes(words("conversation.activity.sending")),
   ) ?? null;
 
 async function inConversation(size: WindowSize): Promise<void> {
@@ -76,10 +82,13 @@ async function mention(whom: string, size: WindowSize): Promise<void> {
   await press(`${whom} ${ASKED}`);
 }
 
+/** The reply with its two pictures, and the answer of the agent that joined with it. */
+const answered = () => waitFor(() => (times(ASKED) >= 2 && drawn() >= 2 ? true : null));
+
 /** A reply with pictures that an agent joined with and answered with its words. */
 export async function joinedImages(size: WindowSize): Promise<Report> {
   await mention(JOINS, size);
-  await waitFor(() => (times(ASKED) >= 2 && drawn() >= 2 ? true : null));
+  await answered();
   await atRest();
   return told(ASKED);
 }
@@ -96,6 +105,7 @@ export async function joinRefused(size: WindowSize): Promise<Report> {
 export async function joinPartly(size: WindowSize): Promise<Report> {
   await mention(`${JOINS} and ${CANNOT_JOIN}`, size);
   await waitFor(cardAlert);
+  await answered();
   await atRest();
   return told(ASKED);
 }
