@@ -14,7 +14,7 @@ import { dirname, relative, resolve } from "node:path";
 
 import { syncDirectory } from "@lervo/filesystem-durability";
 
-import { moveAside, placeIfFree } from "./file-placement.js";
+import { fileHash, moveAside, placeIfFree } from "./file-placement.js";
 import { sha256 } from "./integrity.js";
 import { keepSave } from "./kept-saves.js";
 import { pruneEmptyParents } from "./safe-parent-directories.js";
@@ -31,6 +31,13 @@ const TAKEN_OUT = /^written-(\d+)$/u;
  * writes, because afterwards the disk cannot tell Lervo's bytes from a person's.
  */
 export type PlannedWrites = ReadonlyMap<string, string | null>;
+
+/**
+ * Writes what an effect planned. It calls `onWritesKept` as soon as a failure from there on would
+ * leave its writes in place. An apply that fails without that call wrote nothing or put its files
+ * back, so the planned bytes at a path are then someone else's, and nothing may undo them.
+ */
+export type EffectApply<T> = (onWritesKept: () => void) => Promise<T>;
 
 /** What a path holds: a file with its permission bits, or a symbolic link. */
 export type PathContent =
@@ -246,5 +253,35 @@ export function newerSavesSentence(paths: readonly string[]): string {
 /** Adds that sentence to an effect's own error, which keeps its class and code. */
 export function withNewerSaves(error: unknown, paths: readonly string[]): unknown {
   if (error instanceof Error) error.message += newerSavesSentence(paths);
+  return error;
+}
+
+function unreadPathsSentence(paths: readonly string[]): string {
+  return paths.length === 0
+    ? ""
+    : ` Lervo could not read ${paths.length} path(s), so it does not know whether they hold a save made meanwhile: ${paths.join(", ")}.`;
+}
+
+/**
+ * After a write took itself back: adds to its error the paths that hold something else than their
+ * original (its hash, or null for no file), which someone saved there meanwhile, and apart from
+ * them the paths that could not be read. An empty path is not named: there is nothing to look at.
+ */
+export async function withSavesFound(
+  error: unknown,
+  repositoryRoot: string,
+  originals: ReadonlyMap<string, string | null>,
+): Promise<unknown> {
+  const newer: string[] = [];
+  const unread: string[] = [];
+  for (const [path, original] of originals)
+    try {
+      const held = await fileHash(resolve(repositoryRoot, path));
+      if (held !== null && held !== original) newer.push(path);
+    } catch {
+      unread.push(path);
+    }
+  withNewerSaves(error, newer);
+  if (error instanceof Error) error.message += unreadPathsSentence(unread);
   return error;
 }

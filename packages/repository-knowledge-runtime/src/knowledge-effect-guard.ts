@@ -7,6 +7,7 @@ import {
   readPathContent,
   undoPlannedWrites,
   withNewerSaves,
+  type EffectApply,
   type PathContent,
   type PlannedWrites,
 } from "@lervo/repository-knowledge";
@@ -207,19 +208,23 @@ async function inKnowledgeStoreView(repositoryRoot: string): Promise<boolean> {
   return (await knowledgeStoreViewOf(repositoryRoot)) !== null;
 }
 
-/** Applies an effect, restoring its paths when the apply throws part-way, and answers its undo. */
+/** Applies an effect, restoring its paths when a failed apply left writes, and answers its undo. */
 async function applyRestoringOnError<T>(input: {
   repositoryRoot: string;
   paths: readonly string[];
   writes: PlannedWrites;
-  apply: () => Promise<T>;
+  apply: EffectApply<T>;
 }): Promise<{ receipt: T; restore: () => Promise<string[]> }> {
   const snapshot = await snapshotPaths(input.repositoryRoot, input.paths);
   const restore = () => restorePaths(input.repositoryRoot, snapshot, input.writes);
+  let writesKept = false;
   try {
-    return { receipt: await input.apply(), restore };
+    const receipt = await input.apply(() => {
+      writesKept = true;
+    });
+    return { receipt, restore };
   } catch (error) {
-    throw withNewerSaves(error, await restore());
+    throw writesKept ? withNewerSaves(error, await restore()) : error;
   }
 }
 
@@ -227,8 +232,9 @@ async function applyRestoringOnError<T>(input: {
  * ADR-0561: applies an effect and commits it as the undo point. When the commit does not land,
  * every changed path is restored to its bytes before the apply, so no applied effect is ever left
  * without its undo, and the error is thrown. A path that someone saved meanwhile holds neither
- * side of the effect: it stays as it is, and the error names it. An apply that throws part-way,
- * such as on a lost lease after its writes, restores the same way. An effect that changed nothing
+ * side of the effect: it stays as it is, and the error names it. An apply that throws with
+ * its writes in place, such as on a lost lease, restores the same way; one that left none restores
+ * nothing. An effect that changed nothing
  * Git tracks needs no undo commit and stays applied. The owner's hold is read again right before
  * the first write.
  */
@@ -237,7 +243,7 @@ export async function applyCommittedKnowledgeEffect<T>(input: {
   /** What the effect leaves at every path it changes; only that is ever undone. */
   writes: PlannedWrites;
   notice: KnowledgeEffectNotice;
-  apply: () => Promise<T>;
+  apply: EffectApply<T>;
   /** ADR-0610: a generated-only effect outside Git or before the first commit applies as is. */
   generated?: boolean;
   /** ADR-0704: a command the owner runs also commits on top of their own commits. */
@@ -253,7 +259,8 @@ export async function applyCommittedKnowledgeEffect<T>(input: {
     };
   if (input.generated === true && !(await repositoryCommittable(input.repositoryRoot)))
     return {
-      receipt: await input.apply(),
+      // It applies as is: nothing here undoes it, whether its writes stay or not.
+      receipt: await input.apply(() => undefined),
       commit: { status: "not_committed", reason: "nothing_to_commit" },
     };
   // A generated effect's ignored paths, such as `.lervo/state` projections, leave nothing in Git,

@@ -425,6 +425,8 @@ export async function applyKnowledgeDocumentSplitPlan(input: {
   failureInjector?: (
     checkpoint: KnowledgeMaterializationCheckpoint,
   ) => "interrupt" | void | Promise<"interrupt" | void>;
+  /** `DurableApplyInput.onWritesKept`. */
+  onWritesKept?: () => void;
 }): Promise<KnowledgeDocumentSplitReceipt> {
   if (
     input.approvedOperationId !== input.plan.operationId ||
@@ -482,5 +484,6 @@ export async function applyKnowledgeDocumentSplitPlan(input: {
     receipt,
     recordApplied: input.recordApplied,
     ...(input.failureInjector === undefined ? {} : { failureInjector: input.failureInjector }),
+    ...(input.onWritesKept === undefined ? {} : { onWritesKept: input.onWritesKept }),
   });
 }

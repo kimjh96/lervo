@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
 import { applyInitPlan, createInitPlan } from "@lervo/project";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   applyKnowledgeInstructionBootstrapPlan,
@@ -104,6 +104,24 @@ describe("canonical instruction bootstrap", () => {
       }),
     ).rejects.toMatchObject({ code: "knowledge_apply_failed" });
     await expect(access(resolve(root, "AGENTS.md"))).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
+  it("says that an interrupted adoption left its writes", async () => {
+    const root = await claudeOnlyRepository("# Instructions\n\nOriginal.\n");
+    const plan = await createKnowledgeInstructionBootstrapPlan({ repositoryRoot: root });
+    const onWritesKept = vi.fn();
+    await expect(
+      applyKnowledgeInstructionBootstrapPlan({
+        plan,
+        approvedOperationId: plan.operationId!,
+        approvedHash: plan.approvalHash!,
+        now: new Date("2026-08-25T00:01:00.000Z"),
+        recordApplied: () => undefined,
+        onWritesKept,
+        failureInjector: (checkpoint) => (checkpoint === "published:0" ? "interrupt" : undefined),
+      }),
+    ).rejects.toMatchObject({ code: "knowledge_recovery_required" });
+    expect(onWritesKept).toHaveBeenCalledTimes(1);
   });
 
   it("defers a Claude source that already mixes provider imports or managed blocks", async () => {
