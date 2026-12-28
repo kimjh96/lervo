@@ -19,7 +19,7 @@ export type LintPreparationCache = "reuse" | "disabled";
 /**
  * The one scan a lint judges the repository by (ADR-1058), and what the lint asks of each
  * document's text. With the kept readings no unchanged file is read or parsed: an unchanged
- * document is judged by the facts an earlier lint read from it (ADR-1072).
+ * document is judged by the facts an earlier lint read from it (ADR-1081).
  */
 export async function scanForLint(
   input: RepositoryKnowledgeScanInput,

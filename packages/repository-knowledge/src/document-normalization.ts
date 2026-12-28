@@ -1982,7 +1982,7 @@ export async function inspectConfiguredDocumentNormalization(input: {
   allowTransactionPlanId?: string | EnclosingKnowledgeTransaction;
   /**
    * What was read from each document of `preparedScan`, given by a caller that has just taken that
-   * scan (ADR-1072). A recorded output is then judged by what the scan read, not read again.
+   * scan (ADR-1081). A recorded output is then judged by what the scan read, not read again.
    */
   documentFacts?: DocumentTextFactsReader;
 }): Promise<DocumentNormalizationLifecycleInspection> {

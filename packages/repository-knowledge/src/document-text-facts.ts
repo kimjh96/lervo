@@ -14,7 +14,7 @@ import { sha256 } from "./integrity.js";
 import type { RepositorySource } from "./types.js";
 
 /**
- * Everything a lint asks of one document's text (ADR-1072). Each fact is a pure function of the
+ * Everything a lint asks of one document's text (ADR-1081). Each fact is a pure function of the
  * document's path and bytes, so facts kept under both stand in for the text.
  */
 export interface DocumentTextFacts {

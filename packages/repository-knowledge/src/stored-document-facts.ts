@@ -154,7 +154,7 @@ function admittedDocument(
 }
 
 /**
- * The facts earlier lints read from each document (ADR-1072). A document whose path and bytes were
+ * The facts earlier lints read from each document (ADR-1081). A document whose path and bytes were
  * read before is judged by its kept facts, and its text is not read. `needsText` tells the scan
  * which documents have none, so it reads those texts with its own checks and retries.
  */
