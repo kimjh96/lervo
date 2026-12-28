@@ -18,7 +18,7 @@ export const RUN_ATTEMPTS_LIMIT = 3;
  * the sweep, which reruns it first but may have to wait for another head's rerun to end.
  */
 export const SILENCE_LIMIT_HOURS = 2;
-const SILENCE_LIMIT_MS = SILENCE_LIMIT_HOURS * 3_600_000;
+export const SILENCE_LIMIT_MS = SILENCE_LIMIT_HOURS * 3_600_000;
 const FAILED_RUNS = new Set(["failure", "timed_out", "startup_failure"]);
 /** GitHub's conclusion of a run that something cancelled. */
 export const CANCELLED_RUN = "cancelled";
@@ -39,7 +39,10 @@ function silence({ run, checks, openedAt, now }) {
  */
 function endedByJob(run) {
   if (run?.jobFailed) return ended("checksFailed", { runUrl: run.html_url });
-  if (run?.timedOutJob) return ended("jobTimedOut", { job: run.timedOutJob });
+  if (run?.timedOutJob) {
+    const { timedOutJob: job, html_url: runUrl } = run;
+    return ended("jobTimedOut", { job, runUrl });
+  }
   return null;
 }
 
