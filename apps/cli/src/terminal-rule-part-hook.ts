@@ -1,10 +1,12 @@
 // ADR-0719: a session-start handler that carries one part of the owner rules that apply to every
-// action and, after them, of the rules for the files the session last wrote (ADR-0970). A provider takes each hook answer into the model's context whole only up to its own
-// limit, Claude Code's being 10,000 characters per handler, so the set is split into whole-rule
-// parts and each part has its own handler. A handler reads only owner rules; it calls no model,
+// action and, after them, of the rules for the files the session last wrote (ADR-0970) and the actions
+// it took (ADR-1075). A provider takes each hook answer into the model's context whole only up to
+// its own limit, Claude Code's being 10,000 characters per handler, so the set is split into
+// whole-rule parts and each part has its own handler. A handler reads only owner rules; it calls no model,
 // asks no context server, and runs under no deadline that could drop its part. It leaves the rules
 // it printed as evidence, and only that evidence counts them as delivered.
 import {
+  partsToComeLine,
   REPOSITORY_RULE_PART_HANDLERS,
   repositoryRulePartCharacters,
   repositoryRulePartHeading,
@@ -25,11 +27,8 @@ import {
 } from "./terminal-repository-rule-set.js";
 import { writeRulePartEvidence, type RulePartEvidenceRule } from "./terminal-rule-part-evidence.js";
 import { readSessionPromptEvidence } from "./session-prompt-evidence.js";
+import { dueRulesAtStart, type DueRulesAtStart } from "./terminal-due-rules-at-start.js";
 import { resolveTerminalRoots } from "./terminal-roots.js";
-import {
-  writtenRulesAtStart,
-  type WrittenRulesAtStart,
-} from "./terminal-written-rules-at-start.js";
 import type { CliIo } from "./types.js";
 
 /** Which part a session-start handler carries, from its `--rule-part` argument, or null. */
@@ -57,22 +56,48 @@ export interface RulePart {
   rules: RulePartEvidenceRule[];
 }
 
-/** The rules for written files split into parts of their own, each led by what they cover. */
-function writtenParts(written: WrittenRulesAtStart | null, characterLimit: number) {
-  if (written === null) return [];
-  const room = repositoryRulePartCharacters(characterLimit) - written.cover.length;
-  // One too long for a part comes whole with the next tool call, as it does without this start.
-  const { parts } = repositoryRuleSetSplit(written.rules, room);
-  return parts.map((rules) => ({ heading: written.cover, rules }));
+/** What one part prints: its texts in order, and the rules among them. */
+interface PrintedPart {
+  texts: string[];
+  rules: RepositoryRuleSetRule[];
 }
 
-/** What part 1 says of rules this start could not give back; the next tool calls bring them. */
-const WRITTEN_RULES_FAILED =
-  "Lervo could not bring back the rules for the files this session last wrote at this start (written_rules_failed); they come with your next tool calls.";
+const partText = (texts: readonly string[]) => texts.join("\n\n");
 
 /**
- * Part `part` (1-based) of the set, then of the rules for the files the session last wrote, or no text when
- * there are fewer parts. Part 1 also names the rules no hook answer holds whole, rules that could
+ * The rules due again in whole-rule parts of their own, each group led by what it covers wherever
+ * it starts or goes on. Groups share a part, so that a short one costs no handler of its own. A
+ * rule too long for a part is left out: it comes as it does without this start.
+ */
+function dueParts(due: readonly DueRulesAtStart[], characterLimit: number): PrintedPart[] {
+  const room = repositoryRulePartCharacters(characterLimit);
+  const parts: PrintedPart[] = [];
+  for (const { cover, rules } of due) {
+    let led: PrintedPart | null = null;
+    for (const rule of rules) {
+      if (partText([cover, rule.block]).length > room) continue;
+      const last = parts.at(-1);
+      const texts = last !== undefined && last === led ? [rule.block] : [cover, rule.block];
+      if (last !== undefined && partText([...last.texts, ...texts]).length <= room) {
+        last.texts.push(...texts);
+        last.rules.push(rule);
+        led = last;
+      } else {
+        led = { texts: [cover, rule.block], rules: [rule] };
+        parts.push(led);
+      }
+    }
+  }
+  return parts;
+}
+
+/** What part 1 says of rules this start could not give back; later tool calls bring them. */
+const DUE_RULES_FAILED =
+  "Lervo could not bring back the rules for the files this session last wrote and the acts it took at this start (written_rules_failed); they come with your next tool calls, or before the act they cover.";
+
+/**
+ * Part `part` (1-based) of the set, then of the rules `due` again, or no text when there are fewer
+ * parts. Part 1 also names the rules no hook answer holds whole, rules that could
  * not be read, and a set Lervo could not check against the store; the last handler's part says how
  * many parts the first tool calls bring.
  */
@@ -80,25 +105,28 @@ export function repositoryRulePart(
   loaded: LoadedRepositoryRuleSet,
   part: number,
   characterLimit: number,
-  written: WrittenRulesAtStart | "failed" | null = null,
+  due: readonly DueRulesAtStart[] | "failed" = [],
 ): RulePart {
   const { set } = loaded;
   const first = part === 1;
-  const writtenNote = first && written === "failed" ? WRITTEN_RULES_FAILED : "";
+  const dueNote = first && due === "failed" ? DUE_RULES_FAILED : "";
   if (set === null) {
-    const missed = [notDelivered(loaded.miss ?? "unbuildable"), writtenNote];
+    const missed = [notDelivered(loaded.miss ?? "unbuildable"), dueNote];
     return { text: first ? missed.filter((note) => note !== "").join("\n\n") : null, rules: [] };
   }
   const { parts: everyAction, tooLong } = repositoryRuleSetSplit(
     set.rules,
     repositoryRulePartCharacters(characterLimit),
   );
-  const parts: { heading: string; rules: RepositoryRuleSetRule[] }[] = [
+  const parts: PrintedPart[] = [
     ...everyAction.map((rules, index) => ({
-      heading: repositoryRulePartHeading(index + 1, everyAction.length),
+      texts: [
+        repositoryRulePartHeading(index + 1, everyAction.length),
+        ...rules.map((rule) => rule.block),
+      ],
       rules,
     })),
-    ...writtenParts(written === "failed" ? null : written, characterLimit),
+    ...dueParts(due === "failed" ? [] : due, characterLimit),
   ];
   const printed = parts[part - 1];
   const named = first ? tooLong : [];
@@ -110,9 +138,9 @@ export function repositoryRulePart(
     first && loaded.miss === "unchecked"
       ? "Lervo could not check these rules against its store; `lervo knowledge rules` reads the current set."
       : "",
-    writtenNote,
+    dueNote,
     part === REPOSITORY_RULE_PART_HANDLERS && parts.length > part
-      ? `${parts.length - part} more part${parts.length - part === 1 ? "" : "s"} of these rules come in full with your first tool call.`
+      ? partsToComeLine(parts.length - part)
       : "",
   ].filter((note) => note !== "");
   if (printed === undefined && notes.length === 0) return { text: null, rules: [] };
@@ -122,13 +150,7 @@ export function repositoryRulePart(
     named: isNamed,
   });
   return {
-    text: [
-      knowledgeVersionLine(set),
-      ...(printed === undefined
-        ? []
-        : [printed.heading, ...printed.rules.map((rule) => rule.block)]),
-      ...notes,
-    ].join("\n\n"),
+    text: [knowledgeVersionLine(set), ...(printed?.texts ?? []), ...notes].join("\n\n"),
     rules: [
       ...(printed?.rules ?? []).map((rule) => evidence(rule, false)),
       ...named.map((rule) => evidence(rule, true)),
@@ -184,7 +206,7 @@ export async function answerRulePart(
   try {
     const roots = await resolveTerminalRoots(io.cwd);
     evidenceRoot = roots.evidenceRoot;
-    const [loaded, written] = await Promise.all([
+    const [loaded, due] = await Promise.all([
       loadRepositoryRuleSet({
         evidenceRoot: roots.evidenceRoot,
         executionRoot: roots.executionRoot,
@@ -192,7 +214,7 @@ export async function answerRulePart(
         now,
         record: part === 1,
       }),
-      writtenRulesAtStart({
+      dueRulesAtStart({
         ...roots,
         provider,
         providerSessionId: input.providerSessionId,
@@ -209,7 +231,7 @@ export async function answerRulePart(
       withoutLaunchCarried(loaded, launch?.rules ?? []),
       part,
       reading.contextCharacterLimit,
-      written,
+      due,
     );
   } catch {
     answer = { text: part === 1 ? notDelivered("hook_failed") : null, rules: [] };

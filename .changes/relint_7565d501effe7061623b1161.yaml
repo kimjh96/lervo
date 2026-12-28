@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_7565d501effe7061623b1161"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "After a context is compacted, the session gets back the owner rules for the kinds of action it already took, so its next commit, push, or handover is not refused once more to show them."
