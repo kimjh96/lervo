@@ -28,6 +28,7 @@ class StatusSlots extends Map {
  * `main` as one side where a head conflicts with it. `held` refuses the next merges, one each.
  * `leaks(heads)` fails the other required check, `starts` says whether GitHub starts runs at all,
  * `reruns` whether it starts one again, and `refuses` lists heads its merges API answers with 404.
+ * `changes` lists heads whose merge GitHub does not keep as Git made it.
  * `state.mainRuns` are the push runs of `main`, oldest first: each ends at once, and `fails([])` says
  * that `main` is broken without any head. A test can change them.
  * `state.onHold` is an open hold on every landing: a pending check of the required name.
@@ -37,6 +38,7 @@ export function landingGitHubDouble({
   leaks = () => false,
   conflicts = [],
   refuses = [],
+  changes = [],
   held = 0,
   starts = true,
   reruns = true,
@@ -148,6 +150,7 @@ export function landingGitHubDouble({
     async join(branch, head) {
       const holds = branches.get(branch);
       if (refuses.includes(head)) return { outcome: "refused", status: 404 };
+      if (changes.includes(head)) return { outcome: "changed" };
       if (holds.includes(head)) return { outcome: "contained" };
       if (clash(head, "main") || holds.some((other) => clash(other, head)))
         return { outcome: "conflicts" };
