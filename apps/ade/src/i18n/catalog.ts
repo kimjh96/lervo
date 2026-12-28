@@ -17,6 +17,7 @@ const viewCatalogs = {
   attaching: () => import("./generated/en/attaching.json"),
   conversation: () => import("./generated/en/conversation.json"),
   "first-run": () => import("./generated/en/first-run.json"),
+  "footer-notices": () => import("./generated/en/footer-notices.json"),
   "hire-menu": () => import("./generated/en/hire-menu.json"),
   "notice-detail": () => import("./generated/en/notice-detail.json"),
   "project-sheet": () => import("./generated/en/project-sheet.json"),
