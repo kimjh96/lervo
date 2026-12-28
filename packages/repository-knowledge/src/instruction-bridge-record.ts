@@ -63,6 +63,35 @@ export function instructionBridgeProfile(
   return profiles[provider];
 }
 
+/** The bytes of the record that binds a bridge to its canonical and target instructions. */
+export function instructionBridgeRecordContent(input: {
+  bridgeId: string;
+  profile: InstructionBridgeProfile;
+  canonicalHash: string;
+  targetHash: string;
+  managedContentHash: string;
+}): string {
+  const { bridgeId, profile } = input;
+  const record: InstructionBridgeRecord = {
+    schemaVersion: 1,
+    bridgeId,
+    profile: {
+      id: profile.profileId,
+      version: profile.profileVersion,
+      provider: profile.provider,
+      discoveryContract: profile.discoveryContract,
+    },
+    canonical: { path: profile.canonicalPath, contentHash: input.canonicalHash },
+    target: {
+      path: profile.targetPath,
+      contentHash: input.targetHash,
+      blockId: profile.blockId,
+      managedContentHash: input.managedContentHash,
+    },
+  };
+  return stringify(record, { lineWidth: 0, sortMapEntries: true });
+}
+
 const isHash = (value: unknown): boolean => typeof value === "string" && HASH.test(value);
 
 /** The record `bytes` hold, or `null` when they do not satisfy a registered profile contract. */
