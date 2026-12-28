@@ -3,7 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-25
 Amended by: [ADR-0997](0997-let-a-stale-run-of-a-passed-head-give-way.md) (decision 2: the sweep also cancels a stale run of a head that passed before), [ADR-1047](../merge-admission/1047-land-passed-pull-requests-together-through-one-verified-landing.md) (decisions 2 and 3: a held head that passed before waits for a landing, and a landing is rerun first)
-Amends: [ADR-0786](0786-verify-open-pull-requests-again-when-main-changes-what-they-touch.md), decisions 2 and 3; [ADR-0802](0802-let-a-hold-name-its-run-and-sweep-ended-runs-instead-of-waiting-on-a-runner.md), decision 3; [ADR-0899](0899-never-rerun-a-held-head-beside-its-other-verification.md), decisions 1 and 2; [Code quality and commit CI](../../../../foundation/code-quality-and-commit-ci.md), "The merge a pull request run verifies"
+Amends: [ADR-0786](0786-verify-open-pull-requests-again-when-main-changes-what-they-touch.md), decisions 2 and 3; [ADR-0802](0802-let-a-hold-name-its-run-and-sweep-ended-runs-instead-of-waiting-on-a-runner.md), decision 3; [ADR-0828](0828-verify-a-pull-request-on-its-current-base-and-hold-base-changes-no-event-reported.md), decision 2 (a held base change asks for no rerun); [ADR-0899](0899-never-rerun-a-held-head-beside-its-other-verification.md), decisions 1 and 2; [Code quality and commit CI](../../../../foundation/code-quality-and-commit-ci.md), "The merge a pull request run verifies"
 Related: [ADR-0741](0741-run-main-checks-within-the-runner-cap.md), `pli_98740582404d483f985a614c`, `pli_730abadb1d1eb8dd629f6b0d`, `pli_3a7f8eab5434e416b459fec5`
 
 ## Context
