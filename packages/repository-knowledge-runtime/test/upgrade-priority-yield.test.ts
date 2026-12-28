@@ -184,7 +184,9 @@ it(
       yieldUntil: null,
       observedAt: new Date().toISOString(),
     };
-    const run = (yieldToUpgrade: () => Promise<boolean>) =>
+    // Asked only between two steps. `yieldToUpgrade` is polled inside a step too, so how often it is
+    // asked depends on how long the step takes.
+    const run = (mustYield: () => Promise<boolean>) =>
       runAutonomousKnowledgeWorker({
         storage: f.storage,
         workerId: "resident",
@@ -192,7 +194,7 @@ it(
         executable: f.executable,
         admissionDirectory: f.admissionDirectory,
         owner: async () => verdict,
-        yieldToUpgrade,
+        mustYield,
       });
     // The upgrade arrives after owner-turn capture, before retention and debt inspection.
     let asked = 0;
