@@ -158,6 +158,8 @@ impl<C: Core> Host<C> {
             }
             ClientMessage::SessionSendMessage(send) => {
                 let arrived = self.go_on_for_owner(&send.session_id);
+                let message_id = send.message_id.map(|number| number.to_string());
+                let arrival = message_id.as_deref().map(|id| self.room.turns.arrives(id));
                 let command = Command::Send {
                     request: send.request_id.clone(),
                     text: send.text.to_string(),
@@ -169,10 +171,10 @@ impl<C: Core> Host<C> {
                             data: image.data.to_string(),
                         })
                         .collect(),
-                    message_id: send.message_id.map(|number| number.to_string()),
+                    message_id,
                     arrived,
                     pressed_at_ms: now_ms(),
-                    reply: Reply::new(output),
+                    reply: Reply::new(output).of_message(arrival),
                 };
                 self.request(&send.session_id, &send.request_id, command, &reply)
                     .await;
