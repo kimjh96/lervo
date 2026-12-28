@@ -46,6 +46,7 @@ export const claudeNoCapabilityJsonInvocationStrategy: NoCapabilityJsonInvocatio
   usageSemanticsId: "claude.print-json.model-usage.v1",
   fastModel: claudeHostedModels.fast.model,
   balancedModel: claudeHostedModels.balanced.model,
+  strongModel: claudeHostedModels.strong.model,
   admission: {
     kind: "model_call",
     arguments: claudeNoCapabilityArguments(),

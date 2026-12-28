@@ -56,18 +56,22 @@ describe("a turn judgment's provider call", () => {
     expect(runner.opened).toBe(1);
   });
 
-  it("runs the provider's fast tier, and its balanced one when the caller asks for it", async () => {
+  it("runs the provider's fast tier, and its balanced or strong one when the caller asks for it", async () => {
     runner.open = () => ({ resolve: async () => ({}) });
     const deadline = performance.now() + 60_000;
     const strategy = noCapabilityJsonInvocationStrategy("claude");
-    for (const tier of [undefined, "fast", "balanced"] as const) {
+    const models = [
+      [undefined, strategy.fastModel],
+      ["fast", strategy.fastModel],
+      ["balanced", strategy.balancedModel],
+      ["strong", strategy.strongModel],
+    ] as const;
+    for (const [tier, model] of models) {
       const bound = await openTurnJudgmentAsk("claude", deadline, tier);
-      expect(bound.judge.model).toBe(
-        tier === "balanced" ? strategy.balancedModel : strategy.fastModel,
-      );
+      expect(bound.judge.model).toBe(model);
       await bound.ask(call);
     }
-    expect(runner.models).toEqual([strategy.fastModel, strategy.fastModel, strategy.balancedModel]);
-    expect(strategy.balancedModel).not.toBe(strategy.fastModel);
+    expect(runner.models).toEqual(models.map(([, model]) => model));
+    expect(new Set(runner.models).size).toBe(3);
   });
 });
