@@ -3,7 +3,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
   agentMemoryCanonRuleParts,
-  replacedPartsNote,
+  knowledgeRulePartsNote,
   type AgentMemoryCanonRule,
   type AgentMemoryCanonVerdict,
   type AgentMemoryEntry,
@@ -112,7 +112,7 @@ async function canonRules(store: KnowledgeStoreStorage, root: string) {
     .map((rule) => ({
       ruleId: rule.ruleId,
       title: rule.title,
-      text: `${rule.text}${replacedPartsNote(rule.replacedParts)}`,
+      text: `${rule.text}${knowledgeRulePartsNote(rule)}`,
     }));
   const rules = new Map<string, AgentMemoryCanonRule>(
     agentMemoryCanonRuleParts(active)

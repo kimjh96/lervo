@@ -3,7 +3,7 @@
 // in force: the older rule keeps its text and its state, and its profile names the replaced
 // sentences and the rule that replaced them. Delivery says so under the rule's text, for as long
 // as the later rule is in force.
-import { canonicalJson, sha256 } from "./integrity.js";
+import { canonicalJson } from "./integrity.js";
 import type { KnowledgeRuleState } from "./knowledge-rule-profile.js";
 
 /** What one later rule took the place of in this rule. */
@@ -22,7 +22,6 @@ export const MAXIMUM_CHECKED_SENTENCE_CHARACTERS = 600;
 
 const RULE_ID = /^rule_[a-f0-9]{24}$/u;
 const CHECK_REF = /^(?:sha256:[a-f0-9]{64}|evt_[A-Za-z0-9_-]{1,128})$/u;
-const PARTS_MARK = "+parts:";
 
 /** A text as quotes are compared: runs of white space are one space. */
 export function normalizedRuleText(text: string): string {
@@ -201,37 +200,4 @@ export function withCurrentReplacedParts<
     const current = currentReplacedParts(replacedParts, rule.text, stateOf);
     return (current.length === 0 ? rest : { ...rest, replacedParts: current }) as Rule;
   });
-}
-
-/** What delivery adds under the rule's text; empty when nothing of it was replaced. */
-export function replacedPartsNote(parts: readonly KnowledgeRuleReplacedPart[] | undefined): string {
-  return replacedSentencesByRule(parts)
-    .map(
-      (part) =>
-        `\nA later owner rule, ${part.by}, takes the place of these sentences wherever the two differ; everything else in this rule still applies:\n${part.sentences
-          .map((sentence) => `- "${normalizedRuleText(sentence)}"`)
-          .join("\n")}`,
-    )
-    .join("");
-}
-
-/**
- * What a session is recorded to hold of a rule: its content hash, and a digest of the replaced
- * parts told with it. The text does not change when a later rule replaces a part, so the hash alone
- * would leave a session that holds the older rule untold.
- */
-export function knowledgeRuleDeliveredToken(rule: {
-  contentHash: string;
-  replacedParts?: readonly KnowledgeRuleReplacedPart[];
-}): string {
-  const parts = rule.replacedParts ?? [];
-  if (parts.length === 0) return rule.contentHash;
-  const told = replacedSentencesByRule(parts);
-  return `${rule.contentHash}${PARTS_MARK}${sha256(canonicalJson(told)).slice(7, 23)}`;
-}
-
-/** The content hash in a delivered token, for reading the text the session received. */
-export function deliveredTokenContentHash(token: string): string {
-  const at = token.indexOf(PARTS_MARK);
-  return at === -1 ? token : token.slice(0, at);
 }

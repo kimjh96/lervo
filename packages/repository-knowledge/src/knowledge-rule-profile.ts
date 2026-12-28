@@ -1,6 +1,7 @@
 import { Document, isMap, parse, parseDocument } from "yaml";
 
 import type { KnowledgeRuleEnforcement } from "./knowledge-rule-enforcement.js";
+import type { KnowledgeRuleEndedPart } from "./knowledge-rule-ended-parts.js";
 import type { KnowledgeRuleReplacedPart } from "./knowledge-rule-replaced-parts.js";
 import { knowledgeRuleTitle } from "./knowledge-store-items.js";
 
@@ -76,6 +77,8 @@ export interface KnowledgeRuleProfile {
   dormantBecause: KnowledgeRuleDormancy | null;
   /** The sentences later rules took the place of; delivery names them under the text. */
   replacedParts?: KnowledgeRuleReplacedPart[];
+  /** The sentences whose request has ended; delivery names them under the text. */
+  endedParts?: KnowledgeRuleEndedPart[];
 }
 
 const WEIGHTS: readonly KnowledgeRuleWeight[] = ["required", "normal", "reference"];

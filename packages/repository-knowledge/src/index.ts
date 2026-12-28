@@ -435,6 +435,8 @@ export {
 } from "./knowledge-rule-scope-record.js";
 export * from "./knowledge-rule-held-kept.js";
 export * from "./knowledge-rule-replaced-parts.js";
+export * from "./knowledge-rule-ended-parts.js";
+export * from "./knowledge-rule-told-parts.js";
 export * from "./knowledge-rule-scope-contract.js";
 export {
   knowledgeRuleScopeProbeHits,
@@ -455,7 +457,6 @@ export {
 export * from "./turn-promise-requirement.js";
 export * from "./agent-instruction-subject.js";
 export * from "./knowledge-rule-scope-derivation.js";
-export * from "./knowledge-rule-scope-lifecycle.js";
 export {
   KNOWLEDGE_CONCEPT_MAXIMUM_BYTES,
   KNOWLEDGE_CONCEPT_WARNING_BYTES,

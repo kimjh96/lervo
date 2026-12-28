@@ -10,6 +10,11 @@ import {
   type KnowledgeRuleEnforcement,
 } from "./knowledge-rule-enforcement.js";
 import {
+  currentEndedParts,
+  validKnowledgeRuleEndedParts,
+  type KnowledgeRuleEndedPart,
+} from "./knowledge-rule-ended-parts.js";
+import {
   validKnowledgeRuleReplacedParts,
   validKnowledgeRuleReturnedParts,
   type KnowledgeRuleReplacedPart,
@@ -109,6 +114,7 @@ export function parseKnowledgeRuleProfile(bytes: Uint8Array): StoredKnowledgeRul
       !validKnowledgeRuleLinks(value.partlyReplaces, value.ruleId)) ||
     (value.replacedParts !== undefined &&
       !validKnowledgeRuleReplacedParts(value.replacedParts, value.ruleId)) ||
+    (value.endedParts !== undefined && !validKnowledgeRuleEndedParts(value.endedParts)) ||
     (value.returnedParts !== undefined &&
       !validKnowledgeRuleReturnedParts(value.returnedParts, value.ruleId))
   )
@@ -123,6 +129,16 @@ export function withReplacedParts(
 ): StoredKnowledgeRuleProfile {
   const next = { ...profile, replacedParts: parts };
   if (parts.length === 0) delete (next as StoredKnowledgeRuleProfile).replacedParts;
+  return next;
+}
+
+/** `profile` with exactly the ended `parts`, and no field for none. */
+export function withEndedParts(
+  profile: StoredKnowledgeRuleProfile,
+  parts: KnowledgeRuleEndedPart[],
+): StoredKnowledgeRuleProfile {
+  const next = { ...profile, endedParts: parts };
+  if (parts.length === 0) delete (next as StoredKnowledgeRuleProfile).endedParts;
   return next;
 }
 
@@ -277,6 +293,7 @@ export function withStoredKnowledgeRuleProfile(
 ): KnowledgeRuleProfile {
   if (stored === null || stored.ruleId !== rule.ruleId) return rule;
   const current = currentKnowledgeRuleProfile(rule, stored);
+  const endedParts = currentEndedParts(current.endedParts, rule.text);
   return {
     ...rule,
     state: current.state,
@@ -288,5 +305,6 @@ export function withStoredKnowledgeRuleProfile(
     enforcement: current.enforcement?.basedOn === rule.contentHash ? current.enforcement : null,
     dormantBecause: current.dormantBecause,
     ...(current.replacedParts === undefined ? {} : { replacedParts: current.replacedParts }),
+    ...(endedParts.length === 0 ? {} : { endedParts }),
   };
 }

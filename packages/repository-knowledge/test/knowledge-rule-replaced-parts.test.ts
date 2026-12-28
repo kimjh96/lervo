@@ -8,7 +8,7 @@ import {
   initialKnowledgeRuleProfile,
   knowledgeRuleProfile,
   parseKnowledgeRuleProfile,
-  replacedPartsNote,
+  knowledgeRulePartsNote,
   sha256,
   validKnowledgeRuleReplacedParts,
   withCurrentReplacedParts,
@@ -126,7 +126,7 @@ describe("the replaced parts of a rule", () => {
       { by: newer, sentences: ["Never assume silently.", "Two."] },
       { by: other, sentences: ["Never assume silently."] },
     ]);
-    expect(replacedPartsNote(parts).split(newer)).toHaveLength(2);
+    expect(knowledgeRulePartsNote({ replacedParts: parts }).split(newer)).toHaveLength(2);
   });
 
   it("names the sentences of an ended rule that hold again, unless a standing mark holds them", () => {
@@ -196,8 +196,8 @@ describe("the replaced parts of a rule", () => {
   });
 
   it("tells the reader which rule replaced which sentences, and that the rest applies", () => {
-    expect(replacedPartsNote(undefined)).toBe("");
-    const note = replacedPartsNote([part]);
+    expect(knowledgeRulePartsNote({})).toBe("");
+    const note = knowledgeRulePartsNote({ replacedParts: [part] });
     expect(note).toContain(newer);
     expect(note).toContain('- "Never assume silently."');
     expect(note).toContain("everything else in this rule still applies");
