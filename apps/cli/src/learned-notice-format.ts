@@ -69,6 +69,8 @@ function describe(entry: LearnedNoticeEntry): string {
       ruleId: ruleId(entry.path),
       by: entry.review.by ?? "",
     });
+  if (entry.kind === "owner_rule" && entry.changeUnread === true)
+    return messageText("ownerRule.learned.changeUnread", { ruleId: ruleId(entry.path) });
   if (entry.kind === "owner_rule" && entry.retired === true)
     return `retired owner rule ${ruleId(entry.path)}`;
   if (entry.kind === "owner_rule" && entry.scope !== undefined) {
@@ -137,6 +139,7 @@ export function formatLearnedNotice(notice: LearnedNotice): string | null {
       entry.kind === "owner_rule" &&
       entry.retired !== true &&
       entry.scope === undefined &&
+      entry.changeUnread === undefined &&
       entry.review === undefined,
   )
     ? "; undo a rule: lervo knowledge instruction retire <rule-id>"

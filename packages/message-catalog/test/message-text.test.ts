@@ -104,6 +104,7 @@ const SHOWN: Readonly<Record<MessageId, MessageValues>> = {
   "landedReview.withoutApproved.title": landed,
   "ownerRule.intake.partlyReplaced": { paths: "p" },
   "ownerRule.intake.returned": { sentences: "s", ruleId: "r", by: "b" },
+  "ownerRule.learned.changeUnread": { ruleId: "r" },
   "ownerRule.learned.reviewed": { outcome: "part_replaced", ruleId: "r", by: "b" },
   "ownerRule.learned.stored": {
     titled: "yes",

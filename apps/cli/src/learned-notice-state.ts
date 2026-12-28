@@ -59,6 +59,8 @@ export interface LearnedNoticeEntry {
   returned?: string[];
   /** The rule's profile could not be read, so which rules it kept or replaced in part is unknown. */
   profileUnread?: true;
+  /** A version changed the rule's profile alone, and what it changed could not be read. */
+  changeUnread?: true;
   /** Rule IDs this owner rule's classifier listed as replaced, which stayed (issue #830). */
   kept?: string[];
   /**
@@ -203,6 +205,7 @@ function validNotice(value: unknown): value is LearnedNotice {
           (Array.isArray(entry.returned) &&
             entry.returned.every((id) => typeof id === "string"))) &&
         (entry.profileUnread === undefined || entry.profileUnread === true) &&
+        (entry.changeUnread === undefined || entry.changeUnread === true) &&
         (entry.kept === undefined ||
           (Array.isArray(entry.kept) && entry.kept.every((id) => typeof id === "string"))) &&
         validKeptReasons(entry.keptReasons) &&

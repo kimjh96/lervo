@@ -298,19 +298,25 @@ async function replaceInPart(root: string): Promise<void> {
   });
 }
 
-/** Removes the stored content of the rule's profile, so it cannot be read. */
-async function loseProfile(root: string, lostRuleId: string): Promise<void> {
-  const state = process.env.LERVO_USER_STATE_DIRECTORY!;
-  await withStore(root, async (storage) => {
-    const digest = readKnowledgeStore(storage)
-      .items.get(knowledgeRuleProfileItemId(lostRuleId))!
-      .contentHash.slice("sha256:".length);
-    const files = (await readdir(state, { recursive: true })).filter((path) =>
-      path.replaceAll("/", "").endsWith(digest),
-    );
-    expect(files).toHaveLength(1);
-    await rm(join(state, files[0]!));
+const profileHash = (root: string, ofRule: string) =>
+  withStore(root, async (storage) => {
+    const { items } = readKnowledgeStore(storage);
+    return items.get(knowledgeRuleProfileItemId(ofRule))!.contentHash;
   });
+
+/** Removes the stored content, so it cannot be read. */
+async function loseContent(contentHash: string): Promise<void> {
+  const state = process.env.LERVO_USER_STATE_DIRECTORY!;
+  const files = (await readdir(state, { recursive: true })).filter((path) =>
+    path.replaceAll("/", "").endsWith(contentHash.slice("sha256:".length)),
+  );
+  expect(files).toHaveLength(1);
+  await rm(join(state, files[0]!));
+}
+
+/** Removes the stored content of the rule's profile. */
+async function loseProfile(root: string, lostRuleId: string): Promise<void> {
+  await loseContent(await profileHash(root, lostRuleId));
 }
 
 it("names a rule replaced in part whose own profile it cannot read", async () => {
@@ -749,6 +755,40 @@ it.each([
   const { entries, line } = await toldOfReview((root) => publishProfile(root, parts));
   expect(entries).toEqual([reviewed(review)]);
   expect(line).toContain(`${words}the rest still in force ${undo}`);
+});
+
+const changeUnread = {
+  kind: "owner_rule",
+  path: `docs/instructions/generated/${ruleId}.md`,
+  title: null,
+  links: [],
+  changeUnread: true,
+};
+
+it("says that a rule's record changed when it cannot read what changed", async () => {
+  const { entries, line } = await toldOfReview(async (root) => {
+    await publishProfile(root, { endedParts });
+    await loseProfile(root, ruleId);
+  });
+  expect(entries).toEqual([changeUnread]);
+  expect(line).toContain(`${ruleId} (rule_profile_unread: Lervo could not read what changed`);
+  expect(line).not.toContain("undo");
+});
+
+it("calls no part new when it cannot read what the rule's record said before", async () => {
+  const { root, head } = await moved();
+  await publishProfile(root, { endedParts });
+  const first = await projectLearnedNotice({ root, shownThrough: head, now: new Date() });
+  const before = await profileHash(root, ruleId);
+  await publishProfile(root, { endedParts, unenforceableReason: null });
+  await loseContent(before);
+  const notice = await projectLearnedNotice({
+    root,
+    shownThrough: head,
+    storeShownThrough: first!.storeThrough!,
+    now: new Date(),
+  });
+  expect(notice!.entries).toEqual([changeUnread]);
 });
 
 it("tells nothing of a profile that only lost a part, or changed beside its parts", async () => {

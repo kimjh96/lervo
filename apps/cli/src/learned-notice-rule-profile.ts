@@ -19,7 +19,10 @@ import type {
   LearnedScopeNotice,
 } from "./learned-notice-state.js";
 
-export type LearnedRuleProfileChange = Pick<LearnedNoticeEntry, "review" | "scope">;
+export type LearnedRuleProfileChange = Pick<
+  LearnedNoticeEntry,
+  "review" | "scope" | "changeUnread"
+>;
 
 /** A profile a version published; null for one that cannot be read. */
 export function publishedRuleProfile(
@@ -67,22 +70,25 @@ function newScope(
   };
 }
 
-/** What `version` did to the rule by its profile alone; null for nothing the notice tells. */
+/**
+ * What `version` did to the rule by its profile alone; null for nothing the notice tells. When the
+ * profile or the one before it cannot be read, what changed is unknown and is said to be: read
+ * against nothing, an earlier part would be told as a new one.
+ */
 export async function learnedRuleProfileChange(
   storage: KnowledgeStoreStorage,
   ledger: KnowledgeStoreLedger,
   change: { ruleId: string; version: number; contentHash: string },
 ): Promise<LearnedRuleProfileChange | null> {
   const profile = await publishedRuleProfile(storage, change.contentHash);
-  if (profile === null) return null;
+  if (profile === null) return { changeUnread: true };
   const previous = ledger.history
     .get(knowledgeRuleProfileItemId(change.ruleId))
     ?.filter((entry) => entry.version < change.version)
     .at(-1)?.contentHash;
-  const before =
-    previous === undefined || previous === null
-      ? null
-      : await publishedRuleProfile(storage, previous);
+  const first = previous === undefined || previous === null;
+  const before = first ? null : await publishedRuleProfile(storage, previous);
+  if (!first && before === null) return { changeUnread: true };
   const review = newPart(before, profile);
   if (review !== null) return { review };
   const scope = newScope(before, profile);
