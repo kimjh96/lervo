@@ -12,7 +12,7 @@ Decision date: 2026-08-30
 
 ADR-0376 supersedes the automatic direct-hook materialization below with explicit candidate intake and exact review. The semantic gates and deterministic generated-document contract remain authoritative.
 
-Amended by: [ADR-0533](../repository/canonicalization/patterns/0533-remove-the-development-pattern-pipeline.md). Pattern-specific intake and command behavior is retired; shared contracts remain.
+Amended by: [ADR-0533](../repository/canonicalization/patterns/0533-remove-the-development-pattern-pipeline.md). Pattern-specific intake and command behavior is retired; shared contracts remain. [ADR-0782](../store/0782-supersede-a-held-owner-rule-the-conflict-check-finds-reversed.md): a statement that reverses a held rule no longer becomes pending; it is stored and supersedes that rule.
 
 ## Context
 
