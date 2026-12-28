@@ -20,6 +20,7 @@ import { readSetAsidePrivateRecords } from "../src/private-record-set-aside.js";
 const answer = vi.hoisted(() => ({
   mispaired: true,
   admitted: true,
+  metered: true,
   refusal: null as string | null,
   calls: 0,
   released: 0,
@@ -47,7 +48,7 @@ vi.mock("@lervo/repository-knowledge-compiler", async (load) => ({
             rationale: "No configured route clearly states this document's subject.",
           })),
         },
-        usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 },
+        usage: answer.metered ? { inputTokens: 1, outputTokens: 1, totalTokens: 2 } : null,
       };
     },
   }),
@@ -71,6 +72,7 @@ const roots: string[] = [];
 afterEach(async () => {
   answer.mispaired = true;
   answer.admitted = true;
+  answer.metered = true;
   answer.refusal = null;
   answer.calls = 0;
   answer.released = 0;
@@ -84,11 +86,12 @@ async function repository() {
   await mkdir(resolve(root, "notes"), { recursive: true });
   await writeFile(resolve(root, "notes/a.md"), "# Purple zebra quorum\n\nNotes.\n");
   await writeFile(resolve(root, "notes/b.md"), "# Other\n\nMore notes.\n");
+  const put = vi.fn(async () => ({ contentHash: `sha256:${"b".repeat(64)}` }));
   const storage = {
     paths: { repositoryRoot: root },
-    artifacts: { put: async () => ({ contentHash: `sha256:${"b".repeat(64)}` }) },
+    artifacts: { put },
   } as unknown as ProjectStorage;
-  return { root, storage };
+  return { root, storage, put };
 }
 
 it("counts a broken foreground answer as a violation and records no verdict (ADR-0604)", async () => {
@@ -118,6 +121,27 @@ it("counts a broken foreground answer as a violation and records no verdict (ADR
     await classifyForegroundDocumentRoutes({ storage, layout: after, provider: "codex" }),
   ).toEqual({ recorded: 2, providerAvailable: true });
   expect(answer.released).toBe(2);
+});
+
+it("records nothing from an answer whose usage is unknown", async () => {
+  const { root, storage, put } = await repository();
+  const layout = await createRepositoryLayoutMigrationPlan({ repositoryRoot: root });
+  answer.mispaired = false;
+  answer.metered = false;
+  expect(await classifyForegroundDocumentRoutes({ storage, layout, provider: "codex" })).toEqual({
+    recorded: 0,
+    providerAvailable: false,
+  });
+  expect(answer.calls).toBe(1);
+  expect(answer.released).toBe(1);
+  expect(put).not.toHaveBeenCalled();
+  expect((await loadDocumentRouteClassifications(root)).size).toBe(0);
+  // The same answer counts once its usage is known.
+  answer.metered = true;
+  expect(await classifyForegroundDocumentRoutes({ storage, layout, provider: "codex" })).toEqual({
+    recorded: 2,
+    providerAvailable: true,
+  });
 });
 
 it.each(["knowledge_capacity_unavailable", "knowledge_provider_rejected"])(
