@@ -2508,6 +2508,8 @@ export async function applyDocumentNormalizationPlan(input: {
   failureInjector?: (
     checkpoint: KnowledgeMaterializationCheckpoint,
   ) => "interrupt" | void | Promise<"interrupt" | void>;
+  /** `DurableApplyInput.onWritesKept`. */
+  onWritesKept?: () => void;
 }): Promise<DocumentNormalizationReceipt> {
   if (
     input.plan.status !== "review_required" ||
@@ -2589,5 +2591,6 @@ export async function applyDocumentNormalizationPlan(input: {
     receipt,
     recordApplied: input.recordApplied,
     ...(input.failureInjector === undefined ? {} : { failureInjector: input.failureInjector }),
+    ...(input.onWritesKept === undefined ? {} : { onWritesKept: input.onWritesKept }),
   });
 }

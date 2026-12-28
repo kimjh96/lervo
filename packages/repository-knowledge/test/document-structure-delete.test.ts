@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
 import { applyInitPlan, createInitPlan } from "@lervo/project";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   applyKnowledgeDocumentDeletionPlan,
@@ -61,6 +61,7 @@ describe("user document structure deletion", () => {
     const sidecarBefore = await readFile(resolve(root, sidecar));
     const normalizationBefore = await readFile(resolve(root, normalizationPath));
     const last = plan.operations.length - 1;
+    const onWritesKept = vi.fn();
     await expect(
       applyKnowledgeDocumentDeletionPlan({
         plan,
@@ -68,10 +69,12 @@ describe("user document structure deletion", () => {
         approvedHash: plan.approvalHash,
         now: new Date("2026-08-23T00:02:00.000Z"),
         recordApplied: () => undefined,
+        onWritesKept,
         failureInjector: (checkpoint) =>
           checkpoint === `published:${last}` ? "interrupt" : undefined,
       }),
     ).rejects.toMatchObject({ code: "knowledge_recovery_required" });
+    expect(onWritesKept).toHaveBeenCalledTimes(1);
 
     const recovered = await recoverKnowledgeMaterialization({
       repositoryRoot: root,

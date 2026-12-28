@@ -292,6 +292,26 @@ describe("two starts at once", () => {
     expect(await readHeldEffects(root)).toEqual([]);
   });
 
+  it.each([
+    ["the check", "beforeCheck"],
+    ["the write", "beforeWrite"],
+  ] as const)(
+    "keep a save made before %s and name the backup of the earlier file",
+    async (_step, moment) => {
+      const theirSave = `${JSON.stringify({ model: "saved meanwhile" })}\n`;
+      fault[moment] = () => writeFile(join(root, CLAUDE_SETTINGS), theirSave);
+      const { detail } = (await onboardTerminalHooks(root, NOW)) as { detail: string };
+      expect(await settings()).toBe(theirSave);
+      const [backupId, ...others] = await readdir(backupsRoot(root));
+      expect(others).toEqual([]);
+      const undo = effectBackupUndoCommand(backupId!, root);
+      expect(detail).toContain(undo);
+      await rm(join(root, CLAUDE_SETTINGS));
+      expect(await runCli(undo.split(" ").slice(1), { cwd: root, ...silent })).toBe(0);
+      expect(await settings()).toBe(THEIRS);
+    },
+  );
+
   it("an earlier version held are tried again once by this one", async () => {
     const { plan } = await planTerminalIntegrationStage(root);
     const operations: ReadonlyArray<{ path: string; ownership?: string; desiredHash?: string }> =

@@ -220,7 +220,10 @@ it(
       // Each completed cycle reports its own Git processes by scope, with no path or argument.
       expect(costs.some((cost) => cost.scopes.convergence?.calls === 1)).toBe(true);
       for (const cost of costs) {
-        expect(cost.scopes.fingerprint!.gitProcesses).toEqual({ "rev-parse": 1, status: 1 });
+        // ADR-1051: the hidden paths are listed only by a look that finds another index.
+        const { "ls-files": listed = 0, ...everyLook } = cost.scopes.fingerprint!.gitProcesses;
+        expect(everyLook).toEqual({ "rev-parse": 1, status: 1 });
+        expect(listed).toBeLessThanOrEqual(1);
         expect(cost.gitProcesses).toBe(
           Object.values(cost.scopes)
             .flatMap((scope) => Object.values(scope.gitProcesses))

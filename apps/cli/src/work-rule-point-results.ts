@@ -47,7 +47,7 @@ export interface ReviewRuleVerdict {
 }
 
 /** The rule IDs a done names as kept and as violated, checked for form and for each other. */
-function namedRules(
+export function namedRules(
   values: Pick<WorkValues, "rule-kept" | "rule-violated">,
   verdict: string | null,
 ) {

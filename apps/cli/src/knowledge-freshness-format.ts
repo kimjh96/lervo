@@ -9,6 +9,21 @@ import type {
 
 import { documentFreshnessRetryText } from "./document-freshness-retry-text.js";
 
+type AgentAnswers = NonNullable<
+  NonNullable<DocumentFreshnessStatusReport["suspicionQueue"]>["answers"]
+>;
+
+/** ADR-1064: what the last cycle made of the agents' confirmations: the code, what it means, and what follows. */
+const AGENT_ANSWERS_TEXT: Record<AgentAnswers, string> = {
+  read: "agents' answers read",
+  agent_store_unreadable:
+    "agents' answers agent_store_unreadable (Lervo could not read what agents confirmed in the checkout, so it may ask again; the next cycle reads it again)",
+  undecided:
+    "agents' answers undecided (Lervo could not learn from Git what the confirmed paths hold, so every question stays; the next cycle asks Git again)",
+  not_kept:
+    "agents' answers not_kept (Lervo could not save which questions are answered; the next cycle decides them again)",
+};
+
 function counts(record: Record<string, number>): string {
   const entries = Object.entries(record).sort(([left], [right]) => left.localeCompare(right));
   return entries.length === 0
@@ -58,6 +73,7 @@ function suspicionQueueLines(queue: DocumentFreshnessStatusReport["suspicionQueu
     `unchecked changes ${queue.uncheckedCount ?? "unknown"}`,
     `unchecked changes dropped ${queue.droppedUncheckedCount ?? "unknown"}${droppedResidentNote(queue)}`,
     `sets dropped ${queue.droppedSetCount ?? "unknown"}${droppedOpenNote(queue)}`,
+    ...(queue.answers === undefined ? [] : [AGENT_ANSWERS_TEXT[queue.answers]]),
   ];
   return [`suspicion queue: ${parts.join(" · ")}`];
 }

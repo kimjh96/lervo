@@ -11,6 +11,7 @@ import type { OutboxStore } from "@lervo/storage-contract";
 import { observeConvergenceQueue } from "./convergence-queue-observation.js";
 import { captureExchangeFence } from "./instruction-capture-exchange-wait.js";
 import { readCiReadingState } from "./owner-rule-ci-runs.js";
+import { hiddenFromStatusDigest } from "./paths-hidden-from-status.js";
 import { baseBranchIdentityElsewhere, repositoryHeadIdentity } from "./repository-head-identity.js";
 import { earliestMoment, residentLocalWake } from "./resident-local-wake.js";
 import { convergenceSourceCaptureSettings } from "./source-capture-settings.js";
@@ -186,17 +187,15 @@ function observedBaseBranch(root: string): unknown {
 
 /**
  * The cheap change fence of ADR-0461. Any read failure propagates so the caller runs a full cycle;
- * equality proves only that the observed inputs did not change, never document currency.
+ * equality proves only that the observed inputs did not change, never document currency. The index's
+ * own size and times stay out (ADR-1051): Git rewrites them when no byte of the repository moved, and
+ * `status` shows every staged change. What `status` leaves out is listed beside it.
  */
 export async function convergenceRepositoryDigest(root: string): Promise<string> {
-  const [indexPath, head] = (await git(root, ["rev-parse", "--git-path", "index", "HEAD"]))
-    .trim()
-    .split("\n");
-  if (indexPath === undefined || head === undefined || !/^[a-f0-9]{40,64}$/u.test(head))
-    throw new Error("Repository head observation is invalid.");
+  const head = (await git(root, ["rev-parse", "HEAD"])).trim();
+  if (!/^[a-f0-9]{40,64}$/u.test(head)) throw new Error("Repository head observation is invalid.");
   const status = await git(root, ["status", "--porcelain=v2", "-z", "--untracked-files=all"]);
   const base = observedBaseBranch(root);
-  const index = metadata(resolve(root, indexPath));
   const settings = convergenceSourceCaptureSettings(root);
   return sha256(
     canonicalJson({
@@ -204,8 +203,8 @@ export async function convergenceRepositoryDigest(root: string): Promise<string>
       // Absent on the base branch, where `head` already moves with it.
       ...(base === null ? {} : { base }),
       status: sha256(status),
+      hidden: await hiddenFromStatusDigest(root, (args) => git(root, [...args])),
       dirty: porcelainStatusPaths(status).map((path) => [path, metadata(resolve(root, path))]),
-      index: index === null ? null : { size: index[1], mtimeNs: index[2] },
       policy: sha256(canonicalJson(settings.policy)),
       delegation: settings.delegationContentHash,
       candidates: sha256(canonicalJson(candidateMetadata(root))),

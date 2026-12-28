@@ -20,12 +20,25 @@ export interface NamedInputs {
   readonly values: WorkValues;
 }
 
-/** The agent and the conversation `--to` and `--in` name; the conversation is the caller's own. */
-export async function receiverOf(context: NamedInputs): Promise<WorkAgent> {
-  const { to, in: workspaceId = context.caller.agent.workspaceId } = context.values;
+/** The form of `--to` and `--in`; whether they are there is `receiverOf`'s. */
+export function checkReceiverNamed({ to, in: workspaceId }: WorkValues): void {
   if (to === undefined || !AGENT_ID.test(to))
     throw new WorkUsageError("--to is an agent's ID, as your team's list names it.");
-  if (!WORKSPACE_ID.test(workspaceId)) throw new WorkUsageError("--in is a conversation's ID.");
+  if (workspaceId !== undefined && !WORKSPACE_ID.test(workspaceId))
+    throw new WorkUsageError("--in is a conversation's ID.");
+}
+
+/** A `--branch` says where a commit is, so it goes with one. */
+export function checkCommitNamed({ commit, branch }: WorkValues): void {
+  if (commit === undefined && branch !== undefined)
+    throw new WorkUsageError("--branch says where --commit is.");
+}
+
+/** The agent and the conversation `--to` and `--in` name; the conversation is the caller's own. */
+export async function receiverOf(context: NamedInputs): Promise<WorkAgent> {
+  checkReceiverNamed(context.values);
+  const { in: workspaceId = context.caller.agent.workspaceId } = context.values;
+  const to = context.values.to!;
   if (!(await teamAgents(context.repositoryRoot)).some(({ agentId }) => agentId === to))
     throw new CommandFailure("work_worker_unknown", `${to} is not an active agent of your team.`);
   if (
@@ -42,10 +55,8 @@ export async function receiverOf(context: NamedInputs): Promise<WorkAgent> {
 /** The commit `--commit` names, checked against `--branch` when it is given; null without one. */
 export async function resultCommit(context: NamedInputs): Promise<string | null> {
   const { commit, branch } = context.values;
-  if (commit === undefined) {
-    if (branch !== undefined) throw new WorkUsageError("--branch says where --commit is.");
-    return null;
-  }
+  checkCommitNamed(context.values);
+  if (commit === undefined) return null;
   const found = await commitNamed(context.repositoryRoot, commit);
   if (found === null)
     throw new CommandFailure(

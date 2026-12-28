@@ -2,6 +2,7 @@ import {
   canonicalJson,
   normalizedConvergenceFailure,
   sha256,
+  type EffectApply,
   type KnowledgeConvergenceInput,
   type KnowledgeConvergenceStageResult,
   type PlannedWrites,
@@ -136,7 +137,7 @@ export async function applyLifecycleEffect<T>(input: {
   notice: KnowledgeEffectNotice;
   /** An unreviewed plan, which applies as is where no commit can protect anything. */
   generated: boolean;
-  apply: () => Promise<T>;
+  apply: EffectApply<T>;
   assertCurrent: () => Promise<void>;
 }): Promise<{ receipt: T; commit: { before: string; after: string } | null }> {
   const effect = await applyCommittedKnowledgeEffect({
@@ -144,8 +145,9 @@ export async function applyLifecycleEffect<T>(input: {
     writes: input.writes,
     notice: input.notice,
     generated: input.generated,
-    apply: async () => {
-      const applied = await input.apply();
+    apply: async (onWritesKept) => {
+      const applied = await input.apply(onWritesKept);
+      onWritesKept();
       await input.assertCurrent();
       return applied;
     },
