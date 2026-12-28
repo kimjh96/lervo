@@ -53,9 +53,37 @@ async function pressReplyButton(page, theme, name, settle) {
   await settle(page);
 }
 
+/**
+ * Adds a line at the end of the reply card's text, and answers how far its field and the marked copy
+ * behind it reach past the space they have in the first frame, above and below.
+ */
+const addLine = (page) =>
+  page.evaluate(async () => {
+    const field = document.querySelector("textarea");
+    field.focus();
+    field.setSelectionRange(field.value.length, field.value.length);
+    document.execCommand("insertText", false, "\nthree");
+    await new Promise((painted) => globalThis.requestAnimationFrame(painted));
+    const words = field.parentElement;
+    const space = words.parentElement.getBoundingClientRect();
+    return [...words.children]
+      .filter((part) => part === field || part.nextElementSibling === field)
+      .map((part) => part.getBoundingClientRect())
+      .map(({ top, bottom }) => ({ above: space.top - top, below: bottom - space.bottom }));
+  });
+
 /** The reply card's checks in one theme, by name, over the harness's `show` and `settle`. */
 export function replyCardChecks(theme, { show, settle }) {
   return {
+    [`a line added to a reply shows whole while its space opens, in ${theme}`]: async (page) => {
+      await show(page, "L2", theme);
+      await page.locator("textarea").fill("one\ntwo");
+      await settle(page);
+      for (const { above, below } of await addLine(page)) {
+        assert.ok(above > 10, `${theme}: the space had opened by the first frame (${above} px)`);
+        assert.ok(below < 1, `${theme}: the new line stood ${below} px below its space`);
+      }
+    },
     [`a press on stop with the caret in the reply card stops the turn, in ${theme}`]: async (
       page,
     ) => {

@@ -21,8 +21,8 @@ function heightOfText(field: HTMLTextAreaElement, maxLines: number): number {
  * conversation above by all of them, and the message then pushed it up again as it opened its own
  * space (pli_eaaed1b7).
  *
- * The box moves, not the field: the field has its new height at once, so its text and its scroll
- * never wait for the motion.
+ * The box moves, not the field: the field has its new height at once and stands at the box's bottom
+ * (`.words`), so the line being written shows whole from the first frame.
  */
 export function useFieldHeight({
   value,

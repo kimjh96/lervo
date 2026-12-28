@@ -218,48 +218,51 @@ export function InputField(props: {
   };
   return (
     <span ref={boxRef} className={styles.box}>
-      {/* motion: Fixed parts */}
-      {props.decorate === undefined ? null : (
-        <span
-          ref={backdrop}
-          className={styles.backdrop}
+      <span className={styles.words}>
+        {/* motion: Fixed parts */}
+        {props.decorate === undefined ? null : (
+          <span
+            ref={backdrop}
+            className={styles.backdrop}
+            data-size={props.size}
+            data-read-only={props.readOnly === true ? "" : undefined}
+            aria-hidden="true"
+          >
+            {props.decorate(value)}
+            {LAST_LINE}
+          </span>
+        )}
+        <textarea
+          ref={attach}
+          className={styles.field}
           data-size={props.size}
-          data-read-only={props.readOnly === true ? "" : undefined}
+          data-decorated={props.decorate === undefined ? undefined : ""}
+          aria-label={props.label}
+          aria-autocomplete={props.suggestions === undefined ? undefined : "list"}
+          aria-controls={props.suggestions?.expanded === true ? props.suggestions.id : undefined}
+          aria-activedescendant={props.suggestions?.activeId}
+          placeholder={props.placeholder}
+          disabled={props.disabled}
+          readOnly={props.readOnly}
+          rows={props.rows}
+          value={value}
+          onChange={(event) => props.onChange(event.target.value)}
+          onScroll={(event) => {
+            if (backdrop.current !== null)
+              backdrop.current.scrollTop = event.currentTarget.scrollTop;
+          }}
+          onKeyDown={keyDown}
+        />
+        <span
+          className={styles.placeholder}
+          data-size={props.size}
           aria-hidden="true"
+          hidden={value !== ""}
         >
-          {props.decorate(value)}
-          {LAST_LINE}
+          <Presence dwell={false} as="span" contentKey={props.placeholder}>
+            {props.placeholder}
+          </Presence>
         </span>
-      )}
-      <textarea
-        ref={attach}
-        className={styles.field}
-        data-size={props.size}
-        data-decorated={props.decorate === undefined ? undefined : ""}
-        aria-label={props.label}
-        aria-autocomplete={props.suggestions === undefined ? undefined : "list"}
-        aria-controls={props.suggestions?.expanded === true ? props.suggestions.id : undefined}
-        aria-activedescendant={props.suggestions?.activeId}
-        placeholder={props.placeholder}
-        disabled={props.disabled}
-        readOnly={props.readOnly}
-        rows={props.rows}
-        value={value}
-        onChange={(event) => props.onChange(event.target.value)}
-        onScroll={(event) => {
-          if (backdrop.current !== null) backdrop.current.scrollTop = event.currentTarget.scrollTop;
-        }}
-        onKeyDown={keyDown}
-      />
-      <span
-        className={styles.placeholder}
-        data-size={props.size}
-        aria-hidden="true"
-        hidden={value !== ""}
-      >
-        <Presence dwell={false} as="span" contentKey={props.placeholder}>
-          {props.placeholder}
-        </Presence>
       </span>
     </span>
   );
