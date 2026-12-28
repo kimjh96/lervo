@@ -48,6 +48,11 @@ export interface TerminalKnowledgeSession extends KnowledgeDeliverySessionState 
    */
   memoryShown?: Record<string, string>;
   /**
+   * Memory whose text earlier contexts of this session received, by item, the newest last, so a
+   * lesson for a whole folder does not come again with every look inside it (ADR-1074).
+   */
+  memoryGivenBefore?: Record<string, string>;
+  /**
    * The digest of the forms the rules for every reply were last recorded to end this session's
    * tool answers in, so an answer that ends the same way is not recorded again (ADR-0853);
    * forgotten at each prompt and session start.
@@ -127,6 +132,8 @@ export interface KnowledgeSessionBaseline {
 export const MAXIMUM_WRITTEN_PATHS = 64;
 /** Files kept as told about their canonical documents; an older one is told about again. */
 export const MAXIMUM_GOVERNING_TOLD_PATHS = 128;
+/** Memory remembered from earlier contexts; an older one comes again as if never given. */
+const MAXIMUM_MEMORY_GIVEN_BEFORE = 128;
 
 /**
  * The delivered set's revision. Before revision 2 an observation that found a delivery missing
@@ -169,6 +176,17 @@ export function withWrittenPaths(
   };
 }
 
+/** The memory given before the context that ends now, with what that context was given. */
+function memoryGivenBefore(session: TerminalKnowledgeSession): Record<string, string> | undefined {
+  const given = Object.entries(session.delivered).filter(
+    ([itemId, hash]) => itemId.startsWith("memory_") && hash.startsWith("sha256:"),
+  );
+  if (given.length === 0) return session.memoryGivenBefore;
+  const now = new Set(given.map(([itemId]) => itemId));
+  const earlier = Object.entries(session.memoryGivenBefore ?? {}).filter(([id]) => !now.has(id));
+  return Object.fromEntries([...earlier, ...given].slice(-MAXIMUM_MEMORY_GIVEN_BEFORE));
+}
+
 const withoutFailedLook = ({ lookedAt: _failed, ...writes }: UnprovenWrites): UnprovenWrites =>
   writes;
 
@@ -192,10 +210,12 @@ export function emptiedKnowledgeSession(
   } = session;
   const unproven = unprovenWrites !== undefined;
   const replaced = session.writtenPaths !== undefined && session.writtenRulesDue !== true;
+  const givenBefore = memoryGivenBefore(session);
   return {
     ...kept,
     ...(lastWrittenPaths === undefined || replaced ? {} : { lastWrittenPaths }),
     ...EMPTY_KNOWLEDGE_DELIVERY_SESSION,
+    ...(givenBefore === undefined ? {} : { memoryGivenBefore: givenBefore }),
     ...(unproven
       ? {
           unprovenWrites: withoutFailedLook(unprovenWrites),
@@ -221,6 +241,11 @@ function stringRecord(value: unknown): Record<string, string> {
 function memoryShownField(value: unknown): { memoryShown?: Record<string, string> } {
   const shown = stringRecord(value);
   return Object.keys(shown).length === 0 ? {} : { memoryShown: shown };
+}
+
+function memoryGivenBeforeField(value: unknown): { memoryGivenBefore?: Record<string, string> } {
+  const given = Object.entries(stringRecord(value)).slice(-MAXIMUM_MEMORY_GIVEN_BEFORE);
+  return given.length === 0 ? {} : { memoryGivenBefore: Object.fromEntries(given) };
 }
 
 function pathList(value: unknown, maximum: number): string[] {
@@ -358,5 +383,6 @@ export function parseKnowledgeSession(text: string): TerminalKnowledgeSession {
     ...enforcementFields(parsed),
     ...redeliveredField(parsed.redelivered),
     ...memoryShownField(parsed.memoryShown),
+    ...memoryGivenBeforeField(parsed.memoryGivenBefore),
   };
 }

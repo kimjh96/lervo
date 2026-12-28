@@ -2,7 +2,11 @@
  * The files a lesson is about, read from the words that teach it, and how many an entry holds.
  * Pure: callers list the files.
  */
-import { AGENT_MEMORY_LIST_LIMIT } from "./agent-memory-entry.js";
+import {
+  AGENT_MEMORY_FILE_LIMIT,
+  AGENT_MEMORY_LIST_LIMIT,
+  type AgentMemoryEntry,
+} from "./agent-memory-entry.js";
 
 /** The files a token names by their whole path or the end of it, such as a file name. */
 function filesByEnding(files: readonly string[]): Map<string, string[]> {
@@ -68,4 +72,18 @@ export function lessonPaths(paths: readonly string[]): string[] {
     0,
     AGENT_MEMORY_LIST_LIMIT,
   );
+}
+
+/**
+ * The scope of a lesson about `files`: `lessonPaths` of them, and the files themselves when those
+ * paths had to name folders. A folder alone would bring the lesson to every file beside its own.
+ */
+export function lessonScope(
+  files: readonly string[],
+): Pick<AgentMemoryEntry["scope"], "paths" | "files"> {
+  const exact = [...new Set(files)];
+  const paths = lessonPaths(exact);
+  return exact.length > AGENT_MEMORY_LIST_LIMIT && exact.length <= AGENT_MEMORY_FILE_LIMIT
+    ? { paths, files: exact }
+    : { paths };
 }

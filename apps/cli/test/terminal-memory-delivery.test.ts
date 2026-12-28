@@ -252,6 +252,49 @@ describe("agent memory through terminal hooks (ADR-0693)", () => {
     expect(after.delivered[pathRule]).toBeUndefined();
   });
 
+  it("brings a folder's lesson again after compaction with a write there, not with a look (ADR-1074)", async () => {
+    const root = await agentRepository(34);
+    await launchSession(hookSession);
+    servedBy(null);
+    const lesson = "Keep one command per module under apps.";
+    const file = resolve(root, "apps/a.ts");
+    await sessionStart(root, "startup");
+    // The start has room for the text, so the session holds it before any read.
+    const atStart = await readTerminalKnowledgeSession(root, "claude", hookSession);
+    const given = Object.keys(atStart.delivered).filter((id) => id.startsWith("memory_"));
+    expect(given).toHaveLength(1);
+    // A start gives the newest lessons by itself; without room for it, the next look is the first.
+    await rememberMany(root, 20);
+    await sessionStart(root, "compact");
+    const emptied = await readTerminalKnowledgeSession(root, "claude", hookSession);
+    expect(emptied.delivered[given[0]!]).toBeUndefined();
+    expect(emptied.memoryGivenBefore).toMatchObject({ [given[0]!]: atStart.delivered[given[0]!] });
+    const said = async (name: string) =>
+      (await tool(root, name, { file_path: file })).hookSpecificOutput?.additionalContext ?? "";
+    expect(await said("Read")).not.toContain(lesson);
+    expect(await said("Edit")).toContain(lesson);
+    expect(await said("Edit")).not.toContain(lesson);
+  });
+
+  it("brings a folder's lesson again when a look finds a file a command wrote there (ADR-1074)", async () => {
+    const root = await agentRepository(34);
+    await launchSession(hookSession);
+    servedBy(null);
+    const lesson = "Keep one command per module under apps.";
+    const said = async (name: string, input: Record<string, unknown>) =>
+      (await tool(root, name, input)).hookSpecificOutput?.additionalContext ?? "";
+    await sessionStart(root, "startup");
+    await rememberMany(root, 20);
+    await sessionStart(root, "compact");
+    // A command that may write and then commits leaves its files to the next call's look.
+    const commit = { command: "python3 make.py && git commit -am made" };
+    // The first try brings the rule for commits; the second runs.
+    await said("Bash", commit);
+    await said("Bash", commit);
+    await writeFile(resolve(root, "apps/made.ts"), "export {};\n");
+    expect(await said("Read", { file_path: resolve(root, "notes.md") })).toContain(lesson);
+  });
+
   it("keeps a compaction's reset when its record fails, and says the start could not deliver (pli_dcd2902f)", async () => {
     const root = await agentRepository(24);
     await launchSession(hookSession);
@@ -397,7 +440,11 @@ describe("agent memory through terminal hooks (ADR-0693)", () => {
         subject: "infra/deploy",
         scope: { paths: ["infra/"], actions: [] },
       });
-      const read = async (paths: string | string[], delivered: Record<string, string> = {}) => {
+      const read = async (
+        paths: string | string[],
+        delivered: Record<string, string> = {},
+        givenBefore: Record<string, string> = {},
+      ) => {
         vi.mocked(openProjectStorage).mockClear();
         vi.mocked(readAgentRoleId).mockClear();
         vi.mocked(readKnowledgeRuleSetDigest).mockClear();
@@ -407,6 +454,7 @@ describe("agent memory through terminal hooks (ADR-0693)", () => {
           executionRoot: root,
           agentId,
           delivered,
+          givenBefore,
           triggers: [paths].flat().map((path) => ({ kind: "read", paths: [path] })),
           deadlineMs: performance.now() + 10_000,
           now: new Date(),
@@ -432,6 +480,11 @@ describe("agent memory through terminal hooks (ADR-0693)", () => {
       // Given already, the same entry is not read again.
       const [given] = planned.memory!.entries;
       expect(await read("docs/a.md", { [given!.itemId]: given!.contentHash })).toMatchObject({
+        subjects: null,
+        opened: [0, 0, 0],
+      });
+      // Nor is a folder's lesson an earlier context was given, for a look inside it (ADR-1074).
+      expect(await read("docs/a.md", {}, { [given!.itemId]: given!.contentHash })).toMatchObject({
         subjects: null,
         opened: [0, 0, 0],
       });

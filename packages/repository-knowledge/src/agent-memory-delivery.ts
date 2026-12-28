@@ -9,6 +9,7 @@
 import { KNOWLEDGE_EVENT_ITEM_LIMIT } from "@lervo/schemas";
 
 import { type AgentMemoryEntry } from "./agent-memory-entry.js";
+import { agentMemoryCloseness, agentMemoryPathCloseness } from "./agent-memory-closeness.js";
 import { isJudgedLesson, judgedFirst } from "./agent-memory-judged.js";
 import { agentMemoryUnmergedLines } from "./agent-memory-unmerged.js";
 import {
@@ -17,7 +18,7 @@ import {
   type AgentMemoryAnchorView,
 } from "./agent-memory-marks.js";
 import { anchorKey, type Anchor } from "./anchor-check.js";
-import { knowledgeGlobMatch, type KnowledgeDeliveryTrigger } from "./knowledge-delivery-scope.js";
+import type { KnowledgeDeliveryTrigger } from "./knowledge-delivery-scope.js";
 
 export {
   agentMemoryWaitLabel,
@@ -124,9 +125,7 @@ export function selectAgentMemoryAtStart(input: {
 }): AgentMemorySelection {
   const relevant = input.relevantPaths ?? [];
   const touches = (stored: DeliverableAgentMemory) =>
-    stored.entry.scope.paths.some((glob) =>
-      relevant.some((path) => knowledgeGlobMatch(glob, path) !== null),
-    );
+    agentMemoryPathCloseness(stored.entry.scope, relevant) !== null;
   // A lesson from a judgment is for its files: a start that touches none leaves it for the edit that does.
   const awake = input.entries.filter(
     (stored) =>
@@ -157,15 +156,17 @@ export function selectAgentMemoryAtStart(input: {
   return textSelection(ordered, input.states, limit, {}, { header: START_HEADER, atStart: true });
 }
 
-/** Whether `entry`'s scope selects it for `trigger`; an unscoped entry never rides on an action. */
-function scopeMatches(entry: AgentMemoryEntry, trigger: KnowledgeDeliveryTrigger): boolean {
-  if (trigger.kind === "action") return entry.scope.actions.includes(trigger.action);
-  if (trigger.kind !== "read" && trigger.kind !== "write") return false;
-  if (trigger.kind === "write" && entry.scope.actions.includes("edit")) return true;
-  return entry.scope.paths.some((glob) =>
-    trigger.paths.some((path) => knowledgeGlobMatch(glob, path) !== null),
-  );
+/** What memory a session was given, by item, each with the content hash of the text. */
+export interface AgentMemoryGiven {
+  /** Since the provider's context last began. */
+  readonly delivered: Readonly<Record<string, string>>;
+  /** In the contexts of the session before this one, which its summary may still carry. */
+  readonly before: Readonly<Record<string, string>>;
 }
+
+/** Whether the call may only look at its files: a read, or a program that may write nothing. */
+const mayOnlyLook = (trigger: KnowledgeDeliveryTrigger) =>
+  trigger.kind === "read" || (trigger.kind === "write" && trigger.possible === true);
 
 /** Whether a handoff gave the session this entry's subject line, so it is another agent's. */
 function handedOver(stored: DeliverableAgentMemory, delivered: Readonly<Record<string, string>>) {
@@ -247,36 +248,46 @@ function textSelection(
 
 /**
  * Whether a read or action of `trigger` selects `stored`: awake, in scope, and not yet given in
- * its current version. It needs neither the entry's anchors nor its check against canon, so a
+ * its current version. An agent's own lesson for a whole folder came with the first look inside it.
+ * After the context is emptied another look does not bring it again: a write there does (ADR-1074).
+ * It needs neither the entry's anchors nor its check against canon, so a
  * reader can find what a call selects first and read only that much state (ADR-0726).
  */
 export function agentMemorySelectedBy(
   stored: Pick<DeliverableAgentMemory, "itemId" | "contentHash" | "entry">,
   trigger: KnowledgeDeliveryTrigger,
-  delivered: Readonly<Record<string, string>>,
+  given: AgentMemoryGiven,
 ): boolean {
-  return (
-    !dormant(stored.entry) &&
-    delivered[stored.itemId] !== stored.contentHash &&
-    scopeMatches(stored.entry, trigger)
+  if (dormant(stored.entry) || given.delivered[stored.itemId] === stored.contentHash) return false;
+  const closeness = agentMemoryCloseness(stored.entry, trigger);
+  if (closeness !== "above") return closeness !== null;
+  return !(
+    mayOnlyLook(trigger) &&
+    given.before[stored.itemId] === stored.contentHash &&
+    !isJudgedLesson(stored.entry)
   );
 }
 
 /**
- * Before a read or action: the text of entries whose scope matches, once per session. What a review
- * sent back on these files comes first, since the room is short and that is what repeats (ADR-0885).
+ * Before a read or action: the text of entries whose scope matches, once per context. The room is
+ * short, so entries on the very files come before those on a folder above them (ADR-1074), and
+ * among each what a review sent back comes first, since that is what repeats (ADR-0885).
  */
 export function selectAgentMemoryForAction(input: {
   entries: readonly DeliverableAgentMemory[];
   states: ReadonlyMap<string, AgentMemoryAnchorView>;
   trigger: KnowledgeDeliveryTrigger;
-  delivered: Readonly<Record<string, string>>;
+  given: AgentMemoryGiven;
   characterLimit: number;
 }): AgentMemorySelection {
-  const chosen = input.entries.filter((stored) =>
-    agentMemorySelectedBy(stored, input.trigger, input.delivered),
+  const { trigger, given } = input;
+  const chosen = judgedFirst(
+    input.entries.filter((stored) => agentMemorySelectedBy(stored, trigger, given)),
   );
-  return textSelection(judgedFirst(chosen), input.states, input.characterLimit, input.delivered);
+  const itself = ({ entry }: DeliverableAgentMemory) =>
+    agentMemoryCloseness(entry, trigger) === "itself";
+  const ordered = [...chosen.filter(itself), ...chosen.filter((stored) => !itself(stored))];
+  return textSelection(ordered, input.states, input.characterLimit, given.delivered);
 }
 
 /** Whether the prompt names `anchor`: the same pull request, a prefix of its plan item, its tag. */

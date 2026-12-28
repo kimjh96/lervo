@@ -4,7 +4,7 @@
 // what later sessions on the same files are given.
 import type { ProjectStorage } from "@lervo/project-storage";
 import {
-  lessonPaths,
+  AGENT_MEMORY_FILE_LIMIT,
   sentBackPaths,
   type SentBackWork,
   type WorkAgent,
@@ -121,7 +121,7 @@ export async function keepSentBackLesson(
       kind: "sent_back",
       author: { agentId: author.agentId, workspaceId: author.workspaceId },
       work,
-      paths: lessonPaths(about),
+      paths: about,
     },
     now: at.now,
   });
@@ -132,7 +132,17 @@ export async function keepSentBackLesson(
     const why = commit === null ? "the work names no commit" : `Git gave no files for ${commit}`;
     return `The reason was kept as ${author.agentId}'s lesson, but on no files: ${[why, ...unread].join("; ")}. No later edit will bring it.`;
   }
-  return unread.length === 0
-    ? ""
-    : `The reason was kept as ${author.agentId}'s lesson, but its files may be incomplete: ${unread.join("; ")}.`;
+  const incomplete =
+    unread.length === 0
+      ? []
+      : [
+          `The reason was kept as ${author.agentId}'s lesson, but its files may be incomplete: ${unread.join("; ")}.`,
+        ];
+  const folders =
+    about.length <= AGENT_MEMORY_FILE_LIMIT
+      ? []
+      : [
+          `The lesson names the folders of its ${about.length} files, since it holds at most ${AGENT_MEMORY_FILE_LIMIT} files, so it also comes with others in them.`,
+        ];
+  return [...incomplete, ...folders].join(" ");
 }

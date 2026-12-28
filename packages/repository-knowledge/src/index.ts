@@ -26,6 +26,7 @@ export * from "./anchor-find.js";
 export * from "./agent-memory-dormancy.js";
 export * from "./agent-memory-entry.js";
 export * from "./agent-memory-failed-check.js";
+export { isJudgedLesson } from "./agent-memory-judged.js";
 export * from "./agent-memory-paths.js";
 export * from "./agent-memory-sent-back.js";
 export * from "./agent-memory-subject.js";

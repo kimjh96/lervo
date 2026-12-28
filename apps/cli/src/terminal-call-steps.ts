@@ -26,7 +26,7 @@ interface CallStepsInput {
   memory: SessionMemory | null;
   meter: MemorySelectionMeter | undefined;
   versionLine: string;
-  shell: Pick<ShellWrites, "steps" | "written">;
+  shell: Pick<ShellWrites, "steps" | "written" | "writtenMemory">;
   session: TerminalKnowledgeSession;
   /** The answer's texts so far; each step adds its own. */
   texts: string[];
@@ -45,6 +45,7 @@ function stepMemory(
   return measured(input.meter, () =>
     memoryForTrigger(memory, trigger, {
       delivered: session.delivered,
+      givenBefore: session.memoryGivenBefore,
       conversationId: input.room.conversationId ?? null,
       characterLimit: input.room.characterLimit - selection.text.length - 2,
     }),
@@ -100,12 +101,12 @@ export function answerCallSteps(input: CallStepsInput): {
     if (denied && room.wholeCharacterLimit !== undefined) break;
     answer(step, room);
   }
-  const { written } = input.shell;
+  const { written, writtenMemory } = input.shell;
   const left = written === null || denied ? null : writtenRoom(input);
   if (written === null || left === null)
     return { session, denied, chosen, writtenRulesGiven: false };
   const call: TerminalKnowledgeCall = { kind: "write", paths: written.paths };
-  const selection = answer({ call, rules: written, memory: null }, left);
+  const selection = answer({ call, rules: written, memory: writtenMemory }, left);
   return {
     session,
     denied,

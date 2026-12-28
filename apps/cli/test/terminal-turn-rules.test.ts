@@ -274,6 +274,16 @@ describe("which owner rules a turn's writes were checked against (pli_c15a8772)"
     ]);
   });
 
+  it("counts what a commit would take as no write of that call (ADR-1074)", async () => {
+    const root = await repository(24);
+    await writeFile(resolve(root, "apps/a.ts"), "export const changed = 1;\n");
+    let answer = await tool(root, "Bash", { command: "git commit -am 'feat: x'" });
+    for (let call = 0; call < 5 && answer.hookSpecificOutput?.permissionDecision === "deny"; call++)
+      answer = await tool(root, "Bash", { command: "git commit -am 'feat: x'" });
+    expect(answer.hookSpecificOutput?.permissionDecision).not.toBe("deny");
+    expect(await turnFiles(root)).toEqual([]);
+  });
+
   it("keeps the next turn's write when the observer records the ended turn at the same time", async () => {
     const root = await repository(23);
     await editUntilAllowed(root);

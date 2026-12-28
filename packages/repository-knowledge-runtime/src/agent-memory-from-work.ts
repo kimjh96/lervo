@@ -4,6 +4,7 @@
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
   AGENT_MEMORY_TEXT_LIMIT,
+  lessonScope,
   sentBackLessons,
   type AgentMemoryEntry,
   type AgentMemoryEvidence,
@@ -30,7 +31,7 @@ export type WorkMemoryChange =
       kind: "sent_back";
       author: WorkMemoryAgent;
       work: SentBackWork;
-      /** The files the reason is about, within an entry's bound. */
+      /** Every file the reason is about; the entry bounds them itself (`lessonScope`). */
       paths: readonly string[];
     }
   | {
@@ -39,6 +40,7 @@ export type WorkMemoryChange =
       agent: WorkMemoryAgent;
       commit: string;
       lesson: { subject: string; text: string };
+      /** Every file the failure is about, as for a reason. */
       paths: readonly string[];
     }
   | {
@@ -79,7 +81,7 @@ export function workMemoryEntries(change: WorkMemoryChange, now: Date): AgentMem
             subject,
             kind,
             text,
-            scope: { paths: [...(from.paths ?? [])], actions: [] },
+            scope: { ...lessonScope(from.paths ?? []), actions: [] },
             source: {
               origin: "observed",
               sessionDigest: null,
