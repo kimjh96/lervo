@@ -20,7 +20,7 @@ Agents build on each other's approved work, so this history comes back.
 
 1. **Git decides whether a head conflicts.** When GitHub's merges API answers 409 for a head, the driver merges it with `git merge-tree`, which uses every merge base. A conflict there is a conflict. The queue then goes on as ADR-1047 says.
 2. **GitHub holds exactly the tree Git made.** The driver sends the changed entries to GitHub's tree API and compares the ID of the tree with Git's. Only an equal tree becomes a merge commit, with the branch and the head as its parents. The commit's message says how it was made. When the tree differs, the branch stays as it was, and only that head leaves the queue, with `landing_merge_changed`.
-3. **A Git that cannot answer blames no head.** The step fails and says why, and the next one tries again.
+3. **A Git that cannot answer blames no head.** The other heads land without it, the driver says why with `landing_head_waits`, and the next landing tries it again. When no other head joined, the step fails, and the driver tries again up to 15 times in a row, as it does when GitHub does not answer. The request stays in the queue.
 4. **Nothing in the checkout changes.** The driver fetches the two commits without writing a ref, and writes no file. It pushes nothing: the commit is made through GitHub's API, as the other merges of a landing are.
 
 The heads and the approval stay as they are. Code quality verifies the landing with this merge in it, as it does for every other one.
@@ -38,6 +38,6 @@ Telling agents not to merge a head before it lands was not taken, because work t
 
 ## Verification
 
-- `scripts/quality/test/landing-git-merge.test.mjs` runs real Git against a repository that answers 409 as GitHub does. It builds the history of #2858 and shows that the first base alone gives a conflict and that the joined tree equals Git's own merge. It also covers a real conflict, a head without a change of its own, a Git that fails, and a tree that differs.
+- `scripts/quality/test/landing-git-merge.test.mjs` runs real Git against a repository that answers 409 as GitHub does. It builds the history of #2858 and shows that the first base alone gives a conflict and that the joined tree equals Git's own merge. It also covers a real conflict, a head without a change of its own, a Git that fails, and a tree that differs. `landing-step.test.mjs` covers a driver that goes on after Git failed once, and heads that land while Git has no answer for another.
 - **On GitHub, on 2026-12-29.** The same code joined three heads on a branch at the tip of `main` (`699a2d470f`), which was deleted afterwards. #2857 joined with GitHub's merge in 1 call. #2858 joined with Git's in 5 calls and 4.9 seconds. #2835 stayed a conflict after 2 calls.
 - **Not seen yet:** a landing on `main` that holds such a head.

@@ -8,10 +8,17 @@ const DELETED_MODE = "000000";
 /** What the merge commit says about how it was made. */
 const MADE_BY_GIT = "GitHub reported a conflict here. Git merges the two without one (ADR-1083).";
 
+/** Git could not answer. That says nothing about the head, so the step is taken again later. */
+export class LandingGitError extends Error {
+  constructor([command], stderr) {
+    super(`git ${command}: ${stderr.trim()}`);
+  }
+}
+
 function runner(git) {
   return (...args) => {
     const { status, stdout, stderr } = git(args);
-    if (status !== 0) throw new Error(`git ${args[0]}: ${stderr.trim()}`);
+    if (status !== 0) throw new LandingGitError(args, stderr);
     return stdout;
   };
 }
@@ -44,7 +51,7 @@ function mergedTree(git, tip, head) {
   const args = ["merge-tree", "--write-tree", "--no-messages", tip, head];
   const { status, stdout, stderr } = git(args);
   if (status === 1) return null;
-  if (status !== 0) throw new Error(`git ${args[0]}: ${stderr.trim()}`);
+  if (status !== 0) throw new LandingGitError(args, stderr);
   return stdout.trim();
 }
 

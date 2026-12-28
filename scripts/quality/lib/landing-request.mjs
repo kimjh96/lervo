@@ -4,6 +4,7 @@
 import { GitHubCallError } from "./ci-github-rest.mjs";
 import { MAIN_BRANCH } from "./ci-main-moved.mjs";
 import { setAsideOutcome } from "./landing-alone.mjs";
+import { LandingGitError } from "./landing-git-merge.mjs";
 import {
   failedStepLine,
   landingOutcome,
@@ -87,7 +88,7 @@ export function landingTurns({ github, template, readMainRed, log, now = Date.no
         const queue = queueOf(await github.openPullRequests());
         const outcome = await settled({ github, queue, number, head, heard, now });
         if (outcome) return { outcome };
-        const taken = await landingStep({ github, queue, readMainRed, template, now });
+        const taken = await landingStep({ github, queue, readMainRed, template, log, now });
         log(stepLine(taken));
         const times = taken.step === "merge_refused" ? refusedMerges + 1 : 0;
         if (times >= REFUSED_MERGES_LIMIT)
@@ -95,7 +96,8 @@ export function landingTurns({ github, template, readMainRed, log, now = Date.no
         return next({ waiting: queue.requests.length, refusedMerges: times });
       } catch (error) {
         const times = failed + 1;
-        if (!(error instanceof GitHubCallError) || times >= FAILED_STEPS_LIMIT) throw error;
+        const passing = error instanceof GitHubCallError || error instanceof LandingGitError;
+        if (!passing || times >= FAILED_STEPS_LIMIT) throw error;
         log(failedStepLine(error.message));
         return next({ failed: times });
       }

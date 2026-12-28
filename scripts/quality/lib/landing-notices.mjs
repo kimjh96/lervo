@@ -148,6 +148,10 @@ export const leftQueueDescription = (name, values = {}) => LEFT_QUEUE[name](valu
 export const stepLine = ({ step, landing }) =>
   `landing_step ${step}${landing ? ` #${landing}` : ""}`;
 
-/** The log line of a step GitHub did not let through. */
+/** The log line of a head that Git could not join to a landing that others opened. */
+export const headWaitsLine = ({ number, cause }) =>
+  `landing_head_waits: #${number} is not in this landing. ${cause}. The next landing tries it again.`;
+
+/** The log line of a step GitHub or Git did not let through. */
 export const failedStepLine = (cause) =>
   `landing_step_failed: ${cause}. The next step tries again.`;
