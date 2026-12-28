@@ -14,7 +14,7 @@ use crate::advertised::Ask;
 use crate::link::{LinkError, Route};
 use crate::names::{
     DECODER_HELD_ANSWERS, DECODER_IN_TURN, DECODER_PEER_ORIGIN, DECODER_PEER_SENDER,
-    DECODER_STOP_INPUT,
+    DECODER_STOP_INPUT, SESSION_RENEWS,
 };
 use crate::{
     DECODE_DEADLINE, DECODER_DELIVERIES, DECODER_SESSION, SESSION_ACTIVITY, SESSION_BACKGROUND,
@@ -65,6 +65,9 @@ impl LinkDecoder {
                 if let Some(stop) = response.stop_input {
                     self.stop_input = STANDARD.decode(stop.to_string()).ok();
                 }
+                // Kept as well: only another start of the provider changes what it runs on, and by
+                // then the session's file may name settings that this one did not start from.
+                self.outdated |= response.settings_outdated == Some(true);
                 // The last decoder's state went with it; what it showed may no longer hold.
                 if self.opened_before {
                     self.reset = Some(self.reset.unwrap_or(false) || self.mid_line);
@@ -191,6 +194,7 @@ impl LinkDecoder {
                 (DECODER_PEER_ORIGIN, "peerOrigin"),
                 (DECODER_PEER_SENDER, "peerSender"),
                 (DECODER_HELD_ANSWERS, "heldAnswers"),
+                (SESSION_RENEWS, "renews"),
             ] {
                 if self.core.advertised_by(generation, name) {
                     opening[field] = Value::from(true);

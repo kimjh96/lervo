@@ -36,7 +36,7 @@ export interface KnowledgeRuleHeldKept {
 
 /** A statement holds at most 16 rules, the classifier's `replaces` bound. */
 export const maximumKnowledgeRuleHeldKept = 16;
-/** The source rules one rule lists; a longer history keeps its newest merges. */
+/** The rules one rule lists as merged into it; the newest stay. */
 export const maximumKnowledgeRuleMergedFrom = 64;
 
 const RULE_ID = /^rule_[a-f0-9]{24}$/u;
@@ -65,12 +65,11 @@ export function validKnowledgeRuleHeldKept(value: unknown, ownRuleId: string): b
   return true;
 }
 
-/** Whether `value` is a non-empty list of distinct source rule IDs, none of them `ownRuleId`. */
-export function validKnowledgeRuleMergedFrom(value: unknown, ownRuleId: string): boolean {
+/** Whether `value` is a non-empty list of distinct rule IDs, none of them `ownRuleId`. */
+export function validKnowledgeRuleLinks(value: unknown, ownRuleId: string): boolean {
   return (
     Array.isArray(value) &&
     value.length > 0 &&
-    value.length <= maximumKnowledgeRuleMergedFrom &&
     new Set(value).size === value.length &&
     value.every(
       (ruleId) => typeof ruleId === "string" && RULE_ID.test(ruleId) && ruleId !== ownRuleId,
@@ -79,10 +78,11 @@ export function validKnowledgeRuleMergedFrom(value: unknown, ownRuleId: string):
 }
 
 /**
- * The held rules the statement's version leaves in force, sorted by rule ID. A rule the version
- * superseded is not kept. A rule the check found superseded that the version did not supersede
- * changed under the check (`rule_changed`); any other rule keeps the check's reason, or
- * `check_not_run` when no check judged it.
+ * The held rules the statement's version leaves whole beside it, sorted by rule ID. A rule the
+ * version superseded or replaced in part is not kept. A rule the check found replaced, whole or in
+ * part, that the version did not change that way changed under the check (`rule_changed`); any
+ * other rule keeps the check's reason, or `check_not_run` when no check judged it. Past the bound
+ * the rules given last are left out, so the caller gives the held ones first.
  */
 export function knowledgeRuleHeldKept(input: {
   ownRuleId: string;
@@ -90,35 +90,36 @@ export function knowledgeRuleHeldKept(input: {
   heldRuleIds: readonly string[];
   /** What the check decided for the rules it kept. */
   checkedKept: readonly KnowledgeRuleHeldKept[];
-  /** The rules the check found the statement supersedes. */
-  checkedSupersededRuleIds: readonly string[];
-  /** The rules this version superseded. */
-  supersededRuleIds: readonly string[];
+  /** The rules the check found the statement supersedes or replaces in part. */
+  checkedReplacedRuleIds: readonly string[];
+  /** The rules this version superseded or replaced in part. */
+  replacedRuleIds: readonly string[];
 }): KnowledgeRuleHeldKept[] {
-  const superseded = new Set(input.supersededRuleIds);
-  const checkedSuperseded = new Set(input.checkedSupersededRuleIds);
+  const replaced = new Set(input.replacedRuleIds);
+  const checkedReplaced = new Set(input.checkedReplacedRuleIds);
   const reasons = new Map(input.checkedKept.map((entry) => [entry.ruleId, entry.reason]));
   return [...new Set(input.heldRuleIds)]
-    .filter((ruleId) => ruleId !== input.ownRuleId && !superseded.has(ruleId))
-    .sort()
+    .filter((ruleId) => ruleId !== input.ownRuleId && !replaced.has(ruleId))
     .slice(0, maximumKnowledgeRuleHeldKept)
+    .sort()
     .map((ruleId) => ({
       ruleId,
-      reason: checkedSuperseded.has(ruleId)
+      reason: checkedReplaced.has(ruleId)
         ? "rule_changed"
         : (reasons.get(ruleId) ?? "check_not_run"),
     }));
 }
 
 /**
- * The rule's sources after a version merged `merged` into it, oldest merge first: the ones it
- * listed, then each newly merged rule in rule ID order; `undefined` when it has none. Past
- * `maximumKnowledgeRuleMergedFrom` the oldest merges drop out; their `merged` state events stay.
+ * The rules a rule lists after a version added `added`, oldest first: its sources (`mergedFrom`)
+ * or the rules it replaces in part (`partlyReplaces`). The ones it listed come first, then each new
+ * one in rule ID order; `undefined` when it has none. None is left out here: a rule that ends finds
+ * the sentences it had replaced only through `partlyReplaces`.
  */
-export function knowledgeRuleMergedFrom(
+export function knowledgeRuleLinks(
   listed: readonly string[] | undefined,
-  merged: readonly string[],
+  added: readonly string[],
 ): string[] | undefined {
-  const all = [...new Set([...(listed ?? []), ...[...merged].sort()])];
-  return all.length === 0 ? undefined : all.slice(-maximumKnowledgeRuleMergedFrom);
+  const all = [...new Set([...(listed ?? []), ...[...added].sort()])];
+  return all.length === 0 ? undefined : all;
 }

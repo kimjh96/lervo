@@ -148,7 +148,11 @@ function answers(...given: (object | string | (() => Promise<object>))[]) {
     const next = given.shift();
     if (next === undefined) throw new Error("asked once too often");
     if (typeof next === "string") return { status: "deferred", reason: next } as never;
-    const request = (await input.request()) as unknown as Record<string, never>;
+    const request = (await input.request()) as unknown as {
+      untrustedLesson: AgentMemoryGroundMaterial["lesson"];
+      untrustedWork: AgentMemoryGroundMaterial["work"];
+      untrustedFiles: AgentMemoryGroundMaterial["files"];
+    };
     judged.push({
       asking: input.call.captureId,
       material: {

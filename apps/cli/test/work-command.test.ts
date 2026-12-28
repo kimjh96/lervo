@@ -46,6 +46,7 @@ import { withOrigin } from "./work-origin-fixture.js";
 import { ownWorkText } from "../src/work-command-text.js";
 import { keptWordsFor } from "../src/work-move-words.js";
 import { problemsOf } from "../src/work-problem-reason.js";
+import { WorkOffers, workOffersDirectory } from "../src/work-turn-offers.js";
 import {
   KEPT_EXCHANGES,
   keepWorkWords,
@@ -2162,7 +2163,7 @@ describe("lervo work (ADR-0700)", () => {
 
   it.each([
     [["close"], "Specify a work action"],
-    [["list", `pli_${"1".repeat(24)}`], "takes no <item-id>"],
+    [["list", `pli_${"1".repeat(24)}`, `pli_${"2".repeat(24)}`], "takes one <item-id>"],
     [["return"], "Name the work"],
     [["return", "pli_1"], "is not the ID of work"],
     [["drop", `pli_${"1".repeat(24)}`, "--commit", "x"], "drop takes no --commit"],
@@ -2236,7 +2237,7 @@ describe("lervo work (ADR-0700)", () => {
     expect(session.stdout.join("")).toBe("");
     const said = session.stderr.join("");
     expect(said).toContain("--title is one line of 1 to 240 characters.");
-    expect(said).toContain("lervo work list [--root <path>] [--json]");
+    expect(said).toContain("lervo work list [<item-id>] [--root <path>] [--json]");
   });
 
   it("keeps stderr empty under --json in a worktree whose main checkout keeps no store (pli_b8a1cd3b)", async () => {
@@ -2481,5 +2482,49 @@ describe("lervo work wait: a wait the agent hands Lervo (ADR-0730)", () => {
       await runWorkCommand(["done", "--json", "--", "true"], session.value, caller(at.orin)),
     ).toBe(1);
     expect(JSON.parse(session.stdout.join(""))).toMatchObject({ error: { code: "work_usage" } });
+  });
+});
+
+// pli_c4d9db32: a running turn was told a call without some of its words, and reads them here.
+describe("the whole text of a call told in a shorter form", () => {
+  it("is shown for the record while the session's turn keeps it, and refused with a code after", async () => {
+    const at = await setup();
+    const offers = new WorkOffers(workOffersDirectory(caller(at.juno)));
+    const text = "[Lervo room] From Nari:\nAll of it.";
+    const offer = {
+      itemId: ROOT,
+      revision: 1,
+      shown: [],
+      text,
+      offeredAt: new Date().toISOString(),
+    };
+    await offers.offer(digest(at.juno), offer);
+    await offers.take(digest(at.juno), () => "take", { waitMs: 2_000 });
+    const notice = { ...offer, ownerWordsShown: [], whole: false, tells: false };
+    await offers.shown(digest(at.juno), [notice], offer.offeredAt);
+    expect(await offers.told(digest(at.juno))).toEqual([]);
+    expect(await at.run(at.juno, "list", ROOT)).toMatchObject({
+      code: 0,
+      itemId: ROOT,
+      text: expect.any(String),
+    });
+    const session = io(at.root);
+    expect(await runWorkCommand(["list", ROOT], session.value, caller(at.juno))).toBe(0);
+    expect(session.stdout.join("")).toBe(`${text}\n`);
+    expect(await offers.told(digest(at.juno))).toMatchObject([{ itemId: ROOT, revision: 1 }]);
+    // Another session's call is not this one's to read.
+    expect(await at.run(at.orin, "list", ROOT)).toMatchObject({
+      code: 1,
+      error: { code: "work_call_not_kept" },
+    });
+    await offers.clear(digest(at.juno));
+    expect(await at.run(at.juno, "list", ROOT)).toMatchObject({
+      code: 1,
+      error: { code: "work_call_not_kept" },
+    });
+    expect(await at.run(at.juno, "list", "nothing")).toMatchObject({
+      code: 1,
+      error: { code: "work_usage" },
+    });
   });
 });

@@ -42,6 +42,7 @@ import { keptCheckNotice, recordOrKeepCheck } from "./knowledge-unrecorded-check
 import { TOOL_HOOK_STORE_BUSY_MS, withinTerminalDeadline } from "./terminal-hook-budget.js";
 import type { TerminalKnowledgeCall } from "./terminal-knowledge-trigger.js";
 import { withWrittenPaths, type TerminalKnowledgeSession } from "./terminal-knowledge-session.js";
+import { withActionsTaken } from "./terminal-actions-taken.js";
 
 /** What a session is told, and the changes whose text it carries. */
 export interface KnowledgeChangeTold {
@@ -68,8 +69,8 @@ export interface KnowledgeEnforcement {
 }
 
 /**
- * The session with the rules it is first given as its baseline, and the writes `triggers` name
- * kept: this call's, and those a look at the checkout found.
+ * The session with the rules it is first given as its baseline, and the actions and writes
+ * `triggers` name kept: this call's, and the writes a look at the checkout found.
  */
 export function withSessionEnforcementState(
   session: TerminalKnowledgeSession,
@@ -82,7 +83,7 @@ export function withSessionEnforcementState(
       ? trigger.paths
       : [],
   );
-  const wrote = withWrittenPaths(session, written);
+  const wrote = withWrittenPaths(withActionsTaken(session, triggers), written);
   return wrote.baseline === undefined
     ? {
         ...wrote,

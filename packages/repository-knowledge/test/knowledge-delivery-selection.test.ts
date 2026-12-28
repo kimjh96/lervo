@@ -234,6 +234,22 @@ describe("delivery scope", () => {
     expect(blind.text).toContain("Lervo could not see which files");
   });
 
+  it("holds a program that may commit the written files until their rules arrive whole (ADR-1067)", () => {
+    const written = { kind: "written", paths: ["apps/x.ts"], held: true } as const;
+    const edit = rule("e1", "scope:\n  actions: [edit]", "E".repeat(900));
+    const here = rule("p1", "scope:\n  paths: [apps/**]", "P".repeat(900));
+    const first = select([edit, here], written);
+    expect(first).toMatchObject({ decision: "deny", loadedRuleIds: [here.ruleId] });
+    expect(first.text).toContain("This call did not run");
+    expect(first.text).toContain("when you repeat it");
+    expect(first.deferredRuleIds).toEqual([edit.ruleId]);
+    const next = select([edit, here], written, first.session);
+    expect(next).toMatchObject({ decision: "deny", loadedRuleIds: [edit.ruleId] });
+    // The rules held, the same call runs; the hold leaves no once-per-scope denial.
+    expect(select([edit, here], written, next.session).decision).toBe("none");
+    expect(next.session.deniedScopes).toEqual([]);
+  });
+
   it("selects by trigger: session start takes every rule that applies to every action", () => {
     const required = rule("r1", "weight: required");
     const requiredScoped = rule("r2", "weight: required\nscope:\n  paths: [apps/**]");
@@ -355,6 +371,36 @@ describe("knowledge delivery selection", () => {
     expect(update.loadedRuleIds).toEqual([changed.ruleId]);
     expect(update.text).toContain("changed since this session last received it");
     expect(select([first], read, EMPTY_KNOWLEDGE_DELIVERY_SESSION).loadedRuleIds).toHaveLength(1);
+  });
+
+  it("delivers a rule again, with the note, once a later rule replaced part of it", () => {
+    const first = rule("p1", "scope:\n  paths: [apps/**]");
+    const read = { kind: "read", paths: ["apps/a.ts"] } as const;
+    const once = select([first], read);
+    const partly = {
+      ...first,
+      replacedParts: [{ by: "rule_later", sentences: ["Body of p1."], checkRef: "sha256:c" }],
+    };
+    const update = select([partly], read, once.session);
+    expect(update.loadedRuleIds).toEqual([first.ruleId]);
+    expect(update.text).toContain("rule_later");
+    expect(select([partly], read, update.session)).toMatchObject({ text: "", alreadyDelivered: 1 });
+  });
+
+  it("holds a rule for every action, and one a read named, by the parts it was given with", () => {
+    const replacedParts = [{ by: "rule_later", sentences: ["Body."], checkRef: "sha256:c" }];
+    const start = { kind: "session_start" } as const;
+    const everywhere = { ...rule("p1", ""), replacedParts };
+    const told = select([everywhere], start);
+    expect(told.loadedRuleIds).toEqual([everywhere.ruleId]);
+    expect(select([everywhere], start, told.session)).toMatchObject({ alreadyDelivered: 1 });
+
+    const read = { kind: "read", paths: ["apps/a.ts"] } as const;
+    const scope = "scope:\n  paths: [apps/**]";
+    const long = { ...rule("p2", scope, "x".repeat(1600)), replacedParts };
+    const named = select([long], read, EMPTY_KNOWLEDGE_DELIVERY_SESSION, 1500);
+    expect(named.ruleForms).toEqual([{ ruleId: long.ruleId, form: "id" }]);
+    expect(select([long], read, named.session, 1500)).toMatchObject({ alreadyDelivered: 1 });
   });
 
   it("names a rule for every action that no hook answer holds whole, once, never sent cut off", () => {

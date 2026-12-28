@@ -401,7 +401,9 @@ describe("a record near the work that has no origin of its own", () => {
     const { text, lines } = await shownAfter(at);
     expect(lines).toHaveLength(1);
     expect(lines[0]).toMatch(new RegExp(`^- ${message("1")} .*Fix the parser\\.$`, "u"));
-    expect(lines[0]).toContain(`what ${item("1")} came from when ${at.last} was made`);
+    expect(lines[0]).toContain(
+      `of the messages of ${item("1")} from before ${at.last} was made, the newest Lervo could read`,
+    );
     expect(text).not.toContain(message("3"));
   });
 
@@ -424,7 +426,7 @@ describe("a record near the work that has no origin of its own", () => {
     await at.said(undefined, "4", "Said to Juno.", 40);
     await wroteLater(at);
     const { lines } = await shownAfter(at);
-    const then = lines.filter((line) => line.includes(`came from when ${at.last} was made`));
+    const then = lines.filter((line) => line.includes(`from before ${at.last} was made`));
     expect(then).toHaveLength(1);
     expect(then[0]).toContain(message("2"));
   });
@@ -483,6 +485,60 @@ describe("a record near the work that has no origin of its own", () => {
     expect(await at.assign("More", "--after", at.last, "--from", message("3"))).toMatchObject({
       error: { code: "work_origin_unknown" },
     });
+  });
+
+  it("is not said to come from an older message when a newer one of that time was never kept", async () => {
+    const at = await under(["parentId"], ["2"]);
+    await at.said(at.orin, "1", "Fix the parser.", 60);
+    await wroteLater(at);
+    const { text, lines } = await shownAfter(at);
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain(message("1"));
+    expect(lines[0]).toContain(
+      `of the messages of ${item("1")} from before ${at.last} was made, the newest Lervo could read`,
+    );
+    expect(text).not.toContain("came from when");
+  });
+
+  /** A kept message that does not read, said that many seconds ago. */
+  const breakOne = async (at: Awaited<ReturnType<typeof under>>, secondsAgo: number) => {
+    await mkdir(join(at.root, KEPT_MESSAGES), { recursive: true });
+    const saidAt = String(Date.now() - secondsAgo * 1_000).padStart(15, "0");
+    await writeFile(join(at.root, KEPT_MESSAGES, `${saidAt}-${"0".repeat(24)}.json`), "{}");
+  };
+
+  it("is not said to have no kept message from before when a kept one did not read", async () => {
+    const at = await under(["parentId"]);
+    await wroteLater(at);
+    await breakOne(at, 60);
+    const { text, lines } = await shownAfter(at);
+    expect(lines).toEqual([]);
+    expect(text).toContain("owner_words_origin_unknown");
+    expect(text).toContain("the owner wrote there again since, and the message may be among");
+    expect(text).not.toContain("is kept");
+    // The answer to the none it names says the same.
+    const given = await at.assign("Test it", "--after", at.last, "--from", noneShown(text)!);
+    expect(given.code).toBe(0);
+    expect(given.warnings!.join("\n")).toContain("may be among the kept ones Lervo could not read");
+    expect(given.warnings!.join("\n")).not.toContain("is kept");
+  });
+
+  it("is not said to have no kept message at all when a kept one did not read", async () => {
+    const at = await under(["parentId"], ["2"]);
+    await breakOne(at, 60);
+    const { text } = await shownAfter(at);
+    expect(text).toContain("(owner_words_origin_unknown): the message may be among the kept ones");
+    expect(text).not.toContain("again since");
+    expect(text).not.toContain("is kept");
+  });
+
+  it("shows a message whose words may be in a kept one that did not read, and says so", async () => {
+    const at = await under([]);
+    await breakOne(at, 60);
+    const { lines } = await shownAfter(at);
+    expect(lines).toEqual([
+      `- ${message("1")} (what ${item("1")} comes from): its words may be among the kept ones Lervo could not read`,
+    ]);
   });
 
   it("is the owner's record itself, whose newest message is shown", async () => {

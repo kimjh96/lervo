@@ -1,8 +1,8 @@
 // The resident's work that runs beside its full cycles and never waits for their one slot on the
 // Mac: the retention slices (ADR-0660), the reading of the day's CI runs (ADR-0962), the check of
 // agents' memory against the owner rules (ADR-0973), the comparison of decision records (ADR-1065),
-// and the judgment of memory whose ground moved (ADR-1071). It decides only when each is armed around a cycle; each owns its own work, retries,
-// and failures.
+// and the judgment of memory whose ground moved (ADR-1071). It decides only when each is armed
+// around a cycle; each owns its own work, retries, and failures.
 import type { AutonomousKnowledgeWorkerInput } from "./loop-options.js";
 import { startResidentCiReading } from "./resident-ci-reading.js";
 import type { ResidentDeadline } from "./resident-deadlines.js";

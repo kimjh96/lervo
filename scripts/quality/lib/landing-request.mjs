@@ -2,6 +2,7 @@
 // until that head is on `main` or has left the queue.
 import { GitHubCallError } from "./ci-github-rest.mjs";
 import { MAIN_BRANCH } from "./ci-main-moved.mjs";
+import { setAsideOutcome } from "./landing-alone.mjs";
 import {
   failedStepLine,
   landingOutcome,
@@ -37,10 +38,17 @@ async function refusalOf({ github, number, head, review }) {
   return null;
 }
 
-/** Where the asked head stands: an outcome once it is settled, or null while it waits in `queue`. */
-async function settled({ github, queue, number, head }) {
-  if (queue.requests.some((request) => request.number === number && request.head === head))
-    return null;
+/**
+ * Where the asked head stands: an outcome once its requester has to act, or null while it waits in
+ * `queue`. `heard` is the landing whose failure the requester knew when asking.
+ */
+async function settled({ github, queue, number, head, heard, now }) {
+  const waits = queue.requests.find((entry) => entry.number === number && entry.head === head);
+  if (waits) {
+    const { awaitsMain } = waits;
+    if (awaitsMain === undefined || awaitsMain === heard) return null;
+    return setAsideOutcome({ github, number: awaitsMain, now: now() });
+  }
   const pullRequest = await github.pullRequest(number);
   if (pullRequest.merged) return landingOutcome("landed", { number });
   if (pullRequest.state !== "open" || pullRequest.head.sha !== head)
@@ -60,25 +68,27 @@ export async function requestAndDrive({
   readMainRed,
   log,
   sleep = defaultSleep,
+  now = Date.now,
 }) {
   const refused = await refusalOf({ github, number, head, review });
   if (refused) return refused;
-  // Asking again keeps the limit a failed landing gave the head.
+  // Asking again keeps what failed landings gave the head: its limit, or its wait for `main`.
+  // It is written even when it changes nothing: only a requester's own word outlives a withdrawal.
   const standing = parseRequest(await github.landingStatus(head));
-  if (standing?.review !== review)
-    await github.writeStatus(
-      head,
-      "pending",
-      requestDescription({ review, limit: standing?.limit }),
-    );
+  await github.writeStatus(head, "pending", requestDescription({ ...standing, review }));
+  const heard = standing?.awaitsMain;
+  if (heard !== undefined) {
+    const { code, text } = await setAsideOutcome({ github, number: heard, now: now() });
+    log(`${code}: ${text}`);
+  }
   let waiting = 1;
   for (let failed = 0, refusedMerges = 0; ; await sleep(pauseFor(waiting))) {
     try {
       const queue = queueOf(await github.openPullRequests());
       waiting = queue.requests.length;
-      const outcome = await settled({ github, queue, number, head });
+      const outcome = await settled({ github, queue, number, head, heard, now });
       if (outcome) return outcome;
-      const taken = await landingStep({ github, queue, readMainRed, template });
+      const taken = await landingStep({ github, queue, readMainRed, template, now });
       log(stepLine(taken));
       failed = 0;
       refusedMerges = taken.step === "merge_refused" ? refusedMerges + 1 : 0;

@@ -6,6 +6,7 @@ import { providerOutputSchema, type ProviderJsonRequest } from "@lervo/schemas";
  * in what it was shown.
  */
 export const AGENT_MEMORY_GROUND_TASK = "agent_memory_ground_check";
+const REQUEST_VERSION = 1;
 const RESPONSE_VERSION = 1;
 /** A shorter quote is found in almost any file, so it shows nothing. */
 const LEAST_QUOTE_CHARACTERS = 12;
@@ -64,9 +65,9 @@ export interface AgentMemoryGroundMaterial {
 
 export function agentMemoryGroundRequest(material: AgentMemoryGroundMaterial): ProviderJsonRequest {
   return {
-    schemaVersion: 1,
+    schemaVersion: REQUEST_VERSION,
     task: AGENT_MEMORY_GROUND_TASK,
-    responseContract: { schemaVersion: 1, schema: agentMemoryGroundResponseSchema },
+    responseContract: { schemaVersion: RESPONSE_VERSION, schema: agentMemoryGroundResponseSchema },
     untrustedLesson: material.lesson,
     untrustedWork: material.work,
     untrustedFiles: material.files,

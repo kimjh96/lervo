@@ -4,8 +4,16 @@
  */
 import type { AgentMemoryEntry } from "./agent-memory-entry.js";
 
-/** A work record as entries name it: whole, or by its first eight digits or more. */
-const WORK_REFERENCE = /\bpli_[0-9a-f]{8,24}\b/gu;
+const WORK_ID_PREFIX = "pli_";
+const WORK_ID_DIGITS = 24;
+const LEAST_WORK_DIGITS = 8;
+/** How much of a record's ID every reference to it holds, so records can be found by it. */
+export const AGENT_MEMORY_WORK_REFERENCE_CHARACTERS = WORK_ID_PREFIX.length + LEAST_WORK_DIGITS;
+/** A work record as entries name it: whole, or by its first digits. */
+const WORK_REFERENCE = new RegExp(
+  `\\b${WORK_ID_PREFIX}[0-9a-f]{${LEAST_WORK_DIGITS},${WORK_ID_DIGITS}}\\b`,
+  "gu",
+);
 /** A word with an inner capital, underscore, dot, or hyphen names something in code, not prose. */
 const CODE_WORD = /[A-Za-z_][A-Za-z0-9_.-]*[A-Za-z0-9_]/gu;
 const LEAST_NAME_CHARACTERS = 5;

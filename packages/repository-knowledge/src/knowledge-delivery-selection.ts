@@ -22,6 +22,7 @@ import type {
   KnowledgeDeliveryTrigger,
 } from "./knowledge-delivery-scope.js";
 import type { KnowledgeRuleProfile } from "./knowledge-rule-profile.js";
+import { knowledgeRuleDeliveredToken } from "./knowledge-rule-replaced-parts.js";
 
 /**
  * Budgets in characters for rules with a narrower scope (delivery, "Session start" and "Before an
@@ -157,7 +158,8 @@ function leftOutLine(
   room: number,
 ): { text: string; named: number } {
   if (wholeTrigger(trigger)) {
-    const line = trigger.kind === "written" ? writtenDeferredLine : actionDeferredLine;
+    const waits = trigger.kind === "written" && trigger.held !== true;
+    const line = waits ? writtenDeferredLine : actionDeferredLine;
     return { text: left.length === 0 ? "" : line(left.length), named: 0 };
   }
   return omittedLine(
@@ -177,7 +179,8 @@ function leftOutLine(
  * the rest are deferred to the next delivery, never left out (ADR-0719). A write or action is
  * denied, with the rules as the reason, while a `required` or `normal` rule it selects is
  * undelivered (ADR-0729), and once per scope for the rules that apply to every action. Files an
- * earlier command wrote bring their rules the same way and deny nothing (ADR-0886).
+ * earlier command wrote bring their rules the same way and deny nothing (ADR-0886), unless the
+ * trigger is `held`: the call may commit them, so it waits as a commit does.
  */
 export function selectKnowledgeDelivery(input: {
   header: string;
@@ -289,11 +292,11 @@ export function selectKnowledgeDelivery(input: {
   const deny =
     keys.some((key) => !session.deniedScopes.includes(key)) ||
     (action &&
-      trigger.kind !== "written" &&
+      (trigger.kind !== "written" || trigger.held === true) &&
       (loaded.some(fullRule) || actionDeferred.some(fullRule)));
   const delivered = { ...session.delivered };
   for (const candidate of [...loaded, ...shown])
-    delivered[candidate.rule.ruleId] = candidate.rule.contentHash;
+    delivered[candidate.rule.ruleId] = knowledgeRuleDeliveredToken(candidate.rule);
   // A rule too long for any delivery is named once; one left out beside others comes next time.
   // An action's or write's rule is never named: it comes whole with the retried call.
   for (const candidate of omitted)
@@ -301,7 +304,8 @@ export function selectKnowledgeDelivery(input: {
       tooLong.includes(candidate) ||
       (!action && `${input.header}\n\n${fullBlock(candidate)}`.length > input.characterLimit)
     )
-      delivered[candidate.rule.ruleId] = `${KNOWLEDGE_NAMED_DELIVERY}${candidate.rule.contentHash}`;
+      delivered[candidate.rule.ruleId] =
+        `${KNOWLEDGE_NAMED_DELIVERY}${knowledgeRuleDeliveredToken(candidate.rule)}`;
   const nothing = loaded.length + shown.length + omitted.length === 0;
   const text = parts.filter((part) => part !== "").join("\n\n");
   return {

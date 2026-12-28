@@ -64,6 +64,21 @@ describe("rule state and weight changes (ADR-0687, rule lifecycle)", () => {
       });
   });
 
+  it("restores an active rule only when sentences of it were replaced", () => {
+    const restore = { kind: "state", toState: "active", reason: "restored", by: "owner" } as const;
+    const decide = (rule: KnowledgeRuleLifecycle) =>
+      decideKnowledgeRuleChange(rule, { ...restore, evidenceRefs: evidence });
+    const replacedParts = [{ by: "rule_b", sentences: ["Ask first."], checkRef: "sha256:c" }];
+    expect(decide(active)).toEqual({ outcome: "refused", refusal: "unchanged" });
+    expect(decide({ ...active, replacedParts: [] })).toMatchObject({ refusal: "unchanged" });
+    expect(decide({ ...active, replacedParts })).toEqual({
+      outcome: "change",
+      next: active,
+      from: "active",
+      to: "active",
+    });
+  });
+
   it("follows the states: dormancy, superseding, retiring, and restore without retyping", () => {
     const dormant = decideKnowledgeRuleChange(active, {
       kind: "state",
@@ -383,6 +398,7 @@ describe("the pairwise conflict check (ADR-0687, rule lifecycle)", () => {
       { ruleId: "rule_old", sentence: "Run maintenance on the Mac only." },
       { ruleId: "rule_new", sentence: "Run maintenance on WSL, with the Mac as failover." },
     ],
+    olderRemains: [],
     checkRef: "evt_check",
   };
 

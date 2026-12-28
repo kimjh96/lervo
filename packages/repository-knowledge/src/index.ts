@@ -3,9 +3,12 @@ export {
   validateDurableInstructionCandidate,
   type DurableInstructionCandidate,
   type DurableInstructionCaptureSource,
-  type DurableInstructionCheckedSupersede,
   type DurableInstructionCandidateInspection,
 } from "./durable-instruction-candidate.js";
+export type {
+  DurableInstructionCheckedReplacedPart,
+  DurableInstructionCheckedSupersede,
+} from "./durable-instruction-checked-rules.js";
 export type { DurableInstructionRestatedWords } from "./durable-instruction-restated-words.js";
 export {
   DURABLE_INSTRUCTION_CANDIDATE_ROOT,
@@ -338,14 +341,8 @@ export * from "./publication-snapshot.js";
 export * from "./query.js";
 export { repositoryScanPriority } from "./scan-priority.js";
 export * from "./document-link-web.js";
-export {
-  keepDocumentLinks,
-  linksOfDocuments,
-  lookAtDocuments,
-  readDocumentLinks,
-  type DocumentLinkReadings,
-  type DocumentLook,
-} from "./document-link-readings.js";
+export { refreshRepositoryLinkWeb, type RepositoryLinkWeb } from "./repository-link-web.js";
+export { readGoverningIndex, type GoverningIndexPart } from "./governing-store.js";
 export { missingAmendmentBacklinks } from "./document-reverse-headers.js";
 export { repositorySourceKindForPath } from "./repository-source-classification.js";
 export { archiveScopes, historicalDocumentMarker } from "./historical-documents.js";
@@ -421,7 +418,12 @@ export * from "./knowledge-memory-change.js";
 export * from "./knowledge-delivery-scope.js";
 export { KNOWLEDGE_NAMED_DELIVERY } from "./knowledge-delivery-candidates.js";
 export * from "./knowledge-delivery-selection.js";
-export { repositoryRuleTooLongLine, writtenFilesLine } from "./knowledge-delivery-lines.js";
+export {
+  partsToComeLine,
+  repositoryRuleTooLongLine,
+  takenActionsLine,
+  writtenFilesLine,
+} from "./knowledge-delivery-lines.js";
 export * from "./knowledge-repository-rule-set.js";
 export * from "./knowledge-every-reply-rules.js";
 export * from "./knowledge-rule-conflict.js";
@@ -446,6 +448,7 @@ export {
   type KnowledgeRuleScopeReach,
 } from "./knowledge-rule-scope-record.js";
 export * from "./knowledge-rule-held-kept.js";
+export * from "./knowledge-rule-replaced-parts.js";
 export * from "./knowledge-rule-scope-contract.js";
 export {
   knowledgeRuleScopeProbeHits,
@@ -551,6 +554,7 @@ export { relationWebSuccessors } from "./relation-web-supersession.js";
 export { stopPastDeadline, WorkDeadlineExceededError } from "./work-deadline.js";
 export { relationWebTaxonomy } from "./relation-web-checkout.js";
 export { repositoryTrackedFiles } from "./relation-web-git-change.js";
+export type { RelationWebRefreshFailure } from "./relation-web-change-refresh.js";
 export { refreshRelationWeb, type RelationWebRefresh } from "./relation-web-refresh.js";
 export { relationWebReadsDocument } from "./relation-web-documents.js";
 export * from "./document-lifecycle-model.js";

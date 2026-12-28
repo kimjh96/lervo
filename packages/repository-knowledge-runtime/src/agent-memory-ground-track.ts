@@ -1,4 +1,5 @@
 import {
+  AGENT_MEMORY_WORK_REFERENCE_CHARACTERS,
   agentMemoryGroundLines,
   agentMemoryGroundNames,
   agentMemoryGroundWork,
@@ -27,18 +28,16 @@ import type { StoredAgentMemory } from "./agent-memory-store.js";
 /** Finds the record an entry names, whole or by the start of its ID; null when that is not one. */
 export type FindWork = (reference: string) => WorkRecord | null;
 
-const PREFIX_CHARACTERS = "pli_".length + 8;
-
 export function findWorkIn(ledger: WorkLedger): FindWork {
   const byPrefix = new Map<string, WorkRecord[]>();
   for (const [itemId, record] of ledger.records) {
-    const prefix = itemId.slice(0, PREFIX_CHARACTERS);
+    const prefix = itemId.slice(0, AGENT_MEMORY_WORK_REFERENCE_CHARACTERS);
     byPrefix.set(prefix, [...(byPrefix.get(prefix) ?? []), record]);
   }
   return (reference) => {
-    const like = (byPrefix.get(reference.slice(0, PREFIX_CHARACTERS)) ?? []).filter(({ itemId }) =>
-      itemId.startsWith(reference),
-    );
+    const like = (
+      byPrefix.get(reference.slice(0, AGENT_MEMORY_WORK_REFERENCE_CHARACTERS)) ?? []
+    ).filter(({ itemId }) => itemId.startsWith(reference));
     return like.length === 1 ? like[0]! : null;
   };
 }

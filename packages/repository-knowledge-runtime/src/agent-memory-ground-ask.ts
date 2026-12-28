@@ -2,7 +2,7 @@ import {
   agentMemoryGroundInstruction,
   agentMemoryGroundRequest,
   parseAgentMemoryGroundResponse,
-  sha256,
+  stableId,
   type AgentMemoryGroundMaterial,
   type AgentMemoryGroundVerdict,
 } from "@lervo/repository-knowledge";
@@ -37,7 +37,7 @@ export async function askAboutGround(
   const call = await runGovernedCaptureCall({
     context,
     call: {
-      captureId: `kcap_${sha256(JSON.stringify([asking, material])).slice(7, 31)}`,
+      captureId: stableId("kcap", { asking, material }),
       runPrefix: AGENT_MEMORY_GROUND_RUN_PREFIX,
       turnEventPrefix: AGENT_MEMORY_TURN_EVENT_PREFIX,
       stage: AGENT_MEMORY_GROUND_STAGE,

@@ -5,10 +5,10 @@ import type { AgentMemoryDormancy, AgentMemoryGroundVerdict } from "@lervo/repos
 import { baseRef, git } from "./agent-memory-git.js";
 import { askAboutGround, type GroundAsked } from "./agent-memory-ground-ask.js";
 import { memoryGroundMaterial } from "./agent-memory-ground-material.js";
+import { groundRestNotice, type OutOfDate } from "./agent-memory-ground-notice.js";
 import {
   readMemoryGroundState,
   writeMemoryGroundState,
-  type EffectNotice,
   type MemoryGroundState,
   type TrackedMemory,
 } from "./agent-memory-ground-state.js";
@@ -91,28 +91,6 @@ function settle(state: MemoryGroundState, itemId: string, now: Date): void {
   state.items[itemId] = { words, ground, open: false, judgedAt: now.toISOString() };
 }
 
-type OutOfDate = Extract<AgentMemoryGroundVerdict, { shown: unknown }>;
-
-function notice(
-  stored: StoredAgentMemory,
-  { verdict, shown }: OutOfDate,
-  at: string,
-): EffectNotice {
-  const { subject } = stored.entry;
-  return {
-    noticeId: `agent_memory_dormant:${stored.itemId}:outdated:${at}`,
-    occurredAt: at,
-    effect: "agent_memory_dormant",
-    targets: [stored.itemId, shown.in],
-    reason:
-      verdict === "changed"
-        ? `${shown.in} shows that something "${subject}" states is no longer so, so it is no longer delivered`
-        : `"${subject}" only reports work that ended, as ${shown.in} shows, so it is no longer delivered`,
-    crossCheck: { reviewers: ["two separate judgments of its ground"], verdict: "agreed" },
-    undo: `its agent records "${subject}" again`,
-  };
-}
-
 /** Puts an entry to rest, onto the version that was judged only. */
 async function rest(pass: GroundPass, stored: StoredAgentMemory, found: OutOfDate): Promise<void> {
   const { state, result, context, root } = pass;
@@ -136,7 +114,7 @@ async function rest(pass: GroundPass, stored: StoredAgentMemory, found: OutOfDat
   state.rested[stored.itemId] = state.items[stored.itemId]!.words;
   delete state.items[stored.itemId];
   result.rested += 1;
-  const told = notice(stored, found, at);
+  const told = groundRestNotice(stored, found, at);
   await recordEffectNotice(root, told).catch(() => state.pendingNotices.push(told));
 }
 

@@ -9,7 +9,6 @@ import { afterEach, describe, expect, it } from "vitest";
 import { runCli } from "../src/main.js";
 import { listTerminalTurnSettlements } from "../src/terminal-turn-settlement.js";
 import { settleTerminalTurns } from "../src/terminal-turn-settlement-worker.js";
-import { writeGoverningIndex } from "../src/turn-governance.js";
 import { readTurnGovernance } from "../src/turn-governance-record.js";
 import {
   removeTerminalHookRepositories,
@@ -17,12 +16,12 @@ import {
   terminalHook as hook,
   terminalHookRepository as repository,
 } from "./terminal-hook-repository-fixture.js";
+import { storeGoverningIndex } from "./governing-index-fixture.js";
 
 afterEach(removeTerminalHookRepositories);
 
 const SESSION = "moved-session";
-const nameNothing = (root: string) =>
-  writeGoverningIndex(root, { documents: ["AGENTS.md"], entries: {}, truncated: [] });
+const nameNothing = (root: string) => storeGoverningIndex(root, { "AGENTS.md": [] });
 const prompt = (cwd: string, turn: string) =>
   hook(cwd, {
     hook_event_name: "UserPromptSubmit",
