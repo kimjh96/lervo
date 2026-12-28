@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_95ad1aacf3163df5a57a81e2"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Work given with --from none first shows the owner's messages near it, including the message that a near record's parent or reviewed record comes from. None is taken only for the list that was shown."

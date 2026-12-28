@@ -105,14 +105,20 @@ export function recordedSnapshotPlace(
   return "unrecorded";
 }
 
+/** Whether the event brought in a snapshot made elsewhere, whose origin artifact did not come. */
+export function isImportedSnapshot(event: Pick<WorkstreamSnapshotEvent, "payload">): boolean {
+  const { changeKind } = event.payload;
+  return changeKind === "hub_replication_import" || changeKind === "checkout_projection_import";
+}
+
 /**
  * Whether a saved event imported the workstream, whose origin artifact then never came with it.
  * Only a workstream whose origin artifact is missing asks, and the read stops at the import or at
  * the start of the workstream.
  */
-export function hasReplicatedWorkstreamOrigin(storage: EventReader, workstreamId: string): boolean {
+export function hasImportedWorkstreamOrigin(storage: EventReader, workstreamId: string): boolean {
   for (const event of newestWorkstreamEvents(storage, workstreamId)) {
-    if (event.payload.changeKind === "hub_replication_import") return true;
+    if (isImportedSnapshot(event)) return true;
     if (event.payload.revision === FIRST_REVISION) return false;
   }
   return false;

@@ -5,6 +5,7 @@ import { WorkArrivals, workArrivalsPath } from "./work-arrivals.js";
 import { workCallTraceLine } from "./work-call-traces.js";
 import { workLookLine } from "./work-look-cost.js";
 import { WatchedRecords } from "./work-records-watch.js";
+import { WatchedRunEnds } from "./work-run-ends-watch.js";
 import { workTurnEndLine } from "./work-turn-end-cost.js";
 import { readWorkContext } from "./work-context.js";
 import { macMemoryPressure } from "./mac-memory-pressure.js";
@@ -103,9 +104,15 @@ export function residentWorkLink(
   let notRaised: readonly RepositoryNotRaised[] = [];
   // One watch of the records wakes the link and tells each look which of them changed (ADR-0980).
   const records = new WatchedRecords(report);
+  // The ends of handed programs that the records do not say wake it too (ADR-1049).
+  const runEnds = new WatchedRunEnds({ schedule, report });
   const room = new WorkRoom({
     ...residentRoomPorts(() => link, report, notice, joinFailures),
-    recordsHead: (root) => records.head(root),
+    recordsHead: (root) => {
+      const head = records.head(root);
+      return head === null ? null : head + runEnds.foundIn(root);
+    },
+    runEnds,
   });
   // Before anything is recorded or given out, every repository gets records, and the old ones become
   // records (ADR-0700). The old file is copied before anything can write it again. A repository that
@@ -121,7 +128,14 @@ export function residentWorkLink(
     notice,
     failed: (code, tries, error) => report(saveFailureLine(code, tries, error)),
     notRaised: (root) => notRaised.find((left) => left.root === root)?.code ?? null,
-    watchRecords: (changed) => records.watch(changed),
+    watchRecords: async (changed) => {
+      const stopRecords = await records.watch(changed);
+      const stopRunEnds = runEnds.start(changed);
+      return () => {
+        stopRecords();
+        stopRunEnds();
+      };
+    },
     arrivals: new WorkArrivals(workArrivalsPath(), newWorkItemId, report),
     newItemId: newWorkItemId,
     given: messageInTranscript,

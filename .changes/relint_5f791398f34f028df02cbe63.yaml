@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_5f791398f34f028df02cbe63"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "After one document changes, background knowledge maintenance works out the outputs and references of that document and its category again, not those of every document."

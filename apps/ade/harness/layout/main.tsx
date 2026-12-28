@@ -1,7 +1,7 @@
 // The layout harness's page (Lervo ADE rooms, "The working line"). It mounts the real working line
 // as wide as the window, so a driver can widen the window, press the line, and change what its
 // agents do, and it shows an unsure message to open and fold, tool lines at a given width, the
-// sidebar footer's notice line and its lazy detail (`notice-detail.tsx`), a room's changes of
+// sidebar footer's notice line and its lazy detail (`notice-detail.tsx`), the footer before and after its chunk is there (`footer.tsx`), a room's changes of
 // speaker (`speakers.tsx`), the launch view over the sidebar's list,
 // whose marks end on their own fades (`marks.tsx`), a question's choices (`options.tsx`), a
 // sub-conversation's header (`title.tsx`), mentions to hold (`mention-tints.tsx`), the reply card whose `@` offers agents
@@ -42,6 +42,7 @@ import {
   marksWorking,
 } from "./marks";
 import { addedHooks, type ShownHooks } from "./added-hooks";
+import { footer, footerNotice, loadFooter } from "./footer";
 import { leftFolders } from "./left-folders";
 import { mentionTints } from "./mention-tints";
 import { mentions } from "./mentions";
@@ -110,6 +111,7 @@ await withMessages("conversation", () => Promise.resolve());
 await withMessages("workspace-header", () => Promise.resolve());
 await withMessages("removal-notes", () => Promise.resolve());
 await withMessages("added-hooks", () => Promise.resolve());
+await withMessages("footer-notices", () => Promise.resolve());
 const intl = createIntl({ locale: defaultLocale, messages: messagesFor(defaultLocale) });
 startMotionsOnTheirFrame(document);
 /** The left folders a person opened since they were last shown. */
@@ -273,6 +275,9 @@ function notice(): void {
       tools: typeof tools;
       notice: typeof notice;
       noticeDetail: () => Promise<void>;
+      footer: (waiting: boolean) => void;
+      footerNotice: typeof footerNotice;
+      loadFooter: () => void;
       speakers: () => void;
       marks: () => void;
       marksLaunch: () => void;
@@ -301,6 +306,9 @@ function notice(): void {
   tools,
   notice,
   noticeDetail: () => noticeDetail(root, intl),
+  footer: (waiting) => footer(root, intl, waiting),
+  footerNotice,
+  loadFooter,
   speakers: () => speakers(root, intl),
   marks: () => marks(root, intl),
   marksLaunch: () => marksLaunch(root, intl),

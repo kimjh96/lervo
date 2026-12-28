@@ -213,6 +213,8 @@ export const workstreamSnapshotRecordedEventPayloadSchema = {
         "agent_start",
         "agent_update",
         "hub_replication_import",
+        /** The first event of a workstream whose checkout held it while the store had no history. */
+        "checkout_projection_import",
       ],
     },
     snapshotArtifactId: artifactIdSchema,

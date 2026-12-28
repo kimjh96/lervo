@@ -12,6 +12,7 @@ import { withinTerminalDeadline } from "./terminal-hook-budget.js";
 import {
   readTerminalKnowledgeSession,
   subagentKnowledgeKeys,
+  withWrittenPaths,
   writeTerminalKnowledgeSession,
   type TerminalKnowledgeSession,
 } from "./terminal-knowledge-session.js";
@@ -31,7 +32,7 @@ interface StoppedTurn {
 }
 
 /**
- * The lines for the files the turn wrote that no tool call accounted for. Each rule counts as held
+ * The files the turn wrote that no tool call accounted for, and their lines. Each rule counts as held
  * when the context the file was written in held it at its end (ADR-0908): when in that context it
  * arrived is not known here.
  */
@@ -39,7 +40,7 @@ async function lateWriteLines(
   turn: StoppedTurn,
   roots: { evidenceRoot: string; executionRoot: string },
   session: TerminalKnowledgeSession,
-): Promise<(TurnWriteLine | null)[]> {
+): Promise<{ lines: (TurnWriteLine | null)[]; paths: string[] }> {
   const now = new Date();
   const line = { adapter: turn.provider, providerSessionId: turn.providerSessionId, now };
   const { unprovenWrites, committedElsewhere } = session;
@@ -60,7 +61,7 @@ async function lateWriteLines(
       : [];
   const counted = new Set(session.writtenPaths);
   const found = [...(here ?? []), ...elsewhere.files].filter(({ path }) => !counted.has(path));
-  if (found.length === 0) return unchecked;
+  if (found.length === 0) return { lines: unchecked, paths: [] };
   const storage = await openKnowledgeStoreStorage(roots.evidenceRoot);
   try {
     const rules = await readDeliverableKnowledgeRules(
@@ -68,7 +69,7 @@ async function lateWriteLines(
       roots.executionRoot,
       sha256(turn.providerSessionId),
     );
-    return [
+    const lines = [
       ...unchecked,
       ...foundWriteLines({
         ...line,
@@ -78,6 +79,7 @@ async function lateWriteLines(
         agentId: null,
       }),
     ];
+    return { lines, paths: found.map(({ path }) => path) };
   } finally {
     await storage.close();
   }
@@ -116,16 +118,19 @@ async function countContextWrites(
     );
   const session = await read();
   if (session.unprovenWrites === undefined && session.committedElsewhere === undefined) return;
-  const lines = await withinTerminalDeadline(deadline, "turn_writes", () =>
+  const { lines, paths } = await withinTerminalDeadline(deadline, "turn_writes", () =>
     lateWriteLines(turn, roots, session),
-  ).catch(() => [
-    uncheckedWriteLine({
-      calls: [{ kind: "write" }],
-      adapter: turn.provider,
-      providerSessionId: turn.providerSessionId,
-      now: new Date(),
-    }),
-  ]);
+  ).catch(() => ({
+    lines: [
+      uncheckedWriteLine({
+        calls: [{ kind: "write" }],
+        adapter: turn.provider,
+        providerSessionId: turn.providerSessionId,
+        now: new Date(),
+      }),
+    ],
+    paths: [],
+  }));
   for (const line of lines)
     await appendTurnWriteLine(roots.evidenceRoot, turn.provider, turn.providerSessionId, line);
   // Counted, so the next prompt does not count them again; read again, since the look took time.
@@ -139,7 +144,7 @@ async function countContextWrites(
     roots.evidenceRoot,
     turn.provider,
     turn.providerSessionId,
-    kept,
+    withWrittenPaths(kept, paths),
     subagentKey,
   );
 }

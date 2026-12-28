@@ -56,6 +56,7 @@ import { readUnreadIntegrationAttention } from "./unread-integration-attention.j
 import { readWakeChannelAttention } from "./wake-channel-attention.js";
 import { observeCliResidents } from "./cli-resident-inspection.js";
 import { readWorkAttention } from "./work-attention.js";
+import { readLinkedWorktreeHooks } from "./linked-worktree-hook-attention.js";
 import { readForeignWorktrees } from "./workspace-worktree-attention.js";
 import {
   conversationCleanupReportPath,
@@ -258,6 +259,7 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       cliResidents,
       foreignWorktrees,
       skippedGitHooks,
+      linkedWorktreeHooks,
       conceptsNearBound,
       gitPushVerifySkipped,
       repositoryRuleSetMisses,
@@ -288,6 +290,7 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       observeCliResidents(),
       readForeignWorktrees(input.repositoryRoot, storage.manifest.projectId),
       readSkippedKnowledgeGitHooks(input.repositoryRoot),
+      readLinkedWorktreeHooks(input.repositoryRoot),
       readStructuralConceptsNearBound(input.repositoryRoot),
       readGitPushVerifySkipped(input.repositoryRoot, observedAt).catch(() => null),
       readRepositoryRuleSetMisses(input.repositoryRoot, observedAt).catch(() => null),
@@ -346,6 +349,7 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
           ...work,
           foreignWorktrees,
           skippedGitHooks,
+          linkedWorktreeHooks,
           structuralConceptsNearBound: conceptsNearBound,
           gitPushVerifySkipped,
           repositoryRuleSetMisses,

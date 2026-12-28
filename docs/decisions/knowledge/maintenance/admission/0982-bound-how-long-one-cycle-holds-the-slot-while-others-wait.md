@@ -7,6 +7,7 @@ Amends: [ADR-0901](0901-give-way-before-a-convergence-turn-repeats-a-stage.md) (
 Amends: [ADR-0574](../../../distribution/0574-admit-upgrades-ahead-of-background-knowledge-cycles.md) (where a holder yields to a waiting resident)
 Amends: [ADR-0793](../../../execution/verification/0793-run-background-verification-suites-under-a-host-check-slot.md) (what ends a suite's wait for a slot)
 Amended by: [ADR-1028](1028-let-a-convergence-round-finish-past-the-share-of-the-slot.md) (the 10 minutes no longer end a round of convergence stages)
+Amended by: [ADR-1053](1053-begin-a-turn-with-convergence-after-one-that-never-reached-it.md) (the turn after one that never reached convergence begins with it)
 Related: [ADR-0960](0960-show-who-holds-the-knowledge-cycle-slot.md) (the slot's reading; this is the third change it names), [ADR-0962](0962-read-the-days-ci-runs-outside-the-full-cycle.md) (the first), [ADR-0574](../../../distribution/0574-admit-upgrades-ahead-of-background-knowledge-cycles.md), [ADR-0587](../../../distribution/0587-abandon-a-background-provider-call-for-a-waiting-upgrade.md), [ADR-0602](../0602-wait-on-change-tokens-and-guard-idle-timers.md), `pli_c8c79a97`
 
 ## Context

@@ -2,8 +2,12 @@ import { appendFile, readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
 import { githubApi, retryTransient } from "./lib/ci-github-rest.mjs";
+import { readMainPassedPush } from "./lib/ci-main-passed-push.mjs";
 import { readPassedBase } from "./lib/ci-passed-base.mjs";
 import { createCiVerificationPlan } from "./lib/ci-verification-plan.mjs";
+import { contains, gitPort } from "./lib/main-red-marker.mjs";
+
+const repositoryRoot = resolve(import.meta.dirname, "../..");
 
 const event = JSON.parse(await readFile(process.env.GITHUB_EVENT_PATH, "utf8"));
 const passed =
@@ -20,11 +24,31 @@ if (passed.status === "unread")
   process.stdout.write(
     `::notice::ci_passed_base_unread: ${passed.detail}. This rerun verifies the whole selection of the pull request.\n`,
   );
+const git = gitPort(repositoryRoot);
+const mainPassedPush =
+  process.env.GITHUB_EVENT_NAME === "push" && process.env.GITHUB_REF === "refs/heads/main"
+    ? await readMainPassedPush({
+        api: retryTransient(githubApi()),
+        repository: process.env.GITHUB_REPOSITORY,
+        revision: event.after,
+        isAncestor: (commit, revision) => contains(git, commit, revision) === true,
+      })
+    : null;
+// Without a known earlier pass, this push may carry pushes that were never verified (ADR-1044).
+if (mainPassedPush?.status === "unread")
+  process.stdout.write(
+    `::notice::ci_main_pass_unread: ${mainPassedPush.detail}. This push runs every check.\n`,
+  );
+if (mainPassedPush?.status === "none")
+  process.stdout.write(
+    "::notice::ci_main_pass_not_found: no listed main check passed on an earlier commit of this push. This push runs every check.\n",
+  );
 const plan = createCiVerificationPlan({
-  repositoryRoot: resolve(import.meta.dirname, "../.."),
+  repositoryRoot,
   event: { ...event, eventName: process.env.GITHUB_EVENT_NAME },
   expectedRevision: process.env.EXPECTED_REVISION ?? "",
   passedBase: passed.base ?? null,
+  mainPassedPush,
 });
 await appendFile(
   process.env.GITHUB_OUTPUT,

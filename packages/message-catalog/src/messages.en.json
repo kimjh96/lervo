@@ -3,6 +3,26 @@
     "defaultMessage": "Resolve the candidate in the next background review",
     "description": "Next step of a knowledge candidate that waits for Lervo's own background reviewer."
   },
+  "attention.linkedWorktreeHooks.instruction": {
+    "defaultMessage": "{listing, select, unlisted {Lervo could not list the linked worktrees of this repository, so whether one holds an old hook is unknown.} other {{outdated, plural, =0 {} one {One linked worktree holds a self-contained hook from an older version of Lervo. It runs its own old code, so its sessions can miss the owner''s rules. } other {{outdated} linked worktrees hold a self-contained hook from an older version of Lervo. They run their own old code, so their sessions can miss the owner''s rules. }}{unreadable, plural, =0 {} one {Lervo could not read the hook of one linked worktree. } other {Lervo could not read the hooks of {unreadable} linked worktrees. }}Lervo changes none of these worktrees on its own; each entry names its path, and its command when there is one.}}",
+    "description": "Explains the attention item about linked Git worktrees with an old hook. listing is unlisted when Git could not list the worktrees; outdated and unreadable are counts."
+  },
+  "attention.linkedWorktreeHooks.outdatedNext": {
+    "defaultMessage": "Run {command} and commit the files it changes in that worktree{more, plural, =0 {} one {; one more worktree is listed with its own command} other {; {more} more are counted, and each listed one has its own command}}",
+    "description": "Next step for an agent when a linked worktree holds an old hook. {command} is a shell command for the first worktree; more counts the other ones."
+  },
+  "attention.linkedWorktreeHooks.summary": {
+    "defaultMessage": "{listing, select, unlisted {the linked worktrees could not be listed} other {{outdated} with an old hook · {unreadable} not readable · {paths}}}",
+    "description": "One-line summary of the linked worktrees with an old hook. paths lists absolute paths."
+  },
+  "attention.linkedWorktreeHooks.unlistedNext": {
+    "defaultMessage": "Run git worktree list in this repository and repair what it reports",
+    "description": "Next step when Git could not list the linked worktrees."
+  },
+  "attention.linkedWorktreeHooks.unreadableNext": {
+    "defaultMessage": "Look at .lervo/generated/terminal-hooks/runtime-v2.mjs in {path}; it is not a file Lervo can read",
+    "description": "Next step when something that is not a readable file stands where a linked worktree keeps its hook. {path} is the worktree."
+  },
   "attention.ownerTurnStep.instruction": {
     "defaultMessage": "The owner-turn step {step} failed {failures, plural, one {once} other {{failures} times}} since {firstAt}, last with {code}. The steps after it still ran, and it runs again {step, select, placement_mark {when the next owner rule is applied without a scope} other {in the knowledge resident's next cycle}}; a step that keeps failing is a defect of its module, unless its code names a cause outside it.",
     "description": "Explains a failed step of the work Lervo does after an owner's message. step is the step's fixed name, code its failure code, firstAt an ISO time."
@@ -10,6 +30,30 @@
   "attention.ownerTurnStep.next": {
     "defaultMessage": "Run {step} again {step, select, placement_mark {when the next owner rule is applied without a scope} other {in the knowledge resident's next cycle}}; if it keeps failing, fix the cause its code names",
     "description": "Next step of a failed step of the work Lervo does after an owner's message. step is the step's fixed name."
+  },
+  "attention.terminalIntegration.blocked": {
+    "defaultMessage": "Lervo could not update the hooks of this checkout until these files are repaired: {files}. The agent working here repairs them, runs the command, and commits the files it changes",
+    "description": "Detail of a checkout whose hooks an upgrade cannot write. {files} lists each file path with its fixed code in parentheses."
+  },
+  "attention.terminalIntegration.blockedNext": {
+    "defaultMessage": "Repair the files the item names, then run {command} and commit the files it changes",
+    "description": "Next step for the agent working in a checkout whose hook files an upgrade cannot write yet. {command} is a shell command."
+  },
+  "attention.terminalIntegration.stale": {
+    "defaultMessage": "The hooks of this checkout differ from the ones the installed version of Lervo writes. The agent working here runs the command and commits the files it changes",
+    "description": "Detail of a checkout whose hooks are out of date."
+  },
+  "attention.terminalIntegration.staleNext": {
+    "defaultMessage": "Run {command} and commit the files it changes",
+    "description": "Next step for the agent working in a checkout whose hooks are out of date. {command} is a shell command."
+  },
+  "context.outdatedWorktreeHooks": {
+    "defaultMessage": "{count, plural, one {A linked worktree of this repository holds} other {{count} linked worktrees of this repository hold}} a hook from an older version of Lervo that can leave out the owner''s rules. Run `{command}` and commit the files it changes{count, plural, one {.} other {; `lervo application attention --json` names the others.}}",
+    "description": "One line in an agent session's context about linked Git worktrees with an old hook. {command} updates the first one."
+  },
+  "context.outdatedWorktreeHooksPointer": {
+    "defaultMessage": "{count, plural, one {A linked worktree of this repository holds} other {{count} linked worktrees of this repository hold}} a hook from an older version of Lervo that can leave out the owner''s rules. `lervo application attention --json` names each path and its command.",
+    "description": "The same line when no single command fits it."
   },
   "health.find": {
     "defaultMessage": "Lervo health: Find unproven in 7d ({turns, select, counted {{selectedTurns, select, uncounted {unknown} other {{selectedTurns}}}/{turnCount} turns selected governing documents, {cited, select, uncounted {unknown} other {{cited}}} cited{citedUnknown, plural, =0 {} other {, unknown for {citedUnknown} turns}}; } other {}}{injection, select, known {last injection {injectedAgo} ago} other {last recorded injection unknown}}; {references} managed references{reach, select, shorter {; turn checks counted only for the last {countedFor}} other {}}{named, plural, =0 {} other {; {noQuery}/{named} turns changed canon-named paths without a query{queryUnknown, plural, =0 {} other {, {queryUnknown} unknown}}}}{selected, plural, =0 {} other {; {missed}/{governed} turns missed the canon they selected{missedUnknown, plural, =0 {} other {, {missedUnknown} unknown}}}}{unjudged, plural, =0 {} other {; code_paths_unjudged: {unjudged} turns, because a document layout or knowledge policy did not read}}{untold, plural, =0 {} other {; {untold} turns with changes Lervo could not read}}{codePaths, plural, =0 {} other {; {namedPaths, select, uncounted {unknown} other {{namedPaths}}}/{codePaths} changed code paths named by canon}}{replay, select, run {; replay of {replayCases} past changes: recall {recall, select, uncounted {unknown} other {{recall}%}}, precision {precision, select, uncounted {unknown} other {{precision}%}}} other {}}); context preparer.",
@@ -26,6 +70,14 @@
   "hookTimes.load.heading": {
     "defaultMessage": "by the host's load per core as the answer left:",
     "description": "Heading in the hook time report over times grouped by the computer's load."
+  },
+  "hookTimes.stages.beside.band": {
+    "defaultMessage": "{handler}, {beside} beside: {answered} answered; mean run {run} ms, process CPU {cpu}, in no named step {unnamed}",
+    "description": "One line of the hook time report for one handler's runs with this many other hooks beside them. handler and beside are names, such as knowledge and 1 or unknown. run, cpu and unnamed are mean milliseconds; the longest steps follow after a semicolon."
+  },
+  "hookTimes.stages.beside.heading": {
+    "defaultMessage": "the same answers' steps by handler and the most other hooks held at one moment beside them:",
+    "description": "Heading in the hook time report over the mean time of each step, grouped by how many other hooks ran at once."
   },
   "knowledgeCycleSlot.summary": {
     "defaultMessage": "{holder, select, named {{repository}} unreadable {a repository Lervo could not name ({unreadable})} other {a repository this host does not name}} holds it since {heldSince}{bound, select, past {, past its bound} other {}} · {step, select, known {{stepName} since {stepSince}} sinceUnknown {{stepName} since unknown} other {step unknown}} · {waiting} waiting since {waitingSince}",

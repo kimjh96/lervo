@@ -4,7 +4,7 @@
 // `terminal-turn-rules-record.ts`.
 import {
   KNOWLEDGE_NAMED_DELIVERY,
-  knowledgeRuleRepositoryWide,
+  knowledgeRuleUnscoped,
   knowledgeScopeMatch,
   sha256,
   type KnowledgeDeliveryTrigger,
@@ -50,7 +50,7 @@ export function turnRuleState(
   return rule.state === "dormant" || rule.weight === "reference" ? "title_only" : "held";
 }
 
-/** The rules a write selects by its paths: never the rules that apply to every action. */
+/** The rules a write selects by the scope they name: never a rule with no narrower scope. */
 function selectedBy(
   rules: readonly KnowledgeRuleProfile[],
   trigger: KnowledgeDeliveryTrigger,
@@ -59,7 +59,7 @@ function selectedBy(
     (rule) =>
       rule.state !== "superseded" &&
       rule.state !== "retired" &&
-      !knowledgeRuleRepositoryWide(rule) &&
+      !knowledgeRuleUnscoped(rule.scope) &&
       knowledgeScopeMatch(rule, trigger, ACTOR) !== null,
   );
 }

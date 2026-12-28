@@ -22,7 +22,7 @@ const STEP_PX = 150;
 const QUIET_FRAMES = 4;
 /** The frames within which drawing comes to rest on any machine. Rows that draw in each never do. */
 const RESTS_WITHIN = 600;
-/** How long what a row shows dwells once it is whole. */
+/** How long what a row shows is kept, once it is whole, before a change replaces it. */
 const DWELL_MS = Number.parseInt(
   readTokensSync(REPOSITORY_ROOT, "drawn-rows-checks").motion.duration.dwell.$value,
   10,
@@ -77,26 +77,6 @@ async function noteDrawnRows(page) {
         await new Promise((next) => requestAnimationFrame(next));
       }
     };
-    /**
-     * Holds the timers set from now on that wait `ms` or longer, and answers how to set them after
-     * all. What a row shows dwells, and draws again when its dwell's timer ends, whatever scrolls.
-     */
-    globalThis.__holdDwells = (ms) => {
-      const set = globalThis.setTimeout;
-      const held = new Map();
-      const clear = globalThis.clearTimeout;
-      globalThis.setTimeout = (...timer) => {
-        if (!(timer[1] >= ms)) return set(...timer);
-        const id = -1 - held.size;
-        held.set(id, timer);
-        return id;
-      };
-      globalThis.clearTimeout = (id) => (held.has(id) ? void held.set(id, null) : clear(id));
-      return () => {
-        globalThis.setTimeout = set;
-        for (const timer of held.values()) if (timer !== null) set(...timer);
-      };
-    };
     /** The rows that stand now, and those that drew since this was last asked, by their index. */
     globalThis.__takeRows = () => {
       const rows = { standing: [...standing], drawn: [...drawn] };
@@ -111,16 +91,12 @@ async function noteDrawnRows(page) {
 /**
  * Scrolls up in steps, each once the last one's drawing rests, and counts the rows each step brings
  * and draws, and those it draws that stood before it. No item loads meanwhile, so a row keeps its
- * index, and no row's dwell ends, so a slow machine counts what a fast one does.
+ * index.
  */
 const scrollOn = (page) =>
   page.evaluate(
-    async ([leaves, steps, px, frames, within, dwellMs]) => {
+    async ([leaves, steps, px, frames, within]) => {
       const view = document.querySelector('[role="log"]');
-      // The rows that stand set their timers before this one, so theirs end first.
-      await new Promise((ended) => setTimeout(ended, dwellMs));
-      await globalThis.__drawingRests(frames, within);
-      const release = globalThis.__holdDwells(dwellMs);
       view.scrollBy(0, -leaves);
       await globalThis.__drawingRests(frames, within);
       let { standing } = globalThis.__takeRows();
@@ -134,14 +110,43 @@ const scrollOn = (page) =>
         const again = rows.drawn.filter((row) => stood.has(row)).length;
         seen.push({ brought: rows.drawn.length - again, again });
       }
-      release();
       return seen;
     },
-    [LEAVES_END_PX, STEPS, STEP_PX, QUIET_FRAMES, RESTS_WITHIN, DWELL_MS],
+    [LEAVES_END_PX, STEPS, STEP_PX, QUIET_FRAMES, RESTS_WITHIN],
+  );
+
+/**
+ * Brings rows with one scroll, and counts those that draw once it has come to rest, with nothing
+ * happening, while the dwell of what the new ones show passes.
+ */
+const drawnAtRest = (page) =>
+  page.evaluate(
+    async ([px, frames, within, dwellMs]) => {
+      globalThis.__takeRows();
+      document.querySelector('[role="log"]').scrollBy(0, -px);
+      await globalThis.__drawingRests(frames, within);
+      const { drawn: brought } = globalThis.__takeRows();
+      // The rows that stand began their dwell before this timer, so theirs is over first.
+      await new Promise((ended) => setTimeout(ended, dwellMs));
+      await globalThis.__drawingRests(frames, within);
+      return { brought: brought.length, drawn: globalThis.__takeRows().drawn.length };
+    },
+    [LEAVES_END_PX, QUIET_FRAMES, RESTS_WITHIN, DWELL_MS],
   );
 
 /** Each check by its name. */
 export const drawnRowsChecks = (settle) => [
+  [
+    "a row that has come to rest does not draw again by itself",
+    async (page) => {
+      await noteDrawnRows(page);
+      await page.evaluate((shown) => globalThis.__mainArea.show(shown, "light"), SHOWN_FIRST);
+      await settle(page);
+      const { brought, drawn } = await drawnAtRest(page);
+      assert.ok(brought > 0, "the page counted no row that the scroll brought and drew");
+      assert.equal(drawn, 0, `${drawn} rows drew again after the scroll that drew ${brought}`);
+    },
+  ],
   [
     "a step of a scroll draws the rows it mounts and none that were there",
     async (page) => {

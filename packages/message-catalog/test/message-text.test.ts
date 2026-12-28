@@ -16,8 +16,24 @@ const landed = {
 /** Values that show every part a message can show; a message added without a row fails the types. */
 const SHOWN: Readonly<Record<MessageId, MessageValues>> = {
   "attention.canonicalReview.next": {},
+  "attention.linkedWorktreeHooks.instruction": { listing: "listed", outdated: 2, unreadable: 1 },
+  "attention.linkedWorktreeHooks.outdatedNext": { command: "c", more: 2 },
+  "attention.linkedWorktreeHooks.summary": {
+    listing: "listed",
+    outdated: 2,
+    unreadable: 1,
+    paths: "p",
+  },
+  "attention.linkedWorktreeHooks.unlistedNext": {},
+  "attention.linkedWorktreeHooks.unreadableNext": { path: "p" },
   "attention.ownerTurnStep.instruction": { step: "s", failures: 2, firstAt: "t", code: "c" },
   "attention.ownerTurnStep.next": { step: "s" },
+  "attention.terminalIntegration.blocked": { files: "f" },
+  "attention.terminalIntegration.blockedNext": { command: "c" },
+  "attention.terminalIntegration.stale": {},
+  "attention.terminalIntegration.staleNext": { command: "c" },
+  "context.outdatedWorktreeHooks": { count: 2, command: "c" },
+  "context.outdatedWorktreeHooksPointer": { count: 2 },
   "health.find": {
     turns: "counted",
     selectedTurns: 1,
@@ -48,6 +64,15 @@ const SHOWN: Readonly<Record<MessageId, MessageValues>> = {
   "hookTimes.band.none": { band: "1 to 2" },
   "hookTimes.beside.heading": {},
   "hookTimes.load.heading": {},
+  "hookTimes.stages.beside.band": {
+    handler: "knowledge",
+    beside: "1",
+    answered: "2",
+    run: "3.0",
+    cpu: "1.0",
+    unnamed: "0.5",
+  },
+  "hookTimes.stages.beside.heading": {},
   "knowledgeCycleSlot.summary": {
     holder: "named",
     repository: "/r",

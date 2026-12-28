@@ -33,7 +33,8 @@ vi.mock("@lervo/project", async (original) => ({
 }));
 vi.mock("@lervo/repository-knowledge-runtime", async (original) => {
   const actual = await original<Record<string, unknown>>();
-  ports.schema.version = actual.KNOWLEDGE_RESIDENT_EVENT_SCHEMA_VERSION as number;
+  const { knowledgeConvergenceEventSchemaVersion } = await import("@lervo/event-contract");
+  ports.schema.version = knowledgeConvergenceEventSchemaVersion;
   return { ...actual, startAutonomousKnowledgeWorker: ports.start };
 });
 

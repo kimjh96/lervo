@@ -43,7 +43,7 @@ The host's priority stays as it is.
 
 - The host still waits under load. It waits for less work.
 - Busy time covers the whole process, so concurrent scopes share it, as they share CPU time. It does not tell a wait for a processor from a blocking call.
-- After one edit, a discovery still reads every file once, and the migration plan, the relation suspects and the layout plan still compute everything again. Their cost grows with the repository. `pli_228d6c71` holds that work.
+- After one edit, a discovery still reads every file once, and the migration plan, the relation suspects and the layout plan still compute everything again. Their cost grows with the repository. [ADR-1045](1045-keep-what-each-document-came-to-between-convergence-discoveries.md) amends this: it keeps what each document came to between discoveries.
 
 ## Verification
 
