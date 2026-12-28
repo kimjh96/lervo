@@ -149,11 +149,12 @@ async function run(args: string[], io: CliIo): Promise<number> {
 
 /** `lervo project`: a project's display name and mark (Lervo ADE projects, "Project profile"). */
 export async function runProjectCommand(args: string[], io: CliIo): Promise<number> {
-  if (args.includes("--help") || args.includes("-h") || args.length === 0) {
+  if (args.includes("--help") || args.includes("-h")) {
     io.stdout(`${projectUsage}\n`);
-    return args.length === 0 ? 1 : 0;
+    return 0;
   }
   try {
+    if (args.length === 0) throw new CommandUsageError("Specify a project action.");
     return await run(args, io);
   } catch (error) {
     if (args.includes("--json")) {

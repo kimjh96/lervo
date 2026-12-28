@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_26ac258d0fb340fd82178710"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Background knowledge maintenance starts with convergence after a turn that never reached it, and the status shows when convergence was really last observed"

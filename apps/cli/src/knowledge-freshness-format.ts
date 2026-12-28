@@ -24,6 +24,17 @@ const AGENT_ANSWERS_TEXT: Record<AgentAnswers, string> = {
     "agents' answers not_kept (Lervo could not save which questions are answered; the next cycle decides them again)",
 };
 
+type CodeNames = NonNullable<DocumentFreshnessStatusReport["codeNames"]>;
+
+/** ADR-1066: what the check for removed code names could not say, never as a passed check. */
+const CODE_NAMES_TEXT = {
+  notObserved: "removed code names: not observed in the last cycle",
+  unavailable: (names: Extract<CodeNames, { status: "unavailable" }>) =>
+    `removed code names: ${names.reasonCode} · Lervo could not check which documents name removed code, so their number is unknown (${names.detail}) · it checks again after the next change or the next day`,
+  checked: (names: Exclude<CodeNames, { status: "unavailable" }>) =>
+    `removed code names: documents not dated yet ${names.waitingDocuments} · names without a dated line ${names.undatedNames}`,
+} as const;
+
 function counts(record: Record<string, number>): string {
   const entries = Object.entries(record).sort(([left], [right]) => left.localeCompare(right));
   return entries.length === 0
@@ -78,16 +89,13 @@ function suspicionQueueLines(queue: DocumentFreshnessStatusReport["suspicionQueu
   return [`suspicion queue: ${parts.join(" · ")}`];
 }
 
-/** ADR-1066: what the check for removed code names could not say, never as a passed check. */
 function codeNameLines(names: DocumentFreshnessStatusReport["codeNames"]): string[] {
   if (names === undefined) return [];
-  if (names === null) return ["removed code names: not observed in the last cycle"];
-  if (names.status === "unavailable")
-    return [
-      `removed code names: ${names.reasonCode} · Lervo could not check which documents name removed code, so their number is unknown (${names.detail}) · it checks again after the next change or the next day`,
-    ];
+  if (names === null) return [CODE_NAMES_TEXT.notObserved];
   return [
-    `removed code names: documents not dated yet ${names.waitingDocuments} · names without a dated line ${names.undatedNames}`,
+    names.status === "unavailable"
+      ? CODE_NAMES_TEXT.unavailable(names)
+      : CODE_NAMES_TEXT.checked(names),
   ];
 }
 

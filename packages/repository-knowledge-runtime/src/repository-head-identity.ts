@@ -21,6 +21,11 @@ function gitDirectory(root: string): string {
   return resolve(root, named);
 }
 
+/** The index of this checkout. */
+export function gitIndexPath(root: string): string {
+  return resolve(gitDirectory(root), "index");
+}
+
 /** Where shared refs live: the main repository's Git directory for a linked worktree. */
 function commonDirectory(gitDir: string): string {
   try {

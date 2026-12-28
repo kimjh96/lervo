@@ -75,9 +75,10 @@ export async function runInstructionBootstrapStage(input: {
         planId: plan.planId,
         reason: "adopted CLAUDE.md as the canonical AGENTS.md instructions",
       },
-      apply: () =>
+      apply: (onWritesKept) =>
         applyKnowledgeInstructionBootstrapPlan({
           plan,
+          onWritesKept,
           // The plan's own content binding; the cross-check above agreed with these exact bytes.
           approvedOperationId: plan.operationId!,
           approvedHash: plan.approvalHash!,

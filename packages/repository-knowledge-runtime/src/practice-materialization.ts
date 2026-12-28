@@ -27,6 +27,7 @@ import type { ConvergenceRuntimeContext } from "./stage-context.js";
 import { sealCanonicalDrafts } from "./canonical-workspace.js";
 import { prepareCanonicalGitIntegration } from "./canonical-integration-candidate.js";
 import { recordConvergenceMaterialization } from "./materialization-event.js";
+import { closePrivateDraft } from "./practice-retention.js";
 import { writePracticeState } from "./practice-store.js";
 import { requestPracticeWriteScope } from "./practice-scope.js";
 import { commitKnowledgeOutputPaths } from "./freshness-commit.js";
@@ -114,6 +115,19 @@ async function practiceWriteDelegation(
   return delegation;
 }
 
+/**
+ * The reviewed draft this write may use. The stored draft passed the private-text check of its
+ * day; what leaves the state passes the one of now. A draft it refuses is dropped, its candidate
+ * is closed, and nothing is returned.
+ */
+function reviewedDraftToWrite(state: PracticeState, candidate: PracticeCandidate, now: Date) {
+  const { draft, draftHash, review, drafterAgentId, drafterSessionId } = candidate;
+  if (!draft || !draftHash || !review || !drafterAgentId || !drafterSessionId)
+    throw new Error("review_invalid");
+  if (closePrivateDraft(state, candidate, now)) return null;
+  return { draft, draftHash, review, drafterAgentId, drafterSessionId };
+}
+
 /** Exact review, current catalog and target preimage precede every delegated repository effect. */
 export async function materializePractice(
   context: InstructionCaptureContext,
@@ -124,34 +138,28 @@ export async function materializePractice(
   const delegation = await practiceWriteDelegation(context, candidate);
   const grant = await knowledgeOutputCommitGrant(root, context.now().getTime());
   if (!grant.allowed) return;
-  if (
-    !candidate.draft ||
-    !candidate.draftHash ||
-    !candidate.review ||
-    !candidate.drafterAgentId ||
-    !candidate.drafterSessionId
-  )
-    throw new Error("review_invalid");
+  const reviewed = reviewedDraftToWrite(state, candidate, context.now());
+  if (!reviewed) return;
   const catalog = await loadPracticeCatalog(root, delegation, state);
   if (
     !catalog.complete ||
     !practiceReviewValid({
       expected: {
-        draftHash: sha256(candidate.draft),
+        draftHash: sha256(reviewed.draft),
         evidenceHashes: candidate.evidenceHashes,
         targetHash: candidate.targetHash,
         catalogDigest: catalog.digest,
       },
-      review: candidate.review,
-      drafterAgentId: candidate.drafterAgentId,
-      drafterSessionId: candidate.drafterSessionId,
+      review: reviewed.review,
+      drafterAgentId: reviewed.drafterAgentId,
+      drafterSessionId: reviewed.drafterSessionId,
     })
   ) {
     candidate.state = "assessed";
     candidate.review = null;
     throw new Error("review_invalid");
   }
-  const name = /^name: ([a-z0-9-]+)$/mu.exec(candidate.draft)?.[1];
+  const name = /^name: ([a-z0-9-]+)$/mu.exec(reviewed.draft)?.[1];
   if (!name) throw new Error("review_invalid");
   const path = `.agents/skills/${name}/SKILL.md`;
   if (candidate.overlap === "partial_overlap" && !candidate.targetOwned) {
@@ -160,7 +168,7 @@ export async function materializePractice(
   }
   const current = reviewedPracticeTarget(root, path, state, candidate);
   // ADR-0687: once the store holds the knowledge, the skill is written there, not here.
-  if (await materializePracticeByRoute(context, state, candidate, { name, draft: candidate.draft }))
+  if (await materializePracticeByRoute(context, state, candidate, { name, draft: reviewed.draft }))
     return;
   await assertPracticeCheckoutBase(root);
   const linkRoots = [...delegation.canonicalRoots, ...delegation.normalizationRoots];
@@ -187,7 +195,7 @@ export async function materializePractice(
     baseline,
     snapshotHash: baseline.sourceSnapshotHash,
     receipts: [],
-    stageData: { practiceCandidateId: candidate.candidateId, draftHash: candidate.draftHash },
+    stageData: { practiceCandidateId: candidate.candidateId, draftHash: reviewed.draftHash },
   };
   const runtime: ConvergenceRuntimeContext = {
     ...context,
@@ -195,12 +203,12 @@ export async function materializePractice(
     assertSourceExact: (state) => assertConvergenceSourceExact(runtime, state),
     assertSourceCurrent: (state) => assertConvergenceSourceCurrent(runtime, state),
   };
-  const drafts = [{ path, beforeHash: current, content: candidate.draft }];
+  const drafts = [{ path, beforeHash: current, content: reviewed.draft }];
   const paths = [path, ...links.map((l) => l.path)];
   const sealed = await withPracticeAssignment({
     context,
     role: "writer",
-    key: `${candidate.candidateId}:${candidate.draftHash}`,
+    key: `${candidate.candidateId}:${reviewed.draftHash}`,
     paths,
     run: (authority) =>
       sealCanonicalDrafts(runtime, input, authority, drafts, {
@@ -213,7 +221,7 @@ export async function materializePractice(
   await withPracticeAssignment({
     context,
     role: "integrator",
-    key: `${candidate.candidateId}:${candidate.draftHash}:integration`,
+    key: `${candidate.candidateId}:${reviewed.draftHash}:integration`,
     paths,
     run: async (authority) => {
       if (!(await knowledgeOutputCommitGrant(root, context.now().getTime())).allowed)
@@ -230,8 +238,8 @@ export async function materializePractice(
           action: current === null ? ("create" as const) : ("update" as const),
           ownership: "lervo_generated" as const,
           mediaType: "text/markdown" as const,
-          content: candidate.draft!,
-          desiredHash: candidate.draftHash!,
+          content: reviewed.draft,
+          desiredHash: reviewed.draftHash,
           ...(current === null ? {} : { expectedCurrentHash: current }),
         },
       ];
@@ -250,7 +258,7 @@ export async function materializePractice(
         documentLayoutPermit,
         receipt: {
           candidateId: candidate.candidateId,
-          draftHash: candidate.draftHash,
+          draftHash: reviewed.draftHash,
           integration: integrated.integration,
         },
         recordApplied: (receipt) =>
@@ -263,7 +271,7 @@ export async function materializePractice(
             created: current === null ? [path] : [],
             updated: current === null ? [] : [path],
             deleted: [],
-            validation: { review: candidate.review },
+            validation: { review: reviewed.review },
           }),
       });
       if (links.length) await createPracticeClaudeLink(root, name, linkRoots);
@@ -285,7 +293,7 @@ export async function materializePractice(
   state.generated.push({
     name,
     path,
-    versionHash: candidate.draftHash,
+    versionHash: reviewed.draftHash,
     candidateId: candidate.candidateId,
     commit: candidate.commit!,
     exposedAt: null,

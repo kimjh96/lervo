@@ -124,6 +124,7 @@ it("reads the change fence while a slow Git leaves the event loop free (ADR-0894
   const commands = await gitReleasedByThisProcess(() => undefined);
   const held = await measureProcessCost(() => residentFingerprint(input));
   expect(held.value.sourceDigest).toBe(direct.sourceDigest);
+  // The index is as the first look left it, so the hidden paths are not listed again (ADR-1051).
   expect(held.cost.scopes.fingerprint?.gitProcesses).toEqual({ "rev-parse": 1, status: 1 });
   expect(commands.map((args) => args.split(" ")[3])).toEqual(["rev-parse", "status"]);
 });

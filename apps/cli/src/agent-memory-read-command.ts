@@ -154,6 +154,8 @@ export async function runAgentMemoryReadCommand(
     });
     const [action, ...rest] = positionals;
     if (action === "usage" && rest.length === 0) return await usage(io, values.root, json);
+    if (!(action === "show" && rest.length <= 1) && !(action === "recall" && rest.length > 0))
+      throw new AgentMemoryReadUsageError("Specify show [<subject>], recall <query>, or usage.");
     if (values.conversation !== undefined && !WORKSPACE_ID.test(values.conversation))
       throw new AgentMemoryReadUsageError("--conversation is a Lervo conversation ID.");
     const roots = await resolveCommandRoots(resolve(io.cwd, values.root ?? "."));
@@ -162,7 +164,7 @@ export async function runAgentMemoryReadCommand(
     const agentId = caller.agent.agentId;
     const storage = await openKnowledgeStoreStorage(roots.evidenceRoot);
     try {
-      if (action === "show" && rest.length <= 1) {
+      if (action === "show") {
         const entries = (await readAgentMemory(storage, agentId)).entries;
         const canon = await canonView(storage, roots.evidenceRoot, entries);
         const chosen =
@@ -182,77 +184,73 @@ export async function runAgentMemoryReadCommand(
           );
         return 0;
       }
-      if (action === "recall" && rest.length > 0) {
-        const found = await recallAgentMemory(storage, {
+      const found = await recallAgentMemory(storage, {
+        agentId,
+        query: rest.join(" "),
+        conversationId: values.conversation ?? null,
+        limit: RECALL_LIMIT,
+      });
+      // The session the caller's launch record names, unless the agent names another.
+      const sessionId = values.session ?? caller.session.providerSessionId;
+      const canon = await canonView(
+        storage,
+        roots.evidenceRoot,
+        (await readAgentMemory(storage, agentId)).entries,
+      );
+      // No version of an item canon holds back reaches a session as memory: the one before the
+      // hold has the same text. Each is recorded omitted.
+      // Any version that carries a hold, and any other version of that item with the same text,
+      // is withheld too: an older held version outlives a newer text. A text the item's current
+      // version gives unheld, after a release or a consistent check, is not withheld: delivery
+      // gives it too, and withholding it would record a false omission.
+      const heldTexts = new Set(
+        found
+          .filter((item) => heldBy(item.entry) !== null)
+          .map((item) => `${item.itemId}\0${item.entry.text}`),
+      );
+      const withheld = (item: { itemId: string; entry: AgentMemoryEntry }) =>
+        canon.held.has(item.itemId) ||
+        ((heldBy(item.entry) !== null || heldTexts.has(`${item.itemId}\0${item.entry.text}`)) &&
+          canon.unheldText.get(item.itemId) !== item.entry.text);
+      // A dormant entry is no longer delivered, so recall shows it but loads none of its text.
+      const dormant = (item: { entry: AgentMemoryEntry }) => (item.entry.dormant ?? null) !== null;
+      const loadable = found.filter((item) => !withheld(item) && !dormant(item));
+      if (found.length > 0 && agentMemoryWritable(storage))
+        recordKnowledgeDelivery(storage, {
+          sessionDigest: sha256(sessionId),
           agentId,
-          query: rest.join(" "),
-          conversationId: values.conversation ?? null,
-          limit: RECALL_LIMIT,
-        });
-        // The session the caller's launch record names, unless the agent names another.
-        const sessionId = values.session ?? caller.session.providerSessionId;
-        const canon = await canonView(
-          storage,
-          roots.evidenceRoot,
-          (await readAgentMemory(storage, agentId)).entries,
-        );
-        // No version of an item canon holds back reaches a session as memory: the one before the
-        // hold has the same text. Each is recorded omitted.
-        // Any version that carries a hold, and any other version of that item with the same text,
-        // is withheld too: an older held version outlives a newer text. A text the item's current
-        // version gives unheld, after a release or a consistent check, is not withheld: delivery
-        // gives it too, and withholding it would record a false omission.
-        const heldTexts = new Set(
-          found
-            .filter((item) => heldBy(item.entry) !== null)
-            .map((item) => `${item.itemId}\0${item.entry.text}`),
-        );
-        const withheld = (item: { itemId: string; entry: AgentMemoryEntry }) =>
-          canon.held.has(item.itemId) ||
-          ((heldBy(item.entry) !== null || heldTexts.has(`${item.itemId}\0${item.entry.text}`)) &&
-            canon.unheldText.get(item.itemId) !== item.entry.text);
-        // A dormant entry is no longer delivered, so recall shows it but loads none of its text.
-        const dormant = (item: { entry: AgentMemoryEntry }) =>
-          (item.entry.dormant ?? null) !== null;
-        const loadable = found.filter((item) => !withheld(item) && !dormant(item));
-        if (found.length > 0 && agentMemoryWritable(storage))
-          recordKnowledgeDelivery(storage, {
-            sessionDigest: sha256(sessionId),
-            agentId,
-            adapter: "cli",
-            turnDigest: sha256(`${sessionId}\0recall:${rest.join(" ")}`),
-            version: readKnowledgeStore(storage).version,
-            trigger: "recall",
-            decision: "context",
-            selectedRuleIds: [],
-            loadedRuleIds: [],
-            omittedRules: [],
-            outputCharacters: loadable.reduce((sum, item) => sum + item.entry.text.length, 0),
-            memory: {
-              selectedMemoryIds: found.map((item) => item.itemId),
-              loadedMemory: loadable.map((item) => ({
+          adapter: "cli",
+          turnDigest: sha256(`${sessionId}\0recall:${rest.join(" ")}`),
+          version: readKnowledgeStore(storage).version,
+          trigger: "recall",
+          decision: "context",
+          selectedRuleIds: [],
+          loadedRuleIds: [],
+          omittedRules: [],
+          outputCharacters: loadable.reduce((sum, item) => sum + item.entry.text.length, 0),
+          memory: {
+            selectedMemoryIds: found.map((item) => item.itemId),
+            loadedMemory: loadable.map((item) => ({
+              itemId: item.itemId,
+              form: "text",
+              anchors: "unknown",
+            })),
+            omittedMemory: found
+              .filter((item) => withheld(item) || dormant(item))
+              .map((item) => ({
                 itemId: item.itemId,
-                form: "text",
-                anchors: "unknown",
+                reason: withheld(item) ? ("against_canon" as const) : ("not_applicable" as const),
               })),
-              omittedMemory: found
-                .filter((item) => withheld(item) || dormant(item))
-                .map((item) => ({
-                  itemId: item.itemId,
-                  reason: withheld(item) ? ("against_canon" as const) : ("not_applicable" as const),
-                })),
-            },
-          });
-        io.stdout(
-          json
-            ? `${JSON.stringify({ schemaVersion: 1, nonCanonical: true, results: found.map((item) => (withheld(item) ? { ...item, entry: { ...item.entry, text: null }, withheld: "against_canon" } : item)) }, null, 2)}\n`
-            : found.length === 0
-              ? "No memory matches.\n"
-              : `${NON_CANONICAL}\n\n${found.map((item) => (!withheld(item) ? detail(item.entry, item.current ? "Current" : "Replaced", item.current ? canon.note(item) : "") : `Held ${item.entry.kind} ${item.entry.subject} (an owner rule decides differently; its text is withheld)`)).join("\n\n")}\n`,
-        );
-        return 0;
-      }
-      throw new AgentMemoryReadUsageError("Specify show [<subject>], recall <query>, or usage.");
+          },
+        });
+      io.stdout(
+        json
+          ? `${JSON.stringify({ schemaVersion: 1, nonCanonical: true, results: found.map((item) => (withheld(item) ? { ...item, entry: { ...item.entry, text: null }, withheld: "against_canon" } : item)) }, null, 2)}\n`
+          : found.length === 0
+            ? "No memory matches.\n"
+            : `${NON_CANONICAL}\n\n${found.map((item) => (!withheld(item) ? detail(item.entry, item.current ? "Current" : "Replaced", item.current ? canon.note(item) : "") : `Held ${item.entry.kind} ${item.entry.subject} (an owner rule decides differently; its text is withheld)`)).join("\n\n")}\n`,
+      );
+      return 0;
     } finally {
       await storage.close();
     }

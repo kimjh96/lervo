@@ -5,6 +5,12 @@ import type { QueuedDocumentFreshnessSuspicion } from "./document-freshness-susp
 import { gitDocumentStalenessPort } from "./document-staleness-git.js";
 import { sha256 } from "./integrity.js";
 
+/**
+ * Git's argument for which removed file counts as renamed: one whose new file keeps at least half
+ * of it. The finding and its evidence use this one value, so they name the same new path.
+ */
+export const RENAME_DETECTION = "-M50%";
+
 const MAXIMUM_MISSING_TARGET_LOOKUPS = 32;
 
 async function renameTarget(
@@ -25,7 +31,14 @@ async function renameTarget(
     ).trim();
     if (!/^[a-f0-9]{40,64}$/u.test(deletedIn)) return { deletedIn: null, renamedTo: null };
     const records = (
-      await residentGit(root, ["diff", "--name-status", "-z", "-M50%", `${deletedIn}^`, deletedIn])
+      await residentGit(root, [
+        "diff",
+        "--name-status",
+        "-z",
+        RENAME_DETECTION,
+        `${deletedIn}^`,
+        deletedIn,
+      ])
     ).split("\0");
     for (let index = 0; index < records.length; index += 1) {
       const status = records[index]!;

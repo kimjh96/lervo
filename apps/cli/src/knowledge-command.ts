@@ -1,11 +1,12 @@
 import { prefetchResidentProjections } from "./resident-projection-prefetch.js";
+import { unstoredPreparationCacheLine } from "./knowledge-query-output.js";
 import { runKnowledgeQuery } from "./knowledge-query-command.js";
 import { runKnowledgeConvergenceCommand } from "./knowledge-convergence-command.js";
 import { resolve } from "node:path";
 import { runHostKnowledgeResidentsCommand } from "./knowledge-host-resident-command.js";
 import { runKnowledgeWorkerCommand } from "./knowledge-worker-command.js";
 import { parseArgs } from "node:util";
-import { lintRepositoryKnowledge } from "@lervo/repository-knowledge";
+import { lintRepositoryKnowledge, type LintPreparationCache } from "@lervo/repository-knowledge";
 import { collectLocalKnowledgeSources } from "./knowledge-sources.js";
 import { runDocumentNormalizationCommand } from "./document-normalization-command.js";
 import type { CliIo, CliServices } from "./types.js";
@@ -91,7 +92,10 @@ export async function runKnowledgeCommand(
       | "crossCheckPlan"
       | "knowledgeMaterializationWait"
     >
-  > = {},
+  > & {
+    /** "disabled" for a caller that shares its own scan and must leave the repository as it is. */
+    lintPreparationCache?: LintPreparationCache;
+  } = {},
 ): Promise<number> {
   const subcommand = args[0];
   let insideTransaction = false;
@@ -144,7 +148,10 @@ export async function runKnowledgeCommand(
       const enclosing = insideTransaction ? enclosingKnowledgeTransaction() : null;
       const linted = await lintRepositoryKnowledge(repositoryRoot, {
         supplementalSources,
-        ...(enclosing === null ? {} : { allowTransactionPlanId: enclosing }),
+        // Only a settled repository's readings are kept for the next lint and query (ADR-1058).
+        ...(enclosing === null
+          ? { preparationCache: services.lintPreparationCache ?? "reuse" }
+          : { allowTransactionPlanId: enclosing }),
       });
       // ADR-0687 authority precedence: compared only where this host has the project's store.
       const authority = await lintKnowledgeAuthorityAgreement(repositoryRoot);
@@ -156,7 +163,7 @@ export async function runKnowledgeCommand(
       io.stdout(
         parsed.values.json
           ? `${JSON.stringify(result, null, 2)}\n`
-          : `Repository knowledge lint: ${result.valid ? "passed" : "failed"} · concept ${result.checkedConcepts} · error ${result.issues.filter((item) => item.severity === "error").length} · warning ${result.issues.filter((item) => item.severity === "warning").length}\n${result.issues.map((item) => `  ${item.severity} [${item.code}] ${item.path}: ${item.message}`).join("\n")}${result.issues.length === 0 ? "" : "\n"}`,
+          : `Repository knowledge lint: ${result.valid ? "passed" : "failed"} · concept ${result.checkedConcepts} · error ${result.issues.filter((item) => item.severity === "error").length} · warning ${result.issues.filter((item) => item.severity === "warning").length}\n${result.issues.map((item) => `  ${item.severity} [${item.code}] ${item.path}: ${item.message}`).join("\n")}${result.issues.length === 0 ? "" : "\n"}${(result.unstoredPreparationCaches ?? []).map((cache) => `${unstoredPreparationCacheLine(cache, "lint")}\n`).join("")}`,
       );
       return result.valid ? 0 : 1;
     } catch (error) {

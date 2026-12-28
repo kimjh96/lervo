@@ -1,4 +1,4 @@
-import type { DocumentFreshnessFindingV1 } from "@lervo/repository-knowledge";
+import { RENAME_DETECTION, type DocumentFreshnessFindingV1 } from "@lervo/repository-knowledge";
 
 import { freshnessExcerpt, freshnessGitOrEmpty as git } from "./freshness-git-evidence.js";
 
@@ -33,7 +33,7 @@ export async function changedPathText(input: {
     const raw = await git(input.root, [
       "diff",
       "--no-color",
-      "-M50%",
+      RENAME_DETECTION,
       "--unified=3",
       finding.verifiedRevision,
       finding.currentRevision,

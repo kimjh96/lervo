@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
@@ -53,6 +54,7 @@ const notice = {
 };
 
 const NOTE = "# Note\n\nThe owner's words.\n";
+const README = "# Readme\n\nSee NOTE.md.\n";
 const LINKED = "# Readme\n\nSee docs/notes/NOTE.md.\n";
 const MOVE = new Map([
   ["NOTE.md", null],
@@ -144,8 +146,9 @@ describe("undoable knowledge effects (ADR-0561)", () => {
         repositoryRoot: root,
         writes: MOVE,
         notice,
-        apply: async () => {
+        apply: async (onWritesKept) => {
           await move(root);
+          onWritesKept();
           // The lease check after the writes finds another host owning convergence.
           throw new Error("convergence ownership lost");
         },
@@ -159,6 +162,30 @@ describe("undoable knowledge effects (ADR-0561)", () => {
     expect(git(root, ["status", "--porcelain"]).trim()).toBe("");
   });
 
+  it.each(["wrote nothing", "left its writes in place"])(
+    "leaves what another process put at its paths unless the failed apply %s",
+    async (own) => {
+      const root = await repository();
+      await expect(
+        applyCommittedKnowledgeEffect({
+          repositoryRoot: root,
+          writes: MOVE,
+          notice,
+          apply: async (onWritesKept) => {
+            // Another process lands the very bytes this effect planned.
+            await move(root);
+            if (own === "left its writes in place") onWritesKept();
+            throw new Error("the plan is stale");
+          },
+        }),
+      ).rejects.toThrow("the plan is stale");
+      const left = own === "wrote nothing";
+      expect(await readFile(resolve(root, "README.md"), "utf8")).toBe(left ? LINKED : README);
+      expect(existsSync(resolve(root, "docs/notes/NOTE.md"))).toBe(left);
+      expect(existsSync(resolve(root, "NOTE.md"))).toBe(!left);
+    },
+  );
+
   it.each(["the lease is lost", "the commit does not land"])(
     "keeps a save made while the effect ran when %s, and names it",
     async (cause) => {
@@ -170,8 +197,9 @@ describe("undoable knowledge effects (ADR-0561)", () => {
           repositoryRoot: root,
           writes: MOVE,
           notice,
-          apply: async () => {
+          apply: async (onWritesKept) => {
             await move(root);
+            onWritesKept();
             await writeFile(resolve(root, "README.md"), saved);
             if (cause === "the lease is lost") throw new Error("convergence ownership lost");
             await writeFile(lock, "");
@@ -225,6 +253,19 @@ describe("undoable knowledge effects (ADR-0561)", () => {
     // The view's base is the undo point, and harvest, not a commit, carries the change.
     expect(landed.commit).toEqual({ status: "not_committed", reason: "store_view" });
     expect(git(view, ["status", "--porcelain"]).trim()).toBe("M NOTE.md");
+    // A refused effect there leaves the bytes another process landed, as in a checkout.
+    await expect(
+      applyCommittedKnowledgeEffect({
+        repositoryRoot: view,
+        writes: new Map([["README.md", sha256(LINKED)]]),
+        notice,
+        apply: async () => {
+          await writeFile(resolve(view, "README.md"), LINKED);
+          throw new Error("the plan is stale");
+        },
+      }),
+    ).rejects.toThrow("the plan is stale");
+    expect(await readFile(resolve(view, "README.md"), "utf8")).toBe(LINKED);
     // The owner's own detached HEAD still never receives Lervo's effect (ADR-0610).
     git(checkout, ["checkout", "-q", "--detach"]);
     expect(await knowledgeEffectPreflight(checkout, ["NOTE.md"])).toEqual({

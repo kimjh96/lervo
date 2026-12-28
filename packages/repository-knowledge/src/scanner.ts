@@ -107,6 +107,7 @@ async function scanRepositoryKnowledgeOnce<Unit extends RepositorySourceUnitIden
     coverage,
     skippedForBudget,
     retention,
+    generatedPathsLeftOut,
   } = await readRepositoryKnowledgeSources(input, observations, fingerprint);
   input.signal?.throwIfAborted();
   sources.sort((left, right) => left.path.localeCompare(right.path));
@@ -152,6 +153,7 @@ async function scanRepositoryKnowledgeOnce<Unit extends RepositorySourceUnitIden
     },
     sources,
     units,
+    generatedPathsLeftOut,
   };
 }
 

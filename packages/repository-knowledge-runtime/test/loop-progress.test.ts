@@ -116,6 +116,21 @@ it("runs a cycle that gave way again after a minute, and a finished one only on 
   }
 });
 
+it("runs a cycle that only prepared again after a minute (ADR-1061)", async () => {
+  vi.mocked(runAutonomousKnowledgeWorker)
+    .mockResolvedValue(done)
+    .mockResolvedValueOnce({ ...done, onlyPrepared: true });
+  const { stop } = resident();
+  try {
+    await vi.advanceTimersByTimeAsync(MINUTE + 1_000);
+    expect(runAutonomousKnowledgeWorker).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(60 * MINUTE);
+    expect(runAutonomousKnowledgeWorker).toHaveBeenCalledTimes(2);
+  } finally {
+    await stop();
+  }
+});
+
 it("gives a turn one shared call and convergence the calls of a whole batch (ADR-0978)", async () => {
   vi.mocked(runAutonomousKnowledgeWorker).mockResolvedValue(done);
   const { stop } = resident();
