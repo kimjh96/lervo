@@ -46,8 +46,15 @@ The counts below are upper bounds from the same installed day, not a forecast.
 | Second  | 12,909                     | 1,073 (8.3%)     | 18.7%        | 22,228     | 16,466              |
 
 - "Held at most" counts every answer that gave a written file's rule in full beside no read. It includes calls whose kind was not recorded. The holds fall on 64 and 685 contexts, with a median of 2 and a 95th percentile of 3 and 4. The text is the text that came as context before. What is added is the repeated call.
-- "Looks added at most" counts every such command after another one in the same turn, as if some rule were always awaited. Without this decision some of them already looked. ADR-1056 measured a look at 41 ms at p50 and 59 ms at p95, and at 106 and 229 ms right after the index changed. The hook already misses its 200 ms target at p95, so this makes a missed target worse. It is accepted because a commit without its rules is the failure the hook exists to prevent. The work record `pli_a7d838000bf81693712ef7fd` holds the hook's time, and the installed day after the release decides whether the look has to become cheaper.
+- "Looks added at most" counts every such command after another one in the same turn, as if some rule were always awaited. Without this decision some of them already looked. ADR-1056 measured a look at 41 ms at p50 and 59 ms at p95, and at 106 and 229 ms right after the index changed. The hook already misses its 200 ms target at p95, so this makes a missed target worse. It is accepted because a commit without its rules is the failure the hook exists to prevent. The work record `pli_a7d838000bf81693712ef7fd` holds the hook's time. When the slower hook is reverted is decided below.
 - The effect is not measured in an installed build. After a release, one installed day counts the same pairs, the held calls, the tokens, and the hook's time.
+
+The slower hook is accepted only within these limits. The measure is the time the hook's server works on a tool call, from the installed hosts' own histograms (`~/.lervo/terminal-hooks/hook-times/`), for one whole UTC day and all repositories together. On 2026-12-27, before this decision, 81,086 calls took 50 to 60 ms at p50 and 260 to 270 ms at p95.
+
+- **Reverted in the next release** when the first whole UTC day after the installation shows 100 ms or more at p50, or 300 ms or more at p95. When the prompt hook of that day is slower by the same share, the Mac's load may be the cause, and the next whole day decides instead, once.
+- **Reverted 14 days after the installation** at the latest, unless a whole UTC day by then shows a p95 no higher than 270 ms. Below that the 200 ms target is still missed, as before, and `pli_a7d838000bf81693712ef7fd` keeps it open.
+- Reverting takes back the hold before a program Lervo does not read, and with it the added looks. The commits this decision stops are then possible again, so the revert names a record that takes them up.
+- `pli_46357b2fc3acf239002c6f1d` compares the installed day with these limits.
 
 These commits can still be made without a rule in full:
 
