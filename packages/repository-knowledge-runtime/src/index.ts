@@ -517,6 +517,11 @@ export {
   type ProposedOwnerRule,
 } from "./instruction-capture-held-rule.js";
 export {
+  contradictedLaterRules,
+  laterRulesById,
+  type NamedLaterRule,
+} from "./instruction-capture-later-rule.js";
+export {
   findOwnerTurnByDigest,
   findOwnerTurns,
   MAXIMUM_OWNER_TURN_RECORD_BYTES,
