@@ -270,6 +270,7 @@ export async function runDocumentFreshnessCycle(input: {
     zeroSuccessHold,
     // ADR-0716: the resident check, capacity drops, and unchecked changes behind the queue.
     suspicionQueue: observation.suspicionQueue,
+    codeNames: observation.codeNames,
     // ADR-0604: the usage count and pause outlive the cycle that recorded them.
     ...(state.usageUnavailable === undefined ? {} : { usageUnavailable: state.usageUnavailable }),
     ...activePageAnswers(state.pageAnswers, ordered),
@@ -316,20 +317,15 @@ export async function runDocumentFreshnessCycle(input: {
     next.lastOutcomeDigest = outcomeDigest;
   }
   // The fence is recorded after this cycle's own writes, so only a later change runs the stage.
-  // A deferred call, findings left by the per-cycle count, a pending cross-check, or a cross-check
-  // disagreement (whose finding regenerates once) keep the stage running next cycle.
-  next.observationKey =
-    deferred === null &&
-    admission.skippedForCycleLimit === 0 &&
-    !crossChecks.pending &&
-    crossChecks.disagreements + findingWork.disagreements === 0
-      ? await stageFence(root, {
-          policy,
-          day,
-          holds: await listFreshnessHolds(root, "set_aside"),
-          candidates: finalCandidates,
-        })
-      : null;
+  const idle = nothingLeftToRun({ deferred, admission, crossChecks, findingWork, observation });
+  next.observationKey = idle
+    ? await stageFence(root, {
+        policy,
+        day,
+        holds: await listFreshnessHolds(root, "set_aside"),
+        candidates: finalCandidates,
+      })
+    : null;
   await writeFreshnessCycleState(root, next);
   return {
     status: "completed",
@@ -379,6 +375,7 @@ import {
   freshnessCycleNewsworthy,
   freshnessDebtSummary,
   freshnessOutcomeDigest,
+  nothingLeftToRun,
   stageFence,
   prioritizeCommittedFindings,
   summarize,

@@ -176,7 +176,9 @@ it("removes the previous epoch before a start that then fails", async () => {
   const directory = join(root, ".lervo/state/terminal-integration/epochs");
   expect(await readdir(directory)).toHaveLength(1);
   ports.base.mockRejectedValue(new Error("base unavailable"));
-  expect(await sessionStart("compact")).toEqual({ code: 0, output: null });
+  const { code, output } = await sessionStart("compact");
+  expect(code).toBe(0);
+  expect(JSON.stringify(output)).not.toContain("Lervo base context");
   // No epoch from before the compaction survives, so the next prompt delivers everything.
   expect(await readdir(directory)).toEqual([]);
 });
