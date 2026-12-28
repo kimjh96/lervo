@@ -480,7 +480,12 @@ export type UnstoredPreparationCache =
       maximumBytes: number;
     }
   | { cache: PreparationCacheName; code: "preparation_cache_directory_unsafe" }
-  | { cache: PreparationCacheName; code: "preparation_cache_write_failed"; reason: string }
+  | {
+      /** The relation web is a store of its own that a lint refreshes beside the projections. */
+      cache: PreparationCacheName | "relation-web";
+      code: "preparation_cache_write_failed";
+      reason: string;
+    }
   /** Git's record of a cut or replaced history could have changed while the histories were read. */
   | { cache: PreparationCacheName; code: "preparation_cache_history_moved" };
 

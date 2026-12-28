@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { stringify } from "yaml";
 
 import { shardedKnowledgeArtifactPath } from "../src/artifact-paths.js";
+import { DOCUMENT_FORMAT_OWNERSHIP_ROOTS } from "../src/document-format-ownership.js";
 import { documentTextFacts } from "../src/document-text-facts.js";
 import { userRegionHash } from "../src/document-user-region.js";
 import {
@@ -204,7 +205,7 @@ describe("a lint with the facts an earlier lint read", () => {
       }),
       record("3", { path: "docs/other.md", contentHash: other }),
     ];
-    const directory = ".lervo/knowledge/document-normalizations";
+    const [directory] = DOCUMENT_FORMAT_OWNERSHIP_ROOTS;
     for (const item of records)
       await write(
         root,
@@ -247,6 +248,23 @@ describe("a lint with the facts an earlier lint read", () => {
     const { unstoredPreparationCaches, ...kept } = await lintRepositoryKnowledge(root, reuse);
     expect(kept).toEqual(plain);
     expect(unstoredPreparationCaches?.map(({ cache }) => cache)).toEqual(["document-facts"]);
+  });
+});
+
+describe("a relation web that cannot be stored", () => {
+  it("is named, and the lint judges by one built from the checkout", async () => {
+    const root = await repository();
+    const plain = await lintRepositoryKnowledge(root);
+    await mkdir(resolve(root, RELATION_WEB_STATE_PATH, "in-the-way"), { recursive: true });
+    const { unstoredPreparationCaches, ...kept } = await lintRepositoryKnowledge(root, reuse);
+    expect(kept).toEqual(plain);
+    expect(unstoredPreparationCaches).toEqual([
+      {
+        cache: "relation-web",
+        code: "preparation_cache_write_failed",
+        reason: expect.stringMatching(/./u) as string,
+      },
+    ]);
   });
 });
 

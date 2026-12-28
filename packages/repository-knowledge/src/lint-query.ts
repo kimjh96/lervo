@@ -603,6 +603,7 @@ async function lintRepositoryOnce(
     relationWeb: options.preparationCache === "reuse" ? "refresh" : "read",
   });
   issues.push(...drift.issues);
+  const unstored = [...unstoredPreparationCaches, ...drift.unstoredPreparationCaches];
   const checkedConcepts = await lintStoredKnowledge({
     root,
     scan,
@@ -617,7 +618,7 @@ async function lintRepositoryOnce(
     valid: issues.every((issue) => issue.severity !== "error"),
     checkedConcepts,
     issues,
-    ...(unstoredPreparationCaches.length === 0 ? {} : { unstoredPreparationCaches }),
+    ...(unstored.length === 0 ? {} : { unstoredPreparationCaches: unstored }),
     ...(drift.documentStaleness === undefined
       ? {}
       : { documentStaleness: drift.documentStaleness }),

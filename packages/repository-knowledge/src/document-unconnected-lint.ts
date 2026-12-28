@@ -9,10 +9,15 @@ import {
   observeToolGeneratedDocuments,
 } from "./document-tool-ownership-observation.js";
 import { refreshRelationWebOfChange } from "./relation-web-change-refresh.js";
-import { readCurrentRelationWeb } from "./relation-web-refresh.js";
+import { buildRepositoryRelationWeb, readCurrentRelationWeb } from "./relation-web-refresh.js";
 import { readRelationWebStore, RELATION_WEB_STATE_PATH } from "./relation-web-store.js";
 import type { RelationWeb } from "./relation-web.js";
-import type { KnowledgeLintIssue, RepositoryKnowledgePolicy, RepositorySource } from "./types.js";
+import type {
+  KnowledgeLintIssue,
+  RepositoryKnowledgePolicy,
+  RepositorySource,
+  UnstoredPreparationCache,
+} from "./types.js";
 
 /**
  * Where a lint takes the relation web from. `refresh` brings the stored web to the checkout and
@@ -39,16 +44,30 @@ export function documentUnconnectedIssue(paths: readonly string[]): KnowledgeLin
   };
 }
 
-async function relationWebOf(root: string, from: LintRelationWeb, now: Date): Promise<RelationWeb> {
-  if (from === "refresh") {
-    const change = { changedPaths: [], deletedPaths: [] };
-    const refreshed = await refreshRelationWebOfChange(root, { now, change });
-    const web =
-      "failure" in refreshed ? null : readRelationWebStore(resolve(root, RELATION_WEB_STATE_PATH));
-    if (web !== null) return web;
-  }
-  // A web that could not be stored can still be built from the checkout.
-  return readCurrentRelationWeb(root);
+/** The web to judge by, and why it could not be kept for the next lint when it could not. */
+async function relationWebOf(
+  root: string,
+  from: LintRelationWeb,
+  now: Date,
+): Promise<{ web: RelationWeb; unstored: UnstoredPreparationCache[] }> {
+  if (from === "read") return { web: await readCurrentRelationWeb(root), unstored: [] };
+  const change = { changedPaths: [], deletedPaths: [] };
+  const refreshed = await refreshRelationWebOfChange(root, { now, change });
+  const stored =
+    "failure" in refreshed ? null : readRelationWebStore(resolve(root, RELATION_WEB_STATE_PATH));
+  if (stored !== null) return { web: stored, unstored: [] };
+  // A web that cannot be stored can still be built from the checkout.
+  return {
+    web: (await buildRepositoryRelationWeb(root, { commands: "stored" })).web,
+    unstored: [
+      {
+        cache: "relation-web",
+        code: "preparation_cache_write_failed",
+        reason:
+          "failure" in refreshed ? refreshed.failure : "the stored web could not be read back",
+      },
+    ],
+  };
 }
 
 /**
@@ -63,21 +82,25 @@ export async function lintUnconnectedDocuments(input: {
   factsOf: DocumentTextFactsReader;
   relationWeb: LintRelationWeb;
   now: Date;
-}): Promise<KnowledgeLintIssue[]> {
-  let web: RelationWeb;
+}): Promise<{ issues: KnowledgeLintIssue[]; unstored: UnstoredPreparationCache[] }> {
+  let taken: Awaited<ReturnType<typeof relationWebOf>>;
   try {
-    web = await relationWebOf(input.root, input.relationWeb, input.now);
+    taken = await relationWebOf(input.root, input.relationWeb, input.now);
   } catch {
-    return [
-      {
-        code: "document_unconnected_unchecked",
-        severity: "warning",
-        path: ".",
-        message:
-          "Lervo could not read or build the relation web, so unconnected documents were not checked.",
-      },
-    ];
+    return {
+      unstored: [],
+      issues: [
+        {
+          code: "document_unconnected_unchecked",
+          severity: "warning",
+          path: ".",
+          message:
+            "Lervo could not read or build the relation web, so unconnected documents were not checked.",
+        },
+      ],
+    };
   }
+  const { web, unstored } = taken;
   const { recordRoots } = documentFreshnessPolicy(input.policy);
   const candidates = documentFreshnessUnconnected(
     web,
@@ -99,5 +122,5 @@ export async function lintUnconnectedDocuments(input: {
     ),
   });
   const issue = documentUnconnectedIssue(candidates.filter((path) => !toolGenerated.has(path)));
-  return issue === null ? [] : [issue];
+  return { issues: issue === null ? [] : [issue], unstored };
 }
