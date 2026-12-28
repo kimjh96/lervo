@@ -1,5 +1,5 @@
 "schemaVersion": 1
-"intentId": "relint_1a5cea95467681b60a304c87"
+"intentId": "relint_44b202ab7ac1810e3a4a6878"
 "package": "@lervo/cli"
 "impact": "patch"
 "summary": "An agent's lesson comes with the files it is about, and after a compaction a folder's lesson comes again only when the agent writes there."
