@@ -1,5 +1,6 @@
 import {
   canonicalJson,
+  freshnessEvidenceFileAllowed,
   freshnessEvidencePathAllowed,
   MAXIMUM_FRESHNESS_DEPENDENCY_PATHS,
   RENAME_DETECTION,
@@ -44,6 +45,14 @@ function changedFiles(raw: string): ChangedFile[] | null {
     files.push({ status, path, renamedTo: moved });
   }
   return files;
+}
+
+/** A moved file's change shows its bytes under both names, so both must be ones that may be sent. */
+function sentUnderBothNames(file: { path: string; renamedTo: string | null }): boolean {
+  return (
+    freshnessEvidenceFileAllowed(file.path) &&
+    (file.renamedTo === null || freshnessEvidenceFileAllowed(file.renamedTo))
+  );
 }
 
 function disposition(status: string): DocumentFreshnessPathChange["disposition"] {
@@ -115,6 +124,10 @@ export async function expandFreshnessPathChanges(input: {
         change.renamedTo ?? change.path,
       );
       if (before?.kind !== "tree" && after?.kind !== "tree") {
+        if (!sentUnderBothNames(change)) {
+          missing("changed_path_not_readable");
+          continue;
+        }
         if (remaining > 0) {
           changes.set(change.path, change);
           remaining -= 1;
@@ -142,11 +155,7 @@ export async function expandFreshnessPathChanges(input: {
         continue;
       }
       // Only files that may be read count toward the bound: the others never become evidence.
-      const readable = listed.filter(
-        (file) =>
-          freshnessEvidencePathAllowed(file.path) &&
-          (file.renamedTo === null || freshnessEvidencePathAllowed(file.renamedTo)),
-      );
+      const readable = listed.filter(sentUnderBothNames);
       if (readable.length === 0 && listed.length > 0) {
         missing("changed_path_not_readable");
         continue;

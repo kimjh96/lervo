@@ -20,7 +20,11 @@ export type FreshnessEvidenceGapReason =
   /** The knowledge policy the judgment is bound to could not be read. */
   | "knowledge_policy_unreadable"
   /** Git did not answer while the dependencies were bound. */
-  | "dependencies_unreadable";
+  | "dependencies_unreadable"
+  /** The checkout holds an uncommitted edit at this path, so its bytes are not the ones judged. */
+  | "dependency_edited_in_checkout"
+  /** The path is not what was bound: HEAD, the policy, or a file moved on while it was read. */
+  | "dependency_moved_on";
 
 export interface FreshnessEvidenceGap {
   reason: FreshnessEvidenceGapReason;

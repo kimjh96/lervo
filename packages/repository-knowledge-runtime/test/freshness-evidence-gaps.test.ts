@@ -14,6 +14,7 @@ import { admitRequest } from "../src/freshness-candidate-request.js";
 import {
   captureFreshnessDependencies,
   freshnessDependenciesCurrent,
+  freshnessDependencyDrift,
 } from "../src/freshness-dependencies.js";
 import { expandFreshnessPathChanges } from "../src/freshness-directory-evidence.js";
 import { buildFreshnessEvidenceBundle } from "../src/freshness-evidence-bundle.js";
@@ -67,6 +68,13 @@ async function folderFinding(f: FreshnessFixture, folder: string, changed: strin
   const [change] = finding.connectedPathChanges;
   return { ...finding, connectedPathChanges: [{ ...change!, path: folder }] };
 }
+
+const bundleOf = async (f: FreshnessFixture, finding: Awaited<ReturnType<typeof findingOf>>) =>
+  buildFreshnessEvidenceBundle({
+    repositoryRoot: f.root,
+    finding,
+    content: await readFile(resolve(f.root, GUIDE)),
+  });
 
 describe("the changes of a folder (ADR-1070)", () => {
   async function manyChanges(count: number) {
@@ -335,6 +343,136 @@ describe("what a judgment is bound to (ADR-1070)", () => {
     expect(await stale()).toBe(true);
     await f.commit("edit the linked document");
     expect(await stale()).toBe(true);
+  });
+});
+
+describe("files whose name says they may hold secrets (ADR-1070)", () => {
+  const SECRET = "TOPSECRET";
+  const secrets = {
+    ".env": `KEY=${SECRET}\n`,
+    "credentials.json": `{"key":"${SECRET}"}\n`,
+    "server.pem": `${SECRET}\n`,
+  };
+
+  it.each(Object.entries(secrets))("sends no bytes of %s that changed alone", async (name, old) => {
+    const path = `src/${name}`;
+    const f = await documented({ files: { [path]: old } });
+    await f.write(path, `${old}${SECRET}2\n`);
+    await f.commit("change the secret");
+    const observed = await findingOf(f, "src", path);
+    const [change] = observed.connectedPathChanges;
+    const finding = { ...observed, connectedPathChanges: [{ ...change!, path }] };
+    const { bundle } = await bundleOf(f, finding);
+    expect(JSON.stringify(bundle)).not.toContain(SECRET);
+    expect(bundle.coverage).toMatchObject({
+      status: "unavailable",
+      gaps: [{ reason: "changed_path_not_readable", path }],
+    });
+  });
+
+  it("sends a folder's other files, and none that a move takes to or from a secret", async () => {
+    const body = `export const value = { retries: 3, timeout: 200, key: "${SECRET}" };\n`;
+    const f = await documented({
+      files: {
+        ...Object.fromEntries(Object.entries(secrets).map(([name, text]) => [`src/${name}`, text])),
+        "src/plain.ts": body,
+        "src/old-secret.ts": body.replace("retries", "attempts"),
+      },
+    });
+    for (const [name, text] of Object.entries(secrets)) await f.write(`src/${name}`, `${text}x\n`);
+    await f.remove("src/plain.ts");
+    await f.write("src/credential-values.ts", body);
+    await f.remove("src/old-secret.ts");
+    await f.write("src/values.ts", body.replace("retries", "attempts"));
+    await f.write("src/runtime.ts", "export const alive = false;\n");
+    await f.commit("move the values");
+    const finding = await folderFinding(f, "src", "src/runtime.ts");
+    const { bundle } = await bundleOf(f, finding);
+    expect(JSON.stringify(bundle)).not.toContain(SECRET);
+    expect(bundle.changedPaths.map((change) => change.path)).toEqual(["src/runtime.ts"]);
+    expect(bundle.coverage.status).toBe("ready");
+  });
+
+  it("sends the files of a folder that is only named like one", async () => {
+    const f = await documented({
+      folder: "design-tokens",
+      files: { "design-tokens/size.ts": "export const size = 1;\n" },
+    });
+    await f.write("design-tokens/size.ts", "export const size = 2;\n");
+    await f.commit("change a size");
+    const finding = await folderFinding(f, "design-tokens", "design-tokens/size.ts");
+    const { bundle } = await bundleOf(f, finding);
+    expect(bundle.changedPaths.map((change) => change.path)).toEqual(["design-tokens/size.ts"]);
+    expect(bundle.coverage.status).toBe("ready");
+  });
+});
+
+describe("evidence under an uncommitted edit (ADR-1070)", () => {
+  const CHANGED = "src/runtime.ts";
+  const committed = "export const alive = false;\n";
+
+  async function givenUp() {
+    const f = await documented();
+    await f.write(CHANGED, committed);
+    await f.commit("change the runtime");
+    await f.queueSuspicion(GUIDE, CHANGED);
+    await f.plan({ [GUIDE]: { operation: "no_change_needed" } });
+    await f.write(CHANGED, "export const alive = null;\n");
+    await f.cycle();
+    await f.cycle();
+    return f;
+  }
+  const recovery = async (f: FreshnessFixture) =>
+    (await inspectDocumentFreshnessStatus(f.root, new Date(testNow()))).technicalRecovery;
+
+  it("says so once it is given up, and stays quiet while the edit is there", async () => {
+    const f = await givenUp();
+    expect(await recovery(f)).toMatchObject({
+      pending: 0,
+      exhausted: 1,
+      gapCounts: { dependency_edited_in_checkout: 1 },
+    });
+    const [kept] = Object.values((await readFreshnessCycleState(f.root)).evidenceRecovery ?? {});
+    expect(kept?.gaps).toEqual([{ reason: "dependency_edited_in_checkout", path: CHANGED }]);
+    // Another edit starts a new cycle, and the finding is not tried again.
+    await f.write("notes.txt", "a note\n");
+    await f.cycle();
+    const [still] = Object.values((await readFreshnessCycleState(f.root)).evidenceRecovery ?? {});
+    expect(still).toEqual(kept);
+    expect(await f.providerCalls()).toEqual([]);
+  });
+
+  it("asks again once the edit is gone", async () => {
+    const f = await givenUp();
+    expect(await f.providerCalls()).toEqual([]);
+    await f.write(CHANGED, committed);
+    await f.cycle();
+    expect((await f.providerCalls()).length).toBeGreaterThan(0);
+    expect((await recovery(f))?.exhausted).toBe(0);
+  });
+
+  it("tells an edit, a linked folder that is gone, and a new commit apart", async () => {
+    const f = await documented({ files: { "lib/a.ts": "export const a = 1;\n" } });
+    const observed = await findingOf(f, "src", CHANGED);
+    const [change] = observed.connectedPathChanges;
+    const { witness } = await captureFreshnessDependencies({
+      root: f.root,
+      finding: {
+        ...observed,
+        connectedPathChanges: [{ ...change!, path: CHANGED }],
+        references: [{ ...observed.references[0]!, target: "lib" }],
+      },
+      evidence: [],
+    });
+    const drift = () => freshnessDependencyDrift(f.root, witness!);
+    expect(await drift()).toEqual([]);
+    await rm(resolve(f.root, "lib"), { recursive: true });
+    expect(await drift()).toEqual([{ reason: "dependency_edited_in_checkout", path: "lib" }]);
+    await f.write("lib/a.ts", "export const a = 1;\n");
+    await f.write(CHANGED, committed);
+    expect(await drift()).toEqual([{ reason: "dependency_edited_in_checkout", path: CHANGED }]);
+    await f.commit("change the runtime");
+    expect(await drift()).toEqual([{ reason: "dependency_moved_on", path: CHANGED }]);
   });
 });
 
