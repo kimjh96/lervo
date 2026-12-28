@@ -1,6 +1,7 @@
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
   agentMemoryCanonRuleParts,
+  agentMemoryRemarked,
   replacedPartsNote,
   type AgentMemoryCanonRule,
   type AgentMemoryCanonVerdict,
@@ -101,7 +102,7 @@ async function applyVerdict(
 ): Promise<"written" | "superseded" | "refused"> {
   try {
     const recorded = await recordAgentMemory(store, {
-      entry: { ...stored.entry, heldAgainstCanon, recordedAt: now.toISOString() },
+      entry: agentMemoryRemarked(stored.entry, { heldAgainstCanon }, now.toISOString()),
       // The entry's evidence was checked when it was written; holding it changes no evidence.
       checkEvidence: async () => ({ verdict: "verified" }),
       // A newer version the agent wrote meanwhile is checked on its own, never overwritten.

@@ -82,11 +82,13 @@ async function project() {
         checkEvidence: async () => ({ verdict: "verified" }),
       })
     ).itemId;
-  const dormant = async (itemId: string) =>
-    (await readAgentMemory(storage, null)).entries.find((stored) => stored.itemId === itemId)?.entry
-      .dormant ?? null;
+  const entryOf = async (itemId: string) =>
+    (await readAgentMemory(storage, null)).entries.find((stored) => stored.itemId === itemId)
+      ?.entry;
+  const dormant = async (itemId: string) => (await entryOf(itemId))?.dormant ?? null;
+  const writtenAt = async (itemId: string) => (await entryOf(itemId))?.writtenAt;
   const scan = () => scanRevertedResults({ store: storage, root, now });
-  return { root, git, change, remember, dormant, scan };
+  return { root, git, change, remember, dormant, writtenAt, scan };
 }
 
 function result(subject: string, commits: string[]): AgentMemoryEntry {
@@ -113,7 +115,7 @@ function result(subject: string, commits: string[]): AgentMemoryEntry {
 
 describe("a reverted result, from the base branch (ADR-0693 decision 5)", () => {
   it("rests when the base branch reverts it, wakes on the revert's revert, rests again on a third", async () => {
-    const { git, change, remember, dormant, scan, root } = await project();
+    const { git, change, remember, dormant, writtenAt, scan, root } = await project();
     const c = await change("a.txt", "two\n", "change a");
     const itemId = await remember("a/two", [c]);
     await git("revert", "--no-edit", "HEAD");
@@ -124,6 +126,8 @@ describe("a reverted result, from the base branch (ADR-0693 decision 5)", () => 
       revertCommit: r,
       revertedCommits: [c],
     });
+    // Its words are as old as they were, whatever was marked on it (ADR-1087).
+    expect(await writtenAt(itemId)).toBe(now.toISOString());
     expect((await readEffectNotices(root)).at(-1)).toMatchObject({
       effect: "agent_memory_dormant",
       undo: `git revert ${r}`,

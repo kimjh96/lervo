@@ -4,8 +4,11 @@ import { describe, expect, it } from "vitest";
 import {
   AGENT_MEMORY_ACK_LINE,
   AGENT_MEMORY_START_SHARE,
+  agentMemoryRemarked,
   agentMemorySelectedBy,
+  agentMemoryUnmergedLines,
   anchorKey,
+  keepBesideCurrent,
   selectAgentMemoryAtStart,
   selectAgentMemoryForAction,
   selectAgentMemoryHandoff,
@@ -146,6 +149,23 @@ describe("agent memory delivery (ADR-0693)", () => {
       // Once per session, so the next edit has room for the rest.
       const again = write(file, write(file).deliveredText).loadedMemory;
       expect(again[0]?.itemId).toBe(stored(1).itemId);
+    });
+
+    it("keeps its place when Lervo marks an older one later (ADR-1087)", () => {
+      const old = sentBack(1, "b", 1);
+      const at = "2026-12-05T10:00:00.000Z";
+      const marked = { ...old, entry: agentMemoryRemarked(old.entry, { dormant: null }, at) };
+      const { loadedMemory } = selectAgentMemoryForAction({
+        entries: [marked, sentBack(2, "a", 2)],
+        states: none,
+        trigger: { kind: "write", paths: [file] },
+        given: { delivered: {}, before: {} },
+        characterLimit: 1_300,
+        aboveCharacterLimit: 1_300,
+      });
+      expect(loadedMemory.map(({ itemId }) => itemId)).toEqual(
+        [2, 1].map((index) => stored(index).itemId),
+      );
     });
 
     it("comes before a check that failed on the file, which comes before the rest (ADR-0896)", () => {
@@ -345,6 +365,53 @@ describe("agent memory delivery (ADR-0693)", () => {
     expect(selection.loadedMemory).toEqual([
       { itemId: entry.itemId, form: "text", anchors: "stale" },
     ]);
+  });
+
+  it("names the words of an entry that are no longer so, beside its text (ADR-1087)", () => {
+    const outdatedPart = {
+      words: "Decision 1",
+      shown: { in: "src/cache.ts", quote: "return entries.pop();" },
+      at: "2026-12-02T10:00:00.000Z",
+    };
+    const second = { ...outdatedPart, words: "later work", shown: { in: "pli_1", quote: "" } };
+    const entry = stored(1, {
+      outdatedParts: [outdatedPart, second],
+      scope: { paths: ["src/cache.ts"], actions: [] },
+    });
+    const line =
+      '- decision area/topic-1 (no longer so, as src/cache.ts shows: "Decision 1"; as pli_1 shows: "later work"): Decision 1 for later work.';
+    const given = { entries: [entry], states: none, characterLimit: 2000 };
+    const asked = { ...given, aboveCharacterLimit: 2000 };
+    expect(selectAgentMemoryAtStart({ ...given, conversationId: null }).text).toContain(line);
+    const trigger = { kind: "read" as const, paths: ["src/cache.ts"] };
+    expect(selectAgentMemoryForAction({ ...asked, trigger, given: { delivered: {}, before: {} } }).text).toContain(line);
+    // Another session that got the entry before the mark gets it again, now with the mark.
+    const before = { [entry.itemId]: stored(2).contentHash };
+    expect(selectAgentMemoryForAction({ ...asked, trigger, given: { delivered: before, before: {} } }).text).toContain(
+      line,
+    );
+    const unmarked = selectAgentMemoryAtStart({
+      ...given,
+      entries: [stored(1, { outdatedParts: null })],
+      conversationId: null,
+    });
+    expect(unmarked.text).toContain("- decision area/topic-1: Decision 1");
+  });
+
+  it("keeps the time and the marks of a text that another session's is kept beside (ADR-1087)", () => {
+    const [written, markedAt] = ["2026-12-01T10:00:00.000Z", "2026-12-05T10:00:00.000Z"];
+    const shown = { in: "src/cache.ts", quote: "return entries.pop();" };
+    const outdatedParts = [{ words: "Decision 1", shown, at: markedAt }];
+    const marked = agentMemoryRemarked(stored(1).entry, { outdatedParts }, markedAt);
+    const other = { ...stored(1).entry, text: "Another text.", recordedAt: markedAt };
+    const kept = keepBesideCurrent(marked, other, null);
+    expect(kept.outdatedParts).toBeUndefined();
+    expect(kept.unmerged).toMatchObject([{ recordedAt: written, outdatedParts }]);
+    expect(agentMemoryUnmergedLines(kept)[0]).toBe(
+      `  - also written ${written} (decision) (no longer so, as src/cache.ts shows: "Decision 1"): Decision 1 for later work.`,
+    );
+    const plain = keepBesideCurrent(stored(1).entry, other, null);
+    expect(plain.unmerged![0]).not.toHaveProperty("outdatedParts");
   });
 
   it("gives an entry's text before the read or action its scope matches, once", () => {

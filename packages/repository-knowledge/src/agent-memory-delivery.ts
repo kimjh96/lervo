@@ -22,6 +22,7 @@ import type { KnowledgeDeliveryTrigger } from "./knowledge-delivery-scope.js";
 import { KNOWLEDGE_ACTION_CHARACTERS } from "./knowledge-delivery-selection.js";
 
 export {
+  agentMemoryOutdatedNote,
   agentMemoryWaitLabel,
   anchorLabel,
   type AgentMemoryAnchorView,
