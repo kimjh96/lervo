@@ -35,7 +35,11 @@ const RECALL_LIMIT = 5;
 const NON_CANONICAL = "Non-canonical: your own earlier memory, not a rule or a decision record.";
 
 /** The read gave its text, and its delivery could not be written. */
-const READ_UNRECORDED = "agent_memory_read_unrecorded";
+const READ_UNRECORDED = {
+  code: "agent_memory_read_unrecorded",
+  text: (cause: string) =>
+    `Lervo could not record this read (${cause}), so the check against the owner rules may not ask about it. Read it again to record it.`,
+} as const;
 
 class AgentMemoryReadUsageError extends CommandUsageError {}
 
@@ -160,9 +164,7 @@ function recordRead(
   try {
     writeRead(storage, read);
   } catch (error) {
-    io.stderr(
-      `${READ_UNRECORDED}: Lervo could not record this read (${errorCode(error)}), so the check against the owner rules may not ask about it. Read it again to record it.\n`,
-    );
+    io.stderr(`${READ_UNRECORDED.code}: ${READ_UNRECORDED.text(errorCode(error))}\n`);
   }
 }
 
