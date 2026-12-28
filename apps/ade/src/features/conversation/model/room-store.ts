@@ -8,10 +8,12 @@ interface RoomStore {
   /** The sessions of the agents that joined it, by session. */
   readonly members: Readonly<Record<string, MemberLane>>;
   /**
-   * The core's code when it could not route the owner's last turn to the agents it mentions; the
-   * conversation's lead received the turn instead. Null once a turn routes, or for a new room.
+   * The core's code, by workspace, when it could not route the owner's last turn there to the
+   * agents it mentions; the conversation's lead received the turn instead. A conversation keeps
+   * its code while another is open, since its first turn is routed before it opens, and loses it
+   * once a turn of its own routes (`noteRouting`).
    */
-  readonly unrouted: string | null;
+  readonly unrouted: Readonly<Record<string, string>>;
   /**
    * The joined agents' items that arrived while the person watched, by their room ID
    * (`<session>:<item>`), so they enter as the lead's do; each is forgotten once it has entered.
@@ -29,12 +31,24 @@ interface RoomStore {
   readonly opening: ReadonlySet<string>;
 }
 
-/** The open conversation's agents beyond its lead (Lervo ADE rooms, "The ADE"). */
+/**
+ * The open conversation's agents beyond its lead (Lervo ADE rooms, "The ADE"), and which
+ * conversations' last turns went unrouted.
+ */
 export const useRoomStore = create<RoomStore>(() => ({
   leadAgentId: null,
   members: {},
-  unrouted: null,
+  unrouted: {},
   arrived: new Set(),
   grownAt: {},
   opening: new Set(),
 }));
+
+/** Keeps the core's `code` for the workspace's last turn, or forgets it with null: it routed. */
+export function noteRouting(workspaceId: string, code: string | null): void {
+  useRoomStore.setState(({ unrouted }) => {
+    const { [workspaceId]: known, ...others } = unrouted;
+    if (code === null) return known === undefined ? {} : { unrouted: others };
+    return { unrouted: { ...others, [workspaceId]: code } };
+  });
+}

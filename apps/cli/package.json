@@ -1,6 +1,6 @@
 {
   "name": "@lervo/cli",
-  "version": "0.107.0",
+  "version": "0.108.0",
   "description": "Lervo CLI for managing AI agent execution and evidence in local repositories",
   "keywords": [
     "ai-agents",
@@ -68,6 +68,7 @@
     "@lervo/execution-observability": "workspace:*",
     "@lervo/filesystem-durability": "workspace:*",
     "@lervo/interaction-sqlite": "workspace:*",
+    "@lervo/message-catalog": "workspace:*",
     "@lervo/node-runtime": "workspace:*",
     "@lervo/node-work-admission": "workspace:*",
     "@lervo/orchestrator": "workspace:*",

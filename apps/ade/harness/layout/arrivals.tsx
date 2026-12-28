@@ -8,7 +8,7 @@ import type { Root } from "react-dom/client";
 import { type IntlShape, RawIntlProvider } from "react-intl";
 
 import { reloadWorkspaces, useWorkspaceStore } from "../../src/features/workspaces/model";
-import { WorkspaceList } from "../../src/features/workspaces/view/WorkspaceList";
+import { WorkspaceList } from "../../src/features/workspaces/view/WorkspaceList/WorkspaceList";
 import { type Adapters, AdaptersProvider } from "../../src/ports/context";
 import type { ApplicationCommands } from "../../src/ports/session-host";
 
@@ -53,7 +53,7 @@ function show(root: Root, intl: IntlShape, projectId: string): void {
   flushSync(() => {
     root.render(
       <RawIntlProvider value={intl}>
-        <AdaptersProvider adapters={ADAPTERS}>
+        <AdaptersProvider value={ADAPTERS}>
           <div style={{ width: "260px", height: "600px", display: "flex" }}>
             <WorkspaceList projectId={projectId} connected />
           </div>

@@ -2,6 +2,7 @@
 import type { ConversationItem } from "@lervo/session-host-contract";
 import { describe, expect, it } from "vitest";
 
+import { withAttachedFiles } from "../src/features/conversation/model/files";
 import { HeldReplies } from "../src/features/conversation/model/held-replies";
 import { arrivedCopies, outgoingRows } from "../src/features/conversation/model/outgoing-rows";
 import { outboxFor } from "../src/features/conversation/model/outboxes";
@@ -198,6 +199,21 @@ describe("a reply on its way when the app ended", () => {
     expect(outbox.store.getState().returned?.cause ?? null).toEqual(cause);
     outbox.takeReturned();
     expect(new HeldReplies(saved, CARD).read()).toEqual([]);
+  });
+
+  it("comes back with its files as files, not as the lines the agent reads", async () => {
+    const saved = storedDrafts();
+    const path = "/Users/me/Downloads/quote.pdf";
+    const text = withAttachedFiles("go on", [path]);
+    new HeldReplies(saved, CARD).write([
+      { messageId: number, sentAtMs: 10_000, text, to: [], has: [], images: 0 },
+    ]);
+    const outbox = new ReplyOutbox(saved, CARD, clock());
+    outbox.connect({ send: agent().send, check: () => Promise.resolve("absent") });
+    await settled();
+    const card = outbox.store.getState().returned?.replies[0]?.card;
+    expect(card?.words).toBe("go on");
+    expect(card?.files.map((file) => file.path)).toEqual([path]);
   });
 
   it("waits for a session host that can be asked, and then says nothing is known", async () => {

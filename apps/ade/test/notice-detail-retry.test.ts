@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Adapters, Application } from "../src/ports";
 import { everyMessage } from "./every-message";
 
-const detailModule = "../src/features/connection/view/NoticeDetail";
+const detailModule = "../src/features/connection/view/NoticeDetail/NoticeDetail";
 
 describe("a footer notice's detail whose chunk failed to load (pli_6e6faee6)", () => {
   afterEach(() => {
@@ -23,7 +23,7 @@ describe("a footer notice's detail whose chunk failed to load (pli_6e6faee6)", (
       return importOriginal();
     });
     const { loadNoticeDetails, NoticeDetail } =
-      await import("../src/features/connection/view/LazyNoticeDetail");
+      await import("../src/features/connection/view/NoticeDetail/LazyNoticeDetail");
     // The modules were reset, so the provider must come from the same fresh ports module.
     const { AdaptersProvider } = await import("../src/ports");
     const application = { restart: () => new Promise(() => undefined) } as unknown as Application;
@@ -34,7 +34,7 @@ describe("a footer notice's detail whose chunk failed to load (pli_6e6faee6)", (
       renderToStaticMarkup(
         createElement(
           AdaptersProvider,
-          { adapters },
+          { value: adapters },
           createElement(
             IntlProvider,
             { locale: "en", messages: everyMessage },

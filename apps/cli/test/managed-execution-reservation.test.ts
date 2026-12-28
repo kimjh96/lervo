@@ -2,6 +2,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { afterEach, expect, it } from "vitest";
+import { eventWriterTooOldMessages } from "@lervo/event-contract";
 import { applyInitPlan, createInitPlan } from "@lervo/project";
 import { openProjectStorage, type ProjectStorage } from "@lervo/project-storage";
 import { operatingContractHash } from "@lervo/work-controller";
@@ -75,6 +76,6 @@ it("rejects keyed invocation on an unreviewed writer before recording anything",
       },
       new Date(),
     ),
-  ).toThrow(/writer version 3/);
+  ).toThrow(eventWriterTooOldMessages.stableManagedExecution);
   expect(storage.events.latest()).toEqual(before);
 });

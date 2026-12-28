@@ -9,7 +9,10 @@ import {
 } from "@lervo/documents";
 import { loadDecisionTaxonomy, loadDocumentRegistry } from "@lervo/project";
 
-import { inspectConfiguredDocumentNormalization } from "./document-normalization.js";
+import {
+  inspectConfiguredDocumentNormalization,
+  type DocumentNormalizationLifecycleInspection,
+} from "./document-normalization.js";
 import { sha256 } from "./integrity.js";
 import type { RepositoryKnowledgeScanOptions } from "./types.js";
 import type { EnclosingKnowledgeTransaction } from "./materialization-owner.js";
@@ -46,6 +49,8 @@ export async function inspectRepositoryDocumentRewriters(input: {
    * disk, never from the scan, so this only lets the inspection reuse the caller's scan.
    */
   supplementalSources?: RepositoryKnowledgeScanOptions["supplementalSources"];
+  /** The caller's own inspection of the same repository state; it saves a second one. */
+  preparedNormalization?: DocumentNormalizationLifecycleInspection;
   rewriters?: readonly DocumentRewriterDescriptor[];
   managedRules?: Readonly<Record<string, readonly string[]>>;
   dryRuns?: Readonly<Record<string, readonly DocumentRewriteDryRunObservation[]>>;
@@ -57,15 +62,16 @@ export async function inspectRepositoryDocumentRewriters(input: {
   const root = resolve(input.repositoryRoot);
   const [taxonomy, lifecycle, registry] = await Promise.all([
     loadDecisionTaxonomy(root),
-    inspectConfiguredDocumentNormalization({
-      repositoryRoot: root,
-      ...(input.allowTransactionPlanId === undefined
-        ? {}
-        : { allowTransactionPlanId: input.allowTransactionPlanId }),
-      ...(input.supplementalSources === undefined
-        ? {}
-        : { supplementalSources: input.supplementalSources }),
-    }),
+    input.preparedNormalization ??
+      inspectConfiguredDocumentNormalization({
+        repositoryRoot: root,
+        ...(input.allowTransactionPlanId === undefined
+          ? {}
+          : { allowTransactionPlanId: input.allowTransactionPlanId }),
+        ...(input.supplementalSources === undefined
+          ? {}
+          : { supplementalSources: input.supplementalSources }),
+      }),
     loadDocumentRegistry(root),
   ]);
   const ownershipByPath = new Map<string, DocumentRewriteOwnership>();

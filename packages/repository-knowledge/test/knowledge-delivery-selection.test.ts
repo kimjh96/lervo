@@ -30,6 +30,22 @@ function rule(
   return knowledgeRuleProfile(ruleId, text, hash)!;
 }
 
+/** The rule with a judge that reads the agent's own words for it. */
+function judgedInWords(profile: KnowledgeRuleProfile): KnowledgeRuleProfile {
+  return {
+    ...profile,
+    enforcement: {
+      basedOn: "sha256:r",
+      points: [{ point: "turn_words", check: "what an answer says" }],
+      none: null,
+      noMechanism: [],
+      by: "lervo",
+      evidenceRefs: [],
+      decidedAt: "2026-12-27T00:00:00.000Z",
+    },
+  };
+}
+
 function select(
   rules: readonly KnowledgeRuleProfile[],
   trigger: KnowledgeDeliveryTrigger,
@@ -210,6 +226,10 @@ describe("delivery scope", () => {
     expect(first.text).not.toContain("could not see");
     const partly = select([edit], { kind: "written", paths: ["README.md"], unseen: true });
     expect(partly.text).toContain("wrote (README.md). Lervo could not see whether");
+    // An earlier turn's files are not sent back to be checked again (ADR-1054).
+    const past = select([edit], { kind: "written", paths: ["README.md"], earlierTurn: true });
+    expect(past.text).toContain("an earlier turn of this session wrote (README.md). Follow them");
+    expect(past.text).not.toContain("Check those files");
     const blind = select([edit], { kind: "written", paths: [], unseen: true });
     expect(blind.text).toContain("Lervo could not see which files");
   });
@@ -530,6 +550,53 @@ describe("knowledge delivery selection", () => {
     }
     expect(brought).toContain(huge.ruleId);
     expect(select([huge, ...ade], write, after).decision).toBe("none");
+  });
+
+  it("sends a narrower rule judged in words in full at the start, and holds an act for it until then (ADR-1050)", () => {
+    const words = judgedInWords(rule("w1", "scope:\n  actions: [review]"));
+    const acts = rule("a1", "scope:\n  actions: [review]");
+    const start = select([words, acts], { kind: "session_start" });
+    expect(start.loadedRuleIds).toEqual([words.ruleId]);
+    expect(start.text).toContain("Body of w1");
+    // Its scope still holds the act it names while the session lacks it, and no longer after that.
+    const review = { kind: "action", action: "review" } as const;
+    expect(select([words], review)).toMatchObject({
+      decision: "deny",
+      loadedRuleIds: [words.ruleId],
+    });
+    expect(select([words], review, start.session).decision).toBe("none");
+    // An act outside its scope waits for it as for any rule for every action: once.
+    const commit = { kind: "action", action: "commit" } as const;
+    expect(select([words], commit)).toMatchObject({
+      decision: "deny",
+      loadedRuleIds: [words.ruleId],
+    });
+    // Once both acts waited, a changed text still holds the act its scope names, and only that one.
+    const waited = {
+      delivered: { [words.ruleId]: "sha256:earlier" },
+      deniedScopes: ["action:commit", "action:review"],
+    };
+    expect(select([words], review, waited).decision).toBe("deny");
+    expect(select([words], commit, waited)).toMatchObject({
+      decision: "context",
+      loadedRuleIds: [words.ruleId],
+    });
+  });
+
+  it("sends a rule judged in words whole at a read, and never holds an act for a dormant or reference one (ADR-1050)", () => {
+    const long = judgedInWords(rule("w1", "scope:\n  paths: [apps/**]", "Long. ".repeat(400)));
+    const read = select([long], { kind: "read", paths: ["apps/a.ts"] });
+    expect(read).toMatchObject({ decision: "context", loadedRuleIds: [long.ruleId] });
+    expect(read.omittedRules).toEqual([]);
+    const waited = { delivered: {}, deniedScopes: ["action:review"] };
+    for (const fields of ["state: dormant\ndormantBecause: unused", "weight: reference"]) {
+      const quiet = judgedInWords(rule("w2", `${fields}\nscope:\n  actions: [review]`));
+      expect(select([quiet], { kind: "action", action: "review" }, waited)).toMatchObject({
+        decision: "context",
+        loadedRuleIds: [quiet.ruleId],
+        titleRuleIds: [],
+      });
+    }
   });
 
   it("fills a denied write's answer with the rules it selects, so one denial carries them (ADR-0823)", () => {

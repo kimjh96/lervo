@@ -213,6 +213,9 @@ importers:
       '@lervo/interaction-sqlite':
         specifier: workspace:*
         version: link:../../packages/interaction-sqlite
+      '@lervo/message-catalog':
+        specifier: workspace:*
+        version: link:../../packages/message-catalog
       '@lervo/node-runtime':
         specifier: workspace:*
         version: link:../node-runtime
@@ -953,6 +956,12 @@ importers:
         specifier: workspace:*
         version: link:../schemas
 
+  packages/message-catalog:
+    dependencies:
+      intl-messageformat:
+        specifier: 12.2.0
+        version: 12.2.0
+
   packages/node-work-admission:
     dependencies:
       '@lervo/sqlite-connection':
@@ -1139,6 +1148,9 @@ importers:
       '@lervo/filesystem-durability':
         specifier: workspace:*
         version: link:../filesystem-durability
+      '@lervo/message-catalog':
+        specifier: workspace:*
+        version: link:../message-catalog
       '@lervo/project':
         specifier: workspace:*
         version: link:../project

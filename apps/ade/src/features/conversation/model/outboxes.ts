@@ -5,6 +5,9 @@ import { ReplyOutbox } from "./reply-outbox";
 /** Each conversation's outbox, for as long as the app that keeps its drafts runs. */
 const outboxes = new WeakMap<Drafts, Map<string, ReplyOutbox>>();
 
+/** Where a conversation's reply card keeps its draft. */
+export const replyDraftKey = (workspaceId: string): string => `reply:${workspaceId}`;
+
 /** The outbox of the conversation whose card keeps its draft under `draftKey`. */
 export function outboxFor(drafts: Drafts, draftKey: string | undefined): ReplyOutbox {
   if (draftKey === undefined) return new ReplyOutbox(drafts, undefined);

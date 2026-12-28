@@ -8,6 +8,7 @@ import {
   MAXIMUM_PREPARATION_CACHE_BYTES,
   preparationCachePath,
   readPreparationCache,
+  readPreparationShard,
   writePreparationCache,
 } from "../src/preparation-cache-file.js";
 import { PreparationCacheStore } from "../src/preparation-cache-shards.js";
@@ -59,6 +60,14 @@ async function shardFiles(path: string): Promise<string[]> {
   return (await readdir(directory)).filter((name) => name.endsWith(".cache")).sort();
 }
 
+/** The digests the manifest names, in shard order. */
+async function shardDigests(path: string): Promise<string[]> {
+  const manifest = (await readPreparationCache(path, "source-units")) as {
+    shards: ({ digest: string } | null)[];
+  };
+  return manifest.shards.flatMap((shard) => (shard === null ? [] : [shard.digest]));
+}
+
 /** Each shard file with its inode: a rewrite renames a new file over the name. */
 async function shardInodes(path: string): Promise<string[]> {
   const directory = shardDirectory(path);
@@ -104,6 +113,28 @@ describe("a keyed preparation projection", () => {
     expect(before.filter((name) => !after.includes(name))).toEqual([]);
     expect(sorted(await new PreparationCacheStore(path, Date.now).read("source-units"))).toEqual(
       sorted({ ...loaded, entries: [...loaded.entries, ["key-new", { value: -1 }]] }),
+    );
+  });
+
+  it("stores again a shard where a new key took another's place", async () => {
+    const path = await root();
+    const others = projection(300).entries.map(([key, value]) => [`other-${key}`, value] as const);
+    const both = { header: { build: 1 }, entries: [...projection(300).entries, ...others] };
+    await new PreparationCacheStore(path, Date.now).write([["source-units", both]]);
+    // Two keys of one shard: the stored shard holds one, and the next write holds the other.
+    const [digest] = await shardDigests(path);
+    const together = (await readPreparationShard(path, "source-units", digest!)) as [string, 0][];
+    const [first, second] = together.map(([key]) => key);
+    const holding = (key: string) => ({
+      header: { build: 1 },
+      entries: both.entries.filter((entry) => entry[0] === key),
+    });
+    await new PreparationCacheStore(path, Date.now).write([["source-units", holding(first!)]]);
+    const store = new PreparationCacheStore(path, Date.now);
+    await store.read("source-units");
+    await store.write([["source-units", holding(second!)]]);
+    expect(await new PreparationCacheStore(path, Date.now).read("source-units")).toEqual(
+      holding(second!),
     );
   });
 

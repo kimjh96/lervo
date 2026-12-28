@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 // @ts-expect-error The harness page helpers are a plain build script without type declarations.
 import { openServed, serve } from "../scripts/harness-page.mjs";
+import shell from "../src-tauri/tauri.conf.json";
 
 type Link = { requests: number; closed: number | undefined; how: string | undefined };
 type Site = {
@@ -27,12 +28,12 @@ afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
 
-async function site(clock?: () => number, isolated = false): Promise<Site> {
+async function site(clock?: () => number, isolated = false, guarded = false): Promise<Site> {
   const directory = await mkdtemp(join(tmpdir(), "harness-page-"));
   cleanups.push(() => rm(directory, { recursive: true, force: true }));
   await writeFile(join(directory, "index.html"), "<p>ready</p>");
   await writeFile(join(directory, "big.bin"), Buffer.alloc(BIG));
-  const served = (await serve(directory, { clock, isolated })) as Site;
+  const served = (await serve(directory, { clock, isolated, guarded })) as Site;
   cleanups.push(() => served.close());
   return served;
 }
@@ -97,6 +98,22 @@ describe("serve's isolation", () => {
 
   it("isolates a measurement page, which reads the clock finer than 1 ms", async () => {
     expect(await isolationOf(await site(undefined, true))).toEqual(["same-origin", "require-corp"]);
+  });
+});
+
+describe("serve's guard", () => {
+  const policyOf = async (served: Site) => {
+    const { response } = await ask(served, "index.html");
+    response.resume();
+    return response.headers["content-security-policy"];
+  };
+
+  it("holds a guarded page to the policy the shell gives the app's window", async () => {
+    expect(await policyOf(await site(undefined, false, true))).toBe(shell.app.security.csp);
+  });
+
+  it("leaves a page that is not guarded without a policy", async () => {
+    expect(await policyOf(await site())).toBeUndefined();
   });
 });
 

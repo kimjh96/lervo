@@ -4,6 +4,7 @@ Status: `accepted`
 Decision date: 2026-12-09
 Amends: [ADR-0677](0677-serve-concurrent-hooks-in-context-server-lanes.md) (the server's stats), [resident context socket](../../../../specifications/execution/stage-observation-and-performance/compact-terminal-context/resident-context-socket.md) (`context-stats.json`)
 Related: [ADR-0799](0799-free-a-served-stops-slot-while-its-turn-judgment-calls.md), [ADR-0734](0734-drain-abandoned-work-up-to-the-run-limit.md), [ADR-0722](0722-warm-the-context-server-only-in-a-quiet-time-and-name-the-work-behind-each-exit.md)
+Amended by: [ADR-1046](../../../knowledge/store/delivery-evidence/1046-end-every-prompt-answer-with-the-owner-rules-for-every-reply.md) (a prompt is noted when its wait is over, not when it arrives)
 
 ## Context
 

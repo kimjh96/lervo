@@ -159,15 +159,19 @@ it("serves one hook itself, and starts a lane process for the hooks that overflo
   const first = hold({ kind: "stop", input: '{"hook_event_name":"Stop"}' });
   await first.acceptance;
   expect(starts).toEqual([]);
-  // Another session's hook is declined, with nothing run for it, and starts a lane.
-  expect(await exchange(socketPath, JSON.stringify(request()))).toBe('{"declined":"busy"}\n');
+  // Another session's Stop, which waits for no slot, is declined with nothing run for it, and
+  // starts a lane.
+  const overflowing = JSON.stringify(
+    request({ kind: "stop", input: '{"hook_event_name":"Stop"}' }),
+  );
+  expect(await exchange(socketPath, overflowing)).toBe('{"declined":"busy"}\n');
   expect(starts).toEqual([2]);
   await readiness;
   // The lane now takes a hook while the Stop still holds the server.
   const second = hold();
   await second.acceptance;
   // The server and its only lane are busy: declined again.
-  expect(await exchange(socketPath, JSON.stringify(request()))).toBe('{"declined":"busy"}\n');
+  expect(await exchange(socketPath, overflowing)).toBe('{"declined":"busy"}\n');
   expect(declined).toEqual(["busy", "busy"]);
   expect(starts).toEqual([2]);
   releaseOwn();

@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
 import { lexBlocks } from "../src/features/conversation/view/markdown/lexer";
-import Markdown from "../src/features/conversation/view/markdown/Markdown";
+import Markdown from "../src/features/conversation/view/markdown/Markdown/Markdown";
 
 const render = (text: string) =>
   renderToStaticMarkup(createElement(Markdown, { text })).replaceAll("&quot;", '"');

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { wheelTaker } from "../src/features/conversation/view/wheel-taker";
+import { wheelTaker } from "../src/features/conversation/view/conversation-list/wheel-taker";
 
 /** An element of the page, which knows only what a wheel asks of it. */
 class Block {

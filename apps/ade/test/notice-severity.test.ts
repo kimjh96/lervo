@@ -18,8 +18,8 @@ import {
   unknownSeverity,
   workInactiveSentences,
 } from "../src/features/conversation/view/notice-sentences";
-import { ConversationItemView } from "../src/features/conversation/view/renderers";
-import { ToolLinesProvider } from "../src/features/conversation/view/ToolLinesProvider";
+import { ConversationItemView } from "../src/features/conversation/view/ConversationItemView/ConversationItemView";
+import { ToolLinesProvider } from "../src/features/conversation/view/ToolLinesProvider/ToolLinesProvider";
 import { everyMessage } from "./every-message";
 
 const catalog = JSON.parse(

@@ -11,8 +11,8 @@ describe("the sidebar footer's place", () => {
   // bottom fade ends where the footer starts (ADE design patterns, "Sidebar footer notices").
   it("draws no line between the list and the footer", async () => {
     const stylesheets = await Promise.all([
-      source("src/features/connection/view/FooterNotices.module.css"),
-      source("src/app/Frame.module.css"),
+      source("src/features/connection/view/FooterNotices/FooterNotices.module.css"),
+      source("src/app/Frame/Frame.module.css"),
     ]);
     for (const css of stylesheets.map(withoutComments))
       for (const [, selector, body] of css.matchAll(/([^{}]+)\{([^{}]*)\}/gu))

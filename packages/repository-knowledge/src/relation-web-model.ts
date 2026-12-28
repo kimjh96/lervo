@@ -87,6 +87,9 @@ export interface RelationDocumentExtraction {
   edges: RelationEdge[];
 }
 
+/** What a document's header alone declares, for a reader that needs no more of the document. */
+export type RelationHeaderExtraction = Pick<RelationDocumentExtraction, "status" | "edges">;
+
 /** A document of the web: its extraction plus repository-dependent classification. */
 export interface RelationDocument extends RelationDocumentExtraction {
   /** The repository scan role, such as `canonical_documents`; supplied by the caller. */

@@ -18,6 +18,7 @@ import {
 } from "./terminal-compact-format.js";
 import type { PreparedTerminalPromptContext } from "./terminal-prompt-context.js";
 import { terminalProviderSessionDigest } from "./terminal-event-coordinates.js";
+import { outdatedWorktreeHookLine } from "./linked-worktree-hook-line.js";
 import { readRepositoryHealth } from "./repository-health-reader.js";
 import { formatLearnedNotice, LEARNED_NOTICE_CURSOR_UNREAD } from "./learned-notice-format.js";
 import { pendingTurnGovernance } from "./turn-governance.js";
@@ -185,6 +186,7 @@ export async function prepareCompactTerminalPromptContext(
     workstreamPresent: query.currentWorkstream !== null,
     workstreamProblem: query.workstreamProblem,
     repositoryRevision: repositorySnapshot.revision,
+    worktreeHookLine: await outdatedWorktreeHookLine(repositoryHealth.outdatedWorktreeHooks),
     staleWorkstreamEntryCount: staleWorkstreamEntryCount(
       attention,
       query.currentWorkstream,

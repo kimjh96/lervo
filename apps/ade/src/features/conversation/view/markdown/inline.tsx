@@ -1,8 +1,8 @@
 import type { Token, Tokens } from "marked";
 import { Fragment, type ReactNode } from "react";
 
-import styles from "./Markdown.module.css";
-import { JudgedMentionText } from "../mention-judgment";
+import styles from "./Markdown/Markdown.module.css";
+import { JudgedMentionText } from "../JudgedMentionText/JudgedMentionText";
 
 /** The inline Markdown a place may show. What it leaves out shows as its text, without symbols. */
 export type InlineMark = "strong" | "em" | "del" | "code" | "link";

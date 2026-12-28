@@ -19,17 +19,14 @@ import {
   removeQueuedInstructionCapture,
   type QueuedInstructionCapture,
 } from "./instruction-capture-queue.js";
+import { HELD_RETENTION_MILLISECONDS, heldAt } from "./instruction-capture-held-time.js";
 import { waitForRoomToHold } from "./instruction-capture-assessable.js";
 import {
   boundedStatement,
   heldText,
   type ProposedOwnerRule,
 } from "./instruction-capture-held-rule-text.js";
-import {
-  heldSince,
-  readInstructionCaptureState,
-  type HeldCapture,
-} from "./instruction-capture-state.js";
+import { readInstructionCaptureState, type HeldCapture } from "./instruction-capture-state.js";
 import {
   dismissHeldCapture as dismissStateHeldCapture,
   reopenClosedStateCapture,
@@ -43,10 +40,6 @@ const MAXIMUM_HELD_RULES = 64;
 const MAXIMUM_HELD_REASONS = 16;
 /** Records of closed rules kept; past it the oldest close goes first, as the state's list does. */
 const MAXIMUM_CLOSED_RULES = 64;
-const DAY_MILLISECONDS = 24 * 3_600_000;
-const HELD_DAYS = 30;
-/** How long the list says a rule is about to go before it goes. */
-const LEAVING_DAYS = 7;
 
 function heldRule(value: unknown): HeldCapture | null {
   const item = value as Partial<HeldCapture> | null;
@@ -175,9 +168,8 @@ async function holdWaitingRules(root: string, now: Date): Promise<void> {
 }
 
 /**
- * Removes rules held for 30 days, and never one the list has not shown as leaving for seven days: a
- * host that ran nothing for a month marks a rule first and removes it a week later. The record of a
- * close is kept 30 days from closing, and only the newest 64.
+ * Removes rules held for 30 days, each shown as leaving for seven days first (`heldAt`). The record of
+ * a close is kept 30 days from closing, and only the newest 64.
  */
 export async function pruneHeldOwnerRules(root: string, now: Date): Promise<void> {
   const files = await heldRuleFiles(root);
@@ -187,27 +179,14 @@ export async function pruneHeldOwnerRules(root: string, now: Date): Promise<void
   for (const [index, entry] of closed.entries())
     if (
       index >= MAXIMUM_CLOSED_RULES ||
-      now.getTime() >= Date.parse(entry.closed!.at) + HELD_DAYS * DAY_MILLISECONDS
+      now.getTime() >= Date.parse(entry.closed!.at) + HELD_RETENTION_MILLISECONDS
     )
       await rm(resolve(root, HELD_RULES_ROOT, `${entry.captureId}.json`), { force: true });
   for (const entry of files.filter((rule) => rule.closed === undefined)) {
     const name = `${entry.captureId}.json`;
-    if (entry.removeAfter !== undefined) {
-      if (now.getTime() >= Date.parse(entry.removeAfter))
-        await rm(resolve(root, HELD_RULES_ROOT, name), { force: true });
-      continue;
-    }
-    const held = Date.parse(heldSince(entry));
-    if (now.getTime() < held + (HELD_DAYS - LEAVING_DAYS) * DAY_MILLISECONDS) continue;
-    await writePrivate(root, HELD_RULES_ROOT, name, {
-      ...entry,
-      removeAfter: new Date(
-        Math.max(
-          held + HELD_DAYS * DAY_MILLISECONDS,
-          now.getTime() + LEAVING_DAYS * DAY_MILLISECONDS,
-        ),
-      ).toISOString(),
-    } satisfies HeldCapture);
+    const held = heldAt(entry, now);
+    if (held === null) await rm(resolve(root, HELD_RULES_ROOT, name), { force: true });
+    else if (held !== entry) await writePrivate(root, HELD_RULES_ROOT, name, held);
   }
   await holdWaitingRules(root, now);
 }

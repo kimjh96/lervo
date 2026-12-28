@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { claudeKnowledge } from "@lervo/adapter-claude/knowledge";
 import {
   knowledgeRuleProfile,
+  knowledgeRuleRepositoryWide,
   type KnowledgeRuleEnforcement,
   type KnowledgeRuleEnforcementPointKind,
 } from "@lervo/repository-knowledge";
@@ -202,6 +203,31 @@ describe("the rules the judge reads (ADR-0743)", () => {
     // A turn with no call whose checked write selected it: delivery gave it to that write.
     const written = await turnJudgmentRules(input, ports(["rule_scoped"]));
     expect(written?.selected.map((rule) => rule.ruleId)).toContain("rule_scoped");
+  });
+
+  it("sends a narrower rule judged in words in any turn that acted, since the session holds it (ADR-1050)", async () => {
+    // As rule_d098, which governs assigning and has both points.
+    const both = { ...assign, enforcement: enforced("tool_call", "turn_words") };
+    const callOnly = { ...pullRequest, enforcement: enforced("tool_call") };
+    const rules = [both, callOnly];
+    const store: TurnJudgmentRulePorts = {
+      repositoryWide: async () =>
+        rules.filter(knowledgeRuleRepositoryWide).map(({ ruleId }) => subject(ruleId)),
+      writesSelected: async () => [],
+      named: async ({ triggers, everyRule }) => ({
+        named: [],
+        scoped: rulesSelectedBy(rules, triggers, everyRule).map(({ ruleId }) => subject(ruleId)),
+      }),
+      enforcement: async () => new Map(rules.map((rule) => [rule.ruleId, rule.enforcement])),
+    };
+    const judged = async (turn: Pick<Parameters<typeof turnJudgmentRules>[0], "triggers">) =>
+      (await turnJudgmentRules({ ...input, ...turn }, store))?.selected.map((rule) => rule.ruleId);
+    // The turn's only act is a write by a file tool that neither rule's scope selects.
+    expect(await judged({ triggers: [{ kind: "write", paths: ["docs/a.md"] }] })).toEqual([
+      "rule_assign",
+    ]);
+    // A turn that only spoke has no delivery a tool_call point could follow.
+    expect(await judged({})).toEqual([]);
   });
 
   it("gives a line check each turn_words rule, whatever other point or narrower scope it has", async () => {

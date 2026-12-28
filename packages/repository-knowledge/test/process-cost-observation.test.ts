@@ -256,3 +256,19 @@ it("counts time with several scopes open at once only once", async () => {
   const long = soFar.scopes.long!.wallMicroseconds;
   expect(Math.abs(soFar.scopedMicroseconds - long)).toBeLessThan(2_000);
 });
+
+it("tells a scope whose main thread was busy from one that waited for something else", async () => {
+  const { cost } = await measureProcessCost(async () => {
+    await withProcessCostScope("busy", async () => {
+      // A blocking call holds the thread and spends no CPU of this process.
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 120);
+    });
+    await withProcessCostScope("idle", () => new Promise((settled) => setTimeout(settled, 120)));
+  });
+  const { busy, idle } = cost.scopes;
+  expect(busy!.loopActiveMilliseconds).toBeGreaterThanOrEqual(100);
+  expect(busy!.cpuMicroseconds / 1_000).toBeLessThan(busy!.loopActiveMilliseconds);
+  expect(idle!.wallMilliseconds).toBeGreaterThanOrEqual(100);
+  expect(idle!.loopActiveMilliseconds).toBeLessThan(idle!.wallMilliseconds / 2);
+  expect(cost.loopActiveMilliseconds).toBeGreaterThanOrEqual(busy!.loopActiveMilliseconds);
+});

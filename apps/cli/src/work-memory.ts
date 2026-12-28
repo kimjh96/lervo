@@ -46,7 +46,7 @@ export async function keepWorkMemory(input: WorkMemoryInput): Promise<string | n
 
 /** The line a text caller is told when no memory was kept. */
 export const memoryMissText = (reason: string): string =>
-  `Lervo kept no agent memory of this change (${reason}).\n`;
+  `${reason}: Lervo kept no agent memory of this change.\n`;
 
 /** Writes the memory, and says on stderr when none was kept. */
 export async function rememberWork(input: WorkMemoryInput & { io: CliIo }): Promise<void> {
