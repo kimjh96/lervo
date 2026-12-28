@@ -20,6 +20,8 @@ const scan = vi.hoisted(() => ({
   held: 0,
   /** What another process does to the repository while the first scan runs. */
   meanwhile: null as (() => Promise<unknown>) | null,
+  /** Runs once, right after the next normalization inspection of a discovery. */
+  afterNormalization: undefined as (() => Promise<void>) | undefined,
 }));
 
 vi.mock("@lervo/repository-knowledge", async (importOriginal) => {
@@ -49,6 +51,15 @@ vi.mock("@lervo/repository-knowledge", async (importOriginal) => {
       }
       return actual.scanCompleteConfiguredRepositoryKnowledge(...args);
     },
+    inspectConfiguredDocumentNormalization: async (
+      ...args: Parameters<typeof actual.inspectConfiguredDocumentNormalization>
+    ) => {
+      const inspected = await actual.inspectConfiguredDocumentNormalization(...args);
+      const change = scan.afterNormalization;
+      scan.afterNormalization = undefined;
+      await change?.();
+      return inspected;
+    },
   };
 });
 
@@ -60,6 +71,7 @@ afterEach(async () => {
   scan.holdAbandonable = false;
   scan.held = 0;
   scan.meanwhile = null;
+  scan.afterNormalization = undefined;
   for (const f of fixtures.splice(0)) {
     await f.storage.close();
     await rm(f.directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
@@ -73,6 +85,23 @@ it("retries a discovery that a concurrent commit invalidated", { timeout: 60_000
   const baseline = await cycleScopedConvergenceDiscovery(f.root, f.events, f.artifacts)();
   expect(baseline.sourceSnapshotHash).toMatch(/^sha256:[a-f0-9]{64}$/u);
   expect(scan.concurrentChanges).toBe(0);
+});
+
+it("observes again when a document changes after the capture", { timeout: 60_000 }, async () => {
+  const f = await fixture(true);
+  fixtures.push(f);
+  const discover = (now: () => number) =>
+    cycleScopedConvergenceDiscovery(f.root, f.events, f.artifacts, now)();
+  // The capture is over by now, so only the closing fence can tell that these bytes moved.
+  scan.afterNormalization = () =>
+    appendFile(resolve(f.root, "docs/specs/runtime.md"), "\nAn edit during the discovery.\n");
+  const discovered = await discover(Date.now);
+  expect(scan.afterNormalization).toBeUndefined();
+  expect(scan.calls).toBe(2);
+  // Past the retention bound nothing is reused, so this reads the edited repository alone.
+  const later = await discover(() => Date.now() + RETAINED_OBSERVATION_MAXIMUM_AGE_MILLISECONDS);
+  expect(discovered.sourceSnapshotHash).toBe(later.sourceSnapshotHash);
+  expect(scan.calls).toBe(3);
 });
 
 it("stops retrying after a bounded number of concurrent changes", { timeout: 60_000 }, async () => {
@@ -319,6 +348,7 @@ describe("discovery for a waiting upgrade (ADR-0825)", () => {
         status: "busy",
         reason: "knowledge_cycle_yielded_to_upgrade",
         comparedRequests: NO_REQUESTED_COMPARISON,
+        outcomes: [],
       });
     },
   );

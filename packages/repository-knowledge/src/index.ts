@@ -152,6 +152,7 @@ export {
 } from "./materialization-owner.js";
 export * from "./materialization-settlement.js";
 export * from "./durable-instruction.js";
+export { RULE_TEXT_INVALID } from "./durable-instruction-text.js";
 export * from "./durable-instruction-catalog.js";
 export * from "./durable-instruction-amendment.js";
 export {
@@ -196,10 +197,10 @@ export * from "./instruction-routes.js";
 export * from "./integrity.js";
 export * from "./knowledge-currency.js";
 export {
-  knowledgeIntakeDisposition,
+  compileKnowledgeIntakeDisposition,
   LERVO_PROJECTION_PREFIXES,
   loadKnowledgeIntakePolicy,
-  repositoryPathMatchesPatterns,
+  compileRepositoryPathPatterns,
   type KnowledgeIntakePolicy,
 } from "./knowledge-intake-policy.js";
 export * from "./knowledge-build-state.js";
@@ -347,6 +348,7 @@ export * from "./source-lineage.js";
 export * from "./state-projections.js";
 export * from "./store-reader.js";
 export { ConceptSidecarCache } from "./concept-sidecar-cache.js";
+export { documentDerivations, type DocumentDerivations } from "./document-derivations.js";
 export * from "./structural-projection.js";
 export * from "./terminal-integration.js";
 export * from "./types.js";

@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 
+import { VIEW_UNAVAILABLE } from "../../../chunks";
 import {
   type ApplicationCommands,
   type ListCache,
@@ -7,7 +8,7 @@ import {
   type SessionHost,
 } from "../../../ports";
 import { sessionsOf, visibleStatus } from "./decisions";
-import { retireWorkspace } from "./retire";
+import { retireWorkspace } from "./removal-on-demand";
 import { useWorkspaceStore } from "./store";
 import type { Workspace } from "./types";
 
@@ -49,7 +50,8 @@ export function endingOf(workspace: Pick<Workspace, "workspaceId" | "doneAt">): 
  * checks that its work has ended and that nothing is lost. A close refused while the stopped
  * sessions' processes still leave is tried again a little later; one refused for another reason is
  * tried again when its work ends again or the interface starts, and the person's list says why it
- * stays.
+ * stays. When the code that closes it did not load, the console names it, and the interface's next
+ * start tries again.
  */
 export function useClosesFinishedSubConversations(ports: {
   host: SessionHost;
@@ -69,6 +71,8 @@ export function useClosesFinishedSubConversations(ports: {
       const workspaceId = ending.split(" ")[0]!;
       void retireWorkspace({ ...ports, workspaceId, finished: true }).catch((failure: unknown) => {
         if (leaving(failure) && attempts < ATTEMPTS) setTimeout(() => close(ending), RETRY_MS);
+        if (failure instanceof RequestFailure && failure.code === VIEW_UNAVAILABLE)
+          console.warn("finished_conversation_not_closed", VIEW_UNAVAILABLE, workspaceId);
       });
     };
     for (const ending of finished === "" ? [] : finished.split(","))

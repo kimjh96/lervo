@@ -7,6 +7,7 @@ import {
 } from "./durable-apply.js";
 import { authorizeCurrentRepositoryDocumentLayout } from "./document-layout-enforcement.js";
 import { planDurableInstructionReplacements } from "./durable-instruction-replacement.js";
+import { RULE_TEXT_INVALID, ruleTextFits } from "./durable-instruction-text.js";
 import { canonicalJson, sha256, stableId } from "./integrity.js";
 import type { KnowledgeFileOperation } from "./types.js";
 
@@ -57,17 +58,6 @@ export interface DurableInstructionPlan {
 }
 
 const HASH = /^sha256:[a-f0-9]{64}$/u;
-
-function markdownText(value: string, field: string, maximumBytes: number): string {
-  if (
-    value.trim() !== value ||
-    value.length === 0 ||
-    Buffer.byteLength(value) > maximumBytes ||
-    (field === "title" && /[\r\n]/u.test(value))
-  )
-    throw new TypeError(`The durable instruction ${field} is invalid.`);
-  return value;
-}
 
 function safePaths(paths: string[]): string[] {
   if (
@@ -256,15 +246,15 @@ export async function createDurableInstructionPlan(input: {
   if (input.instruction.disposition === "workstream") return empty("workstream", reasonIds);
   if (input.instruction.title === null || input.instruction.statement === null)
     return empty("ungrounded", [...reasonIds, "rule_text_unavailable"]);
-  const title = markdownText(input.instruction.title, "title", 160);
-  const statement = markdownText(input.instruction.statement, "statement", 2_000);
-  input.instruction.exceptions.forEach((item) => markdownText(item, "exception", 512));
+  const { title, statement, exceptions } = input.instruction;
+  if (!ruleTextFits({ title, statement, exceptions }))
+    return empty("ungrounded", [...reasonIds, RULE_TEXT_INVALID]);
   const scope = effectiveScope(input.instruction.scope);
   const identity = {
     title,
     statement,
     scope,
-    exceptions: input.instruction.exceptions,
+    exceptions,
   };
   const ruleId = stableId("rule", identity);
   const targetPath = `docs/instructions/generated/${ruleId}.md`;
@@ -275,7 +265,7 @@ export async function createDurableInstructionPlan(input: {
     targetPath,
     operation: input.instruction.operation,
     title,
-    text: [title, statement, ...input.instruction.exceptions].join("\n"),
+    text: [title, statement, ...exceptions].join("\n"),
     ...(input.restates === undefined ? {} : { restates: input.restates }),
   });
   const replacedPaths = replacements.operations.map((operation) => operation.path);

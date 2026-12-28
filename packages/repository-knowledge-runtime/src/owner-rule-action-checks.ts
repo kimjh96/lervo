@@ -42,9 +42,10 @@ export interface OwnerRuleActionCheckRow {
   /** Actions a check decided, `allowed` or `held`, before its deadline. */
   decidedInTime: number;
   /**
-   * Actions no check decided in time. A commit, push, or merge ran unchecked, except one whose
-   * cause is `session_unreadable`, which was refused. An assignment claim was refused. A CLI
-   * without those refusals, such as 0.106.5, let the action go ahead and recorded the same.
+   * Actions no check decided in time. An assignment claim was refused, and so was an AI session's
+   * commit, push, or merge whose check can never finish: ADR-0855, sections 7 and 8, name the
+   * causes per point. The others ran unchecked. A CLI without those refusals, such as 0.106.5, let
+   * the action go ahead and recorded the same.
    */
   missed: number;
   /** The missed actions by the cause of their first missed check. */

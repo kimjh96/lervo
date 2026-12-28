@@ -100,7 +100,8 @@ function Offer(props: {
   );
   const { hooks } = props.added;
   if (hooks.status === "not_installed")
-    return (
+    // An older core's retry does not end the hold itself, and ending it twice changes nothing.
+    return hooks.retry === null ? null : (
       <CopyCommand
         command={
           hooks.ownerRelease === null ? hooks.retry : `${hooks.ownerRelease} && ${hooks.retry}`

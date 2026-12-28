@@ -5,8 +5,8 @@ import { IntlProvider } from "react-intl";
 import { describe, expect, it } from "vitest";
 
 import { ConversationController } from "../src/features/conversation/model/controller";
-import { ConversationItemView } from "../src/features/conversation/view/renderers";
-import { ToolLinesProvider } from "../src/features/conversation/view/ToolLinesProvider";
+import { ConversationItemView } from "../src/features/conversation/view/ConversationItemView/ConversationItemView";
+import { ToolLinesProvider } from "../src/features/conversation/view/ToolLinesProvider/ToolLinesProvider";
 import { WholeMessages } from "../src/features/conversation/view/whole-messages";
 import { type HostTransport, SessionHostClient } from "../src/platform/session-host";
 import { everyMessage } from "./every-message";
@@ -29,7 +29,7 @@ const render = (opened: readonly string[], reads = true, text = beginning) =>
       { locale: "en", messages: everyMessage },
       createElement(
         WholeMessages,
-        { read: reads ? async () => "The whole message." : undefined },
+        { value: reads ? async () => "The whole message." : undefined },
         createElement(
           ToolLinesProvider,
           { conversation: {}, opened },

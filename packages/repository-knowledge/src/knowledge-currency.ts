@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 
 import { createKnowledgeInstructionBootstrapPlan } from "./instruction-bootstrap.js";
 import { planInstructionBridgeAfterMigration } from "./instruction-bridge.js";
+import { MAINTAINED_INSTRUCTION_BRIDGE } from "./instruction-bridge-record.js";
 import {
   createKnowledgeMigrationPlan,
   scanCompleteConfiguredRepositoryKnowledge,
@@ -16,6 +17,9 @@ import {
   canonicalizationCandidateHeld,
   listCanonicalizationCandidates,
 } from "./canonicalization-candidate-record.js";
+import type { DocumentNormalizationLifecycleInspection } from "./document-normalization.js";
+import { withProcessCostScope } from "./process-cost-observation.js";
+import type { DocumentDerivations } from "./document-derivations.js";
 import type { RepositoryKnowledgePreparedScanOptions } from "./types.js";
 
 export type RepositoryKnowledgeCurrencyReason =
@@ -34,7 +38,12 @@ export type RepositoryKnowledgeCurrencyReason =
  */
 export async function inspectRepositoryKnowledgeCurrency(
   repositoryRoot: string,
-  options: RepositoryKnowledgePreparedScanOptions = {},
+  options: RepositoryKnowledgePreparedScanOptions & {
+    /** The normalization inspection of the same prepared scan, for a caller that already has it. */
+    preparedNormalization?: DocumentNormalizationLifecycleInspection;
+    /** What earlier inspections of this repository derived from each document. */
+    derivations?: DocumentDerivations;
+  } = {},
 ): Promise<{
   current: boolean;
   snapshotHash: string;
@@ -46,24 +55,38 @@ export async function inspectRepositoryKnowledgeCurrency(
     options.preparedScan ?? (await scanCompleteConfiguredRepositoryKnowledge(repositoryRoot)).scan;
   assertCompleteRepositoryKnowledgeScan(repositoryRoot, scan);
   const shared = { preparedScan: scan };
+  const { derivations } = options;
   const [bootstrap, layout, migration, normalization] = await Promise.all([
-    createKnowledgeInstructionBootstrapPlan({ repositoryRoot, ...shared }),
-    createRepositoryLayoutMigrationPlan({ repositoryRoot, ...shared }),
-    createKnowledgeMigrationPlan({ repositoryRoot, mode: "migrate", ...shared }),
-    inspectConfiguredDocumentNormalization({ repositoryRoot, ...shared }),
+    withProcessCostScope("bootstrap", () =>
+      createKnowledgeInstructionBootstrapPlan({ repositoryRoot, ...shared }),
+    ),
+    withProcessCostScope("layout", () =>
+      createRepositoryLayoutMigrationPlan({ repositoryRoot, derivations, ...shared }),
+    ),
+    withProcessCostScope("migration", () =>
+      createKnowledgeMigrationPlan({ repositoryRoot, mode: "migrate", derivations, ...shared }),
+    ),
+    options.preparedNormalization ??
+      inspectConfiguredDocumentNormalization({ repositoryRoot, ...shared }),
   ]);
   // ADR-0872: with no canonical entrypoint yet, the bridge stays pending behind the migration.
-  const bridge = await planInstructionBridgeAfterMigration(migration, {
-    repositoryRoot,
-    provider: "claude",
-    ...shared,
-  });
-  const lint = await lintRepositoryKnowledge(repositoryRoot, {
-    ...shared,
-    preparedNormalization: normalization,
-    // The background knowledge pass owns the rebuildable document staleness projection.
-    documentStaleness: "evaluate_and_record",
-  });
+  const bridge = await withProcessCostScope("bridge", () =>
+    planInstructionBridgeAfterMigration(migration, {
+      repositoryRoot,
+      provider: MAINTAINED_INSTRUCTION_BRIDGE,
+      derivations,
+      ...shared,
+    }),
+  );
+  const lint = await withProcessCostScope("lint", () =>
+    lintRepositoryKnowledge(repositoryRoot, {
+      ...shared,
+      preparedNormalization: normalization,
+      // The background knowledge pass owns the rebuildable document staleness projection.
+      documentStaleness: "evaluate_and_record",
+      derivations,
+    }),
+  );
   const reasons: RepositoryKnowledgeCurrencyReason[] = [];
   if (bootstrap.status !== "not_applicable") reasons.push("instruction_bootstrap_pending");
   if (layout.status !== "current") reasons.push("layout_migration_pending");
@@ -87,7 +110,9 @@ export async function inspectRepositoryKnowledgeCurrency(
   if (after.scan.snapshotId !== scan.snapshotId) reasons.push("knowledge_snapshot_changed");
   // ADR-0562 shadow: after the closing rescan, the lifecycle records beside the staleness reading;
   // it never decides currency, and a failure only leaves the shadow reading missing.
-  await recordDocumentLifecycle({ root: repositoryRoot, now: new Date() }).catch(() => undefined);
+  await withProcessCostScope("lifecycle", () =>
+    recordDocumentLifecycle({ root: repositoryRoot, now: new Date() }),
+  ).catch(() => undefined);
   return {
     current: reasons.length === 0,
     snapshotHash: `sha256:${createHash("sha256").update(scan.snapshotId).digest("hex")}`,

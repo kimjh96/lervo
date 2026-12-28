@@ -15,7 +15,7 @@ import { filesOfClasses, missingFiles } from "./named-files.mjs";
  * its keys scroll the row they choose into view.
  */
 const SCROLLS_THROUGH_ITS_CONTROLS = new Set([
-  "apps/ade/src/features/workspaces/view/WorkspaceList.module.css .list",
+  "apps/ade/src/features/workspaces/view/WorkspaceList/WorkspaceList.module.css .list",
   "packages/ui/src/PopoverMenu/PopoverMenu.module.css .rows",
 ]);
 

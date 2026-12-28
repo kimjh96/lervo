@@ -9,6 +9,7 @@ import tseslint from "typescript-eslint";
 
 import { errorCausePlugin } from "./scripts/quality/lib/eslint-error-cause-rule.mjs";
 import { adeMotionPlugin } from "./scripts/quality/lib/eslint-ade-motion-rule.mjs";
+import { componentFolderPlugin } from "./scripts/quality/lib/eslint-component-folder-rule.mjs";
 import { designSystemPlugin } from "./scripts/quality/lib/eslint-design-system-rule.mjs";
 import { jsxLiteralPlugin } from "./scripts/quality/lib/eslint-jsx-literal-rule.mjs";
 import { providerSchemaPlugin } from "./scripts/quality/lib/eslint-provider-schema-any-rule.mjs";
@@ -60,8 +61,10 @@ function adeLayerRules() {
   });
   // A package's source stays in its `src/`; the shape rule keeps the rest of its paths.
   const outsideSource = [/^(?:\.\.\/){2,}/u, "A design system module stays in its package's src/."];
+  // A folder of another feature, however deep the importing module sits in its own: a component's
+  // folder is one level deeper than its view. `../../model/x` names no feature, so it stays its own.
   const otherFeatureInternals = [
-    ["../../*/model", "../../*/model/**", "../../*/view", "../../*/view/**"],
+    /^(?:\.\.\/)+[^./][^/]*\/(?:model|view)(?:\/|$)/u,
     "Import another feature through its index.ts.",
   ];
   // A model reaches another feature through that feature's model entry, `<feature>/model`, since
@@ -420,6 +423,14 @@ export default defineConfig(
   },
   ...adeLayerRules(),
   {
+    // ADE convention, "Component folders": each component of the interface and the catalog has a
+    // folder of its own. `packages/ui` keeps its own shape rule above.
+    name: "lervo/component-folder",
+    files: ["apps/ade/src/**/*.{ts,tsx}", "packages/catalog/src/**/*.{ts,tsx}"],
+    plugins: { "lervo-component-folder": componentFolderPlugin },
+    rules: { "lervo-component-folder/component-folder": "error" },
+  },
+  {
     // ADE design system, "Screens compose; components style": a view takes its controls from
     // @lervo/ui, so their padding, ring, and states have one owner.
     name: "lervo/ade-controls",
@@ -434,7 +445,7 @@ export default defineConfig(
     name: "lervo/ade-controls-pending",
     files: [
       // The disclosure row (pli_87b5af03).
-      "apps/ade/src/features/conversation/view/ToolLine.tsx",
+      "apps/ade/src/features/conversation/view/ToolLine/ToolLine.tsx",
     ],
     rules: { "lervo-design-system/no-raw-control": "off" },
   },

@@ -15,22 +15,34 @@ import {
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { collectLocalKnowledgeSources } from "../src/knowledge-sources.js";
+import { recordUnshownStops } from "../src/knowledge-stop-unshown-attention.js";
 import { runCli } from "../src/main.js";
 import { inspectOperatingAttention } from "../src/operating-attention-inspection.js";
+import { captureTerminalRepositorySnapshot } from "../src/terminal-repository-snapshot.js";
 
 vi.mock("../src/knowledge-sources.js", async (actual) => {
   const module = await actual<typeof import("../src/knowledge-sources.js")>();
   return { collectLocalKnowledgeSources: vi.fn(module.collectLocalKnowledgeSources) };
 });
 
+vi.mock("../src/terminal-repository-snapshot.js", async (actual) => {
+  const module = await actual<typeof import("../src/terminal-repository-snapshot.js")>();
+  return {
+    ...module,
+    captureTerminalRepositorySnapshot: vi.fn(module.captureTerminalRepositorySnapshot),
+  };
+});
+
 const run = promisify(execFile);
 const roots: string[] = [];
 const runtimeContent = "#!/usr/bin/env node\nprocess.stdout.write('{}\\n');\n";
 const collected = vi.mocked(collectLocalKnowledgeSources);
+const captured = vi.mocked(captureTerminalRepositorySnapshot);
 
 afterEach(async () => {
   vi.unstubAllEnvs();
   collected.mockClear();
+  captured.mockClear();
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
 
@@ -117,5 +129,40 @@ describe("operating attention's knowledge lifecycle (pli_1f913751)", () => {
     });
     expect(report.coverage.knowledgeLifecycle).toBe("earlier");
     expect(collected).not.toHaveBeenCalled();
+  }, 60_000);
+
+  it("walks each checkout's files once for one report (pli_751f36a6)", async () => {
+    const root = await repository();
+    await inspectOperatingAttention({ repositoryRoot: root });
+    captured.mockClear();
+    await inspectOperatingAttention({ repositoryRoot: root });
+    expect(captured.mock.calls.map(([path]) => path)).toEqual([root]);
+
+    // A linked worktree's files are its own, so its lifecycle is read against its own capture.
+    const worktree = resolve(root, "../linked");
+    await git(root, "worktree", "add", "-q", "-b", "linked", worktree);
+    captured.mockClear();
+    await inspectOperatingAttention({ repositoryRoot: root, checkoutRoot: worktree });
+    expect(captured.mock.calls.map(([path]) => path).sort()).toEqual([worktree, root].sort());
+  }, 60_000);
+
+  it("fails the report when the repository cannot be captured, and shows a waiting stop in the next", async () => {
+    const root = await repository();
+    const observedAt = new Date("2026-10-30T00:00:00Z");
+    const stop = { since: "2026-10-28T00:00:00.000Z", until: "2026-10-29T00:00:00.000Z" };
+    await recordUnshownStops(root, [stop], observedAt);
+    const unshown = async () =>
+      (await inspectOperatingAttention({ repositoryRoot: root, observedAt })).items.filter(
+        (item) => item.kind === "knowledge_stop_unshown",
+      );
+
+    // The capture fails after the reads beside it have finished.
+    captured.mockImplementationOnce(async () => {
+      await new Promise((settle) => setTimeout(settle, 300));
+      throw new Error("repository_snapshot_failed");
+    });
+    await expect(unshown()).rejects.toThrow("repository_snapshot_failed");
+    expect(await unshown()).toMatchObject([stop]);
+    expect(await unshown()).toEqual([]);
   }, 60_000);
 });

@@ -1,4 +1,5 @@
 /** Why an agent's memory entry rests, and what each reason says to its agent and the owner. */
+import { shortCommit } from "./short-commit.js";
 
 /** Why an entry went to rest; each is evidence, never age (ADR-0726 decision 4). */
 export type AgentMemoryDormancy =
@@ -12,7 +13,7 @@ export type AgentMemoryDormancy =
 export function agentMemoryDormancyText(dormant: AgentMemoryDormancy): string {
   switch (dormant.reason) {
     case "reverted":
-      return `a revert (${dormant.revertCommit.slice(0, 9)}) undid the commit it rests on`;
+      return `a revert (${shortCommit(dormant.revertCommit)}) undid the commit it rests on`;
     case "retired":
       return "it was retired";
     case "superseded":

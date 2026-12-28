@@ -123,6 +123,19 @@ describe("which owner rules a turn's writes were checked against (pli_c15a8772)"
     });
     const retired = rule("c", { state: "retired" });
     expect(line([everywhere, elsewhere, retired], {})).toMatchObject({ rules: {} });
+    // A narrower rule every session holds for its words is still recorded where its scope selects it.
+    const words = rule("e", {
+      enforcement: {
+        basedOn: "sha256:r",
+        points: [{ point: "turn_words", check: "what an answer says" }],
+        none: null,
+        noMechanism: [],
+        by: "lervo",
+        evidenceRefs: [],
+        decidedAt: "2026-12-27T00:00:00.000Z",
+      },
+    });
+    expect(line([words], {})).toMatchObject({ rules: { [words.ruleId]: "not_received" } });
     expect(
       checkedWriteLine({
         rules: [rule("d")],

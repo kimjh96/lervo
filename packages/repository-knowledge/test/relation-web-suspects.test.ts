@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { extractRelationDocument } from "../src/relation-web-extraction.js";
+import { extractRelationDocument, extractRelationHeader } from "../src/relation-web-extraction.js";
 import { buildRelationWeb } from "../src/relation-web.js";
 import { relationSuspectsFor, type RelationSuspectSet } from "../src/relation-web-suspects.js";
 
@@ -189,6 +189,41 @@ describe("relation web suspects", () => {
         "target_superseded path:docs/decisions/0002-loop.md via docs/decisions/0003-remove.md @7",
       ],
     });
+  });
+
+  it("tells from a header alone that a proposal was accepted", () => {
+    const path = "docs/decisions/0003-remove.md";
+    const decision = (status: string) =>
+      `# ADR-0003: Remove\n\nStatus: \`${status}\`\nSupersedes: [ADR-0002](0002-loop.md)\n`;
+    const supersededSince = (status: string) =>
+      relationSuspectsFor(web({ [path]: decision("accepted") }), {
+        changedPaths: [path],
+        deletedPaths: [],
+        previousExtractions: new Map([
+          [
+            path,
+            extractRelationHeader({ path, content: decision(status), observedRevision: "old" }),
+          ],
+        ]),
+      }).superseded.map((item) => item.document);
+    // The declaration itself did not change; only an acceptance makes it new (ADR-0716).
+    expect(supersededSince("proposed")).toEqual(["docs/decisions/0002-loop.md"]);
+    expect(supersededSince("accepted")).toEqual([]);
+  });
+
+  it("reads from a header alone what the whole extraction has of it", () => {
+    const input = {
+      path: "docs/decisions/0003-remove.md",
+      content:
+        "# ADR-0003: Remove\n\nStatus: `accepted`\nAmends: ADR-0001\nSupersedes: [ADR-0002](0002-loop.md) (loop part)\n\n## Context\n\nSee [the guide](../guide.md) and ADR-0004.\n",
+      observedRevision: "old",
+    };
+    const whole = extractRelationDocument(input);
+    const header = extractRelationHeader(input);
+    expect(header.status).toBe(whole.status);
+    expect(header.edges.length).toBeGreaterThan(1);
+    expect(header.edges).toEqual(whole.edges.filter((edge) => edge.evidence.strength === "header"));
+    expect(whole.edges.length).toBeGreaterThan(header.edges.length);
   });
 
   it("never marks historical or deleted documents", () => {

@@ -2,7 +2,7 @@
 // checks that show one ask of it. `check-elevation.mjs` reads stylesheets rule by rule, so it says
 // nothing when a later rule, there or in any other stylesheet, takes the reach or the cap off. The
 // page's computed values are what won.
-/* global document, getComputedStyle -- handed to the page */
+/* global CSSStyleSheet, document, getComputedStyle -- handed to the page */
 import assert from "node:assert/strict";
 
 import { REPOSITORY_ROOT } from "./interface-sources.mjs";
@@ -77,11 +77,13 @@ const lengthenedByGlass = (page) =>
       for (let box = surface.parentElement; box !== null; box = box.parentElement) around.add(box);
     const extents = () => [...around].map((box) => [box.scrollWidth, box.scrollHeight]);
     const whole = extents();
-    const without = document.createElement("style");
-    without.textContent = "[data-glass]::before { display: none !important; }";
-    document.head.append(without);
+    // A sheet the script builds, which a page held to the window's policy takes too.
+    const without = new CSSStyleSheet();
+    without.replaceSync("[data-glass]::before { display: none !important; }");
+    const own = [...document.adoptedStyleSheets];
+    document.adoptedStyleSheets = [...own, without];
     const bare = extents();
-    without.remove();
+    document.adoptedStyleSheets = own;
     return [...around].flatMap((box, index) => {
       const [wider, taller] = whole[index].map((extent, side) => extent - bare[index][side]);
       if (wider <= 0 && taller <= 0) return [];

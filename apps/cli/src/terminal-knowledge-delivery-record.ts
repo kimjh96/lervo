@@ -4,6 +4,7 @@
 // nothing, since it never reaches the model.
 
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
+import { isSqliteLockContention } from "@lervo/sqlite-connection";
 import {
   selectKnowledgeDelivery,
   sha256,
@@ -73,6 +74,10 @@ export interface ObservedKnowledgeCall {
  * the answer. Text given for this call is looked for where the call is recorded; text an earlier
  * hook gave is looked for in the session's transcript. A recorded delivery carries the memory
  * selection time the meter holds since the hook's previous recorded delivery (ADR-0726).
+ *
+ * A store another writer holds refuses the event, not the answer (ADR-0855): `unrecorded` is told,
+ * and the answer's later deliveries do not wait for that store again. Any other failure to record
+ * fails the delivery.
  */
 export function knowledgeDeliveryRecorder(
   storage: KnowledgeStoreStorage,
@@ -92,6 +97,7 @@ export function knowledgeDeliveryRecorder(
   },
   /** Whether the hook still answers; a delivery it no longer gives never reaches the model. */
   answering: () => boolean,
+  unrecorded: () => void,
   meter?: MemorySelectionMeter,
 ): (delivery: TerminalDeliveryRecord) => Promise<TerminalKnowledgeSession> {
   const turnDigest = sha256(`${input.providerSessionId}\0${input.occasion}`);
@@ -102,6 +108,7 @@ export function knowledgeDeliveryRecorder(
       : (input.observedCall ?? { toolUseId: null, transcriptPath: input.transcriptPath });
   const givenOffset =
     given === null ? Promise.resolve(0) : transcriptLengthBefore(given.transcriptPath);
+  let busy = false;
   return async (recorded) => {
     const { session, observedMemory = [], endingRules = [], ...rest } = recorded;
     const { transcriptOffset: at, observe, ...delivery } = rest;
@@ -142,24 +149,35 @@ export function knowledgeDeliveryRecorder(
         input.now,
       );
     }
-    recordKnowledgeDelivery(
-      storage,
-      {
-        ...delivery,
-        ...(memorySelection === undefined ? {} : { memorySelection }),
-        ...(contextStartedAt === undefined ? {} : { contextStartedAt }),
-        subagentDigest: input.subagentId === undefined ? null : sha256(input.subagentId),
-        sessionDigest: sha256(input.providerSessionId),
-        agentId: input.agentId,
-        adapter: input.provider,
-        turnDigest,
-        version: rules.version,
-      },
-      input.now,
-    );
+    if (busy) return session;
+    try {
+      recordKnowledgeDelivery(
+        storage,
+        {
+          ...delivery,
+          ...(memorySelection === undefined ? {} : { memorySelection }),
+          ...(contextStartedAt === undefined ? {} : { contextStartedAt }),
+          subagentDigest: input.subagentId === undefined ? null : sha256(input.subagentId),
+          sessionDigest: sha256(input.providerSessionId),
+          agentId: input.agentId,
+          adapter: input.provider,
+          turnDigest,
+          version: rules.version,
+        },
+        input.now,
+      );
+    } catch (error) {
+      if (!isSqliteLockContention(error)) throw error;
+      busy = true;
+      unrecorded();
+    }
     return session;
   };
 }
+
+/** What an answer says when the store was busy, so what it gives is missing from the records. */
+export const DELIVERY_UNRECORDED_NOTICE =
+  "knowledge_delivery_unrecorded: Lervo could not record that it gave this text, because another process was writing to the knowledge store. The text applies all the same; no count of deliveries will hold it.";
 
 /**
  * What one call's selection records, or null when it chose no rule and no memory. A session start

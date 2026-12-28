@@ -1,7 +1,5 @@
 import { resolve } from "node:path";
 
-import { stringify } from "yaml";
-
 import { heldConceptRegistryItems, heldConceptFiles } from "./concept-registry-holds.js";
 import {
   createKnowledgeMigrationPlanForScan,
@@ -12,12 +10,14 @@ import {
   type DurableKnowledgeUserFileOperation,
   type KnowledgeMaterializationCheckpoint,
 } from "./durable-apply.js";
+import type { DocumentDerivations } from "./document-derivations.js";
 import { authorizeCurrentRepositoryDocumentLayout } from "./document-layout-enforcement.js";
 import { canonicalJson, sha256, stableId } from "./integrity.js";
 import {
   instructionBridgeProfile,
   parseInstructionBridgeRecord,
   type InstructionBridgeProfile,
+  instructionBridgeRecordContent,
   type InstructionBridgeProvider,
 } from "./instruction-bridge-record.js";
 import { createInstructionBridgeTarget } from "./instruction-bridge-target.js";
@@ -95,11 +95,38 @@ export async function planInstructionBridgeAfterMigration(
   return awaitsCanonical ? null : createKnowledgeInstructionBridgePlan(input);
 }
 
+/** What writing the bridge record takes, and a refusal of a record another bridge wrote. */
+function planBridgeRecordOperation(input: {
+  path: string;
+  bridgeId: string;
+  content: string;
+  existing: Awaited<ReturnType<typeof readBridgeRecord>>;
+}): KnowledgeFileOperation {
+  const { path, content, existing } = input;
+  const desiredHash = sha256(content);
+  const record = {
+    path,
+    ownership: "lervo_generated",
+    mediaType: "application/yaml",
+    desiredHash,
+  } as const;
+  if (existing === null) return { ...record, action: "create", content };
+  const expectedCurrentHash = sha256(existing);
+  if (expectedCurrentHash === desiredHash) return { ...record, action: "unchanged" };
+  if (parseInstructionBridgeRecord(existing)?.bridgeId !== input.bridgeId)
+    throw new RepositoryKnowledgeError(
+      "knowledge_reconciliation_conflict",
+      "The existing instruction bridge record does not satisfy the profile contract.",
+    );
+  return { ...record, action: "update", content, expectedCurrentHash };
+}
+
 export async function createKnowledgeInstructionBridgePlan(input: {
   repositoryRoot: string;
   provider: InstructionBridgeProvider;
   supplementalSources?: RepositoryKnowledgeScanOptions["supplementalSources"];
   preparedScan?: RepositoryKnowledgePreparedScanOptions["preparedScan"];
+  derivations?: DocumentDerivations | undefined;
 }): Promise<KnowledgeInstructionBridgePlan> {
   const root = resolve(input.repositoryRoot);
   const profile = instructionBridgeProfile(input.provider);
@@ -188,65 +215,23 @@ export async function createKnowledgeInstructionBridgePlan(input: {
     scan: virtualScan,
     mode: "refresh",
     heldOutputPaths: heldConceptFiles(held),
+    derivations: input.derivations,
   });
   const structuralOperations = safeBridgeStructuralOperations(structural);
   const { bridgeId, bridgeRecordPath } = bridgeRecordLocation(scan.projectId, profile);
-  const bridgeRecordContent = stringify(
-    {
-      schemaVersion: 1,
-      bridgeId,
-      profile: {
-        id: profile.profileId,
-        version: profile.profileVersion,
-        provider: profile.provider,
-        discoveryContract: profile.discoveryContract,
-      },
-      canonical: { path: profile.canonicalPath, contentHash: canonical.contentHash },
-      target: {
-        path: profile.targetPath,
-        contentHash: targetAfterHash,
-        blockId: profile.blockId,
-        managedContentHash: target.managedContentHash,
-      },
-    },
-    { lineWidth: 0, sortMapEntries: true },
-  );
-  const bridgeRecordBytes = await readBridgeRecord(root, bridgeRecordPath);
-  const bridgeRecordHash = sha256(bridgeRecordContent);
-  const bridgeRecordOperation: KnowledgeFileOperation =
-    bridgeRecordBytes === null
-      ? {
-          path: bridgeRecordPath,
-          action: "create",
-          ownership: "lervo_generated",
-          mediaType: "application/yaml",
-          content: bridgeRecordContent,
-          desiredHash: bridgeRecordHash,
-        }
-      : sha256(bridgeRecordBytes) === bridgeRecordHash
-        ? {
-            path: bridgeRecordPath,
-            action: "unchanged",
-            ownership: "lervo_generated",
-            mediaType: "application/yaml",
-            desiredHash: bridgeRecordHash,
-          }
-        : parseInstructionBridgeRecord(bridgeRecordBytes)?.bridgeId === bridgeId
-          ? {
-              path: bridgeRecordPath,
-              action: "update",
-              ownership: "lervo_generated",
-              mediaType: "application/yaml",
-              content: bridgeRecordContent,
-              expectedCurrentHash: sha256(bridgeRecordBytes),
-              desiredHash: bridgeRecordHash,
-            }
-          : (() => {
-              throw new RepositoryKnowledgeError(
-                "knowledge_reconciliation_conflict",
-                "The existing instruction bridge record does not satisfy the profile contract.",
-              );
-            })();
+  const bridgeRecordContent = instructionBridgeRecordContent({
+    bridgeId,
+    profile,
+    canonicalHash: canonical.contentHash,
+    targetHash: targetAfterHash,
+    managedContentHash: target.managedContentHash,
+  });
+  const bridgeRecordOperation = planBridgeRecordOperation({
+    path: bridgeRecordPath,
+    bridgeId,
+    content: bridgeRecordContent,
+    existing: await readBridgeRecord(root, bridgeRecordPath),
+  });
   const targetOperation: DurableKnowledgeUserFileOperation | null =
     target.action === "unchanged"
       ? null
@@ -311,7 +296,11 @@ export async function createKnowledgeInstructionBridgePlan(input: {
     operations: operationBindings,
   });
   const changed = operations.some((item) => item.action === "create" || item.action === "update");
-  await authorizeCurrentRepositoryDocumentLayout({ repositoryRoot: root, operations });
+  await authorizeCurrentRepositoryDocumentLayout({
+    repositoryRoot: root,
+    operations,
+    ...(input.preparedScan === undefined ? {} : { preparedScan: input.preparedScan }),
+  });
   return {
     schemaVersion: 1,
     planId,

@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import { lervoRelativePaths } from "@lervo/project";
 
 import { listKnowledgeArtifactPaths } from "./artifact-paths.js";
-import { canonicalJson, sha256 } from "./integrity.js";
+import { sha256 } from "./integrity.js";
 import { serializableScan } from "./scanner.js";
 import type {
   KnowledgeFileOperation,
@@ -24,7 +24,18 @@ function compactJson(value: unknown): string {
   return `${JSON.stringify(value)}\n`;
 }
 
+/** The projection of each scan already written: every plan over one scan writes the same one. */
+const writtenUnits = new WeakMap<RepositoryKnowledgeScan, object>();
+
 function sourceUnitProjection(scan: RepositoryKnowledgeScan): object {
+  const written = writtenUnits.get(scan);
+  if (written !== undefined) return written;
+  const projection = projectSourceUnits(scan);
+  writtenUnits.set(scan, projection);
+  return projection;
+}
+
+function projectSourceUnits(scan: RepositoryKnowledgeScan): object {
   const kinds: Record<string, number> = {};
   for (const unit of scan.units) kinds[unit.unitKind] = (kinds[unit.unitKind] ?? 0) + 1;
   return {
@@ -34,11 +45,12 @@ function sourceUnitProjection(scan: RepositoryKnowledgeScan): object {
     sourceCount: scan.sources.length,
     kinds,
     bindingDigest: sha256(
-      canonicalJson(
-        scan.units.map((unit) => ({
-          unitId: unit.unitId,
-          unitVersionId: unit.unitVersionId,
-          sourceId: unit.sourceId,
+      // Canonical JSON as written: each binding names its keys in the canonical order.
+      JSON.stringify(
+        scan.units.map(({ sourceId, unitId, unitVersionId }) => ({
+          sourceId,
+          unitId,
+          unitVersionId,
         })),
       ),
     ),

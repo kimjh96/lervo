@@ -1,20 +1,18 @@
-import { sep } from "node:path";
-
 import { loadDecisionTaxonomy } from "@lervo/project";
 import { citedFreshness } from "./concept-freshness.js";
 import { derivedDocumentConcept } from "./current-document-concepts.js";
+import { replacedSources, type EditedSourcesInput } from "./edited-scan-sources.js";
 import { fileStamp } from "./file-stamp.js";
 import { archiveScopes } from "./historical-documents.js";
 import { analyzeRepositoryKnowledgeImpact } from "./impact.js";
 import { KeptScanIndex, type ReplacedScanSource } from "./kept-scan-index.js";
-import { assertMovedSourceBindings } from "./moved-source-bindings.js";
 import type { PreparationCacheStore } from "./preparation-cache-shards.js";
 import {
   keptConceptReads,
   replacedConceptReads,
   type KeptConceptRead,
 } from "./prepared-concept-reads.js";
-import type { ChangedKeptCorpus, PreparedCorpusKey } from "./prepared-corpus.js";
+import type { PreparedCorpusKey } from "./prepared-corpus.js";
 import {
   judgedText,
   preparedKnowledgeEntry,
@@ -24,36 +22,15 @@ import { repositoryPublicationMessages } from "./publication-language.js";
 import type { FreshPreparedCorpus } from "./query-corpus-preparation.js";
 import type { PreparedKnowledgeEntry } from "./query-evaluation.js";
 import { readKnowledgeQueryPublications } from "./query-publications.js";
-import { repositoryScanFingerprintRacy, type RepositoryScanChanges } from "./scan-fingerprint.js";
-import { gitRevisionSource, type RepositoryKnowledgeScanInput } from "./scanner-intake.js";
-import {
-  readRepositoryFile,
-  repositoryFileSource,
-  repositoryFileVerdict,
-} from "./scanner-file-source.js";
-import { memoizedScanUnits, unitSource } from "./scanner-units.js";
+import { repositoryScanFingerprintRacy } from "./scan-fingerprint.js";
+import type { RepositoryKnowledgeScanInput } from "./scanner-intake.js";
 import { loadStoredBundleSnapshots, type StoredConcept } from "./store-reader.js";
-import {
-  beginsWithHeaderLine,
-  holdsPublicationPage,
-  structuralPublicationHeader,
-} from "./structural-publication-ownership.js";
 import { recordedEvidence, type SupplementalEvidenceUnits } from "./supplemental-evidence-units.js";
-import type { KnowledgeFreshness, RepositorySource } from "./types.js";
-import { walkedFileSource } from "./walked-file-source.js";
+import type { KnowledgeFreshness } from "./types.js";
 
-/**
- * How many edited files a patch reads. A patch that stops keeps nothing it read, so the next query
- * reads them all again; past this many, a full scan is made, which keeps what it finished (ADR-0838).
- */
-const MAXIMUM_PATCHED_FILES = 100;
-
-interface PatchInput {
-  scan: RepositoryKnowledgeScanInput;
+interface PatchInput extends EditedSourcesInput {
   store: { cache: PreparationCacheStore; key: PreparedCorpusKey };
-  kept: ChangedKeptCorpus;
   evidence?: SupplementalEvidenceUnits;
-  signal?: AbortSignal;
 }
 
 /**
@@ -85,13 +62,13 @@ function codedFailure(error: unknown): boolean {
 async function patched(input: PatchInput): Promise<FreshPreparedCorpus | null> {
   const { scan, store, kept, signal } = input;
   const { changes } = kept;
-  if (changes.files.length > MAXIMUM_PATCHED_FILES) return null;
   const index = KeptScanIndex.restored(
     await store.cache.read("scan-index"),
     kept.corpus.sourceSnapshotId,
   );
   if (index === null) return null;
-  const replacements = await replacedSources(scan, changes, index, signal);
+  await input.readings.load();
+  const replacements = await replacedSources(input, index);
   if (replacements === null) return null;
   signal?.throwIfAborted();
   const next = index.replacing(replacements);
@@ -168,70 +145,6 @@ async function patched(input: PatchInput): Promise<FreshPreparedCorpus | null> {
     reads: { ...kept.reads, exact: true },
     evidence: evidence.consulted(),
   };
-}
-
-/** Text a scan includes and extracts as it is, not a resource or a file it only lists. */
-function ordinaryText(source: RepositorySource | null): source is RepositorySource {
-  return source?.status === "included" && source.reason === undefined;
-}
-
-/**
- * Each edited file, and a moved revision, as a scan reads them now; null when a file was or is
- * anything but included text, belongs to a verified skill package, or changed since its stat.
- */
-async function replacedSources(
-  scan: RepositoryKnowledgeScanInput,
-  changes: RepositoryScanChanges,
-  index: KeptScanIndex,
-  signal: AbortSignal | undefined,
-): Promise<ReplacedScanSource[] | null> {
-  const packages = [...changes.fingerprint.skillPackages.keys()].map((path) => `${path}${sep}`);
-  const sources: RepositorySource[] = [];
-  for (const { path, absolute, stats } of changes.files) {
-    signal?.throwIfAborted();
-    if (packages.some((directory) => absolute.startsWith(directory))) return null;
-    if (!ordinaryText(index.source(path))) return null;
-    const walked = walkedFileSource({
-      projectId: scan.projectId,
-      path,
-      identityPath: changes.lineages.identityPathByCurrentPath.get(path),
-      byteCount: Number(stats.size),
-      limits: scan.policy.limits,
-    });
-    if ("decided" in walked) return null;
-    const { reading, stats: read } = await readRepositoryFile(absolute, walked.unread);
-    if (fileStamp(read) !== fileStamp(stats) || reading.content === null) return null;
-    const source = repositoryFileSource(
-      walked.unread,
-      repositoryFileVerdict(reading),
-      reading.content,
-    );
-    if (!ordinaryText(source)) return null;
-    // An edit that puts the generated header on a page takes the page out of the scan.
-    if (
-      holdsPublicationPage(path, scan.policy.publicationRoot) &&
-      beginsWithHeaderLine(Buffer.from(reading.content), structuralPublicationHeader)
-    )
-      return null;
-    sources.push(source);
-  }
-  if (changes.revision !== null) {
-    const { before, now } = changes.revision;
-    if (before.status !== "observed" || now.status !== "observed") return null;
-    sources.push(gitRevisionSource(scan.projectId, now));
-  }
-  const extract = memoizedScanUnits.begin(scan);
-  const replacements: ReplacedScanSource[] = [];
-  for (const source of sources) {
-    if (!unitSource(source) || source.content === undefined) return null;
-    replacements.push({ source, units: extract({ ...source, content: source.content }) });
-  }
-  assertMovedSourceBindings(
-    changes.lineages.records,
-    sources,
-    replacements.flatMap(({ units }) => units),
-  );
-  return replacements;
 }
 
 /** The unit versions that left the scan with the edit, and those that joined it. */

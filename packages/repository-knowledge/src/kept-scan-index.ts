@@ -1,3 +1,4 @@
+import { keptUnitPlan } from "./kept-scan-unit-plan.js";
 import { repositorySourceCanEnterStructuralPublication } from "./publication-snapshot.js";
 import { observedOnlySource } from "./scan-retention.js";
 import { snapshotIdOfJson, snapshotSourceJson } from "./scan-snapshot-ids.js";
@@ -204,30 +205,45 @@ export class KeptScanIndex {
       if (ordinal === null) return null;
       replaced.set(ordinal, replacement);
     }
-    let textBytes = columns.textBytes;
-    const cells: Uint8Array[] = [];
-    for (let ordinal = 0; ordinal < columns.publishable.length; ordinal += 1) {
-      const replacement = replaced.get(ordinal);
-      if (replacement === undefined) {
-        cells.push(this.sourceCell(ordinal));
-        continue;
-      }
-      const { source } = replacement;
-      textBytes += retainedBytes(source) - retainedBytes(this.sourceAt(ordinal));
-      cells.push(Buffer.from(`${snapshotSourceJson(source)}${SEPARATOR}`, JSON_ENCODING));
-    }
     const units = this.replacedUnits(replaced);
     if (units === null) return null;
-    const sources = Buffer.concat(cells);
+    const { sources, sourceStarts, textBytes } = this.replacedSourceCells(replaced);
     return new KeptScanIndex({
       snapshotId: snapshotIdOfJson(elements(sources), elements(units.unitVersions)),
       textBytes,
       sources,
-      sourceStarts: startsOf(cells),
+      sourceStarts,
       // What a source is for follows its path, and the path stays.
       publishable: columns.publishable,
       ...units,
     });
+  }
+
+  /** The source columns with each replaced source's new cell; the runs between them are copied. */
+  private replacedSourceCells(
+    replaced: ReadonlyMap<number, ReplacedScanSource>,
+  ): Pick<ScanColumns, "sources" | "sourceStarts" | "textBytes"> {
+    const { sources, sourceStarts } = this.columns;
+    let { textBytes } = this.columns;
+    const parts: Uint8Array[] = [];
+    const starts = Uint32Array.from(sourceStarts);
+    let kept = 0;
+    let moved = 0;
+    const shift = (from: number, to: number) => {
+      for (let ordinal = from; ordinal <= to; ordinal += 1)
+        starts[ordinal] = sourceStarts[ordinal]! + moved;
+    };
+    for (const [ordinal, { source }] of [...replaced].sort(([left], [right]) => left - right)) {
+      const cell = Buffer.from(`${snapshotSourceJson(source)}${SEPARATOR}`, JSON_ENCODING);
+      parts.push(sources.subarray(sourceStarts[kept], sourceStarts[ordinal]), cell);
+      shift(kept, ordinal);
+      kept = ordinal + 1;
+      moved += cell.byteLength - this.sourceCell(ordinal).byteLength;
+      textBytes += retainedBytes(source) - retainedBytes(this.sourceAt(ordinal));
+    }
+    parts.push(sources.subarray(sourceStarts[kept]));
+    shift(kept, starts.length - 1);
+    return { sources: Buffer.concat(parts), sourceStarts: starts, textBytes };
   }
 
   /** The unit columns without the replaced sources' rows and with their new ones, in id order. */
@@ -247,7 +263,7 @@ export class KeptScanIndex {
       if (addedIds.byteLength !== this.width(columns.unitIds) * added.length) return null;
       if (addedVersions.byteLength !== this.width(columns.unitVersions) * added.length) return null;
     }
-    const plan = unitPlan({
+    const plan = keptUnitPlan({
       unitSources: columns.unitSources,
       replaced,
       insertions: added.map(({ before }) => before),
@@ -353,44 +369,4 @@ function startsOf(cells: readonly Uint8Array[]): Uint32Array {
     starts[ordinal + 1] = start;
   });
   return starts;
-}
-
-/** Rows `start` to `end` of the kept columns, or of the added ones. */
-interface UnitRun {
-  from: "kept" | "added";
-  start: number;
-  end: number;
-}
-
-/** Which rows make the new columns: runs of kept rows, cut where a row leaves or enters. */
-function unitPlan(input: {
-  unitSources: Uint32Array;
-  replaced: ReadonlyMap<number, unknown>;
-  /** The kept row before which each added row goes, ascending. */
-  insertions: readonly number[];
-}): UnitRun[] {
-  const { unitSources, replaced, insertions } = input;
-  const plan: UnitRun[] = [];
-  let start = 0;
-  let added = 0;
-  const keepUntil = (row: number) => {
-    if (row > start) plan.push({ from: "kept", start, end: row });
-  };
-  const addAt = (row: number) => {
-    const first = added;
-    while (insertions[added] === row) added += 1;
-    if (added === first) return;
-    keepUntil(row);
-    start = row;
-    plan.push({ from: "added", start: first, end: added });
-  };
-  for (let row = 0; row < unitSources.length; row += 1) {
-    if (insertions[added] === row) addAt(row);
-    if (!replaced.has(unitSources[row]!)) continue;
-    keepUntil(row);
-    start = row + 1;
-  }
-  addAt(unitSources.length);
-  keepUntil(unitSources.length);
-  return plan;
 }

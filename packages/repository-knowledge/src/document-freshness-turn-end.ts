@@ -8,6 +8,7 @@ import {
   documentFreshnessUncheckedNotice,
 } from "./document-freshness-notice.js";
 import { documentFreshnessPolicy } from "./document-freshness-policy.js";
+import { gitDocumentLifecyclePort } from "./document-lifecycle-git.js";
 import { previousHeaderExtractions } from "./document-freshness-previous-headers.js";
 import { documentFreshnessSummaryNotice } from "./document-freshness-summary-notice.js";
 import {
@@ -187,7 +188,12 @@ async function lookUpTurnEnd(
     kindOf(target)(path) === "living";
   let previous;
   try {
-    previous = await previousHeaderExtractions(input.root, web, change.baseRevision, changedPaths);
+    previous = await previousHeaderExtractions(
+      gitDocumentLifecyclePort(input.root),
+      web,
+      change.baseRevision,
+      changedPaths,
+    );
   } catch (error) {
     return { reasonCode: "relation_web_stale", failure: failureOf(error) };
   }

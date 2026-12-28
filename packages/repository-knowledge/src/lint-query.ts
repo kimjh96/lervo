@@ -1,3 +1,4 @@
+import type { DocumentDerivations } from "./document-derivations.js";
 import { lstat, readFile, readdir } from "node:fs/promises";
 import { relative, resolve, sep } from "node:path";
 
@@ -6,6 +7,7 @@ import { parseManagedMarkdownBlocks } from "@lervo/documents";
 import { parse } from "yaml";
 import { listKnowledgeArtifactPaths, shardedKnowledgeArtifactPath } from "./artifact-paths.js";
 import { lintConceptPublication } from "./concept-publication-lint.js";
+import { MAINTAINED_INSTRUCTION_BRIDGE } from "./instruction-bridge-record.js";
 import { sha256, stableId } from "./integrity.js";
 import { analyzeRepositoryKnowledgeImpact } from "./impact.js";
 import { lintKnowledgeStoreMode } from "./knowledge-store-lint.js";
@@ -45,6 +47,7 @@ import type {
   KnowledgeLintIssue,
   KnowledgeLintResult,
   RepositoryKnowledgePreparedScanOptions,
+  RepositoryKnowledgeScan,
   RepositoryKnowledgeScanOptions,
 } from "./types.js";
 
@@ -156,7 +159,7 @@ async function lintInstructionBridgeRecords(
       value = parse(new TextDecoder("utf-8", { fatal: true }).decode(recordBytes)) as typeof value;
       const expectedId = stableId("kbridge", {
         projectId,
-        provider: "claude",
+        provider: MAINTAINED_INSTRUCTION_BRIDGE,
         canonicalPath: "AGENTS.md",
         targetPath: "CLAUDE.md",
       });
@@ -227,12 +230,17 @@ async function lintInstructionBridgeRecords(
   }
 }
 
-async function lintRepositoryLayout(root: string, issues: KnowledgeLintIssue[]): Promise<void> {
+async function lintRepositoryLayout(
+  root: string,
+  issues: KnowledgeLintIssue[],
+  preparedScan: RepositoryKnowledgeScan | undefined,
+): Promise<void> {
   // ADR-0687: in store mode, moved roots stay empty and the Prettier frozen list stays current.
   issues.push(...(await lintKnowledgeStoreMode(root, await loadRepositoryKnowledgePolicy(root))));
   const layout = await evaluateCurrentRepositoryDocumentLayout({
     repositoryRoot: root,
     operations: [],
+    ...(preparedScan === undefined ? {} : { preparedScan }),
   });
   for (const blocker of layout.blockers) {
     issues.push({
@@ -335,6 +343,73 @@ async function lintRepositoryLayout(root: string, issues: KnowledgeLintIssue[]):
   }
 }
 
+/** What the lint says about a generation manifest, one sentence for each finding. */
+const GENERATION_MANIFEST_MESSAGES = {
+  unreadable: "The generation manifest JSON cannot be read.",
+  unsafe: "The generation manifest is not a safe regular file.",
+  missing:
+    "No applied structural knowledge generation exists. Git ignores generated knowledge, so a fresh clone starts here: run `lervo migrate knowledge`.",
+} as const;
+
+interface GenerationManifest {
+  sourceSnapshotId: string;
+  outputs: Array<{ path: string; contentHash: string }>;
+}
+
+/** Reads the generation manifests, and reports one that is absent, unsafe or unreadable. */
+async function lintGenerationManifests(
+  root: string,
+  issues: KnowledgeLintIssue[],
+): Promise<GenerationManifest[]> {
+  const manifests: GenerationManifest[] = [];
+  let manifestFound = false;
+  for (const path of [structuralManifestPath, legacyStructuralManifestPath]) {
+    try {
+      const stats = await lstat(resolve(root, path));
+      if (!stats.isFile() || stats.isSymbolicLink()) throw new Error();
+      manifestFound = true;
+      try {
+        const value = JSON.parse(
+          await readFile(resolve(root, path), "utf8"),
+        ) as Partial<GenerationManifest>;
+        if (
+          typeof value.sourceSnapshotId !== "string" ||
+          !Array.isArray(value.outputs) ||
+          !value.outputs.every(
+            (item) => typeof item?.path === "string" && typeof item.contentHash === "string",
+          )
+        )
+          throw new Error();
+        manifests.push(value as GenerationManifest);
+      } catch {
+        issues.push({
+          code: "invalid_generation_manifest",
+          severity: "error",
+          path,
+          message: GENERATION_MANIFEST_MESSAGES.unreadable,
+        });
+      }
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT" && manifestFound === false)
+        issues.push({
+          code: "invalid_generation_manifest",
+          severity: "error",
+          path,
+          message: GENERATION_MANIFEST_MESSAGES.unsafe,
+        });
+    }
+  }
+  if (!manifestFound) {
+    issues.push({
+      code: "missing_generation_manifest",
+      severity: "warning",
+      path: structuralManifestPath,
+      message: GENERATION_MANIFEST_MESSAGES.missing,
+    });
+  }
+  return manifests;
+}
+
 export async function lintRepositoryKnowledge(
   repositoryRoot: string,
   options: {
@@ -342,6 +417,7 @@ export async function lintRepositoryKnowledge(
     preparedNormalization?: DocumentNormalizationLifecycleInspection;
     /** Background passes record the staleness projection; foreground lint only reads it. */
     documentStaleness?: DocumentStalenessLintMode;
+    derivations?: DocumentDerivations | undefined;
   } & RepositoryKnowledgeScanOptions &
     RepositoryKnowledgePreparedScanOptions = {},
 ): Promise<KnowledgeLintResult> {
@@ -353,83 +429,7 @@ export async function lintRepositoryKnowledge(
       : { allowedPlanId: options.allowTransactionPlanId }),
   });
   const issues: KnowledgeLintIssue[] = [];
-  await lintRepositoryLayout(root, issues);
-  const rewrite = await inspectRepositoryDocumentRewriters({
-    repositoryRoot: root,
-    ...(options.allowTransactionPlanId === undefined
-      ? {}
-      : { allowTransactionPlanId: options.allowTransactionPlanId }),
-    ...(options.supplementalSources === undefined
-      ? {}
-      : { supplementalSources: options.supplementalSources }),
-  });
-  for (const blocker of rewrite.blockers) {
-    issues.push({
-      code: blocker.code,
-      severity: "error",
-      path: "path" in blocker ? blocker.path : ".lervo/knowledge/document-layout.yaml",
-      message: `The current repository document rewrite contract violates ${blocker.code}.`,
-    });
-  }
-  await lintSemanticManifests(root, issues);
-  const manifests: Array<{
-    sourceSnapshotId: string;
-    outputs: Array<{ path: string; contentHash: string }>;
-  }> = [];
-  let manifestFound = false;
-  for (const path of [structuralManifestPath, legacyStructuralManifestPath]) {
-    try {
-      const stats = await lstat(resolve(root, path));
-      if (!stats.isFile() || stats.isSymbolicLink()) throw new Error();
-      manifestFound = true;
-      try {
-        const value = JSON.parse(await readFile(resolve(root, path), "utf8")) as Partial<{
-          sourceSnapshotId: string;
-          outputs: Array<{ path: string; contentHash: string }>;
-        }>;
-        if (
-          typeof value.sourceSnapshotId !== "string" ||
-          !Array.isArray(value.outputs) ||
-          !value.outputs.every(
-            (item) => typeof item?.path === "string" && typeof item.contentHash === "string",
-          )
-        )
-          throw new Error();
-        manifests.push(
-          value as {
-            sourceSnapshotId: string;
-            outputs: Array<{ path: string; contentHash: string }>;
-          },
-        );
-      } catch {
-        issues.push({
-          code: "invalid_generation_manifest",
-          severity: "error",
-          path,
-          message: "The generation manifest JSON cannot be read.",
-        });
-      }
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT" && manifestFound === false)
-        issues.push({
-          code: "invalid_generation_manifest",
-          severity: "error",
-          path,
-          message: "The generation manifest is not a safe regular file.",
-        });
-    }
-  }
-  if (!manifestFound) {
-    issues.push({
-      code: "missing_generation_manifest",
-      severity: "warning",
-      path: structuralManifestPath,
-      message:
-        "No applied structural knowledge generation exists. Git ignores generated knowledge, so a fresh clone starts here: run `lervo migrate knowledge`.",
-    });
-  }
-  const project = await loadProjectManifest(root);
-  await lintInstructionBridgeRecords(root, project.projectId, issues);
+  await lintRepositoryLayout(root, issues, options.preparedScan);
   const normalization =
     options.preparedNormalization ??
     (await inspectConfiguredDocumentNormalization({
@@ -442,6 +442,22 @@ export async function lintRepositoryKnowledge(
         ? {}
         : { allowTransactionPlanId: options.allowTransactionPlanId }),
     }));
+  const rewrite = await inspectRepositoryDocumentRewriters({
+    repositoryRoot: root,
+    preparedNormalization: normalization,
+  });
+  for (const blocker of rewrite.blockers) {
+    issues.push({
+      code: blocker.code,
+      severity: "error",
+      path: "path" in blocker ? blocker.path : ".lervo/knowledge/document-layout.yaml",
+      message: `The current repository document rewrite contract violates ${blocker.code}.`,
+    });
+  }
+  await lintSemanticManifests(root, issues);
+  const manifests = await lintGenerationManifests(root, issues);
+  const project = await loadProjectManifest(root);
+  await lintInstructionBridgeRecords(root, project.projectId, issues);
   for (const record of normalization.records) {
     if (record.status === "invalid")
       issues.push({
@@ -571,6 +587,7 @@ export async function lintRepositoryKnowledge(
       options.allowTransactionPlanId !== undefined
         ? "skip"
         : (options.documentStaleness ?? "evaluate"),
+    derivations: options.derivations,
   });
   issues.push(...drift.issues);
   const currentUnitVersions = new Set(scan.units.map((unit) => unit.unitVersionId));

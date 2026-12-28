@@ -57,8 +57,10 @@ export async function headRevision(root: string): Promise<string | null> {
   }
 }
 
-/** Git writes at least one of these, and never in place, when a checkout gets another commit or index. */
-const POSITION_FILES = ["index", "HEAD", "logs/HEAD"];
+/** What `ls-files` lists the tracked files from. Git replaces it, never writes it in place. */
+const INDEX_FILE = "index";
+/** Git adds a line for each commit, reset, and switch of the checkout, unless it keeps no such log. */
+const HEAD_LOG_FILE = "logs/HEAD";
 
 /** The private Git directory of the checkout at `root`: a linked worktree's `.git` file names it. */
 async function gitDirectory(root: string): Promise<string> {
@@ -69,29 +71,31 @@ async function gitDirectory(root: string): Promise<string> {
   return resolve(root, named);
 }
 
-/**
- * Stamps of the files Git writes when a checkout moves. Equal positions mean that no branch, commit,
- * or index was put there between them, not even one that was taken back.
- */
-async function checkoutPosition(root: string): Promise<string> {
+/** Equal positions mean that no other index, and no commit the log names, was put there between them. */
+interface CheckoutPosition {
+  /** Null when the file does not exist, as for each file here. */
+  index: string | null;
+  headLog: string | null;
+}
+
+async function checkoutPosition(root: string): Promise<CheckoutPosition> {
   const directory = await gitDirectory(root);
-  const stamps = await Promise.all(
-    POSITION_FILES.map(async (name) => {
-      try {
-        return fileStamp(await lstat(resolve(directory, name), { bigint: true }));
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === "ENOENT") return "absent";
-        throw error;
-      }
-    }),
-  );
-  return stamps.join(" ");
+  const stamp = async (name: string) => {
+    try {
+      return fileStamp(await lstat(resolve(directory, name), { bigint: true }));
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+      throw error;
+    }
+  };
+  const [index, headLog] = await Promise.all([stamp(INDEX_FILE), stamp(HEAD_LOG_FILE)]);
+  return { index, headLog };
 }
 
 /** The commit a checkout is on, and each path whose index entry or file differs from it. */
 export interface CheckoutDifference {
   /** Where the checkout was just before Git was asked, for `checkoutMoved`. */
-  position: string;
+  position: CheckoutPosition;
   /** Null when the checkout has no commit. */
   revision: string | null;
   /** Path → whether `repositoryTrackedFiles` lists it. */
@@ -138,10 +142,15 @@ export async function readCheckoutDifference(root: string): Promise<CheckoutDiff
 
 /**
  * Whether Git moved the checkout since `checkout` was read. What was read of it meanwhile may then
- * be of another commit, and no later difference has to name those paths.
+ * be of another commit, and no later difference has to name those paths. A commit that ends inside
+ * the `git status` itself leaves the index alone, and the answer has the old commit's name beside
+ * the differences from the new one. Without a log only the commit's name can show that, which misses
+ * a commit that was also taken back.
  */
 export async function checkoutMoved(root: string, checkout: CheckoutDifference): Promise<boolean> {
-  return (await checkoutPosition(root)) !== checkout.position;
+  const { index, headLog } = await checkoutPosition(root);
+  if (index !== checkout.position.index || headLog !== checkout.position.headLog) return true;
+  return headLog === null && (await headRevision(root)) !== checkout.revision;
 }
 
 /**

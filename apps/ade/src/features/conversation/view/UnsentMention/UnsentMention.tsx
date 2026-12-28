@@ -1,0 +1,85 @@
+import { useEffect, useId, useRef, useState } from "react";
+import { FormattedMessage, useIntl } from "react-intl";
+import { motion } from "@lervo/design-tokens";
+import { Mention, Popover, usePopover } from "@lervo/ui";
+
+import { useAgentStore } from "../../../agents";
+import styles from "./UnsentMention.module.css";
+
+/**
+ * A team agent's @Name in an agent's message that no work record backs, so the name called nobody
+ * (rule_5a63f674): the same pill as a backed mention in the failed color, at Mira's measured tint.
+ * Pressing it, or resting on it a moment, opens a small popover that says the name was not sent
+ * and why, which describes the name to assistive technology; Escape, a press outside, leaving
+ * it, or scrolling closes it, and focus goes back to the name.
+ */
+export function UnsentMention(props: { name: string; to: string; from: string | null }) {
+  const intl = useIntl();
+  const agents = useAgentStore((store) => store.agents);
+  const nameOf = (agentId: string | null) =>
+    agents.find((agent) => agent.agentId === agentId)?.displayName ??
+    intl.formatMessage({ id: "conversation.mention.someAgent" });
+  const to = nameOf(props.to);
+  const from = nameOf(props.from);
+  const pill = useRef<HTMLSpanElement>(null);
+  const why = useId();
+  const [open, setOpen] = useState(false);
+  const popover = usePopover(open);
+  const resting = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const settle = () => {
+    if (resting.current !== null) clearTimeout(resting.current);
+    resting.current = null;
+  };
+  useEffect(() => settle, []);
+  const show = () => {
+    settle();
+    if (pill.current === null) return;
+    popover.hang(pill.current);
+    setOpen(true);
+  };
+  const hide = () => {
+    settle();
+    setOpen(false);
+  };
+  const later = (then: () => void) => {
+    settle();
+    resting.current = setTimeout(then, motion.waitMs);
+  };
+  return (
+    <>
+      <Mention
+        ref={pill}
+        tone="unsent"
+        expanded={open}
+        label={intl.formatMessage({ id: "conversation.mention.notSentLabel" }, { to })}
+        describedBy={open ? why : undefined}
+        onPress={() => (open ? hide() : show())}
+        onPointerEnter={() => (open ? settle() : later(show))}
+        onPointerLeave={() => (open ? later(hide) : settle())}
+      >
+        {props.name}
+      </Mention>
+      <Popover
+        popover={popover}
+        opener={pill}
+        onDismiss={() => {
+          hide();
+          pill.current?.focus();
+        }}
+        onAway={hide}
+        id={why}
+        role="tooltip"
+        className={styles.popover}
+        onPointerEnter={settle}
+        onPointerLeave={() => later(hide)}
+      >
+        <p className={styles.caption}>
+          <FormattedMessage id="conversation.mention.notSent" />
+        </p>
+        <p className={styles.why}>
+          <FormattedMessage id="conversation.mention.notSentWhy" values={{ from, to }} />
+        </p>
+      </Popover>
+    </>
+  );
+}

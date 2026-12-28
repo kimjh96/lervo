@@ -15,55 +15,34 @@
 // (pli_ddb19275).
 //
 // It also runs the checks of the files named `*-checks.mjs` it imports, each of which says at its top
-// what it checks.
+// what it checks. What a reader's own scrolling meets is checked by `check-reading.mjs`, on the same
+// page.
 //
 //   PLAYWRIGHT_SKIP_BROWSER_GC=1 pnpm exec playwright-core install webkit
 //   node scripts/check-main-area.mjs
 /* global document, getComputedStyle, innerHeight, requestAnimationFrame -- handed to the page */
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 
-import { drawnRowsChecks } from "./drawn-rows-checks.mjs";
 import { failedReadChecks } from "./failed-read-checks.mjs";
-import { firstRowChecks } from "./first-row-checks.mjs";
 import { grownTextChecks } from "./grown-text-checks.mjs";
-import { buildPage, openServed, serve, webkit } from "./harness-page.mjs";
 import { heldAnswerChecks } from "./held-answer-checks.mjs";
-import { keyScrollChecks } from "./key-scroll-checks.mjs";
-import { latePlaceChecks } from "./late-place-checks.mjs";
 import { leftViewChecks } from "./left-view-checks.mjs";
 import { listLayerChecks } from "./list-layer-checks.mjs";
 import { liveEndChecks } from "./live-end-checks.mjs";
+import { ENDED, runMainAreaChecks, show } from "./main-area-page.mjs";
 import { openingChecks } from "./opening-checks.mjs";
-import { MEASURING_LIMIT_MS, settle, watchTimers } from "./page-settle.mjs";
-import { readingChecks } from "./reading-checks.mjs";
-import { resizeChecks } from "./resize-checks.mjs";
-import { returnedEndChecks } from "./returned-end-checks.mjs";
+import { MEASURING_LIMIT_MS } from "./page-settle.mjs";
 import { sentMessageChecks } from "./sent-message-checks.mjs";
 import { viewMoveChecks } from "./view-move-checks.mjs";
 import { waitingReplyChecks } from "./waiting-reply-checks.mjs";
 import { workingLineChecks } from "./working-line-checks.mjs";
 
-const HEIGHT = 700;
 /** A long conversation: far taller than the window, as the owner's was. */
 const MESSAGES = 3000;
 const HEADER = "header";
 const LOG = '[role="log"]';
 const FIELD = "textarea";
-const RESIZE_LOOP = "ResizeObserver loop completed with undelivered notifications";
 
-const show = async (page, view, theme, ending, limit) => {
-  await page.evaluate(
-    ([shown, mode, end]) => globalThis.__mainArea.show(shown, mode, end ?? undefined),
-    [view, theme, ending ?? null],
-  );
-  await settle(page, { limit });
-};
-
-/** A conversation short enough to show its end at once, and long enough to reach the dock. */
-const ENDED = 40;
 /**
  * Where the header, the conversation, and the reply card's field stand, whether the pointer reaches
  * each one's center, and how far what holds the conversation scrolls when it is pushed. A box that
@@ -254,10 +233,6 @@ function assertPlacedOnItsHoldersClock(frames, scene) {
 }
 
 const checks = Object.fromEntries([
-  ...readingChecks(settle),
-  ...drawnRowsChecks(settle),
-  ...firstRowChecks(settle),
-  ...resizeChecks(settle),
   ...["light", "dark"].flatMap((theme) => [
     [
       `a conversation placed as the window opens fades with the window alone, however late, in ${theme}`,
@@ -299,9 +274,6 @@ const checks = Object.fromEntries([
     ...openingChecks(theme, ENDED),
     ...listLayerChecks(theme, MESSAGES),
     ...liveEndChecks(theme, ENDED, (page) => show(page, ENDED, theme)),
-    ...keyScrollChecks(theme),
-    ...latePlaceChecks(theme, (page) => show(page, ENDED, theme)),
-    ...returnedEndChecks(theme, (page) => show(page, ENDED, theme)),
     ...grownTextChecks(theme, (page) => show(page, ENDED, theme)),
     ...sentMessageChecks(theme, (page) => show(page, ENDED, theme)),
     ...failedReadChecks(theme, (page) => show(page, ENDED, theme)),
@@ -313,42 +285,4 @@ const checks = Object.fromEntries([
   ]),
 ]);
 
-const directory = mkdtempSync(join(tmpdir(), "lervo-main-area-"));
-let failed = 0;
-try {
-  await buildPage("main-area", directory);
-  const site = await serve(directory);
-  const browser = await (await webkit()).launch();
-  try {
-    for (const [name, check] of Object.entries(checks)) {
-      const page = await browser.newPage({ viewport: { width: 1200, height: HEIGHT } });
-      const errors = [];
-      // The virtualizer measures rows as they mount, and WebKit reports the measures it delivers
-      // in the next frame as an error event; nothing failed.
-      page.on("pageerror", (error) => {
-        if (!String(error).includes(RESIZE_LOOP)) errors.push(String(error));
-      });
-      try {
-        await watchTimers(page);
-        await openServed(page, site);
-        await page.waitForFunction(() => globalThis.__mainArea !== undefined);
-        await check(page);
-        assert.deepEqual(errors, []);
-        process.stdout.write(`ok      ${name}\n`);
-      } catch (error) {
-        failed += 1;
-        process.stdout.write(`FAILED  ${name}\n        ${error.message}\n`);
-        // A page error that unmounted the app fails the next query, not the error check: name it.
-        for (const pageError of errors) process.stdout.write(`        page error: ${pageError}\n`);
-      } finally {
-        await page.close();
-      }
-    }
-  } finally {
-    await browser.close();
-    site.close();
-  }
-} finally {
-  rmSync(directory, { recursive: true, force: true });
-}
-process.exitCode = failed === 0 ? 0 : 1;
+process.exitCode = await runMainAreaChecks(checks);

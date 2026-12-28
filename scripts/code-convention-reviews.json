@@ -24,6 +24,13 @@
       "disposition": "cohesive"
     },
     {
+      "path": "apps/cli/src/operating-attention-projection.ts",
+      "contentHash": "sha256:5bb476b1bb66eb162c79fef50e56ff8ec7f81f4bf222ded869cb15344d9028f7",
+      "responsibility": "The one operating attention report: every reading in, one ordered, attributed, counted report out.",
+      "rationale": "The module is pure: it lists what a report is built from, joins the items each owner's module makes, removes duplicates, orders and caps them, and counts and digests the result. Each kind's reading, item, next step, and text live in that kind's own module, so a new kind adds only its input field and one line here. Splitting the join from the counts would split one invariant.",
+      "disposition": "cohesive"
+    },
+    {
       "path": "apps/cli/src/terminal-hook-launcher.mjs",
       "contentHash": "sha256:1766dcc7e20cf65e0b43cca63839ea91baf14cc0eff92bfd36b807707f1e6a8f",
       "responsibility": "Standalone terminal hook launcher: verify and load the runtime, delegate, or ask the context server",
@@ -81,9 +88,9 @@
     },
     {
       "path": "packages/application-contract/src/operating-attention.ts",
-      "contentHash": "sha256:c61e661b2e81e50ad774092687f222dad8a126f9811b79dc51d12917dc93e6b2",
+      "contentHash": "sha256:222adc5f1b58625d9e5976b44f4adb94b46a10c0b9301964ef87efc5238909af",
       "responsibility": "Operating attention report V1 contract",
-      "rationale": "The module only declares the typed items, item union, and report shape of OperatingAttentionReportV1, which change together. It holds no logic. Item families with their own lifecycle, such as the conversation sweep's, sent work's, the turn judgment's, agent memory's, the knowledge stops', the set-aside private records, the unread capture sources, and the work items, live in their own modules and join by import.",
+      "rationale": "The module only declares the typed items, item union, and report shape of OperatingAttentionReportV1, which change together. It holds no logic. Item families with their own lifecycle, such as the conversation sweep's, sent work's, the turn judgment's, agent memory's, the knowledge stops', the set-aside private records, the unread capture sources, the old hooks of linked worktrees, and the work items, live in their own modules and join by import.",
       "disposition": "cohesive"
     },
     {
@@ -130,9 +137,9 @@
     },
     {
       "path": "packages/repository-knowledge/src/compiler.ts",
-      "contentHash": "sha256:bb0b52ff19396cb6361f721ecbb6dcd9b72f343e0a365bc0ce7ff2cdbec4870e",
+      "contentHash": "sha256:fcc3c76f78eddee9b155d10cc4017c1f74af72a1e08cde6509c87e7aa2ba1ca4",
       "responsibility": "Deterministic structural knowledge compiler",
-      "rationale": "Publication rendering, historical-document grouping, desired output construction, recorded-output comparison, and plan creation are phases of one deterministic compilation contract; historical markers, document concept identity, and reading what earlier generations recorded (recorded-generations.ts) live in their own modules. The common builder leaves host evidence out of each scan (scan-without-evidence.ts) and refuses an incomplete one (scan-coverage.ts), virtual scans included.",
+      "rationale": "Publication rendering, historical-document grouping, desired output construction, recorded-output comparison, and plan creation are phases of one deterministic compilation contract; historical markers, concept identity, navigation pages, kept derivations, and earlier recorded generations live in their own modules. The common builder leaves host evidence out of each scan (scan-without-evidence.ts) and refuses an incomplete one (scan-coverage.ts), virtual scans included.",
       "disposition": "cohesive"
     },
     {
@@ -144,7 +151,7 @@
     },
     {
       "path": "packages/repository-knowledge/src/document-normalization.ts",
-      "contentHash": "sha256:461843f7c9161ee98c1fb8603ff370ad945c11f00c348f8905fd3c474c7a4be7",
+      "contentHash": "sha256:7ff03859cb0a47162e5921310054d59e7ae98245e11c3a8b2096b678c3c2d535",
       "responsibility": "Reviewed document normalization lifecycle",
       "rationale": "One reviewed rewrite lifecycle binds profiles, candidates, exact plans, and atomic apply. Observation, resource tracking, selection, caching, tool ownership, protected fragments, the failed-shard split (ADR-0752), bridge rebinding (ADR-0912), the refused-answer error (ADR-0952), and record authorship (ADR-0935) are separate modules. Shared coverage is guarded before provider calls; ADR-0604 treats a same-snapshot mismatch as stale, and ADR-0653 asks the split layout about oversized documents.",
       "disposition": "cohesive"
@@ -172,14 +179,14 @@
     },
     {
       "path": "packages/repository-knowledge/src/durable-apply.ts",
-      "contentHash": "sha256:4e9ce54b9a58abb6e6cd31b9e1e2ff8f4df751ea0ba5ac4153d2b3ffba4e7878",
+      "contentHash": "sha256:c7d8f5488b5efe71948ada0e86e5be27cea821c6d330815bbe75e8bcf83f61e4",
       "responsibility": "Durable knowledge filesystem transaction",
-      "rationale": "One transaction owns staging, exact before/after bindings, the order of publication, and crash settlement; materialization-originals owns undoing, kept-saves the saves with no free place, and transaction-disposal the clean-up. Apply snapshots operations, byte payloads and the document permit before acquiring its source gate; recovery captures the same root used for its gate. Receipt interpretation stays with the caller; no provider or artifact policy enters the transaction.",
+      "rationale": "One transaction owns staging, exact before/after bindings, the order of publication, and crash settlement; materialization-originals owns undoing, kept-saves the saves with no free place, and transaction-disposal the clean-up. Apply snapshots its inputs before acquiring its source gate; recovery captures the same root. It alone knows whether a failed apply left its writes, and tells the caller. Receipt interpretation stays with the caller; no provider or artifact policy enters the transaction.",
       "disposition": "cohesive"
     },
     {
       "path": "packages/repository-knowledge/src/instruction-bridge.ts",
-      "contentHash": "sha256:5a50a5aad6a1e31f24d8b6ae59722d65e1e0383a1439988a0fd41c8e3b19bfc0",
+      "contentHash": "sha256:e3389337348d46ce59befa8902655bbe84cb0d658dedae8ead1bd7da0c8929b4",
       "responsibility": "Provider instruction bridge lifecycle",
       "rationale": "Plan creation, its wait on migration (ADR-0872), and exact-approved apply share one bridge lifecycle. The parts every plan is made of, the plan for a target Git ignores (ADR-0922), the profile, record shape, and rebinding (ADR-0912), target construction, and classification are separate modules. Registry digests and the hold of an unreadable concept file are delegated to concept-registry-holds (ADR-0713). No independent policy, provider, or persistence concern is added.",
       "disposition": "cohesive"
@@ -193,7 +200,7 @@
     },
     {
       "path": "packages/repository-knowledge/src/lint-query.ts",
-      "contentHash": "sha256:cfc92e19e8fc24723869f37d4037be4bb1e395b5bda367e7745cacfd8f70a312",
+      "contentHash": "sha256:6e6dee4238a4b8b899f08611c3055267ec736c37d66dca2be307854ea9bdff5b",
       "responsibility": "Repository knowledge lifecycle lint",
       "rationale": "Query behavior, safe publication access, drift findings, and absent publications were extracted; the rest validates manifests, layout, normalization, lineage, and semantic sidecars and composes drift, publication-root, and store-mode lint (ADR-0687, knowledge-store-lint.ts). Layout lint maps the shared evaluator's blocking findings to errors and capacity advisories to warnings (ADR-0583). Completeness admission stays in scan-completeness.ts.",
       "disposition": "cohesive"
@@ -207,7 +214,7 @@
     },
     {
       "path": "packages/repository-knowledge/src/types.ts",
-      "contentHash": "sha256:9f09e28cfa2321ac0a67797d5509c4366a19e129b81af8c0487117a00558b8c9",
+      "contentHash": "sha256:f4e9a19b8dc20f576f5f2d0158365e086641922546753782ed7132badf3d9d8b",
       "responsibility": "Repository knowledge public contract types",
       "rationale": "Declarative contracts for scan, source, projection, query, lint, impact, and migration: coverage, incomplete scans, retention markers (ADR-0544, ADR-0831), ranker entries' projection keys (ADR-0843), knowledge authority (ADR-0687), conversation language (ADR-0726), the scan's abort signal (ADR-0825), preparation caches (ADR-0831, ADR-0837, ADR-0839, ADR-0990), a cached scan's unit identity (ADR-0842), unsearched documents (ADR-0906), and replaced Lervo bytes (ADR-0933). No decisions or effects.",
       "disposition": "cohesive"

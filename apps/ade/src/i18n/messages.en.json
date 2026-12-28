@@ -307,6 +307,10 @@
     "defaultMessage": "Folder",
     "description": "In the line under an attached folder, in place of a file's size."
   },
+  "conversation.files.gone": {
+    "defaultMessage": "Lervo could not find {names} ({code}). {count, plural, one {It may have been moved or deleted. Remove it, or attach it again from its new place.} other {They may have been moved or deleted. Remove them, or attach them again from their new places.}}",
+    "description": "Under a message's card when it opens again, such as after the app ended, and at least one attached file is no longer at its path. It stays in the card. {names} is the files' names as a list, {count} how many, and {code} the code."
+  },
   "conversation.files.missing": {
     "defaultMessage": "Moved or deleted",
     "description": "Under the name of a file a sent message named, when no file is at its path anymore."
@@ -315,29 +319,17 @@
     "defaultMessage": "Remove {name}",
     "description": "The accessible name of the button that takes an attached file out of the next message."
   },
-  "conversation.files.size.B": {
-    "defaultMessage": "{value} B",
-    "description": "A file's size on its chip; {value} is the number in the locale's format."
-  },
-  "conversation.files.size.GB": {
-    "defaultMessage": "{value} GB",
-    "description": "A file's size on its chip; {value} is the number in the locale's format."
-  },
-  "conversation.files.size.KB": {
-    "defaultMessage": "{value} KB",
-    "description": "A file's size on its chip; {value} is the number in the locale's format."
-  },
-  "conversation.files.size.MB": {
-    "defaultMessage": "{value} MB",
-    "description": "A file's size on its chip; {value} is the number in the locale's format."
-  },
-  "conversation.files.size.TB": {
-    "defaultMessage": "{value} TB",
-    "description": "A file's size on its chip; {value} is the number in the locale's format."
+  "conversation.files.size": {
+    "defaultMessage": "{value} {unit, select, B {B} KB {KB} MB {MB} GB {GB} other {TB}}",
+    "description": "A file's size on its chip, such as \"84 KB\"; {value} is the number in the locale's format, and {unit} its unit."
   },
   "conversation.files.tooMany": {
     "defaultMessage": "A message takes up to {files} files.",
     "description": "Under the card when more files were pasted or dropped than one message carries; {files} is the limit."
+  },
+  "conversation.files.unchecked": {
+    "defaultMessage": "Lervo could not check your attached files ({code}). They stay attached, but may have been moved or deleted.",
+    "description": "Under a message's card when it opens again, such as after the app ended, and Lervo got no answer about the files attached to it. {code} is the code."
   },
   "conversation.images.alt": {
     "defaultMessage": "Image {number} of {count}{sized, select, yes {, {width} × {height}} other {}}",
@@ -727,6 +719,15 @@
     "defaultMessage": "{images, plural, one {Lervo could not confirm that every agent you mentioned has your message. Lervo could not bring back its image, so trying again sends only the words.} other {Lervo could not confirm that every agent you mentioned has your message. Lervo could not bring back its # images, so trying again sends only the words.}}",
     "description": "In place of \"Lervo could not confirm that every agent you mentioned has your message\" when the app ended since the reply was sent, so its images did not come back. {images} is how many. It opens to the code. Try again and Dismiss stand beside it."
   },
+  "conversation.reply.partly.named": {
+    "defaultMessage": "{count, plural, one {Lervo could not confirm that {agents} has your message.} other {Lervo could not confirm that {agents} have your message.}}",
+    "description": "In place of \"Lervo could not confirm that every agent you mentioned has your message\" when the team list names the agents that may lack it, under the reply card, for a reply or a first instruction. {agents} is their names as a list, such as \"Juno and Mira\", and {count} is how many. It opens to the code. Try again and Dismiss stand beside it."
+  },
+  "conversation.reply.partly.named.images_lost": {
+    "defaultMessage": "{count, plural, one {Lervo could not confirm that {agents} has your message.} other {Lervo could not confirm that {agents} have your message.}} {images, plural, one {Lervo could not bring back its image, so trying again sends only the words.} other {Lervo could not bring back its # images, so trying again sends only the words.}}",
+    "description": "In place of \"Lervo could not confirm that {agents} has your message\" when the app ended since the reply was sent, so its images did not come back. {agents} is the agents' names as a list, {count} is how many agents, and {images} is how many images. It opens to the code. Try again and Dismiss stand beside it."
+  },
+
   "conversation.reply.partly.retry": {
     "defaultMessage": "Try again",
     "description": "Beside \"Lervo could not confirm that every agent you mentioned has your message\": sends the message to the agents not known to have it, never to one that has it."
@@ -748,8 +749,8 @@
     "description": "Under the reply card when the app ended while a reply with images was on its way and nobody knows if the agent has it: its words are back in the card and its images did not come back. It opens to the code. {images} is how many."
   },
   "conversation.route.failed": {
-    "defaultMessage": "Lervo could not check this reply for mentions, so only the conversation's lead received it.",
-    "description": "The core could not route the owner's reply to the agents it may mention, so the reply went to the conversation's lead only. It opens to the code."
+    "defaultMessage": "Lervo could not check your last message for mentions, so only the conversation's lead received it.",
+    "description": "Under the reply card: the core could not route the owner's last message, a reply or the instruction that started the work, to the agents it may mention, so it went to the conversation's lead only. It opens to the code."
   },
   "conversation.stop": {
     "defaultMessage": "Stop",
@@ -1255,10 +1256,6 @@
     "defaultMessage": "Withdrew an owner rule candidate",
     "description": "What Lervo did when the agent ran `lervo knowledge instruction withdraw`, as a quiet line in the conversation."
   },
-  "lervo.command.knowledge.lessonComparison": {
-    "defaultMessage": "Worked on the lesson comparison trial",
-    "description": "What Lervo did when the agent ran `lervo knowledge lesson-comparison`, which starts, stops, or reports a trial that has agents compare a step with their lessons first, as a quiet line in the conversation."
-  },
   "lervo.command.knowledge.lint": {
     "defaultMessage": "Checked the repository's knowledge",
     "description": "What Lervo did when the agent ran `lervo knowledge lint`, as a quiet line in the conversation."
@@ -1302,6 +1299,10 @@
   "lervo.command.knowledge.rules.answer": {
     "defaultMessage": "Answered for an owner rule break",
     "description": "What Lervo did when the agent ran `lervo knowledge rules answer`, recording what the agent says of a break found in text it committed: that it is no break, that it is corrected, or that an open work record will correct it. A quiet line in the conversation."
+  },
+  "lervo.command.knowledge.rules.breaks": {
+    "defaultMessage": "Read the owner rule breaks without an answer",
+    "description": "What Lervo did when the agent ran `lervo knowledge rules breaks`, listing the breaks found in text this checkout committed that the agent was told of and has neither corrected nor answered. A quiet line in the conversation."
   },
   "lervo.command.knowledge.rules.enforcement": {
     "defaultMessage": "Read or set how the owner's rules are enforced",
@@ -2222,6 +2223,10 @@
   "start.addedHooks.nextBlocked": {
     "defaultMessage": "Lervo changed no hook file. Fix what it could not merge, then run the copied command in a terminal.",
     "description": "What to do when a provider file kept the hooks out; the button above copies the command."
+  },
+  "start.addedHooks.nextDifferent": {
+    "defaultMessage": "The check after adding them failed, and the same change would fail again. A Lervo update can bring a different one.",
+    "description": "What to know when the check of the added hooks failed; no button offers a command, because running it again cannot succeed."
   },
   "start.addedHooks.nextHeld": {
     "defaultMessage": "You told Lervo to leave this project's files alone. The copied command ends that and adds the hooks.",

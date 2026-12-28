@@ -8,21 +8,13 @@ import { promisify } from "node:util";
 import { execFile } from "@lervo/bounded-process";
 import { GENERATED_DURABLE_INSTRUCTION_DIRECTORY } from "@lervo/repository-knowledge";
 
+import { aiSession } from "./ai-session.js";
 import { millisecondsUntil, readStagedChanges } from "./knowledge-staged-changes.js";
-import { PROVIDER_SESSION_VARIABLES } from "./terminal-open-turns.js";
 
 const execute = promisify(execFile);
 const RULE_FILE = /^docs\/instructions\/generated\/(rule_[a-f0-9]{24})\.md$/u;
 /** Staged as added, changed, or deleted. */
 const RULE_CHANGE = /^[ADM]$/u;
-
-/** Whether the command runs in an AI's session: an agent's, or any provider's. */
-function aiSession(environment: NodeJS.ProcessEnv): boolean {
-  return (
-    (environment.LERVO_AGENT_ID ?? "") !== "" ||
-    PROVIDER_SESSION_VARIABLES.some(([, variable]) => (environment[variable] ?? "") !== "")
-  );
-}
 
 /**
  * The reason to hold a commit that adds, changes, or deletes owner rules without the owner's

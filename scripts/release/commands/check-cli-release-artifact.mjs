@@ -5,6 +5,7 @@ import { resolve } from "node:path";
 import { cliReleaseManifestMode } from "../lib/cli-release-manifest-mode.mjs";
 import { createCliReleaseManifest } from "../lib/cli-release-snapshot.mjs";
 import {
+  approvedPlatformFamilies,
   releaseArchiveFileDifferences,
   releaseArtifactDifferences,
   ReleaseArtifactManifestError,
@@ -20,13 +21,11 @@ async function main() {
   try {
     const deploymentRoot = resolve(fixtureRoot, "installation");
     await deployBuiltCli(deploymentRoot);
-    let expected;
-    if (mode.readCommitted)
-      expected = validateReleaseArtifactManifest(await readJson(releaseManifestPath));
+    const committed = mode.readCommitted ? await readJson(releaseManifestPath) : undefined;
     const actual = validateReleaseArtifactManifest(
       await createCliReleaseManifest(
         deploymentRoot,
-        expected?.dependencies.platformSpecificFamilies ?? [],
+        committed === undefined ? [] : approvedPlatformFamilies(committed),
         mode.inferFamilies,
       ),
     );
@@ -35,6 +34,7 @@ async function main() {
       console.log("Updated the CLI release artifact manifest.");
       return;
     }
+    const expected = validateReleaseArtifactManifest(committed);
     const differences = releaseArtifactDifferences(expected, actual);
     if (differences.length > 0) {
       const archiveDetails = differences.includes("archive")

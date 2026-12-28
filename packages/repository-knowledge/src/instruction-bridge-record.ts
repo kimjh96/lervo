@@ -12,6 +12,9 @@ import type { KnowledgeFileOperation } from "./types.js";
 
 export type InstructionBridgeProvider = "claude";
 
+/** The provider whose entrypoint Lervo keeps bridged on its own, without a command that names one. */
+export const MAINTAINED_INSTRUCTION_BRIDGE: InstructionBridgeProvider = "claude";
+
 export interface InstructionBridgeProfile {
   profileId: "claude_agents_import_v1";
   profileVersion: 1;
@@ -58,6 +61,35 @@ export function instructionBridgeProfile(
   provider: InstructionBridgeProvider,
 ): InstructionBridgeProfile {
   return profiles[provider];
+}
+
+/** The bytes of the record that binds a bridge to its canonical and target instructions. */
+export function instructionBridgeRecordContent(input: {
+  bridgeId: string;
+  profile: InstructionBridgeProfile;
+  canonicalHash: string;
+  targetHash: string;
+  managedContentHash: string;
+}): string {
+  const { bridgeId, profile } = input;
+  const record: InstructionBridgeRecord = {
+    schemaVersion: 1,
+    bridgeId,
+    profile: {
+      id: profile.profileId,
+      version: profile.profileVersion,
+      provider: profile.provider,
+      discoveryContract: profile.discoveryContract,
+    },
+    canonical: { path: profile.canonicalPath, contentHash: input.canonicalHash },
+    target: {
+      path: profile.targetPath,
+      contentHash: input.targetHash,
+      blockId: profile.blockId,
+      managedContentHash: input.managedContentHash,
+    },
+  };
+  return stringify(record, { lineWidth: 0, sortMapEntries: true });
 }
 
 const isHash = (value: unknown): boolean => typeof value === "string" && HASH.test(value);
