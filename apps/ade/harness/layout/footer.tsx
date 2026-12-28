@@ -34,7 +34,14 @@ export function footer(root: Root, intl: IntlShape, waiting: boolean): void {
     root.render(
       <AdaptersProvider value={adapters}>
         <RawIntlProvider value={intl}>
-          <div style={{ display: "flex", flexDirection: "column", width: "260px", height: "60vh" }}>
+          <div
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              width: "var(--layout-sidebar-width)",
+              height: "100vh",
+            }}
+          >
             <div style={{ flex: "1 1 0", minHeight: 0 }} />
             <div data-footer="">
               <FooterNotices knowledgeEmpty={false} turns={0} />
