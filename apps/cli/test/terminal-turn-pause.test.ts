@@ -82,7 +82,9 @@ describe("the pre-tool hook at an offered pause", () => {
     // The directory of the pauses is a file.
     writeFileSync(resolve(environment.LERVO_USER_STATE_DIRECTORY!, "turn-pauses"), "");
     expect(await answer("ls")).not.toHaveProperty("continue");
-    expect(told).toEqual(["turn_pause_failed (ENOTDIR)\n"]);
+    expect(told).toEqual([
+      expect.stringMatching(/^turn_pause_failed \(ENOTDIR\): .+ tries again\.\n$/u),
+    ]);
   });
 
   it("leaves the pause for a later call of the session's own", async () => {

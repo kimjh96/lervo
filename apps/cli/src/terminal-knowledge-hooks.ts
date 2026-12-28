@@ -46,6 +46,8 @@ import { startWrittenCheck } from "./written-check.js";
 
 /** How long a knowledge hook may take before it answers with nothing. */
 export const KNOWLEDGE_HOOK_BUDGET_MS = 3000;
+const PAUSE_NOT_TAKEN =
+  "Lervo could not pause this turn to give the session its current settings, so the turn runs on with the earlier ones. The next tool call tries again.";
 /** How long telling an agent that its work changed may add to a tool call. */
 const WORK_CHANGE_BUDGET_MS = 500;
 /**
@@ -296,7 +298,8 @@ function pausedWhenOffered(
     if (!new TurnPauseOffers(environment).take(digest)) return answer;
   } catch (error) {
     // The turn runs on as it is, and the pause stays offered to the next call.
-    tell(`turn_pause_failed (${(error as NodeJS.ErrnoException).code ?? "unknown"})\n`);
+    const reason = (error as NodeJS.ErrnoException).code ?? "unknown";
+    tell(`turn_pause_failed (${reason}): ${PAUSE_NOT_TAKEN}\n`);
     return answer;
   }
   return reading.pausingAnswer(answer, PAUSE_REASON);
