@@ -8,6 +8,7 @@ import {
   observeDocumentFreshnessFindings,
   readDocumentFreshnessAssessments,
   REPOSITORY_KNOWLEDGE_POLICY_PATH,
+  sha256,
 } from "@lervo/repository-knowledge";
 
 import { admitRequest } from "../src/freshness-candidate-request.js";
@@ -391,6 +392,35 @@ describe("files whose name says they may hold secrets (ADR-1070)", () => {
     expect(JSON.stringify(bundle)).not.toContain(SECRET);
     expect(bundle.changedPaths.map((change) => change.path)).toEqual(["src/runtime.ts"]);
     expect(bundle.coverage.status).toBe("ready");
+    // Three secrets and two moves are left out, and the bundle says how many.
+    expect(bundle.directories).toEqual([expect.objectContaining({ examined: 6, unread: 5 })]);
+  });
+
+  it.each([
+    ["a removed code name", false],
+    ["a relation suspicion", true],
+  ])("asks nothing about a document so named that %s raises", async (_cause, suspected) => {
+    const document = "docs/specs/api-token.md";
+    const kept = "export const keepThis = 1;\n";
+    const f = await documented({
+      files: {
+        "src/loader.ts": `export function loadServiceKey() {}\n${kept}`,
+        [document]: `# Service key\n\n${suspected ? "See `src/loader.ts`." : "Call `loadServiceKey` first."} ${SECRET}\n`,
+      },
+    });
+    await f.write("src/loader.ts", kept);
+    await f.commit("remove the loader");
+    if (suspected) await f.queueSuspicion(document, "src/loader.ts");
+    await f.plan({ [document]: { operation: "no_change_needed" } });
+    await f.cycle();
+    await f.cycle();
+    expect(await f.providerCalls()).toEqual([]);
+    const state = await readFreshnessCycleState(f.root);
+    expect(Object.values(state.evidenceRecovery ?? {}).flatMap((item) => item.gaps ?? [])).toEqual([
+      { reason: "document_not_readable", path: document },
+    ]);
+    const status = await inspectDocumentFreshnessStatus(f.root, new Date(testNow()));
+    expect(status.technicalRecovery?.gapCounts).toEqual({ document_not_readable: 1 });
   });
 
   it("sends the files of a folder that is only named like one", async () => {
@@ -449,6 +479,36 @@ describe("evidence under an uncommitted edit (ADR-1070)", () => {
     await f.cycle();
     expect((await f.providerCalls()).length).toBeGreaterThan(0);
     expect((await recovery(f))?.exhausted).toBe(0);
+  });
+
+  it("reads a file with the checkout's own line endings as unchanged", async () => {
+    const f = await documented({ files: { ".gitattributes": "*.ts text eol=crlf\n" } });
+    await f.write(CHANGED, committed);
+    await f.commit("change the runtime");
+    await rm(resolve(f.root, CHANGED));
+    await f.git(["checkout", "--", CHANGED]);
+    expect(await readFile(resolve(f.root, CHANGED), "utf8")).toContain("\r\n");
+    await f.queueSuspicion(GUIDE, CHANGED);
+    await f.plan({ [GUIDE]: { operation: "no_change_needed" } });
+    await f.cycle();
+    expect((await f.providerCalls()).length).toBeGreaterThan(0);
+  });
+
+  it("does not take an edit that Git was told to overlook for the committed file", async () => {
+    const f = await documented();
+    const finding = await findingOf(f, "src", CHANGED);
+    const bytes = await readFile(resolve(f.root, CHANGED));
+    const { witness } = await captureFreshnessDependencies({
+      root: f.root,
+      finding,
+      evidence: [{ path: CHANGED, hash: sha256(bytes) }],
+    });
+    expect(await freshnessDependencyDrift(f.root, witness!)).toEqual([]);
+    await f.git(["update-index", "--skip-worktree", CHANGED]);
+    await f.write(CHANGED, committed);
+    expect(await freshnessDependencyDrift(f.root, witness!)).toEqual([
+      { reason: "dependency_moved_on", path: CHANGED },
+    ]);
   });
 
   it("tells an edit, a linked folder that is gone, and a new commit apart", async () => {

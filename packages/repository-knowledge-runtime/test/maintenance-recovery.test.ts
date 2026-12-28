@@ -371,6 +371,7 @@ it("keeps the content of a directory that is itself a changed path in the witnes
 it("supersedes a legacy owner-authority candidate for regeneration and keeps an applied one", async () => {
   ownership.managed.add("docs/specs/runtime.md");
   const f = await setup();
+  await f.write("src/.env", "KEY=1\n");
   await history(f);
   await f.plan({
     "docs/specs/runtime.md": {
@@ -417,6 +418,29 @@ it("supersedes a legacy owner-authority candidate for regeneration and keeps an 
     state: "superseded",
     rejection: { reasonCode: "candidate_invalid" },
   });
+  // ADR-1070: a review would send again what an earlier version read from a file now barred.
+  for (const barred of [
+    {
+      ...base!,
+      candidateId: "kfresh_0000000000000000000000ab",
+      documentPath: "docs/specs/api-token.md",
+    },
+    {
+      ...base!,
+      candidateId: "kfresh_0000000000000000000000ac",
+      dependencyWitness: {
+        ..._witness!,
+        objects: [
+          ..._witness!.objects,
+          { path: "src/.env", objectName: (await f.git(["rev-parse", "HEAD:src/.env"])).trim() },
+        ],
+        evidence: [..._witness!.evidence, { path: "src/.env", hash: sha256("KEY=1\n") }],
+      },
+    },
+  ]) {
+    await writeFreshnessCandidate(f.root, barred);
+    expect((await recoverFreshnessCandidates(context, [barred]))[0]!.state).toBe("superseded");
+  }
   // A held candidate whose cross-check is only unavailable is retried, not regenerated.
   expect((await recoverFreshnessCandidates(context, [base!]))[0]!.state).toBe(
     "verified_pending_cross_check",

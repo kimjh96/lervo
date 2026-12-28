@@ -163,7 +163,20 @@ async function linkedPathsGone(
   return gone;
 }
 
-/** Whether the working file still holds the bytes the evidence cites, never through a link. */
+/**
+ * Whether Git reads the working file as the object that was bound. A checkout may keep other line
+ * endings than its objects, or another filter's form, and is no edit then.
+ */
+async function sameObjectToGit(
+  root: string,
+  witness: DocumentFreshnessDependencyWitness,
+  path: string,
+): Promise<boolean> {
+  const bound = witness.objects.find((object) => object.path === path)?.objectName ?? null;
+  return bound !== null && (await freshnessGit(root, ["hash-object", "--", path])).trim() === bound;
+}
+
+/** Whether the working file still holds what the evidence cites, never through a link. */
 async function evidenceHeld(
   root: string,
   witness: DocumentFreshnessDependencyWitness,
@@ -183,7 +196,10 @@ async function evidenceHeld(
       );
     if (stat.isSymbolicLink()) return false;
   }
-  return sha256(await readFile(target)) === item.hash;
+  return (
+    sha256(await readFile(target)) === item.hash ||
+    (await sameObjectToGit(root, witness, item.path))
+  );
 }
 
 /**

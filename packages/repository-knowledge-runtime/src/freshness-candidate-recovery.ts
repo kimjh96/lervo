@@ -3,6 +3,7 @@ import {
   documentFreshnessHeldStates,
   documentFreshnessProposedCandidate,
   documentFreshnessUserOwnedChange,
+  freshnessEvidenceFileAllowed,
   sha256,
   type DocumentFreshnessCandidateV1,
 } from "@lervo/repository-knowledge";
@@ -14,6 +15,26 @@ import { supersedeFreshnessCandidate } from "./freshness-apply.js";
 import { applyVerifiedFreshness } from "./freshness-auto-apply.js";
 import { retireRecordFreshnessWork } from "./freshness-record-retirement.js";
 import { freshnessUserOwnedBytes } from "./freshness-user-owned-bytes.js";
+
+/**
+ * ADR-1070: whether every file the candidate stands on may be sent. One from an earlier version may
+ * be about a document, or cite a file, whose name marks a possible secret, and its review would
+ * send those bytes again. A cited path that no longer exists has none.
+ */
+function judgedOnSentFiles({
+  documentPath,
+  dependencyWitness: witness,
+}: DocumentFreshnessCandidateV1): boolean {
+  const gone = new Set(
+    witness?.objects.filter((object) => object.objectName === null).map((object) => object.path),
+  );
+  return (
+    freshnessEvidenceFileAllowed(documentPath) &&
+    (witness?.evidence ?? []).every(
+      ({ path }) => gone.has(path) || freshnessEvidenceFileAllowed(path),
+    )
+  );
+}
 
 /**
  * Technical invalidation preserves old evidence and never creates approval or an owner hold. A
@@ -52,7 +73,6 @@ export async function recoverFreshnessCandidates(
       });
       result.push(next);
     } else if (
-      candidate.dependencyWitness !== undefined &&
       [
         "generated",
         "verified",
@@ -61,10 +81,12 @@ export async function recoverFreshnessCandidates(
         "suggested",
         "partially_applied",
       ].includes(candidate.state) &&
-      !(await freshnessDependenciesCurrent(
-        context.storage.paths.repositoryRoot,
-        candidate.dependencyWitness,
-      ))
+      (!judgedOnSentFiles(candidate) ||
+        (candidate.dependencyWitness !== undefined &&
+          !(await freshnessDependenciesCurrent(
+            context.storage.paths.repositoryRoot,
+            candidate.dependencyWitness,
+          ))))
     ) {
       result.push(
         await supersedeFreshnessCandidate({

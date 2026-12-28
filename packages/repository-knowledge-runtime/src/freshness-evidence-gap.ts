@@ -3,6 +3,8 @@
  * call is made for says what stopped it and at which path.
  */
 export type FreshnessEvidenceGapReason =
+  /** The document's own name marks a possible secret, so its text is never sent. */
+  | "document_not_readable"
   /** A changed path is private, sensitive, or a store record, so its change is never sent. */
   | "changed_path_not_readable"
   /** More changed paths than one witness binds. */

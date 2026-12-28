@@ -22,6 +22,8 @@ export interface FreshnessDirectoryWitness {
   afterTree: string | null;
   examined: number;
   omitted: number;
+  /** Additive (ADR-1070): the changed files below it whose bytes are never sent. */
+  unread?: number;
   nextCursor: string | null;
 }
 
@@ -196,6 +198,7 @@ export async function expandFreshnessPathChanges(input: {
         afterTree: after?.id ?? null,
         examined: listed.length,
         omitted,
+        ...(readable.length === listed.length ? {} : { unread: listed.length - readable.length }),
         nextCursor:
           start + selected.length < children.length ? `${prefix}${start + selected.length}` : null,
       });
