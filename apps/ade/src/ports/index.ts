@@ -38,4 +38,4 @@ export {
   type SessionHost,
 } from "./session-host";
 export type { PageFrame, PageScroll, PageScrollLog, PageWheel, ScrollLimits } from "./page-scrolls";
-export type { LastInput, ViewMove, ViewMoveLog } from "./view-moves";
+export type { JumpShown, LastInput, ViewMove, ViewMoveLog } from "./view-moves";

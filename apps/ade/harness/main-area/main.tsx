@@ -46,7 +46,7 @@ import { StatusLine } from "../../src/features/conversation/view/StatusLine/Stat
 import { ToolLinesProvider } from "../../src/features/conversation/view/ToolLinesProvider/ToolLinesProvider";
 import { defaultLocale, messagesFor, withMessages } from "../../src/i18n/catalog";
 import { type Adapters, AdaptersProvider } from "../../src/ports/context";
-import type { ViewMove } from "../../src/ports/view-moves";
+import type { JumpShown, ViewMove } from "../../src/ports/view-moves";
 import { commandModifier } from "../../src/platform/keyboard";
 
 import { noPageScrolls } from "../page-scrolls";
@@ -124,10 +124,15 @@ const quiet: unknown = new Proxy(() => "", {
 
 /** The moves the conversation recorded, for a driver to read. */
 const moves: ViewMove[] = [];
-/** Adapters that do nothing but keep those moves, and keep no scroll. */
+/** The times it recorded "Jump to latest" showing. */
+const jumps: JumpShown[] = [];
+/** Adapters that do nothing but keep those two, and keep no scroll. */
 const ADAPTERS = new Proxy(
   {
-    viewMoves: { record: (move) => void moves.push(move) },
+    viewMoves: {
+      record: (move) => void moves.push(move),
+      jumpShown: (shown) => void jumps.push(shown),
+    },
     pageScrolls: noPageScrolls,
   } satisfies Partial<Adapters> as object,
   { get: (known, key) => (Reflect.get(known, key) as unknown) ?? quiet },
@@ -315,6 +320,8 @@ const asked = () => earlierAsked;
 
 /** The moves recorded since the last call. */
 const takeMoves = (): ViewMove[] => moves.splice(0);
+/** The times "Jump to latest" showed since the last call. */
+const takeJumps = (): JumpShown[] => jumps.splice(0);
 
 const page = {
   landPage,
@@ -347,6 +354,7 @@ const page = {
   rowsTaken,
   hold,
   takeMoves,
+  takeJumps,
   commandModifier,
 };
 (globalThis as { __mainArea?: typeof page }).__mainArea = page;

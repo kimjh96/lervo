@@ -2,7 +2,8 @@
 // rest whose rows twitch for one painted frame leaves one record, and one that stays at rest leaves
 // none. The first reader read a frame late, when the rows were already back, and recorded no twitch
 // of one frame (Orin on #2180). Rows laid aside to be measured leave none either: they share one place
-// above the rows in view, so read as rows of the view they seem to have moved (pli_cafee9b4).
+// above the rows in view, so read as rows of the view they seem to have moved (pli_cafee9b4). "Jump
+// to latest" leaves one record for each time it shows, and none before it goes (pli_980d8097).
 /* global document, requestAnimationFrame -- handed to the page */
 import assert from "node:assert/strict";
 
@@ -106,6 +107,15 @@ const restAt = async (page, open, up) => {
   await recorded(page);
 };
 
+/** Scrolls the view by `by` px, and answers the times the jump's showing ended until it rests. */
+const jumpsAfter = async (page, by) => {
+  await page.evaluate((px) => {
+    document.querySelector('[role="log"]').scrollTop += px;
+  }, by);
+  await rested(page);
+  return page.evaluate(() => globalThis.__mainArea.takeJumps());
+};
+
 export const viewMoveChecks = (theme, open) => [
   ...Object.entries(PLACES).flatMap(([place, up]) =>
     Object.entries(LATE_MS).map(([lateness, late]) => [
@@ -123,6 +133,26 @@ export const viewMoveChecks = (theme, open) => [
       },
     ]),
   ),
+  [
+    `the jump's showing is recorded once, as it goes, in ${theme}`,
+    async (page) => {
+      const up = PLACES["further up"];
+      await open(page);
+      await rested(page);
+      assert.deepEqual(await jumpsAfter(page, 0), [], `${theme}: rest at the end left a record`);
+      assert.deepEqual(await jumpsAfter(page, -up), [], `${theme}: a shown jump was recorded`);
+      const jumps = await jumpsAfter(page, up);
+      const told = `${theme}: the jump left ${JSON.stringify(jumps)}`;
+      assert.equal(jumps.length, 1, told);
+      const [{ live, read, farthest, fromEndAfter, closed, shownMs, atEndMs }] = jumps;
+      assert.deepEqual(
+        { live, read, farthest, fromEndAfter, closed },
+        { live: true, read: -up, farthest: up, fromEndAfter: 0, closed: false },
+        told,
+      );
+      assert.ok(shownMs >= RESTED_MS && atEndMs > 0 && atEndMs < shownMs, told);
+    },
+  ],
   [
     `rows laid aside to be measured are no move, in ${theme}`,
     async (page) => {

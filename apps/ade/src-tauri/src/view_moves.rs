@@ -1,5 +1,5 @@
-//! The record of the conversation view's moves no reader made (ADE conversation scroll, "The record
-//! of a move"). The interface judges each move; the shell appends it to a bounded log on this
+//! The record of the conversation view's moves no reader made, and of each time "Jump to latest"
+//! showed (ADE conversation scroll, "The record of a move"). The interface judges both; the shell appends them to a bounded log on this
 //! computer. Every field is a number, a flag, or a name listed here, so no conversation text can
 //! reach the file.
 //!
@@ -14,15 +14,15 @@ use crate::record_lines::{append, line};
 
 /// Bytes in the current file before it rotates; the log never holds more than twice this.
 const LOG_FILE_BYTES: u64 = 256 * 1024;
-/// Moves one call may bring. The interface holds no more than this between its calls.
-const MOVES_AT_ONCE: usize = 64;
+/// Entries one call may bring. The interface holds no more than this between its calls.
+const ENTRIES_AT_ONCE: usize = 64;
 
-/// The moves could not be written; the interface counts them as dropped.
+/// The entries could not be written; the interface counts them as dropped.
 const UNWRITTEN: &str = "view_moves_unwritten";
-/// A call brought more moves than one call may.
+/// A call brought more entries than one call may.
 const TOO_MANY: &str = "view_moves_too_many";
 
-/// What the reader last did before a move.
+/// What the reader last did before an entry.
 #[derive(Clone, Copy, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 enum Input {
@@ -56,13 +56,34 @@ pub struct ViewMove {
     unread_frames: u32,
 }
 
-/// How many moves the interface had to drop since its last call.
+/// One time "Jump to latest" showed, in the same units.
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct JumpShown {
+    at_ms: u64,
+    shown_ms: u32,
+    at_end_ms: u32,
+    closed: bool,
+    live: bool,
+    read: i32,
+    from_end: i32,
+    farthest: i32,
+    from_end_after: i32,
+    rows_after: i32,
+    list_change: i32,
+    view_change: i32,
+    input: Input,
+    input_ago_ms: u32,
+    open_for_ms: u32,
+}
+
+/// How many entries the interface had to drop since its last call.
 #[derive(Serialize)]
 struct Dropped {
     count: u32,
 }
 
-/// The log. A call that brings moves opens it, so a view that never jumps writes nothing.
+/// The log. A call that brings entries opens it, so a view with nothing to tell writes nothing.
 pub struct ViewMoveLog {
     layout: Option<Layout>,
 }
@@ -72,8 +93,13 @@ impl ViewMoveLog {
         Self { layout }
     }
 
-    fn write(&self, moves: &[ViewMove], dropped: u32) -> Result<(), &'static str> {
-        if moves.len() > MOVES_AT_ONCE {
+    fn write(
+        &self,
+        moves: &[ViewMove],
+        jumps: &[JumpShown],
+        dropped: u32,
+    ) -> Result<(), &'static str> {
+        if moves.len() + jumps.len() > ENTRIES_AT_ONCE {
             return Err(TOO_MANY);
         }
         let mut lines = String::new();
@@ -82,6 +108,9 @@ impl ViewMoveLog {
         }
         for moved in moves {
             lines += &line("view.moved", moved).ok_or(UNWRITTEN)?;
+        }
+        for shown in jumps {
+            lines += &line("view.jump_shown", shown).ok_or(UNWRITTEN)?;
         }
         let layout = self.layout.as_ref().ok_or(UNWRITTEN)?;
         append(
@@ -94,14 +123,15 @@ impl ViewMoveLog {
     }
 }
 
-/// Appends `moves` to the log, after how many moves the interface had to drop since its last call.
+/// Appends `moves` and `jumps` to the log, after how many entries the interface had to drop since its last call.
 #[tauri::command(async)]
 pub fn record_view_moves(
     log: State<'_, ViewMoveLog>,
     moves: Vec<ViewMove>,
+    jumps: Vec<JumpShown>,
     dropped: u32,
 ) -> Result<(), String> {
-    log.write(&moves, dropped).map_err(str::to_owned)
+    log.write(&moves, &jumps, dropped).map_err(str::to_owned)
 }
 
 #[cfg(test)]

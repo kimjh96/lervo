@@ -38,7 +38,39 @@ export interface ViewMove {
   readonly unreadFrames: number;
 }
 
-/** Keeps the view's moves on this computer, so a jump someone saw can be read afterward. */
+/**
+ * One time "Jump to latest" showed (ADE conversation scroll, "The record of a move"), in whole
+ * pixels and milliseconds. Like a move, it holds no word of the conversation.
+ */
+export interface JumpShown {
+  /** When the first painted frame showed the button. */
+  readonly atMs: number;
+  /** Until the first frame without it, and how much of that the view stood at the end. */
+  readonly shownMs: number;
+  readonly atEndMs: number;
+  /** Whether the conversation closed with the button still shown. */
+  readonly closed: boolean;
+  /** Whether the view stood at the end just before it showed. */
+  readonly live: boolean;
+  /** How far the reader had just scrolled; toward the end is positive. */
+  readonly read: number;
+  /** The distance from the end as it showed, the farthest while it did, and as it went. */
+  readonly fromEnd: number;
+  readonly farthest: number;
+  readonly fromEndAfter: number;
+  /** Rows that had just come after the last, and how the list's and the view's height changed. */
+  readonly rowsAfter: number;
+  readonly listChange: number;
+  readonly viewChange: number;
+  /** What the reader last did, and how long before; 0 with `none`. */
+  readonly input: LastInput;
+  readonly inputAgoMs: number;
+  /** How long the conversation had been open. */
+  readonly openForMs: number;
+}
+
+/** Keeps what the view did on this computer, so what someone saw can be read afterward. */
 export interface ViewMoveLog {
   record(move: ViewMove): void;
+  jumpShown(shown: JumpShown): void;
 }

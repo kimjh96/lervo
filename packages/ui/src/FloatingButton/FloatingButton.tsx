@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 
 import styles from "./FloatingButton.module.css";
 import { glassStyles } from "../glass";
@@ -11,9 +11,11 @@ export function FloatingButton(props: {
   children: ReactNode;
   onClick: () => void;
   className?: string | undefined;
+  ref?: Ref<HTMLButtonElement> | undefined;
 }) {
   return (
     <button
+      ref={props.ref}
       type="button"
       className={[glassStyles.pill, styles.pill, props.className].filter(Boolean).join(" ")}
       // Glass, which a view never fades as a whole (ADE motion, "Changing views").

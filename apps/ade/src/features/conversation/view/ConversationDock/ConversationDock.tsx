@@ -14,6 +14,8 @@ export function ConversationDock(props: {
   /** Whether the view stands at the live end. */
   live: boolean;
   onJump: () => void;
+  /** Hears of "Jump to latest" as the page draws it and as it goes. */
+  jumpRef: Ref<HTMLButtonElement>;
   dock: (live: boolean) => ReactNode;
 }) {
   // Drawn again as the view leaves or reaches the live end, never for a step of a scroll.
@@ -27,7 +29,7 @@ export function ConversationDock(props: {
         <LatestFailureCard live={live} />
         <Presence arrival="rise">
           {live ? null : (
-            <FloatingButton onClick={onJump}>
+            <FloatingButton ref={props.jumpRef} onClick={onJump}>
               <FormattedMessage id="conversation.jumpToLatest" />
             </FloatingButton>
           )}

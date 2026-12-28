@@ -81,7 +81,7 @@ export function Conversation(props: {
   const held = useHeldWords(window.items);
   // The rows that show nothing while the lines are closed.
   const silent = useMemo(() => withFolded(over, held), [over, held]);
-  const { writes, rowsShown } = useViewMoves(scroller, flow);
+  const { writes, rowsShown, jump: jumpDrawn } = useViewMoves(scroller, flow);
   const list = useConversationList({
     scroller,
     window,
@@ -179,7 +179,13 @@ export function Conversation(props: {
             />
           </div>
         </div>
-        <ConversationDock ref={dock} live={live} onJump={jump} dock={props.dock} />
+        <ConversationDock
+          ref={dock}
+          live={live}
+          onJump={jump}
+          jumpRef={jumpDrawn}
+          dock={props.dock}
+        />
       </div>
     </Questions>
   );
