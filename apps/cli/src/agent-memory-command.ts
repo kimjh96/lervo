@@ -9,7 +9,6 @@ import {
   parseAgentMemoryRef,
   sha256,
   type AgentMemoryEntry,
-  type AgentMemoryKind,
   type AgentMemoryRef,
   type KnowledgeRuleAction,
 } from "@lervo/repository-knowledge";
@@ -83,9 +82,9 @@ function parseRecordArguments(args: string[]) {
   });
 }
 
-async function readText(values: ReturnType<typeof parseRecordArguments>["values"], io: CliIo) {
-  if ((values.text === undefined) === (values.stdin !== true))
-    throw new AgentMemoryUsageError("Give the entry's text with exactly one of --text or --stdin.");
+type RecordValues = ReturnType<typeof parseRecordArguments>["values"];
+
+async function readText(values: RecordValues, io: CliIo) {
   if (values.text !== undefined) return values.text.trim();
   if (io.stdin === undefined) throw new AgentMemoryUsageError("This command has no stdin.");
   return (await io.stdin(16 * 1024)).trim();
@@ -107,39 +106,57 @@ async function entryPaths(root: string, given: readonly string[]): Promise<strin
   ];
 }
 
-/** The entry the arguments describe, its evidence resolved against the checkout. */
-async function entryOf(
-  values: ReturnType<typeof parseRecordArguments>["values"],
-  io: CliIo,
-  root: string,
-  caller: Awaited<ReturnType<typeof callerAgent>>,
-): Promise<AgentMemoryEntry> {
-  const kind = values.kind as AgentMemoryKind | undefined;
-  if (kind === undefined || !AGENT_MEMORY_KINDS.includes(kind))
+/** What the line itself says of the entry, read before the store or the caller (ADR-1032). */
+function entryArguments(values: RecordValues) {
+  const kind = AGENT_MEMORY_KINDS.find((known) => known === values.kind);
+  if (kind === undefined)
     throw new AgentMemoryUsageError(`--kind is one of ${AGENT_MEMORY_KINDS.join(", ")}.`);
   if (values.subject === undefined) throw new AgentMemoryUsageError("--subject is required.");
   const actions = (values.action ?? []) as KnowledgeRuleAction[];
   if (actions.some((action) => !ACTIONS.includes(action)))
     throw new AgentMemoryUsageError(`--action is one of ${ACTIONS.join(", ")}.`);
+  if ((values.text === undefined) === (values.stdin !== true))
+    throw new AgentMemoryUsageError("Give the entry's text with exactly one of --text or --stdin.");
+  return {
+    kind,
+    subject: values.subject,
+    actions,
+    evidence: parseRefs(values.evidence),
+    anchors: parseRefs(values.anchor),
+    closesOn: parseRefs(values["closes-on"]),
+  };
+}
+
+/** The entry the arguments describe, its evidence resolved against the checkout. */
+async function entryOf(
+  values: RecordValues,
+  named: ReturnType<typeof entryArguments>,
+  io: CliIo,
+  root: string,
+  caller: Awaited<ReturnType<typeof callerAgent>>,
+): Promise<AgentMemoryEntry> {
   // The session and conversation the caller's launch record names, unless the agent names others.
   const sessionId = values.session ?? caller.session.providerSessionId;
-  const resolveAll = (list: string[] | undefined) => resolveAgentMemoryRefs(root, parseRefs(list));
+  const resolveAll = (refs: AgentMemoryRef[]) => resolveAgentMemoryRefs(root, refs);
   return {
     schemaVersion: 1,
     agentId: caller.agent.agentId,
     workspaceId: values.conversation ?? caller.agent.conversationId,
-    subject: values.subject,
-    kind,
+    subject: named.subject,
+    kind: named.kind,
     text: await readText(values, io),
-    scope: { paths: await entryPaths(root, values.path ?? []), actions: [...new Set(actions)] },
+    scope: {
+      paths: await entryPaths(root, values.path ?? []),
+      actions: [...new Set(named.actions)],
+    },
     source: {
       origin: "agent_record",
       sessionDigest: sessionId === undefined || sessionId === "" ? null : sha256(sessionId),
       workDigest: null,
-      evidence: (await resolveAll(values.evidence)).map(agentMemoryEvidenceOf),
+      evidence: (await resolveAll(named.evidence)).map(agentMemoryEvidenceOf),
     },
-    anchors: (await resolveAll(values.anchor)).map(agentMemoryAnchorOf),
-    closesOn: (await resolveAll(values["closes-on"])).map(agentMemoryCloseOf),
+    anchors: (await resolveAll(named.anchors)).map(agentMemoryAnchorOf),
+    closesOn: (await resolveAll(named.closesOn)).map(agentMemoryCloseOf),
     // The agent names the subject here; kept only when this record creates the item (#1381).
     subjectFrom: "agent",
     waitsOn:
@@ -196,9 +213,10 @@ export async function runAgentMemoryCommand(
     const { values, positionals } = parseRecordArguments(args);
     if (positionals.length !== 1 || positionals[0] !== "record")
       throw new AgentMemoryUsageError("Specify a memory action: record.");
+    const named = entryArguments(values);
     const roots = await resolveCommandRoots(resolve(io.cwd, values.root ?? "."));
     const caller = await callerAgent(values.agent, roots.evidenceRoot, environment);
-    const entry = await entryOf(values, io, roots.executionRoot, caller);
+    const entry = await entryOf(values, named, io, roots.executionRoot, caller);
     const project = await openProjectStorage(roots.evidenceRoot);
     try {
       const storage = await openKnowledgeStoreStorage(roots.evidenceRoot);

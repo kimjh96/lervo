@@ -11,7 +11,7 @@ import {
   type WrittenAnswerResult,
 } from "@lervo/repository-knowledge-runtime";
 
-import { CommandFailure, writeCommandError } from "./command-error-output.js";
+import { CommandFailure, CommandUsageError, writeCommandError } from "./command-error-output.js";
 import { resolveCommandRoots } from "./terminal-roots.js";
 import type { CliIo } from "./types.js";
 import { checkoutText } from "./written-answer-sources.js";
@@ -25,6 +25,9 @@ const LOCK_WAIT_MS = 2_000;
 
 /** The command's own refusals: the arguments do not make an answer. */
 const INVALID = "written_answer_invalid";
+
+export const writtenAnswerUsage =
+  "  lervo knowledge rules answer <break-id> (--not-a-break <reason> | --corrected <how> | --later <item-id>) [--see <path>]... [--rule <rule-id>]... [--root <path>]";
 
 const INVALID_WORDS = {
   oneBreak: "Name the ID of one break.",
@@ -91,7 +94,7 @@ const recordedWords = (breakId: string, kind: SpokenWrittenAnswer["kind"]): stri
   `Recorded the answer for ${breakId}: ${RECORDED[kind]}.\n`;
 
 const invalid = (why: keyof typeof INVALID_WORDS) =>
-  new CommandFailure(INVALID, INVALID_WORDS[why]);
+  new CommandUsageError(INVALID_WORDS[why], { code: INVALID });
 
 const named = (what: keyof typeof NAMED, details?: Record<string, string>) =>
   new CommandFailure(NAMED[what].code, NAMED[what].words, details);
@@ -192,7 +195,7 @@ export async function runKnowledgeRuleAnswer(args: string[], io: CliIo): Promise
     io.stdout(recordedWords(breakId, answer.kind));
     return 0;
   } catch (error) {
-    writeCommandError(io, error, { json: false });
+    writeCommandError(io, error, { json: false, usage: writtenAnswerUsage });
     return 1;
   }
 }

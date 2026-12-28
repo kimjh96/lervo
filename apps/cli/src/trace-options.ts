@@ -26,10 +26,10 @@ export type TraceCommandOptions =
   { help: true } | { help: false; root?: string; json: boolean; request: TraceCommandRequest };
 
 function parsePageSize(value: string): number {
-  if (!/^\d+$/.test(value)) throw new RangeError("page-size must be an integer.");
+  if (!/^\d+$/.test(value)) throw new CommandUsageError("page-size must be an integer.");
   const pageSize = Number(value);
   if (!Number.isSafeInteger(pageSize) || pageSize < 1 || pageSize > maximumTracePageSize) {
-    throw new RangeError(`page-size must be between 1 and ${maximumTracePageSize}.`);
+    throw new CommandUsageError(`page-size must be between 1 and ${maximumTracePageSize}.`);
   }
   return pageSize;
 }
