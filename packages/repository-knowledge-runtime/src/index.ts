@@ -525,6 +525,7 @@ export { OwnerTurnsKept } from "./instruction-capture-owner-turns-kept.js";
 export {
   ownerTurnsBefore,
   ownerWordsFrom,
+  ownerWordsNumbered,
   ownerWordsTo,
   type OwnerWordsReading,
 } from "./instruction-capture-owner-conversation.js";

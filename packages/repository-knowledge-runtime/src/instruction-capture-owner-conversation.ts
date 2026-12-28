@@ -89,6 +89,13 @@ function cutBetweenCharacters(text: string, room: number): string {
   return cut.length < text.length && last >= 0xd800 && last <= 0xdbff ? cut.slice(0, -1) : cut;
 }
 
+const wordsTurn = (turn: OwnerTurn, words: string): OwnerWordsTurn => ({
+  messageId: turn.messageId ?? null,
+  saidAt: turn.recordedAt,
+  words,
+  cut: turn.turn.length - words.length,
+});
+
 /** Gathers kept turns newest first within the per-turn and total bounds. */
 class OwnerWordsGathered {
   private readonly turns: OwnerWordsTurn[] = [];
@@ -111,12 +118,7 @@ class OwnerWordsGathered {
       return;
     }
     this.total += words.length;
-    this.turns.push({
-      messageId: turn.messageId ?? null,
-      saidAt: turn.recordedAt,
-      words,
-      cut: turn.turn.length - words.length,
-    });
+    this.turns.push(wordsTurn(turn, words));
   }
 
   reading(): OwnerWordsReading {
@@ -144,6 +146,27 @@ export async function ownerWordsTo(
     else if (turn.addressedAgentId === input.agentId) gathered.add(turn);
   }
   return gathered.reading();
+}
+
+/**
+ * ADR-1057: every kept message of the owner's whose number is wanted, newest first, each cut to the
+ * per-turn bound. The number alone chooses it, so one that names no agent is among them, and no
+ * total bound hides an older one: the caller looks for a message, it does not show them all.
+ */
+export async function ownerWordsNumbered(
+  root: string,
+  input: { readonly isWanted: (messageId: string) => boolean; readonly now: Date },
+): Promise<Pick<OwnerWordsReading, "turns" | "unreadable">> {
+  const { turns, unreadable } = await ownerTurnsAsSaid(root, input.now);
+  const wanted = turns.filter(
+    ({ messageId }) => messageId !== undefined && input.isWanted(messageId),
+  );
+  return {
+    turns: wanted.map((turn) =>
+      wordsTurn(turn, cutBetweenCharacters(turn.turn, MAXIMUM_OWNER_WORDS_PER_TURN)),
+    ),
+    unreadable,
+  };
 }
 
 /**
