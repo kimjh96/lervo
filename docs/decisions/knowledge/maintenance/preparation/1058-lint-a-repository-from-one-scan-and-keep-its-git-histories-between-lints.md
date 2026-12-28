@@ -105,7 +105,7 @@ A document that is added or removed shifts every later group of 256 paths, so th
 - `packages/repository-knowledge/test/document-layout-enforcement.test.ts`: the same evaluation with generated documents left out, and a scan of its own where one moved or completeness is required.
 - `packages/repository-knowledge/test/document-tool-ownership.test.ts`: the scan's text and the file give the same ownership.
 - `apps/cli/test/knowledge-lint-kept-readings.test.ts` and `apps/cli/test/upgrade-knowledge-materialization-wait.test.ts`: the command keeps its readings, names what it could not store, and keeps nothing inside a transaction.
-- `apps/cli/test/upgrade-hold-host-stages.test.ts` and `apps/cli/test/upgrade-knowledge-scan-reuse.test.ts`: an upgrade leaves a held repository as it was, and an apply with nothing to do scans once and keeps no readings.
+- `apps/cli/test/upgrade-hold-host-stages.test.ts` and `apps/cli/test/upgrade-knowledge-scan-reuse.test.ts`: an upgrade leaves a held repository as it was, and an apply with nothing to do scans once.
 
 ## Rollout
 

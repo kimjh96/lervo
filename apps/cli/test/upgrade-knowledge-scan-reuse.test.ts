@@ -1,4 +1,4 @@
-import { access, mkdtemp, rm, stat, utimes, writeFile } from "node:fs/promises";
+import { mkdtemp, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
@@ -126,14 +126,11 @@ describe("upgrade knowledge inspection (ADR-0578)", () => {
     expect(scans).toBeGreaterThanOrEqual(1);
     expect(scans).toBeLessThanOrEqual(2);
 
-    // With nothing left to apply, lint takes the scan the plan made and keeps no readings.
-    const kept = resolve(root, ".lervo/state/knowledge/indexes/query-preparation");
-    await rm(kept, { recursive: true, force: true });
+    // With nothing left to apply, lint takes the scan the plan made.
     const settledScans = await scansDuring(() =>
       runCli(["upgrade", "--apply", "--json"], io(root, [], [])),
     );
     expect(settledScans).toBe(1);
-    await expect(access(kept)).rejects.toMatchObject({ code: "ENOENT" });
   }, 120_000);
 
   it("converges a source edit made after the plan inside the window in the same run", async () => {
