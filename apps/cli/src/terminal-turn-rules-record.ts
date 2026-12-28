@@ -26,7 +26,6 @@ import { withinTerminalDeadline } from "./terminal-hook-budget.js";
 import type { TerminalKnowledgeCall } from "./terminal-knowledge-trigger.js";
 import {
   emptiedKnowledgeSession,
-  filesLastWritten,
   knowledgeDeliveryStateDirectory,
   knowledgeSessionKey,
   readTerminalKnowledgeSession,
@@ -35,6 +34,7 @@ import {
   type TerminalKnowledgeSession,
 } from "./terminal-knowledge-session.js";
 import { resolveTerminalRoots } from "./terminal-roots.js";
+import { withoutTurnFields } from "./terminal-turn-end-state.js";
 import {
   checkedWriteLine,
   endedTurnRecord,
@@ -204,42 +204,6 @@ export async function endTurnRuleChecks(input: {
   if (directory === null) return;
   const key = knowledgeSessionKey(input.provider, input.providerSessionId);
   await endRunningFile(directory, key, input.endedBy, input.now);
-}
-
-/**
- * A context's state once its turn ended, and what the turn left in it. With `remembers`, the files
- * of its last turn that wrote stay, with an earlier turn's whose rules are still due, so an
- * emptied context gets their rules back (ADR-1054).
- */
-function withoutTurnFields(
-  state: TerminalKnowledgeSession,
-  remembers: boolean,
-): {
-  next: TerminalKnowledgeSession;
-  /** Whether a command may have written files that no look accounted for. */
-  uncounted: boolean;
-  changed: boolean;
-} {
-  const lastWrittenPaths = remembers ? filesLastWritten(state) : undefined;
-  const {
-    writtenPaths,
-    lastWrittenPaths: _older,
-    everyReplyRecorded,
-    unprovenWrites,
-    committedElsewhere,
-    heldBefore: _goesWithUnproven,
-    writtenRulesDue,
-    ...rest
-  } = state;
-  const uncounted = unprovenWrites !== undefined || committedElsewhere !== undefined;
-  const stillDue = writtenRulesDue === true && lastWrittenPaths !== undefined;
-  const next = {
-    ...rest,
-    ...(lastWrittenPaths === undefined ? {} : { lastWrittenPaths }),
-    ...(stillDue ? { writtenRulesDue: true as const } : {}),
-  };
-  const ended = [writtenPaths, everyReplyRecorded, stillDue ? undefined : writtenRulesDue];
-  return { next, uncounted, changed: uncounted || ended.some((field) => field !== undefined) };
 }
 
 /**
