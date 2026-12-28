@@ -20,7 +20,7 @@ import {
 } from "@lervo/repository-knowledge";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { AGENT_MEMORY_STATE_ROOT } from "../src/agent-memory-git.js";
+import { AGENT_MEMORY_STATE_ROOT, baseRef } from "../src/agent-memory-git.js";
 import { heldPathReader, keptNeverHeld } from "../src/agent-memory-held-paths.js";
 import { scanGonePaths } from "../src/agent-memory-paths-gone.js";
 import { readAgentMemory, recordAgentMemory } from "../src/agent-memory-store.js";
@@ -165,6 +165,30 @@ describe("entries at rest on evidence (ADR-0726 decision 4)", () => {
     await git("revert", "--no-edit", "HEAD");
     expect(await scanGonePaths({ store: storage, root, now })).toMatchObject({ woken: 2 });
     expect((await bySubject(storage)).get("old")!.entry.dormant ?? null).toBeNull();
+  });
+
+  it("judges by the branch work lands on, also when nobody pushes it", async () => {
+    const root = await mkdtemp(resolve(tmpdir(), "lervo-memory-base-"));
+    roots.push(root);
+    const git = (...args: string[]) =>
+      execute("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], {
+        cwd: root,
+      });
+    const commit = (message: string) => git("commit", "-q", "--allow-empty", "-m", message);
+    expect(await baseRef(root)).toBeNull();
+    await git("init", "-q", "-b", "main");
+    await commit("start");
+    expect(await baseRef(root)).toBe("refs/heads/main");
+    await git("update-ref", "refs/remotes/origin/main", "HEAD");
+    await git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main");
+    expect(await baseRef(root)).toBe("refs/remotes/origin/main");
+    // The owner lands on the local branch and does not push: the remote's copy stays behind.
+    await commit("landed here");
+    expect(await baseRef(root)).toBe("refs/heads/main");
+    // A local branch that only lags is not where work lands.
+    await git("update-ref", "refs/remotes/origin/main", "HEAD");
+    await git("reset", "-q", "--hard", "HEAD~1");
+    expect(await baseRef(root)).toBe("refs/remotes/origin/main");
   });
 
   it("asks only the commits since the last scan for paths the base branch never held", async () => {

@@ -47,8 +47,8 @@ Two more faults stood beside it. A turn that got several results from one messag
 ## Verification
 
 - `apps/cli/test/work-call-forms.test.ts`: the three forms, what each names as left out, and an offer of an older core.
-- `apps/cli/test/terminal-work-change.test.ts`: the real hook tells a call that the owner's words make longer than Claude's limit at the next tool call, gives notice of one whose own message is too long, waits a minute for room, and shows the words of one message once a turn.
-- `apps/cli/test/work-turn-offers.test.ts`: offers the turn knows nothing of alone count, a full session says so, the file keeps its bound without losing an untold call, and a call given notice of is told once it was read whole.
+- `apps/cli/test/terminal-work-change.test.ts`: the real hook tells a call that the owner's words make longer than Claude's limit at the next tool call, gives notice of one whose own message is too long, waits a minute for room, also when only the other lines of that answer took it, and shows the words of one message once a turn.
+- `apps/cli/test/work-turn-offers.test.ts`: offers the turn knows nothing of alone count, a full session says so, the file keeps its bound without losing an untold call, also after a notice, the turn's end waits for a write that holds the file, and a call given notice of is told once it was read whole.
 - `apps/cli/test/work-room.test.ts`: the core marks where the owner's words stand, and logs `full` and then `offered`. A result and new work the turn was only given notice of come again whole after it, and a result read whole does not.
 - `apps/cli/test/work-command.test.ts`: `list <item-id>` shows the text to the session that was told it, and refuses any other.
 - The calls waiting on the owner's Mac at 12:32Z, read and not changed: without the owner's words, the 24 of 133 over 9,000 characters have 664 to 2,407 characters, so all 24 fit Claude's and Codex's limits.

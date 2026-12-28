@@ -159,7 +159,7 @@ On 2026-11-24 the S1.6b harness showed that three targets measured something bes
 
 On 2026-12-27 the cold start target was split in two, because a start after a rest measured mostly WebKit and macOS (pli_d36f3b1d). All figures come from the installed app on the owner's Mac.
 
-- **Right after another start.** ADE 0.27.25 stayed inside 500 ms: p95 was 473 and 465 ms in two sets of 20 starts, at load 30 to 79. That target stays.
+- **Right after another start.** ADE 0.27.25 stayed inside 500 ms at p95, which was 473 and 465 ms in two sets of 20 starts, at load 30 to 79. One start in each set took longer: 1,051 ms, the first of its set, and 553 ms. A p95 of 20 starts leaves out the slowest one, so it does not show them. That target stays.
 - **After a minute without a start.** The 60 starts of ADE 0.27.26 and 0.27.27 took 469 ms at the median and 628 ms at p95, 711 ms at most, at load 12 to 41. 19 of them took more than 500 ms. The p95 of each set of 20 was 630, 606, and 613 ms, so the target is 650 ms.
 - **The rested starts that missed it.** 17 earlier starts of ADE 0.27.25, in sets of 8 and 9 at load 8 to 69, took 479 ms at the median and 726 ms at most. 7 of them took more than 500 ms and 5 more than 650 ms. All 77 rested starts together took 698 ms at p95, and 6 took more than 650 ms, so they do not meet the target.
 - **Why the target rests on the 60.** They are the three full sets of 20 and the newest versions measured; the 17 are two sets too small for a p95 of their own, on an older version. Load does not explain the difference: without the two starts above load 41.5, p95 is still 698 ms. Its cause is unknown. The target keeps the stricter value, which the newer versions met, and a later set of 20 above 650 ms reopens it.
