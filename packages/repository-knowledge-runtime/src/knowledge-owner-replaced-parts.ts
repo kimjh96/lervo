@@ -7,6 +7,8 @@ import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
   currentReplacedParts,
   knowledgeRuleInForce,
+  knowledgeRuleLinks,
+  maximumKnowledgeRuleMergedFrom,
   returnedReplacedParts,
   withReplacedParts,
   withReplacedPartsBy,
@@ -14,6 +16,7 @@ import {
   type KnowledgeRuleReturnedPart,
   type KnowledgeRuleState,
   type KnowledgeStoreLedger,
+  type StoredKnowledgeRuleProfile,
 } from "@lervo/repository-knowledge";
 
 import {
@@ -170,4 +173,37 @@ export async function partlyReplacedRules(
     );
   }
   return { changes, partlyReplacedRuleIds, partlyReplaces, returnedParts };
+}
+
+/**
+ * The newer rule's profile with what it replaced in this version: each rule merged into it as a
+ * source (rule lifecycle, "Merging"), each it replaced in part, and the sentences that hold again
+ * because it ended the rule that had replaced them, after any its profile already names.
+ */
+export function withReplacedLinks(
+  profile: StoredKnowledgeRuleProfile,
+  replaced: {
+    mergedRuleIds: readonly string[];
+    partlyReplaces: readonly string[];
+    returnedParts: readonly KnowledgeRuleReturnedPart[];
+  },
+): StoredKnowledgeRuleProfile {
+  const {
+    mergedFrom: listed,
+    partlyReplaces: listedInPart,
+    returnedParts: named,
+    ...rest
+  } = profile;
+  const mergedFrom = knowledgeRuleLinks(listed, replaced.mergedRuleIds)?.slice(
+    -maximumKnowledgeRuleMergedFrom,
+  );
+  // Every link stays, also to a rule this version ends: its marks come back when it is restored.
+  const partlyReplaces = knowledgeRuleLinks(listedInPart, replaced.partlyReplaces);
+  const returnedParts = [...(named ?? []), ...replaced.returnedParts];
+  return {
+    ...rest,
+    ...(mergedFrom === undefined ? {} : { mergedFrom }),
+    ...(partlyReplaces === undefined ? {} : { partlyReplaces }),
+    ...(returnedParts.length === 0 ? {} : { returnedParts }),
+  };
 }

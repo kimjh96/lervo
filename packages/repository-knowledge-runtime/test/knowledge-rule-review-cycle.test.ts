@@ -1,0 +1,345 @@
+// The rule review in the resident (rule lifecycle, "The rule review"): what a survey names is
+// checked on its own, only a check changes a rule, and nothing is asked twice about the same words
+// and the same evidence.
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { resolve } from "node:path";
+
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import { changeKnowledgeRule } from "../src/knowledge-rule-changes.js";
+import { readKnowledgeRuleReviewState } from "../src/knowledge-rule-review-state.js";
+import {
+  DEFERRED,
+  reviewScene,
+  ruleId,
+  ruleText,
+  UNANSWERED,
+  type ReviewScene,
+} from "./knowledge-rule-review-fixture.js";
+
+const roots: string[] = [];
+const configured = process.env.LERVO_USER_STATE_DIRECTORY;
+let home = "";
+let scene: ReviewScene;
+beforeEach(async () => {
+  home = await mkdtemp(resolve(tmpdir(), "lervo-rule-review-"));
+  roots.push(home);
+  process.env.LERVO_USER_STATE_DIRECTORY = home;
+  scene = await reviewScene(roots, home);
+});
+afterEach(async () => {
+  if (configured === undefined) delete process.env.LERVO_USER_STATE_DIRECTORY;
+  else process.env.LERVO_USER_STATE_DIRECTORY = configured;
+  await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
+});
+
+const [OLDER, NEWER, OTHER] = [ruleId("c"), ruleId("b"), ruleId("d")];
+const TABS = "Indent every file with tabs.";
+const WIDTH = "Keep each line under one hundred characters.";
+const SPACES = "Indent every file with spaces.";
+const COLOR = "Paint every button with the brand color.";
+const DAY = (day: number, hour = 0) => new Date(Date.UTC(2026, 5, day, hour)).toISOString();
+
+const survey = (
+  overlaps: [string, string, string?][] = [],
+  endings: Record<string, unknown>[] = [],
+) => ({
+  schemaVersion: 1,
+  overlaps: overlaps.map(([first, second, relation = "contradicts"]) => ({
+    first,
+    second,
+    relation,
+  })),
+  endings,
+});
+const pair = (relation: string, olderRemains: string[] = []) => ({
+  schemaVersion: 2,
+  sharedScope: true,
+  relation,
+  citations: [
+    { rule: "older", sentence: TABS },
+    { rule: "newer", sentence: SPACES },
+  ],
+  olderRemains,
+});
+
+const twoRules = async (olderText = ruleText("Tabs", TABS, WIDTH)) => {
+  await scene.state(OLDER, olderText, DAY(1));
+  await scene.state(NEWER, ruleText("Spaces", SPACES), DAY(2));
+};
+/** Surveys once, naming the two rules, so the next cycle checks them. */
+const named = async (olderText?: string) => {
+  await twoRules(olderText);
+  await scene.cycle({ survey: () => survey([[NEWER, OLDER]]) }, DAY(3));
+  scene.asked.length = 0;
+};
+
+describe("two standing rules", () => {
+  it("ends the one stated first when the later one reverses all of it, whichever the survey names first", async () => {
+    await named(ruleText("Tabs", TABS));
+    expect(await scene.cycle({ pair: () => pair("contradict") }, DAY(3, 1))).toMatchObject({
+      status: "completed",
+      calls: 1,
+      changed: 1,
+      waiting: 0,
+    });
+    expect(await scene.profile(OLDER)).toMatchObject({ state: "superseded", supersededBy: NEWER });
+    expect(await scene.profile(NEWER)).toMatchObject({ state: "active" });
+    const states = await scene.store(async (store) =>
+      store.events.list({ afterSeq: 0, limit: 500, types: ["knowledge.rule.state_changed"] }),
+    );
+    expect(states.at(-1)!.payload).toMatchObject({
+      ruleId: OLDER,
+      toState: "superseded",
+      reason: "conflict_check",
+      supersededBy: NEWER,
+    });
+  });
+
+  it("marks only the reversed sentence when the older rule still asks for something", async () => {
+    await named();
+    await scene.cycle({ pair: () => pair("contradict", [WIDTH]) }, DAY(3, 1));
+    expect(await scene.profile(OLDER)).toMatchObject({
+      state: "active",
+      replacedParts: [{ sentences: [TABS] }],
+    });
+    expect(await scene.profile(NEWER)).toMatchObject({ partlyReplaces: [OLDER] });
+    // Both texts are as they were, so the same question is not asked again.
+    expect(await scene.cycle({ survey: () => survey() }, DAY(5))).toMatchObject({ calls: 1 });
+    expect(await scene.cycle({}, DAY(9))).toEqual({ status: "idle" });
+    expect(scene.asked).toHaveLength(2);
+  });
+
+  it("tells the next check which sentences no longer hold", async () => {
+    await named();
+    await scene.cycle({ pair: () => pair("contradict", [WIDTH]) }, DAY(3, 1));
+    await scene.state(OTHER, ruleText("Any width", "Lines may be as long as they need."), DAY(4));
+    await scene.cycle({ survey: () => survey([[OLDER, OTHER]]) }, DAY(5));
+    await scene.cycle({ pair: () => pair("unrelated") }, DAY(5, 1));
+    const { olderRule } = scene.asked.at(-1) as unknown as { olderRule: { text: string } };
+    expect(olderRule.text).toContain(WIDTH);
+    expect(olderRule.text.split(TABS)).toHaveLength(3);
+  });
+
+  it("merges a repeat only when nothing of the older rule is left", async () => {
+    await named();
+    await scene.cycle({ pair: () => pair("repeat", [WIDTH]) }, DAY(3, 1));
+    expect((await scene.profile(OLDER)).replacedParts).toBeUndefined();
+    expect((await readKnowledgeRuleReviewState(scene.root)).overlaps[0]!.checked).toMatchObject({
+      outcome: "repeats_in_part",
+      failures: 0,
+    });
+  });
+
+  it("asks nothing when the statement times cannot tell which came first", async () => {
+    await scene.state(OLDER, ruleText("Tabs", TABS), DAY(1));
+    await scene.state(NEWER, ruleText("Spaces", SPACES), DAY(1));
+    await scene.cycle({ survey: () => survey([[NEWER, OLDER]]) }, DAY(3));
+    expect(await scene.cycle({}, DAY(3, 1))).toMatchObject({ calls: 0, changed: 0, waiting: 0 });
+    expect(await scene.profile(OLDER)).toMatchObject({ state: "active" });
+  });
+
+  it("leaves a rule alone that the owner took back", async () => {
+    await named(ruleText("Tabs", TABS));
+    await scene.cycle({ pair: () => pair("contradict") }, DAY(3, 1));
+    // A survey of the set without it drops the pair, so the next one names it as new.
+    await scene.state(OTHER, ruleText("Color", COLOR), DAY(4));
+    await scene.cycle({ survey: () => survey() }, DAY(4, 1));
+    await scene.store((store) =>
+      changeKnowledgeRule(store, {
+        ruleId: OLDER,
+        request: {
+          kind: "state",
+          toState: "active",
+          reason: "restored",
+          by: "owner",
+          evidenceRefs: [],
+        },
+        now: new Date(DAY(4, 2)),
+      }),
+    );
+    await scene.cycle({ survey: () => survey([[NEWER, OLDER]]) }, DAY(5, 1));
+    expect(await scene.cycle({}, DAY(5, 2))).toMatchObject({ calls: 0, changed: 0 });
+    expect((await readKnowledgeRuleReviewState(scene.root)).overlaps).toMatchObject([
+      { checked: { outcome: "taken_back" } },
+    ]);
+    expect(await scene.profile(OLDER)).toMatchObject({ state: "active" });
+  });
+
+  it("changes nothing when the owner restates a rule while it is being judged", async () => {
+    await named(ruleText("Tabs", TABS));
+    const restated = async () => {
+      await scene.state(NEWER, ruleText("Color", COLOR), DAY(3, 1));
+      return pair("contradict");
+    };
+    expect(await scene.cycle({ pair: restated }, DAY(3, 2))).toMatchObject({ changed: 0 });
+    expect(await scene.profile(OLDER)).toMatchObject({ state: "active" });
+  });
+});
+
+describe("a rule that asks for something that ends", () => {
+  const REMOVE = "Remove the legacyMode switch from the hooks.";
+  const KEEP = "Never add a second path beside it.";
+  const ending = (quote = REMOVE, endsOn: string | null = null, probes = ["legacyMode"]) => ({
+    rule: OLDER,
+    quote,
+    endsWhen: "The switch is gone from the code.",
+    endsOn,
+    probes,
+  });
+  const ended = (facts: string[], remains: string[] = []) => ({
+    schemaVersion: 1,
+    outcome: "ended",
+    facts,
+    endedSentences: [REMOVE],
+    remains,
+  });
+  const surveyed = async (...sentences: string[]) => {
+    await scene.commit(DAY(1), "feat: add a switch", {
+      "hook.ts": "export const legacyMode = 1;\n",
+    });
+    await scene.state(OLDER, ruleText("Remove the switch", ...sentences), DAY(2));
+    await scene.cycle({ survey: () => survey([], [ending()]) }, DAY(3));
+    scene.asked.length = 0;
+  };
+
+  it("retires it once the project shows it is done, and cites what showed it", async () => {
+    await surveyed(REMOVE);
+    await scene.commit(DAY(4), "refactor: remove legacyMode", { "hook.ts": "export {};\n" });
+    const answer = (request: unknown) => {
+      const { facts } = request as { facts: Record<string, unknown>[] };
+      expect(facts).toMatchObject([
+        { kind: "date", today: "2026-06-05", statedOn: "2026-06-02" },
+        { kind: "commit", on: "2026-06-04", subject: "refactor: remove legacyMode" },
+        { kind: "files", filesBefore: 1, filesNow: 0, examplesNow: [] },
+      ]);
+      return ended([String(facts[2]!.id)]);
+    };
+    expect(await scene.cycle({ ending: answer }, DAY(5))).toMatchObject({ calls: 1, changed: 1 });
+    expect(await scene.profile(OLDER)).toMatchObject({ state: "retired" });
+    expect(await scene.cycle({}, DAY(9))).toEqual({ status: "idle" });
+  });
+
+  it("ends only the sentence that is over", async () => {
+    await surveyed(REMOVE, KEEP);
+    await scene.commit(DAY(4), "refactor: remove legacyMode", { "hook.ts": "export {};\n" });
+    await scene.cycle({ ending: () => ended(["fact_2"], [KEEP]) }, DAY(5));
+    expect(await scene.profile(OLDER)).toMatchObject({
+      state: "active",
+      endedParts: [{ sentences: [REMOVE] }],
+    });
+  });
+
+  it("asks again only when the project shows something new, and looks once a day", async () => {
+    await surveyed(REMOVE);
+    const stands = () => ({ ...ended([]), outcome: "not_ended", endedSentences: [] });
+    await scene.cycle({ ending: stands }, DAY(5));
+    expect(await scene.cycle({}, DAY(5, 12))).toEqual({ status: "idle" });
+    expect(await scene.cycle({}, DAY(6))).toMatchObject({ calls: 0, changed: 0 });
+    expect((await readKnowledgeRuleReviewState(scene.root)).endings[0]!.checked).toMatchObject({
+      outcome: "not_ended",
+    });
+    await scene.commit(DAY(6, 1), "refactor: remove legacyMode", { "hook.ts": "export {};\n" });
+    expect(await scene.cycle({ ending: () => ended(["fact_2"]) }, DAY(7))).toMatchObject({
+      calls: 1,
+      changed: 1,
+    });
+  });
+
+  it("asks nothing without evidence, until the day the rule names has passed", async () => {
+    await scene.state(OLDER, ruleText("Trial", REMOVE), DAY(2));
+    await scene.cycle(
+      { survey: () => survey([], [ending(REMOVE, "2026-06-10", ["neverWritten"])]) },
+      DAY(3),
+    );
+    expect(await scene.cycle({}, DAY(3, 1))).toMatchObject({ calls: 0 });
+    expect(await scene.cycle({}, DAY(10))).toMatchObject({ calls: 0 });
+    expect(await scene.cycle({ ending: () => ended(["fact_1"]) }, DAY(11))).toMatchObject({
+      changed: 1,
+    });
+  });
+});
+
+describe("the review's record", () => {
+  it("surveys a rule set once, and a changed one a day later at the earliest", async () => {
+    await twoRules();
+    await scene.cycle({ survey: () => survey() }, DAY(3));
+    expect(await scene.cycle({}, DAY(9))).toEqual({ status: "idle" });
+    await scene.state(OTHER, ruleText("Color", COLOR), DAY(9));
+    await scene.cycle({ survey: () => survey() }, DAY(9, 1));
+    await scene.state(OTHER, ruleText("Color", `${COLOR} Always.`), DAY(9, 2));
+    expect(await scene.cycle({}, DAY(9, 3))).toEqual({ status: "idle" });
+    expect(await scene.cycle({ survey: () => survey() }, DAY(10, 1))).toMatchObject({ calls: 1 });
+  });
+
+  it("records nothing for a call that could not run, and stops there", async () => {
+    await named();
+    const before = await readKnowledgeRuleReviewState(scene.root);
+    expect(await scene.cycle({ pair: () => DEFERRED }, DAY(3, 1))).toEqual({
+      status: "completed",
+      calls: 0,
+      changed: 0,
+      waiting: 1,
+      version: null,
+    });
+    expect(await readKnowledgeRuleReviewState(scene.root)).toEqual(before);
+  });
+
+  it("reports a failed check, still asks the others, and tries it again later each time", async () => {
+    await scene.state(OTHER, ruleText("Color", COLOR), DAY(1));
+    await twoRules(ruleText("Tabs", TABS));
+    await scene.cycle(
+      {
+        survey: () =>
+          survey([
+            [OTHER, NEWER],
+            [NEWER, OLDER],
+          ]),
+      },
+      DAY(3),
+    );
+    const failing = (request: unknown) =>
+      JSON.stringify(request).includes(COLOR) ? UNANSWERED : pair("contradict");
+    await expect(scene.cycle({ pair: failing }, DAY(4))).rejects.toThrow(OTHER);
+    expect(await scene.profile(OLDER)).toMatchObject({ state: "superseded" });
+    const surveyed = { survey: () => survey(), pair: failing };
+    await scene.cycle(surveyed, DAY(4, 5));
+    await expect(scene.cycle(surveyed, DAY(4, 6))).rejects.toThrow(OTHER);
+    expect((await readKnowledgeRuleReviewState(scene.root)).overlaps).toMatchObject([
+      { checked: { outcome: "failed", failures: 2 } },
+    ]);
+    const asked = scene.asked.length;
+    await scene.cycle({}, DAY(4, 17));
+    expect(scene.asked).toHaveLength(asked);
+    await expect(scene.cycle(surveyed, DAY(4, 18))).rejects.toThrow(OTHER);
+  });
+
+  it("starts no question past the cycle's calls and leaves them for the next", async () => {
+    const letters = ["1", "2", "3", "4", "5", "6"];
+    for (const [at, letter] of letters.entries())
+      await scene.state(
+        ruleId(letter),
+        ruleText(`Rule ${letter}`, `${TABS} ${letter}`),
+        DAY(1, at),
+      );
+    await scene.cycle(
+      {
+        survey: () => survey(letters.slice(1).map((letter) => [ruleId("1"), ruleId(letter)])),
+      },
+      DAY(3),
+    );
+    expect(await scene.cycle({ pair: () => pair("unrelated") }, DAY(3, 1))).toMatchObject({
+      calls: 4,
+      waiting: 1,
+    });
+    expect(await scene.cycle({ pair: () => pair("unrelated") }, DAY(3, 2))).toMatchObject({
+      calls: 1,
+      waiting: 0,
+    });
+  });
+
+  it("does nothing in a store without rules", async () => {
+    expect(await scene.cycle({}, DAY(3))).toEqual({ status: "idle" });
+  });
+});
