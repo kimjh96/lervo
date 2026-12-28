@@ -78,7 +78,7 @@ export function Conversation(props: {
   const earlier = useRef<HTMLDivElement>(null);
   const earlierHeight = useBoxHeight(earlier);
   const { over, held, silent } = useFoldedRows(window.items);
-  const { writes, rowsShown, jump: jumpDrawn } = useViewMoves(scroller, flow);
+  const { writes, rowsShown, judged, jump: jumpDrawn } = useViewMoves(scroller, flow);
   const list = useConversationList({
     scroller,
     window,
@@ -91,6 +91,7 @@ export function Conversation(props: {
     continues: props.continues === true,
     arriving: useContext(Arriving),
     writes,
+    judged,
     onLoadEarlier: () => props.onLoadEarlier(),
     onLoadLater: () => props.onLoadLater(),
     onLiveEnd: (atLive) => props.onLiveEnd(atLive),

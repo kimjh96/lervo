@@ -1,8 +1,16 @@
 import type { JumpShown } from "../../../ports";
 import { readerScroll, type ViewFrame } from "./view-moves";
 
-/** What came this long before the button showed is told with it. */
-const BEFORE_MS = 250;
+/** What came this long before the button showed, or before the view left the end, is told with it. */
+export const BEFORE_MS = 250;
+
+/** What the list knew as it judged that the view had left its end. */
+export interface EndLeft {
+  /** Whether it judged that the reader had scrolled up. */
+  readonly up: boolean;
+  /** Whether a wheel or a key that turns up was heard up to `BEFORE_MS` before. */
+  readonly turnedUp: boolean;
+}
 
 /** What a painted frame showed of "Jump to latest", and where it left the view. */
 export interface JumpFrame {
@@ -10,12 +18,16 @@ export interface JumpFrame {
   readonly shown: boolean;
   /** Whether the frame left the view standing at the list's end. */
   readonly atEnd: boolean;
+  /** How the view last left the end; null when nothing judged that it did. */
+  readonly left: EndLeft | null;
 }
 
 /** The button while it shows. */
 interface OpenShowing {
   readonly first: ViewFrame;
   readonly came: readonly ViewFrame[];
+  readonly live: boolean;
+  readonly left: EndLeft | null;
   last: ViewFrame;
   atEnd: boolean;
   atEndMs: number;
@@ -32,18 +44,24 @@ const fromEnd = (frame: ViewFrame) => frame.end - frame.top;
 export class JumpShowings {
   private open: OpenShowing | null = null;
   private recent: ViewFrame[] = [];
+  /** Whether a frame showed the conversation without the button. */
+  private hidden = false;
 
   /** Takes a frame, and returns the showing it ended, if any. */
-  take(frame: ViewFrame, { shown, atEnd }: JumpFrame): JumpShown | null {
+  take(frame: ViewFrame, { shown, atEnd, left }: JumpFrame): JumpShown | null {
     while (this.recent[0] !== undefined && frame.atMs - this.recent[0].atMs > BEFORE_MS)
       this.recent.shift();
     this.recent.push(frame);
+    const live = this.hidden;
+    this.hidden ||= !shown;
     const showing = this.open;
     if (showing === null) {
       if (shown)
         this.open = {
           first: frame,
           came: [...this.recent],
+          live,
+          left,
           last: frame,
           atEnd,
           atEndMs: 0,
@@ -76,7 +94,10 @@ export class JumpShowings {
       shownMs: Math.round(atMs - first.atMs),
       atEndMs: Math.round(showing.atEndMs),
       closed,
-      live: came.some((frame) => frame.live),
+      live: showing.live,
+      up: showing.left?.up ?? false,
+      turnedUp: showing.left?.turnedUp ?? false,
+      written: sum((frame) => frame.written),
       read: sum(readerScroll),
       fromEnd: Math.round(fromEnd(first)),
       farthest: Math.round(showing.farthest),

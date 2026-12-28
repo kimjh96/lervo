@@ -179,7 +179,7 @@ describe("the shell's log of moves", () => {
     const [move] = movesOf({ shift: 9 });
     if (move === undefined) throw new Error("The frame made no move.");
     const jumps = new JumpShowings();
-    jumps.take(still, { shown: true, atEnd: true });
+    jumps.take(still, { shown: true, atEnd: true, left: null });
     const shown = jumps.end(100);
     if (shown === null) throw new Error("The jump did not show.");
     const log = shellViewMoves();

@@ -24,9 +24,9 @@ const resting: ViewFrame = {
   inputAgoMs: 5000,
   openForMs: 60_000,
 };
-const gone: JumpFrame = { shown: false, atEnd: true };
-const atEnd: JumpFrame = { shown: true, atEnd: true };
-const away: JumpFrame = { shown: true, atEnd: false };
+const gone: JumpFrame = { shown: false, atEnd: true, left: null };
+const atEnd: JumpFrame = { shown: true, atEnd: true, left: null };
+const away: JumpFrame = { shown: true, atEnd: false, left: null };
 
 type Step = readonly [Partial<ViewFrame>, JumpFrame];
 
@@ -66,6 +66,9 @@ describe('the times "Jump to latest" showed', () => {
         atEndMs: 200,
         closed: false,
         live: true,
+        up: false,
+        turnedUp: false,
+        written: 0,
         read: 0,
         fromEnd: 66,
         farthest: 66,
@@ -83,12 +86,17 @@ describe('the times "Jump to latest" showed', () => {
   it("tells a reader who left the end by how far they had scrolled up", () => {
     const [shown] = showingsOf([
       [{ atMs: 0, topBefore: 9000, top: 8970 }, gone],
-      [{ atMs: 16, topBefore: 8970, top: 8900, live: false }, away],
+      [
+        { atMs: 16, topBefore: 8970, top: 8900, live: false },
+        { ...away, left: { up: true, turnedUp: true } },
+      ],
       [{ atMs: 516, topBefore: 8900, top: 8000, live: false }, away],
       [{ atMs: 1016, topBefore: 8000, top: 9000, live: false }, gone],
     ]);
     expect(shown).toMatchObject({
       live: true,
+      up: true,
+      turnedUp: true,
       read: -100,
       fromEnd: 100,
       farthest: 1000,
@@ -103,7 +111,50 @@ describe('the times "Jump to latest" showed', () => {
       [{ atMs: 251, live: false, top: 8000, topBefore: 8000 }, away],
       [{ atMs: 300, live: false }, gone],
     ]);
-    expect(shown).toMatchObject({ live: false, rowsAfter: 0, listChange: 0 });
+    expect(shown).toMatchObject({ live: true, rowsAfter: 0, listChange: 0 });
+  });
+
+  it("tells a place from before the list's write, told late, from a reader who went as far", () => {
+    const row = { rowsAfter: 1, listChange: 66, end: 9066 };
+    const [late] = showingsOf([
+      [{}, gone],
+      [
+        { atMs: 16, ...row, written: 66, inputAgoMs: 8 },
+        { ...away, left: { up: false, turnedUp: false } },
+      ],
+      [{ atMs: 200, top: 9066, end: 9066 }, gone],
+    ]);
+    const [reader] = showingsOf([
+      [{}, gone],
+      [
+        { atMs: 16, top: 8934 },
+        { ...away, left: { up: true, turnedUp: true } },
+      ],
+      [{ atMs: 200 }, gone],
+    ]);
+    expect(late).toMatchObject({ live: true, up: false, turnedUp: false, written: 66, read: -66 });
+    expect(reader).toMatchObject({ live: true, up: true, turnedUp: true, written: 0, read: -66 });
+  });
+
+  it("tells a view that the list held at its end a few pixels above it as one at the end", () => {
+    const raised = { topBefore: 8993, top: 8993, live: false };
+    const [shown] = showingsOf([
+      [raised, { ...gone, atEnd: false }],
+      [
+        { atMs: 16, ...raised, rowsAfter: 1, listChange: 66, end: 9066 },
+        { ...away, left: { up: false, turnedUp: false } },
+      ],
+      [{ atMs: 200, top: 9066, end: 9066 }, gone],
+    ]);
+    expect(shown).toMatchObject({ live: true, up: false, read: 0, fromEnd: 73 });
+  });
+
+  it("tells a conversation that showed the button from its first frame as one away from the end", () => {
+    const [shown] = showingsOf([
+      [{ top: 8000 }, away],
+      [{ atMs: 300 }, gone],
+    ]);
+    expect(shown).toMatchObject({ live: false });
   });
 
   it("counts the time between two reads for the place the first left the view at", () => {

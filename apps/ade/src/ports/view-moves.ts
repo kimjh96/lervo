@@ -50,9 +50,16 @@ export interface JumpShown {
   readonly atEndMs: number;
   /** Whether the conversation closed with the button still shown. */
   readonly closed: boolean;
-  /** Whether the view stood at the end just before it showed. */
+  /** Whether the list had held the view at the end until then, so without the button. */
   readonly live: boolean;
-  /** How far the reader had just scrolled; toward the end is positive. */
+  /**
+   * Whether the list judged that the reader had scrolled up as it let the view go from the end, and
+   * whether a wheel or a key that turns up was heard just before that.
+   */
+  readonly up: boolean;
+  readonly turnedUp: boolean;
+  /** How far the view had just scrolled by the list's writes, and by anything else; down is positive. */
+  readonly written: number;
   readonly read: number;
   /** The distance from the end as it showed, the farthest while it did, and as it went. */
   readonly fromEnd: number;

@@ -107,11 +107,21 @@ const restAt = async (page, open, up) => {
   await recorded(page);
 };
 
-/** Scrolls the view by `by` px, and answers the times the jump's showing ended until it rests. */
-const jumpsAfter = async (page, by) => {
-  await page.evaluate((px) => {
-    document.querySelector('[role="log"]').scrollTop += px;
-  }, by);
+/** Ways the view scrolls with nobody's input heard, and by a wheel. */
+const SCROLLS = {
+  "a scroll no input tells of": (page, by) =>
+    page.evaluate((px) => {
+      document.querySelector('[role="log"]').scrollTop += px;
+    }, by),
+  "a wheel": async (page, by) => {
+    await page.locator('[role="log"]').hover();
+    await page.mouse.wheel(0, by);
+  },
+};
+
+/** Has `scroll` move the view by `by` px, and answers the jump's showings that ended until it rests. */
+const jumpsAfter = async (page, scroll, by) => {
+  await scroll(page, by);
   await rested(page);
   return page.evaluate(() => globalThis.__mainArea.takeJumps());
 };
@@ -133,26 +143,44 @@ export const viewMoveChecks = (theme, open) => [
       },
     ]),
   ),
-  [
-    `the jump's showing is recorded once, as it goes, in ${theme}`,
+  ...Object.entries(SCROLLS).map(([kind, scroll]) => [
+    `the jump's showing after ${kind} is recorded once, as it goes, in ${theme}`,
     async (page) => {
       const up = PLACES["further up"];
       await open(page);
       await rested(page);
-      assert.deepEqual(await jumpsAfter(page, 0), [], `${theme}: rest at the end left a record`);
-      assert.deepEqual(await jumpsAfter(page, -up), [], `${theme}: a shown jump was recorded`);
-      const jumps = await jumpsAfter(page, up);
+      assert.deepEqual(
+        await jumpsAfter(page, scroll, 0),
+        [],
+        `${theme}: rest at the end left a record`,
+      );
+      assert.deepEqual(
+        await jumpsAfter(page, scroll, -up),
+        [],
+        `${theme}: a shown jump was recorded`,
+      );
+      const jumps = await jumpsAfter(page, scroll, up);
       const told = `${theme}: the jump left ${JSON.stringify(jumps)}`;
       assert.equal(jumps.length, 1, told);
-      const [{ live, read, farthest, fromEndAfter, closed, shownMs, atEndMs }] = jumps;
-      assert.deepEqual(
-        { live, read, farthest, fromEndAfter, closed },
-        { live: true, read: -up, farthest: up, fromEndAfter: 0, closed: false },
+      const [{ shownMs, atEndMs, ...shown }] = jumps;
+      const turnedUp = kind === "a wheel";
+      assert.partialDeepStrictEqual(
+        shown,
+        {
+          live: true,
+          up: true,
+          turnedUp,
+          written: 0,
+          farthest: up,
+          fromEndAfter: 0,
+          closed: false,
+        },
         told,
       );
+      assert.ok(shown.read < 0, told);
       assert.ok(shownMs >= RESTED_MS && atEndMs > 0 && atEndMs < shownMs, told);
     },
-  ],
+  ]),
   [
     `rows laid aside to be measured are no move, in ${theme}`,
     async (page) => {
