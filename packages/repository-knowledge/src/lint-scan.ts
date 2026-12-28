@@ -15,7 +15,7 @@ import type {
 export type LintPreparationCache = "reuse" | "disabled";
 
 /**
- * The one scan a lint judges the repository by (ADR-1056). With the per-file caches an unchanged
+ * The one scan a lint judges the repository by (ADR-1058). With the per-file caches an unchanged
  * file other than a document is not read, and no unchanged file is parsed; a document is always
  * read, because the reference and staleness findings are made from its text.
  */

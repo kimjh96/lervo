@@ -104,7 +104,6 @@
     "packages/repository-knowledge/src/durable-apply.ts:applyOperationsUnderGate": 238,
     "packages/repository-knowledge/src/instruction-bridge.ts:createKnowledgeInstructionBridgePlan": 229,
     "packages/repository-knowledge/src/knowledge-convergence-owner.ts:processKnowledgeConvergence": 157,
-    "packages/repository-knowledge/src/lint-query.ts:lintRepositoryKnowledge": 367,
     "packages/repository-knowledge/src/workstream.ts:createContinuationWorkstreamMigrationPlan": 216,
     "packages/work-controller/src/assignment-topology-plan.ts:createAssignmentTopologyPlan": 180,
     "packages/work-controller/src/managed-resource-projection.ts:projectManagedResourceGroups": 183,

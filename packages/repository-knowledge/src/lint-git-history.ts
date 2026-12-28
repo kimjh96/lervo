@@ -10,7 +10,7 @@ import type { UnstoredPreparationCache } from "./types.js";
 
 /**
  * Runs one lint with the Git histories earlier lints kept, and keeps what this one read
- * (ADR-1056): who changed each document, and each document's latest change. Both are answers
+ * (ADR-1058): who changed each document, and each document's latest change. Both are answers
  * about commits, so an edit that is not committed reads neither again.
  */
 export async function withKeptGitHistory<T>(

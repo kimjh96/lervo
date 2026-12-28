@@ -204,7 +204,7 @@ export interface RepositoryKnowledgeScan<
   /**
    * The regular files the walk reached and left out because the caller named them as generated, in
    * walk order. A check that counts every document reads these instead of scanning again
-   * (ADR-1056). It names no source, so no snapshot id, digest, or stored projection holds it.
+   * (ADR-1058). It names no source, so no snapshot id, digest, or stored projection holds it.
    */
   generatedPathsLeftOut: string[];
 }

@@ -13,7 +13,7 @@ interface StoredHeader {
 const chunkKey = (chunk: readonly string[]): string => sha256(chunk.join("\0"));
 
 /**
- * The author histories one repository's earlier lint read (ADR-1056). A chunk's history holds for a
+ * The author histories one repository's earlier lint read (ADR-1058). A chunk's history holds for a
  * later commit when no commit since changed one of the chunk's paths; any other chunk is read.
  */
 export class StoredAuthorHistory implements KeptAuthorHistories {

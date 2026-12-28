@@ -5,10 +5,9 @@ import { loadDecisionTaxonomy, loadProjectManifest } from "@lervo/project";
 import { parseManagedMarkdownBlocks } from "@lervo/documents";
 import { parse } from "yaml";
 import { listKnowledgeArtifactPaths, shardedKnowledgeArtifactPath } from "./artifact-paths.js";
-import { lintConceptPublication } from "./concept-publication-lint.js";
 import { MAINTAINED_INSTRUCTION_BRIDGE } from "./instruction-bridge-record.js";
 import { sha256, stableId } from "./integrity.js";
-import { analyzeRepositoryKnowledgeImpact } from "./impact.js";
+import { lintGeneratedOutputs } from "./generated-output-lint.js";
 import { lintKnowledgeStoreMode } from "./knowledge-store-lint.js";
 import {
   assertNoKnowledgeMaterializationTransaction,
@@ -39,7 +38,7 @@ import {
   readSafePublication,
   safePublicationPath,
 } from "./repository-publication-files.js";
-import { loadStoredClaims, loadStoredConcepts, loadStoredRelations } from "./store-reader.js";
+import { lintStoredKnowledge } from "./stored-knowledge-lint.js";
 import { inspectGroupedDecisionPaths } from "./decision-layout.js";
 import {
   inspectConfiguredDocumentNormalization,
@@ -352,13 +351,110 @@ async function lintRepositoryLayout(
   }
 }
 
+/** What the lint says about a generation manifest, one sentence for each finding. */
+const GENERATION_MANIFEST_MESSAGES = {
+  unreadable: "The generation manifest JSON cannot be read.",
+  unsafe: "The generation manifest is not a safe regular file.",
+  missing:
+    "No applied structural knowledge generation exists. Git ignores generated knowledge, so a fresh clone starts here: run `lervo migrate knowledge`.",
+} as const;
+
+interface GenerationManifest {
+  sourceSnapshotId: string;
+  outputs: Array<{ path: string; contentHash: string }>;
+}
+
+/** Reads the generation manifests, and reports one that is absent, unsafe or unreadable. */
+async function lintGenerationManifests(
+  root: string,
+  issues: KnowledgeLintIssue[],
+): Promise<GenerationManifest[]> {
+  const manifests: GenerationManifest[] = [];
+  let manifestFound = false;
+  for (const path of [structuralManifestPath, legacyStructuralManifestPath]) {
+    try {
+      const stats = await lstat(resolve(root, path));
+      if (!stats.isFile() || stats.isSymbolicLink()) throw new Error();
+      manifestFound = true;
+      try {
+        const value = JSON.parse(
+          await readFile(resolve(root, path), "utf8"),
+        ) as Partial<GenerationManifest>;
+        if (
+          typeof value.sourceSnapshotId !== "string" ||
+          !Array.isArray(value.outputs) ||
+          !value.outputs.every(
+            (item) => typeof item?.path === "string" && typeof item.contentHash === "string",
+          )
+        )
+          throw new Error();
+        manifests.push(value as GenerationManifest);
+      } catch {
+        issues.push({
+          code: "invalid_generation_manifest",
+          severity: "error",
+          path,
+          message: GENERATION_MANIFEST_MESSAGES.unreadable,
+        });
+      }
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT" && manifestFound === false)
+        issues.push({
+          code: "invalid_generation_manifest",
+          severity: "error",
+          path,
+          message: GENERATION_MANIFEST_MESSAGES.unsafe,
+        });
+    }
+  }
+  if (!manifestFound) {
+    issues.push({
+      code: "missing_generation_manifest",
+      severity: "warning",
+      path: structuralManifestPath,
+      message: GENERATION_MANIFEST_MESSAGES.missing,
+    });
+  }
+  return manifests;
+}
+
+function lintNormalizationRecords(
+  normalization: DocumentNormalizationLifecycleInspection,
+  issues: KnowledgeLintIssue[],
+): void {
+  for (const record of normalization.records) {
+    if (record.status === "invalid")
+      issues.push({
+        code: "invalid_document_normalization_record",
+        severity: "error",
+        path: record.path,
+        message: "The document normalization lifecycle record is invalid.",
+      });
+    const historicalPublicReadme =
+      record.outputPaths.length === 1 && record.outputPaths[0] === "README.md";
+    // ADR-0594: a record whose outputs are all protected files is ignored; no candidate for
+    // it can ever be created, so its staleness is not work.
+    const protectedFamily =
+      record.outputPaths.length > 0 &&
+      record.outputPaths.every((path) => !normalizationMayRewrite(path));
+    if (record.status === "stale" && !historicalPublicReadme && !protectedFamily)
+      issues.push({
+        code: "document_normalization_stale",
+        severity: "warning",
+        path: record.path,
+        message:
+          "A normalized document family changed after its reviewed rewrite. Create a new content-bound normalization candidate.",
+      });
+  }
+}
+
 export type RepositoryKnowledgeLintOptions = {
   allowTransactionPlanId?: string | EnclosingKnowledgeTransaction;
   preparedNormalization?: DocumentNormalizationLifecycleInspection;
   /** Background passes record the staleness projection; foreground lint only reads it. */
   documentStaleness?: DocumentStalenessLintMode;
   /**
-   * With "reuse", what each unchanged file came to is kept for the next lint and query (ADR-1056).
+   * With "reuse", what each unchanged file came to is kept for the next lint and query (ADR-1058).
    * The default reads every file and writes nothing.
    */
   preparationCache?: LintPreparationCache;
@@ -447,87 +543,9 @@ async function lintRepositoryOnce(
     });
   }
   await lintSemanticManifests(root, issues);
-  const manifests: Array<{
-    sourceSnapshotId: string;
-    outputs: Array<{ path: string; contentHash: string }>;
-  }> = [];
-  let manifestFound = false;
-  for (const path of [structuralManifestPath, legacyStructuralManifestPath]) {
-    try {
-      const stats = await lstat(resolve(root, path));
-      if (!stats.isFile() || stats.isSymbolicLink()) throw new Error();
-      manifestFound = true;
-      try {
-        const value = JSON.parse(await readFile(resolve(root, path), "utf8")) as Partial<{
-          sourceSnapshotId: string;
-          outputs: Array<{ path: string; contentHash: string }>;
-        }>;
-        if (
-          typeof value.sourceSnapshotId !== "string" ||
-          !Array.isArray(value.outputs) ||
-          !value.outputs.every(
-            (item) => typeof item?.path === "string" && typeof item.contentHash === "string",
-          )
-        )
-          throw new Error();
-        manifests.push(
-          value as {
-            sourceSnapshotId: string;
-            outputs: Array<{ path: string; contentHash: string }>;
-          },
-        );
-      } catch {
-        issues.push({
-          code: "invalid_generation_manifest",
-          severity: "error",
-          path,
-          message: "The generation manifest JSON cannot be read.",
-        });
-      }
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT" && manifestFound === false)
-        issues.push({
-          code: "invalid_generation_manifest",
-          severity: "error",
-          path,
-          message: "The generation manifest is not a safe regular file.",
-        });
-    }
-  }
-  if (!manifestFound) {
-    issues.push({
-      code: "missing_generation_manifest",
-      severity: "warning",
-      path: structuralManifestPath,
-      message:
-        "No applied structural knowledge generation exists. Git ignores generated knowledge, so a fresh clone starts here: run `lervo migrate knowledge`.",
-    });
-  }
+  const manifests = await lintGenerationManifests(root, issues);
   await lintInstructionBridgeRecords(root, project.projectId, issues);
-  for (const record of normalization.records) {
-    if (record.status === "invalid")
-      issues.push({
-        code: "invalid_document_normalization_record",
-        severity: "error",
-        path: record.path,
-        message: "The document normalization lifecycle record is invalid.",
-      });
-    const historicalPublicReadme =
-      record.outputPaths.length === 1 && record.outputPaths[0] === "README.md";
-    // ADR-0594: a record whose outputs are all protected files is ignored; no candidate for
-    // it can ever be created, so its staleness is not work.
-    const protectedFamily =
-      record.outputPaths.length > 0 &&
-      record.outputPaths.every((path) => !normalizationMayRewrite(path));
-    if (record.status === "stale" && !historicalPublicReadme && !protectedFamily)
-      issues.push({
-        code: "document_normalization_stale",
-        severity: "warning",
-        path: record.path,
-        message:
-          "A normalized document family changed after its reviewed rewrite. Create a new content-bound normalization candidate.",
-      });
-  }
+  lintNormalizationRecords(normalization, issues);
   await lintPublicationRootResidents({
     root,
     publicationRoot: policy.publicationRoot,
@@ -553,57 +571,7 @@ async function lintRepositoryOnce(
         "No generation materializes the current source snapshot. Inspect the knowledge refresh plan.",
     });
   } else {
-    for (const output of currentManifest.outputs) {
-      const target = safePublicationPath(root, output.path);
-      if (target === null) {
-        issues.push({
-          code: "generated_output_outside_repository",
-          severity: "error",
-          path: output.path,
-          message: "The generation output escapes the repository.",
-        });
-        continue;
-      }
-      try {
-        const stats = await lstat(target);
-        const bytes = await readFile(target);
-        if (!stats.isFile() || stats.isSymbolicLink() || sha256(bytes) !== output.contentHash)
-          throw new Error();
-        const publicationPrefix = `${policy.publicationRoot.replace(/\/$/u, "")}/`;
-        if (output.path.startsWith(publicationPrefix) && output.path.endsWith(".md")) {
-          if (bytes.byteLength > policy.publication.maxNavigationBytes) {
-            issues.push({
-              code: "publication_size_exceeded",
-              severity: "error",
-              path: output.path,
-              message: "Generated navigation exceeds the configured UTF-8 byte bound.",
-            });
-          }
-          const prose = bytes
-            .toString("utf8")
-            .replace(/```[\s\S]*?```/gu, "")
-            .replace(/`[^`]*`/gu, "")
-            .replace(/\]\([^)]*\)/gu, "]")
-            .replace(/<!--[\s\S]*?-->/gu, "");
-          if (policy.publication.language === "en" && /[\u3131-\u318E\uAC00-\uD7A3]/u.test(prose)) {
-            issues.push({
-              code: "publication_language_mismatch",
-              severity: "error",
-              path: output.path,
-              message: "Generated publication contains Hangul while publication.language is en.",
-            });
-          }
-        }
-      } catch {
-        issues.push({
-          code: "generated_output_modified",
-          severity: "error",
-          path: output.path,
-          message:
-            "The output differs from the Lervo-generated bytes recorded by the current source generation.",
-        });
-      }
-    }
+    await lintGeneratedOutputs({ root, policy, outputs: currentManifest.outputs, issues });
   }
   const drift = await lintDocumentDrift({
     root,
@@ -620,134 +588,19 @@ async function lintRepositoryOnce(
     stalenessGit,
   });
   issues.push(...drift.issues);
-  const currentUnitVersions = new Set(scan.units.map((unit) => unit.unitVersionId));
-  const concepts = await loadStoredConcepts(root);
-  const claims = await loadStoredClaims(root);
-  const relations = await loadStoredRelations(root);
-  const impact =
-    claims.every((item) => item.value !== null) && relations.every((item) => item.value !== null)
-      ? await analyzeRepositoryKnowledgeImpact({ repositoryRoot: root, scan })
-      : null;
-  const impactBySubject = new Map(
-    impact?.items.map((item) => [`${item.subjectKind}:${item.subjectId}`, item]),
-  );
-  const claimedPaths = new Map<string, string>();
-  for (const stored of concepts) {
-    if (stored.value === null) {
-      issues.push({
-        code: "invalid_concept",
-        severity: "error",
-        path: stored.file,
-        message: stored.error ?? "The concept sidecar is invalid.",
-      });
-      continue;
-    }
-    const concept = stored.value;
-    if (concept.publicationStatus === "deprecated") continue;
-    const existing = claimedPaths.get(concept.path);
-    if (existing !== undefined) {
-      issues.push({
-        code: "publication_path_conflict",
-        severity: "error",
-        path: stored.file,
-        message: `${concept.path} conflicts with ${existing}.`,
-      });
-    } else claimedPaths.set(concept.path, concept.conceptId);
-    const publication = await lintConceptPublication({
-      root,
-      file: stored.file,
-      concept,
-      snapshot: { currentUnits: currentUnitVersions, materialized: currentManifest !== undefined },
-    });
-    if (publication !== null) issues.push(publication);
-    // Nothing else is judged for a path outside the repository.
-    if (publication?.code === "publication_outside_repository") continue;
-    const stale = concept.sourceUnitVersionIds.filter((id) => !currentUnitVersions.has(id));
-    if (stale.length > 0) {
-      issues.push({
-        code: "source_unit_stale",
-        severity: "warning",
-        path: stored.file,
-        message: `${stale.length} source unit versions differ from the current snapshot.`,
-      });
-    }
-  }
-  const conceptIds = new Set(
-    concepts.flatMap((item) => (item.value === null ? [] : [item.value.conceptId])),
-  );
-  for (const stored of claims) {
-    if (stored.value === null) {
-      issues.push({
-        code: "invalid_claim",
-        severity: "error",
-        path: stored.file,
-        message: stored.error ?? "The claim sidecar is invalid.",
-      });
-      continue;
-    }
-    if (!conceptIds.has(stored.value.conceptId))
-      issues.push({
-        code: "claim_concept_missing",
-        severity: "error",
-        path: stored.file,
-        message: "The claim references a concept that does not exist.",
-      });
-    const claimImpact = impactBySubject.get(`claim:${stored.value.claimId}`);
-    if (claimImpact?.freshness === "stale")
-      issues.push({
-        code: "claim_evidence_stale",
-        severity: "warning",
-        path: stored.file,
-        message: `Claim evidence depends on changed or deleted source units: ${claimImpact.reasons.join(", ")}`,
-      });
-    if (claimImpact?.freshness === "unknown")
-      issues.push({
-        code: "claim_evidence_unknown",
-        severity: "warning",
-        path: stored.file,
-        message: "Stable source-unit lineage cannot be confirmed for the claim evidence.",
-      });
-  }
-  for (const stored of relations) {
-    if (stored.value === null) {
-      issues.push({
-        code: "invalid_relation",
-        severity: "error",
-        path: stored.file,
-        message: stored.error ?? "The relation sidecar is invalid.",
-      });
-      continue;
-    }
-    if (!conceptIds.has(stored.value.from.id) || !conceptIds.has(stored.value.to.id))
-      issues.push({
-        code: "relation_endpoint_missing",
-        severity: "error",
-        path: stored.file,
-        message: "A relation concept endpoint is missing.",
-      });
-    const relationImpact = impactBySubject.get(`relation:${stored.value.relationId}`);
-    if (relationImpact?.freshness === "stale")
-      issues.push({
-        code: "relation_evidence_stale",
-        severity: "warning",
-        path: stored.file,
-        message: `Relation evidence depends on changed or deleted source units: ${relationImpact.reasons.join(", ")}`,
-      });
-    if (relationImpact?.freshness === "unknown")
-      issues.push({
-        code: "relation_evidence_unknown",
-        severity: "warning",
-        path: stored.file,
-        message: "Stable source-unit lineage cannot be confirmed for the relation evidence.",
-      });
-  }
+  const checkedConcepts = await lintStoredKnowledge({
+    root,
+    scan,
+    materialized: currentManifest !== undefined,
+    issues,
+  });
   return {
     schemaVersion: 1,
     repositoryRoot: root,
     coverage: scan.coverage,
     skippedForBudget: scan.skippedForBudget,
     valid: issues.every((issue) => issue.severity !== "error"),
-    checkedConcepts: concepts.filter((item) => item.value !== null).length,
+    checkedConcepts,
     issues,
     ...(unstoredPreparationCaches.length === 0 ? {} : { unstoredPreparationCaches }),
     ...(drift.documentStaleness === undefined

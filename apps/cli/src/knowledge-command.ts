@@ -144,7 +144,7 @@ export async function runKnowledgeCommand(
       const enclosing = insideTransaction ? enclosingKnowledgeTransaction() : null;
       const linted = await lintRepositoryKnowledge(repositoryRoot, {
         supplementalSources,
-        // Only a settled repository's readings are kept for the next lint and query (ADR-1056).
+        // Only a settled repository's readings are kept for the next lint and query (ADR-1058).
         ...(enclosing === null
           ? { preparationCache: "reuse" as const }
           : { allowTransactionPlanId: enclosing }),

@@ -13,7 +13,7 @@ interface StoredRevisions {
 
 /**
  * Reads each path's latest first-parent change from what an earlier lint kept, and asks Git only
- * for the commits since (ADR-1056). A commit that does not descend from the kept one along first
+ * for the commits since (ADR-1058). A commit that does not descend from the kept one along first
  * parents, and a repository whose commits do not name their history, are read whole.
  */
 export function storedDocumentRevisions(input: {
