@@ -9,14 +9,17 @@
 //   node scripts/with-shared-target.mjs cargo build --release --locked -p lervo-session-host --example interface
 //
 // Usage: node scripts/capture-window.mjs --theme light|dark --out <directory>
-//          [--scene start] [--core with-projects|without-projects|with-held-answer]
+//          [--scene start]
+//          [--core with-projects|without-projects|with-held-answer|refusing]
 //          [--frames 1] [--every-ms 100] [--shell <path>]
-// `--core without-projects` serves a core with no project yet, so the window shows the first run;
+// `--core without-projects` serves a core with no project yet, so the window shows the first run.
 // `--core with-held-answer` ends its conversation with a turn whose answer a hook held.
+// `--core refusing` serves one that refuses each change a person makes and holds failure lines.
 // It captures the installed app unless `--shell` names another shell. It writes
 // `<scene>-<theme>-<n>.png` into the directory and prints what it captured as JSON. A capture needs
 // the terminal's Screen Recording permission.
 import { execFileSync, spawn } from "node:child_process";
+import { once } from "node:events";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
@@ -36,9 +39,12 @@ const CORES = {
   "with-projects": [],
   "without-projects": ["without-projects"],
   "with-held-answer": ["with-held-answer"],
+  refusing: ["refusing"],
 };
 // The window turns opaque once its page reports a frame, or after 600 ms (`window.rs`).
 const SETTLE_MS = 700;
+/** How long a scene is given to report, its window's opening included. */
+const REPORT_TIMEOUT_MS = 90_000;
 
 function fail(message) {
   process.stderr.write(`${message}\n`);
@@ -117,10 +123,13 @@ let said = "";
 window.stderr.on("data", (chunk) => {
   said = (said + chunk).slice(-4000);
 });
+const ended = once(window, "exit").then(() => {
+  throw new Error("the shell ended before it reported");
+});
 let failure;
 const captured = [];
 try {
-  await waitForFile(reportPath, 90_000);
+  await Promise.race([waitForFile(reportPath, REPORT_TIMEOUT_MS), ended]);
   const report = JSON.parse(readFileSync(reportPath, "utf8"));
   if (report.error !== undefined) throw new Error(`the scene failed: ${report.error}`);
   // The shell reads the store from the webview itself (`measure_store`), so a window opened in the

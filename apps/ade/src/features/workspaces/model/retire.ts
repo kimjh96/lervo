@@ -1,5 +1,6 @@
 import {
   type ApplicationCommands,
+  coreGaveNoAnswer,
   type ListCache,
   RequestFailure,
   type SessionHost,
@@ -52,9 +53,6 @@ async function stopSession(host: SessionHost, sessionId: string): Promise<void> 
   await wait.done;
 }
 
-/** Codes of a core that did not answer, which may still have done what it was asked. */
-const UNANSWERED = new Set(["application_timeout", "application_unavailable"]);
-
 /** Refusals that come after a folder went, whose answer names none of the folders it left. */
 const AFTER_REMOVING = new Set(["workspace_partly_removed", "work_not_handed_on"]);
 
@@ -62,7 +60,7 @@ const AFTER_REMOVING = new Set(["workspace_partly_removed", "work_not_handed_on"
 function mayHaveLeft(failure: unknown): boolean {
   return (
     failure instanceof RequestFailure &&
-    (UNANSWERED.has(failure.code) || AFTER_REMOVING.has(String(failure.parameters.coreCode)))
+    (coreGaveNoAnswer(failure.code) || AFTER_REMOVING.has(String(failure.parameters.coreCode)))
   );
 }
 
@@ -85,7 +83,7 @@ async function removed(input: {
       ...(input.finished === undefined ? {} : { finished: true }),
     });
   } catch (failure) {
-    if (!(failure instanceof RequestFailure) || !UNANSWERED.has(failure.code)) throw failure;
+    if (!(failure instanceof RequestFailure) || !coreGaveNoAnswer(failure.code)) throw failure;
     const reloaded = await reloadWorkspaces(input.commands, input.lists).then(
       () => true,
       () => false,

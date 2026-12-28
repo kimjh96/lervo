@@ -11,8 +11,8 @@ import {
   Waiting,
 } from "@lervo/ui";
 
-import { useApplicationCommands } from "../../../../ports";
-import { changeFailureCode, editRole, removeRole } from "../../model/roles";
+import { failureCode, useApplicationCommands } from "../../../../ports";
+import { editRole, removeRole } from "../../model/roles";
 import { closeAgentSheet } from "../../model/sheets";
 import { useAgentStore } from "../../model/store";
 import { RoleFields } from "../RoleFields/RoleFields";
@@ -41,7 +41,7 @@ export function RoleSheet(props: { roleId: string; dismissed: boolean; onGone: (
     setFailure(null);
     run(projectId)
       .then(closeAgentSheet)
-      .catch((error: unknown) => setFailure(changeFailureCode(error)))
+      .catch((error: unknown) => setFailure(failureCode(error)))
       .finally(() => setBusy(null));
   };
   const save = () =>

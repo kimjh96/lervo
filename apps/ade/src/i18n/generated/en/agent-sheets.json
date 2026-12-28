@@ -7,16 +7,12 @@
   ],
   "agents.sheet.failed": [
     {
-      "type": 0,
-      "value": "Lervo could not hire the agent ("
-    },
-    {
       "type": 1,
       "value": "code"
     },
     {
       "type": 0,
-      "value": ")."
+      "value": ": Lervo could not hire the agent."
     }
   ],
   "agents.sheet.from": [
@@ -75,16 +71,12 @@
   ],
   "agents.sheet.role.failed": [
     {
-      "type": 0,
-      "value": "Lervo could not change the role ("
-    },
-    {
       "type": 1,
       "value": "code"
     },
     {
       "type": 0,
-      "value": ")."
+      "value": ": Lervo could not change the role."
     },
     {
       "type": 5,

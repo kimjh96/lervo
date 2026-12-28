@@ -8,8 +8,15 @@ use lervo_session_core::ports::{
 };
 use serde_json::{Map, Value, json};
 
+use crate::commands::{
+    ADD_PROJECT, INTERRUPT_DECODER, LIST_AGENTS, LIST_REPOSITORIES, LIST_WORKSPACES,
+    READ_LEFT_FOLDERS, READ_PROJECTS_LOCATION, RETIRE_WORKSPACE, START_WORKSPACE, TAKE_IMAGES,
+    UNDO_PROJECT_HOOKS,
+};
 use crate::decoder::ScriptDecoder;
 use crate::projects::{AddedFolders, Projects};
+use crate::refusals::Changes;
+use crate::starts;
 use crate::team::Team;
 use crate::workspaces::{Removal, WORKSPACES, Workspace};
 
@@ -35,6 +42,7 @@ pub struct InterfaceCore {
     team: Team,
     projects: Projects,
     added: AddedFolders,
+    changes: Changes,
 }
 
 impl InterfaceCore {
@@ -47,6 +55,7 @@ impl InterfaceCore {
             team,
             projects,
             added: AddedFolders::default(),
+            changes: Changes::default(),
         }
     }
 
@@ -56,6 +65,11 @@ impl InterfaceCore {
             added: folders,
             ..self
         }
+    }
+
+    /// The same core, answering `changes` as they say.
+    pub fn offering(self, changes: Changes) -> Self {
+        Self { changes, ..self }
     }
 
     /// The workspaces of the projects it has.
@@ -179,8 +193,11 @@ impl Core for InterfaceCore {
         command: &str,
         arguments: Map<String, Value>,
     ) -> Result<CommandOutcome, Failure> {
+        if let Some(answer) = self.changes.answer(command, &arguments) {
+            return outcome(answer?);
+        }
         let result = match command {
-            "workspace.list" => {
+            LIST_WORKSPACES => {
                 let workspaces: Vec<Value> = self
                     .workspaces()
                     .iter()
@@ -188,38 +205,41 @@ impl Core for InterfaceCore {
                     .collect();
                 // Like a current core, it advertises stopping a turn and removing a workspace.
                 let mut commands = vec![
-                    "workspace.start",
-                    "workspace.list",
-                    "repository.list",
-                    "decoder.interrupt",
-                    "workspace.retire",
-                    "workspace.left",
+                    START_WORKSPACE,
+                    LIST_WORKSPACES,
+                    LIST_REPOSITORIES,
+                    INTERRUPT_DECODER,
+                    TAKE_IMAGES,
+                    RETIRE_WORKSPACE,
+                    READ_LEFT_FOLDERS,
                 ];
                 commands.extend(self.team.commands());
                 commands.extend(self.projects.commands());
+                commands.extend(self.changes.commands());
                 json!({ "workspaces": workspaces, "commands": commands })
             }
-            "agents.list" => self.team.agents(arguments.get("projectId"))?,
-            "repository.list" => {
+            LIST_AGENTS => self.team.agents(arguments.get("projectId"))?,
+            LIST_REPOSITORIES => {
                 let mut repositories = self.projects.repositories();
                 repositories.extend(self.added.listed());
                 json!({ "repositories": repositories })
             }
-            "projects.location" => self
+            READ_PROJECTS_LOCATION => self
                 .added
                 .location()
                 .ok_or_else(|| refused("location_unknown"))?,
-            "project.add" => self
+            ADD_PROJECT => self
                 .added
                 .add(arguments.get("path"))
                 .ok_or_else(|| refused("project_folder_missing"))?,
-            "project.hooks.undo" => self
+            UNDO_PROJECT_HOOKS => self
                 .added
                 .undo_hooks(arguments.get("projectId"))
                 .ok_or_else(|| refused("backup_missing"))?,
+            START_WORKSPACE => return Err(starts::start(arguments.get("instruction")).await),
             // Each workspace answers its removal in its own way, so every answer the interface
             // words can be seen in the real window.
-            "workspace.retire" => {
+            RETIRE_WORKSPACE => {
                 let workspace = self.named(&arguments)?;
                 match self.removals.next(workspace.id, workspace.removals)? {
                     Removal::Refused(code) => return Err(refused(code)),
@@ -231,24 +251,29 @@ impl Core for InterfaceCore {
                     }),
                 }
             }
-            "workspace.left" => {
+            READ_LEFT_FOLDERS => {
                 let workspace = self.named(&arguments)?;
                 json!({ "workspaceId": workspace.id, "leftWorktrees": self.left(workspace)? })
             }
             _ => return Err(Failure::new(FailureCode::ApplicationFailed)),
         };
-        let Value::Object(result) = result else {
-            return Err(Failure::new(FailureCode::ApplicationFailed));
-        };
-        Ok(CommandOutcome {
-            result,
-            launch: None,
-        })
+        outcome(result)
     }
 }
 
+/// A command's answer, which is always an object.
+fn outcome(result: Value) -> Result<CommandOutcome, Failure> {
+    let Value::Object(result) = result else {
+        return Err(Failure::new(FailureCode::ApplicationFailed));
+    };
+    Ok(CommandOutcome {
+        result,
+        launch: None,
+    })
+}
+
 /// A command the core refused with `code`, as the core link carries it.
-fn refused(code: &str) -> Failure {
+pub fn refused(code: &str) -> Failure {
     Failure {
         core_code: Some(code.to_owned()),
         ..Failure::new(FailureCode::ApplicationFailed)
@@ -279,18 +304,18 @@ mod tests {
     #[tokio::test]
     async fn a_removal_is_offered_and_answered_as_each_workspace_says() {
         let core = InterfaceCore::new(Provider::Present, Team::None, Projects::Two);
-        let listed = core.command("workspace.list", Map::new()).await;
+        let listed = core.command(LIST_WORKSPACES, Map::new()).await;
         let offered = listed.is_ok_and(|outcome| {
             outcome.result["commands"]
                 .as_array()
-                .is_some_and(|commands| commands.contains(&json!("workspace.retire")))
+                .is_some_and(|commands| commands.contains(&json!(RETIRE_WORKSPACE)))
         });
         assert!(offered);
         for workspace in &WORKSPACES {
             let named = Map::from_iter([("workspaceId".to_owned(), json!(workspace.id))]);
             // One more than there are answers, since the last one repeats.
             for removal in workspace.removals.iter().chain(workspace.removals.last()) {
-                let answer = core.command("workspace.retire", named.clone()).await;
+                let answer = core.command(RETIRE_WORKSPACE, named.clone()).await;
                 match (answer, removal) {
                     (Err(failure), Removal::Refused(code)) => {
                         assert_eq!(failure.core_code.as_deref(), Some(*code));
@@ -303,7 +328,7 @@ mod tests {
                 }
             }
             for left in workspace.left.iter().chain(workspace.left.last()) {
-                let read = core.command("workspace.left", named.clone()).await;
+                let read = core.command(READ_LEFT_FOLDERS, named.clone()).await;
                 let read = read.map(|outcome| outcome.result["leftWorktrees"].clone());
                 match (read, left) {
                     (Ok(folders), Ok(path)) => assert_eq!(folders[0]["path"].as_str(), *path),

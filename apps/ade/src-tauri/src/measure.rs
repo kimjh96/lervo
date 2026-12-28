@@ -1,11 +1,12 @@
 //! The interface harness (ADE performance, "Measurement"; roadmap S1.6b). With
 //! `LERVO_ADE_MEASURE=<scenario>` and `LERVO_ADE_MEASURE_OUT=<absolute path>`, the page learns its
 //! scenario before its first script runs, measures it in this webview, and writes one report.
-//! Without both variables nothing is injected and the commands refuse, so a user's app never
-//! measures. `LERVO_ADE_MEASURE_ROOM=<project>/<title>` names the conversation a room scenario
+//! Without a scenario nothing is injected and the commands refuse, so a user's app never
+//! measures; a scenario that cannot be measured ends the app with a code. `LERVO_ADE_MEASURE_ROOM=<project>/<title>` names the conversation a room scenario
 //! reads and the project that holds it, so the same scenes read a room of the app's own session
 //! host, which the harness never writes into.
 
+use std::ffi::OsString;
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -13,10 +14,13 @@ use tauri::plugin::{Builder, TauriPlugin};
 use tauri::window::Color;
 use tauri::{Manager, Runtime, Theme, WebviewWindow, WebviewWindowBuilder};
 
+/// The longest scenario name, its appearance's end included.
+const SCENARIO_LIMIT: usize = 32;
+
 /// A scenario name the page understands, such as `cold-start` or `idle-hidden`.
 fn scenario_name(value: &str) -> bool {
     !value.is_empty()
-        && value.len() <= 32
+        && value.len() <= SCENARIO_LIMIT
         && value.bytes().all(|b| b.is_ascii_lowercase() || b == b'-')
 }
 
@@ -38,17 +42,52 @@ pub struct Measurement {
 }
 
 impl Measurement {
-    /// Reads the harness's variables; any missing or malformed one turns measurement off.
-    pub fn from_environment(main_started: SystemTime) -> Option<Self> {
-        let scenario = std::env::var("LERVO_ADE_MEASURE").ok()?;
-        let out = PathBuf::from(std::env::var_os("LERVO_ADE_MEASURE_OUT")?);
-        let main_epoch_ms = main_started.duration_since(UNIX_EPOCH).ok()?.as_millis();
-        let room = match std::env::var("LERVO_ADE_MEASURE_ROOM") {
-            Ok(title) if room_title(&title) => Some(title),
-            Ok(_) => return None,
-            Err(_) => None,
+    /// Reads the harness's variables, or none when no harness names a scenario. A malformed or
+    /// missing one is refused by its code: an app that opened without measuring would be a window
+    /// in the user's own store, and its harness would wait for a report that never comes.
+    pub fn from_environment(main_started: SystemTime) -> Result<Option<Self>, &'static str> {
+        let Some(scenario) = std::env::var_os("LERVO_ADE_MEASURE") else {
+            return Ok(None);
         };
-        (scenario_name(&scenario) && out.is_absolute()).then_some(Self {
+        Self::asked(
+            scenario,
+            std::env::var_os("LERVO_ADE_MEASURE_OUT"),
+            std::env::var_os("LERVO_ADE_MEASURE_ROOM"),
+            main_started,
+        )
+        .map(Some)
+    }
+
+    /// The measurement the harness's variables ask for, or the code of the one that is wrong.
+    fn asked(
+        scenario: OsString,
+        out: Option<OsString>,
+        room: Option<OsString>,
+        main_started: SystemTime,
+    ) -> Result<Self, &'static str> {
+        let scenario = scenario
+            .into_string()
+            .ok()
+            .filter(|name| scenario_name(name))
+            .ok_or("measure_scenario_refused")?;
+        let out = out
+            .map(PathBuf::from)
+            .filter(|path| path.is_absolute())
+            .ok_or("measure_out_refused")?;
+        let room = room
+            .map(|title| {
+                title
+                    .into_string()
+                    .ok()
+                    .filter(|title| room_title(title))
+                    .ok_or("measure_room_refused")
+            })
+            .transpose()?;
+        let main_epoch_ms = main_started
+            .duration_since(UNIX_EPOCH)
+            .map_err(|_| "measure_clock_refused")?
+            .as_millis();
+        Ok(Self {
             scenario,
             out,
             room,
@@ -245,8 +284,8 @@ pub fn measure_smallest(
 #[cfg(test)]
 mod tests {
     use super::{
-        Measurement, PRIVATE_STORE, REPORT_LIMIT, room_literal, room_title, scenario_name,
-        store_name, write_report,
+        Measurement, PRIVATE_STORE, REPORT_LIMIT, SCENARIO_LIMIT, room_literal, room_title,
+        scenario_name, store_name, write_report,
     };
 
     /// A capture keeps a frame only for `PRIVATE_STORE`, so a store on disk, the user's, must
@@ -266,6 +305,37 @@ mod tests {
             room: None,
             main_epoch_ms: 0,
         }
+    }
+
+    /// A window that opened without measuring would be one in the user's own store.
+    #[test]
+    fn a_malformed_measurement_is_refused_by_what_is_wrong() {
+        let refusal = |scenario: &str, out: Option<&str>, room: Option<&str>| {
+            Measurement::asked(
+                scenario.into(),
+                out.map(Into::into),
+                room.map(Into::into),
+                std::time::UNIX_EPOCH,
+            )
+            .err()
+        };
+        let out = Some("/tmp/report.json");
+        let long = "a".repeat(SCENARIO_LIMIT + 1);
+        assert_eq!(refusal("cold-start", out, None), None);
+        assert_eq!(refusal("cold-start", out, Some("lervo/a room")), None);
+        assert_eq!(refusal(&long, out, None), Some("measure_scenario_refused"));
+        assert_eq!(
+            refusal("cold-start", None, None),
+            Some("measure_out_refused")
+        );
+        assert_eq!(
+            refusal("cold-start", Some("report.json"), None),
+            Some("measure_out_refused")
+        );
+        assert_eq!(
+            refusal("cold-start", out, Some(" ")),
+            Some("measure_room_refused")
+        );
     }
 
     /// A runner waits for the report's file, and stops at once on the `error` it names.
@@ -308,7 +378,8 @@ mod tests {
         assert!(scenario_name("cold-start"));
         assert!(!scenario_name(""));
         assert!(!scenario_name("x\"; alert(1); \""));
-        assert!(!scenario_name(&"a".repeat(33)));
+        assert!(scenario_name(&"a".repeat(SCENARIO_LIMIT)));
+        assert!(!scenario_name(&"a".repeat(SCENARIO_LIMIT + 1)));
     }
 
     #[test]

@@ -3,7 +3,12 @@ import { describe, expect, it } from "vitest";
 import { launchLimitMs, launchReady } from "../src/app/App/launch";
 
 describe("the launch view", () => {
-  const waiting = { connection: "connecting", listsSettled: false, budgetPassed: false } as const;
+  const waiting = {
+    connection: "connecting",
+    listsSettled: false,
+    viewsReady: true,
+    budgetPassed: false,
+  } as const;
 
   it("stays while the first lists load within the cold-start budget", () => {
     expect(launchReady(waiting)).toBe(false);
@@ -14,6 +19,13 @@ describe("the launch view", () => {
   it("leaves when the lists settle or the session host is unavailable", () => {
     expect(launchReady({ ...waiting, connection: "connected", listsSettled: true })).toBe(true);
     expect(launchReady({ ...waiting, connection: "unavailable" })).toBe(true);
+  });
+
+  it("stays while a view the first screen shows is loading, within the budget", () => {
+    const loading = { ...waiting, listsSettled: true, viewsReady: false };
+    expect(launchReady(loading)).toBe(false);
+    expect(launchReady({ ...loading, connection: "unavailable" })).toBe(false);
+    expect(launchReady({ ...loading, budgetPassed: true })).toBe(true);
   });
 
   it("never holds the first screen past the cold-start budget", () => {

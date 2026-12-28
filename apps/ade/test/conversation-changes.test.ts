@@ -115,6 +115,6 @@ describe("renaming and pinning a conversation", () => {
     answer();
     await pinning;
     expect(order()).toEqual(["newest", "middle", "oldest"]);
-    expect(useWorkspaceStore.getState().changeFailure).toBe("application_failed");
+    expect(useWorkspaceStore.getState().changeFailure).toBe("workspace_busy");
   });
 });
