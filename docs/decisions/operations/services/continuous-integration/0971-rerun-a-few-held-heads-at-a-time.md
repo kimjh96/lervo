@@ -26,7 +26,7 @@ Measured on 2026-12-25 from 00:00Z to 15:40Z, over 1,651 runs and their 8,739 jo
 4. **A head is read again right before its rerun.** The sweep can wait up to 2 minutes for runs in their last job. If a push replaced the head in that time, a rerun would cancel the new head's run.
 5. **A draft is not rerun.** GitHub merges no draft, so its hold stays open with the outcome `draft`. The next sweep after it is ready treats it as any other head. A pull request that waits for a person's verdict belongs in draft.
 6. **A verdict makes room at once.** When the settle step completes a hold, it asks for a sweep, as it already did when it left one open. The sweep on every push and every 15 minutes covers a request that failed.
-7. **Anyone can go ahead of the order.** The hold's summary says so: running the head's Code quality again verifies it now and settles its hold.
+7. **Anyone can go ahead of the order.** The hold's summary says so: running the head's Code quality again verifies it now and settles its hold. This stays after ADR-1047. A head that repairs a red `main` merges on its own pass, and no landing opens while `main` is red, so a rerun by hand is its way past a hold.
 8. **The delay of a hold is accepted.** A hold needs a runner, because GitHub starts nothing for a push without one, and `strict` and a merge queue stay ruled out (ADR-0786, Context). The delay is the queue's, so it falls with the queue. The main guard still catches a merge that lands before the hold.
 
 ## Consequences
@@ -53,3 +53,15 @@ Measured on 2026-12-25 from 00:00Z to 15:40Z, over 1,651 runs and their 8,739 jo
 
 - One rerun of the first period is not counted, because a later attempt overwrote its times. The 18 reruns by hand are `pli_3dea38be89d3f1aad81d62c0`.
 - The queue as a whole did not get shorter. A job waited a median of 1.4 minutes for a runner before and 5.5 after, and 11.8 and 20.9 at the 90th percentile. A hold ended a median of 1.8 minutes after its push before and 5.3 after. The periods differ in length and load, so this does not say what the limit itself changed. That shortage stays with `pli_98740582404d483f985a614c`.
+- **Runs a passed head needs before it merges** (`pli_b19ea2f684e7a345e8a4ec2e`). Read on 2026-12-28 at 02:00Z, for the last head of each pull request that passed Code quality. A run counts when it ended with a verdict; a cancelled one does not. A pass is overtaken when a merge holds the head again before the head merges. The last row is not finished, and part of it ran under ADR-1047.
+
+  | First pass between (UTC)        | Merged | Closed | Open | Runs after the first pass: total, per merged head, most | Overtaken passes: total, most on one head | Hours to the merge: median, 90th percentile, most |
+  | ------------------------------- | ------ | ------ | ---- | ------------------------------------------------------- | ----------------------------------------- | ------------------------------------------------- |
+  | 2026-12-24 12:00 to 12-25 21:23 | 54     | 4      | 0    | 55, 1.02, 6                                             | 53, 7                                     | 0.8, 5.0, 20.5                                    |
+  | 2026-12-25 21:23 to 12-26 16:43 | 85     | 5      | 0    | 55, 0.65, 7                                             | 69, 4                                     | 0.4, 12.0, 15.8                                   |
+  | 2026-12-26 16:43 to 12-27 12:58 | 107    | 3      | 0    | 53, 0.50, 5                                             | 59, 3                                     | 0.9, 11.4, 21.1                                   |
+  | 2026-12-27 12:58 to 12-28 02:00 | 48     | 4      | 18   | 12, 0.25, 3                                             | 29, 2                                     | 2.2, 8.8, 12.5                                    |
+
+- In the three finished periods all 246 passed heads that were not closed merged, each within 7 more runs. No head stayed held for good. This is what happened, not a limit the code keeps. Pull request #2417 at `8f5eee211` is in the first row: `main` overtook 4 of its 5 passes, and it merged after 4 more runs and 6.9 hours. The 18 open heads had their first pass less than 12 hours before the reading.
+- The runs per merged head fell in every period. The time to the merge did not fall, and it also holds the wait for a review and for a runner.
+- **Reruns by hand** (`pli_3dea38be89d3f1aad81d62c0`). In the day before ADR-1047 merged (2026-12-26 22:16Z to 2026-12-27 22:16Z), agents started 39 reruns, up to 7 unfinished at once, and the sweep started 49, up to 4 at once, above its limit of two. Why was not read. Together 8 were unfinished at once, and 69 of the 88 followed a pass. In the first 3.8 hours after it, nobody started one by hand and the sweep started 2, one at a time. The same count over a full day is added when that day has passed.
