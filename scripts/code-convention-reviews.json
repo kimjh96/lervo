@@ -137,7 +137,7 @@
     },
     {
       "path": "packages/repository-knowledge/src/compiler.ts",
-      "contentHash": "sha256:bb0b52ff19396cb6361f721ecbb6dcd9b72f343e0a365bc0ce7ff2cdbec4870e",
+      "contentHash": "sha256:c77600d6c25356efd7acba7aca6b8a6e6ef84a825dbf43a2c7df1a447c34cd82",
       "responsibility": "Deterministic structural knowledge compiler",
       "rationale": "Publication rendering, historical-document grouping, desired output construction, recorded-output comparison, and plan creation are phases of one deterministic compilation contract; historical markers, document concept identity, and reading what earlier generations recorded (recorded-generations.ts) live in their own modules. The common builder leaves host evidence out of each scan (scan-without-evidence.ts) and refuses an incomplete one (scan-coverage.ts), virtual scans included.",
       "disposition": "cohesive"
@@ -151,9 +151,9 @@
     },
     {
       "path": "packages/repository-knowledge/src/document-normalization.ts",
-      "contentHash": "sha256:7ff03859cb0a47162e5921310054d59e7ae98245e11c3a8b2096b678c3c2d535",
+      "contentHash": "sha256:9ec0fe2df97837271b0db905302e56a92606663357476a2c77abd00987dd7f7b",
       "responsibility": "Reviewed document normalization lifecycle",
-      "rationale": "One reviewed rewrite lifecycle binds profiles, candidates, exact plans, and atomic apply. Observation, resource tracking, selection, caching, tool ownership, protected fragments, the failed-shard split (ADR-0752), bridge rebinding (ADR-0912), the refused-answer error (ADR-0952), and record authorship (ADR-0935) are separate modules. Shared coverage is guarded before provider calls; ADR-0604 treats a same-snapshot mismatch as stale, and ADR-0653 asks the split layout about oversized documents.",
+      "rationale": "One reviewed rewrite lifecycle binds profiles, candidates, exact plans, and atomic apply. Observation, resource tracking, selection, caching, tool ownership, protected fragments, the failed-shard split (ADR-0752), bridge rebinding (ADR-0912), the refused-answer error (ADR-0952), record authorship (ADR-0935), and older snapshot ids (ADR-1042) are separate modules. Shared coverage is guarded before provider calls; ADR-0604 makes a same-snapshot mismatch stale; ADR-0653 splits oversized documents.",
       "disposition": "cohesive"
     },
     {
@@ -200,9 +200,9 @@
     },
     {
       "path": "packages/repository-knowledge/src/lint-query.ts",
-      "contentHash": "sha256:0140db44802747f6efc6d72e1a7cdf935688e895f46b2768b5a3924c554b50ab",
+      "contentHash": "sha256:307596510d8ae5492957c7ea21bea7f685a54ee5d0aca631d61b2a5228a3dd23",
       "responsibility": "Repository knowledge lifecycle lint",
-      "rationale": "Query behavior, safe publication access, drift findings, and absent publications were extracted; the rest validates manifests, layout, normalization, lineage, and semantic sidecars and composes drift, publication-root, and store-mode lint (ADR-0687, knowledge-store-lint.ts). Layout lint maps the shared evaluator's blocking findings to errors and capacity advisories to warnings (ADR-0583). Completeness admission stays in scan-completeness.ts.",
+      "rationale": "Query behavior, safe publication access, drift findings, and absent publications were extracted; the rest validates manifests, layout, normalization, lineage, and semantic sidecars and composes drift, publication-root, and store-mode lint (ADR-0687, knowledge-store-lint.ts). Layout lint maps the shared evaluator's blocking findings to errors and capacity advisories to warnings (ADR-0583). Completeness admission stays in scan-completeness.ts; older ids in legacy-snapshot-ids.ts.",
       "disposition": "cohesive"
     },
     {

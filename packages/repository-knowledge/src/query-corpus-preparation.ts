@@ -16,7 +16,7 @@ import {
   type PreparedEntryJudgment,
 } from "./prepared-entry.js";
 import { repositoryPublicationMessages } from "./publication-language.js";
-import { repositoryKnowledgePublicationSnapshotId } from "./publication-snapshot.js";
+import { publicationSnapshotIds } from "./legacy-snapshot-ids.js";
 import { readKnowledgeQueryPublications } from "./query-publications.js";
 import { QueryReadRecorder, type KnowledgeReadObservation } from "./query-read-observation.js";
 import { safePublicationPath } from "./repository-publication-files.js";
@@ -106,7 +106,7 @@ export async function prepareKnowledgeQueryCorpus(input: {
           conceptReadStamps(root, recorder, fingerprint),
         );
   const currentUnits = new Set(scan.units.map((unit) => unit.unitVersionId));
-  const currentPublication = repositoryKnowledgePublicationSnapshotId(scan);
+  const currentPublication = publicationSnapshotIds(scan);
   const bundleSnapshots = await loadStoredBundleSnapshots(root);
   const impact = await analyzeRepositoryKnowledgeImpact({
     repositoryRoot: root,
