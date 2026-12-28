@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_9ff244e0b0cafb94eac58ebb"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "lervo agent memory report now counts a repeated correction when the same mistake returns, not when the same file is corrected again. With --judge it asks the provider's strong model about corrections that have no verdict yet."

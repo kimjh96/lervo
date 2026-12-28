@@ -60,12 +60,14 @@ describeNoCapabilityJsonStrategyContract(strategy, {
 const schema = { requested: '{"type":"object"}', nativeSubset: '{"type":"object","x":1}' };
 
 describe("Claude no-capability JSON runs", () => {
-  it("names its fast and balanced models as the hosted tiers do, and they differ", () => {
-    expect([strategy.fastModel, strategy.balancedModel]).toEqual([
+  it("names its fast, balanced, and strong models as the hosted tiers do, and they differ", () => {
+    const models = [strategy.fastModel, strategy.balancedModel, strategy.strongModel];
+    expect(models).toEqual([
       claudeHostedModels.fast.model,
       claudeHostedModels.balanced.model,
+      claudeHostedModels.strong.model,
     ]);
-    expect(strategy.balancedModel).not.toBe(strategy.fastModel);
+    expect(new Set(models).size).toBe(3);
   });
 
   it("passes the role effort, system prompt, requested schema, and model as print flags", () => {
