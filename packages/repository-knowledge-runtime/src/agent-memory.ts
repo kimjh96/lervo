@@ -48,6 +48,7 @@ export {
 } from "./agent-memory-queue.js";
 export { keepPushedHeads } from "./agent-memory-pushed-heads.js";
 export type { AgentMemoryCanonResult } from "./agent-memory-canon.js";
+export type { AgentMemoryGroundResult } from "./agent-memory-ground.js";
 export type { AgentMemoryCycleResult } from "./agent-memory-cycle.js";
 export {
   recordWorkMemory,

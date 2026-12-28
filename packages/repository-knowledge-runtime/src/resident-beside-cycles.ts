@@ -1,18 +1,19 @@
 // The resident's work that runs beside its full cycles and never waits for their one slot on the
 // Mac: the retention slices (ADR-0660), the reading of the day's CI runs (ADR-0962), the check of
-// agents' memory against the owner rules (ADR-0973), and the comparison of decision records
-// (ADR-1065). It decides only when each is armed around a cycle; each owns its own work, retries,
+// agents' memory against the owner rules (ADR-0973), the comparison of decision records (ADR-1065),
+// and the judgment of memory whose ground moved (ADR-1071). It decides only when each is armed around a cycle; each owns its own work, retries,
 // and failures.
 import type { AutonomousKnowledgeWorkerInput } from "./loop-options.js";
 import { startResidentCiReading } from "./resident-ci-reading.js";
 import type { ResidentDeadline } from "./resident-deadlines.js";
 import { startResidentDecisionComparison } from "./resident-decision-comparison.js";
 import { startResidentMemoryCanon } from "./resident-memory-canon.js";
+import { startResidentMemoryGround } from "./resident-memory-ground.js";
 import { startResidentRetention } from "./resident-retention.js";
 
 type BesideDeadline = Extract<
   ResidentDeadline,
-  "retention" | "ci_runs" | "memory_canon" | "decision_comparison"
+  "retention" | "ci_runs" | "memory_canon" | "decision_comparison" | "memory_ground"
 >;
 
 export interface ResidentWorkBesideCycles {
@@ -33,6 +34,7 @@ export function besideCyclesDeadlines(
     ci_runs: () => beside().handlers.ci_runs(),
     memory_canon: () => beside().handlers.memory_canon(),
     decision_comparison: () => beside().handlers.decision_comparison(),
+    memory_ground: () => beside().handlers.memory_ground(),
   };
 }
 
@@ -75,15 +77,22 @@ export function startResidentWorkBesideCycles(
     held: wiring.held,
     setDeadline: armed("decision_comparison"),
   });
+  const memoryGround = startResidentMemoryGround(input, {
+    signal,
+    held: wiring.held,
+    setDeadline: armed("memory_ground"),
+  });
   void ciReading.arm();
   memoryCanon.arm();
   decisions.arm();
+  memoryGround.arm();
   return {
     handlers: {
       retention: () => void retention.run(),
       ci_runs: () => void ciReading.run(),
       memory_canon: () => void memoryCanon.run(),
       decision_comparison: () => void decisions.run(),
+      memory_ground: () => void memoryGround.run(),
     },
     afterCycle() {
       if (signal.aborted) return;
@@ -91,6 +100,7 @@ export function startResidentWorkBesideCycles(
       void ciReading.arm();
       memoryCanon.arm();
       decisions.arm();
+      memoryGround.arm();
     },
     decisionStoreChanged: () => decisions.hurry(),
     async settled() {
@@ -98,6 +108,7 @@ export function startResidentWorkBesideCycles(
       await ciReading.settled();
       await memoryCanon.settled();
       await decisions.settled();
+      await memoryGround.settled();
     },
   };
 }

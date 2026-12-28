@@ -1,13 +1,9 @@
 // ADR-0973: when the resident checks agents' memory against the owner rules. It runs beside full
 // cycles, because it only waits for answers from the provider: inside a cycle it held the host's one
 // slot while it waited, so its pace followed how often cycles came, not how fast lessons are written.
-import { openKnowledgeStoreStorage } from "@lervo/project-storage";
-
 import type { AgentMemoryCanonResult } from "./agent-memory-canon.js";
-import { runAgentMemoryStep } from "./agent-memory-step-failures.js";
-import { foregroundWorkPending } from "./foreground-admission.js";
-import { agentMemoryWritable } from "./knowledge-store-writability.js";
 import type { AutonomousKnowledgeWorkerInput } from "./loop-options.js";
+import { runResidentMemoryPass } from "./resident-memory-pass.js";
 import { residentPasses, type ResidentPasses } from "./resident-passes.js";
 
 /** A pause, a missing delegation, or a spent ceiling lasts minutes at least. */
@@ -54,56 +50,17 @@ export function startResidentMemoryCanon(
   },
 ): ResidentPasses {
   const { signal } = wiring;
-  const root = worker.storage.paths.repositoryRoot;
-  const pass = async () => {
-    const store = await openKnowledgeStoreStorage(root);
-    try {
-      if (!agentMemoryWritable(store)) return null;
-      // Loaded only here, so the hook bundle never carries the check (ADR-0542).
-      const { checkAgentMemoryAgainstCanon } = await import("./agent-memory-canon.js");
-      return await checkAgentMemoryAgainstCanon(
-        {
-          storage: worker.storage,
-          provider: worker.provider,
-          ...(worker.executable === undefined ? {} : { executable: worker.executable }),
-          ...(worker.admissionDirectory === undefined
-            ? {}
-            : { admissionDirectory: worker.admissionDirectory }),
-          signal,
-          liveWorkPending: foregroundWorkPending(root),
-          now: () => new Date(),
-        },
-        store,
-      );
-    } finally {
-      await store.close();
-    }
-  };
   return residentMemoryCanon({
     held: wiring.held,
     setDeadline: wiring.setDeadline,
     onCheck: (result) => worker.onMemoryCheck?.(result),
     onFailure: worker.onFailure,
     stopped: () => signal.aborted,
-    async check() {
-      let failure: { error: unknown } | null = null;
-      const run = () =>
-        pass().catch((error: unknown) => {
-          // What a stop cut short is no failure of the step.
-          if (signal.aborted) return null;
-          failure = { error };
-          throw error;
-        });
-      const result = await runAgentMemoryStep({
-        root,
-        step: "canon",
-        now: new Date(),
-        run,
-        unkept: (step, why) =>
-          worker.onFailure(new Error(`agent_memory_step_unkept: ${step}: ${why}`)),
-      });
-      if (failure !== null) throw (failure as { error: unknown }).error;
-      return result ?? null;
-    },
+    check: () =>
+      runResidentMemoryPass(worker, signal, "canon", async (context, store) => {
+        // Loaded only here, so the hook bundle never carries the check (ADR-0542).
+        const { checkAgentMemoryAgainstCanon } = await import("./agent-memory-canon.js");
+        return await checkAgentMemoryAgainstCanon(context, store);
+      }),
   });
 }
