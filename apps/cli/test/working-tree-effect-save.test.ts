@@ -71,9 +71,10 @@ function applyTransaction(at: KnowledgeMaterializationCheckpoint, act: () => Pro
     repositoryRoot: root,
     writes: WRITES,
     notice,
-    apply: () =>
+    apply: (onWritesKept) =>
       applyDurableKnowledgeOperations({
         repositoryRoot: root,
+        onWritesKept,
         projectId: "prj_effectsave",
         planId: `ksmat_${"a".repeat(24)}`,
         operations: [
@@ -97,8 +98,9 @@ function applyPlain(act: () => Promise<unknown>) {
     repositoryRoot: root,
     writes: WRITES,
     notice,
-    apply: async () => {
+    apply: async (onWritesKept) => {
       for (const path of WRITES.keys()) await save(path, AFTER);
+      onWritesKept();
       await act();
     },
   });
@@ -116,7 +118,7 @@ describe("a person's save while an effect runs", () => {
     });
     expect([await at(PAGE), await at(OTHER)]).toEqual([SAVED, BEFORE]);
     await expect(at(NEW)).rejects.toMatchObject({ code: "ENOENT" });
-    expect((await backup()).state).toBe("taken");
+    expect(await readdir(backupsRoot(root))).toEqual([]);
   });
 
   it("stays when a later step of the durable write fails after the page was replaced", async () => {
@@ -160,6 +162,27 @@ describe("a person's save while an effect runs", () => {
     });
     expect(await at(PAGE)).toBe(SAVED);
   });
+});
+
+describe("another process that lands the planned bytes while an effect runs", () => {
+  it("keeps them when the durable write is refused before it wrote", async () => {
+    const act = async () => {
+      await save(PAGE, AFTER);
+      await save(NEW, AFTER);
+    };
+    await expect(applyTransaction("staged", act)).rejects.toMatchObject({
+      code: "knowledge_plan_stale",
+    });
+    expect([await at(PAGE), await at(OTHER), await at(NEW)]).toEqual([AFTER, BEFORE, AFTER]);
+    expect(await readdir(backupsRoot(root))).toEqual([]);
+  });
+});
+
+it("puts back a durable write that failed after it was recorded", async () => {
+  const failed = applyTransaction("event_recorded", async () => fail());
+  await expect(failed).rejects.toMatchObject({ code: "knowledge_finalization_failed" });
+  expect([await at(PAGE), await at(OTHER)]).toEqual([BEFORE, BEFORE]);
+  await expect(at(NEW)).rejects.toMatchObject({ code: "ENOENT" });
 });
 
 it("puts every path of a failed effect back with its mode, and leaves nothing behind", async () => {

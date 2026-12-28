@@ -97,6 +97,9 @@ function apply(
   });
 }
 
+const namesSave = (path: string) =>
+  ` 1 path(s) hold a save made meanwhile, so Lervo left them as they are: ${path}.`;
+
 const recover = (recorded = false) =>
   recoverKnowledgeMaterialization({ repositoryRoot: root, eventRecorded: () => recorded });
 
@@ -149,7 +152,7 @@ describe("a person's save before the write is recorded", () => {
     ["a creation", create(LAST), LAST],
   ])("stays over what %s published when the write then fails", async (_, operation, path) => {
     await expect(apply([operation], "published:0", () => save(path), "fail")).rejects.toMatchObject(
-      { code: "knowledge_apply_failed" },
+      { code: "knowledge_apply_failed", message: expect.stringContaining(namesSave(path)) },
     );
     expect(await at(path)).toBe(SAVED);
     await expectNoTransaction();
@@ -158,10 +161,29 @@ describe("a person's save before the write is recorded", () => {
   it("stays in a file the write had not reached", async () => {
     await expect(
       apply([update, create(LAST)], "original_moved:0", () => save(LAST), "fail"),
-    ).rejects.toMatchObject({ code: "knowledge_apply_failed" });
+    ).rejects.toMatchObject({
+      code: "knowledge_apply_failed",
+      message: expect.stringContaining(namesSave(LAST)),
+    });
     expect(await at(LAST)).toBe(SAVED);
     expect(await at(PAGE)).toBe(BEFORE);
     await expectNoTransaction();
+  });
+
+  it("is named at the old place when the moved file was edited before the write failed", async () => {
+    await expect(
+      apply([move, create(LAST)], "published:0", () => save(MOVED), "fail"),
+    ).rejects.toMatchObject({ message: expect.stringContaining(namesSave(PAGE)) });
+    expect(await at(PAGE)).toBe(SAVED);
+  });
+
+  it("is not claimed when the failed write put every file back", async () => {
+    const failed = apply([move, create(LAST)], "published:1", undefined, "fail");
+    await expect(failed).rejects.toMatchObject({
+      message:
+        "Knowledge materialization could not be applied and was rolled back to the original state.",
+    });
+    expect(await at(PAGE)).toBe(BEFORE);
   });
 });
 

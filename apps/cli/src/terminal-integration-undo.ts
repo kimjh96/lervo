@@ -11,17 +11,11 @@ import {
 } from "@lervo/repository-knowledge";
 
 import { CommandFailure } from "./command-error-output.js";
-import {
-  deleteReleasedBackups,
-  effectBackupUndoCommand,
-  releaseEffectBackup,
-  type EffectBackup,
-} from "./effect-backup.js";
-import { undoFailedEffect } from "./effect-backup-undo.js";
+import { effectBackupUndoCommand, type EffectBackup } from "./effect-backup.js";
+import { dropBackupWithoutWrites, undoFailedEffect } from "./effect-backup-undo.js";
 import {
   terminalIntegrationUndoFailedText,
   terminalVerificationFailedText as said,
-  unneededBackupStaysText,
 } from "./terminal-integration-failure-text.js";
 
 /** The applied integration did not verify, and its files still held what the plan wrote. */
@@ -59,13 +53,6 @@ async function undoTerminalWrites(failed: FailedTerminalApply, error: unknown): 
   });
 }
 
-/** Deletes a backup that covers no write; false when it is still on disk. */
-async function deleteBackup(repositoryRoot: string, backupId: string): Promise<boolean> {
-  if (!(await releaseEffectBackup(repositoryRoot, backupId))) return false;
-  const undeleted = await deleteReleasedBackups(repositoryRoot);
-  return !undeleted.some((left) => left.backupId === backupId || left.backupId === null);
-}
-
 /**
  * Ends an apply that threw. Only writes still in place are undone (ADR-0561): an apply refused
  * because another start came first wrote nothing, and undoing the bytes both of them planned would
@@ -76,8 +63,7 @@ export async function failTerminalApply(
 ): Promise<never> {
   const { repositoryRoot, backup, error } = failed;
   if (failed.writesKept) throw withNewerSaves(error, await undoTerminalWrites(failed, error));
-  if (backup !== null && !(await deleteBackup(repositoryRoot, backup.backupId)))
-    if (error instanceof Error) error.message += unneededBackupStaysText(backup.backupId);
+  if (backup !== null) await dropBackupWithoutWrites(repositoryRoot, backup, error);
   throw error;
 }
 

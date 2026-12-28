@@ -1,3 +1,4 @@
+import type { EffectApply } from "@lervo/repository-knowledge";
 import {
   changesOnlyRebuildableBytes,
   GENERATED_EFFECT_CROSS_CHECK,
@@ -46,7 +47,7 @@ export async function applyGeneratedEffect<T>(input: {
   notice: Omit<KnowledgeEffectNotice, "crossCheck">;
   /** The document moves of a layout effect, which a restore of its backup records as reverted. */
   layoutMoves?: readonly BackedUpLayoutMove[];
-  apply(): Promise<T>;
+  apply: EffectApply<T>;
 }): Promise<{ receipt: T; effect: WorkingTreeEffect; undo: string | null }> {
   return applyWorkingTreeEffect({
     repositoryRoot: input.repositoryRoot,

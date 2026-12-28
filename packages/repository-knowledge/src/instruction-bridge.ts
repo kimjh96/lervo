@@ -361,6 +361,8 @@ export async function applyKnowledgeInstructionBridgePlan(input: {
   failureInjector?: (
     checkpoint: KnowledgeMaterializationCheckpoint,
   ) => "interrupt" | void | Promise<"interrupt" | void>;
+  /** `DurableApplyInput.onWritesKept`. */
+  onWritesKept?: () => void;
 }): Promise<KnowledgeInstructionBridgeReceipt> {
   if (input.plan.status === "current") {
     throw new RepositoryKnowledgeError(
@@ -432,5 +434,6 @@ export async function applyKnowledgeInstructionBridgePlan(input: {
     receipt,
     recordApplied: input.recordApplied,
     ...(input.failureInjector === undefined ? {} : { failureInjector: input.failureInjector }),
+    ...(input.onWritesKept === undefined ? {} : { onWritesKept: input.onWritesKept }),
   });
 }

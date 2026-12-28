@@ -25,13 +25,17 @@ Two cases are not covered. Bytes that an open editor writes after the last compa
 
 ## Saves made while an effect around the write runs
 
-Commands such as `lervo migrate knowledge --apply` run a durable write inside a wider effect, which undoes itself when a later step fails. That outer undo follows the same rule. An effect says beforehand what it writes to each path. Its undo puts a path back only while the path still holds exactly that, or holds nothing. Anything else is a save made meanwhile: it stays, and the error names the path after its own message. The error keeps its code.
+Commands such as `lervo migrate knowledge --apply` run a durable write inside a wider effect, which undoes itself when a later step fails.
+
+The outer undo runs only when the failed effect left writes of its own in place. Each effect gets a port, `onWritesKept` (`EffectApply` in `packages/repository-knowledge/src/planned-write-undo.ts`), and calls it once its writes stay: after a durable write was recorded or interrupted, or after its own last write. An effect that fails without that call wrote nothing or already put its own writes back. Lervo then changes no file, deletes the backup it took, and reports the effect's own error. When a write that put itself back finds a save made meanwhile, its error names that path, because no undo around it will. This matters when another process has landed the very bytes the effect planned: they are that process's result, and a comparison of bytes cannot tell them from Lervo's.
+
+The undo that does run follows the same rule. An effect says beforehand what it writes to each path. Its undo puts a path back only while the path still holds exactly that, or holds nothing. Anything else is a save made meanwhile: it stays, and the error names the path after its own message. The error keeps its code.
 
 - `packages/repository-knowledge/src/planned-write-undo.ts` holds the rule and undoes one set of paths. `lifecyclePlannedWrites` in `packages/repository-knowledge-runtime/src/lifecycle-plan-scope.ts` reads the planned content from a lifecycle plan, and refuses a plan that does not say it.
 - `apps/cli/src/working-tree-effect.ts` and `apps/cli/src/terminal-integration-stage.ts` undo a failed effect in the working tree through `apps/cli/src/effect-backup-undo.ts`. The backup's manifest reads `restored` only when every path went back.
 - `packages/repository-knowledge-runtime/src/knowledge-effect-guard.ts` undoes an effect that lands as a commit, when it throws or its commit does not land.
 
-Four cases are not covered. A planned file that a person deletes meanwhile is put back. Bytes that an open editor writes into a file after it was moved aside and compared are lost. On a disk without hard links, a save between the look and the move is not caught. A change of only a file's mode is not reset. When the undo itself is cut off, `.lervo/state/knowledge/undo-*` stays, because it may hold the only copy of a save.
+Five cases are not covered. After an effect that left some of its writes, another process's file with exactly the planned bytes is put back like Lervo's own. A planned file that a person deletes meanwhile is put back. Bytes that an open editor writes into a file after it was moved aside and compared are lost. On a disk without hard links, a save between the look and the move is not caught. A change of only a file's mode is not reset. When the undo itself is cut off, `.lervo/state/knowledge/undo-*` stays, because it may hold the only copy of a save.
 
 Before its first move, an undo writes `.lervo-undo.json` into that folder: each path and what the effect had written there. `lervo state restore` reads every such folder and names each file in it that is not what the effect wrote, with its path, also when it refuses the restore. With `--json` they are `heldSaves`; `path` is null when the record cannot be read. A file whose content is also in its place is not named. A folder, file, or place that cannot be read counts as a save and is named; it hides neither the other saves nor the command's own answer. The command deletes none of them: the owner takes what is needed and deletes the file. Nothing else names such a save, so it is told only when someone runs the restore.
 
@@ -39,7 +43,7 @@ Before its first move, an undo writes `.lervo-undo.json` into that folder: each 
 
 An undo writes the old content next to the path before it takes the written file out, so a full disk leaves the path as it was. An undo that is cut off between those two moves leaves one path absent, and the backup still reads `taken`. `lervo state restore <backup-id>` then puts every path back: for such a backup an absent file is no conflict.
 
-`apps/cli/test/working-tree-effect-save.test.ts`, `apps/cli/test/state-restore-cut-undo.test.ts`, `packages/repository-knowledge/test/planned-write-undo.test.ts`, `packages/repository-knowledge-runtime/test/knowledge-effect-guard.test.ts`, and `packages/repository-knowledge-runtime/test/lifecycle-planned-writes.test.ts` cover this.
+`apps/cli/test/working-tree-effect-save.test.ts`, `packages/repository-knowledge-runtime/test/lifecycle-effect-hold.test.ts`, `apps/cli/test/state-restore-cut-undo.test.ts`, `packages/repository-knowledge/test/planned-write-undo.test.ts`, `packages/repository-knowledge-runtime/test/knowledge-effect-guard.test.ts`, and `packages/repository-knowledge-runtime/test/lifecycle-planned-writes.test.ts` cover this.
 
 ## Clean-up
 

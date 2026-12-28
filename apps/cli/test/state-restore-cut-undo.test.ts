@@ -64,9 +64,10 @@ async function cutUndo(beforeMove: () => Promise<void>): Promise<string> {
       repositoryRoot: root,
       writes: new Map([PAGE, OTHER].map((path) => [path, sha256(AFTER)])),
       notice: { effect: "knowledge_migration", planId: "kplan_fixture", reason: "r" },
-      apply: async () => {
+      apply: async (onWritesKept) => {
         await save(PAGE, AFTER);
         await save(OTHER, AFTER);
+        onWritesKept();
         cut.beforeMove = beforeMove;
         throw new Error("The effect stopped.");
       },

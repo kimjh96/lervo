@@ -1,7 +1,7 @@
 import { lstat } from "node:fs/promises";
 import { resolve } from "node:path";
 
-import { withNewerSaves, type PlannedWrites } from "@lervo/repository-knowledge";
+import { withNewerSaves, type EffectApply, type PlannedWrites } from "@lervo/repository-knowledge";
 import { repositoryReleaseCommand } from "@lervo/repository-registry";
 import {
   applyCommittedKnowledgeEffect,
@@ -23,7 +23,7 @@ import {
   type UncompactedBackup,
   type UndeletedBackup,
 } from "./effect-backup.js";
-import { undoFailedEffect } from "./effect-backup-undo.js";
+import { dropBackupWithoutWrites, undoFailedEffect } from "./effect-backup-undo.js";
 
 /**
  * Where a command-run effect left its change. `working_tree`: in the checkout, for whoever ran the
@@ -87,8 +87,9 @@ async function backupFiles(
  * paths are backed up first (ADR-0561 step two), the effect applies in the working tree, and the
  * change stays there for whoever ran the command to commit. The backup holds every path's exact
  * bytes, uncommitted edits included, so `lervo state restore <backup-id>` undoes the effect
- * without Git. An apply that throws part-way is undone from it, path by path: only what the effect
- * planned to write is replaced, so a save made meanwhile stays and the error names it. The owner's
+ * without Git. An apply that throws with its writes in place is undone from it, path by path: only
+ * what the effect planned to write is replaced, so a save made meanwhile stays and the error names
+ * it. One that throws with none in place undoes nothing, and its backup is deleted. The owner's
  * hold is read right before the first write. In a knowledge store view the effect applies as it always has,
  * without a commit, for harvest to carry.
  */
@@ -101,7 +102,7 @@ export async function applyWorkingTreeEffect<T>(input: {
   layoutMoves?: readonly BackedUpLayoutMove[];
   /** `announced` when absent. */
   backupStay?: EffectBackupStay;
-  apply(): Promise<T>;
+  apply: EffectApply<T>;
 }): Promise<{ receipt: T; effect: WorkingTreeEffect; undo: string | null }> {
   const { repositoryRoot, notice } = input;
   await assertNoOwnerHold(repositoryRoot, notice.planId);
@@ -126,9 +127,16 @@ export async function applyWorkingTreeEffect<T>(input: {
     now,
   });
   let receipt: T;
+  let writesKept = false;
   try {
-    receipt = await input.apply();
+    receipt = await input.apply(() => {
+      writesKept = true;
+    });
   } catch (error) {
+    if (!writesKept) {
+      await dropBackupWithoutWrites(repositoryRoot, backup, error);
+      throw error;
+    }
     // An undo that fails too keeps both causes, so the effect's own error is never hidden.
     const newer = await undoFailedEffect(repositoryRoot, backup).catch((undoError: unknown) => {
       throw new AggregateError(
