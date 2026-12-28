@@ -191,6 +191,26 @@ describe("relation web suspects", () => {
     });
   });
 
+  it("tells from a header alone that a proposal was accepted", () => {
+    const path = "docs/decisions/0003-remove.md";
+    const decision = (status: string) =>
+      `# ADR-0003: Remove\n\nStatus: \`${status}\`\nSupersedes: [ADR-0002](0002-loop.md)\n`;
+    const supersededSince = (status: string) =>
+      relationSuspectsFor(web({ [path]: decision("accepted") }), {
+        changedPaths: [path],
+        deletedPaths: [],
+        previousExtractions: new Map([
+          [
+            path,
+            extractRelationHeader({ path, content: decision(status), observedRevision: "old" }),
+          ],
+        ]),
+      }).superseded.map((item) => item.document);
+    // The declaration itself did not change; only an acceptance makes it new (ADR-0716).
+    expect(supersededSince("proposed")).toEqual(["docs/decisions/0002-loop.md"]);
+    expect(supersededSince("accepted")).toEqual([]);
+  });
+
   it("reads from a header alone what the whole extraction has of it", () => {
     const input = {
       path: "docs/decisions/0003-remove.md",
