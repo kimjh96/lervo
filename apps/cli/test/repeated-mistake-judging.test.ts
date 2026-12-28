@@ -122,6 +122,27 @@ describe("judging repeated mistakes (ADR-1060)", () => {
     expect(kept.flat()).toHaveLength(1);
   });
 
+  it("throws a fault of its own instead of counting it as a failed call", async () => {
+    const fault = new RangeError("no clock");
+    const judging = judgeRepeatedMistakes(
+      [question(0)],
+      { judge, ask: async () => answered(value("same")) },
+      {
+        keep: async () => {},
+        now: () => {
+          throw fault;
+        },
+      },
+    );
+    await expect(judging).rejects.toBe(fault);
+  });
+
+  it("goes on when an answer came between the failures", async () => {
+    const ok = answered(value("same"));
+    const { judging } = await judged([failed, failed, ok, failed, failed, failed, ok, ok]);
+    expect(judging).toEqual({ asked: 8, answered: 3, failed: 5 });
+  });
+
   it("stops once every call of two groups failed, and says how many it did not make", async () => {
     const { judging, calls } = await judged(Array.from({ length: 9 }, () => failed));
     expect(calls).toBe(4);
@@ -140,11 +161,19 @@ const verdict = (fields: Partial<KeptRepeatedMistake> = {}): KeptRepeatedMistake
   ...fields,
 });
 
+const verdictsFile = (root: string) =>
+  resolve(root, ".lervo/state/knowledge/repeated-mistakes.json");
+const keptIds = async (root: string) =>
+  (
+    JSON.parse(await readFile(verdictsFile(root), "utf8")) as { verdicts: KeptRepeatedMistake[] }
+  ).verdicts.map(({ correctionId }) => correctionId);
+
 describe("the kept verdicts on repeated mistakes (ADR-1060)", () => {
   it("replaces a verdict of the same asking, and never mixes two askings", async () => {
     const root = await folder();
     expect(await readRepeatedMistakeVerdicts(root, asking)).toEqual(new Map());
     const other = { ...asking, judge: { ...judge, model: "another" } };
+    const elsewhere = { ...asking, judge: { ...judge, provider: "codex" as const } };
     const newer = { ...asking, questionVersion: asking.questionVersion + 1 };
     await keepRepeatedMistakeVerdicts(
       root,
@@ -159,6 +188,8 @@ describe("the kept verdicts on repeated mistakes (ADR-1060)", () => {
       new Map([["now@2", "same_change"]]),
     );
     expect(await readRepeatedMistakeVerdicts(root, newer)).toEqual(new Map());
+    expect(await readRepeatedMistakeVerdicts(root, elsewhere)).toEqual(new Map());
+    expect(await keptIds(root)).toHaveLength(2);
   });
 
   it("drops a verdict 90 days after its correction", async () => {
@@ -172,11 +203,39 @@ describe("the kept verdicts on repeated mistakes (ADR-1060)", () => {
     expect([...(await readRepeatedMistakeVerdicts(root, asking)).keys()]).toEqual(["now@2"]);
   });
 
+  it("keeps the verdicts of two runs that write at once", async () => {
+    const root = await folder();
+    const ids = Array.from({ length: 6 }, (_, n) => `now${n}@2`);
+    await Promise.all(
+      ids.map((correctionId) =>
+        keepRepeatedMistakeVerdicts(root, [verdict({ correctionId })], now),
+      ),
+    );
+    expect((await keptIds(root)).sort()).toEqual(ids);
+  });
+
+  it("keeps the 8,000 of the newest corrections, whatever order they came in", async () => {
+    const root = await folder();
+    const correctedAt = (n: number) => new Date(Date.parse(at) - n * 1_000).toISOString();
+    const verdicts = Array.from({ length: 8_001 }, (_, n) =>
+      verdict({ correctionId: `now${n}@2`, correctedAt: correctedAt(n) }),
+    );
+    await keepRepeatedMistakeVerdicts(root, verdicts, now);
+    const ids = await keptIds(root);
+    expect(ids).toHaveLength(8_000);
+    expect([ids[0], ids.at(-1)]).toEqual(["now7999@2", "now0@2"]);
+  });
+
   it("never reads a file it cannot understand as no verdicts, and leaves its bytes", async () => {
     const root = await folder();
-    const path = resolve(root, ".lervo/state/knowledge/repeated-mistakes.json");
+    const path = verdictsFile(root);
     await mkdir(dirname(path), { recursive: true });
-    for (const content of ["{", "{}", JSON.stringify({ verdicts: [{ correctionId: "x" }] })]) {
+    for (const content of [
+      "{",
+      "{}",
+      JSON.stringify({ schemaVersion: 1, verdicts: [verdict(), { correctionId: "x" }] }),
+      JSON.stringify({ schemaVersion: 2, verdicts: [verdict()] }),
+    ]) {
       await writeFile(path, content);
       const code = "repeated_mistake_verdicts_invalid";
       await expect(readRepeatedMistakeVerdicts(root, asking)).rejects.toMatchObject({ code });

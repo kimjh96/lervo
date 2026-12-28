@@ -89,8 +89,6 @@ function judgeAnswering(answer: OwnerRuleTurnCallAnswer) {
 
 it("asks the strong judge once with --judge, and later reports count its kept verdict", async () => {
   const report = await corrected();
-  expect((await report([])).repeated).toMatchObject({ corrections: 2, judged: 0, undecided: 1 });
-
   const { opened, openAsk } = judgeAnswering({
     status: "answered",
     usage: null,
@@ -108,6 +106,9 @@ it("asks the strong judge once with --judge, and later reports count its kept ve
       ],
     },
   });
+  // Without the flag no judge is opened.
+  expect((await report([], openAsk)).repeated).toMatchObject({ judged: 0, undecided: 1 });
+  expect(opened).toEqual([]);
   const repeated = { corrections: 2, judged: 1, repeated: 1, undecided: 0 };
   expect(await report(["--judge"], openAsk)).toMatchObject({ stderr: "", repeated });
   expect((await report([])).repeated).toMatchObject(repeated);

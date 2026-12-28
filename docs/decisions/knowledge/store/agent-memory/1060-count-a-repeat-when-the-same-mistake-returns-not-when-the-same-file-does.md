@@ -49,6 +49,17 @@ Nari read reasons without seeing any answer, twice.
 - **24 new sets, 12 from each window.** Of the 23 that Nari could decide, the judge agreed on 21. It found 15 of the 16 repeats, each with an earlier reason Nari also named, and called 1 of the 7 others a repeat.
 - **The line is not sharp.** Nari marked 15 of the 24 as open to another reading, most often whether handing work over while it conflicts with `main` is a mistake. On the 8 that were clear and decided, the judge agreed on all.
 
+## What a repeat does not show
+
+A random 100 of each window's corrections with kept words were also compared with reasons other agents had been given, by the same judge, question, and look-back.
+
+| Window                            | Repeats a reason of the same agent | Repeats a reason of another agent |
+| --------------------------------- | ---------------------------------- | --------------------------------- |
+| 2026-12-15T14:19Z to 12-22T14:19Z | 66 of 98 (67.3%)                   | 64 of 98 (65.3%)                  |
+| 2026-12-23T00:17Z to 12-28T02:50Z | 73 of 100 (73.0%)                  | 63 of 100 (63.0%)                 |
+
+Two corrections of the first window had an unclear answer against the agent's own reasons and are left out of both columns. So most of what the share counts are kinds of mistake the whole team makes, and little of it is particular to one agent. The share answers "was this kind of mistake already pointed out to this agent", never "does this agent repeat itself more than others". How much of the level near 65% is a generous judge is unknown.
+
 ## Consequences
 
 - 70.4% is not comparable with the 21.7%, 67.8%, or 85.6% reported before.
@@ -59,7 +70,9 @@ Nari read reasons without seeing any answer, twice.
 
 ## Verification
 
-Tests cover which corrections count, the look-back and how much of the history is read, the reasons one is compared with, the quotes, the kept verdicts, the runs that stop, and the command with and without `--judge`.
+`apps/cli/src/agent-memory-report-command.ts` carries out decision 3's command, and `apps/cli/src/repeated-mistake-baseline.ts` holds decision 5's counts.
+
+Tests cover which corrections count, the look-back and how much of the history is read, the reasons one is compared with, the quotes, the kept verdicts, the runs that stop, and the command with and without `--judge`. `packages/repository-knowledge-runtime/test/repeated-mistake-questions.test.ts` holds decision 2's look-back and its reading.
 
 Repeats did not fall in the first 5.1 days after v0.105.5 was installed. The same judge and question read both windows on 2026-12-28:
 

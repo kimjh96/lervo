@@ -69,11 +69,12 @@ function ledger() {
 
 const day = (date: number) => `2026-12-${String(date).padStart(2, "0")}T00:00:00.000Z`;
 const window = { since: day(10), until: day(20) };
+/** The kept words of each work, or of one correction of it as `work@revision`. */
 const said = (words: Record<string, string>) => {
   const asked: string[] = [];
   const reasonOf = async ({ itemId, revision }: WorkCorrection) => {
     asked.push(`${itemId}@${revision}`);
-    return words[itemId] ?? null;
+    return words[`${itemId}@${revision}`] ?? words[itemId] ?? null;
   };
   return { asked, reasonOf };
 };
@@ -113,6 +114,24 @@ describe("the corrections of a project's works (ADR-1060)", () => {
   });
 });
 
+describe("the changes a window reads (ADR-1060)", () => {
+  it("counts no correction from before the window", () => {
+    const { project, sentBack } = ledger();
+    sentBack("before", day(9));
+    sentBack("in", day(12));
+    expect(readWorkCorrections(project, window).map(({ itemId }) => itemId)).toEqual(["in"]);
+  });
+
+  it("reads on past a change dated a little before the ones written earlier", () => {
+    const { project, change, sentBack } = ledger();
+    sentBack("in", day(10));
+    // The newest page of 500 ends at a change dated 52 seconds before the window.
+    change("late", "2026-12-09T23:59:08.000Z");
+    for (let n = 1; n < 500; n += 1) change(`new${n}`, day(12));
+    expect(readWorkCorrections(project, window).map(({ itemId }) => itemId)).toEqual(["in"]);
+  });
+});
+
 describe("the open questions of a window (ADR-1060)", () => {
   it("compares with the same agent's earlier corrections on other works, newest first", async () => {
     const { project, sentBack } = ledger();
@@ -122,7 +141,14 @@ describe("the open questions of a window (ADR-1060)", () => {
     sentBack("now", day(6));
     sentBack("now", day(12));
     sentBack("after", day(13), nari, noel);
-    const { reasonOf } = said({ old: "o", new: "n", noel: "x", now: "w", after: "y" });
+    const { reasonOf } = said({
+      old: "o",
+      new: "n",
+      noel: "x",
+      "now@2": "an earlier round",
+      "now@3": "w",
+      after: "y",
+    });
     const { outcomes, open } = await readRepeatOutcomes({
       project,
       ...window,
@@ -153,7 +179,10 @@ describe("the open questions of a window (ADR-1060)", () => {
       words[`n${n}`] = `n${n}`;
       sentBack(`n${n}`, `2026-12-03T00:00:${String(30 - n)}.000Z`);
     }
-    // One verdict sent two works back with the same words, and another one kept none.
+    // One verdict sent two works back with the same words, another kept none, and a third said
+    // the very words of now.
+    words.same = "w";
+    sentBack("same", "2026-12-04T12:00:00.000Z");
     sentBack("twin", day(4));
     sentBack("gone", day(5));
     sentBack("now", day(12));

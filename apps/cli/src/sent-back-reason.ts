@@ -20,7 +20,6 @@ export async function sentBackReason(
   { itemId, reviewIds, byAgentId, at }: WorkCorrection,
   directory: string = workWordsDirectory(),
 ): Promise<string | null> {
-  if (byAgentId === null) return null;
   const kept = await Promise.all([itemId, ...reviewIds].map((id) => readWorkWords(id, directory)));
   const away = (exchange: WorkExchange) => Math.abs(Date.parse(exchange.at) - Date.parse(at));
   const [nearest] = kept

@@ -49,6 +49,8 @@ describe("the repeated mistake question (ADR-1060)", () => {
   it("proves nothing from words that are not in the texts, or from none", () => {
     const invented = said(1, "same", "shown as nothing", "unreadable folder reads as free");
     expect(answer([invented, said(2, "different")])).toEqual({ verdict: "unquoted" });
+    const inventedNow = said(1, "same", "fails to open is shown as empty", "never written");
+    expect(answer([inventedNow, said(2, "different")])).toEqual({ verdict: "unquoted" });
     expect(answer([said(1, "same", " ", " "), said(2, "different")])).toEqual({
       verdict: "unquoted",
     });
