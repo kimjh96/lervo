@@ -986,6 +986,30 @@ describe("agent memory through terminal hooks (ADR-0693)", () => {
     expect((await deliveries(root)).at(-1)).toMatchObject({ trigger: "recall", adapter: "cli" });
   });
 
+  it("records the text show gives as read, and not the list of subjects", async () => {
+    const root = await agentRepository();
+    const show = async (args: string[]) => {
+      const output = io(root);
+      expect(
+        await runAgentMemoryReadCommand(["show", ...args], output.value, sessionEnvironment()),
+        output.stderr.join(""),
+      ).toBe(0);
+    };
+    const before = (await deliveries(root)).length;
+    await show([]);
+    await show(["--json"]);
+    expect(await deliveries(root)).toHaveLength(before);
+    for (const args of [["apps/layout"], ["apps/layout", "--json"]]) {
+      await show(args);
+      expect((await deliveries(root)).at(-1)).toMatchObject({
+        trigger: "recall",
+        adapter: "cli",
+        loadedMemory: [expect.objectContaining({ form: "text" })],
+        omittedMemory: [],
+      });
+    }
+  });
+
   it("withholds every version of an item canon holds back, in text and in JSON", async () => {
     const root = await agentRepository();
     const storage = await openKnowledgeStoreStorage(root);

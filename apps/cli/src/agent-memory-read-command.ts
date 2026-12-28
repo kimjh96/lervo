@@ -127,11 +127,65 @@ async function usage(io: CliIo, root: string | undefined, json: boolean): Promis
   }
 }
 
+interface ReadItem {
+  itemId: string;
+  entry: AgentMemoryEntry;
+}
+
+/**
+ * Records what an agent read by asking for it, as a `recall` delivery: the check against canon asks
+ * about an entry once its text reaches an agent (ADR-1079), whichever command brought it. An entry
+ * canon holds, and a dormant one, count as omitted, also where the command shows them marked so.
+ */
+function recordRead(
+  storage: Parameters<typeof recordKnowledgeDelivery>[0],
+  input: {
+    sessionId: string;
+    agentId: string;
+    /** The command and what it asked for, which tells one read from another. */
+    asked: string;
+    read: readonly ReadItem[];
+    withheld: (item: ReadItem) => boolean;
+  },
+): void {
+  const { sessionId, agentId, asked, read, withheld } = input;
+  if (read.length === 0 || !agentMemoryWritable(storage)) return;
+  const dormant = (item: ReadItem) => (item.entry.dormant ?? null) !== null;
+  const loadable = read.filter((item) => !withheld(item) && !dormant(item));
+  recordKnowledgeDelivery(storage, {
+    sessionDigest: sha256(sessionId),
+    agentId,
+    adapter: "cli",
+    turnDigest: sha256(`${sessionId}\0${asked}`),
+    version: readKnowledgeStore(storage).version,
+    trigger: "recall",
+    decision: "context",
+    selectedRuleIds: [],
+    loadedRuleIds: [],
+    omittedRules: [],
+    outputCharacters: loadable.reduce((sum, item) => sum + item.entry.text.length, 0),
+    memory: {
+      selectedMemoryIds: read.map((item) => item.itemId),
+      loadedMemory: loadable.map((item) => ({
+        itemId: item.itemId,
+        form: "text",
+        anchors: "unknown",
+      })),
+      omittedMemory: read
+        .filter((item) => withheld(item) || dormant(item))
+        .map((item) => ({
+          itemId: item.itemId,
+          reason: withheld(item) ? ("against_canon" as const) : ("not_applicable" as const),
+        })),
+    },
+  });
+}
+
 /**
  * `lervo agent memory show` and `recall`: the asking agent's own entries, from its own session,
  * refused like `record` for anyone else. `show` lists subject lines, or one subject's text;
- * `recall` searches every version the agent wrote, replaced ones included, and records what it
- * returned as a `recall` delivery.
+ * `recall` searches every version the agent wrote, replaced ones included. A read of texts by
+ * subject or by query is recorded as a `recall` delivery; the list of subjects is not.
  */
 export async function runAgentMemoryReadCommand(
   args: string[],
@@ -163,6 +217,8 @@ export async function runAgentMemoryReadCommand(
     const caller = await callerAgent(values.agent, roots.evidenceRoot, environment);
     const agentId = caller.agent.agentId;
     const storage = await openKnowledgeStoreStorage(roots.evidenceRoot);
+    // The session the caller's launch record names, unless the agent names another.
+    const sessionId = values.session ?? caller.session.providerSessionId;
     try {
       if (action === "show") {
         const entries = (await readAgentMemory(storage, agentId)).entries;
@@ -182,6 +238,15 @@ export async function runAgentMemoryReadCommand(
           io.stdout(
             `${NON_CANONICAL}\n${detail(chosen[0]!.entry, "Current", canon.note(chosen[0]!))}\n`,
           );
+        // After the text is given, so a store that takes no write now costs the record, not the read.
+        if (rest[0] !== undefined)
+          recordRead(storage, {
+            sessionId,
+            agentId,
+            asked: `show:${rest[0]}`,
+            read: json ? chosen : chosen.slice(0, 1),
+            withheld: (item) => heldBy(item.entry) !== null,
+          });
         return 0;
       }
       const found = await recallAgentMemory(storage, {
@@ -190,8 +255,6 @@ export async function runAgentMemoryReadCommand(
         conversationId: values.conversation ?? null,
         limit: RECALL_LIMIT,
       });
-      // The session the caller's launch record names, unless the agent names another.
-      const sessionId = values.session ?? caller.session.providerSessionId;
       const canon = await canonView(
         storage,
         roots.evidenceRoot,
@@ -212,37 +275,13 @@ export async function runAgentMemoryReadCommand(
         canon.held.has(item.itemId) ||
         ((heldBy(item.entry) !== null || heldTexts.has(`${item.itemId}\0${item.entry.text}`)) &&
           canon.unheldText.get(item.itemId) !== item.entry.text);
-      // A dormant entry is no longer delivered, so recall shows it but loads none of its text.
-      const dormant = (item: { entry: AgentMemoryEntry }) => (item.entry.dormant ?? null) !== null;
-      const loadable = found.filter((item) => !withheld(item) && !dormant(item));
-      if (found.length > 0 && agentMemoryWritable(storage))
-        recordKnowledgeDelivery(storage, {
-          sessionDigest: sha256(sessionId),
-          agentId,
-          adapter: "cli",
-          turnDigest: sha256(`${sessionId}\0recall:${rest.join(" ")}`),
-          version: readKnowledgeStore(storage).version,
-          trigger: "recall",
-          decision: "context",
-          selectedRuleIds: [],
-          loadedRuleIds: [],
-          omittedRules: [],
-          outputCharacters: loadable.reduce((sum, item) => sum + item.entry.text.length, 0),
-          memory: {
-            selectedMemoryIds: found.map((item) => item.itemId),
-            loadedMemory: loadable.map((item) => ({
-              itemId: item.itemId,
-              form: "text",
-              anchors: "unknown",
-            })),
-            omittedMemory: found
-              .filter((item) => withheld(item) || dormant(item))
-              .map((item) => ({
-                itemId: item.itemId,
-                reason: withheld(item) ? ("against_canon" as const) : ("not_applicable" as const),
-              })),
-          },
-        });
+      recordRead(storage, {
+        sessionId,
+        agentId,
+        asked: `recall:${rest.join(" ")}`,
+        read: found,
+        withheld,
+      });
       io.stdout(
         json
           ? `${JSON.stringify({ schemaVersion: 1, nonCanonical: true, results: found.map((item) => (withheld(item) ? { ...item, entry: { ...item.entry, text: null }, withheld: "against_canon" } : item)) }, null, 2)}\n`
