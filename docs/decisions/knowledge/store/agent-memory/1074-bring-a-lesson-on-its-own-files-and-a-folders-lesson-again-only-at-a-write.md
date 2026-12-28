@@ -50,6 +50,8 @@ The deliveries of three days were replayed from the recorded tool calls, once wi
 
 ## Verification
 
-TESTS
+- Tests: 56 files that name a changed module or contract, 770 tests passed, 0 failed. They cover the closeness of a call to a lesson, the texts remembered through a compaction, the room of each step, and the backfill's refusals and retries.
+- Seeded defects: MUTANTS
+- The backfill, run on a copy of this project's store and a clone of its repository: 154 of 157 lessons on folders got their files and 3 kept their folders, in 8 to 10 seconds, once per checkout.
 
 Not measured: the installed product. The day after a release holds this, the characters per request, the used lessons, and the share of repeated mistakes are read again under pli_97886bde.
