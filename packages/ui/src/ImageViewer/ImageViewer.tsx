@@ -1,25 +1,23 @@
-import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { useDeparting } from "../motion";
 import { useFocusReturn } from "../focus";
-import { ChevronLeftIcon, ChevronRightIcon, CloseIcon } from "../icons";
+import { CloseIcon } from "../icons";
 import styles from "./ImageViewer.module.css";
-import { markLeaving, restartLeaving, turnAround } from "../motion";
-import { OverlayBackdrop, overlayStyles } from "../Overlay";
+import { restartLeaving } from "../motion";
+import { OverlayBackdrop } from "../OverlayBackdrop";
+import { overlayStyles } from "../overlay-motion";
 import { Presence } from "../Presence";
-
-export interface ViewedImage {
-  readonly src: string;
-  readonly alt: string;
-}
+import { type ViewedImage, ShownImage } from "../ShownImage";
+import { ImageArrow } from "../ImageArrow";
 
 /**
  * An image at full size over the blurred window, with only a close button and, for several
  * images, their count and arrows (Lervo ADE sessions, "Images in a message"). Escape or a click
  * outside the image closes it, and the arrow keys move between images. It takes the focus when it
  * opens and gives it back when it closes. It renders into the document's body, opens and closes by
- * the one overlay motion (`Overlay`, ADE motion, "Overlays"), and calls `onClose` once its closing
+ * the one overlay motion (`overlay-motion`, ADE motion, "Overlays"), and calls `onClose` once its closing
  * ends.
  */
 export function ImageViewer(props: {
@@ -107,13 +105,13 @@ export function ImageViewer(props: {
         {/* motion: Fixed parts */}
         {several ? (
           <>
-            <Arrow
+            <ImageArrow
               side="previous"
               label={props.labels.previous}
               shown={index > 0}
               onGo={() => onIndex(index - 1)}
             />
-            <Arrow
+            <ImageArrow
               side="next"
               label={props.labels.next}
               shown={index < images.length - 1}
@@ -140,67 +138,3 @@ const srcOf = (image: ViewedImage): string => image.src;
  */
 const onStage = (images: readonly ViewedImage[], shown: readonly ViewedImage[]) =>
   images.filter((image) => shown.some((one) => one.src === image.src));
-
-/**
- * An arrow to the previous or next image. At the first or last image it fades out in its held
- * place, and back in when there is one to go to (ADE motion, "Coming and going").
- */
-function Arrow(props: {
-  side: "previous" | "next";
-  label: string;
-  shown: boolean;
-  onGo: () => void;
-}) {
-  const icon: ReactNode =
-    props.side === "previous" ? <ChevronLeftIcon size="lg" /> : <ChevronRightIcon size="lg" />;
-  return (
-    <Presence
-      held
-      dwell={false}
-      enterOnMount={false}
-      as="span"
-      className={`${styles.arrowPlace} ${styles[props.side]}`}
-    >
-      {props.shown ? (
-        <button
-          type="button"
-          className={styles.arrow}
-          aria-label={props.label}
-          onClick={props.onGo}
-        >
-          {icon}
-        </button>
-      ) : null}
-    </Presence>
-  );
-}
-
-/**
- * One image on the viewer's stage. Whether it arrived while another left is kept from its first
- * render, so its fade keeps its start when the old image is gone.
- */
-function ShownImage(props: { image: ViewedImage; leaving: boolean; crossing: boolean }) {
-  const [crossing, setCrossing] = useState(props.crossing);
-  // An image that left crosses when it comes back: only the overlay's opening rises.
-  if (props.leaving && !crossing) setCrossing(true);
-  const image = useRef<HTMLImageElement>(null);
-  // The leaving mark starts from the opacity on screen, so an image cut off as it arrived never
-  // flashes whole; an image moved back to while it leaves turns around from where it is, on the
-  // clock the images that now leave restart on (ADE motion, rule 3).
-  useLayoutEffect(() => {
-    const element = image.current;
-    if (element === null) return;
-    if (props.leaving) markLeaving(element);
-    else if (element.hasAttribute("data-leaving")) turnAround(element);
-  }, [props.leaving]);
-  return (
-    <img
-      ref={image}
-      className={`${styles.image} ${overlayStyles.picture}`}
-      data-crossing={crossing ? "" : undefined}
-      aria-hidden={props.leaving ? true : undefined}
-      src={props.image.src}
-      alt={props.leaving ? "" : props.image.alt}
-    />
-  );
-}

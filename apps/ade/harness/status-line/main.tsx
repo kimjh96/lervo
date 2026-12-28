@@ -14,7 +14,7 @@ import "../../src/app/global.css";
 import { startMotionsOnTheirFrame } from "@lervo/ui";
 import "@lervo/ui/motion.css";
 import { useAgentStore } from "../../src/features/agents";
-import pane from "../../src/features/conversation/view/ConversationPane/ConversationPane.module.css";
+import workingRow from "../../src/features/conversation/view/WorkingRow/WorkingRow.module.css";
 import { linePause } from "../../src/features/conversation/view/messages";
 import { StatusLine } from "../../src/features/conversation/view/StatusLine/StatusLine";
 import { defaultLocale, messagesFor, withMessages } from "../../src/i18n/catalog";
@@ -58,7 +58,7 @@ function render(records: Records, width: number) {
       <RawIntlProvider value={intl}>
         <AdaptersProvider value={ADAPTERS}>
           <div style={{ padding: "var(--space-16) var(--space-24)", width }}>
-            <div className={pane.working} data-place="" style={{ width: "100%" }}>
+            <div className={workingRow.working} data-place="" style={{ width: "100%" }}>
               <StatusLine {...records} />
             </div>
           </div>

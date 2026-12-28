@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_87fa5da3e8bb7065dd3a3046"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Every interface component has a folder of its own; the window looks and behaves as before."

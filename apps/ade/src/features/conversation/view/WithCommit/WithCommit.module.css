@@ -1,0 +1,5 @@
+.commit {
+  color: var(--color-text-secondary);
+  font-family: var(--font-family-mono);
+  font-size: inherit;
+}

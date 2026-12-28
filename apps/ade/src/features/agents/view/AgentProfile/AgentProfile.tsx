@@ -1,16 +1,6 @@
-import type { AgentSummary } from "@lervo/session-host-contract";
-import { type ReactNode, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { FormattedMessage, type MessageDescriptor, useIntl } from "react-intl";
-import {
-  EditableName,
-  InlineAlert,
-  ListRow,
-  Presence,
-  Text,
-  useArrivals,
-  useDepartingInPlace,
-  useItemSpace,
-} from "@lervo/ui";
+import { InlineAlert, Presence, Text } from "@lervo/ui";
 
 import { failureCode, useApplicationCommands } from "../../../../ports";
 import { useWorkspaceStore } from "../../../workspaces";
@@ -24,42 +14,14 @@ import { ProfileNote } from "../ProfileNote/ProfileNote";
 import { ProfileSection } from "../ProfileSection/ProfileSection";
 import { ProfileMark } from "../ProfileMark/ProfileMark";
 import { RoleSection } from "../RoleSection/RoleSection";
+import { AgentName } from "../AgentName/AgentName";
+import { AgentConversations } from "../AgentConversations/AgentConversations";
 
 /** A failed change's line; Auto at another tier than the role's says what to choose first. */
 const failedMessage = (failure: { code: string; auto: boolean }): MessageDescriptor =>
   failure.auto && failure.code === "agent_invalid"
     ? { id: "agents.profile.failed.autoTier" }
     : { id: "agents.profile.failed" };
-
-/**
- * The agent's name, renamed in place (ADE craft rules, 12), as a conversation's title is: pressing
- * it turns it into a field with the same type; Return or leaving the field renames, and Escape
- * keeps the name.
- */
-function Name(props: { agent: AgentSummary; onRename: ((name: string) => void) | undefined }) {
-  const intl = useIntl();
-  const { agent, onRename } = props;
-  return (
-    <Text
-      as="h1"
-      type="title"
-      tone="primary"
-      className={onRename === undefined ? `${styles.heading} ${styles.still}` : styles.heading}
-    >
-      {onRename === undefined ? (
-        agent.displayName
-      ) : (
-        <EditableName
-          name={agent.displayName}
-          label={intl.formatMessage({ id: "agents.profile.rename" })}
-          action={intl.formatMessage({ id: "agents.profile.rename" })}
-          maxLength={40}
-          onRename={onRename}
-        />
-      )}
-    </Text>
-  );
-}
 
 /**
  * An agent's profile (Lervo ADE agents, "The profile"): its mark, name, and role; the model and
@@ -107,7 +69,7 @@ export function AgentProfile(props: { agentId: string }) {
       <header className={styles.identity}>
         <ProfileMark agent={agent} projectId={projectId} editable={choosesMark} run={run} />
         <div className={styles.titles}>
-          <Name
+          <AgentName
             agent={agent}
             onRename={
               renames
@@ -148,7 +110,7 @@ export function AgentProfile(props: { agentId: string }) {
             </ProfileNote>
           ) : (
             <div className={styles.rows}>
-              <ConversationRows conversations={conversations} onSelect={select} />
+              <AgentConversations conversations={conversations} onSelect={select} />
             </div>
           )}
         </Presence>
@@ -170,50 +132,6 @@ export function AgentProfile(props: { agentId: string }) {
           </InlineAlert>
         )}
       </Presence>
-    </div>
-  );
-}
-
-type Conversation = { workspaceId: string; title?: string | null; branch: string };
-
-const conversationKey = (workspace: Conversation) => workspace.workspaceId;
-
-/**
- * The agent's conversations in its profile: one it joins while the profile is open arrives with
- * its space, and one it leaves or that is removed fades out where it was (ADE motion, "Coming and
- * going").
- */
-function ConversationRows<T extends Conversation>(props: {
-  conversations: readonly T[];
-  onSelect: (workspaceId: string) => void;
-}) {
-  const shown = useDepartingInPlace(props.conversations, conversationKey);
-  const arrives = useArrivals(props.conversations, conversationKey);
-  return shown.map(({ item: workspace, leaving }) => (
-    <ConversationRow
-      key={workspace.workspaceId}
-      arrived={arrives(workspace.workspaceId)}
-      leaving={leaving}
-    >
-      <ListRow
-        current={false}
-        onClick={() => props.onSelect(workspace.workspaceId)}
-        label={workspace.title ?? workspace.branch}
-      />
-    </ConversationRow>
-  ));
-}
-
-function ConversationRow(props: { arrived: boolean; leaving: boolean; children: ReactNode }) {
-  const space = useItemSpace<HTMLDivElement>(props.arrived, props.leaving);
-  return (
-    <div
-      ref={space}
-      className={styles.conversation}
-      aria-hidden={props.leaving ? true : undefined}
-      inert={props.leaving}
-    >
-      {props.children}
     </div>
   );
 }

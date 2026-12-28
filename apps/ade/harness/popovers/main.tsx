@@ -24,6 +24,7 @@ import type { LineAgent } from "../../src/features/conversation/model/working-li
 import { useConversationStore } from "../../src/features/conversation/model/store";
 import { Conversation } from "../../src/features/conversation/view/Conversation/Conversation";
 import pane from "../../src/features/conversation/view/ConversationPane/ConversationPane.module.css";
+import workingRow from "../../src/features/conversation/view/WorkingRow/WorkingRow.module.css";
 import { StatusLine } from "../../src/features/conversation/view/StatusLine/StatusLine";
 import { ToolLinesProvider } from "../../src/features/conversation/view/ToolLinesProvider/ToolLinesProvider";
 import { defaultLocale, messagesFor, withMessages } from "../../src/i18n/catalog";
@@ -160,7 +161,7 @@ function Sidebar() {
  * away from the live end (`ConversationPane`'s working line, without the questions it leaves out).
  */
 const dock = (live: boolean) => (
-  <div className={pane.working} data-working-line="" inert={!live}>
+  <div className={workingRow.working} data-working-line="" inert={!live}>
     <StatusLine agents={WORKING} background={null} pause={null} />
   </div>
 );

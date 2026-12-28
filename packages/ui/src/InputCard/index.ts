@@ -1,1 +1,1 @@
-export { InputCard, InputField } from "./InputCard";
+export { InputCard } from "./InputCard";
