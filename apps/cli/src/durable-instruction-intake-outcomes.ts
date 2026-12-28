@@ -40,6 +40,11 @@ export interface DurableInstructionIntakeResult {
   ruleId: string | null;
   targetPath: string | null;
   replacedPaths: string[];
+  /**
+   * Rules the check found this one replaces only in part. They stay in force, and delivery names
+   * the replaced sentences under their text. Empty until the store applies the rule.
+   */
+  partlyReplacedPaths: string[];
   /** Rules the classifier called replaced that this rule neither declares nor names; they stay. */
   heldReplacementPaths: string[];
   /**
@@ -76,6 +81,7 @@ export const EMPTY_INTAKE_RESULT = {
   ruleId: null,
   targetPath: null,
   replacedPaths: [],
+  partlyReplacedPaths: [],
   heldReplacementPaths: [],
   heldReplacementKept: [],
   fidelity: null,

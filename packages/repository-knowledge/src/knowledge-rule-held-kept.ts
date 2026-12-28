@@ -79,9 +79,9 @@ export function validKnowledgeRuleMergedFrom(value: unknown, ownRuleId: string):
 }
 
 /**
- * The held rules the statement's version leaves in force, sorted by rule ID. A rule the version
- * superseded is not kept. A rule the check found superseded that the version did not supersede
- * changed under the check (`rule_changed`); any other rule keeps the check's reason, or
+ * The held rules the statement's version leaves whole beside it, sorted by rule ID. A rule the
+ * version superseded or replaced in part is not kept. A rule the check found replaced, whole or in
+ * part, that the version did not change that way changed under the check (`rule_changed`); any other rule keeps the check's reason, or
  * `check_not_run` when no check judged it.
  */
 export function knowledgeRuleHeldKept(input: {
@@ -90,21 +90,21 @@ export function knowledgeRuleHeldKept(input: {
   heldRuleIds: readonly string[];
   /** What the check decided for the rules it kept. */
   checkedKept: readonly KnowledgeRuleHeldKept[];
-  /** The rules the check found the statement supersedes. */
-  checkedSupersededRuleIds: readonly string[];
-  /** The rules this version superseded. */
-  supersededRuleIds: readonly string[];
+  /** The rules the check found the statement supersedes or replaces in part. */
+  checkedReplacedRuleIds: readonly string[];
+  /** The rules this version superseded or replaced in part. */
+  replacedRuleIds: readonly string[];
 }): KnowledgeRuleHeldKept[] {
-  const superseded = new Set(input.supersededRuleIds);
-  const checkedSuperseded = new Set(input.checkedSupersededRuleIds);
+  const replaced = new Set(input.replacedRuleIds);
+  const checkedReplaced = new Set(input.checkedReplacedRuleIds);
   const reasons = new Map(input.checkedKept.map((entry) => [entry.ruleId, entry.reason]));
   return [...new Set(input.heldRuleIds)]
-    .filter((ruleId) => ruleId !== input.ownRuleId && !superseded.has(ruleId))
+    .filter((ruleId) => ruleId !== input.ownRuleId && !replaced.has(ruleId))
     .sort()
     .slice(0, maximumKnowledgeRuleHeldKept)
     .map((ruleId) => ({
       ruleId,
-      reason: checkedSuperseded.has(ruleId)
+      reason: checkedReplaced.has(ruleId)
         ? "rule_changed"
         : (reasons.get(ruleId) ?? "check_not_run"),
     }));

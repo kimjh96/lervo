@@ -21,8 +21,8 @@ describe("the held rules a statement keeps", () => {
         ownRuleId: own,
         heldRuleIds: [rule("c"), rule("a"), rule("b"), rule("a"), own, rule("d")],
         checkedKept: [{ ruleId: rule("a"), reason: "scope_not_shared" }],
-        checkedSupersededRuleIds: [rule("b"), rule("d")],
-        supersededRuleIds: [rule("d")],
+        checkedReplacedRuleIds: [rule("b"), rule("d")],
+        replacedRuleIds: [rule("d")],
       }),
     ).toEqual([
       { ruleId: rule("a"), reason: "scope_not_shared" },
@@ -42,8 +42,8 @@ describe("the held rules a statement keeps", () => {
       ownRuleId: own,
       heldRuleIds: held,
       checkedKept: [],
-      checkedSupersededRuleIds: [],
-      supersededRuleIds: [],
+      checkedReplacedRuleIds: [],
+      replacedRuleIds: [],
     });
     expect(kept).toHaveLength(16);
     expect(validKnowledgeRuleHeldKept(kept, own)).toBe(true);

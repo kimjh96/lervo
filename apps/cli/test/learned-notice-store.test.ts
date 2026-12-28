@@ -16,6 +16,7 @@ import {
   importKnowledgeStore,
   planKnowledgeStoreMigration,
   readKnowledgeStore,
+  readKnowledgeRule,
   restoreKnowledgeRule,
   writeKnowledge,
   writeOwnerKnowledgeRule,
@@ -228,6 +229,96 @@ it("shows each held rule the statement kept, with the reason its version recorde
   expect(restored!.entries[0]).not.toHaveProperty("kept");
 });
 
+/** One scope cycle whose provider narrows the standing rule to apps/chat. */
+async function deriveScope(root: string): Promise<void> {
+  const storage = await openProjectStorage(root);
+  try {
+    await runKnowledgeRuleScopeCycle(
+      {
+        storage,
+        provider: "claude",
+        signal: new AbortController().signal,
+        liveWorkPending: async () => false,
+        now: () => new Date(),
+      },
+      {
+        readRepository: async () => ({
+          map: { areas: [], documents: [] },
+          trackedPaths: ["apps/chat/src/reply.ts", "apps/cli/src/bin.ts"],
+          head: "0".repeat(40),
+          findTexts: async () => [],
+        }),
+        ask:
+          () =>
+          async ({ stage }) =>
+            stage === "check"
+              ? {
+                  status: "answered",
+                  value: { schemaVersion: 1, verdict: "agree", reasonIds: [], missedPaths: [] },
+                }
+              : {
+                  status: "answered",
+                  value: {
+                    schemaVersion: 1,
+                    reach: "narrower",
+                    paths: [{ glob: "apps/chat/**", quote: "Reply in two sentences." }],
+                    actions: [],
+                    documents: [],
+                    language: null,
+                    confidence: "high",
+                    probes: [],
+                  },
+                },
+      },
+    );
+  } finally {
+    await storage.close();
+  }
+}
+
+/** The new rule stated, the last line of the standing rule replaced by it. */
+async function replaceInPart(root: string): Promise<void> {
+  await withStore(root, async (storage) => {
+    const older = (await readKnowledgeRule(storage, root, ruleId))!;
+    await writeOwnerKnowledgeRule(storage, {
+      statementId: "statement-korean",
+      ruleId: newRuleId,
+      text: newRuleText,
+      supersedes: [],
+      checkedReplacedParts: [
+        {
+          ruleId,
+          olderContentHash: sha256(older.text),
+          sentences: [older.text.trim().split("\n").at(-1)!],
+          checkRef: sha256("a check"),
+        },
+      ],
+    });
+  });
+}
+
+it("names a rule the statement replaced only in part", async () => {
+  const { root, head } = await moved();
+  const first = await projectLearnedNotice({ root, shownThrough: head, now: new Date() });
+  await replaceInPart(root);
+  const notice = await projectLearnedNotice({
+    root,
+    shownThrough: head,
+    ...(first!.storeThrough === undefined ? {} : { storeShownThrough: first!.storeThrough }),
+    now: new Date(),
+  });
+  expect(notice!.entries).toEqual([
+    {
+      kind: "owner_rule",
+      path: `docs/instructions/generated/${newRuleId}.md`,
+      title: "Answer in Korean",
+      links: [],
+      partlyReplaced: [`docs/instructions/generated/${ruleId}.md`],
+    },
+  ]);
+  expect(formatLearnedNotice(notice!)).toContain(`(replaced part of ${ruleId}, still in force)`);
+});
+
 it("says the store could not be read instead of reporting nothing learned", async () => {
   const { root, head } = await moved();
   // Another state directory holds no store for this project, so the store cannot be opened.
@@ -379,52 +470,26 @@ it("keeps the shown store version in the cursor", async () => {
   });
 });
 
+it("does not tell an earlier scope again when part of the rule was replaced since", async () => {
+  const { root, head } = await moved();
+  await deriveScope(root);
+  const first = await projectLearnedNotice({ root, shownThrough: head, now: new Date() });
+  await replaceInPart(root);
+  const notice = await projectLearnedNotice({
+    root,
+    shownThrough: head,
+    ...(first!.storeThrough === undefined ? {} : { storeShownThrough: first!.storeThrough }),
+    now: new Date(),
+  });
+  expect(notice!.entries.map((entry) => entry.path)).toEqual([
+    `docs/instructions/generated/${newRuleId}.md`,
+  ]);
+});
+
 it("tells the owner where Lervo scoped a rule, with its undo", async () => {
   const { root, head } = await moved();
   const first = await projectLearnedNotice({ root, shownThrough: head, now: new Date() });
-  const storage = await openProjectStorage(root);
-  try {
-    await runKnowledgeRuleScopeCycle(
-      {
-        storage,
-        provider: "claude",
-        signal: new AbortController().signal,
-        liveWorkPending: async () => false,
-        now: () => new Date(),
-      },
-      {
-        readRepository: async () => ({
-          map: { areas: [], documents: [] },
-          trackedPaths: ["apps/chat/src/reply.ts", "apps/cli/src/bin.ts"],
-          head: "0".repeat(40),
-          findTexts: async () => [],
-        }),
-        ask:
-          () =>
-          async ({ stage }) =>
-            stage === "check"
-              ? {
-                  status: "answered",
-                  value: { schemaVersion: 1, verdict: "agree", reasonIds: [], missedPaths: [] },
-                }
-              : {
-                  status: "answered",
-                  value: {
-                    schemaVersion: 1,
-                    reach: "narrower",
-                    paths: [{ glob: "apps/chat/**", quote: "Reply in two sentences." }],
-                    actions: [],
-                    documents: [],
-                    language: null,
-                    confidence: "high",
-                    probes: [],
-                  },
-                },
-      },
-    );
-  } finally {
-    await storage.close();
-  }
+  await deriveScope(root);
   const notice = await projectLearnedNotice({
     root,
     shownThrough: head,

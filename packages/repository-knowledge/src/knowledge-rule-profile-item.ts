@@ -8,6 +8,10 @@ import {
   knowledgeRuleEnforcementProblem,
   type KnowledgeRuleEnforcement,
 } from "./knowledge-rule-enforcement.js";
+import {
+  validKnowledgeRuleReplacedParts,
+  type KnowledgeRuleReplacedPart,
+} from "./knowledge-rule-replaced-parts.js";
 import type { KnowledgeRuleLifecycle } from "./knowledge-rule-lifecycle.js";
 import {
   knowledgeRuleUnscoped,
@@ -85,10 +89,22 @@ export function parseKnowledgeRuleProfile(bytes: Uint8Array): StoredKnowledgeRul
       knowledgeRuleEnforcementProblem(value.enforcement) !== null) ||
     (value.heldKept !== undefined && !validKnowledgeRuleHeldKept(value.heldKept, value.ruleId)) ||
     (value.mergedFrom !== undefined &&
-      !validKnowledgeRuleMergedFrom(value.mergedFrom, value.ruleId))
+      !validKnowledgeRuleMergedFrom(value.mergedFrom, value.ruleId)) ||
+    (value.replacedParts !== undefined &&
+      !validKnowledgeRuleReplacedParts(value.replacedParts, value.ruleId))
   )
     return null;
   return value as StoredKnowledgeRuleProfile;
+}
+
+/** `profile` with exactly `parts`, and no field for none. */
+export function withReplacedParts(
+  profile: StoredKnowledgeRuleProfile,
+  parts: KnowledgeRuleReplacedPart[],
+): StoredKnowledgeRuleProfile {
+  const next = { ...profile, replacedParts: parts };
+  if (parts.length === 0) delete (next as StoredKnowledgeRuleProfile).replacedParts;
+  return next;
 }
 
 /** The lifecycle a rule starts from when no profile was stored: what its frontmatter says. */
@@ -251,5 +267,6 @@ export function withStoredKnowledgeRuleProfile(
     fixedLanguage: knowledgeRuleFixedLanguage(current)?.tag ?? null,
     enforcement: current.enforcement?.basedOn === rule.contentHash ? current.enforcement : null,
     dormantBecause: current.dormantBecause,
+    ...(current.replacedParts === undefined ? {} : { replacedParts: current.replacedParts }),
   };
 }

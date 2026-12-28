@@ -3,7 +3,8 @@
 // never decides anything (issue #830). Owner words never carry a rule ID, so before this a newer
 // owner rule left the older one it reversed in force beside it (pli_0db9a6e1). Each held rule is
 // now judged with the statement by one independent no-capability call, and only a verified
-// contradiction or repeat in a shared scope supersedes it, in the statement's own version.
+// contradiction or repeat in a shared scope supersedes it, in the statement's own version. A rule
+// with sentences left to follow stays in force, and only the replaced sentences are recorded.
 import {
   decideFromConflictCheck,
   knowledgeRuleConflictInstruction,
@@ -11,6 +12,7 @@ import {
   knowledgeRuleDeliveredText,
   parseKnowledgeRuleConflictResponse,
   sha256,
+  type DurableInstructionCheckedReplacedPart,
   type DurableInstructionCheckedSupersede,
   type KnowledgeRuleConflictVerdict,
   type KnowledgeRuleHeldKeptReason,
@@ -29,6 +31,8 @@ export type HeldReplacementCheck =
   | {
       status: "checked";
       supersedes: DurableInstructionCheckedSupersede[];
+      /** The rules that stay in force with some sentences replaced by the statement. */
+      replacedParts: DurableInstructionCheckedReplacedPart[];
       kept: { ruleId: string; reason: HeldReplacementKeptReason }[];
     }
   /** A call could not run now; the caller keeps the statement queued and checks again. */
@@ -56,6 +60,7 @@ export async function checkHeldReplacements(input: {
     kind: "standing_rule_statement" as const,
   };
   const supersedes: DurableInstructionCheckedSupersede[] = [];
+  const replacedParts: DurableInstructionCheckedReplacedPart[] = [];
   const kept: { ruleId: string; reason: HeldReplacementKeptReason }[] = [];
   for (const path of [...new Set(input.heldPaths)].sort()) {
     const ruleId = generatedRuleIdOf(path);
@@ -94,6 +99,15 @@ export async function checkHeldReplacements(input: {
       kept.push({ ruleId, reason: keptReason(verdict) });
       continue;
     }
+    if (decision.kind === "replaced_part") {
+      replacedParts.push({
+        ruleId,
+        olderContentHash: sha256(stored),
+        sentences: decision.part.sentences,
+        checkRef: decision.part.checkRef,
+      });
+      continue;
+    }
     supersedes.push({
       ruleId,
       olderContentHash: sha256(stored),
@@ -102,5 +116,5 @@ export async function checkHeldReplacements(input: {
       evidenceRefs: [...decision.evidenceRefs],
     });
   }
-  return { status: "checked", supersedes, kept };
+  return { status: "checked", supersedes, replacedParts, kept };
 }

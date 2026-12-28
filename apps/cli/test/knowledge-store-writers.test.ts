@@ -675,10 +675,11 @@ describe("intake judges a rule the owner's words reverse without naming it (ADR-
             status: "answered",
             value:
               relation === "unrelated"
-                ? { schemaVersion: 1, sharedScope: true, relation, citations: [] }
+                ? { schemaVersion: 2, sharedScope: true, olderRemains: [], relation, citations: [] }
                 : {
-                    schemaVersion: 1,
+                    schemaVersion: 2,
                     sharedScope: true,
+                    olderRemains: [],
                     relation,
                     citations: [
                       { rule: "older", sentence: "Run Lervo on the Mac only." },

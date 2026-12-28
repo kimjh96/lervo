@@ -4,6 +4,7 @@
 // `terminal-turn-rules-record.ts`.
 import {
   KNOWLEDGE_NAMED_DELIVERY,
+  knowledgeRuleDeliveredToken,
   knowledgeRuleUnscoped,
   knowledgeScopeMatch,
   sha256,
@@ -45,7 +46,7 @@ export function turnRuleState(
   if (received === undefined) return "not_received";
   // A rule named by ID, whatever its text was then, was never held in full.
   if (received.startsWith(KNOWLEDGE_NAMED_DELIVERY)) return "title_only";
-  if (received !== rule.contentHash) return "older_text";
+  if (received !== knowledgeRuleDeliveredToken(rule)) return "older_text";
   // A dormant or `reference` rule is delivered by its title line, which the set cannot tell apart.
   return rule.state === "dormant" || rule.weight === "reference" ? "title_only" : "held";
 }

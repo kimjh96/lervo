@@ -3,6 +3,7 @@
 // with the statement before the candidate is stored, so a verified contradiction supersedes it in
 // the statement's own version (pli_36da0b0b). Only the store route carries the decisions.
 import type {
+  DurableInstructionCheckedReplacedPart,
   DurableInstructionCheckedSupersede,
   DurableInstructionPlan,
   KnowledgeRuleHeldKept,
@@ -20,10 +21,11 @@ export type HeldReplacementKept = KnowledgeRuleHeldKept;
 
 export interface IntakeHeldCheck {
   supersedes: DurableInstructionCheckedSupersede[];
+  replacedParts: DurableInstructionCheckedReplacedPart[];
   kept: HeldReplacementKept[];
 }
 
-const NO_HELD: IntakeHeldCheck = { supersedes: [], kept: [] };
+const NO_HELD: IntakeHeldCheck = { supersedes: [], replacedParts: [], kept: [] };
 
 export async function checkIntakeHeldReplacements(input: {
   provider: "codex" | "claude";
@@ -40,6 +42,7 @@ export async function checkIntakeHeldReplacements(input: {
       : null;
   const notRun = (reason: HeldReplacementKept["reason"]): IntakeHeldCheck => ({
     supersedes: [],
+    replacedParts: [],
     kept: plan.heldReplacementPaths.flatMap((path) => {
       const ruleId = generatedRuleIdOf(path);
       return ruleId === undefined ? [] : [{ ruleId, reason }];
@@ -54,7 +57,8 @@ export async function checkIntakeHeldReplacements(input: {
     ask: input.ask(input.provider),
   });
   if (checked.status === "deferred") return notRun("check_deferred");
-  return { supersedes: checked.supersedes, kept: checked.kept };
+  const { supersedes, replacedParts, kept } = checked;
+  return { supersedes, replacedParts, kept };
 }
 
 /**

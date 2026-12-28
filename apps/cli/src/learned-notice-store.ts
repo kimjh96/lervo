@@ -209,6 +209,28 @@ async function keptByStatement(
 }
 
 /**
+ * The rules a version left in force with sentences replaced by a rule it stated, by that rule. Their
+ * profile changed with the statement, so it is no scope decision.
+ */
+async function partlyReplacedBy(
+  storage: KnowledgeStoreStorage,
+  rules: VersionRules,
+): Promise<Map<string, string[]>> {
+  const by = new Map<string, string[]>();
+  if (rules.texts.size === 0) return by;
+  for (const contentHash of rules.profiles.values()) {
+    const profile = await readKnowledgeContent(storage, contentHash).then(
+      parseKnowledgeRuleProfile,
+      () => null,
+    );
+    if (profile === null) continue;
+    for (const part of profile.replacedParts ?? [])
+      by.set(part.by, [...(by.get(part.by) ?? []), storeRulePath(profile.ruleId)]);
+  }
+  return by;
+}
+
+/**
  * A scope decision Lervo published for a rule (rule lifecycle, "Deriving scope"): a profile version
  * with neither new text nor a state or weight event of the rule. A taken-back scope is not one.
  */
@@ -271,6 +293,8 @@ async function ruleEntries(
         retired: true,
       });
     }
+    const partly = await partlyReplacedBy(storage, rules);
+    const inPart = new Set([...partly.values()].flat());
     for (const [ruleId, contentHash] of statedRules(rules)) {
       if (seen.has(ruleId) || rules.imported.has(ruleId)) continue;
       seen.add(ruleId);
@@ -282,6 +306,7 @@ async function ruleEntries(
         title: await ruleTitle(storage, contentHash),
         links: [],
         ...(replaced.length > 0 ? { replaced: replaced.sort() } : {}),
+        ...(partly.has(ruleId) ? { partlyReplaced: partly.get(ruleId)!.sort() } : {}),
         // Only a statement records what it kept; a restore carries an earlier statement's list.
         ...(contentHash === undefined
           ? {}
@@ -291,7 +316,7 @@ async function ruleEntries(
     for (const [profileId, contentHash] of rules.profiles) {
       const ruleId = ruleOfProfile.get(profileId);
       if (ruleId === undefined || seen.has(ruleId) || rules.texts.has(ruleId)) continue;
-      if (rules.lifecycle.has(ruleId)) continue;
+      if (rules.lifecycle.has(ruleId) || inPart.has(storeRulePath(ruleId))) continue;
       const entry = await scopeEntry(storage, ruleId, contentHash);
       if (entry === null) continue;
       seen.add(ruleId);

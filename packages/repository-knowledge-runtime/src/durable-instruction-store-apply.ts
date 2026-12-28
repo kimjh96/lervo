@@ -50,6 +50,8 @@ export interface StoredDurableInstruction {
   planId: string;
   /** The rule paths whose rules this statement superseded in the store. */
   replacedPaths: string[];
+  /** The rules that stay in force with some sentences replaced by this statement. */
+  partlyReplacedPaths: string[];
   heldReplacementPaths: string[];
   /** Each rule in `heldReplacementPaths` with why it stays, as the rule's profile records (ADR-0782). */
   heldReplacementKept: KnowledgeRuleHeldKept[];
@@ -124,6 +126,9 @@ export async function applyDurableInstructionByRoute(input: {
     ...(candidate.checkedSupersedes === undefined
       ? {}
       : { checkedSupersedes: candidate.checkedSupersedes }),
+    ...(candidate.checkedReplacedParts === undefined
+      ? {}
+      : { checkedReplacedParts: candidate.checkedReplacedParts }),
     // The rules it holds now, and why the check kept each; the version records each left in force.
     held: {
       ruleIds: plan.heldReplacementPaths.flatMap((path) => generatedRuleIdOf(path) ?? []),
@@ -155,13 +160,18 @@ export async function applyDurableInstructionByRoute(input: {
         mark.placementMarkUnkept = why;
       },
     });
-  const checked = new Set(decision.checkedSupersededRuleIds);
-  const isChecked = (path: string) => checked.has(generatedRuleIdOf(path) ?? "");
+  const among = (ruleIds: readonly string[]) => (path: string) =>
+    ruleIds.includes(generatedRuleIdOf(path) ?? "");
+  const isChecked = among(decision.checkedSupersededRuleIds);
+  const isPartly = among(decision.partlyReplacedRuleIds);
   return {
     status: decision.outcome === "publish" ? "applied" : "current",
     planId: plan.planId,
     replacedPaths: [...plan.replacedPaths, ...plan.heldReplacementPaths.filter(isChecked)].sort(),
-    heldReplacementPaths: plan.heldReplacementPaths.filter((path) => !isChecked(path)),
+    partlyReplacedPaths: plan.heldReplacementPaths.filter(isPartly),
+    heldReplacementPaths: plan.heldReplacementPaths.filter(
+      (path) => !isChecked(path) && !isPartly(path),
+    ),
     heldReplacementKept: decision.heldKept,
     scopePlaced,
     scopeTakenBack: decision.scopeTakenBack,
@@ -209,6 +219,7 @@ export async function applyCandidateByRoute(
     ruleId: candidate.ruleId,
     targetPath: candidate.targetPath,
     replacedPaths: stored.replacedPaths,
+    partlyReplacedPaths: stored.partlyReplacedPaths,
     heldReplacementPaths: stored.heldReplacementPaths,
     heldReplacementKept: stored.heldReplacementKept,
     appliedAt: input.now.toISOString(),

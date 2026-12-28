@@ -122,6 +122,10 @@ export function formatIntake(
   if (result.status === "applied" || result.status === "current" || result.status === "stored") {
     const replaced =
       result.replacedPaths.length === 0 ? "" : `replaced: ${result.replacedPaths.join(", ")}\n`;
+    const partly =
+      result.partlyReplacedPaths.length === 0
+        ? ""
+        : `replaced in part, still in force: ${result.partlyReplacedPaths.join(", ")}; see the sentences with lervo knowledge rules show <rule-id>\n`;
     // Issue #830: a rule the classifier called replaced stays unless the conflict check found
     // this rule reverses or repeats it (ADR-0782); each kept rule says why.
     const why = result.heldReplacementKept.map((kept) => `${kept.ruleId} ${kept.reason}`);
@@ -136,7 +140,7 @@ export function formatIntake(
         : result.status === "stored"
           ? "Stored the owner rule; the knowledge resident applies it on the convergence owner."
           : `Stored the owner rule (${result.status}).`;
-    return `${state}\nrule: ${result.ruleId}\ntarget: ${result.targetPath}\n${replaced}${held}${commit}${formatIntakeScope(result.scope)}${formatIntakeEnforcement(result.enforcement, result.ruleId)}fidelity: ${result.fidelity}\n${reasons}\nUndo with lervo knowledge instruction retire ${result.ruleId}.\n`;
+    return `${state}\nrule: ${result.ruleId}\ntarget: ${result.targetPath}\n${replaced}${partly}${held}${commit}${formatIntakeScope(result.scope)}${formatIntakeEnforcement(result.enforcement, result.ruleId)}fidelity: ${result.fidelity}\n${reasons}\nUndo with lervo knowledge instruction retire ${result.ruleId}.\n`;
   }
   if (result.status === "queued" && result.reasonIds.includes("held_rules_full"))
     return `Not in force: the owner's words did not confirm this rule, and it waits for room among the held rules.\ncapture: ${result.captureId}\n${reasons}\nIt takes the place of a held rule you clear with lervo knowledge instruction capture --dismiss <capture-id>.\n`;

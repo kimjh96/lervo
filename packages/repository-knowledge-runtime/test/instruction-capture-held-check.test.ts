@@ -168,8 +168,9 @@ describe("capture judges a rule the owner's words reverse without naming it (ADR
   it("stores the statement with the held rule the check found reversed, sent without an ID", async () => {
     const f = await storeCaptureFixture();
     await f.conflictAnswer({
-      schemaVersion: 1,
+      schemaVersion: 2,
       sharedScope: true,
+      olderRemains: [],
       relation: "contradict",
       citations: [
         { rule: "older", sentence: "Run Lervo on the Mac only." },
@@ -204,8 +205,9 @@ describe("capture judges a rule the owner's words reverse without naming it (ADR
   it("forgets the superseded rule's source when the statement is applied to the store", async () => {
     const f = await storeCaptureFixture();
     await f.conflictAnswer({
-      schemaVersion: 1,
+      schemaVersion: 2,
       sharedScope: true,
+      olderRemains: [],
       relation: "contradict",
       citations: [
         { rule: "older", sentence: "Run Lervo on the Mac only." },
@@ -278,6 +280,63 @@ describe("capture judges a rule the owner's words reverse without naming it (ADR
     }
   });
 
+  it("keeps a rule the statement replaces only in part, and marks the replaced sentence", async () => {
+    const more = "Report each run.";
+    const partRuleId = `rule_${"c".repeat(24)}`;
+    const partPath = `docs/instructions/generated/${partRuleId}.md`;
+    const partRule = oldRule
+      .replaceAll(oldRuleId, partRuleId)
+      .replace("Run Lervo on the Mac only.", `Run Lervo on the Mac only. ${more}`);
+    const f = await storeCaptureFixture(
+      { [digest(ownerTurn)]: planned({ replaces: [partPath] }) },
+      { [partRuleId]: partRule },
+    );
+    await f.conflictAnswer({
+      schemaVersion: 2,
+      sharedScope: true,
+      olderRemains: [more],
+      relation: "contradict",
+      citations: [
+        { rule: "older", sentence: "Run Lervo on the Mac only." },
+        { rule: "newer", sentence: statement },
+      ],
+    });
+    expect(await f.capture()).toMatchObject({ instructionCandidateCount: 1, deferred: null });
+    const [candidate] = await listDurableInstructionCandidates(f.root);
+    expect(candidate?.checkedSupersedes).toBeUndefined();
+    expect(candidate?.checkedReplacedParts).toEqual([
+      {
+        ruleId: partRuleId,
+        olderContentHash: sha256(new TextEncoder().encode(partRule)),
+        sentences: ["Run Lervo on the Mac only."],
+        checkRef: expect.stringMatching(/^sha256:[a-f0-9]{64}$/u),
+      },
+    ]);
+    const store = await openKnowledgeStoreStorage(f.root);
+    try {
+      const applied = await applyDurableInstructionByRoute({
+        storage: store,
+        repositoryRoot: f.root,
+        candidate: candidate!,
+        now: new Date(),
+      });
+      // It is told as replaced in part, never as a rule the statement ended or left untouched.
+      expect(applied).toMatchObject({
+        status: "applied",
+        partlyReplacedPaths: [partPath],
+        replacedPaths: [],
+        heldReplacementPaths: [],
+      });
+      const ledger = readKnowledgeStore(store);
+      expect(await readKnowledgeRuleProfile(store, ledger, partRuleId)).toMatchObject({
+        state: "active",
+        replacedParts: [{ by: candidate!.ruleId, sentences: ["Run Lervo on the Mac only."] }],
+      });
+    } finally {
+      await store.close();
+    }
+  });
+
   it("defers the capture, storing no candidate, when the provider cannot answer the check", async () => {
     const f = await storeCaptureFixture();
     await f.conflictAnswer({ quota: true });
@@ -297,8 +356,9 @@ describe("a rule from the same message that states one which also ends another (
     const f = await storeCaptureFixture(undefined, { [statedRuleId]: statedRule });
     await f.sameWordsAnswer({ "Keep both hosts available": { nearest: "Both hosts count" } });
     await f.conflictAnswer({
-      schemaVersion: 1,
+      schemaVersion: 2,
       sharedScope: true,
+      olderRemains: [],
       relation: "repeat",
       citations: [
         { rule: "older", sentence: "Settle Mac and WSL conflicts and keep both hosts." },

@@ -59,8 +59,9 @@ const contradiction = ({ storedRules }: Request) => ({
   alreadyStated: true,
 });
 const unrelated = () => ({
-  schemaVersion: 1,
+  schemaVersion: 2,
   sharedScope: false,
+  olderRemains: [],
   relation: "unrelated",
   citations: [],
 });
@@ -228,6 +229,48 @@ describe("which stored rules intake compares (ADR-0979)", () => {
 
 describe("intake of a rule that also ends another one (ADR-0979)", () => {
   correctionScene();
+
+  it("says which rule it replaced only in part, which stays in force", async () => {
+    const root = await storeRepository();
+    const replaced = "Stop a build after ten minutes.";
+    const body = `${replaced} Name the build that was stopped.`;
+    const older = await storedRule(root, OTHER_WORDS, instruction("Builds", body), LONG_AGO);
+    await recordOwnerTurn(root, {
+      turn: WORDS,
+      precedingAgentTurn: null,
+      messageId: messageIdAt(new Date()),
+      now: new Date(),
+    });
+    const { ask } = model({
+      [SAME_WORDS]: statedBy(FIRST.title!),
+      [CONFLICT]: () => ({
+        schemaVersion: 2,
+        sharedScope: true,
+        relation: "contradict",
+        citations: [
+          { rule: "older", sentence: replaced },
+          { rule: "newer", sentence: AGAIN.statement },
+        ],
+        olderRemains: ["Name the build that was stopped."],
+      }),
+    });
+
+    const { result } = await again(root, ask, {
+      ...AGAIN,
+      operation: "replace",
+      replaces: [pathOf(older)],
+    });
+
+    expect(result).toMatchObject({
+      status: "applied",
+      partlyReplacedPaths: [pathOf(older)],
+      replacedPaths: [],
+      heldReplacementPaths: [],
+    });
+    expect(formatIntake(result!, null)).toContain(
+      `replaced in part, still in force: ${pathOf(older)}; see the sentences with lervo knowledge rules show <rule-id>\n`,
+    );
+  });
 
   it("is stored when it ends the other rule at once by keeping its title", async () => {
     const root = await storeRepository();

@@ -22,6 +22,8 @@ export interface AppliedDurableInstruction {
   ruleId: string;
   targetPath: string;
   replacedPaths: string[];
+  /** Rules that stay in force with some sentences replaced; absent on the repository route. */
+  partlyReplacedPaths?: string[];
   /** Rules the candidate listed as replaced without naming them; they stay (issue #830). */
   heldReplacementPaths: string[];
   /**

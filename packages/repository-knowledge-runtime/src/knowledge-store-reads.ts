@@ -17,14 +17,18 @@ import {
   knowledgeRuleTitle,
   knowledgeSkillSummary,
   sha256,
+  withCurrentReplacedParts,
   type KnowledgeAuthority,
   type KnowledgeGateDigests,
   type KnowledgeRuleProfile,
-  type StoredKnowledgeRuleProfile,
 } from "@lervo/repository-knowledge";
 
 import { readKnowledgeRuleProfile } from "./knowledge-rule-changes.js";
 import { keptRuleProfile } from "./knowledge-rule-kept-profiles.js";
+import {
+  knowledgeRuleRelationsNow,
+  type KnowledgeRuleRelations,
+} from "./knowledge-rule-relations-now.js";
 import { readKnowledgeContent, readKnowledgeStore } from "./knowledge-store.js";
 
 const RULE_FILE = /^rule_[a-f0-9]{24}\.md$/u;
@@ -165,20 +169,13 @@ export async function listKnowledgeRules(
 
 /**
  * One owner rule's full text from the current authority, and, while an owner choice is open,
- * every pending text beside it. `null` when no such rule exists. `merged`: the sources in the
- * profile's `mergedFrom` that this rule still supersedes; a source restored since its merge is
- * history the profile keeps, not a rule merged into this one now.
+ * every pending text beside it. `null` when no such rule exists.
  */
 export async function readKnowledgeRule(
   storage: KnowledgeStoreStorage,
   executionRoot: string,
   ruleId: string,
-): Promise<{
-  text: string;
-  pending: string[];
-  profile?: StoredKnowledgeRuleProfile;
-  merged?: string[];
-} | null> {
+): Promise<({ text: string; pending: string[] } & KnowledgeRuleRelations) | null> {
   if (!/^rule_[a-f0-9]{24}$/u.test(ruleId)) return null;
   const ledger = readKnowledgeStore(storage);
   if (knowledgeAuthority(ledger, storage.manifest.projectId) === "repository") {
@@ -200,17 +197,9 @@ export async function readKnowledgeRule(
     );
   // Where the rule applies and why, as delivery reads it (rule lifecycle, "Deriving scope").
   const profile = await readKnowledgeRuleProfile(storage, ledger, ruleId).catch(() => undefined);
-  const merged: string[] = [];
-  for (const sourceId of profile?.mergedFrom ?? []) {
-    const source = await readKnowledgeRuleProfile(storage, ledger, sourceId).catch(() => null);
-    if (source?.state === "superseded" && source.supersededBy === ruleId) merged.push(sourceId);
-  }
-  return {
-    text: await decode(item.contentHash),
-    pending,
-    ...(profile === undefined ? {} : { profile }),
-    ...(merged.length === 0 ? {} : { merged }),
-  };
+  const text = await decode(item.contentHash);
+  const relations = await knowledgeRuleRelationsNow(storage, ledger, { ruleId, text, profile });
+  return { text, pending, ...relations };
 }
 
 /** The owner rules delivery chooses from, with the version and rule set every delivery names. */
@@ -316,6 +305,7 @@ export async function readDeliverableKnowledgeRules(
     if (rule === null) unreadable.push(sources[index]!.ruleId);
     else rules.push(rule);
   }
+  const inForce = withCurrentReplacedParts(rules, unreadable);
   const ruleSetDigest =
     authority === "store"
       ? ledger.ruleSetDigest
@@ -340,7 +330,7 @@ export async function readDeliverableKnowledgeRules(
       digests === null || acknowledged === undefined
         ? null
         : { version: acknowledged.version, digests },
-    rules,
+    rules: inForce,
     unreadable,
   };
 }
