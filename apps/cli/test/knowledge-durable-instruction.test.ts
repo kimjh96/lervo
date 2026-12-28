@@ -19,6 +19,7 @@ import {
   pruneHeldOwnerRules,
   readRuleSource,
   recordOwnerTurn,
+  runInstructionCaptureCycle,
   UNREAD_OWNER_TURNS_PATH,
 } from "@lervo/repository-knowledge-runtime";
 import { afterEach, describe, expect, it } from "vitest";
@@ -33,11 +34,7 @@ import {
   SHADOW_CLAUSE_AFTER,
   SHADOW_CLAUSE_BEFORE,
 } from "../../../packages/repository-knowledge/test/fixtures/craft-standard-amendment.js";
-import { waitForRoomToHold } from "../../../packages/repository-knowledge-runtime/src/instruction-capture-assessable.js";
-import {
-  emptyInstructionCaptureState,
-  writeInstructionCaptureState,
-} from "../../../packages/repository-knowledge-runtime/src/instruction-capture-state.js";
+import { installInstructionCaptureProvider } from "../../../packages/repository-knowledge-runtime/test/instruction-capture-provider.js";
 
 import { DURABLE_INSTRUCTION_GROUNDING_TIMEOUT_MS } from "../src/durable-instruction-grounding.js";
 import {
@@ -46,6 +43,7 @@ import {
 } from "../src/instruction-capture-attention.js";
 import { readInstructionCaptureAttention } from "../src/instruction-capture-attention-read.js";
 import type { DurableInstructionIntakeResult } from "../src/durable-instruction-intake.js";
+import { onboardKnowledgeContinuity } from "../src/knowledge-continuity-onboarding.js";
 import { formatIntake } from "../src/knowledge-durable-instruction-command.js";
 import { runCli } from "../src/main.js";
 import { GroundProductionRequestError } from "../src/semantic-grounding.js";
@@ -68,6 +66,35 @@ async function repository(): Promise<string> {
     }),
   ).toBe(0);
   return root;
+}
+
+/**
+ * Runs one background capture cycle on the repository. Its fixture provider reads no rule in any
+ * owner turn, so a turn settles as stating none.
+ */
+async function captureCycle(root: string) {
+  const upkeep = await onboardKnowledgeContinuity({
+    repositoryRoot: root,
+    register: true,
+    hostService: async () => ({ code: "host_service_installed", installed: true }),
+  });
+  expect(upkeep).toMatchObject({ delegation: "active" });
+  const providerDirectory = await mkdtemp(resolve(tmpdir(), "lervo-instruction-capture-cycle-"));
+  roots.push(providerDirectory);
+  const storage = await openProjectStorage(root);
+  try {
+    return await runInstructionCaptureCycle({
+      storage,
+      provider: "claude",
+      executable: await installInstructionCaptureProvider(providerDirectory),
+      admissionDirectory: resolve(providerDirectory, "admission"),
+      signal: new AbortController().signal,
+      liveWorkPending: async () => false,
+      now: () => new Date(),
+    });
+  } finally {
+    await storage.close();
+  }
 }
 
 const canonicalInstruction: GroundedDurableInstruction = {
@@ -809,7 +836,16 @@ describe("explicit durable-instruction intake (ADR-0561)", () => {
     expect(report).toContain("The sidebar hides Lervo's maintenance agents.");
     expect(report).toContain("cross_check_disagreed");
     // A cycle that runs meanwhile writes its own state and loses nothing held here.
-    await writeInstructionCaptureState(root, emptyInstructionCaptureState(), new Date());
+    await enqueueInstructionCapture({
+      repositoryRoot: root,
+      source: "conversation",
+      provider: "claude",
+      ownerTurn: "고마워요",
+      precedingAgentTurn: null,
+      messageId: `msg_${"1".repeat(24)}`,
+      now: new Date(),
+    });
+    expect(await captureCycle(root)).toMatchObject({ status: "completed", assessedCount: 1 });
     expect(await heldTitles(root)).toEqual(["Hide maintenance agents"]);
     // Once the owner states it, the stored rule clears the item.
     await intake(root, proposed.statement, proposed);
@@ -1106,7 +1142,14 @@ describe("explicit durable-instruction intake (ADR-0561)", () => {
     );
     const [queued] = await listQueuedInstructionCaptures(root);
     expect(queued).toMatchObject({ proposedRule: proposed });
-    await waitForRoomToHold(root, queued!, "cross_check_disagreed");
+    for (let index = 0; index < 64; index += 1)
+      await holdOwnerRule(root, {
+        proposed: { title: `Rule ${index}`, statement: `Statement ${index}.` },
+        reasonIds: ["owner_words_not_found"],
+        now: new Date(),
+      });
+    // The background reads the turn, finds no rule in it, and has no room to hold the submitted one.
+    expect(await captureCycle(root)).toMatchObject({ status: "completed", assessedCount: 1 });
     const again = await intake(root, "Approved.", canonicalInstruction, unavailable, owner);
     expect(again.result).toMatchObject({
       status: "queued",
