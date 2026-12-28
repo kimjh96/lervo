@@ -370,6 +370,50 @@ describe("the next cycle after one that gave way (ADR-1048)", () => {
   });
 });
 
+describe("the next cycle after one that only prepared (ADR-1061)", () => {
+  // The state it carries is an earlier cycle's, so none of them may decide.
+  const states = ["idle", "waiting_authority", "attention_required", "queued", "retry_scheduled"];
+  const prepared = (state: string) => {
+    const result = idleResult(state) as { convergence: object };
+    const retry = { nextAttemptAt: new Date(NOW + 25 * 60_000).toISOString() };
+    const convergence = {
+      ...result.convergence,
+      ...(state === "retry_scheduled" ? { retry } : {}),
+    };
+    return { ...result, convergence, onlyPrepared: true };
+  };
+  const nextAt = (ended: Awaited<ReturnType<typeof cycle>>) =>
+    residentNextCycleAt({
+      now: NOW,
+      cycle: ended,
+      unverifiable: false,
+      baseMilliseconds: BASE,
+      ceilingMilliseconds: CEILING,
+    });
+
+  it.each(states)("comes after the base delay and is not skipped: %s", async (state) => {
+    const before = previous({ idleStreak: 5, fingerprint: OTHER });
+    const ended = await cycle({ previous: before, result: prepared(state) });
+    expect(ended.state).toMatchObject({ lastResult: "processed", idleStreak: 0 });
+    expect(nextAt(ended)).toBe(NOW + BASE);
+
+    // Nothing changed meanwhile. The cycle runs, looks for itself, and an idle one then rests.
+    const next = await cycle({ previous: { ...ended.state, nextReconcileAt: null } });
+    expect(next).toMatchObject({ full: 1, state: { lastResult: "idle" } });
+    expect(nextAt(next)).toBe(Infinity);
+  });
+
+  it("comes at an earlier due time", async () => {
+    const due = NOW + 20_000;
+    const ended = await cycle({
+      previous: null,
+      result: prepared("queued"),
+      earliestAvailableAt: due,
+    });
+    expect(nextAt(ended)).toBe(due);
+  });
+});
+
 describe("held repositories, unbounded skips and failure backoff (ADR-0595, ADR-0602)", () => {
   const HELD = { status: "busy", reason: "repository_owner_hold" };
   const delay = (idleStreak: number) =>
