@@ -14,7 +14,7 @@ The write brings the stored web to the new one in one transaction and writes onl
 
 A refresh has two ways to the same web.
 
-**From the change.** A recording turn end asks for the web of one change, and the health prefetch for that of no change in particular (`refreshRelationWebOfChange` in `packages/repository-knowledge/src/relation-web-change-refresh.ts`). The stored web carries its basis: the commit and time it was built at, the extractor version, a digest of the document layout, and the paths to look at again. The refresh looks only at these paths, and for a project in a folder of its Git checkout only at those in that folder:
+**From the change.** A recording turn end asks for the web of one change, and the health prefetch and `lervo knowledge lint` for that of no change in particular (`refreshRelationWebOfChange` in `packages/repository-knowledge/src/relation-web-change-refresh.ts`). The stored web carries its basis: the commit and time it was built at, the extractor version, a digest of the document layout, and the paths to look at again. The refresh looks only at these paths, and for a project in a folder of its Git checkout only at those in that folder:
 
 - what `git status` says differs from the commit, untracked files included;
 - what `git diff-tree` says differs between the stored commit and this one;

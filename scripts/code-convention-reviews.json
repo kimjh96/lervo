@@ -151,9 +151,9 @@
     },
     {
       "path": "packages/repository-knowledge/src/document-normalization.ts",
-      "contentHash": "sha256:6b5c3397b04047ce52b7fd269130aa98fd29d3b0ebc108339208cd03929d2a56",
+      "contentHash": "sha256:26ed2acf76b3dff2f8ec9c006d51d13ace2364effdb96fe45ba5edbf00c5f981",
       "responsibility": "Reviewed document normalization lifecycle",
-      "rationale": "One reviewed rewrite lifecycle binds profiles, candidates, exact plans, and atomic apply. Observation, resource tracking, selection, caching, tool ownership, protected fragments, the failed-shard split (ADR-0752), bridge rebinding (ADR-0912), the refused answer, and authorship are separate modules. Coverage is guarded before provider calls; a same-snapshot mismatch is stale (ADR-0604), the split layout judges oversized documents (ADR-0653), and an inspection takes a caller's scan (ADR-1058).",
+      "rationale": "One reviewed rewrite lifecycle binds profiles, candidates, exact plans, and atomic apply. Observation, resources, selection, caching, tool ownership, protected fragments, the failed-shard split (ADR-0752), bridge rebinding (ADR-0912), refusal, and authorship are separate modules. Coverage is guarded before calls; a same-snapshot mismatch is stale (ADR-0604), the split layout judges oversized documents (ADR-0653), and an inspection takes a caller's scan and its text facts (ADR-1058, ADR-1081).",
       "disposition": "cohesive"
     },
     {
@@ -200,9 +200,9 @@
     },
     {
       "path": "packages/repository-knowledge/src/lint-query.ts",
-      "contentHash": "sha256:6b26c46d8c27285ce9c7b8951fbe58f6b62af23f3b24d068c6bb8b9d9ee82778",
+      "contentHash": "sha256:70d53cef30c70a0cc1c468e15c4fe3408c4a599b6c900eaf097e17cf96ef2e2d",
       "responsibility": "Repository knowledge lifecycle lint",
-      "rationale": "Query behavior, safe publication access, drift, absent publications, the one scan (lint-scan.ts), kept Git histories (lint-git-history.ts), generated outputs, and stored knowledge (ADR-1058) were extracted; the rest validates layout, normalization, and lineage and composes the parts, store mode included (ADR-0687). Layout lint maps blocking findings to errors and capacity advisories to warnings (ADR-0583). Completeness admission stays in scan-completeness.ts.",
+      "rationale": "Query behavior, safe publication access, drift, absent publications, the one scan and its text facts (lint-scan.ts, ADR-1081), kept Git histories (lint-git-history.ts), generated outputs, and stored knowledge (ADR-1058) were extracted; the rest validates layout, normalization, and lineage and composes the parts, store mode included (ADR-0687). Layout lint maps blocking findings to errors and capacity advisories to warnings (ADR-0583). Completeness admission stays in scan-completeness.ts.",
       "disposition": "cohesive"
     },
     {
@@ -214,9 +214,9 @@
     },
     {
       "path": "packages/repository-knowledge/src/types.ts",
-      "contentHash": "sha256:0eecb4f2889c30c74f288dd55c4e0838b014b5ca3d76ca2879fe5b6f581af4e1",
+      "contentHash": "sha256:184150bab2ff5753e951ec26db01c7ab1e82ba796aca9db142d7cc2abd14dbc6",
       "responsibility": "Repository knowledge public contract types",
-      "rationale": "Declarative contracts for scan, source, projection, query, lint, impact, and migration: coverage, incomplete scans, retention markers (ADR-0544, ADR-0831), projection keys (ADR-0843), knowledge authority (ADR-0687), conversation language (ADR-0726), the abort signal (ADR-0825), preparation caches (ADR-0831, ADR-0837, ADR-0839, ADR-0990), unit identity (ADR-0842), unsearched documents (ADR-0906), replaced Lervo bytes (ADR-0933), and unstored lint caches (ADR-1058). No decisions or effects.",
+      "rationale": "Contracts for scan, source, projection, query, lint, impact, and migration: coverage, incomplete scans, retention markers (ADR-0544, ADR-0831), projection keys (ADR-0843), knowledge authority (ADR-0687), conversation language (ADR-0726), the abort signal (ADR-0825), preparation caches (ADR-0831, ADR-0837, ADR-0839, ADR-0990), unit identity (ADR-0842), unsearched documents (ADR-0906), replaced Lervo bytes (ADR-0933), and unstored lint caches (ADR-1058, ADR-1081). No decisions or effects.",
       "disposition": "cohesive"
     },
     {

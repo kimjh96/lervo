@@ -9,7 +9,8 @@ import { stringify } from "yaml";
 
 import { shardedKnowledgeArtifactPath } from "../src/artifact-paths.js";
 import { DOCUMENT_FORMAT_OWNERSHIP_ROOTS } from "../src/document-format-ownership.js";
-import { documentTextFacts } from "../src/document-text-facts.js";
+import { documentTextFacts, heldTextFactsReader } from "../src/document-text-facts.js";
+import { MARKER_BYTES } from "../src/document-tool-ownership.js";
 import { userRegionHash } from "../src/document-user-region.js";
 import {
   applyKnowledgeMigrationPlan,
@@ -268,6 +269,40 @@ describe("a relation web that cannot be stored", () => {
   });
 });
 
+describe("the facts of one text", () => {
+  const facts = (path: string, content: string, byteCount = Buffer.byteLength(content)) =>
+    documentTextFacts({ path, content, byteCount });
+
+  it("reads the marker and the user's region as the file has them", () => {
+    const marker = "@generated";
+    // The marker ends the leading bytes that are searched, so a mark before them cuts it.
+    const text = `${" ".repeat(MARKER_BYTES - marker.length)}${marker}\n`;
+    const marked = `\uFEFF${text}`;
+    const read = facts("docs/a.md", text, Buffer.byteLength(marked));
+    expect(read.generatedMarker).toBe(false);
+    expect(read.userRegionHash).toBe(userRegionHash(marked));
+    expect(facts("docs/a.md", text).generatedMarker).toBe(true);
+    const unlike = facts("docs/a.md", text, Buffer.byteLength(marked) + 1);
+    expect([unlike.generatedMarker, unlike.userRegionHash]).toEqual([null, null]);
+  });
+
+  it("leaves Lervo's own blocks out of an entrypoint's references only", () => {
+    const content = [
+      "`src/mine.ts`",
+      "<!-- lervo:begin block=entry schema=1 -->",
+      "`src/lervo.ts`",
+      "<!-- lervo:end block=entry -->",
+      "",
+    ].join("\n");
+    const targets = (references: readonly { target: string }[] | null) =>
+      references?.map(({ target }) => target) ?? null;
+    const entrypoint = facts("AGENTS.md", content);
+    expect(targets(entrypoint.proseReferences)).toEqual(["src/mine.ts"]);
+    expect(targets(entrypoint.references)).toEqual(["src/mine.ts", "src/lervo.ts"]);
+    expect(facts("docs/a.md", content).proseReferences).toBeNull();
+  });
+});
+
 describe("stored document facts", () => {
   const hash = `sha256:${"a".repeat(64)}`;
   const source = (path: string, content: string | undefined, contentHash = hash) =>
@@ -347,5 +382,7 @@ describe("stored document facts", () => {
     const released = { ...source("docs/a.md", undefined), contentRetention: "observed_only" };
     const { factsOf } = kept.settle([released as RepositorySource]);
     expect(factsOf(released as RepositorySource)).toBeNull();
+    const excluded = { ...source("docs/a.md", "# A\n"), status: "excluded" } as RepositorySource;
+    expect(heldTextFactsReader()(excluded)).toBeNull();
   });
 });
