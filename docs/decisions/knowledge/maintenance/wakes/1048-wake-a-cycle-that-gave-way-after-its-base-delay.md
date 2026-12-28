@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-28
 Amends: [ADR-0602](../0602-wait-on-change-tokens-and-guard-idle-timers.md) (a cycle that gave way is a known deadline of the resident loop), [ADR-1036](../cycle-observation/1036-record-where-convergence-stood-when-its-turn-ends.md) (a yielded cycle also wakes after its base delay when that comes before the scheduled retry)
+Amended by: [ADR-1061](1061-wake-a-turn-that-only-prepared-after-its-base-delay.md) (a turn that only prepared gets the same wake)
 Related: [ADR-0574](../../../distribution/0574-admit-upgrades-ahead-of-background-knowledge-cycles.md), [ADR-0595](../0595-back-off-held-and-failing-residents-and-refresh-health-only-on-change.md), [ADR-0982](../admission/0982-bound-how-long-one-cycle-holds-the-slot-while-others-wait.md)
 
 ## Context
