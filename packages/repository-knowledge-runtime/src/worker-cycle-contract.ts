@@ -130,6 +130,8 @@ export type KnowledgeWorkerCycleOutcome =
        * freshness preparation and it did not look (ADR-1053).
        */
       convergenceObservedAt?: string;
+      /** ADR-1061: the reserved freshness preparation ended this turn, so every later step is undone. */
+      onlyPrepared?: true;
       /** ADR-0930: comparisons of the decision records this Mac's checkouts asked about. */
       comparedRequests?: DecisionComparisonStepResult;
       /** ADR-0930: comparisons of the merged decision records nobody asked about. */
