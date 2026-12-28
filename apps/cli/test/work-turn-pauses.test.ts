@@ -118,6 +118,7 @@ describe("when a running turn is offered a pause", () => {
     const made = core(home(), known);
     made.link.sent(SESSION, MESSAGE, true, "Go on", MESSAGE);
     await made.link.opened(SESSION, "claude", opening);
+    await made.output([], null, [ran]);
     expect(made.hook()).toBe(false);
   });
 
@@ -253,6 +254,17 @@ describe("a turn that Lervo paused", () => {
     await made.link.settled();
     expect(made.did).toEqual([`began ${CALL}`, "stopped"]);
     expect(made.link.runs(SESSION)).toBe(false);
+  });
+
+  it("is cut off when another core gives the session its turns by then", async () => {
+    const made = core(home());
+    await made.runs();
+    expect(made.hook()).toBe(true);
+    made.link.unwatch();
+    await made.output([PAUSED]);
+    await made.link.settled();
+    expect(made.given).toEqual([]);
+    expect(made.did).toEqual([`began ${CALL}`, "ended cut_off"]);
   });
 
   it("is cut off when its conversation cannot be read", async () => {
