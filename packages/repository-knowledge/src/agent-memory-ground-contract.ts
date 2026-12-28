@@ -16,17 +16,28 @@ const LEAST_QUOTE_CHARACTERS = 12;
 /** The words a mark names come with every delivery of the entry, so they are few. */
 const MOST_PART_CHARACTERS = 200;
 
+/** What each field of an answer may hold, whichever of the two questions it answers. */
+const FIELD = {
+  schemaVersion: { const: RESPONSE_VERSION },
+  usefulPart: { type: "string", maxLength: 300 },
+  outdatedPart: { type: "string", maxLength: MOST_PART_CHARACTERS },
+  why: { type: "string", maxLength: 400 },
+  shownIn: { type: "string", maxLength: 1_000 },
+  quote: { type: "string", maxLength: 300 },
+  verdict: { type: "string", enum: ["changed", "partly", "over", "keep", "unsure"] },
+} as const;
+
 const responseSchema = providerOutputSchema({
   type: "object",
   additionalProperties: false,
   properties: {
-    schemaVersion: { const: RESPONSE_VERSION },
-    usefulPart: { type: "string", maxLength: 300 },
-    outdatedPart: { type: "string", maxLength: MOST_PART_CHARACTERS },
-    why: { type: "string", maxLength: 400 },
-    shownIn: { type: "string", maxLength: 1_000 },
-    quote: { type: "string", maxLength: 300 },
-    verdict: { type: "string", enum: ["changed", "partly", "over", "keep", "unsure"] },
+    schemaVersion: FIELD.schemaVersion,
+    usefulPart: FIELD.usefulPart,
+    outdatedPart: FIELD.outdatedPart,
+    why: FIELD.why,
+    shownIn: FIELD.shownIn,
+    quote: FIELD.quote,
+    verdict: FIELD.verdict,
   },
   required: ["schemaVersion", "usefulPart", "outdatedPart", "why", "shownIn", "quote", "verdict"],
 } as const);
@@ -35,14 +46,14 @@ const markedResponseSchema = providerOutputSchema({
   type: "object",
   additionalProperties: false,
   properties: {
-    schemaVersion: { const: RESPONSE_VERSION },
-    usefulPart: { type: "string", maxLength: 300 },
-    outdatedPart: { type: "string", maxLength: MOST_PART_CHARACTERS },
-    why: { type: "string", maxLength: 400 },
-    shownIn: { type: "string", maxLength: 1_000 },
-    quote: { type: "string", maxLength: 300 },
-    verdict: { type: "string", enum: ["changed", "partly", "over", "keep", "unsure"] },
-    whyMarks: { type: "string", maxLength: 400 },
+    schemaVersion: FIELD.schemaVersion,
+    usefulPart: FIELD.usefulPart,
+    outdatedPart: FIELD.outdatedPart,
+    why: FIELD.why,
+    shownIn: FIELD.shownIn,
+    quote: FIELD.quote,
+    verdict: FIELD.verdict,
+    whyMarks: FIELD.why,
     soNow: {
       type: "array",
       maxItems: AGENT_MEMORY_LIST_LIMIT,
