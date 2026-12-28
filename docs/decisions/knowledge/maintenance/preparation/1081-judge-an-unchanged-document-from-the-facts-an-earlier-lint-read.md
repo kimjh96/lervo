@@ -27,7 +27,9 @@ The scan's hash also answers for the outputs of normalization records. That hold
 
 ### The command refreshes the relation web instead of building one to throw away
 
-With kept readings, the lint brings the stored web to the checkout with `refreshRelationWebOfChange`, as repository health does, and judges by it. An uncommitted edit that connects a document now counts at once. Before, a web stored at HEAD answered until the next refresh. If the refresh fails, the lint builds a web from the checkout as before, and names `relation-web` in `unstoredPreparationCaches` with the reason.
+With kept readings, the lint brings the stored web to the checkout and judges by it. It uses `refreshRelationWebOfCheckout`, which repository health uses too. That function refreshes from what Git says changed, and looks at every file when the last whole look is an hour old (ADR-1069). An uncommitted edit that connects a document now counts at once. Before, a web stored at HEAD answered until the next refresh. If the refresh fails, the lint builds a web from the checkout as before, and names `relation-web` in `unstoredPreparationCaches` with the reason.
+
+The limit of ADR-1069 therefore holds for the lint as well: an edit that Git does not name, such as one to a file marked `assume-unchanged` or `skip-worktree`, can leave the unconnected-document finding out of date for up to an hour.
 
 ### Everything else reads as before
 
@@ -53,6 +55,8 @@ Each version was bundled from source and had its own copy of a synthetic reposit
 The stored facts take 2.2 MB, 4.0 MB and 8.1 MB.
 
 ## What still follows the number of documents
+
+The table shows lints within an hour of the last whole look. The first lint after that hour looks at every file; ADR-1069 measured that look at 341 ms for 7,234 documents.
 
 An unchanged lint still costs more in a larger repository. In one profile of 8,000 documents, loading the whole stored relation web took 0.9 s and deciding each walked file about 1.2 s. The Git commands take another 1.4 s. `pli_3b0b2197` takes up the first two.
 

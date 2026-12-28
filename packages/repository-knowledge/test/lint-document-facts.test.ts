@@ -172,6 +172,26 @@ describe("a lint with the facts an earlier lint read", () => {
     expect(await unconnected()).not.toContain("docs/marked.md");
   });
 
+  it.each(["--assume-unchanged", "--skip-worktree"])(
+    "sees within the hour an edit that Git was told not to name (%s)",
+    async (flag) => {
+      const root = await repository();
+      passRacyWindow();
+      const connected = async () =>
+        !(await lintRepositoryKnowledge(root, reuse)).issues.some(
+          ({ code, message }) =>
+            code === "document_unconnected" && message.includes("docs/marked.md"),
+        );
+      expect(await connected()).toBe(false);
+      execFileSync("git", ["update-index", flag, "docs/marked.md"], { cwd: root });
+      await write(root, "docs/marked.md", "# Marked\n\nSee `src/main.ts`.\n");
+      vi.setSystemTime(Date.now() + 59 * 60_000);
+      expect(await connected()).toBe(false);
+      vi.setSystemTime(Date.now() + 60_000);
+      expect(await connected()).toBe(true);
+    },
+  );
+
   it("gives normalization the documents a full read gives it", async () => {
     const root = await repository();
     const full = await inspectConfiguredDocumentNormalization({ repositoryRoot: root });

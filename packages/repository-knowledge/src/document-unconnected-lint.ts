@@ -8,7 +8,7 @@ import {
   generatedMarkersOf,
   observeToolGeneratedDocuments,
 } from "./document-tool-ownership-observation.js";
-import { refreshRelationWebOfChange } from "./relation-web-change-refresh.js";
+import { refreshRelationWebOfCheckout } from "./relation-web-checkout-refresh.js";
 import { buildRepositoryRelationWeb, readCurrentRelationWeb } from "./relation-web-refresh.js";
 import { readRelationWebStore, RELATION_WEB_STATE_PATH } from "./relation-web-store.js";
 import type { RelationWeb } from "./relation-web.js";
@@ -54,8 +54,7 @@ async function relationWebOf(
   now: Date,
 ): Promise<{ web: RelationWeb; unstored: UnstoredPreparationCache[] }> {
   if (from === "read") return { web: await readCurrentRelationWeb(root), unstored: [] };
-  const change = { changedPaths: [], deletedPaths: [] };
-  const refreshed = await refreshRelationWebOfChange(root, { now, change });
+  const refreshed = await refreshRelationWebOfCheckout(root, now);
   const stored =
     "failure" in refreshed ? null : readRelationWebStore(resolve(root, RELATION_WEB_STATE_PATH));
   if (stored !== null) return { web: stored, unstored: [] };
