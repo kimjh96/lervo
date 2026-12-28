@@ -92,11 +92,18 @@ describe("the identities a scan is named by", () => {
     const replaced = upsertRepositoryKnowledgeScanSource({ scan: partial, ...same });
     expect(replaced.sources.find((source) => source.path === guide.path)).toEqual(guide);
 
-    const other = { path: guide.path, content: `${guide.content}\nThird.\n` };
-    for (const changed of [
-      upsertRepositoryKnowledgeScanSource({ scan, ...other }),
-      upsertRepositoryKnowledgeScanSources(scan, [same, other]),
-    ]) {
+    const longer = { path: guide.path, content: `${guide.content}\nThird.\n` };
+    // As many bytes as before, so only the content hash tells the two texts apart.
+    const asLong = { path: guide.path, content: guide.content!.replace("First.", "Third.") };
+    expect(Buffer.byteLength(asLong.content)).toBe(guide.byteCount);
+    expect(asLong.content).not.toBe(guide.content);
+    for (const [changed, other] of [longer, asLong].flatMap(
+      (edit) =>
+        [
+          [upsertRepositoryKnowledgeScanSource({ scan, ...edit }), edit],
+          [upsertRepositoryKnowledgeScanSources(scan, [same, edit]), edit],
+        ] as const,
+    )) {
       expect(changed.snapshotId).not.toBe(scan.snapshotId);
       expect(changed.sources.find((source) => source.path === guide.path)?.content).toBe(
         other.content,
