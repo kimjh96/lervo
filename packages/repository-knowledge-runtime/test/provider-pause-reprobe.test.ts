@@ -1,7 +1,7 @@
-import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { access, mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ProjectStorage } from "@lervo/project-storage";
 import { recordTurnMeasurement } from "@lervo/execution-contract";
 import {
@@ -16,6 +16,7 @@ import {
 } from "../src/provider-admission.js";
 import { resolveAdmittedProviderCli } from "../src/provider-cli-admission.js";
 import { probeBackgroundProviderCli } from "../src/provider-cli-probe-budget.js";
+import { recordKnowledgeProviderAnswer } from "../src/provider-pause-answer.js";
 import { providerCliFindings } from "../src/provider-cli-findings.js";
 import { readKnowledgeProviderPauseStates } from "../src/provider-admission-inspection.js";
 import { reserveConvergenceProviderCall } from "../src/provider-budget.js";
@@ -33,7 +34,8 @@ vi.mock("../src/provider-budget.js", () => ({ reserveConvergenceProviderCall: vi
 
 const roots: string[] = [];
 const origin = new Date("2026-09-28T00:00:00.000Z");
-const hour = 60 * 60_000;
+const minute = 60_000;
+const hour = 60 * minute;
 const usage = {
   inputTokens: 10,
   cachedInputTokens: 0,
@@ -391,5 +393,97 @@ it("gives a refused re-probe back only to the pause that claimed it, never to on
     paused: true,
     observationHash: sha256("set again"),
     nextReprobeAt: new Date(origin.getTime() + 4 * hour).toISOString(),
+  });
+});
+
+describe("an agent's answer after the refusal (ADR-1082)", () => {
+  const after = (milliseconds: number) => new Date(origin.getTime() + milliseconds);
+  const answer = (f: Awaited<ReturnType<typeof fixture>>, milliseconds: number) =>
+    recordKnowledgeProviderAnswer({
+      provider: f.provider,
+      directory: f.directory,
+      answeredAt: after(milliseconds),
+    });
+
+  it.each(["claude", "codex"] as const)(
+    "tries %s again a minute after the refusal, and the native answer clears the pause",
+    async (provider) => {
+      const f = await fixture(provider);
+      expect(await answer(f, 1)).toBe(true);
+      expect(await f.state()).toMatchObject({
+        paused: true,
+        nextReprobeAt: after(minute).toISOString(),
+      });
+      vi.setSystemTime(after(minute - 1));
+      expect((await f.run()).selected).toBeNull();
+      expect(probeProviderCli).not.toHaveBeenCalled();
+      if (provider === "codex") return;
+      vi.setSystemTime(after(minute));
+      expect((await f.run()).selected?.provider).toBe(provider);
+      expect(await f.state()).toMatchObject({ paused: false });
+    },
+  );
+
+  it("keeps the hour for an answer that is not after the refusal", async () => {
+    const f = await fixture();
+    expect(await answer(f, 0)).toBe(false);
+    expect(await f.state()).toMatchObject({ nextReprobeAt: after(hour).toISOString() });
+  });
+
+  it("doubles the minute while answers of another account go on and the provider refuses", async () => {
+    const f = await fixture();
+    vi.mocked(probeProviderCli).mockResolvedValue({
+      admitted: false,
+      reason: "probe_failed",
+      exposedTools: [],
+    });
+    let elapsed = 0;
+    for (const [attempt, delay] of [1, 2, 4, 8, 16, 32, 64].entries()) {
+      expect(await answer(f, elapsed + 1)).toBe(true);
+      // Only the first answer after a refusal is written.
+      expect(await answer(f, elapsed + 2)).toBe(false);
+      elapsed += delay * minute;
+      vi.setSystemTime(after(elapsed - 1));
+      await f.run();
+      expect(probeProviderCli).toHaveBeenCalledTimes(attempt);
+      vi.setSystemTime(after(elapsed));
+      await f.run();
+      expect(probeProviderCli).toHaveBeenCalledTimes(attempt + 1);
+    }
+    // The last refusal has no answer after it, so the hours count again.
+    expect(await f.state()).toMatchObject({
+      paused: true,
+      nextReprobeAt: after(elapsed + 24 * hour).toISOString(),
+    });
+  });
+
+  it("is due at once when the first answer comes long after the refusal", async () => {
+    const f = await fixture();
+    vi.setSystemTime(after(20 * minute));
+    expect((await f.run()).selected).toBeNull();
+    expect(await answer(f, 20 * minute)).toBe(true);
+    expect((await f.run()).selected?.provider).toBe("claude");
+  });
+
+  it("leaves a pause with a known end, and a provider that is not paused, as they are", async () => {
+    const f = await fixture();
+    await f.pause("known", after(5 * hour).toISOString());
+    expect(await answer(f, minute)).toBe(false);
+    expect(await f.state()).toMatchObject({ paused: true, nextReprobeAt: null });
+    expect(
+      await recordKnowledgeProviderAnswer({
+        provider: "codex",
+        directory: f.directory,
+        answeredAt: after(minute),
+      }),
+    ).toBe(false);
+  });
+
+  it("creates no admission store where there is none", async () => {
+    const f = await fixture();
+    const directory = resolve(f.directory, "absent");
+    const input = { provider: "claude", directory, answeredAt: after(minute) } as const;
+    expect(await recordKnowledgeProviderAnswer(input)).toBe(false);
+    await expect(access(directory)).rejects.toMatchObject({ code: "ENOENT" });
   });
 });

@@ -12,6 +12,11 @@ const ports = vi.hoisted(() => ({
   receipt: vi.fn(),
   capture: vi.fn(),
   launch: vi.fn(),
+  answered: vi.fn(),
+}));
+vi.mock("@lervo/repository-knowledge-runtime", async (original) => ({
+  ...(await original<typeof import("@lervo/repository-knowledge-runtime")>()),
+  recordKnowledgeProviderAnswer: ports.answered,
 }));
 vi.mock("../src/terminal-lifecycle-inspection.js", () => ({
   inspectTerminalLifecycle: ports.inspect,
@@ -50,6 +55,7 @@ beforeEach(() => {
   ports.capture.mockResolvedValue({ capturePending: false });
   ports.checkpoint.mockResolvedValue({ eventId: "evt_checkpoint" });
   ports.launch.mockResolvedValue(true);
+  ports.answered.mockResolvedValue(false);
   ports.inspect.mockResolvedValue({ status: "current", issues: [], workspace: {} });
   ports.record.mockResolvedValue({
     eventId: "evt_turn",
@@ -109,6 +115,25 @@ function invoke(worker = true) {
   const pending = completeTerminalHookTurn(input);
   return { pending, output };
 }
+
+describe("a turn's answer as evidence about its provider (ADR-1082)", () => {
+  it("says at Stop that the provider answered, and when", async () => {
+    await invoke(false).pending;
+    expect(ports.answered.mock.calls).toEqual([
+      [{ provider: "claude", answeredAt: new Date("2026-10-25T00:00:00.000Z") }],
+    ]);
+  });
+
+  it("ends the turn as before when the evidence cannot be kept", async () => {
+    ports.answered.mockRejectedValue(new Error("database is locked"));
+    const { pending } = invoke(false);
+    expect(await pending).toBe(0);
+    expect(ports.receipt).toHaveBeenCalledWith(
+      "/repository",
+      expect.objectContaining({ result: "completion_allowed" }),
+    );
+  });
+});
 
 describe("Stop failure versus isolation rejection", () => {
   it.each(["checkpoint", "pause"] as const)("blocks a worker after %s failure", async (port) => {

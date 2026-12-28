@@ -465,6 +465,7 @@ export {
   recordKnowledgeResidentHealth,
 } from "./resident-health.js";
 export { probeKnowledgeProviderAvailability } from "./provider-probe.js";
+export { recordKnowledgeProviderAnswer } from "./provider-pause-answer.js";
 export {
   createConvergenceDelegationPlan,
   applyConvergenceDelegationPlan,
