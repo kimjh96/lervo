@@ -58,12 +58,15 @@ function stepMemory(
   // when it does not fit beside those. A look at written files stands for every file it found, so
   // both share the larger room (ADR-1074).
   const above = trigger.kind === "written" ? AGENT_MEMORY_CALL_CHARACTERS : room.characterLimit;
+  // A session start is no call: its answer also carries other sections, so its room is all it has.
+  const most =
+    trigger.kind === "session_start" ? room.characterLimit : AGENT_MEMORY_CALL_CHARACTERS;
   return measured(input.meter, () =>
     memoryForTrigger(memory, trigger, {
       delivered: session.delivered,
       givenBefore: session.memoryGivenBefore,
       conversationId: room.conversationId ?? null,
-      characterLimit: left(AGENT_MEMORY_CALL_CHARACTERS),
+      characterLimit: left(most),
       aboveCharacterLimit: left(above),
     }),
   );

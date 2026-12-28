@@ -56,7 +56,8 @@ export function namedFiles(text: string, files: NameableFiles): string[] {
 
 /**
  * The files a check's output gives as where it failed: each named with a line, as test runners,
- * linters, and stack traces write it. A tool the check only ran is named without one.
+ * linters, and stack traces write it. A tool the check only ran is mostly named without one; a
+ * script that threw is named with its line, as the place it is.
  */
 export function failingPlaces(output: string, repository: readonly string[]): string[] {
   const places = output.match(/[\w@./-]+(?=:\d)/gu) ?? [];

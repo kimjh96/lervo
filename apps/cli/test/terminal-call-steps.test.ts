@@ -45,8 +45,8 @@ const rules = {
   rules: [],
   unreadable: [],
 };
-/** A rule for some files that a write waits for, of about `characters` characters. */
-function required(characters: number, digit = "b", paths = "apps/cli/**") {
+/** A rule that a write waits for, of about `characters` characters: for some files, or for all. */
+function required(characters: number, digit = "b", paths: string | null = "apps/cli/**") {
   const ruleId = `rule_${digit.repeat(24)}`;
   const text = [
     "---",
@@ -54,8 +54,7 @@ function required(characters: number, digit = "b", paths = "apps/cli/**") {
     "  durableInstruction:",
     `    ruleId: ${ruleId}`,
     "    weight: required",
-    "    scope:",
-    `      paths: [${paths}]`,
+    ...(paths === null ? [] : ["    scope:", `      paths: [${paths}]`]),
     "---",
     "",
     "# A rule for the file",
@@ -110,6 +109,39 @@ describe("the room of the memory each step brings (ADR-1074)", () => {
     expect(lessons(text)).toBe(5);
     expect(text.length).toBeGreaterThan(KNOWLEDGE_ACTION_CHARACTERS);
     expect(text.length).toBeLessThanOrEqual(AGENT_MEMORY_CALL_CHARACTERS);
+  });
+
+  it.each([
+    [600, []],
+    [1_200, []],
+    [1_700, [required(500, "b", null), required(500, "c", null)]],
+    [2_000, [required(500, "b", null), required(500, "c", null)]],
+  ])("keeps a session start's rules and lessons within its room of %i characters", (room, held) => {
+    const start = { kind: "session_start" as const };
+    const texts: string[] = [];
+    // A start has no whole room of its own: what it may take is what its other sections leave.
+    const short = memory.entries.map((stored) => ({
+      ...stored,
+      entry: { ...stored.entry, text: "x".repeat(200) },
+    }));
+    answerCallSteps({
+      room: { characterLimit: room, textCharacterLimit: room },
+      rules: { ...rules, rules: held },
+      memory: { ...memory, entries: short },
+      meter: undefined,
+      versionLine: "Lervo knowledge v1.",
+      shell: {
+        steps: [{ call: start, rules: start, memory: start }],
+        written: null,
+        writtenMemory: null,
+      },
+      session: EMPTY_TERMINAL_KNOWLEDGE_SESSION,
+      texts,
+    });
+    const text = texts.join("\n\n");
+    expect(lessons(text)).toBeGreaterThan(0);
+    expect(text.match(/A rule for the file/gu) ?? []).toHaveLength(held.length);
+    expect(text.length).toBeLessThanOrEqual(room);
   });
 
   it("keeps lessons on a folder above the file to the room of its rules", () => {
