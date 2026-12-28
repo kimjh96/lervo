@@ -2,16 +2,19 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 
+import { openKnowledgeStoreStorage } from "@lervo/project-storage";
 import {
   listQueuedInstructionCaptures,
   readHeldCaptures,
+  readStoreInstructionPlanning,
   recordOwnerTurn,
+  writeOwnerKnowledgeRule,
   type KnowledgeRuleScopeAsk,
 } from "@lervo/repository-knowledge-runtime";
-import { listDurableInstructionCandidates } from "@lervo/repository-knowledge";
+import { listDurableInstructionCandidates, sha256 } from "@lervo/repository-knowledge";
 import { describe, expect, it, vi } from "vitest";
 
-import { formatIntake } from "../src/knowledge-durable-instruction-command.js";
+import { formatIntake } from "../src/durable-instruction-intake-format.js";
 import {
   committedRepository,
   correctionScene,
@@ -224,6 +227,99 @@ describe("which stored rules intake compares (ADR-0979)", () => {
       status: "applied",
       heldReplacementPaths: [pathOf(ruleId)],
     });
+  });
+});
+
+describe("intake of a rule that ends one which had replaced part of another (ADR-1063)", () => {
+  correctionScene();
+  const replaced = "Stop a build after ten minutes.";
+  const older = instruction("Builds", `${replaced} Name the build that was stopped.`);
+  const later = instruction("Tests", "Stop a build after twenty minutes.");
+  const LATER_WORDS = "Twenty minutes for a build.";
+
+  /** A stored rule, `later`, that had replaced `replaced` in the still older rule. */
+  async function scene() {
+    const root = await storeRepository();
+    const olderId = await storedRule(root, OTHER_WORDS, older, LONG_AGO);
+    const laterId = await storedRule(root, LATER_WORDS, later, YESTERDAY);
+    const planning = (await readStoreInstructionPlanning(root))!;
+    const storage = await openKnowledgeStoreStorage(root);
+    try {
+      await writeOwnerKnowledgeRule(storage, {
+        statementId: "statement-replaces-a-part",
+        ruleId: laterId,
+        text: (await planning.readRule(pathOf(laterId)))!,
+        supersedes: [],
+        checkedReplacedParts: [
+          {
+            ruleId: olderId,
+            olderContentHash: sha256((await planning.readRule(pathOf(olderId)))!),
+            sentences: [replaced],
+            checkRef: sha256("a check"),
+          },
+        ],
+      });
+    } finally {
+      await storage.close();
+    }
+    await recordOwnerTurn(root, {
+      turn: WORDS,
+      precedingAgentTurn: null,
+      messageId: messageIdAt(new Date()),
+      now: new Date(),
+    });
+    return { root, olderId, laterId };
+  }
+  const ending = { ...AGAIN, title: later.title };
+
+  it.each([
+    ["finds them apart", { [CONFLICT]: unrelated }, "unrelated"],
+    ["fails", {}, "check_failed"],
+  ])("says which sentences hold again when the check %s", async (_, answers, reason) => {
+    const { root, olderId, laterId } = await scene();
+    const { ask, asked } = model(answers);
+
+    const { result } = await again(root, ask, {
+      ...ending,
+      operation: "replace",
+      replaces: [pathOf(laterId)],
+    });
+
+    expect(asked(CONFLICT)).toBeGreaterThan(0);
+    expect(result).toMatchObject({
+      status: "applied",
+      replacedPaths: [pathOf(laterId)],
+      heldReplacementPaths: [pathOf(olderId)],
+      heldReplacementKept: [{ ruleId: olderId, reason }],
+      returnedParts: [{ ruleId: olderId, by: laterId, sentences: [replaced] }],
+    });
+    expect(formatIntake(result!, null)).toContain(
+      `holds again: "${replaced}" in ${olderId}, since the rule that had replaced it, ${laterId}, ended;`,
+    );
+  });
+
+  it("asks nothing about a rule it corrects, whose replaced parts pass on", async () => {
+    const { root, olderId, laterId } = await scene();
+    const { ask, asked } = model({ [CONFLICT]: unrelated });
+
+    const { result, stderr } = await intake(
+      root,
+      { request: "Say it is for each build.", ownerWords: [LATER_WORDS], corrects: laterId },
+      { ...later, title: "Build time", statement: "Stop each build after twenty minutes." },
+      agree,
+      ask,
+    );
+
+    expect(result, stderr).toMatchObject({
+      status: "applied",
+      replacedPaths: [pathOf(laterId)],
+      heldReplacementPaths: [],
+      returnedParts: [],
+    });
+    expect(asked(CONFLICT)).toBe(0);
+    expect((await readStoreInstructionPlanning(root))!.partlyReplacedBy(result!.ruleId!)).toEqual([
+      pathOf(olderId),
+    ]);
   });
 });
 

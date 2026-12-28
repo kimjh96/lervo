@@ -65,7 +65,7 @@ import { applyStoredInstructionCandidates } from "../src/durable-instruction-aut
 import { formatIntakeScope } from "../src/durable-instruction-scope.js";
 import { runEventContractCommand } from "../src/event-contract-command.js";
 import { inspectInstructionCatalog } from "../src/instruction-catalog.js";
-import { formatIntake } from "../src/knowledge-durable-instruction-command.js";
+import { formatIntake } from "../src/durable-instruction-intake-format.js";
 import {
   instructionCaptureAttentionItems,
   instructionCaptureCompactLines,

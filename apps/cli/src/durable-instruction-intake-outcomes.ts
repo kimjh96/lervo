@@ -4,6 +4,7 @@
 import type {
   CitedSectionText,
   DurableInstructionCandidateInspection,
+  KnowledgeRuleReturnedPart,
 } from "@lervo/repository-knowledge";
 import {
   enqueueInstructionCapture,
@@ -52,6 +53,11 @@ export interface DurableInstructionIntakeResult {
    * check found contradicted or repeated moves to `replacedPaths` once the store applies the rule.
    */
   heldReplacementKept: HeldReplacementKept[];
+  /**
+   * Sentences of older rules that hold again, since this rule ended the one that had replaced them
+   * and the check did not find them replaced by this one (ADR-1063). Empty until the store applies.
+   */
+  returnedParts: KnowledgeRuleReturnedPart[];
   /** How the stored text was shown to match the owner's words. */
   fidelity: "cross_checked" | null;
   commitHash: string | null;
@@ -84,6 +90,7 @@ export const EMPTY_INTAKE_RESULT = {
   partlyReplacedPaths: [],
   heldReplacementPaths: [],
   heldReplacementKept: [],
+  returnedParts: [],
   fidelity: null,
   commitHash: null,
   captureId: null,

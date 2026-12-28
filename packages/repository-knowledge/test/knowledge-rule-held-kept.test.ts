@@ -49,6 +49,21 @@ describe("the held rules a statement keeps", () => {
     expect(validKnowledgeRuleHeldKept(kept, own)).toBe(true);
   });
 
+  it("leaves out the rules given last past the bound, whatever their IDs", () => {
+    const held = Array.from(
+      { length: 18 },
+      (_, index) => `rule_${(100 - index).toString(16).padStart(24, "0")}`,
+    );
+    const kept = knowledgeRuleHeldKept({
+      ownRuleId: own,
+      heldRuleIds: held,
+      checkedKept: [],
+      checkedReplacedRuleIds: [],
+      replacedRuleIds: [],
+    });
+    expect(kept.map((entry) => entry.ruleId)).toEqual(held.slice(0, 16).reverse());
+  });
+
   it("refuses a record that is not a list of distinct rules with a closed reason", () => {
     const kept = { ruleId: rule("a"), reason: "unrelated" };
     expect(validKnowledgeRuleHeldKept([kept], own)).toBe(true);

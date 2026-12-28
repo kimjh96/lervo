@@ -14,7 +14,7 @@ import {
   knowledgeRuleEveryReply,
   knowledgeRuleInForce,
   knowledgeRuleUnscoped,
-  normalizedRuleText,
+  replacedSentencesByRule,
   type KnowledgeRuleScopeAnsweredBy,
   type KnowledgeUseCount,
   type KnowledgeUseMeasurement,
@@ -22,6 +22,7 @@ import {
 } from "@lervo/repository-knowledge";
 
 import { formatRuleChecks } from "./knowledge-rule-check-format.js";
+import { quotedSentences, returnedPartValues } from "./knowledge-rule-parts-format.js";
 import { SCOPE_TAKEN_BACK } from "./knowledge-rule-scope-taken-back.js";
 
 /** Shown wherever this host holds none of a moved repository's knowledge (ADR-0687, "A fresh host"). */
@@ -155,14 +156,16 @@ export function formatRuleRelations(
     lines.push(
       messageText("ownerRule.related.partlyReplaces", { rules: partlyReplaces.join(", ") }),
     );
-  for (const part of profile.replacedParts ?? [])
+  for (const part of replacedSentencesByRule(profile.replacedParts ?? []))
     lines.push(
       messageText("ownerRule.related.partlyReplacedBy", {
         by: part.by,
-        sentences: part.sentences.map((sentence) => `"${normalizedRuleText(sentence)}"`).join(", "),
+        sentences: quotedSentences(part.sentences),
         ruleId: profile.ruleId,
       }),
     );
+  for (const entry of profile.returnedParts ?? [])
+    lines.push(messageText("ownerRule.related.returned", returnedPartValues(entry)));
   if ((profile.heldKept ?? []).length > 0)
     lines.push(
       `Kept beside it when stated: ${profile.heldKept!.map((kept) => `${kept.ruleId} (${kept.reason})`).join(", ")}; retire one with \`lervo knowledge instruction retire <rule-id>\``,

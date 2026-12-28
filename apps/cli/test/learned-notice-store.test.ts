@@ -337,6 +337,33 @@ it("names a rule the statement replaced only in part", async () => {
   expect(again!.entries[0]).not.toHaveProperty("partlyReplaced");
 });
 
+it("names a rule with sentences that hold again since the rule was stated", async () => {
+  const { root, head } = await moved();
+  await replaceInPart(root);
+  const first = await projectLearnedNotice({ root, shownThrough: head, now: new Date() });
+  const latestRuleId = `rule_${"9".repeat(24)}`;
+  await withStore(root, async (storage) => {
+    await writeOwnerKnowledgeRule(storage, {
+      statementId: "statement-latest",
+      ruleId: latestRuleId,
+      text: "# Answer in both\n\nAnswer in both languages.\n",
+      supersedes: [newRuleId],
+      held: { ruleIds: [ruleId], checkedKept: [{ ruleId, reason: "check_deferred" }] },
+    });
+  });
+  const notice = await projectLearnedNotice({
+    root,
+    shownThrough: head,
+    storeShownThrough: first!.storeThrough!,
+    now: new Date(),
+  });
+  const entry = notice!.entries.find((learned) => learned.path.includes(latestRuleId));
+  expect(entry).toMatchObject({ returned: [ruleId] });
+  expect(formatLearnedNotice(notice!)).toContain(
+    `(replaced ${newRuleId}) (sentences of ${ruleId} hold again)`,
+  );
+});
+
 it("says when it cannot read what a stored rule kept or replaced in part", async () => {
   const { root, head } = await moved();
   const first = await projectLearnedNotice({ root, shownThrough: head, now: new Date() });

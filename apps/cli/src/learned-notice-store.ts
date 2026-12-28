@@ -197,7 +197,9 @@ async function besideStatement(
   storage: KnowledgeStoreStorage,
   rules: VersionRules,
   ruleId: string,
-): Promise<Pick<LearnedNoticeEntry, "kept" | "keptReasons" | "partlyReplaced" | "profileUnread">> {
+): Promise<
+  Pick<LearnedNoticeEntry, "kept" | "keptReasons" | "partlyReplaced" | "returned" | "profileUnread">
+> {
   const profileHash = rules.profiles.get(knowledgeRuleProfileItemId(ruleId));
   if (profileHash === undefined) return {};
   const profile = await readKnowledgeContent(storage, profileHash).then(
@@ -209,7 +211,9 @@ async function besideStatement(
   const partly = (profile.partlyReplaces ?? []).filter((id) =>
     rules.profiles.has(knowledgeRuleProfileItemId(id)),
   );
+  const returned = [...new Set((profile.returnedParts ?? []).map((entry) => entry.ruleId))].sort();
   return {
+    ...(returned.length === 0 ? {} : { returned }),
     ...(partly.length === 0 ? {} : { partlyReplaced: partly.map(storeRulePath).sort() }),
     ...(kept.length === 0
       ? {}

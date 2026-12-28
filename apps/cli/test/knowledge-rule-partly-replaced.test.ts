@@ -12,6 +12,7 @@ import {
 import {
   changeKnowledgeRule,
   checkHeldReplacements,
+  MAXIMUM_RULES_CHECKED,
   readDeliverableKnowledgeRules,
   readKnowledgeRule,
   readKnowledgeRuleProfile,
@@ -128,6 +129,13 @@ async function sceneOf(root: string, storage: KnowledgeStoreStorage) {
         },
       ],
     }),
+    /** What a statement brings when the check found that it ends `ruleId`, stated with `text`. */
+    ending: (ruleId: string, text: string, reason: "merged" | "newer_statement") => ({
+      ruleId,
+      olderContentHash: sha256(text),
+      reason,
+      evidenceRefs: [checkRef],
+    }),
     /** Stores a profile as given, for a state no single statement leaves. */
     async writeProfile(next: StoredKnowledgeRuleProfile) {
       const bytes = serializeKnowledgeRuleProfile(next);
@@ -163,6 +171,8 @@ async function sceneOf(root: string, storage: KnowledgeStoreStorage) {
   };
 }
 
+const pathOf = (ruleId: string) => `docs/instructions/generated/${ruleId}.md`;
+
 const partBy = (by: string, sentences = [UNKNOWN, ASK]) => ({
   by,
   sentences,
@@ -175,8 +185,7 @@ describe("a statement that replaces part of an older rule leaves the rest in for
       const store = await readStoreInstructionPlanning(scene.root);
       const checked = await checkHeldReplacements({
         newer: { ruleId: DEFLECTION, text: deflectionText },
-        heldPaths: [`docs/instructions/generated/${SAFETY}.md`],
-        readRule: store!.readRule,
+        subjects: { heldPaths: [pathOf(SAFETY)], endingPaths: [], store: store! },
         ask: async () => ({
           status: "answered",
           value: {
@@ -206,7 +215,9 @@ describe("a statement that replaces part of an older rule leaves the rest in for
         heldKept: [],
       });
       expect(await scene.delivered()).toEqual([partBy(DEFLECTION)]);
-      expect(await scene.shown(SAFETY)).toContain(`Replaced in part by ${DEFLECTION}`);
+      expect(await scene.shown(SAFETY)).toContain(
+        `Replaced in part by ${DEFLECTION}, only where the two differ: "${UNKNOWN}", "${ASK}"`,
+      );
       expect(await scene.shown(DEFLECTION)).toContain(`Replaces part of: ${SAFETY}`);
     });
   });
@@ -277,66 +288,6 @@ describe("what a rule shows of the parts replaced", () => {
       expect(await scene.shown(DEFLECTION)).not.toContain("rule_profile_unread");
       await scene.loseProfile(DEFLECTION);
       expect(await scene.shown(DEFLECTION)).toContain("rule_profile_unread: Lervo could not read");
-    });
-  });
-
-  it("leaves a rule whose text changed after the check whole, and records why", async () => {
-    await withSafetyRule(async (scene) => {
-      const written = await scene.write(DEFLECTION, deflectionText, {
-        ...scene.replacing([UNKNOWN], `${safetyText}An older wording.\n`),
-        held: { ruleIds: [SAFETY], checkedKept: [] },
-      });
-      expect(written.partlyReplacedRuleIds).toEqual([]);
-      expect(written.heldKept).toEqual([{ ruleId: SAFETY, reason: "rule_changed" }]);
-      expect(await scene.delivered()).toEqual([]);
-    });
-  });
-
-  it("names no rule as partly replaced for a sentence its text does not hold", async () => {
-    await withSafetyRule(async (scene) => {
-      const written = await scene.write(
-        DEFLECTION,
-        deflectionText,
-        scene.replacing(["A sentence the rule never had."]),
-      );
-      expect(written.partlyReplacedRuleIds).toEqual([]);
-      expect(await scene.delivered()).toEqual([]);
-    });
-  });
-
-  it("supersedes the whole rule when the owner named it", async () => {
-    await withSafetyRule(async (scene) => {
-      const written = await scene.write(DEFLECTION, deflectionText, {
-        ...scene.replacing(),
-        supersedes: [SAFETY],
-      });
-      expect(written.partlyReplacedRuleIds).toEqual([]);
-      expect(await scene.profile(SAFETY)).toMatchObject({ state: "superseded" });
-      expect(await scene.profile(SAFETY)).not.toHaveProperty("replacedParts");
-    });
-  });
-
-  it.each(["retired", "superseded"])("changes nothing of a rule already %s", async (state) => {
-    await withSafetyRule(async (scene) => {
-      if (state === "retired") await scene.end(SAFETY);
-      else await scene.write(THIRD, "# Another\n\nAnother rule.\n", { supersedes: [SAFETY] });
-      const before = await scene.profile(SAFETY);
-      const written = await scene.stated();
-      expect(written).toMatchObject({ outcome: "publish", partlyReplacedRuleIds: [] });
-      expect(before).toMatchObject({ state });
-      expect(await scene.profile(SAFETY)).toEqual(before);
-    });
-  });
-});
-
-describe("what a rule shows of the parts replaced", () => {
-  it("names only the later rule's own parts, and only of a rule still in force", async () => {
-    await withSafetyRule(async (scene) => {
-      await scene.stated();
-      await scene.write(THIRD, "# Another\n\nAnother rule.\n");
-      expect(await scene.shown(THIRD)).not.toContain("Replaces part of");
-      await scene.end(SAFETY);
-      expect(await scene.shown(DEFLECTION)).not.toContain("Replaces part of");
     });
   });
 
@@ -524,5 +475,412 @@ describe("how long a part stays replaced", () => {
       await scene.write(THIRD, deflectionText, scene.replacing([ASK]));
       expect((await scene.profile(SAFETY))!.replacedParts).toEqual([partBy(THIRD, [ASK])]);
     });
+  });
+});
+
+// Nari, on f61d893a37: 40 seconds became 60 in part, then 90 ended the rule that said 60, and the 40
+// was told again beside the 90 with nothing written about it.
+describe("a statement that ends a rule which had replaced a part of an older one", () => {
+  const AGAIN = "# Wall deflection\n\nNothing about deflection is assumed; stop and ask.\n";
+  const returned = [{ ruleId: SAFETY, by: DEFLECTION, sentences: [UNKNOWN, ASK] }];
+
+  it.each(["named by the owner", "ended by the check"])(
+    "keeps the part replaced when the check judged the older rule too, the later rule %s",
+    async (how) => {
+      await withSafetyRule(async (scene) => {
+        await scene.stated();
+        const written = await scene.write(THIRD, AGAIN, {
+          ...(how === "named by the owner"
+            ? { supersedes: [DEFLECTION] }
+            : {
+                checkedSupersedes: [scene.ending(DEFLECTION, deflectionText, "newer_statement")],
+              }),
+          ...scene.replacing(),
+          held: { ruleIds: [], checkedKept: [] },
+        });
+        expect(written).toMatchObject({
+          partlyReplacedRuleIds: [SAFETY],
+          returnedParts: [],
+          heldKept: [],
+        });
+        expect(await scene.delivered()).toEqual([partBy(THIRD)]);
+        expect(await scene.profile(THIRD)).not.toHaveProperty("returnedParts");
+      });
+    },
+  );
+
+  it.each(["check_failed", "unrelated", undefined] as const)(
+    "says which sentences hold again when the check of the older rule gave: %s",
+    async (reason) => {
+      await withSafetyRule(async (scene) => {
+        await scene.stated();
+        const written = await scene.write(THIRD, AGAIN, {
+          supersedes: [DEFLECTION],
+          held: {
+            ruleIds: [],
+            checkedKept: reason === undefined ? [] : [{ ruleId: SAFETY, reason }],
+          },
+        });
+        expect(written.returnedParts).toEqual(returned);
+        expect(written.heldKept).toEqual([{ ruleId: SAFETY, reason: reason ?? "check_not_run" }]);
+        expect(await scene.profile(THIRD)).toMatchObject({ returnedParts: returned });
+        expect(await scene.delivered()).toEqual([]);
+        expect(await scene.shown(THIRD)).toContain(
+          `Held again when stated: "${UNKNOWN}", "${ASK}" in ${SAFETY}, since the rule that had replaced it, ${DEFLECTION}, ended`,
+        );
+      });
+    },
+  );
+
+  it("names only the sentences its own check did not find replaced", async () => {
+    await withSafetyRule(async (scene) => {
+      await scene.stated();
+      const written = await scene.write(THIRD, AGAIN, {
+        supersedes: [DEFLECTION],
+        ...scene.replacing([ASK]),
+      });
+      expect(written.returnedParts).toEqual([
+        { ruleId: SAFETY, by: DEFLECTION, sentences: [UNKNOWN] },
+      ]);
+      expect(await scene.delivered()).toEqual([partBy(THIRD, [ASK])]);
+    });
+  });
+
+  it("names no sentence another rule in force still replaces, nor one of a rule that ended", async () => {
+    const fourth = `rule_${"e".repeat(24)}`;
+    await withSafetyRule(async (scene) => {
+      await scene.stated();
+      await scene.write(fourth, "# Asking\n\nAsk twice.\n", scene.replacing([ASK]));
+      const written = await scene.write(THIRD, AGAIN, { supersedes: [DEFLECTION] });
+      expect(written.returnedParts).toEqual([
+        { ruleId: SAFETY, by: DEFLECTION, sentences: [UNKNOWN] },
+      ]);
+    });
+    await withSafetyRule(async (scene) => {
+      await scene.stated();
+      await scene.end(SAFETY);
+      const written = await scene.write(THIRD, AGAIN, { supersedes: [DEFLECTION] });
+      expect(written.returnedParts).toEqual([]);
+    });
+  });
+
+  it("does not carry the record into the rule's next statement", async () => {
+    await withSafetyRule(async (scene) => {
+      await scene.stated();
+      await scene.write(THIRD, AGAIN, { supersedes: [DEFLECTION] });
+      await scene.write(THIRD, `${AGAIN}Then wait.\n`);
+      expect(await scene.profile(THIRD)).not.toHaveProperty("returnedParts");
+    });
+  });
+
+  it("changes nothing when the same text is stated again", async () => {
+    await withSafetyRule(async (scene) => {
+      await scene.stated();
+      const more = { supersedes: [DEFLECTION] };
+      await scene.write(THIRD, AGAIN, more);
+      const again = await scene.write(THIRD, AGAIN, more);
+      expect(again).toMatchObject({ outcome: "unchanged", returnedParts: returned });
+      expect(await scene.profile(THIRD)).toMatchObject({ returnedParts: returned });
+    });
+  });
+
+  it("returns nothing of a rule that another rule ended before, when it is stated again", async () => {
+    const fourth = `rule_${"e".repeat(24)}`;
+    await withSafetyRule(async (scene) => {
+      await scene.stated();
+      await scene.write(THIRD, AGAIN);
+      await scene.write(fourth, "# Asking\n\nAsk twice.\n", { supersedes: [DEFLECTION] });
+      const again = await scene.write(THIRD, AGAIN);
+      expect(again).toMatchObject({ outcome: "unchanged", returnedParts: [] });
+    });
+  });
+
+  it("keeps what a rule replaced while that rule's profile cannot be read", async () => {
+    await withSafetyRule(async (scene) => {
+      await scene.write(DEFLECTION, deflectionText, scene.replacing([UNKNOWN]));
+      await scene.loseProfile(DEFLECTION);
+      const written = await scene.write(THIRD, AGAIN, scene.replacing([ASK]));
+      expect(written.returnedParts).toEqual([]);
+      expect((await scene.profile(SAFETY))!.replacedParts).toEqual([
+        partBy(DEFLECTION, [UNKNOWN]),
+        partBy(THIRD, [ASK]),
+      ]);
+    });
+  });
+
+  it("keeps the ended rule's part on record, so it holds again when that rule is restored", async () => {
+    await withSafetyRule(async (scene) => {
+      await scene.stated();
+      await scene.write(THIRD, AGAIN, { supersedes: [DEFLECTION], ...scene.replacing([ASK]) });
+      expect(await scene.delivered()).toEqual([partBy(THIRD, [ASK])]);
+      expect((await scene.profile(SAFETY))!.replacedParts).toEqual([
+        partBy(DEFLECTION),
+        partBy(THIRD, [ASK]),
+      ]);
+      await restoreKnowledgeRule(scene.storage, { ruleId: DEFLECTION, restorer: { by: "owner" } });
+      expect(await scene.delivered()).toEqual([partBy(DEFLECTION), partBy(THIRD, [ASK])]);
+    });
+  });
+
+  it("is stored though the profile of a rule it has nothing to do with cannot be read", async () => {
+    const other = `rule_${"e".repeat(24)}`;
+    await withSafetyRule(async (scene) => {
+      await scene.stated();
+      await scene.write(other, "# Asking\n\nAsk twice.\n");
+      await scene.loseProfile(other);
+      const written = await scene.write(THIRD, AGAIN, { supersedes: [DEFLECTION] });
+      expect(written).toMatchObject({ outcome: "publish", returnedParts: returned });
+    });
+  });
+
+  it("records why a judged rule stays though none of its sentences came back", async () => {
+    const other = `rule_${"e".repeat(24)}`;
+    await withSafetyRule(async (scene) => {
+      await scene.write(DEFLECTION, deflectionText, scene.replacing([ASK]));
+      await scene.write(other, "# Asking\n\nAsk twice.\n", scene.replacing([ASK]));
+      const written = await scene.write(THIRD, AGAIN, {
+        supersedes: [DEFLECTION],
+        held: { ruleIds: [], checkedKept: [{ ruleId: SAFETY, reason: "unrelated" }] },
+      });
+      expect(written).toMatchObject({
+        returnedParts: [],
+        heldKept: [{ ruleId: SAFETY, reason: "unrelated" }],
+      });
+    });
+  });
+
+  it("finds the older rule even when the ended rule's own list does not name it", async () => {
+    await withSafetyRule(async (scene) => {
+      await scene.stated();
+      const { partlyReplaces: _dropped, ...rest } = (await scene.profile(DEFLECTION))!;
+      await scene.writeProfile(rest);
+      const written = await scene.write(THIRD, AGAIN, { supersedes: [DEFLECTION] });
+      expect(written.returnedParts).toEqual(returned);
+    });
+  });
+});
+
+describe("a statement that merges rules which had replaced parts of an older one", () => {
+  const FOURTH = `rule_${"e".repeat(24)}`;
+  const askText = "# Asking\n\nAsk twice.\n";
+
+  it("takes over the parts of both, each with the check that found it", async () => {
+    await withSafetyRule(async (scene) => {
+      await scene.write(DEFLECTION, deflectionText, scene.replacing([UNKNOWN]));
+      await scene.write(FOURTH, askText, scene.replacing([ASK]));
+      await scene.write(THIRD, `${deflectionText}\n${askText}`, {
+        checkedSupersedes: [
+          scene.ending(DEFLECTION, deflectionText, "merged"),
+          scene.ending(FOURTH, askText, "merged"),
+        ],
+      });
+      expect(await scene.delivered()).toEqual([partBy(THIRD, [UNKNOWN]), partBy(THIRD, [ASK])]);
+      const shown = await scene.shown(SAFETY);
+      expect(shown.match(/Replaced in part by/g)).toHaveLength(1);
+      expect(shown).toContain(`"${UNKNOWN}", "${ASK}"`);
+    });
+  });
+
+  it("keeps what it had replaced itself when it takes over another rule's part", async () => {
+    await withSafetyRule(async (scene) => {
+      await scene.write(THIRD, askText, scene.replacing([ASK]));
+      await scene.write(DEFLECTION, deflectionText, scene.replacing([UNKNOWN]));
+      const written = await scene.write(THIRD, `${askText}${EXCEPTION}\n`, scene.merging());
+      expect(written.returnedParts).toEqual([]);
+      expect(await scene.delivered()).toEqual([partBy(THIRD, [ASK]), partBy(THIRD, [UNKNOWN])]);
+    });
+  });
+
+  it("marks every sentence when together they are more than one check can cite", async () => {
+    const lines = Array.from({ length: 12 }, (_, at) => `Budget ${at + 1} is ${at + 40} seconds.`);
+    const many = `# Budgets\n\n${lines.map((line) => `- ${line}`).join("\n")}\n- ${VERIFIED}\n`;
+    await withSafetyRule(async (scene) => {
+      await scene.write(SAFETY, many);
+      await scene.write(DEFLECTION, deflectionText, scene.replacing(lines.slice(0, 8), many));
+      await scene.write(FOURTH, askText, scene.replacing(lines.slice(6), many));
+      await scene.write(THIRD, `${deflectionText}\n${askText}`, {
+        checkedSupersedes: [
+          scene.ending(DEFLECTION, deflectionText, "merged"),
+          scene.ending(FOURTH, askText, "merged"),
+        ],
+      });
+      const { rules } = await readDeliverableKnowledgeRules(scene.storage, scene.root);
+      const parts = rules.find((entry) => entry.ruleId === SAFETY)!.replacedParts!;
+      expect(parts.map((part) => part.by)).toEqual([THIRD, THIRD]);
+      expect(parts.flatMap((part) => part.sentences)).toEqual(lines);
+    });
+  });
+
+  it("leaves the same parts when the same statement is written again", async () => {
+    await withSafetyRule(async (scene) => {
+      await scene.stated();
+      await scene.write(THIRD, deflectionText, scene.merging());
+      const before = await scene.profile(SAFETY);
+      const again = await scene.write(THIRD, deflectionText, scene.merging());
+      expect(again.returnedParts).toEqual([]);
+      expect(await scene.profile(SAFETY)).toEqual(before);
+    });
+  });
+});
+
+describe("which rules a statement is judged with", () => {
+  const FIFTH = `rule_${"f".repeat(24)}`;
+  const contradicted = (more: Record<string, unknown> = {}) => ({
+    schemaVersion: 2,
+    sharedScope: true,
+    relation: "contradict",
+    citations: [],
+    olderRemains: [],
+    ...more,
+  });
+
+  /** Judges `text` as THIRD; `answers` gives each older text's answer by its first line. */
+  const judge = async (
+    scene: { root: string },
+    paths: { heldPaths?: string[]; endingPaths?: string[] },
+    answers: (older: string) => unknown,
+  ) => {
+    const store = (await readStoreInstructionPlanning(scene.root))!;
+    const asked: string[] = [];
+    const checked = await checkHeldReplacements({
+      newer: { ruleId: THIRD, text: "# Now\n\nThe new words.\n" },
+      subjects: { heldPaths: [], endingPaths: [], ...paths, store },
+      ask: async ({ request }) => {
+        const sent = JSON.stringify(request);
+        asked.push(sent);
+        return { status: "answered", value: answers(sent) };
+      },
+    });
+    return { asked, checked };
+  };
+  const ends = (sentence: string) =>
+    contradicted({
+      citations: [
+        { rule: "older", sentence },
+        { rule: "newer", sentence: "The new words." },
+      ],
+    });
+
+  it("judges the older rule a named ending rule had replaced in part, though nothing is held", async () => {
+    await withSafetyRule(async (scene) => {
+      await scene.stated();
+      const { asked, checked } = await judge(scene, { endingPaths: [pathOf(DEFLECTION)] }, () =>
+        contradicted({
+          citations: [
+            { rule: "older", sentence: ASK },
+            { rule: "newer", sentence: "The new words." },
+          ],
+          olderRemains: [VERIFIED],
+        }),
+      );
+      expect(asked).toHaveLength(1);
+      expect(asked[0]).toContain(VERIFIED);
+      expect(checked).toMatchObject({ replacedParts: [{ ruleId: SAFETY, sentences: [ASK] }] });
+    });
+  });
+
+  it("judges it too when the check itself ends the held rule, and not when it merges it", async () => {
+    await withSafetyRule(async (scene) => {
+      await scene.stated();
+      const held = { heldPaths: [pathOf(DEFLECTION)] };
+      const answer = (older: string) => ends(older.includes(VERIFIED) ? ASK : EXCEPTION);
+      const ended = await judge(scene, held, answer);
+      expect(ended.asked).toHaveLength(2);
+      expect(ended.checked).toMatchObject({
+        supersedes: [
+          { ruleId: DEFLECTION, reason: "newer_statement" },
+          { ruleId: SAFETY, reason: "newer_statement" },
+        ],
+      });
+      const merged = await judge(scene, held, () => ({
+        ...ends(EXCEPTION),
+        relation: "repeat",
+      }));
+      expect(merged.asked).toHaveLength(1);
+      expect(merged.checked).toMatchObject({ supersedes: [{ reason: "merged" }] });
+    });
+  });
+
+  it("follows a rule replaced in part, asks of each rule once, and never of an ending one", async () => {
+    await withSafetyRule(async (scene) => {
+      await scene.stated();
+      await scene.write(FIFTH, "# Fifth\n\nThe fifth rule.\n", {
+        checkedReplacedParts: [
+          {
+            ruleId: DEFLECTION,
+            olderContentHash: sha256(deflectionText),
+            sentences: [EXCEPTION],
+            checkRef,
+          },
+        ],
+      });
+      const answer = (older: string) =>
+        older.includes("The fifth rule.")
+          ? ends("The fifth rule.")
+          : older.includes(EXCEPTION)
+            ? { ...ends(EXCEPTION), olderRemains: ["Chatter passes"] }
+            : ends(ASK);
+      const all = await judge(scene, { heldPaths: [pathOf(FIFTH), pathOf(SAFETY)] }, answer);
+      expect(all.asked).toHaveLength(3);
+      expect(all.checked).toMatchObject({ replacedParts: [{ ruleId: DEFLECTION }] });
+      const named = await judge(
+        scene,
+        { heldPaths: [pathOf(FIFTH)], endingPaths: [pathOf(DEFLECTION)] },
+        answer,
+      );
+      expect(named.asked).toHaveLength(2);
+      expect(named.asked.some((sent) => sent.includes(EXCEPTION))).toBe(false);
+      const both = await judge(
+        scene,
+        { endingPaths: [pathOf(DEFLECTION), pathOf(SAFETY)] },
+        answer,
+      );
+      expect(both.asked).toEqual([]);
+    });
+  });
+
+  it("does not judge a rule that stays beside the statement's kept rule", async () => {
+    await withSafetyRule(async (scene) => {
+      await scene.stated();
+      const { asked, checked } = await judge(scene, { heldPaths: [pathOf(DEFLECTION)] }, () =>
+        contradicted({ relation: "unrelated" }),
+      );
+      expect(asked).toHaveLength(1);
+      expect(checked).toMatchObject({ kept: [{ ruleId: DEFLECTION, reason: "unrelated" }] });
+    });
+  });
+
+  it("never judges the statement's own rule, which it may say again", async () => {
+    await withSafetyRule(async (scene) => {
+      await scene.write(THIRD, safetyText);
+      await scene.write(DEFLECTION, deflectionText, {
+        checkedReplacedParts: [
+          { ruleId: THIRD, olderContentHash: sha256(safetyText), sentences: [ASK], checkRef },
+        ],
+      });
+      const { asked } = await judge(scene, { endingPaths: [pathOf(DEFLECTION)] }, () => null);
+      expect(asked).toEqual([]);
+    });
+  });
+
+  it("asks at most the bound, whatever the number of linked rules", async () => {
+    const ids = Array.from({ length: MAXIMUM_RULES_CHECKED + 2 }, (_, at) =>
+      pathOf(`rule_${String(at).padStart(24, "0")}`),
+    );
+    let asked = 0;
+    const checked = await checkHeldReplacements({
+      newer: { ruleId: THIRD, text: "# Now\n\nThe new words.\n" },
+      subjects: {
+        heldPaths: [],
+        endingPaths: [pathOf(DEFLECTION)],
+        store: { readRule: async () => "# Older\n\nOlder words.\n", partlyReplacedBy: () => ids },
+      },
+      ask: async () => {
+        asked += 1;
+        return { status: "answered", value: contradicted({ relation: "unrelated" }) };
+      },
+    });
+    expect(asked).toBe(MAXIMUM_RULES_CHECKED);
+    expect(checked).toMatchObject({ status: "checked" });
   });
 });

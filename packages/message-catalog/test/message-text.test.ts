@@ -103,6 +103,7 @@ const SHOWN: Readonly<Record<MessageId, MessageValues>> = {
   "landedReview.withoutApproved.doneWhen": landed,
   "landedReview.withoutApproved.title": landed,
   "ownerRule.intake.partlyReplaced": { paths: "p" },
+  "ownerRule.intake.returned": { sentences: "s", ruleId: "r", by: "b" },
   "ownerRule.learned.stored": {
     titled: "yes",
     title: "t",
@@ -111,12 +112,15 @@ const SHOWN: Readonly<Record<MessageId, MessageValues>> = {
     replaced: "r",
     partlyCount: 1,
     partly: "q",
+    returnedCount: 1,
+    returned: "v",
     profile: "unread",
     keptCount: 1,
     kept: "k",
   },
   "ownerRule.related.partlyReplacedBy": { by: "b", sentences: "s", ruleId: "r" },
   "ownerRule.related.partlyReplaces": { rules: "r" },
+  "ownerRule.related.returned": { sentences: "s", ruleId: "r", by: "b" },
   "ownerRule.related.unreadable": { rules: "r" },
   "ownerRule.shown.profileUnread": {},
 };

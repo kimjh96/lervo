@@ -261,6 +261,7 @@ async function applyHere(
       partlyReplacedPaths: applied.partlyReplacedPaths ?? [],
       heldReplacementPaths: applied.heldReplacementPaths,
       heldReplacementKept: heldAfterApply(stored.heldReplacementKept, applied),
+      returnedParts: applied.returnedParts ?? [],
       commitHash: applied.commitHash,
       scope: intakeScopeReport(
         placement,

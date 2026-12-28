@@ -461,6 +461,8 @@ describe("learned notice", () => {
     });
     const partly = (partlyReplaced: unknown) =>
       JSON.stringify({ ...notice, entries: [{ ...notice.entries[0], partlyReplaced }] });
+    const returnedTo = (returned: unknown) =>
+      JSON.stringify({ ...notice, entries: [{ ...notice.entries[0], returned }] });
     const unread = (profileUnread: unknown) =>
       JSON.stringify({ ...notice, entries: [{ ...notice.entries[0], profileUnread }] });
     for (const [text, reads] of [
@@ -469,6 +471,9 @@ describe("learned notice", () => {
       [partly(["docs/older.md"]), true],
       [partly("docs/older.md"), false],
       [partly([1]), false],
+      [returnedTo(["rule_older"]), true],
+      [returnedTo("rule_older"), false],
+      [returnedTo([1]), false],
       ['{"schemaVersion":2}', false],
     ] as const) {
       await writeFile(join(root, ".lervo/state/learned-notice.json"), text);

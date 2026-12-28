@@ -44,7 +44,7 @@ import {
 import { readInstructionCaptureAttention } from "../src/instruction-capture-attention-read.js";
 import type { DurableInstructionIntakeResult } from "../src/durable-instruction-intake.js";
 import { onboardKnowledgeContinuity } from "../src/knowledge-continuity-onboarding.js";
-import { formatIntake } from "../src/knowledge-durable-instruction-command.js";
+import { formatIntake } from "../src/durable-instruction-intake-format.js";
 import { runCli } from "../src/main.js";
 import { GroundProductionRequestError } from "../src/semantic-grounding.js";
 

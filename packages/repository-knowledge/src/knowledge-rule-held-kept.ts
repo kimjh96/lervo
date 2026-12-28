@@ -81,8 +81,9 @@ export function validKnowledgeRuleLinks(value: unknown, ownRuleId: string): bool
 /**
  * The held rules the statement's version leaves whole beside it, sorted by rule ID. A rule the
  * version superseded or replaced in part is not kept. A rule the check found replaced, whole or in
- * part, that the version did not change that way changed under the check (`rule_changed`); any other rule keeps the check's reason, or
- * `check_not_run` when no check judged it.
+ * part, that the version did not change that way changed under the check (`rule_changed`); any
+ * other rule keeps the check's reason, or `check_not_run` when no check judged it. Past the bound
+ * the rules given last are left out, so the caller gives the held ones first.
  */
 export function knowledgeRuleHeldKept(input: {
   ownRuleId: string;
@@ -100,8 +101,8 @@ export function knowledgeRuleHeldKept(input: {
   const reasons = new Map(input.checkedKept.map((entry) => [entry.ruleId, entry.reason]));
   return [...new Set(input.heldRuleIds)]
     .filter((ruleId) => ruleId !== input.ownRuleId && !replaced.has(ruleId))
-    .sort()
     .slice(0, maximumKnowledgeRuleHeldKept)
+    .sort()
     .map((ruleId) => ({
       ruleId,
       reason: checkedReplaced.has(ruleId)

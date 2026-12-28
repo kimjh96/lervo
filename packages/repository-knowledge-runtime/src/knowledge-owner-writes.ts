@@ -13,6 +13,7 @@ import {
   sha256,
   type KnowledgeRuleEnforcement,
   type KnowledgeRuleHeldKept,
+  type KnowledgeRuleReturnedPart,
   type KnowledgeStoreLedger,
   type KnowledgeWriteDecision,
   type StoredKnowledgeRuleProfile,
@@ -64,8 +65,9 @@ export interface OwnerKnowledgeRuleWrite extends OwnerRuleReplacement {
 /**
  * The stated profile with what this statement decided about the rules it held: each it left in
  * force, with why, each merged into it as a source (rule lifecycle, "Merging"), and each it
- * replaced in part. A statement
- * that held nothing records nothing kept, so an earlier statement's list never outlives it.
+ * replaced in part. It also records the sentences that hold again because it ended the rule that
+ * had replaced them. A statement that held nothing records nothing kept, so an earlier statement's
+ * list never outlives it.
  */
 async function withHeldDecisions(
   storage: KnowledgeStoreStorage,
@@ -78,13 +80,27 @@ async function withHeldDecisions(
     supersededRuleIds: readonly string[];
     partlyReplacedRuleIds: readonly string[];
     partlyReplaces: readonly string[];
+    returnedParts: readonly KnowledgeRuleReturnedPart[];
   },
 ): Promise<{ profile: StoredKnowledgeRuleProfile; heldKept: KnowledgeRuleHeldKept[] }> {
-  // The stated profile carries no earlier `heldKept`: each statement records only what it held.
+  // The stated profile carries no earlier `heldKept` or `returnedParts`: each statement records
+  // only its own.
   const { mergedFrom: listed, partlyReplaces: listedInPart, ...rest } = profile;
   // A held rule another write superseded or retired after planning is out of force, not kept.
   const inForce: string[] = [];
-  for (const ruleId of input.held?.ruleIds ?? []) {
+  const checkedReplaced = [
+    ...(input.checkedSupersedes ?? []),
+    ...(input.checkedReplacedParts ?? []),
+  ].map((entry) => entry.ruleId);
+  // Besides the rules the statement holds, the check judges the ones a rule it ends had replaced in
+  // part, and a rule whose sentences came back stays beside it whether it was judged or not.
+  const beside = new Set([
+    ...(input.held?.ruleIds ?? []),
+    ...(input.held?.checkedKept ?? []).map((entry) => entry.ruleId),
+    ...checkedReplaced,
+    ...replaced.returnedParts.map((entry) => entry.ruleId),
+  ]);
+  for (const ruleId of beside) {
     const state = (await currentRuleProfile(storage, ledger, ruleId))?.state;
     if (state !== "superseded" && state !== "retired") inForce.push(ruleId);
   }
@@ -95,10 +111,7 @@ async function withHeldDecisions(
           ownRuleId: input.ruleId,
           heldRuleIds: inForce,
           checkedKept: input.held.checkedKept,
-          checkedReplacedRuleIds: [
-            ...(input.checkedSupersedes ?? []),
-            ...(input.checkedReplacedParts ?? []),
-          ].map((entry) => entry.ruleId),
+          checkedReplacedRuleIds: checkedReplaced,
           replacedRuleIds: [...replaced.checkedRuleIds, ...replaced.partlyReplacedRuleIds],
         });
   const mergedFrom = knowledgeRuleLinks(listed, replaced.mergedRuleIds);
@@ -112,6 +125,9 @@ async function withHeldDecisions(
       ...(heldKept.length === 0 ? {} : { heldKept }),
       ...(mergedFrom === undefined ? {} : { mergedFrom }),
       ...(partlyReplaces === undefined ? {} : { partlyReplaces }),
+      ...(replaced.returnedParts.length === 0
+        ? {}
+        : { returnedParts: [...replaced.returnedParts] }),
     },
     heldKept,
   };
@@ -129,6 +145,11 @@ export type OwnerKnowledgeRuleWritten = KnowledgeWriteDecision & {
   checkedSupersededRuleIds: string[];
   /** The checked rules that stay in force with sentences this statement replaced. */
   partlyReplacedRuleIds: string[];
+  /**
+   * The sentences of older rules in force that hold again, because the statement ended the rule
+   * that had replaced them. The rule's profile records them.
+   */
+  returnedParts: KnowledgeRuleReturnedPart[];
   /**
    * The held rules the statement leaves in force, with why. A published version records them in the
    * rule's profile; a statement already applied recorded them when it was.
@@ -211,6 +232,7 @@ async function attemptOwnerKnowledgeRule(
   const partly = await partlyReplacedRules(storage, ledger, input, {
     ruleIds: new Set(replaced.supersededRuleIds),
     mergedRuleIds: replaced.mergedRuleIds,
+    statedAgain: ledger.items.get(input.ruleId)?.contentHash === contentHash,
   });
   const { profile, heldKept } = await withHeldDecisions(storage, ledger, enforced, input, {
     ...replaced,
@@ -280,6 +302,7 @@ async function attemptOwnerKnowledgeRule(
     scopeTakenBack,
     checkedSupersededRuleIds: decision.outcome === "publish" ? replaced.checkedRuleIds : [],
     partlyReplacedRuleIds: partly.partlyReplacedRuleIds,
+    returnedParts: partly.returnedParts,
     heldKept,
   };
 }

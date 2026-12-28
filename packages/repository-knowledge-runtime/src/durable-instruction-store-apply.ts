@@ -5,10 +5,12 @@
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
   createDurableInstructionPlan,
+  generatedRulePath,
   sha256,
   type DurableInstructionCandidateInspection,
   type KnowledgeRuleEnforcement,
   type KnowledgeRuleHeldKept,
+  type KnowledgeRuleReturnedPart,
 } from "@lervo/repository-knowledge";
 
 import {
@@ -55,6 +57,8 @@ export interface StoredDurableInstruction {
   heldReplacementPaths: string[];
   /** Each rule in `heldReplacementPaths` with why it stays, as the rule's profile records (ADR-0782). */
   heldReplacementKept: KnowledgeRuleHeldKept[];
+  /** Sentences of older rules that hold again beside this one (ADR-1063). */
+  returnedParts: KnowledgeRuleReturnedPart[];
   /** Whether the version carried the scope intake derived, which holds only for the same text. */
   scopePlaced: boolean;
   /** The scope was left out because it was taken back while intake derived it. */
@@ -160,19 +164,20 @@ export async function applyDurableInstructionByRoute(input: {
         mark.placementMarkUnkept = why;
       },
     });
-  const among = (ruleIds: readonly string[]) => (path: string) =>
-    ruleIds.includes(generatedRuleIdOf(path) ?? "");
-  const isChecked = among(decision.checkedSupersededRuleIds);
-  const isPartly = among(decision.partlyReplacedRuleIds);
   return {
     status: decision.outcome === "publish" ? "applied" : "current",
     planId: plan.planId,
-    replacedPaths: [...plan.replacedPaths, ...plan.heldReplacementPaths.filter(isChecked)].sort(),
-    partlyReplacedPaths: plan.heldReplacementPaths.filter(isPartly),
-    heldReplacementPaths: plan.heldReplacementPaths.filter(
-      (path) => !isChecked(path) && !isPartly(path),
-    ),
+    // By rule ID, since the check also judges rules the plan does not hold (ADR-1063).
+    replacedPaths: [
+      ...new Set([
+        ...plan.replacedPaths,
+        ...decision.checkedSupersededRuleIds.map(generatedRulePath),
+      ]),
+    ].sort(),
+    partlyReplacedPaths: decision.partlyReplacedRuleIds.map(generatedRulePath),
+    heldReplacementPaths: decision.heldKept.map((kept) => generatedRulePath(kept.ruleId)),
     heldReplacementKept: decision.heldKept,
+    returnedParts: decision.returnedParts,
     scopePlaced,
     scopeTakenBack: decision.scopeTakenBack,
     enforcementPlaced: decision.enforcementCarried,
@@ -222,6 +227,7 @@ export async function applyCandidateByRoute(
     partlyReplacedPaths: stored.partlyReplacedPaths,
     heldReplacementPaths: stored.heldReplacementPaths,
     heldReplacementKept: stored.heldReplacementKept,
+    returnedParts: stored.returnedParts,
     appliedAt: input.now.toISOString(),
     commitHash: null,
     scopePlaced: stored.scopePlaced,

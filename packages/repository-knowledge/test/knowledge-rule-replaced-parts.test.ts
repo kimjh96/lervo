@@ -12,7 +12,10 @@ import {
   sha256,
   validKnowledgeRuleReplacedParts,
   withCurrentReplacedParts,
-  withReplacedPart,
+  replacedSentencesByRule,
+  returnedReplacedParts,
+  validKnowledgeRuleReturnedParts,
+  withReplacedPartsBy,
   type KnowledgeRuleConflictVerdict,
   type KnowledgeRuleState,
 } from "../src/index.js";
@@ -64,7 +67,10 @@ describe("what the conflict check decides when the older rule holds more than wa
 });
 
 describe("the replaced parts of a rule", () => {
-  it("accepts one entry per later rule, none of them the rule itself", () => {
+  it("accepts several entries of one later rule, none the rule itself and none twice", () => {
+    expect(
+      validKnowledgeRuleReplacedParts([part, { ...part, sentences: ["Another."] }], older),
+    ).toBe(true);
     expect(validKnowledgeRuleReplacedParts([part, { ...part, by: other }], older)).toBe(true);
     for (const invalid of [
       undefined,
@@ -93,12 +99,71 @@ describe("the replaced parts of a rule", () => {
     expect(read([{ ...part, by: older }])).toBeNull();
   });
 
-  it("holds one entry per later rule, the newest check of a pair in place of the one before", () => {
-    const again = { ...part, sentences: ["Every program is verified."] };
-    expect(withReplacedPart([{ ...part, by: other }, part], again)).toEqual([
-      again,
+  it("puts what a later rule replaces now in place of what it replaced before", () => {
+    const again = { sentences: ["Every program is verified."], checkRef };
+    expect(withReplacedPartsBy([{ ...part, by: other }, part], newer, [again])).toEqual([
+      { ...again, by: newer },
       { ...part, by: other },
     ]);
+  });
+
+  it("keeps a sentence several marks name once, and no mark left without one", () => {
+    const second = sha256("another check");
+    const marks = [
+      { sentences: ["One.", "Two."], checkRef },
+      { sentences: ["  Two.", "Three."], checkRef: second },
+      { sentences: ["One."], checkRef: second },
+    ];
+    expect(withReplacedPartsBy(undefined, newer, marks)).toEqual([
+      { by: newer, sentences: ["One.", "Two."], checkRef },
+      { by: newer, sentences: ["Three."], checkRef: second },
+    ]);
+  });
+
+  it("tells the sentences of one later rule together", () => {
+    const parts = [part, { ...part, by: other }, { ...part, sentences: ["Two."] }];
+    expect(replacedSentencesByRule(parts)).toEqual([
+      { by: newer, sentences: ["Never assume silently.", "Two."] },
+      { by: other, sentences: ["Never assume silently."] },
+    ]);
+    expect(replacedPartsNote(parts).split(newer)).toHaveLength(2);
+  });
+
+  it("names the sentences of an ended rule that hold again, unless a standing mark holds them", () => {
+    const rule = { ruleId: older, text, parts: [part] };
+    const ended = (by: string) => by === newer;
+    const back = [{ ruleId: older, by: newer, sentences: ["Never assume silently."] }];
+    expect(returnedReplacedParts(rule, ended, [])).toEqual(back);
+    expect(returnedReplacedParts(rule, () => false, [])).toEqual([]);
+    expect(returnedReplacedParts({ ...rule, text: "# Safety\n" }, ended, [])).toEqual([]);
+    const wider = { ...part, by: other, sentences: ["verified. Never assume silently."] };
+    expect(returnedReplacedParts(rule, ended, [wider])).toEqual([]);
+    const elsewhere = { ...part, by: other, sentences: ["Every program is verified."] };
+    expect(returnedReplacedParts(rule, ended, [elsewhere])).toEqual(back);
+  });
+
+  it("reads returned parts only of other rules, in full, and in a valid profile", () => {
+    const entry = { ruleId: older, by: other, sentences: ["Never assume silently."] };
+    expect(validKnowledgeRuleReturnedParts([entry], newer)).toBe(true);
+    for (const invalid of [
+      undefined,
+      [],
+      [null],
+      [{ ...entry, ruleId: newer }],
+      [{ ...entry, by: newer }],
+      [{ ...entry, ruleId: "rule_x" }],
+      [{ ...entry, by: "rule_x" }],
+      [{ ...entry, sentences: [] }],
+      [{ ...entry, note: "x" }],
+    ])
+      expect(validKnowledgeRuleReturnedParts(invalid, newer)).toBe(false);
+    const profile = initialKnowledgeRuleProfile(knowledgeRuleProfile(newer, text, sha256(text))!);
+    const read = (returnedParts: unknown) =>
+      parseKnowledgeRuleProfile(
+        new TextEncoder().encode(JSON.stringify({ ...profile, returnedParts })),
+      );
+    expect(read([entry])).toMatchObject({ returnedParts: [entry] });
+    expect(read([{ ...entry, by: newer }])).toBeNull();
   });
 
   it.each([

@@ -28,9 +28,14 @@ function noticeClause(notice: LearnedEffectNotice): string {
   return `reason ${notice.reason}; cross-check ${notice.crossCheck.verdict}${reviewers}; undo: ${notice.undo}`;
 }
 
+/** The kept rules, without those the line already names for sentences that hold again. */
+function keptBesideReturned(entry: LearnedNoticeEntry): string[] {
+  return (entry.kept ?? []).filter((id) => entry.returned?.includes(id) !== true);
+}
+
 /** Each kept rule with why it stayed, when the store recorded why (ADR-0782). */
 function keptRules(entry: LearnedNoticeEntry): string {
-  return (entry.kept ?? [])
+  return keptBesideReturned(entry)
     .map((id) => {
       const reason = entry.keptReasons?.[id];
       return reason === undefined ? id : `${id} (${reason})`;
@@ -48,8 +53,10 @@ function storedRule(entry: LearnedNoticeEntry): string {
     replaced: ids(entry.replaced),
     partlyCount: entry.partlyReplaced?.length ?? 0,
     partly: ids(entry.partlyReplaced),
+    returnedCount: entry.returned?.length ?? 0,
+    returned: (entry.returned ?? []).join(", "),
     profile: entry.profileUnread === true ? "unread" : "read",
-    keptCount: entry.kept?.length ?? 0,
+    keptCount: keptBesideReturned(entry).length,
     kept: keptRules(entry),
   });
 }

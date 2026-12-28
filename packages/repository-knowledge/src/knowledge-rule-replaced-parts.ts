@@ -47,10 +47,14 @@ export function validReplacedPartCheckRef(value: unknown): value is string {
   return typeof value === "string" && CHECK_REF.test(value);
 }
 
-/** Whether `value` is a non-empty list of replaced parts, one per later rule, none of them itself. */
+/**
+ * Whether `value` is a non-empty list of distinct replaced parts, none by the rule itself. One later
+ * rule has several when it took over what more than one rule had replaced: each part keeps the check
+ * that judged it.
+ */
 export function validKnowledgeRuleReplacedParts(value: unknown, ownRuleId: string): boolean {
   if (!Array.isArray(value) || value.length === 0) return false;
-  const by = new Set<string>();
+  const seen = new Set<string>();
   for (const entry of value as unknown[]) {
     if (entry === null || typeof entry !== "object") return false;
     const part = entry as Partial<KnowledgeRuleReplacedPart>;
@@ -59,24 +63,99 @@ export function validKnowledgeRuleReplacedParts(value: unknown, ownRuleId: strin
       typeof part.by !== "string" ||
       !RULE_ID.test(part.by) ||
       part.by === ownRuleId ||
-      by.has(part.by) ||
       !validReplacedSentences(part.sentences) ||
       !validReplacedPartCheckRef(part.checkRef)
     )
       return false;
-    by.add(part.by);
+    const key = canonicalJson({ by: part.by, sentences: part.sentences });
+    if (seen.has(key)) return false;
+    seen.add(key);
   }
   return true;
 }
 
-/** `parts` with `part` in place of what the same later rule replaced before, in rule ID order. */
-export function withReplacedPart(
+/**
+ * `parts` with `marks` in place of what the rule `by` replaced before, in rule ID order. A sentence
+ * several marks name is kept once, under the first of them, so the list never outgrows the text.
+ */
+export function withReplacedPartsBy(
   parts: readonly KnowledgeRuleReplacedPart[] | undefined,
-  part: KnowledgeRuleReplacedPart,
+  by: string,
+  marks: readonly Pick<KnowledgeRuleReplacedPart, "sentences" | "checkRef">[],
 ): KnowledgeRuleReplacedPart[] {
-  return [...(parts ?? []).filter((entry) => entry.by !== part.by), part].sort((left, right) =>
-    left.by < right.by ? -1 : 1,
+  const seen = new Set<string>();
+  const own = marks.flatMap(({ sentences, checkRef }) => {
+    const fresh = sentences.filter((sentence) => {
+      const text = normalizedRuleText(sentence);
+      return !seen.has(text) && seen.add(text);
+    });
+    return fresh.length === 0 ? [] : [{ by, sentences: fresh, checkRef }];
+  });
+  return [...(parts ?? []).filter((entry) => entry.by !== by), ...own].sort((left, right) =>
+    left.by === right.by ? 0 : left.by < right.by ? -1 : 1,
   );
+}
+
+/** The replaced sentences of each later rule, together, as a reader is told them. */
+export function replacedSentencesByRule(
+  parts: readonly KnowledgeRuleReplacedPart[] | undefined,
+): { by: string; sentences: string[] }[] {
+  const told = new Map<string, string[]>();
+  for (const { by, sentences } of parts ?? [])
+    told.set(by, [...(told.get(by) ?? []), ...sentences]);
+  return [...told].map(([by, sentences]) => ({ by, sentences }));
+}
+
+/** Sentences of an older rule that hold again, because the rule that had replaced them ended. */
+export interface KnowledgeRuleReturnedPart {
+  /** The older rule, in force. */
+  ruleId: string;
+  /** The rule that had replaced the sentences, ended by the statement that records this. */
+  by: string;
+  sentences: string[];
+}
+
+/** Whether `value` is a non-empty list of returned parts, each of another rule than `ownRuleId`. */
+export function validKnowledgeRuleReturnedParts(value: unknown, ownRuleId: string): boolean {
+  return (
+    Array.isArray(value) &&
+    value.length > 0 &&
+    (value as unknown[]).every((entry) => {
+      if (entry === null || typeof entry !== "object") return false;
+      const { ruleId, by, sentences } = entry as Partial<KnowledgeRuleReturnedPart>;
+      return (
+        Object.keys(entry).length === 3 &&
+        typeof ruleId === "string" &&
+        RULE_ID.test(ruleId) &&
+        ruleId !== ownRuleId &&
+        typeof by === "string" &&
+        RULE_ID.test(by) &&
+        by !== ownRuleId &&
+        validReplacedSentences(sentences)
+      );
+    })
+  );
+}
+
+/**
+ * The sentences of `text` that a rule for which `ended` holds had replaced, and that no part in
+ * `standing` covers: the older rule says them again beside the statement that ended that rule.
+ */
+export function returnedReplacedParts(
+  older: { ruleId: string; text: string; parts: readonly KnowledgeRuleReplacedPart[] | undefined },
+  ended: (ruleId: string) => boolean,
+  standing: readonly KnowledgeRuleReplacedPart[],
+): KnowledgeRuleReturnedPart[] {
+  const text = normalizedRuleText(older.text);
+  const covered = standing.flatMap((part) => part.sentences.map(normalizedRuleText));
+  return (older.parts ?? []).flatMap(({ by, sentences }) => {
+    if (!ended(by)) return [];
+    const returned = sentences.filter((sentence) => {
+      const quoted = normalizedRuleText(sentence);
+      return text.includes(quoted) && !covered.some((entry) => entry.includes(quoted));
+    });
+    return returned.length === 0 ? [] : [{ ruleId: older.ruleId, by, sentences: returned }];
+  });
 }
 
 /**
@@ -126,7 +205,7 @@ export function withCurrentReplacedParts<
 
 /** What delivery adds under the rule's text; empty when nothing of it was replaced. */
 export function replacedPartsNote(parts: readonly KnowledgeRuleReplacedPart[] | undefined): string {
-  return (parts ?? [])
+  return replacedSentencesByRule(parts)
     .map(
       (part) =>
         `\nA later owner rule, ${part.by}, takes the place of these sentences wherever the two differ; everything else in this rule still applies:\n${part.sentences
@@ -147,7 +226,7 @@ export function knowledgeRuleDeliveredToken(rule: {
 }): string {
   const parts = rule.replacedParts ?? [];
   if (parts.length === 0) return rule.contentHash;
-  const told = parts.map(({ by, sentences }) => ({ by, sentences }));
+  const told = replacedSentencesByRule(parts);
   return `${rule.contentHash}${PARTS_MARK}${sha256(canonicalJson(told)).slice(7, 23)}`;
 }
 

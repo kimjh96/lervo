@@ -6,10 +6,19 @@ import { resolve } from "node:path";
 import { promisify } from "node:util";
 
 import { openKnowledgeStoreStorage } from "@lervo/project-storage";
-import { listDurableInstructionCandidates, sha256 } from "@lervo/repository-knowledge";
+import {
+  listDurableInstructionCandidates,
+  readCitedSection,
+  sha256,
+} from "@lervo/repository-knowledge";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { changeKnowledgeRule, readKnowledgeRuleProfile, readKnowledgeStore } from "../src/index.js";
+import {
+  changeKnowledgeRule,
+  readKnowledgeRuleProfile,
+  readKnowledgeStore,
+  writeOwnerKnowledgeRule,
+} from "../src/index.js";
 
 import { applyDurableInstructionCandidate } from "../src/durable-instruction-apply.js";
 import { applyDurableInstructionByRoute } from "../src/durable-instruction-store-apply.js";
@@ -123,8 +132,22 @@ async function storeCaptureFixture(
   );
   /** Runs before each call of the cycle, as another writer can. */
   let beforeCall = async (): Promise<void> => {};
+  const cycle = () =>
+    runInstructionCaptureCycle({
+      storage: base.storage,
+      provider: "claude",
+      executable,
+      admissionDirectory: base.admissionDirectory,
+      signal: new AbortController().signal,
+      liveWorkPending: async () => {
+        await beforeCall();
+        return false;
+      },
+      now: () => new Date(),
+    });
   return {
     ...base,
+    cycle,
     onEachCall: (run: () => Promise<void>) => void (beforeCall = run),
     sameWordsAnswer: (value: unknown) =>
       writeFile(resolve(providerDirectory, "same-words-plan.json"), JSON.stringify(value)),
@@ -148,18 +171,7 @@ async function storeCaptureFixture(
         ...(said.at === undefined ? {} : { saidAt: said.at }),
         now: new Date(),
       });
-      return runInstructionCaptureCycle({
-        storage: base.storage,
-        provider: "claude",
-        executable,
-        admissionDirectory: base.admissionDirectory,
-        signal: new AbortController().signal,
-        liveWorkPending: async () => {
-          await beforeCall();
-          return false;
-        },
-        now: () => new Date(),
-      });
+      return cycle();
     },
   };
 }
@@ -342,6 +354,134 @@ describe("capture judges a rule the owner's words reverse without naming it (ADR
     await f.conflictAnswer({ quota: true });
     expect(await f.capture()).toMatchObject({
       status: "completed",
+      instructionCandidateCount: 0,
+      deferred: "knowledge_provider_paused",
+    });
+    expect(await listDurableInstructionCandidates(f.root)).toEqual([]);
+  });
+});
+
+describe("capture of a rule that ends one which had replaced part of another (ADR-1063)", () => {
+  const eldestId = `rule_${"d".repeat(24)}`;
+  const replaced = "Wait forty seconds.";
+  const eldest = oldRule
+    .replaceAll(oldRuleId, eldestId)
+    .replace("Restrict work to one host", "Wait before a retry")
+    .replace("Run Lervo on the Mac only.", `${replaced} Then say why.`);
+
+  /** The statement ends `oldRule` by its title and holds nothing; `oldRule` had replaced a part. */
+  async function scene() {
+    const f = await storeCaptureFixture(
+      { [digest(ownerTurn)]: planned({ title: "Restrict work to one host" }) },
+      { [eldestId]: eldest },
+    );
+    const store = await openKnowledgeStoreStorage(f.root);
+    try {
+      await writeOwnerKnowledgeRule(store, {
+        statementId: "statement-replaces-a-part",
+        ruleId: oldRuleId,
+        text: `${oldRule}\nWait sixty seconds.\n`,
+        supersedes: [],
+        checkedReplacedParts: [
+          {
+            ruleId: eldestId,
+            olderContentHash: sha256(new TextEncoder().encode(eldest)),
+            sentences: [replaced],
+            checkRef: digest("a check"),
+          },
+        ],
+      });
+    } finally {
+      await store.close();
+    }
+    return f;
+  }
+
+  it("judges the older rule too, and stores the statement with what it replaces there", async () => {
+    const f = await scene();
+    await f.conflictAnswer({
+      schemaVersion: 2,
+      sharedScope: true,
+      olderRemains: ["Then say why."],
+      relation: "contradict",
+      citations: [
+        { rule: "older", sentence: replaced },
+        { rule: "newer", sentence: statement },
+      ],
+    });
+    expect(await f.capture()).toMatchObject({ instructionCandidateCount: 1, deferred: null });
+    const [candidate] = await listDurableInstructionCandidates(f.root);
+    expect(candidate).toMatchObject({
+      checkedReplacedParts: [{ ruleId: eldestId, sentences: [replaced] }],
+    });
+    const store = await openKnowledgeStoreStorage(f.root);
+    try {
+      const applied = await applyDurableInstructionByRoute({
+        storage: store,
+        repositoryRoot: f.root,
+        candidate: candidate!,
+        now: new Date(),
+      });
+      // The plan holds neither rule, so both are named from what the store recorded.
+      expect(applied).toMatchObject({
+        status: "applied",
+        replacedPaths: [oldPath],
+        partlyReplacedPaths: [`docs/instructions/generated/${eldestId}.md`],
+        heldReplacementPaths: [],
+        returnedParts: [],
+      });
+    } finally {
+      await store.close();
+    }
+  });
+
+  it("does not judge the older rule when the statement says the later one again", async () => {
+    const f = await scene();
+    const cited = { path: "docs/hosts.md", heading: "Hosts" };
+    await writeFile(resolve(f.root, cited.path), "# Policy\n\n## Hosts\n\nBoth hosts count.\n");
+    const section = await readCitedSection(f.root, cited);
+    if ("refusal" in section) throw new Error(section.refusal);
+    await recordRuleSource(f.root, {
+      ruleId: oldRuleId,
+      statement: "Run Lervo on the Mac only.",
+      exceptions: [],
+      turns: [
+        {
+          turn: ownerTurn,
+          precedingAgentTurn: null,
+          messageId: null,
+          saidAt: "2026-11-30T07:00:00.000Z",
+          via: "terminal",
+        },
+      ],
+      quotes: [],
+      citedSections: [{ ...cited, contentHash: sha256("hosts") }],
+      check: agreed("registered"),
+      now: new Date(),
+    });
+    await enqueueInstructionCapture({
+      repositoryRoot: f.root,
+      source: "terminal_prompt",
+      provider: "claude",
+      ownerTurn,
+      precedingAgentTurn: null,
+      retained: true,
+      ownerVerified: true,
+      citedSections: [section],
+      restates: oldRuleId,
+      now: new Date(),
+    });
+    await f.conflictAnswer({ quota: true });
+    expect(await f.cycle()).toMatchObject({ instructionCandidateCount: 1, deferred: null });
+    expect((await f.calls()).map((call) => call.task)).not.toContain("owner_rule_conflict_check");
+    const [candidate] = await listDurableInstructionCandidates(f.root);
+    expect(candidate).toMatchObject({ restates: oldPath });
+  });
+
+  it("defers the capture when the provider cannot answer that check", async () => {
+    const f = await scene();
+    await f.conflictAnswer({ quota: true });
+    expect(await f.capture()).toMatchObject({
       instructionCandidateCount: 0,
       deferred: "knowledge_provider_paused",
     });

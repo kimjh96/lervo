@@ -10,7 +10,9 @@ import {
 } from "./knowledge-rule-enforcement.js";
 import {
   validKnowledgeRuleReplacedParts,
+  validKnowledgeRuleReturnedParts,
   type KnowledgeRuleReplacedPart,
+  type KnowledgeRuleReturnedPart,
 } from "./knowledge-rule-replaced-parts.js";
 import type { KnowledgeRuleLifecycle } from "./knowledge-rule-lifecycle.js";
 import {
@@ -56,6 +58,12 @@ export interface StoredKnowledgeRuleProfile extends KnowledgeRuleLifecycle {
    * rule. What holds now is in each older rule's `replacedParts`. Absent when it replaced none.
    */
   partlyReplaces?: string[];
+  /**
+   * The sentences of older rules in force that this rule's latest statement brought back, because it
+   * ended the rule that had replaced them and nothing marks them now (ADR-1063). Absent when it
+   * brought none back.
+   */
+  returnedParts?: KnowledgeRuleReturnedPart[];
 }
 
 const STATES = new Set(["active", "dormant", "superseded", "retired"]);
@@ -97,7 +105,9 @@ export function parseKnowledgeRuleProfile(bytes: Uint8Array): StoredKnowledgeRul
     (value.partlyReplaces !== undefined &&
       !validKnowledgeRuleLinks(value.partlyReplaces, value.ruleId)) ||
     (value.replacedParts !== undefined &&
-      !validKnowledgeRuleReplacedParts(value.replacedParts, value.ruleId))
+      !validKnowledgeRuleReplacedParts(value.replacedParts, value.ruleId)) ||
+    (value.returnedParts !== undefined &&
+      !validKnowledgeRuleReturnedParts(value.returnedParts, value.ruleId))
   )
     return null;
   return value as StoredKnowledgeRuleProfile;
