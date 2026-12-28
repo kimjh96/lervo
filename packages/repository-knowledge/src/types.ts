@@ -465,7 +465,8 @@ export type PreparationCacheName =
   | "corpus-witness"
   | "patch-readings"
   | "author-histories"
-  | "document-revisions";
+  | "document-revisions"
+  | "document-facts";
 
 /**
  * A projection this preparation computed but did not store. The answer is unaffected; the next

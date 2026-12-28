@@ -7,8 +7,10 @@ import {
   type DecisionTaxonomy,
 } from "@lervo/project";
 
-import type { DocumentReference, DocumentReferenceReader } from "./document-references.js";
-import { archiveScopes, historicalDocumentMarker } from "./historical-documents.js";
+import type { DocumentReference } from "./document-references.js";
+import type { DocumentTextFacts, DocumentTextFactsReader } from "./document-text-facts.js";
+import { archiveScopes, inArchiveScope } from "./historical-documents.js";
+import { documentPath } from "./document-layout-snapshot.js";
 import {
   compileKnowledgeIntakeDisposition,
   knowledgeIntakePolicy,
@@ -21,9 +23,6 @@ import type {
   RepositorySourceUnitIdentity,
 } from "./types.js";
 
-/** Root entrypoints whose user-owned prose is checked for references (ADR-0464). */
-export const referenceCheckedEntrypoints = ["README.md", "AGENTS.md", "CLAUDE.md"] as const;
-
 /** Per-code bound; further findings collapse into one truncation finding. */
 export const MAXIMUM_REFERENCE_FINDINGS_PER_CODE = 64;
 const MAXIMUM_SYMBOL_FILE_BYTES = 1024 * 1024;
@@ -31,28 +30,29 @@ const MAXIMUM_SYMBOL_FILE_BYTES = 1024 * 1024;
 export type DocumentReferenceLintCode =
   "document_role_target_missing" | "markdown_link_target_missing" | "entrypoint_reference_missing";
 
+export interface CurrentDocument {
+  source: RepositorySource;
+  facts: DocumentTextFacts;
+}
+
 /**
- * Included Markdown sources describing the current repository. Historical documents are frozen
- * records, so reference and staleness checks skip them (ADR-0464).
+ * Included Markdown sources describing the current repository, each with what was read from its
+ * text. Historical documents are frozen records, so reference and staleness checks skip them
+ * (ADR-0464), as they skip a document whose text the scan released.
  */
-export function currentMarkdownDocumentSources(
+export function currentMarkdownDocuments(
   scan: RepositoryKnowledgeScan<RepositorySourceUnitIdentity>,
   taxonomy: DecisionTaxonomy | null,
-): RepositorySource[] {
+  factsOf: DocumentTextFactsReader,
+): CurrentDocument[] {
   const scopes = archiveScopes(taxonomy);
   return scan.sources
-    .filter(
-      (source) =>
-        source.status === "included" &&
-        source.content !== undefined &&
-        /\.mdx?$/iu.test(source.path) &&
-        historicalDocumentMarker({
-          path: source.path,
-          content: source.content,
-          archiveScopes: scopes,
-        }) === null,
-    )
-    .sort((left, right) => (left.path < right.path ? -1 : left.path > right.path ? 1 : 0));
+    .flatMap((source) => {
+      if (!documentPath.test(source.path) || inArchiveScope(source.path, scopes)) return [];
+      const facts = factsOf(source);
+      return facts === null || facts.historicalMarker !== null ? [] : [{ source, facts }];
+    })
+    .sort((left, right) => compare(left.source.path, right.source.path));
 }
 
 /** Answers path existence from the scan inventory, confirming misses on the filesystem. */
@@ -97,28 +97,6 @@ export function ignoredReferenceTargets(input: {
     target === publicationRoot ||
     target.startsWith(`${publicationRoot}/`) ||
     disposition(target) === "generated";
-}
-
-const managedBegin = /^<!-- lervo:begin block=([a-z][a-z0-9_-]{0,99}) schema=\d+ -->$/u;
-
-/**
- * Blanks every Lervo-managed block of any schema version, keeping line numbers. Lervo owns that
- * text, so its references are verified by the owning projection instead of entrypoint lint.
- */
-function userOwnedProse(content: string): string {
-  let open: string | null = null;
-  return content
-    .split("\n")
-    .map((line) => {
-      const text = line.replace(/\r$/u, "");
-      if (open === null) {
-        open = managedBegin.exec(text)?.[1] ?? null;
-        return open === null ? line : "";
-      }
-      if (text === `<!-- lervo:end block=${open} -->`) open = null;
-      return "";
-    })
-    .join("\n");
 }
 
 async function symbolPresent(root: string, path: string, symbol: string): Promise<boolean | null> {
@@ -248,7 +226,7 @@ export async function lintDocumentReferences(input: {
   policy: RepositoryKnowledgePolicy;
   generatedPaths: ReadonlySet<string>;
   taxonomy: DecisionTaxonomy | null;
-  referencesOf: DocumentReferenceReader;
+  documents: readonly CurrentDocument[];
 }): Promise<KnowledgeLintIssue[]> {
   const oracle = repositoryPathOracle(input.root, input.scan);
   const ignored = ignoredReferenceTargets(input);
@@ -257,20 +235,19 @@ export async function lintDocumentReferences(input: {
     taxonomy: input.taxonomy,
     exists: (path) => oracle.exists(path),
   });
-  const entrypoints = new Set<string>(referenceCheckedEntrypoints);
-  for (const source of currentMarkdownDocumentSources(input.scan, input.taxonomy)) {
-    if (entrypoints.has(source.path)) {
-      const references = input.referencesOf({
-        path: source.path,
-        content: userOwnedProse(source.content!),
-      });
-      issues.push(
-        ...(await entrypointIssues({ root: input.root, source, references, oracle, ignored })),
-      );
-      continue;
-    }
-    const references = input.referencesOf({ path: source.path, content: source.content! });
-    issues.push(...(await markdownLinkIssues({ source, references, oracle, ignored })));
+  for (const { source, facts } of input.documents) {
+    const { proseReferences } = facts;
+    issues.push(
+      ...(proseReferences === null
+        ? await markdownLinkIssues({ source, references: facts.references, oracle, ignored })
+        : await entrypointIssues({
+            root: input.root,
+            source,
+            references: proseReferences,
+            oracle,
+            ignored,
+          })),
+    );
   }
   return bounded(
     issues.sort(

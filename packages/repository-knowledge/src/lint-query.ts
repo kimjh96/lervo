@@ -1,4 +1,5 @@
-import type { DocumentDerivations } from "./document-derivations.js";
+import { documentReferenceReader, type DocumentDerivations } from "./document-derivations.js";
+import { heldTextFactsReader } from "./document-text-facts.js";
 import { lstat, readFile, readdir } from "node:fs/promises";
 import { relative, resolve, sep } from "node:path";
 
@@ -498,7 +499,7 @@ async function lintRepositoryOnce(
   const project = await loadProjectManifest(root);
   const policy = await loadRepositoryKnowledgePolicy(root);
   const generated = await generatedKnowledgePaths(root);
-  const { scan, unstoredPreparationCaches } =
+  const { scan, factsOf, unstoredPreparationCaches } =
     options.preparedScan === undefined
       ? await scanForLint(
           {
@@ -510,9 +511,16 @@ async function lintRepositoryOnce(
               ? {}
               : { supplementalSources: options.supplementalSources }),
           },
-          options.preparationCache ?? "disabled",
+          {
+            preparationCache: options.preparationCache ?? "disabled",
+            derivations: options.derivations,
+          },
         )
-      : { scan: options.preparedScan, unstoredPreparationCaches: [] };
+      : {
+          scan: options.preparedScan,
+          factsOf: heldTextFactsReader(documentReferenceReader(options.derivations)),
+          unstoredPreparationCaches: [],
+        };
   if (scan.projectId !== project.projectId || scan.policyId !== policy.policyId) {
     throw new Error("The prepared knowledge scan does not match the current project policy.");
   }
@@ -526,7 +534,10 @@ async function lintRepositoryOnce(
         ? {}
         : { supplementalSources: options.supplementalSources }),
       ...(options.preparedScan !== undefined || (await leavesOutRecordedGenerations(root, scan))
-        ? { preparedScan: scan }
+        ? {
+            preparedScan: scan,
+            ...(options.preparedScan === undefined ? { documentFacts: factsOf } : {}),
+          }
         : {}),
       ...(options.allowTransactionPlanId === undefined
         ? {}
@@ -588,7 +599,8 @@ async function lintRepositoryOnce(
         ? "skip"
         : (options.documentStaleness ?? "evaluate"),
     stalenessGit,
-    derivations: options.derivations,
+    factsOf,
+    relationWeb: options.preparationCache === "reuse" ? "refresh" : "read",
   });
   issues.push(...drift.issues);
   const checkedConcepts = await lintStoredKnowledge({

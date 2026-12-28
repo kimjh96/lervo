@@ -128,7 +128,7 @@ describe("tool-generated document evidence", () => {
       roles: [],
       generatorOutputs: new Map(),
       generatedAttribute: false,
-      leadingContent: "# Changelog\n",
+      generatedMarker: false,
     };
     expect(documentToolOwnership({ ...base, history: [releaseBot, releaseBot] })).toEqual([
       { kind: "tool_commit_history", commitCount: 2 },
@@ -151,7 +151,7 @@ describe("tool-generated document evidence", () => {
         ],
         generatorOutputs: new Map(),
         generatedAttribute: false,
-        leadingContent: null,
+        generatedMarker: false,
         history: [],
       }),
     ).toEqual([{ kind: "layout_role", roleId: "package_changes" }]);

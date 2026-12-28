@@ -1,10 +1,24 @@
+import { resolve } from "node:path";
+
 import { documentFreshnessUnconnected } from "./document-freshness-connection.js";
 import { documentFreshnessKind } from "./document-freshness-kind.js";
 import { documentFreshnessPolicy } from "./document-freshness-policy.js";
-import { observeToolGeneratedDocuments } from "./document-tool-ownership-observation.js";
+import type { DocumentTextFactsReader } from "./document-text-facts.js";
+import {
+  generatedMarkersOf,
+  observeToolGeneratedDocuments,
+} from "./document-tool-ownership-observation.js";
+import { refreshRelationWebOfChange } from "./relation-web-change-refresh.js";
 import { readCurrentRelationWeb } from "./relation-web-refresh.js";
+import { readRelationWebStore, RELATION_WEB_STATE_PATH } from "./relation-web-store.js";
 import type { RelationWeb } from "./relation-web.js";
-import type { KnowledgeLintIssue, RepositoryKnowledgePolicy } from "./types.js";
+import type { KnowledgeLintIssue, RepositoryKnowledgePolicy, RepositorySource } from "./types.js";
+
+/**
+ * Where a lint takes the relation web from. `refresh` brings the stored web to the checkout and
+ * keeps it, so the next lint reads only the documents that moved; `read` writes nothing.
+ */
+export type LintRelationWeb = "read" | "refresh";
 
 /** At most this many paths are listed; the count covers the rest. */
 export const MAXIMUM_LISTED_UNCONNECTED_DOCUMENTS = 8;
@@ -25,6 +39,18 @@ export function documentUnconnectedIssue(paths: readonly string[]): KnowledgeLin
   };
 }
 
+async function relationWebOf(root: string, from: LintRelationWeb, now: Date): Promise<RelationWeb> {
+  if (from === "refresh") {
+    const change = { changedPaths: [], deletedPaths: [] };
+    const refreshed = await refreshRelationWebOfChange(root, { now, change });
+    const web =
+      "failure" in refreshed ? null : readRelationWebStore(resolve(root, RELATION_WEB_STATE_PATH));
+    if (web !== null) return web;
+  }
+  // A web that could not be stored can still be built from the checkout.
+  return readCurrentRelationWeb(root);
+}
+
 /**
  * The lint finding for `lervo knowledge lint`. Tool ownership is observed only for the unconnected
  * candidates, because its history lookup grows with the paths it is given. A web that cannot be
@@ -33,10 +59,14 @@ export function documentUnconnectedIssue(paths: readonly string[]): KnowledgeLin
 export async function lintUnconnectedDocuments(input: {
   root: string;
   policy: RepositoryKnowledgePolicy;
+  scan: { sources: readonly RepositorySource[] };
+  factsOf: DocumentTextFactsReader;
+  relationWeb: LintRelationWeb;
+  now: Date;
 }): Promise<KnowledgeLintIssue[]> {
   let web: RelationWeb;
   try {
-    web = await readCurrentRelationWeb(input.root);
+    web = await relationWebOf(input.root, input.relationWeb, input.now);
   } catch {
     return [
       {
@@ -59,9 +89,14 @@ export async function lintUnconnectedDocuments(input: {
         toolGenerated: false,
       }) === "living",
   );
+  const named = new Set(candidates);
   const toolGenerated = await observeToolGeneratedDocuments({
     repositoryRoot: input.root,
     paths: candidates,
+    markers: generatedMarkersOf(
+      input.scan.sources.filter(({ path }) => named.has(path)),
+      input.factsOf,
+    ),
   });
   const issue = documentUnconnectedIssue(candidates.filter((path) => !toolGenerated.has(path)));
   return issue === null ? [] : [issue];
