@@ -294,7 +294,7 @@ function notice(): void {
       removal: (code: string, held?: boolean) => void;
       refuse: () => void;
       leftFolders: (paths: readonly string[], unread?: Parameters<typeof leftFolders>[3]) => void;
-      unclosed: (titles: readonly (string | null)[], code: string) => void;
+      unclosed: (titles: readonly (string | null)[], code: string) => Promise<void>;
       openedFolders: string[];
       addedHooks: (shown: ShownHooks) => void;
       copiedCommands: string[];

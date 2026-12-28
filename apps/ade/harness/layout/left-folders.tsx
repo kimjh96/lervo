@@ -6,7 +6,12 @@ import type { Root } from "react-dom/client";
 import { type IntlShape, RawIntlProvider } from "react-intl";
 
 import { RemovalNotes } from "../../src/features/start/view/RemovalNotes/RemovalNotes";
-import { useLeftFolders, useUnclosed, useWorkspaceStore } from "../../src/features/workspaces";
+import { useLeftFolders, useWorkspaceStore } from "../../src/features/workspaces";
+import {
+  reloadWorkspaces,
+  useClosesFinishedSubConversations,
+} from "../../src/features/workspaces/model";
+import { RequestFailure } from "../../src/ports";
 import { type Adapters, AdaptersProvider } from "../../src/ports/context";
 
 type Unread = ReturnType<typeof useLeftFolders.getState>["unread"];
@@ -29,8 +34,7 @@ export function leftFolders(
     clipboard: {},
   } as unknown as Adapters;
   useLeftFolders.setState({ paths: [], unread: [], checking: false });
-  useUnclosed.setState({ failures: [] });
-  useWorkspaceStore.setState({ advertisedCommands: ["workspace.left"], workspaces: [] });
+  useWorkspaceStore.setState({ advertisedCommands: ["workspace.left"] });
   flushSync(() => root.render(null));
   flushSync(() => {
     root.render(
@@ -46,25 +50,61 @@ export function leftFolders(
   flushSync(() => useLeftFolders.setState({ paths, unread }));
 }
 
-/** Shows the notes afresh for finished conversations with these titles, none of which closed. */
-export function unclosed(
+/** Closes the finished conversations as the frame does, and shows what that leaves. */
+function Closing({ ports }: { ports: Parameters<typeof useClosesFinishedSubConversations>[0] }) {
+  useClosesFinishedSubConversations(ports);
+  return (
+    <div style={{ maxWidth: "var(--layout-start-max-width)" }}>
+      <RemovalNotes />
+    </div>
+  );
+}
+
+/**
+ * Lists finished sub-conversations with these titles and lets Lervo close them by itself; the core
+ * never answers a close, which fails with `code`.
+ */
+export async function unclosed(
   root: Root,
   intl: IntlShape,
   titles: readonly (string | null)[],
   code: string,
-): void {
-  leftFolders(root, intl, [], [], () => undefined);
-  const doneAt = "2026-11-24T01:00:00Z";
+): Promise<void> {
   const workspaces = titles.map((title, at) => ({
     workspaceId: `wsp_${String(at)}`,
+    projectId: "prj_one",
+    repositoryName: "web",
     branch: "lervo/fix-the-build-1a2b3c",
     title,
-    doneAt,
-  })) as unknown as ReturnType<typeof useWorkspaceStore.getState>["workspaces"];
+    provider: "claude",
+    conversationMode: "native",
+    sessionId: `ses_${String(at)}`,
+    preparedAt: "2026-11-24T00:00:00Z",
+    parentWorkspaceId: "wsp_parent",
+    doneAt: "2026-11-24T01:00:00Z",
+  }));
+  const commands = {
+    run: (name: string) =>
+      name === "workspace.retire"
+        ? Promise.reject(new RequestFailure(code))
+        : Promise.resolve(
+            name === "workspace.list" ? { workspaces, commands: [] } : { repositories: [] },
+          ),
+  };
+  const adapters = {
+    host: { onMessage: () => () => undefined },
+    commands,
+    lists: { load: () => null, save: () => undefined },
+  } as unknown as Adapters;
+  flushSync(() => root.render(null));
+  await reloadWorkspaces(adapters.commands);
   flushSync(() => {
-    useWorkspaceStore.setState({ workspaces });
-    useUnclosed.setState({
-      failures: workspaces.map(({ workspaceId }) => ({ workspaceId, doneAt, code })),
-    });
+    root.render(
+      <RawIntlProvider value={intl}>
+        <AdaptersProvider value={adapters}>
+          <Closing ports={adapters} />
+        </AdaptersProvider>
+      </RawIntlProvider>,
+    );
   });
 }
