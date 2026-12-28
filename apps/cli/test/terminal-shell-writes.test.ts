@@ -7,7 +7,7 @@ import {
   filesLastWritten,
   type TerminalKnowledgeSession,
 } from "../src/terminal-knowledge-session.js";
-import { parseKnowledgeSession } from "../src/terminal-knowledge-session-state.js";
+import { parseKnowledgeSession } from "../src/terminal-stored-knowledge-session.js";
 import type { CommitPlace } from "../src/terminal-commit-checkouts.js";
 import { readShellWrites } from "../src/terminal-shell-writes.js";
 

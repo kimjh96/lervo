@@ -136,6 +136,7 @@ describe("agent memory delivery (ADR-0693)", () => {
         trigger: { kind: "write", paths: [path] },
         given: { delivered, before: {} },
         characterLimit: 1_300,
+        aboveCharacterLimit: 1_300,
       });
 
     it("comes first before an edit of its files, the newest review first and its parts in order", () => {
@@ -163,6 +164,7 @@ describe("agent memory delivery (ADR-0693)", () => {
           trigger: { kind: "write", paths: [path] },
           given: nothingGiven,
           characterLimit: 2_000,
+          aboveCharacterLimit: 2_000,
         }).loadedMemory.map(({ itemId }) => itemId);
       expect(select(file)).toEqual([10, 20, 1].map((index) => stored(index).itemId));
       expect(select("apps/other.ts")).toEqual([]);
@@ -211,6 +213,7 @@ describe("agent memory delivery (ADR-0693)", () => {
       trigger: { kind: "write", paths: ["apps/a.ts"] },
       given: nothingGiven,
       characterLimit: 1500,
+      aboveCharacterLimit: 1500,
     });
     expect(write.selectedMemoryIds).toHaveLength(KNOWLEDGE_EVENT_ITEM_LIMIT);
     expect(write.omittedMemory.length).toBeLessThanOrEqual(KNOWLEDGE_EVENT_ITEM_LIMIT);
@@ -236,6 +239,7 @@ describe("agent memory delivery (ADR-0693)", () => {
         trigger: { kind: "action", action: "merge" },
         given: nothingGiven,
         characterLimit: 1500,
+        aboveCharacterLimit: 1500,
       }).text,
     ).toContain("(unchecked against owner rules: check_failed): Decision 5 for later work.");
   });
@@ -351,6 +355,7 @@ describe("agent memory delivery (ADR-0693)", () => {
       trigger: { kind: "read", paths: ["packages/schemas/src/event.ts"] },
       given: nothingGiven,
       characterLimit: 1500,
+      aboveCharacterLimit: 1500,
     });
     expect(read.text).toContain("Decision 1 for later work.");
     expect(read.deliveredText).toEqual({ [entry.itemId]: entry.contentHash });
@@ -361,6 +366,7 @@ describe("agent memory delivery (ADR-0693)", () => {
         trigger: { kind: "action", action: "merge" },
         given: { delivered: read.deliveredText, before: {} },
         characterLimit: 1500,
+        aboveCharacterLimit: 1500,
       }).text,
     ).toBe("");
     expect(
@@ -370,6 +376,7 @@ describe("agent memory delivery (ADR-0693)", () => {
         trigger: { kind: "read", paths: ["apps/cli/src/main.ts"] },
         given: nothingGiven,
         characterLimit: 1500,
+        aboveCharacterLimit: 1500,
       }).selectedMemoryIds,
     ).toEqual([]);
   });
@@ -488,8 +495,58 @@ describe("agent memory delivery (ADR-0693)", () => {
         trigger: write,
         given: nothingGiven,
         characterLimit: 2000,
+        aboveCharacterLimit: 2000,
       });
       expect(selectedMemoryIds).toEqual([itself, judged, folder, edits].map((each) => each.itemId));
+    });
+
+    describe("fills the room of a call only beside the lessons on the file itself", () => {
+      const long = (index: number, scope: AgentMemoryEntry["scope"]) =>
+        stored(index, { scope, text: `${index} ${"x".repeat(400)}` });
+      const itself = [1, 2, 3].map((index) => long(index, { paths: [file], actions: [] }));
+      const above = [4, 5, 6].map((index) => long(index, folder.entry.scope));
+      const select = (
+        entries: readonly DeliverableAgentMemory[],
+        aboveCharacterLimit: number,
+        characterLimit = 3_000,
+      ) => {
+        const chosen = selectAgentMemoryForAction({
+          entries,
+          states: none,
+          trigger: write,
+          given: nothingGiven,
+          characterLimit,
+          aboveCharacterLimit,
+        });
+        return {
+          length: chosen.text.length,
+          given: chosen.loadedMemory.map(({ itemId }) => itemId),
+          left: chosen.omittedMemory,
+        };
+      };
+      const ids = (entries: readonly DeliverableAgentMemory[]) =>
+        entries.map(({ itemId }) => itemId);
+
+      it("so those pass the folder's limit and the folder's own lessons wait", () => {
+        const { given, left, length } = select([...above, ...itself], 1_300);
+        expect(given).toEqual(ids(itself));
+        expect(length).toBeGreaterThan(1_300);
+        expect(left).toEqual(
+          ids(above).map((itemId) => ({ itemId, reason: "character_limit" as const })),
+        );
+      });
+
+      it("and alone they stay within it", () => {
+        const { given, length } = select(above, 1_300);
+        expect(given).toEqual(ids(above.slice(0, 2)));
+        expect(length).toBeLessThanOrEqual(1_300);
+      });
+
+      it("and a larger limit of their own never passes the call's", () => {
+        const { given, length } = select(above, 3_000, 1_300);
+        expect(given).toEqual(ids(above.slice(0, 2)));
+        expect(length).toBeLessThanOrEqual(1_300);
+      });
     });
   });
 
@@ -511,6 +568,7 @@ describe("agent memory delivery (ADR-0693)", () => {
       trigger: { kind: "read", paths: ["packages/schemas/src/event.ts"] },
       given: nothingGiven,
       characterLimit: 1500,
+      aboveCharacterLimit: 1500,
     }).text;
     // The memory ID stays on the entry's own line, before the texts kept beside it.
     expect(text).toContain(`: Decision 1 for later work. [${entry.itemId}]\n  - also written`);

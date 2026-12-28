@@ -168,6 +168,8 @@ export function memoryForTrigger(
     givenBefore: Readonly<Record<string, string>> | undefined;
     conversationId: string | null;
     characterLimit: number;
+    /** What the text may reach with a lesson for a folder above the call's files. */
+    aboveCharacterLimit: number;
   },
 ): AgentMemorySelection | null {
   if (input.characterLimit <= 0) return null;
@@ -187,6 +189,7 @@ export function memoryForTrigger(
     trigger,
     given: { delivered: input.delivered, before: input.givenBefore ?? {} },
     characterLimit: input.characterLimit,
+    aboveCharacterLimit: input.aboveCharacterLimit,
   });
 }
 

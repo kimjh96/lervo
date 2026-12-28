@@ -55,6 +55,15 @@ export function namedFiles(text: string, files: NameableFiles): string[] {
 }
 
 /**
+ * The files a check's output gives as where it failed: each named with a line, as test runners,
+ * linters, and stack traces write it. A tool the check only ran is named without one.
+ */
+export function failingPlaces(output: string, repository: readonly string[]): string[] {
+  const places = output.match(/[\w@./-]+(?=:\d)/gu) ?? [];
+  return namedFiles(places.join("\n"), { changed: [], repository });
+}
+
+/**
  * Paths a lesson is about, at most the entry's bound: a larger change names its directories. The
  * repository itself is never one, since no file's delivery would match it: a file or directory at
  * its root stays as it is. When too many of those remain, directories stay before files.

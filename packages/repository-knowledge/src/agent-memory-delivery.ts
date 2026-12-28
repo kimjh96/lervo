@@ -67,10 +67,11 @@ export interface AgentMemorySelection {
  */
 export const AGENT_MEMORY_START_SHARE = 1_500;
 /**
- * The most memory one look at written files carries: twice a call's, since it stands for every file
- * found or taken by a commit, not for one (ADR-1074).
+ * The most memory one call carries: twice what a call's rules get, since a file can hold several
+ * lessons of its own and each has to be there when the file is written (ADR-1074). A lesson for a
+ * folder above the file is held to what the caller gives it.
  */
-export const AGENT_MEMORY_WRITTEN_CHARACTERS = 2 * KNOWLEDGE_ACTION_CHARACTERS;
+export const AGENT_MEMORY_CALL_CHARACTERS = 2 * KNOWLEDGE_ACTION_CHARACTERS;
 /** At most this many entries come back on one prompt. */
 export const AGENT_MEMORY_RECALL_LIMIT = 3;
 const START_HEADER =
@@ -159,7 +160,13 @@ export function selectAgentMemoryAtStart(input: {
     (left, right) => rank(left) - rank(right) || right.version - left.version,
   );
   const limit = Math.min(input.share ?? AGENT_MEMORY_START_SHARE, input.characterLimit);
-  return textSelection(ordered, input.states, limit, {}, { header: START_HEADER, atStart: true });
+  return textSelection(
+    ordered,
+    input.states,
+    () => limit,
+    {},
+    { header: START_HEADER, atStart: true },
+  );
 }
 
 /** What memory a session was given, by item, each with the content hash of the text. */
@@ -190,7 +197,8 @@ function handedOver(stored: DeliverableAgentMemory, delivered: Readonly<Record<s
 function textSelection(
   candidates: readonly DeliverableAgentMemory[],
   states: ReadonlyMap<string, AgentMemoryAnchorView>,
-  characterLimit: number,
+  /** The length the whole text may reach once the entry is in it. */
+  limitOf: (stored: DeliverableAgentMemory) => number,
   delivered: Readonly<Record<string, string>>,
   options: { readonly header: string; readonly atStart: boolean } = {
     header: TEXT_HEADER,
@@ -208,6 +216,7 @@ function textSelection(
   for (const stored of chosen) {
     // Canon wins over memory: a held entry's text reaches no one. At session start its agent is
     // still told its subject, held, so it supersedes it (ADR-0693, "Against canon").
+    const characterLimit = limitOf(stored);
     const held = heldAgainstCanon(stored.entry);
     if (held && !options.atStart) {
       omitted.push({ itemId: stored.itemId, reason: "against_canon" });
@@ -277,7 +286,8 @@ export function agentMemorySelectedBy(
 /**
  * Before a read or action: the text of entries whose scope matches, once per context. The room is
  * short, so entries on the very files come before those on a folder above them (ADR-1074), and
- * among each what a review sent back comes first, since that is what repeats (ADR-0885).
+ * among each what a review sent back comes first, since that is what repeats (ADR-0885). One on
+ * a folder is taken only while the whole text stays within `aboveCharacterLimit`.
  */
 export function selectAgentMemoryForAction(input: {
   entries: readonly DeliverableAgentMemory[];
@@ -285,15 +295,19 @@ export function selectAgentMemoryForAction(input: {
   trigger: KnowledgeDeliveryTrigger;
   given: AgentMemoryGiven;
   characterLimit: number;
+  aboveCharacterLimit: number;
 }): AgentMemorySelection {
-  const { trigger, given } = input;
+  const { trigger, given, characterLimit } = input;
+  const aboveLimit = Math.min(characterLimit, input.aboveCharacterLimit);
   const chosen = judgedFirst(
     input.entries.filter((stored) => agentMemorySelectedBy(stored, trigger, given)),
   );
   const itself = ({ entry }: DeliverableAgentMemory) =>
     agentMemoryCloseness(entry, trigger) === "itself";
   const ordered = [...chosen.filter(itself), ...chosen.filter((stored) => !itself(stored))];
-  return textSelection(ordered, input.states, input.characterLimit, given.delivered);
+  const limitOf = (stored: DeliverableAgentMemory) =>
+    itself(stored) ? characterLimit : aboveLimit;
+  return textSelection(ordered, input.states, limitOf, given.delivered);
 }
 
 /** Whether the prompt names `anchor`: the same pull request, a prefix of its plan item, its tag. */
@@ -358,7 +372,7 @@ export function selectAgentMemoryRecall(input: {
     )
     .sort((left, right) => right.version - left.version)
     .slice(0, AGENT_MEMORY_RECALL_LIMIT);
-  return textSelection(chosen, input.states, input.characterLimit, input.delivered);
+  return textSelection(chosen, input.states, () => input.characterLimit, input.delivered);
 }
 
 const HANDOFF_HEADER =

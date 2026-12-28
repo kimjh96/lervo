@@ -354,6 +354,82 @@ describe("giving older lessons their exact files (ADR-1074)", () => {
     });
   });
 
+  describe("the places a check says it failed at", () => {
+    const outside = "test/broken-by-it.test.ts";
+    const tool = "scripts/check-docs.mjs";
+    const text = `Check "Test" failed at 1234567: $ node ${tool} | ${outside}:12 AssertionError`;
+    const check = "failed-check/0123456789abcdef";
+    const run = (root: string, store: ProjectStorage) =>
+      backfillLessonFiles({ store, root, checkEvidence: evidence(root), now });
+    /** A project whose base branch holds a test and a tool, and the commit of a large change. */
+    const broken = async () => {
+      const opened = await gitProject();
+      await commitFiles(opened.root, [outside, tool]);
+      return { ...opened, commit: await commitFiles(opened.root, changed) };
+    };
+
+    it("join the files of its large change, and no tool it ran does", async () => {
+      const { root, storage, commit } = await broken();
+      await write(storage, lesson(check, commit, { text }));
+      expect(await run(root, storage)).toMatchObject({ changed: 1, kept: 0 });
+      expect(await filesHeld(storage)).toEqual({ [check]: [...changed, outside].toSorted() });
+    });
+
+    it("join exact files too, in an entry's paths while they fit and beside them past that", async () => {
+      const { root, storage, commit } = await broken();
+      const scopes = [
+        { paths: [changed[0]!], actions: ["edit" as const] },
+        { paths: changed.slice(0, 16), actions: [] },
+        { paths: folders, files: changed, actions: [] },
+        { paths: [outside], actions: [] },
+      ];
+      const subjects = scopes.map((_, at) => `failed-check/${String(at).repeat(16)}`);
+      for (const [at, scope] of scopes.entries())
+        await write(storage, lesson(subjects[at]!, commit, { text, scope }));
+      // A reason work was sent back for on exact files names what its reviewer chose to name.
+      await write(storage, lesson("sent-back/a/b", commit, { text, scope: scopes[0]! }));
+
+      expect(await run(root, storage)).toMatchObject({ changed: 3, kept: 0 });
+      const { entries } = await readAgentMemory(storage, agentId);
+      const scopeOf = (subject: string) =>
+        entries.find(({ entry }) => entry.subject === subject)!.entry.scope;
+      expect(subjects.map(scopeOf)).toEqual([
+        { paths: [changed[0], outside], actions: ["edit"] },
+        {
+          paths: ["apps/cli/src/", "packages/x/src/", "test/"],
+          files: [...changed.slice(0, 16), outside],
+          actions: [],
+        },
+        { paths: folders, files: [...changed, outside], actions: [] },
+        { paths: [outside], actions: [] },
+      ]);
+      expect(scopeOf("sent-back/a/b").paths).toEqual([changed[0]]);
+    });
+
+    it("leave a lesson as it is when they would pass an entry's bound, and count it", async () => {
+      const { root, storage, commit } = await broken();
+      const scope = { paths: ["large/"], files: under("large", 512), actions: [] };
+      await write(storage, lesson(check, commit, { text, scope }));
+      expect(await run(root, storage)).toMatchObject({ changed: 0, kept: 1 });
+      expect((await filesHeld(storage))[check]).toHaveLength(512);
+    });
+
+    it("come to a store an earlier filling already went through, once", async () => {
+      const { root, storage, commit } = await broken();
+      const scope = { paths: folders, files: changed, actions: [] };
+      await write(storage, lesson(check, commit, { text, scope }));
+      await mkdir(resolve(stateFile(root), ".."), { recursive: true });
+      await writeFile(
+        stateFile(root),
+        JSON.stringify({ schemaVersion: 1, doneAt: now.toISOString(), changed: 1, kept: 0 }),
+        { mode: 0o600 },
+      );
+      expect(await run(root, storage)).toMatchObject({ status: "completed", changed: 1 });
+      expect(await filesHeld(storage)).toEqual({ [check]: [...changed, outside].toSorted() });
+      expect(await run(root, storage)).toEqual({ status: "done_before" });
+    });
+  });
+
   it("keeps the folders of a lesson whose files Git cannot tell, and counts it", async () => {
     const { root, storage } = await gitProject();
     const commit = await commitFiles(root, changed);

@@ -1,7 +1,7 @@
 // The rules and memory each step of one terminal knowledge answer brings, in order and in the room
 // the steps before it left (delivery, "What is delivered"; ADR-0823, ADR-0886). It chooses and
 // records nothing: the caller records what was chosen once every step has.
-import { AGENT_MEMORY_WRITTEN_CHARACTERS } from "@lervo/repository-knowledge";
+import { AGENT_MEMORY_CALL_CHARACTERS } from "@lervo/repository-knowledge";
 import type { DeliverableKnowledgeRules } from "@lervo/repository-knowledge-runtime";
 
 import { answerLength, callSelection, type TerminalCallRoom } from "./terminal-call-selection.js";
@@ -51,16 +51,20 @@ function stepMemory(
   const { memory, room } = input;
   const trigger = step.memory;
   if (memory === null || trigger === null) return null;
-  // One look can find many files, whose lessons get more room than one call's (ADR-1074), within
-  // what the provider still takes whole.
-  const own = trigger.kind === "written" ? AGENT_MEMORY_WRITTEN_CHARACTERS : room.characterLimit;
-  const left = Math.min(own - selection.text.length, (room.wholeCharacterLimit ?? Infinity) - said);
+  // The step's rules come out of the room, and the answer stays within what the provider takes whole.
+  const left = (own: number) =>
+    Math.min(own - selection.text.length, (room.wholeCharacterLimit ?? Infinity) - said) - 2;
+  // Lessons on the very files get more room than one call's rules; one for a folder above them waits
+  // when it does not fit beside those. A look at written files stands for every file it found, so
+  // both share the larger room (ADR-1074).
+  const above = trigger.kind === "written" ? AGENT_MEMORY_CALL_CHARACTERS : room.characterLimit;
   return measured(input.meter, () =>
     memoryForTrigger(memory, trigger, {
       delivered: session.delivered,
       givenBefore: session.memoryGivenBefore,
       conversationId: room.conversationId ?? null,
-      characterLimit: left - 2,
+      characterLimit: left(AGENT_MEMORY_CALL_CHARACTERS),
+      aboveCharacterLimit: left(above),
     }),
   );
 }

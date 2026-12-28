@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import { knowledgeGlobMatch, lessonPaths, lessonScope, namedFiles } from "../src/index.js";
+import {
+  failingPlaces,
+  knowledgeGlobMatch,
+  lessonPaths,
+  lessonScope,
+  namedFiles,
+} from "../src/index.js";
 
 describe("the files a lesson is about", () => {
   it("are those its words name, and none when they name none", () => {
@@ -8,6 +14,18 @@ describe("the files a lesson is about", () => {
     expect(namedFiles("parser.ts:4 is wrong", files)).toEqual(["src/parser.ts"]);
     expect(namedFiles("index.ts is wrong", files)).toEqual([]);
     expect(namedFiles("That is a stopgap.", files)).toEqual([]);
+  });
+
+  it("tells where a check failed from the tools it only ran (ADR-1074)", () => {
+    const files = ["test/a.test.ts", "src/deep/parser.ts", "scripts/check-docs.mjs", "docs/a.md"];
+    const output = [
+      "$ node scripts/check-docs.mjs && vitest run test/a.test.ts",
+      "checks failed; see docs/a.md: read it first",
+      "Start at 10:00:12 on 127.0.0.1:8080, v1.2.3",
+    ].join(" | ");
+    expect(failingPlaces(output, files)).toEqual([]);
+    const failed = `${output} | test/a.test.ts:12 AssertionError ❯ parser.ts:4:2 ❯ gone.ts:9`;
+    expect(failingPlaces(failed, files)).toEqual(["test/a.test.ts", "src/deep/parser.ts"]);
   });
 
   it("names the directories of a change larger than an entry's 16 paths, never refusing it", () => {

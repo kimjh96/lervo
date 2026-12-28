@@ -3,9 +3,12 @@ import { recordEffectNotice } from "@lervo/project";
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
   AGENT_MEMORY_FILE_LIMIT,
+  failingPlaces,
+  isFailedCheckLesson,
   isJudgedLesson,
   isSentBackLesson,
   knowledgeStoreRequestId,
+  lessonScope,
   namedFiles,
   parseAgentMemoryEntry,
   sentBackReasonKey,
@@ -26,7 +29,9 @@ import { readPrivate, writePrivate } from "./instruction-capture-private-file.js
  * change, so they came with every file beside those they are about (ADR-1074). The knowledge
  * resident reads the change again from the commit each one rests on and adds its files, as one store
  * version. A reason work was sent back for also gets the files it names that stand on the base
- * branch, since what it asks for is often made outside the judged change.
+ * branch, since what it asks for is often made outside the judged change. A failed check's lesson,
+ * whatever its scope holds, gets the files its text gives as where it failed: the change often broke
+ * a test it did not touch. Any other file a check names is a tool it ran (ADR-0896).
  *
  * The folders stay, and a lesson whose commit Git no longer holds, or whose files do not cover its
  * folders, stays as it was: it is never narrowed on a guess. A commit Git holds and could not read
@@ -35,6 +40,11 @@ import { readPrivate, writePrivate } from "./instruction-capture-private-file.js
  * the state file only spares a read.
  */
 const STATE_FILE = "lesson-files.json";
+/**
+ * Which filling this is. A checkout whose state holds an earlier one runs again: 1, which a state
+ * without a number also is, left out where a check failed.
+ */
+const FILLING = 2;
 
 export type LessonFilesBackfill =
   | { status: "done_before" }
@@ -99,6 +109,7 @@ async function plan(
     return change;
   };
   const onFolders: Marked[] = [];
+  const checksOnFiles: Marked[] = [];
   // The parts of a reason share its commit and folders, and come on the files any of them names.
   const reasons = new Map<string, string[]>();
   for (const item of ledger.items.values()) {
@@ -107,24 +118,38 @@ async function plan(
       parseAgentMemoryEntry,
       () => null,
     );
-    if (entry === null || !namesFolders(entry)) continue;
+    if (entry === null) continue;
+    if (!namesFolders(entry)) {
+      if (isFailedCheckLesson(entry)) checksOnFiles.push({ itemId: item.itemId, entry });
+      continue;
+    }
     onFolders.push({ itemId: item.itemId, entry });
     const key = sentBackReasonKey(entry);
     reasons.set(key, [...(reasons.get(key) ?? []), entry.text]);
   }
-  const standing = onFolders.some(({ entry }) => isSentBackLesson(entry))
-    ? await filesAt(root, base ?? "HEAD")
-    : [];
-  // A failed check's log also names the tools it ran, so it adds no file (ADR-0896).
+  const standing =
+    onFolders.length + checksOnFiles.length === 0 ? [] : await filesAt(root, base ?? "HEAD");
   const named = (entry: AgentMemoryEntry, changed: readonly string[]): string[] =>
     isSentBackLesson(entry)
       ? namedFiles(reasons.get(sentBackReasonKey(entry))!.join("\n"), {
           changed,
           repository: standing,
         })
-      : [];
+      : failingPlaces(entry.text, standing);
   const marks: Marked[] = [];
   let kept = 0;
+  for (const { itemId, entry } of checksOnFiles) {
+    const { files, paths } = entry.scope;
+    const exact = files ?? paths;
+    const all = [...new Set([...exact, ...failingPlaces(entry.text, standing)])];
+    if (all.length === exact.length) continue;
+    if (all.length > AGENT_MEMORY_FILE_LIMIT) kept += 1;
+    else {
+      // Files held beside folders grow alone; exact paths may now need folders to fit an entry.
+      const widened = files === undefined ? lessonScope(all) : { files: all };
+      marks.push({ itemId, entry: { ...entry, scope: { ...entry.scope, ...widened } } });
+    }
+  }
   for (const { itemId, entry } of onFolders) {
     const commit = entry.source.evidence.find((each) => each.kind === "commit");
     const change = commit === undefined ? { files: null } : await changeOf(commit.sha);
@@ -141,6 +166,7 @@ async function plan(
 type Notice = Parameters<typeof recordEffectNotice>[1];
 
 interface BackfillState {
+  filling?: unknown;
   doneAt?: unknown;
   changed?: unknown;
   kept?: unknown;
@@ -196,7 +222,8 @@ export async function backfillLessonFiles(input: {
   )) as BackfillState | null;
   if ((state?.unsent ?? null) !== null)
     await writeState(root, { ...state, unsent: await tell(state!.unsent!, root) });
-  if (typeof state?.doneAt === "string") return { status: "done_before" };
+  if (typeof state?.doneAt === "string" && state.filling === FILLING)
+    return { status: "done_before" };
   const ledger = readKnowledgeStore(store);
   const { marks, kept, unread } = await plan(store, ledger, root, checkEvidence);
   const at = now.toISOString();
@@ -231,6 +258,7 @@ export async function backfillLessonFiles(input: {
     notice = noticeOf(marks, kept, version, at);
   }
   await writeState(root, {
+    filling: FILLING,
     // A read that failed leaves the step undone, and the next cycle reads what is still unmarked.
     ...(unread.length === 0 ? { doneAt: at } : {}),
     changed: marks.length,

@@ -9,7 +9,7 @@ import { REPOSITORY_RULE_PART_HANDLERS } from "@lervo/repository-knowledge";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { readTerminalKnowledgeSession } from "../src/terminal-knowledge-session.js";
-import { parseKnowledgeSession } from "../src/terminal-knowledge-session-state.js";
+import { parseKnowledgeSession } from "../src/terminal-stored-knowledge-session.js";
 import {
   commitRule,
   hook,

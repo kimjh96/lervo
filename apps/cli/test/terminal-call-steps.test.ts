@@ -1,5 +1,5 @@
 import {
-  AGENT_MEMORY_WRITTEN_CHARACTERS,
+  AGENT_MEMORY_CALL_CHARACTERS,
   KNOWLEDGE_ACTION_CHARACTERS,
   knowledgeRuleProfile,
   type DeliverableAgentMemory,
@@ -11,8 +11,8 @@ import { EMPTY_TERMINAL_KNOWLEDGE_SESSION } from "../src/terminal-knowledge-sess
 
 const FILE = "apps/cli/src/work.ts";
 
-/** One lesson of about 570 characters on the file. */
-function lesson(index: number): DeliverableAgentMemory {
+/** One lesson of about 570 characters on the file, or on `paths`. */
+function lesson(index: number, paths = [FILE]): DeliverableAgentMemory {
   return {
     itemId: `memory_${index.toString(16).padStart(24, "0")}`,
     contentHash: `sha256:${index.toString(16).padStart(64, "0")}`,
@@ -24,7 +24,7 @@ function lesson(index: number): DeliverableAgentMemory {
       subject: `work/lesson-${index}`,
       kind: "result",
       text: "x".repeat(500),
-      scope: { paths: [FILE], actions: [] },
+      scope: { paths, actions: [] },
       source: { origin: "agent_record", sessionDigest: null, workDigest: null, evidence: [] },
       anchors: [],
       closesOn: [],
@@ -79,12 +79,13 @@ function answer(
   wholeCharacterLimit = 8_000,
   texts: string[] = [],
   held: ReturnType<typeof required>[] = [],
+  entries = memory.entries,
 ) {
   const said = texts.length;
   answerCallSteps({
     room: { characterLimit: KNOWLEDGE_ACTION_CHARACTERS, wholeCharacterLimit },
     rules: { ...rules, rules: held },
-    memory,
+    memory: { ...memory, entries },
     meter: undefined,
     versionLine: "Lervo knowledge v1.",
     shell,
@@ -97,17 +98,36 @@ function answer(
 const lessons = (text: string) => text.match(/work\/lesson-/gu)?.length ?? 0;
 
 describe("the room of the memory each step brings (ADR-1074)", () => {
-  it("gives one call's room to a read", () => {
-    const text = answer({
-      steps: [{ call, rules: read, memory: read }],
-      written: null,
-      writtenMemory: null,
-    });
+  const onFolder = Array.from({ length: 10 }, (_, index) => lesson(index + 1, ["apps/cli/src/"]));
+  const reading = {
+    steps: [{ call, rules: read, memory: read }],
+    written: null,
+    writtenMemory: null,
+  };
+
+  it("gives a call twice its rules' room for lessons on its very file", () => {
+    const text = answer(reading);
+    expect(lessons(text)).toBe(5);
+    expect(text.length).toBeGreaterThan(KNOWLEDGE_ACTION_CHARACTERS);
+    expect(text.length).toBeLessThanOrEqual(AGENT_MEMORY_CALL_CHARACTERS);
+  });
+
+  it("keeps lessons on a folder above the file to the room of its rules", () => {
+    const text = answer(reading, 8_000, [], [], onFolder);
     expect(lessons(text)).toBe(2);
+    expect(text.length).toBeLessThanOrEqual(KNOWLEDGE_ACTION_CHARACTERS);
+    const found = answer({ steps: [], written, writtenMemory: written }, 8_000, [], [], onFolder);
+    expect(lessons(found)).toBe(5);
+  });
+
+  it("takes a step's rules out of the folder lessons' room as well", () => {
+    const text = answer(reading, 8_000, [], [required(500)], onFolder);
+    expect(text).toContain("A rule for the file");
+    expect(lessons(text)).toBe(1);
     expect(text.length).toBeLessThanOrEqual(KNOWLEDGE_ACTION_CHARACTERS);
   });
 
-  it("gives more to what a commit takes, and to files a look found", () => {
+  it("gives the same to what a commit takes, and to files a look found", () => {
     const commit = answer({
       steps: [{ call, rules: read, memory: written, ofCommit: true }],
       written: null,
@@ -116,7 +136,7 @@ describe("the room of the memory each step brings (ADR-1074)", () => {
     const found = answer({ steps: [], written, writtenMemory: written });
     for (const text of [commit, found]) {
       expect(lessons(text)).toBe(5);
-      expect(text.length).toBeLessThanOrEqual(AGENT_MEMORY_WRITTEN_CHARACTERS);
+      expect(text.length).toBeLessThanOrEqual(AGENT_MEMORY_CALL_CHARACTERS);
     }
   });
 
@@ -134,8 +154,8 @@ describe("the room of the memory each step brings (ADR-1074)", () => {
     const steps = [{ call, rules: read, memory: read }];
     const text = answer({ steps, written: null, writtenMemory: null }, 8_000, [], [required(500)]);
     expect(text).toContain("A rule for the file");
-    expect(lessons(text)).toBe(1);
-    expect(text.length).toBeLessThanOrEqual(KNOWLEDGE_ACTION_CHARACTERS);
+    expect(lessons(text)).toBe(4);
+    expect(text.length).toBeLessThanOrEqual(AGENT_MEMORY_CALL_CHARACTERS);
   });
 
   it("carries rules alone when the step is denied for them", () => {

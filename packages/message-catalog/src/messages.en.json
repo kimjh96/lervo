@@ -1,6 +1,6 @@
 {
   "agentMemory.lessonFiles.reason": {
-    "defaultMessage": "{marked, plural, one {1 lesson} other {{marked} lessons}} kept on the folders of a large change now name the files of that change, read from the commit each one rests on; {kept} keep only their folders, because Git no longer holds the commit or it does not cover them. Store version {version} changed only that field",
+    "defaultMessage": "{marked, plural, one {1 lesson} other {{marked} lessons}} from a review or a check now name exact files: the files of a large change it held as folders, read from the commit it rests on, and the files its text gives as where a check failed; {kept} keep only their folders, because Git no longer holds the commit or it does not cover them. Store version {version} changed only that field",
     "description": "Why Lervo wrote a store version that adds exact files to lessons a review or a check left. kept counts the lessons it could not do this for."
   },
   "agentMemory.lessonFiles.reviewer": {

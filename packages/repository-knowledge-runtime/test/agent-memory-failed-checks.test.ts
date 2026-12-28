@@ -171,10 +171,11 @@ describe("keeping the failed checks of a pushed commit (ADR-0896)", () => {
   it.each([
     ["the whole change when the next push left it alone", "broke", ["src/a.ts", "src/b.ts"]],
     ["the file the reason names in the fix", "docs/unrelated.md:3 is wrong", ["docs/unrelated.md"]],
+    ["the change when it names a file neither touched", "src/outside.ts", ["src/a.ts", "src/b.ts"]],
     [
-      "the change when it names a file neither touched",
+      "the change and the file outside it where the check failed (ADR-1074)",
       "src/outside.ts:3",
-      ["src/a.ts", "src/b.ts"],
+      ["src/a.ts", "src/b.ts", "src/outside.ts"],
     ],
   ])("names %s", async (_what, reason, paths) => {
     const { root, commit } = await repository();
