@@ -21,6 +21,9 @@ import { words } from "./words";
 
 /** Held before it reaches the provider (`HELD_SEND`). */
 const HELD = "Send this while the Mac is busy, and say when the build is done.";
+/** The scripted agent that joins with a reply, and the one whose provider is missing. */
+const JOINS = "@Mina";
+const CANNOT_JOIN = "@Theo";
 /** What a reply asks beside whom it mentions. */
 const ASKED = "compare the two pictures and say which one reads better.";
 
@@ -75,7 +78,7 @@ async function mention(whom: string, size: WindowSize): Promise<void> {
 
 /** A reply with pictures that an agent joined with and answered with its words. */
 export async function joinedImages(size: WindowSize): Promise<Report> {
-  await mention("@Mina", size);
+  await mention(JOINS, size);
   await waitFor(() => (times(ASKED) >= 2 && drawn() >= 2 ? true : null));
   await atRest();
   return told(ASKED);
@@ -83,7 +86,7 @@ export async function joinedImages(size: WindowSize): Promise<Report> {
 
 /** A reply whose only agent could not join: it is back in the card, with why. */
 export async function joinRefused(size: WindowSize): Promise<Report> {
-  await mention("@Theo", size);
+  await mention(CANNOT_JOIN, size);
   await waitFor(cardAlert);
   await atRest();
   return told(ASKED);
@@ -91,7 +94,7 @@ export async function joinRefused(size: WindowSize): Promise<Report> {
 
 /** A reply that one of its two agents has, and the other could not join for. */
 export async function joinPartly(size: WindowSize): Promise<Report> {
-  await mention("@Mina and @Theo", size);
+  await mention(`${JOINS} and ${CANNOT_JOIN}`, size);
   await waitFor(cardAlert);
   await atRest();
   return told(ASKED);

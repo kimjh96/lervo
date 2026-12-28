@@ -2,6 +2,9 @@
 
 use lervo_session_core::ports::{ConversationMode, Failure, FailureCode, Launch};
 
+/// The program that echoes what is typed into a CLI conversation, which every Mac has.
+const ECHOES_TYPING: &str = "/bin/cat";
+
 /// What a scripted session runs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Runs {
@@ -16,7 +19,7 @@ pub enum Runs {
 impl Runs {
     fn program(self) -> Result<(String, Vec<String>), Failure> {
         let argument = match self {
-            Self::Terminal => return Ok(("/bin/cat".to_owned(), Vec::new())),
+            Self::Terminal => return Ok((ECHOES_TYPING.to_owned(), Vec::new())),
             Self::Emit => "emit",
             Self::Echo => "echo",
         };

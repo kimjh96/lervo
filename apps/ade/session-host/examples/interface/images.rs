@@ -3,7 +3,7 @@
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
-use lervo_session_core::ports::SentImage;
+use lervo_session_core::ports::{Failure, FailureCode, SentImage};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
@@ -11,15 +11,22 @@ use sha2::{Digest, Sha256};
 const PNG_WIDTH: usize = 16;
 const PNG_HEIGHT: usize = 20;
 
-/// The marks of `images` as the conversation stores them, or none for a message without images.
-pub fn marks(images: &[SentImage]) -> Option<String> {
-    let marks: Vec<Value> = images.iter().map(mark).collect();
-    (!marks.is_empty()).then(|| Value::from(marks).to_string())
+/// Why an image has no mark: its data is not Base64, in the session host's word for it
+/// (`session-host/src/images.rs`).
+pub const NOT_BASE64: &str = "not_base64";
+
+/// The marks of `images` as the conversation stores them, or none for a message without images. An
+/// image that cannot be read fails the message, so no mark names bytes that nobody sent.
+pub fn marks(images: &[SentImage]) -> Result<Option<String>, Failure> {
+    let marks = images.iter().map(mark).collect::<Result<Vec<_>, _>>()?;
+    Ok((!marks.is_empty()).then(|| Value::from(marks).to_string()))
 }
 
 /// An image's format, its identity, and a PNG's size, the format a pasted picture is sent in here.
-fn mark(image: &SentImage) -> Value {
-    let bytes = STANDARD.decode(&image.data).unwrap_or_default();
+fn mark(image: &SentImage) -> Result<Value, Failure> {
+    let bytes = STANDARD
+        .decode(&image.data)
+        .map_err(|_| Failure::new(FailureCode::ImagesUnsupported).because(NOT_BASE64))?;
     let identity: String = Sha256::digest(&bytes)
         .iter()
         .map(|byte| format!("{byte:02x}"))
@@ -35,5 +42,5 @@ fn mark(image: &SentImage) -> Value {
         mark["width"] = json!(width);
         mark["height"] = json!(height);
     }
-    mark
+    Ok(mark)
 }

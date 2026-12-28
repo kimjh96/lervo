@@ -8,6 +8,9 @@ use crate::launches::{Runs, launch};
 use crate::team::{AGENTS, Joins};
 use crate::workspaces::Workspace;
 
+/// The core's code for an agent that the team lacks.
+pub const AGENT_NOT_FOUND: &str = "agent_not_found";
+
 /// What `room.route` answers for a turn of `text`: the agents it mentions, in the order it does.
 pub fn route(text: &str) -> Value {
     let mut mentioned: Vec<(usize, &str)> = AGENTS
@@ -29,7 +32,7 @@ pub fn join(
     let agent = AGENTS
         .iter()
         .find(|agent| Some(agent.id) == text("agentId"))
-        .ok_or_else(|| refused("agent_not_found"))?;
+        .ok_or_else(|| refused(AGENT_NOT_FOUND))?;
     if let Joins::Refused(code) = agent.joins {
         return Err(refused(code));
     }

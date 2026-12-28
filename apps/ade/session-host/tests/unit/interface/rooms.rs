@@ -4,6 +4,7 @@ use serde_json::{Map, Value, json};
 use crate::commands::{JOIN_ROOM, ROUTE_ROOM};
 use crate::core::{InterfaceCore, Provider};
 use crate::projects::Projects;
+use crate::rooms::AGENT_NOT_FOUND;
 use crate::team::Team;
 use crate::workspaces::{HISTORY_SESSION, WORKSPACES};
 
@@ -61,7 +62,7 @@ async fn an_agent_without_its_provider_and_one_the_team_lacks_do_not_join() {
     let core = hired();
     for (agent, code) in [
         (THEO, "provider_cli_unavailable"),
-        ("agt_interface_nobody", "agent_not_found"),
+        ("agt_interface_nobody", AGENT_NOT_FOUND),
     ] {
         let joined = core.command(JOIN_ROOM, arguments(&[("agentId", agent)]));
         let failure = joined.await.expect_err(agent);

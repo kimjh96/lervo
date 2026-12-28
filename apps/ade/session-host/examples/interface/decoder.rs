@@ -27,8 +27,9 @@ pub struct ScriptDecoder {
 }
 
 impl ScriptDecoder {
-    /// The provider's line for a reply of `text`, and the turn it starts, `images` marked in it.
-    fn turn(&mut self, text: &str, images: &[SentImage]) -> (Vec<u8>, Vec<Decoded>) {
+    /// The provider's line for a reply of `text`, and the turn it starts, with the marks of its
+    /// images.
+    fn turn(&mut self, text: &str, images: Option<String>) -> (Vec<u8>, Vec<Decoded>) {
         let now = now_ms();
         self.in_turn = true;
         (
@@ -38,7 +39,7 @@ impl ScriptDecoder {
                 Decoded::Conversation(Input::Item {
                     content: Content::UserMessage {
                         text: text.to_owned(),
-                        images: marks(images),
+                        images,
                     },
                     created_at_ms: now,
                 }),
@@ -53,7 +54,7 @@ impl ScriptDecoder {
 
 impl StreamDecoder for ScriptDecoder {
     async fn send(&mut self, text: &str) -> (Vec<u8>, Vec<Decoded>) {
-        self.turn(text, &[])
+        self.turn(text, None)
     }
 
     async fn send_message(
@@ -62,10 +63,11 @@ impl StreamDecoder for ScriptDecoder {
         images: &[SentImage],
         _: &OwnerMessage,
     ) -> Result<(Vec<u8>, Vec<Decoded>), Failure> {
+        let marks = marks(images)?;
         if text.starts_with(HELD_SEND) {
             tokio::time::sleep(HELD_FOR).await;
         }
-        Ok(self.turn(text, images))
+        Ok(self.turn(text, marks))
     }
 
     async fn output(&mut self, bytes: &[u8]) -> Vec<Decoded> {
