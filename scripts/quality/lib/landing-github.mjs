@@ -2,6 +2,7 @@
 // merges, so no checkout and no worktree is needed on the machine that drives it.
 import { GitHubCallError, STATUS_DESCRIPTION_LIMIT } from "./ci-github-rest.mjs";
 import { requiredChecksOf } from "./ci-main-moved-holds.mjs";
+import { CODE_QUALITY_WORKFLOW, headRuns } from "./ci-main-moved-head-runs.mjs";
 import { MAIN_BRANCH } from "./ci-main-moved.mjs";
 import { openPullRequestNodes } from "./ci-open-pull-requests.mjs";
 import { LANDING_CONTEXT } from "./landing-queue.mjs";
@@ -29,6 +30,19 @@ export function landingGitHub({ api, repository }) {
     } catch (error) {
       // GitHub deletes a merged branch itself, and another driver may have been first.
       if (!refused(error, 404, 422)) throw error;
+    }
+  };
+
+  /** Stops the Code quality runs of `head` that go on; GitHub does not when a pull request closes. */
+  const cancelRuns = async (head) => {
+    for (const { id, status } of await headRuns(api, repository, CODE_QUALITY_WORKFLOW, head)) {
+      if (status === "completed") continue;
+      try {
+        await post(`actions/runs/${id}/cancel`);
+      } catch (error) {
+        // The run ended in the meantime.
+        if (!refused(error, 409)) throw error;
+      }
     }
   };
 
@@ -84,7 +98,7 @@ export function landingGitHub({ api, repository }) {
       });
     },
 
-    /** The newest Code quality run of `head`, or null; a cancelled one says `jobFailed`. */
+    /** The newest Code quality run of `head`, or null; see `newestRunOfHead`. */
     newestRun: (head) => newestRunOfHead(api, repository, head),
 
     /** The checks GitHub requires of pull request `number`, each with its state. */
@@ -106,8 +120,17 @@ export function landingGitHub({ api, repository }) {
       return (await api(at(`git/ref/heads/${MAIN_BRANCH}`))).object.sha;
     },
 
+    /** Creates `branch` at `sha`; false when it exists already. */
     async createBranch(branch, sha) {
-      await post("git/refs", { ref: `refs/heads/${branch}`, sha });
+      try {
+        await post("git/refs", { ref: `refs/heads/${branch}`, sha });
+        return true;
+      } catch (error) {
+        if (!refused(error, 422)) throw error;
+        // GitHub answers 422 for other reasons too; a branch that is not there throws here.
+        await api(at(`git/ref/heads/${branch}`));
+        return false;
+      }
     },
 
     /**
@@ -134,9 +157,11 @@ export function landingGitHub({ api, repository }) {
       return post("pulls", { head: branch, base: MAIN_BRANCH, title, body });
     },
 
-    async close(number, branch) {
+    /** Closes a landing, deletes its branch, and stops its checks, which decide nothing any more. */
+    async close({ number, branch, head }) {
       await api(at(`pulls/${number}`), { method: "PATCH", body: { state: "closed" } });
       await deleteBranch(branch);
+      await cancelRuns(head);
     },
 
     /** Merges exactly `head`; false when GitHub refuses it for now, as it does for a held head. */

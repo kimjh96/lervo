@@ -14,6 +14,7 @@ import { MAIN_BRANCH } from "../lib/ci-main-moved.mjs";
 import { PASSED_BASE_STEP } from "../lib/ci-passed-base.mjs";
 import { CI_TEST_SHARD_COUNT, ciTestShardJobName } from "../lib/ci-test-shard-jobs.mjs";
 import { CI_VERIFICATION_CONTRACT } from "../lib/ci-verification-plan.mjs";
+import { NEEDED_JOBS } from "../lib/landing-run.mjs";
 import { STATUS_DESCRIPTION_LIMIT } from "./fixtures/github-commit-status.mjs";
 import { evaluateWorkflowValue, workflowConditionHolds } from "./fixtures/workflow-expression.mjs";
 
@@ -21,6 +22,21 @@ const repositoryRoot = resolve(import.meta.dirname, "../../..");
 const workflowPath = resolve(repositoryRoot, ".github/workflows/code-quality.yml");
 
 describe("code-quality workflow", () => {
+  it("names to a landing exactly the jobs its required check cannot pass without", async () => {
+    const { jobs } = parse(await readFile(workflowPath, "utf8"));
+    // The build runs only when the native files are there, so their build decides too; the attempt to
+    // reuse them does not.
+    const needed = new Set([...jobs.verification.needs, "native-runtime"]);
+    const starts = new Set();
+    for (const [id, { name }] of Object.entries(jobs)) {
+      const [fixed] = name.split("${{");
+      const start = NEEDED_JOBS.find((entry) => fixed.startsWith(entry));
+      assert.equal(start !== undefined, needed.has(id), name);
+      if (start) starts.add(start);
+    }
+    assert.equal(starts.size, NEEDED_JOBS.length);
+  });
+
   it("runs one main push at a time and keeps every other run out of its way (ADR-1044)", async () => {
     // A daily run on main once cancelled the push run that release preparation admits (ADR-0712),
     // and one group per branch held a new run back until the last report job of the run it
