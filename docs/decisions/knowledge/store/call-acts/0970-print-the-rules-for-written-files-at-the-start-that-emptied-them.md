@@ -6,6 +6,7 @@ Amends: [ADR-0908](0908-check-a-file-against-the-rules-held-when-it-was-written.
 Amends: [ADR-0856](0856-bring-an-action-rule-only-at-the-acts-it-governs-and-at-the-hand-over-that-decides-them.md) (where a rule for editing arrives)
 Amends: [ADR-0719](../0719-deliver-every-repository-wide-owner-rule-in-full-from-a-set-built-once.md) (which rules a start's parts print)
 Amended by: [ADR-1054](1054-give-an-emptied-context-the-rules-for-the-files-the-session-last-wrote.md) (a start prints them for the session's last turn that wrote, not only the running one)
+Amended by: [ADR-1075](1075-give-an-emptied-context-the-rules-for-the-acts-its-session-took.md) (a start also prints the rules for acts the session took, and groups share a part)
 Related: [ADR-0852](../0852-name-why-owner-discipline-goes-unchecked-and-rebuild-each-check-where-it-is-owned.md), [ADR-0886](0886-bring-the-rules-for-editing-at-proven-writes-and-before-the-commit.md), [ADR-0860](0860-hold-a-shell-statement-lervo-does-not-model-as-a-possible-write-for-the-rules-for-editing.md)
 
 ## Context
