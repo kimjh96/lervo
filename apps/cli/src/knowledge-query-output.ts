@@ -149,14 +149,17 @@ function unsearchedDocumentsLine({ reason, count, paths }: UnsearchedDocuments):
 }
 
 /** One line per projection the preparation could not store, its fixed code first. */
-function unstoredPreparationCacheLine(unstored: UnstoredPreparationCache): string {
+export function unstoredPreparationCacheLine(
+  unstored: UnstoredPreparationCache,
+  command: "query" | "lint",
+): string {
   const cause =
     unstored.code === "preparation_cache_oversize"
       ? `it is ${unstored.bytes} bytes, over the ${unstored.maximumBytes}-byte bound`
       : unstored.code === "preparation_cache_directory_unsafe"
         ? "its directory under .lervo/state is missing, not a directory, or a link"
         : `the write failed with ${unstored.reason}`;
-  return `${unstored.code}: Lervo could not store the ${unstored.cache} preparation cache: ${cause}. The next query prepares it again.`;
+  return `${unstored.code}: Lervo could not store the ${unstored.cache} preparation cache: ${cause}. The next ${command} prepares it again.`;
 }
 
 const OMITTED_PATHS_SHOWN = 5;
@@ -239,7 +242,9 @@ export function knowledgeQueryResultLines(
         ]),
     ...omittedWordsLines(omittedWords),
     ...result.unsearchedDocuments.map(unsearchedDocumentsLine),
-    ...result.unstoredPreparationCaches.map(unstoredPreparationCacheLine),
+    ...result.unstoredPreparationCaches.map((cache) =>
+      unstoredPreparationCacheLine(cache, "query"),
+    ),
     ...omittedEvidenceLines(omittedPassages),
   ];
 }

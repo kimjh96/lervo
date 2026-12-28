@@ -18,6 +18,7 @@ import type {
   RepositoryKnowledgePolicy,
   RepositoryKnowledgeScan,
   RepositorySource,
+  RepositorySourceUnitIdentity,
 } from "./types.js";
 
 /** Root entrypoints whose user-owned prose is checked for references (ADR-0464). */
@@ -35,7 +36,7 @@ export type DocumentReferenceLintCode =
  * records, so reference and staleness checks skip them (ADR-0464).
  */
 export function currentMarkdownDocumentSources(
-  scan: RepositoryKnowledgeScan,
+  scan: RepositoryKnowledgeScan<RepositorySourceUnitIdentity>,
   taxonomy: DecisionTaxonomy | null,
 ): RepositorySource[] {
   const scopes = archiveScopes(taxonomy);
@@ -55,7 +56,10 @@ export function currentMarkdownDocumentSources(
 }
 
 /** Answers path existence from the scan inventory, confirming misses on the filesystem. */
-export function repositoryPathOracle(root: string, scan: RepositoryKnowledgeScan) {
+export function repositoryPathOracle(
+  root: string,
+  scan: RepositoryKnowledgeScan<RepositorySourceUnitIdentity>,
+) {
   const files = new Set(scan.sources.map((source) => source.path));
   const directories = new Set<string>();
   for (const path of files) {
@@ -240,7 +244,7 @@ function bounded(issues: KnowledgeLintIssue[]): KnowledgeLintIssue[] {
  */
 export async function lintDocumentReferences(input: {
   root: string;
-  scan: RepositoryKnowledgeScan;
+  scan: RepositoryKnowledgeScan<RepositorySourceUnitIdentity>;
   policy: RepositoryKnowledgePolicy;
   generatedPaths: ReadonlySet<string>;
   taxonomy: DecisionTaxonomy | null;

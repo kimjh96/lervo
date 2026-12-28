@@ -201,14 +201,22 @@ export interface RepositoryKnowledgeScan<
   };
   sources: RepositorySource[];
   units: Unit[];
+  /**
+   * The regular files the walk reached and left out because the caller named them as generated, in
+   * walk order. A check that counts every document reads these instead of scanning again
+   * (ADR-1056). It names no source, so no snapshot id, digest, or stored projection holds it.
+   */
+  generatedPathsLeftOut: string[];
 }
 
-export interface RepositoryKnowledgePreparedScanOptions {
+export interface RepositoryKnowledgePreparedScanOptions<
+  Unit extends RepositorySourceUnitIdentity = RepositorySourceUnit,
+> {
   /**
    * Reuses a scan prepared inside the same bounded, read-only inspection.
    * Consumers must not retain it across repository mutations.
    */
-  preparedScan?: RepositoryKnowledgeScan;
+  preparedScan?: RepositoryKnowledgeScan<Unit>;
 }
 
 export type KnowledgeOperationAction = "create" | "update" | "delete" | "unchanged" | "conflict";
@@ -360,6 +368,8 @@ export interface KnowledgeLintResult {
   valid: boolean;
   checkedConcepts: number;
   issues: KnowledgeLintIssue[];
+  /** Per-file caches this lint could not store, each with its reason; absent when none failed. */
+  unstoredPreparationCaches?: UnstoredPreparationCache[];
   /** Document staleness coverage; absent when staleness was not evaluated for this lint. */
   documentStaleness?: {
     coverage: RepositoryKnowledgeScan["coverage"];
@@ -453,7 +463,9 @@ export type PreparationCacheName =
   | "scan-index"
   | "corpus"
   | "corpus-witness"
-  | "patch-readings";
+  | "patch-readings"
+  | "author-histories"
+  | "document-revisions";
 
 /**
  * A projection this preparation computed but did not store. The answer is unaffected; the next
