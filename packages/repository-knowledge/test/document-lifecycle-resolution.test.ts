@@ -1,12 +1,14 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  documentNamedIdentifiers,
-  documentRecordsRemoval,
   missingReverseHeaders,
-  namesTouchedByChange,
   resolveLifecycleReason,
 } from "../src/document-lifecycle-resolution.js";
+import {
+  documentNamedIdentifiers,
+  documentRecordsRemoval,
+  namesTouchedByChange,
+} from "../src/document-named-identifiers.js";
 import type { RelationSuspectEvidence } from "../src/relation-web-suspects.js";
 import { buildRelationWeb } from "../src/relation-web.js";
 

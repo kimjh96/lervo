@@ -47,6 +47,9 @@ export async function readDocumentFreshnessAssessments(root: string): Promise<Re
         relativePath(a.documentPath) &&
         typeof a.documentHash === "string" &&
         HASH.test(a.documentHash) &&
+        (a.answeredNames === undefined ||
+          (Array.isArray(a.answeredNames) &&
+            a.answeredNames.every((name) => typeof name === "string"))) &&
         typeof a.assessedRevision === "string" &&
         typeof a.assessedAt === "string" &&
         Number.isFinite(Date.parse(a.assessedAt)) &&
@@ -101,6 +104,19 @@ export async function readDocumentFreshnessAssessments(root: string): Promise<Re
   } catch {
     return [];
   }
+}
+
+/** ADR-1066: the removed code names an assessment of exactly these bytes answered. */
+export function answeredCodeNames(
+  records: readonly Record[],
+  path: string,
+  documentHash: string,
+): string[] {
+  return records.flatMap(({ assessment }) =>
+    assessment.documentPath === path && assessment.documentHash === documentHash
+      ? (assessment.answeredNames ?? [])
+      : [],
+  );
 }
 
 export async function storeDocumentFreshnessAssessment(

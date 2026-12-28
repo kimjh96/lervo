@@ -13,6 +13,7 @@ import {
   type DocumentFreshnessDebt,
   type DocumentFreshnessFindingV1,
   type DocumentFreshnessHold,
+  type DocumentFreshnessObservation,
   type DocumentFreshnessPolicy,
   type DocumentFreshnessSummary,
   type PrioritizedDocumentFreshnessFinding,
@@ -249,5 +250,28 @@ export function activeEvidenceRecovery(
     Object.entries(recovery)
       .filter(([recoveryKey]) => active.has(recoveryKey))
       .slice(-maximum),
+  );
+}
+
+/**
+ * Whether the cycle left nothing for the next one. A deferred call, findings left by the per-cycle
+ * count, a pending cross-check, a cross-check disagreement (whose finding regenerates once), and
+ * documents whose names are not dated yet (ADR-1066) keep the stage running.
+ */
+export function nothingLeftToRun(cycle: {
+  deferred: string | null;
+  admission: { skippedForCycleLimit: number };
+  crossChecks: { pending: boolean; disagreements: number };
+  findingWork: { disagreements: number };
+  observation: Pick<DocumentFreshnessObservation, "codeNames">;
+}): boolean {
+  const { codeNames } = cycle.observation;
+  const namesWait = codeNames?.status === "read" && codeNames.waitingDocuments > 0;
+  return (
+    cycle.deferred === null &&
+    cycle.admission.skippedForCycleLimit === 0 &&
+    !cycle.crossChecks.pending &&
+    !namesWait &&
+    cycle.crossChecks.disagreements + cycle.findingWork.disagreements === 0
   );
 }
