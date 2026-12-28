@@ -1,0 +1,47 @@
+import { describe, expect, it } from "vitest";
+
+import { documentCodeNameMentions } from "../src/document-named-identifiers.js";
+
+const names = (content: string) => documentCodeNameMentions(content).map(({ name }) => name);
+
+describe("the code names a document states (ADR-1066)", () => {
+  it("reads a whole code span as one name, at the first line that states it", () => {
+    expect(
+      documentCodeNameMentions(
+        [
+          "# Runtime",
+          "",
+          "`admitFinding()` calls `stage_fence_key` and `LoopRunner`.",
+          "Then `admitFinding` again.",
+        ].join("\n"),
+      ),
+    ).toEqual([
+      { name: "admitFinding", line: 3 },
+      { name: "stage_fence_key", line: 3 },
+      { name: "LoopRunner", line: 3 },
+    ]);
+  });
+
+  it("leaves out what is no name of its own", () => {
+    // Short words, plain words, paths, commands, parts of a longer span, prose, and record IDs.
+    expect(names("`runCycle` `observation` `src/admitFinding.ts` `lervo admitFinding`")).toEqual(
+      [],
+    );
+    expect(names("`admitFinding(state)` and `const admitFinding` and admitFinding")).toEqual([]);
+    expect(names("`memory_d9f885213b54726c6e344621` and `rule_8bc93ef946007a85844212b6`")).toEqual(
+      [],
+    );
+  });
+
+  it("leaves out fences and the lines that tell of a removal or of the past", () => {
+    expect(names("```ts\n`admitFinding`\n```\n")).toEqual([]);
+    expect(names("`admitFinding` was removed.\n")).toEqual([]);
+    expect(names("The stage calls `admitFinding` (removed).\n")).toEqual([]);
+    for (const past of ["no longer calls", "has retired", "dropped", "is replaced by"])
+      expect(names(`The stage ${past} \`admitFinding\`.\n`)).toEqual([]);
+    // Another line still states it as current.
+    expect(documentCodeNameMentions("`admitFinding` was removed.\nCall `admitFinding`.\n")).toEqual(
+      [{ name: "admitFinding", line: 2 }],
+    );
+  });
+});

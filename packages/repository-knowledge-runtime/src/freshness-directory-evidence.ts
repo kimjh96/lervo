@@ -1,14 +1,11 @@
 import {
   canonicalJson,
+  freshnessEvidencePathAllowed,
   sha256,
   type DocumentFreshnessFindingV1,
   type DocumentFreshnessPathChange,
 } from "@lervo/repository-knowledge";
-import {
-  freshnessEvidencePathAllowed,
-  freshnessGit,
-  freshnessObject,
-} from "./freshness-git-evidence.js";
+import { freshnessGit, freshnessObject } from "./freshness-git-evidence.js";
 
 export interface FreshnessDirectoryWitness {
   path: string;

@@ -78,6 +78,19 @@ function suspicionQueueLines(queue: DocumentFreshnessStatusReport["suspicionQueu
   return [`suspicion queue: ${parts.join(" · ")}`];
 }
 
+/** ADR-1066: what the check for removed code names could not say, never as a passed check. */
+function codeNameLines(names: DocumentFreshnessStatusReport["codeNames"]): string[] {
+  if (names === undefined) return [];
+  if (names === null) return ["removed code names: not observed in the last cycle"];
+  if (names.status === "unavailable")
+    return [
+      `removed code names: ${names.reasonCode} · Lervo could not check which documents name removed code, so their number is unknown (${names.detail}) · it checks again after the next change or the next day`,
+    ];
+  return [
+    `removed code names: documents not dated yet ${names.waitingDocuments} · names without a dated line ${names.undatedNames}`,
+  ];
+}
+
 export function formatDocumentFreshnessStatus(status: DocumentFreshnessStatusReport): string {
   // Before any cycle wrote this state, no debt was observed, which is not the same as none.
   const debt =
@@ -92,6 +105,7 @@ export function formatDocumentFreshnessStatus(status: DocumentFreshnessStatusRep
           `evidence recovery: pending ${status.technicalRecovery.pending} · exhausted ${status.technicalRecovery.exhausted} · ${counts(status.technicalRecovery.reasonCounts)}`,
         ]),
     ...suspicionQueueLines(status.suspicionQueue),
+    ...codeNameLines(status.codeNames),
     ...summarySetLines(status.summarySet),
     `budget ${status.budget.day || "today"}: ${status.budget.tokensUsed} of ${status.budget.maximumTokensPerDay} tokens · attempts ${status.budget.attempts} · verified ${status.budget.verified}`,
     status.oldestOpen === null

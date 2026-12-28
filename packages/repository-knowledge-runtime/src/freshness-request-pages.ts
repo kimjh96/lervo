@@ -63,6 +63,7 @@ function pageOf(
 ): FreshnessEvidenceBundleV1 {
   const paths = new Set([
     ...bundle.relatedDocuments.map((document) => document.path),
+    ...(bundle.removedNames ?? []).map((item) => item.heldIn),
     ...units.flatMap((unit) => [...unit.evidencePaths]),
   ]);
   const changedPaths = units.flatMap((unit) => unit.changed);
@@ -72,23 +73,24 @@ function pageOf(
     changedPaths,
     deletedPaths: units.flatMap((unit) => unit.deleted),
     evidence,
-    coverage: pageCoverage(bundle.coverage, changedPaths, evidence),
+    coverage: pageCoverage(bundle, changedPaths, evidence),
     page,
   };
 }
 
 /**
  * A page's coverage, read as the bundle's is (`bundleCoverage`) over the page's own paths and
- * evidence: the directories every page repeats keep their omitted count and cursor.
+ * evidence: the directories and removed names every page repeats keep what they lack.
  */
 function pageCoverage(
-  coverage: FreshnessEvidenceBundleV1["coverage"],
+  { coverage, removedNames = [] }: FreshnessEvidenceBundleV1,
   changedPaths: FreshnessEvidenceBundleV1["changedPaths"],
   evidence: FreshnessEvidenceBundleV1["evidence"],
 ): FreshnessEvidenceBundleV1["coverage"] {
-  const uncovered = changedPaths.some(
-    (change) => !evidence.some((item) => item.path === (change.renamedTo ?? change.path)),
-  );
+  const uncovered = [
+    ...changedPaths.map((change) => change.renamedTo ?? change.path),
+    ...removedNames.map((name) => name.heldIn),
+  ].some((path) => !evidence.some((item) => item.path === path));
   return {
     ...coverage,
     status:
