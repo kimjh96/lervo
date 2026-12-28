@@ -14,8 +14,8 @@ import {
   MAXIMUM_GOVERNING_TOLD_PATHS,
   readTerminalKnowledgeSession,
 } from "../src/terminal-knowledge-session.js";
-import { writeGoverningIndex } from "../src/turn-governance.js";
 import { pathRule, repository, sessionStart, tool } from "./knowledge-delivery-fixture.js";
+import { storeGoverningIndex } from "./governing-index-fixture.js";
 
 const NOTICE =
   "Current documents that name a file this call reads or writes. Before you edit the file, read them; only their paths are given here:";
@@ -24,10 +24,9 @@ const NOTICE =
 async function governed() {
   const root = await repository();
   await writeFile(resolve(root, "apps/b.ts"), "export {};\n");
-  await writeGoverningIndex(root, {
-    documents: ["docs/a.md", "docs/apps.md"],
-    entries: { "apps/a.ts": [0], "apps/": [1], "docs/a.md": [1] },
-    truncated: [],
+  await storeGoverningIndex(root, {
+    "docs/a.md": ["apps/a.ts"],
+    "docs/apps.md": ["apps/", "docs/a.md"],
   });
   await sessionStart(root, "startup");
   return root;
@@ -93,13 +92,9 @@ it("remembers only the files that fit, bounded, and says nothing without an inde
     characterLimit: 9_000,
     before: [],
   };
-  expect(await governingDocumentsNotice(input)).toBeNull();
-  await writeGoverningIndex(root, {
-    documents: ["docs/a.md"],
-    entries: { "apps/a.ts": [0], [second]: [0] },
-    truncated: [],
-  });
-  const one = await governingDocumentsNotice({
+  expect(governingDocumentsNotice(input)).toBeNull();
+  await storeGoverningIndex(root, { "docs/a.md": ["apps/a.ts", second] });
+  const one = governingDocumentsNotice({
     ...input,
     characterLimit: `${notice("apps/a.ts")}\n${leftOut("2 files")}`.length + 2,
   });
@@ -107,11 +102,11 @@ it("remembers only the files that fit, bounded, and says nothing without an inde
     text: `${notice("apps/a.ts")}\n${leftOut("1 file")}`,
     session: { governingToldPaths: ["apps/a.ts"], governingLeftOutCount: 1 },
   });
-  const next = await governingDocumentsNotice({ ...input, session: one!.session });
+  const next = governingDocumentsNotice({ ...input, session: one!.session });
   expect(next?.text).toBe(notice(second));
 
   const full = Array.from({ length: MAXIMUM_GOVERNING_TOLD_PATHS }, (_, index) => `${index}.ts`);
-  const bounded = await governingDocumentsNotice({
+  const bounded = governingDocumentsNotice({
     ...input,
     session: { ...input.session, governingToldPaths: full },
   });
@@ -136,11 +131,7 @@ it("names them at a first read whose rules fill their own room", async () => {
 it("keeps to its own bound, and says and counts the files it left out", async () => {
   const root = await repository();
   const paths = Array.from({ length: 20 }, (_, at) => `apps/${"long-".repeat(20)}${at}.ts`);
-  await writeGoverningIndex(root, {
-    documents: ["docs/a.md"],
-    entries: Object.fromEntries(paths.map((path) => [path, [0]])),
-    truncated: [],
-  });
+  await storeGoverningIndex(root, { "docs/a.md": paths });
   const input = {
     evidenceRoot: root,
     triggers: [{ kind: "read" as const, paths }],
@@ -148,7 +139,7 @@ it("keeps to its own bound, and says and counts the files it left out", async ()
     characterLimit: 9_000,
     before: [],
   };
-  const { text, session } = (await governingDocumentsNotice(input))!;
+  const { text, session } = governingDocumentsNotice(input)!;
   const given = session.governingToldPaths!.length;
   expect(given).toBeGreaterThan(5);
   expect(text!.length).toBeLessThanOrEqual(1_500);
@@ -158,9 +149,9 @@ it("keeps to its own bound, and says and counts the files it left out", async ()
   expect(emptiedKnowledgeSession(session, new Date(0)).governingLeftOutCount).toBe(23 - given);
   // Room for the count alone, then for nothing: still counted, and no file is marked told.
   const line = leftOut("20 files");
-  const alone = await governingDocumentsNotice({ ...input, characterLimit: line.length + 2 });
+  const alone = governingDocumentsNotice({ ...input, characterLimit: line.length + 2 });
   expect(alone?.text).toBe(line);
-  const none = await governingDocumentsNotice({ ...input, characterLimit: line.length + 1 });
+  const none = governingDocumentsNotice({ ...input, characterLimit: line.length + 1 });
   expect(none).toMatchObject({ text: null, session: { governingLeftOutCount: 23 } });
   expect(none?.session.governingToldPaths).toBeUndefined();
 });

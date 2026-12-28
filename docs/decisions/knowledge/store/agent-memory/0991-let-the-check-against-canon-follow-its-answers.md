@@ -4,6 +4,7 @@ Status: `accepted`
 Decision date: 2026-12-26
 Amends: [ADR-0973](0973-check-agents-memory-against-the-owner-rules-beside-the-cycles.md) (decision 2, one call every 30 seconds, and the 10 seconds after a refused call in decision 3)
 Amended by: [ADR-0996](0996-ask-a-changed-rule-about-many-entries-at-once.md) (a changed rule is asked about up to 20 settled entries in one call)
+Amended by: [ADR-1065](../../documents/links/1065-compare-decision-records-beside-the-cycles.md) (the comparison of decision records rests the same way)
 Related: [ADR-0925](0925-check-every-memory-entry-against-each-owner-rule-once.md) (one entry in a call), [ADR-0810](../../maintenance/admission/0810-run-background-knowledge-one-call-at-a-time-while-turns-run.md) (background calls while turns run), [agent memory entries](../../../../specifications/knowledge/knowledge-store/agent-memory-entries.md), pli_bb8ec9ad8a39b65e79fe5f09, pli_523f7997bf42d2b4dba840b0
 
 ## Context
@@ -30,7 +31,7 @@ ADR-0973 chose 30 seconds from a replay that took a call to last 12 seconds. The
 
 What stays as it is: one such call at a time on the host, only while no other background call runs, never counted by a cycle's or a turn's call; one entry in a call; the split of the rules; the order; the length of a pass. No entry and no rule is checked less.
 
-`packages/repository-knowledge-runtime/src/agent-memory-canon-pace.ts` holds the three times and the rest, and `packages/repository-knowledge-runtime/src/agent-memory-canon.ts` applies it.
+`packages/repository-knowledge-runtime/src/beside-cycles-pace.ts` holds the three times and the rest, and `packages/repository-knowledge-runtime/src/agent-memory-canon.ts` applies it.
 
 ## What it is expected to do
 

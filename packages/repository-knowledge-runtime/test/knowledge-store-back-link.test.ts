@@ -17,7 +17,8 @@ import {
 import { describe, expect, it, vi } from "vitest";
 
 import { runBackLinkStep } from "../src/back-link-step.js";
-import { runDecisionComparisonStep } from "../src/decision-comparison-step.js";
+import { runDecisionComparisonPass } from "../src/decision-comparison-pass.js";
+import { seenDecisionRequests } from "../src/decision-comparison-requests.js";
 import { convergenceDelegationPlanHash } from "../src/delegation-contract.js";
 import { listFreshnessCandidates } from "../src/freshness-state-store.js";
 import { readDocumentProposals } from "../src/knowledge-store-document-proposal.js";
@@ -131,21 +132,16 @@ async function movedRepository(header: string) {
   return {
     root,
     storage,
-    /** Two agreeing answers on the one pair take several cycles. */
+    /** One pass asks until nothing is due; its rests are not waited out. */
     compare: async () => {
-      const context: Parameters<typeof runDecisionComparisonStep>[0]["context"] = {
+      const context: Parameters<typeof runDecisionComparisonPass>[0] = {
         storage,
         provider: "claude",
         signal: new AbortController().signal,
         liveWorkPending: async () => false,
         now,
       };
-      for (let cycle = 0; cycle < 4; cycle += 1)
-        await runDecisionComparisonStep({
-          context,
-          lane: "backlog",
-          mustYield: async () => false,
-        });
+      await runDecisionComparisonPass(context, seenDecisionRequests(), async () => undefined);
     },
     step: () => runBackLinkStep({ storage, now, convergence: { state: "current" } }),
     olderInView: async () => readFile(resolve(await viewRoot(), OLDER), "utf8"),

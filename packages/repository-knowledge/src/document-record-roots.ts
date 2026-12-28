@@ -25,3 +25,21 @@ export async function repositoryRecordRoots(
   const declared = documentFreshnessPolicy(policy).recordRoots;
   return [...new Set([...declared, ...reservedRecordTrees(taxonomy)])].sort();
 }
+
+/** The record folders, or why they are not known: which documents are records is then unknown. */
+export type RecordRootsReading = { roots: readonly string[] } | { unread: string };
+
+/**
+ * The same for a caller that goes on without them, such as a refresh of the relation web, which
+ * holds more than what governs. The reason is stored with that web (`governing-store.ts`).
+ */
+export async function readRecordRoots(
+  root: string,
+  taxonomy: DecisionTaxonomy,
+): Promise<RecordRootsReading> {
+  try {
+    return { roots: await repositoryRecordRoots(root, taxonomy) };
+  } catch (error) {
+    return { unread: error instanceof Error ? error.message : String(error) };
+  }
+}

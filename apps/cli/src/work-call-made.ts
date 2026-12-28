@@ -11,6 +11,7 @@ import {
 
 import { crossedRelation, type CrossedRelation } from "./room-crossed-relation.js";
 import type { RoomContext } from "./room-delivery.js";
+import type { CallText } from "./work-call-forms.js";
 import { callMessage, nameOf } from "./work-call-message.js";
 import { workCallText } from "./work-call-text.js";
 import { approvedCommitsOf } from "./work-landed.js";
@@ -19,7 +20,7 @@ import type { LookContexts } from "./work-look-contexts.js";
 import { wordsBeforeClose } from "./work-closed-words.js";
 import { type KeptWords, keptWordsFor, ownWordsBy, saidWith } from "./work-move-words.js";
 import type { OriginWords } from "./work-origin-words.js";
-import { originsOf, originWordsText } from "./work-origin-words-text.js";
+import { type OriginBlock, originsOf, originWordsBlocks } from "./work-origin-words-text.js";
 import { questionAsked } from "./work-question-words.js";
 import type { WorkRoomPorts } from "./work-room-port-contract.js";
 import { resultCommits } from "./work-room-records.js";
@@ -38,8 +39,7 @@ export interface CallAt {
 }
 
 /** The text a call starts or is told with, and who sent its words. */
-export interface CallMade {
-  readonly text: string;
+export interface CallMade extends CallText {
   readonly shown: readonly WorkRecord[];
   readonly sender: string | null;
   readonly relation: CrossedRelation | undefined;
@@ -70,8 +70,11 @@ export class CallTexts {
     private readonly words: Pick<TurnWords, "of" | "writers">,
   ) {}
 
-  /** ADR-0882: the owner's words the records come from, the called one first, as text. */
-  private async ownerWordsOf(root: string, records: readonly WorkRecord[]): Promise<string | null> {
+  /** ADR-0882: the owner's words the records come from, the called one first. */
+  private async ownerWordsOf(
+    root: string,
+    records: readonly WorkRecord[],
+  ): Promise<readonly OriginBlock[]> {
     const origins = originsOf(records);
     const read = this.ports.ownerWords;
     const words = await Promise.all(
@@ -81,7 +84,7 @@ export class CallTexts {
           : read(root, origin),
       ),
     );
-    return originWordsText(origins, words);
+    return originWordsBlocks(origins, words);
   }
 
   /**
@@ -138,7 +141,7 @@ export class CallTexts {
       { by, call, opening, kept: kept?.text ?? null },
       (addressed) => (causing === null ? null : this.ports.lastMessage(causing, since, addressed)),
     );
-    const text = workCallText({
+    const written = workCallText({
       ledger,
       record,
       shown,
@@ -168,7 +171,7 @@ export class CallTexts {
             context,
             (await contexts.of(message.source)) ?? { workspaceId: message.source },
           );
-    return { text, shown, sender, relation };
+    return { ...written, shown, sender, relation };
   }
 }
 
