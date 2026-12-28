@@ -43,4 +43,4 @@ The review's record and commit are evidence, not anchors: an anchor would mark t
 
 ## Verification
 
-Tests cover the parts, the files, the author, the order before an edit, the start, and the notes. On the installed build, over the first 5.1 days, 192 of 265 judged corrections repeated an earlier mistake (72.5%), against 138 of 196 (70.4%) before, so repeats did not fall ([ADR-1060](1060-count-a-repeat-when-the-same-mistake-returns-not-when-the-same-file-does.md)). The full 7 days are read under pli_82151ee5a9897eab5c374cf7.
+Tests cover the parts, the files, the author, the order before an edit, the start, and the notes. On the installed build, over the first 5.1 days, 193 of 266 judged corrections repeated an earlier mistake (72.6%), against 138 of 196 (70.4%) before, so repeats did not fall ([ADR-1060](1060-count-a-repeat-when-the-same-mistake-returns-not-when-the-same-file-does.md)). The full 7 days are read under pli_82151ee5a9897eab5c374cf7.

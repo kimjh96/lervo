@@ -66,6 +66,19 @@ Repeats did not fall in the first 5.1 days after v0.105.5 was installed. The sam
 | Window                            | Asked | Judged | Repeats     | 95% interval   |
 | --------------------------------- | ----- | ------ | ----------- | -------------- |
 | 2026-12-15T14:19Z to 12-22T14:19Z | 198   | 196    | 138 (70.4%) | 63.7% to 76.4% |
-| 2026-12-23T00:17Z to 12-28T02:50Z | 265   | 265    | 192 (72.5%) | 66.8% to 77.5% |
+| 2026-12-23T00:17Z to 12-28T02:50Z | 266   | 266    | 193 (72.6%) | 66.9% to 77.6% |
 
-The difference is +2.0 points, with a 95% interval of -6.3 to +10.4. The intervals treat corrections as independent, though one work can hold several, so they are somewhat too narrow. A small fall or rise is not ruled out; a fall to the 35.2% target is, for these days. The full 7 days are read under pli_82151ee5a9897eab5c374cf7.
+The difference is +2.1 points, with a 95% interval of -6.2 to +10.5. The intervals treat corrections as independent, though one work can hold several, so they are somewhat too narrow. A small fall or rise is not ruled out; a fall to the 35.2% target is, for these days. The full 7 days are read under pli_82151ee5a9897eab5c374cf7.
+
+**Where the 193 lessons stopped.** Each repeat is joined to the lesson its earlier correction left, by agent and by time, and to the deliveries of that lesson's full text:
+
+| Furthest the lesson came before the result was handed in | Repeats    |
+| -------------------------------------------------------- | ---------- |
+| No lesson was kept                                       | 3 (1.6%)   |
+| Kept only after the result                               | 3 (1.6%)   |
+| Kept, never delivered                                    | 12 (6.2%)  |
+| Delivered only before the work began                     | 60 (31.1%) |
+| Delivered during the work, not named as used             | 45 (23.3%) |
+| Delivered during the work, named as used                 | 70 (36.3%) |
+
+So the lesson had been delivered before 175 of the 193 repeats (90.7%), and delivery alone did not stop them. This does not show that the lesson arrived before the faulty line was written, or that the agent applied it: "named as used" is the agent's own word.
