@@ -103,6 +103,8 @@ export function formatCompactTerminalPreamble(input: {
   instructionCaptureLines?: readonly string[];
   /** ADR-0535 cached Know/Find health; empty when every measure is within target. */
   healthSection?: string;
+  /** Linked worktrees whose old hook can leave out the owner's rules; null when none is known. */
+  worktreeHookLine?: string | null;
   /** The current snapshot, so a projection from before the latest change is labeled as such. */
   repositoryRevision?: string;
   workspaceBinding?: TerminalWorkspaceBinding | null;
@@ -138,6 +140,7 @@ export function formatCompactTerminalPreamble(input: {
         ]),
     ...staleWorkstreamCountLine(input.staleWorkstreamEntryCount),
     ...(healthSection ? [healthSection] : []),
+    ...(input.worktreeHookLine == null ? [] : [input.worktreeHookLine]),
     ...(input.documentFreshnessLine === undefined || input.documentFreshnessLine === null
       ? []
       : [input.documentFreshnessLine]),

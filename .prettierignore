@@ -488,8 +488,6 @@ apps/ade/src/i18n/generated/
 /docs/decisions/execution/verification/0627-renew-assignment-leases-during-long-verification.md
 # sha256:4d3391d493bc88b6eb78c67fd245db277a02b19696789f755a6649dc72ea0426
 /docs/decisions/foundation/0001-m0-contracts-and-data-defaults.md
-# sha256:cd12cd0f043539c0c33a3b75e1ad78435e4aac28b73038dcde2fba9596b39dd8
-/docs/decisions/foundation/0002-safe-project-initialization.md
 # sha256:69c952f8532cbc255f1ec55398f7401c31e54a5aaf17e66c103ffa77ebb9aa5b
 /docs/decisions/foundation/0020-lervo-product-identity.md
 # sha256:6955ca52305a0ba26355cd3514e75ec4a3907753726e64ff351ad12488024483

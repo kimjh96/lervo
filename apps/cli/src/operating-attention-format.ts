@@ -4,6 +4,7 @@ import type {
 } from "@lervo/application-contract";
 import { OWNER_RULE_JUDGMENT_ERROR_SUMMARY } from "@lervo/repository-knowledge";
 
+import { linkedWorktreeHookSummary } from "./linked-worktree-hook-attention.js";
 import { capContextBytes, MAXIMUM_TERMINAL_ATTENTION_BYTES } from "./terminal-context-budget.js";
 import { formatRepositoryHealth } from "./repository-health-format.js";
 import { sessionBlockSummary } from "./session-block-attention.js";
@@ -88,6 +89,7 @@ const DESCRIBE: { [K in AttentionKind]: (item: AttentionOf<K>) => string } = {
     `${item.path} · not a worktree of the repository · ${item.workspaceId}`,
   git_hook_skipped_user_owned: (item) =>
     `${item.hook} · ${item.reason} · ${item.path} · a person's ${item.hook === "pre-commit" ? "commits" : "pushes"} go unrecorded`,
+  linked_worktree_hooks_outdated: linkedWorktreeHookSummary,
   structural_concept_near_bound: (item) =>
     `${item.conceptId}${item.documentPath === null ? "" : ` · ${item.documentPath}`} · ${item.bytes} of ${item.boundBytes} bytes · written and read until the bound`,
   repository_rule_set_missed: (item) =>
