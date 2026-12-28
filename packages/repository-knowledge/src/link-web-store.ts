@@ -234,6 +234,14 @@ export function updateLinkFindings(
   });
 }
 
+/** Those of `paths` that are current canonical documents no other document links, in path order. */
+export const unlinkedAmong = (database: DatabaseSync, paths: readonly string[]): string[] =>
+  rows(
+    database,
+    `SELECT path FROM link_documents WHERE orphan = 1 AND path IN ${AT} ORDER BY path`,
+    paths,
+  ).map((row) => text(row, "path"));
+
 /** The counts, and at most `sample` broken links and orphans, each in path order. */
 export function readLinkFindings(database: DatabaseSync, sample: number): StoredLinkFindings {
   const [counts] = rows(

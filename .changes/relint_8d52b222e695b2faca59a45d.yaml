@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_8d52b222e695b2faca59a45d"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Ask the turn that writes a canonical document, or takes its last link, to link it when no other document does."

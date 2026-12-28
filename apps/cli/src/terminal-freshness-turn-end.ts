@@ -232,6 +232,7 @@ export async function settleFreshnessAtReenteredStop(input: {
       sessionDigest: sha256(input.providerSessionId),
       workId: null,
       now: input.now,
+      deadlineAt: performance.now() + TURN_END_CORE_MS,
     });
   } catch {
     // The resident takes suspicions nobody settled once their grace passes.

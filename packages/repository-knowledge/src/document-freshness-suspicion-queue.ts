@@ -71,6 +71,11 @@ export interface DocumentFreshnessSuspicionSetV1 {
    * and area counts only, so the session's next turn is told it.
    */
   summaryNotice?: string;
+  /**
+   * Additive (turn end, ADR-1088): the canonical documents the turn end named because no other
+   * document links them. One leaves the list when a later look in this checkout finds it linked.
+   */
+  unlinkedDocuments?: string[];
 }
 
 /** One queued suspicion the freshness stage may send to a provider. */

@@ -232,6 +232,43 @@ async function repository() {
   return { root, git, write };
 }
 
+describe("ADR-1088 unlinked documents at Stop", () => {
+  const start = async () => {
+    const repo = await repository();
+    const turn = await startTurn(repo.root);
+    await repo.write("docs/specs/new.md", "# New\n");
+    const stop = () =>
+      freshnessBlockAtStop({
+        workingDirectory: repo.root,
+        providerSessionId: "session-1",
+        ...turn,
+        now: new Date(),
+      });
+    const stopAgainAndPrompt = async () => {
+      const session = { providerSessionId: "session-1", now: new Date() };
+      await settleFreshnessAtReenteredStop({ workingDirectory: repo.root, ...session });
+      return freshnessTurnDeltaLines({ root: repo.root, executionRoot: repo.root, ...session });
+    };
+    return { repo, stop, stopAgainAndPrompt };
+  };
+
+  it("asks the turn to link the document it wrote, and the next turn when it did not", async () => {
+    const { stop, stopAgainAndPrompt } = await start();
+    expect(await stop()).toContain("no other document links 1 document");
+    expect((await stopAgainAndPrompt()).join("\n")).toContain("\n  docs/specs/new.md");
+  });
+
+  it("is quiet in the next turn once the turn linked it", async () => {
+    const { repo, stop, stopAgainAndPrompt } = await start();
+    expect(await stop()).toContain("\n  docs/specs/new.md");
+    await repo.write(
+      "docs/specs/runtime.md",
+      "# Runtime\n\nSee `src/runtime.ts`, [New](new.md).\n",
+    );
+    expect(await stopAgainAndPrompt()).toEqual([]);
+  });
+});
+
 describe("ADR-0716 turn change at Stop", () => {
   it("lists the commits the turn made and every path it wrote, but nothing a merge brought", async () => {
     const repo = await repository();

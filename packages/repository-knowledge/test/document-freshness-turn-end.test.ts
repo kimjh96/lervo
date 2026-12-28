@@ -86,6 +86,7 @@ const living = {
   "docs/decisions/0001-old.md": "# ADR-0001: Old\n\nStatus: `accepted`\n",
   "src/runtime.ts": "export const alive = true;\n",
   "docs/specs/runtime.md": "# Runtime\n\nSee `src/runtime.ts`.\n",
+  "docs/specs/README.md": "# Specs\n\n[Runtime](runtime.md)\n",
 };
 
 describe("ADR-0716 turn end", () => {
@@ -119,7 +120,8 @@ describe("ADR-0716 turn end", () => {
     const repo = await repository({
       "README.md":
         "# Lervo\n\n[V](docs/product/vision.md) [E](docs/specifications/execution.md) [S](docs/architecture/system.md)\n",
-      "docs/product/vision.md": "# Vision\n",
+      // Links the document the README drops, so the turn leaves nothing unlinked (ADR-1088).
+      "docs/product/vision.md": "# Vision\n\n[S](../architecture/system.md)\n",
       "docs/specifications/execution.md": "# Execution\n",
       "docs/architecture/system.md": "# System\n",
     });

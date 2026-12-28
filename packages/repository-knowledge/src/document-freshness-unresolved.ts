@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
+import { documentStillUnlinkedNotice } from "./document-freshness-notice.js";
 import {
   DOCUMENT_FRESHNESS_UNRESOLVED_GRACE_MILLISECONDS,
   documentFreshnessEntryQueued,
@@ -16,6 +17,11 @@ import {
   documentFreshnessSuspicionActionable,
   type DocumentFreshnessSuspicionEvidence,
 } from "./document-freshness-suspicion.js";
+import {
+  linkedSinceNamed,
+  unlinkedAtNewestTurnEnd,
+  withoutLinked,
+} from "./document-unlinked-turn-end.js";
 import { sha256 } from "./integrity.js";
 
 /**
@@ -96,6 +102,8 @@ export async function settleDocumentFreshnessTurnEndUnresolved(input: {
   sessionDigest: string;
   workId: string | null;
   now: Date;
+  /** `performance.now()` after which the look at the documents named as unlinked stops. */
+  deadlineAt?: number;
 }): Promise<number> {
   let unresolved = 0;
   const occurredAt = input.now.toISOString();
@@ -126,12 +134,21 @@ export async function settleDocumentFreshnessTurnEndUnresolved(input: {
   );
   if (ended.length === 0) return 0;
   const rootOf = await rootsOfSets(ended, input.root, input.checkoutRoot);
+  const linked = new Map<string, ReadonlySet<string>>();
+  for (const set of ended) {
+    const root = rootOf(set);
+    if (typeof root === "string")
+      linked.set(
+        set.suspicionSetId,
+        await linkedSinceNamed(root, set, { now: input.now, deadlineAt: input.deadlineAt }),
+      );
+  }
   const endedIds = new Set(ended.map((set) => set.suspicionSetId));
   await updateDocumentFreshnessSuspicionSets(input.stateRoot, input.now, (sets) =>
     sets.map((set) =>
       endedIds.has(set.suspicionSetId)
         ? {
-            ...set,
+            ...withoutLinked(set, linked.get(set.suspicionSetId) ?? new Set()),
             workId: set.workId ?? input.workId,
             documents: set.documents.map((document) => settle(document, rootOf(set))),
           }
@@ -213,7 +230,10 @@ export async function documentFreshnessTurnDelta(input: {
     return root === null || changedSinceSuspected(root, document) ? [] : [{ root, document }];
   });
   const summary = summaryChangeLine(sessionSets, input.now);
-  const lines = summary === null ? [] : [summary];
+  const lines = [
+    summary,
+    documentStillUnlinkedNotice(unlinkedAtNewestTurnEnd(sessionSets, input.now)),
+  ].filter((line) => line !== null);
   for (const { root, document } of still.slice(0, MAXIMUM_STILL_SUSPECT_LINES)) {
     const reason =
       document.reasons.find((item) => item.reason !== "target_amended") ?? document.reasons[0]!;

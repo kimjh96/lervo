@@ -3,7 +3,7 @@
 Status: `accepted`
 Decision date: 2026-11-01
 Amends: [ADR-0535](../../../execution/applications/0535-project-core-health-with-actor-owned-attention.md) (broken-links measure)
-Amended by: [ADR-0562](../../../foundation/0562-one-relation-web-one-context-assembler-and-a-stop-ledger.md), [ADR-0880](0880-count-a-missing-back-link-by-the-planners-own-answer.md) (missing back-links come from the relation web), [ADR-1069](1069-keep-what-the-links-and-names-of-documents-answer-in-the-relation-web-store.md) (where the answers are kept, and what a look reads)
+Amended by: [ADR-0562](../../../foundation/0562-one-relation-web-one-context-assembler-and-a-stop-ledger.md), [ADR-0880](0880-count-a-missing-back-link-by-the-planners-own-answer.md) (missing back-links come from the relation web), [ADR-1069](1069-keep-what-the-links-and-names-of-documents-answer-in-the-relation-web-store.md) (where the answers are kept, and what a look reads), [ADR-1088](1088-ask-the-turn-that-leaves-a-document-unlinked-to-link-it.md) (who connects an orphan)
 Related: [ADR-0464](../0464-report-document-drift-and-historical-documents.md) (historical documents and link findings)
 
 ## Context
@@ -38,7 +38,7 @@ The broken-links measure reads those answers. Broken links or missing back-links
 
 ## Limits
 
-Repairing missing back-links and connecting orphans is not decided here. Both edit user-owned documents, so they must go through the reviewed freshness path rather than a direct write.
+Repairing missing back-links is not decided here. It edits user-owned documents, so it must go through the reviewed freshness path rather than a direct write. Connecting orphans was open too until [ADR-1088](1088-ask-the-turn-that-leaves-a-document-unlinked-to-link-it.md), which asks the turn that leaves one.
 
 ## State, events, privacy, and failure meaning
 

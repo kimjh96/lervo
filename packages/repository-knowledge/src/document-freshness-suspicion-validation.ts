@@ -111,6 +111,10 @@ export function validDocumentFreshnessSuspicionSet(
           (commit: unknown) => typeof commit === "string" && /^[a-f0-9]{40,64}$/u.test(commit),
         ))) &&
     (set.summaryNotice === undefined ||
-      (typeof set.summaryNotice === "string" && set.summaryNotice.length <= 4096))
+      (typeof set.summaryNotice === "string" && set.summaryNotice.length <= 4096)) &&
+    (set.unlinkedDocuments === undefined ||
+      (Array.isArray(set.unlinkedDocuments) &&
+        set.unlinkedDocuments.length <= MAXIMUM_SUSPECT_DOCUMENTS &&
+        set.unlinkedDocuments.every(relativePath)))
   );
 }
