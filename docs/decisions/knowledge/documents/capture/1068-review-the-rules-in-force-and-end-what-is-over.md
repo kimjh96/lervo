@@ -91,9 +91,9 @@ The files are listed in [the rule lifecycle](../../../../specifications/knowledg
 ## Limits
 
 - An overlap the survey does not name is not checked until the rules change and a later survey names it.
-- The conflict check can quote more than the conflict. In 3 of 10 contradictions one reader checked, the quoted sentence also held a point that was not contradicted. In the run below, the check named the replaced sentence as also remaining in all 6 partial replacements (lervo 2, axli 4), such as "Answer questions, and act only when instructed." The sentence is one unit, so Lervo cannot mark the contradicted half alone. Delivery therefore gives the whole text and says that the later rule applies "wherever the two differ", and the other half still reads as the owner wrote it.
+- The conflict check can quote more than the conflict. In 3 of 10 contradictions one reader checked, the quoted sentence also held a point that was not contradicted. In the two runs below, the check named the replaced sentence as also remaining in 11 of 12 partial replacements, such as "Answer questions, and act only when instructed." The sentence is one unit, so Lervo cannot mark the contradicted half alone. Delivery therefore gives the whole text and says that the later rule applies "wherever the two differ", and the other half still reads as the owner wrote it.
 - Where the first look finds a pair's order unknown, the pair is not asked again while both texts stay.
-- A request the check puts in the wrong list, as ended or as asking for nothing, leaves with the rule, and the restore command brings it back. In the run below no rule ended whole, so that path has no real answer on record.
+- A request the check puts in the wrong list, as ended or as asking for nothing, leaves with the rule, and the restore command brings it back. In the runs below no rule ended whole, so that path has no real answer on record.
 - The facts are chosen by shared words. A commit or a record of work in another language than the rule is found only through a word or a string both hold. Merges are left out, and a rule written down more than a day after the change it asks for can miss that change.
 - An ending is looked at once a day, in the background, and reads only the commits since the last look. The first look, or one after a rewritten history, reads all since the statement: 0.3 seconds over 9,833. A commit that ranked below the first ten does not come back later.
 - One survey can miss a pair that another names, so one pass does not settle everything.
@@ -110,4 +110,6 @@ On 2026-12-28 this build ran once on a copy of both stores and repositories, wit
 | lervo   | 4              | 2       | 1 repeats a newer rule but holds a sentence that rule lacks; 1 was checked and judged not over                                                                                 |
 | axli    | 9              | 6       | 1 repeats a newer rule but holds sentences that rule lacks; 1 had been restored after a replacement, so it is not asked; 1 waits on a review by the owner that no record shows |
 
-The review took 5 working cycles in each project, and the last 10 found nothing to ask. This is one run on copies: how much a second survey adds is not measured.
+The review took 5 working cycles in each project, and the last 10 found nothing to ask. How much a second survey adds is not measured.
+
+A second run on new copies, after the answer got its third list, settled 1 of 4 in lervo and the same 6 of 9 in axli. The rule on the retrieval context mode stayed in lervo: the check answered "ended" but listed every sentence as remaining, and Lervo ends nothing on such an answer. The result varies between runs, and two runs do not say by how much.

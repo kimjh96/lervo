@@ -274,6 +274,29 @@ describe("what a checked ending decides", () => {
     ).toMatchObject({ decision: { kind: "state", toState: "retired" } });
   });
 
+  it("asks for no second word about a sentence the rule says twice", () => {
+    expect(
+      decideKnowledgeRuleEnding({
+        text: `${text}\nMove every project.\n`,
+        candidate,
+        facts,
+        verdict,
+      }),
+    ).toMatchObject({ decision: { kind: "state", toState: "retired" } });
+  });
+
+  it("ends only a part while a number of the rule stays without a word", () => {
+    expect(
+      decideKnowledgeRuleEnding({ text: `${text}\n30\n`, candidate, facts, verdict }),
+    ).toMatchObject({ decision: { kind: "ended_part" } });
+  });
+
+  it("takes an ended sentence that holds more than the quoted words", () => {
+    expect(
+      decide({ endedSentences: ["# Move Move every project."], asksNothing: ["Keep notes."] }),
+    ).toMatchObject({ decision: { kind: "state", toState: "retired" } });
+  });
+
   it("keeps a sentence that the answer names within one that remains", () => {
     expect(
       decide({ endedSentences: ["Move every project.", "notes."], remains: ["Keep notes."] }),
@@ -295,6 +318,8 @@ describe("what a checked ending decides", () => {
     ["a remainder the rule lacks", { remains: ["Keep everything."] }],
     ["words that ask nothing and the rule lacks", { asksNothing: ["# Move", "Why: order."] }],
     ["no ended sentence", { endedSentences: [] }],
+    ["a blank among the ended sentences", { endedSentences: ["Move every project.", "  "] }],
+    ["a blank among what remains", { remains: ["  "] }],
     ["a sentence that remains as well", { remains: ["Move every project."] }],
     ["another sentence than the one in question", { endedSentences: ["Keep notes."] }],
   ])("leaves the rule for an end shown by %s", (_name, part) => {

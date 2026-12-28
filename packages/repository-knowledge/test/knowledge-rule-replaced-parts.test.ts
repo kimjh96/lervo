@@ -200,6 +200,12 @@ describe("the replaced parts of a rule", () => {
     expect(ruleTextWithout("Move all now. Go.", ["Move all", "Move all now."])).toBe("Go.");
   });
 
+  it("does not join the words on both sides of a sentence it takes out", () => {
+    expect(ruleTextWithout("Keep(Move all.)notes. Go.", ["(Move all.)", "Keepnotes."])).toBe(
+      "Keep notes. Go.",
+    );
+  });
+
   it("drops a sentence the rule's text no longer has, and an entry with none left", () => {
     const both = { ...part, sentences: ["Never assume silently.", "Gone."] };
     expect(currentReplacedParts([both], text, () => "active")).toEqual([part]);

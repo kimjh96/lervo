@@ -127,6 +127,7 @@ A statement checks the rules held when it is made. Nothing in that step sees a r
 - **The catalog:** `packages/repository-knowledge/src/durable-instruction-catalog.ts`, which `packages/repository-knowledge/src/durable-instruction.ts` reads.
 - **The notice:** `apps/cli/src/learned-notice-rule-profile.ts` and `apps/cli/src/learned-notice-store.ts`.
 - **IDs of store requests:** `packages/repository-knowledge/src/knowledge-request-identity.ts`.
+- **The step's tests:** `packages/repository-knowledge-runtime/test/knowledge-rule-review-cycle.test.ts` for what each answer changes, `packages/repository-knowledge-runtime/test/knowledge-rule-review-changes.test.ts` for a rule that changes while it is checked, and `packages/repository-knowledge-runtime/test/knowledge-rule-review-evidence.test.ts` for when a rule was stated and which commits and work a question gets.
 
 ## States
 
