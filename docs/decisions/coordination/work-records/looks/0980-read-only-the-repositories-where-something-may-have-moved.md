@@ -7,6 +7,7 @@ Amends: [ADR-0700](../0700-call-agents-only-when-work-changes.md) ("the only tim
 Amends: [ADR-0730](../0730-let-an-agent-hand-lervo-a-wait-that-outlives-its-session.md) (which looks read `exit.json`)
 Amends: [ADR-0737](../0737-judge-work-records-by-what-they-wait-for.md) (which looks read `landing`)
 Amends: [ADR-0768](../0768-call-the-owners-delegate-on-what-the-owner-holds.md) (which passes read the registry again)
+Amended by: [ADR-1049](1049-look-again-when-a-handed-programs-end-was-left-unwritten.md) (a handed program's end left unwritten asks for a look)
 Related: [reach](../../../../specifications/knowledge/work-records/reach.md), `pli_420f7c4c`, `pli_af90f987`
 
 ## Context
@@ -31,7 +32,7 @@ Whether a repository's records changed is not enough to decide. A look also asks
 4. What is not known never counts as unchanged. A repository does not rest when its store is not watched, its work events do not read, its records do not read, its cut-off turns are not settled, or a turn of it waits for the computer's memory ([ADR-0984](../../../execution/providers/resource-limits/0984-start-no-turn-while-the-computer-is-critically-short-of-memory.md)). A wait that could not be ended, or a runner that could not be stopped, is asked about again as in decision 2.
    - A look that could not read something leaves a time to look again, 30 seconds later: the list of repositories, a repository's records, cut-off turns it could not settle, or a part that failed. Nothing else may ask for a look after it. What does not read for long is tried every 30 seconds, and each try is logged.
    - A look that could not list the repositories asked nothing, so the next look asks about what is outside the records, whatever asked for it.
-   - A wait whose end could not be written leaves no time of its own. The next look that asks tries it again.
+   - A wait whose end could not be written leaves no time of its own. The next look that asks tries it again. [ADR-1049](1049-look-again-when-a-handed-programs-end-was-left-unwritten.md) changes this for a run wait: its end asks for a look.
 5. `work_look` gains `resting`, the number of repositories a look did not read because they rested.
 
 ### Why 30 seconds
