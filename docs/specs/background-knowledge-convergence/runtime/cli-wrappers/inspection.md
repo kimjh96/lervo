@@ -2,7 +2,7 @@
 
 `lervo knowledge convergence status [--json]` and `inspect [--json]` share a read-only storage inspection path. Other trailing arguments are rejected. Both emit JSON; `--json` enables indentation. After storage opens, a finally block attempts to close it.
 
-Inspection reports an error code only when it is a string matching `^[a-z][a-z0-9_]{0,127}$`; otherwise it reports `knowledge_inspection_failed`. This validation is specific to the inspection wrapper.
+A failed inspection, owner command, continuity doctor, or provider probe prints its code and then one fixed sentence that says what Lervo could not do. The failure's own message stays out, because it may name a private path or hold a provider's words. The code is the failure's own only when it matches `^[A-Za-z][A-Za-z0-9_]{0,127}$`; otherwise it is the command's, here `knowledge_inspection_failed`. With `--json` the same code and sentence are one JSON envelope on standard output. A wrong command line prints `command_arguments_invalid`, what is wrong, and the usage ([ADR-1032](../../../../decisions/operations/diagnostics/1032-print-a-failures-code-first-and-the-usage-only-for-a-wrong-command-line.md)).
 
 The status object's `owner` is the latest [cross-host ownership](../ownership-and-activation/cross-host-ownership.md) verdict from the private fence, or `null` if this host never observed ownership.
 
@@ -12,7 +12,7 @@ The status object's `owner` is the latest [cross-host ownership](../ownership-an
 
 `lervo knowledge convergence owner release [--json]` releases a held Hub lease and makes this host yield for one lease lifetime.
 
-Release reports a failure code matching the same pattern, or `convergence_owner_command_failed`. `publish` was removed with knowledge publication ([ADR-0708](../../../../decisions/knowledge/store/0708-remove-pre-store-knowledge-code-and-keep-only-the-one-way-move.md)).
+A failed owner command without a code that may be shown reports `convergence_owner_command_failed`. `publish` was removed with knowledge publication ([ADR-0708](../../../../decisions/knowledge/store/0708-remove-pre-store-knowledge-code-and-keep-only-the-one-way-move.md)).
 
 `lervo knowledge convergence owner acknowledge [--json]` ends the notice of the last move that rewrote the base branch (ADR-0704) and prints the move it acknowledged.
 

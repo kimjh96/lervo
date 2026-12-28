@@ -11,7 +11,11 @@ import {
   filesCommittedElsewhere,
   type CommitPlace,
 } from "./terminal-commit-checkouts.js";
-import type { CommittedElsewhere, TerminalKnowledgeSession } from "./terminal-knowledge-session.js";
+import {
+  filesLastWritten,
+  type CommittedElsewhere,
+  type TerminalKnowledgeSession,
+} from "./terminal-knowledge-session.js";
 import type { TerminalKnowledgeCall } from "./terminal-knowledge-trigger.js";
 import { editRulesAwaited } from "./terminal-turn-rules.js";
 
@@ -36,9 +40,10 @@ export interface ShellWrites {
   /** The files earlier commands wrote, as this look found them, each with its time. */
   found: WrittenFile[];
   /**
-   * Selects the rules for those files, and for all the turn wrote when its context was emptied
-   * since (ADR-0908); null when there are none. While those are due and the last look failed it
-   * says so with `unseen`, and without a known path it selects the rules for editing any file.
+   * Selects the rules for those files, and when the context was emptied since, for the
+   * files `filesLastWritten` names (ADR-0908, ADR-1054); null when there are none. While those
+   * are due and the last look failed it says so with `unseen`, and without a known path it selects
+   * the rules for editing any file.
    */
   written: Extract<KnowledgeDeliveryTrigger, { kind: "written" }> | null;
   /** Whether a commit, of this call or an earlier one, took what Lervo could not look at. */
@@ -195,8 +200,13 @@ export async function readShellWrites(input: {
   // A failed look stays the last one until the next, so rules that did not fit come in between.
   const unseen = due && (failed || (!looks && unproven?.lookedAt !== undefined));
   const ruled = [
-    ...new Set([...(due ? (session.writtenPaths ?? []) : []), ...found.map(({ path }) => path)]),
+    ...new Set([
+      ...(due ? (filesLastWritten(session) ?? []) : []),
+      ...found.map(({ path }) => path),
+    ]),
   ];
+  // Beside a file this turn wrote, or may have, the agent is asked to check them all.
+  const earlierTurn = session.writtenPaths === undefined && found.length === 0 && !unseen;
   const asked = new Set<string>();
   const steps = triggers.flatMap((trigger, index): ShellWriteStep[] => {
     const own: ShellWriteStep = {
@@ -222,7 +232,12 @@ export async function readShellWrites(input: {
     written:
       ruled.length === 0 && !unseen
         ? null
-        : { kind: "written", paths: ruled, ...(unseen ? { unseen } : {}) },
+        : {
+            kind: "written",
+            paths: ruled,
+            ...(unseen ? { unseen } : {}),
+            ...(earlierTurn ? { earlierTurn } : {}),
+          },
     uncheckedCommit:
       (committingHere && changed === null) ||
       [...changedElsewhere.values()].includes(null) ||

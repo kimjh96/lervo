@@ -10,6 +10,20 @@ import {
 } from "./terminal-hook-repository-fixture.js";
 
 const selection = vi.hoisted(() => ({ failure: null as Error | null }));
+const record = vi.hoisted(() => ({ failedWith: null as string | null }));
+
+vi.mock("../src/knowledge-query-answered.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../src/knowledge-query-answered.js")>();
+  return {
+    ...actual,
+    recordKnowledgeQueryAnswered: async (
+      ...args: Parameters<typeof actual.recordKnowledgeQueryAnswered>
+    ) =>
+      record.failedWith === null
+        ? actual.recordKnowledgeQueryAnswered(...args)
+        : { status: "failed" as const, code: record.failedWith },
+  };
+});
 
 // The selection record runs after the run knows its root and turn, right before the answer.
 vi.mock("../src/knowledge-query-turn-selection.js", async (importOriginal) => {
@@ -27,6 +41,7 @@ vi.mock("../src/knowledge-query-turn-selection.js", async (importOriginal) => {
 
 afterEach(async () => {
   selection.failure = null;
+  record.failedWith = null;
   await removeTerminalHookRepositories();
 });
 
@@ -75,4 +90,14 @@ it("keeps a run that answered as one run when writing its output fails", async (
   const runs = await terminalEvents(root, ["knowledge.query.answered"]);
   expect(runs).toHaveLength(1);
   expect(runs[0]!.payload.outcome).not.toBe("failed");
+}, 60_000);
+
+it("says a run it could not record by its code first, and still answers", async () => {
+  withoutSession();
+  const root = await terminalHookRepository(28);
+  record.failedWith = "knowledge_store_locked";
+  const run = await query(root);
+  expect(run.code).toBe(0);
+  expect(run.stderr).toContain("knowledge_store_locked: Lervo could not record this query run.\n");
+  expect(run.stderr).not.toMatch(/\(knowledge_store_locked\)/u);
 }, 60_000);

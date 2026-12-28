@@ -14,21 +14,19 @@ import { applyWorkingTreeEffect } from "../src/working-tree-effect.js";
 const cut = vi.hoisted(() => ({
   beforeMove: null as ((from: string) => Promise<void>) | null,
 }));
-// The undo ends right after it took a file out, as a killed process does.
-vi.mock("../../../packages/repository-knowledge/src/file-placement.js", async (original) => {
-  const actual =
-    await original<typeof import("../../../packages/repository-knowledge/src/file-placement.js")>();
-  return {
-    ...actual,
-    moveAside: async (from: string, to: string) => {
-      const act = cut.beforeMove;
-      if (act === null) return actual.moveAside(from, to);
-      cut.beforeMove = null;
-      await act(from);
-      await actual.moveAside(from, to);
-      throw new Error("cut off");
-    },
+// The undo ends right after it moved a file out into its folder, as a killed process does.
+vi.mock("node:fs/promises", async (original) => {
+  const actual = await original<typeof import("node:fs/promises")>();
+  const renameOrCut: typeof actual.rename = async (from, to) => {
+    const act = cut.beforeMove;
+    if (act === null || !/\/undo-[^/]+\/written-\d+$/u.test(String(to)))
+      return actual.rename(from, to);
+    cut.beforeMove = null;
+    await act(String(from));
+    await actual.rename(from, to);
+    throw new Error("cut off");
   };
+  return { ...actual, rename: renameOrCut };
 });
 
 const PAGE = "docs/page.txt";

@@ -69,6 +69,13 @@ describe("main guard decisions (ADR-0725, decision 2)", () => {
       expect(decide({ conclusion }).action).toBe("none");
   });
 
+  it("reruns a dropped run once while it is main's newest push (ADR-1044)", () => {
+    const dropped = { conclusion: "cancelled", attempt: 1, newestPush: true };
+    expect(decide(dropped)).toEqual({ action: "rerun_all", cause: "newest_push_dropped" });
+    expect(decide({ ...dropped, attempt: 2 }).action).toBe("none");
+    expect(decide({ ...dropped, newestPush: false }).action).toBe("none");
+  });
+
   it("marks a second failure red and reverts the merge only when its parent passed", () => {
     expect(decide({})).toEqual({
       action: "mark",
