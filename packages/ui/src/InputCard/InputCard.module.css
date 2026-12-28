@@ -1,6 +1,5 @@
 /* Input cards (approved mockups "1" and "2a"; the reply card, composer mockup v4 B): a field and its
    actions on one raised card. */
-/* Its height moves as a whole between layouts, measured with its padding (`motion/space.ts`). */
 .card {
   display: flex;
   box-sizing: border-box;

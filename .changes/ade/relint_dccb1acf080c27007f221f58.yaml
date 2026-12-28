@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_dccb1acf080c27007f221f58"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Sending a message of several lines, or adding and deleting lines, no longer moves the conversation in one step: the message box opens and closes the space of its lines"

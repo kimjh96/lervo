@@ -94,6 +94,15 @@ function sendAtOnce(at: number): void {
   countSend();
 }
 
+/**
+ * Sends the lines written in the message box, as Enter does: the box empties and the message arrives
+ * in one frame.
+ */
+function sendWritten(at: number): void {
+  arrive("message", at);
+  document.querySelector("form")?.requestSubmit();
+}
+
 /** Adds `text` to the growing reply that arrived `at`, as a delta of the session host does. */
 function grow(at: number, text = words(at)): void {
   const itemId = `live_${at}`;
@@ -108,4 +117,4 @@ function grow(at: number, text = words(at)): void {
 }
 
 /** What a driver does at the live end. */
-export const liveArrivals = { arrive, send, sendAtOnce, grow };
+export const liveArrivals = { arrive, send, sendAtOnce, sendWritten, grow };
