@@ -16,6 +16,8 @@ export const KNOWLEDGE_RULE_ENDING_TASK = "owner_rule_ending_check";
 
 const RESPONSE_SCHEMA_VERSION = 1;
 const MAXIMUM_CITED_FACTS = 8;
+const MAXIMUM_FACT_ID_CHARACTERS = 16;
+const OUTCOMES = ["ended", "not_ended", "unknown"] as const;
 
 /** One fact Lervo observed in the project, as the check reads and cites it. */
 export type KnowledgeRuleEndingFact =
@@ -34,7 +36,7 @@ export type KnowledgeRuleEndingFact =
   /** Work closed as done after the statement whose title or end holds a probe. */
   | { id: string; kind: "work"; probe: string; on: string; title: string; doneWhen: string };
 
-export type KnowledgeRuleEndingOutcome = "ended" | "not_ended" | "unknown";
+export type KnowledgeRuleEndingOutcome = (typeof OUTCOMES)[number];
 
 export interface KnowledgeRuleEndingVerdict {
   outcome: KnowledgeRuleEndingOutcome;
@@ -68,11 +70,11 @@ export const knowledgeRuleEndingResponseSchema = providerOutputSchema({
   additionalProperties: false,
   properties: {
     schemaVersion: { const: RESPONSE_SCHEMA_VERSION },
-    outcome: { type: "string", enum: ["ended", "not_ended", "unknown"] },
+    outcome: { type: "string", enum: [...OUTCOMES] },
     facts: {
       type: "array",
       maxItems: MAXIMUM_CITED_FACTS,
-      items: { type: "string", minLength: 1, maxLength: 16 },
+      items: { type: "string", minLength: 1, maxLength: MAXIMUM_FACT_ID_CHARACTERS },
     },
     endedSentences: sentences,
     remains: sentences,
@@ -113,7 +115,9 @@ function strings(value: unknown, maximumItems: number, maximumCharacters: number
 export function parseKnowledgeRuleEndingResponse(value: unknown): KnowledgeRuleEndingVerdict {
   const body = value as Record<string, unknown> | null;
   const shaped = body !== null && typeof body === "object" && !Array.isArray(body);
-  const facts = shaped ? strings(body.facts, MAXIMUM_CITED_FACTS, 16) : null;
+  const facts = shaped
+    ? strings(body.facts, MAXIMUM_CITED_FACTS, MAXIMUM_FACT_ID_CHARACTERS)
+    : null;
   const read = (list: unknown) =>
     strings(list, MAXIMUM_CHECKED_SENTENCES, MAXIMUM_CHECKED_SENTENCE_CHARACTERS);
   const endedSentences = shaped ? read(body.endedSentences) : null;
@@ -121,7 +125,7 @@ export function parseKnowledgeRuleEndingResponse(value: unknown): KnowledgeRuleE
   if (
     !shaped ||
     body.schemaVersion !== RESPONSE_SCHEMA_VERSION ||
-    !["ended", "not_ended", "unknown"].includes(body.outcome as string) ||
+    !(OUTCOMES as readonly unknown[]).includes(body.outcome) ||
     facts === null ||
     endedSentences === null ||
     remains === null

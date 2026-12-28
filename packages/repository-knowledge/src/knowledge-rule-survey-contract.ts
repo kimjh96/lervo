@@ -21,6 +21,7 @@ const MAXIMUM_PROBES = 4;
 const MINIMUM_PROBE_CHARACTERS = 3;
 const MAXIMUM_PROBE_CHARACTERS = 120;
 const RULE_ID_PATTERN = "^rule_[a-f0-9]{24}$";
+const RELATIONS = ["contradicts", "repeats"] as const;
 const DATE_PATTERN = "^[0-9]{4}-[0-9]{2}-[0-9]{2}$";
 
 export const knowledgeRuleSurveyInstruction = [
@@ -29,7 +30,7 @@ export const knowledgeRuleSurveyInstruction = [
   "overlaps lists every pair of rules where an agent that follows one fully would break the other (contradicts), or where the two ask for the same thing (repeats). Rules on one topic that can all be followed together, and that ask for different things, are not a pair.",
   "endings lists every rule, or part of one, that asks for something that ends: a single change, a move, a trial, a deadline, or a duty that holds only until a named thing happens. A rule that says how to act each time is not one, however specific. Leave out what a note already says has ended or was replaced.",
   "quote is one sentence copied exactly from the rule's text. endsWhen says in one sentence what could be observed when it has ended. endsOn is the date after which it has ended, as YYYY-MM-DD, when the rule itself names one, and null otherwise.",
-  "probes lists up to four short strings that would stand literally in the project's files, commit messages, or work titles about that change: an identifier, a file or folder name, an option, a product word. Choose ones specific to this change, in the language the project would write them; leave the list empty when there is none.",
+  `probes lists at most ${MAXIMUM_PROBES} short strings that would stand literally in the project's files, commit messages, or work titles about that change: an identifier, a file or folder name, an option, a product word. Choose ones specific to this change, in the language the project would write them; leave the list empty when there is none.`,
   "Name only what the texts themselves show. An empty list is a normal answer.",
   "Return exactly one raw JSON object that matches the response contract, with no Markdown or commentary.",
 ].join("\n");
@@ -50,7 +51,7 @@ export const knowledgeRuleSurveyResponseSchema = providerOutputSchema({
         properties: {
           first: ruleIdSchema,
           second: ruleIdSchema,
-          relation: { type: "string", enum: ["contradicts", "repeats"] },
+          relation: { type: "string", enum: [...RELATIONS] },
         },
         required: ["first", "second", "relation"],
       },
@@ -196,7 +197,7 @@ export function parseKnowledgeRuleSurveyResponse(
     if (
       typeof first !== "string" ||
       typeof second !== "string" ||
-      !["contradicts", "repeats"].includes(relation as string)
+      !(RELATIONS as readonly unknown[]).includes(relation)
     )
       throw new TypeError("The rule survey response is invalid.");
     if (first === second || !texts.has(first) || !texts.has(second)) {
