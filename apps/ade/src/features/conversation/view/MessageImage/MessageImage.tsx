@@ -1,12 +1,9 @@
 import { useState } from "react";
 import { Presence } from "@lervo/ui";
 
-import { useShownImage } from "../ConversationImagesProvider/ConversationImagesProvider";
+import { useShownImage } from "../ConversationImagesProvider";
 import styles from "./MessageImage.module.css";
-import {
-  type MessageImageProps,
-  MessageImageContent,
-} from "../MessageImageContent/MessageImageContent";
+import { type MessageImageProps, MessageImageContent } from "../MessageImageContent";
 
 export function MessageImage(props: MessageImageProps) {
   const shown = useShownImage(props.mark.imageId, props.lane);

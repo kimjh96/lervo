@@ -11,9 +11,9 @@ import { createRoot } from "react-dom/client";
 import { createIntl, type MessageFormatElement, RawIntlProvider } from "react-intl";
 
 import { ImageViewer, startMotionsOnTheirFrame, type ViewedImage } from "@lervo/ui";
-import { ConversationImagesProvider } from "../../src/features/conversation/view/ConversationImagesProvider/ConversationImagesProvider";
-import { useOpenImages } from "../../src/features/conversation/view/ImageOpener/ImageOpener";
-import { ConversationItemView } from "../../src/features/conversation/view/ConversationItemView/ConversationItemView";
+import { ConversationImagesProvider } from "../../src/features/conversation/view/ConversationImagesProvider";
+import { useOpenImages } from "../../src/features/conversation/view/ImageOpener";
+import { ConversationItemView } from "../../src/features/conversation/view/ConversationItemView";
 import { RequestFailure } from "../../src/ports";
 import { defaultLocale, messagesFor, withMessages } from "../../src/i18n/catalog";
 import "../../src/app/global.css";

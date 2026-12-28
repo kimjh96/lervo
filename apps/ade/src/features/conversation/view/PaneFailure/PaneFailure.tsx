@@ -2,7 +2,7 @@ import { FloatingCard, InlineAlert, Presence } from "@lervo/ui";
 
 import { ChunkFailure } from "../../../../chunks";
 import type { OpenFailed } from "../../model/open-failure";
-import { OpenFailure } from "../OpenFailure/OpenFailure";
+import { OpenFailure } from "../OpenFailure";
 import { usePartFailure } from "../parts";
 import styles from "./PaneFailure.module.css";
 

@@ -19,15 +19,15 @@ import {
 } from "../../model/reply-sending";
 import type { ConversationSource } from "../../model/source";
 import { StandInConversation } from "../../model/stand-in-conversation";
-import { startNotices } from "../StartNotice/StartNotice";
-import { ConversationPane } from "../ConversationPane/ConversationPane";
+import { startNotices } from "../StartNotice";
+import { ConversationPane } from "../ConversationPane";
 import { useConversationLine } from "./conversation-line";
 import { useLeadActivity } from "./lead-activity";
 import { useQueuedSince } from "./queued-since";
 import { useRoom } from "./room";
 import { useMemberRows } from "../window-rows";
 import { useBothKnow } from "../use-both-know";
-import { WorkReading } from "../WorkReading/WorkReading";
+import { WorkReading } from "../WorkReading";
 
 /** The longest a sent reply's line waits for the turn's status before it lets the reply go. */
 const SENT_WAIT_MS = 5_000;

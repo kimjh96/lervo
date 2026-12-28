@@ -1,8 +1,8 @@
 import { FormattedMessage } from "react-intl";
 import { Presence } from "@lervo/ui";
 
-import { AddedHooksNotice } from "../AddedHooksNotice/LazyAddedHooksNotice";
-import { RemovalNotes } from "../RemovalNotes/LazyRemovalNotes";
+import { AddedHooksNotice } from "../AddedHooksNotice";
+import { RemovalNotes } from "../RemovalNotes";
 import styles from "./StartNotes.module.css";
 
 /**

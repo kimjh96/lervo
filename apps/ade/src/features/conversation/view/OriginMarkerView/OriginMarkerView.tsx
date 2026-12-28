@@ -9,7 +9,7 @@ import {
   Popover,
   usePopover,
 } from "@lervo/ui";
-import { OriginRows } from "../OriginRows/OriginRows";
+import { OriginRows } from "../OriginRows";
 import styles from "./OriginMarkerView.module.css";
 
 export type Origin = NonNullable<Extract<ConversationItem, { kind: "peer_message" }>["origin"]>;

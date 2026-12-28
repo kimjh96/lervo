@@ -14,19 +14,19 @@ import { NO_SESSION, shownSession } from "../../model/shown-session";
 import type { ConversationSource } from "../../model/source";
 import { useConversationStore } from "../../model/store";
 import type { QueuedSince } from "../../model/turns";
-import { Composer } from "../Composer/Composer";
-import { Conversation } from "../Conversation/Conversation";
-import { ConversationImagesProvider } from "../ConversationImagesProvider/ConversationImagesProvider";
+import { Composer } from "../Composer";
+import { Conversation } from "../Conversation";
+import { ConversationImagesProvider } from "../ConversationImagesProvider";
 import styles from "./ConversationPane.module.css";
-import { PaneFailure } from "../PaneFailure/PaneFailure";
-import { PaneFrame } from "../PaneFrame/PaneFrame";
-import { QuestionDock } from "../QuestionDock/QuestionDock";
+import { PaneFailure } from "../PaneFailure";
+import { PaneFrame } from "../PaneFrame";
+import { QuestionDock } from "../QuestionDock";
 import { type AnswerQuestion, QuestionAnswers } from "../questions-context";
-import { ToolLinesProvider } from "../ToolLinesProvider/ToolLinesProvider";
+import { ToolLinesProvider } from "../ToolLinesProvider";
 import { WholeMessages } from "../whole-messages";
 import type { Mentionable } from "../../model/mentionables";
 import type { RoomPause } from "../../model/room-pause";
-import { WorkingRow } from "../WorkingRow/WorkingRow";
+import { WorkingRow } from "../WorkingRow";
 
 /**
  * The conversation with its dock: the working line while the agent works, the card of the agents'

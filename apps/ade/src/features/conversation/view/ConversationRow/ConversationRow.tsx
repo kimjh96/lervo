@@ -3,12 +3,12 @@ import { memo, type ReactNode } from "react";
 import { FormattedMessage } from "react-intl";
 import { Presence } from "@lervo/ui";
 
-import { ArrivingRow } from "../ArrivingRow/ArrivingRow";
+import { ArrivingRow } from "../ArrivingRow";
 import styles from "../Conversation/Conversation.module.css";
 import type { RowMarks } from "../conversation-list";
 import type { RowLies } from "../conversation-list";
 import type { RowTimeline } from "../timeline";
-import { RowItem } from "../RowItem/RowItem";
+import { RowItem } from "../RowItem";
 
 /**
  * One row of the conversation: its item, the mark of a reply that waits, and the Lervo notice under

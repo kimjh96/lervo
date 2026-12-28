@@ -1,7 +1,7 @@
 import type { Workspace } from "../../../workspaces";
 import styles from "./ConversationTitle.module.css";
-import { ParentTitle } from "../ParentTitle/ParentTitle";
-import { OwnTitle } from "../OwnTitle/OwnTitle";
+import { ParentTitle } from "../ParentTitle";
+import { OwnTitle } from "../OwnTitle";
 
 /**
  * The conversation's title in its header, renamed in place (ADE craft rules, 12): pressing it

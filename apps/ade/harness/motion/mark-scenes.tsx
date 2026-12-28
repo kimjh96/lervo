@@ -4,7 +4,7 @@
 import type { ReactNode } from "react";
 
 import { StatusRing } from "@lervo/ui";
-import { MarkStack } from "../../src/features/agents/view/MarkStack/MarkStack";
+import { MarkStack } from "../../src/features/agents/view/MarkStack";
 
 /** The ring's name; a harness has no message catalog. */
 const WORKING = "Working";

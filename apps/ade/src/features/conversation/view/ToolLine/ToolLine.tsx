@@ -6,10 +6,10 @@ import { commandSummary } from "./command-summary";
 import { toolMessages } from "../messages";
 import shared from "../tool-lines.module.css";
 import styles from "./ToolLine.module.css";
-import { useToolLine } from "../ToolLinesProvider/ToolLinesProvider";
-import { type ToolItem, ToolSummary } from "../ToolSummary/ToolSummary";
-import { ToolSummaryRow } from "../ToolSummaryRow/ToolSummaryRow";
-import { ToolPreview } from "../ToolPreview/ToolPreview";
+import { useToolLine } from "../ToolLinesProvider";
+import { type ToolItem, ToolSummary } from "../ToolSummary";
+import { ToolSummaryRow } from "../ToolSummaryRow";
+import { ToolPreview } from "../ToolPreview";
 
 /**
  * The command a closed line names in place of the whole command, or undefined when the line

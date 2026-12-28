@@ -3,9 +3,9 @@ import { useIntl } from "react-intl";
 import { sizes } from "@lervo/design-tokens";
 
 import { imageCache } from "../../model/images";
-import { useOpenImages } from "../ImageOpener/ImageOpener";
+import { useOpenImages } from "../ImageOpener";
 import styles from "./MessageImages.module.css";
-import { MessageImage } from "../MessageImage/MessageImage";
+import { MessageImage } from "../MessageImage";
 
 /** The longest a lone image shows in a bubble; several show as square tiles. */
 const ONE_WIDTH = sizes.image.single;

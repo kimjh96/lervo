@@ -7,9 +7,9 @@ import { useWorkspaceStore } from "../../../workspaces";
 import { moveAgentRole, ownRole } from "../../model/roles";
 import { openRoleSheet } from "../../model/sheets";
 import { useAgentStore } from "../../model/store";
-import { ProfileChoices } from "../ProfileChoices/ProfileChoices";
-import { ProfileNote } from "../ProfileNote/ProfileNote";
-import { ProfileSection } from "../ProfileSection/ProfileSection";
+import { ProfileChoices } from "../ProfileChoices";
+import { ProfileNote } from "../ProfileNote";
+import { ProfileSection } from "../ProfileSection";
 
 /**
  * The agent's role in its profile (Lervo ADE agents, "The profile"; ADR-0662): a menu that moves

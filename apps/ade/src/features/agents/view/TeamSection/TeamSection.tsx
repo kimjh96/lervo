@@ -9,8 +9,8 @@ import { hireAgent } from "../../model/controller";
 import { productOwnerRole, teamAgents } from "../../model/decisions";
 import { useAgentStore } from "../../model/store";
 import styles from "./TeamSection.module.css";
-import { HireMenu } from "../HireMenu/LazyHireMenu";
-import { AgentRows } from "../AgentRows/AgentRows";
+import { HireMenu } from "../HireMenu";
+import { AgentRows } from "../AgentRows";
 
 /** The team's rows, the hire menu, and a failure, once the project's list is known. */
 export function TeamSection(props: { shown: string }) {

@@ -18,9 +18,8 @@ import { useWorkspaceStore } from "../../../workspaces";
 import { hireWithRole, NEW_ROLE, ownRole } from "../../model/roles";
 import { closeAgentSheet, openRoleSheet } from "../../model/sheets";
 import { useAgentStore } from "../../model/store";
-import { RoleFields } from "../RoleFields/RoleFields";
-import { RoleMenu } from "../RoleMenu/RoleMenu";
-import { type RoleWords, wordsReady } from "../RoleFields/role-words";
+import { RoleFields, type RoleWords, wordsReady } from "../RoleFields";
+import { RoleMenu } from "../RoleMenu";
 
 /** The template a new role starts from unless the person picks another. */
 const DEFAULT_TEMPLATE = "developer";

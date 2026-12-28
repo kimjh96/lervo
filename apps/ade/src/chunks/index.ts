@@ -1,5 +1,5 @@
-export { ChunkFailure } from "./ChunkFailure/ChunkFailure";
-export { ShownView } from "./ShownView/ShownView";
+export { ChunkFailure } from "./ChunkFailure";
+export { ShownView } from "./ShownView";
 export {
   type ChunkState,
   useViewChunk,
