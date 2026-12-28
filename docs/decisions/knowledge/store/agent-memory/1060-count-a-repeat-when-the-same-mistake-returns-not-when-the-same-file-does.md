@@ -33,13 +33,15 @@ Agents work on the same files all day, so the files repeat whether or not a mist
 
 | Answer                  | Corrections |
 | ----------------------- | ----------- |
-| Repeats a mistake       | 138         |
-| Different               | 57          |
+| Repeats a mistake       | 136         |
+| Different               | 59          |
 | The same change again   | 1           |
 | Unclear                 | 2           |
-| **Share of 196 judged** | **70.4%**   |
+| **Share of 196 judged** | **69.4%**   |
 
-The target is at most 35.2%. With the 28 undecided ones, the baseline lies between 61.6% and 74.1%.
+The target is at most 34.7%. With the 28 undecided ones, the baseline lies between 60.7% and 73.2%.
+
+These are the answers of the code this decision ships. A script with the same question had read the same 198 a few hours before. The two gave the same answer for 188 (94.9%); 6 changed from a repeat to different and 4 the other way, so one reading of a window moves by about a point.
 
 ## How far the judge can be trusted
 
@@ -62,7 +64,7 @@ Two corrections of the first window had an unclear answer against the agent's ow
 
 ## Consequences
 
-- 70.4% is not comparable with the 21.7%, 67.8%, or 85.6% reported before.
+- 69.4% is not comparable with the 21.7%, 67.8%, or 85.6% reported before.
 - One reading of a window costs about 13 seconds, 12,800 input tokens, and 1,600 output tokens a correction. A later reading asks only about corrections without a verdict.
 - Without `--judge` the report takes as long as before. On the owner's Mac under load (load average 22 to 25 on 10 cores), with a store of 38,276 work changes and a window of 5.1 days, three alternating runs each took 53.6, 73.6, and 76.7 seconds on v0.108.0 and 58.0, 60.3, and 79.0 seconds with this change. CPU time was 25.8 to 26.5 against 24.7 to 25.9 seconds. Peak memory was 489 to 531 MB against 560 to 592 MB; the first is the packaged CLI and the second an unpackaged build, so how much of that rise is this change is unknown.
 - The provider's name for its strong model can move to a new model. Then the kept baseline and new verdicts come from different judges under one name; the report cannot see this.
@@ -74,14 +76,14 @@ Two corrections of the first window had an unclear answer against the agent's ow
 
 Tests cover which corrections count, the look-back and how much of the history is read, the reasons one is compared with, the quotes, the kept verdicts, the runs that stop, and the command with and without `--judge`. `packages/repository-knowledge-runtime/test/repeated-mistake-questions.test.ts` holds decision 2's look-back and its reading.
 
-Repeats did not fall in the first 5.1 days after v0.105.5 was installed. The same judge and question read both windows on 2026-12-28:
+Repeats did not fall in the first 5.1 days after v0.105.5 was installed. The script read both windows with the same judge and question on 2026-12-28, before the shipped code gave the baseline above:
 
 | Window                            | Asked | Judged | Repeats     | 95% interval   |
 | --------------------------------- | ----- | ------ | ----------- | -------------- |
 | 2026-12-15T14:19Z to 12-22T14:19Z | 198   | 196    | 138 (70.4%) | 63.7% to 76.4% |
 | 2026-12-23T00:17Z to 12-28T02:50Z | 266   | 266    | 193 (72.6%) | 66.9% to 77.6% |
 
-The difference is +2.1 points, with a 95% interval of -6.2 to +10.5. The intervals treat corrections as independent, though one work can hold several, so they are somewhat too narrow. A small fall or rise is not ruled out; a fall to the 35.2% target is, for these days. The full 7 days are read under pli_82151ee5a9897eab5c374cf7.
+The difference is +2.1 points, with a 95% interval of -6.2 to +10.5. The intervals treat corrections as independent, though one work can hold several, so they are somewhat too narrow. A small fall or rise is not ruled out; a fall to half is, for these days. The full 7 days are read under pli_82151ee5a9897eab5c374cf7.
 
 **Where the 193 lessons stopped.** Each repeat is joined to the lesson its earlier correction left, by agent and by time, and to the deliveries of that lesson's full text:
 

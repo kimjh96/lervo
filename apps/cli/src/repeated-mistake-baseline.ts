@@ -14,9 +14,9 @@ export const REPEATED_MISTAKE_BASELINE_ASKING: RepeatedMistakeAsking = {
 
 /** What that judge answered over the window's corrections, on 2026-12-28. */
 const OUTCOMES: RepeatOutcomes = {
-  repeats: 138,
+  repeats: 136,
   same_change: 1,
-  different: 57,
+  different: 59,
   unknown: 2,
   unquoted: 0,
   first: 2,
