@@ -133,6 +133,18 @@ const SHOWN: Readonly<Record<MessageId, MessageValues>> = {
   "ownerRule.related.unreadable": { rules: "r" },
   "ownerRule.shown.profileUnread": {},
   "sentBackLesson.onFolders": { files: 513, limit: 512 },
+  "workApproved.answer": { answer: "yes", commit: "c" },
+  "workApproved.commitUnknown": { commit: "c" },
+  "workApproved.makers": { known: "yes", makers: "agt_1" },
+  "workApproved.noWork": {},
+  "workApproved.verdict": {
+    kind: "approval",
+    reviewer: "r",
+    itemId: "pli_1",
+    at: "t",
+    named: "yes",
+    commit: "c",
+  },
 };
 
 describe("messageText", () => {

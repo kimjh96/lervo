@@ -23,6 +23,9 @@ vi.mock("../src/owner-rule-ci-reading.js", () => ({
 vi.mock("../src/resident-memory-canon.js", () => ({
   startResidentMemoryCanon: () => ({ run: vi.fn(), arm: vi.fn(), settled: async () => undefined }),
 }));
+vi.mock("../src/resident-memory-ground.js", () => ({
+  startResidentMemoryGround: () => ({ run: vi.fn(), arm: vi.fn(), settled: async () => undefined }),
+}));
 vi.mock("../src/resident-decision-comparison.js", () => ({
   startResidentDecisionComparison: () => ({
     run: vi.fn(),
