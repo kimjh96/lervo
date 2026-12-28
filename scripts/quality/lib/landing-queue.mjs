@@ -20,7 +20,7 @@ export const OPENING_WINDOW_MS = 600_000;
 /** How many heads one landing joins. Hand-made bundles joined 5 to 14 in the week before. */
 export const LANDING_SIZE = 10;
 
-const REVIEW_RECORD = /^pli_[0-9a-f]{24}$/u;
+const WORK_RECORD = /^pli_[0-9a-f]{24}$/u;
 const REQUEST =
   /^requested review=(pli_[0-9a-f]{24})(?: limit=([1-9][0-9]*))?(?: awaits-main=([1-9][0-9]*))?$/u;
 
@@ -30,7 +30,8 @@ export const isLandingBranch = (ref) => String(ref ?? "").startsWith(LANDING_BRA
 export const mergesItself = (ref) =>
   SELF_MERGING_PREFIXES.some((prefix) => String(ref ?? "").startsWith(prefix));
 
-export const isReviewRecord = (value) => REVIEW_RECORD.test(value ?? "");
+/** Whether `value` is the ID of a Lervo work record, such as a review's. */
+export const isWorkRecord = (value) => WORK_RECORD.test(value ?? "");
 
 /**
  * The status description of a request. `limit` is the most heads its next landing may join, and

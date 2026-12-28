@@ -28,7 +28,8 @@ export interface AgentMemoryUnattributedAttentionItemV1 extends OperatingAttenti
  * A step of the knowledge resident's memory upkeep that failed in its latest run (owner rule
  * rule_71ba2fb3): marking lessons' subject origins, counting unused entries, judging growth,
  * scanning reverts or deleted paths, checking anchors, reading the failed checks of pushed commits,
- * a rise, the `canon` check of entries against the owner rules, which runs beside the cycle, or the
+ * a rise, the `canon` check of entries against the owner rules or the `ground` judgment of entries
+ * whose ground moved, which run beside the cycle, or the
  * `cycle` around the others, which opens the store and reads and settles the queued turns.
  * The step's own schedule runs it again. The steps after a failed step still ran; a failed `cycle`
  * ran no step after its throw, while a step before it, such as `origins`, already ran. A step that
@@ -48,6 +49,7 @@ export interface AgentMemoryStepFailedAttentionItemV1 extends OperatingAttention
     | "failed_checks"
     | "rise"
     | "canon"
+    | "ground"
     | "cycle";
   /** Why the latest run failed, at most 200 characters. */
   code: string;
