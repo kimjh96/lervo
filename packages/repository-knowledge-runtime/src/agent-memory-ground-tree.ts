@@ -17,30 +17,6 @@ export interface GroundTree {
 const isGlob = (path: string) => /[*?[]/u.test(path);
 const bare = (path: string) => path.replace(/\/+$/u, "");
 
-/** When files changed, asked by a path as an entry's scope writes it: a file, a folder, or a glob. */
-export interface ChangedFiles {
-  /** The newest change of a file `path` names, or null when none changed. */
-  lastUnder(path: string): number | null;
-}
-
-/** Indexes each file under itself and every folder above it, so only a glob looks at them all. */
-export function changedFiles(changes: Iterable<readonly [string, number]>): ChangedFiles {
-  const files = new Map(changes);
-  const under = new Map<string, number>();
-  for (const [file, at] of files)
-    for (let end = file.length; end > 0; end = file.lastIndexOf("/", end - 1)) {
-      const path = file.slice(0, end);
-      under.set(path, Math.max(at, under.get(path) ?? at));
-    }
-  return {
-    lastUnder(path) {
-      if (!isGlob(path)) return under.get(bare(path)) ?? null;
-      const matched = [...files].filter(([file]) => knowledgeGlobMatch(path, file) !== null);
-      return matched.length === 0 ? null : Math.max(...matched.map(([, at]) => at));
-    },
-  };
-}
-
 export async function readGroundTree(root: string, tip: string): Promise<GroundTree> {
   const listed = await git(root, ["ls-tree", "-r", "-z", tip]);
   if (!listed.ok) throw new Error("agent_memory_ground_tree_unread");
@@ -80,39 +56,34 @@ export async function filesChangedBetween(
   root: string,
   from: string,
   to: string,
-): Promise<ChangedFiles | null> {
+): Promise<ReadonlySet<string> | null> {
   const diff = await git(root, ["diff", "--name-only", "--no-renames", "-z", from, to]);
-  if (!diff.ok) return null;
-  return changedFiles(
-    diff.out
-      .split("\0")
-      .filter((path) => path !== "")
-      .map((path) => [path, 0] as const),
-  );
+  return diff.ok ? new Set(diff.out.split("\0").filter((path) => path !== "")) : null;
 }
 
-/** When each file last changed on `tip`, for the commits made since `since`. */
-export async function filesChangedSince(
+/** The commit `tip`'s branch stood at, at a moment since `since`; null before its first commit. */
+export async function tipsSince(
   root: string,
   tip: string,
   since: string,
-): Promise<ChangedFiles> {
+): Promise<(at: string) => string | null> {
   const log = await git(root, [
     "log",
-    "--no-renames",
-    "--name-only",
-    "--format=%x01%cI",
-    "-z",
+    "--first-parent",
+    "--format=%H %cI %P",
     `--since=${since}`,
     tip,
   ]);
   if (!log.ok) throw new Error("agent_memory_ground_log_unread");
-  const changed = new Map<string, number>();
-  for (const commit of log.out.split("\u0001")) {
-    const [at, ...names] = commit.split("\0");
-    const moment = Date.parse(at ?? "");
-    for (const path of names.map((name) => name.replace(/^\n/u, "")))
-      if (path !== "" && moment > (changed.get(path) ?? 0)) changed.set(path, moment);
-  }
-  return changedFiles(changed);
+  const landed = log.out
+    .split("\n")
+    .filter((line) => line !== "")
+    .map((line) => {
+      const [commit, at, parent] = line.split(" ");
+      // The first commit names none, and Git reads a nameless one as the index.
+      return { commit: commit!, at: Date.parse(at!), parent: parent === "" ? null : parent! };
+    });
+  const last = landed.at(-1);
+  const before = last === undefined ? tip : last.parent;
+  return (at) => landed.find((commit) => commit.at <= Date.parse(at))?.commit ?? before;
 }

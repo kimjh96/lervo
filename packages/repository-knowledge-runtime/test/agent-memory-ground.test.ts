@@ -50,6 +50,7 @@ const named = `pli_${"c".repeat(24)}`;
 const START = "2026-12-01T00:00:00.000Z";
 const WRITTEN = "2026-12-02T00:00:00.000Z";
 const LATER = "2026-12-03T00:00:00.000Z";
+const WEEK_AFTER_LATER = "2026-12-10T00:00:00.000Z";
 const CACHE = "export function dropOldest() {\n  return entries.shift();\n}\n\n\n\n// notes\n";
 const QUOTE = "return entries.pop(); // the newest";
 
@@ -235,7 +236,12 @@ describe("memory whose ground moved (ADR-1071)", () => {
     expect(await pass(it.storage)).toMatchObject({ calls: 0, ended: "none_due" });
     await it.land(LATER, "src/cache.ts", "// dropOldest is gone\n");
     answers(says("changed", "src/cache.ts", "words that are not in the file"));
-    expect(await pass(it.storage)).toMatchObject({ calls: 1, rested: 0, kept: 1, unproven: 1 });
+    expect(await pass(it.storage, WEEK_AFTER_LATER)).toMatchObject({
+      calls: 1,
+      rested: 0,
+      kept: 1,
+      unproven: 1,
+    });
   });
 
   it("asks only when a line around what the entry names moved, and never about one that reached nobody", async () => {
@@ -250,10 +256,14 @@ describe("memory whose ground moved (ADR-1071)", () => {
     const text = `export function dropOldest() {\n  ${QUOTE}\n}\n// far from it\n`;
     await it.land(LATER, "src/cache.ts", text);
     answers();
-    expect(await pass(it.storage)).toMatchObject({ calls: 0 });
+    expect(await pass(it.storage, WEEK_AFTER_LATER)).toMatchObject({ calls: 0, due: 0 });
     await it.land(LATER, "src/cache.ts", text.replace("  return", "  if (full) return"));
     answers(says("unsure"));
-    expect(await pass(it.storage)).toMatchObject({ calls: 1, kept: 1, unsure: 1 });
+    expect(await pass(it.storage, WEEK_AFTER_LATER)).toMatchObject({
+      calls: 1,
+      kept: 1,
+      unsure: 1,
+    });
   });
 
   it("asks when work an entry names ends, and that the work ended rests nothing by itself", async () => {
@@ -285,18 +295,66 @@ describe("memory whose ground moved (ADR-1071)", () => {
     expect((await live(it.storage, ids[0]!)).dormant ?? null).toBeNull();
   });
 
-  it("asks at most once a week about an entry whose files carry no name it uses", async () => {
+  it("asks for moved lines at most once a week, and for ended work at once", async () => {
     const it = await project();
-    const itemId = await write(it.storage, { text: "Order matters here." });
+    const itemId = await write(it.storage, { text: `dropOldest() waits for ${named}.` });
+    const now = WRITTEN;
+    const work = { itemId: named, title: "Order", doneWhen: "Ordered", after: [], now };
+    moveWork(it.storage, (ledger) => assignWork(ledger, { ...work, by: agent, to: agent }), {
+      now,
+    });
     await it.reach(itemId);
-    await it.land("2026-12-02T12:00:00Z", "src/cache.ts", "one\n");
+    await turnAround(it);
     answers(says("keep"));
     expect(await pass(it.storage)).toMatchObject({ calls: 1, kept: 1 });
-    await it.land(LATER, "src/cache.ts", "two\n");
+    await it.land(LATER, "src/cache.ts", "// dropOldest is gone\n");
     answers();
-    expect(await pass(it.storage, "2026-12-09T23:59:00.000Z")).toMatchObject({ calls: 0, due: 0 });
+    expect(await pass(it.storage, "2026-12-09T23:59:59.000Z")).toMatchObject({ calls: 0, due: 0 });
     answers(says("keep"));
-    expect(await pass(it.storage, "2026-12-10T00:00:00.000Z")).toMatchObject({ calls: 1 });
+    expect(await pass(it.storage, WEEK_AFTER_LATER)).toMatchObject({ calls: 1, kept: 1 });
+    // Its lines move and its work ends within the same week: the end does not wait.
+    await it.land(LATER, "src/cache.ts", "// dropOldest is back\n");
+    answers();
+    expect(await pass(it.storage, WEEK_AFTER_LATER)).toMatchObject({ calls: 0 });
+    moveWork(it.storage, (ledger) => dropWork(ledger, { itemId: named, by: agent, aside: false }), {
+      now,
+    });
+    answers(says("keep"));
+    expect(await pass(it.storage, WEEK_AFTER_LATER)).toMatchObject({ calls: 1, kept: 1 });
+  });
+
+  it("asks nothing for a file that changed without a line that carries a name the entry uses", async () => {
+    const it = await project();
+    const unnamed = await write(it.storage, { text: "Order matters here." });
+    const landing = await write(it.storage, { subject: "new", text: "keepNewest() is the rule." });
+    await it.reach(unnamed, landing);
+    await it.land("2026-12-02T12:00:00Z", "src/cache.ts", "one\n");
+    answers();
+    expect(await pass(it.storage)).toMatchObject({ calls: 0, due: 0 });
+    // The lines the entry names land after it was written; that contradicts nothing it says.
+    await it.land(LATER, "src/cache.ts", "export const keepNewest = 1;\n");
+    expect(await pass(it.storage)).toMatchObject({ calls: 0, due: 0 });
+    await it.land(LATER, "src/cache.ts", "export const keepNewest = 2;\n");
+    answers(says("keep"));
+    expect(await pass(it.storage)).toMatchObject({ calls: 1, kept: 1 });
+    expect(judged[0]!.material.lesson.subject).toBe("new");
+  });
+
+  it("compares an entry it sees first with the lines the branch held when it was written", async () => {
+    const it = await project();
+    await it.land("2026-12-01T12:00:00Z", "src/cache.ts", `${CACHE}// dropOldest, first note\n`);
+    const before = await write(it.storage, { recordedAt: "2026-12-01T06:00:00.000Z" });
+    const after = await write(it.storage, { subject: "after" });
+    const oldest = await write(it.storage, {
+      subject: "oldest",
+      recordedAt: "2026-11-30T00:00:00.000Z",
+    });
+    await it.reach(before, after, oldest);
+    // The branch moved on for all three; only one was written over other lines than those of now.
+    await it.land("2026-12-02T12:00:00Z", "src/other.ts", "one\n");
+    answers(says("keep"));
+    expect(await pass(it.storage)).toMatchObject({ calls: 1, kept: 1, due: 0 });
+    expect(judged[0]!.material.lesson.writtenAt).toBe("2026-12-01T06:00:00.000Z");
   });
 
   it("does not judge again the words its agent recorded again, until their ground moves", async () => {

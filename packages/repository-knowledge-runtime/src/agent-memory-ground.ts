@@ -31,10 +31,10 @@ import type {
 import { readWorkLedger } from "./work-record-store.js";
 
 /**
- * An entry no line of whose files carries a name it uses opens each time any byte of them changes,
- * which says little, so it is judged at most this often.
+ * Lines around common names move many times a day, and few of those changes touch what an entry
+ * says, so for its lines an entry is judged at most this often. Work ends once, so that waits not.
  */
-const COARSE_REST_MILLISECONDS = 7 * 24 * 3_600_000;
+const LINES_REST_MILLISECONDS = 7 * 24 * 3_600_000;
 
 export type AgentMemoryGroundEnd =
   /** The repository has no branch that work lands on, so nothing says what an entry rests on now. */
@@ -80,15 +80,15 @@ function delivered({ entry }: StoredAgentMemory): boolean {
 }
 
 function isDue(tracked: TrackedMemory, now: Date): boolean {
-  const { open, failed, ground, judgedAt } = tracked;
-  if (!open || waitsToRetry(failed, now)) return false;
-  const rests = ground.coarse && judgedAt !== undefined;
-  return !rests || now.getTime() - Date.parse(judgedAt) >= COARSE_REST_MILLISECONDS;
+  const { moved, failed, judgedAt } = tracked;
+  if (moved === null || waitsToRetry(failed, now)) return false;
+  const rests = moved === "lines" && judgedAt !== undefined;
+  return !rests || now.getTime() - Date.parse(judgedAt) >= LINES_REST_MILLISECONDS;
 }
 
 function settle(state: MemoryGroundState, itemId: string, now: Date): void {
   const { words, ground } = state.items[itemId]!;
-  state.items[itemId] = { words, ground, open: false, judgedAt: now.toISOString() };
+  state.items[itemId] = { words, ground, moved: null, judgedAt: now.toISOString() };
 }
 
 /** Puts an entry to rest, onto the version that was judged only. */

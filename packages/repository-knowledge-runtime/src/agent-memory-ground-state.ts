@@ -15,18 +15,16 @@ const STATE_SCHEMA_VERSION = 1;
 export interface MemoryGround {
   /** Which of the work records it names had ended. */
   work: string;
-  /** What its files hold of what it is about. */
-  files: string;
-  /** No line of its files carries a name it uses, so `files` stands for their whole bytes. */
-  coarse: boolean;
+  /** The lines of its files around the names it uses; null when no line carries one. */
+  lines: string | null;
 }
 
 export interface TrackedMemory {
   /** The words and paths that were judged; an entry written anew starts again. */
   words: string;
   ground: MemoryGround;
-  /** The ground moved, and no judgment settled the entry on it yet. */
-  open: boolean;
+  /** What moved since the entry was last settled; ended work goes before lines. */
+  moved: "work" | "lines" | null;
   /** One judgment on this ground found the entry out of date; a second one decides. */
   doubted?: true;
   judgedAt?: string;
@@ -57,10 +55,9 @@ function isTracked(value: unknown): value is TrackedMemory {
   const { ground, failed } = value;
   return (
     typeof value.words === "string" &&
-    typeof value.open === "boolean" &&
+    (value.moved === null || value.moved === "work" || value.moved === "lines") &&
     typeof ground.work === "string" &&
-    typeof ground.files === "string" &&
-    typeof ground.coarse === "boolean" &&
+    (ground.lines === null || typeof ground.lines === "string") &&
     (value.doubted === undefined || value.doubted === true) &&
     (value.judgedAt === undefined || typeof value.judgedAt === "string") &&
     (failed === undefined ||

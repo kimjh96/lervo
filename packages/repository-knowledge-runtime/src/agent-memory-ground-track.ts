@@ -10,14 +10,9 @@ import {
 } from "@lervo/repository-knowledge";
 
 import type { MemoryGround, MemoryGroundState } from "./agent-memory-ground-state.js";
-import {
-  changedFiles,
-  filesChangedBetween,
-  filesChangedSince,
-  type ChangedFiles,
-  type GroundTree,
-} from "./agent-memory-ground-tree.js";
+import { filesChangedBetween, tipsSince, type GroundTree } from "./agent-memory-ground-tree.js";
 import type { StoredAgentMemory } from "./agent-memory-store.js";
+import { readGitObjects } from "./git-object-batch.js";
 
 /**
  * ADR-1071: notices when the ground of an entry moved. A program can tell that the lines an entry is
@@ -55,33 +50,65 @@ function workGround(entry: AgentMemoryEntry, findWork: FindWork): string {
   return digest(agentMemoryGroundWork(entry).map((name) => [name, ended(findWork(name))]));
 }
 
-function filesGround(
-  entry: AgentMemoryEntry,
-  tree: GroundTree,
-  texts: ReadonlyMap<string, string>,
-): Pick<MemoryGround, "files" | "coarse"> {
-  const { paths } = entry.scope;
-  const names = agentMemoryGroundNames(entry.text);
-  const lines = paths.map((path) => {
-    const text = texts.get(path)?.split("\n") ?? [];
-    return agentMemoryGroundLines(text, names).map((index) => text[index]!.trim());
+/** The lines of its files around the names an entry uses, by the texts of those files. */
+function linesGround(
+  { text, scope }: AgentMemoryEntry,
+  textOf: (path: string) => string | undefined,
+): MemoryGround["lines"] {
+  const names = agentMemoryGroundNames(text);
+  const found = scope.paths.map((path) => {
+    const lines = textOf(path)?.split("\n") ?? [];
+    return agentMemoryGroundLines(lines, names).map((index) => lines[index]!.trim());
   });
-  const coarse = lines.every((found) => found.length === 0);
-  const bytes = () =>
-    paths.map((path) => [path, tree.named(path).map((file) => [file, tree.blobs.get(file)])]);
-  const named = () => paths.map((path, index) => [path, tree.blobs.has(path), lines[index]]);
-  return { files: digest(coarse ? bytes() : named()), coarse };
+  return found.every((lines) => lines.length === 0) ? null : digest(found);
 }
 
-/** Whether what an entry seen for the first time rests on moved after it was written. */
-function movedSinceWritten(
-  entry: AgentMemoryEntry,
-  changed: ChangedFiles,
-  findWork: FindWork,
-): boolean {
-  if (agentMemoryGroundWork(entry).some((name) => ended(findWork(name)))) return true;
-  const written = Date.parse(entry.recordedAt);
-  return entry.scope.paths.some((path) => (changed.lastUnder(path) ?? 0) > written);
+/**
+ * Whether lines that carried a name an entry uses are not what they were. Lines that first appear
+ * are often the entry's own work landing, and they contradict nothing it could have read.
+ */
+const linesMoved = (before: MemoryGround["lines"], now: MemoryGround["lines"]) =>
+  before !== null && before !== now;
+
+/** Entries whose files are held at once, so a first look at thousands of them holds few texts. */
+const READ_AT_ONCE = 20;
+
+interface LinesSeen {
+  now: MemoryGround["lines"];
+  /** What the branch held when the entry was written; read only for one seen first. */
+  written: MemoryGround["lines"];
+}
+
+/** The lines each of `look` rests on, by item ID, read a few entries at a time. */
+async function readLines(
+  root: string,
+  tree: GroundTree,
+  look: readonly StoredAgentMemory[],
+  seenFirst: ReadonlySet<StoredAgentMemory>,
+): Promise<Map<string, LinesSeen>> {
+  const seen = new Map<string, LinesSeen>();
+  const oldest = [...seenFirst].map(({ entry }) => entry.recordedAt).sort()[0];
+  const tipAt = oldest === undefined ? () => null : await tipsSince(root, tree.tip, oldest);
+  // Entries about one file are read together, so few files are read twice.
+  const paths = ({ entry }: StoredAgentMemory) => entry.scope.paths;
+  const inOrder = [...look].sort((left, right) =>
+    (paths(left)[0] ?? "").localeCompare(paths(right)[0] ?? ""),
+  );
+  for (let start = 0; start < inOrder.length; start += READ_AT_ONCE) {
+    const part = inOrder.slice(start, start + READ_AT_ONCE).map((stored) => {
+      const tip = seenFirst.has(stored) ? tipAt(stored.entry.recordedAt) : null;
+      return { stored, thenName: (path: string) => (tip === null ? null : `${tip}:${path}`) };
+    });
+    const now = await tree.read([...new Set(part.flatMap(({ stored }) => paths(stored)))]);
+    const names = part.flatMap(({ stored, thenName }) => paths(stored).map(thenName));
+    const then = await readGitObjects(root, [...new Set(names.filter((name) => name !== null))]);
+    for (const { stored, thenName } of part)
+      seen.set(stored.itemId, {
+        now: linesGround(stored.entry, (path) => now.get(path)),
+        written: linesGround(stored.entry, (path) => then.get(thenName(path) ?? "")),
+      });
+  }
+  return seen;
 }
 
 /**
@@ -98,54 +125,49 @@ export async function trackMemoryGround(input: {
   findWork: FindWork;
 }): Promise<void> {
   const { root, state, entries, tree, findWork } = input;
-  const fresh = new Set(
+  const seenFirst = new Set(
     entries.filter(({ itemId, entry }) => state.items[itemId]?.words !== wordsOf(entry)),
   );
-  const none = changedFiles([]);
   // Null when the last look cannot be compared with this one, so every file is read again.
   const changed =
     state.tip === null || state.tip === tree.tip
-      ? none
+      ? new Set<string>()
       : await filesChangedBetween(root, state.tip, tree.tip);
-  const look = new Set(
-    entries.filter(
-      (stored) =>
-        changed === null ||
-        fresh.has(stored) ||
-        stored.entry.scope.paths.some((path) => changed.lastUnder(path) !== null),
-    ),
+  const look = entries.filter(
+    (stored) =>
+      changed === null ||
+      seenFirst.has(stored) ||
+      stored.entry.scope.paths.some((path) => changed.has(path)),
   );
-  const texts = await tree.read([...new Set([...look].flatMap(({ entry }) => entry.scope.paths))]);
-  const oldest = [...fresh].map(({ entry }) => entry.recordedAt).sort()[0];
-  const since = oldest === undefined ? none : await filesChangedSince(root, tree.tip, oldest);
+  const lines = await readLines(root, tree, look, seenFirst);
   const items: MemoryGroundState["items"] = {};
   for (const stored of entries) {
     const { itemId, entry } = stored;
     const work = workGround(entry, findWork);
-    if (fresh.has(stored)) {
+    const seen = lines.get(itemId);
+    if (seenFirst.has(stored) && seen !== undefined) {
       const words = wordsOf(entry);
       const overruled = state.rested[itemId] === words;
       delete state.rested[itemId];
-      items[itemId] = {
-        words,
-        ground: { work, ...filesGround(entry, tree, texts) },
-        open: !overruled && movedSinceWritten(entry, since, findWork),
-      };
+      const workEnded = agentMemoryGroundWork(entry).some((name) => ended(findWork(name)));
+      const moved = workEnded ? "work" : linesMoved(seen.written, seen.now) ? "lines" : null;
+      items[itemId] = { words, ground: { work, lines: seen.now }, moved: overruled ? null : moved };
       continue;
     }
     const kept = state.items[itemId]!;
-    const files = look.has(stored) ? filesGround(entry, tree, texts) : kept.ground;
-    const ground = { work, files: files.files, coarse: files.coarse };
+    const ground = { work, lines: seen === undefined ? kept.ground.lines : seen.now };
+    const workMoved = kept.ground.work !== work;
+    if (!workMoved && !linesMoved(kept.ground.lines, ground.lines)) {
+      items[itemId] = { ...kept, ground };
+      continue;
+    }
     // What an earlier judgment or failure said was about other ground.
-    items[itemId] =
-      kept.ground.work === work && kept.ground.files === files.files
-        ? kept
-        : {
-            words: kept.words,
-            ground,
-            open: true,
-            ...(kept.judgedAt === undefined ? {} : { judgedAt: kept.judgedAt }),
-          };
+    items[itemId] = {
+      words: kept.words,
+      ground,
+      moved: workMoved || kept.moved === "work" ? "work" : "lines",
+      ...(kept.judgedAt === undefined ? {} : { judgedAt: kept.judgedAt }),
+    };
   }
   state.items = items;
   state.tip = tree.tip;
