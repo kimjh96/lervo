@@ -29,6 +29,11 @@ export type KnowledgeToolCall =
        * but none of its paths counts as written.
        */
       readonly possible?: true;
+      /**
+       * The absolute directories, other than the call's working directory, that such a program runs
+       * in, so what it wrote there can be looked for.
+       */
+      readonly directories?: readonly string[];
     }
   /**
    * Runs a consequential action: `git commit`, `git push`, `gh pr merge`, a Lervo claim, or one of

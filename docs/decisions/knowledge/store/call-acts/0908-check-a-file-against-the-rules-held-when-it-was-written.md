@@ -5,6 +5,7 @@ Decision date: 2026-12-23
 Amends: [ADR-0886](0886-bring-the-rules-for-editing-at-proven-writes-and-before-the-commit.md) (which rules a found file is checked against, and when the rules come back after a context is emptied), [knowledge delivery](../../../../specifications/knowledge/knowledge-store/delivery.md#rules-a-turns-writes-were-checked-against)
 Amended by: [ADR-0970](0970-print-the-rules-for-written-files-at-the-start-that-emptied-them.md) (an emptied context gets the turn's rules at its start; the first tool call brings what is left)
 Amended by: [ADR-1054](1054-give-an-emptied-context-the-rules-for-the-files-the-session-last-wrote.md) (the rules are due for the files of the session's last turn that wrote, and outlive a prompt)
+Amended by: [ADR-1067](1067-hold-a-program-lervo-does-not-read-until-the-rules-for-written-files-are-whole.md) (programs held)
 Related: [ADR-0852](../0852-name-why-owner-discipline-goes-unchecked-and-rebuild-each-check-where-it-is-owned.md), [ADR-0853](../0853-record-what-each-rule-delivery-carried-and-for-which-call.md), [ADR-0856](0856-bring-an-action-rule-only-at-the-acts-it-governs-and-at-the-hand-over-that-decides-them.md)
 
 ## Context

@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_9ef32bc8a2a1cd688b7087ca"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Hold a command that may commit until the session has the full owner rules for the files its earlier shell commands wrote"
