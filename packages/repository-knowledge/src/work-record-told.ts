@@ -2,7 +2,7 @@
 // not held until the turn ends. The core offers the call's own text to the running session; the
 // session's hook takes it once; the turn's end records what was taken as called, and judges those
 // records with the turn's own. What a turn never took stays undelivered and is called after it.
-import type { WorkLedger, WorkLedgerEvent } from "./work-record.js";
+import { sameParty, type WorkAgent, type WorkLedger, type WorkLedgerEvent } from "./work-record.js";
 
 /** A call a running turn took at a tool call, as the turn's end reads it. */
 export interface WorkToldCall {
@@ -48,4 +48,27 @@ export function toldCallEvents(
     });
   }
   return events;
+}
+
+/**
+ * ADR-1085: the calls that the owner's messages a turn answered had made, each record once, at its
+ * newest answered message. A message that joined a turn for other work calls its record after that
+ * turn (rule 1), so an agent that read and answered it was given the same words again. A record that
+ * left the agent has none, and a later change that calls it, such as a message the turn did not
+ * read, still calls: only the answered message's revision is taken as called.
+ */
+export function answeredMessageCalls(
+  ledger: WorkLedger,
+  agent: WorkAgent,
+  messageIds: readonly string[],
+): { readonly itemId: string; readonly revision: number }[] {
+  const newest = new Map<string, number>();
+  for (const id of messageIds) {
+    const made = ledger.messages.get(id);
+    const record = made === undefined ? undefined : ledger.records.get(made.itemId);
+    if (made === undefined || record?.state !== "open" || !sameParty(record.with, agent)) continue;
+    if (made.revision <= (ledger.called.get(made.itemId) ?? 0)) continue;
+    newest.set(made.itemId, Math.max(made.revision, newest.get(made.itemId) ?? 0));
+  }
+  return [...newest].map(([itemId, revision]) => ({ itemId, revision }));
 }

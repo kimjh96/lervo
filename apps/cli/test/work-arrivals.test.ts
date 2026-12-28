@@ -3,8 +3,10 @@ import { tmpdir } from "node:os";
 import { dirname, resolve } from "node:path";
 
 import {
+  assignWork,
   EMPTY_WORK_LEDGER,
   foldWorkLedger,
+  handWait,
   OWNER,
   pendingWorkCalls,
   type WorkLedger,
@@ -18,7 +20,7 @@ import { ARRIVALS_KEPT, unreadableArrivals, WorkArrivals } from "../src/work-arr
 import { WorkLink } from "../src/work-link.js";
 import { beginning } from "../src/work-messages.js";
 import { messageIn } from "../src/work-room-ports.js";
-import { WorkRoom, type WorkRoomPorts } from "../src/work-room.js";
+import { deliveryIdOf, WorkRoom, type WorkRoomPorts } from "../src/work-room.js";
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -43,6 +45,10 @@ class Host {
   ledger: WorkLedger = EMPTY_WORK_LEDGER;
   /** What the provider's transcript shows. */
   readonly transcript = new Set<string>();
+  /** Of those, the ones the agent read before it said its turn's last words. */
+  readonly answered = new Set<string>();
+  /** The last words each read of the transcript was asked about. */
+  readonly askedAbout = new Set<string | null>();
   /** Whether Lervo can read the provider's transcript. */
   readable = true;
   readonly shown: string[] = [];
@@ -148,7 +154,12 @@ class Host {
       },
       arrivals: new WorkArrivals(this.path, newItemId, (message) => this.reports.push(message)),
       newItemId,
-      given: async ({ text }) => (this.readable ? this.transcript.has(text) : null),
+      given: async ({ text }, lastWords) => {
+        this.askedAbout.add(lastWords);
+        if (!this.readable) return null;
+        if (!this.transcript.has(text)) return "absent";
+        return this.answered.has(text) && lastWords !== null ? "answered" : "shown";
+      },
     });
   }
 
@@ -678,18 +689,116 @@ describe("whether a transcript shows the owner's message", () => {
     yield { content: { kind, text }, createdAtMs: Date.parse(at) } as never;
   };
   const at = "2026-12-02T10:00:00.000Z";
+  const asked = { saidAt: at, text: "그대로진행해요", lastWords: null };
 
   it("takes the owner's same words from before for another message", async () => {
     expect(
-      await messageIn(said("그대로진행해요", "2026-12-02T10:00:01.000Z"), at, "그대로진행해요 "),
-    ).toBe(true);
-    expect(
-      await messageIn(said("그대로진행해요", "2026-12-02T09:00:00.000Z"), at, "그대로진행해요"),
-    ).toBe(false);
-    expect(await messageIn(said("그대로진행해요", at, "agent_message"), at, "그대로진행해요")).toBe(
-      false,
+      await messageIn(said("그대로진행해요", "2026-12-02T10:00:01.000Z"), {
+        ...asked,
+        text: "그대로진행해요 ",
+      }),
+    ).toBe("shown");
+    expect(await messageIn(said("그대로진행해요", "2026-12-02T09:00:00.000Z"), asked)).toBe(
+      "absent",
     );
-    expect(await messageIn(said("다른 말", at), at, "그대로진행해요")).toBe(false);
+    expect(await messageIn(said("그대로진행해요", at, "agent_message"), asked)).toBe("absent");
+    expect(await messageIn(said("다른 말", at), asked)).toBe("absent");
+  });
+
+  it("says a turn answered it only when the turn's last words stand after it (ADR-1085)", async () => {
+    const owner = ["user_message", asked.text] as const;
+    const words = ["agent_message", "다 했어요."] as const;
+    const progress = ["agent_message", "보고 있어요."] as const;
+    const shown = async (lines: readonly (readonly [string, string])[], lastWords = "다 했어요.") =>
+      messageIn(
+        (async function* () {
+          // A message that joined a turn keeps the time it came, before the words it stands behind.
+          for (const [kind, text] of lines)
+            yield { content: { kind, text }, createdAtMs: Date.parse(at) } as never;
+        })(),
+        { ...asked, lastWords },
+      );
+    expect(await shown([progress, owner, progress, words])).toBe("answered");
+    // The next turn began with it: the turn that ended never read it.
+    expect(await shown([words, owner])).toBe("shown");
+    expect(await shown([words, owner, progress])).toBe("shown");
+    expect(await shown([progress, words])).toBe("absent");
+  });
+});
+
+describe("a message that joined a turn for other work (ADR-1085)", () => {
+  /** Noel works on Yuna's work when the owner writes "one", which joins that turn. */
+  async function joined() {
+    const host = await Host.make();
+    const by = { kind: "agent", agentId: "agt_yuna", workspaceId: "wsp_room" } as const;
+    const to = { kind: "agent", agentId: "agt_noel", workspaceId: "wsp_room" } as const;
+    const itemId = `pli_${"e".repeat(24)}`;
+    const given = assignWork(host.ledger, {
+      itemId,
+      by,
+      to,
+      title: "work",
+      doneWhen: "it is finished",
+      after: [],
+      now: "2026-12-02T09:00:00.000Z",
+    });
+    if (!given.ok) throw new Error(given.code);
+    host.ledger = foldWorkLedger(given.events, host.ledger);
+    const { link } = await host.restart();
+    await link.sent("s1", deliveryIdOf({ itemId, revision: 1 }), false);
+    await link.settled();
+    await say(link, "one");
+    await link.settled();
+    const root = [...host.ledger.messages.values()][0]!.itemId;
+    const wait = handWait(host.ledger, {
+      itemId: root,
+      agent: to,
+      on: "time",
+      now: "2026-12-02T11:00:00.000Z",
+      until: "2026-12-02T20:00:00.000Z",
+    });
+    if (!wait.ok) throw new Error(wait.code);
+    host.ledger = foldWorkLedger(wait.events, host.ledger);
+    const ends = async (words: string) => {
+      const message = { kind: "agent_message", text: words } as const;
+      await link.output(
+        "s1",
+        [
+          { kind: "item", content: message, createdAtMs: host.now },
+          { kind: "status", event: "turn_finished" },
+        ],
+        [{ kind: "normal" }],
+        null,
+      );
+      await link.settled();
+    };
+    const called = () =>
+      pendingWorkCalls(host.ledger, "2026-12-02T12:00:00.000Z").map((call) => call.itemId);
+    return { host, root, ends, called };
+  }
+
+  it("is not given again once that turn answered it, and its wait stands", async () => {
+    const { host, root, ends, called } = await joined();
+    host.transcript.add("one");
+    host.answered.add("one");
+    await ends("Done with both.");
+    expect(host.askedAbout).toContain("Done with both.");
+    expect(called()).not.toContain(root);
+    expect(await host.kept()).toEqual([]);
+  });
+
+  it("is given after that turn when its answer did not come after the message", async () => {
+    const { host, root, ends, called } = await joined();
+    host.transcript.add("one");
+    await ends("Done with the work.");
+    expect(called()).toContain(root);
+  });
+
+  it("is given after that turn when no transcript can be read", async () => {
+    const { host, root, ends, called } = await joined();
+    host.readable = false;
+    await ends("Done with the work.");
+    expect(called()).toContain(root);
   });
 });
 

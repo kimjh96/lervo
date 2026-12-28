@@ -7,6 +7,13 @@ import type { RoomContext } from "./room-delivery.js";
 import type { WorkArrival, WorkArrivals } from "./work-arrivals.js";
 import type { MessageRead, OwnerMessage } from "./work-room.js";
 
+/**
+ * What a session's transcript shows of a message. `shown`: its agent read it. `answered`: it read it
+ * before it said the last words of the turn asked about, so that turn's answer came after it
+ * (ADR-1085); a message that began the next turn is only shown.
+ */
+export type MessageShown = "absent" | "shown" | "answered";
+
 export interface OwnerMessagePorts {
   /** Absent, messages are kept in memory alone. */
   readonly arrivals?:
@@ -22,8 +29,11 @@ export interface OwnerMessagePorts {
   ): Promise<void>;
   /** The message's record calls nobody by itself. */
   notGiven(context: RoomContext, messageId: string, read: MessageRead): Promise<void>;
-  /** Whether the session's transcript shows the message; null when there is none Lervo can read. */
-  given(arrival: WorkArrival): Promise<boolean | null>;
+  /**
+   * What the session's transcript shows of the message, for the turn that ended with `lastWords`;
+   * null when there is none Lervo can read.
+   */
+  given(arrival: WorkArrival, lastWords: string | null): Promise<MessageShown | null>;
   /** Nobody knows whether its agent got it. */
   unsure(arrival: WorkArrival): void;
   /** Its record could not be written, for `error`; it stays on disk for the next start. */
@@ -176,19 +186,25 @@ export class OwnerMessages {
    * A turn of the session ended: what its transcript shows is with its agent. The rest waits for a
    * later turn's end, or for its process to end, when nobody is given it. Without a transcript Lervo
    * can read, as of a provider that keeps none, the turn's end is all there is to go by, and it
-   * stands for the message, as it did before transcripts were read.
+   * stands for the message, as it did before transcripts were read. Answers the messages the turn,
+   * which ended with `lastWords`, answered; one no transcript shows is not known to be.
    */
-  async turnEnded(sessionId: string): Promise<void> {
+  async turnEnded(sessionId: string, lastWords: string | null): Promise<readonly string[]> {
     const read: string[] = [];
-    for (const arrival of this.written.get(sessionId) ?? [])
-      if ((await this.ports.given(arrival).catch(() => null)) !== false) read.push(arrival.itemId);
-    if (read.length === 0) return;
+    const answered: string[] = [];
+    for (const arrival of this.written.get(sessionId) ?? []) {
+      const shown = await this.ports.given(arrival, lastWords).catch(() => null);
+      if (shown !== "absent") read.push(arrival.itemId);
+      if (shown === "answered") answered.push(arrival.itemId);
+    }
+    if (read.length === 0) return answered;
     const unread = (this.written.get(sessionId) ?? []).filter(
       (item) => !read.includes(item.itemId),
     );
     if (unread.length === 0) this.written.delete(sessionId);
     else this.written.set(sessionId, unread);
     await this.settled(read);
+    return answered;
   }
 
   /** The session's process ended, maybe before it read them. */
@@ -309,11 +325,11 @@ export class OwnerMessages {
   /** No turn of its session runs: what its transcript shows is with its agent, and nothing else is. */
   private async judge(arrival: WorkArrival, context: RoomContext): Promise<void> {
     const { itemId } = arrival;
-    const shown = await this.ports.given(arrival).catch(() => null);
-    if (shown === true) return this.dropped(arrival);
+    const shown = await this.ports.given(arrival, null).catch(() => null);
+    if (shown !== null && shown !== "absent") return this.dropped(arrival);
     // Its turn ended, or its process did, and its transcript does not show it: its agent never read
     // it. A transcript Lervo cannot read says nothing of that.
-    await this.ports.notGiven(context, itemId, shown === false ? "unread" : "unknown");
+    await this.ports.notGiven(context, itemId, shown === "absent" ? "unread" : "unknown");
     await this.ports.arrivals?.unsure(itemId);
     this.ports.unsure(arrival);
   }
