@@ -74,6 +74,10 @@ const wrongLines = [
   "knowledge instruction withdraw",
   "knowledge instruction capture --reopen x",
   "knowledge instruction capture --dismiss x",
+  "migrate knowledge --accept-layout",
+  "migrate knowledge --decline-layout=x",
+  "migrate knowledge --approve-item x",
+  "migrate knowledge --bogus",
   "organization",
   "organization bogus",
   "organization inspect --write",
@@ -84,11 +88,26 @@ const wrongLines = [
   "knowledge canonicalization",
   "knowledge canonicalization bogus",
   "knowledge canonicalization reopen",
+  "knowledge canonicalization review",
+  "knowledge convergence",
+  "knowledge convergence bogus",
+  "knowledge convergence status x",
+  "knowledge convergence delegation scope-response",
+  "knowledge convergence delegation seed x",
+  "knowledge convergence doctor x",
+  "knowledge convergence owner",
+  "knowledge convergence owner bogus",
+  "knowledge convergence owner status x",
+  "knowledge convergence provider-probe",
+  "knowledge convergence provider-probe --bogus",
   "knowledge duties",
   "knowledge duties start x y",
   "knowledge revert",
   "knowledge rules violations --since x",
   "knowledge web",
+  "knowledge worker",
+  "knowledge worker --once",
+  "knowledge worker --provider claude",
   "knowledge web suspects",
   "repository register",
   "repository resolve",
@@ -188,14 +207,33 @@ describe("a wrong command line (ADR-1032)", () => {
     expect(exit).toBe(1);
     const [first, ...usage] = stderr.split("\n");
     expect(first).toMatch(/^[A-Za-z]+(?:_[A-Za-z]+)+: \S/u);
-    expect(usage.join("\n")).toMatch(new RegExp(`^ *lervo ${line.split(" ")[0]!} `, "mu"));
+    expect(usage.join("\n")).toMatch(
+      new RegExp(`^(?:Usage:)? *lervo ${line.split(" ")[0]!} `, "mu"),
+    );
   });
 
-  it("gives JSON callers the code alone, without the usage", async () => {
-    const { exit, stdout, stderr } = await run("organization bogus --json");
+  it.each([
+    "organization bogus --json",
+    "knowledge convergence bogus --json",
+    "knowledge convergence delegation scope-response --json",
+    "knowledge convergence delegation seed x --json",
+    "knowledge convergence doctor x --json",
+    "knowledge convergence owner --json",
+    "knowledge convergence provider-probe --json",
+    "migrate knowledge --accept-layout --json",
+    "migrate knowledge --approve-item x --json",
+  ])("gives JSON callers of lervo %s the code alone, without the usage", async (line) => {
+    const { exit, stdout, stderr } = await run(line);
     expect(exit).toBe(1);
     expect(stderr).toBe("");
     expect(JSON.parse(stdout)).toMatchObject({ error: { code: "command_arguments_invalid" } });
+  });
+
+  it("gives JSON callers of lervo migrate knowledge an unknown option's own code", async () => {
+    const { exit, stdout, stderr } = await run("migrate knowledge --bogus --json");
+    expect(exit).toBe(1);
+    expect(stderr).toBe("");
+    expect(JSON.parse(stdout)).toMatchObject({ error: { code: "ERR_PARSE_ARGS_UNKNOWN_OPTION" } });
   });
 });
 
@@ -204,6 +242,9 @@ describe("a right command line that fails on the repository's state (ADR-1032)",
     "plan add --title x",
     "plan done pli_aaaaaaaaaaaaaaaaaaaaaaaa --reason x",
     "organization inspect",
+    "knowledge convergence owner release",
+    "knowledge convergence provider-probe --provider claude",
+    "knowledge convergence status",
     "knowledge freshness confirm none.md",
     // Without an argument these mean the last run, this agent's memory, and this turn's work.
     "trace",

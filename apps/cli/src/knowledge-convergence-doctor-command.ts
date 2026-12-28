@@ -2,11 +2,13 @@ import { realpath } from "node:fs/promises";
 
 import { loadProjectManifest } from "@lervo/project";
 
+import { CommandUsageError, withheldFailure, writeCommandError } from "./command-error-output.js";
 import { formatContinuityDoctor } from "./knowledge-convergence-doctor-format.js";
 import { inspectContinuityDoctor } from "./knowledge-convergence-doctor-inspection.js";
 import type { CliIo } from "./types.js";
+import { KNOWLEDGE_BACKGROUND_TEXT } from "./knowledge-background-text.js";
 
-const usage = "Usage: lervo knowledge convergence doctor [--json]\n";
+const usage = "Usage: lervo knowledge convergence doctor [--json]";
 
 /**
  * `lervo knowledge convergence doctor`: read-only continuity report for every repository on
@@ -17,7 +19,10 @@ export async function runKnowledgeConvergenceDoctorCommand(
   io: CliIo,
 ): Promise<number> {
   if (args.some((arg) => arg !== "--json")) {
-    io.stderr(usage);
+    writeCommandError(io, new CommandUsageError(KNOWLEDGE_BACKGROUND_TEXT.wrongDoctorLine), {
+      json: args.includes("--json"),
+      usage,
+    });
     return 1;
   }
   try {
@@ -32,9 +37,14 @@ export async function runKnowledgeConvergenceDoctorCommand(
     );
     return report.status === "healthy" ? 0 : 1;
   } catch (error) {
-    const code = (error as { code?: unknown } | null)?.code;
-    io.stderr(
-      `${typeof code === "string" && /^[a-z][a-z0-9_]{0,127}$/u.test(code) ? code : "knowledge_continuity_doctor_failed"}\n`,
+    writeCommandError(
+      io,
+      withheldFailure(
+        error,
+        "knowledge_continuity_doctor_failed",
+        KNOWLEDGE_BACKGROUND_TEXT.hostUninspected,
+      ),
+      { json: args.includes("--json") },
     );
     return 1;
   }

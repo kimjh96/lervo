@@ -31,6 +31,7 @@ import { CommandFailure, CommandUsageError, writeCommandError } from "./command-
 import { runInstructionBootstrapStage } from "./instruction-bootstrap-command.js";
 import type { CliIo, CliServices } from "./types.js";
 import { runInstructionBridge } from "./instruction-bridge-command.js";
+import { migrateUsage } from "./knowledge-migration-usage.js";
 import { knowledgeUsage } from "./knowledge-usage.js";
 import { recordStructuralMaterialization } from "./structural-materialization-event.js";
 import {
@@ -82,6 +83,33 @@ function materializedOutput(
     : `Repository knowledge materialized. Created ${receipt.created.length}, updated ${receipt.updated.length}, unchanged ${receipt.unchanged.length}\nsource snapshot: ${receipt.sourceSnapshotId}\n${generatedEffectLine(applied)}\n`;
 }
 
+/** The options of one line; an option that was removed is refused with what replaced it. */
+function migrationOptions(args: string[]) {
+  if (args.some((arg) => /^--(?:accept|decline)-layout(?:=|$)/u.test(arg)))
+    throw new CommandUsageError(REMOVED_LAYOUT_DECISION);
+  if (args.some((arg) => /^--approve-item(?:=|$)/u.test(arg)))
+    throw new CommandUsageError(REMOVED_APPROVE_ITEM);
+  return parseArgs({
+    args,
+    strict: true,
+    allowPositionals: false,
+    options: {
+      root: { type: "string" },
+      apply: { type: "string" },
+      "continuation-source": { type: "string" },
+      provider: { type: "string" },
+      candidate: { type: "string" },
+      model: { type: "string" },
+      executable: { type: "string" },
+      "timeout-ms": { type: "string" },
+      json: { type: "boolean" },
+      help: { type: "boolean", short: "h" },
+      rebuild: { type: "boolean" },
+      "integration-head": { type: "boolean" },
+    },
+  }).values;
+}
+
 export async function runKnowledgeMigration(input: {
   args: string[];
   io: CliIo;
@@ -92,54 +120,16 @@ export async function runKnowledgeMigration(input: {
 }): Promise<number> {
   let io = input.io;
   const crossCheck = input.services?.crossCheckPlan ?? crossCheckPlan;
-  if (input.args.some((arg) => /^--(?:accept|decline)-layout(?:=|$)/u.test(arg))) {
-    io.stderr(`${REMOVED_LAYOUT_DECISION}\n`);
-    return 1;
-  }
-  if (input.args.some((arg) => /^--approve-item(?:=|$)/u.test(arg))) {
-    io.stderr(`${REMOVED_APPROVE_ITEM}\n`);
-    return 1;
-  }
-  let values: {
-    root?: string;
-    apply?: string;
-    "continuation-source"?: string;
-    provider?: string;
-    candidate?: string;
-    model?: string;
-    executable?: string;
-    "timeout-ms"?: string;
-    json?: boolean;
-    help?: boolean;
-    rebuild?: boolean;
-    "integration-head"?: boolean;
-  };
+  const usage = input.mode === "migrate" ? migrateUsage : knowledgeUsage;
+  let values: ReturnType<typeof migrationOptions>;
   try {
-    values = parseArgs({
-      args: input.args,
-      strict: true,
-      allowPositionals: false,
-      options: {
-        root: { type: "string" },
-        apply: { type: "string" },
-        "continuation-source": { type: "string" },
-        provider: { type: "string" },
-        candidate: { type: "string" },
-        model: { type: "string" },
-        executable: { type: "string" },
-        "timeout-ms": { type: "string" },
-        json: { type: "boolean" },
-        help: { type: "boolean", short: "h" },
-        rebuild: { type: "boolean" },
-        "integration-head": { type: "boolean" },
-      },
-    }).values;
+    values = migrationOptions(input.args);
   } catch (error) {
-    writeCommandError(io, error, { usage: knowledgeUsage });
+    writeCommandError(io, error, { json: input.args.includes("--json"), usage });
     return 1;
   }
   if (values.help) {
-    io.stdout(`${knowledgeUsage}\n`);
+    io.stdout(`${usage}\n`);
     return 0;
   }
   try {
