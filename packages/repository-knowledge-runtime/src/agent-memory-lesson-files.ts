@@ -4,8 +4,11 @@ import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
   AGENT_MEMORY_FILE_LIMIT,
   isJudgedLesson,
+  isSentBackLesson,
   knowledgeStoreRequestId,
+  namedFiles,
   parseAgentMemoryEntry,
+  sentBackReasonKey,
   serializeAgentMemoryEntry,
   sha256,
   type AgentMemoryEntry,
@@ -13,7 +16,7 @@ import {
 } from "@lervo/repository-knowledge";
 
 import { AGENT_MEMORY_STATE_ROOT, baseRef } from "./agent-memory-git.js";
-import { changedFiles } from "./agent-memory-pushed-change.js";
+import { changedFiles, filesAt } from "./agent-memory-pushed-change.js";
 import type { AgentMemoryEvidenceCheck } from "./agent-memory-store.js";
 import { readKnowledgeContent, readKnowledgeStore, writeKnowledge } from "./knowledge-store.js";
 import { readPrivate, writePrivate } from "./instruction-capture-private-file.js";
@@ -22,11 +25,14 @@ import { readPrivate, writePrivate } from "./instruction-capture-private-file.js
  * Lessons from a review or a check kept before a scope held exact files name the folders of a large
  * change, so they came with every file beside those they are about (ADR-1074). The knowledge
  * resident reads the change again from the commit each one rests on and adds its files, as one store
- * version. The folders stay, and a lesson whose commit Git no longer holds, or whose files do not
- * cover its folders, stays as it was: it is never narrowed on a guess. A commit Git holds and could
- * not read fails the step after the others are written, so its reason is told and the next cycle
- * tries again. The judgment depends only on the
- * shared store and Git, so another checkout marks nothing twice; the state file only spares a read.
+ * version. A reason work was sent back for also gets the files it names that stand on the base
+ * branch, since what it asks for is often made outside the judged change.
+ *
+ * The folders stay, and a lesson whose commit Git no longer holds, or whose files do not cover its
+ * folders, stays as it was: it is never narrowed on a guess. A commit Git holds and could not read
+ * fails the step after the others are written, so its reason is told and the next cycle tries again.
+ * The judgment depends only on the shared store and Git, so another checkout marks nothing twice;
+ * the state file only spares a read.
  */
 const STATE_FILE = "lesson-files.json";
 
@@ -60,8 +66,7 @@ function namesFolders(entry: AgentMemoryEntry): boolean {
 function filesOf(paths: readonly string[], changed: readonly string[]): string[] | null {
   const found = paths.map((path) => changed.filter((file) => covers(path, file)));
   if (found.some((files) => files.length === 0)) return null;
-  const files = [...new Set(found.flat())];
-  return files.length > AGENT_MEMORY_FILE_LIMIT ? null : files;
+  return [...new Set(found.flat())];
 }
 
 /** The files a commit changed, null when Git holds no such commit, or why Git gave no answer. */
@@ -93,8 +98,9 @@ async function plan(
     changes.set(commit, change);
     return change;
   };
-  const marks: Marked[] = [];
-  let kept = 0;
+  const onFolders: Marked[] = [];
+  // The parts of a reason share its commit and folders, and come on the files any of them names.
+  const reasons = new Map<string, string[]>();
   for (const item of ledger.items.values()) {
     if (item.kind !== "agent_memory") continue;
     const entry = await readKnowledgeContent(store, item.contentHash).then(
@@ -102,12 +108,31 @@ async function plan(
       () => null,
     );
     if (entry === null || !namesFolders(entry)) continue;
+    onFolders.push({ itemId: item.itemId, entry });
+    const key = sentBackReasonKey(entry);
+    reasons.set(key, [...(reasons.get(key) ?? []), entry.text]);
+  }
+  const standing = onFolders.some(({ entry }) => isSentBackLesson(entry))
+    ? await filesAt(root, base ?? "HEAD")
+    : [];
+  // A failed check's log also names the tools it ran, so it adds no file (ADR-0896).
+  const named = (entry: AgentMemoryEntry, changed: readonly string[]): string[] =>
+    isSentBackLesson(entry)
+      ? namedFiles(reasons.get(sentBackReasonKey(entry))!.join("\n"), {
+          changed,
+          repository: standing,
+        })
+      : [];
+  const marks: Marked[] = [];
+  let kept = 0;
+  for (const { itemId, entry } of onFolders) {
     const commit = entry.source.evidence.find((each) => each.kind === "commit");
     const change = commit === undefined ? { files: null } : await changeOf(commit.sha);
     if ("unread" in change) continue;
-    const files = change.files === null ? null : filesOf(entry.scope.paths, change.files);
-    if (files === null) kept += 1;
-    else marks.push({ itemId: item.itemId, entry: { ...entry, scope: { ...entry.scope, files } } });
+    const changed = change.files === null ? null : filesOf(entry.scope.paths, change.files);
+    const files = changed && [...new Set([...changed, ...named(entry, changed)])];
+    if (files === null || files.length > AGENT_MEMORY_FILE_LIMIT) kept += 1;
+    else marks.push({ itemId, entry: { ...entry, scope: { ...entry.scope, files } } });
   }
   const unread = [...changes.values()].flatMap((each) => ("unread" in each ? [each.unread] : []));
   return { marks, kept, unread };
