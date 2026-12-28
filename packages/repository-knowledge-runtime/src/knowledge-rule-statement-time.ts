@@ -5,15 +5,24 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 
+import { lervoRelativePaths } from "@lervo/project";
 import {
   generatedRulePath,
   type KnowledgeRuleStatementTime,
   type KnowledgeStoreLedger,
 } from "@lervo/repository-knowledge";
 
+import {
+  MAXIMUM_PER_ITEM_RECORD_BYTES,
+  readPrivate,
+  writePrivate,
+} from "./instruction-capture-private-file.js";
 import { generatedRuleIdOf } from "./instruction-store-planning.js";
 
 const run = promisify(execFile);
+const STATE_ROOT = lervoRelativePaths.knowledgeState;
+const STATE_FILE = "rule-file-times.json";
+const SCHEMA_VERSION = 1;
 const OUTPUT_BYTES = 64 * 1024 * 1024;
 /** Starts each commit's time in the log, which no path can hold. */
 const COMMIT_MARK = "\0";
@@ -24,36 +33,85 @@ function formerRuleFolder(ruleId: string): string {
   return path.slice(0, path.lastIndexOf("/"));
 }
 
+type FormerTimes = Map<string, KnowledgeRuleStatementTime>;
+
+/** The commit up to which the history was read, and what it said of each former rule file. */
+interface FormerTimesRecord {
+  readonly head: string;
+  readonly times: FormerTimes;
+}
+
+async function readRecord(root: string): Promise<FormerTimesRecord | null> {
+  const value = (await readPrivate(
+    root,
+    STATE_ROOT,
+    STATE_FILE,
+    MAXIMUM_PER_ITEM_RECORD_BYTES,
+  )) as {
+    schemaVersion?: unknown;
+    head?: unknown;
+    times?: Record<string, KnowledgeRuleStatementTime>;
+  } | null;
+  if (
+    value?.schemaVersion !== SCHEMA_VERSION ||
+    typeof value.head !== "string" ||
+    typeof value.times !== "object"
+  )
+    return null;
+  return { head: value.head, times: new Map(Object.entries(value.times)) };
+}
+
+function widened(
+  known: KnowledgeRuleStatementTime | undefined,
+  at: string,
+): KnowledgeRuleStatementTime {
+  if (known === undefined) return { earliest: at, latest: at };
+  return {
+    earliest: Date.parse(at) < Date.parse(known.earliest) ? at : known.earliest,
+    latest: Date.parse(at) > Date.parse(known.latest) ? at : known.latest,
+  };
+}
+
 /**
- * The first and the last commit that wrote each former rule file. A history cut short by a shallow
+ * The first and the last commit that wrote each former rule file. Only the commits since the last
+ * reading are read, unless the checkout no longer stands on it. A history cut short by a shallow
  * clone would date a rule too late, so it tells nothing.
  */
-async function formerFileTimes(
-  root: string,
-  ruleId: string,
-): Promise<Map<string, KnowledgeRuleStatementTime>> {
+async function formerFileTimes(root: string, ruleId: string): Promise<FormerTimes> {
   const git = async (...args: string[]) =>
     (await run("git", ["-C", root, ...args], { encoding: "utf8", maxBuffer: OUTPUT_BYTES })).stdout;
-  const times = new Map<string, KnowledgeRuleStatementTime>();
-  if ((await git("rev-parse", "--is-shallow-repository")).trim() !== "false") return times;
+  if ((await git("rev-parse", "--is-shallow-repository")).trim() !== "false") return new Map();
+  const head = (await git("rev-parse", "HEAD")).trim();
+  const kept = await readRecord(root);
+  if (kept?.head === head) return kept.times;
+  // A kept commit this repository no longer has, or no longer builds on, has another history.
+  const since =
+    kept !== null &&
+    (await git("merge-base", kept.head, head).then(
+      (base) => base.trim() === kept.head,
+      () => false,
+    ))
+      ? kept
+      : null;
+  const times: FormerTimes = new Map(since?.times);
   const log = await git(
-    ...["log", "--no-renames", "--diff-filter=AM", "--name-only", "--format=%x00%cI", "HEAD"],
-    ...["--", formerRuleFolder(ruleId)],
+    ...["log", "--no-renames", "--diff-filter=AM", "--name-only", "--format=%x00%cI"],
+    ...[since === null ? head : `${since.head}..${head}`, "--", formerRuleFolder(ruleId)],
   );
   for (const commit of log.split(COMMIT_MARK).slice(1)) {
     const [at = "", ...paths] = commit.split("\n").filter((line) => line !== "");
     for (const path of paths) {
       const written = generatedRuleIdOf(path);
-      if (written === undefined) continue;
-      const known = times.get(written);
-      times.set(written, {
-        earliest:
-          known === undefined || Date.parse(at) < Date.parse(known.earliest) ? at : known.earliest,
-        latest:
-          known === undefined || Date.parse(at) > Date.parse(known.latest) ? at : known.latest,
-      });
+      if (written !== undefined) times.set(written, widened(times.get(written), at));
     }
   }
+  await writePrivate(
+    root,
+    STATE_ROOT,
+    STATE_FILE,
+    { schemaVersion: SCHEMA_VERSION, head, times: Object.fromEntries(times) },
+    MAXIMUM_PER_ITEM_RECORD_BYTES,
+  );
   return times;
 }
 

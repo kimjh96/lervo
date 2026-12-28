@@ -1,6 +1,6 @@
 // What the rule review reads from the project: when a rule was stated, and what shows it ended.
 import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, resolve } from "node:path";
 import { promisify } from "node:util";
@@ -89,6 +89,27 @@ describe("when a rule's present text was stated", () => {
       Date.parse(at(3)),
     ]);
     expect(times.get(B)).toBeNull();
+  });
+
+  it("reads only the commits since the last look, and the whole history once that one is gone", async () => {
+    await commit(1, "docs: one", { [generatedRulePath(A)]: "# A\n\nOne.\n" });
+    const read = async () => {
+      const { earliest, latest } = (
+        await knowledgeRuleStatementTimes(root, ledger([A, B]), [A])
+      ).get(A)!;
+      return [earliest, latest].map((time) => new Date(time).toISOString());
+    };
+    expect(await read()).toEqual([iso(1), iso(1)]);
+    const kept = resolve(root, ".lervo/state/knowledge/rule-file-times.json");
+    const record = JSON.parse(await readFile(kept, "utf8")) as { times: Record<string, unknown> };
+    // A time only the record holds shows that the commits before it were not read again.
+    record.times[A] = { earliest: at(2), latest: at(2) };
+    await writeFile(kept, JSON.stringify(record));
+    expect(await read()).toEqual([iso(2), iso(2)]);
+    await commit(5, "docs: two", { [generatedRulePath(A)]: "# A\n\nTwo.\n" });
+    expect(await read()).toEqual([iso(2), iso(5)]);
+    await git("commit", "-q", "--amend", "-m", "docs: reworded");
+    expect((await read())[0]).toBe(iso(1));
   });
 
   it("is the store's again once a rule that was a file is restated", async () => {

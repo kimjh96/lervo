@@ -7,7 +7,7 @@ import type {
   KnowledgeRuleReviewEnding,
   KnowledgeRuleReviewOverlap,
   KnowledgeRuleReviewState,
-} from "./knowledge-rule-review-state.js";
+} from "./knowledge-rule-review-record.js";
 
 const HOUR = 60 * 60 * 1000;
 const SURVEY_INTERVAL = 24 * HOUR;

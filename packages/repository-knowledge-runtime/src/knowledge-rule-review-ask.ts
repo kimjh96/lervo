@@ -1,6 +1,6 @@
 // The rule review's provider calls (rule lifecycle, "The rule review"), governed like every other
 // resident call: by the delegation, the host admission, and the budget.
-import { canonicalJson, sha256 } from "@lervo/repository-knowledge";
+import { knowledgeCaptureId } from "@lervo/repository-knowledge";
 
 import {
   runGovernedCaptureCall,
@@ -9,6 +9,9 @@ import {
 import type { KnowledgeRuleScopeAsk } from "./knowledge-rule-scope-derive.js";
 
 export const KNOWLEDGE_RULE_REVIEW_STAGE = "owner_rule_review";
+/** Starts the IDs of the review's provider runs and of their turn events. */
+const RUN_PREFIX = "rulereview";
+const TURN_EVENT_PREFIX = "krrv";
 
 /** Asks one question of the review; the request itself names the call. */
 export function governedKnowledgeRuleReviewAsk(
@@ -16,13 +19,12 @@ export function governedKnowledgeRuleReviewAsk(
   head: string,
 ): KnowledgeRuleScopeAsk {
   return async ({ systemPrompt, request }) => {
-    const key = sha256(canonicalJson([KNOWLEDGE_RULE_REVIEW_STAGE, request]));
     const call = await runGovernedCaptureCall({
       context,
       call: {
-        captureId: `kcap_${key.slice(7, 31)}`,
-        runPrefix: "rulereview",
-        turnEventPrefix: "krrv",
+        captureId: knowledgeCaptureId([KNOWLEDGE_RULE_REVIEW_STAGE, request]),
+        runPrefix: RUN_PREFIX,
+        turnEventPrefix: TURN_EVENT_PREFIX,
         stage: KNOWLEDGE_RULE_REVIEW_STAGE,
       },
       systemPrompt,

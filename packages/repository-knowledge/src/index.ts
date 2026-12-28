@@ -435,6 +435,7 @@ export {
 } from "./knowledge-rule-scope-record.js";
 export * from "./knowledge-rule-held-kept.js";
 export * from "./knowledge-rule-replaced-parts.js";
+export * from "./knowledge-request-identity.js";
 export * from "./knowledge-rule-ended-parts.js";
 export * from "./knowledge-rule-told-parts.js";
 export * from "./knowledge-rule-survey-contract.js";

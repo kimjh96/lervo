@@ -8,6 +8,7 @@ import { promisify } from "node:util";
 
 import { openKnowledgeStoreStorage, type KnowledgeStoreStorage } from "@lervo/project-storage";
 
+import { detachedRunFailureCode } from "./detached-run-failures.js";
 import type { InstructionCaptureContext } from "./instruction-capture-assessment.js";
 import { knowledgeRuleEndingEvidenceReader } from "./knowledge-rule-ending-evidence.js";
 import { governedKnowledgeRuleReviewAsk } from "./knowledge-rule-review-ask.js";
@@ -29,9 +30,11 @@ import {
 } from "./knowledge-rule-review-questions.js";
 import {
   currentKnowledgeRuleReviewState,
+  type KnowledgeRuleReviewAttempt,
+} from "./knowledge-rule-review-record.js";
+import {
   readKnowledgeRuleReviewState,
   updateKnowledgeRuleReviewState,
-  type KnowledgeRuleReviewAttempt,
 } from "./knowledge-rule-review-state.js";
 import type { KnowledgeRuleScopeAsk } from "./knowledge-rule-scope-derive.js";
 import { knowledgeStoreWritable } from "./knowledge-store-writability.js";
@@ -68,6 +71,13 @@ function workOf(context: InstructionCaptureContext) {
     if (error instanceof WorkRecordsInactiveError) return null;
     throw error;
   }
+}
+
+/** What the step fails with: its one failure, or every one of them when several questions failed. */
+function failureOf(failures: readonly unknown[]): unknown {
+  if (failures.length === 1) return failures[0];
+  const said = failures.map((failure) => detachedRunFailureCode(failure));
+  return new AggregateError(failures, said.join(" "));
 }
 
 export async function runKnowledgeRuleReviewCycle(
@@ -158,8 +168,7 @@ export async function runKnowledgeRuleReviewCycle(
       if (next === null) break;
       rules = await questionedRules(root, store, next);
     }
-    const [failure] = failures;
-    if (failure !== undefined) throw failure;
+    if (failures.length > 0) throw failureOf(failures);
     return { status: "completed", calls, changed, waiting: questions.length - done, version };
   } finally {
     await store.close();

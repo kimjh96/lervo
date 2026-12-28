@@ -1,13 +1,15 @@
 // The rule review in the resident (rule lifecycle, "The rule review"): what a survey names is
 // checked on its own, only a check changes a rule, and nothing is asked twice about the same words
 // and the same evidence.
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { changeKnowledgeRule } from "../src/knowledge-rule-changes.js";
+import { knowledgeRulesTakenBack } from "../src/knowledge-rule-taken-back.js";
+import { readKnowledgeStore } from "../src/knowledge-store.js";
 import { readKnowledgeRuleReviewState } from "../src/knowledge-rule-review-state.js";
 import {
   DEFERRED,
@@ -167,6 +169,49 @@ describe("two standing rules", () => {
     expect(await scene.profile(OLDER)).toMatchObject({ state: "active" });
   });
 
+  it("reads what the owner took back only once, and all of it for a store it is not kept for", async () => {
+    await scene.state(OLDER, ruleText("Tabs", TABS), DAY(1));
+    await scene.store(async (store) => {
+      const lists: number[] = [];
+      const read = () => {
+        const events = new Proxy(store.events, {
+          get: (target, name) => {
+            const value: unknown = Reflect.get(target, name);
+            if (typeof value !== "function") return value;
+            return (...args: unknown[]) => {
+              if (name === "list") lists.push((args[0] as { afterSeq: number }).afterSeq);
+              return Reflect.apply(value, target, args) as unknown;
+            };
+          },
+        });
+        return knowledgeRulesTakenBack(
+          scene.root,
+          { ...store, events } as typeof store,
+          readKnowledgeStore(store),
+        );
+      };
+      const change = (toState: "retired" | "active", reason: "owner_said" | "restored") =>
+        changeKnowledgeRule(store, {
+          ruleId: OLDER,
+          request: { kind: "state", toState, reason, by: "owner", evidenceRefs: [] },
+          now: new Date(DAY(2)),
+        });
+      await change("retired", "owner_said");
+      expect(await read()).toEqual(new Set());
+      await change("active", "restored");
+      expect(await read()).toEqual(new Set([OLDER]));
+      expect(await read()).toEqual(new Set([OLDER]));
+      expect(lists[0]).toBe(0);
+      expect(lists[1]).toBeGreaterThan(0);
+      expect(lists[2]).toBeGreaterThan(lists[1]!);
+      const kept = resolve(scene.root, ".lervo/state/knowledge/rule-taken-back.json");
+      const ahead = { schemaVersion: 1, afterSeq: 1_000_000, restored: {} };
+      await writeFile(kept, JSON.stringify(ahead));
+      expect(await read()).toEqual(new Set([OLDER]));
+      expect(lists[3]).toBe(0);
+    });
+  });
+
   it("changes nothing when the owner restates a rule while it is being judged", async () => {
     await named(ruleText("Tabs", TABS));
     const restated = async () => {
@@ -313,6 +358,20 @@ describe("the review's record", () => {
     await scene.cycle({}, DAY(4, 17));
     expect(scene.asked).toHaveLength(asked);
     await expect(scene.cycle(surveyed, DAY(4, 18))).rejects.toThrow(OTHER);
+  });
+
+  it("names every question that failed", async () => {
+    await scene.state(OTHER, ruleText("Color", COLOR), DAY(1));
+    await twoRules(ruleText("Tabs", TABS));
+    const pairs: [string, string][] = [
+      [OTHER, NEWER],
+      [NEWER, OLDER],
+    ];
+    await scene.cycle({ survey: () => survey(pairs) }, DAY(3));
+    const failure = await scene.cycle({ pair: () => UNANSWERED }, DAY(4)).catch((error) => error);
+    expect(failure).toBeInstanceOf(AggregateError);
+    expect((failure as AggregateError).message).toContain(OTHER);
+    expect((failure as AggregateError).message).toContain(OLDER);
   });
 
   it("starts no question past the cycle's calls and leaves them for the next", async () => {

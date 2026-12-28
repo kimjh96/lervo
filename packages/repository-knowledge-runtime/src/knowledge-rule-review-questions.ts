@@ -40,15 +40,15 @@ import {
   type KnowledgeRuleReviewEnding,
   type KnowledgeRuleReviewOverlap,
   type KnowledgeRuleReviewState,
-} from "./knowledge-rule-review-state.js";
+} from "./knowledge-rule-review-record.js";
 import {
-  knowledgeRulesTakenBack,
   writeKnowledgeRuleEnding,
   writeKnowledgeRuleOverlap,
   type KnowledgeRuleReviewWritten,
 } from "./knowledge-rule-review-write.js";
 import type { KnowledgeRuleScopeAsk } from "./knowledge-rule-scope-derive.js";
 import { knowledgeRuleStatementTimes } from "./knowledge-rule-statement-time.js";
+import { knowledgeRulesTakenBack } from "./knowledge-rule-taken-back.js";
 import { readKnowledgeStore } from "./knowledge-store.js";
 
 const NOT_APPLIED = "not_applied";
@@ -94,7 +94,7 @@ export async function questionedRules(
   return {
     ...rules,
     statedAt: await knowledgeRuleStatementTimes(root, ledger, [...rules.texts.keys()]),
-    takenBack: knowledgeRulesTakenBack(store, ledger),
+    takenBack: await knowledgeRulesTakenBack(root, store, ledger),
   };
 }
 
@@ -170,6 +170,7 @@ async function checkOverlap(
   const kept = checked.kept.find(({ ruleId }) => ruleId === older.ruleId);
   if (kept !== undefined) return settled(kept.reason);
   const written = await writeKnowledgeRuleOverlap(review.store, {
+    root: review.root,
     newer,
     olderRuleId: older.ruleId,
     supersedes: checked.supersedes,
@@ -216,6 +217,7 @@ async function checkEnding(
   });
   if (decided.outcome === "stands") return { ...settled(decided.reason), evidenceDigest };
   const written = await writeKnowledgeRuleEnding(review.store, {
+    root: review.root,
     ruleId: candidate.ruleId,
     contentHash,
     decision: decided.decision,
