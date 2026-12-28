@@ -17,6 +17,7 @@ import type { CoreLinkHandlers } from "./core-link-handlers.js";
 import { lines } from "./core-link-lines.js";
 import { ListChangeLink } from "./core-link-list-change-link.js";
 import { PUSHED_AT_ONCE, TurnPushLink } from "./core-link-turn-push.js";
+import { reportSettingsUnread, settingsRead } from "./core-link-session-settings.js";
 import { DECODER_ROOM_WAIT_MS, within } from "./core-link-wait.js";
 import { failedResponse, startedResponse } from "./core-link-responses.js";
 import type { RoomDelivery } from "./room-delivery.js";
@@ -300,15 +301,25 @@ export class CoreLinkServer {
    * Answers a decoder's opening; a routed one once its conversation is known, at most
    * {@link DECODER_ROOM_WAIT_MS} later. The session host sends the decoder's first request only
    * after this answer, so a turn that ends at once is routed, as is one a restart's reopening
-   * sends again. Other requests are answered meanwhile.
+   * sends again. Other requests are answered meanwhile. One that `renews` also hears by then
+   * whether its session runs on outdated settings (ADR-1076).
    */
   private openedOnce(request: Request, known: Promise<void> | null): void {
     const decoder = this.decoders.get(request.decoderId as string);
     const stops = request.stopInput === true && decoder !== undefined && interruptsTurns(decoder);
-    const extras = stops ? { stopInput: Buffer.from(decoder.stopInput()).toString("base64") } : {};
-    const answer = () => this.decoded(request.id, [], extras);
-    if (known === null) answer();
-    else this.wait(within(known, DECODER_ROOM_WAIT_MS).then(answer));
+    const stopInput = stops ? Buffer.from(decoder.stopInput()).toString("base64") : undefined;
+    let settingsOutdated: boolean | undefined;
+    const settings = settingsRead(this.handlers, request)?.then(
+      (outdated) => (settingsOutdated = outdated),
+    );
+    const answer = () => {
+      if (settings !== undefined && settingsOutdated === undefined)
+        reportSettingsUnread(this.handlers, "late");
+      this.decoded(request.id, [], { stopInput, settingsOutdated });
+    };
+    const awaited = [known, settings].filter((each) => each !== null && each !== undefined);
+    if (awaited.length === 0) answer();
+    else this.wait(within(Promise.all(awaited), DECODER_ROOM_WAIT_MS).then(answer));
   }
 
   /** The owner's answer to a question with choices. */

@@ -8,6 +8,9 @@ use serde::{Deserialize, Serialize};
 use crate::ports::Decoded;
 use crate::transcript::NoticeValue;
 
+/// The core command that prepares an agent's session in a conversation (Lervo ADE rooms, "Joining").
+pub const ROOM_JOIN: &str = "room.join";
+
 /// `room.join`'s argument that names the sessions the session host runs. The core knows which
 /// sessions an agent has in a conversation, and only the session host knows which of them run, so
 /// with it the core continues the agent's running session instead of starting a second one
@@ -19,6 +22,11 @@ pub const RUNNING_SESSIONS: &str = "runningSessionIds";
 /// The core counts them as running, so it starts no session in place of one another host runs and
 /// removes no record of it (Lervo ADE rooms, "The session to continue").
 pub const CLAIMED_SESSIONS: &str = "claimedSessionDigests";
+
+/// `room.join`'s argument that names, instead of a conversation and its agent, the session whose
+/// provider the session host starts again from the launch this answers, though it still runs
+/// (ADR-1076).
+pub const RENEWS_SESSION: &str = "renewsSessionId";
 
 /// A turn for another agent of the conversation (Lervo ADE rooms, "The core link and the session
 /// host"). The session host gives it to the agent's session, joining the agent first through
