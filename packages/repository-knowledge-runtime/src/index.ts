@@ -442,6 +442,7 @@ export type {
   AutonomousKnowledgeWorkerResult,
   ResidentFailureSubject,
 } from "./loop-options.js";
+export type { DecisionComparisonPassResult } from "./decision-comparison-pass.js";
 export {
   residentActivity,
   type ResidentActivity,
@@ -951,6 +952,7 @@ export {
   checkoutRange,
   checkoutRangeBefore,
   defaultBranchHeads,
+  documentsDefaultBranchHolds,
   readDefaultBranchFiles,
   type CheckoutRange,
 } from "./decision-merged-records.js";

@@ -5,7 +5,6 @@ import {
   type AgentMemoryCanonQuestion,
 } from "./agent-memory-canon-question.js";
 import { AGENT_MEMORY_TURN_EVENT_PREFIX } from "./agent-memory-store.js";
-import { BESIDE_CYCLES_PURPOSE } from "./foreground-share.js";
 import {
   runGovernedCaptureCall,
   type GovernedCallDeferral,
@@ -43,7 +42,7 @@ async function judge(
       runPrefix: AGENT_MEMORY_CANON_RUN_PREFIX,
       turnEventPrefix: AGENT_MEMORY_TURN_EVENT_PREFIX,
       stage: AGENT_MEMORY_CANON_STAGE,
-      purpose: BESIDE_CYCLES_PURPOSE,
+      purpose: "agent_memory_canon",
     },
     systemPrompt,
     catalogEntries: [],

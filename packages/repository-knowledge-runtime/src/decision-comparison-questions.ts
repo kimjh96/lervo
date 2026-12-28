@@ -28,6 +28,7 @@ import type { ProviderJsonRequest } from "@lervo/schemas";
 
 import {
   runGovernedCaptureCall,
+  type GovernedCallDeferral,
   type InstructionCaptureContext,
 } from "./instruction-capture-assessment.js";
 
@@ -51,8 +52,15 @@ export interface DecisionComparisonRun {
   read(path: string): Promise<string | null>;
 }
 
-/** `advanced`: a step that needed no call. */
-type AskedOutcome = "answered" | "failed" | "deferred" | "advanced";
+/**
+ * What one question came to. `advanced` is a step that needed no call, and `stopped` a call the
+ * resident's stop cut short: it says nothing about its decision, so nothing is kept of it.
+ * `answeredIn` leaves out what comes before the question, as ADR-0991 does.
+ */
+export type AskedOutcome =
+  | { status: "answered" | "failed"; answeredIn: number }
+  | { status: "deferred"; reason: GovernedCallDeferral }
+  | { status: "advanced" | "stopped" };
 
 const unread = { olderQuote: "", newQuote: "" };
 
@@ -88,6 +96,7 @@ async function ask(
     read(value: unknown): { pairs: DecisionPair[]; pickedAt?: string };
   },
 ): Promise<AskedOutcome> {
+  let askedAt: number | null = null;
   const identity = JSON.stringify([comparison.record, question.names, comparison.calls]);
   const call = await runGovernedCaptureCall({
     context: run.context,
@@ -101,10 +110,15 @@ async function ask(
     systemPrompt: question.systemPrompt,
     catalogEntries: [],
     sourceRevision: comparison.record,
-    request: async () => question.request,
+    request: async () => {
+      askedAt = run.context.now().getTime();
+      return question.request;
+    },
   });
-  if (call.status === "deferred") return "deferred";
+  if (call.status === "deferred") return { status: "deferred", reason: call.reason };
+  if (call.status === "failed" && run.context.signal.aborted) return { status: "stopped" };
   const now = run.context.now();
+  const answeredIn = askedAt === null ? 0 : now.getTime() - askedAt;
   const usage = call.status === "assessed" ? call.usage : null;
   const counted: DecisionComparison = {
     ...comparison,
@@ -122,7 +136,7 @@ async function ask(
       reason,
       retryAt: new Date(now.getTime() + wait).toISOString(),
     });
-    return "failed";
+    return { status: "failed", answeredIn };
   };
   if (call.status === "failed") return failed("provider_call_failed");
   let answer: { pairs: DecisionPair[]; pickedAt?: string };
@@ -142,7 +156,7 @@ async function ask(
     },
     answer.pairs,
   );
-  return "answered";
+  return { status: "answered", answeredIn };
 }
 
 /** A pair still to be judged. */
@@ -188,7 +202,7 @@ async function pick(
   if (listed.length === 0 || tooLong) {
     const reason = tooLong ? DECISION_RECORD_TOO_LONG : null;
     run.store.save({ ...picking, pickedAt, reason, updatedAt: pickedAt });
-    return "advanced";
+    return { status: "advanced" };
   }
   const related = relatedDecisionRecords(decision, older);
   return ask(run, picking, {
@@ -274,7 +288,7 @@ async function judge(
     if (batch.length > 0 && bytes > DECISION_COMPARISON_LIMITS.judgedBytes) break;
     if (batch.push(item) === DECISION_COMPARISON_LIMITS.judged) break;
   }
-  if (batch.length === 0) return "advanced";
+  if (batch.length === 0) return { status: "advanced" };
   const newRecord = { document: decision.path, text: decision.content };
   const older = batch.map((item) => item.older);
   return ask(run, comparison, {
@@ -305,7 +319,7 @@ async function confirm(
   once: DecisionPair,
 ): Promise<AskedOutcome> {
   const [item] = await readable(run, comparison, [once]);
-  if (item === undefined) return "advanced";
+  if (item === undefined) return { status: "advanced" };
   const newRecord = { document: decision.path, text: decision.content };
   return ask(run, comparison, {
     systemPrompt: decisionConfirmInstruction,
@@ -330,5 +344,5 @@ export async function askAboutDecision(
   const picked = pairs.filter((pair) => pair.state === "picked");
   if (picked.length > 0) return judge(run, decision, comparison, picked);
   const once = pairs.find((pair) => pair.state === "differs_once");
-  return once === undefined ? "advanced" : confirm(run, decision, comparison, once);
+  return once === undefined ? { status: "advanced" } : confirm(run, decision, comparison, once);
 }

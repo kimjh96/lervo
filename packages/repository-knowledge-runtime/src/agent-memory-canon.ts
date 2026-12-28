@@ -1,5 +1,3 @@
-import { setTimeout as sleep } from "node:timers/promises";
-
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
   agentMemoryCanonRuleParts,
@@ -22,7 +20,12 @@ import {
   noteAgentMemoryCanonMostEntries,
   type AgentMemoryCanonQuestion,
 } from "./agent-memory-canon-question.js";
-import { restBeforeNextCall, type AgentMemoryCanonCallEnd } from "./agent-memory-canon-pace.js";
+import {
+  PASS_MILLISECONDS,
+  restBeforeNextCall,
+  waitUnlessStopped,
+  type BesideCyclesCallEnd,
+} from "./beside-cycles-pace.js";
 import { readLastReached } from "./agent-memory-reached.js";
 import {
   AgentMemoryError,
@@ -48,9 +51,6 @@ import {
   type InstructionCaptureContext,
 } from "./instruction-capture-assessment.js";
 import { readDeliverableKnowledgeRules } from "./knowledge-store-reads.js";
-
-/** A pass reads the entries once; the next reads again, so new and just delivered ones come first. */
-const PASS_MILLISECONDS = 5 * 60_000;
 
 /** Why a pass asked nothing more. */
 export type AgentMemoryCanonEnd =
@@ -247,7 +247,7 @@ async function takeAnswer(
 }
 
 /** How a call that did not end the pass ended, for the rest after it. */
-function callEnd(judged: AgainstCanonJudged): AgentMemoryCanonCallEnd {
+function callEnd(judged: AgainstCanonJudged): BesideCyclesCallEnd {
   if (judged.status === "deferred") return "no_gap";
   return judged.status === "judged" ? "answered" : "unanswered";
 }
@@ -265,13 +265,6 @@ function endBeforeCall(pass: CanonPass, due: number): AgentMemoryCanonEnd | null
   if (context.signal.aborted) return "stopped";
   if (due === 0) return "none_due";
   return context.now().getTime() - now.getTime() >= PASS_MILLISECONDS ? "time_spent" : null;
-}
-
-/** Waits, or returns at once when the resident stops. */
-async function waitUnlessStopped(milliseconds: number, signal: AbortSignal): Promise<void> {
-  await sleep(milliseconds, undefined, { signal }).catch((error: unknown) => {
-    if (!signal.aborted) throw error;
-  });
 }
 
 /**

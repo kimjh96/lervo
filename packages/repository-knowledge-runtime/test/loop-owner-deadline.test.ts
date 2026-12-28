@@ -43,8 +43,14 @@ beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), "lervo-owner-deadline-"));
   process.env.LERVO_USER_STATE_DIRECTORY = join(root, "user-state");
   vi.mocked(startResidentWorkBesideCycles).mockReturnValue({
-    handlers: { retention: vi.fn(), ci_runs: vi.fn(), memory_canon: vi.fn() },
+    handlers: {
+      retention: vi.fn(),
+      ci_runs: vi.fn(),
+      memory_canon: vi.fn(),
+      decision_comparison: vi.fn(),
+    },
     afterCycle,
+    decisionStoreChanged: vi.fn(),
     settled: async () => undefined,
   });
   vi.mocked(runResidentCycle).mockImplementation(async () => ({

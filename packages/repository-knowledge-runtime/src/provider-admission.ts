@@ -12,9 +12,10 @@ import {
   queryKnowledgeProviderAdmissionState,
 } from "./provider-admission-query.js";
 import {
-  BESIDE_CYCLES_PURPOSE,
+  isBesideCyclesPurpose,
   isOutsideSharePurpose,
   KNOWLEDGE_FOREGROUND_YIELD,
+  type BesideCyclesPurpose,
   type KnowledgeProviderAdmissionMode,
   type OutsideSharePurpose,
 } from "./foreground-share.js";
@@ -147,11 +148,10 @@ export async function acquireKnowledgeProviderAdmission(input: {
    * ADR-0561 cross-check of the rule it planned, on the same terms; capture's own budgets bound
    * them (ADR-0755, ADR-0787).
    *
-   * `agent_memory_canon`: the check that runs beside full cycles, admitted only into a gap and
-   * seen by no other caller (ADR-0973).
+   * `agent_memory_canon` and `decision_comparison`: the work that runs beside full cycles, admitted
+   * only into a gap and seen by no other caller (ADR-0973, ADR-1065).
    */
-  purpose?:
-    "availability_probe" | "pause_reprobe" | OutsideSharePurpose | typeof BESIDE_CYCLES_PURPOSE;
+  purpose?: "availability_probe" | "pause_reprobe" | OutsideSharePurpose | BesideCyclesPurpose;
   /** Who asks for the foreground share (ADR-0755); `maintenance` when absent. */
   shareClass?: ForegroundShareClass;
   liveWorkPending: () => Promise<boolean>;
@@ -159,8 +159,9 @@ export async function acquireKnowledgeProviderAdmission(input: {
   now?: () => Date;
 }): Promise<null | KnowledgeProviderAdmission> {
   const now = (input.now ?? (() => new Date()))().getTime();
-  if (input.purpose === BESIDE_CYCLES_PURPOSE)
-    return acquireBesideCyclesAdmission({ ...input, now });
+  const { purpose } = input;
+  if (isBesideCyclesPurpose(purpose))
+    return acquireBesideCyclesAdmission({ ...input, purpose, now });
   const liveWorkPending = await input.liveWorkPending();
   const directory = admissionDirectory(input.directory);
   const shareClass = input.shareClass ?? "maintenance";
@@ -207,7 +208,7 @@ export async function acquireKnowledgeProviderAdmission(input: {
     ).run(repositoryHash, process.pid, now, now, input.provider, input.purpose ?? null);
     const pending = admissionRequests(db);
     const active = pending.filter(
-      (row) => row.nonce !== null && row.purpose !== BESIDE_CYCLES_PURPOSE,
+      (row) => row.nonce !== null && !isBesideCyclesPurpose(row.purpose),
     );
     const paused = new Map(
       sqliteRows(

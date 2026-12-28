@@ -40,13 +40,6 @@ function repository({ f, root }: Pick<Setup, "f" | "root">) {
   return { git, ask, base: git("branch", "--show-current") };
 }
 
-const cycles = async ({ turn }: Setup, count: number) => {
-  for (let cycle = 0; cycle < count; cycle += 1) {
-    await turn("requested");
-    await turn();
-  }
-};
-
 describe("reading a merged record as the default branch holds it (ADR-0930)", () => {
   it.each([
     ["changes its decision", olderRecord.replace(OLDER_WORDS, NEWER_WORDS)],
@@ -62,7 +55,7 @@ describe("reading a merged record as the default branch holds it (ADR-0930)", ()
       else await run.f.write(OLDER, draft);
       await run.f.commit("docs: draft");
       await ask(NEWER, newerRecord);
-      expect(await run.turn("requested")).toMatchObject({ calls: 3, open: 0 });
+      expect(await run.pass()).toMatchObject({ calls: 3, openRequested: 0 });
       expect(states(run.root)).toEqual([[OLDER, "differs"]]);
       const judged = model.shown[model.asked.indexOf("older_decision_judge")]!;
       expect(judged).toContain(OLDER_WORDS);
@@ -73,10 +66,10 @@ describe("reading a merged record as the default branch holds it (ADR-0930)", ()
     const run = await setup({ [OLDER]: olderRecord, [NEWER]: newerRecord });
     await run.f.write(NEWER, newerRecord.replace("one minute", "two minutes"));
     await run.f.write("docs/specs/decisions/0003-new.md", record("0003", "New", "Nobody waits."));
-    await run.turn();
+    await run.pass({ oneCall: true });
     await run.f.remove(NEWER);
-    await run.turn();
-    await run.turn();
+    await run.pass({ oneCall: true });
+    await run.pass({ oneCall: true });
     expect(states(run.root)).toEqual([[OLDER, "differs"]]);
     expect(model.shown.join("\n")).not.toContain("two minutes");
     expect(model.shown.join("\n")).not.toContain("0003");
@@ -87,7 +80,7 @@ describe("reading a merged record as the default branch holds it (ADR-0930)", ()
     repository(run).git("switch", "-q", "-c", "longer");
     await run.f.write(NEWER, newerRecord.replace("one minute", "two minutes"));
     await run.f.commit("docs: wait longer");
-    await run.turn();
+    await run.pass();
     expect(inStore(run.root, (store) => store.decisionHashes().get(NEWER)?.decisionHash)).toBe(
       decisionTextHash(newerRecord, "0002"),
     );
@@ -100,12 +93,12 @@ describe("reading a merged record as the default branch holds it (ADR-0930)", ()
       model.judge = verdict;
       const changed = olderRecord.replace(OLDER_WORDS, `${NEWER_WORDS} It is short.`);
       const run = await setup({ [OLDER]: changed, [NEWER]: newerRecord });
-      await cycles(run, 3);
+      await run.pass();
       expect(states(run.root)).toEqual([[OLDER, verdict]]);
       await run.f.write(OLDER, olderRecord);
       await run.f.commit("docs: wait longer");
       model.judge = "differs";
-      await cycles(run, 3);
+      await run.pass();
       expect(states(run.root)).toEqual([[OLDER, "differs"]]);
     },
   );
@@ -126,10 +119,10 @@ describe("which branch counts as merged (ADR-0930)", () => {
     await run.f.write(NEWER, newerRecord);
     await run.f.commit("docs: limit the wait");
     await ask(NEWER, newerRecord);
-    await run.turn("requested");
+    await run.pass();
     expect(inStore(run.root, (store) => store.requests())).toHaveLength(1);
     git("update-ref", `refs/remotes/${followed ?? remotes[0]}/${base}`, "HEAD");
-    await run.turn("requested");
+    await run.pass();
     expect(inStore(run.root, (store) => store.requests())).toEqual([]);
   });
 });
@@ -151,8 +144,8 @@ describe("which remote's copy counts (ADR-0930)", () => {
     return { run, git, base };
   }
   const open = async (run: Setup) => {
-    const step = await run.turn("requested");
-    return { step, requests: inStore(run.root, (store) => store.requests()).length };
+    const pass = await run.pass();
+    return { pass, requests: inStore(run.root, (store) => store.requests()).length };
   };
 
   it("reads origin's copy, not the one the local branch follows", async () => {
@@ -164,7 +157,7 @@ describe("which remote's copy counts (ADR-0930)", () => {
   it("reads the copy that is left once the one the local branch follows is gone", async () => {
     const { run, git, base } = await remotes("fork", "upstream", ["fork", "upstream"]);
     git("update-ref", "-d", `refs/remotes/upstream/${base}`);
-    expect(await open(run)).toMatchObject({ step: { status: "completed" }, requests: 0 });
+    expect(await open(run)).toMatchObject({ pass: { ended: "none_due" }, requests: 0 });
   });
 });
 
@@ -180,7 +173,7 @@ describe("two drafts that merge one after the other (ADR-0930)", () => {
     const run = await setup({ [OLDER]: olderRecord });
     const repo = repository(run);
     await repo.ask(OTHER, other);
-    await run.turn("requested");
+    await run.pass();
     expect(otherPairs(run.root)).toEqual([[OLDER, "differs"]]);
     return { run, repo };
   }
@@ -191,7 +184,7 @@ describe("two drafts that merge one after the other (ADR-0930)", () => {
     await run.f.commit("docs: limit");
     await run.f.write(OTHER, other);
     await run.f.commit("docs: other");
-    await cycles(run, 8);
+    await run.pass();
     expect(otherPairs(run.root)).toEqual([
       [OLDER, "differs"],
       [NEWER, "differs"],
@@ -208,7 +201,7 @@ describe("two drafts that merge one after the other (ADR-0930)", () => {
     await run.f.write(OTHER, other);
     await run.f.commit("docs: both");
     expect(repo.git("status", "--porcelain")).toBe("");
-    await cycles(run, 8);
+    await run.pass();
     expect(otherPairs(run.root)).toContainEqual([NEWER, "differs"]);
   });
 });

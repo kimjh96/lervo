@@ -290,6 +290,7 @@ export {
   type ReverseHeaderPlan,
 } from "./document-reverse-headers.js";
 export * from "./decision-comparison-contract.js";
+export { DECISION_COMPARISON_STATE_PATH } from "./decision-comparison-database.js";
 export * from "./decision-comparison-notice.js";
 export * from "./decision-comparison-older-records.js";
 export * from "./decision-comparison-report.js";

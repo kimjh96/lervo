@@ -14,7 +14,8 @@ import {
 
 import { integer, type Row } from "./relation-web-store-rows.js";
 
-const STATE_PATH = ".lervo/state/decision-comparisons.sqlite";
+/** The store of every checkout of a repository, in its main checkout. */
+export const DECISION_COMPARISON_STATE_PATH = ".lervo/state/decision-comparisons.sqlite";
 /** Held while an unusable file is replaced; it stays, so that every process locks the same file. */
 const RESTART_LOCK_SUFFIX = ".restart-lock";
 /** The next database while it is prepared under that lock; one left by a stopped process is redone. */
@@ -164,7 +165,7 @@ export function openDecisionComparisonDatabase(
   mode: "existing" | "create",
   { now, lockWaitMs = SQLITE_BUSY_TIMEOUT_MS }: DecisionComparisonOpening,
 ): DatabaseSync | null {
-  const path = join(evidenceRoot, STATE_PATH);
+  const path = join(evidenceRoot, DECISION_COMPARISON_STATE_PATH);
   if (mode === "existing" && !existsSync(path)) return null;
   mkdirSync(dirname(path), { recursive: true });
   try {
@@ -183,5 +184,5 @@ export function restartDecisionComparisonDatabase(
   evidenceRoot: string,
   { now, lockWaitMs = SQLITE_BUSY_TIMEOUT_MS }: DecisionComparisonOpening,
 ): void {
-  restartDatabase(join(evidenceRoot, STATE_PATH), now, lockWaitMs).close();
+  restartDatabase(join(evidenceRoot, DECISION_COMPARISON_STATE_PATH), now, lockWaitMs).close();
 }

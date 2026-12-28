@@ -5,6 +5,7 @@ Decision date: 2026-12-26
 Amends: [ADR-0951](0951-give-the-check-against-canon-calls-of-its-own-and-ask-first-about-what-reaches-agents.md) (where the check runs, its limit of calls, its result, and the stop for an upgrade), [ADR-0925](0925-check-every-memory-entry-against-each-owner-rule-once.md) (at most eight calls a cycle), [ADR-0810](../../maintenance/admission/0810-run-background-knowledge-one-call-at-a-time-while-turns-run.md) and [ADR-0675](../../maintenance/0675-give-background-knowledge-a-bounded-share-while-turns-run.md) (one more provider process beside their limit, for one call)
 Amended by: [ADR-0991](0991-let-the-check-against-canon-follow-its-answers.md) (the rest between calls follows the answers, not 30 seconds, and a refused call is tried again after three)
 Amended by: [ADR-0996](0996-ask-a-changed-rule-about-many-entries-at-once.md) (a changed rule is asked about up to 20 settled entries in one call)
+Amended by: [ADR-1065](../../documents/links/1065-compare-decision-records-beside-the-cycles.md) (the comparison of decision records fills the same gaps)
 Related: [ADR-0962](../../maintenance/admission/0962-read-the-days-ci-runs-outside-the-full-cycle.md) (work that only waits leaves the cycle), [agent memory entries](../../../../specifications/knowledge/knowledge-store/agent-memory-entries.md), pli_523f7997bf42d2b4dba840b0
 
 ## Context

@@ -19,7 +19,10 @@ import {
   type CheckoutDecisionComparisons,
   type DecisionComparisonStore,
 } from "@lervo/repository-knowledge";
-import { checkoutChangedDocuments } from "@lervo/repository-knowledge-runtime";
+import {
+  checkoutChangedDocuments,
+  documentsDefaultBranchHolds,
+} from "@lervo/repository-knowledge-runtime";
 
 import {
   commitPaths,
@@ -75,6 +78,22 @@ async function decisionBlobs(
   return new Map(paths.map((path, index) => [path, blobs[index]!]));
 }
 
+/**
+ * Without the records the default branch already holds as they are: a commit that merges it brings
+ * in what others decided, and their answers are not this checkout's to hear (ADR-1065).
+ */
+async function checkoutOwnBlobs(
+  root: string,
+  blobs: Map<string, string>,
+  timeoutMs: number,
+): Promise<Map<string, string>> {
+  // When Git cannot say, every record is asked about; the resident drops a merged one unasked.
+  const held = await documentsDefaultBranchHolds(root, blobs, timeoutMs).catch(
+    () => new Set<string>(),
+  );
+  return new Map([...blobs].filter(([path]) => !held.has(path)));
+}
+
 /** Of the commit's paths, the decision records it adds or changes; a deleted one has no text. */
 function decisionPaths(root: string, paths: readonly string[]): string[] {
   return paths.filter((path) => {
@@ -118,7 +137,12 @@ export async function requestDecisionComparisons(input: {
         await (input.listPaths ?? commitPaths)(executionRoot, input.scope, left()),
       );
       if (paths.length === 0) return null;
-      const blobs = await decisionBlobs(executionRoot, input.scope, paths, left());
+      const blobs = await checkoutOwnBlobs(
+        executionRoot,
+        await decisionBlobs(executionRoot, input.scope, paths, left()),
+        Math.ceil(left() / 2),
+      );
+      if (blobs.size === 0) return null;
       const store = openDecisionComparisonStore(evidenceRoot, "create", {
         now: input.now,
         lockWaitMs: left(),
