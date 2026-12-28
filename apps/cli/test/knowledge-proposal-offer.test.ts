@@ -8,9 +8,7 @@ import { join, resolve } from "node:path";
 
 import { openKnowledgeStoreStorage, type KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
-  canonicalJson,
   knowledgeFrozenListEntries,
-  knowledgeProposalItemId,
   sha256,
   withPolicyKnowledgeAuthority,
   withKnowledgeFrozenList,
@@ -26,6 +24,8 @@ import {
 import { claudeKnowledge } from "@lervo/adapter-claude/knowledge";
 import * as prettier from "prettier";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { normalizationProposal } from "../../../packages/repository-knowledge-runtime/test/document-proposal-fixture.js";
 
 import { hostedLaunchRecordsPath, recordHostedLaunch } from "../src/hosted-launch-records.js";
 import { providerSessionDigest } from "../src/hosted-session-events.js";
@@ -81,33 +81,6 @@ const AGENT = `agt_${"d".repeat(24)}`;
 const at = new Date("2026-12-02T09:00:00.000Z");
 const DAY_MS = 86_400_000;
 
-/** The store's item of the proposal for `path` over `baseHash`; null is a document not there yet. */
-function documentProposalItemId(path: string, baseHash: string | null): string {
-  return knowledgeProposalItemId(`document:${path}\0${baseHash ?? "absent"}`);
-}
-
-/** The ID an agent and the proposal events name that item by. */
-function documentProposalEventId(itemId: string): string {
-  return `kpr_${itemId.slice("proposal_".length)}`;
-}
-
-/** The bytes the store keeps for a normalization proposal, as a harvest writes them. */
-function normalizationProposalBytes(
-  root: string,
-  document: { path: string; baseHash: string | null; proposed: string },
-): Buffer {
-  return Buffer.from(
-    `${canonicalJson({
-      schemaVersion: 1,
-      path: document.path,
-      baseHash: document.baseHash,
-      contentHash: sha256(Buffer.from(document.proposed)),
-      checkoutDigest: sha256(root),
-      kinds: ["normalization"],
-    })}\n`,
-  );
-}
-
 async function withStore<T>(root: string, use: (storage: KnowledgeStoreStorage) => Promise<T>) {
   const storage = await openKnowledgeStoreStorage(root);
   try {
@@ -152,11 +125,12 @@ async function checkoutWithProposal(
   await move(root);
   const proposalIds = await withStore(root, async (storage) => {
     await storage.artifacts.put(Buffer.from(GUIDE));
-    for (const path of paths)
-      await storeProposalContent(storage, root, proposed, { path, storedAt: storedAt(path) });
-    return paths.map((path) =>
-      documentProposalEventId(documentProposalItemId(path, sha256(Buffer.from(GUIDE)))),
-    );
+    const eventIds: string[] = [];
+    for (const path of paths) {
+      const target = { path, storedAt: storedAt(path) };
+      eventIds.push((await storeProposalContent(storage, root, proposed, target)).eventId);
+    }
+    return eventIds;
   });
   await recordHostedLaunch(hostedLaunchRecordsPath(), {
     schemaVersion: 1,
@@ -217,16 +191,16 @@ function land(root: string): string {
   return git(root, "rev-parse", "HEAD").trim();
 }
 
-/** Stores `proposed` as the proposal for a document over GUIDE, as harvest does; its item hash. */
+/** Stores `proposed` as the proposal for a document over GUIDE, as harvest does. */
 async function storeProposalContent(
   storage: KnowledgeStoreStorage,
   root: string,
   proposed: string,
   { path, storedAt }: { path: string; storedAt: Date } = { path: "docs/guide.md", storedAt: at },
-): Promise<string> {
+): Promise<{ itemId: string; eventId: string; contentHash: string }> {
   await storage.artifacts.put(Buffer.from(proposed));
   const baseHash = sha256(Buffer.from(GUIDE));
-  const bytes = normalizationProposalBytes(root, { path, baseHash, proposed });
+  const { itemId, eventId, bytes } = normalizationProposal(root, { path, baseHash, proposed });
   const contentHash = sha256(bytes);
   const baseVersion = readKnowledgeStore(storage).version;
   await writeKnowledge(storage, {
@@ -235,15 +209,13 @@ async function storeProposalContent(
       origin: "lervo",
       baseVersion,
       afterRequestIds: [],
-      changes: [
-        { itemId: documentProposalItemId(path, baseHash), kind: "document_proposal", contentHash },
-      ],
+      changes: [{ itemId, kind: "document_proposal", contentHash }],
     },
     contents: new Map([[contentHash, bytes]]),
     writer: "local",
     now: storedAt,
   });
-  return contentHash;
+  return { itemId, eventId, contentHash };
 }
 
 /**
@@ -486,7 +458,6 @@ describe("the proposal gate", { timeout: KNOWLEDGE_CYCLE_TEST_TIMEOUT_MS }, () =
 
   it("declines nothing when another writer replaced or settled the proposal after it was read", async () => {
     const { root, proposalId } = await checkoutWithProposal();
-    const item = documentProposalItemId("docs/guide.md", sha256(Buffer.from(GUIDE)));
     const decline = { id: proposalId, reasonCode: "superseded" as const, sessionDigest, now: at };
     await withStore(root, async (storage) => {
       const read = {
@@ -496,7 +467,11 @@ describe("the proposal gate", { timeout: KNOWLEDGE_CYCLE_TEST_TIMEOUT_MS }, () =
         ...(await inspectDocumentProposals(storage, root)),
       };
       // Harvest stores other bytes for the same base after the command read the proposal.
-      const replaced = await storeProposalContent(storage, root, STAGED);
+      const { itemId: item, contentHash: replaced } = await storeProposalContent(
+        storage,
+        root,
+        STAGED,
+      );
       await expect(declineProposal(read, decline)).rejects.toMatchObject({
         code: "knowledge_proposal_changed",
       });
@@ -514,7 +489,6 @@ describe("the proposal gate", { timeout: KNOWLEDGE_CYCLE_TEST_TIMEOUT_MS }, () =
 
   it("declines nothing when another writer settles the proposal just before the decline's lock", async () => {
     const { root, proposalId } = await checkoutWithProposal();
-    const item = documentProposalItemId("docs/guide.md", sha256(Buffer.from(GUIDE)));
     await withStore(root, async (storage) => {
       const read = {
         storage,
@@ -542,7 +516,11 @@ describe("the proposal gate", { timeout: KNOWLEDGE_CYCLE_TEST_TIMEOUT_MS }, () =
       expect(await competing).toBe("settled");
       // A write that settles what it read is refused once another writer replaced that item.
       const version = readKnowledgeStore(storage).version;
-      const other = await storeProposalContent(storage, root, STAGED);
+      const { itemId: item, contentHash: other } = await storeProposalContent(
+        storage,
+        root,
+        STAGED,
+      );
       await expect(
         writeKnowledge(storage, {
           request: {
@@ -565,7 +543,6 @@ describe("the proposal gate", { timeout: KNOWLEDGE_CYCLE_TEST_TIMEOUT_MS }, () =
 
   it("declines nothing when the decline's request was already applied to another change", async () => {
     const { root, proposalId } = await checkoutWithProposal();
-    const item = documentProposalItemId("docs/guide.md", sha256(Buffer.from(GUIDE)));
     const decline = { id: proposalId, reasonCode: "superseded" as const, sessionDigest, now: at };
     await withStore(root, async (storage) => {
       const read = {
@@ -607,7 +584,7 @@ describe("the proposal gate", { timeout: KNOWLEDGE_CYCLE_TEST_TIMEOUT_MS }, () =
       );
       expect(requestId).toMatch(/^kwr_[a-f0-9]{24}$/u);
       // An earlier write under that request ID, as the first decline's was on 0.90.0.
-      const other = normalizationProposalBytes(root, {
+      const other = normalizationProposal(root, {
         path: "docs/other.md",
         baseHash: null,
         proposed: STAGED,
@@ -621,18 +598,19 @@ describe("the proposal gate", { timeout: KNOWLEDGE_CYCLE_TEST_TIMEOUT_MS }, () =
           afterRequestIds: [],
           changes: [
             {
-              itemId: documentProposalItemId("docs/other.md", null),
+              itemId: other.itemId,
               kind: "document_proposal",
-              contentHash: sha256(other),
+              contentHash: sha256(other.bytes),
             },
           ],
         },
-        contents: new Map([[sha256(other), other]]),
+        contents: new Map([[sha256(other.bytes), other.bytes]]),
         writer: "local",
         now: at,
       });
       expect(earlier.outcome).toBe("publish");
       // The replay removes nothing, and the decline says so instead of reporting it declined.
+      const item = read.proposals[0]!.itemId;
       const held = readKnowledgeStore(storage).items.get(item)?.contentHash;
       await expect(declineProposal(read, decline)).rejects.toThrow(
         `The proposal ${item} was not settled (already_applied).`,

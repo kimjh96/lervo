@@ -68,6 +68,20 @@ async function repository(): Promise<string> {
   return root;
 }
 
+/** Holds unconfirmed rules until the repository refuses another. */
+async function holdUntilFull(root: string): Promise<void> {
+  let held: string | null;
+  let index = 0;
+  do {
+    held = await holdOwnerRule(root, {
+      proposed: { title: `Rule ${index}`, statement: `Statement ${index}.` },
+      reasonIds: ["owner_words_not_found"],
+      now: new Date(),
+    });
+    index += 1;
+  } while (held !== null);
+}
+
 /**
  * Runs one background capture cycle on the repository. Its fixture provider reads no rule in any
  * owner turn, so a turn settles as stating none.
@@ -1102,12 +1116,7 @@ describe("explicit durable-instruction intake (ADR-0561)", () => {
 
   it("says so when no more rules can be held, and drops none", async () => {
     const root = await repository();
-    for (let index = 0; index < 64; index += 1)
-      await holdOwnerRule(root, {
-        proposed: { title: `Rule ${index}`, statement: `Statement ${index}.` },
-        reasonIds: ["owner_words_not_found"],
-        now: new Date(),
-      });
+    await holdUntilFull(root);
     const refused = await intake(
       root,
       "Approved.",
@@ -1142,12 +1151,7 @@ describe("explicit durable-instruction intake (ADR-0561)", () => {
     );
     const [queued] = await listQueuedInstructionCaptures(root);
     expect(queued).toMatchObject({ proposedRule: proposed });
-    for (let index = 0; index < 64; index += 1)
-      await holdOwnerRule(root, {
-        proposed: { title: `Rule ${index}`, statement: `Statement ${index}.` },
-        reasonIds: ["owner_words_not_found"],
-        now: new Date(),
-      });
+    await holdUntilFull(root);
     // The background reads the turn, finds no rule in it, and has no room to hold the submitted one.
     expect(await captureCycle(root)).toMatchObject({ status: "completed", assessedCount: 1 });
     const again = await intake(root, "Approved.", canonicalInstruction, unavailable, owner);
