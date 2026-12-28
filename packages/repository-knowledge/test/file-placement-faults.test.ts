@@ -12,7 +12,9 @@ type Operation = "link" | "unlink" | "rename";
 
 const disk = vi.hoisted(() => ({
   /** The operation that reports a failure, and whether it does its work first. */
-  fault: null as { operation: string; code: string; done: boolean } | null,
+  fault: null as { operation: string; code: string; done: boolean; thenUnread?: true } | null,
+  /** Whether a look at a path fails, as it does after a fault with `thenUnread`. */
+  unread: false,
 }));
 vi.mock("node:fs/promises", async (original) => {
   const real = await original<typeof import("node:fs/promises")>();
@@ -22,10 +24,15 @@ vi.mock("node:fs/promises", async (original) => {
       const { fault } = disk;
       if (fault?.operation !== operation) return run(...paths);
       if (fault.done) await run(...paths);
+      disk.unread = fault.thenUnread === true;
       throw Object.assign(new Error(`${fault.code}: ${operation}`), { code: fault.code });
     };
   return {
     ...real,
+    lstat: async (path: string) => {
+      if (disk.unread) throw Object.assign(new Error("EACCES: lstat"), { code: "EACCES" });
+      return real.lstat(path);
+    },
     link: faulty("link", real.link),
     unlink: faulty("unlink", real.unlink),
     rename: faulty("rename", real.rename),
@@ -48,6 +55,7 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   disk.fault = null;
+  disk.unread = false;
   await rm(root, { recursive: true, force: true });
 });
 
@@ -110,4 +118,46 @@ it("tells a move the disk refused, and leaves the file", async () => {
   disk.fault = { operation: "rename", code: "EIO", done: false };
   await expect(moveAside(staged, page)).rejects.toMatchObject({ code: "EIO" });
   expect(await at(staged)).toBe(NEW);
+});
+
+// Without a look at the disk nobody knows what the call did, so neither answer may be given.
+it.each(["EIO", "ENOENT"])(
+  "does not say what a move did when it cannot look, after %s",
+  async (code) => {
+    disk.fault = { operation: "rename", code, done: false, thenUnread: true };
+    await expect(moveAside(staged, page)).rejects.toMatchObject({
+      code: "EACCES",
+      cause: { code },
+    });
+  },
+);
+
+it.each(["EIO", "EEXIST", "EPERM"])(
+  "does not say what a link did when it cannot look, after %s",
+  async (code) => {
+    disk.fault = { operation: "link", code, done: true, thenUnread: true };
+    await expect(placeIfFree(staged, page)).rejects.toMatchObject({
+      code: "EACCES",
+      cause: { code },
+    });
+  },
+);
+
+it.each([OLD, null])("undoes a page it placed without knowing so, over %j", async (before) => {
+  if (before !== null) await writeFile(page, before);
+  const files = createGuardedFileSwap(resolve(root, "aside"));
+  disk.fault = { operation: "link", code: "EIO", done: true, thenUnread: true };
+  const swap = files.swap({
+    path: "page.md",
+    target: page,
+    expectedHash: before === null ? null : sha256(before),
+    next: { staged, hash: sha256(NEW) },
+  });
+  await expect(swap).rejects.toMatchObject({ code: "EACCES" });
+  Object.assign(disk, { fault: null, unread: false });
+  expect(await at(page)).toBe(NEW);
+
+  await files.undo();
+  expect(await files.discardTaken()).toEqual([]);
+  expect(await at(page).catch(() => null)).toBe(before);
 });

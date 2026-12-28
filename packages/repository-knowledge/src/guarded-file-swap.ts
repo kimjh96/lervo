@@ -1,7 +1,7 @@
 import { mkdir, rm } from "node:fs/promises";
 import { resolve } from "node:path";
 
-import { fileHash, moveAside, placeIfFree } from "./file-placement.js";
+import { fileHash, isSameFile, moveAside, placeIfFree } from "./file-placement.js";
 import { RepositoryKnowledgeError } from "./types.js";
 
 /** One file to write, replace, or delete. A null hash means that no file is there. */
@@ -52,6 +52,13 @@ export function createGuardedFileSwap(asideFolder: string) {
     return item;
   }
 
+  /** The bytes Lervo put at the target of a swap, also when placing them failed without an answer. */
+  async function placedHash({ target, next }: FileSwap): Promise<string | undefined> {
+    const known = placed.get(target);
+    if (known !== undefined || next === null) return known;
+    return (await isSameFile(next.staged, target)) ? next.hash : undefined;
+  }
+
   async function putBack(item: TakenFile): Promise<boolean> {
     if (!(await placeIfFree(item.file, item.target))) return false;
     const index = taken.indexOf(item);
@@ -70,9 +77,9 @@ export function createGuardedFileSwap(asideFolder: string) {
         if (!(await isUnchanged(original))) throw changed(input.path);
       }
       if (input.next === null) return;
+      if (input.expectedHash === null) swapped.push(input);
       if (!(await placeIfFree(input.next.staged, input.target))) throw changed(input.path);
       placed.set(input.target, input.next.hash);
-      if (input.expectedHash === null) swapped.push(input);
     },
 
     /** Looks at every replaced file once more, before the write is recorded. */
@@ -82,9 +89,10 @@ export function createGuardedFileSwap(asideFolder: string) {
 
     /** Takes back what was written and restores what was replaced, except where a save is newer. */
     async undo(): Promise<void> {
-      for (const { path, target, expectedHash } of swapped.splice(0).reverse()) {
+      for (const swap of swapped.splice(0).reverse()) {
+        const { path, target, expectedHash } = swap;
         const original = taken.find((item) => item.target === target);
-        const ours = placed.get(target);
+        const ours = await placedHash(swap);
         if (ours !== undefined) {
           const written = await take(path, target, ours);
           // A save that arrived between the look and the move goes back before the original.

@@ -18,9 +18,27 @@ export async function fileHash(path: string): Promise<string | null> {
   }
 }
 
-/** What stands at a path itself, or null when nothing does or it cannot be looked at. */
+/** What stands at a path itself, or null when nothing does. */
 async function standingAt(path: string): Promise<{ dev: number; ino: number } | null> {
-  return lstat(path).catch(() => null);
+  try {
+    return await lstat(path);
+  } catch (error) {
+    if (isCode(error, "ENOENT")) return null;
+    throw error;
+  }
+}
+
+/**
+ * Asks the disk what a call did that reported a failure. When the disk cannot be read either, nobody
+ * knows, so that error is thrown, with the call's own failure as its cause.
+ */
+async function lookAfter<T>(failure: unknown, look: () => Promise<T>): Promise<T> {
+  try {
+    return await look();
+  } catch (error) {
+    if (error instanceof Error) error.cause = failure;
+    throw error;
+  }
 }
 
 /**
@@ -32,7 +50,11 @@ async function renameToFree(from: string, to: string): Promise<void> {
   try {
     await rename(from, to);
   } catch (error) {
-    if ((await standingAt(from)) !== null || (await standingAt(to)) === null) throw error;
+    const moved = await lookAfter(
+      error,
+      async () => (await standingAt(from)) === null && (await standingAt(to)) !== null,
+    );
+    if (!moved) throw error;
   }
 }
 
@@ -48,7 +70,7 @@ export async function moveAside(from: string, to: string): Promise<boolean> {
 }
 
 /** Whether both names are one file, which is what a hard link makes. */
-async function isSameFile(first: string, second: string): Promise<boolean> {
+export async function isSameFile(first: string, second: string): Promise<boolean> {
   const [one, other] = [await standingAt(first), await standingAt(second)];
   return one !== null && other !== null && one.dev === other.dev && one.ino === other.ino;
 }
@@ -60,7 +82,7 @@ async function linkIfFree(from: string, to: string): Promise<"placed" | "taken" 
     return "placed";
   } catch (error) {
     // The disk says whether the link was made; the error alone does not.
-    if (await isSameFile(from, to)) return "placed";
+    if (await lookAfter(error, () => isSameFile(from, to))) return "placed";
     if (isCode(error, "EEXIST")) return "taken";
     if (isCode(error, "EPERM", "ENOTSUP", "EOPNOTSUPP", "ENOSYS", "EMLINK")) return "no_links";
     throw error;

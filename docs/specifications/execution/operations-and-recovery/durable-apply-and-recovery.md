@@ -10,7 +10,7 @@ A person can save a file while the transaction moves or publishes it. `applyDura
 
 - Each original is moved into the transaction folder first, and its bytes are compared after the move and again before the write is recorded. A difference stops the write with `knowledge_plan_stale` and undoes it.
 - An output is put in place by a hard link, which never replaces a file. A save that is already there stays, and the write stops the same way.
-- The disk decides whether a move or a link was made, not the error it reported. An output whose old name could not be removed is in its place, so an undo takes it out.
+- The disk decides whether a move or a link was made, not the error it reported. An output whose old name could not be removed is in its place, so an undo takes it out. When the disk cannot be read either, the write fails with that error, and the undo looks at the disk again (`packages/repository-knowledge/test/file-placement-faults.test.ts`).
 - Undoing takes out an output only when it still holds what Lervo wrote. A newer save stays, and the original is not put over it. A moved file goes back to its old place with whatever it holds.
 - An operation that had not begun is left alone, whatever its file holds.
 - After a recorded write, the originals are compared once more before they are deleted. An editor that had a file open writes there, so such a save goes back to its place.
