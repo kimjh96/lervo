@@ -20,14 +20,15 @@ Three more of the 12 cycles (15:11Z, 16:44Z, 18:29Z) ended after a reserved prep
 1. **A turn begins with convergence when the turn before it ended without reaching convergence.** The usual order returns with the turn after it.
 2. **The mark is set when a turn starts, and cleared when convergence begins.** A turn that gives way, fails, is stopped by an upgrade, or dies before that point leaves the mark behind and needs no write of its own. The reason does not matter, so there is no list of reasons.
 3. **A turn that begins with convergence reserves no preparation and does not count toward one.** The other steps follow convergence: owner turns, requested comparisons, practice, and change review, then the document steps, and terminal skills last.
-4. **A reserved preparation that ends its turn clears the mark.** It is the turn ADR-0493 reserved, and the next turn takes the usual order. A host that does not own convergence clears it too.
-5. **A turn that did not look at convergence records nothing about it.** Its outcome carries the last observation, with the time of that observation in `convergenceObservedAt`. Only when no observation exists does it look, and records what it found.
+4. **A reserved preparation that ends its turn clears the mark.** It is the turn ADR-0493 reserved, and the next turn takes the usual order.
+5. **A worker that converges nothing leaves no mark.** A host that does not own convergence neither reads nor writes the schedule, because its turns have only the one order. A worker that another worker's lock keeps out takes back the mark it set, because the worker that holds the repository takes the turn. A mark it found stays.
+6. **A turn that did not look at convergence records nothing about it.** Its outcome carries the last observation, with the time of that observation in `convergenceObservedAt`. Only when no observation exists does it look, and records what it found.
 
 `packages/repository-knowledge-runtime/src/maintenance-schedule.ts` owns the mark, `packages/repository-knowledge-runtime/src/cycle-intake.ts` the steps that take in new work, and `packages/repository-knowledge-runtime/src/worker.ts` their order.
 
 ## States, privacy, and failure meaning
 
-- `convergenceOverdue` is a new boolean in `.lervo/state/knowledge/maintenance-schedule.json`. It is private local state and holds no content. A schedule that is absent or cannot be read means the usual order, as on a first turn. A schedule that cannot be written fails the cycle, as before.
+- `convergenceOverdue` is a new boolean in `.lervo/state/knowledge/maintenance-schedule.json`. It is private local state and holds no content. A schedule that is absent or cannot be read means the usual order, as on a first turn. A schedule that cannot be written fails the turn of a host that owns convergence, now before its first step instead of after the steps that take in new work.
 - `convergenceObservedAt` is a new optional field of a `processed` outcome. Absent means this turn made the observation itself.
 - An older CLI ignores the mark and drops it at its next write, which gives the usual order.
 
@@ -40,12 +41,12 @@ Three more of the 12 cycles (15:11Z, 16:44Z, 18:29Z) ended after a reserved prep
 
 ## Consequences
 
-- Owner turns, comparisons, practice, change review, and terminal skills can wait one turn longer after a turn that never reached convergence. Practice and change review share one provider call with convergence, so in a turn that begins with convergence they may find it spent.
+- The other steps wait longer in a repository whose turns keep running out of their share. A simulation of 1,200 turns, with another repository waiting in 90% of them, gives the longest gap in turns between two runs of a step, before and after: convergence 14 and 2, owner turns 1 and 3, reserved preparation 2 and 5, comparisons 5 and 9, practice 8 and 12, change review 11 and 13, terminal skills 0 and 1. Turns without convergence that followed another such turn fell from 119 to 0. With another repository waiting in half of the turns they fell from 39 to 0, and the preparation gap again went from 2 to 5. Practice and change review share one provider call with convergence, so in a turn that begins with convergence they may find it spent.
 - A reserved preparation followed by a turn that gives way early still makes two turns in a row without convergence. The third begins with it.
 - A turn that keeps ending before its first step, for example because upgrades follow one another, still reaches nothing. The mark stays until convergence begins.
 - A turn writes the small schedule file at most twice more.
 
 ## Verification
 
-- `packages/repository-knowledge-runtime/test/convergence-first.test.ts` holds the order of the steps after a turn that gave way, failed, or was stopped by an upgrade at each point, the return to the usual order, the reserved preparation, the host that owns no convergence, and the observation that a turn of preparation leaves as it was.
+- `packages/repository-knowledge-runtime/test/convergence-first.test.ts` holds the order of the steps after a turn that gave way, failed, or was stopped by an upgrade at each point, the return to the usual order, the reserved preparation, the host that owns no convergence, the worker that another one keeps out, the schedule that cannot be written, and the observation that a turn of preparation leaves as it was.
 - Not measured yet on an installed CLI. Count, over one day and for each repository, the turns that gave way without a convergence stage, and how many followed another such turn. The target is none. Check that the status command shows the time of the last real observation.

@@ -1,5 +1,6 @@
 import type { DecisionTaxonomy } from "@lervo/project";
 
+import { documentReferenceReader, type DocumentDerivations } from "./document-derivations.js";
 import {
   lintDocumentReferences,
   currentMarkdownDocumentSources,
@@ -92,11 +93,13 @@ export async function lintDocumentDrift(input: {
   normalizationRecords: ReadonlyArray<{ path: string; outputPaths: readonly string[] }>;
   staleness: DocumentStalenessLintMode;
   now?: Date;
+  derivations?: DocumentDerivations | undefined;
 }): Promise<{
   issues: KnowledgeLintIssue[];
   documentStaleness: KnowledgeLintResult["documentStaleness"];
 }> {
-  const issues = await lintDocumentReferences(input);
+  const referencesOf = documentReferenceReader(input.derivations);
+  const issues = await lintDocumentReferences({ ...input, referencesOf });
   if (input.staleness === "skip") return { issues, documentStaleness: undefined };
   // ADR-0716: one aggregate finding, skipped with staleness for transaction-bound checks.
   issues.push(...(await lintUnconnectedDocuments({ root: input.root, policy: input.policy })));
@@ -117,6 +120,7 @@ export async function lintDocumentDrift(input: {
     topLevel: oracle.topLevel,
     git: gitDocumentStalenessPort(input.root),
     now: input.now ?? new Date(),
+    referencesOf,
   });
   const { stale: verificationDue, ...counts } = report.counts;
   return {

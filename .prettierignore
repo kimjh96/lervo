@@ -550,8 +550,6 @@ apps/ade/src/i18n/generated/
 # sha256:2f43189c5a9410e6ee0e59c4f07c237d0feba6b32f8bb92336d47d74faaca85f
 /docs/decisions/knowledge/repository/0179-bounded-parser-grade-css-symbol-units.md
 # sha256:126e8e6b1f32c7b32e062b1d3ec8391b7348b894715c3605d2d857ac58434e65
-# sha256:80f1f50c17546ed09acc9b08bd816278e82aebc640b1b3f1e81a3a3dca510bd6
-/docs/decisions/knowledge/repository/0189-typed-repository-agent-surface-inventory.md
 # sha256:94ecc7c5cc1085d3f053e3da3e9450d9a360f11abef83591f20d535ad52bf50d
 /docs/decisions/knowledge/repository/0190-language-aware-bounded-repository-publication.md
 # sha256:1959f5187c4a5276c5129d62bc656ce98a9fe47687a7de68eed197606d205742
@@ -1668,8 +1666,6 @@ apps/ade/src/i18n/generated/
 /docs/roadmap/onboarding/provider-entrypoint-bootstrap.md
 # sha256:40ea42e94d23e6c9b72fcaf120ec90eb7658262229becfb9bdb818943e4e87d0
 /docs/roadmap/open-collaboration-platform.md
-# sha256:7d836a9666fda992f5789558245a39f0df84c5e2b373ff230afb90e4f1b7e50a
-/docs/roadmap/open-collaboration-platform/delivery-sequence.md
 # sha256:0eb33c51d3d168b7dc1356e86e8b52869b7601d87d873af7e7cea9f4f2911790
 /docs/roadmap/open-collaboration-platform/slice-0-delivery-notes.md
 # sha256:19041477ab06c77d86baecbdda1edfdad425455814b15543f8356de83e9d09be
@@ -1678,8 +1674,6 @@ apps/ade/src/i18n/generated/
 /docs/roadmap/open-collaboration-platform/strengths-matrix/paperclip-audit.md
 # sha256:d720bfc15e6e45cb85833ef0b42e9778fc99f074ace969d9ca51a35cf9550014
 /docs/roadmap/open-collaboration-platform/strengths-matrix/rejected-behaviours.md
-# sha256:e2230544467e4d05e6d04f8a180a370dd0b68918af0aefdcaf90babe2ca1ea35
-/docs/roadmap/open-collaboration-platform/strengths-matrix/strengths.md
 # sha256:e7fceb9912d4affd3c865db52de79ad53a700727d274a97cde87ac50969191db
 /docs/roadmap/operations/organization-deployment-policy.md
 # sha256:15f25c192098926de122322558232ce044a611147c881c6361f2db097098d20f
