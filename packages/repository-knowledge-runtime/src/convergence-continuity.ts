@@ -1,6 +1,7 @@
 import { homedir } from "node:os";
 import { resolve } from "node:path";
 
+import { ADMISSION_DATABASE_NAME } from "./provider-admission-database.js";
 import { readKnowledgeProviderPauseStates } from "./provider-admission-inspection.js";
 import type { ProviderCliAdmissionProjection } from "@lervo/sync-contract";
 import { readWorkerProviderSelection } from "./provider-cli-selection.js";
@@ -73,7 +74,7 @@ export class ConvergenceContinuity {
     return [
       ...(this.input.policyPath === null ? [] : [this.input.policyPath]),
       resolve(this.root, CONVERGENCE_OWNER_HOST_PATH),
-      resolve(pauses, "admission.sqlite"),
+      resolve(pauses, ADMISSION_DATABASE_NAME),
       resolve(pauses, "admission.sqlite-wal"),
       modelSelectionPath(hostModelSelectionDirectory()),
     ];

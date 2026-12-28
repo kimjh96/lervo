@@ -7,14 +7,7 @@ import {
   returnForegroundShareGrant,
   type ForegroundShareGrant,
 } from "./foreground-share-return.js";
-
-/** A due pause re-probe one admission claimed: the pause's backoff before the claim. */
-export interface PauseReprobeClaim {
-  provider: "codex" | "claude";
-  attempts: number;
-  lastReprobeAt: number | null;
-  claimedAt: number;
-}
+import { returnPauseReprobe, type PauseReprobeClaim } from "./provider-pause-backoff.js";
 
 /** How soon a release that failed is tried again; the wait doubles up to the longest one. */
 const RELEASE_RETRY_MILLISECONDS = 5_000;
@@ -37,12 +30,7 @@ function endCall(db: DatabaseSync, call: AdmittedCall, unused: boolean): void {
     process.pid,
   );
   if (unused && call.grant !== null) returnForegroundShareGrant(db, call.grant);
-  if (unused && call.reprobe !== null) {
-    const claim = call.reprobe;
-    db.prepare(
-      "UPDATE provider_pauses SET reprobe_attempts=?,last_reprobe_at=? WHERE provider=? AND reset_at IS NULL AND last_reprobe_at=? AND reprobe_attempts=MIN(32,?+1)",
-    ).run(claim.attempts, claim.lastReprobeAt, claim.provider, claim.claimedAt, claim.attempts);
-  }
+  if (unused && call.reprobe !== null) returnPauseReprobe(db, call.reprobe);
   db.exec("COMMIT");
 }
 
