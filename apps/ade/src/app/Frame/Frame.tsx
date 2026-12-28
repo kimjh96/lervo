@@ -1,6 +1,5 @@
-import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
-import { motion } from "@lervo/design-tokens";
-import { moveSpace, Presence, ViewPresence } from "@lervo/ui";
+import { useEffect, useMemo } from "react";
+import { Presence, ViewPresence } from "@lervo/ui";
 
 import { FooterNotices, preloadFooterNotices, useConnectionStore } from "../../features/connection";
 import { preloadConversation } from "../../features/conversation";
@@ -39,36 +38,12 @@ import {
   WorkspaceList,
 } from "../../features/workspaces";
 import { useApplicationCommands, useListCache, useSessionHost } from "../../ports";
-import shared from "../titlebar.module.css";
 import styles from "./Frame.module.css";
 import { FrameBox } from "../FrameBox/FrameBox";
 import { MainArea } from "../MainArea/MainArea";
-
-/**
- * Moves the sidebar's space when it folds or opens after the first frame (ADE motion, "Space"): it
- * opens over enter and closes over leave on the fade easing, as a disclosure does. The width it
- * opens to is the one it last had, measured while it showed.
- */
-function useSidebarFold(folded: boolean) {
-  const element = useRef<HTMLElement>(null);
-  const shownWidth = useRef(0);
-  const wasFolded = useRef(folded);
-  useLayoutEffect(() => {
-    const sidebar = element.current;
-    if (sidebar === null) return;
-    if (!folded) shownWidth.current = sidebar.getBoundingClientRect().width;
-    if (wasFolded.current === folded) return;
-    wasFolded.current = folded;
-    moveSpace(sidebar, {
-      axis: "inline",
-      from: folded ? shownWidth.current : 0,
-      to: folded ? 0 : shownWidth.current,
-      duration: folded ? motion.leaveMs : motion.enterMs,
-      hold: false,
-    });
-  }, [folded]);
-  return element;
-}
+import { MainColumn } from "../MainColumn/MainColumn";
+import { Sidebar } from "../Sidebar/Sidebar";
+import { TitleBar } from "../TitleBar/TitleBar";
 
 /**
  * The window (approved mockups "1" and "2a/2b"): the workspace list beside the main area, which
@@ -96,7 +71,6 @@ export function Frame() {
   // With no project yet there is nothing to list, so the sidebar folds away and the first run
   // takes the window; adding a project opens it like a disclosure (ADE motion, "Space").
   const folded = useFirstRun().folded;
-  const sidebar = useSidebarFold(folded);
   useClosesFinished();
   // The sidebar footer's notices, the workspace's chunks, its conversation and header, the sheets, the
   // hire menu, and the start screen's welcome, removal notes, failed starts, and added project's
@@ -119,9 +93,9 @@ export function Frame() {
   }, []);
   return (
     <FrameBox>
-      <nav ref={sidebar} className={styles.sidebar} data-folded={folded ? "" : undefined}>
+      <Sidebar folded={folded}>
         {/* The macOS window controls sit over this strip, which also moves the window. */}
-        <div className={shared.titlebar} data-tauri-drag-region />
+        <TitleBar />
         {/* The switcher row comes with the first project and goes with the last, as the
             sidebar's other rows do. */}
         <Presence>{project === null ? null : <ProjectSwitcher />}</Presence>
@@ -138,12 +112,12 @@ export function Frame() {
         <div className={styles.footer}>
           <FooterNotices knowledgeEmpty={project?.knowledgeEmptyHost === true} turns={turns} />
         </div>
-      </nav>
-      <main className={styles.content}>
+      </Sidebar>
+      <MainColumn>
         <ViewPresence view={surface.key}>
           <MainArea surface={surface} />
         </ViewPresence>
-      </main>
+      </MainColumn>
       <AddProjectSheet />
       <AgentSheets />
     </FrameBox>

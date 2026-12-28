@@ -1,5 +1,5 @@
 // The status line's page (Lervo ADE rooms, "The working line"; owner, 2026-12-06): the real
-// `StatusLine` in the conversation's working row, fed the records of each scene (`scenes.ts`) on a
+// `WorkingRow`, fed the records of each scene (`scenes.ts`) on a
 // virtual clock. `scripts/check-status-line.mjs` drives it in WebKit through `__line` and reads
 // every 16 ms frame.
 //
@@ -14,9 +14,7 @@ import "../../src/app/global.css";
 import { startMotionsOnTheirFrame } from "@lervo/ui";
 import "@lervo/ui/motion.css";
 import { useAgentStore } from "../../src/features/agents";
-import workingRow from "../../src/features/conversation/view/WorkingRow/WorkingRow.module.css";
-import { linePause } from "../../src/features/conversation/view/messages";
-import { StatusLine } from "../../src/features/conversation/view/StatusLine/StatusLine";
+import { WorkingRow } from "../../src/features/conversation/view/WorkingRow/WorkingRow";
 import { defaultLocale, messagesFor, withMessages } from "../../src/i18n/catalog";
 import { type Adapters, AdaptersProvider } from "../../src/ports/context";
 import { hold, tick } from "../motion/clock";
@@ -35,7 +33,7 @@ const SUMMARY = {
 await withMessages("conversation", () => Promise.resolve());
 const intl = createIntl({ locale: defaultLocale, messages: messagesFor(defaultLocale) });
 
-const SCENES = scenesOf(linePause(intl, { decider: "Yuna" }));
+const SCENES = scenesOf({ decider: "Yuna" });
 
 /** Adapters that do nothing: the harness sends nothing anywhere. */
 const quiet: unknown = new Proxy(() => "", {
@@ -58,8 +56,14 @@ function render(records: Records, width: number) {
       <RawIntlProvider value={intl}>
         <AdaptersProvider value={ADAPTERS}>
           <div style={{ padding: "var(--space-16) var(--space-24)", width }}>
-            <div className={workingRow.working} data-place="" style={{ width: "100%" }}>
-              <StatusLine {...records} />
+            {/* The row keeps space.32 free at each side of a conversation, which this width leaves out. */}
+            <div data-place="" style={{ marginInline: "calc(-1 * var(--space-32))" }}>
+              <WorkingRow
+                line={records.agents}
+                background={records.background}
+                paused={records.paused}
+                live
+              />
             </div>
           </div>
         </AdaptersProvider>
