@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_747820cb8cafa2c8c55c99d9"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Look for a told break of committed text on its own branch after the checkout has moved to another one, so a correction made there is counted and an answer about it is reviewed."

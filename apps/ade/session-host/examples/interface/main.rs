@@ -5,8 +5,10 @@
 //! `cargo run --release -p lervo-session-host --example interface -- serve <state-dir>` seeds a
 //! native conversation of 100,000 items and serves until SIGINT or SIGTERM. The shell reaches it
 //! with `LERVO_SESSION_HOST_DIR=<state-dir>`. Served `without-provider` after the state directory,
-//! it refuses every open with `provider_cli_unavailable`; served `with-team`, it lists two agents
-//! and the roles it can hire, so the reply card's `@` offers the agents and the hire menu opens.
+//! it refuses every open with `provider_cli_unavailable`; served `with-team`, it lists three
+//! agents and the roles it can hire, so the reply card's `@` offers the agents and the hire menu
+//! opens; the first agent leads every conversation, and a reply that mentions the others makes one
+//! join and is refused for the other, whose provider is missing.
 //! Served `without-projects`, it lists nothing and can add a project, so the window shows the first
 //! run; its state directory then holds the folders it can add, where `projects.location` says.
 //! Served `with-held-answer`, the seeded conversation ends with a turn whose answer a hook held.
@@ -24,16 +26,20 @@
 //! with no answer in time, and any other fails at once.
 //!
 //! The providers are this example itself: `emit` streams, and `echo` answers each reply with
-//! itself, or slowly until stopped for a reply that starts with `slow`.
+//! itself, or slowly until stopped for a reply that starts with `slow`. A reply that starts as
+//! `decoder::HELD_SEND` waits before it reaches the provider, as on a busy Mac.
 
 mod commands;
 mod core;
 mod decoder;
 mod held;
+mod images;
+mod launches;
 mod notices;
 mod projects;
 mod providers;
 mod refusals;
+mod rooms;
 mod seed;
 mod starts;
 mod team;

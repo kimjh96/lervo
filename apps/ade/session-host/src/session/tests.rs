@@ -1,13 +1,13 @@
 use std::time::Duration;
 
-use super::{Command, Fanout, Run, SessionHandle, undelivered};
+use super::{Command, Fanout, Run, SessionHandle, unserved};
 use crate::subscriber::{Output, Subscriber};
 use lervo_session_core::ports::ConversationMode;
 use lervo_session_protocol::Identifier;
 use tokio::sync::{mpsc, watch};
 
 #[tokio::test]
-async fn answers_the_deliveries_still_queued_when_a_session_ends_without_lingering() {
+async fn leaves_nothing_queued_unanswered_when_a_session_ends() {
     let (handle, mut commands, _ended) = SessionHandle::new(ConversationMode::Native, 1);
     let deliver = |delivery: &str| Command::Deliver {
         delivery_id: delivery.to_owned(),
@@ -16,7 +16,21 @@ async fn answers_the_deliveries_still_queued_when_a_session_ends_without_lingeri
     assert!(handle.send(deliver("dlv_1")).await);
     assert!(handle.send(Command::Stop).await);
     assert!(handle.send(deliver("dlv_2")).await);
-    assert_eq!(undelivered(&mut commands), ["dlv_1", "dlv_2"]);
+    let left = unserved(&mut commands);
+    let [
+        Command::Deliver {
+            delivery_id: first, ..
+        },
+        Command::Stop,
+        Command::Deliver {
+            delivery_id: second,
+            ..
+        },
+    ] = &left[..]
+    else {
+        panic!("everything queued, in order");
+    };
+    assert_eq!((first.as_str(), second.as_str()), ("dlv_1", "dlv_2"));
     // The queue is closed, so a later delivery is refused instead of lost.
     assert!(!handle.send(deliver("dlv_3")).await);
 }

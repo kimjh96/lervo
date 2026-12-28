@@ -9,8 +9,9 @@ import {
 } from "@lervo/repository-knowledge";
 
 import { heldUntil, type HeldRules } from "./terminal-held-rules.js";
+import { actionsTakenField, type ActionsTaken } from "./terminal-actions-taken.js";
 
-export interface TerminalKnowledgeSession extends KnowledgeDeliverySessionState {
+export interface TerminalKnowledgeSession extends KnowledgeDeliverySessionState, ActionsTaken {
   /**
    * When this session's pre-tool hook first ran. Until then its prompts carry its rules
    * (`knowledgeChangeDelivery: consequential_action_only`); after, its tool calls do.
@@ -393,6 +394,7 @@ export function parseKnowledgeSession(text: string): TerminalKnowledgeSession {
     ...enforcementFields(parsed),
     ...redeliveredField(parsed.redelivered),
     ...memoryShownField(parsed.memoryShown),
+    ...actionsTakenField(parsed.actionsTaken),
     ...memoryGivenBeforeField(parsed.memoryGivenBefore),
   };
 }

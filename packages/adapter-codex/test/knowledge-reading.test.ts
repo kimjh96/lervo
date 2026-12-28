@@ -69,6 +69,8 @@ describe("Codex knowledge reading (ADR-0687)", () => {
   });
 
   it("answers with the PreToolUse output Codex reads, a deny as a decision", () => {
+    // ADR-1075: Codex runs no hook after a batch, so each call's answer keeps the titles.
+    expect(codexKnowledge.batchAnswer).toBeUndefined();
     expect(JSON.parse(codexKnowledge.contextAnswer("rules"))).toEqual({
       hookSpecificOutput: { hookEventName: "PreToolUse", additionalContext: "rules" },
     });

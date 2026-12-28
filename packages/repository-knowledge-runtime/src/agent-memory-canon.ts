@@ -86,6 +86,8 @@ export interface AgentMemoryCanonResult {
   noGap: number;
   /** Entries still due a call when the pass ended. */
   due: number;
+  /** Entries no call asks about until an agent reads them: dormant, or unread for long (ADR-1079). */
+  waiting: number;
   ended: AgentMemoryCanonEnd;
   deferral: GovernedCallDeferral | null;
 }
@@ -274,7 +276,8 @@ function endBeforeCall(pass: CanonPass, due: number): AgentMemoryCanonEnd | null
 
 /**
  * ADR-0693 decision 3, "Against canon", in the knowledge resident, beside its full cycles
- * (ADR-0973). Every entry, whatever its kind, is judged once against each owner rule in force: a new
+ * (ADR-0973). Every entry an agent reads, whatever its kind, is judged once against each owner rule
+ * in force, and one nobody reads waits for a reader (ADR-1079): a new
  * one alone, and a changed rule together with other entries it is asked about (ADR-0996), whose
  * contradictions are asked about alone before they count (ADR-1062). A contradicted entry gets a new
  * version that holds it back from delivery, naming the rules; one a rule change made consistent is
@@ -311,6 +314,7 @@ export async function checkAgentMemoryAgainstCanon(
     unanswered: 0,
     noGap: 0,
     due: 0,
+    waiting: 0,
     ended: "none_due",
     deferral: null,
   };
@@ -326,7 +330,9 @@ export async function checkAgentMemoryAgainstCanon(
   };
   const entries = (await readAgentMemory(store, null)).entries;
   const reached = await readLastReached(root, store, new Set(entries.map((item) => item.itemId)));
-  const all = agentMemoryCanonDue(state, entries, new Set(rules.keys()), now, reached);
+  const inForce = new Set(rules.keys());
+  const { due: all, waiting } = agentMemoryCanonDue(state, entries, inForce, now, reached);
+  result.waiting = waiting;
   // The rule that held it is gone and every other rule agrees: released without a call.
   if (pass.whole)
     for (const item of all) if (item.missing.length === 0) await settle(pass, item, null);

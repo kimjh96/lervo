@@ -79,6 +79,7 @@ export async function checkedKnowledgeAnswer({
   budgetMs,
   reading,
   ending,
+  recordedEnding,
   call: { calls, classified, namedPaths, home },
 }: {
   input: ParsedPreToolUseInput;
@@ -90,6 +91,8 @@ export async function checkedKnowledgeAnswer({
   reading: KnowledgeDeliveryReading;
   /** The rules for every reply that end the answer, read beside the check. */
   ending: ReturnType<typeof everyReplyEndingAt>;
+  /** The rules for every reply its record names: `ending`, or what ends the call's batch. */
+  recordedEnding: ReturnType<typeof everyReplyEndingAt>;
   /** The call's actions, whether its reading could tell them, the paths its fields name (null when unread), and the home they resolve against. */
   call: {
     calls: readonly TerminalKnowledgeCall[];
@@ -154,7 +157,7 @@ export async function checkedKnowledgeAnswer({
         reading.contextCharacterLimit - ((await ending)?.text.length ?? 0),
       ),
       // ADR-0853: the record of this answer names the rules that end it and what its calls do.
-      toolAnswer: { ending: await ending, classified: classified && calls.length > 0 },
+      toolAnswer: { ending: await recordedEnding, classified: classified && calls.length > 0 },
       occasion,
       agentId: lookup.status === "agent" ? lookup.agent.agentId : null,
       // ADR-0726: a tool hook chooses memory alone in its process, so its clocks time only that.

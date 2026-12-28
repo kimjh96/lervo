@@ -5,7 +5,7 @@ import { applyEdits, modify, parse, type ParseError } from "jsonc-parser";
 import { sha256 } from "./integrity.js";
 import { isObject } from "./terminal-integration-files.js";
 import { mergeKnowledgeHandler } from "./terminal-knowledge-handler.js";
-import { mergeEveryReplyHandler } from "./terminal-every-reply-handler.js";
+import { mergeEveryReplyHandler, preToolCommand } from "./terminal-every-reply-handler.js";
 import { isRulePartCommand, mergeRulePartHandlers } from "./terminal-rule-part-handler.js";
 import { removeObservationHandler } from "./terminal-observation-handler.js";
 import {
@@ -177,11 +177,12 @@ export function mergeTarget(
   const knowledge = mergeKnowledgeHandler(
     output,
     provider,
-    `${terminalHookCommand(provider)} --knowledge`,
+    preToolCommand(provider, `${terminalHookCommand(provider)} --knowledge`),
   );
   if ("blocker" in knowledge) return blockedTarget(provider, existing, knowledge.blocker);
   output = knowledge.content;
-  // ADR-0728: the group that ends the answers of the other tools with the rules for every reply.
+  // ADR-0728: the group that ends the answers of the other tools with the rules for every reply,
+  // and the one that ends each batch of calls with them once (ADR-1075).
   const everyReply = mergeEveryReplyHandler(
     output,
     provider,

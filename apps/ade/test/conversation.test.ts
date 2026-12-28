@@ -10,6 +10,7 @@ import {
   applyLatest,
   applyPage,
   applyReaderAtLiveEnd,
+  applyRevisitFailed,
   emptyWindow,
   MAX_WINDOW_ITEMS,
   PAGE_ITEMS,
@@ -490,6 +491,15 @@ describe("the newest page of a session the window already shows", () => {
     });
     expect(next.items).toHaveLength(206);
     expect(next.hasLater).toBe(false);
+  });
+
+  it("shows the last visit's rows after a failed open, and joins nothing that came since", () => {
+    const untouched = applyRevisitFailed(read, emptyWindow);
+    expect(untouched.items).toEqual(read.items);
+    expect(untouched.hasLater).toBe(false);
+    const missed = applyRevisitFailed(read, applyAppended(emptyWindow, [agent(305)]));
+    expect(missed.items).toEqual(read.items);
+    expect(missed.hasLater).toBe(true);
   });
 
   it("stays bounded, trimming the start", () => {

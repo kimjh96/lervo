@@ -47,6 +47,8 @@ export interface CoreLinkHandlers {
     claimedSessionDigests: readonly string[] | undefined,
   ): Promise<WorkspaceOpenResult>;
   createDecoder(provider: string): HostedStreamDecoder;
+  /** Whether the session's provider runs on settings a launch writes otherwise now (ADR-1076). */
+  settingsOutdated?(provider: string, sessionId: string): Promise<boolean>;
   /** A page of the transcript of the workspace's session, or of `read.sessionId`, one it ran before. */
   readTranscript(workspaceId: string, read: TranscriptRead): Promise<TranscriptPage>;
   /** Retires a hosted workspace without discarding work. */
