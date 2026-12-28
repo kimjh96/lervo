@@ -31,7 +31,10 @@ export interface PresenceState {
   readonly layers: readonly Layer[];
   /** The latest change that waits for the dwell (rules 1 and 2); `removal` empties the place. */
   readonly pending: Wanted | "removal" | null;
-  /** The id of the shown layer while it dwells: whole for less than `motion.duration.dwell`. */
+  /**
+   * The id of the shown layer from when it is whole until something takes its place. `useDwell`
+   * times the dwell, and gives `want` a state without this id once the dwell is over.
+   */
   readonly dwelling: number | null;
   readonly nextId: number;
 }
