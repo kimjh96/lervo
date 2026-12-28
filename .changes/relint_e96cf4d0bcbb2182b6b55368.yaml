@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_e96cf4d0bcbb2182b6b55368"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "The messages a refused --from lists claim only what Lervo could read: the newest one of a time is not said to be what the work came from, and nothing is said to be not kept when a kept message did not read."

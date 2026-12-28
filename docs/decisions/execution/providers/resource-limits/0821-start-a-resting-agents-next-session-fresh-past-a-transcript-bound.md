@@ -2,7 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-12-17
-Amends: [Lervo ADE rooms](../../../../specifications/execution/product-surfaces/ade-rooms.md) (a member's session keeps its context for the life of the conversation)
+Amends: [Lervo ADE rooms](../../../../specifications/execution/product-surfaces/ade-rooms.md) (a member's session keeps its context for the life of the conversation), [ADR-0664](../../../coordination/conversations/agent-organization/0664-keep-a-working-conversation-working.md) (a join without a turn continues the reader's session only below the transcript bound), [ADR-0730](../../../coordination/work-records/0730-let-an-agent-hand-lervo-a-wait-that-outlives-its-session.md) (the turn after a wait resumes the stopped session only below the transcript bound)
 Related: [ADR-1055](1055-leave-a-hosted-sessions-compaction-window-to-its-provider.md) (where a hosted session compacts), [ADR-0726](../../../knowledge/store/0726-let-each-agent-keep-what-it-learned-at-the-moment-it-learned-it.md) (the working state a new session restores), [ADR-0730](../../../coordination/work-records/0730-let-an-agent-hand-lervo-a-wait-that-outlives-its-session.md) (a resting agent's provider ends), [ADR-0910](0910-keep-a-conversation-index-that-holds-the-only-copy.md) (the cap on indexes never removes carried items), [ADR-0678](../../../coordination/conversations/agent-organization/0678-keep-an-open-conversations-agents-in-the-hosted-launch-records.md) (the launch records on the host), [ADR-0963](0963-start-no-second-session-beside-one-that-another-host-runs.md) (a session another session host or process runs is not resting), pli_88888e9d, pli_4e58c4bb, pli_45c8810a
 
 ## Context

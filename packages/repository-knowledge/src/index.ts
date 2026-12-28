@@ -3,9 +3,12 @@ export {
   validateDurableInstructionCandidate,
   type DurableInstructionCandidate,
   type DurableInstructionCaptureSource,
-  type DurableInstructionCheckedSupersede,
   type DurableInstructionCandidateInspection,
 } from "./durable-instruction-candidate.js";
+export type {
+  DurableInstructionCheckedReplacedPart,
+  DurableInstructionCheckedSupersede,
+} from "./durable-instruction-checked-rules.js";
 export type { DurableInstructionRestatedWords } from "./durable-instruction-restated-words.js";
 export {
   DURABLE_INSTRUCTION_CANDIDATE_ROOT,
@@ -444,6 +447,7 @@ export {
   type KnowledgeRuleScopeReach,
 } from "./knowledge-rule-scope-record.js";
 export * from "./knowledge-rule-held-kept.js";
+export * from "./knowledge-rule-replaced-parts.js";
 export * from "./knowledge-rule-scope-contract.js";
 export {
   knowledgeRuleScopeProbeHits,

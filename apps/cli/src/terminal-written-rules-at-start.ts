@@ -7,6 +7,7 @@
 import { openReadOnlyKnowledgeStoreStorage } from "@lervo/project-storage";
 import {
   knowledgeRuleBlock,
+  knowledgeRuleDeliveredToken,
   knowledgeRuleRepositoryWide,
   selectKnowledgeDelivery,
   sha256,
@@ -46,7 +47,11 @@ function rulesForWritten(
   const byId = new Map(rules.map((rule) => [rule.ruleId, rule]));
   return loadedRuleIds.map((ruleId) => {
     const rule = byId.get(ruleId)!;
-    return { ruleId, contentHash: rule.contentHash, block: knowledgeRuleBlock(rule) };
+    return {
+      ruleId,
+      contentHash: knowledgeRuleDeliveredToken(rule),
+      block: knowledgeRuleBlock(rule),
+    };
   });
 }
 

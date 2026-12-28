@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { authorHistory, withAuthorHistoryReuse } from "../src/document-author-history.js";
 import { gitDocumentStalenessPort } from "../src/document-staleness-git.js";
@@ -17,6 +17,7 @@ import { wholeHistoryStamp } from "../src/whole-history-stamp.js";
 
 const roots: string[] = [];
 afterEach(async () => {
+  vi.unstubAllEnvs();
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
 
@@ -311,6 +312,21 @@ describe("the histories one lint keeps", () => {
     const after = await wholeHistoryStamp(root);
     expect(after).not.toBeNull();
     expect(after).not.toBe(before);
+  });
+
+  it("are neither used nor written under replacement refs the environment names", async () => {
+    const root = await clone();
+    const whole = await lintReads(root);
+    cuts["a replacement ref"].cut(root);
+    const head = git(root, "rev-parse", "HEAD");
+    git(root, "update-ref", `refs/elsewhere/${head}`, `refs/replace/${head}`);
+    cuts["a replacement ref"].mend(root);
+    vi.stubEnv("GIT_REPLACE_REF_BASE", "refs/elsewhere/");
+    const under = await lintReads(root);
+    expect(under).toEqual({ ...(await freshReads(root)), unstoredHistories: [] });
+    expect(under.authors).not.toEqual(whole.authors);
+    vi.unstubAllEnvs();
+    expect(await lintReads(root)).toEqual(whole);
   });
 
   it("stay as an earlier lint wrote them when a later one cannot write", async () => {

@@ -357,6 +357,36 @@ describe("knowledge delivery selection", () => {
     expect(select([first], read, EMPTY_KNOWLEDGE_DELIVERY_SESSION).loadedRuleIds).toHaveLength(1);
   });
 
+  it("delivers a rule again, with the note, once a later rule replaced part of it", () => {
+    const first = rule("p1", "scope:\n  paths: [apps/**]");
+    const read = { kind: "read", paths: ["apps/a.ts"] } as const;
+    const once = select([first], read);
+    const partly = {
+      ...first,
+      replacedParts: [{ by: "rule_later", sentences: ["Body of p1."], checkRef: "sha256:c" }],
+    };
+    const update = select([partly], read, once.session);
+    expect(update.loadedRuleIds).toEqual([first.ruleId]);
+    expect(update.text).toContain("rule_later");
+    expect(select([partly], read, update.session)).toMatchObject({ text: "", alreadyDelivered: 1 });
+  });
+
+  it("holds a rule for every action, and one a read named, by the parts it was given with", () => {
+    const replacedParts = [{ by: "rule_later", sentences: ["Body."], checkRef: "sha256:c" }];
+    const start = { kind: "session_start" } as const;
+    const everywhere = { ...rule("p1", ""), replacedParts };
+    const told = select([everywhere], start);
+    expect(told.loadedRuleIds).toEqual([everywhere.ruleId]);
+    expect(select([everywhere], start, told.session)).toMatchObject({ alreadyDelivered: 1 });
+
+    const read = { kind: "read", paths: ["apps/a.ts"] } as const;
+    const scope = "scope:\n  paths: [apps/**]";
+    const long = { ...rule("p2", scope, "x".repeat(1600)), replacedParts };
+    const named = select([long], read, EMPTY_KNOWLEDGE_DELIVERY_SESSION, 1500);
+    expect(named.ruleForms).toEqual([{ ruleId: long.ruleId, form: "id" }]);
+    expect(select([long], read, named.session, 1500)).toMatchObject({ alreadyDelivered: 1 });
+  });
+
   it("names a rule for every action that no hook answer holds whole, once, never sent cut off", () => {
     // Bora's review of #1145: a rule past one part of a 9,000-character answer would reach the
     // model only as a preview, so it is named by ID and not counted as loaded.
