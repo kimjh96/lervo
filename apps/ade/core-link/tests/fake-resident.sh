@@ -25,7 +25,8 @@
 # "joins" also advertises `room.join`, and "running" `room.join` and `room.running`; both record
 # each `room.join` and answer it with a joined session. "continuing" also advertises `room.join`
 # and `session.continues`, and "claiming" those and `session.claimed`; they and "joins" record each
-# `core.open` too.
+# `core.open` too. "renewing" also advertises `room.join` and `session.renews`, and says of every
+# `decoder.open` with `renews` that its session runs on outdated settings.
 # "naming" also advertises `session.decoder`, and "closing" `session.decoder` and `room.interrupted`.
 # "origins" also advertises `decoder.peer_origin`, and answers a `transcript.read` that asks for
 # `peerOrigin` with one peer message that names the conversation it came from. "senders" also
@@ -121,6 +122,7 @@ while IFS= read -r line; do
             joins) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt","room.join"]}}\n' "$id" ;;
             continuing) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt","room.join","session.continues"]}}\n' "$id" ;;
             claiming) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt","room.join","session.continues","session.claimed"]}}\n' "$id" ;;
+            renewing) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt","room.join","session.continues","session.renews"]}}\n' "$id" ;;
             running) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt","room.join","room.running"]}}\n' "$id" ;;
             signals) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt","session.background","session.activity"]}}\n' "$id" ;;
             outgrown) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","session.command_outgrew"]}}\n' "$id" ;;
@@ -149,6 +151,7 @@ while IFS= read -r line; do
       case "$line" in *'"deliveries":true'*) routed="$routed|$decoder|" ;; esac
       case "$line" in *'"inTurn":true'*) [ -n "$trace" ] && printf '%s in_turn %s\n' "$$" "$decoder" >> "$trace" ;; esac
       case "$line" in
+        *'"renews":true'*) printf '{"kind":"decoder.decoded","id":%s,"events":[],"settingsOutdated":true}\n' "$id" ;;
         *'"stopInput":true'*) printf '{"kind":"decoder.decoded","id":%s,"events":[],"stopInput":"c3RvcCBub3cK"}\n' "$id" ;;
         *) printf '{"kind":"decoder.decoded","id":%s,"events":[]}\n' "$id" ;;
       esac ;;

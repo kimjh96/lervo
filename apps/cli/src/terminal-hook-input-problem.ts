@@ -7,6 +7,7 @@ const TERMINAL_HOOK_INPUT_PROBLEMS = {
   hook_handler_mismatch:
     "Only the claim, knowledge, every-reply, and observation handlers answer a tool call.",
   hook_observation_handler_required: "Only the observation handler answers PostToolUse.",
+  hook_every_reply_handler_required: "Only the every-reply handler answers PostToolBatch.",
   hook_input_unavailable: "Provider hook input is unavailable.",
   hook_input_empty: "The provider sent no hook input.",
   hook_input_not_json: "The provider hook input is not JSON.",

@@ -13,6 +13,7 @@ import { roomSections, type LaunchCarried } from "./room-context.js";
 import { readSessionPromptEvidence } from "./session-prompt-evidence.js";
 import { memorySessionAgent } from "./memory-session-agent.js";
 import type { SessionAgent } from "./session-agent.js";
+import { forgetBatchHook } from "./terminal-batch-ending.js";
 import { terminalProviderSessionDigest } from "./terminal-event-coordinates.js";
 import { TERMINAL_HOOK_BUDGET_MS, withinTerminalDeadline } from "./terminal-hook-budget.js";
 import type { ParsedSessionStartInput } from "./terminal-hook-contract.js";
@@ -290,6 +291,9 @@ export async function answerAnySessionStart(
     if (rulePart === null) await answerSubagentStart(io, provider, input, startedAt);
     else io.stdout(HOOK_NO_ANSWER);
   } else if (rulePart !== null) await answerRulePart(io, provider, input, rulePart);
-  else await answerSessionStart(io, provider, input, startedAt);
+  else {
+    if (input.source === "resume") await forgetBatchHook(provider, input.providerSessionId);
+    await answerSessionStart(io, provider, input, startedAt);
+  }
   return 0;
 }

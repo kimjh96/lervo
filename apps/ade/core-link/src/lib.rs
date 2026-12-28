@@ -36,8 +36,8 @@ use std::time::Duration;
 
 use lervo_session_core::ports::{
     CallSink, CarriedDecoder, ChangeSink, CommandOutcome, CommandOutgrew, ConversationMode, Core,
-    CoreErrors, CoreReport, CoreReports, Failure, FailureCode, Launch, RunningTurns, StopHeard,
-    TranscriptPage, TurnReport,
+    CoreErrors, CoreReport, CoreReports, Failure, FailureCode, Launch, ROOM_JOIN, RunningTurns,
+    StopHeard, TranscriptPage, TurnReport,
 };
 use lervo_session_core::signals::BackgroundCounts;
 use lervo_session_protocol::codec::CodecError;
@@ -262,7 +262,7 @@ impl Core for CoreLink {
             self.learn_current(COMMAND_DEADLINE, Ask::Again).await?;
         }
         let mut arguments = arguments;
-        if command == "room.join" {
+        if command == ROOM_JOIN {
             self.joining(&mut arguments);
         }
         if command == "workspace.start" && self.advertiser_of(DECODER_QUESTIONS).is_some() {

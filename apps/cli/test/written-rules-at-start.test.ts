@@ -325,7 +325,7 @@ describe("the parts of the rules for written files", () => {
     cover: "These rules cover files.",
     rules: rules(count, length, "b"),
   });
-  const parts = (every: number, due: ReturnType<typeof written> | "failed" | null) =>
+  const parts = (every: number, due: ReturnType<typeof written>[] | "failed") =>
     Array.from({ length: REPOSITORY_RULE_PART_HANDLERS }, (_, index) =>
       repositoryRulePart(loaded(every), index + 1, LIMIT, due),
     );
@@ -333,7 +333,7 @@ describe("the parts of the rules for written files", () => {
     answers.flatMap((answer) => answer.rules.filter((rule) => !rule.named));
 
   it("keep whole rules within the answer limit and count only what a part printed", () => {
-    const answers = parts(6, written(40));
+    const answers = parts(6, [written(40)]);
     for (const answer of answers) expect(answer.text!.length).toBeLessThanOrEqual(LIMIT);
     // Two parts for six rules for every action, then five written rules in each part left.
     expect(printed(answers).filter((rule) => rule.ruleId.startsWith("rule_a"))).toHaveLength(6);
@@ -341,12 +341,24 @@ describe("the parts of the rules for written files", () => {
   });
 
   it("leave a rule too long for a part to the next call, neither printed nor named", () => {
-    const answers = parts(0, written(1, LIMIT));
+    const answers = parts(0, [written(1, LIMIT)]);
     expect(answers.flatMap((answer) => answer.rules)).toEqual([]);
   });
 
   it("number the parts for every action among themselves", () => {
-    expect(parts(1, written(1))[0]!.text).toContain("(part 1 of 1)");
+    expect(parts(1, [written(1)])[0]!.text).toContain("(part 1 of 1)");
+  });
+
+  it("lead each group by what it covers, and share a part between groups (ADR-1078)", () => {
+    const acts = { cover: "These rules cover acts.", rules: rules(5, 1_500, "c") };
+    const [, shared, rest, none] = parts(1, [written(3), acts]);
+    // Five such rules fill a part: three for files and two for acts, then the other three.
+    expect(shared!.text!.split("These rules cover")).toHaveLength(3);
+    expect(shared!.rules.map(({ ruleId }) => ruleId[5])).toEqual(["b", "b", "b", "c", "c"]);
+    expect(rest!.text!.split("These rules cover")).toHaveLength(2);
+    expect(rest!.text).toContain(acts.cover);
+    expect(rest!.rules.map(({ ruleId }) => ruleId[5])).toEqual(["c", "c", "c"]);
+    expect(none!.text).toBeNull();
   });
 
   it("name a failed read in part 1 only", () => {

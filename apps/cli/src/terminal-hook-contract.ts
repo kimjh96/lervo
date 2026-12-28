@@ -40,6 +40,19 @@ export interface ParsedPreToolUseInput {
    * are its own, so what the hook adds there is not seen by the session's agent.
    */
   subagentId?: string;
+  /** The settings that ran this hook also run the batch hook (`BATCH_HOOK_VARIABLE`, ADR-1075). */
+  batchHookRegistered?: true;
+}
+
+/**
+ * A provider `PostToolBatch` (ADR-1075): every tool call of one reply ended, refused ones too, and
+ * the model is about to go on. The calls and their results are not kept.
+ */
+export interface ParsedPostToolBatchInput {
+  event: "PostToolBatch";
+  providerSessionId: string;
+  /** The session's working directory when the calls ended. */
+  workingDirectory: string | null;
 }
 
 /**

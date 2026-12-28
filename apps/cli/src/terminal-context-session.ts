@@ -3,7 +3,7 @@
 // child processes behave, and differ between a session and a service, so the server applies the
 // session's values for the duration of one served hook instead of declining.
 
-/** Named session variables; every `GIT_` variable and each optional name that is set is carried too. */
+/** Named session variables; each variable of a carried group and each optional name set is carried too. */
 export const TERMINAL_CONTEXT_SESSION_NAMES = [
   // Where `git`, `launchctl`, `systemctl`, and `ps` are found.
   "PATH",
@@ -19,12 +19,17 @@ export const TERMINAL_CONTEXT_SESSION_NAMES = [
  */
 export const TERMINAL_CONTEXT_SESSION_OPTIONAL_NAMES = ["LERVO_LAUNCH_ID"] as const;
 
-const GIT_VARIABLE = /^GIT_[A-Z0-9_]{1,60}$/u;
+/**
+ * Groups carried whole, by prefix: what redirects Git, and what a hook's own command in the settings
+ * tells it. The launcher stands alone in each repository and carries the same groups, so it names no
+ * variable of them, and a new one needs no new launcher.
+ */
+const CARRIED_GROUP = /^(?:GIT|LERVO_HOOK)_[A-Z0-9_]{1,60}$/u;
 
 /** Whether a variable is carried only when set, and so removed when the session lacks it. */
 function carriedWhenSet(name: string): boolean {
   return (
-    GIT_VARIABLE.test(name) ||
+    CARRIED_GROUP.test(name) ||
     (TERMINAL_CONTEXT_SESSION_OPTIONAL_NAMES as readonly string[]).includes(name)
   );
 }
@@ -72,8 +77,8 @@ export function validTerminalContextSessionEnvironment(value: unknown): boolean 
 /**
  * Gives this process the session's values until the returned function restores its own. The server
  * runs one hook at a time, so the values reach exactly that hook and the work it leaves running
- * until the server drains it. A `GIT_` or optional variable the session lacks is removed for the
- * duration.
+ * until the server drains it. A variable of a carried group or an optional one the session lacks is
+ * removed for the duration.
  */
 export function applyTerminalContextSessionEnvironment(
   session: TerminalContextSessionEnvironment | undefined,

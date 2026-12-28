@@ -45,6 +45,8 @@ import { runCli } from "../src/main.js";
 import { startWorkspaceFromInstruction as startWorkspace } from "../src/workspace-launch-service.js";
 import { joinWorkspaceRoom as joinRoom } from "../src/workspace-room.js";
 import { ensureHostTerminalLauncher, hostTerminalLauncherPath } from "../src/terminal-runtime.js";
+import { hostedSessionSettingsOutdated } from "../src/hosted-session-adapters.js";
+import { hostedSessionSettingsDirectory } from "../src/hosted-session-settings.js";
 import { openWorkspace } from "../src/workspace-open-service.js";
 import { worktreeOfRecord } from "../src/workspace-worktree.js";
 import { providerRan } from "./provider-ran-fixture.js";
@@ -276,6 +278,53 @@ describe("room.join when another session host claims one of the agent's sessions
     // Without the claim, as from a session host that names none, it rests and rotates.
     const rotated = await joinRoom(turn, knows(working));
     expect(rotated).toMatchObject({ resumed: false, continues: working });
+  });
+});
+
+describe("room.join for a session that runs on outdated settings (ADR-1076)", () => {
+  it("keeps the file it started from until a join renews it, which resumes it past the bound", async () => {
+    const { workspaceId, agentId, working } = await twoSessions();
+    const turn = {
+      workspaceId,
+      agentId,
+      instruction: "And on a 429 without the header?",
+      runningSessionIds: [working],
+      carriesContinues: true,
+    };
+    const { launch } = await joinWorkspaceRoom(turn);
+    const { workingDirectory } = launch;
+    await truncate(
+      claudeTranscriptPath({ sessionId: working, workingDirectory }),
+      HOSTED_TRANSCRIPT_BOUND_BYTES,
+    );
+    const path = resolve(hostedSessionSettingsDirectory(), `${working}.json`);
+    const written = JSON.parse(await readFile(path, "utf8")) as object;
+    const started = JSON.stringify({ autoCompactWindow: 200_000, ...written });
+    await writeFile(path, started);
+    expect(await hostedSessionSettingsOutdated("claude", working)).toBe(true);
+
+    // A join that only names the running session starts nothing, so the file still says the truth.
+    expect((await joinRoom(turn)).sessionId).toBe(working);
+    expect(await readFile(path, "utf8")).toBe(started);
+
+    const renews = {
+      renewsSessionId: working,
+      runningSessionIds: [working],
+      carriesContinues: true,
+    };
+    const renewed = await joinRoom(renews);
+    expect(renewed).toMatchObject({ sessionId: working, resumed: true });
+    expect(renewed.launch.initialInput ?? null).toBeNull();
+    expect(JSON.parse(await readFile(path, "utf8"))).toEqual(written);
+    expect(await hostedSessionSettingsOutdated("claude", working)).toBe(false);
+    // Only the session host that runs the session starts it again, and nothing in its place.
+    for (const refused of [
+      { ...renews, runningSessionIds: [] },
+      { ...renews, renewsSessionId: "11111111-1111-4111-8111-111111111111" },
+    ])
+      await expect(joinRoom(refused)).rejects.toMatchObject({ code: "room_resume_unavailable" });
+    // A session without a file started from no settings.
+    expect(await hostedSessionSettingsOutdated("claude", IDLE)).toBe(false);
   });
 });
 

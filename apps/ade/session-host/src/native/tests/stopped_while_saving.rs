@@ -167,6 +167,7 @@ impl Scene {
             images,
             message_id: Some(id.to_owned()),
             arrived,
+            pressed_at_ms: 0,
             reply: Reply::new(&Output::new(1, sender)),
         };
         assert!(self.handle.send(command).await);

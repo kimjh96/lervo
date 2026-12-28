@@ -263,6 +263,10 @@ export const claudeKnowledge: KnowledgeDeliveryReading = {
     `${JSON.stringify({
       hookSpecificOutput: { hookEventName: "PreToolUse", additionalContext: context },
     })}\n`,
+  batchAnswer: (context) =>
+    `${JSON.stringify({
+      hookSpecificOutput: { hookEventName: "PostToolBatch", additionalContext: context },
+    })}\n`,
   denyAnswer: (reason) =>
     `${JSON.stringify({
       hookSpecificOutput: {
