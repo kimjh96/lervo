@@ -70,7 +70,7 @@ interface OpenMove {
  * How far the reader's own scroll moved the view: the change the list did not write. A list that
  * gets shorter under a view near its end makes the browser pull the view back, which no reader did.
  */
-function readerScroll(frame: ViewFrame): number {
+export function readerScroll(frame: ViewFrame): number {
   const pulledBack =
     frame.end < frame.endBefore &&
     frame.topBefore <= frame.endBefore &&
