@@ -60,9 +60,10 @@ const mayHoldSubmodules = (executionRoot: string, indexFile: string): Promise<bo
   );
 
 /**
- * Git's status with a copy of the index. The read that fills the copy leaves submodules out, since
+ * Git's status with a copy of the index. The read that fills the copy looks into no submodule, since
  * Git would write their indexes too; where there are any, a second read over the filled copy, which
- * writes nothing, names their changes.
+ * writes nothing, names their changes. `dirty` still names a submodule that left the index or moved
+ * in it, as Git's own comparison with the last commit does; `all` would hide that.
  */
 async function statusWithCopy(
   executionRoot: string,
@@ -72,7 +73,7 @@ async function statusWithCopy(
     runGit(executionRoot, ["--no-optional-locks", ...settings, ...STATUS], indexFile);
   if (!fills) return readOnly();
   const [shown, submodules] = await Promise.all([
-    runGit(executionRoot, [...settings, ...STATUS, "--ignore-submodules=all"], indexFile),
+    runGit(executionRoot, [...settings, ...STATUS, "--ignore-submodules=dirty"], indexFile),
     mayHoldSubmodules(executionRoot, indexFile),
   ]);
   return submodules ? readOnly() : shown;

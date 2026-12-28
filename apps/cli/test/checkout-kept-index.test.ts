@@ -177,6 +177,23 @@ describe("a look with Lervo's copy of the index (ADR-1056)", () => {
     }
   });
 
+  it.each([
+    { how: "with its files", args: ["rm", "-q", "sub"], named: [".gitmodules", "sub"] },
+    { how: "from the index only", args: ["rm", "-q", "--cached", "sub"], named: ["sub", "sub/"] },
+  ])("names a submodule taken out $how in the first look and the next", async ({ args, named }) => {
+    await git("clone", "-q", root, resolve(root, "sub"));
+    await git("-c", "advice.addEmbeddedRepo=false", "add", "sub");
+    await put(".gitmodules", '[submodule "sub"]\n\tpath = sub\n\turl = ./sub\n');
+    await git("add", ".gitmodules");
+    await git("commit", "-q", "-m", "with a submodule");
+    await git(...args);
+    // The index names no submodule any more; only the last commit does.
+    expect(await plain()).toEqual(named);
+    expect(await look()).toEqual(named);
+    expect(await copies()).toHaveLength(1);
+    expect(await look()).toEqual(named);
+  });
+
   it("lets Git name the untracked files without reading a directory that did not change", async () => {
     await put("deep/er/new.ts", "n\n");
     await look();
