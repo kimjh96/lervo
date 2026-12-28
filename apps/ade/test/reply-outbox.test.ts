@@ -2,7 +2,7 @@
 import type { ConversationItem } from "@lervo/session-host-contract";
 import { describe, expect, it } from "vitest";
 
-import { withAttachedFiles } from "../src/features/conversation/model/files";
+import { withAttachedFiles } from "../src/features/conversation/model/message-files";
 import { HeldReplies } from "../src/features/conversation/model/held-replies";
 import { arrivedCopies, outgoingRows } from "../src/features/conversation/model/outgoing-rows";
 import { outboxFor } from "../src/features/conversation/model/outboxes";

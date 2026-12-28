@@ -1,6 +1,6 @@
 // The replies on their way as the app stores them, so one that ends at once still has their words.
 import type { Drafts, PreparedImage } from "../../../ports";
-import { attachedFiles } from "./files";
+import { attachedFiles } from "./message-files";
 import { recordedFiles, recordFiles } from "./kept-files";
 import {
   forgetImages,

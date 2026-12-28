@@ -17,7 +17,7 @@ import {
   readsPastArrival,
   ROWS,
   SHOWN_FIRST,
-  STALLED_MS,
+  STALLED_FRAMES,
   standsAtStart,
   wheelsUntil,
 } from "./history-reader.mjs";
@@ -125,7 +125,7 @@ const readOn = (page, px) =>
         let shown = false;
         let length = 0;
         let place = view.scrollTop;
-        let since = performance.now();
+        let still = 0;
         const frame = () => {
           const top = view.getBoundingClientRect().top;
           const first = Math.min(
@@ -138,18 +138,18 @@ const readOn = (page, px) =>
           if (first <= room) shown = true;
           else if (shown && view.scrollTop === 0) seen.empty.push(Math.round(first));
           seen.frames += 1;
-          if (view.scrollHeight !== length || view.scrollTop !== place) since = performance.now();
+          still = view.scrollHeight === length && view.scrollTop === place ? still + 1 : 0;
           place = view.scrollTop;
           if (length > 0 && view.scrollHeight > length) seen.landings += 1;
           length = view.scrollHeight;
           seen.whole = globalThis.__mainArea.readWhole() && view.scrollTop === 0;
-          if (seen.whole || performance.now() - since > stalled) return resolve(seen);
+          if (seen.whole || still > stalled) return resolve(seen);
           view.scrollBy(0, -px);
           requestAnimationFrame(frame);
         };
         requestAnimationFrame(frame);
       }),
-    [ROWS, px, ROOM_MOST, STALLED_MS],
+    [ROWS, px, ROOM_MOST, STALLED_FRAMES],
   );
 
 /**

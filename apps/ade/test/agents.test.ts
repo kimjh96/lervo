@@ -1,4 +1,5 @@
 import type { AgentSummary, ApplicationResults } from "@lervo/session-host-contract";
+import { createIntl } from "react-intl";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { hireAgent } from "../src/features/agents/model/controller";
@@ -11,13 +12,13 @@ import {
   workingAgents,
   chosenParticipants,
   defaultParticipants,
-  firstSentence,
   toggleParticipant,
   managesAgents,
   productOwnerRole,
   teamAgents,
 } from "../src/features/agents/model/decisions";
 import { useAgentStore } from "../src/features/agents/model/store";
+import { roleSummary } from "../src/features/agents/view/HireMenu/role-summary";
 import { backgroundLineOf } from "../src/features/conversation/model/background-line";
 import { turnsRunning, workspaceStatus } from "../src/features/workspaces/model";
 import { type ApplicationCommands, RequestFailure } from "../src/ports";
@@ -91,8 +92,10 @@ describe("the sidebar's agents", () => {
     const agents = [agent("Elio", "team"), agent("Steward", "lervo"), agent("Ciel", "team")];
     expect(teamAgents(agents).map((item) => item.displayName)).toEqual(["Elio", "Ciel"]);
     expect(productOwnerRole(roles)?.name).toBe("Product Owner");
-    expect(firstSentence("Builds and fixes. Within its paths.")).toBe("Builds and fixes.");
-    expect(firstSentence("No period here")).toBe("No period here");
+    const intl = createIntl({ locale: "en" });
+    const summary = (description: string) => roleSummary(intl, "project-role", description);
+    expect(summary("Builds and fixes. Within its paths.")).toBe("Builds and fixes.");
+    expect(summary("No period here")).toBe("No period here");
     expect(managesAgents(["agents.list"])).toBe(true);
     expect(managesAgents(["project.rename"])).toBe(false);
     expect(managesAgents(null)).toBe(false);

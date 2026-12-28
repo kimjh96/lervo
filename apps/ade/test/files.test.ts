@@ -2,13 +2,12 @@ import { describe, expect, it } from "vitest";
 
 import { isAttachablePath, isImagePath } from "../src/features/conversation/model/file-kinds";
 import {
-  attachedFiles,
   baseName,
   fileBadge,
   fileSize,
   folderName,
-  withAttachedFiles,
 } from "../src/features/conversation/model/files";
+import { attachedFiles, withAttachedFiles } from "../src/features/conversation/model/message-files";
 
 describe("files in a message", () => {
   it("lists attached paths after the text and reads them back", () => {
