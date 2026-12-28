@@ -29,14 +29,19 @@ permissions:
   # Reuse lookup reads earlier runs, jobs and receipt artifacts of this repository.
   actions: read
 
-# Every run but the scheduled one has a group of its own, so none waits for another to end: GitHub
-# holds a run back until the last job of the run its group cancelled has ended (ADR-1033). The plan
-# job cancels the older runs of the same pull request or dispatched branch instead. No run cancels a
-# push to main, so every commit there keeps a check that release preparation can admit (ADR-0712);
-# only its own gate cancels it, once a newer main commit exists (ADR-0741).
+# Pushes to main share one group and cancel nothing in progress, so one run goes on to its verdict
+# and only the newest push waits: GitHub drops a waiting run that a newer push overtakes, before it
+# starts a job or takes a runner (ADR-1044). A rerun keeps a group of its own, so no later push drops
+# it. The daily run replaces the one before it. Every other run has its own group too, so none waits
+# for another to end; the plan job cancels the older runs of the same pull request or dispatched
+# branch (ADR-1033).
 concurrency:
-  group: code-quality-${{ github.event_name == 'schedule' && 'schedule' || github.run_id }}
-  cancel-in-progress: true
+  group: >-
+    code-quality-${{
+    github.event_name == 'schedule' && 'schedule' ||
+    github.event_name == 'push' && github.run_attempt == 1 && 'main' ||
+    github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'schedule' }}
 
 env:
   # A fetch that moves under 1,000 bytes a second for 30 seconds fails, so the checkout tries it
@@ -74,8 +79,6 @@ jobs:
       testUnits: ${{ steps.plan.outputs.testUnits }}
       # ADR-0779: the placement profile measured on recent main runs; empty places by the committed one.
       testProfile: ${{ steps.profile.outputs.testProfile }}
-      # ADR-1037: a `main` push whose checks a newer run carries starts only lint after this job.
-      superseded: ${{ steps.head.outputs.superseded }}
     # The workflow's own read scopes, the pull request's current base for the merge step, and the
     # cancellation of older runs.
     permissions:
@@ -122,7 +125,8 @@ jobs:
         id: plan
         env:
           EXPECTED_REVISION: ${{ inputs.expected_sha }}
-          # A rerun reads the base an earlier attempt passed on from that attempt's jobs (ADR-1035).
+          # A rerun reads the base an earlier attempt passed on from that attempt's jobs (ADR-1035),
+          # and a push to main the newest earlier main commit that passed (ADR-1044).
           GH_TOKEN: ${{ github.token }}
         run: node scripts/quality/ci-plan.mjs
       - name: Plan distribution verification
@@ -156,20 +160,6 @@ jobs:
       - name: Choose the test placement profile
         id: profile
         run: node scripts/quality/ci-test-profile.mjs select "${RUNNER_TEMP}/lervo-ci-test-profile"
-      - name: Decide whether another main run carries the checks
-        id: head
-        # It stays last: its shallow fetch of newer commits cuts this checkout's history (ADR-1037).
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.plan.outputs.coverage == 'full'
-        # The plan has passed, so nothing here may fail it: no output runs every check.
-        continue-on-error: true
-        timeout-minutes: 2
-        env:
-          MOMENT: planned
-          GH_TOKEN: ${{ github.token }}
-          REPOSITORY: ${{ github.repository }}
-          DISTRIBUTION_REQUIRED: ${{ steps.distribution.outputs.required }}
-          ADE_REQUIRED: ${{ steps.plan.outputs.ade }}
-        run: node scripts/quality/ci-supersede-gate.mjs
 
   quality:
     name: ESLint and Prettier
@@ -201,8 +191,10 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
       - name: Check introduced commits
+        # A push checks its own commits: its plan reaches back to the last passed main commit, and
+        # one bad message in that range would fail every later push (ADR-1044).
         env:
-          BASE_SHA: ${{ needs.plan.outputs.base }}
+          BASE_SHA: ${{ github.event_name == 'push' && github.event.before || needs.plan.outputs.base }}
           HEAD_SHA: ${{ needs.plan.outputs.commitHead }}
         run: pnpm commit:lint --from "$BASE_SHA" --to "$HEAD_SHA" --verbose
       - name: Check code quality
@@ -263,7 +255,7 @@ jobs:
   ade:
     name: ADE checks
     needs: plan
-    if: needs.plan.outputs.ade == 'true' && needs.plan.outputs.superseded != 'true'
+    if: needs.plan.outputs.ade == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -326,7 +318,7 @@ jobs:
   ade-browser:
     name: ADE ${{ matrix.suite }}
     needs: plan
-    if: needs.plan.outputs.ade == 'true' && needs.plan.outputs.superseded != 'true'
+    if: needs.plan.outputs.ade == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: ${{ matrix.minutes }}
     strategy:
@@ -400,7 +392,7 @@ jobs:
   native-runtime-reuse:
     name: Reuse native runtime artifacts
     needs: plan
-    if: needs.plan.outputs.superseded != 'true' && needs.plan.outputs.coverage == 'full' && needs.plan.outputs.reuseBuild == ''
+    if: needs.plan.outputs.coverage == 'full' && needs.plan.outputs.reuseBuild == ''
     # Most changes leave the darwin native inputs alone, so this Linux job installs the bytes that a
     # build on main produced for the same inputs instead of compiling them on macOS (ADR-0590).
     # Every step may fail; then `restored` stays unset and native-runtime builds.
@@ -477,7 +469,7 @@ jobs:
   native-runtime:
     name: Native runtime artifacts
     needs: [plan, native-runtime-reuse]
-    if: ${{ !cancelled() && needs.plan.outputs.superseded != 'true' && needs.plan.outputs.coverage == 'full' && needs.plan.outputs.reuseBuild == '' && needs.native-runtime-reuse.outputs.restored != 'true' }}
+    if: ${{ !cancelled() && needs.plan.outputs.coverage == 'full' && needs.plan.outputs.reuseBuild == '' && needs.native-runtime-reuse.outputs.restored != 'true' }}
     # The release manifest records these bytes, so the job names an image and an Xcode instead of
     # following macos-latest and its default Xcode (ADR-0581).
     runs-on: macos-15
@@ -585,14 +577,11 @@ jobs:
     name: Release manifest and SBOM
     # The build consumes only the plan, so it runs beside lint; the aggregate still requires both.
     needs: [plan, native-runtime-reuse, native-runtime]
-    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.superseded != 'true' && needs.plan.outputs.coverage == 'full' && (needs.native-runtime.result == 'success' || needs.native-runtime-reuse.outputs.restored == 'true' || needs.plan.outputs.reuseBuild != '') }}
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.coverage == 'full' && (needs.native-runtime.result == 'success' || needs.native-runtime-reuse.outputs.restored == 'true' || needs.plan.outputs.reuseBuild != '') }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    outputs:
-      superseded: ${{ steps.head.outputs.superseded }}
     env:
       REUSED_RUN: ${{ needs.plan.outputs.reuseBuild }}
-      MAIN_PUSH: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
     steps:
       # Tag admission requires this step's exact name in the run it admits (ADR-0572). An exact run
       # reuses only a build that was itself exact.
@@ -604,7 +593,7 @@ jobs:
         if: env.REUSED_RUN != ''
         run: echo "Run ${REUSED_RUN} built and verified this exact tree; see its Release manifest and SBOM job."
       - name: Check out repository
-        if: env.REUSED_RUN == '' || env.MAIN_PUSH == 'true'
+        if: env.REUSED_RUN == ''
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
@@ -616,7 +605,7 @@ jobs:
           REVISION: ${{ needs.plan.outputs.revision }}
         run: node scripts/quality/ci-current-merge.mjs align
       - name: Set up Node
-        if: env.REUSED_RUN == '' || env.MAIN_PUSH == 'true'
+        if: env.REUSED_RUN == ''
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           # Unauthenticated manifest read, not the Actions token (ADR-0718).
@@ -698,57 +687,13 @@ jobs:
           if-no-files-found: error
           retention-days: 3
           overwrite: true
-      # ADR-0741, decision 1, and ADR-0983: a full main push that is no longer main's head leaves
-      # its test shards and distribution checks out, but only when the head's own change, or another
-      # newer run's (ADR-1024), runs at least the same checks and a main run already tests. A
-      # documentation-only push then never leaves the code before it untested, and merges that keep
-      # coming never supersede every run. When no run is testing, the newest run that was waiting for
-      # its build when the place came free takes it (ADR-1011). It decides here, once the build is
-      # shared, because a job of its own waited for another runner. It reads commits with Git and,
-      # unless this push is the head, the main runs with the API; a read that fails runs the tests.
-      # Dispatched and scheduled runs never decide, and a push that brings a release preparation
-      # always tests.
-      - name: Decide whether another main run carries the tests
-        id: head
-        if: env.MAIN_PUSH == 'true'
-        # The build has passed, so nothing here may fail it: no output runs the tests.
-        continue-on-error: true
-        timeout-minutes: 3
-        env:
-          MOMENT: built
-          GH_TOKEN: ${{ github.token }}
-          REPOSITORY: ${{ github.repository }}
-          DISTRIBUTION_REQUIRED: ${{ needs.plan.outputs.distribution }}
-          ADE_REQUIRED: ${{ needs.plan.outputs.ade }}
-        run: node scripts/quality/ci-supersede-gate.mjs
-
-  supersede:
-    name: Cancel a superseded main push run
-    # The plan job decides first, so an overtaken run starts no build and no ADE jobs (ADR-1037); the
-    # build job decides (ADR-0983) as soon as the build is shared, so the shards never start. The cancel waits
-    # for lint, which ended 1 to 6 minutes after the build on 2026-12-06, and cancels only when both
-    # passed: a build that fails after its decision, or a lint or commit convention failure, fails
-    # the run and names the broken commit. A cancelled main push run is the `superseded` no verdict
-    # that the main guard, release preparation, and release admission read (decision 2). Only this
-    # job of a push run may write Actions.
-    needs: [plan, release-artifacts, quality]
-    if: ${{ !cancelled() && needs.quality.result == 'success' && (needs.plan.outputs.superseded == 'true' || (needs.release-artifacts.result == 'success' && needs.release-artifacts.outputs.superseded == 'true')) }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      actions: write
-    steps:
-      - name: Cancel this run, which a newer main commit supersedes
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh api --method POST "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/cancel"
 
   test:
     name: Tests (shard ${{ matrix.shard }}/6)
     # Shards start once the build is shared, without waiting for lint, which takes longer than the
     # build (ADR-0725); a lint failure still fails the run.
     needs: [plan, release-artifacts]
-    if: ${{ !cancelled() && needs.plan.outputs.coverage == 'full' && needs.release-artifacts.result == 'success' && needs.release-artifacts.outputs.superseded != 'true' }}
+    if: ${{ !cancelled() && needs.plan.outputs.coverage == 'full' && needs.release-artifacts.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
@@ -973,7 +918,7 @@ jobs:
   distribution:
     name: Distribution smoke checks
     needs: [plan, quality, release-artifacts]
-    if: ${{ !cancelled() && needs.plan.outputs.distribution == 'true' && needs.quality.result == 'success' && needs.release-artifacts.result == 'success' && needs.release-artifacts.outputs.superseded != 'true' }}
+    if: ${{ !cancelled() && needs.plan.outputs.distribution == 'true' && needs.quality.result == 'success' && needs.release-artifacts.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -1030,10 +975,9 @@ jobs:
 
   verification:
     name: CI verification (lervo-ci-v1)
-    # It waits for the gate's cancel, so a superseded run never ends before it is cancelled. The
-    # cancel may still land while it runs, so the steps up to the superseded mark run always: a
-    # cancelled run's steps without a status function are cancelled with it.
-    needs: [plan, quality, release-artifacts, supersede, test, distribution, ade, ade-browser]
+    # The steps up to the superseded mark run always: a cancelled run's steps without a status
+    # function are cancelled with it.
+    needs: [plan, quality, release-artifacts, test, distribution, ade, ade-browser]
     if: ${{ always() }}
     outputs:
       # The base-change caller publishes it as the required check, so a settle step that failed or
@@ -1082,11 +1026,6 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PULL_REQUEST: ${{ github.event.pull_request.number }}
         run: node scripts/quality/ci-result.mjs
-      # Release admission reads this step's name from the run's jobs and refuses the run with
-      # `release_tests_superseded` (ADR-0741, decision 2).
-      - name: "Superseded: a newer main commit runs the tests"
-        if: always() && steps.disposition.outputs.superseded-by == 'main_head'
-        run: echo "A newer main commit runs the tests; this cancelled run is no verdict (ADR-0741)."
       - name: "Superseded: a base change verifies this head"
         if: always() && steps.disposition.outputs.superseded-by == 'base_change'
         run: echo "A base-change run holds the required check on this head; this cancelled run is no verdict (ADR-0783)."

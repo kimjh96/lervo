@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 
-import { evaluateReleaseCi } from "./ci-release-admission.mjs";
+import { BUSY_MAIN_REASONS, evaluateReleaseCi } from "./ci-release-admission.mjs";
 import { createGitHubApi } from "./github-api-retry.mjs";
 
 const revisionPattern = /^[a-f0-9]{40}$/u;
@@ -74,13 +74,15 @@ export function observeReleaseCi({
       `repos/${repository}/actions/workflows/${workflow.id}/runs?head_sha=${revision}&per_page=100`,
     ).workflow_runs;
   }
-  let reason = "release_exact_ci_not_found";
+  let reason = BUSY_MAIN_REASONS.notFound;
   for (const run of runs) {
-    // A cancelled run is read only to name a superseded one (ADR-0741); it never admits.
+    // A cancelled run only gives its reason (ADR-1044); it never admits, so its jobs, of which a
+    // dropped run has none, are not read.
     if (run.status !== "completed" || !["success", "cancelled"].includes(run.conclusion)) continue;
-    const response = api(
-      `repos/${repository}/actions/runs/${run.id}/jobs?filter=latest&per_page=100`,
-    );
+    const response =
+      run.conclusion === "cancelled"
+        ? { total_count: 0, jobs: [] }
+        : api(`repos/${repository}/actions/runs/${run.id}/jobs?filter=latest&per_page=100`);
     if (response.total_count > 100) continue;
     const result = evaluateReleaseCi({
       repository,
@@ -92,7 +94,7 @@ export function observeReleaseCi({
       prepared,
     });
     if (result.status === "ready") return result;
-    if (result.reason === "release_tests_superseded") reason = result.reason;
+    if (result.reason === BUSY_MAIN_REASONS.testsCancelled) reason = result.reason;
   }
   return { status: "blocked", reason };
 }

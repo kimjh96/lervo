@@ -41,10 +41,7 @@ import {
 import { keptCheckNotice, recordOrKeepCheck } from "./knowledge-unrecorded-check.js";
 import { TOOL_HOOK_STORE_BUSY_MS, withinTerminalDeadline } from "./terminal-hook-budget.js";
 import type { TerminalKnowledgeCall } from "./terminal-knowledge-trigger.js";
-import {
-  MAXIMUM_WRITTEN_PATHS,
-  type TerminalKnowledgeSession,
-} from "./terminal-knowledge-session.js";
+import { withWrittenPaths, type TerminalKnowledgeSession } from "./terminal-knowledge-session.js";
 
 /** What a session is told, and the changes whose text it carries. */
 export interface KnowledgeChangeTold {
@@ -85,20 +82,13 @@ export function withSessionEnforcementState(
       ? trigger.paths
       : [],
   );
-  return {
-    ...session,
-    ...(session.baseline === undefined
-      ? { baseline: { deliverySetDigest: rules.deliverySetDigest, version: rules.version } }
-      : {}),
-    ...(written.length === 0
-      ? {}
-      : {
-          writtenPaths: [
-            ...(session.writtenPaths ?? []).filter((path) => !written.includes(path)),
-            ...new Set(written),
-          ].slice(-MAXIMUM_WRITTEN_PATHS),
-        }),
-  };
+  const wrote = withWrittenPaths(session, written);
+  return wrote.baseline === undefined
+    ? {
+        ...wrote,
+        baseline: { deliverySetDigest: rules.deliverySetDigest, version: rules.version },
+      }
+    : wrote;
 }
 
 /**
