@@ -7,12 +7,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { applyInitPlan, createInitPlan } from "../src/index.js";
 
-/** Each runs once: around the rename that publishes `.lervo`, or before a write to a path. */
+/** Each runs once: around the rename that publishes `.lervo`, or before a path is written or removed. */
 const step = vi.hoisted(() => ({
   beforePublish: null as (() => Promise<unknown>) | null,
   afterPublish: null as (() => Promise<unknown>) | null,
   beforeWrite: null as { path: string; run: () => Promise<unknown> } | null,
-  keptPath: null as string | null,
+  beforeUnlink: null as { path: string; run: () => Promise<unknown> } | null,
   keptStaging: false,
 }));
 vi.mock("node:fs/promises", async (original) => {
@@ -35,7 +35,11 @@ vi.mock("node:fs/promises", async (original) => {
       return actual.writeFile(...args);
     },
     unlink: async (...args: Parameters<typeof actual.unlink>) => {
-      if (args[0] === step.keptPath) throw Object.assign(new Error("denied"), { code: "EACCES" });
+      const { beforeUnlink } = step;
+      if (beforeUnlink !== null && args[0] === beforeUnlink.path) {
+        step.beforeUnlink = null;
+        await beforeUnlink.run();
+      }
       return actual.unlink(...args);
     },
     rm: async (...args: Parameters<typeof actual.rm>) => {
@@ -64,7 +68,7 @@ afterEach(async () => {
     beforePublish: null,
     afterPublish: null,
     beforeWrite: null,
-    keptPath: null,
+    beforeUnlink: null,
     keptStaging: false,
   });
   await rm(root, { recursive: true, force: true });
@@ -108,6 +112,7 @@ describe("two starts of one project that overlap", () => {
 });
 
 const diskFull = () => Promise.reject(Object.assign(new Error("no space"), { code: "ENOSPC" }));
+const denied = () => Promise.reject(Object.assign(new Error("denied"), { code: "EACCES" }));
 
 describe("a start that fails after it published .lervo", () => {
   it("leaves the project of a start that finished on it", async () => {
@@ -150,6 +155,26 @@ describe("a start that fails after it published .lervo", () => {
     expect(await isThere(".gitignore")).toBe(false);
     expect((await start("prj_second00")).created).toEqual([".gitignore"]);
     expect(await read(".lervo/project.yaml")).toContain("prj_first000");
+  });
+
+  it("names a cut-off .gitignore that it could not remove, beside its own reason", async () => {
+    const first = await plan("prj_first000");
+    const path = join(root, ".gitignore");
+    step.beforeWrite = {
+      path,
+      run: async () => {
+        await writeFile(path, "");
+        step.beforeUnlink = { path, run: denied };
+        return diskFull();
+      },
+    };
+
+    await expect(applyInitPlan(first)).rejects.toMatchObject({
+      code: "ENOSPC",
+      message: expect.stringMatching(/no space .*could not take back \.gitignore \(EACCES\)\./),
+    });
+
+    expect(await read(".gitignore")).toBe("");
   });
 
   it("keeps a .gitignore that a person wrote while its own write failed", async () => {
@@ -226,7 +251,7 @@ describe("a start that fails in a project that already has .lervo", () => {
 
   it("names the file it could not take back, beside the failure that ended it", async () => {
     const { again, first } = await stoppedAtSecond(async (path) => {
-      step.keptPath = join(root, path);
+      step.beforeUnlink = { path: join(root, path), run: denied };
     });
 
     await expect(applyInitPlan(again)).rejects.toMatchObject({
@@ -235,6 +260,20 @@ describe("a start that fails in a project that already has .lervo", () => {
     });
 
     expect(await isThere(first)).toBe(true);
+  });
+
+  it("does not name a file that somebody removed first", async () => {
+    const { again, first } = await stoppedAtSecond(async (path) => {
+      const file = join(root, path);
+      step.beforeUnlink = { path: file, run: () => rm(file) };
+    });
+
+    await expect(applyInitPlan(again)).rejects.toMatchObject({
+      code: "ENOSPC",
+      message: "no space",
+    });
+
+    expect(await isThere(first)).toBe(false);
   });
 
   it("names the path that came since the plan", async () => {

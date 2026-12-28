@@ -47,7 +47,7 @@ export async function project(): Promise<string> {
   git(root, "add", "-A");
   git(root, "commit", "--quiet", "-m", "docs: add the guide");
   await applyInitPlan(await createInitPlan({ root, projectId: "prj_uncommitted_setup" }));
-  await onboardKnowledgeStore(root, { policyCreated: true });
+  await onboardKnowledgeStore(root, { policy: "name_when_initial" });
   return root;
 }
 
