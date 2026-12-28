@@ -7,15 +7,12 @@ import {
   DOCUMENT_FRESHNESS_ASSESSMENT_CONTRACT,
   documentFreshnessDependencyDigest,
   documentFreshnessDependencyPaths,
+  freshnessEvidencePathAllowed,
   MAXIMUM_FRESHNESS_DEPENDENCY_PATHS,
   type DocumentFreshnessFindingV1,
   type DocumentFreshnessDependencyWitness,
 } from "@lervo/repository-knowledge";
-import {
-  freshnessEvidencePathAllowed,
-  freshnessGit,
-  freshnessObjects,
-} from "./freshness-git-evidence.js";
+import { freshnessGit, freshnessObjects } from "./freshness-git-evidence.js";
 
 export async function captureFreshnessDependencies(input: {
   root: string;
@@ -55,6 +52,9 @@ export async function captureFreshnessDependencies(input: {
       referenceDigest: sha256(canonicalJson(input.finding.references)),
       objects,
       ...(directories.length === 0 ? {} : { directories }),
+      ...(input.finding.removedNames === undefined
+        ? {}
+        : { removedNames: input.finding.removedNames.map((item) => item.name) }),
       evidence: input.evidence,
     };
   } catch {

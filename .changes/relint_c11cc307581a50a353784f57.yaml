@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_c11cc307581a50a353784f57"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "A lesson that a question about several lessons says contradicts an owner rule is asked about alone first, and is withheld only when that answer agrees"

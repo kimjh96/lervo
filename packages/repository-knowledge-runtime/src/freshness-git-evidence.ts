@@ -1,22 +1,10 @@
 import { promisify } from "node:util";
 
 import { execFile } from "@lervo/bounded-process";
-import { repositorySourceClassificationForPath } from "@lervo/repository-knowledge";
+import { freshnessEvidencePathAllowed, sha256 } from "@lervo/repository-knowledge";
 
 const execute = promisify(execFile);
 const MAXIMUM_OBJECT_BYTES = 4 * 1024 * 1024;
-
-export function freshnessEvidencePathAllowed(path: string): boolean {
-  return (
-    path.length > 0 &&
-    path.length <= 1_024 &&
-    !path.startsWith("/") &&
-    !path.split("/").some((part) => part === ".." || part === ".git" || part === ".lervo") &&
-    !path.includes("\\") &&
-    !path.includes("\0") &&
-    repositorySourceClassificationForPath(path) === "ordinary"
-  );
-}
 
 export async function freshnessGit(root: string, args: string[]): Promise<string> {
   const { stdout } = await execute(
@@ -79,6 +67,27 @@ export async function freshnessBlob(
   } catch {
     return null;
   }
+}
+
+/**
+ * A path the current revision does not hold: the commit that deleted it ("" when Git tells none),
+ * the last revision that held it, `fallback` without that commit, and the hash evidence cites for it.
+ */
+export async function freshnessDeletedPath(
+  root: string,
+  path: string,
+  fallback: string | null,
+): Promise<{ deletedIn: string; lastRevision: string | null; hash: string }> {
+  const deletedIn = (
+    await freshnessGitOrEmpty(root, [
+      ...["log", "-1", "--first-parent", "--format=%H", "--diff-filter=D"],
+      ...["--", path],
+    ])
+  ).trim();
+  const lastRevision = /^[a-f0-9]{40,64}$/u.test(deletedIn) ? `${deletedIn}^` : fallback;
+  const lastBytes = lastRevision === null ? null : await freshnessBlob(root, lastRevision, path);
+  const hash = lastBytes === null ? sha256(`deleted\0${path}\0${deletedIn}`) : sha256(lastBytes);
+  return { deletedIn, lastRevision, hash };
 }
 
 export async function freshnessObject(

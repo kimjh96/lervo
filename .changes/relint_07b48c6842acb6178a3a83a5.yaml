@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_07b48c6842acb6178a3a83a5"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "A lervo init that fails on the disk leaves a published .lervo in place and keeps its own reason"

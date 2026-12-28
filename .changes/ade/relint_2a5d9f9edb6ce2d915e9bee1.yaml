@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_2a5d9f9edb6ce2d915e9bee1"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "Keep the words, images, and files of a sent reply or start when the app ends while they move between the card and the message on its way, also in a storage too full to hold them twice."

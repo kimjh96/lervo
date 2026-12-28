@@ -53,12 +53,14 @@ function changedPaths(finding: DocumentFreshnessFindingV1): string[] {
 
 /**
  * One-based lines of `text` that the finding names: its suspicion lines, its missing references,
- * the references whose target is a changed path or one of its directories, and the lines that
- * write a changed path or one of its directories of two or more segments as a whole path.
+ * the removed code names it states, the references whose target is a changed path or one of its
+ * directories, and the lines that write a changed path or one of its directories of two or more
+ * segments as a whole path.
  */
 export function freshnessNamedLines(finding: DocumentFreshnessFindingV1, text: string): number[] {
   const named = new Set<number>([
     ...(finding.suspicions ?? []).map((suspicion) => suspicion.line),
+    ...(finding.removedNames ?? []).map((item) => item.line),
     ...finding.references.filter(freshnessReferenceMissing).map((reference) => reference.line),
   ]);
   const paths = changedPaths(finding);

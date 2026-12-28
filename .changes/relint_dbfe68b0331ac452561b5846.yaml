@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_dbfe68b0331ac452561b5846"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Before a compaction, an agent's hosted Claude session is asked to say each thing once in its summary, so the first request afterwards writes fewer tokens. In 20 replayed sessions summaries were 17% shorter with no measured loss."

@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_90bd05a6d17a57fa7edd25ac"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Give the titles of the rules for every reply once after the tool calls an agent makes together, instead of once per call. A session on older hook settings or on a provider without that hook keeps them on each call."
