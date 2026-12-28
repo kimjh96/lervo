@@ -58,11 +58,11 @@ ruleTester.run("no-deep-import", noDeepImportRule(root), {
   valid: [
     { code: 'vi.mock("@lervo/ui", () => ({}));', filename: at("apps/ade/test/a.test.ts") },
     { code: 'mock("@lervo/ui/src/Button");', filename: at("apps/ade/test/a.test.ts") },
-    { code: 'import { Button } from "@lervo/ui";', filename: at("apps/ade/src/app/App.tsx") },
+    { code: 'import { Button } from "@lervo/ui";', filename: at("apps/ade/src/app/App/App.tsx") },
     { code: 'import "@lervo/ui/motion.css";', filename: at("apps/ade/src/main.tsx") },
     {
       code: 'import tokens from "@lervo/design-tokens/tokens.json";',
-      filename: at("packages/catalog/src/foundations.tsx"),
+      filename: at("packages/catalog/src/Colors/Colors.tsx"),
     },
     { code: 'import { motion } from "@lervo/design-tokens";', filename: at("apps/site/src/a.ts") },
     // The site takes the catalog's entries by its root (ADR-0760).
@@ -108,8 +108,8 @@ ruleTester.run("no-deep-import", noDeepImportRule(root), {
       errors: [{ messageId: "deepName" }],
     },
     {
-      code: 'import { Button } from "../../../../packages/ui/src/Button";',
-      filename: at("apps/ade/src/app/App.tsx"),
+      code: 'import { Button } from "../../../../../packages/ui/src/Button";',
+      filename: at("apps/ade/src/app/App/App.tsx"),
       errors: [{ messageId: "deepPath" }],
     },
     {

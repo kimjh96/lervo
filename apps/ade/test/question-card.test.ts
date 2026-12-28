@@ -5,13 +5,13 @@ import { IntlProvider } from "react-intl";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import { questionThreads } from "../src/features/conversation/model/question-fates";
-import { QuestionDock } from "../src/features/conversation/view/QuestionCard";
+import { QuestionDock } from "../src/features/conversation/view/QuestionDock/QuestionDock";
 import {
   QuestionAnswers,
   Questions,
   type QuestionsView,
 } from "../src/features/conversation/view/questions-context";
-import { ConversationItemView } from "../src/features/conversation/view/renderers";
+import { ConversationItemView } from "../src/features/conversation/view/ConversationItemView/ConversationItemView";
 import { messagesFor, withMessages } from "../src/i18n/catalog";
 
 beforeAll(() => withMessages("conversation", () => Promise.resolve()));
@@ -46,8 +46,8 @@ async function render(items: readonly ConversationItem[], node: ReactNode): Prom
       { locale: "en", messages: messagesFor("en") },
       createElement(
         QuestionAnswers,
-        { answer: () => Promise.resolve() },
-        createElement(Questions, { view: viewOf(items) }, node),
+        { value: () => Promise.resolve() },
+        createElement(Questions, { value: viewOf(items) }, node),
       ),
     ),
   );

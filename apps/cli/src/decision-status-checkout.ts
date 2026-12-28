@@ -12,6 +12,7 @@ import {
   type CheckoutRange,
 } from "@lervo/repository-knowledge-runtime";
 
+import { decisionNamesFile } from "./decision-names-file.js";
 import { decisionStatusText, type DecisionStatusFailure } from "./decision-status-text.js";
 import {
   dropUnreadableStatusCheck,
@@ -65,8 +66,14 @@ async function finishedWithin(
 }
 
 async function rangeText(root: string, range: CheckoutRange, limitMs: number, recordsAt?: string) {
-  const { change, records } = await readDecisionLanding(root, range, limitMs, recordsAt);
-  return decisionsLeftProposedText(decisionsLeftProposed(records, change));
+  const { change, records, namesUnkept } = await readDecisionLanding(root, range, limitMs, {
+    recordsAt,
+    names: decisionNamesFile(root),
+  });
+  return joined([
+    decisionsLeftProposedText(decisionsLeftProposed(records, change)),
+    namesUnkept === null ? null : decisionStatusText.namesUnkept(namesUnkept),
+  ]);
 }
 
 /** Drops the oldest checks past the limit, and returns them so that the caller can say so. */

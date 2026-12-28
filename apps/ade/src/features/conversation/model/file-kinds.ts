@@ -1,5 +1,5 @@
-// What a file is, as a card takes it and its chip says it: an image or a path, and its size. Only
-// parts that load after the first screen need this.
+// What a file is, as a card takes it: an image or a path. Only parts that load after the first
+// screen need this.
 import { baseName, extension } from "./files";
 
 /** Extensions of files attached as images: formats the webview draws and so can prepare. */
@@ -24,23 +24,4 @@ export function isImagePath(path: string): boolean {
 /** Whether a path can travel in a message's list: absolute, on one line. */
 export function isAttachablePath(path: string): boolean {
   return path.startsWith("/") && !/[\r\n]/.test(path);
-}
-
-/** The units a file's size shows in, smallest first. */
-export type SizeUnit = "B" | "KB" | "MB" | "GB" | "TB";
-
-/**
- * A file's size as the chip shows it: the value in the largest unit under 1000, with one decimal
- * below 10, such as 84 KB or 1.2 MB. The view formats the number for the locale.
- */
-export function fileSize(bytes: number): { value: number; unit: SizeUnit; decimals: number } {
-  if (bytes < 1000) return { value: bytes, unit: "B", decimals: 0 };
-  const units: SizeUnit[] = ["KB", "MB", "GB", "TB"];
-  let value = bytes / 1000;
-  let unit = 0;
-  while (value >= 1000 && unit < units.length - 1) {
-    value /= 1000;
-    unit += 1;
-  }
-  return { value, unit: units[unit] ?? "TB", decimals: value < 10 ? 1 : 0 };
 }

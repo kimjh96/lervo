@@ -25,6 +25,7 @@ import {
   listQueuedInstructionCaptures,
   type QueuedInstructionCapture,
 } from "../src/instruction-capture-queue.js";
+import { readHeldCaptures } from "../src/instruction-capture-held-rule.js";
 import { recordOwnerTurn } from "../src/instruction-capture-owner-turn.js";
 import { runInstructionCaptureCycle } from "../src/instruction-capture-stage.js";
 import {
@@ -114,7 +115,10 @@ afterEach(async () => {
   }
 });
 
-async function replay(exchange: ReadonlyArray<readonly [string, string, string]> = EXCHANGE) {
+async function replay(
+  exchange: ReadonlyArray<readonly [string, string, string]> = EXCHANGE,
+  planned: Record<string, { response: ReturnType<typeof rule> }> = {},
+) {
   const base = await fixture(true, false, false, 0, 4);
   opened.push(base);
   const providerDirectory = resolve(base.directory, "capture-provider");
@@ -125,6 +129,7 @@ async function replay(exchange: ReadonlyArray<readonly [string, string, string]>
     JSON.stringify({
       [digest(EXCHANGE[0][1])]: { response: rule("Unsent mentions use the warning color") },
       [digest(EXCHANGE[2][1])]: { response: rule("Unsent mentions use amber") },
+      ...planned,
     }),
   );
   for (const [index, [time, ownerTurn, precedingAgentTurn]] of exchange.entries())
@@ -171,6 +176,22 @@ async function replay(exchange: ReadonlyArray<readonly [string, string, string]>
 }
 
 describe("capturing an owner record as one exchange (ADR-0702)", () => {
+  it(
+    "settles the earlier messages with a rule that is held because its text does not fit one",
+    { timeout: 120_000 },
+    async () => {
+      // 54 Korean characters pass the assessment's 160 characters and not the rule's 160 bytes.
+      const title = "가".repeat(54);
+      const f = await replay(EXCHANGE, { [digest(EXCHANGE[3][1])]: { response: rule(title) } });
+      ledger = recordLedger("open");
+      for (const time of ["04:43:00", "05:43:00", "06:43:00"]) await f.cycle(at(time));
+      expect(await readHeldCaptures(f.root)).toEqual([
+        expect.objectContaining({ title, reasonIds: ["rule_text_invalid"] }),
+      ]);
+      expect(await listQueuedInstructionCaptures(f.root)).toEqual([]);
+    },
+  );
+
   it(
     "replays the color exchange as one assessment and stores no warning or amber rule",
     { timeout: 120_000 },

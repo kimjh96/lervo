@@ -24,6 +24,12 @@ import {
   withinTerminalDeadline,
 } from "./terminal-hook-budget.js";
 import { prepareTerminalBaseContext } from "./terminal-degraded-context.js";
+import {
+  endedWithEveryReplyRules,
+  everyReplyEndingFor,
+  everyReplyEndingInTime,
+  type LoadedEveryReplyEnding,
+} from "./terminal-every-reply-rules.js";
 import { recordRejectedIngress } from "./terminal-rejected-ingress.js";
 import { recordTerminalStageObservation } from "./terminal-stage-persistence.js";
 import {
@@ -163,15 +169,18 @@ async function answerFailedTurnHook(
     repositoryRoot: string | undefined;
     checkoutRoot: string | undefined;
     workspaceBinding: TerminalWorkspaceBinding | null;
+    /** The rules for every reply, read since the prompt arrived; the answer ends with them. */
+    everyReply: Promise<LoadedEveryReplyEnding | null>;
   },
 ): Promise<number> {
   const { io, input, served, repositoryRoot } = failed;
   const failure = terminalHookFailureRecord(error);
   const deadline = failed.startedAt + TERMINAL_HOOK_BUDGET_MS;
+  const everyReply = everyReplyEndingInTime(failed.everyReply);
   // A delivered prompt needs no fallback, so its base context is never prepared.
   const baseContext =
     !served.answered && input.event === "UserPromptSubmit" && repositoryRoot !== undefined
-      ? prepareTerminalBaseContext(repositoryRoot, deadline, failed.checkoutRoot)
+      ? prepareTerminalBaseContext(repositoryRoot, deadline, failed.checkoutRoot, everyReply)
       : Promise.resolve([]);
   await withinTerminalDeadline(deadline, "failure_record", () =>
     recordTerminalStageObservation({
@@ -188,11 +197,35 @@ async function answerFailedTurnHook(
   if (served.answered) return 0;
   if (input.event === "UserPromptSubmit") {
     const lines = await baseContext;
-    io.stdout(
-      `${JSON.stringify({ hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext: formatDegradedTerminalContext(lines, failure.failureReason, failed.workspaceBinding) } })}\n`,
+    const degraded = formatDegradedTerminalContext(
+      lines,
+      failure.failureReason,
+      failed.workspaceBinding,
     );
+    io.stdout(promptAnswer(endedWithEveryReplyRules(degraded, await everyReply)));
   } else io.stdout(HOOK_NO_ANSWER);
   return 0;
+}
+
+/** ADR-0636: a served prompt is answered once its context is prepared, and recorded after. */
+async function answerPreparedPrompt(
+  io: CliIo,
+  served: ServedAnswer,
+  prompt: Omit<Parameters<typeof prepareAndRecordTerminalPrompt>[0], "deliver">,
+): Promise<void> {
+  const answer = io.answer;
+  const additionalContext = await prepareAndRecordTerminalPrompt({
+    ...prompt,
+    ...(answer === undefined
+      ? {}
+      : {
+          deliver: (prepared: string) => {
+            served.answered = true;
+            answer(promptAnswer(prepared));
+          },
+        }),
+  });
+  if (!served.answered) io.stdout(promptAnswer(additionalContext));
 }
 
 async function executeTerminalHookCommand(
@@ -242,6 +275,7 @@ async function executeTerminalHookCommand(
     let checkoutRoot: string | undefined;
     const served: ServedAnswer = { answered: false };
     let workspaceBinding: TerminalWorkspaceBinding | null = null;
+    let everyReply: Promise<LoadedEveryReplyEnding | null> = Promise.resolve(null);
     try {
       // A linked worktree runs in its own files and records into its registered repository.
       const { evidenceRoot: root, executionRoot } = await timing.measure(
@@ -254,6 +288,16 @@ async function executeTerminalHookCommand(
       const occurredAt = new Date().toISOString();
       if (input.event === "UserPromptSubmit") {
         const observationId = stageContext.observationId;
+        // Read before any step that can fail or take the budget, so whatever answers this prompt
+        // ends with these rules (ADR-0728).
+        everyReply = everyReplyEndingFor({
+          evidenceRoot: root,
+          executionRoot,
+          hook: "prompt",
+          form: "full",
+          now: new Date(occurredAt),
+          deadline: startedAt + TERMINAL_HOOK_BUDGET_MS,
+        });
         try {
           workspaceBinding = await timing.measure("lifecycle_inspection", () =>
             attachTerminalWorkspace({
@@ -275,9 +319,7 @@ async function executeTerminalHookCommand(
             policyVersion: TERMINAL_OBSERVATION_POLICY_VERSION,
           });
         }
-        // ADR-0636: a served prompt is answered once its context is prepared and recorded after.
-        const answer = io.answer;
-        const additionalContext = await prepareAndRecordTerminalPrompt({
+        await answerPreparedPrompt(io, served, {
           root,
           executionRoot,
           prompt: input.prompt!,
@@ -291,17 +333,9 @@ async function executeTerminalHookCommand(
           contractId,
           occurredAt,
           deadlineMs: startedAt + TERMINAL_HOOK_BUDGET_MS,
+          everyReply,
           environment: process.env,
-          ...(answer === undefined
-            ? {}
-            : {
-                deliver: (prepared: string) => {
-                  served.answered = true;
-                  answer(promptAnswer(prepared));
-                },
-              }),
         });
-        if (!served.answered) io.stdout(promptAnswer(additionalContext));
         return 0;
       }
       return await answerFirstStop({
@@ -330,6 +364,7 @@ async function executeTerminalHookCommand(
         repositoryRoot,
         checkoutRoot,
         workspaceBinding,
+        everyReply,
       });
     }
   } catch (error) {

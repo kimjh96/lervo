@@ -291,6 +291,26 @@ describe("tool-generated document evidence", () => {
     expect(inspection.pendingDocuments.filter((path) => path.includes("/skills/"))).toEqual([]);
   });
 
+  // The store's own writer keeps a rule's words, so a rewrite of its document is never carried there.
+  it("never offers an owner rule document for normalization", async () => {
+    const root = await mkdtemp(resolve(tmpdir(), "lervo-protected-rule-normalization-"));
+    roots.push(root);
+    await applyInitPlan(
+      await createInitPlan({
+        root,
+        projectId: "prj_protected_rule",
+        now: new Date("2026-12-27T00:00:00.000Z"),
+      }),
+    );
+    const rule = "docs/instructions/generated/rule_aaaaaaaaaaaaaaaaaaaaaaaa.md";
+    await write(root, rule, "# Keep it short\n\nWrite short answers.\n");
+    await write(root, "docs/instructions/guide.md", "# Guide\n\nHow to run the app.\n");
+
+    const inspection = await inspectConfiguredDocumentNormalization({ repositoryRoot: root });
+    expect(inspection.pendingDocuments).toContain("docs/instructions/guide.md");
+    expect(inspection.pendingDocuments).not.toContain(rule);
+  });
+
   it("never proposes a freshness refresh for a tool-generated document", async () => {
     const root = await mkdtemp(resolve(tmpdir(), "lervo-tool-ownership-freshness-"));
     roots.push(root);

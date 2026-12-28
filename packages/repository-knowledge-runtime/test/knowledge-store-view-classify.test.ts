@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 
+import { normalizationMayRewrite } from "@lervo/repository-knowledge";
+
 import {
   knowledgeStoreViewDisposition,
   knowledgeStoreViewGroups,
@@ -80,6 +82,24 @@ describe("convergence harvest classification", () => {
     expect(knowledgeStoreViewDisposition("docs/knowledge/notes.md", "user")).toEqual({
       to: "proposal",
     });
+  });
+
+  // A rewrite harvest refuses costs a provider turn, never lands, and stays pending forever.
+  it("refuses as a rule effect exactly the paths normalization may not choose", () => {
+    const refused = [
+      "docs/instructions/generated/rule_aaaaaaaaaaaaaaaaaaaaaaaa.md",
+      ".agents/skills/review/SKILL.md",
+      ".claude/skills/review/SKILL.md",
+      ".codex/skills/review/SKILL.md",
+    ];
+    const carried = ["docs/guide.md", "docs/instructions/README.md", "README.md", "AGENTS.md"];
+    for (const path of [...refused, ...carried])
+      for (const ownership of ownerships) {
+        const { to } = knowledgeStoreViewDisposition(path, ownership);
+        expect(to === "skip", `${path} ${ownership}`).toBe(!normalizationMayRewrite(path));
+      }
+    expect(refused.filter(normalizationMayRewrite)).toEqual([]);
+    expect(carried.filter(normalizationMayRewrite)).toEqual(carried);
   });
 
   it("groups a normalization record with its changed source and outputs only", () => {

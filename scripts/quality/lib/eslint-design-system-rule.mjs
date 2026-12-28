@@ -5,7 +5,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { basename, dirname, extname, join, relative, resolve, sep } from "node:path";
 
-const REPOSITORY_ROOT = resolve(import.meta.dirname, "../../..");
+export const REPOSITORY_ROOT = resolve(import.meta.dirname, "../../..");
 
 /** The design system packages by name, each with its folder under `packages/`. */
 export const DESIGN_PACKAGES = new Map([
@@ -42,7 +42,7 @@ const MOCKS = new Set(["mock", "doMock", "unmock", "doUnmock", "importActual", "
  * Calls `check` with every module path the file imports, re-exports, or mocks through Vitest, and
  * the node naming it.
  */
-function visitImports(check) {
+export function visitImports(check) {
   const visit = (node) => {
     const source = sourcesOf(node);
     if (source !== null) check(source.value, source);
@@ -113,9 +113,9 @@ export function noDeepImportRule(root = REPOSITORY_ROOT) {
   };
 }
 
-const PASCAL_CASE = /^[A-Z][A-Za-z0-9]*$/u;
+export const PASCAL_CASE = /^[A-Z][A-Za-z0-9]*$/u;
 const TEST = /\.test\.tsx?$/u;
-const CSS_MODULE = ".module.css";
+export const CSS_MODULE = ".module.css";
 /** The icon set, the one `.tsx` file a concern folder holds. */
 const ICON_SET = join("icons", "icons.tsx");
 

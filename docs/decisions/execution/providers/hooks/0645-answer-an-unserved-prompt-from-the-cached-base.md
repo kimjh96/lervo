@@ -6,6 +6,7 @@ Amends: [ADR-0562](../../../foundation/0562-one-relation-web-one-context-assembl
 Related: [ADR-0531](0531-bound-terminal-hooks-and-retain-degraded-context.md), [ADR-0636](0636-answer-a-served-prompt-before-recording-it.md)
 Amended by: [ADR-0669](0669-keep-turn-evidence-for-cached-base-and-stop-less-turns.md) (from writer schema 17, a turn answered this way and the interrupted turn it ended get turn records)
 Amended by: [ADR-0705](0705-keep-context-server-lanes-light-and-name-each-replacement.md) (a base needs every read to finish, not owner rules, and reads the deadline abandoned are waited for up to five seconds before the process exits)
+Amended by: [ADR-1046](../../../knowledge/store/delivery-evidence/1046-end-every-prompt-answer-with-the-owner-rules-for-every-reply.md) (the base ends with the owner rules for every reply, and a prompt waits for a slot before it is declined `busy`)
 
 ## Context
 

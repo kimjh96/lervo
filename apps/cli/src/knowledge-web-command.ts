@@ -7,7 +7,7 @@ import {
   relationWebStats,
 } from "@lervo/repository-knowledge";
 
-import { writeCommandError } from "./command-error-output.js";
+import { CommandUsageError, writeCommandError } from "./command-error-output.js";
 import {
   formatRelationWebStats,
   formatRelationWebSuspects,
@@ -15,6 +15,7 @@ import {
 } from "./knowledge-web-format.js";
 import { refreshRelationWebWithCatalog } from "./relation-web-catalog.js";
 import { relationChangeSince } from "./relation-web-change.js";
+import { knowledgeUsage } from "./knowledge-usage.js";
 import type { CliIo } from "./types.js";
 
 /**
@@ -27,7 +28,7 @@ export async function runKnowledgeWeb(args: string[], io: CliIo): Promise<number
   try {
     const action = args[0];
     if (action !== "stats" && action !== "suspects")
-      throw new Error("Knowledge web requires stats or suspects.");
+      throw new CommandUsageError("Knowledge web requires stats or suspects.");
     const parsed = parseArgs({
       args: args.slice(1),
       strict: true,
@@ -37,7 +38,7 @@ export async function runKnowledgeWeb(args: string[], io: CliIo): Promise<number
     json = parsed.values.json === true;
     const since = parsed.values.since;
     if (action === "suspects" && since === undefined)
-      throw new Error("Knowledge web suspects requires --since <revision>.");
+      throw new CommandUsageError("Knowledge web suspects requires --since <revision>.");
     const root = resolve(io.cwd, parsed.values.root ?? ".");
     const refresh = await refreshRelationWebWithCatalog(root, new Date());
     const status = refresh.status === "current" ? 0 : 1;
@@ -82,7 +83,7 @@ export async function runKnowledgeWeb(args: string[], io: CliIo): Promise<number
     );
     return status;
   } catch (error) {
-    writeCommandError(io, error, { json });
+    writeCommandError(io, error, { json, usage: knowledgeUsage });
     return 1;
   }
 }

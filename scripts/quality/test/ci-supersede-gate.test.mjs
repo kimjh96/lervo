@@ -6,7 +6,7 @@ import { dirname, resolve } from "node:path";
 import { promisify } from "node:util";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { MAIN_TEST_PLACE, mainTestPlace } from "../lib/ci-main-test-progress.mjs";
+import { GATE_MOMENT, MAIN_TEST_PLACE, mainTestPlace } from "../lib/ci-main-test-progress.mjs";
 import { decideSupersede } from "../lib/ci-supersede-gate.mjs";
 
 const repositoryRoot = resolve(import.meta.dirname, "../../..");
@@ -46,9 +46,9 @@ describe("superseded main push gate", () => {
     local("merge", "--quiet", "--no-ff", "-m", "merge documentation", "topic");
     commits["merge documentation"] = local("rev-parse", "HEAD");
     await commit("intent", { "src/a.js": "3\n", ".changes/cli.yaml": "bump: patch\n" });
+    await commit("ADE code", { "apps/ade/src/a.ts": "1\n", ".changes/cli.yaml": null });
     await commit("hidden intent", {
       "src/a.js": "4\n",
-      ".changes/cli.yaml": null,
       ".changes/.draft.yaml": "x\n",
     });
   });
@@ -58,6 +58,7 @@ describe("superseded main push gate", () => {
     head,
     push = "code",
     distributionRequired = true,
+    adeRequired = false,
     listed,
     fail = {},
     testPlace = async () => MAIN_TEST_PLACE.taken,
@@ -78,6 +79,7 @@ describe("superseded main push gate", () => {
       revision: commits[push],
       commits: listed ?? [{ author: { name: "Author" }, message: "feat: x\n\nbody" }],
       distributionRequired,
+      adeRequired,
       git,
       testPlace: (asked) => {
         calls.push("main runs");
@@ -200,6 +202,31 @@ describe("superseded main push gate", () => {
     expect(await decide({ head: commits["hidden intent"] })).toMatchObject({ superseded: true });
   });
 
+  it("leaves the ADE checks only to a commit whose own run makes them (ADR-1037)", async () => {
+    const later = commits["later code"];
+    expect(await decide({ head: later, adeRequired: true })).toMatchObject({
+      superseded: false,
+      reason: "head_skips_ade",
+    });
+    expect(await decide({ head: later })).toMatchObject({ superseded: true });
+    expect(await decide({ head: commits["ADE code"], adeRequired: true })).toMatchObject({
+      superseded: true,
+      reason: "head_runs_the_checks",
+    });
+    // Another newer run carries the push only under the same rule.
+    const asked = {};
+    await decide({
+      head: later,
+      adeRequired: true,
+      testPlace: async ({ runsTheChecks, headRunsTheChecks }) => {
+        asked.head = headRunsTheChecks;
+        for (const name of ["later code", "ADE code"]) asked[name] = runsTheChecks(commits[name]);
+        return MAIN_TEST_PLACE.free;
+      },
+    });
+    expect(asked).toEqual({ head: false, "later code": false, "ADE code": true });
+  });
+
   it("runs the tests whenever a read fails", async () => {
     for (const fail of [
       { "ls-remote": true },
@@ -249,6 +276,7 @@ describe("superseded main push gate", () => {
     const run = (id, number) => ({
       id,
       run_number: number,
+      head_sha: commits["hidden intent"],
       status: "completed",
       conclusion: "success",
     });
@@ -263,7 +291,7 @@ describe("superseded main push gate", () => {
       local("clone", "--quiet", root, checkout);
       const event = resolve(checkout, "event.json");
       await writeFile(event, JSON.stringify({ commits: [] }));
-      const gate = async (runs, name) => {
+      const gate = async (runs, name, env = {}) => {
         listed = { workflow_runs: runs };
         const output = resolve(checkout, name);
         await writeFile(output, "");
@@ -287,6 +315,9 @@ describe("superseded main push gate", () => {
               GITHUB_SHA: commits.code,
               REPOSITORY: "owner/lervo",
               DISTRIBUTION_REQUIRED: "true",
+              ADE_REQUIRED: "false",
+              MOMENT: GATE_MOMENT.built,
+              ...env,
             },
           },
         );
@@ -296,6 +327,13 @@ describe("superseded main push gate", () => {
       expect(older.stdout).toContain("no_other_run_tests");
       expect(older.output).toBe("");
       expect((await gate([run(6, 51)], "newer")).output).toBe("superseded=true\n");
+      // The plan's requirement and the moment reach the decision; an unknown moment decides nothing.
+      const ade = await gate([run(6, 51)], "ade", { ADE_REQUIRED: "true" });
+      expect(ade.stdout).toContain("head_skips_ade");
+      expect(ade.output).toBe("");
+      const unknown = await gate([run(6, 51)], "unknown", { MOMENT: "later" });
+      expect(unknown.stdout).toContain("gate_failed");
+      expect(unknown.output).toBe("");
     } finally {
       server.close();
       await rm(checkout, { recursive: true, force: true });
@@ -339,7 +377,12 @@ describe("the place for main's full tests", () => {
     status: "completed",
     conclusion: "skipped",
   };
-  const ask = async (runs, runsTheChecks = () => true, headRunsTheChecks = true) => {
+  const ask = async (
+    runs,
+    runsTheChecks = () => true,
+    headRunsTheChecks = true,
+    moment = GATE_MOMENT.built,
+  ) => {
     const calls = [];
     const api = async (path) => {
       calls.push(path);
@@ -348,6 +391,7 @@ describe("the place for main's full tests", () => {
     };
     const place = await mainTestPlace({
       api,
+      moment,
       repository: "owner/lervo",
       runId: "5",
       runNumber: 50,
@@ -382,6 +426,68 @@ describe("the place for main's full tests", () => {
     });
     expect(await ask([run(6, "in_progress", [built, skipped])])).toMatchObject({
       place: MAIN_TEST_PLACE.free,
+    });
+  });
+
+  // ADR-1037: the plan asks too, so an overtaken run starts neither its build nor its ADE checks.
+  describe("asked when the plan ends", () => {
+    const planned = { name: "Plan verification", status: "completed", conclusion: "success" };
+    const building = { name: built.name, status: "queued", conclusion: null };
+    const { taken, free } = MAIN_TEST_PLACE;
+    const placeAt = async (moment, jobs) =>
+      (await ask([run(4, "in_progress", jobs)], () => true, true, moment)).place;
+
+    it("counts a run that went on to its build, which a run that has built does not", async () => {
+      // GitHub lists the build job only once the jobs before it have ended.
+      for (const jobs of [[planned], [planned, building]]) {
+        expect(await placeAt(GATE_MOMENT.planned, jobs)).toBe(taken);
+        expect(await placeAt(GATE_MOMENT.built, jobs)).toBe(free);
+      }
+      expect(await placeAt(GATE_MOMENT.planned, [built, ...shards("queued")])).toBe(taken);
+    });
+
+    it("does not count a run still planning, one that left, or one that cannot test", async () => {
+      const lintFailed = {
+        name: "ESLint and Prettier",
+        status: "completed",
+        conclusion: "failure",
+      };
+      for (const jobs of [
+        [{ ...planned, status: "in_progress", conclusion: null }],
+        [planned, { ...built, conclusion: "skipped" }],
+        [planned, built, skipped],
+        [planned, building, lintFailed],
+      ])
+        expect(await placeAt(GATE_MOMENT.planned, jobs)).toBe(free);
+    });
+
+    it("lets one run on to its tests however many merges follow", async () => {
+      // Each push plans while it is still main's newest but one; every head checks as much.
+      const runs = [];
+      const wentOn = [];
+      const place = (own, moment) =>
+        mainTestPlace({
+          api: async (path) => {
+            const found = runs.find((one) => path.includes(`/runs/${one.id}/jobs?`));
+            return found ? { jobs: found.jobs } : { workflow_runs: runs };
+          },
+          repository: "owner/lervo",
+          runId: String(own.id),
+          runNumber: own.run_number,
+          runsTheChecks: () => true,
+          headRunsTheChecks: true,
+          moment,
+        });
+      const created_at = "2026-12-27T12:00:00Z";
+      for (let id = 1; id <= 12; id += 1) runs.push({ ...run(id, "in_progress", []), created_at });
+      for (const own of runs.slice(0, 11)) {
+        const goesOn = (await place(own, GATE_MOMENT.planned)) === free;
+        if (goesOn) wentOn.push(own);
+        own.jobs = goesOn ? [planned, building] : [planned, { ...built, conclusion: "skipped" }];
+      }
+      expect(wentOn.map(({ id }) => id)).toEqual([1]);
+      // The runs behind it keep planning and never take its tests away.
+      expect(await place(wentOn[0], GATE_MOMENT.built)).toBe(free);
     });
   });
 
@@ -469,6 +575,7 @@ describe("the place for main's full tests", () => {
       const places = {};
       for (const own of runs) {
         places[own.id] = await mainTestPlace({
+          moment: GATE_MOMENT.built,
           api: async (path) => {
             const found = [...runs, holder].find((one) => path.includes(`/runs/${one.id}/jobs?`));
             return found ? { jobs: found.jobs } : { workflow_runs: [...runs, holder] };
@@ -523,6 +630,7 @@ describe("the place for main's full tests", () => {
       for (const id of [3, 5, 6, 7]) {
         const own = String(id);
         places[id] = await mainTestPlace({
+          moment: GATE_MOMENT.built,
           api: async (path) => {
             const found = [...runs, tested].find((one) => path.includes(`/runs/${one.id}/jobs?`));
             return found ? { jobs: found.jobs } : { workflow_runs: [...runs, tested] };

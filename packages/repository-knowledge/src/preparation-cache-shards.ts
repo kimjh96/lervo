@@ -1,6 +1,5 @@
 import { serialize } from "node:v8";
 
-import { sha256 } from "./integrity.js";
 import {
   MAXIMUM_PREPARATION_CACHE_BYTES,
   PREPARATION_FILE_HEADER_BYTES,
@@ -42,10 +41,16 @@ interface ShardManifest {
   shards: (StoredShard | null)[];
 }
 
+interface HeldShard {
+  stored: StoredShard;
+  keys: ReadonlySet<string>;
+}
+
 /** What one read found, so the write after it can keep every shard whose keys did not move. */
 interface LoadedProjection {
-  header: Buffer;
-  shards: ({ stored: StoredShard; keys: string } | null)[];
+  /** Its serialized header; null when no shard is held, since only a shard is kept under it. */
+  header: Buffer | null;
+  shards: (HeldShard | null)[];
 }
 
 /** FNV-1a over UTF-16 code units: a stable, cheap spread of keys over the shards. */
@@ -58,8 +63,9 @@ function shardOf(key: string): number {
   return hash % PREPARATION_CACHE_SHARDS;
 }
 
-function keyDigest(keys: string[]): string {
-  return sha256(keys.sort().join("\0"));
+/** Whether a held shard's keys are exactly these entries' keys, each of which occurs once. */
+function sameKeys(held: HeldShard, entries: readonly [string, unknown][]): boolean {
+  return held.keys.size === entries.length && entries.every(([key]) => held.keys.has(key));
 }
 
 function validManifest(value: unknown): value is ShardManifest {
@@ -80,7 +86,10 @@ function validManifest(value: unknown): value is ShardManifest {
 }
 
 /** A shard's entries, or null when any entry is not a keyed pair of this shard or repeats a key. */
-function shardEntries(value: unknown, shard: number): [string, unknown][] | null {
+function shardEntries(
+  value: unknown,
+  shard: number,
+): { entries: [string, unknown][]; keys: ReadonlySet<string> } | null {
   if (!Array.isArray(value)) return null;
   const seen = new Set<string>();
   for (const entry of value as unknown[]) {
@@ -94,7 +103,7 @@ function shardEntries(value: unknown, shard: number): [string, unknown][] | null
       return null;
     seen.add(entry[0]);
   }
-  return value as [string, unknown][];
+  return { entries: value as [string, unknown][], keys: seen };
 }
 
 /**
@@ -115,26 +124,17 @@ export class PreparationCacheStore {
     this.loaded.delete(name);
     const manifest = await readPreparationCache(this.root, name);
     if (!validManifest(manifest)) return null;
-    let header: Buffer;
-    try {
-      header = serialize(manifest.header);
-    } catch {
-      return null;
-    }
     const entries: [string, unknown][] = [];
     const shards: LoadedProjection["shards"] = [];
     for (const [index, stored] of manifest.shards.entries()) {
-      const values =
+      const held =
         stored === null
           ? null
           : shardEntries(await readPreparationShard(this.root, name, stored.digest), index);
-      shards.push(
-        stored === null || values === null
-          ? null
-          : { stored, keys: keyDigest(values.map(([key]) => key)) },
-      );
-      if (values !== null) entries.push(...values);
+      shards.push(stored === null || held === null ? null : { stored, keys: held.keys });
+      if (held !== null) entries.push(...held.entries);
     }
+    const header = shards.some((shard) => shard !== null) ? serialize(manifest.header) : null;
     this.loaded.set(name, { header, shards });
     return { header: manifest.header, entries };
   }
@@ -175,8 +175,8 @@ export class PreparationCacheStore {
     );
     for (const entry of projection.entries) grouped[shardOf(entry[0])]!.push([entry[0], entry[1]]);
     const loaded = this.loaded.get(name);
-    const header = serialize(projection.header);
-    const sameHeader = loaded !== undefined && header.equals(loaded.header);
+    const header = projection.entries.length === 0 ? null : serialize(projection.header);
+    const sameHeader = header !== null && loaded?.header?.equals(header) === true;
     const now = this.now();
     const written: LoadedProjection = { header, shards: [] };
     const pending: PreparationPayload[] = [];
@@ -186,13 +186,12 @@ export class PreparationCacheStore {
         written.shards.push(null);
         continue;
       }
-      const keys = keyDigest(entries.map(([key]) => key));
       const kept = sameHeader ? loaded.shards[index] : null;
       // A kept shard is marked in use before the manifest names it, so a concurrent writer's sweep
       // leaves it; one that writer already removed is stored again like a moved shard.
       if (
         kept != null &&
-        kept.keys === keys &&
+        sameKeys(kept, entries) &&
         (await touchPreparationShard(this.root, name, kept.stored.digest, now))
       ) {
         written.shards.push(kept);
@@ -204,7 +203,7 @@ export class PreparationCacheStore {
         digest: payload.digest,
         bytes: payload.bytes.byteLength + PREPARATION_FILE_HEADER_BYTES,
       };
-      written.shards.push({ stored, keys });
+      written.shards.push({ stored, keys: new Set(entries.map(([key]) => key)) });
       pending.push(payload);
       bytes += stored.bytes;
     }

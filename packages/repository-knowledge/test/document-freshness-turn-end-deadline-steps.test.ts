@@ -18,9 +18,9 @@ const steps = vi.hoisted(() => ({
   confirmedAt: "",
 }));
 
-vi.mock("../src/relation-web-refresh.js", async (original) => {
-  const real = await original<typeof import("../src/relation-web-refresh.js")>();
-  return { ...real, refreshRelationWeb: step("web", real.refreshRelationWeb) };
+vi.mock("../src/relation-web-change-refresh.js", async (original) => {
+  const real = await original<typeof import("../src/relation-web-change-refresh.js")>();
+  return { ...real, refreshRelationWebOfChange: step("web", real.refreshRelationWebOfChange) };
 });
 vi.mock("../src/policy.js", async (original) => {
   const real = await original<typeof import("../src/policy.js")>();

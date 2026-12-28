@@ -13,6 +13,7 @@ import {
   type ConvergenceContinuityPolicy,
 } from "@lervo/repository-knowledge-runtime";
 
+import { CommandFailure, CommandUsageError, writeCommandError } from "./command-error-output.js";
 import type { CliIo } from "./types.js";
 
 const usage =
@@ -21,7 +22,10 @@ const usage =
 function bounded(value: string | undefined, fallback: number, minimum: number, maximum: number) {
   if (value === undefined) return fallback;
   const parsed = Number(value);
-  if (!Number.isSafeInteger(parsed) || parsed < minimum || parsed > maximum) throw new Error(usage);
+  if (!Number.isSafeInteger(parsed) || parsed < minimum || parsed > maximum)
+    throw new CommandUsageError(
+      `A renewal policy term is a whole number from ${minimum} to ${maximum}.`,
+    );
   return parsed;
 }
 
@@ -40,13 +44,18 @@ async function plannedInstall(
 ): Promise<ConvergenceContinuityPolicy> {
   const loaded = await loadConvergenceDelegation(root);
   if (loaded === null || loaded.delegation.state !== "active")
-    throw new Error(
+    throw new CommandFailure(
+      "convergence_delegation_absent",
       "Installing a renewal policy derives its scope from this repository's active reviewed delegation; none exists.",
     );
   const parent = (await listAgents(root, { readOnly: true })).find(
     (agent) => agent.agentId === loaded.delegation.parentAgentId,
   );
-  if (parent === undefined) throw new Error("The delegation's parent agent does not exist.");
+  if (parent === undefined)
+    throw new CommandFailure(
+      "convergence_delegation_parent_absent",
+      "The delegation's parent agent does not exist.",
+    );
   const termDays = bounded(
     values["term-days"] as string | undefined,
     DEFAULT_CONTINUITY_RENEWAL.termDays,
@@ -114,22 +123,33 @@ export async function runKnowledgeConvergenceRenewalPolicyCommand(
     });
     const indent = values.json ? 2 : undefined;
     const path = defaultConvergenceContinuityPolicyPath();
-    if (path === null) throw new Error("The host user state directory cannot be resolved.");
+    if (path === null)
+      throw new CommandFailure(
+        "host_state_directory_unresolved",
+        "The host user state directory cannot be resolved.",
+      );
     const current = await readConvergenceContinuityPolicy(path);
     if (action === "show") {
       io.stdout(`${JSON.stringify(current, null, indent)}\n`);
       return 0;
     }
-    if (action !== "install" && action !== "revoke") throw new Error(usage);
+    if (action !== "install" && action !== "revoke")
+      throw new CommandUsageError("Specify show, install, or revoke.");
     if (action === "revoke" && current.status !== "loaded")
-      throw new Error("No host continuity policy is installed.");
+      throw new CommandFailure(
+        "continuity_policy_absent",
+        "No host continuity policy is installed.",
+      );
     const policy =
       action === "install"
         ? await plannedInstall(io.cwd, values)
         : revoked((current as { policy: ConvergenceContinuityPolicy }).policy);
     if (values.apply !== undefined) {
       if (values.apply !== policy.policyId)
-        throw new Error("The exact continuity policy changed before application.");
+        throw new CommandFailure(
+          "continuity_policy_changed",
+          "The exact continuity policy changed before application.",
+        );
       await writeConvergenceContinuityPolicy({
         path,
         policy,
@@ -150,7 +170,7 @@ export async function runKnowledgeConvergenceRenewalPolicyCommand(
     );
     return 0;
   } catch (error) {
-    io.stderr(`${error instanceof Error ? error.message : String(error)}\n${usage}\n`);
+    writeCommandError(io, error, { usage: usage });
     return 1;
   }
 }

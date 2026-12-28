@@ -20,7 +20,7 @@ import {
 } from "@lervo/repository-knowledge-runtime";
 
 import { callerAgent } from "./agent-memory-caller.js";
-import { CommandFailure, writeCommandError } from "./command-error-output.js";
+import { CommandUsageError, writeCommandError } from "./command-error-output.js";
 import { resolveCommandRoots } from "./terminal-roots.js";
 import type { CliIo } from "./types.js";
 
@@ -34,7 +34,7 @@ const WORKSPACE_ID = /^wsp_[a-f0-9]{24}$/u;
 const RECALL_LIMIT = 5;
 const NON_CANONICAL = "Non-canonical: your own earlier memory, not a rule or a decision record.";
 
-class AgentMemoryReadUsageError extends Error {}
+class AgentMemoryReadUsageError extends CommandUsageError {}
 
 function source(entry: AgentMemoryEntry): string {
   const conversation = entry.workspaceId ?? "no conversation";
@@ -257,15 +257,7 @@ export async function runAgentMemoryReadCommand(
       await storage.close();
     }
   } catch (error) {
-    if (error instanceof AgentMemoryReadUsageError || error instanceof TypeError) {
-      io.stderr(`${error.message}\n${agentMemoryReadUsage}\n`);
-      return 1;
-    }
-    if (error instanceof CommandFailure && !json) {
-      io.stderr(`${error.code}: ${error.message}\n`);
-      return 1;
-    }
-    writeCommandError(io, error, { json });
+    writeCommandError(io, error, { json, usage: agentMemoryReadUsage });
     return 1;
   }
 }

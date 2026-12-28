@@ -17,21 +17,6 @@ fail() {
   exit 1
 }
 
-# Proves the prepared HEAD: the ADE files agree and no ADE intent is left, nothing beyond ADE
-# release paths changed relative to the source, and the worktree is clean.
-ade_preparation_verify() {
-  local source_sha="$1" report
-  report="$(pnpm --silent release:ade:check)" || { echo "${report}" >&2; return 1; }
-  [[ "${report}" == *"; 0 intent(s) pending." ]] || fail 'ade_release_intent_pending'
-  while IFS= read -r changed_path; do
-    case "${changed_path}" in
-      apps/ade/package.json|apps/ade/src-tauri/tauri.conf.json|apps/ade/Cargo.toml|apps/ade/Cargo.lock|.changes/ade/current-release.md|.changes/ade/relint_*.yaml) ;;
-      *) echo "Unexpected ADE release preparation path: ${changed_path}" >&2; return 1 ;;
-    esac
-  done < <(git diff --name-only "${source_sha}" HEAD)
-  test -z "$(git status --porcelain)"
-}
-
 # Admission already found that main contains RELEASE_SOURCE_SHA and that its check passed
 # (ADR-0712). Main is read again only for a release that merged after that source.
 if ! compgen -G '.changes/ade/*.yaml' > /dev/null; then
@@ -80,7 +65,7 @@ if [ "${reused}" = false ]; then
   # A version already tagged at an unmerged candidate stops here (ADR-0788), before any push.
   report="$(pnpm --silent release:ade:prepare --json)"
   [[ "${report}" =~ \"prepared\":[[:space:]]*true ]] || fail 'ade_release_intent_missing'
-  git add apps/ade/package.json apps/ade/src-tauri/tauri.conf.json apps/ade/Cargo.toml apps/ade/Cargo.lock .changes/ade
+  git add "${ade_release_files[@]}" .changes/ade
   git -c user.name="${release_bot_name}" -c user.email="${release_bot_email}" commit --quiet -m "${ade_prepare_subject}"
 fi
 ade_preparation_verify "${RELEASE_SOURCE_SHA}"

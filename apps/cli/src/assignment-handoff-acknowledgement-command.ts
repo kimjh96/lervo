@@ -3,6 +3,7 @@ import { parseArgs } from "node:util";
 
 import { acknowledgeAssignmentHandoff } from "@lervo/agent-workforce";
 
+import { CommandUsageError, writeCommandError } from "./command-error-output.js";
 import type { CliIo } from "./types.js";
 import { mutateWorkforceState } from "./workforce-mutation.js";
 
@@ -40,7 +41,7 @@ export async function runAssignmentHandoffAcknowledgementCommand(
       parsed.values.agent === undefined ||
       !parsed.values.write
     ) {
-      throw new Error(
+      throw new CommandUsageError(
         "Handoff acknowledgement requires the exact assignment, handoff, recipient, and --write.",
       );
     }
@@ -63,9 +64,10 @@ export async function runAssignmentHandoffAcknowledgementCommand(
     );
     return 0;
   } catch (error) {
-    io.stderr(
-      `Assignment handoff acknowledgement failed: ${error instanceof Error ? error.message : String(error)}\n${assignmentHandoffAcknowledgementUsage}\n`,
-    );
+    writeCommandError(io, error, {
+      prefix: "Assignment handoff acknowledgement failed: ",
+      usage: assignmentHandoffAcknowledgementUsage,
+    });
     return 1;
   }
 }

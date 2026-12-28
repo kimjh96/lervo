@@ -1,6 +1,10 @@
 import { lstatSync, readFileSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
 
+import dependencyKeys from "./ci-test-input-paths.cjs";
+
+const { DEPENDENCY_STORE, linkedDependencyName, storedDependencyId } = dependencyKeys;
+
 /**
  * Finds closures that may read a run-unique environment variable (ADR-0565, Stage 2). G holds
  * every other variable, so such a read is the one environment input a reuse key cannot cover. A
@@ -14,14 +18,15 @@ const maximumPackageFiles = 50_000;
 
 /** The installed directory of a dependency key such as `pnpm:@scope+name@1.0.0_peer@2`. */
 export function ciTestDependencyDirectory(key) {
-  if (key.startsWith("package:")) return `node_modules/${key.slice("package:".length)}`;
-  if (!key.startsWith("pnpm:")) return null;
-  const id = key.slice("pnpm:".length);
+  const linked = linkedDependencyName(key);
+  if (linked !== null) return `node_modules/${linked}`;
+  const id = storedDependencyId(key);
+  if (id === null) return null;
   const scoped = id.startsWith("@");
   const at = id.indexOf("@", scoped ? 1 : 0);
   if (at <= 0) return null;
   const name = id.slice(0, at).replace("+", "/");
-  return `node_modules/.pnpm/${id}/node_modules/${name}`;
+  return `${DEPENDENCY_STORE}/${id}/node_modules/${name}`;
 }
 
 /** `names`: the run-unique variable names. Returns memoized `source(path)` and `dependency(key)`. */

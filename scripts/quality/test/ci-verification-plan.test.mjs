@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { adeVerdictInputs, adeVerificationRequired } from "../lib/ci-ade-scope.mjs";
 import { classifyCiChanges } from "../lib/ci-change-classification.mjs";
+import { GATE_MOMENT } from "../lib/ci-main-test-progress.mjs";
 import { aggregateCiVerification } from "../lib/ci-verification-result.mjs";
 import { createCiVerificationPlan } from "../lib/ci-verification-plan.mjs";
 
@@ -448,7 +449,7 @@ describe("aggregate verification", () => {
       "packages/session-host-contract/src/x.ts",
       "packages/design-tokens/tokens.json",
       "packages/ui/src/Sheet/Sheet.tsx",
-      "packages/catalog/src/Catalog.tsx",
+      "packages/catalog/src/Catalog/Catalog.tsx",
       // The "ADE checks" job runs the ADE release checker, which imports the release modules.
       "scripts/release/commands/check-ade-release.mjs",
       "scripts/release/lib/release-intent.mjs",
@@ -514,9 +515,10 @@ describe("aggregate verification", () => {
     ).toEqual({ legacy: false, status: "passed" });
   });
   it("names a run the gate cancelled superseded, never passed or failed (ADR-0741)", () => {
-    expect(aggregateCiVerification({ ...complete, superseded: true })).toBe("superseded");
+    const built = { supersededAt: GATE_MOMENT.built };
+    expect(aggregateCiVerification({ ...complete, ...built })).toBe("superseded");
     // Its shards and distribution checks were skipped, and the cancel came after lint passed.
-    const cancelled = { ...complete, tests: "skipped", distribution: "skipped", superseded: true };
+    const cancelled = { ...complete, tests: "skipped", distribution: "skipped", ...built };
     expect(aggregateCiVerification(cancelled)).toBe("superseded");
     expect(aggregateCiVerification({ ...complete, tests: "skipped" })).toBe("failed");
     // What the run did check still fails it: a superseded run never hides a lint failure, or
@@ -525,6 +527,14 @@ describe("aggregate verification", () => {
       for (const result of ["failure", "cancelled", "skipped"])
         expect(aggregateCiVerification({ ...cancelled, [job]: result })).toBe("failed");
     expect(aggregateCiVerification({ ...cancelled, coverage: undefined })).toBe("failed");
+    // One superseded at its plan started no build; a build that did run contradicts that (ADR-1037).
+    const left = { ...cancelled, build: "skipped", supersededAt: GATE_MOMENT.planned };
+    expect(aggregateCiVerification(left)).toBe("superseded");
+    for (const job of ["plan", "quality"])
+      for (const result of ["failure", "cancelled", "skipped"])
+        expect(aggregateCiVerification({ ...left, [job]: result })).toBe("failed");
+    for (const build of ["success", "failure", "cancelled"])
+      expect(aggregateCiVerification({ ...left, build })).toBe("failed");
   });
   it("explicitly distinguishes a documentation-only pass from full coverage", () => {
     expect(

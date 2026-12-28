@@ -27,7 +27,6 @@ serde_json = "1"
 # Reads the installed bundle's Info.plist (`app_update`); Tauri already depends on it.
 plist = "1"
 tauri = { version = "2", features = ["macos-private-api"] }
-tauri-plugin-notification = "2"
 tauri-plugin-dialog = "2"
 tokio = { version = "1", features = ["net", "sync", "time"] }
 
@@ -37,6 +36,15 @@ tokio = { version = "1", features = ["rt"] }
 
 [target.'cfg(unix)'.dependencies]
 nix = { version = "0.28", default-features = false, features = ["signal"] }
+
+[target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
+# Shows notifications over the session bus (`notifications/session_bus`), on Tauri's own runtime.
+zbus = { version = "6.9", default-features = false, features = ["tokio"] }
+
+[target.'cfg(all(unix, not(target_os = "macos")))'.dev-dependencies]
+# The other end of the bus in `tests/unit/notifications/session_bus.rs`.
+tokio = { version = "1", features = ["macros", "test-util"] }
+zbus = { version = "6.9", default-features = false, features = ["p2p", "service"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 block2 = "0.6"

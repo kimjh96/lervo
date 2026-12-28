@@ -2,77 +2,67 @@ import { describe, expect, it } from "vitest";
 
 // @ts-expect-error The gate is a plain build script without type declarations.
 import { GATE_SCENARIOS, judgeRealApp } from "../scripts/real-app-gate.mjs";
+// @ts-expect-error The harness's judgement is a plain build script without type declarations.
+import { GATED_MEASURES, verdicts } from "../scripts/measure-verdicts.mjs";
 
-const verdict = (theme: "light" | "dark", value: number | null) => ({
-  measure: `Long conversation out of place, ${theme} (misses)`,
-  value,
-  budget: 0,
-  within: typeof value === "number" ? value <= 0 : null,
-});
+/** One result of each scenario the gate runs, each within its budget. */
+const light = { scenario: "long-conversation-light", problemCount: 0, problems: "" };
+const dark = { scenario: "long-conversation-dark", problemCount: 0, problems: "" };
+const reply = { scenario: "growing-reply", memoryHighestMb: 159 };
+
+/** The report `measure-webview.mjs` prints for these results. */
+const reportOf = (...results: readonly object[]) => ({ results, verdicts: verdicts(results) });
 
 describe("the ADE release gate's real-app check (pli_27453b6f)", () => {
-  it("runs both long-conversation scenarios, light and dark", () => {
-    expect(GATE_SCENARIOS).toEqual(["long-conversation-light", "long-conversation-dark"]);
+  it("runs the long conversation, light and dark, and the reply that grows in it", () => {
+    expect(GATE_SCENARIOS).toEqual([
+      "long-conversation-light",
+      "long-conversation-dark",
+      "growing-reply",
+    ]);
   });
 
-  it("passes only when both scenarios ran and found no miss", () => {
-    const report = {
-      results: [
-        { scenario: "long-conversation-light", problemCount: 0, problems: "" },
-        { scenario: "long-conversation-dark", problemCount: 0, problems: "" },
-      ],
-      verdicts: [verdict("light", 0), verdict("dark", 0)],
-    };
-    expect(judgeRealApp(report).passed).toBe(true);
+  it("passes only when every scenario ran and stayed within its budget", () => {
+    expect(judgeRealApp(reportOf(light, dark, reply)).passed).toBe(true);
   });
 
   it("fails and names a miss, such as a log that stays put, as in 0.22.1", () => {
-    const report = {
-      results: [
-        {
-          scenario: "long-conversation-light",
-          problemCount: 2,
-          problems: "log stays at 0 px; reply card took no typing",
-        },
-        { scenario: "long-conversation-dark", problemCount: 0, problems: "" },
-      ],
-      verdicts: [verdict("light", 2), verdict("dark", 0)],
-    };
-    const judged = judgeRealApp(report);
+    const problems = "log stays at 0 px; reply card took no typing";
+    const judged = judgeRealApp(reportOf({ ...light, problemCount: 2, problems }, dark, reply));
     expect(judged.passed).toBe(false);
-    expect(judged.lines).toContain(
-      "long-conversation-light: log stays at 0 px; reply card took no typing",
-    );
+    expect(judged.lines).toContain(`long-conversation-light: ${problems}`);
+  });
+
+  it("fails an app whose memory goes over its ceiling while a reply grows (pli_2e6bc861)", () => {
+    // The figure the scenario read on 2026-12-28 before each block was a layer of its own.
+    const judged = judgeRealApp(reportOf(light, dark, { ...reply, memoryHighestMb: 398 }));
+    expect(judged.passed).toBe(false);
+    expect(judged.lines).toContain(`${GATED_MEASURES.growingReply}: 398 (at most 200)`);
+  });
+
+  it("fails when the memory was not measured, with or without a result", () => {
+    const unread = reportOf(light, dark, { ...reply, memoryHighestMb: null });
+    for (const report of [unread, reportOf(light, dark)]) {
+      const judged = judgeRealApp(report);
+      expect(judged.passed).toBe(false);
+      expect(judged.lines).toContain(`${GATED_MEASURES.growingReply}: not measured`);
+    }
   });
 
   it("fails when a scenario did not run or the measurement printed nothing", () => {
-    expect(judgeRealApp({ results: [], verdicts: [verdict("light", 0)] }).passed).toBe(false);
-    const unmeasured = { results: [], verdicts: [verdict("light", 0), verdict("dark", null)] };
-    expect(judgeRealApp(unmeasured).passed).toBe(false);
+    expect(judgeRealApp(reportOf(light, reply)).passed).toBe(false);
+    expect(judgeRealApp({ results: [light, dark, reply], verdicts: [] }).passed).toBe(false);
     expect(judgeRealApp(null)).toMatchObject({ passed: false });
   });
 
-  it("prints the error of a scenario that could not measure (pli_81946501)", () => {
-    const judged = judgeRealApp({
-      results: [
-        { scenario: "long-conversation-light", error: "host_connect_failed" },
-        { scenario: "long-conversation-dark", problemCount: 0, problems: "" },
-      ],
-      verdicts: [verdict("light", null), verdict("dark", 0)],
-    });
+  it.each([
+    ["could not measure (pli_81946501)", "host_connect_failed"],
+    ["never shows its window", "measure_window_hidden: 2104 ms"],
+  ])("prints the error of a scenario that %s, whatever the others found", (_, error) => {
+    const judged = judgeRealApp(
+      reportOf({ scenario: "long-conversation-light", error }, dark, reply),
+    );
     expect(judged.passed).toBe(false);
-    expect(judged.lines).toContain("long-conversation-light: host_connect_failed");
-  });
-
-  it("fails an app that never shows its window, whatever the other scenario found", () => {
-    const judged = judgeRealApp({
-      results: [
-        { scenario: "long-conversation-light", error: "measure_window_hidden: 2104 ms" },
-        { scenario: "long-conversation-dark", problemCount: 0, problems: "" },
-      ],
-      verdicts: [verdict("light", null), verdict("dark", 0)],
-    });
-    expect(judged.passed).toBe(false);
-    expect(judged.lines).toContain("long-conversation-light: measure_window_hidden: 2104 ms");
+    expect(judged.lines).toContain(`long-conversation-light: ${error}`);
   });
 });

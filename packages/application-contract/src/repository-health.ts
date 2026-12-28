@@ -46,6 +46,11 @@ export interface RepositoryHealthProjectionV1 {
   kind: "repository_health.projection";
   observedAt: string;
   repositoryRevision: string;
+  /**
+   * Additive: linked worktrees that still hold a self-contained hook, with at most sixteen of their
+   * absolute paths. Absent when none is known; the attention report tells unknown from none.
+   */
+  outdatedWorktreeHooks?: { count: number; paths: string[] };
   measures: {
     convergence: RepositoryHealthMeasureV1<{
       state: string;

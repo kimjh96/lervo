@@ -1,6 +1,10 @@
 import type { OwnerRuleTurnAttentionItem } from "./turn-judgment-attention.js";
 import type { DenialEffectAttentionItem } from "./denial-effect-attention.js";
 import {
+  linkedWorktreeHookAttentionItems,
+  type LinkedWorktreeHooks,
+} from "./linked-worktree-hook-attention.js";
+import {
   skippedGitHookAttentionItems,
   type SkippedKnowledgeGitHook,
 } from "./knowledge-git-hook-attention.js";
@@ -200,6 +204,8 @@ export interface OperatingAttentionReportInput extends WorkAttention {
   foreignWorktrees?: readonly ForeignWorktree[] | null;
   /** ADR-0687: Git hook paths where Lervo installed nothing, leaving the user's arrangement. */
   skippedGitHooks?: readonly SkippedKnowledgeGitHook[] | null;
+  /** Linked worktrees that still hold a self-contained hook, as their files stand. */
+  linkedWorktreeHooks?: LinkedWorktreeHooks | null;
   /** Structural concepts past 75% of the concept registry's bound, still written and read. */
   structuralConceptsNearBound?: readonly StructuralConceptNearBound[] | null;
   /** ADR-0704: agents' pushes without Git's hooks that the provider hook refused in the last day. */
@@ -292,6 +298,7 @@ export function createOperatingAttentionReport(
         ...keptSaveAttentionItems(input.keptSaves),
         ...foreignWorktreeAttentionItems(input.foreignWorktrees),
         ...skippedGitHookAttentionItems(input.skippedGitHooks),
+        ...linkedWorktreeHookAttentionItems(input.linkedWorktreeHooks),
         ...structuralConceptAttentionItems(input.structuralConceptsNearBound),
         ...gitPushVerifySkippedAttentionItems(input.gitPushVerifySkipped),
         ...repositoryRuleSetMissedAttentionItems(input.repositoryRuleSetMisses),

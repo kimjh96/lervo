@@ -296,6 +296,20 @@ Rollback the workflow graph to the prior full verification configuration if admi
 - [ ] `ade-release.yml` takes a pinned dispatch, ADE preparation refuses a tagged version, the release wait judges the bot's ADE preparation as it is, and the release-held, release-behind, and merge window hooks and their attention are removed (Haru, `pli_74f5686d`). Done when the pull request merges and Orin reviewed it.
 - [x] The merge-result turn hold of ADR-0748 is replaced by landing read from the heads an agent pushed that reach `main` ([ADR-0789](../../decisions/coordination/work-records/0789-land-a-record-by-the-heads-its-agent-pushed.md); Haru, `pli_74f5686d`). No hook in `apps/cli/src` matches a merge command, and `work-record-pushed.test.ts` shows a web or `gh api` merge landing the record.
 
+### Reruns after a pass (2026-12-27)
+
+[ADR-1035](../../decisions/operations/services/merge-admission/1035-rerun-what-mains-change-reaches-after-a-recorded-pass.md) limits the rerun of a head that already passed to the tests a newer `main` can have changed for it:
+
+- [ ] A passed attempt records its tested base, and a rerun reads it and narrows its tests and ADE jobs (Sena, `pli_e3f7bf5e10247b040ec8530f`). Done when its pull request merges.
+- [ ] Attempts for each merged pull request, time from opening to merge, and open holds are reported for one day after the merge against the day before (Sena, `pli_e3f7bf5e10247b040ec8530f`). The day before had a median of 3 attempts and 3.4 hours, and 22 of 31 open pull requests held.
+
+### Landing passed pull requests together (2026-12-28)
+
+[ADR-1047](../../decisions/operations/services/merge-admission/1047-land-passed-pull-requests-together-through-one-verified-landing.md) verifies the passed pull requests that wait once, joined, instead of each again after every merge:
+
+- [ ] The landing queue is on `main`, and the sweep leaves passed held heads to it (Sena, `pli_c53584f9490b4f057f51b792`). Done when its pull request merges.
+- [ ] One day after the merge, attempts after a pass and cancelled ones are counted as before, and the time from the first pass to the merge is read for both periods (Sena, `pli_c53584f9490b4f057f51b792`). From 2026-12-25 to 2026-12-27 there were 242 such attempts: 130 passed, 73 cancelled, 35 failed, and 4 unfinished. Done when attempts after a pass no longer grow with the number of waiting pull requests.
+
 ## Related contracts
 
 - [Code convention](../../foundation/code-convention.md) and [repository script architecture](../../architecture/repository-scripts.md).

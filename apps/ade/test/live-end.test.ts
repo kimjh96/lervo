@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { readersScroll, standsAtEnd } from "../src/features/conversation/view/live-end";
+import {
+  readersScroll,
+  standsAtEnd,
+} from "../src/features/conversation/view/conversation-list/live-end";
 
 /** The callbacks waiting for the next frame. */
 let frames: FrameRequestCallback[] = [];
@@ -175,6 +178,39 @@ describe("readersScroll", () => {
     hear();
     expect(wentUp()).toBe(false);
     expect(place()).toBe(END - 200);
+  });
+
+  it("keeps a reader above the end of a list that became shorter to just where they stand", () => {
+    const { element, hear, wentUp, place, lay } = atEnd();
+    // A row grows under a reader who left the end, and they wheel down to where the end was. The
+    // list then gives back the height it held for a row above, before it writes their place.
+    element.scrollHeight += 164;
+    lay();
+    hear();
+    expect(wentUp()).toBe(false);
+    element.scrollHeight -= 164;
+    expect(place()).toBe(END - 164);
+    expect(standsAtEnd(place(), END)).toBe(false);
+  });
+
+  it("leaves a reader where they stand when a list that became shorter still ends below them", () => {
+    const { element, hear, place, lay } = atEnd();
+    element.scrollHeight += 1000;
+    lay();
+    hear();
+    element.scrollHeight -= 200;
+    expect(place()).toBe(END);
+  });
+
+  it("takes a reader to stand at a shorter list's end once a frame passes with no word of them", () => {
+    const { element, hear, place, lay } = atEnd();
+    element.scrollHeight += 164;
+    lay();
+    hear();
+    element.scrollHeight -= 164;
+    lay();
+    nextFrame();
+    expect(place()).toBe(END);
   });
 
   it("counts what corrections took the view up as no reader's distance once the list is shorter", () => {
@@ -386,6 +422,7 @@ describe("readersScroll", () => {
     expect(kept()).toBe(END - 15);
     // The list becomes so much shorter that where the reader stands is its end.
     element.scrollHeight -= 15;
+    hear();
     expect(kept()).toBe(END - 15);
   });
 

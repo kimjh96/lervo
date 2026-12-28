@@ -8,12 +8,9 @@ import {
   documentFreshnessUncheckedNotice,
 } from "./document-freshness-notice.js";
 import { documentFreshnessPolicy } from "./document-freshness-policy.js";
+import { gitDocumentLifecyclePort } from "./document-lifecycle-git.js";
 import { previousHeaderExtractions } from "./document-freshness-previous-headers.js";
-import {
-  documentFreshnessAreas,
-  documentFreshnessSummarySet,
-  documentFreshnessSummarySetChange,
-} from "./document-freshness-summary-set.js";
+import { documentFreshnessSummaryNotice } from "./document-freshness-summary-notice.js";
 import {
   MAXIMUM_SUSPECT_DOCUMENTS,
   type DocumentFreshnessSuspicionSetV1,
@@ -38,8 +35,14 @@ import {
 import { GENERATED_DURABLE_INSTRUCTION_DIRECTORY } from "./generated-durable-instructions.js";
 import { canonicalJson, sha256, stableId } from "./integrity.js";
 import { loadRepositoryKnowledgePolicy } from "./policy.js";
-import { readCurrentRelationWeb, refreshRelationWeb } from "./relation-web-refresh.js";
-import type { RelationWeb } from "./relation-web.js";
+import {
+  refreshRelationWebOfChange,
+  type RelationWebOfChange,
+  type RelationWebRefreshFailure,
+} from "./relation-web-change-refresh.js";
+import type { RelationNeighborhoodChange } from "./relation-web-neighborhood.js";
+import { readCurrentRelationWeb } from "./relation-web-refresh.js";
+import type { RelationWebDocuments } from "./relation-web.js";
 import { stopPastDeadline, WorkDeadlineExceededError } from "./work-deadline.js";
 
 /** What one turn changed, as its checkout records it. */
@@ -111,50 +114,22 @@ function confirmedThisTurn(
   return confirmed;
 }
 
-/**
- * ADR-0716 section 6: each document the change moved into or out of the summary set, such as
- * "README.md leaves the summary set (3 areas, needs 4)". Null when the set did not change or the
- * web before the turn is unknown.
- */
-function summaryNotice(
-  before: RelationWeb | null,
-  after: RelationWeb,
-  living: (web: RelationWeb) => (path: string) => boolean,
-  minimumAreas: number,
-): string | null {
-  if (before === null) return null;
-  const change = documentFreshnessSummarySetChange({
-    before: documentFreshnessSummarySet({ web: before, living: living(before), minimumAreas }),
-    after: documentFreshnessSummarySet({ web: after, living: living(after), minimumAreas }),
-    areasAfter: (path) => documentFreshnessAreas(after, path, living(after)),
-  });
-  const lines = [
-    ...change.added.map(
-      (item) => `${item.documentPath} enters the summary set (${item.areas} areas)`,
-    ),
-    ...change.removed.map(
-      (item) =>
-        `${item.documentPath} leaves the summary set (${item.areas} areas, needs ${minimumAreas})`,
-    ),
-  ];
-  return lines.length === 0 ? null : lines.map((line) => `Lervo: ${line}.`).join("\n");
+function failureOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }
 
+/** The web a turn is judged on, or why it cannot be brought up to date. */
 async function webForTurn(
   root: string,
-  record: boolean,
-  now: Date,
+  input: { record: boolean; now: Date; change: RelationNeighborhoodChange },
   deadlineAt: number | undefined,
-): Promise<{ web: RelationWeb; previous: RelationWeb | null } | null> {
-  if (!record) {
-    try {
-      return { web: await readCurrentRelationWeb(root), previous: null };
-    } catch {
-      return null;
-    }
+): Promise<RelationWebOfChange | RelationWebRefreshFailure> {
+  if (input.record) return refreshRelationWebOfChange(root, { ...input, deadlineAt });
+  try {
+    return { web: await readCurrentRelationWeb(root), summaries: null };
+  } catch (error) {
+    return { failure: failureOf(error) };
   }
-  const refresh = await refreshRelationWeb(root, { commands: "stored", now, deadlineAt });
-  return refresh.status === "current" ? { web: refresh.web, previous: refresh.previous } : null;
 }
 
 /** The steps of a turn-end check, in order; a miss names the one that ran past the bound. */
@@ -162,7 +137,7 @@ type TurnEndStep =
   "before_check" | "relation_web" | "policy" | "headers" | "suspicion_sets" | "judgment" | "record";
 
 type TurnEndLookup =
-  | { reasonCode: "relation_web_stale" }
+  | ({ reasonCode: "relation_web_stale" } & RelationWebRefreshFailure)
   | {
       suspicions: DocumentFreshnessSuspicion[];
       blockReason: string | null;
@@ -184,31 +159,43 @@ async function lookUpTurnEnd(
   enter: (step: TurnEndStep) => void,
 ): Promise<TurnEndLookup> {
   const { change } = input;
+  const authored = new Set(change.authoredPaths);
+  const exists = (path: string) => existsSync(resolve(input.root, path));
+  const changedPaths = [...authored].filter(exists);
+  const present = new Set(changedPaths);
+  const deletedPaths = [...authored].filter((path) => !present.has(path));
   enter("relation_web");
-  const webs = await webForTurn(input.root, input.record, input.now, deadlineAt);
-  if (webs === null) return { reasonCode: "relation_web_stale" };
+  const webs = await webForTurn(
+    input.root,
+    { record: input.record, now: input.now, change: { changedPaths, deletedPaths } },
+    deadlineAt,
+  );
+  if ("failure" in webs) return { reasonCode: "relation_web_stale", failure: webs.failure };
   enter("policy");
   const { web } = webs;
   const { recordRoots, summaryMinimumAreas } = documentFreshnessPolicy(
     await loadRepositoryKnowledgePolicy(input.root).catch(() => ({})),
   );
   enter("headers");
-  const kindOf = (target: RelationWeb) => (path: string) =>
+  const kindOf = (target: RelationWebDocuments) => (path: string) =>
     documentFreshnessKind({
       path,
       recordRoots,
       historical: target.documents.get(path)?.historical ?? false,
       toolGenerated: path.startsWith(`${GENERATED_DURABLE_INSTRUCTION_DIRECTORY}/`),
     });
-  const living = (target: RelationWeb) => (path: string) => kindOf(target)(path) === "living";
-  const authored = new Set(change.authoredPaths);
-  const changedPaths = [...authored].filter((path) => existsSync(resolve(input.root, path)));
-  const deletedPaths = [...authored].filter((path) => !existsSync(resolve(input.root, path)));
+  const living = (target: RelationWebDocuments) => (path: string) =>
+    kindOf(target)(path) === "living";
   let previous;
   try {
-    previous = await previousHeaderExtractions(input.root, web, change.baseRevision, changedPaths);
-  } catch {
-    return { reasonCode: "relation_web_stale" };
+    previous = await previousHeaderExtractions(
+      gitDocumentLifecyclePort(input.root),
+      web,
+      change.baseRevision,
+      changedPaths,
+    );
+  } catch (error) {
+    return { reasonCode: "relation_web_stale", failure: failureOf(error) };
   }
   enter("suspicion_sets");
   const sets = await readDocumentFreshnessSuspicionSets(input.stateRoot ?? input.root);
@@ -223,7 +210,7 @@ async function lookUpTurnEnd(
   const suspicions = all.filter(
     (suspicion) => !authored.has(suspicion.documentPath) && !confirmed.has(suspicion.documentPath),
   );
-  const summary = summaryNotice(webs.previous, web, living, summaryMinimumAreas);
+  const summary = documentFreshnessSummaryNotice(webs.summaries, living, summaryMinimumAreas);
   const notice = documentFreshnessNotice(suspicions, SUBJECT);
   const blockReason = notice === null ? null : [notice, summary].filter(Boolean).join("\n");
   return { suspicions, blockReason, summary, authored };
@@ -269,7 +256,10 @@ export async function checkDocumentFreshnessAtTurnEnd(input: {
     stopPastDeadline(deadlineAt);
     step = next;
   };
-  const unchecked = async (reasonCode: DocumentFreshnessUncheckedChange["reasonCode"]) => {
+  const unchecked = async (
+    reasonCode: DocumentFreshnessUncheckedChange["reasonCode"],
+    failure: string,
+  ) => {
     if (input.record)
       await recordDocumentFreshnessUncheckedChange(stateRoot, {
         enforcementPoint: "turn_end",
@@ -278,6 +268,7 @@ export async function checkDocumentFreshnessAtTurnEnd(input: {
         occurredAt: input.now.toISOString(),
         baseRevision: change.baseRevision,
         failedStep: step,
+        failure,
         checkoutDigest: input.checkoutDigest,
       }).catch(() => undefined);
     return {
@@ -290,13 +281,15 @@ export async function checkDocumentFreshnessAtTurnEnd(input: {
   try {
     found = await lookUpTurnEnd(input, deadlineAt, enter);
     // Nothing is recorded past the bound: the caller stopped waiting, and the turn never saw it.
-    enter("record");
+    // A lookup that failed keeps the step it failed at.
+    if (!("reasonCode" in found)) enter("record");
   } catch (error) {
     return unchecked(
       error instanceof WorkDeadlineExceededError ? "deadline_exceeded" : "check_failed",
+      failureOf(error),
     );
   }
-  if ("reasonCode" in found) return unchecked(found.reasonCode);
+  if ("reasonCode" in found) return unchecked(found.reasonCode, found.failure);
   const { suspicions, blockReason, summary, authored } = found;
   if (!input.record)
     return {
@@ -339,8 +332,8 @@ export async function checkDocumentFreshnessAtTurnEnd(input: {
       ...settleUpdatedEntries(current, input.checkoutDigest, authored, occurredAt),
       set,
     ]);
-  } catch {
-    const result = await unchecked("store_unavailable");
+  } catch (error) {
+    const result = await unchecked("store_unavailable", failureOf(error));
     return { ...result, notice: [blockReason, result.notice].filter(Boolean).join("\n") };
   }
   await clearMissesOfCheckedCommits(stateRoot, {

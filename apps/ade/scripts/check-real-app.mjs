@@ -1,11 +1,13 @@
 // The ADE release gate's real-app check (ADE performance, "Measurement"; pli_27453b6f). It builds
 // the interface, the release shell, and the scripted core, opens the release shell's own window
 // over the scripted core's 100,000-item conversation in light and in dark, and fails unless the
-// header and the reply card stand in the window, the log scrolls, and the card takes typing. ADE
-// 0.22.1 was installed without opening the real app, and its long conversation could do none of
-// these. Install an ADE build only after this passes on its commit. It opens windows on the screen
-// and needs a Mac, so CI does not run it. Its windows open behind the app a person is using and
-// draw while that app covers them, so it asks nobody for a free screen (pli_38cafb8e).
+// header and the reply card stand in the window, the log scrolls, and the card takes typing. It
+// then lets one long reply grow there for 45 seconds, and fails when the web process's memory goes
+// over its ceiling (pli_2e6bc861). ADE 0.22.1 was installed without opening the real app, and its
+// long conversation neither scrolled nor took typing. Install an ADE build only after this passes
+// on its commit. It opens windows on the screen and needs a Mac, so CI does not run it. Its windows
+// open behind the app a person is using and draw while that app covers them, so it asks nobody for
+// a free screen (pli_38cafb8e).
 //
 //   pnpm --filter @lervo/ade check:real-app
 import { spawnSync } from "node:child_process";

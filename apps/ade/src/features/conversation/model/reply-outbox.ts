@@ -7,10 +7,13 @@ import { createStore, type StoreApi } from "zustand/vanilla";
 import type { Drafts, PreparedImage } from "../../../ports";
 import { HeldReplies } from "./held-replies";
 import {
+  cardOf,
   comesBack,
   holders,
   outgoing,
   type OutgoingReply,
+  reachedAll,
+  replyKey,
   type ReturnCause,
   type ReturnedReplies,
   type TakenBack,
@@ -47,6 +50,16 @@ export interface Carrier {
   ) => Promise<void>;
   /** Undefined until the session host and the core are known to answer it. */
   readonly check: ((messageId: string) => Promise<ReplyOutcome>) | undefined;
+}
+
+/** A reply as it leaves the card. */
+type LeavingReply = Pick<OutgoingReply, "key" | "text" | "marks" | "card">;
+
+/** What a conversation starts with, and the agent that starts from it. */
+interface FirstInstruction {
+  readonly text: string;
+  readonly images: readonly PreparedImage[];
+  readonly leadAgentId: string;
 }
 
 /** Time as the outbox reads it. */
@@ -108,7 +121,38 @@ export class ReplyOutbox {
    * Takes a reply out of the card. Its words are stored before anything is sent, so an app that ends
    * at once still has them. Its images follow, and sending does not wait for them.
    */
-  post(reply: Pick<OutgoingReply, "key" | "text" | "marks" | "card">): void {
+  post(reply: LeavingReply): void {
+    this.add(reply, { messageId: this.newNumber() });
+    this.next();
+  }
+
+  /**
+   * Takes a first instruction, which the lead has from its start, on to the agents it mentions:
+   * `give` hands it over. It is stored before `give` runs, so an app that ends meanwhile still says
+   * who may lack it, and it goes on as a reply that reached some of its agents does. The
+   * conversation shows the lead's copy of it.
+   */
+  async handOver(
+    { text, images, leadAgentId }: FirstInstruction,
+    give: (handing: HandingOver) => Promise<void>,
+  ): Promise<void> {
+    const key = replyKey();
+    const has = [leadAgentId];
+    this.add(
+      { key, text, marks: [], card: cardOf(text, images) },
+      { has, stage: "going", landed: true },
+    );
+    const cause = await give(this.handing({ key, has })).then(
+      () => null,
+      (failure: unknown) => ({ kind: "failed", failure }) as const,
+    );
+    this.settle(key, cause);
+    this.held.save();
+    this.next();
+  }
+
+  /** Adds a reply behind the others and stores it, its images after its words. */
+  private add(reply: LeavingReply, known: Partial<OutgoingReply>): void {
     const sentAtMs = Math.max(
       this.clock.now(),
       ...this.unsent().map((other) => other.sentAtMs + 1),
@@ -121,7 +165,7 @@ export class ReplyOutbox {
           images: reply.card.images.length,
           unread: false,
           unkept: false,
-          messageId: this.newNumber(),
+          messageId: undefined,
           sentAtMs,
           to: [],
           has: [],
@@ -129,6 +173,7 @@ export class ReplyOutbox {
           stage: "waiting",
           cause: null,
           landed: false,
+          ...known,
         },
       ],
     }));
@@ -137,7 +182,6 @@ export class ReplyOutbox {
       void this.held.writeImages(sentAtMs, reply.card.images).then((kept) => {
         if (!kept) this.change(reply.key, { unkept: true });
       });
-    this.next();
   }
 
   /**
@@ -220,7 +264,7 @@ export class ReplyOutbox {
   }
 
   /** Stores whom the reply goes to before it goes, and each agent as it takes the reply. */
-  private handing({ key, has }: OutgoingReply): HandingOver {
+  private handing({ key, has }: Pick<OutgoingReply, "key" | "has">): HandingOver {
     const taken = [...has];
     return {
       has,
@@ -268,7 +312,7 @@ export class ReplyOutbox {
     const reply = replies.find((candidate) => candidate.key === key);
     if (reply === undefined) return;
     const has = holders(reply);
-    if (cause === null || (reply.landed && has.length >= reply.to.length)) {
+    if (cause === null || reachedAll(reply)) {
       this.finish(key);
     } else {
       const partly = has.length > 0;

@@ -99,6 +99,26 @@ export const addedHooksChecks = {
     await press(page, "copyAdd");
     assert.deepEqual(await copied(page), [release === null ? retry : `${release} && ${retry}`]);
   },
+  "hooks whose check failed offer no command, because the same change would fail again": async (
+    page,
+  ) => {
+    const terminalHooks = {
+      ...NOT_INSTALLED.terminalHooks,
+      code: "verification_failed_restored",
+      blockers: [],
+      retry: null,
+    };
+    for (const width of WIDTHS) {
+      await page.setViewportSize({ width, height: 700 });
+      await show(page, { added: { ...NOT_INSTALLED, terminalHooks } });
+      const seen = await notice(page);
+      const where = `at ${String(width)} px`;
+      assert.ok(seen.text.includes(`(${terminalHooks.code})`), where);
+      assert.ok(seen.text.includes(words("nextDifferent")), where);
+      assert.deepEqual(seen.buttons, [words("dismiss")], where);
+      assert.deepEqual([seen.cut, seen.outside], [0, 0], `${where}: cut, outside`);
+    }
+  },
   "an undo names its wait, then says what holds and how to allow the hooks": async (page) => {
     await show(page, { added: INSTALLED });
     await press(page, "undo");

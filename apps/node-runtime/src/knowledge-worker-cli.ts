@@ -1,5 +1,6 @@
 import { isAbsolute } from "node:path";
 
+import { eventWriterTooOldMessages } from "@lervo/event-contract";
 import { openProjectStorage } from "@lervo/project-storage";
 import {
   localBaseKeeper,
@@ -80,7 +81,7 @@ export async function runKnowledgeWorkerCli(args: readonly string[]): Promise<nu
       if (!admitted) return 0;
       storage = await openProjectStorage(parsed.root);
       if (knowledgeResidentHoldReason(storage.writableEventSchemaVersion) !== null)
-        throw new Error("The resident knowledge worker requires event writer version 4.");
+        throw new Error(eventWriterTooOldMessages.residentKnowledgeWorker);
     }
     const stopped = new Promise<void>((resolveStopped) =>
       controller.signal.addEventListener("abort", () => resolveStopped(), { once: true }),

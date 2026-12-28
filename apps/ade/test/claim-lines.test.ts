@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { IntlProvider } from "react-intl";
 import { describe, expect, it } from "vitest";
 
-import { ConversationItemView } from "../src/features/conversation/view/renderers";
+import { ConversationItemView } from "../src/features/conversation/view/ConversationItemView/ConversationItemView";
 import { everyMessage } from "./every-message";
 
 const line = (code: string, parameters: Record<string, string>): ConversationItem => ({

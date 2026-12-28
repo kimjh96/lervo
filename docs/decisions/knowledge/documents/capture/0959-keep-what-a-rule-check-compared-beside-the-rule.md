@@ -76,4 +76,4 @@ Focused tests:
 - `apps/cli/test/durable-instruction-cross-check.test.ts`: `apps/cli/src/durable-instruction-cross-check.ts` reads an answer against the request it answers.
 - `packages/repository-knowledge-runtime/test/instruction-capture-rule-restated.test.ts`: a rule judged again in words its source already holds, older ones, or ones of no known time keeps the check and no words, in `packages/repository-knowledge-runtime/src/instruction-capture-rule-restated.ts`.
 - `apps/cli/test/knowledge-rule-check-kept.test.ts`: a rule that intake stored, that the owner said again, and that was corrected shows its comparison in text and in `--json`, through `apps/cli/src/knowledge-rule-check-format.ts` and `apps/cli/src/knowledge-store-format.ts`. An older source shows unknown until intake judges the same words again.
-- `apps/cli/test/instruction-capture-held-check.test.ts`: the same for background capture.
+- `packages/repository-knowledge-runtime/test/instruction-capture-held-check.test.ts`: the same for background capture.

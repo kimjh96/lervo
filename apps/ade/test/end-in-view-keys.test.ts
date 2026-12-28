@@ -3,9 +3,9 @@ import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 
-import { useEndInView } from "../src/features/conversation/view/end-in-view";
-import { keyScroll } from "../src/features/conversation/view/key-scroll";
-import { readersScroll } from "../src/features/conversation/view/live-end";
+import { useEndInView } from "../src/features/conversation/view/conversation-list/end-in-view";
+import { keyScroll } from "../src/features/conversation/view/conversation-list/key-scroll";
+import { readersScroll } from "../src/features/conversation/view/conversation-list/live-end";
 import { emptyPage } from "./empty-page";
 
 afterEach(() => vi.unstubAllGlobals());

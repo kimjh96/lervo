@@ -3,7 +3,7 @@ import { isAbsolute } from "node:path";
 
 import { checkSlotUsage, runCheckSlotCommand } from "./check-slot-command.js";
 import { readCurrentCliInstall } from "./cli-install-pointer.js";
-import { CommandFailure, writeCommandError } from "./command-error-output.js";
+import { CommandFailure, CommandUsageError, writeCommandError } from "./command-error-output.js";
 import { pnpmInstaller } from "./host-cli-install.js";
 import { hostFollowUsage, parseHostFollowArguments } from "./host-follow-arguments.js";
 import {
@@ -80,7 +80,7 @@ interface HostUpgradeArguments {
 const activationIdPattern = /^hact_[a-f0-9]{24}$/u;
 
 function invalid(message: string): never {
-  throw new CommandFailure("host_upgrade_arguments_invalid", message);
+  throw new CommandUsageError(message, { code: "host_upgrade_arguments_invalid" });
 }
 
 function parseHostUpgradeArguments(args: string[]): HostUpgradeArguments {
@@ -237,7 +237,7 @@ export async function runHostCommand(
   if (args[0] === KEEP_LEDGER_FOLD_ACTION) return runKeepLedgerFoldCommand(args.slice(1), io);
   const json = args.includes("--json");
   try {
-    if (args[0] !== "upgrade") invalid(`Usage:\n${hostUsage}`);
+    if (args[0] !== "upgrade") invalid("Specify a supported host action.");
     if (args.includes("--follow"))
       return await runHostFollowCommand(
         parseHostFollowArguments(args.slice(1)),
@@ -246,7 +246,7 @@ export async function runHostCommand(
       );
     return await runHostUpgrade(parseHostUpgradeArguments(args.slice(1)), io, overrides);
   } catch (error) {
-    writeCommandError(io, error, { json });
+    writeCommandError(io, error, { json, usage: hostUsage });
     return 1;
   }
 }

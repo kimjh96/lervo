@@ -6,6 +6,7 @@ import {
   terminalHookRuntimeMaximumBytes,
 } from "../../../packages/runtime-security/dist/index.js";
 import {
+  approvedPlatformFamilies,
   canonicalDigest,
   releaseArchiveFileDifferences,
   releaseArtifactDifferences,
@@ -42,10 +43,14 @@ function fixture() {
     workspacePackages: ["@lervo/core@0.1.0"],
     externalPackages: [
       "@babel/parser@7.29.8",
+      "@formatjs/fast-memoize@3.1.7",
+      "@formatjs/icu-messageformat-parser@3.5.23",
+      "@formatjs/icu-skeleton-parser@2.1.13",
       "ajv@8.20.0",
       "character-entities@2.0.2",
       "decode-named-character-reference@1.3.0",
       "fast-deep-equal@3.1.3",
+      "intl-messageformat@12.2.0",
       "jsonc-parser@3.3.1",
       "mdast-util-from-markdown@2.0.3",
       "mdast-util-to-string@4.0.0",
@@ -221,6 +226,15 @@ describe("release artifact manifest", () => {
     });
   });
 
+  it("rejects a platform family without a semantic version when every digest matches", () => {
+    const manifest = fixture();
+    manifest.dependencies.platformSpecificFamilies = [{ prefix: "native-", version: "latest" }];
+    manifest.artifactDigest = releaseArtifactDigest(manifest);
+    assert.throws(() => validateReleaseArtifactManifest(manifest), {
+      code: "release_artifact_closure_invalid",
+    });
+  });
+
   it("rejects a new external bundle import", () => {
     const manifest = fixture();
     manifest.bundle.externalImports.push("yaml");
@@ -243,6 +257,26 @@ describe("release artifact manifest", () => {
     assert.throws(() => validateReleaseArtifactManifest(manifest), {
       code: "release_artifact_bundle_invalid",
     });
+  });
+
+  it("reads the approved platform families of a manifest whose bundle is older", () => {
+    const committed = fixture();
+    committed.bundle.externalPackages.pop();
+    assert.throws(() => validateReleaseArtifactManifest(committed), {
+      code: "release_artifact_bundle_invalid",
+    });
+    assert.deepEqual(approvedPlatformFamilies(committed), [
+      { prefix: "native-", version: "1.0.0" },
+    ]);
+  });
+
+  it("rejects platform families it cannot read", () => {
+    const family = { prefix: "native-", version: "1.0.0" };
+    for (const families of [undefined, [{ prefix: "native-" }], [family, family]])
+      assert.throws(
+        () => approvedPlatformFamilies({ dependencies: { platformSpecificFamilies: families } }),
+        { code: "release_artifact_closure_invalid" },
+      );
   });
 
   it("reports bounded sections instead of copying changed content", () => {

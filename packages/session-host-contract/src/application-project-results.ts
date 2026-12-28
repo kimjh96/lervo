@@ -97,7 +97,7 @@ export const projectTerminalHooksSchema = {
         },
         ownerRelease: wordsOrNullSchema,
         upgrade: wordsSchema,
-        retry: wordsSchema,
+        retry: wordsOrNullSchema,
       },
     },
   ],

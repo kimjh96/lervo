@@ -21,13 +21,14 @@ import {
   withDocumentFreshnessOwnerLock,
 } from "@lervo/repository-knowledge-runtime";
 
-import { writeCommandError } from "./command-error-output.js";
+import { CommandUsageError, writeCommandError } from "./command-error-output.js";
 import { runFreshnessSuspicionAction } from "./knowledge-freshness-suspicion-command.js";
 import {
   formatDocumentFreshnessCandidate,
   formatDocumentFreshnessReview,
   formatDocumentFreshnessStatus,
 } from "./knowledge-freshness-format.js";
+import { knowledgeUsage } from "./knowledge-usage.js";
 import type { CliIo } from "./types.js";
 
 const actions = ["status", "review", "revert", "acknowledge", "suspects", "confirm"] as const;
@@ -44,11 +45,11 @@ export async function runKnowledgeFreshness(args: string[], io: CliIo): Promise<
     const action = args[0] as Action | undefined;
     json = args.includes("--json");
     if (args[0] === "apply" || args[0] === "reject")
-      throw new Error(
+      throw new CommandUsageError(
         `Freshness ${args[0]} was removed: Lervo applies cross-checked changes itself and reports each one; undo one with lervo knowledge freshness revert <candidate-id>.`,
       );
     if (action === undefined || !actions.includes(action))
-      throw new Error(`Document freshness requires ${actions.join(", ")}.`);
+      throw new CommandUsageError(`Document freshness requires ${actions.join(", ")}.`);
     const parsed = parseArgs({
       args: args.slice(1),
       strict: true,
@@ -64,7 +65,8 @@ export async function runKnowledgeFreshness(args: string[], io: CliIo): Promise<
     const write = (value: unknown, text: string) =>
       io.stdout(json ? `${JSON.stringify(value, null, 2)}\n` : text);
     if (action === "status") {
-      if (parsed.positionals.length > 0) throw new Error("Freshness status takes no candidate ID.");
+      if (parsed.positionals.length > 0)
+        throw new CommandUsageError("Freshness status takes no candidate ID.");
       const status = await inspectDocumentFreshnessStatus(root, now);
       write(status, formatDocumentFreshnessStatus(status));
       return 0;
@@ -77,7 +79,7 @@ export async function runKnowledgeFreshness(args: string[], io: CliIo): Promise<
       return 0;
     }
     if (parsed.positionals.length !== 1)
-      throw new Error(`Freshness ${action} requires exactly one candidate ID.`);
+      throw new CommandUsageError(`Freshness ${action} requires exactly one candidate ID.`);
     const candidateId = parsed.positionals[0]!;
     // Candidates live where the stage ran: the view under store authority, else the checkout. A
     // linked worktree has no view; its main checkout's is locked and woken, as the stage there is.
@@ -127,8 +129,7 @@ export async function runKnowledgeFreshness(args: string[], io: CliIo): Promise<
       await storage.close();
     }
   } catch (error) {
-    if (json) writeCommandError(io, error, { json });
-    else io.stderr(`${error instanceof Error ? error.message : String(error)}\n`);
+    writeCommandError(io, error, { json, usage: knowledgeUsage });
     return 1;
   }
 }
