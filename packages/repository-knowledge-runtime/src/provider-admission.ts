@@ -6,7 +6,8 @@ import { sha256 } from "@lervo/repository-knowledge";
 
 import { KnowledgeConvergenceRuntimeError } from "./failure.js";
 import { sqliteRow, sqliteRows } from "./sqlite-row.js";
-import { claimPauseReprobe, providerPauseReprobeAt } from "./provider-pause-backoff.js";
+import { providerPauseReprobeAt } from "./provider-pause-backoff.js";
+import { claimPauseReprobe } from "./provider-pause-claim.js";
 import {
   admissionOwnerAlive as alive,
   queryKnowledgeProviderAdmissionState,

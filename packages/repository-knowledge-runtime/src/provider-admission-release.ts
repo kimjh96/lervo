@@ -7,7 +7,7 @@ import {
   returnForegroundShareGrant,
   type ForegroundShareGrant,
 } from "./foreground-share-return.js";
-import { returnPauseReprobe, type PauseReprobeClaim } from "./provider-pause-backoff.js";
+import { returnPauseReprobe, type PauseReprobeClaim } from "./provider-pause-claim.js";
 
 /** How soon a release that failed is tried again; the wait doubles up to the longest one. */
 const RELEASE_RETRY_MILLISECONDS = 5_000;

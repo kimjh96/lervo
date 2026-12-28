@@ -14,6 +14,9 @@ import {
 import { providerPauseTakesAnswer } from "./provider-pause-backoff.js";
 import { sqliteRow } from "./sqlite-row.js";
 
+/** A turn is ending, so another process's lock is not waited for. */
+const LOCK_WAIT_MILLISECONDS = 0;
+
 /** Whether the pause of `provider` has no known end and takes this answer. */
 function takesAnswer(db: DatabaseSync, provider: "codex" | "claude", answeredAt: number): boolean {
   const pause = sqliteRow(
@@ -37,7 +40,7 @@ async function wouldTakeAnswer(
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
     throw error;
   }
-  const db = openSqliteDatabase(path, { readOnly: true, busyTimeoutMs: 0 });
+  const db = openSqliteDatabase(path, { readOnly: true, busyTimeoutMs: LOCK_WAIT_MILLISECONDS });
   try {
     return takesAnswer(db, provider, answeredAt);
   } finally {
@@ -59,7 +62,7 @@ export async function recordKnowledgeProviderAnswer(input: {
   const directory = admissionDirectory(input.directory);
   const answeredAt = input.answeredAt.getTime();
   if (!(await wouldTakeAnswer(directory, input.provider, answeredAt))) return false;
-  const db = await database(directory, 0);
+  const db = await database(directory, LOCK_WAIT_MILLISECONDS);
   try {
     db.exec("BEGIN IMMEDIATE");
     const taken = takesAnswer(db, input.provider, answeredAt);
