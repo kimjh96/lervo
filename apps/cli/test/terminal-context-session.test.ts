@@ -1,3 +1,4 @@
+import { BATCH_HOOK_VARIABLE } from "@lervo/repository-knowledge";
 import { expect, it } from "vitest";
 
 import {
@@ -79,4 +80,19 @@ it("carries the hosted launch ID only when set, and removes the server's own for
   expect(environment).toEqual({ PATH: "/usr/bin" });
   restore();
   expect(environment).toEqual({ PATH: "/service/bin", LERVO_LAUNCH_ID: "lch_server" });
+});
+
+it("carries what a hook's own command says of the batch hook, and never another's (ADR-1075)", () => {
+  const session = terminalContextSessionEnvironment({
+    PATH: "/usr/bin",
+    [BATCH_HOOK_VARIABLE]: "1",
+  });
+  expect(session).toMatchObject({ [BATCH_HOOK_VARIABLE]: "1" });
+  expect(validTerminalContextSessionEnvironment(session)).toBe(true);
+  const environment: NodeJS.ProcessEnv = { [BATCH_HOOK_VARIABLE]: "1" };
+  applyTerminalContextSessionEnvironment(
+    { PATH: "/usr/bin", XDG_RUNTIME_DIR: null, DBUS_SESSION_BUS_ADDRESS: null },
+    environment,
+  );
+  expect(environment).toEqual({ PATH: "/usr/bin" });
 });

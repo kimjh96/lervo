@@ -3,7 +3,7 @@ import { withTerminalSnapshotDeadline } from "./terminal-repository-snapshot.js"
 import { parseArgs } from "node:util";
 
 import { HOOK_NO_ANSWER } from "@lervo/adapter-contract";
-import { type TerminalIntegrationProvider } from "@lervo/repository-knowledge";
+import { BATCH_HOOK_VARIABLE, type TerminalIntegrationProvider } from "@lervo/repository-knowledge";
 
 import {
   newTerminalIdentifier,
@@ -60,7 +60,11 @@ function failedHookAnswer(args: readonly string[], failureReason: string): strin
 }
 
 /** The hook's provider, contract, and parsed input, or an ingress failure. */
-async function parseTerminalHookArguments(args: string[], io: CliIo) {
+async function parseTerminalHookArguments(
+  args: string[],
+  io: CliIo,
+  environment: NodeJS.ProcessEnv = process.env,
+) {
   const parsed = parseArgs({
     args,
     strict: true,
@@ -90,10 +94,14 @@ async function parseTerminalHookArguments(args: string[], io: CliIo) {
   );
   if (flags.length > 1) throw new TerminalHookInputError("hook_handler_conflict");
   const handler = flags[0] ?? null;
-  const toolCall = input.event === "PreToolUse" || input.event === "PostToolUse";
+  const toolCall = ["PreToolUse", "PostToolUse", "PostToolBatch"].includes(input.event);
   if ((handler !== null) !== toolCall) throw new TerminalHookInputError("hook_handler_mismatch");
   if (input.event === "PostToolUse" && handler !== "observe")
     throw new TerminalHookInputError("hook_observation_handler_required");
+  if (input.event === "PostToolBatch" && handler !== "every-reply")
+    throw new TerminalHookInputError("hook_every_reply_handler_required");
+  if (input.event === "PreToolUse" && environment[BATCH_HOOK_VARIABLE] === "1")
+    input.batchHookRegistered = true;
   return {
     rulePart: rulePartOf(parsed.values["rule-part"], input.event),
     handler,

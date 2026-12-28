@@ -233,6 +233,11 @@ export interface KnowledgeDeliveryReading {
   turnPrompt?(transcriptLine: string): string | null;
   /** The hook output that adds `context` to the model's context with the tool's result. */
   contextAnswer(context: string): string;
+  /**
+   * The output of a hook the provider runs once after the tool calls of one reply, adding `context`
+   * after everything the calls' own hooks added (ADR-1075). Absent for a provider with no such hook.
+   */
+  batchAnswer?(context: string): string;
   /** The hook output that refuses the call with `reason`, which the model reads. */
   denyAnswer(reason: string): string;
   /**
