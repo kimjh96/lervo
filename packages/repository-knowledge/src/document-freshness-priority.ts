@@ -41,7 +41,7 @@ export function documentFreshnessSafetyLine(line: string, patterns: readonly str
 
 /**
  * Lines a reason touches: lines whose references are unresolved or point at, or into, a changed
- * connected path. The whole document counts only for `superseded_by`.
+ * connected path, and lines that state a removed code name. The whole document counts only for `superseded_by`.
  */
 export function documentFreshnessTouchedLines(
   finding: DocumentFreshnessFindingV1,
@@ -50,7 +50,7 @@ export function documentFreshnessTouchedLines(
   const lines = content.split(/\r?\n/u);
   if (finding.reasons.includes("superseded_by")) return lines;
   const changed = finding.connectedPathChanges.map((change) => change.path);
-  const touched = new Set<number>();
+  const touched = new Set<number>((finding.removedNames ?? []).map((item) => item.line));
   for (const reference of finding.references) {
     const affected =
       freshnessReferenceMissing(reference) ||

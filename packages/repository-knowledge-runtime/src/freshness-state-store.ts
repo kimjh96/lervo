@@ -62,6 +62,8 @@ export interface FreshnessCycleState {
    * unchecked changes behind the suspicion queue; null when the cycle could not observe it.
    */
   suspicionQueue?: DocumentFreshnessObservation["suspicionQueue"];
+  /** Additive (ADR-1066): what the last cycle's check for removed code names could not say. */
+  codeNames?: DocumentFreshnessObservation["codeNames"];
   /**
    * Additive (ADR-0561): five attempts today produced no verified candidate, so new generation
    * pauses until `until`; `level` doubles the backoff while the window stays without success.

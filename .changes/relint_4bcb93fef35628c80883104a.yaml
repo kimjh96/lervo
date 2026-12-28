@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_4bcb93fef35628c80883104a"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Background document checks now ask about living documents that still state a function, field, or code name the sources held when the line was written and no longer hold."
