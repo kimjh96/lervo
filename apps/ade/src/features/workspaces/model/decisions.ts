@@ -90,6 +90,24 @@ export function workspaceStatus(
 }
 
 /**
+ * The sub-conversations ready to close (ADR-0700): all their work has ended, none of their sessions
+ * works or waits on the person, and the person is not reading them.
+ */
+export function finishedSubConversations(
+  workspaces: readonly Workspace[],
+  statuses: Readonly<Record<string, Parameters<typeof visibleStatus>[0]>>,
+  selected: string | null,
+): Workspace[] {
+  return workspaces.filter(
+    (workspace) =>
+      workspace.parentWorkspaceId !== undefined &&
+      workspace.doneAt !== undefined &&
+      workspace.workspaceId !== selected &&
+      sessionsOf(workspace).every((session) => visibleStatus(statuses[session.sessionId]) === null),
+  );
+}
+
+/**
  * How many sessions of the listed conversations run a turn now, as their last statuses say: the
  * turns a restart of the session host would stop. A status the list no longer names, such as one
  * left from before a reconnect, counts nothing (Orin, #1027).

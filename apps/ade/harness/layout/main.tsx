@@ -43,7 +43,7 @@ import {
 } from "./marks";
 import { addedHooks, type ShownHooks } from "./added-hooks";
 import { footer, footerNotice, loadFooter } from "./footer";
-import { leftFolders } from "./left-folders";
+import { leftFolders, unclosed } from "./left-folders";
 import { mentionTints } from "./mention-tints";
 import { mentions } from "./mentions";
 import { noticeDetail } from "./notice-detail";
@@ -293,7 +293,11 @@ function notice(): void {
       mentions: () => void;
       removal: (code: string, held?: boolean) => void;
       refuse: () => void;
-      leftFolders: (paths: readonly string[], unread?: Parameters<typeof leftFolders>[3]) => void;
+      leftFolders: (
+        paths: readonly string[],
+        unread?: Parameters<typeof leftFolders>[3],
+      ) => Promise<void>;
+      unclosed: (titles: readonly (string | null)[], code: string) => Promise<void>;
       openedFolders: string[];
       addedHooks: (shown: ShownHooks) => void;
       copiedCommands: string[];
@@ -326,8 +330,9 @@ function notice(): void {
   refuse,
   leftFolders: (paths, unread = []) => {
     openedFolders.length = 0;
-    leftFolders(root, intl, paths, unread, (path) => openedFolders.push(path));
+    return leftFolders(root, intl, paths, unread, (path) => openedFolders.push(path));
   },
+  unclosed: (titles, code) => unclosed(root, intl, titles, code),
   openedFolders,
   addedHooks: (shown) => {
     openedFolders.length = 0;

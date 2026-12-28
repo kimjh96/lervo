@@ -1,34 +1,17 @@
 import { useEffect, useRef } from "react";
 
-import { VIEW_UNAVAILABLE } from "../../../chunks";
 import {
   type ApplicationCommands,
+  failureCode,
   type ListCache,
   RequestFailure,
   type SessionHost,
 } from "../../../ports";
-import { sessionsOf, visibleStatus } from "./decisions";
+import { finishedSubConversations } from "./decisions";
 import { retireWorkspace } from "./removal-on-demand";
 import { useWorkspaceStore } from "./store";
 import type { Workspace } from "./types";
-
-/**
- * The sub-conversations ready to close (ADR-0700): all their work has ended, none of their sessions
- * works or waits on the person, and the person is not reading them.
- */
-export function finishedSubConversations(
-  workspaces: readonly Workspace[],
-  statuses: Readonly<Record<string, Parameters<typeof visibleStatus>[0]>>,
-  selected: string | null,
-): Workspace[] {
-  return workspaces.filter(
-    (workspace) =>
-      workspace.parentWorkspaceId !== undefined &&
-      workspace.doneAt !== undefined &&
-      workspace.workspaceId !== selected &&
-      sessionsOf(workspace).every((session) => visibleStatus(statuses[session.sessionId]) === null),
-  );
-}
+import { forgetUnclosed, noteUnclosed } from "./unclosed";
 
 /** How long a close waits before trying again while the stopped sessions' processes leave. */
 const RETRY_MS = 10_000;
@@ -40,6 +23,11 @@ function leaving(failure: unknown): boolean {
   return failure instanceof RequestFailure && failure.parameters.coreCode === "workspace_in_use";
 }
 
+/** Whether the core refused the close itself, and so lists for the person why it stays open. */
+function refused(failure: unknown): boolean {
+  return failure instanceof RequestFailure && failure.parameters.coreCode !== undefined;
+}
+
 /** One ending of a conversation's work: when work comes in and ends again, it is another one. */
 export function endingOf(workspace: Pick<Workspace, "workspaceId" | "doneAt">): string {
   return `${workspace.workspaceId} ${workspace.doneAt ?? ""}`;
@@ -48,10 +36,11 @@ export function endingOf(workspace: Pick<Workspace, "workspaceId" | "doneAt">): 
 /**
  * Closes each finished sub-conversation, so finished work never piles up under its parent. The core
  * checks that its work has ended and that nothing is lost. A close refused while the stopped
- * sessions' processes still leave is tried again a little later; one refused for another reason is
- * tried again when its work ends again or the interface starts, and the person's list says why it
- * stays. When the code that closes it did not load, the console names it, and the interface's next
- * start tries again.
+ * sessions' processes still leave is tried again a little later; one that failed for another reason
+ * is tried again when its work ends again or the interface starts. Why it stays is on the person's
+ * list when the core refused it, and under the start card otherwise (`unclosed.ts`). One that is
+ * no longer finished when its close begins, because the person opened it or it works again, is
+ * left alone and closes once it is finished again.
  */
 export function useClosesFinishedSubConversations(ports: {
   host: SessionHost;
@@ -68,12 +57,18 @@ export function useClosesFinishedSubConversations(ports: {
     const close = (ending: string) => {
       const attempts = (tried.current.get(ending) ?? 0) + 1;
       tried.current.set(ending, attempts);
-      const workspaceId = ending.split(" ")[0]!;
-      void retireWorkspace({ ...ports, workspaceId, finished: true }).catch((failure: unknown) => {
-        if (leaving(failure) && attempts < ATTEMPTS) setTimeout(() => close(ending), RETRY_MS);
-        if (failure instanceof RequestFailure && failure.code === VIEW_UNAVAILABLE)
-          console.warn("finished_conversation_not_closed", VIEW_UNAVAILABLE, workspaceId);
-      });
+      const [workspaceId, doneAt] = ending.split(" ") as [string, string];
+      forgetUnclosed(workspaceId);
+      retireWorkspace({ ...ports, workspaceId, finished: doneAt }).then(
+        (outcome) => {
+          if (outcome === "left") tried.current.delete(ending);
+        },
+        (failure: unknown) => {
+          if (leaving(failure) && attempts < ATTEMPTS) setTimeout(() => close(ending), RETRY_MS);
+          else if (!refused(failure))
+            noteUnclosed({ workspaceId, doneAt, code: failureCode(failure) });
+        },
+      );
     };
     for (const ending of finished === "" ? [] : finished.split(","))
       if (!tried.current.has(ending)) close(ending);
