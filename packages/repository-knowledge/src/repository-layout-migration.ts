@@ -14,6 +14,7 @@ import {
   heldConceptFiles,
   type HeldConceptRegistryItem,
 } from "./concept-registry-holds.js";
+import type { DocumentDerivations } from "./document-derivations.js";
 import type { ConceptSidecarCache } from "./concept-sidecar-cache.js";
 import { planDecisionTaxonomyRefresh } from "./decision-taxonomy-refresh.js";
 import { authorizeCurrentRepositoryDocumentLayout } from "./document-layout-enforcement.js";
@@ -109,6 +110,7 @@ async function planStructuralRefresh(input: {
   moves: RepositoryLayoutMove[];
   userUpdates: RepositoryLayoutUserUpdate[];
   heldConcepts: ReadonlyArray<HeldConceptRegistryItem>;
+  derivations: DocumentDerivations | undefined;
 }): Promise<{
   normalizationOwnershipOperations: KnowledgeFileOperation[];
   normalizationOwnershipHeld: RepositoryLayoutHeldRegistryItem[];
@@ -135,6 +137,7 @@ async function planStructuralRefresh(input: {
           scan: input.virtualScan,
           mode: "migrate",
           heldOutputPaths: heldConceptFiles(input.heldConcepts),
+          derivations: input.derivations,
         });
   return {
     normalizationOwnershipOperations,
@@ -200,6 +203,7 @@ export async function createRepositoryLayoutMigrationPlan(input: {
   documentRouteContext?: DocumentRouteResolutionContext;
   /** ADR-0601: a long-lived reader reuses concept decoding across plans; bytes are always read. */
   conceptCache?: ConceptSidecarCache;
+  derivations?: DocumentDerivations | undefined;
 }): Promise<RepositoryLayoutMigrationPlan> {
   const root = resolve(input.repositoryRoot);
   const { taxonomySource, policy, scan, storedConcepts, heldConcepts, generatedPaths, taxonomy } =
@@ -262,6 +266,7 @@ export async function createRepositoryLayoutMigrationPlan(input: {
     moves,
     userUpdates,
     heldConcepts,
+    derivations: input.derivations,
   });
   // The recompile leaves each held concept file alone (ADR-0713).
   const structuralOperations = structural?.operations ?? [];

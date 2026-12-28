@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   EMPTY_TERMINAL_KNOWLEDGE_SESSION,
   emptiedKnowledgeSession,
+  filesLastWritten,
   type TerminalKnowledgeSession,
 } from "../src/terminal-knowledge-session.js";
 import type { CommitPlace } from "../src/terminal-commit-checkouts.js";
@@ -222,13 +223,73 @@ describe("what a session's shell commands wrote (ADR-0886)", () => {
     expect(looked.after(left, given).writtenRulesDue).toBeUndefined();
   });
 
-  it("makes rules due at an emptying only in a turn that wrote or may have (ADR-0908)", () => {
+  it("brings an earlier turn's files without a look, and says so only when they are alone (ADR-1054)", async () => {
+    const { writtenPaths: _paths, unprovenWrites: _none, ...neither } = waiting;
+    const emptied = emptiedKnowledgeSession(
+      { ...neither, lastWrittenPaths: ["apps/old.ts"] },
+      after(1),
+    );
+    const alone = await at([read], emptied, after(2));
+    expect(look.looks).toBe(0);
+    expect(alone.written).toEqual({
+      kind: "written",
+      paths: ["apps/old.ts"],
+      earlierTurn: true,
+    });
+    // While its rules are due, what this turn wrote joins its files and never takes their place.
+    const wrote = await at([read], { ...emptied, writtenPaths: ["apps/a.ts"] }, after(2));
+    expect(wrote.written).toEqual({ kind: "written", paths: ["apps/old.ts", "apps/a.ts"] });
+    const running = { ...emptied, unprovenWrites: { since: start.toISOString() } };
+    look.changed = ["apps/b.ts"];
+    expect((await at([read], running, after(3))).written).toEqual({
+      kind: "written",
+      paths: ["apps/old.ts", "apps/b.ts"],
+    });
+    look.changed = null;
+    expect((await at([read], running, after(3))).written).toEqual({
+      kind: "written",
+      paths: ["apps/old.ts"],
+      unseen: true,
+    });
+    // Not due, they select nothing.
+    const { writtenRulesDue: _due, ...settled } = emptied;
+    expect((await at([read], settled, after(4))).written).toBeNull();
+  });
+
+  it("makes rules due at an emptying only in a session that wrote or may have (ADR-0908)", () => {
     const due = (fields: Partial<TerminalKnowledgeSession>) =>
       emptiedKnowledgeSession({ ...EMPTY_TERMINAL_KNOWLEDGE_SESSION, ...fields }, start)
         .writtenRulesDue;
     expect(due({ writtenPaths: ["apps/a.ts"] })).toBe(true);
+    expect(due({ lastWrittenPaths: ["apps/a.ts"] })).toBe(true);
     expect(due({ unprovenWrites: { since: start.toISOString() } })).toBe(true);
     expect(due({})).toBeUndefined();
+  });
+
+  it("keeps an earlier turn's files at an emptying only while their rules are due (ADR-1054)", () => {
+    const both = {
+      ...EMPTY_TERMINAL_KNOWLEDGE_SESSION,
+      lastWrittenPaths: ["apps/old.ts"],
+      writtenPaths: ["apps/a.ts"],
+    };
+    const left = emptiedKnowledgeSession({ ...both, writtenRulesDue: true }, start);
+    expect(filesLastWritten(left)).toEqual(["apps/old.ts", "apps/a.ts"]);
+    // Once given, this turn's own files take their place, however often the context empties.
+    expect(filesLastWritten(both)).toEqual(["apps/a.ts"]);
+    const given = emptiedKnowledgeSession(both, start);
+    expect(filesLastWritten(given)).toEqual(["apps/a.ts"]);
+    expect(filesLastWritten(emptiedKnowledgeSession(given, after(1)))).toEqual(["apps/a.ts"]);
+  });
+
+  it("keeps the newest 64 files when two turns' files join (ADR-1054)", () => {
+    const files = (turn: string) => Array.from({ length: 40 }, (_, at) => `apps/${turn}-${at}.ts`);
+    const joined = filesLastWritten({
+      ...EMPTY_TERMINAL_KNOWLEDGE_SESSION,
+      lastWrittenPaths: [...files("old"), "apps/new-0.ts"],
+      writtenPaths: files("new"),
+      writtenRulesDue: true,
+    });
+    expect(joined).toEqual([...files("old").slice(-24), ...files("new")]);
   });
 
   it("keeps the rules held before an emptying only while a write is unproven (ADR-0908)", async () => {

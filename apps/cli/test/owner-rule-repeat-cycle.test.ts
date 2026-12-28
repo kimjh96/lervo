@@ -23,29 +23,26 @@ import { readOwnerRuleTurnAttention } from "../src/turn-judgment-attention.js";
 import { migrateRulesToStore, storeCommandRepository } from "./knowledge-store-command-fixture.js";
 
 // A write that lands between the cycle's read of a rule's profile and its own change of that rule.
-const race = vi.hoisted(() => ({
-  before: null as null | { ruleId: string; write: (storage: unknown) => Promise<unknown> },
-}));
-vi.mock(
-  "../../../packages/repository-knowledge-runtime/src/knowledge-rule-changes.js",
-  async (original) => {
-    const actual =
-      await original<
-        typeof import("../../../packages/repository-knowledge-runtime/src/knowledge-rule-changes.js")
-      >();
-    return {
-      ...actual,
-      changeKnowledgeRule: async (...args: Parameters<typeof actual.changeKnowledgeRule>) => {
-        const before = race.before;
-        if (before !== null && before.ruleId === args[1].ruleId) {
-          race.before = null;
-          await before.write(args[0]);
-        }
-        return actual.changeKnowledgeRule(...args);
-      },
-    };
-  },
-);
+const race = vi.hoisted(() => ({ beforeWrite: null as (() => Promise<unknown>) | null }));
+vi.mock("@lervo/project-storage", async (original) => {
+  const actual = await original<typeof import("@lervo/project-storage")>();
+  return {
+    ...actual,
+    openKnowledgeStoreStorage: async (
+      ...input: Parameters<typeof actual.openKnowledgeStoreStorage>
+    ) => {
+      const storage = await actual.openKnowledgeStoreStorage(...input);
+      const put = storage.artifacts.put.bind(storage.artifacts);
+      storage.artifacts.put = async (...content) => {
+        const { beforeWrite } = race;
+        race.beforeWrite = null;
+        await beforeWrite?.();
+        return put(...content);
+      };
+      return storage;
+    },
+  };
+});
 
 const roots: string[] = [];
 const configured = process.env.LERVO_USER_STATE_DIRECTORY;
@@ -356,10 +353,9 @@ describe("the third step of a repeated owner rule (ADR-0744)", () => {
       [3, 2, 1].map((count) => turn(JUNO, hours(count), [RULE, LATER])),
       { now: later, waitMs: 1000 },
     );
-    race.before = {
-      ruleId: RULE,
-      write: (storage) =>
-        changeKnowledgeRule(storage as KnowledgeStoreStorage, {
+    race.beforeWrite = () =>
+      withStore(root, (storage) =>
+        changeKnowledgeRule(storage, {
           ruleId: RULE,
           now: later,
           request: {
@@ -370,7 +366,7 @@ describe("the third step of a repeated owner rule (ADR-0744)", () => {
             evidenceRefs: [],
           },
         }),
-    };
+      );
     expect(await runOwnerRuleRepeatCycle({ root, now: later })).toEqual({
       status: "settled",
       observed: 6,
@@ -379,7 +375,7 @@ describe("the third step of a repeated owner rule (ADR-0744)", () => {
       notRaised: [{ ruleId: RULE, reason: "knowledge_rule_change_refused" }],
       notReturned: [],
     });
-    expect(race.before).toBeNull();
+    expect(race.beforeWrite).toBeNull();
     expect(await profile(root, RULE)).toMatchObject({ weight: "reference" });
     expect(await profile(root, LATER)).toMatchObject({ weight: "required", raisedByLervo: true });
     expect(await profile(root, OTHER)).toMatchObject({ weight: "normal", raisedByLervo: false });

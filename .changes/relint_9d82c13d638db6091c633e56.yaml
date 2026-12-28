@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_9d82c13d638db6091c633e56"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Every session now receives in full, at its start, each owner rule its own words are judged by, also when the rule names particular acts."

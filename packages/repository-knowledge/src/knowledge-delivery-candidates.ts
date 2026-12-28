@@ -11,7 +11,7 @@ import {
   knowledgeRuleRepositoryWide,
   repositoryRulePartCharacters,
 } from "./knowledge-repository-rule-set.js";
-import type { KnowledgeRuleProfile } from "./knowledge-rule-profile.js";
+import { knowledgeRuleUnscoped, type KnowledgeRuleProfile } from "./knowledge-rule-profile.js";
 
 const WEIGHT_ORDER = { required: 0, normal: 1, reference: 2 } as const;
 /** What a session's delivered set holds for a rule named by ID in place of its text. */
@@ -48,6 +48,24 @@ export function wholeTrigger(trigger: KnowledgeDeliveryTrigger): boolean {
 }
 
 /**
+ * Whether an action or a write selects `rule` by the scope it names, and so is held until the
+ * session has it, also when the rule belongs to every session for its words (ADR-1050).
+ */
+function holdsByScope(
+  rule: KnowledgeRuleProfile,
+  trigger: KnowledgeDeliveryTrigger,
+  actor: KnowledgeDeliveryActor,
+): boolean {
+  return (
+    wholeTrigger(trigger) &&
+    rule.state === "active" &&
+    rule.weight !== "reference" &&
+    !knowledgeRuleUnscoped(rule.scope) &&
+    knowledgeScopeMatch(rule, trigger, actor) !== null
+  );
+}
+
+/**
  * The rules a delivery chooses from, by kind: narrower rules sent in full or as a title line, in
  * relevance order; rules for every action, and those too long for one answer part; and the counts
  * of rules already received and of narrower rules later actions bring.
@@ -73,7 +91,7 @@ export function deliveryCandidates(input: {
   let remaining = 0;
   for (const rule of input.rules) {
     if (rule.state === "superseded" || rule.state === "retired") continue;
-    if (knowledgeRuleRepositoryWide(rule)) {
+    if (knowledgeRuleRepositoryWide(rule) && !holdsByScope(rule, trigger, input.actor)) {
       // Only the full text counts as received: such a rule is never named in place of its text.
       const held = session.delivered[rule.ruleId];
       const candidate = { rule, narrowness: 0, changed: held !== undefined };

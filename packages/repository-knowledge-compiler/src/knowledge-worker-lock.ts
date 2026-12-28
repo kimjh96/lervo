@@ -3,6 +3,7 @@ import {
   constants,
   closeSync,
   fstatSync,
+  linkSync,
   lstatSync,
   openSync,
   readFileSync,
@@ -58,6 +59,41 @@ function serialized<T>(path: string, run: () => T): T {
   }
 }
 
+/**
+ * How long a lock without a readable owner is left alone: an older version that made the lock first
+ * may still write its name into it.
+ */
+const OWNER_WRITE_GRACE_MILLISECONDS = 5000;
+
+/**
+ * Makes the lock with its owner already in it. A process that dies here leaves either no lock or a
+ * whole one, and the draft it may leave is replaced by the next one. False: a lock is there.
+ */
+function publishLock(path: string, token: string): boolean {
+  const draft = `${path}.draft`;
+  rmSync(draft, { force: true });
+  const fd = openSync(
+    draft,
+    constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW,
+    0o600,
+  );
+  try {
+    writeFileSync(fd, token);
+    fsyncSync(fd);
+  } finally {
+    closeSync(fd);
+  }
+  try {
+    linkSync(draft, path);
+    return true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "EEXIST") return false;
+    throw error;
+  } finally {
+    rmSync(draft, { force: true });
+  }
+}
+
 /** Serialize stale reclamation, respect legacy PID locks, and release only the exact acquired token. */
 export async function acquireKnowledgeWorkerLock(
   root: string,
@@ -80,30 +116,14 @@ export async function acquireKnowledgeWorkerLock(
     if (current) {
       const owner = Number(current.bytes.split("\n")[0]);
       if (!Number.isSafeInteger(owner) || owner < 1) {
-        if (Date.now() - current.modifiedAt < 5000) return false;
-        throw new Error("The knowledge worker lock owner is invalid.");
-      }
-      if (alive(owner)) return false;
+        if (Date.now() - current.modifiedAt < OWNER_WRITE_GRACE_MILLISECONDS) return false;
+        // Older versions made the lock first and named its owner after. One that died in between
+        // left it empty, and nobody holds it. Any other content is not Lervo's to remove.
+        if (current.bytes !== "") throw new Error("The knowledge worker lock owner is invalid.");
+      } else if (alive(owner)) return false;
       rmSync(path);
     }
-    let fd: number;
-    try {
-      fd = openSync(
-        path,
-        constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW,
-        0o600,
-      );
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "EEXIST") return false;
-      throw error;
-    }
-    try {
-      writeFileSync(fd, token);
-      fsyncSync(fd);
-    } finally {
-      closeSync(fd);
-    }
-    return true;
+    return publishLock(path, token);
   });
   if (!acquired) return null;
   let released = false;

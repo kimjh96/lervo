@@ -5,7 +5,11 @@ import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
 import { sha256 } from "@lervo/repository-knowledge";
-import { readWrittenRecord, writtenBreakState } from "@lervo/repository-knowledge-runtime";
+import {
+  readWrittenRecord,
+  updateWrittenRecord,
+  writtenBreakState,
+} from "@lervo/repository-knowledge-runtime";
 import { afterEach, beforeEach, expect } from "vitest";
 
 import { runKnowledgeRuleEnforcement } from "../src/knowledge-rule-enforcement-command.js";
@@ -81,6 +85,8 @@ export const commit = async (root: string, line: string) => {
 };
 export const session = { provider: "claude" as const, providerSessionId: "session-1" };
 export const now = new Date("2026-12-25T10:00:00.000Z");
+/** The characters a denied call's answer has room for in these tests. */
+export const ROOM = 8_500;
 /** Names every `wait(500)` a commit wrote and confirms it. */
 export const openAsk = async () => ({
   judge: { provider: "claude" as const, model: "sonnet" },
@@ -116,4 +122,24 @@ export async function broken() {
   expect(await check(root)).toBe("finished");
   expect(await states(root)).toEqual(["undelivered"]);
   return { root, checkout: { evidenceRoot: root, executionRoot: root } };
+}
+
+/** The same, with `count` breaks of that commit in all, each with a reason of a usual length. */
+export async function brokenOften(count: number) {
+  const { root, checkout } = await broken();
+  await updateWrittenRecord(
+    root,
+    root,
+    (current) => {
+      const [first] = current!.breaks;
+      const breaks = Array.from({ length: count }, (_, index) => ({
+        ...first!,
+        id: `break-${index}`,
+        reason: `Place ${index}: ${"it is a literal. ".repeat(10)}`,
+      }));
+      return { record: { ...current!, breaks }, result: undefined };
+    },
+    { waitMs: 1_000 },
+  );
+  return { root, checkout };
 }

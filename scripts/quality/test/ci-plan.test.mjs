@@ -71,12 +71,32 @@ beforeAll(async () => {
 afterAll(() => rm(root, { recursive: true, force: true }));
 
 /** Runs the plan step as the workflow does, with `passed` recorded by attempt 1. */
-async function plan({ attempt = 2, base, passed, status = 200, eventName = "pull_request" }) {
+async function plan({
+  attempt = 2,
+  base,
+  passed,
+  status = 200,
+  eventName = "pull_request",
+  ref = "refs/pull/1/merge",
+  passedPushes = [],
+}) {
   if (base) merge(base);
   const calls = [];
   const server = createServer((request, response) => {
     calls.push({ path: request.url, authorization: request.headers.authorization });
     response.writeHead(status, { "content-type": "application/json" });
+    if (request.url.includes("/workflows/")) {
+      const workflow_runs = passedPushes.map((head_sha) => ({
+        event: "push",
+        head_branch: "main",
+        head_repository: { full_name: "o/r" },
+        status: "completed",
+        conclusion: "success",
+        head_sha,
+      }));
+      response.end(JSON.stringify({ workflow_runs }));
+      return;
+    }
     response.end(
       JSON.stringify({
         total_count: 1,
@@ -100,6 +120,7 @@ async function plan({ attempt = 2, base, passed, status = 200, eventName = "pull
       event,
       JSON.stringify({
         before: revisions.start,
+        after: git("rev-parse", "HEAD"),
         pull_request: {
           base: { sha: revisions.start },
           head: { sha: revisions.head, ref: "feature" },
@@ -116,6 +137,7 @@ async function plan({ attempt = 2, base, passed, status = 200, eventName = "pull
         GITHUB_EVENT_NAME: eventName,
         GITHUB_EVENT_PATH: event,
         GITHUB_OUTPUT: output,
+        GITHUB_REF: ref,
         GITHUB_REPOSITORY: "o/r",
         GITHUB_RUN_ATTEMPT: String(attempt),
         GITHUB_RUN_ID: "7",
@@ -253,5 +275,38 @@ describe("the plan step on a rerun (ADR-1035)", () => {
     } finally {
       git("remote", "remove", "origin");
     }
+  });
+});
+
+describe("the plan step on a push to main (ADR-1044)", () => {
+  const push = (options) => {
+    git("checkout", "--quiet", "--detach", revisions.same);
+    return plan({ attempt: 1, eventName: "push", ref: "refs/heads/main", ...options });
+  };
+
+  it("plans from the newest passed commit below the push", async () => {
+    // `aside` passed too, but it is no commit of this push.
+    const { code, text, calls, outputs } = await push({
+      passedPushes: [revisions.aside, revisions.unrelated, revisions.start],
+    });
+    expect(code, text).toBe(0);
+    expect(outputs).toMatchObject({ baseRevision: revisions.unrelated, changedPathCount: "1" });
+    expect(text).not.toContain("::notice::");
+    expect(calls).toHaveLength(1);
+  });
+
+  it("names why it verifies everything when no earlier pass is known", async () => {
+    const none = await push({ passedPushes: [revisions.aside] });
+    expect(none.text).toContain("::notice::ci_main_pass_not_found: ");
+    const unread = await push({ status: 403 });
+    expect(unread.text).toContain("::notice::ci_main_pass_unread: ");
+    for (const { code, outputs } of [none, unread]) {
+      expect(code).toBe(0);
+      expect(outputs).toMatchObject({ coverage: "full", testSelection: "full" });
+    }
+  });
+
+  it("asks nothing for a push to another branch", async () => {
+    expect((await push({ ref: "refs/heads/other" })).calls).toEqual([]);
   });
 });
