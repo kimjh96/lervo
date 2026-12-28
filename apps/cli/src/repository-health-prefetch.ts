@@ -3,6 +3,7 @@ import { openReadOnlyProjectStorage } from "@lervo/project-storage";
 import {
   readRecordedDocumentLifecycleSummary,
   readRecordedDocumentStalenessReport,
+  refreshRepositoryLinkWeb,
 } from "@lervo/repository-knowledge";
 import {
   inspectKnowledgeResidentHealth,
@@ -16,7 +17,6 @@ import { recordUnshownStops, unshownEndedStops } from "./knowledge-stop-unshown-
 import { observeHealthFreshnessSource } from "./repository-health-freshness-source.js";
 import { healthLayoutPlan } from "./repository-health-layout.js";
 import { projectLearnedNotice } from "./learned-notice-projection.js";
-import { refreshLinkWeb } from "./link-web-projection.js";
 import { outdatedWorktreeHooks } from "./linked-worktree-hook-line.js";
 import { readTurnGovernance } from "./turn-governance-record.js";
 import { turnGovernanceSummary } from "./turn-governance-tally.js";
@@ -138,8 +138,8 @@ export async function prefetchRepositoryHealth(
         // A record that cannot be opened leaves the counts unknown, not the whole of health.
         () => null,
       ),
-      // ADR-0551: rebuilt here only when tracked Markdown changed; a failure leaves it unknown.
-      refreshLinkWeb(root, now).catch(() => null),
+      // ADR-0551: brought here to what changed since the last look; a failure leaves it unknown.
+      refreshRepositoryLinkWeb(root, now),
       // ADR-0561: Node supervision and workstream replication debt join the Lervo debt line.
       state<NonNullable<HealthProjectionSources["nodeHealth"]>>(
         root,

@@ -1,21 +1,19 @@
-import { extractDocumentReferences, MAXIMUM_DOCUMENT_REFERENCES } from "./document-references.js";
-import { historicalTextMarker, inArchiveScope } from "./historical-documents.js";
+import { posix } from "node:path";
 
-/** What the link web takes from one document's text; the path and the text alone decide it. */
-export interface DocumentLinks {
-  /** The marker the text itself carries; the archive scope follows from the path and the layout. */
-  markedHistorical: boolean;
-  /** Bounded, in first-occurrence order. */
-  links: readonly { line: number; target: string }[];
+import { extractDocumentReferences, MAXIMUM_DOCUMENT_REFERENCES } from "./document-references.js";
+import type { RepositoryScanPriorityClass } from "./types.js";
+
+export interface DocumentLink {
+  line: number;
+  target: string;
 }
 
-export interface DocumentLinkWebInput {
-  documents: ReadonlyMap<string, DocumentLinks>;
-  /** Tracked file and directory paths, for resolving link targets. */
-  trackedPaths: ReadonlySet<string>;
-  /** Paths whose documents need inbound links, such as decisions and specifications. */
-  canonical: (path: string) => boolean;
-  archiveScopes: readonly string[];
+/** What the link web takes from one document. */
+export interface LinkedDocument {
+  role: string;
+  historical: boolean;
+  /** Bounded, in first-occurrence order (`documentLinksOf`). */
+  links: readonly DocumentLink[];
 }
 
 export interface DocumentLinkWeb {
@@ -28,25 +26,34 @@ export interface DocumentLinkWeb {
   truncated: string[];
 }
 
-export function documentLinksOf(document: { path: string; content: string }): DocumentLinks {
-  return {
-    markedHistorical: historicalTextMarker(document.content) !== null,
-    links: extractDocumentReferences({ ...document, markdownLinksOnly: true }).map(
-      ({ line, target }) => ({ line, target }),
-    ),
-  };
-}
+export const documentLinksOf = (document: { path: string; content: string }): DocumentLink[] =>
+  extractDocumentReferences({ ...document, markdownLinksOnly: true }).map(({ line, target }) => ({
+    line,
+    target,
+  }));
+
+/** The role of decisions and specifications, which a reader has to find from another document. */
+const LINKED_ROLE: RepositoryScanPriorityClass = "canonical_documents";
+/** The entry documents of a folder, by lowercase name: its reader starts there. */
+const ENTRY_DOCUMENT_NAMES: ReadonlySet<string> = new Set(["readme", "index"]);
+
+/** Root documents and a folder's entry are reached from outside the documents. */
+const needsInboundLink = (path: string, role: string): boolean =>
+  role === LINKED_ROLE &&
+  path.includes("/") &&
+  !ENTRY_DOCUMENT_NAMES.has(posix.parse(path).name.toLowerCase());
 
 /**
  * ADR-0551: the deterministic link web over current Markdown. It reads no provider and writes
  * nothing; historical documents are frozen records, so they neither need nor give inbound links
- * and their broken links are not reported.
+ * and their broken links are not reported. `exists` answers for tracked files and directories.
  */
-export function buildDocumentLinkWeb(input: DocumentLinkWebInput): DocumentLinkWeb {
-  const current = [...input.documents].filter(
-    ([path, document]) => !document.markedHistorical && !inArchiveScope(path, input.archiveScopes),
-  );
-  const inbound = new Map<string, number>();
+export function buildDocumentLinkWeb(input: {
+  documents: ReadonlyMap<string, LinkedDocument>;
+  exists: (path: string) => boolean;
+}): DocumentLinkWeb {
+  const current = [...input.documents].filter(([, document]) => !document.historical);
+  const inbound = new Set<string>();
   const broken: DocumentLinkWeb["broken"] = [];
   const truncated: string[] = [];
   let linkCount = 0;
@@ -55,13 +62,13 @@ export function buildDocumentLinkWeb(input: DocumentLinkWebInput): DocumentLinkW
     if (links.length >= MAXIMUM_DOCUMENT_REFERENCES) truncated.push(path);
     for (const { line, target } of links) {
       linkCount += 1;
-      if (!input.trackedPaths.has(target)) broken.push({ path, line, target });
-      else if (target !== path) inbound.set(target, (inbound.get(target) ?? 0) + 1);
+      if (!input.exists(target)) broken.push({ path, line, target });
+      else if (target !== path) inbound.add(target);
     }
   }
-  const orphans = current
-    .map(([path]) => path)
-    .filter((path) => input.canonical(path) && (inbound.get(path) ?? 0) === 0);
+  const orphans = current.flatMap(([path, { role }]) =>
+    needsInboundLink(path, role) && !inbound.has(path) ? [path] : [],
+  );
   const byPath = (left: { path: string }, right: { path: string }) =>
     left.path < right.path ? -1 : left.path > right.path ? 1 : 0;
   return {

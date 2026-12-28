@@ -5,6 +5,7 @@ import { dirname, join } from "node:path";
 
 import { applyInitPlan, createInitPlan } from "@lervo/project";
 import { openProjectStorage } from "@lervo/project-storage";
+import { governingDocumentsFor, readGoverningIndex } from "@lervo/repository-knowledge";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // What happens in the repository right after the next prefetch took its snapshot.
@@ -24,8 +25,8 @@ vi.mock("../src/terminal-repository-snapshot.js", async (original) => {
   return { ...real, captureTerminalRepositorySnapshot };
 });
 
-const { readLinkWeb } = await import("../src/link-web-projection.js");
 const { prefetchRepositoryHealth } = await import("../src/repository-health-prefetch.js");
+const { REPOSITORY_HEALTH_PATH } = await import("../src/repository-health-reader.js");
 
 const GUIDE = "docs/guide.md";
 const OTHER = "docs/other.md";
@@ -49,7 +50,10 @@ describe("the link web of a health prefetch", () => {
   const prefetch = async () => {
     vi.setSystemTime(Date.now() + 60_000);
     await prefetchRepositoryHealth(root);
-    return (await readLinkWeb(root))?.brokenCount;
+    const health = JSON.parse(await readFile(join(root, REPOSITORY_HEALTH_PATH), "utf8")) as {
+      measures: { brokenLinks: { value: { count: number } | null } };
+    };
+    return health.measures.brokenLinks.value?.count;
   };
   /** Prefetches until nothing more is kept, so the next one reuses all that it can. */
   const settle = async () => {
@@ -95,11 +99,12 @@ describe("the link web of a health prefetch", () => {
   });
 
   it("reads an edited document in a folder the snapshot leaves out", async () => {
-    const index = () => readFile(join(root, ".lervo/state/governing-index.json"), "utf8");
-    expect(await index()).toContain("src/a.ts");
+    const governing = () =>
+      governingDocumentsFor(readGoverningIndex(root, { paths: ["src/a.ts"] })!, "src/a.ts");
+    expect(governing()).toEqual([BUILT]);
     await put(BUILT, "# Page\n\n[gone](gone.md)\n");
     expect(await prefetch()).toBe(1);
-    expect(await index()).not.toContain("src/a.ts");
+    expect(governing()).toEqual([]);
   });
 
   it("finds the link to a removed file in a folder the snapshot leaves out", async () => {
