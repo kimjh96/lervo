@@ -44,6 +44,7 @@ function stored(index: number, overrides: Partial<AgentMemoryEntry> = {}): Deliv
 }
 
 const none = new Map<string, AgentMemoryAnchorView>();
+const nothingGiven = { delivered: {}, before: {} };
 
 describe("agent memory delivery (ADR-0693)", () => {
   it("starts with the entries' text: commitments, this conversation, then the newest (ADR-0726)", () => {
@@ -133,7 +134,7 @@ describe("agent memory delivery (ADR-0693)", () => {
         entries: [...older, sentBack(10, "b", 1), sentBack(12, "a/2", 2), sentBack(11, "a", 2)],
         states: none,
         trigger: { kind: "write", paths: [path] },
-        delivered,
+        given: { delivered, before: {} },
         characterLimit: 1_300,
       });
 
@@ -160,7 +161,7 @@ describe("agent memory delivery (ADR-0693)", () => {
           entries: [stored(1, { scope }), check, sentBack(10, "b", 1)],
           states: none,
           trigger: { kind: "write", paths: [path] },
-          delivered: {},
+          given: nothingGiven,
           characterLimit: 2_000,
         }).loadedMemory.map(({ itemId }) => itemId);
       expect(select(file)).toEqual([10, 20, 1].map((index) => stored(index).itemId));
@@ -208,7 +209,7 @@ describe("agent memory delivery (ADR-0693)", () => {
       entries: many,
       states: none,
       trigger: { kind: "write", paths: ["apps/a.ts"] },
-      delivered: {},
+      given: nothingGiven,
       characterLimit: 1500,
     });
     expect(write.selectedMemoryIds).toHaveLength(KNOWLEDGE_EVENT_ITEM_LIMIT);
@@ -233,7 +234,7 @@ describe("agent memory delivery (ADR-0693)", () => {
         entries: [unsettled],
         states: none,
         trigger: { kind: "action", action: "merge" },
-        delivered: {},
+        given: nothingGiven,
         characterLimit: 1500,
       }).text,
     ).toContain("(unchecked against owner rules: check_failed): Decision 5 for later work.");
@@ -348,7 +349,7 @@ describe("agent memory delivery (ADR-0693)", () => {
       entries: [entry],
       states: none,
       trigger: { kind: "read", paths: ["packages/schemas/src/event.ts"] },
-      delivered: {},
+      given: nothingGiven,
       characterLimit: 1500,
     });
     expect(read.text).toContain("Decision 1 for later work.");
@@ -358,7 +359,7 @@ describe("agent memory delivery (ADR-0693)", () => {
         entries: [entry],
         states: none,
         trigger: { kind: "action", action: "merge" },
-        delivered: read.deliveredText,
+        given: { delivered: read.deliveredText, before: {} },
         characterLimit: 1500,
       }).text,
     ).toBe("");
@@ -367,7 +368,7 @@ describe("agent memory delivery (ADR-0693)", () => {
         entries: [entry],
         states: none,
         trigger: { kind: "read", paths: ["apps/cli/src/main.ts"] },
-        delivered: {},
+        given: nothingGiven,
         characterLimit: 1500,
       }).selectedMemoryIds,
     ).toEqual([]);
@@ -377,21 +378,119 @@ describe("agent memory delivery (ADR-0693)", () => {
     const inScope = stored(1, { scope: { paths: ["packages/schemas/src/"], actions: ["merge"] } });
     const reads = (path: string) => ({ kind: "read" as const, paths: [path] });
     const read = reads("packages/schemas/src/event.ts");
-    expect(agentMemorySelectedBy(inScope, read, {})).toBe(true);
-    expect(agentMemorySelectedBy(inScope, { kind: "action", action: "merge" }, {})).toBe(true);
-    expect(agentMemorySelectedBy(inScope, reads("apps/cli/src/main.ts"), {})).toBe(false);
+    expect(agentMemorySelectedBy(inScope, read, nothingGiven)).toBe(true);
+    expect(agentMemorySelectedBy(inScope, { kind: "action", action: "merge" }, nothingGiven)).toBe(
+      true,
+    );
+    expect(agentMemorySelectedBy(inScope, reads("apps/cli/src/main.ts"), nothingGiven)).toBe(false);
     // Given in this version it is not selected again; a later version is.
-    const given = { [inScope.itemId]: inScope.contentHash };
+    const given = { delivered: { [inScope.itemId]: inScope.contentHash }, before: {} };
     expect(agentMemorySelectedBy(inScope, read, given)).toBe(false);
     expect(
       agentMemorySelectedBy({ ...inScope, contentHash: stored(2).contentHash }, read, given),
     ).toBe(true);
     // An entry without a scope waits for a start or a recall, never for a call.
-    expect(agentMemorySelectedBy(stored(3), read, {})).toBe(false);
+    expect(agentMemorySelectedBy(stored(3), read, nothingGiven)).toBe(false);
     // Nor does a call wake an entry that rests.
     const dormant = { reason: "retired" as const, at: "2026-12-01T10:30:00.000Z" };
     const resting = { ...inScope, entry: { ...inScope.entry, dormant } };
-    expect(agentMemorySelectedBy(resting, read, {})).toBe(false);
+    expect(agentMemorySelectedBy(resting, read, nothingGiven)).toBe(false);
+  });
+
+  describe("a lesson for a folder (ADR-1074)", () => {
+    const file = "apps/cli/src/a.ts";
+    const read = { kind: "read" as const, paths: [file] };
+    const write = { kind: "write" as const, paths: [file] };
+    const folder = stored(1, { scope: { paths: ["apps/cli/src/"], actions: [] } });
+    const before = (entry: DeliverableAgentMemory) => ({
+      delivered: {},
+      before: { [entry.itemId]: entry.contentHash },
+    });
+
+    it("comes with the first look inside it, and after an emptying only with a write there", () => {
+      expect(agentMemorySelectedBy(folder, read, nothingGiven)).toBe(true);
+      expect(agentMemorySelectedBy(folder, read, before(folder))).toBe(false);
+      const program = { ...write, possible: true as const };
+      expect(agentMemorySelectedBy(folder, program, nothingGiven)).toBe(true);
+      expect(agentMemorySelectedBy(folder, program, before(folder))).toBe(false);
+      expect(agentMemorySelectedBy(folder, write, before(folder))).toBe(true);
+      const written = { kind: "written" as const, paths: [file] };
+      expect(agentMemorySelectedBy(folder, written, before(folder))).toBe(true);
+    });
+
+    it("comes again with a look once its text changed", () => {
+      const changed = { ...folder, contentHash: stored(2).contentHash };
+      expect(agentMemorySelectedBy(changed, read, before(folder))).toBe(true);
+    });
+
+    it("comes again with a look when it names the file itself, a pattern for it, or its act", () => {
+      for (const path of [file, "apps/cli/src/*.ts", "apps/**"]) {
+        const exact = stored(1, { scope: { paths: ["docs/", path], actions: [] } });
+        expect(agentMemorySelectedBy(exact, read, before(exact)), path).toBe(true);
+      }
+      const act = stored(1, { scope: { paths: [], actions: ["merge"] } });
+      const merge = { kind: "action" as const, action: "merge" as const };
+      expect(agentMemorySelectedBy(act, merge, before(act))).toBe(true);
+    });
+
+    it("comes again with a look at the very folder it names, whatever its scope names first", () => {
+      const look = (path: string) => ({ kind: "read" as const, paths: [path] });
+      const cli = stored(1, { scope: { paths: ["apps/cli/"], actions: [] } });
+      for (const path of ["apps/cli", "apps/cli/"])
+        expect(agentMemorySelectedBy(cli, look(path), before(cli)), path).toBe(true);
+      const both = stored(1, { scope: { paths: ["apps/", file], actions: [] } });
+      expect(agentMemorySelectedBy(both, read, before(both))).toBe(true);
+    });
+
+    it("comes again with a look when a review or a check taught it", () => {
+      for (const subject of ["sent-back/a/b", "failed-check/0123456789abcdef"]) {
+        const judged = stored(1, {
+          kind: "feedback",
+          subject,
+          scope: folder.entry.scope,
+          source: { origin: "observed", sessionDigest: null, workDigest: null, evidence: [] },
+        });
+        expect(agentMemorySelectedBy(judged, read, before(judged)), subject).toBe(true);
+      }
+    });
+
+    it("comes with its own files alone when it holds them", () => {
+      const scope = { paths: ["apps/cli/src/"], files: [file], actions: [] };
+      const exact = stored(1, { scope });
+      const beside = { kind: "write" as const, paths: ["apps/cli/src/b.ts"] };
+      expect(agentMemorySelectedBy(exact, read, nothingGiven)).toBe(true);
+      expect(agentMemorySelectedBy(exact, read, before(exact))).toBe(true);
+      expect(agentMemorySelectedBy(exact, beside, nothingGiven)).toBe(false);
+      const start = (path: string) =>
+        selectAgentMemoryAtStart({
+          entries: [exact, stored(2)],
+          states: none,
+          conversationId: null,
+          characterLimit: 2000,
+          relevantPaths: [path],
+        }).selectedMemoryIds;
+      expect(start(file)[0]).toBe(exact.itemId);
+      expect(start("apps/cli/src/b.ts")[0]).toBe(stored(2).itemId);
+    });
+
+    it("comes after the lessons on the file itself, also when a review taught it", () => {
+      const judged = stored(3, {
+        kind: "feedback",
+        subject: "sent-back/a/b",
+        scope: folder.entry.scope,
+        source: { origin: "observed", sessionDigest: null, workDigest: null, evidence: [] },
+      });
+      const edits = stored(4, { scope: { paths: [], actions: ["edit"] } });
+      const itself = stored(2, { scope: { paths: [file], actions: [] } });
+      const { selectedMemoryIds } = selectAgentMemoryForAction({
+        entries: [folder, judged, edits, itself],
+        states: none,
+        trigger: write,
+        given: nothingGiven,
+        characterLimit: 2000,
+      });
+      expect(selectedMemoryIds).toEqual([itself, judged, folder, edits].map((each) => each.itemId));
+    });
   });
 
   it("gives every text of an unmerged entry, and asks its agent to write them as one (ADR-0726)", () => {
@@ -410,7 +509,7 @@ describe("agent memory delivery (ADR-0693)", () => {
       entries: [entry],
       states: none,
       trigger: { kind: "read", paths: ["packages/schemas/src/event.ts"] },
-      delivered: {},
+      given: nothingGiven,
       characterLimit: 1500,
     }).text;
     // The memory ID stays on the entry's own line, before the texts kept beside it.

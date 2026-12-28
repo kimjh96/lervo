@@ -34,6 +34,8 @@ export interface ShellWriteStep {
   rules: KnowledgeDeliveryTrigger;
   /** Selects the step's memory, or null when it brings none. */
   memory: KnowledgeDeliveryTrigger | null;
+  /** Set on a step the call did not name: what its commit would take. */
+  ofCommit?: true;
 }
 
 export interface ShellWrites {
@@ -48,6 +50,8 @@ export interface ShellWrites {
    * the rules for editing any file. `held` when this call may commit them.
    */
   written: Extract<KnowledgeDeliveryTrigger, { kind: "written" }> | null;
+  /** Selects the memory on the files this look found; null when it found none. */
+  writtenMemory: Extract<KnowledgeDeliveryTrigger, { kind: "written" }> | null;
   /** Whether a commit, of this call or an earlier one, took what Lervo could not look at. */
   uncheckedCommit: boolean;
   /** The session after the answer: what it still has to look for. */
@@ -87,14 +91,18 @@ function looksNow(
   return now.getTime() - Date.parse(unproven.lookedAt ?? unproven.since) >= LOOK_INTERVAL_MS;
 }
 
-/** What a commit would take, as one write that holds it until the session has the rules. */
+/**
+ * What a commit would take, as one write that holds it until the session has the rules. It is the
+ * last call before the commit, so the lessons on those files come with it (ADR-1074).
+ */
 function commitStep(changed: readonly string[] | null): ShellWriteStep[] {
   if (changed !== null && changed.length === 0) return [];
   const write: Extract<KnowledgeDeliveryTrigger, { kind: "write" }> =
     changed === null
       ? { kind: "write", paths: [], possible: true }
       : { kind: "write", paths: changed };
-  return [{ call: write, rules: write, memory: null }];
+  const memory = changed === null ? null : { kind: "written" as const, paths: changed };
+  return [{ call: write, rules: write, memory, ofCommit: true }];
 }
 
 /** Where each trigger's commit runs; null for a trigger that is no commit. */
@@ -267,6 +275,10 @@ export async function readShellWrites(input: {
             ...(earlierTurn ? { earlierTurn } : {}),
             ...(mayWrite ? { held: true as const } : {}),
           },
+    writtenMemory:
+      found.length === 0
+        ? null
+        : { kind: "written", paths: [...new Set(found.map(({ path }) => path))] },
     uncheckedCommit:
       (committingHere && changed === null) ||
       [...changedElsewhere.values()].includes(null) ||

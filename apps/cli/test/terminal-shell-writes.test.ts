@@ -7,6 +7,7 @@ import {
   filesLastWritten,
   type TerminalKnowledgeSession,
 } from "../src/terminal-knowledge-session.js";
+import { parseKnowledgeSession } from "../src/terminal-knowledge-session-state.js";
 import type { CommitPlace } from "../src/terminal-commit-checkouts.js";
 import { readShellWrites } from "../src/terminal-shell-writes.js";
 
@@ -115,6 +116,7 @@ describe("what a session's shell commands wrote (ADR-0886)", () => {
     look.changed = ["older/x.ts", "apps/b.ts"];
     const writes = await at([read], waiting, after(10_000));
     expect(writes.written).toEqual({ kind: "written", paths: ["apps/b.ts"] });
+    expect(writes.writtenMemory).toEqual({ kind: "written", paths: ["apps/b.ts"] });
     expect(selectors(writes)).toEqual([read]);
     expect(writes.after(waiting, given).unprovenWrites).toBeUndefined();
     // Rules left for the next call keep the same files to look for.
@@ -140,6 +142,61 @@ describe("what a session's shell commands wrote (ADR-0886)", () => {
     expect(writes.uncheckedCommit).toBe(false);
     look.changed = [];
     expect(selectors(await at([commit], waiting, start))).toEqual([commit]);
+  });
+
+  it("brings the lessons on what a commit would take, and none when it cannot be read (ADR-1074)", async () => {
+    const memory = async () =>
+      (await at([commit], EMPTY_TERMINAL_KNOWLEDGE_SESSION, start)).steps.map((step) => [
+        step.memory,
+        step.ofCommit,
+      ]);
+    look.changed = ["older/x.ts", "apps/b.ts"];
+    expect(await memory()).toEqual([
+      [commit, undefined],
+      [{ kind: "written", paths: ["older/x.ts", "apps/b.ts"] }, true],
+    ]);
+    look.changed = null;
+    expect(await memory()).toEqual([
+      [commit, undefined],
+      [null, true],
+    ]);
+  });
+
+  it("brings no lesson for files an earlier turn wrote (ADR-1074)", async () => {
+    const session = emptiedKnowledgeSession(
+      { ...EMPTY_TERMINAL_KNOWLEDGE_SESSION, lastWrittenPaths: ["apps/a.ts"] },
+      start,
+    );
+    const writes = await at([read], session, after(1));
+    expect(writes.written).toMatchObject({ paths: ["apps/a.ts"] });
+    expect(writes.writtenMemory).toBeNull();
+  });
+
+  it("remembers through emptyings the last 128 lessons given, by the text given (ADR-1074)", () => {
+    const hash = (digit: string) => `sha256:${digit.repeat(64)}`;
+    const emptied = (session: TerminalKnowledgeSession) => emptiedKnowledgeSession(session, start);
+    const first = emptied({
+      ...EMPTY_TERMINAL_KNOWLEDGE_SESSION,
+      delivered: { ...held, memory_a: hash("1"), memory_b: hash("1"), memory_c: "subject:x" },
+    });
+    expect(first.delivered).toEqual({});
+    expect(first.memoryGivenBefore).toEqual({ memory_a: hash("1"), memory_b: hash("1") });
+    // An emptying after nothing was given keeps what was, and a newer text replaces the older.
+    expect(emptied(first).memoryGivenBefore).toEqual(first.memoryGivenBefore);
+    const second = emptied({ ...first, delivered: { memory_a: hash("2") } });
+    expect(Object.entries(second.memoryGivenBefore!)).toEqual([
+      ["memory_b", hash("1")],
+      ["memory_a", hash("2")],
+    ]);
+    expect(parseKnowledgeSession(JSON.stringify(second)).memoryGivenBefore).toEqual(
+      second.memoryGivenBefore,
+    );
+    const many = Object.fromEntries(
+      Array.from({ length: 128 }, (_, at) => [`memory_m${at}`, hash("3")]),
+    );
+    const full = emptied({ ...second, delivered: many });
+    expect(full.memoryGivenBefore).toEqual(many);
+    expect(emptied(EMPTY_TERMINAL_KNOWLEDGE_SESSION)).not.toHaveProperty("memoryGivenBefore");
   });
 
   it("keeps a possible write as one when the same command also commits", async () => {

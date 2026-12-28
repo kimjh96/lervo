@@ -1,0 +1,189 @@
+import { recordEffectNotice } from "@lervo/project";
+import type { KnowledgeStoreStorage } from "@lervo/project-storage";
+import {
+  AGENT_MEMORY_FILE_LIMIT,
+  canonicalJson,
+  isJudgedLesson,
+  parseAgentMemoryEntry,
+  serializeAgentMemoryEntry,
+  sha256,
+  type AgentMemoryEntry,
+  type KnowledgeStoreLedger,
+} from "@lervo/repository-knowledge";
+
+import { AGENT_MEMORY_STATE_ROOT, baseRef } from "./agent-memory-git.js";
+import { changedFiles } from "./agent-memory-pushed-change.js";
+import { readKnowledgeContent, readKnowledgeStore, writeKnowledge } from "./knowledge-store.js";
+import { readPrivate, writePrivate } from "./instruction-capture-private-file.js";
+
+/**
+ * Lessons from a review or a check kept before a scope held exact files name the folders of a large
+ * change, so they came with every file beside those they are about (ADR-1074). The knowledge
+ * resident reads the change again from the commit each one rests on and adds its files, as one store
+ * version. The folders stay, and a lesson whose commit Git cannot read, or whose files do not cover
+ * its folders, stays as it was: it is never narrowed on a guess. The judgment depends only on the
+ * shared store and Git, so another checkout marks nothing twice; the state file only spares a read.
+ */
+const STATE_FILE = "lesson-files.json";
+
+export type LessonFilesBackfill =
+  | { status: "done_before" }
+  | { status: "moved" }
+  | { status: "completed"; changed: number; kept: number; version: number | null };
+
+interface Marked {
+  itemId: string;
+  entry: AgentMemoryEntry;
+}
+
+const isFolder = (path: string) => path.endsWith("/");
+
+/** Whether the entry is a judged lesson that names a folder for files it does not hold. */
+function namesFolders(entry: AgentMemoryEntry): boolean {
+  return (
+    isJudgedLesson(entry) &&
+    entry.scope.files === undefined &&
+    entry.scope.paths.some(isFolder)
+  );
+}
+
+/** The changed files the scope's paths stand for, or null when they do not cover every path. */
+function filesOf(paths: readonly string[], changed: readonly string[]): string[] | null {
+  const under = (path: string) =>
+    changed.filter((file) => file === path || (isFolder(path) && file.startsWith(path)));
+  const found = paths.map(under);
+  if (found.some((files) => files.length === 0)) return null;
+  const files = [...new Set(found.flat())];
+  return files.length > AGENT_MEMORY_FILE_LIMIT ? null : files;
+}
+
+/** The lessons to mark with their files, and how many keep only their folders. */
+async function plan(
+  store: KnowledgeStoreStorage,
+  ledger: KnowledgeStoreLedger,
+  root: string,
+): Promise<{ marks: Marked[]; kept: number }> {
+  const base = await baseRef(root);
+  // Several lessons rest on one judged commit.
+  const changes = new Map<string, Promise<string[] | null>>();
+  const changeOf = (commit: string) => {
+    const read = changes.get(commit) ?? changedFiles(root, commit, base).catch(() => null);
+    changes.set(commit, read);
+    return read;
+  };
+  const marks: Marked[] = [];
+  let kept = 0;
+  for (const item of ledger.items.values()) {
+    if (item.kind !== "agent_memory") continue;
+    const entry = await readKnowledgeContent(store, item.contentHash).then(
+      parseAgentMemoryEntry,
+      () => null,
+    );
+    if (entry === null || !namesFolders(entry)) continue;
+    const commit = entry.source.evidence.find((each) => each.kind === "commit");
+    const changed = commit === undefined ? null : await changeOf(commit.sha);
+    const files = changed === null ? null : filesOf(entry.scope.paths, changed);
+    if (files === null) kept += 1;
+    else marks.push({ itemId: item.itemId, entry: { ...entry, scope: { ...entry.scope, files } } });
+  }
+  return { marks, kept };
+}
+
+type Notice = Parameters<typeof recordEffectNotice>[1];
+
+interface BackfillState {
+  doneAt?: unknown;
+  changed?: unknown;
+  kept?: unknown;
+  version?: unknown;
+  /** A notice not written yet, tried again by each later cycle. */
+  unsent?: Notice | null;
+}
+
+async function writeState(root: string, state: BackfillState): Promise<void> {
+  await writePrivate(root, AGENT_MEMORY_STATE_ROOT, STATE_FILE, { schemaVersion: 1, ...state });
+}
+
+/** Tells the notice, keeping it as unsent when the journal refuses it. */
+async function tell(notice: Notice | null, root: string): Promise<Notice | null> {
+  if (notice === null) return null;
+  return recordEffectNotice(root, notice).then(
+    () => null,
+    () => notice,
+  );
+}
+
+function noticeOf(marks: readonly Marked[], kept: number, version: number, at: string): Notice {
+  return {
+    noticeId: `agent_memory_lesson_files:${version}`,
+    occurredAt: at,
+    effect: "agent_memory_lesson_files",
+    targets: marks.map(({ itemId }) => itemId),
+    reason: `${marks.length} lessons kept on the folders of a large change were given the files of that change, read from the commit each one rests on; ${kept} keep only their folders because Git could not tell their files. Store version ${version} changed only that field`,
+    crossCheck: {
+      reviewers: ["the files of each lesson's commit in Git"],
+      verdict: "agreed",
+    },
+    undo: `none needed for any text: each item's content before store version ${version} is its previous version, and differs only by scope.files`,
+  };
+}
+
+/** Runs the backfill unless this checkout ran it; `moved` when a write landed meanwhile. */
+export async function backfillLessonFiles(input: {
+  store: KnowledgeStoreStorage;
+  root: string;
+  now: Date;
+}): Promise<LessonFilesBackfill> {
+  const { store, root, now } = input;
+  const state = (await readPrivate(
+    root,
+    AGENT_MEMORY_STATE_ROOT,
+    STATE_FILE,
+  )) as BackfillState | null;
+  if (typeof state?.doneAt === "string") {
+    if ((state.unsent ?? null) !== null)
+      await writeState(root, { ...state, unsent: await tell(state.unsent!, root) });
+    return { status: "done_before" };
+  }
+  const ledger = readKnowledgeStore(store);
+  const { marks, kept } = await plan(store, ledger, root);
+  const at = now.toISOString();
+  let version: number | null = null;
+  let notice: Notice | null = null;
+  if (marks.length > 0) {
+    const contents = new Map<string, Uint8Array>();
+    const changes = marks.map(({ itemId, entry }) => {
+      const bytes = serializeAgentMemoryEntry(entry);
+      const contentHash = sha256(bytes);
+      contents.set(contentHash, bytes);
+      return { itemId, kind: "agent_memory" as const, contentHash };
+    });
+    const decision = await writeKnowledge(store, {
+      request: {
+        requestId: `kwr_${sha256(canonicalJson(["lesson_files", ledger.version, changes])).slice(7, 31)}`,
+        origin: "lervo",
+        // An item written since it was read refuses the whole version, and the next cycle reads again.
+        baseVersion: ledger.version,
+        afterRequestIds: [],
+        changes,
+      },
+      contents,
+      writer: "local",
+      now,
+    });
+    if (decision.outcome === "rejected") {
+      if (decision.failureCode === "base_superseded") return { status: "moved" };
+      throw new Error(`The lesson files backfill was refused: ${decision.detail}`);
+    }
+    version = decision.version;
+    notice = noticeOf(marks, kept, version, at);
+  }
+  await writeState(root, {
+    doneAt: at,
+    changed: marks.length,
+    kept,
+    version,
+    unsent: await tell(notice, root),
+  });
+  return { status: "completed", changed: marks.length, kept, version };
+}

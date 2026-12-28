@@ -96,6 +96,8 @@ export function keepBesideCurrent(
   base: AgentMemoryEntry | null,
 ): AgentMemoryEntry {
   if (!agentMemoryKeptBeside(current)) return written;
+  // Exact files stay only beside the folders they stand for: joined with another scope, the paths of
+  // that one would no longer deliver the version they share.
   const scope = {
     paths: union(written.scope.paths, current.scope.paths),
     actions: union(written.scope.actions, current.scope.actions),

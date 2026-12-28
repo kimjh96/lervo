@@ -4,7 +4,6 @@ import {
   checksSettled,
   failedCheckLessons,
   failedChecks,
-  lessonPaths,
   namedFiles,
   type CheckRun,
   type FailedCheck,
@@ -120,11 +119,10 @@ function lessonFiles(
   named: readonly string[],
   fixed: readonly string[],
   changed: readonly string[],
-): string[] {
-  if (named.length === 0 && !fixed.some((path) => changed.includes(path)))
-    return lessonPaths(changed);
+): readonly string[] {
+  if (named.length === 0 && !fixed.some((path) => changed.includes(path))) return changed;
   const about = [...new Set([...named, ...fixed])];
-  return lessonPaths(about.length > AGENT_MEMORY_LIST_LIMIT && named.length > 0 ? named : about);
+  return about.length > AGENT_MEMORY_LIST_LIMIT && named.length > 0 ? named : about;
 }
 
 /** Reads one head's checks. Answers the lessons written, or null while a run can still change them. */

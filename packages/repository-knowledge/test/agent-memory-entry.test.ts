@@ -113,4 +113,23 @@ describe("agent memory entries (ADR-0693)", () => {
       /at most 16 unmerged texts/u,
     );
   });
+
+  it("holds up to 512 exact files beside the folders of a large change (ADR-1074)", () => {
+    const files = (count: number) => Array.from({ length: count }, (_, at) => `apps/s-${at}.ts`);
+    const holding = (each: string[]) =>
+      entry({ scope: { paths: ["apps/"], files: each, actions: [] } });
+    const whole = holding(files(512));
+    expect(agentMemoryEntryProblem(whole)).toBeNull();
+    expect(parseAgentMemoryEntry(serializeAgentMemoryEntry(whole))).toEqual(whole);
+    for (const wrong of [[], files(513), ["/etc/hosts"], [""]]) {
+      expect(agentMemoryEntryProblem(holding(wrong)), wrong[0] ?? "none").not.toBeNull();
+      expect(parseAgentMemoryEntry(serializeAgentMemoryEntry(holding(wrong)))).toBeNull();
+    }
+    const { files: _files, ...scope } = whole.scope;
+    for (const shape of ["apps/s-0.ts", {}, null, [1]]) {
+      const shaped = { ...whole, scope: { ...scope, files: shape } };
+      const read = () => parseAgentMemoryEntry(new TextEncoder().encode(JSON.stringify(shaped)));
+      expect(read(), JSON.stringify(shape)).toBeNull();
+    }
+  });
 });

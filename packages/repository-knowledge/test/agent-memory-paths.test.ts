@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { knowledgeGlobMatch, lessonPaths, namedFiles } from "../src/index.js";
+import { knowledgeGlobMatch, lessonPaths, lessonScope, namedFiles } from "../src/index.js";
 
 describe("the files a lesson is about", () => {
   it("are those its words name, and none when they name none", () => {
@@ -23,5 +23,16 @@ describe("the files a lesson is about", () => {
     const above = lessonPaths([...atRoot, ...files]);
     expect(above).toEqual(["apps/", "packages/", ...atRoot.slice(0, 14)]);
     expect(above.some((path) => knowledgeGlobMatch(path, files[0]!) !== null)).toBe(true);
+  });
+
+  it("hold a change's own files beside its folders, up to 512 (ADR-1074)", () => {
+    const files = (count: number) =>
+      Array.from({ length: count }, (_, at) => `apps/cli/s-${at}.ts`);
+    expect(lessonScope(files(16))).toEqual({ paths: files(16) });
+    // A file named twice is one file.
+    expect(lessonScope([...files(16), "apps/cli/s-0.ts"])).toEqual({ paths: files(16) });
+    expect(lessonScope(files(17))).toEqual({ paths: ["apps/cli/"], files: files(17) });
+    expect(lessonScope(files(512)).files).toHaveLength(512);
+    expect(lessonScope(files(513))).toEqual({ paths: ["apps/cli/"] });
   });
 });

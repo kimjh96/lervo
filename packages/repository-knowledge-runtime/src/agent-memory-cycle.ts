@@ -4,6 +4,7 @@ import { checkAgentMemoryAnchors } from "./agent-memory-anchor-cycle.js";
 import { createAgentMemoryEvidenceCheck } from "./agent-memory-evidence.js";
 import { failedChecksUnread, keepFailedChecks } from "./agent-memory-failed-checks.js";
 import { readReachedItems, settleTurnEffects } from "./agent-memory-effects.js";
+import { backfillLessonFiles } from "./agent-memory-lesson-files.js";
 import { listAgentMemoryTurns, removeAgentMemoryTurn } from "./agent-memory-queue.js";
 import { riseAgentMemory } from "./agent-memory-rise.js";
 import { runAgentMemoryStep, type AgentMemoryStepUnkept } from "./agent-memory-step-failures.js";
@@ -45,6 +46,8 @@ export type AgentMemoryCycleResult =
       subjectOrigins: number;
       /** Why that backfill could not finish this cycle; it runs again next cycle. */
       subjectOriginsFailure: string | null;
+      /** Lessons the once-per-checkout backfill gave the exact files their folders stood for. */
+      lessonFiles: number;
     };
 
 /** One resident cycle of agent memory upkeep. */
@@ -75,6 +78,7 @@ export async function runAgentMemoryCycle(
       rose: 0,
       subjectOrigins: 0,
       subjectOriginsFailure: null as string | null,
+      lessonFiles: 0,
     };
     // Lessons written before `subjectFrom` existed. One that fails or lost to a write runs again
     // next cycle; until it runs, a lesson by paths alone is refused on those subjects, not joined.
@@ -93,6 +97,15 @@ export async function runAgentMemoryCycle(
     });
     if (origins?.status === "completed") result.subjectOrigins = origins.changed;
     if (origins?.status === "failed") result.subjectOriginsFailure = origins.reason.slice(0, 400);
+    // Lessons kept on folders before a scope held exact files; one that failed runs again next cycle.
+    const lessonFiles = await runAgentMemoryStep({
+      root,
+      unkept: options.unkept,
+      step: "lesson_files",
+      now,
+      run: () => backfillLessonFiles({ store, root, now }),
+    });
+    if (lessonFiles?.status === "completed") result.lessonFiles = lessonFiles.changed;
     // One read of the deliveries for every queued turn, never one per turn (pli_8eed97c4).
     const reached = readReachedItems(store, turns);
     result.readFromStart = reached.fromStart;
@@ -151,7 +164,7 @@ export async function runAgentMemoryCycle(
       expired === 0 &&
       result.failedChecks + result.pushedHeadsGivenUp + result.pushedHeadsWithoutForge === 0 &&
       result.rose === 0 &&
-      result.subjectOrigins === 0 &&
+      result.subjectOrigins + result.lessonFiles === 0 &&
       result.subjectOriginsFailure === null;
     return idle ? { status: "idle" } : { status: "completed", ...result };
   } finally {

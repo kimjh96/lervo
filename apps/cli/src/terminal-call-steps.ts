@@ -26,7 +26,7 @@ interface CallStepsInput {
   memory: SessionMemory | null;
   meter: MemorySelectionMeter | undefined;
   versionLine: string;
-  shell: Pick<ShellWrites, "steps" | "written">;
+  shell: Pick<ShellWrites, "steps" | "written" | "writtenMemory">;
   session: TerminalKnowledgeSession;
   /** The answer's texts so far; each step adds its own. */
   texts: string[];
@@ -45,6 +45,7 @@ function stepMemory(
   return measured(input.meter, () =>
     memoryForTrigger(memory, trigger, {
       delivered: session.delivered,
+      givenBefore: session.memoryGivenBefore,
       conversationId: input.room.conversationId ?? null,
       characterLimit: input.room.characterLimit - selection.text.length - 2,
     }),
@@ -94,10 +95,10 @@ export function answerCallSteps(input: CallStepsInput): {
     if (delivery !== null) chosen.push({ call: step.call, delivery });
     return selection;
   };
-  const { written } = input.shell;
+  const { written, writtenMemory } = input.shell;
   const writtenStep = (stepRoom: TerminalCallRoom) => {
     const call: TerminalKnowledgeCall = { kind: "write", paths: written!.paths };
-    const selection = answer({ call, rules: written!, memory: null }, stepRoom);
+    const selection = answer({ call, rules: written!, memory: writtenMemory }, stepRoom);
     return selection.omittedRules.length === 0 && selection.deferredRuleIds.length === 0;
   };
   // What the call may commit comes first, in the room of a call held for its own rules.

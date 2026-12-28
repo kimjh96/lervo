@@ -1044,6 +1044,24 @@ describe("lervo work (ADR-0700)", () => {
       expect(await memory(at.root, at.juno)).toMatchObject([{ scope: { paths: ["printer.ts"] } }]);
     });
 
+    it("says that it names folders when the change holds more files than a lesson does (ADR-1074)", async () => {
+      const { at } = await reviewed();
+      const made = async (count: number) => {
+        await mkdir(resolve(at.root, "made"), { recursive: true });
+        for (let index = 0; index < count; index += 1)
+          await writeFile(resolve(at.root, `made/f-${index}.ts`), "export {};\n");
+        await at.git("add", "made");
+        await at.git("commit", "-q", "-m", `${count} files`);
+        return at.git("rev-parse", "HEAD");
+      };
+      // With parser.ts and printer.ts the change holds 513 files.
+      const problem = await at.run(
+        ...([at.orin, "done", "--problem", "It is wrong.", "--commit", await made(511)] as const),
+      );
+      expect(problem.code, problem.text).toBe(0);
+      expect(problem.text).toContain("names the folders of its 513 files");
+    });
+
     it("is said when it was kept on no files, and the verdict stands", async () => {
       const { at } = await reviewed();
       const problem = await at.run(at.orin, "done", "--problem", "It does the wrong thing.");
