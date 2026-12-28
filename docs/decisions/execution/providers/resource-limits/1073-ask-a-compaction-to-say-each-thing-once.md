@@ -44,12 +44,12 @@ The text is `COMPACTION_INSTRUCTION` in `apps/cli/src/compaction-instruction.ts`
 
 The last text is chosen. An earlier text asked to leave out what a file or a record already says. After 7 sessions it had cut 28% of the tokens and held 5.7% fewer of the facts (-10.3% to -1.7%), so it was dropped.
 
-Limits: one run for each session and text, on one provider version. The differences between two runs of the same text were not measured. The blind comparison is a model's judgment, and its count for the same summaries moved between 3 and 11 major items.
+Limits: one run for each session and text, on one provider version. Of the 20 sessions 19 compacted near 170,000 tokens. Of 272 compactions that day from 10:00 UTC, 26 came past 250,000, up to about 375,000, and that size is hardly measured. The review compacted the same sessions a second time, from each text's own first summary: 231 and 229 of 380 later facts were held, a difference of −0.5 points (95% −3.4 to +2.9). The differences between two runs of the same text were not measured. The blind comparison is a model's judgment, and its count for the same summaries moved between 3 and 11 major items.
 
 ## Rejected alternatives
 
 - **The shorter text.** It would save twice as much, but it lost more facts on both measures.
-- **Carry the rules for written files in the system prompt.** They are about 5,700 tokens at a start, and 3,900 of them come back unchanged. The move would save about 1% of a day's cost. The replay in ADR-0728 showed that rules held only in the system prompt did not change what an agent wrote, and rules near the action did.
+- **Carry the rules for written files in the system prompt.** They are about 5,700 tokens at a start, and 3,900 of them come back unchanged. The move would save about 1% of a day's cost. The replay in ADR-0728 showed this for the language rule, in a small sample: held only in the system prompt it did not change what an agent wrote, and near the action it did.
 - **Carry the team and the other fixed lines in the system prompt.** They are about 750 tokens a start. A changed system prompt makes each session write its whole conversation into the cache again, about 110,000 tokens, so the move would take about 6 days to pay for itself, and again each time the team changes.
 - **A five-minute cache.** On 804 calls of sessions that already compact at the provider's window, it would lower the cost by 3.5%. The first answer after a longer rest would be slower.
 

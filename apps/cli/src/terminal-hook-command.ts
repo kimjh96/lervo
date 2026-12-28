@@ -3,7 +3,7 @@ import { withTerminalSnapshotDeadline } from "./terminal-repository-snapshot.js"
 import { parseArgs } from "node:util";
 
 import { HOOK_NO_ANSWER } from "@lervo/adapter-contract";
-import { type TerminalIntegrationProvider } from "@lervo/repository-knowledge";
+import { BATCH_END_OPTION, type TerminalIntegrationProvider } from "@lervo/repository-knowledge";
 
 import {
   newTerminalIdentifier,
@@ -72,7 +72,7 @@ async function parseTerminalHookArguments(args: string[], io: CliIo) {
       knowledge: { type: "boolean" },
       "every-reply": { type: "boolean" },
       observe: { type: "boolean" },
-      "batch-end": { type: "boolean" },
+      [BATCH_END_OPTION]: { type: "boolean" },
       "rule-part": { type: "string" },
     },
   });
@@ -97,7 +97,7 @@ async function parseTerminalHookArguments(args: string[], io: CliIo) {
     throw new TerminalHookInputError("hook_observation_handler_required");
   if (input.event === "PostToolBatch" && handler !== "every-reply")
     throw new TerminalHookInputError("hook_every_reply_handler_required");
-  if (input.event === "PreToolUse" && parsed.values["batch-end"] === true)
+  if (input.event === "PreToolUse" && parsed.values[BATCH_END_OPTION] === true)
     input.batchHookRegistered = true;
   return {
     rulePart: rulePartOf(parsed.values["rule-part"], input.event),

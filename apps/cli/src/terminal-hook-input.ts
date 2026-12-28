@@ -37,6 +37,8 @@ export function parseTerminalHookInput(value: string): ParsedTerminalHookInput {
 }
 
 const MAXIMUM_INPUT_BYTES = 256 * 1024;
+/** The longest path a hook input may name. */
+const MAXIMUM_PATH_CHARACTERS = 4096;
 
 function parsedJson(value: string): unknown {
   if (value.trim() === "") throw new TerminalHookInputError("hook_input_empty");
@@ -141,7 +143,7 @@ export function parseTerminalHookIngress(
           : null,
       workingDirectory,
       ...(typeof parsed.transcript_path === "string" &&
-      parsed.transcript_path.length <= 4096 &&
+      parsed.transcript_path.length <= MAXIMUM_PATH_CHARACTERS &&
       !parsed.transcript_path.includes("\0")
         ? { transcriptPath: parsed.transcript_path }
         : {}),
@@ -169,7 +171,8 @@ export function parseTerminalHookIngress(
           ? (parsed.source as ParsedSessionStartInput["source"])
           : "startup",
       ...subagentOf(parsed),
-      ...(typeof parsed.transcript_path === "string" && parsed.transcript_path.length <= 4096
+      ...(typeof parsed.transcript_path === "string" &&
+      parsed.transcript_path.length <= MAXIMUM_PATH_CHARACTERS
         ? { transcriptPath: parsed.transcript_path }
         : {}),
     };
@@ -201,7 +204,7 @@ export function parseTerminalHookIngress(
     providerTurnId: typeof parsed.turn_id === "string" ? parsed.turn_id : null,
     stopHookActive: parsed.stop_hook_active === true,
     ...(typeof parsed.transcript_path === "string" &&
-    parsed.transcript_path.length <= 4096 &&
+    parsed.transcript_path.length <= MAXIMUM_PATH_CHARACTERS &&
     !parsed.transcript_path.includes("\0")
       ? { transcriptPath: parsed.transcript_path }
       : {}),
@@ -214,7 +217,10 @@ export function parseTerminalHookIngress(
 
 /** The absolute directory a hook input names as the session's, or null when it names none. */
 const workingDirectoryOf = ({ cwd }: { cwd?: unknown }): string | null =>
-  typeof cwd === "string" && cwd.startsWith("/") && cwd.length <= 4096 && !cwd.includes("\0")
+  typeof cwd === "string" &&
+  cwd.startsWith("/") &&
+  cwd.length <= MAXIMUM_PATH_CHARACTERS &&
+  !cwd.includes("\0")
     ? cwd
     : null;
 
@@ -232,7 +238,8 @@ function preCompactInput(
     providerSessionId,
     trigger: parsed.trigger === "manual" ? "manual" : "auto",
     ...subagentOf(parsed),
-    ...(typeof parsed.transcript_path === "string" && parsed.transcript_path.length <= 4096
+    ...(typeof parsed.transcript_path === "string" &&
+    parsed.transcript_path.length <= MAXIMUM_PATH_CHARACTERS
       ? { transcriptPath: parsed.transcript_path }
       : {}),
   };

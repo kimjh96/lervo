@@ -70,18 +70,17 @@ export function callEndings(
 
 /**
  * Notes that the session's provider runs the batch hook. True when it was known before, so this
- * batch's calls left their titles to it; false at the first batch, whose calls carried them. A mark
- * that cannot be written stays unseen, and every call keeps its titles.
+ * batch's calls left their titles to it; false at the first batch, whose calls carried them. Rejects
+ * when the mark cannot be kept: the hook then stays unseen, and every call keeps its titles.
  */
 export async function noteBatchHook(
   provider: TerminalIntegrationProvider,
   providerSessionId: string,
 ): Promise<boolean> {
   if (await batchHookSeen(provider, providerSessionId)) return true;
-  await mkdir(marksDirectory(), { recursive: true, mode: 0o700 })
-    .then(() => writeFile(markOf(provider, providerSessionId), "", { flag: "wx", mode: 0o600 }))
-    .then(prune)
-    .catch(() => undefined);
+  await mkdir(marksDirectory(), { recursive: true, mode: 0o700 });
+  await writeFile(markOf(provider, providerSessionId), "", { mode: 0o600 });
+  await prune();
   return false;
 }
 

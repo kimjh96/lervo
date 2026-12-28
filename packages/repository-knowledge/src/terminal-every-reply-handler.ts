@@ -32,13 +32,18 @@ const EVERY_REPLY_BATCH_EVENTS: Readonly<
   Partial<Record<TerminalIntegrationProvider, "PostToolBatch">>
 > = { claude: "PostToolBatch" };
 
+/** The option that tells a pre-tool handler its settings run the batch handler too. */
+export const BATCH_END_OPTION = "batch-end";
+
 /**
  * The `command` of a pre-tool handler that ends its answers with the titles, told when the same
  * settings also run the batch handler. A checkout can go back to settings without one while a
  * session runs, so each handler learns it from its own command.
  */
 export function preToolCommand(provider: TerminalIntegrationProvider, command: string): string {
-  return EVERY_REPLY_BATCH_EVENTS[provider] === undefined ? command : `${command} --batch-end`;
+  return EVERY_REPLY_BATCH_EVENTS[provider] === undefined
+    ? command
+    : `${command} --${BATCH_END_OPTION}`;
 }
 
 /** Whether `command` runs Lervo's terminal hook as the every-reply handler, through any launcher. */
