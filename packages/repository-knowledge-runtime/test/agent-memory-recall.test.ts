@@ -17,15 +17,22 @@ import {
   sha256,
   type AgentMemoryEntry,
 } from "@lervo/repository-knowledge";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { recallAgentMemory } from "../src/agent-memory-recall.js";
+import { RECALL_REPLACED_LIMIT, recallAgentMemory } from "../src/agent-memory-recall.js";
 import { recordAgentMemory } from "../src/agent-memory-store.js";
 import { readKnowledgeStore, writeKnowledge } from "../src/knowledge-store.js";
+
+// A test gives the ledger a history longer than it could write in good time.
+vi.mock("../src/knowledge-store.js", async (original) => {
+  const actual = await original<typeof import("../src/knowledge-store.js")>();
+  return { ...actual, readKnowledgeStore: vi.fn(actual.readKnowledgeStore) };
+});
 
 const roots: string[] = [];
 const opened: { close(): unknown }[] = [];
 afterEach(async () => {
+  vi.mocked(readKnowledgeStore).mockReset();
   await Promise.all(opened.splice(0).map((handle) => handle.close()));
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
@@ -93,21 +100,23 @@ describe("recall of an agent's own memory (ADR-0693)", () => {
       conversationId: null,
       limit: 5,
     });
-    expect(found.map((item) => [item.entry.text, item.current])).toEqual([
+    expect(found.results.map((item) => [item.entry.text, item.current])).toEqual([
       ["Parsers return strings now.", true],
       ["Parsers return numbers.", false],
     ]);
     expect(
-      await recallAgentMemory(storage, {
-        agentId,
-        query: "parsers",
-        conversationId: `wsp_${"d".repeat(24)}`,
-        limit: 5,
-      }),
+      (
+        await recallAgentMemory(storage, {
+          agentId,
+          query: "parsers",
+          conversationId: `wsp_${"d".repeat(24)}`,
+          limit: 5,
+        })
+      ).results,
     ).toEqual([]);
     expect(
       await recallAgentMemory(storage, { agentId, query: "", conversationId: null, limit: 5 }),
-    ).toEqual([]);
+    ).toEqual({ results: [], unreadable: 0, unsearched: 0 });
   });
 
   it("finds a path by its parts and a word before a full stop, and a whole path alone", async () => {
@@ -117,9 +126,9 @@ describe("recall of an agent's own memory (ADR-0693)", () => {
     await keep("apps/layout", "Keep one command per module under apps.");
     await keep("apps/style", "Name each file after apps/cli/src/style.ts.");
     const recall = async (query: string) =>
-      (await recallAgentMemory(storage, { agentId, query, conversationId: null, limit: 5 })).map(
-        (item) => item.entry.subject,
-      );
+      (
+        await recallAgentMemory(storage, { agentId, query, conversationId: null, limit: 5 })
+      ).results.map((item) => item.entry.subject);
     expect(await recall("apps layout")).toEqual(["apps/layout", "apps/style"]);
     expect(await recall("layout")).toEqual(["apps/layout"]);
     expect(await recall("apps/layout")).toEqual(["apps/layout"]);
@@ -176,9 +185,37 @@ describe("recall of an agent's own memory (ADR-0693)", () => {
       conversationId: null,
       limit: 5,
     });
-    expect(found.map((item) => [item.entry.subject, item.current])).toEqual([
+    expect(found.results.map((item) => [item.entry.subject, item.current])).toEqual([
       ["old/lesson", true],
       ["gone/lesson", false],
     ]);
+  });
+
+  it("counts the texts it could not read and those past its limit", async () => {
+    const storage = await project();
+    const versions = Array.from({ length: RECALL_REPLACED_LIMIT + 3 }, (_, count) =>
+      entry({ subject: "ledger/fold", text: `Fold the ledger, take ${count}.` }),
+    );
+    // One item with a long history, in the ledger alone: writing each version would take seconds.
+    const bytes = versions.map((version) => serializeAgentMemoryEntry(version));
+    await publish(storage, [{ of: versions.at(-1)! }]);
+    const itemId = agentMemoryItemId(agentId, "ledger/fold");
+    const ledger = readKnowledgeStore(storage);
+    vi.mocked(readKnowledgeStore).mockReturnValue({
+      ...ledger,
+      history: new Map([
+        [itemId, bytes.map((text, index) => ({ version: index + 1, contentHash: sha256(text) }))],
+      ]),
+    });
+    // Only the current text and the newest replaced one are in the store.
+    await storage.artifacts.put(bytes.at(-2)!);
+    const recall = await recallAgentMemory(storage, {
+      agentId,
+      query: "ledger",
+      conversationId: null,
+      limit: 5,
+    });
+    expect(recall.results.map((item) => item.current)).toEqual([true, false]);
+    expect(recall).toMatchObject({ unreadable: RECALL_REPLACED_LIMIT - 1, unsearched: 2 });
   });
 });

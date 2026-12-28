@@ -53,44 +53,65 @@ function foundBy(text: string): ReadonlySet<string> {
 
 type AgentVersion = Omit<RecalledAgentMemory, "score">;
 
+/** The most replaced texts one recall reads, the newest first, so its cost has a bound. */
+export const RECALL_REPLACED_LIMIT = 512;
+
+/** What a recall found, and how much of the agent's memory it could not look through. */
+export interface AgentMemoryRecall {
+  results: RecalledAgentMemory[];
+  /** Versions whose text could not be read or parsed. */
+  unreadable: number;
+  /** Replaced versions past `RECALL_REPLACED_LIMIT`. */
+  unsearched: number;
+}
+
 /**
- * Every version `agentId` wrote that still reads. An item is one agent's, so its current entry, or
- * its newest text once it has none, says whose it is, and no other agent's older text is read.
+ * The versions `agentId` wrote: its current entries, and the newest replaced texts. An item is one
+ * agent's, so its current entry says whose it is and another agent's replaced text is not read. An
+ * item without a current entry that reads says so only in its texts, which count toward the limit.
  */
 async function versionsOf(
   storage: KnowledgeStoreStorage,
   agentId: string,
-): Promise<AgentVersion[]> {
+): Promise<{ versions: AgentVersion[] } & Omit<AgentMemoryRecall, "results">> {
   const ledger = readKnowledgeStore(storage);
   const { entries } = await readAgentMemory(storage, null);
   const currentOf = new Map(entries.map((stored) => [stored.itemId, stored]));
-  const read = (contentHash: string) =>
-    readKnowledgeContent(storage, contentHash).then(parseAgentMemoryEntry, () => null);
   const versions: AgentVersion[] = [];
+  const replaced: { itemId: string; version: number; contentHash: string }[] = [];
   for (const [itemId, history] of ledger.history) {
     if (!itemId.startsWith("memory_")) continue;
     const current = currentOf.get(itemId);
     if (current !== undefined && current.entry.agentId !== agentId) continue;
-    for (const { version, contentHash } of history.toReversed()) {
+    for (const { version, contentHash } of history) {
       if (contentHash === null) continue;
-      const isCurrent = contentHash === current?.contentHash;
-      const entry = isCurrent ? current.entry : await read(contentHash);
-      if (entry === null) continue;
-      if (entry.agentId !== agentId) break;
-      versions.push({ itemId, version, contentHash, current: isCurrent, entry });
+      if (contentHash === current?.contentHash)
+        versions.push({ itemId, version, contentHash, current: true, entry: current.entry });
+      else replaced.push({ itemId, version, contentHash });
     }
   }
-  return versions;
+  replaced.sort((left, right) => right.version - left.version);
+  let unreadable = 0;
+  for (const text of replaced.slice(0, RECALL_REPLACED_LIMIT)) {
+    const entry = await readKnowledgeContent(storage, text.contentHash).then(
+      parseAgentMemoryEntry,
+      () => null,
+    );
+    if (entry === null) unreadable += 1;
+    else if (entry.agentId === agentId) versions.push({ ...text, current: false, entry });
+  }
+  return { versions, unreadable, unsearched: Math.max(0, replaced.length - RECALL_REPLACED_LIMIT) };
 }
 
 export async function recallAgentMemory(
   storage: KnowledgeStoreStorage,
   input: { agentId: string; query: string; conversationId: string | null; limit: number },
-): Promise<RecalledAgentMemory[]> {
+): Promise<AgentMemoryRecall> {
   const terms = words(input.query);
-  if (terms.length === 0) return [];
+  if (terms.length === 0) return { results: [], unreadable: 0, unsearched: 0 };
+  const { versions, unreadable, unsearched } = await versionsOf(storage, input.agentId);
   const found: RecalledAgentMemory[] = [];
-  for (const version of await versionsOf(storage, input.agentId)) {
+  for (const version of versions) {
     const { entry } = version;
     if (input.conversationId !== null && entry.workspaceId !== input.conversationId) continue;
     const known = foundBy(`${entry.subject} ${entry.text}`);
@@ -99,8 +120,9 @@ export async function recallAgentMemory(
   }
   // The same text kept across versions is one result: its newest version.
   const seen = new Set<string>();
-  return found
+  const results = found
     .sort((left, right) => right.score - left.score || right.version - left.version)
     .filter((item) => !seen.has(item.contentHash) && seen.add(item.contentHash) !== undefined)
     .slice(0, input.limit);
+  return { results, unreadable, unsearched };
 }
