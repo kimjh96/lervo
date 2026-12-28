@@ -59,4 +59,13 @@ Nari read reasons without seeing any answer, twice.
 
 ## Verification
 
-Tests cover which corrections count, the look-back and how much of the history is read, the reasons one is compared with, the quotes, the kept verdicts, the runs that stop, and the command with and without `--judge`. Whether repeats fell after ADR-0885's lessons is measured with the same question on the installed build.
+Tests cover which corrections count, the look-back and how much of the history is read, the reasons one is compared with, the quotes, the kept verdicts, the runs that stop, and the command with and without `--judge`.
+
+Repeats did not fall in the first 5.1 days after v0.105.5 was installed. The same judge and question read both windows on 2026-12-28:
+
+| Window                            | Asked | Judged | Repeats     | 95% interval   |
+| --------------------------------- | ----- | ------ | ----------- | -------------- |
+| 2026-12-15T14:19Z to 12-22T14:19Z | 198   | 196    | 138 (70.4%) | 63.7% to 76.4% |
+| 2026-12-23T00:17Z to 12-28T02:50Z | 265   | 265    | 192 (72.5%) | 66.8% to 77.5% |
+
+The difference is +2.0 points, with a 95% interval of -6.3 to +10.4. The intervals treat corrections as independent, though one work can hold several, so they are somewhat too narrow. A small fall or rise is not ruled out; a fall to the 35.2% target is, for these days. The full 7 days are read under pli_82151ee5a9897eab5c374cf7.

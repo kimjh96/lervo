@@ -38,4 +38,4 @@ Related: [ADR-0726](../0726-let-each-agent-keep-what-it-learned-at-the-moment-it
 
 ## Verification
 
-Tests cover the look-back, the share, the required reason and its refusals, the lesson of a return, the files of an owner's correction, and that it outlives the answered turn's files but not a file the owner named. Whether repeats fall to the target is measured on the installed build over 7 days; until then it is unknown.
+Tests cover the look-back, the share, the required reason and its refusals, the lesson of a return, the files of an owner's correction, and that it outlives the answered turn's files but not a file the owner named. On the installed build, over the first 5.1 days, 192 of 265 judged corrections repeated an earlier mistake (72.5%), against 138 of 196 (70.4%) before, so repeats did not fall ([ADR-1060](1060-count-a-repeat-when-the-same-mistake-returns-not-when-the-same-file-does.md)). The full 7 days are read under pli_82151ee5a9897eab5c374cf7.
