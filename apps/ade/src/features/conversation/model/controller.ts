@@ -7,6 +7,7 @@ import type {
 
 import { RequestFailure, type SessionHost } from "../../../ports";
 import { forgetArrivals, withoutArrivals } from "../../workspaces/model";
+import { sendAttach } from "./attach";
 import { DeltaBuffer } from "./deltas";
 import {
   type ReadPage,
@@ -293,13 +294,19 @@ export class ConversationController implements ConversationSource {
 
   private async attachAndLoad(): Promise<void> {
     this.attaching();
-    await this.client.post({ kind: "session.attach", sessionId: this.sessionId, afterSequence: 0 });
+    const { sessionId } = this;
+    const attach = await sendAttach(this.client, {
+      kind: "session.attach",
+      sessionId,
+      afterSequence: 0,
+    });
     // `lervo:` marks time each step of opening a conversation for the interface harness.
     performance.mark("lervo:conversation-attached");
-    const page = await this.read("latest");
+    const page = await this.read("latest").finally(attach.letGo);
     performance.mark("lervo:conversation-page");
-    // A session that does not run answers from the index it left: that shows, and it opens.
-    if (page.stored === true) {
+    // A session that does not run answers from the index it left: that shows, and it opens. One
+    // that started after its attach was refused answers live, and is attached by opening it too.
+    if (page.stored === true || attach.refused()) {
       this.showStored(page);
       throw new RequestFailure("session_not_found");
     }

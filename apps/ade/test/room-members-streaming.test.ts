@@ -14,10 +14,13 @@ function reply(text: string, state: "streaming" | "complete" = "streaming"): Con
 
 /** Three joined agents, each with a reply under way, and the frames their text waits for. */
 async function joined() {
-  let hear: (message: HostMessage) => void = () => undefined;
+  const listeners = new Set<(message: HostMessage) => void>();
+  const hear = (message: HostMessage) => {
+    for (const listener of listeners) listener(message);
+  };
   const client = {
     connection: "connected",
-    post: async () => undefined,
+    post: async () => "req_0",
     request: async (build: () => { sessionId: string }) => ({
       kind: "conversation.page",
       requestId: "req_1",
@@ -28,8 +31,8 @@ async function joined() {
     }),
     send: async () => undefined,
     onMessage: (listener: typeof hear) => {
-      hear = listener;
-      return () => undefined;
+      listeners.add(listener);
+      return () => listeners.delete(listener);
     },
     onState: () => () => undefined,
   } as unknown as SessionHost;
