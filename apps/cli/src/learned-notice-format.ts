@@ -63,6 +63,12 @@ function storedRule(entry: LearnedNoticeEntry): string {
 
 function describe(entry: LearnedNoticeEntry): string {
   const name = entry.title === null ? entry.path : `"${entry.title}" (${entry.path})`;
+  if (entry.kind === "owner_rule" && entry.review !== undefined)
+    return messageText("ownerRule.learned.reviewed", {
+      outcome: entry.review.outcome,
+      ruleId: ruleId(entry.path),
+      by: entry.review.by ?? "",
+    });
   if (entry.kind === "owner_rule" && entry.retired === true)
     return `retired owner rule ${ruleId(entry.path)}`;
   if (entry.kind === "owner_rule" && entry.scope !== undefined) {
@@ -127,7 +133,11 @@ export function formatLearnedNotice(notice: LearnedNotice): string | null {
     : "";
   // ADR-0561: a stored owner rule is reported after the fact together with its undo.
   const undo = entries.some(
-    (entry) => entry.kind === "owner_rule" && entry.retired !== true && entry.scope === undefined,
+    (entry) =>
+      entry.kind === "owner_rule" &&
+      entry.retired !== true &&
+      entry.scope === undefined &&
+      entry.review === undefined,
   )
     ? "; undo a rule: lervo knowledge instruction retire <rule-id>"
     : "";

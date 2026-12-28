@@ -31,6 +31,20 @@ export interface LearnedScopeNotice {
   everyReply?: true;
 }
 
+/** What Lervo's review of standing owner rules did to one (ADR-1068). */
+export const LEARNED_RULE_REVIEW_OUTCOMES = [
+  "ended",
+  "replaced",
+  "part_ended",
+  "part_replaced",
+] as const;
+
+export interface LearnedRuleReviewNotice {
+  outcome: (typeof LEARNED_RULE_REVIEW_OUTCOMES)[number];
+  /** The rule that took the place of it, or of part of it. */
+  by?: string;
+}
+
 export interface LearnedNoticeEntry {
   kind: "owner_rule" | "skill" | "canonical" | "freshness" | "effect" | "updated";
   path: string;
@@ -59,6 +73,8 @@ export interface LearnedNoticeEntry {
    * repository-wide because the derivation was unsure.
    */
   scope?: LearnedScopeNotice;
+  /** The review of standing owner rules found that all or part of the rule no longer holds. */
+  review?: LearnedRuleReviewNotice;
   /** ADR-0561 freshness notice; `effect` is `refresh` or `archive`. */
   freshness?: LearnedEffectNotice;
   /**
@@ -137,6 +153,14 @@ function validScope(scope: LearnedScopeNotice | undefined): boolean {
   );
 }
 
+function validReview(review: LearnedRuleReviewNotice | undefined): boolean {
+  return (
+    review === undefined ||
+    (LEARNED_RULE_REVIEW_OUTCOMES.includes(review?.outcome) &&
+      (review.by === undefined || typeof review.by === "string"))
+  );
+}
+
 function validEffect(value: LearnedEffectNotice): boolean {
   return (
     [value.effect, value.reason, value.undo, value.crossCheck?.verdict].every(
@@ -184,6 +208,7 @@ function validNotice(value: unknown): value is LearnedNotice {
         validKeptReasons(entry.keptReasons) &&
         (entry.retired === undefined || entry.retired === true) &&
         validScope(entry.scope) &&
+        validReview(entry.review) &&
         (entry.freshness === undefined ||
           ((entry.freshness.effect === "refresh" || entry.freshness.effect === "archive") &&
             validEffect(entry.freshness))) &&

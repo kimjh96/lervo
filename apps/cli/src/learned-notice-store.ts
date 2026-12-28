@@ -8,15 +8,14 @@ import {
 } from "@lervo/project-storage";
 import {
   GENERATED_DURABLE_INSTRUCTION_DIRECTORY,
-  knowledgeRuleEveryReply,
   knowledgeRuleInForce,
   knowledgeRuleProfileItemId,
   knowledgeRuleTitle,
-  parseKnowledgeRuleProfile,
 } from "@lervo/repository-knowledge";
 import { readKnowledgeContent, readKnowledgeStore } from "@lervo/repository-knowledge-runtime";
 
 import { hostKnowledgeAuthority } from "./knowledge-host-authority.js";
+import { learnedRuleProfileChange, publishedRuleProfile } from "./learned-notice-rule-profile.js";
 import type { LearnedNoticeEntry, LearnedStoreUnread } from "./learned-notice-state.js";
 
 const PUBLISHED = "knowledge.version.published";
@@ -115,6 +114,10 @@ interface VersionRules {
   restored: Set<string>;
   imported: Set<string>;
   retired: string[];
+  /** Rules Lervo retired since what they ask for has ended (ADR-1068). */
+  ended: Set<string>;
+  /** Rules Lervo superseded, by rule, with the rule that took the place of each. */
+  superseded: Map<string, string>;
   replaced: Map<string, string[]>;
 }
 
@@ -127,6 +130,8 @@ function emptyVersion(): VersionRules {
     restored: new Set(),
     imported: new Set(),
     retired: [],
+    ended: new Set(),
+    superseded: new Map(),
     replaced: new Map(),
   };
 }
@@ -150,11 +155,15 @@ function readStateChange(rules: VersionRules, payload: Record<string, unknown>):
   if (payload.by === "owner" && payload.reason === "stated") rules.statements.add(ruleId);
   if (payload.toState === "active" && payload.reason === "restored") rules.restored.add(ruleId);
   if (payload.toState === "retired") rules.retired.push(ruleId);
-  if (payload.toState === "superseded" && typeof payload.supersededBy === "string")
-    rules.replaced.set(payload.supersededBy, [
-      ...(rules.replaced.get(payload.supersededBy) ?? []),
-      storeRulePath(ruleId),
-    ]);
+  if (payload.toState === "retired" && payload.reason === "ended") rules.ended.add(ruleId);
+  if (payload.toState !== "superseded" || typeof payload.supersededBy !== "string") return;
+  // A merge of rules that say the same leaves what the owner asked for as it was.
+  if (payload.by === "lervo" && payload.reason === "newer_statement")
+    rules.superseded.set(ruleId, payload.supersededBy);
+  rules.replaced.set(payload.supersededBy, [
+    ...(rules.replaced.get(payload.supersededBy) ?? []),
+    storeRulePath(ruleId),
+  ]);
 }
 
 function byVersion(events: RuleEvent[]): Map<number, VersionRules> {
@@ -199,10 +208,7 @@ async function changedInForce(
 ): Promise<boolean> {
   const profileHash = rules.profiles.get(knowledgeRuleProfileItemId(olderId));
   if (profileHash === undefined) return false;
-  const older = await readKnowledgeContent(storage, profileHash).then(
-    parseKnowledgeRuleProfile,
-    () => null,
-  );
+  const older = await publishedRuleProfile(storage, profileHash);
   return older === null || knowledgeRuleInForce(older.state);
 }
 
@@ -222,10 +228,7 @@ async function besideStatement(
 > {
   const profileHash = rules.profiles.get(knowledgeRuleProfileItemId(ruleId));
   if (profileHash === undefined) return {};
-  const profile = await readKnowledgeContent(storage, profileHash).then(
-    parseKnowledgeRuleProfile,
-    () => null,
-  );
+  const profile = await publishedRuleProfile(storage, profileHash);
   if (profile === null) return { profileUnread: true };
   const kept = profile.heldKept ?? [];
   const partly: string[] = [];
@@ -244,49 +247,14 @@ async function besideStatement(
   };
 }
 
-/**
- * A scope decision Lervo published for a rule (rule lifecycle, "Deriving scope"): a profile version
- * with neither new text nor a state or weight event of the rule. A taken-back scope is not one.
- */
-async function scopeEntry(
-  storage: KnowledgeStoreStorage,
-  ruleId: string,
-  contentHash: string,
-): Promise<LearnedNoticeEntry | null> {
-  const profile = await readKnowledgeContent(storage, contentHash).then(
-    parseKnowledgeRuleProfile,
-    () => null,
-  );
-  const derivation = profile?.scopeDerivation;
-  if (
-    profile === null ||
-    derivation === undefined ||
-    derivation.basedOn !== profile.basedOn ||
-    derivation.outcome === "withdrawn"
-  )
-    return null;
-  return {
-    kind: "owner_rule",
-    path: storeRulePath(ruleId),
-    title: null,
-    links: [],
-    scope: {
-      outcome: derivation.outcome,
-      paths: profile.scope.paths,
-      actions: profile.scope.actions,
-      reasonIds: derivation.reasonIds,
-      ...(knowledgeRuleEveryReply(profile) ? { everyReply: true as const } : {}),
-    },
-  };
-}
-
-/** Each rule's latest change after the cursor: stored (or back in force), retired, or scoped. */
+/** Each rule's latest change after the cursor: stored (or back in force), ended, or scoped. */
 async function ruleEntries(
   storage: KnowledgeStoreStorage,
   events: RuleEvent[],
 ): Promise<{ entries: LearnedNoticeEntry[]; through?: number }> {
+  const ledger = readKnowledgeStore(storage);
   const ruleOfProfile = new Map(
-    [...readKnowledgeStore(storage).items.values()]
+    [...ledger.items.values()]
       .filter((item) => item.kind === "owner_rule")
       .map((item) => [knowledgeRuleProfileItemId(item.itemId), item.itemId]),
   );
@@ -305,11 +273,26 @@ async function ruleEntries(
         title: null,
         links: [],
         retired: true,
+        ...(rules.ended.has(ruleId) ? { review: { outcome: "ended" as const } } : {}),
+      });
+    }
+    const stated = statedRules(rules);
+    // A rule replaced by one this version did not state was found by the review of standing rules.
+    for (const [ruleId, by] of rules.superseded) {
+      if (seen.has(ruleId) || stated.has(by)) continue;
+      seen.add(ruleId);
+      through ??= version;
+      entries.push({
+        kind: "owner_rule",
+        path: storeRulePath(ruleId),
+        title: null,
+        links: [],
+        review: { outcome: "replaced", by },
       });
     }
     // A rule replaced in part got its profile from the statement, so it is no scope decision.
     const inPart = new Set<string>();
-    for (const [ruleId, contentHash] of statedRules(rules)) {
+    for (const [ruleId, contentHash] of stated) {
       if (seen.has(ruleId) || rules.imported.has(ruleId)) continue;
       seen.add(ruleId);
       through ??= version;
@@ -330,11 +313,21 @@ async function ruleEntries(
       const ruleId = ruleOfProfile.get(profileId);
       if (ruleId === undefined || seen.has(ruleId) || rules.texts.has(ruleId)) continue;
       if (rules.lifecycle.has(ruleId) || inPart.has(storeRulePath(ruleId))) continue;
-      const entry = await scopeEntry(storage, ruleId, contentHash);
-      if (entry === null) continue;
+      const change = await learnedRuleProfileChange(storage, ledger, {
+        ruleId,
+        version,
+        contentHash,
+      });
+      if (change === null) continue;
       seen.add(ruleId);
       through ??= version;
-      entries.push(entry);
+      entries.push({
+        kind: "owner_rule",
+        path: storeRulePath(ruleId),
+        title: null,
+        links: [],
+        ...change,
+      });
     }
   }
   return { entries, ...(through === undefined ? {} : { through }) };

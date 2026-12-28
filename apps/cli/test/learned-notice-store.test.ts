@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 
 import { openKnowledgeStoreStorage } from "@lervo/project-storage";
-import { knowledgeRuleProfileItemId, sha256 } from "@lervo/repository-knowledge";
+import { canonicalJson, knowledgeRuleProfileItemId, sha256 } from "@lervo/repository-knowledge";
 import { openProjectStorage } from "@lervo/project-storage";
 import {
   applyKnowledgeStoreMigration,
@@ -16,6 +16,7 @@ import {
   importKnowledgeStore,
   planKnowledgeStoreMigration,
   readKnowledgeStore,
+  readKnowledgeContent,
   readKnowledgeRule,
   restoreKnowledgeRule,
   writeKnowledge,
@@ -626,4 +627,144 @@ it("tells the owner where Lervo scoped a rule, with its undo", async () => {
     `scoped owner rule ${ruleId} to apps/chat/** (undo: lervo knowledge rules restore ${ruleId} --scope)`,
   );
   expect(line).not.toContain("instruction retire");
+});
+
+const standingRuleId = `rule_${"e".repeat(24)}`;
+const profileId = knowledgeRuleProfileItemId(ruleId);
+
+/** What the owner is told of the changes `review` made after everything before it was shown. */
+async function toldOfReview(
+  review: (root: string) => Promise<unknown>,
+): Promise<{ entries: unknown[]; line: string | null }> {
+  const { root, head } = await moved();
+  await withStore(root, (storage) =>
+    writeOwnerKnowledgeRule(storage, {
+      statementId: "statement-standing",
+      ruleId: standingRuleId,
+      text: newRuleText.replaceAll(newRuleId, standingRuleId),
+      supersedes: [],
+    }),
+  );
+  const first = await projectLearnedNotice({ root, shownThrough: head, now: new Date() });
+  await review(root);
+  const notice = await projectLearnedNotice({
+    root,
+    shownThrough: head,
+    ...(first!.storeThrough === undefined ? {} : { storeShownThrough: first!.storeThrough }),
+    now: new Date(),
+  });
+  return {
+    entries: notice?.entries ?? [],
+    line: notice === null ? null : formatLearnedNotice(notice),
+  };
+}
+
+/** Publishes the standing rule's profile with the changes, as the review of standing rules does. */
+async function publishProfile(root: string, change: object): Promise<void> {
+  await withStore(root, async (storage) => {
+    const store = readKnowledgeStore(storage);
+    const before = JSON.parse(
+      (await readKnowledgeContent(storage, store.items.get(profileId)!.contentHash)).toString(),
+    ) as object;
+    const bytes = Buffer.from(canonicalJson({ ...before, ...change }));
+    const contentHash = sha256(bytes);
+    const written = await writeKnowledge(storage, {
+      request: {
+        requestId: `kwr_${contentHash.slice(-24)}`,
+        origin: "lervo",
+        baseVersion: store.version,
+        afterRequestIds: [],
+        changes: [{ itemId: profileId, kind: "rule_profile", contentHash }],
+      },
+      contents: new Map([[contentHash, bytes]]),
+      writer: "local",
+    });
+    expect(written).toMatchObject({ outcome: "publish" });
+  });
+}
+
+const reviewed = (review: object) => ({
+  kind: "owner_rule",
+  path: `docs/instructions/generated/${ruleId}.md`,
+  title: null,
+  links: [],
+  review,
+});
+const undo = `(undo: lervo knowledge rules restore ${ruleId})`;
+const endedParts = [
+  { sentences: ["Reply in two sentences."], endsWhen: "a day", checkRef: sha256("a check") },
+];
+const replacedParts = [
+  { by: standingRuleId, sentences: ["Reply in two sentences."], checkRef: sha256("a check") },
+];
+
+it("tells the owner that the review ended a rule whose task is over, with its undo", async () => {
+  const { entries, line } = await toldOfReview((root) =>
+    withStore(root, (storage) =>
+      changeKnowledgeRule(storage, {
+        ruleId,
+        request: {
+          kind: "state",
+          toState: "retired",
+          reason: "ended",
+          by: "lervo",
+          evidenceRefs: [sha256("a check")],
+        },
+      }),
+    ),
+  );
+  expect(entries).toEqual([{ ...reviewed({ outcome: "ended" }), retired: true }]);
+  expect(line).toContain(`ended owner rule ${ruleId}, since what it asks for is over ${undo}`);
+});
+
+it("tells the owner that the review found a later rule in the place of one", async () => {
+  const { entries, line } = await toldOfReview((root) =>
+    withStore(root, (storage) =>
+      changeKnowledgeRule(storage, {
+        ruleId,
+        request: {
+          kind: "state",
+          toState: "superseded",
+          reason: "newer_statement",
+          by: "lervo",
+          supersededBy: standingRuleId,
+          evidenceRefs: [sha256("a check")],
+        },
+      }),
+    ),
+  );
+  expect(entries).toEqual([reviewed({ outcome: "replaced", by: standingRuleId })]);
+  expect(line).toContain(`replaced owner rule ${ruleId} with ${standingRuleId} ${undo}`);
+});
+
+it.each([
+  ["ended", { endedParts }, { outcome: "part_ended" }, `ended part of owner rule ${ruleId}, `],
+  [
+    "replaced",
+    { replacedParts },
+    { outcome: "part_replaced", by: standingRuleId },
+    `replaced part of owner rule ${ruleId} with ${standingRuleId}, `,
+  ],
+])("tells the owner which part of a rule the review %s", async (_, parts, review, words) => {
+  const { entries, line } = await toldOfReview((root) => publishProfile(root, parts));
+  expect(entries).toEqual([reviewed(review)]);
+  expect(line).toContain(`${words}the rest still in force ${undo}`);
+});
+
+it("tells nothing of a profile that only lost a part, or changed beside its parts", async () => {
+  const { root, head } = await moved();
+  await deriveScope(root);
+  await publishProfile(root, { endedParts });
+  const first = await projectLearnedNotice({ root, shownThrough: head, now: new Date() });
+  const after = async () =>
+    projectLearnedNotice({
+      root,
+      shownThrough: head,
+      ...(first!.storeThrough === undefined ? {} : { storeShownThrough: first!.storeThrough }),
+      now: new Date(),
+    });
+  await publishProfile(root, { endedParts, unenforceableReason: null });
+  expect((await after())?.entries ?? []).toEqual([]);
+  await publishProfile(root, { endedParts: undefined });
+  expect((await after())?.entries ?? []).toEqual([]);
 });
