@@ -77,12 +77,11 @@ function addStep(steps: Record<string, HookStepSum>, name: string, sum: HookStep
   steps[key] = [calls + sum[0], wall + sum[1], cpu + sum[2]];
 }
 
-function addSums(tally: HookStageTally, handler: string, band: string, sums: HookStageSums): void {
-  const bands = (tally[handler] ??= {});
-  const before = bands[band];
+/** The sums of the runs in `before`, when there are any, and in `sums` together. */
+function together(before: HookStageSums | undefined, sums: HookStageSums): HookStageSums {
   const steps = { ...before?.steps };
   for (const [step, sum] of Object.entries(sums.steps)) addStep(steps, step, sum);
-  bands[band] = {
+  return {
     answers: (before?.answers ?? 0) + sums.answers,
     runMicroseconds: (before?.runMicroseconds ?? 0) + sums.runMicroseconds,
     cpuMicroseconds: (before?.cpuMicroseconds ?? 0) + sums.cpuMicroseconds,
@@ -90,6 +89,15 @@ function addSums(tally: HookStageTally, handler: string, band: string, sums: Hoo
     steps,
   };
 }
+
+function addSums(tally: HookStageTally, handler: string, band: string, sums: HookStageSums): void {
+  const bands = (tally[handler] ??= {});
+  bands[band] = together(bands[band], sums);
+}
+
+/** One handler's sums over every band of the run's time; at least one band has runs. */
+export const overEveryRunBand = (bands: HookStageCounts[string]): HookStageSums =>
+  Object.values(bands).reduce((all, sums) => together(all, sums));
 
 /** Adds one answered run to `tally`, in the band its own time falls in. */
 export function countHookStages(tally: HookStageTally, stages: TerminalHookStages): void {

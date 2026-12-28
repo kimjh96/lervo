@@ -27,10 +27,13 @@ export async function gitDirectory(directory: string): Promise<string | null> {
   }
 }
 
+/** The directory for what Lervo keeps with a checkout, in that checkout's Git directory. */
+export const lervoGitDirectory = (gitDirectory: string): string => resolve(gitDirectory, "lervo");
+
 /** `git rev-parse --git-path lervo/<name>` for the checkout `directory` is in. */
 export async function gitMarkerPath(directory: string, name: string): Promise<string | null> {
   const git = await gitDirectory(directory);
-  return git === null ? null : resolve(git, "lervo", name);
+  return git === null ? null : resolve(lervoGitDirectory(git), name);
 }
 
 /** Digits of a claim's place, milliseconds since the epoch, zero-padded; it reads as a number. */
