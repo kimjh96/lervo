@@ -8,6 +8,8 @@ import { constants } from "node:fs";
 import { copyFile, lstat, mkdir, readdir, rename, rm, stat, utimes } from "node:fs/promises";
 import { resolve } from "node:path";
 
+import { lervoGitDirectory, markerGone } from "./git-directory-markers.js";
+
 const DIRECTORY = "look-index";
 const COPY = /^\d+-\d+-\d+-\d+\.index$/u;
 const TEMPORARY = /^[a-f0-9]{16}\.tmp(?:\.lock)?$/u;
@@ -44,14 +46,17 @@ const identity = async (path: string) => {
   return [ino, size, mtimeNs, ctimeNs].join("-");
 };
 
-/** Removes the copies of earlier indexes, and what a process that ended left behind. */
+/**
+ * Removes the copies of earlier indexes, and what a process that ended left behind. A file another
+ * look removed first is gone as it should be; any other failure rejects.
+ */
 async function removeOthers(directory: string, own: string): Promise<void> {
   const oldest = Date.now() - LEFT_AFTER_MS;
   for (const name of await readdir(directory)) {
     const path = resolve(directory, name);
     const left = COPY.test(name)
       ? name !== own
-      : TEMPORARY.test(name) && (await lstat(path)).mtimeMs < oldest;
+      : TEMPORARY.test(name) && ((await lstat(path).catch(markerGone))?.mtimeMs ?? oldest) < oldest;
     if (left) await rm(path, { force: true });
   }
 }
@@ -66,11 +71,12 @@ async function fill(
   await mkdir(directory, { recursive: true, mode: 0o700 });
   // A link would take the copies, and their removal, outside the Git directory.
   if (!(await lstat(directory)).isDirectory()) return null;
+  // Before the new copy is made: where the earlier ones cannot be removed, none is added to them.
+  await removeOthers(directory, name);
   const temporary = resolve(directory, `${randomBytes(8).toString("hex")}.tmp`);
   try {
     const written = Math.floor((await stat(source)).mtimeMs / 1_000);
     await copyFile(source, temporary, constants.COPYFILE_FICLONE);
-    if (`${await identity(source)}.index` !== name) return null;
     // Git reads a file again when it is as new as the index. A copy with a later time would hide a
     // file changed in the second the index was written.
     await utimes(temporary, written, written);
@@ -79,7 +85,6 @@ async function fill(
     // For the same reason: a directory may have changed after Git read it and before Git wrote.
     await utimes(temporary, started, started);
     await rename(temporary, resolve(directory, name));
-    await removeOthers(directory, name).catch(() => undefined);
     return answer;
   } finally {
     await rm(temporary, { force: true });
@@ -97,7 +102,7 @@ export async function readWithKeptIndex(
   read: ReadWith,
 ): Promise<string | null> {
   const source = resolve(gitDirectory, "index");
-  const directory = resolve(gitDirectory, "lervo", DIRECTORY);
+  const directory = resolve(lervoGitDirectory(gitDirectory), DIRECTORY);
   try {
     const name = `${await identity(source)}.index`;
     const kept = resolve(directory, name);

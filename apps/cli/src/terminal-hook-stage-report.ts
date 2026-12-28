@@ -4,7 +4,6 @@
 // so a step that grows with the run, or with the hooks beside it, shows.
 import { messageText } from "@lervo/message-catalog";
 
-import { ascendingConditionBands } from "./terminal-hook-conditions.js";
 import {
   addHookStageCounts,
   HOOK_STAGE_RUN_BANDS,
@@ -108,11 +107,8 @@ export function hookStageTimes(counts: StagesBeside): HookStageTimes | null {
         runs: runsOf(handler, byRun),
       })),
     )
-    .sort(
-      (left, right) =>
-        left.handler.localeCompare(right.handler) ||
-        ascendingConditionBands(left.beside, right.beside),
-    );
+    // Within a handler they stay ascending, the unknown last: an object gives its numbers that way.
+    .sort((left, right) => left.handler.localeCompare(right.handler));
   return { timed: bands.reduce((sum, band) => sum + band.answered, 0), bands, beside };
 }
 

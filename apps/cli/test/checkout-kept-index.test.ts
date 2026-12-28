@@ -130,6 +130,40 @@ describe("a look with Lervo's copy of the index (ADR-1056)", () => {
     expect([await readFile(index), (await stat(index)).mtimeMs]).toEqual(before);
     expect(sharedBefore).toHaveLength(1);
     expect(await shared()).toEqual(sharedBefore);
+    // The copy needs no part of the split index, which Git may remove.
+    await rm(resolve(root, ".git", sharedBefore[0]!));
+    expect(await look()).toEqual(["new.ts"]);
+  });
+
+  it("lets Git name the untracked files without reading a directory that did not change", async () => {
+    await put("deep/er/new.ts", "n\n");
+    await look();
+    // Git trusts only a directory older than the copy, by whole seconds.
+    await nextSecond();
+    await git("update-index", "--force-write-index");
+    await look();
+    const trace = resolve(root, ".git/trace");
+    const answer = await readWithKeptIndex(
+      resolve(root, ".git"),
+      async ({ indexFile, settings, fills }) => {
+        expect(fills).toBe(false);
+        const { stdout } = await execute(
+          "git",
+          ["-C", root, "--no-optional-locks", ...settings, "status", "--porcelain", "-uall"],
+          { env: { ...process.env, GIT_INDEX_FILE: indexFile, GIT_TRACE2_PERF: trace } },
+        );
+        return stdout;
+      },
+    );
+    expect(answer).toBe("?? deep/er/new.ts\n");
+    expect(await readFile(trace, "utf8")).toMatch(/opendir:0\b/u);
+  });
+
+  it("keeps no new copy where an earlier one cannot be removed", async () => {
+    await mkdir(resolve(kept, "1-2-3-4.index"), { recursive: true });
+    await put("new.ts", "n\n");
+    expect(await look()).toEqual(["new.ts"]);
+    expect(await readdir(kept)).toEqual(["1-2-3-4.index"]);
   });
 
   it("answers without a copy when there is no place for one", async () => {
@@ -177,8 +211,10 @@ describe("the copy a read uses", () => {
   });
 
   it("is as old as the second its read began, so what changed since is read again", async () => {
-    await readWithKeptIndex(directory(), async () => {
+    await readWithKeptIndex(directory(), async ({ indexFile }) => {
       await nextSecond();
+      // Git writes the copy at the end, with the time of that write.
+      await writeFile(indexFile, "filled");
       return "slow";
     });
     const [copy] = await copies();

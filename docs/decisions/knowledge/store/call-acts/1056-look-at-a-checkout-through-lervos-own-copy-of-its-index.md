@@ -21,12 +21,12 @@ Git can remember what each directory held, in its index (`core.untrackedCache`),
 
 Lervo keeps one copy of the checkout's index in `lervo/look-index/` of the checkout's Git directory, and gives it to `git status` with the cache turned on for that command only (`apps/cli/src/checkout-kept-index.ts`). The copy goes away with the checkout.
 
-- **Its name is the state of the real index:** its inode, size, and two times. When the real index changed, the name fits no copy. The next look then makes one, which Git fills during that same read, and removes the earlier copy.
+- **Its name is the state of the real index:** its inode, size, and two times. When the real index changed, the name fits no copy. The next look then removes the earlier copy and makes one, which Git fills during that same read.
 - **Later looks only read it.** They take no lock and write nothing.
 - **Its time is never later than what it describes.** Git reads a file or a directory again when it is as new as the index. A copy written later than its source would hide a file changed in the second the index was written. So the copy first carries the time of the real index, and once filled the second in which its read began.
 - **It changes nothing of the owner's.** The real index and the settings stay as they are, no hook of the owner's runs for the copy, and a split index stays unsplit in the copy.
 
-When there can be no copy, the look asks Git as before: the directory cannot be made or is a link, the index changed during the copying, the copy changed during the read, or Git could not read it. A read stopped at the one-second limit is not tried again, since its time is spent; it stays an unfinished look.
+When there can be no copy, the look asks Git as before: the directory cannot be made or is a link, an earlier copy cannot be removed, the copy changed during the read, or Git could not read it. So copies never pile up. Nothing records why there was no copy; only the time of the step shows it. A read stopped at the one-second limit is not tried again, since its time is spent; it stays an unfinished look.
 
 ### A look asks Git only what it has to
 
@@ -77,6 +77,6 @@ The effect on the installed hook is unknown until a release has it: one installe
 
 ## Verification
 
-- `apps/cli/test/checkout-kept-index.test.ts`: a look over one copy answers as Git without it after each kind of change; a changed index is copied again; a file rewritten at its size in the index's own second is seen; the owner's index, hooks, and split index stay as they were; a missing place, an unreadable copy, and a copy changed during the read give the plain answer; a stopped read is not repeated; leftovers go, and nothing is written or removed through a link.
-- `apps/cli/test/checkout-changed-files.test.ts`: a commit behind many later moves of `HEAD` is named, and so is one when a line of the log has no time.
+- `apps/cli/test/checkout-kept-index.test.ts`: a look over one copy answers as Git without it after each kind of change; a changed index is copied again; a file rewritten at its size in the index's own second is seen; Git reads no directory again that did not change; the owner's index, hooks, and split index stay as they were, and the copy needs no part of a split index; no copy is added where an earlier one cannot be removed; a missing place, an unreadable copy, and a copy changed during the read give the plain answer; a stopped read is not repeated; leftovers go, and nothing is written or removed through a link.
+- `apps/cli/test/checkout-changed-files.test.ts`: a commit behind many later moves of `HEAD` is named, and so is one when a line of the log has no time or is still being written.
 - `apps/cli/test/terminal-hook-times.test.ts` and `apps/cli/test/terminal-hook-stage-times.test.ts`: steps are summed by the hooks beside over every server's file; a file from before the split counts as unknown.

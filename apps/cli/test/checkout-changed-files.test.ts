@@ -192,6 +192,9 @@ describe("the files a checkout shows as changed (ADR-0886)", () => {
     expect(await writtenSince(since)).toEqual([]);
     await writeFile(log, `${lines}${`${older}\n`.repeat(200)}${older.replace("> 1 ", "> ")}\n`);
     expect(await writtenSince(since)).toEqual(["a.ts"]);
+    // The last line is still being written, so its move is not known yet.
+    await writeFile(log, `${lines}${`${older}\n`.repeat(200)}${older.slice(0, 20)}`);
+    expect(await writtenSince(since)).toEqual(["a.ts"]);
   });
 
   it("is null when the checkout keeps no log of its commits, and names uncommitted files before the first one", async () => {

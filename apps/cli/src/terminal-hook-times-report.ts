@@ -6,10 +6,7 @@
 import { messageText } from "@lervo/message-catalog";
 
 import { TOOL_HOOK_KIND, TOOL_HOOK_P95_TARGET_MS } from "./performance-targets.js";
-import {
-  ascendingConditionBands,
-  TERMINAL_HOOK_CONDITION_UNKNOWN,
-} from "./terminal-hook-conditions.js";
+import { TERMINAL_HOOK_CONDITION_UNKNOWN } from "./terminal-hook-conditions.js";
 import {
   hookStageLines,
   hookStageTimes,
@@ -85,8 +82,8 @@ export interface HookKindTimes {
   /** Null for a kind without a target, whose conditions are not counted. */
   readonly conditions: HookTimeConditions | null;
   /**
-   * Where the hook's run went, by handler, run time, and hooks beside. Null for a kind without a target, whose
-   * steps are not summed, and when no answer came with its steps, so they are unknown.
+   * Where the hook's run went, by handler, run time, and hooks beside. Null for a kind without a
+   * target, whose steps are not summed, and when no answer came with its steps, so they are unknown.
    */
   readonly stages: HookStageTimes | null;
   /**
@@ -152,6 +149,13 @@ function bandOf(band: string, buckets: readonly number[]): HookTimeBand {
   };
 }
 
+/** The bands in ascending order of the number each starts with, the unknown one last. */
+function ascending(left: string, right: string): number {
+  const rank = (band: string) =>
+    band === TERMINAL_HOOK_CONDITION_UNKNOWN ? Number.POSITIVE_INFINITY : Number.parseInt(band, 10);
+  return left === right ? 0 : rank(left) - rank(right);
+}
+
 /** Splits the answers of `kind`, all counted in `answered`, by what surrounded them. */
 function conditionsOf(
   kind: string,
@@ -171,12 +175,10 @@ function conditionsOf(
     buckets: answered.map((count, index) => count - known[index]!),
   });
   const by = (condition: "load" | "beside", within = cells) =>
-    [...new Set(within.map((cell) => cell[condition]))]
-      .sort(ascendingConditionBands)
-      .map((band) => {
-        const inBand = within.filter((cell) => cell[condition] === band);
-        return bandOf(band, sumOf(inBand.map((cell) => cell.buckets)));
-      });
+    [...new Set(within.map((cell) => cell[condition]))].sort(ascending).map((band) => {
+      const inBand = within.filter((cell) => cell[condition] === band);
+      return bandOf(band, sumOf(inBand.map((cell) => cell.buckets)));
+    });
   const load = by("load");
   return {
     load,
