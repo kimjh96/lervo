@@ -12,12 +12,19 @@ const PAGES_UP_PX = 600;
 const PAGES_UP = 12;
 /** The least the reader stands above the end before the message is sent, in px. */
 const READS_ABOVE_PX = 3_000;
+/** When the message is sent, by which the page names it. */
+const SENT_AT = 10_000;
 
 /**
  * Reads several pages up a full window, then sends a message by `call` of the harness's page.
  * Answers whether it shows above the dock, and how far above the end the view rests. The window has
  * every row before the reader wheels: one still waiting to be measured is not in the list yet, and
  * on a slow runner all the wheels came before it and ended at the list's top, 2,743 px up.
+ *
+ * It is read once the message has come, not a fixed time after the send. The message comes with the
+ * jump's scroll, which the page tells in its next frame. When that frame came later than the fixed
+ * time, the view stood at the end with no message sent yet, and that read as one out of view
+ * (pli_0edf5a6a).
  */
 const sendFromAbove = async (page, theme, call) => {
   await page.evaluate(([items, shown]) => globalThis.__mainArea.show(items, shown), [FULL, theme]);
@@ -32,15 +39,20 @@ const sendFromAbove = async (page, theme, call) => {
   await page.waitForTimeout(FOLLOWED_MS);
   const above = () => list.evaluate((log) => log.scrollHeight - log.clientHeight - log.scrollTop);
   const read = await above();
-  await page.evaluate(([name, at]) => globalThis.__mainArea[name](at), [call, 10_000]);
+  await page.evaluate(([name, at]) => globalThis.__mainArea[name](at), [call, SENT_AT]);
+  await page.waitForFunction((at) => globalThis.__mainArea.came(at), SENT_AT);
   await page.waitForTimeout(FOLLOWED_MS);
-  const shows = await page.evaluate((rows) => {
-    const sent = [...document.querySelectorAll(rows)].find((row) =>
-      row.textContent.includes("Message 10000"),
-    );
-    const dock = document.querySelector("textarea").getBoundingClientRect().top;
-    return sent !== undefined && sent.getBoundingClientRect().bottom <= dock;
-  }, ROWS);
+  await settle(page);
+  const shows = await page.evaluate(
+    ([rows, at]) => {
+      const sent = [...document.querySelectorAll(rows)].find((row) =>
+        row.textContent.includes(`Message ${at}`),
+      );
+      const dock = document.querySelector("textarea").getBoundingClientRect().top;
+      return sent !== undefined && sent.getBoundingClientRect().bottom <= dock;
+    },
+    [ROWS, SENT_AT],
+  );
   return { read, rest: await above(), shows };
 };
 

@@ -43,6 +43,8 @@ export interface DocumentFreshnessStatusReport {
   enabled: boolean;
   /** Additive (ADR-0716): the suspicion queue's health from the last observed cycle. */
   suspicionQueue?: FreshnessCycleState["suspicionQueue"];
+  /** Additive (ADR-1066): the removed code name check's health from the last observed cycle. */
+  codeNames?: FreshnessCycleState["codeNames"];
   /** Additive (ADR-0716): the summary set with margins; null when the web cannot be read. */
   summarySet?: DocumentFreshnessSummaryStatus | null;
   counts: { byState: Record<string, number>; byPriority: Record<string, number> };
@@ -101,6 +103,7 @@ export async function inspectDocumentFreshnessStatus(
     kind: "document_freshness.status",
     enabled: policy.enabled,
     ...(cycle.suspicionQueue === undefined ? {} : { suspicionQueue: cycle.suspicionQueue }),
+    ...(cycle.codeNames === undefined ? {} : { codeNames: cycle.codeNames }),
     summarySet: await documentFreshnessSummaryStatus(root),
     technicalRecovery: {
       pending: Object.values(cycle.evidenceRecovery ?? {}).filter(

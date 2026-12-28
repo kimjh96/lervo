@@ -23,6 +23,8 @@ export interface DocumentFreshnessDependencyWitness {
    * exists, so its content is not a dependency. Left out when there is none.
    */
   directories?: string[];
+  /** ADR-1066: the removed code names the judgment was asked about, left out when there is none. */
+  removedNames?: string[];
   evidence: Array<{ path: string; hash: string }>;
 }
 
@@ -30,6 +32,11 @@ export interface DocumentFreshnessAssessmentV1 {
   schemaVersion: 1;
   documentPath: string;
   documentHash: string;
+  /**
+   * ADR-1066: every removed code name answered for these bytes, those of the assessment this one
+   * replaces included. Left out when there is none.
+   */
+  answeredNames?: string[];
   assessedRevision: string;
   assessedAt: string;
   dependency: DocumentFreshnessDependencyWitness;

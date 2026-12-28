@@ -230,6 +230,12 @@ export {
 export * from "./document-freshness-contract.js";
 export * from "./document-freshness-assessment.js";
 export {
+  freshnessEvidencePathAllowed,
+  removedNameSourceAllowed,
+} from "./document-freshness-evidence-path.js";
+export { RENAME_DETECTION } from "./document-freshness-path-changes.js";
+export {
+  answeredCodeNames,
   readDocumentFreshnessAssessments,
   storeDocumentFreshnessAssessment,
 } from "./document-freshness-assessment-store.js";
