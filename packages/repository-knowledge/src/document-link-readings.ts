@@ -1,0 +1,120 @@
+// The Markdown links of a checkout's documents, kept in the relation web store so that only the
+// documents written since are read again.
+import { resolve } from "node:path";
+import type { DatabaseSync } from "node:sqlite";
+
+import { documentLinksOf, type DocumentLinks } from "./document-link-web.js";
+import { readDocumentFiles } from "./relation-web-documents.js";
+import { relationContentHash } from "./relation-web-extraction.js";
+import { repositoryTrackedFiles } from "./relation-web-git-change.js";
+import { RELATION_WEB_EXTRACTOR_VERSION } from "./relation-web-model.js";
+import {
+  documentFilesOf,
+  updateRelationDocumentFiles,
+  type RelationDocumentFile,
+} from "./relation-web-store-files.js";
+import { rows, text } from "./relation-web-store-rows.js";
+import { readStoredRelationWeb } from "./relation-web-store-schema.js";
+import { writeStoredRelationWeb } from "./relation-web-store-transaction.js";
+import { RELATION_WEB_STATE_PATH } from "./relation-web-store.js";
+
+interface DocumentLinkReading extends DocumentLinks {
+  contentHash: string;
+}
+
+export interface DocumentLinkReadings {
+  /** Every tracked file, and every untracked one that is not ignored. */
+  files: readonly string[];
+  /** The documents, ordered by path. */
+  documents: ReadonlyMap<string, DocumentLinkReading>;
+  /** The documents whose text was read, with the stamp that vouches for it, or null for none. */
+  read: ReadonlyMap<string, string | null>;
+}
+
+/** What the store keeps of the documents, each with the stamp its file had. */
+function keptReadings(root: string): Map<string, DocumentLinkReading & { stamp: string }> {
+  const kept = readStoredRelationWeb(resolve(root, RELATION_WEB_STATE_PATH), (database) => {
+    const files = documentFilesOf(rows(database, "SELECT * FROM document_files"));
+    const found = new Map<string, DocumentLinkReading & { stamp: string }>();
+    for (const row of rows(
+      database,
+      `SELECT path, content_hash, links FROM document_links WHERE extractor_version = ${RELATION_WEB_EXTRACTOR_VERSION}`,
+    )) {
+      const path = text(row, "path");
+      const file = files.get(path);
+      // Another refresh may have stored the file since, so both must name the same bytes.
+      if (file === undefined || file.contentHash !== text(row, "content_hash")) continue;
+      found.set(path, {
+        ...file,
+        links: JSON.parse(text(row, "links")) as DocumentLinks["links"],
+      });
+    }
+    return found;
+  });
+  return kept ?? new Map<string, DocumentLinkReading & { stamp: string }>();
+}
+
+/**
+ * Reads the links of every document, without writing. A document whose file was not written since
+ * its links were kept is not read. `now` is a time no later than this call.
+ */
+export async function readDocumentLinks(root: string, now: Date): Promise<DocumentLinkReadings> {
+  const files = await repositoryTrackedFiles(root);
+  const stored = keptReadings(root);
+  const { documents, stamps } = await readDocumentFiles({
+    root,
+    files: [...files].sort(),
+    keptAt: (path, stamp) => {
+      const kept = stored.get(path);
+      return kept?.stamp === stamp ? kept : null;
+    },
+    beganAt: now,
+  });
+  const read = new Map<string, string | null>();
+  const readings = documents.map((document): [string, DocumentLinkReading] => {
+    const { path } = document;
+    if ("kept" in document) return [path, document.kept];
+    read.set(path, stamps.get(path) ?? null);
+    const contentHash = relationContentHash(document.content);
+    return [path, { contentHash, ...documentLinksOf(document) }];
+  });
+  return { files, documents: new Map(readings), read };
+}
+
+function updateLinks(database: DatabaseSync, readings: DocumentLinkReadings): void {
+  const replace = database.prepare("INSERT OR REPLACE INTO document_links VALUES (?, ?, ?, ?)");
+  for (const path of readings.read.keys()) {
+    const { contentHash, links } = readings.documents.get(path)!;
+    replace.run(path, contentHash, RELATION_WEB_EXTRACTOR_VERSION, JSON.stringify(links));
+  }
+  const remove = database.prepare("DELETE FROM document_links WHERE path = ?");
+  for (const row of rows(database, "SELECT path FROM document_links")) {
+    const path = text(row, "path");
+    if (!readings.documents.has(path)) remove.run(path);
+  }
+}
+
+/**
+ * Keeps what was read, so the next reading leaves those documents out. Only a stored relation web
+ * can hold it: a store made here would pass for the web of a checkout without documents. Failing
+ * costs the next reading its time and no answer, so it is returned, never thrown: the reason, or
+ * null when the links are kept.
+ */
+export function keepDocumentLinks(root: string, readings: DocumentLinkReadings): string | null {
+  const store = resolve(root, RELATION_WEB_STATE_PATH);
+  if (readStoredRelationWeb(store, () => true) === null) return "no relation web is stored";
+  const files = new Map<string, RelationDocumentFile>();
+  for (const [path, stamp] of readings.read) {
+    const { contentHash, markedHistorical } = readings.documents.get(path)!;
+    if (stamp !== null) files.set(path, { stamp, contentHash, markedHistorical });
+  }
+  try {
+    writeStoredRelationWeb(store, (database) => {
+      updateLinks(database, readings);
+      updateRelationDocumentFiles(database, files, [...readings.read.keys()]);
+    });
+    return null;
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error);
+  }
+}

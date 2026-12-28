@@ -38,11 +38,17 @@ describe("the repository's link web", () => {
     const baseline = JSON.parse(
       await readFile(resolve(repositoryRoot, BASELINE), "utf8"),
     ) as LinkWebBaseline;
-    const input = await readLinkWebInput(repositoryRoot);
+    const input = await readLinkWebInput(repositoryRoot, new Date());
     const web = linkWebOf(input);
     const relation = buildRelationWeb({
-      documents: input.documents.map((document) => ({ ...document, role: "canonical_documents" })),
-      trackedFiles: input.files,
+      documents: await Promise.all(
+        [...input.readings.documents.keys()].map(async (path) => ({
+          path,
+          content: await readFile(resolve(repositoryRoot, path), "utf8"),
+          role: "canonical_documents",
+        })),
+      ),
+      trackedFiles: input.readings.files,
       packages: [],
       commands: [],
       lineage: [],

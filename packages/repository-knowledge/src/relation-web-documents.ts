@@ -59,13 +59,54 @@ function keptDocument(path: string, stamp: string, stored: StoredRelationDocumen
     : null;
 }
 
+/** A document whose file was not written since it was kept, or its text now. */
+export type DocumentFileReading<Kept> = { path: string } & ({ kept: Kept } | { content: string });
+
 /**
- * Every document of `files`, and the stamps that vouch for what was read. A file gets none when it
- * changed too recently for a stamp to prove anything (`fileStampRacy`), or while it was read.
- * `beganAt` is a time no later than the stats; null vouches for nothing. `recheck` are the paths
- * whose rows can be wrong while Git sees no difference: those without a stamp, also when no file
- * was there to read, and symbolic links.
+ * Every document of `files`, reading only those `keptAt` does not answer for at their stamp, and the
+ * stamps that vouch for what was read. A file gets none when it changed too recently for a stamp to
+ * prove anything (`fileStampRacy`), or while it was read. `beganAt` is a time no later than the
+ * stats; null vouches for nothing. `recheck` are the paths whose rows can be wrong while Git sees no
+ * difference: those without a stamp, also when no file was there to read, and symbolic links.
  */
+export async function readDocumentFiles<Kept>(input: {
+  root: string;
+  files: readonly string[];
+  keptAt: (path: string, stamp: string) => Kept | null;
+  beganAt: Date | null;
+}): Promise<{
+  documents: DocumentFileReading<Kept>[];
+  stamps: Map<string, string>;
+  recheck: string[];
+}> {
+  const { root, beganAt } = input;
+  const stamps = new Map<string, string>();
+  const links = new Set<string>();
+  const paths = input.files.filter(relationWebReadsDocument);
+  const documents = await Promise.all(
+    paths.map(async (path): Promise<DocumentFileReading<Kept> | null> => {
+      const file = resolve(root, path);
+      const info = await documentStat(file, () => links.add(path));
+      if (info === null || !info.isFile() || info.size > MAXIMUM_DOCUMENT_BYTES) return null;
+      const stamp = fileStamp(info);
+      const kept = input.keptAt(path, stamp);
+      if (kept !== null) {
+        stamps.set(path, stamp);
+        return { path, kept };
+      }
+      const content = await readFile(file, "utf8");
+      if (beganAt !== null && !fileStampRacy(info, beganAt.getTime())) {
+        const after = await documentStat(file, () => {});
+        if (after !== null && fileStamp(after) === stamp) stamps.set(path, stamp);
+      }
+      return { path, content };
+    }),
+  );
+  const recheck = paths.filter((path) => links.has(path) || !stamps.has(path));
+  return { documents: documents.filter((item) => item !== null), stamps, recheck };
+}
+
+/** The documents of `files` as a build of the relation web takes them (`readDocumentFiles`). */
 export async function readRelationDocuments(input: {
   root: string;
   files: readonly string[];
@@ -77,30 +118,17 @@ export async function readRelationDocuments(input: {
   stamps: Map<string, string>;
   recheck: string[];
 }> {
-  const { root, stored, beganAt } = input;
-  const stamps = new Map<string, string>();
-  const links = new Set<string>();
-  const paths = input.files.filter(relationWebReadsDocument);
-  const documents = await Promise.all(
-    paths.map(async (path) => {
-      const file = resolve(root, path);
-      const info = await documentStat(file, () => links.add(path));
-      if (info === null || !info.isFile() || info.size > MAXIMUM_DOCUMENT_BYTES) return null;
-      const role = repositoryScanPriority(path, input.taxonomy);
-      const stamp = fileStamp(info);
-      const kept = keptDocument(path, stamp, stored);
-      if (kept !== null) {
-        stamps.set(path, stamp);
-        return { path, role, kept };
-      }
-      const content = await readFile(file, "utf8");
-      if (beganAt !== null && !fileStampRacy(info, beganAt.getTime())) {
-        const after = await documentStat(file, () => {});
-        if (after !== null && fileStamp(after) === stamp) stamps.set(path, stamp);
-      }
-      return { path, role, content };
-    }),
-  );
-  const recheck = paths.filter((path) => links.has(path) || !stamps.has(path));
-  return { documents: documents.filter((item) => item !== null), stamps, recheck };
+  const read = await readDocumentFiles({
+    root: input.root,
+    files: input.files,
+    keptAt: (path, stamp) => keptDocument(path, stamp, input.stored),
+    beganAt: input.beganAt,
+  });
+  return {
+    ...read,
+    documents: read.documents.map((document) => ({
+      ...document,
+      role: repositoryScanPriority(document.path, input.taxonomy),
+    })),
+  };
 }

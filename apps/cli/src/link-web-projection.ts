@@ -1,6 +1,4 @@
 import { createHash } from "node:crypto";
-import { readFile, stat } from "node:fs/promises";
-import { resolve } from "node:path";
 
 import { loadDecisionTaxonomy } from "@lervo/project";
 import {
@@ -8,11 +6,14 @@ import {
   buildDocumentLinkWeb,
   GOVERNING_INDEX_RULE_VERSION,
   governingIndexFromRelationWeb,
+  keepDocumentLinks,
   missingAmendmentBacklinks,
+  readDocumentLinks,
   refreshRelationWeb,
+  RELATION_WEB_EXTRACTOR_VERSION,
   repositoryRecordRoots,
   repositoryScanPriority,
-  repositoryTrackedFiles,
+  type DocumentLinkReadings,
   type DocumentLinkWeb,
 } from "@lervo/repository-knowledge";
 
@@ -22,14 +23,13 @@ import { governingIndexSettled, writeGoverningIndex } from "./turn-governance.js
 const STATE = "link-web.json";
 const MAXIMUM_STATE_BYTES = 256 * 1024;
 const SAMPLE = 16;
-const MAXIMUM_DOCUMENT_BYTES = 1024 * 1024;
 const REOBSERVE_MS = 60 * 60_000;
 
 export interface LinkWebSummary {
   /** 2: missing back-links come from the relation web; version 1 is rebuilt, never read. */
   schemaVersion: 2;
   observedAt: string;
-  /** Digest of tracked Markdown paths, sizes, and modification times; unchanged means reusable. */
+  /** Digest of what decides the summary (`readLinkWebInput`); unchanged means reusable. */
   inputDigest: string;
   documentCount: number;
   linkCount: number;
@@ -41,21 +41,21 @@ export interface LinkWebSummary {
   truncatedCount?: number;
   /** The size of a governing index over its bound; absent when the index was kept. */
   governingIndexTooLargeBytes?: number;
+  /** Why the documents read this time are read again next time; absent when their links were kept. */
+  linksNotKept?: string;
   broken: { path: string; line: number; target: string }[];
   orphans: string[];
   missingBacklinks: { path: string; target: string }[];
 }
 
-/** Tracked and untracked, not ignored, files; private state is excluded. */
 /** Publication indexes and root entrypoints are reached from outside the document tree. */
 function needsInboundLink(path: string, canonical: boolean): boolean {
   return canonical && path.includes("/") && !/(^|\/)(README|index)\.mdx?$/iu.test(path);
 }
 
-/** The repository's current Markdown, the files that resolve links, and the layout taxonomy. */
+/** The links of the repository's current Markdown, and the layout that says how they count. */
 export interface LinkWebInput {
-  files: readonly string[];
-  documents: readonly { path: string; content: string }[];
+  readings: DocumentLinkReadings;
   taxonomy: Awaited<ReturnType<typeof loadDecisionTaxonomy>>;
   /** The folders whose documents are records, so none of them governs (ADR-1023). */
   recordRoots: readonly string[];
@@ -63,57 +63,38 @@ export interface LinkWebInput {
   inputDigest: string;
 }
 
-/** Reads the link web's input without writing anything. */
-export async function readLinkWebInput(root: string): Promise<LinkWebInput> {
-  const files = await repositoryTrackedFiles(root);
-  // Lervo-generated outputs under .lervo are projections, not repository knowledge.
-  const markdown = files
-    .filter((path) => /\.mdx?$/iu.test(path) && !path.startsWith(".lervo/"))
-    .sort();
-  const stats = await Promise.all(
-    markdown.map((path) =>
-      stat(resolve(root, path)).then(
-        (value) => ({ path, size: value.size, file: value.isFile() }),
-        () => null,
-      ),
-    ),
-  );
-  const present = stats.filter(
-    (entry): entry is NonNullable<typeof entry> =>
-      entry !== null && entry.file && entry.size <= MAXIMUM_DOCUMENT_BYTES,
-  );
-  const documents = await Promise.all(
-    present.map(async (entry) => ({
-      path: entry.path,
-      content: await readFile(resolve(root, entry.path), "utf8"),
-    })),
-  );
+/**
+ * Reads the link web's input without writing anything. Only the text of a document written since
+ * its links were kept is read. `now` is a time no later than this call.
+ */
+export async function readLinkWebInput(root: string, now: Date): Promise<LinkWebInput> {
+  const readings = await readDocumentLinks(root, now);
   const digest = createHash("sha256");
-  for (const document of documents)
-    digest.update(
-      `${document.path}\0${createHash("sha256").update(document.content).digest("hex")}\n`,
-    );
-  digest.update(files.join("\0"));
+  for (const [path, { contentHash }] of readings.documents)
+    digest.update(`${path}\0${contentHash}\n`);
+  digest.update(readings.files.join("\0"));
   // The layout taxonomy decides canonical and archive scopes, so it binds reuse too.
   const taxonomy = await loadDecisionTaxonomy(root);
   digest.update(`\0${JSON.stringify(taxonomy)}`);
-  // So do the record roots and the rule that says which documents govern.
+  // So do the record roots and the rules that say what a document names and which ones govern.
   const recordRoots = await repositoryRecordRoots(root, taxonomy);
-  digest.update(`\0${JSON.stringify([GOVERNING_INDEX_RULE_VERSION, recordRoots])}`);
-  return { files, documents, taxonomy, recordRoots, inputDigest: `sha256:${digest.digest("hex")}` };
+  digest.update(
+    `\0${JSON.stringify([RELATION_WEB_EXTRACTOR_VERSION, GOVERNING_INDEX_RULE_VERSION, recordRoots])}`,
+  );
+  return { readings, taxonomy, recordRoots, inputDigest: `sha256:${digest.digest("hex")}` };
 }
 
 /** ADR-0551: the deterministic link web over the input; the one place it is built. */
 export function linkWebOf(input: LinkWebInput): DocumentLinkWeb {
   const trackedPaths = new Set<string>();
-  for (const path of input.files) {
+  for (const path of input.readings.files) {
     trackedPaths.add(path);
     const segments = path.split("/");
     for (let index = 1; index < segments.length; index += 1)
       trackedPaths.add(segments.slice(0, index).join("/"));
   }
   return buildDocumentLinkWeb({
-    documents: input.documents,
+    documents: input.readings.documents,
     trackedPaths,
     canonical: (path) =>
       needsInboundLink(
@@ -124,21 +105,42 @@ export function linkWebOf(input: LinkWebInput): DocumentLinkWeb {
   });
 }
 
+/** The previous summary for unchanged input, written again only when it says something new. */
+async function reuseLinkWeb(
+  root: string,
+  previous: LinkWebSummary,
+  readings: DocumentLinkReadings,
+  now: Date,
+): Promise<LinkWebSummary> {
+  const { linksNotKept: before, ...summary } = previous;
+  // A file written again with the same bytes gets its new stamp here, or every look would read it.
+  const linksNotKept = readings.read.size === 0 ? undefined : unkeptLinks(root, readings);
+  // Unchanged input is re-observed, so an idle repository's measure does not expire.
+  const expiring = now.getTime() - Date.parse(previous.observedAt) >= REOBSERVE_MS;
+  if (!expiring && linksNotKept === before) return previous;
+  const next = {
+    ...summary,
+    ...(linksNotKept === undefined ? {} : { linksNotKept }),
+    ...(expiring ? { observedAt: now.toISOString() } : {}),
+  };
+  await writePrivateStateView(root, STATE, next, MAXIMUM_STATE_BYTES);
+  return next;
+}
+
+const unkeptLinks = (root: string, readings: DocumentLinkReadings) =>
+  keepDocumentLinks(root, readings) ?? undefined;
+
 /**
  * ADR-0551: rebuilds the link web only when tracked Markdown changed, off the prompt path.
  * Untracked but not ignored Markdown counts, so a new document is linked before it is committed.
+ * `now` is a time no later than this call.
  */
 export async function refreshLinkWeb(root: string, now: Date): Promise<LinkWebSummary> {
-  const input = await readLinkWebInput(root);
+  const input = await readLinkWebInput(root, now);
   const { inputDigest } = input;
   const previous = await readLinkWeb(root);
-  if (previous?.inputDigest === inputDigest && (await governingIndexSettled(root))) {
-    // Unchanged input is re-observed, so an idle repository's measure does not expire.
-    if (now.getTime() - Date.parse(previous.observedAt) < REOBSERVE_MS) return previous;
-    const reobserved = { ...previous, observedAt: now.toISOString() };
-    await writePrivateStateView(root, STATE, reobserved, MAXIMUM_STATE_BYTES);
-    return reobserved;
-  }
+  if (previous?.inputDigest === inputDigest && (await governingIndexSettled(root)))
+    return reuseLinkWeb(root, previous, input.readings, now);
 
   // ADR-0552, roadmap item 8: the governing index the Stop check reads is a view of the relation
   // web, refreshed here from the same documents. A web that cannot be refreshed keeps the last
@@ -154,6 +156,9 @@ export async function refreshLinkWeb(root: string, now: Date): Promise<LinkWebSu
           )
         ).tooLargeBytes
       : null;
+  // Kept after the refresh, which makes the store when there was none.
+  const linksNotKept =
+    relation.status === "current" ? unkeptLinks(root, input.readings) : relation.message;
   const web = linkWebOf(input);
   const missingBacklinks =
     relation.status === "current" ? missingAmendmentBacklinks(relation.web) : null;
@@ -170,6 +175,7 @@ export async function refreshLinkWeb(root: string, now: Date): Promise<LinkWebSu
     missingBacklinkCount: missingBacklinks?.length ?? null,
     truncatedCount: web.truncated.length,
     ...(tooLargeBytes === null ? {} : { governingIndexTooLargeBytes: tooLargeBytes }),
+    ...(linksNotKept === undefined ? {} : { linksNotKept }),
     broken: web.broken.slice(0, SAMPLE),
     orphans: web.orphans.slice(0, SAMPLE),
     missingBacklinks: missingBacklinks?.slice(0, SAMPLE) ?? [],
