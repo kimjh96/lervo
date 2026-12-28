@@ -2,7 +2,8 @@
 // rest whose rows twitch for one painted frame leaves one record, and one that stays at rest leaves
 // none. The first reader read a frame late, when the rows were already back, and recorded no twitch
 // of one frame (Orin on #2180). Rows laid aside to be measured leave none either: they share one place
-// above the rows in view, so read as rows of the view they seem to have moved (pli_cafee9b4).
+// above the rows in view, so read as rows of the view they seem to have moved (pli_cafee9b4). "Jump
+// to latest" leaves one record for each time it shows, and none before it goes (pli_980d8097).
 /* global document, requestAnimationFrame -- handed to the page */
 import assert from "node:assert/strict";
 
@@ -106,6 +107,25 @@ const restAt = async (page, open, up) => {
   await recorded(page);
 };
 
+/** Ways the view scrolls with nobody's input heard, and by a wheel. */
+const SCROLLS = {
+  "a scroll no input tells of": (page, by) =>
+    page.evaluate((px) => {
+      document.querySelector('[role="log"]').scrollTop += px;
+    }, by),
+  "a wheel": async (page, by) => {
+    await page.locator('[role="log"]').hover();
+    await page.mouse.wheel(0, by);
+  },
+};
+
+/** Has `scroll` move the view by `by` px, and answers the jump's showings that ended until it rests. */
+const jumpsAfter = async (page, scroll, by) => {
+  await scroll(page, by);
+  await rested(page);
+  return page.evaluate(() => globalThis.__mainArea.takeJumps());
+};
+
 export const viewMoveChecks = (theme, open) => [
   ...Object.entries(PLACES).flatMap(([place, up]) =>
     Object.entries(LATE_MS).map(([lateness, late]) => [
@@ -123,6 +143,44 @@ export const viewMoveChecks = (theme, open) => [
       },
     ]),
   ),
+  ...Object.entries(SCROLLS).map(([kind, scroll]) => [
+    `the jump's showing after ${kind} is recorded once, as it goes, in ${theme}`,
+    async (page) => {
+      const up = PLACES["further up"];
+      await open(page);
+      await rested(page);
+      assert.deepEqual(
+        await jumpsAfter(page, scroll, 0),
+        [],
+        `${theme}: rest at the end left a record`,
+      );
+      assert.deepEqual(
+        await jumpsAfter(page, scroll, -up),
+        [],
+        `${theme}: a shown jump was recorded`,
+      );
+      const jumps = await jumpsAfter(page, scroll, up);
+      const told = `${theme}: the jump left ${JSON.stringify(jumps)}`;
+      assert.equal(jumps.length, 1, told);
+      const [{ shownMs, atEndMs, ...shown }] = jumps;
+      const turnedUp = kind === "a wheel";
+      assert.partialDeepStrictEqual(
+        shown,
+        {
+          live: true,
+          up: true,
+          turnedUp,
+          written: 0,
+          farthest: up,
+          fromEndAfter: 0,
+          closed: false,
+        },
+        told,
+      );
+      assert.ok(shown.read < 0, told);
+      assert.ok(shownMs >= RESTED_MS && atEndMs > 0 && atEndMs < shownMs, told);
+    },
+  ]),
   [
     `rows laid aside to be measured are no move, in ${theme}`,
     async (page) => {

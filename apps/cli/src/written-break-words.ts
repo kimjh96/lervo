@@ -31,7 +31,7 @@ const SAID = {
     `${count} told breaks of owner rules in this checkout's commits have no answer and were not seen corrected.`,
   onlyCounted: "Told only as a number so far.",
   elsewhere: (count: number) =>
-    `${count} more are on commits this checkout does not stand on, so their lines were not looked for.`,
+    `${count} more are on commits that neither this checkout nor a branch Lervo could read holds, so their lines were not looked for.`,
   untold: (count: number) =>
     `${count} more were found and not told yet; a tool call where their commit is checked out tells them.`,
   unchecked: (kind: string) =>
@@ -52,7 +52,7 @@ function toldAgainBecause({ tellAgain, upheld }: WrittenBreak): string {
 
 /** One break under its rule: the ID an answer names, its place, and why. */
 const placeWords = (item: WrittenBreak): string =>
-  `- [${item.id}] In ${item.path}, commit ${item.commit.slice(0, SHORT_HASH)}: "${item.quote}". Why: ${item.reason}${toldAgainBecause(item)}`;
+  `- [${item.id}] In ${item.path}, commit ${item.commit.slice(0, SHORT_HASH)}${item.branch === null ? "" : ` on branch ${item.branch}`}: "${item.quote}". Why: ${item.reason}${toldAgainBecause(item)}`;
 
 /** `breaks` under their rules, in the order each rule first comes. */
 function byRule(breaks: readonly WrittenBreak[]): WrittenBreak[][] {

@@ -19,6 +19,7 @@ import {
 
 import { ownerRuleStandings, standingReadsWithin } from "./ended-owner-rules.js";
 import { answerSources, checkoutText, placeSource } from "./written-answer-sources.js";
+import { reviewedLinesNow } from "./written-branch-lines.js";
 import {
   WRITTEN_CLAIM_EXPIRES_MS,
   WRITTEN_CLAIM_LOCK_WAIT_MS,
@@ -27,14 +28,13 @@ import {
   type WrittenCheckInput,
 } from "./written-check-ask.js";
 import { answeredRules, type AnsweredRule } from "./written-check-rules.js";
-import { writtenLinesNow } from "./written-checkout.js";
 import { holdingRecords, type HoldingRecord } from "./written-work-records.js";
 
 /** How long a review waits for the rules' state; no agent waits for it. */
 const RULE_STANDING_WAIT_MS = 5_000;
 
 export interface WrittenAnswerPorts extends WrittenAskPorts {
-  lines: typeof writtenLinesNow;
+  lines: typeof reviewedLinesNow;
   rules: typeof answeredRules;
   standings(
     root: string,
@@ -45,7 +45,7 @@ export interface WrittenAnswerPorts extends WrittenAskPorts {
 
 /** Every port but the provider call, which the hook entries pass in. */
 export const writtenAnswerPorts: Omit<WrittenAnswerPorts, "openAsk"> = {
-  lines: writtenLinesNow,
+  lines: reviewedLinesNow,
   rules: answeredRules,
   standings: (root, ruleIds) =>
     ownerRuleStandings(root, ruleIds, standingReadsWithin(RULE_STANDING_WAIT_MS)),
@@ -59,9 +59,10 @@ async function subjectOf(
   root: string,
   item: ClaimedWrittenAnswer,
   rules: ReadonlyMap<string, AnsweredRule> | null,
+  revisionText: string | null,
 ): Promise<OwnerRuleWrittenAnswerSubject | null> {
   const rule = rules?.get(item.ruleId);
-  const text = rule === undefined ? null : await checkoutText(root, item.path);
+  const text = rule === undefined ? null : (revisionText ?? (await checkoutText(root, item.path)));
   if (rules === null || rule === undefined || text === null) return null;
   const { path, quote, ruleWords, reason, lines, answer } = item;
   const sources = await answerSources(root, rule.documents, answer.see ?? []);
@@ -152,7 +153,9 @@ async function reviewWaiting(
       item,
       ended: stands?.(item.ruleId) === "ended",
       subject:
-        look.presence(item) === "present" ? await subjectOf(executionRoot, item, rules) : null,
+        look.presence(item) === "present"
+          ? await subjectOf(executionRoot, item, rules, look.revisionText(item))
+          : null,
     })),
   );
   const ask = subjects.some(({ subject, ended }) => subject !== null && !ended)
@@ -182,7 +185,7 @@ async function reviewWaiting(
 /**
  * Looks at the checkout's postponed breaks and reviews its waiting answers. It throws when the
  * record cannot be read or stays locked; the next check then takes what is left. An answer whose
- * file cannot be read here waits.
+ * file cannot be read, here or on its branch, waits.
  */
 export async function reviewWrittenAnswers(
   input: WrittenCheckInput,

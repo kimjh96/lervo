@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_3e700ed350dad0f25bbcc6cd"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Background knowledge work takes its lock again in a repository on a disk that cannot make hard links, such as exFAT."
