@@ -757,6 +757,7 @@ describe("the record of checks against canon", () => {
       { judged: { a: { with: "missing" } } },
       { judged: { a: null } },
       { judged: { a: { with: "s", against: [1] } } },
+      { judged: { a: { with: "s", against: ["r"], confirmed: "yes" } } },
       { sets: { s: "r" } },
       { failed: { a: { attempts: 1.5, retryAt: "2026-12-01T12:00:00.000Z" } } },
       { rules: { digest: "d", keys: ["r"], gap: "other" } },
