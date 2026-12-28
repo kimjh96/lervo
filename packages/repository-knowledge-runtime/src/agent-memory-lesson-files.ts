@@ -40,7 +40,14 @@ interface Marked {
   entry: AgentMemoryEntry;
 }
 
+/** The repository itself, which older lessons name for the files at its root. */
+const REPOSITORY_FOLDER = "./";
+
 const isFolder = (path: string) => path.endsWith("/");
+
+/** Whether a scope's path is the file, or a folder that holds it. */
+const covers = (path: string, file: string) =>
+  file === path || path === REPOSITORY_FOLDER || (isFolder(path) && file.startsWith(path));
 
 /** Whether the entry is a judged lesson that names a folder for files it does not hold. */
 function namesFolders(entry: AgentMemoryEntry): boolean {
@@ -51,9 +58,7 @@ function namesFolders(entry: AgentMemoryEntry): boolean {
 
 /** The changed files the scope's paths stand for, or null when they do not cover every path. */
 function filesOf(paths: readonly string[], changed: readonly string[]): string[] | null {
-  const under = (path: string) =>
-    changed.filter((file) => file === path || (isFolder(path) && file.startsWith(path)));
-  const found = paths.map(under);
+  const found = paths.map((path) => changed.filter((file) => covers(path, file)));
   if (found.some((files) => files.length === 0)) return null;
   const files = [...new Set(found.flat())];
   return files.length > AGENT_MEMORY_FILE_LIMIT ? null : files;

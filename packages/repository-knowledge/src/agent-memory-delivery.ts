@@ -19,6 +19,7 @@ import {
 } from "./agent-memory-marks.js";
 import { anchorKey, type Anchor } from "./anchor-check.js";
 import type { KnowledgeDeliveryTrigger } from "./knowledge-delivery-scope.js";
+import { KNOWLEDGE_ACTION_CHARACTERS } from "./knowledge-delivery-selection.js";
 
 export {
   agentMemoryWaitLabel,
@@ -65,6 +66,11 @@ export interface AgentMemorySelection {
  * median length (ADR-0726 decision 2).
  */
 export const AGENT_MEMORY_START_SHARE = 1_500;
+/**
+ * The most memory one look at written files carries: twice a call's, since it stands for every file
+ * found or taken by a commit, not for one (ADR-1074).
+ */
+export const AGENT_MEMORY_WRITTEN_CHARACTERS = 2 * KNOWLEDGE_ACTION_CHARACTERS;
 /** At most this many entries come back on one prompt. */
 export const AGENT_MEMORY_RECALL_LIMIT = 3;
 const START_HEADER =

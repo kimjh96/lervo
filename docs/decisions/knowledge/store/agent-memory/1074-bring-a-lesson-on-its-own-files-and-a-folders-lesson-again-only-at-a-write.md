@@ -3,7 +3,7 @@
 Status: `accepted`
 Accepted: 2026-12-28 by the acting product owner (pli_9c916e85)
 Decision date: 2026-12-28
-Amends: [ADR-0726](../0726-let-each-agent-keep-what-it-learned-at-the-moment-it-learned-it.md) (which files a large change's lesson is delivered on, and how often a text comes), [ADR-0885](0885-keep-why-a-review-sent-work-back-as-its-authors-lesson.md) (which lessons come first in a call's room)
+Amends: [ADR-0726](../0726-let-each-agent-keep-what-it-learned-at-the-moment-it-learned-it.md) (which files a large change's lesson is delivered on, how often a text comes, and the size budget of a tool call's memory), [ADR-0885](0885-keep-why-a-review-sent-work-back-as-its-authors-lesson.md) (which lessons come first in a call's room)
 
 ## Context
 
@@ -16,12 +16,12 @@ Two other parts of the growth are not this decision's. Command results per reque
 ## Decision
 
 1. **A lesson keeps its files.** `scope.files` holds the exact files, 1 to 512, when they are more than `scope.paths` holds. The files then decide what the lesson is delivered on; the folders in `paths` stay for a CLI that does not know the field. A change of more than 512 files keeps its folders alone, and the command that keeps the lesson says so.
-2. **Older lessons get theirs once.** The knowledge resident reads the commit each review or check lesson rests on and adds its files. A lesson whose commit Git cannot read, or whose files do not cover its folders, stays as it was: nothing is narrowed on a guess.
+2. **Older lessons get theirs once.** The knowledge resident reads the commit each review or check lesson rests on and adds its files. A lesson whose commit Git no longer holds, or whose files do not cover its folders, stays as it was: nothing is narrowed on a guess. When Git holds a commit but gives no answer, the other lessons are still written, the step fails with its reason (`lesson_files` in the step record), and the next cycle tries again.
 3. **An agent's own lesson on a folder comes with the first look inside it, once per session.** After a compaction another read does not bring it again; a write there does. A changed text counts as new. What a review or a check said, and a lesson on the very file, still come again at the next look after a compaction.
 4. **The closest comes first.** In a call's room, lessons on the file itself go before those on a folder above it, and among each what was judged goes first.
-5. **A commit brings the lessons on what it takes**, and so do files a look at the checkout found. Until now those brought rules only, so a file written by a program could be committed before its lesson came.
+5. **A commit brings the lessons on what it takes**, and so do files a look at the checkout found. Until now those brought rules only, so a file written by a program could be committed before its lesson came. One such step stands for many files, so its memory has 3,000 characters, twice a call's, within what the provider still takes whole. Every other call keeps 1,500. The delivery record does not tell the two apart, so the size budget ADR-0726 set for `tool_call` is 3,000 for both; the replay below is the evidence for loosening it.
 
-No text is cut, and no limit on a call's room changes.
+No text is cut.
 
 ## Alternatives
 
@@ -32,7 +32,18 @@ No text is cut, and no limit on a call's room changes.
 
 ## Consequences
 
-EVIDENCE_TABLE
+The deliveries of three days were replayed from the recorded tool calls, once with the selection on `main` before this change and once with this one, on the lessons as the backfill left them in a copy of the store (154 got their files, 3 stayed on folders because the commit holds none of a folder's files). Three sessions a day whose agent is unknown are left out, and 12-28 had not ended. "Used" counts the lessons an agent acknowledged as having changed its work, and how many had reached it before that. "At the commit" counts pairs of a committed file and a lesson on that very file that were in the context when the commit ran, the commit's own look included.
+
+| Day (sessions) | Memory characters, before → after | Used lessons already given, before → after | At the commit, before → after |
+| -------------- | --------------------------------- | ------------------------------------------ | ----------------------------- |
+| 12-26 (18)     | 1,567,491 → 1,287,645 (−18%)      | 42 → 42 of 51                              | 190 → 291 of 347              |
+| 12-27 (18)     | 8,834,836 → 5,586,125 (−37%)      | 94 → 95 of 113                             | 2,336 → 2,926 of 4,455        |
+| 12-28 (17)     | 5,698,197 → 3,264,637 (−43%)      | 76 → 76 of 92                              | 1,600 → 1,754 of 3,360        |
+
+- **What it costs.** One used lesson no longer came before it was acknowledged on 12-27, and two others newly did. Without the commit's own look, fewer lessons on the file itself are in the context just before a commit: 2,336 → 2,097 on 12-27 and 1,600 → 1,285 on 12-28.
+- **Why 3,000.** With 1,500 characters the last column fell on 12-28, to 1,480. With 3,000 it rises on all three days for 2 to 3% more characters; 6,000 would bring 2,149 there for 5% more again.
+- **Time.** Choosing the lessons of one step took 5.8, 8.8, and 13.2 ms at the 95th percentile of the three days in the replay, against 5.4, 8.0, and 12.4 ms before; the target is 20 ms.
+- A replay cannot show whether an agent follows a lesson; it shows only what would have reached it.
 
 - The seven-day measure of [ADR-0895](0895-judge-repeats-over-one-look-back-and-say-why-a-result-came-back.md) still reads `scope.paths`, so its baseline does not move with this change.
 - An older CLI keeps `scope.files` when it reads an entry and delivers on the folders, as before. When two writers' texts are kept beside each other, the shared version falls back to folders.
