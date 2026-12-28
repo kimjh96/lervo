@@ -39,6 +39,8 @@ After a manifest is written, shards it does not name are removed once they are m
 
 One window remains: a sweep that has found a shard old and is about to remove it can still remove one that a writer has just marked. A read then loses that shard's entries, and the next write stores them again, as for a corrupt shard. Closing the window would need a lock between processes, which this cache does not otherwise need.
 
+No file is forced to the disk. Until 2026-12-28 each shard was, one after another, which protected nothing: a shard or manifest that a power loss cuts short fails its checksum, reads as a miss, and is stored again. Once [ADR-1042](1042-make-a-snapshot-id-from-one-hash-per-group-of-sources.md) kept the scan index in shards, a full scan made about 71 of these waits instead of 10 to 13 and took about half a second longer. The shards of one write also share one check of their directory and one sweep of abandoned temporary files. [The measurements](../../../../evidence/quality/knowledge-query-combined-changes.md) hold both. `packages/repository-knowledge/src/preparation-cache-file.ts` stores the files and `packages/repository-knowledge/src/preparation-cache-shards.ts` decides which.
+
 The 128 MiB storage bound covers the manifest and every shard it names. A projection over the bound is not stored and is reported as `preparation_cache_oversize`, as before.
 
 ### Reads and failures
@@ -80,7 +82,9 @@ Cache input and output is now proportional to the change, but some preparation w
   - every kept shard is marked as in use at the writer's time;
   - a kept shard that an overlapping writer's sweep removed is stored again, so the last manifest names only stored shards;
   - kept shards count toward the bound;
-  - a manifest of another shape is a miss.
+  - a manifest of another shape is a miss;
+  - storing a projection forces no file to the disk;
+  - a shard that could not be stored leaves the old manifest in place and is reported.
 - Mutations of the store are each caught by one of these tests: always keeping a shard, keeping one across a header change, never keeping one, sweeping without the grace period, never sweeping, not marking a kept shard, checking a kept shard without marking it, treating a removed shard as kept, and leaving kept shards out of the bound.
 - `packages/repository-knowledge/test/file-read-cache.test.ts` shows:
   - a scan with reused readings equals a full read;

@@ -1,4 +1,10 @@
-import { snapshotIdOfJson, snapshotSourceJson, unitVersionsJson } from "./scan-snapshot-ids.js";
+import { snapshotSourceJson } from "./scan-snapshot-ids.js";
+import {
+  snapshotGroupDigest,
+  snapshotGroupOf,
+  snapshotGroups,
+  snapshotIdOfGroups,
+} from "./snapshot-groups.js";
 import type {
   RepositoryKnowledgeScan,
   RepositorySource,
@@ -18,11 +24,32 @@ export function repositorySourceCanEnterStructuralPublication(source: Repository
 const namedScans = new WeakMap<RepositoryKnowledgeScan<RepositorySourceUnitIdentity>, string>();
 
 /**
+ * The sources and units a publication is bound to, in the scan's order. Inner units are a
+ * deterministic function of the bytes each whole-file unit version already binds, so only
+ * whole-file units enter the identity: an observed-only source (ADR-0544) then fingerprints
+ * exactly as a retained one.
+ */
+export function publicationParts(scan: RepositoryKnowledgeScan<RepositorySourceUnitIdentity>): {
+  sources: { sourceId: string; path: string; json: string }[];
+  units: RepositorySourceUnitIdentity[];
+} {
+  const sources = scan.sources
+    .filter(repositorySourceCanEnterStructuralPublication)
+    .map((source) => ({
+      sourceId: source.sourceId,
+      path: source.path,
+      json: publicationSourceJson(source),
+    }));
+  const sourceIds = new Set(sources.map(({ sourceId }) => sourceId));
+  return {
+    sources,
+    units: scan.units.filter((unit) => unit.unitKind === "file" && sourceIds.has(unit.sourceId)),
+  };
+}
+
+/**
  * Binds Git-carried structural knowledge without allowing repository-local
  * provider configuration to change or fingerprint canonical publications.
- * Inner units are a deterministic function of the bytes each whole-file unit
- * version already binds, so only whole-file units enter the identity: an
- * observed-only source (ADR-0544) then fingerprints exactly as a retained one.
  */
 export function repositoryKnowledgePublicationSnapshotId(
   scan: RepositoryKnowledgeScan<RepositorySourceUnitIdentity>,
@@ -37,13 +64,13 @@ export function repositoryKnowledgePublicationSnapshotId(
 function publicationSnapshotId(
   scan: RepositoryKnowledgeScan<RepositorySourceUnitIdentity>,
 ): string {
-  const sources = scan.sources.filter(repositorySourceCanEnterStructuralPublication);
-  const sourceIds = new Set(sources.map((source) => source.sourceId));
-  return snapshotIdOfJson(
-    sources.map(publicationSourceJson).join(","),
-    unitVersionsJson(
-      scan.units.filter((unit) => sourceIds.has(unit.sourceId) && unit.unitKind === "file"),
-    ),
+  const { sources, units } = publicationParts(scan);
+  const groups = snapshotGroups(
+    sources.map((source) => ({ ...source, group: snapshotGroupOf(source.path) })),
+    units,
+  );
+  return snapshotIdOfGroups(
+    [...groups].map(([name, group]) => [name, snapshotGroupDigest(group)] as const),
   );
 }
 
