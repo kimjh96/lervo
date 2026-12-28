@@ -53,6 +53,7 @@ A day after that needs three or four calls for each entry written or changed and
 
 - **An old entry's first delivery carries the mark, and its check follows minutes later.** Before, it might have been checked by then. In the sample of ADR-0925, 1% of `result` entries in lervo and 5% in axli were held rightly, so a few of the entries that wait break a rule. They are found when an agent reads them, not before.
 - A pass costs about 0.1 to 0.2 seconds of processor time with about 4,970 entries in lervo and 3,310 in axli, after a first pass of 1 to 1.4 seconds that also loads the code (six passes each), and runs at most once a minute while agents work and nothing is due. It reads every current entry, so it grows with their number, not with the store's history.
+- A read by `show <subject>` is a delivery like one by `recall`, so it also counts toward the 10 sessions after which an entry nobody acknowledged rests ([ADR-0726](../0726-let-each-agent-keep-what-it-learned-at-the-moment-it-learned-it.md), decision 4).
 - If the record of deliveries is lost, an old entry waits until its text is delivered again.
 - A process that writes to the store without pinging, or a channel that cannot start, wakes nothing. The channel records its fault, and the end of a cycle still arms a pass.
 - After a rollback, the older check asks about the waiting entries again, and once more about the dormant ones. No record has to be converted.

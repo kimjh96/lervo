@@ -20,7 +20,7 @@ import {
 } from "@lervo/repository-knowledge-runtime";
 
 import { callerAgent } from "./agent-memory-caller.js";
-import { CommandUsageError, writeCommandError } from "./command-error-output.js";
+import { CommandUsageError, errorCode, writeCommandError } from "./command-error-output.js";
 import { resolveCommandRoots } from "./terminal-roots.js";
 import type { CliIo } from "./types.js";
 
@@ -33,6 +33,9 @@ export const agentMemoryReadUsage = [
 const WORKSPACE_ID = /^wsp_[a-f0-9]{24}$/u;
 const RECALL_LIMIT = 5;
 const NON_CANONICAL = "Non-canonical: your own earlier memory, not a rule or a decision record.";
+
+/** The read gave its text, and its delivery could not be written. */
+const READ_UNRECORDED = "agent_memory_read_unrecorded";
 
 class AgentMemoryReadUsageError extends CommandUsageError {}
 
@@ -132,23 +135,41 @@ interface ReadItem {
   entry: AgentMemoryEntry;
 }
 
+interface ReadRecord {
+  sessionId: string;
+  agentId: string;
+  /** The command and what it asked for, which tells one read from another. */
+  asked: string;
+  read: readonly ReadItem[];
+  withheld: (item: ReadItem) => boolean;
+}
+
 /**
  * Records what an agent read by asking for it, as a `recall` delivery: the check against canon asks
  * about an entry once its text reaches an agent (ADR-1079), whichever command brought it. An entry
  * canon holds, and a dormant one, count as omitted, also where the command shows them marked so.
+ *
+ * Call it once the answer is written. A record that fails, as while another process holds the
+ * store's write lock, is told on stderr and leaves the answer and its exit code as they are.
  */
 function recordRead(
+  io: Pick<CliIo, "stderr">,
   storage: Parameters<typeof recordKnowledgeDelivery>[0],
-  input: {
-    sessionId: string;
-    agentId: string;
-    /** The command and what it asked for, which tells one read from another. */
-    asked: string;
-    read: readonly ReadItem[];
-    withheld: (item: ReadItem) => boolean;
-  },
+  read: ReadRecord,
 ): void {
-  const { sessionId, agentId, asked, read, withheld } = input;
+  try {
+    writeRead(storage, read);
+  } catch (error) {
+    io.stderr(
+      `${READ_UNRECORDED}: Lervo could not record this read (${errorCode(error)}), so the check against the owner rules may not ask about it. Read it again to record it.\n`,
+    );
+  }
+}
+
+function writeRead(
+  storage: Parameters<typeof recordKnowledgeDelivery>[0],
+  { sessionId, agentId, asked, read, withheld }: ReadRecord,
+): void {
   if (read.length === 0 || !agentMemoryWritable(storage)) return;
   const dormant = (item: ReadItem) => (item.entry.dormant ?? null) !== null;
   const loadable = read.filter((item) => !withheld(item) && !dormant(item));
@@ -238,9 +259,8 @@ export async function runAgentMemoryReadCommand(
           io.stdout(
             `${NON_CANONICAL}\n${detail(chosen[0]!.entry, "Current", canon.note(chosen[0]!))}\n`,
           );
-        // After the text is given, so a store that takes no write now costs the record, not the read.
         if (rest[0] !== undefined)
-          recordRead(storage, {
+          recordRead(io, storage, {
             sessionId,
             agentId,
             asked: `show:${rest[0]}`,
@@ -275,13 +295,6 @@ export async function runAgentMemoryReadCommand(
         canon.held.has(item.itemId) ||
         ((heldBy(item.entry) !== null || heldTexts.has(`${item.itemId}\0${item.entry.text}`)) &&
           canon.unheldText.get(item.itemId) !== item.entry.text);
-      recordRead(storage, {
-        sessionId,
-        agentId,
-        asked: `recall:${rest.join(" ")}`,
-        read: found,
-        withheld,
-      });
       io.stdout(
         json
           ? `${JSON.stringify({ schemaVersion: 1, nonCanonical: true, results: found.map((item) => (withheld(item) ? { ...item, entry: { ...item.entry, text: null }, withheld: "against_canon" } : item)) }, null, 2)}\n`
@@ -289,6 +302,13 @@ export async function runAgentMemoryReadCommand(
             ? "No memory matches.\n"
             : `${NON_CANONICAL}\n\n${found.map((item) => (!withheld(item) ? detail(item.entry, item.current ? "Current" : "Replaced", item.current ? canon.note(item) : "") : `Held ${item.entry.kind} ${item.entry.subject} (an owner rule decides differently; its text is withheld)`)).join("\n\n")}\n`,
       );
+      recordRead(io, storage, {
+        sessionId,
+        agentId,
+        asked: `recall:${rest.join(" ")}`,
+        read: found,
+        withheld,
+      });
       return 0;
     } finally {
       await storage.close();
