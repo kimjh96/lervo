@@ -30,7 +30,7 @@ const offerOf = (itemId: string, revision = 1): WorkOffer => ({
 
 /** The call as an answer told it: whole, unless said otherwise. */
 const toldOf = (itemId: string, form: Partial<ToldOffer> = {}): ToldOffer => ({
-  ...{ itemId, revision: 1, ownerWordsShown: [], whole: true },
+  ...{ itemId, revision: 1, ownerWordsShown: [], whole: true, tells: true },
   ...form,
 });
 
@@ -78,15 +78,52 @@ describe("the calls offered to a running turn (ADR-0700, pli_e6d6146a)", () => {
 
   it("keeps the whole text of a call told in a shorter form, and none of one told whole", async () => {
     const { offers: kept } = await offers();
-    expect(await kept.wholeText(SESSION, "a")).toBeNull();
+    expect(await kept.readWhole(SESSION, "a", later)).toBeNull();
     for (const itemId of ["a", "b"]) await kept.offer(SESSION, offerOf(itemId));
     await kept.take(SESSION, () => "take", LEFT);
     await kept.shown(SESSION, [toldOf("a", { whole: false }), toldOf("b")], now);
-    expect(await kept.wholeText(SESSION, "a")).toBe(offerOf("a").text);
-    expect(await kept.wholeText(SESSION, "b")).toBeNull();
-    expect(await kept.wholeText(OTHER, "a")).toBeNull();
+    expect(await kept.readWhole(SESSION, "a", later)).toBe(offerOf("a").text);
+    expect(await kept.readWhole(SESSION, "b", later)).toBeNull();
+    expect(await kept.readWhole(OTHER, "a", later)).toBeNull();
     await kept.clear(SESSION);
-    expect(await kept.wholeText(SESSION, "a")).toBeNull();
+    expect(await kept.readWhole(SESSION, "a", later)).toBeNull();
+  });
+
+  // Nari on #2823: a notice that counted as the call closed results nobody had read.
+  it("counts a call an answer gave notice of as told only once the agent read the whole", async () => {
+    const { offers: kept } = await offers();
+    const ownerWords = [{ origin: "pli_said", records: ["a"], from: 0, to: 3 }];
+    await kept.offer(SESSION, { ...offerOf("a"), ownerWords, brief: "in brief" });
+    // Before any answer named it, there is nothing to read yet.
+    expect(await kept.readWhole(SESSION, "a", now)).toBeNull();
+    await kept.take(SESSION, () => "take", LEFT);
+    await kept.shown(SESSION, [toldOf("a", { whole: false, tells: false })], now);
+    expect(await kept.told(SESSION)).toEqual([]);
+    // It is not taken again, and leaves its place to another.
+    expect(await kept.take(SESSION, () => "take", LEFT)).toEqual([]);
+    for (let index = 0; index < MAXIMUM_OFFERS; index += 1)
+      expect(await kept.offer(SESSION, offerOf(`item-${index}`))).toBe("offered");
+    expect(await kept.readWhole(SESSION, "a", later)).toBe(offerOf("a").text);
+    expect(await kept.told(SESSION)).toEqual([
+      { itemId: "a", revision: 1, shown: offerOf("a").shown, toldAt: later },
+    ]);
+    // Read again, it says the same and keeps the first time; its owner's words count as shown.
+    expect(await kept.readWhole(SESSION, "a", "2026-12-17T02:00:00.000Z")).toBe(offerOf("a").text);
+    expect((await kept.told(SESSION))[0]!.toldAt).toBe(later);
+    let shown: string[] = [];
+    await kept.take(SESSION, (_offer, words) => ((shown = [...words]), "leave"), LEFT);
+    expect(shown).toEqual(["pli_said"]);
+  });
+
+  it("reads the newest call of a record, never an older one's text in its place", async () => {
+    const { offers: kept } = await offers();
+    await kept.offer(SESSION, offerOf("a"));
+    await kept.take(SESSION, () => "take", LEFT);
+    await kept.shown(SESSION, [toldOf("a", { whole: false })], now);
+    await kept.offer(SESSION, offerOf("a", 2));
+    await kept.take(SESSION, () => "take", LEFT);
+    await kept.shown(SESSION, [toldOf("a", { revision: 2 })], later);
+    expect(await kept.readWhole(SESSION, "a", later)).toBeNull();
   });
 
   it("tells a later take whose owner's words the turn was shown", async () => {
@@ -120,8 +157,8 @@ describe("the calls offered to a running turn (ADR-0700, pli_e6d6146a)", () => {
     const short = { whole: false };
     await kept.shown(SESSION, [toldOf("a", short), toldOf("b", short)], now);
     expect(await kept.offer(SESSION, long("e"))).toBe("offered");
-    expect(await kept.wholeText(SESSION, "a")).toBeNull();
-    expect(await kept.wholeText(SESSION, "b")).toBe(long("b").text);
+    expect(await kept.readWhole(SESSION, "a", later)).toBeNull();
+    expect(await kept.readWhole(SESSION, "b", later)).toBe(long("b").text);
     expect((await kept.told(SESSION)).map(({ itemId }) => itemId)).toEqual(["a", "b"]);
     const left = await kept.take(SESSION, () => "take", LEFT);
     expect(left.map(({ itemId }) => itemId)).toEqual(["c", "d", "e"]);

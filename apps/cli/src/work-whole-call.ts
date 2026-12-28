@@ -3,13 +3,17 @@
 import { CommandFailure } from "./command-error-output.js";
 import type { WorkOffers } from "./work-turn-offers.js";
 
-/** The text, or a refusal when the session's turn keeps none for the record. */
+/**
+ * The text, which the turn is told by it even when only a notice named it before, or a refusal when the
+ * session's turn keeps none for the record. A command that fails later can run again: the text stays.
+ */
 export async function wholeCallText(
-  offers: Pick<WorkOffers, "wholeText">,
+  offers: Pick<WorkOffers, "readWhole">,
   sessionDigest: string,
   itemId: string,
+  now: Date,
 ): Promise<string> {
-  const text = await offers.wholeText(sessionDigest, itemId);
+  const text = await offers.readWhole(sessionDigest, itemId, now.toISOString());
   if (text === null)
     throw new CommandFailure(
       "work_call_not_kept",

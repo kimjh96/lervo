@@ -572,10 +572,10 @@ describe("the pre-tool hook's line of changed work", () => {
     expect(await offers.told(session)).toEqual([
       { itemId: side, revision: 3, shown: [], toldAt: now },
     ]);
-    expect(await offers.wholeText(session, side)).toBe(long.text);
+    expect(await offers.readWhole(session, side, now)).toBe(long.text);
   });
 
-  it("tells a call in brief when what was written for the agent is too long by itself", async () => {
+  it("gives notice of a call whose own message is too long, and counts it as told once it is read", async () => {
     const { checkout, toolCall } = await haruRunning();
     await toolCall();
     await answerSide(checkout);
@@ -584,8 +584,36 @@ describe("the pre-tool hook's line of changed work", () => {
     const long = longCall(side, root, "승인".repeat(answerLimit("claude")), "Go on.");
     await offers.offer(session, long);
     expect(contextOf(await toolCall())).toContain(long.brief);
+    expect(await toolCall()).not.toContain("In brief.");
+    expect(await offers.told(session)).toEqual([]);
+    expect(await offers.readWhole(session, side, now)).toBe(long.text);
     expect((await offers.told(session)).map(({ itemId }) => itemId)).toEqual([side]);
-    expect(await offers.wholeText(session, side)).toBe(long.text);
+  });
+
+  // Nari on #2823: about one answer in ten has little room, and the next one can tell the call.
+  it("waits a minute for an answer with room before it gives notice of a call one could tell", async () => {
+    const { checkout, toolCall } = await haruRunning();
+    await toolCall();
+    await answerSide(checkout);
+    await toolCall();
+    const offers = new WorkOffers();
+    const call = longCall(side, root, "It is approved. ".repeat(60), "Go on.");
+    await offers.offer(session, call);
+    const crowded = (at: string) =>
+      workChangeBeforeTool({
+        evidenceRoot: checkout,
+        provider: "claude",
+        providerSessionId: SESSION,
+        agent: { agentId: haru.agentId, conversationId: room },
+        now: new Date(at),
+        room: 400,
+        emptyRoom: answerLimit("claude"),
+      });
+    expect(await crowded("2026-12-03T04:00:59.000Z")).toBeNull();
+    const late = await crowded("2026-12-03T04:01:00.000Z");
+    expect(late?.text).toContain(call.brief);
+    await late!.withheld();
+    expect(contextOf(await toolCall())).toContain(call.text);
   });
 
   it("shows a turn the owner's words of one message once, in one answer and in a later one", async () => {

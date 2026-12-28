@@ -207,7 +207,7 @@ async function answerList(
   const { item: itemId, caller, environment } = context;
   if (itemId === undefined) return answerOwnWork(context, warn, warnings);
   const offers = new WorkOffers(workOffersDirectory(environment));
-  const text = await wholeCallText(offers, caller.sessionDigest, itemId);
+  const text = await wholeCallText(offers, caller.sessionDigest, itemId, context.now);
   return warnings === null ? `${text}\n` : answerJson({ itemId, text }, warnings);
 }
 

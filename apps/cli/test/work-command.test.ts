@@ -2499,6 +2499,10 @@ describe("the whole text of a call told in a shorter form", () => {
       offeredAt: new Date().toISOString(),
     };
     await offers.offer(digest(at.juno), offer);
+    await offers.take(digest(at.juno), () => "take", { waitMs: 2_000 });
+    const notice = { ...offer, ownerWordsShown: [], whole: false, tells: false };
+    await offers.shown(digest(at.juno), [notice], offer.offeredAt);
+    expect(await offers.told(digest(at.juno))).toEqual([]);
     expect(await at.run(at.juno, "list", ROOT)).toMatchObject({
       code: 0,
       itemId: ROOT,
@@ -2507,6 +2511,7 @@ describe("the whole text of a call told in a shorter form", () => {
     const session = io(at.root);
     expect(await runWorkCommand(["list", ROOT], session.value, caller(at.juno))).toBe(0);
     expect(session.stdout.join("")).toBe(`${text}\n`);
+    expect(await offers.told(digest(at.juno))).toMatchObject([{ itemId: ROOT, revision: 1 }]);
     // Another session's call is not this one's to read.
     expect(await at.run(at.orin, "list", ROOT)).toMatchObject({
       code: 1,

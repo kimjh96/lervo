@@ -246,7 +246,8 @@ async function knowledgeHookAnswer(
     outgrownCommandLines({ ...input, provider }, environment, roomBeside(null)),
   );
   const room = roomBeside(outgrown?.text ?? null);
-  const work = await workChangeWithin(session, provider, input, now, room);
+  const emptyRoom = contextRoom(reading.contextCharacterLimit, rewrite, [], endingText);
+  const work = await workChangeWithin(session, provider, input, now, { room, emptyRoom });
   const context = present([
     ...knowledge,
     duties,
@@ -279,7 +280,7 @@ function workChangeWithin(
     subagentId,
   }: Pick<ParsedPreToolUseInput, "providerSessionId" | "subagentId">,
   now: Date,
-  room: number,
+  rooms: { readonly room: number; readonly emptyRoom: number },
 ): Promise<WorkChangeLines | null> {
   if (session === null) return Promise.resolve(null);
   // The read stops at the budget too, so it leaves nothing running for the server to wait on.
@@ -292,7 +293,7 @@ function workChangeWithin(
       deadlineMs,
       answeredWithout,
       now,
-      room,
+      ...rooms,
       ...(subagentId === undefined ? {} : { subagentId }),
     });
     if (!answeredWithout.aborted) return lines;

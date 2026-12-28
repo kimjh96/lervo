@@ -2771,7 +2771,7 @@ describe("a call that comes while its agent's turn runs (ADR-0700, pli_e6d6146a)
     const taken = await store.take(digest, () => "take", left);
     await store.shown(
       digest,
-      taken.map((offer) => ({ ...offer, ownerWordsShown: [], whole: true })),
+      taken.map((offer) => ({ ...offer, ownerWordsShown: [], whole: true, tells: true })),
       toldAt,
     );
   }
@@ -2872,6 +2872,60 @@ describe("a call that comes while its agent's turn runs (ADR-0700, pli_e6d6146a)
     expect(offer!.brief).toContain(`- ${work} "work ${work}": Juno is done`);
     expect(offer!.brief).toContain(`\`lervo work list ${offer!.itemId}\``);
     expect(offer!.brief!.length).toBeLessThan(2_500);
+  });
+
+  /** A tool call has room only for a notice of the calls offered to the turn. */
+  async function noticeAll(store: WorkOffers, digest: string): Promise<void> {
+    const taken = await store.take(digest, () => "take", left);
+    const notice = { ownerWordsShown: [], whole: false, tells: false };
+    await store.shown(
+      digest,
+      taken.map((offer) => ({ ...offer, ...notice })),
+      at,
+    );
+  }
+  const KEY = "Do not merge before the backup.";
+
+  // Nari on #2823: these turns ended without reading the whole, and nobody was told the key again.
+  it("leaves a result the turn was only given notice of open, and calls with all of it after", async () => {
+    const { host, store, offered } = await offering();
+    await host.owner("yuna");
+    const work = standalone(host, "juno");
+    await host.deliver(await host.end("yuna"));
+    await host.owner("yuna");
+    host.done("juno", work);
+    await host.end("juno", KEY);
+    await noticeAll(store, offered.at(-1)!);
+    const after = await host.end("yuna", "I answered the owner.");
+    expect(host.ledger.records.get(work)!.state).toBe("open");
+    expect(after.filter(({ text }) => text.includes(KEY))).toHaveLength(1);
+  });
+
+  it("calls with all of new work the turn was only given notice of, and not as work it left", async () => {
+    const { host, store, offered } = await offering();
+    await host.owner("juno");
+    await host.owner("yuna");
+    const work = standalone(host, "juno");
+    await host.end("yuna", KEY);
+    await noticeAll(store, offered.at(-1)!);
+    const after = await host.end("juno", "I answered the owner.");
+    expect(host.ledger.records.get(work)!.again).toBe(false);
+    expect(after.filter(({ text }) => text.includes(KEY))).toHaveLength(1);
+  });
+
+  it("takes a result the turn read whole after a notice as shown, and does not call again", async () => {
+    const { host, store, offered } = await offering();
+    await host.owner("yuna");
+    const work = standalone(host, "juno");
+    await host.deliver(await host.end("yuna"));
+    await host.owner("yuna");
+    host.done("juno", work);
+    await host.end("juno", KEY);
+    await noticeAll(store, offered.at(-1)!);
+    expect(await store.readWhole(offered.at(-1)!, work, at)).toContain(KEY);
+    const after = await host.end("yuna", "I answered the owner.");
+    expect(host.ledger.records.get(work)!.state).toBe("done");
+    expect(after.filter(({ text }) => text.includes(KEY))).toEqual([]);
   });
 
   // pli_c4d9db32: a call the session had no place for was said to be offered.

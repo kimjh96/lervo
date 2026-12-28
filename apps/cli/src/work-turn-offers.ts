@@ -27,18 +27,24 @@ export interface WorkOffer
  * `toldAt` once that hook's answer was out. A hook whose answer came too late puts its calls back
  * untaken; one taken and never told, such as by a hook that exited first, is called after the turn.
  * Once told, it no longer needs its short form, and keeps its text only while the turn was told less
- * than that: the agent then reads the whole from here (`wholeText`).
+ * than that: the agent then reads the whole from here (`readWhole`). One an answer only gave notice
+ * of stays taken and untold until the agent reads the whole, so a turn that ends without reading it
+ * is called again, with all of it.
  */
 interface Kept extends WorkOffer {
   readonly taken: boolean;
   readonly toldAt: string | null;
+  /** Whether the turn was given notice of the call, and not the call itself. */
+  readonly noticed?: true;
   /** The messages whose owner's words the turn was shown with this call. */
   readonly ownerWordsShown?: readonly string[];
 }
 
 /** A call as a hook's answer told it. */
 export interface ToldOffer
-  extends Pick<WorkOffer, "itemId" | "revision">, Pick<CallForm, "ownerWordsShown" | "whole"> {}
+  extends
+    Pick<WorkOffer, "itemId" | "revision">,
+    Pick<CallForm, "ownerWordsShown" | "whole" | "tells"> {}
 
 /**
  * What became of an offer: `offered` now, `kept` from before, or `full`, when the session has no
@@ -99,6 +105,7 @@ function isKept(value: unknown): value is Kept {
     (value.brief === undefined || typeof value.brief === "string") &&
     (value.ownerWords === undefined ||
       (Array.isArray(value.ownerWords) && value.ownerWords.every(isOwnerWordsAt))) &&
+    (value.noticed === undefined || value.noticed === true) &&
     (value.ownerWordsShown === undefined || isTexts(value.ownerWordsShown))
   );
 }
@@ -132,8 +139,9 @@ function fitting(offers: readonly Kept[]): readonly Kept[] | null {
   return next;
 }
 
-/** An offer as an answer told it: what the turn can still need of it stays. */
-function asTold(one: Kept, { ownerWordsShown, whole }: ToldOffer, toldAt: string): Kept {
+/** An offer as an answer told it, or gave notice of it: what the turn can still need of it stays. */
+function asTold(one: Kept, { ownerWordsShown, whole, tells }: ToldOffer, toldAt: string): Kept {
+  if (!tells) return { ...one, noticed: true };
   const { brief: _brief, ownerWords: _ownerWords, ...rest } = one;
   return {
     ...rest,
@@ -179,7 +187,8 @@ export class WorkOffers {
     return withPrivateFileLock(path, async () => {
       const kept = await readKept(path);
       if (kept.some((one) => keyOf(one) === keyOf(offer))) return "kept";
-      if (kept.filter(({ toldAt }) => toldAt === null).length >= MAXIMUM_OFFERS) return "full";
+      const unseen = kept.filter(({ toldAt, noticed }) => toldAt === null && noticed !== true);
+      if (unseen.length >= MAXIMUM_OFFERS) return "full";
       const next = fitting([...kept, { ...offer, taken: false, toldAt: null }]);
       if (next === null) return "full";
       await writeKept(path, next);
@@ -188,12 +197,28 @@ export class WorkOffers {
   }
 
   /**
-   * The whole text of the newest call of the record offered to the session's running turn, or null
-   * when none is kept: the turn was told all of it, or its end removed it.
+   * The agent reads, at `now`, the whole text of the newest call of the record its running turn was
+   * told or given notice of, which is then told. Null when none is kept: the turn was told all of
+   * it, no answer named it yet, or the turn's end removed it.
    */
-  async wholeText(digest: string, itemId: string): Promise<string | null> {
-    const kept = await readKept(fileOf(this.directory, digest));
-    return kept.findLast((one) => one.itemId === itemId && one.text !== "")?.text ?? null;
+  async readWhole(digest: string, itemId: string, now: string): Promise<string | null> {
+    const path = fileOf(this.directory, digest);
+    if (!(await exists(path))) return null;
+    return withPrivateFileLock(path, async () => {
+      const kept = await readKept(path);
+      const read = kept.findLast((one) => one.itemId === itemId && one.taken);
+      if (read === undefined || read.text === "") return null;
+      const { noticed, ...rest } = read;
+      if (noticed === true) {
+        const ownerWordsShown = (read.ownerWords ?? []).map(({ origin }) => origin);
+        const told = asTold(rest, { ...read, ownerWordsShown, whole: false, tells: true }, now);
+        await writeKept(
+          path,
+          kept.map((one) => (one === read ? told : one)),
+        );
+      }
+      return read.text;
+    });
   }
 
   /**

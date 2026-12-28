@@ -31,6 +31,11 @@ export interface CallForm {
   readonly ownerWordsShown: readonly string[];
   /** Whether the text is the whole call, so that nothing is left to read. */
   readonly whole: boolean;
+  /**
+   * Whether the text holds all that was written for the agent, and every result with what holds it.
+   * A form that does not is only a notice: the call is told once the agent read the whole.
+   */
+  readonly tells: boolean;
 }
 
 /** The owner's message as an agent names it. */
@@ -59,7 +64,12 @@ function withoutOwnerWords(
     );
     end = to;
   }
-  return { text: [...parts, text.slice(end)].join(""), ownerWordsShown: shown, whole: end === 0 };
+  return {
+    text: [...parts, text.slice(end)].join(""),
+    ownerWordsShown: shown,
+    whole: end === 0,
+    tells: true,
+  };
 }
 
 /** A call offered to a running turn; one an older core offered has only its text. */
@@ -85,6 +95,8 @@ export function callForms(call: CallToTell, shown: ReadonlySet<string>): readonl
             (origin) => already(origin) ?? "they do not fit beside this tool call",
           ),
         ]),
-    ...(call.brief === undefined ? [] : [{ text: call.brief, ownerWordsShown: [], whole: false }]),
+    ...(call.brief === undefined
+      ? []
+      : [{ text: call.brief, ownerWordsShown: [], whole: false, tells: false }]),
   ];
 }

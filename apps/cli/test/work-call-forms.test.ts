@@ -25,13 +25,14 @@ const before = "this turn was shown them before";
 describe("the forms of a call", () => {
   it("are the whole, the call without the owner's words, and the brief, the fullest first", () => {
     expect(callForms(call, none)).toEqual([
-      { text, ownerWordsShown: [first, second], whole: true },
+      { text, ownerWordsShown: [first, second], whole: true, tells: true },
       {
         text: `said\n\n${line("pli_a, pli_b", first, room)}\n\n${line("pli_c", second, room)}\n\nresults`,
         ownerWordsShown: [],
         whole: false,
+        tells: true,
       },
-      { text: "in brief", ownerWordsShown: [], whole: false },
+      { text: "in brief", ownerWordsShown: [], whole: false, tells: false },
     ]);
   });
 
@@ -41,6 +42,7 @@ describe("the forms of a call", () => {
       text: `said\n\n${line("pli_a, pli_b", first, before)}\n\nSECOND\n\nresults`,
       ownerWordsShown: [second],
       whole: false,
+      tells: true,
     });
     expect(without!.text).toContain(line("pli_a, pli_b", first, before));
     expect(without!.text).toContain(line("pli_c", second, room));
@@ -48,6 +50,8 @@ describe("the forms of a call", () => {
   });
 
   it("are the whole alone for an offer an older core wrote", () => {
-    expect(callForms({ itemId, text }, none)).toEqual([{ text, ownerWordsShown: [], whole: true }]);
+    expect(callForms({ itemId, text }, none)).toEqual([
+      { text, ownerWordsShown: [], whole: true, tells: true },
+    ]);
   });
 });
