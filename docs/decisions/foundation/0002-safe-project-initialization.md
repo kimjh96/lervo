@@ -16,7 +16,10 @@ Decision date: 2026-08-18
 - Dry-run shows the complete content of every new file.
 - Immediately before apply, recheck every target's existence and existing-file hash. If anything changed after planning, require a new plan and apply nothing.
 - For a new `.lervo`, write into a temporary tree in the same repository, then publish by atomic rename. Remove the temporary tree after an intermediate failure so partial initialization is never visible.
-- If `.lervo` exists, track only entries created by the current apply and roll them back in reverse order after an intermediate failure.
+- When two starts overlap, the one that published `.lervo` first wins. The other removes only its own temporary tree, leaves the published tree and its hooks alone, and ends with `plan_stale`. A root `.gitignore` file that appears during the apply is kept, as planning keeps one it finds.
+- Publishing is the point of no return. A published `.lervo` is whole, and another start may already have finished on it. When the root `.gitignore` cannot be written after that, `.lervo` stays, the failure says so, and the next `lervo init` writes the file. The start of a `.gitignore` that a failed write left is removed, so the next plan does not take it for the user's.
+- A failure always keeps its own code and reason. Paths that could not be removed, the temporary tree included, are named beside it.
+- If `.lervo` exists, track only entries created by the current apply and roll them back in reverse order after an intermediate failure. Take back a file only while it still holds the bytes this apply wrote.
 - Restrict writes to `.lervo` and descendants, including for externally constructed plans.
 
 ### Ownership in the first slice
@@ -43,6 +46,6 @@ Decision date: 2026-08-18
 
 - Repeated initialization preserves project identity and user files.
 - Apply uses exactly the plan and new-file content shown by dry-run.
-- Failed initialization of a new repository leaves no partial `.lervo` tree and can be replanned.
+- Failed initialization of a new repository leaves no `.lervo` tree or a whole one, never a partial one, and can be replanned.
 - Configuration formats remain unfixed until ADRs and schemas define them.
 - Init records no execution event because no SQLite event store exists yet; the next M1 vertical slice connects it.

@@ -12,6 +12,7 @@ import {
   RESIDENT_RECONCILE_CEILING_MILLISECONDS as CEILING,
   nextIdleStreak,
   residentCadence,
+  residentNextCycleAt,
   residentReconcileDelay,
   runResidentCycle,
 } from "../src/resident-cycle.js";
@@ -315,10 +316,57 @@ describe("change fence", () => {
         ceilingMilliseconds: CEILING,
       }),
     ).toBe(5 * 60_000);
+    // A cycle that gave way after convergence still has work, and wakes for the attempt too.
+    const gaveWay = await cycle({
+      previous: null,
+      earliestAvailableAt: NOW - 1_000,
+      result: {
+        status: "busy",
+        reason: "knowledge_cycle_yielded_to_waiting_repository",
+        convergence: retry(NOW + 25 * 60_000).convergence,
+      },
+    });
+    expect(gaveWay.state.lastResult).toBe("processed");
+    expect(gaveWay.earliestAvailableAt).toBe(NOW + 25 * 60_000);
     // Once the attempt is due, the cycle that leaves it unclaimed is work, not idle.
     expect(
       await cycle({ previous: null, result: retry(NOW - 1), earliestAvailableAt: NOW - 1 }),
     ).toMatchObject({ state: { lastResult: "processed", idleStreak: 0 } });
+  });
+});
+
+describe("the next cycle after one that gave way (ADR-1048)", () => {
+  const nextAt = async (result: unknown, earliestAvailableAt: number | null = null) => {
+    // A long idle streak must not lengthen the delay. Another fingerprint keeps the cycle from skipping.
+    const before = previous({ idleStreak: 5, fingerprint: OTHER });
+    const ended = await cycle({ previous: before, result, earliestAvailableAt });
+    expect(ended.full).toBe(1);
+    return residentNextCycleAt({
+      now: NOW,
+      cycle: ended,
+      unverifiable: false,
+      baseMilliseconds: BASE,
+      ceilingMilliseconds: CEILING,
+    });
+  };
+
+  it.each([
+    { status: "busy", reason: "knowledge_cycle_yielded_to_upgrade" },
+    { status: "busy", reason: "knowledge_cycle_yielded_to_waiting_repository" },
+    // A live lock names no reason.
+    { status: "busy" },
+  ])("comes after the base delay, or at an earlier due time: %o", async (result) => {
+    expect(await nextAt(result)).toBe(NOW + BASE);
+    // Work that was already due when the cycle began is what it left.
+    expect(await nextAt(result, NOW - 1_000)).toBe(NOW + BASE);
+    expect(await nextAt(result, NOW + 20_000)).toBe(NOW + 20_000);
+    expect(await nextAt(result, NOW + 25 * 60_000)).toBe(NOW + BASE);
+  });
+
+  it("waits for a change after a hold and after a cycle that finished", async () => {
+    expect(await nextAt({ status: "busy", reason: "repository_owner_hold" })).toBe(Infinity);
+    expect(await nextAt(idleResult())).toBe(Infinity);
+    expect(await nextAt(idleResult("queued"))).toBe(Infinity);
   });
 });
 

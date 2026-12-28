@@ -16,7 +16,7 @@ import {
 import type { SessionAgent } from "./session-agent.js";
 import type { StartSection } from "./session-start-sections.js";
 import { terminalWorkContext } from "./terminal-work-context.js";
-import { verifiedCurrentWorkstream } from "./workstream-services.js";
+import { recordedCurrentWorkstream } from "./workstream-first-history.js";
 import { readWorkWords, workWordsDirectory } from "./work-words-store.js";
 
 export interface ResumeReadInput {
@@ -84,7 +84,7 @@ export async function readResumeSections(input: ResumeReadInput): Promise<StartS
   const storage = await openProjectStorage(input.root).catch(() => null);
   if (storage !== null) {
     try {
-      const snapshot = await verifiedCurrentWorkstream(storage, input.worktree).catch(() => null);
+      const snapshot = await recordedCurrentWorkstream(storage, input.worktree).catch(() => null);
       const changes =
         input.agent === null
           ? []

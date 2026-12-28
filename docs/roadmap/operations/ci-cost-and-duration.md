@@ -198,7 +198,7 @@ The first main run with six shards, [48006642369](https://github.com/kimjh96/ler
 
 The implementation defines versioned build-transfer and verification receipts. Required fields include schema version, verification contract version, source SHA, workflow/run identity, platform, Node version, build digest, required job dispositions, and coverage mode. Expose only identifiers, digests, counts, durations, and closed failure codes. Exclude credentials, user payload, and local host paths. Store bounded current artifacts in GitHub; do not add a tracked file per CI run or a Lervo runtime event.
 
-For verification, `passed` means all required jobs succeeded; `failed` blocks release effects; `cancelled`, `superseded` (a `main` push run its gate cancelled, ADR-0741), and `unknown` grant no effect authority. `documentation_only` explicitly means the full suite was not executed. Failure and scope labels must remain distinct in the aggregate result and PR text.
+For verification, `passed` means all required jobs succeeded; `failed` blocks release effects; `cancelled`, `superseded` (a `main` push run that a newer push overtook while it waited, ADR-1044), and `unknown` grant no effect authority. `documentation_only` explicitly means the full suite was not executed. Failure and scope labels must remain distinct in the aggregate result and PR text.
 
 ## Expected effect and limits
 
@@ -273,6 +273,7 @@ Rollback the workflow graph to the prior full verification configuration if admi
 - [ ] One `main` run keeps testing while merges continue, and the build job decides instead of a gate job ([ADR-0983](../../decisions/operations/services/main-test-place/0983-keep-one-main-run-testing-while-merges-continue.md), Sena). Done when the time from a merge with CLI release intent to the first candidate that holds it is shorter than on 2026-12-25, measured with the same script, and reported on `pli_b93b362fd2ac36558b8df84a`.
 - [ ] The newest run that was waiting takes `main`'s free test place, and an older run gives it back when its last shard ends ([ADR-1011](../../decisions/operations/services/main-test-place/1011-give-mains-free-test-place-to-the-newest-waiting-run.md), Sena). Done when the first 10 `main` runs that test after the merge were each the newest that could take the place, no `main` run was cancelled by hand for a release in that time, and the times of the ADR's table are measured again, reported on `pli_2f37387bcc0882d2c1bebcc2`.
 - [ ] While a run holds the place, a push below a documentation head leaves its tests to a newer code run ([ADR-1024](../../decisions/operations/services/main-test-place/1024-leave-mains-tests-to-any-newer-run-that-checks-as-much.md), Sena). Done when no gate of 6 busy hours after the merge printed `head_runs_no_tests` while a newer run that checks as much was waiting, and the runners used and core pull requests' queue times before and after are reported on `pli_c455bbb3dc5134b2417329e3`.
+- [ ] `main` runs one check at a time, only the newest push waits, and a push verifies everything since the last pass ([ADR-1044](../../decisions/operations/services/main-test-place/1044-run-one-main-check-at-a-time-and-let-only-the-newest-push-wait.md), Sena). It replaces the gate and the test place of the items above. Done when a day of `main` runs after the merge has no superseded run with a job, its runner minutes are compared with the day before on `pli_312bf25af684f382f1f2574e`, and the time from a merge to the first passed `main` run is compared over busy hours on `pli_b93b362fd2ac36558b8df84a`.
 - [ ] The measurement day is reported on `pli_0acad109` (Sena). Done when the report compares queue and wall time with the 2026-12-06 baseline.
 
 ### Six test shards (2026-12-08)
@@ -302,6 +303,13 @@ Rollback the workflow graph to the prior full verification configuration if admi
 
 - [ ] A passed attempt records its tested base, and a rerun reads it and narrows its tests and ADE jobs (Sena, `pli_e3f7bf5e10247b040ec8530f`). Done when its pull request merges.
 - [ ] Attempts for each merged pull request, time from opening to merge, and open holds are reported for one day after the merge against the day before (Sena, `pli_e3f7bf5e10247b040ec8530f`). The day before had a median of 3 attempts and 3.4 hours, and 22 of 31 open pull requests held.
+
+### Landing passed pull requests together (2026-12-28)
+
+[ADR-1047](../../decisions/operations/services/merge-admission/1047-land-passed-pull-requests-together-through-one-verified-landing.md) verifies the passed pull requests that wait once, joined, instead of each again after every merge:
+
+- [ ] The landing queue is on `main`, and the sweep leaves passed held heads to it (Sena, `pli_c53584f9490b4f057f51b792`). Done when its pull request merges.
+- [ ] One day after the merge, attempts after a pass and cancelled ones are counted as before, and the time from the first pass to the merge is read for both periods (Sena, `pli_c53584f9490b4f057f51b792`). From 2026-12-25 to 2026-12-27 there were 242 such attempts: 130 passed, 73 cancelled, 35 failed, and 4 unfinished. Done when attempts after a pass no longer grow with the number of waiting pull requests.
 
 ## Related contracts
 

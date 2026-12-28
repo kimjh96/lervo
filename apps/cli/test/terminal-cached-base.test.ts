@@ -63,6 +63,7 @@ function ports(overrides: Partial<TerminalCachedBasePorts> = {}) {
     roots: async () => ({ evidenceRoot: "/repository", executionRoot: "/repository" }),
     claimed: async () => false,
     prepare: vi.fn(async () => prepared),
+    everyReply: async () => null,
     openStorage: async () => storage as never,
     ...overrides,
   };
@@ -114,7 +115,7 @@ it("keeps no base for a checkout a workspace claims, and removes one found there
   expect(value.prepare).not.toHaveBeenCalled();
 });
 
-it("writes the base a real preparation gives, which holds no owner rules (ADR-0687)", async () => {
+it("writes the base a real preparation gives, with no rule placed for every reply", async () => {
   // From 2026-12-01 the base was never written: it waited for an owner-rule line that the
   // preparation no longer gives, so every checkout only collected `.retry` files.
   const path = await store();
@@ -305,9 +306,13 @@ it("tells a Stop when the session's latest prompt was answered from the cached b
   expect(await answeredFromCachedBaseSince("session-1", since, directory)).toBe(false);
 });
 
-it("says a prompt the context server could not take carries no owner rule, never part (ADR-0719)", () => {
+it("says that a cached base carries no owner rule where none is placed for every reply (ADR-0719)", () => {
   const answer = JSON.parse(
-    formatTerminalCachedBase(["Read AGENTS.md.", "Lervo workstream: W (revision 1)."], new Date(0)),
+    formatTerminalCachedBase(
+      ["Read AGENTS.md.", "Lervo workstream: W (revision 1)."],
+      new Date(0),
+      null,
+    ),
   );
   const context = answer.hookSpecificOutput.additionalContext as string;
   expect(context).toContain("the context server could not take this prompt");
@@ -315,10 +320,85 @@ it("says a prompt the context server could not take carries no owner rule, never
   expect(context).not.toContain("complete clauses prepared");
 });
 
-it("caps the cached context like any compact context", () => {
+it("caps the cached context like any compact context, and never the rules that end it", () => {
   const long = ["Read AGENTS.md.", "x".repeat(10_000)];
-  const answer = JSON.parse(formatTerminalCachedBase(long, new Date(0)));
-  expect(Buffer.byteLength(answer.hookSpecificOutput.additionalContext)).toBeLessThanOrEqual(4096);
+  const context = (ending: Parameters<typeof formatTerminalCachedBase>[2]) =>
+    JSON.parse(formatTerminalCachedBase(long, new Date(0), ending)).hookSpecificOutput
+      .additionalContext as string;
+  expect(Buffer.byteLength(context(null))).toBeLessThanOrEqual(4096);
+  const text = `Owner rules for every reply\n\n${"rule ".repeat(1_000)}whole`;
+  const ended = context({ text, version: 9, ruleForms: [], fullRules: [] });
+  expect(ended.endsWith(`\n\n${text}`)).toBe(true);
+  expect(Buffer.byteLength(ended.slice(0, -text.length - 2))).toBeLessThanOrEqual(4096);
+  expect(ended).toContain("in full, as Lervo knowledge v9 has them");
+});
+
+const rules = {
+  text: "Owner rules for every reply: whole.",
+  version: 7,
+  ruleForms: [],
+  fullRules: [],
+};
+
+/** Keeps a base that has the rules, then another once it is due, whose rules `everyReply` reads. */
+async function keptAgain(
+  everyReply: TerminalCachedBasePorts["everyReply"],
+  abandonedReadsMs?: number,
+) {
+  const path = await store();
+  await keep(path, ports({ everyReply: async () => rules }).value);
+  const result = await keepTerminalCachedBase({
+    store: path,
+    cwd: "/repository",
+    args,
+    environment,
+    now: () => Date.now() + 5 * 60_000 + 1000,
+    ports: ports({ everyReply }).value,
+    ...(abandonedReadsMs === undefined ? {} : { abandonedReadsMs }),
+  });
+  const directory = resolve(path, "base");
+  const key = terminalCachedBaseKey("/repository", args, environment);
+  const answer = JSON.parse(await readFile(resolve(directory, `${key}.json`), "utf8"));
+  return {
+    result,
+    context: answer.hookSpecificOutput.additionalContext as string,
+    retries: (await readdir(directory)).includes(`${key}.retry`),
+  };
+}
+
+it("keeps the base that has the rules when they could not be read, and tries again later", async () => {
+  const { result, context, retries } = await keptAgain(async () => {
+    throw new Error("database is locked");
+  });
+  expect(result).toEqual({ recorded: 0, refreshed: false, settled: true });
+  expect(context.endsWith(rules.text)).toBe(true);
+  expect(retries).toBe(true);
+});
+
+it("replaces the base that has the rules once no rule is placed for every reply", async () => {
+  const { result, context, retries } = await keptAgain(async () => null);
+  expect(result).toEqual({ recorded: 0, refreshed: true, settled: true });
+  expect(context).not.toContain(rules.text);
+  expect(context).toContain(DEGRADED_OWNER_RULES_LINE);
+  expect(retries).toBe(false);
+});
+
+it("waits for a rules read that reached the deadline, and stores no base from it", async () => {
+  let ended = false;
+  const { result, context } = await keptAgain(async () => {
+    await new Promise((done) => setTimeout(done, 1_300));
+    ended = true;
+    return rules;
+  });
+  expect(ended).toBe(true);
+  expect(result).toEqual({ recorded: 0, refreshed: false, settled: true });
+  expect(context.endsWith(rules.text)).toBe(true);
+});
+
+it("reports a rules read still running after the wait, so no hook is served beside it", async () => {
+  const { result, context } = await keptAgain(() => new Promise(() => undefined), 20);
+  expect(result).toEqual({ recorded: 0, refreshed: false, settled: false });
+  expect(context.endsWith(rules.text)).toBe(true);
 });
 
 it("waits for reads the deadline abandoned instead of leaving them running", async () => {

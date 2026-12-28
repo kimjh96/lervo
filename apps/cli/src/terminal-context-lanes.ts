@@ -154,6 +154,16 @@ function laneRetirement(idleMilliseconds: number, finishing: () => boolean) {
 }
 
 /**
+ * The lane to start when none is free: none while one an overflow started is still loading, so a
+ * burst starts one process, not one per hook. A lane that is only waiting out a failure, or
+ * restarting after it served, is no reason to hold another lane back.
+ */
+function overflowLane(lanes: readonly Lane[], at: number): Lane | undefined {
+  if (lanes.some((lane) => lane.child !== null && lane.overflowStart)) return undefined;
+  return lanes.find((lane) => !lane.wanted && lane.child === null && at >= lane.notBefore);
+}
+
+/**
  * Starts lanes on demand. A request goes to the lowest-numbered free lane. A request that finds
  * no lane free is not handed on, and starts the next lane for the hooks after it. A burst starts
  * one process at a time: while a lane an overflow started is loading, further overflows start none.
@@ -186,6 +196,7 @@ export function startTerminalContextLanes(input: {
   const idleMilliseconds = input.idleMilliseconds ?? TERMINAL_CONTEXT_LANE_IDLE_MILLISECONDS;
   let finishing = false;
   let finished: (() => void) | null = null;
+  let freed: () => void = () => undefined;
   /** Names each passed connection, so a late answer about an earlier one is told apart. */
   let passes = 0;
   const questions = terminalContextHoldingQuestions();
@@ -214,10 +225,12 @@ export function startTerminalContextLanes(input: {
         // A lane told to finish before it was ready stays out of service.
         Object.assign(lane, { ready: lane.wanted, overflowStart: false });
         arm(lane);
+        freed();
       } else if (message.type === "idle") {
         // It served a request to its end: an earlier failure of this lane is behind it.
         Object.assign(lane, { busy: null, failureWait: FIRST_FAILURE_WAIT_MILLISECONDS });
         arm(lane);
+        freed();
       } else if (message.type === "holding") {
         questions.answer(message.query, message.report);
         return;
@@ -252,16 +265,8 @@ export function startTerminalContextLanes(input: {
     });
   };
 
-  /**
-   * No lane is free: starts the next lane, unless an overflow already started one that is still
-   * loading, so a burst starts one process, not one per declined hook. A lane that is only waiting
-   * out a failure, or restarting after it served, is no reason to hold another lane back.
-   */
   const overflow = () => {
-    if (lanes.some((lane) => lane.child !== null && lane.overflowStart)) return;
-    const next = lanes.find(
-      (lane) => !lane.wanted && lane.child === null && now() >= lane.notBefore,
-    );
+    const next = overflowLane(lanes, now());
     if (next === undefined) return;
     next.wanted = true;
     launch(next, true);
@@ -283,12 +288,21 @@ export function startTerminalContextLanes(input: {
         arm(lane);
       };
       passes += 1;
-      if (passConnection(lane, socket, passes, request, rest, free)) {
+      // A connection lost on its way frees the lane for another. One that could not be sent is still
+      // its caller's, which would only be offered the same lane again.
+      const lost = () => {
+        free();
+        freed();
+      };
+      if (passConnection(lane, socket, passes, request, rest, lost)) {
         input.onTaken?.(lane.number);
         return true;
       }
       free();
       return false;
+    },
+    onFree: (listener) => {
+      freed = listener;
     },
     busy: () => lanes.some((lane) => lane.busy !== null),
     held: () => lanes.filter((lane) => lane.busy !== null).map((lane) => lane.number),

@@ -1,5 +1,5 @@
 import {
-  repositoryPathMatchesPatterns,
+  compileRepositoryPathPatterns,
   canonicalJson,
   sha256,
   scanCompleteConfiguredRepositoryKnowledge,
@@ -7,7 +7,9 @@ import {
   inspectRepositoryKnowledgeCurrency,
   canonicalizationCandidateHeld,
   showPersonHeldPublicationPages,
+  withProcessCostScope,
   listCanonicalizationCandidates,
+  type DocumentDerivations,
   type KnowledgeConvergenceBaseline,
 } from "@lervo/repository-knowledge";
 import type { ArtifactStore, OutboxStore } from "@lervo/storage-contract";
@@ -22,12 +24,18 @@ import { convergenceRepositoryDigest } from "./source-fingerprint.js";
 import { historicalObligations } from "./historical-obligations.js";
 import { settledCanonicalDispositions } from "./canonical-disposition-ledger.js";
 import { loadHistoricalAcceptanceByAuthority } from "./historical-acceptance.js";
+import { repositoryDerivationRetention } from "./repository-derivation-retention.js";
 import { repositoryObservationRetention } from "./repository-observation-retention.js";
 import { observeUnlessUpgradeWaits, type UpgradePreemptionSource } from "./upgrade-preemption.js";
 
+/** The repository digest, in the scope every reading of it is counted under. */
+function repositoryDigest(root: string): Promise<string> {
+  return withProcessCostScope("fence", () => convergenceRepositoryDigest(root));
+}
+
 async function repositoryFence(root: string): Promise<string> {
   try {
-    return await convergenceRepositoryDigest(root);
+    return await repositoryDigest(root);
   } catch (error) {
     if (error instanceof KnowledgeConvergenceRuntimeError) throw error;
     throw new KnowledgeConvergenceRuntimeError("knowledge_job_source_unavailable", {
@@ -45,6 +53,7 @@ async function observeConvergenceRepository(
   root: string,
   signal: AbortSignal,
   openingFence?: string,
+  derivations?: DocumentDerivations,
 ) {
   // A caller's fence, observed right before this call, is that same opening. A change that lands
   // while the fence itself is read differs from the closing fence, so it is captured again.
@@ -61,14 +70,28 @@ async function observeConvergenceRepository(
   const { capture: after, changedPaths: afterChanged } =
     await captureConvergenceSourcesWithChangedPaths(root, policyHash);
   signal.throwIfAborted();
-  const [normalization, currency, candidates] = await Promise.all([
+  // Currency reads the same normalization inspection, so it waits for the one made here.
+  const inspected = withProcessCostScope("normalization", () =>
     inspectConfiguredDocumentNormalization({ repositoryRoot: root, preparedScan: scan }),
-    inspectRepositoryKnowledgeCurrency(root, { preparedScan: scan }),
-    listCanonicalizationCandidates(root),
+  );
+  const [normalization, currency, candidates] = await Promise.all([
+    inspected,
+    inspected.then((preparedNormalization) =>
+      withProcessCostScope("currency", () =>
+        inspectRepositoryKnowledgeCurrency(root, {
+          preparedScan: scan,
+          preparedNormalization,
+          ...(derivations === undefined ? {} : { derivations }),
+        }),
+      ),
+    ),
+    withProcessCostScope("candidates", () => listCanonicalizationCandidates(root)),
   ]);
   // One complete byte capture; the cheap repository fence proves nothing moved around it.
   if ((await repositoryFence(root)) !== fence)
     throw new KnowledgeConvergenceRuntimeError("source_bytes_changed");
+  // Only a finished observation asked for every document, so only it tells what may be dropped.
+  derivations?.settle();
   // ADR-0715: a resident keeps this observation across cycles, so it keeps only what discovery
   // reads from the scan, each source's classification and reason, never the scanned contents.
   const sourceRecords = new Map(
@@ -124,7 +147,9 @@ export async function discoverConvergenceBaseline(
     candidates,
   } = observed ?? (await observeConvergenceRepository(root, new AbortController().signal));
   const acceptance = await loadHistoricalAcceptanceByAuthority(root, manifest.projectId);
-  const historical = await historicalObligations(events, artifacts, acceptance?.accepted);
+  const historical = await withProcessCostScope("history", () =>
+    historicalObligations(events, artifacts, acceptance?.accepted),
+  );
   const historicalEvents = historical.events;
   // ADR-0871: a document that only waits for normalization has no observed change to assess; its
   // own reviewed normalization stages take it, so it never holds them behind canonical review.
@@ -148,14 +173,16 @@ export async function discoverConvergenceBaseline(
   );
   const ledger = new Map(
     (
-      await settledCanonicalDispositions({
-        repositoryRoot: root,
-        events,
-        artifacts,
-        projectId: manifest.projectId,
-        policyHash,
-        sources: obligationSources,
-      })
+      await withProcessCostScope("dispositions", () =>
+        settledCanonicalDispositions({
+          repositoryRoot: root,
+          events,
+          artifacts,
+          projectId: manifest.projectId,
+          policyHash,
+          sources: obligationSources,
+        }),
+      )
     ).map((item) => [item.path, item.eventId]),
   );
   const settledAssessments = obligationSources.flatMap(({ path, contentHash }) => {
@@ -164,6 +191,7 @@ export async function discoverConvergenceBaseline(
   });
   const settled = new Set(settledAssessments.map((item) => item.path));
   const assessmentPaths = [...obligationPaths].filter((path) => !settled.has(path)).sort();
+  const excluded = compileRepositoryPathPatterns(policy.exclude);
   const canonicalization = candidates.filter(openCandidate).length;
   const debtCounts = {
     canonicalization,
@@ -204,7 +232,7 @@ export async function discoverConvergenceBaseline(
       const kind =
         record?.classification === "secret_candidate" || record?.classification === "sensitive"
           ? "sensitive_local"
-          : repositoryPathMatchesPatterns(source.path, policy.exclude)
+          : excluded(source.path)
             ? "policy_excluded"
             : source.kind === "opaque"
               ? "opaque_verification"
@@ -240,6 +268,7 @@ async function observeStableConvergenceRepository(
         root,
         signal,
         attempt === 1 ? openingFence : undefined,
+        retainedDerivations.of(root),
       );
     } catch (error) {
       if (
@@ -272,6 +301,9 @@ function materializationCursor(events: OutboxStore) {
 /** ADR-0715: the resident's current repository observation, kept across its cycles. */
 const retainedObservations = repositoryObservationRetention<ConvergenceRepositoryObservation>();
 
+/** ADR-1045: what each document came to, so an edit derives only the documents it changed. */
+const retainedDerivations = repositoryDerivationRetention();
+
 /**
  * Cycle-scoped discovery. ADR-0486: the expensive repository observation is reused while the
  * repository fence and the latest knowledge materialization are unchanged. A materialization can
@@ -297,11 +329,11 @@ export function cycleScopedConvergenceDiscovery(
   const materialization = materializationCursor(events);
   return async () => {
     // ADR-0927: before the fence and any plan, which a page a person replaced would block.
-    await showPersonHeldPublicationPages(root);
+    await withProcessCostScope("publication_pages", () => showPersonHeldPublicationPages(root));
     let repositoryKey: string | null;
     let digest: string | undefined;
     try {
-      digest = await convergenceRepositoryDigest(root);
+      digest = await repositoryDigest(root);
       repositoryKey = `${digest}:${materialization()}`;
     } catch {
       repositoryKey = null;

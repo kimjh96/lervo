@@ -40,6 +40,7 @@ export interface DocumentStructureOperation<Plan extends DocumentStructurePlan, 
     now: Date;
     supplementalSources: RepositorySupplementalSource[];
     recordApplied: (receipt: Receipt & { appliedAt: string }) => Promise<void>;
+    onWritesKept: () => void;
   }): Promise<Receipt>;
   describe(receipt: Receipt): string;
 }
@@ -84,8 +85,9 @@ export async function applyDocumentStructureOperation<
       plan,
       writes: lifecyclePlannedWrites(plan),
       notice: { effect: "document_structure", planId: plan.planId, reason: structure.reason },
-      apply: async () => {
+      apply: async (onWritesKept) => {
         return structure.apply({
+          onWritesKept,
           // The plan's own content binding; the cross-check above agreed with these exact bytes.
           approvedOperationId: plan.operationId,
           approvedHash: plan.approvalHash,

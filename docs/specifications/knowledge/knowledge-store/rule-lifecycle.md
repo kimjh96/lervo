@@ -38,11 +38,10 @@ Each transition produces one notice line with its undo. It reaches the owner thr
 
 ## Sorting at intake
 
-Capture sorts each owner statement into one of three kinds before anything is stored:
+Capture sorts each owner statement before anything is stored. A choice about how one feature, screen, document, or piece of work looks or behaves is `none`: that work's record, spec, and code carry it ([ADR-0702](../../../decisions/knowledge/documents/capture/0702-capture-an-owner-record-as-one-exchange-and-keep-feature-choices-out-of-rules.md), [ADR-1013](../../../decisions/knowledge/documents/capture/1013-draw-one-line-between-a-standing-order-and-a-choice-for-one-piece-of-work.md)). An instruction for the current work alone is also `none`. Capture lists the work the owner asks for as plan items, whatever the sort, so that request becomes a plan item of its own and never a rule. Capture stores two sorts:
 
 - A standing rule governs later work, such as "the header never covers a part." It enters the lifecycle below.
-- A task instruction governs only the current work. It becomes a completion criterion of that work's plan item, never a rule.
-- A decision settles a choice, such as "we take option A." It is kept as a decision record and is never delivered as a rule. Decisions a product owner makes under the owner's delegation are recorded as decisions with the delegating rule named, apart from the owner's own rules. axli holds 21 such decisions.
+- A decision settles a choice for the whole repository, such as "we take option A." It is stored as a repository-wide rule with the decision's title and statement, after the same independent check as a rule. A decision that check rejects is held as `cross_check_disagreement`. One whose text does not fit a rule is held as a `decision` after the last attempt ([instruction capture runtime](../instruction-capture/runtime.md)). Decisions a product owner makes under the owner's delegation are recorded as decisions with the delegating rule named, apart from the owner's own rules. axli holds 21 such decisions.
 
 A statement that says the same thing as an active rule is merged into that rule: the rule keeps its meaning, and the statement is added to its sources. When capture is unsure whether a statement is a standing rule, it stores the rule with weight `reference`, so it is found when asked for and never pushed into a turn. Its use decides whether it rises.
 
@@ -168,7 +167,7 @@ A repository that is created from, or moved from, another one imports the other 
 An agent's memory follows the same principle: it keeps what later work needs and nothing that only fills context. [Agent memory](agent-memory.md) sets its directions, and [ADR-0693](../../../decisions/knowledge/store/0693-keep-agent-memory-as-merged-entries-in-the-knowledge-store.md) (proposed) sets how entries are written, delivered, measured, and raised to the team.
 
 - It keeps results, decisions, feedback, and commitments, each once, keyed by subject. A repeat merges into the existing entry.
-- The per-turn conversation notes of ADR-0648 are removed. The knowledge resident captures an entry from the agent's turn only when the turn produced one.
+- The per-turn conversation notes of ADR-0648 are removed. An agent writes an entry itself when it changes a work record, and no AI reads its turn for one.
 - It is delivered like a rule: before an action its scope matches, once per session, within the same budget.
 - Its dormancy, superseding, restore, and retirement follow this page's decisions. Dormancy for an unused entry waits for the same citation measurement as for rules.
 

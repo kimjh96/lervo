@@ -1,5 +1,8 @@
 import { isAbsolute, resolve, sep } from "node:path";
 
+/** The ignore file at the repository root, the one initialized path outside `.lervo`. */
+export const rootGitignorePath = ".gitignore";
+
 export const lervoRelativePaths = {
   root: ".lervo",
   projectManifest: ".lervo/project.yaml",

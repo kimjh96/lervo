@@ -1,6 +1,7 @@
 // One conversation from its agents' sessions (Lervo ADE rooms, "The ADE").
 import type { ConversationItem } from "@lervo/session-host-contract";
 
+import { unwritten } from "./shown-items";
 import type { ConversationWindow } from "./window";
 
 /** An agent that joined the conversation, and what its own session holds. */
@@ -61,7 +62,8 @@ export const recordedSender: SenderOf = (item) => item.fromAgentId;
  * unless it crossed from another conversation (its `origin`), which nothing here repeats
  * (ADR-0670). The owner's turn sent to several agents shows once, however late the last one
  * joined. A member's items older than the lead's window wait until that window reaches them, so
- * earlier pages stay in order. A conversation without members keeps the lead's window as it is.
+ * earlier pages stay in order. A reply without words has no row in it, and names no speaker, until
+ * its first words come (`unwritten`).
  */
 export function roomView(
   lead: ConversationWindow,
@@ -70,12 +72,19 @@ export function roomView(
   senderOf: SenderOf = recordedSender,
 ): RoomView {
   if (members.length === 0) {
+    const items = lead.items.filter((item) => !unwritten(item));
     const { speakers, changes } = speakersOf(
-      lead.items.map((item) => ({ item, agentId: leadAgentId })),
+      items.map((item) => ({ item, agentId: leadAgentId })),
       leadAgentId,
       senderOf,
     );
-    return { window: lead, speakers, changes, lanes: lead.items, copies: new Map() };
+    return {
+      window: items.length === lead.items.length ? lead : { ...lead, items },
+      speakers,
+      changes,
+      lanes: lead.items,
+      copies: new Map(),
+    };
   }
   const start = lead.hasEarlier ? (lead.items[0]?.createdAtMs ?? 0) : 0;
   const tagged: { item: ConversationItem; agentId: string | null; order: number }[] = [];
@@ -99,6 +108,7 @@ export function roomView(
     // repeats what the timeline shows.
     .filter(({ item }) => item.kind !== "peer_message" || item.origin !== undefined);
   const kept = sorted.filter(({ item, agentId }) => {
+    if (unwritten(item)) return false;
     if (item.kind !== "user_message") return true;
     // Another session's copy of a turn already shown; a session's own repeat is a new turn.
     const turn = owner.find(

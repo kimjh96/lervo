@@ -4,7 +4,7 @@ import { IntlProvider } from "react-intl";
 import { describe, expect, it } from "vitest";
 
 import type { OpenStep } from "../src/features/conversation/model/open-failure";
-import { OpenFailure } from "../src/features/conversation/view/OpenFailure";
+import { OpenFailure } from "../src/features/conversation/view/OpenFailure/OpenFailure";
 import { everyMessage } from "./every-message";
 
 const shown = (code: string, process: string | null = null, step: OpenStep = "open") =>

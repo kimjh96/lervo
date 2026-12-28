@@ -78,13 +78,21 @@ async function head(root: string): Promise<string> {
   return revision;
 }
 
-/** Writes and removes exactly the changed paths in the checkout. */
-async function writeChanges(root: string, changes: KnowledgeCleanupChanges): Promise<void> {
-  for (const path of changes.remove) await rm(join(root, path), { force: true });
+/** Writes and removes exactly the changed paths in the checkout; what landed before a failure stays. */
+async function writeChanges(
+  root: string,
+  changes: KnowledgeCleanupChanges,
+  onWritesKept: () => void,
+): Promise<void> {
+  for (const path of changes.remove) {
+    await rm(join(root, path), { force: true });
+    onWritesKept();
+  }
   for (const [path, value] of changes.write) {
     const target = join(root, path);
     await mkdir(dirname(target), { recursive: true });
     await rm(target, { force: true });
+    onWritesKept();
     if (typeof value === "string") await writeFile(target, value);
     else if (value.mode === "120000") await symlink(decode(value.bytes), target);
     else {
@@ -135,7 +143,7 @@ async function commitLocally(input: {
       reason: input.reason,
       crossCheck: input.crossCheck,
     },
-    apply: () => writeChanges(input.root, input.changes),
+    apply: (onWritesKept) => writeChanges(input.root, input.changes, onWritesKept),
   });
   return commit.status === "committed" ? commit.after : null;
 }

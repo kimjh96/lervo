@@ -2,9 +2,10 @@
 
 - Status: accepted
 - Decision date: 2026-08-24
+- Amends: [ADR-0189](../../knowledge/repository/0189-typed-repository-agent-surface-inventory.md) (the import bridge is no longer the only automatic write: an applied plan also writes the provider hook files), [ADR-0193](../../knowledge/repository/0193-semantic-repository-and-agent-surface-migration.md) (inserting Lervo terminal handlers takes no exact approval since ADR-0561)
 - Amended by: [ADR-0561](../../foundation/0561-decide-without-the-owner-cross-check-reversible-effect-notice.md) (backup, apply, verify, and restore replace the provider hook approval)
 
-> **Amended (2026-11-02).** Under ADR-0561, provider hook changes take no `--approve-item`. `lervo migrate knowledge --apply <plan-id>` and `lervo upgrade --apply` back up the provider hook files to `.lervo/data/backups/`, apply the exact plan, and verify that the integration inspects as current. A failed verification restores the backup and fails with `terminal_integration_verification_failed`. `lervo state restore <backup-id>` undoes an applied change. Blocked configurations still block.
+> **Amended (2026-11-02).** Under ADR-0561, provider hook changes take no `--approve-item`. `lervo migrate knowledge --apply <plan-id>` and `lervo upgrade --apply` back up the provider hook files to `.lervo/data/backups/`, apply the exact plan, and verify that the integration inspects as current. A failed verification restores the backup and fails with `terminal_integration_verification_failed`. Since 2026-12-28, a verification that finds other bytes than the plan wrote fails with `terminal_integration_changed_during_verification` instead and holds nothing, and an apply that left no writes of its own restores nothing ([terminal integration](../../../specifications/execution/provider-adapters/terminal-integration.md)). `lervo state restore <backup-id>` undoes an applied change. Blocked configurations still block.
 
 ## Context
 

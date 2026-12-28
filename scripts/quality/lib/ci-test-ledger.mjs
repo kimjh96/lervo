@@ -21,6 +21,8 @@ export const CI_TEST_UNCACHEABLE_REASONS = Object.freeze([
 ]);
 
 const maximumSamples = 32;
+/** What `shardWritten` holds when any process may have written any path. */
+const UNOBSERVED_WRITE = "<unobserved write>";
 const incompleteNotes = new Set(["module_graph_unavailable", "require_esm_unobserved"]);
 const unobservedNotes = new Set(["unobserved_path", "unobserved_write"]);
 
@@ -186,7 +188,31 @@ function trackedDirectoriesOf(tracked) {
 
 const listingPath = (key) => key.slice(key.indexOf("\0") + 1);
 
-function classify(accumulator, { file, tracked, trackedDirectories, mappings, shardWrites }) {
+/**
+ * The first path of a closure that something else may have written while the shard ran, or `null`.
+ * The compared trees show every change, whoever made it. Without them, a writer the shard did not
+ * see may have written anything.
+ */
+function shardWrittenPath(accumulator, { file, listed, shardWrites, changes }) {
+  const paths = [
+    file,
+    ...accumulator.inputs,
+    ...accumulator.trees,
+    ...listed,
+    ...accumulator.absent,
+  ].filter((path) => !path.startsWith(".git:"));
+  const dependencies = [...accumulator.dependencies];
+  const endedAt = accumulator.records === 0 ? Infinity : accumulator.endedAt;
+  const changed = changes?.firstOf({ paths, dependencies }) ?? null;
+  if (changed !== null) return changed;
+  if (!changes && shardWrites.unseenBefore(file, endedAt)) return UNOBSERVED_WRITE;
+  return shardWrites.writtenByOthers(file, [...paths, ...dependencies]);
+}
+
+function classify(
+  accumulator,
+  { file, tracked, trackedDirectories, mappings, shardWrites, changes },
+) {
   const reasons = new Set();
   const unobservedChildren = [...accumulator.unobserved.values()].reduce((sum, n) => sum + n, 0);
   if (unobservedChildren > 0) reasons.add("unobserved_child");
@@ -211,19 +237,7 @@ function classify(accumulator, { file, tracked, trackedDirectories, mappings, sh
     reasons.add("module_graph_unavailable");
   if ([...accumulator.notes].some((note) => unobservedNotes.has(note)))
     reasons.add("unobserved_input");
-  const endedAt = accumulator.records === 0 ? Infinity : accumulator.endedAt;
-  const written = shardWrites.writtenByOthers(
-    file,
-    [
-      file,
-      ...accumulator.inputs,
-      ...accumulator.trees,
-      ...listed,
-      ...accumulator.absent,
-      ...accumulator.dependencies,
-    ],
-    endedAt,
-  );
+  const written = shardWrittenPath(accumulator, { file, listed, shardWrites, changes });
   if (written !== null) reasons.add("shard_written_input");
   return {
     reasons: CI_TEST_UNCACHEABLE_REASONS.filter((reason) => reasons.has(reason)),
@@ -236,7 +250,8 @@ function classify(accumulator, { file, tracked, trackedDirectories, mappings, sh
  * `results`: `[{ file, result, tests, durationMs, collectMs }]` from Vitest. `records`: parsed
  * spool records. `tracked`: Git-tracked paths. `generated`: generated outputs and their sources,
  * from `readBundleMetafile` and `readSchemaValidatorManifest`.
- * `workspaces`: workspace package name to directory.
+ * `workspaces`: workspace package name to directory. `changes`: what `compareCiTestTrees` found
+ * between the shard's start and end, or `null` when the shard has no such comparison.
  */
 export function createCiTestLedger({
   results,
@@ -246,6 +261,7 @@ export function createCiTestLedger({
   workspaces,
   toolchain,
   run,
+  changes = null,
 }) {
   const index = indexRecords(records);
   const boundRecords = new Map();
@@ -299,6 +315,7 @@ export function createCiTestLedger({
       trackedDirectories,
       mappings,
       shardWrites,
+      changes,
     });
     for (const reason of reasons) reasonCounts[reason] += 1;
     const { counts } = accumulator;
@@ -365,6 +382,9 @@ export function createCiTestLedger({
       reasons: reasonCounts,
       records: records.length,
       shardWrites: shardWrites.size,
+      // `null` is a shard whose trees were not compared, so its unseen writers decide.
+      changedPaths: changes === null ? null : changes.changed.length,
+      changedPathSamples: changes === null ? [] : changes.changed.slice(0, maximumSamples),
       // Each unseen writer taints the files that finish after it starts; the first ones matter.
       unseenWriters: shardWrites.unseenWriters.slice(0, maximumSamples),
       unboundRecords: records.filter((record) => record.file === null || !reached.has(record.file))

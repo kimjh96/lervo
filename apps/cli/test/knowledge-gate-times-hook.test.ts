@@ -41,6 +41,8 @@ interface Scene {
   git?: number;
   /** What changes in the checkout, its hooks installed, before the commit. */
   before?: (root: string) => Promise<void>;
+  /** The hook refuses this session's commit, because its check could not run (ADR-0855). */
+  refused?: true;
 }
 
 /** Commits once under Lervo's hook. */
@@ -66,7 +68,7 @@ async function commit(home: string, waits: Scene = {}) {
   await waits.before?.(root);
   await writeFile(resolve(root, "apps/a.ts"), "export const a = 1;\n");
   await run(git, ["-C", root, "add", "apps/a.ts"]);
-  const { stderr } = await run(
+  const { landed, stderr } = await run(
     git,
     ["-C", root, "-c", "user.name=T", "-c", "user.email=t@lervo.invalid", "commit", "-qm", "x"],
     {
@@ -78,7 +80,11 @@ async function commit(home: string, waits: Scene = {}) {
         [STARTUP_EFFECTS_VARIABLE]: "skip",
       },
     },
+  ).then(
+    (ran) => ({ landed: true, stderr: ran.stderr }),
+    (failure: { stderr: string }) => ({ landed: false, stderr: failure.stderr }),
   );
+  expect(landed, stderr).toBe(waits.refused !== true);
   return { root, stderr };
 }
 
@@ -164,9 +170,10 @@ const damageStore = async (root: string) =>
   writeFile(resolve(await knowledgeStoreDirectoryOf(root), "events.sqlite"), "no store");
 
 it("marks a check that failed as recorded when the checkout's marker keeps it", async () => {
-  const { root, line, stderr } = await committed({ before: damageStore });
+  const { root, line, stderr } = await committed({ before: damageStore, refused: true });
   expect(Object.keys(line.stages).slice(-3)).toEqual(["decided", "recorded", "finished"]);
   expect(await readFile(resolve(root, ".git/lervo/failed-open"), "utf8")).toContain(line.checkId);
+  expect(stderr).toContain("knowledge_gate_check_failed");
   expect(stderr).not.toContain("knowledge_gate_unrecorded");
 }, 60_000);
 
@@ -177,6 +184,7 @@ it("says a check nothing could record, and does not mark it as recorded", async 
       await rm(resolve(root, ".git/lervo/failed-open"), { force: true });
       await mkdir(resolve(root, ".git/lervo/failed-open"), { recursive: true });
     },
+    refused: true,
   });
   expect(Object.keys(line.stages).slice(-2)).toEqual(["decided", "finished"]);
   expect(stderr).toMatch(/\(knowledge_gate_unrecorded, [\w:]+\)/u);

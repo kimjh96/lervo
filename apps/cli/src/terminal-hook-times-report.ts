@@ -3,6 +3,8 @@
 // A bucket is a range, so a percentile is reported as the range that holds it, never as a point.
 // A file that could not be read may hold any of the day's answers, so while one is unreadable
 // every count is a lower bound and no percentile is judged.
+import { messageText } from "@lervo/message-catalog";
+
 import { TOOL_HOOK_KIND, TOOL_HOOK_P95_TARGET_MS } from "./performance-targets.js";
 import { TERMINAL_HOOK_CONDITION_UNKNOWN } from "./terminal-hook-conditions.js";
 import {
@@ -14,7 +16,7 @@ import {
   TERMINAL_HOOK_TIME_BOUNDS,
   type ConditionBuckets,
   type TerminalHookTimesRead,
-} from "./terminal-hook-times.js";
+} from "./terminal-hook-times-file.js";
 
 /** Fewer answers than this are reported but not judged. */
 const HOOK_TIMES_MINIMUM_SAMPLES = 30;
@@ -80,8 +82,8 @@ export interface HookKindTimes {
   /** Null for a kind without a target, whose conditions are not counted. */
   readonly conditions: HookTimeConditions | null;
   /**
-   * Where the hook's run went, by handler and run time. Null for a kind without a target, whose
-   * steps are not summed, and when no answer came with its steps, so they are unknown.
+   * Where the hook's run went, by handler, run time, and hooks beside. Null for a kind without a
+   * target, whose steps are not summed, and when no answer came with its steps, so they are unknown.
    */
   readonly stages: HookStageTimes | null;
   /**
@@ -219,7 +221,7 @@ export function hookTimesReport(day: string, read: TerminalHookTimesRead): HookT
         wait: partOf(read.wait[kind]),
         run: partOf(read.run[kind]),
         conditions: kind === TOOL_HOOK_KIND ? conditionsOf(kind, buckets, read.conditions) : null,
-        stages: kind === TOOL_HOOK_KIND ? hookStageTimes(read.stages) : null,
+        stages: kind === TOOL_HOOK_KIND ? hookStageTimes(read.stagesBeside) : null,
         target:
           kind === TOOL_HOOK_KIND
             ? { p95AtMostMs: TOOL_HOOK_P95_TARGET_MS, judgment: judged(complete, answered, p95) }
@@ -266,7 +268,7 @@ const share = (times: HookTimeBand) =>
   `${((100 * times.overTarget) / times.answered).toFixed(1)}% over ${TOOL_HOOK_P95_TARGET_MS} ms`;
 
 function bandText(times: HookTimeBand): string {
-  if (times.p95 === null) return `${times.band}: none answered`;
+  if (times.p95 === null) return messageText("hookTimes.band.none", { band: times.band });
   const few = times.answered < HOOK_TIMES_MINIMUM_SAMPLES ? `; ${TOO_FEW_ANSWERS}` : "";
   return `${times.band}: ${times.answered} answered; p95 ${range(times.p95)}; ${share(times)}${few}`;
 }
@@ -279,9 +281,9 @@ function conditionLines({ load, beside, both }: HookTimeConditions): string[] {
     return `      ${bandText(times)}${split.length === 0 ? "" : ` (${split.join("; ")})`}`;
   };
   return [
-    "    by the host's load per core as the answer left:",
+    `    ${messageText("hookTimes.load.heading")}`,
     ...load.map(loadLine),
-    "    by the most other hooks held at one moment beside it:",
+    `    ${messageText("hookTimes.beside.heading")}`,
     ...beside.map((times) => `      ${bandText(times)}`),
   ];
 }

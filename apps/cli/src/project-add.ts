@@ -311,7 +311,7 @@ async function adopt(root: string, name: string, created?: { displayName: string
   let terminalHooks = started?.terminalHooks ?? null;
   if (!lervoInitialized) {
     await packageRepositorySkills(registration.repositoryRoot).catch(() => undefined);
-    await onboardKnowledgeStore(registration.repositoryRoot, { policyCreated: false });
+    await onboardKnowledgeStore(registration.repositoryRoot, { policy: "leave" });
     terminalHooks = await onboardTerminalHooks(registration.repositoryRoot, new Date());
   }
   // ADR-0469: a registered checkout joins background knowledge continuity at once.

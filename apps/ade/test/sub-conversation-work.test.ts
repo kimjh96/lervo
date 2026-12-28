@@ -8,8 +8,8 @@ import { IntlProvider } from "react-intl";
 import { describe, expect, it, vi } from "vitest";
 
 import { rowMarks, rowWorkingAgents } from "../src/features/agents/model/decisions";
-import { MarkStack } from "../src/features/agents/view/MarkStack";
-import { WorkingMarks } from "../src/features/agents/view/WorkingMarks";
+import { MarkStack } from "../src/features/agents/view/MarkStack/MarkStack";
+import { WorkingMarks } from "../src/features/agents/view/WorkingMarks/WorkingMarks";
 import { nestedRows } from "../src/features/workspaces/model/nesting";
 import type { Workspace } from "../src/features/workspaces/model/types";
 import { everyMessage } from "./every-message";

@@ -30,7 +30,7 @@ import { observeRepositoryHead, observeWorkstreamFreshness } from "./workstream-
 import { bindCheckedOutBranch } from "./workstream-branch-selection.js";
 import { checkoutConversationId } from "./workstream-conversation-scope.js";
 import { explainMissingWorkstream } from "./workstream-missing-explanation.js";
-import { verifiedCurrentWorkstream } from "./workstream-services.js";
+import { recordedCurrentWorkstream } from "./workstream-first-history.js";
 import { resolveCommandRoots } from "./terminal-roots.js";
 
 const currentUsage = "  lervo workstream current [--root <path>] [--context|--json]";
@@ -138,7 +138,7 @@ async function runCurrent(args: string[], io: CliIo): Promise<number> {
   const storage = await openProjectStorage(roots.evidenceRoot);
   let snapshot;
   try {
-    snapshot = await verifiedCurrentWorkstream(storage, root);
+    snapshot = await recordedCurrentWorkstream(storage, root);
   } finally {
     await storage.close();
   }
@@ -181,7 +181,7 @@ async function runStart(args: string[], io: CliIo): Promise<number> {
   const root = roots.executionRoot;
   const storage = await openProjectStorage(roots.evidenceRoot);
   try {
-    await verifiedCurrentWorkstream(storage, root);
+    await recordedCurrentWorkstream(storage, root);
     const plan = await createWorkstreamStartPlan({
       repositoryRoot: root,
       projectId: storage.manifest.projectId,
@@ -246,7 +246,7 @@ async function runUpdate(args: string[], io: CliIo): Promise<number> {
   const root = roots.executionRoot;
   const storage = await openProjectStorage(roots.evidenceRoot);
   try {
-    await verifiedCurrentWorkstream(storage, root);
+    await recordedCurrentWorkstream(storage, root);
     const plan = await explainMissingWorkstream(
       await createWorkstreamRevisionPlan({
         repositoryRoot: root,

@@ -88,6 +88,7 @@ export async function runWorkCommand(
         executedBy: await caller.executedBy(),
         misses: new Map(),
         rulePoints: pendingRulePoints(),
+        notes: new Set(),
       };
       if (action === "list") {
         io.stdout(await answerList(context, warn, json ? warnings : null));
@@ -155,7 +156,7 @@ export async function runWorkCommand(
         reason === null ? null : { reason, record: before!.records.get(move.itemId)! };
       const beside = await keepBesideMove(context, roots, { ledger, record, move, returned });
       const roleChecks = await judgedRoleChecks(action!, move, ledger, record, roots.evidenceRoot);
-      const notes = [...beside, words.note(move)].filter((line) => line !== "");
+      const notes = [...context.notes, ...beside, words.note(move)].filter((line) => line !== "");
       if (json) warnings.push(...notes);
       // A note that fails is made up by the next change; the change itself is written.
       await noteFinishedConversations(storage.manifest.projectId, ledger, environment).catch(

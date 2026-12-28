@@ -1,0 +1,158 @@
+{
+  "attention.canonicalReview.next": {
+    "defaultMessage": "Resolve the candidate in the next background review",
+    "description": "Next step of a knowledge candidate that waits for Lervo's own background reviewer."
+  },
+  "attention.linkedWorktreeHooks.instruction": {
+    "defaultMessage": "{listing, select, unlisted {Lervo could not list the linked worktrees of this repository, so whether one holds an old hook is unknown.} other {{outdated, plural, =0 {} one {One linked worktree holds a self-contained hook from an older version of Lervo. It runs its own old code, so its sessions can miss the owner''s rules. } other {{outdated} linked worktrees hold a self-contained hook from an older version of Lervo. They run their own old code, so their sessions can miss the owner''s rules. }}{unreadable, plural, =0 {} one {Lervo could not read the hook of one linked worktree. } other {Lervo could not read the hooks of {unreadable} linked worktrees. }}Lervo changes none of these worktrees on its own; each entry names its path, and its command when there is one.}}",
+    "description": "Explains the attention item about linked Git worktrees with an old hook. listing is unlisted when Git could not list the worktrees; outdated and unreadable are counts."
+  },
+  "attention.linkedWorktreeHooks.outdatedNext": {
+    "defaultMessage": "Run {command} and commit the files it changes in that worktree{more, plural, =0 {} one {; one more worktree is listed with its own command} other {; {more} more are counted, and each listed one has its own command}}",
+    "description": "Next step for an agent when a linked worktree holds an old hook. {command} is a shell command for the first worktree; more counts the other ones."
+  },
+  "attention.linkedWorktreeHooks.summary": {
+    "defaultMessage": "{listing, select, unlisted {the linked worktrees could not be listed} other {{outdated} with an old hook · {unreadable} not readable · {paths}}}",
+    "description": "One-line summary of the linked worktrees with an old hook. paths lists absolute paths."
+  },
+  "attention.linkedWorktreeHooks.unlistedNext": {
+    "defaultMessage": "Run git worktree list in this repository and repair what it reports",
+    "description": "Next step when Git could not list the linked worktrees."
+  },
+  "attention.linkedWorktreeHooks.unreadableNext": {
+    "defaultMessage": "Look at .lervo/generated/terminal-hooks/runtime-v2.mjs in {path}; it is not a file Lervo can read",
+    "description": "Next step when something that is not a readable file stands where a linked worktree keeps its hook. {path} is the worktree."
+  },
+  "attention.ownerTurnStep.instruction": {
+    "defaultMessage": "The owner-turn step {step} failed {failures, plural, one {once} other {{failures} times}} since {firstAt}, last with {code}. The steps after it still ran, and it runs again {step, select, placement_mark {when the next owner rule is applied without a scope} other {in the knowledge resident's next cycle}}; a step that keeps failing is a defect of its module, unless its code names a cause outside it.",
+    "description": "Explains a failed step of the work Lervo does after an owner's message. step is the step's fixed name, code its failure code, firstAt an ISO time."
+  },
+  "attention.ownerTurnStep.next": {
+    "defaultMessage": "Run {step} again {step, select, placement_mark {when the next owner rule is applied without a scope} other {in the knowledge resident's next cycle}}; if it keeps failing, fix the cause its code names",
+    "description": "Next step of a failed step of the work Lervo does after an owner's message. step is the step's fixed name."
+  },
+  "attention.terminalIntegration.blocked": {
+    "defaultMessage": "Lervo could not update the hooks of this checkout until these files are repaired: {files}. The agent working here repairs them, runs the command, and commits the files it changes",
+    "description": "Detail of a checkout whose hooks an upgrade cannot write. {files} lists each file path with its fixed code in parentheses."
+  },
+  "attention.terminalIntegration.blockedNext": {
+    "defaultMessage": "Repair the files the item names, then run {command} and commit the files it changes",
+    "description": "Next step for the agent working in a checkout whose hook files an upgrade cannot write yet. {command} is a shell command."
+  },
+  "attention.terminalIntegration.stale": {
+    "defaultMessage": "The hooks of this checkout differ from the ones the installed version of Lervo writes. The agent working here runs the command and commits the files it changes",
+    "description": "Detail of a checkout whose hooks are out of date."
+  },
+  "attention.terminalIntegration.staleNext": {
+    "defaultMessage": "Run {command} and commit the files it changes",
+    "description": "Next step for the agent working in a checkout whose hooks are out of date. {command} is a shell command."
+  },
+  "context.outdatedWorktreeHooks": {
+    "defaultMessage": "{count, plural, one {A linked worktree of this repository holds} other {{count} linked worktrees of this repository hold}} a hook from an older version of Lervo that can leave out the owner''s rules. Run `{command}` and commit the files it changes{count, plural, one {.} other {; `lervo application attention --json` names the others.}}",
+    "description": "One line in an agent session's context about linked Git worktrees with an old hook. {command} updates the first one."
+  },
+  "context.outdatedWorktreeHooksPointer": {
+    "defaultMessage": "{count, plural, one {A linked worktree of this repository holds} other {{count} linked worktrees of this repository hold}} a hook from an older version of Lervo that can leave out the owner''s rules. `lervo application attention --json` names each path and its command.",
+    "description": "The same line when no single command fits it."
+  },
+  "health.find": {
+    "defaultMessage": "Lervo health: Find unproven in 7d ({turns, select, counted {{selectedTurns, select, uncounted {unknown} other {{selectedTurns}}}/{turnCount} turns selected governing documents, {cited, select, uncounted {unknown} other {{cited}}} cited{citedUnknown, plural, =0 {} other {, unknown for {citedUnknown} turns}}; } other {}}{injection, select, known {last injection {injectedAgo} ago} other {last recorded injection unknown}}; {references} managed references{reach, select, shorter {; turn checks counted only for the last {countedFor}} other {}}{named, plural, =0 {} other {; {noQuery}/{named} turns changed canon-named paths without a query{queryUnknown, plural, =0 {} other {, {queryUnknown} unknown}}}}{selected, plural, =0 {} other {; {missed}/{governed} turns missed the canon they selected{missedUnknown, plural, =0 {} other {, {missedUnknown} unknown}}}}{unjudged, plural, =0 {} other {; code_paths_unjudged: {unjudged} turns, because a document layout or knowledge policy did not read}}{untold, plural, =0 {} other {; {untold} turns with changes Lervo could not read}}{codePaths, plural, =0 {} other {; {namedPaths, select, uncounted {unknown} other {{namedPaths}}}/{codePaths} changed code paths named by canon}}{replay, select, run {; replay of {replayCases} past changes: recall {recall, select, uncounted {unknown} other {{recall}%}}, precision {precision, select, uncounted {unknown} other {{precision}%}}} other {}}); context preparer.",
+    "description": "One line of the health section: no proof in seven days that knowledge search was used. countedFor and injectedAgo are durations such as 2d; selectedTurns, cited, namedPaths, recall and precision are numbers, or uncounted when Lervo has no count; recall and precision are whole percentages."
+  },
+  "hookTimes.band.none": {
+    "defaultMessage": "{band}: none answered",
+    "description": "One line of the hook time report for a condition no hook answered under. band is a range such as 1 to 2."
+  },
+  "hookTimes.beside.heading": {
+    "defaultMessage": "by the most other hooks held at one moment beside it:",
+    "description": "Heading in the hook time report over times grouped by how many other hooks ran at once."
+  },
+  "hookTimes.load.heading": {
+    "defaultMessage": "by the host's load per core as the answer left:",
+    "description": "Heading in the hook time report over times grouped by the computer's load."
+  },
+  "hookTimes.stages.beside.band": {
+    "defaultMessage": "{handler}, {beside} beside: {answered} answered; mean run {run} ms, process CPU {cpu}, in no named step {unnamed}",
+    "description": "One line of the hook time report for one handler's runs with this many other hooks beside them. handler and beside are names, such as knowledge and 1 or unknown. run, cpu and unnamed are mean milliseconds; the longest steps follow after a semicolon."
+  },
+  "hookTimes.stages.beside.heading": {
+    "defaultMessage": "the same answers' steps by handler and the most other hooks held at one moment beside them:",
+    "description": "Heading in the hook time report over the mean time of each step, grouped by how many other hooks ran at once."
+  },
+  "knowledgeCycleSlot.summary": {
+    "defaultMessage": "{holder, select, named {{repository}} unreadable {a repository Lervo could not name ({unreadable})} other {a repository this host does not name}} holds it since {heldSince}{bound, select, past {, past its bound} other {}} · {step, select, known {{stepName} since {stepSince}} sinceUnknown {{stepName} since unknown} other {step unknown}} · {waiting} waiting since {waitingSince}",
+    "description": "One line: which repository holds the turn for knowledge upkeep on this computer, its step, and how many wait. Times are ISO times; unreadable is a failure code."
+  },
+  "knowledgeGate.checkFailed.noProject": {
+    "defaultMessage": "knowledge_gate_check_failed: Lervo could not check the owner rules for this {action}, because its check failed ({error}). This checkout has no Lervo project, so no owner rule is kept here to check against, and the {action} goes on.",
+    "description": "Shown when a commit or push goes on although the check failed, because the checkout has no Lervo project. action is commit or push, error the error's name and code."
+  },
+  "knowledgeGate.checkFailed.person": {
+    "defaultMessage": "knowledge_gate_check_failed: Lervo could not read the owner rules for this {action} ({error}). No AI session runs this {action}, and the owner rule check holds only an AI session, so its answer is known without them: the {action} goes on. If this comes back, report this code.",
+    "description": "Shown to a person whose commit or push goes on although Lervo could not read the owner rules. action is commit or push, error the error's name and code."
+  },
+  "knowledgeGate.checkFailed.refused": {
+    "defaultMessage": "knowledge_gate_check_failed: Lervo could not check the owner rules for this {action}, because its check failed ({error}). The {action} is refused, and nothing was sent or committed. Run it again; if it is refused again, report this code.",
+    "description": "Shown to an AI session whose commit or push Lervo refuses because the check itself failed. action is commit or push, error the error's name and code."
+  },
+  "knowledgeGate.hook.deadline": {
+    "defaultMessage": "knowledge_gate_deadline: Lervo did not finish checking the owner rules for this {action} within {seconds} seconds, so the {action} goes on unchecked. The check still runs to its end and records its result, and the next commit or push is checked again.",
+    "description": "Shown by Lervo's Git hook when a commit or push is not held up any longer, to a person or an AI session. action is commit or push, seconds a whole number."
+  },
+  "knowledgeGate.hook.gateFailed": {
+    "defaultMessage": "knowledge_gate_failed: Lervo could not check the owner rules for this {action}, because its check did not start or ended without an answer. The {action} is refused, and nothing was sent or committed. Run it again; if it is refused again, report this code.",
+    "description": "Shown by Lervo's Git hook to an AI session whose commit or push it refuses. action is commit or push."
+  },
+  "knowledgeGate.hook.gateFailed.person": {
+    "defaultMessage": "knowledge_gate_failed: Lervo's check did not start or ended without an answer, so its Git hook answered the owner rule check itself. No AI session runs this {action}, and the check holds only an AI session, so the {action} goes on.{action, select, commit { Lervo did not look for documents that this commit makes out of date.} other {}} If this comes back, report this code.",
+    "description": "Shown by Lervo's Git hook to a person, whose commit or push it never refuses. action is commit or push."
+  },
+  "knowledgeGate.hook.lervoMissing": {
+    "defaultMessage": "knowledge_gate_lervo_missing: Lervo could not check the owner rules for this {action}, because the lervo command is not on this session's PATH. The {action} is refused, and nothing was sent or committed. Put lervo back on PATH and run it again. If Lervo was removed from this computer, its owner can delete this hook: {hook}",
+    "description": "Shown by Lervo's Git hook to an AI session whose commit or push it refuses. action is commit or push, hook the path of the hook file."
+  },
+  "knowledgeGate.hook.lervoMissing.person": {
+    "defaultMessage": "knowledge_gate_lervo_missing: The lervo command is not on PATH, so Lervo's Git hook answered the owner rule check itself. No AI session runs this {action}, and the check holds only an AI session, so the {action} goes on.{action, select, commit { Lervo did not look for documents that this commit makes out of date.} other {}} Put lervo back on PATH. If Lervo was removed from this computer, delete this hook: {hook}",
+    "description": "Shown by Lervo's Git hook to a person, whose commit or push it never refuses. action is commit or push, hook the path of the hook file."
+  },
+  "landedReview.findReviewer.doneWhen": {
+    "defaultMessage": "Another reviewer's verdict on {head}: no word that holds it can be asked again",
+    "description": "When that task is finished."
+  },
+  "landedReview.findReviewer.title": {
+    "defaultMessage": "Find another reviewer for {shortHead}, which landed for {itemId} unapproved",
+    "description": "Title of the worker's own task when no earlier reviewer can be asked again."
+  },
+  "landedReview.historyUnknown.doneWhen": {
+    "defaultMessage": "A verdict on {head}: it landed{merge, select, yes { with {commit}} other {}}, and your approval named {approved}; Git did not say whether that is in its history",
+    "description": "When that review is finished."
+  },
+  "landedReview.historyUnknown.title": {
+    "defaultMessage": "Review {shortHead}, which landed for {itemId} and is not the commit you approved",
+    "description": "Title of the review when Git gave no answer about the approved commit."
+  },
+  "landedReview.notApproved.doneWhen": {
+    "defaultMessage": "A verdict on {head}: it landed{merge, select, yes { with {commit}} other {}} while your word did not approve it",
+    "description": "When that review is finished. commit is the merge commit that brought head, when there is one."
+  },
+  "landedReview.notApproved.title": {
+    "defaultMessage": "Review {shortHead}, which landed for {itemId} before you approved it",
+    "description": "Title of the review asked of a reviewer who had not approved what landed. shortHead is a short commit."
+  },
+  "landedReview.pastApproval.doneWhen": {
+    "defaultMessage": "A verdict on {head}: it landed{merge, select, yes { with {commit}} other {}}, and your approval named {approved}",
+    "description": "When that review is finished. approved is the commit the reviewer approved."
+  },
+  "landedReview.pastApproval.title": {
+    "defaultMessage": "Review {shortApproved}..{shortHead}, which landed for {itemId} past your approval",
+    "description": "Title of the review of the commits that landed after the approved one, as a Git range."
+  },
+  "landedReview.withoutApproved.doneWhen": {
+    "defaultMessage": "A verdict on {head}: it landed{merge, select, yes { with {commit}} other {}}, and your approval named {approved}, which is not in its history",
+    "description": "When that review is finished."
+  },
+  "landedReview.withoutApproved.title": {
+    "defaultMessage": "Review {shortHead}, which landed for {itemId} without the commit you approved",
+    "description": "Title of the review when the approved commit is not in the landed history."
+  }
+}

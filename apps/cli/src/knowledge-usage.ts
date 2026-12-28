@@ -8,7 +8,7 @@ export const knowledgeUsage = `  lervo knowledge refresh [--root <path>] [--rebu
   lervo knowledge normalize (--provider <codex|claude>|--candidate <candidate-id>) [--root <path>] [--model <model>] [--executable <path>] [--timeout-ms <1000..600000>] [--apply <plan-id> [--cross-check-provider <codex|claude>]] [--json]
   lervo knowledge worker <--once|--watch> --provider <codex|claude>
   lervo knowledge convergence <status|inspect> [--json]
-  lervo knowledge convergence owner <status|release|publish|acknowledge> [--json]
+  lervo knowledge convergence owner <status|release|acknowledge> [--json]
   lervo knowledge convergence delegation --from <reviewed-delegation.json> [--asset-manifest-from <reviewed-assets.json>] [--apply <plan-id>] [--json]
   lervo knowledge convergence provider-probe --provider <codex|claude> [--json]
   lervo knowledge materialize --recover [--root <path>] [--json]
@@ -38,9 +38,9 @@ export const knowledgeUsage = `  lervo knowledge refresh [--root <path>] [--rebu
   lervo knowledge rules violations [--agent <agent-id>] [--since <ISO time | 6h | 2d>] [--root <path>] [--json]
   lervo knowledge rules enforcement [set <rule-id> (--point <point>[=<check>]... [--no-mechanism <point>...] | --none <permission|policy|no_mechanism>) [--drop-denial] [--evidence <evt_…|sha256:…>...]] [--root <path>] [--json]
   lervo knowledge rules report [--day <YYYY-MM-DD>] [--root <path>] [--json]
+  lervo knowledge rules breaks [--root <path>] [--json]
 ${writtenAnswerUsage}
 ${knowledgeRuleScopeDeriveUsage}
-  lervo knowledge lesson-comparison (start --days <1-14> | stop | report) [--root <path>] [--json]
   lervo knowledge duties (start --days <1-14> | stop | report) [--root <path>] [--json]
   lervo knowledge duties (<rule-id> | <memory-id>) [--root <path>] (the duties on standard input)
   lervo knowledge skills [show <name>] [--root <path>] [--json]

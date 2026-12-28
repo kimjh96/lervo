@@ -1,0 +1,35 @@
+import assert from "node:assert/strict";
+import { createServer } from "node:http";
+
+import { afterEach, describe, it } from "vitest";
+
+import { GitHubCallError, githubApi } from "../lib/ci-github-rest.mjs";
+
+let server;
+afterEach(() => new Promise((done) => server.close(done)));
+
+/** The error a call ends with when GitHub answers `status` with `message`. */
+async function failure(status, message) {
+  server = createServer((request, response) => {
+    response.writeHead(status, { "content-type": "application/json" });
+    response.end(JSON.stringify({ message }));
+  });
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  const baseUrl = `http://127.0.0.1:${server.address().port}`;
+  return githubApi({ token: "t", baseUrl })("merges", { method: "POST" }).catch((error) => error);
+}
+
+describe("a GitHub call that failed", () => {
+  it.each([
+    [403, "You have exceeded a secondary rate limit.", true],
+    [403, "API rate limit exceeded for user ID 1.", true],
+    [429, "Too many requests", true],
+    [403, "Resource not accessible by personal access token", false],
+    [404, "Not Found", false],
+    [502, "rate limit", false],
+  ])("tells a spent limit from a refusal: HTTP %i %s", async (status, message, rateLimited) => {
+    const error = await failure(status, message);
+    assert.ok(error instanceof GitHubCallError);
+    assert.deepEqual([error.status, error.rateLimited], [status, rateLimited]);
+  });
+});

@@ -281,6 +281,8 @@ export async function applyKnowledgeDocumentDeletionPlan(input: {
   failureInjector?: (
     checkpoint: KnowledgeMaterializationCheckpoint,
   ) => "interrupt" | void | Promise<"interrupt" | void>;
+  /** `DurableApplyInput.onWritesKept`. */
+  onWritesKept?: () => void;
 }): Promise<KnowledgeDocumentDeletionReceipt> {
   if (
     input.approvedOperationId !== input.plan.operationId ||
@@ -337,5 +339,6 @@ export async function applyKnowledgeDocumentDeletionPlan(input: {
     receipt,
     recordApplied: input.recordApplied,
     ...(input.failureInjector === undefined ? {} : { failureInjector: input.failureInjector }),
+    ...(input.onWritesKept === undefined ? {} : { onWritesKept: input.onWritesKept }),
   });
 }

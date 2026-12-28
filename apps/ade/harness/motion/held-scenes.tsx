@@ -4,7 +4,7 @@
 import type { ReactNode } from "react";
 
 import { Presence, ViewPresence } from "@lervo/ui";
-import list from "../../src/features/workspaces/view/WorkspaceList.module.css";
+import list from "../../src/features/workspaces/view/WorkspaceList/WorkspaceList.module.css";
 
 /** The words the scenes show; a harness has no message catalog. */
 const PROJECTS = "Projects";

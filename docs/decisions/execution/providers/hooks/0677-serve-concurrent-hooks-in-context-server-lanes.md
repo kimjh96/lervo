@@ -2,9 +2,9 @@
 
 Status: `accepted`
 Decision date: 2026-11-29
-Amends: [resident context socket](../../../../specifications/execution/stage-observation-and-performance/compact-terminal-context/resident-context-socket.md), whose server served one request at a time
-Amended by: [ADR-0705](0705-keep-context-server-lanes-light-and-name-each-replacement.md), [ADR-0711](0711-exit-a-context-server-process-only-for-work-still-running.md), [ADR-0816](0816-name-what-held-each-slot-at-a-busy-decline.md)
-Related: [ADR-0636](0636-answer-a-served-prompt-before-recording-it.md), [ADR-0645](0645-answer-an-unserved-prompt-from-the-cached-base.md), [ADR-0652](0652-refuse-a-write-lervo-could-not-check.md)
+Amends: [resident context socket](../../../../specifications/execution/stage-observation-and-performance/compact-terminal-context/resident-context-socket.md), whose server served one request at a time; [ADR-0636](0636-answer-a-served-prompt-before-recording-it.md) (busy only if no lane)
+Amended by: [ADR-0705](0705-keep-context-server-lanes-light-and-name-each-replacement.md), [ADR-0711](0711-exit-a-context-server-process-only-for-work-still-running.md), [ADR-0816](0816-name-what-held-each-slot-at-a-busy-decline.md), [ADR-1046](../../../knowledge/store/delivery-evidence/1046-end-every-prompt-answer-with-the-owner-rules-for-every-reply.md)
+Related: [ADR-0645](0645-answer-an-unserved-prompt-from-the-cached-base.md), [ADR-0652](0652-refuse-a-write-lervo-could-not-check.md)
 
 ## Context
 
@@ -39,7 +39,7 @@ So preparation itself holds the server, not only the records after an answer. On
   - A channel that closes while the lane waits for `released`, as when the server exits after its own overrun: the lane drops the connection. It wrote no `A`, so the client falls back.
 - **A lane outlives its server long enough to finish.** A server that exits takes the IPC channel with it. The lane passes a callback to every send and listens for the channel's errors, because Node otherwise ends a process that sends into a closed channel. It finishes the hook it holds and that hook's records, then exits with code 0.
 - **Lanes start on demand.** No lane runs on an idle host. The server starts a lane when a request finds the server and every running lane busy, up to two lanes.
-  - That request is still declined `busy`, because the client waits only 500 ms for `A`. The new lane serves the hooks after it.
+  - That request is declined `busy`: the client waits only 500 ms for `A`. The new lane serves later hooks.
   - While a lane that an overflow started is loading, further declines start no other, so a burst starts one process.
   - The server tells a lane to finish once no request reached it for five minutes.
   - A lane exits with code 75 after an overrun. One that does so after a request reached it exited by design: the server starts a fresh one at once, and a lane loading that way stops no overflow from starting the other lane.

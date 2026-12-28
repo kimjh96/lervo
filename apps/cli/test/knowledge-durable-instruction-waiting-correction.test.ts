@@ -42,7 +42,10 @@ import {
 // can wait to be applied while the rules change, and what it gives may be a rule that was ended.
 
 /** Makes intake's own apply fail, as an unavailable store does, so its candidate waits. */
-const gate = vi.hoisted(() => ({ fail: false, rulesChangeLate: false }));
+const gate = vi.hoisted(() => ({
+  fail: false,
+  beforeWrite: null as (() => Promise<void>) | null,
+}));
 vi.mock("../src/durable-instruction-apply.js", async (original) => {
   const module = await original<typeof import("../src/durable-instruction-apply.js")>();
   return {
@@ -56,26 +59,31 @@ vi.mock("../src/durable-instruction-apply.js", async (original) => {
   };
 });
 
-/** Makes the plan's own check pass, as it does when the rules change just before the write. */
-vi.mock(
-  "../../../packages/repository-knowledge-runtime/src/durable-instruction-restatement-stop.js",
-  async (original) => {
-    const module =
-      await original<
-        typeof import("../../../packages/repository-knowledge-runtime/src/durable-instruction-restatement-stop.js")
-      >();
-    return {
-      ...module,
-      restatementStop: async (input: Parameters<typeof module.restatementStop>[0]) =>
-        gate.rulesChangeLate ? null : module.restatementStop(input),
-    };
-  },
-);
+/** Runs `beforeWrite` once, after an apply planned and just before the store takes its write. */
+vi.mock("@lervo/project-storage", async (original) => {
+  const module = await original<typeof import("@lervo/project-storage")>();
+  return {
+    ...module,
+    openKnowledgeStoreStorage: async (
+      ...input: Parameters<typeof module.openKnowledgeStoreStorage>
+    ) => {
+      const storage = await module.openKnowledgeStoreStorage(...input);
+      const put = storage.artifacts.put.bind(storage.artifacts);
+      storage.artifacts.put = async (...content) => {
+        const { beforeWrite } = gate;
+        gate.beforeWrite = null;
+        await beforeWrite?.();
+        return put(...content);
+      };
+      return storage;
+    },
+  };
+});
 
 correctionScene();
 beforeEach(() => {
   gate.fail = false;
-  gate.rulesChangeLate = false;
+  gate.beforeWrite = null;
 });
 
 const SECOND = instruction("Every decision is the agent's", "The agent decides everything.");
@@ -536,15 +544,15 @@ describe("in the knowledge store (ADR-0938)", () => {
     const root = await storeRepository();
     const narrow = await storedRule(root, WORDS, NARROW, LONG_AGO);
     const corrected = await waitingCorrection(root, narrow);
-    await retire(root, narrow);
 
-    gate.rulesChangeLate = true;
+    gate.beforeWrite = () => retire(root, narrow);
     expect(await applyWaiting(root)).toMatchObject({ applied: 0, deferred: 1 });
+    expect(gate.beforeWrite).toBeNull();
+    expect(await inForce(root, narrow)).toBe(false);
     expect(await inForce(root, corrected)).toBe(false);
     expect(await listDurableInstructionCandidates(root)).toHaveLength(1);
 
     // The next cycle plans it on the rules as they are, and settles it.
-    gate.rulesChangeLate = false;
     vi.setSystemTime(Date.now() + 24 * 60 * 60_000);
     expect(await applyWaiting(root)).toMatchObject({ applied: 0, deferred: 0 });
     expect(await inForce(root, corrected)).toBe(false);

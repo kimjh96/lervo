@@ -3,8 +3,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { IntlProvider } from "react-intl";
 import { describe, expect, it } from "vitest";
 
-import { NoticeDetail } from "../src/features/connection/view/NoticeDetail";
-import { NoticeLine } from "../src/features/connection/view/NoticeLine";
+import { NoticeDetail } from "../src/features/connection/view/NoticeDetail/NoticeDetail";
+import { NoticeLine } from "../src/features/connection/view/NoticeLine/NoticeLine";
 import { everyMessage } from "./every-message";
 
 describe("the detail of No Lervo knowledge yet", () => {
@@ -72,8 +72,15 @@ describe("the details' own chunk (ADE performance, Size)", () => {
     for (const id of Object.keys(details)) expect(start).not.toHaveProperty(id);
   });
 
+  it("leaves the footer's sentences out of the start catalog (pli_2eaeeac4)", async () => {
+    const start = (await import("../src/i18n/generated/en/start.json")).default;
+    const footer = (await import("../src/i18n/generated/en/footer-notices.json")).default;
+    expect(Object.keys(footer)).toContain("connection.notice.connecting");
+    for (const id of Object.keys(footer)) expect(start).not.toHaveProperty(id);
+  });
+
   it("renders a detail at once after the footer loaded the chunk, so its space opens in full", async () => {
-    const lazy = await import("../src/features/connection/view/LazyNoticeDetail");
+    const lazy = await import("../src/features/connection/view/NoticeDetail/LazyNoticeDetail");
     await lazy.loadNoticeDetails();
     const html = renderToStaticMarkup(
       createElement(

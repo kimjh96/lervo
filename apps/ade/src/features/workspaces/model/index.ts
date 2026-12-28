@@ -6,6 +6,7 @@ export { ARRIVAL_MS, forgetArrivals, withoutArrivals } from "./arrivals";
 export { changesConversations, renameConversation } from "./changes";
 export { bindWorkspaces, reloadWorkspaces, restoreWorkspaces } from "./controller";
 export {
+  finishedSubConversations,
   isRunning,
   runsInBackground,
   runsTurn,
@@ -16,10 +17,13 @@ export {
 } from "./decisions";
 export { type KeptSentence, keptNotice, useKeptChanges } from "./kept-changes";
 export { restoreKeptChanges, restoreRetryable } from "./restore-changes";
-export { checkLeftFoldersAgain, unreadNotice, useLeftFolders } from "./left-folders";
+export { unreadNotice, useLeftFolders } from "./left-folders";
+export { checkLeftFoldersAgain } from "./read-left-folders";
 export { coalescedReload } from "./reloading";
-export { type RetireStep, retireWorkspace } from "./retire";
-export { finishedSubConversations, useClosesFinishedSubConversations } from "./finished";
+export { retireWorkspace } from "./removal-on-demand";
+export type { RetireStep } from "./retire";
+export { useClosesFinishedSubConversations } from "./finished";
 export { type NestedRow, nearestListedAncestor, nestedRows, revealedRows } from "./nesting";
 export { useWorkspaceStore } from "./store";
+export { unclosedNotice, useUnclosed } from "./unclosed";
 export type { Repository, SessionActivity, SessionBackground, Workspace } from "./types";

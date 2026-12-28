@@ -8,7 +8,7 @@ import {
 } from "./repository-source-classification.js";
 import { extractUnits, wholeSourceUnit } from "./repository-source-units.js";
 import { observedOnlySource } from "./scan-retention.js";
-import { scanSnapshotIds } from "./scan-snapshot-ids.js";
+import { scanSnapshotIds, snapshotSourceJson } from "./scan-snapshot-ids.js";
 import type { RepositoryKnowledgeScan, RepositorySource } from "./types.js";
 import { RepositoryKnowledgeError } from "./types.js";
 
@@ -40,6 +40,7 @@ export function relocateRepositoryKnowledgeScanSources(
   scan: RepositoryKnowledgeScan,
   moves: ReadonlyArray<{ fromPath: string; toPath: string }>,
 ): RepositoryKnowledgeScan {
+  if (moves.length === 0) return scan;
   return withSnapshotIds(moves.reduce((current, move) => relocateSource(current, move), scan));
 }
 
@@ -184,7 +185,8 @@ export function upsertRepositoryKnowledgeScanSource(input: {
   path: string;
   content: string;
 }): RepositoryKnowledgeScan {
-  return withSnapshotIds(upsertSource(input.scan, input));
+  const scan = upsertSource(input.scan, input);
+  return scan === input.scan ? scan : withSnapshotIds(scan);
 }
 
 /**
@@ -196,7 +198,9 @@ export function upsertRepositoryKnowledgeScanSources(
   scan: RepositoryKnowledgeScan,
   changes: ReadonlyArray<{ path: string; content: string }>,
 ): RepositoryKnowledgeScan {
-  return withSnapshotIds(changes.reduce((current, change) => upsertSource(current, change), scan));
+  if (changes.length === 0) return scan;
+  const changed = changes.reduce((current, change) => upsertSource(current, change), scan);
+  return changed === scan ? scan : withSnapshotIds(changed);
 }
 
 /** One replacement without its snapshot IDs, which the caller computes. */
@@ -234,9 +238,15 @@ function upsertSource(
     content: input.content,
   };
   const { content: _content, ...observedMetadata } = source;
+  const replacement: RepositorySource = observedOnly
+    ? { ...observedMetadata, contentRetention: "observed_only" }
+    : source;
+  // The scan already holds this very source, its text by its hash: its units and IDs are the same.
+  if (existing !== undefined && snapshotSourceJson(existing) === snapshotSourceJson(replacement))
+    return input.scan;
   const sources = [
     ...input.scan.sources.filter((item) => item.path !== input.path),
-    observedOnly ? { ...observedMetadata, contentRetention: "observed_only" as const } : source,
+    replacement,
   ].sort((left, right) => left.path.localeCompare(right.path));
   const units = [
     ...input.scan.units.filter((item) => item.sourceId !== existing?.sourceId),

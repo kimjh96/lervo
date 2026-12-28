@@ -41,6 +41,8 @@ A limit, path, name, or identifier that more than one place depends on is define
 - **Wrong:** the 128 KiB bound `131072` was written 23 times across 10 workspaces, and four private `record()` helpers did the same narrowing in parallel.
 - **Right:** `31ad15eec` names each 128 KiB bound once in the contract that owns it, and `b1e71d4a7` reads records through the shared `asRecord`.
 
+Text a person reads has the same kind of owner: the ADE's catalog for the interface, and `packages/message-catalog` for what the core and the CLI show ([ADR-1027](../../decisions/foundation/1027-keep-the-core-and-cli-wording-in-one-message-catalog.md)). Code passes an ID and values, and never joins a sentence from parts.
+
 ## Review questions
 
 - Does a list, pattern, or branch in the change grow by one entry for the failure that prompted it? If so, name the class and remove its cause.

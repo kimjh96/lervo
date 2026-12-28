@@ -14,12 +14,15 @@ const revisionPattern = /^[a-f0-9]{40}$/u;
 /**
  * The scope of one run. `passedBase` is the base an earlier attempt of the run passed on, or null
  * (`readPassedBase`); with it the run verifies only what `main` changed since then (ADR-1035).
+ * `mainPassedPush` is `readMainPassedPush`'s answer for a push to `main`, or null for any other run:
+ * the push verifies everything since that pass, and the full scope without one (ADR-1044).
  */
 export function createCiVerificationPlan({
   repositoryRoot,
   event,
   expectedRevision = "",
   passedBase = null,
+  mainPassedPush = null,
 }) {
   const git = (args) =>
     execFileSync("git", args, {
@@ -44,20 +47,20 @@ export function createCiVerificationPlan({
       ? pullRequestMergeBase(git, revision, event.pull_request?.head?.sha)
       : null;
   let baseRevision = currentBase ?? suppliedBase;
-  let paths;
+  let ownPaths;
   try {
     if (!revisionPattern.test(baseRevision ?? ""))
       baseRevision = git(["rev-parse", "HEAD^"]).trim();
     git(["cat-file", "-e", `${baseRevision}^{commit}`]);
     if (currentBase === null && suppliedBase && suppliedBase !== baseRevision)
       throw new Error("ci_base_unknown");
-    paths = git(["diff", "--no-renames", "--name-only", "-z", baseRevision, revision])
-      .split("\0")
-      .filter(Boolean);
+    ownPaths = changedPaths(git, baseRevision, revision);
   } catch {
-    paths = null;
+    ownPaths = null;
     baseRevision = currentBase ?? suppliedBase ?? "0".repeat(40);
   }
+  const paths = mainPassedPush === null ? ownPaths : pathsSincePass(git, mainPassedPush, revision);
+  if (mainPassedPush?.status === "read") baseRevision = mainPassedPush.base;
   const classification = classifyCiChanges(paths, !["push", "pull_request"].includes(eventName));
   const since = mainSincePass({
     git,
@@ -89,7 +92,8 @@ export function createCiVerificationPlan({
     releaseMetadata: planReleaseMetadataVerification({
       git,
       revision,
-      paths,
+      // Without a readable pass, only the push's own change can say whether it edits the files.
+      paths: paths ?? ownPaths,
       pullRequest:
         eventName === "pull_request" && (currentBase ?? suppliedBase) === baseRevision
           ? {
@@ -112,6 +116,20 @@ export function createCiVerificationPlan({
   };
 }
 
+function changedPaths(git, from, to) {
+  return git(["diff", "--no-renames", "--name-only", "-z", from, to]).split("\0").filter(Boolean);
+}
+
+/** What `main` changed since the pass, or null, which selects the full scope, when unknown. */
+function pathsSincePass(git, pass, revision) {
+  if (pass.status !== "read") return null;
+  try {
+    return changedPaths(git, pass.base, revision);
+  } catch {
+    return null;
+  }
+}
+
 /**
  * The paths `main` changed between the base an earlier attempt passed on and `base`, with why they
  * are null otherwise. The merge `head` makes with each base differs only by those paths while both
@@ -127,10 +145,7 @@ function mainSincePass({ git, passedBase, base, head }) {
       return { status: "passed_base_not_on_main", mainPaths: null };
     if (mergeBase(passedBase, head) !== mergeBase(base, head))
       return { status: "merge_base_moved", mainPaths: null };
-    const mainPaths = git(["diff", "--no-renames", "--name-only", "-z", passedBase, base])
-      .split("\0")
-      .filter(Boolean);
-    return { status: "read", mainPaths };
+    return { status: "read", mainPaths: changedPaths(git, passedBase, base) };
   } catch {
     return { status: "main_changes_unread", mainPaths: null };
   }

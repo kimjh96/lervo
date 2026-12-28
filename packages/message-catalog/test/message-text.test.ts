@@ -1,0 +1,174 @@
+import { describe, expect, it } from "vitest";
+
+import { messageText, type MessageId, type MessageValues } from "../src/index.js";
+import english from "../src/messages.en.json" with { type: "json" };
+
+const landed = {
+  itemId: "pli_1",
+  head: "head",
+  shortHead: "hea",
+  merge: "yes",
+  commit: "merged",
+  approved: "approved",
+  shortApproved: "app",
+};
+
+/** Values that show every part a message can show; a message added without a row fails the types. */
+const SHOWN: Readonly<Record<MessageId, MessageValues>> = {
+  "attention.canonicalReview.next": {},
+  "attention.linkedWorktreeHooks.instruction": { listing: "listed", outdated: 2, unreadable: 1 },
+  "attention.linkedWorktreeHooks.outdatedNext": { command: "c", more: 2 },
+  "attention.linkedWorktreeHooks.summary": {
+    listing: "listed",
+    outdated: 2,
+    unreadable: 1,
+    paths: "p",
+  },
+  "attention.linkedWorktreeHooks.unlistedNext": {},
+  "attention.linkedWorktreeHooks.unreadableNext": { path: "p" },
+  "attention.ownerTurnStep.instruction": { step: "s", failures: 2, firstAt: "t", code: "c" },
+  "attention.ownerTurnStep.next": { step: "s" },
+  "attention.terminalIntegration.blocked": { files: "f" },
+  "attention.terminalIntegration.blockedNext": { command: "c" },
+  "attention.terminalIntegration.stale": {},
+  "attention.terminalIntegration.staleNext": { command: "c" },
+  "context.outdatedWorktreeHooks": { count: 2, command: "c" },
+  "context.outdatedWorktreeHooksPointer": { count: 2 },
+  "health.find": {
+    turns: "counted",
+    selectedTurns: 1,
+    turnCount: 2,
+    cited: 3,
+    citedUnknown: 4,
+    injection: "known",
+    injectedAgo: "1d",
+    references: 5,
+    reach: "shorter",
+    countedFor: "2d",
+    named: 6,
+    noQuery: 7,
+    queryUnknown: 8,
+    selected: 9,
+    missed: 10,
+    governed: 11,
+    missedUnknown: 12,
+    unjudged: 19,
+    untold: 13,
+    codePaths: 14,
+    namedPaths: 15,
+    replay: "run",
+    replayCases: 16,
+    recall: 17,
+    precision: 18,
+  },
+  "hookTimes.band.none": { band: "1 to 2" },
+  "hookTimes.beside.heading": {},
+  "hookTimes.load.heading": {},
+  "hookTimes.stages.beside.band": {
+    handler: "knowledge",
+    beside: "1",
+    answered: "2",
+    run: "3.0",
+    cpu: "1.0",
+    unnamed: "0.5",
+  },
+  "hookTimes.stages.beside.heading": {},
+  "knowledgeCycleSlot.summary": {
+    holder: "named",
+    repository: "/r",
+    heldSince: "t",
+    bound: "past",
+    step: "known",
+    stepName: "s",
+    stepSince: "t",
+    waiting: 1,
+    waitingSince: "t",
+  },
+  "knowledgeGate.checkFailed.refused": { action: "commit", error: "Error" },
+  "knowledgeGate.checkFailed.noProject": { action: "commit", error: "Error" },
+  "knowledgeGate.checkFailed.person": { action: "commit", error: "Error" },
+  "knowledgeGate.hook.deadline": { action: "commit", seconds: 2 },
+  "knowledgeGate.hook.gateFailed": { action: "commit" },
+  "knowledgeGate.hook.gateFailed.person": { action: "commit" },
+  "knowledgeGate.hook.lervoMissing": { action: "commit", hook: "/h" },
+  "knowledgeGate.hook.lervoMissing.person": { action: "commit", hook: "/h" },
+  "landedReview.findReviewer.doneWhen": landed,
+  "landedReview.findReviewer.title": landed,
+  "landedReview.historyUnknown.doneWhen": landed,
+  "landedReview.historyUnknown.title": landed,
+  "landedReview.notApproved.doneWhen": landed,
+  "landedReview.notApproved.title": landed,
+  "landedReview.pastApproval.doneWhen": landed,
+  "landedReview.pastApproval.title": landed,
+  "landedReview.withoutApproved.doneWhen": landed,
+  "landedReview.withoutApproved.title": landed,
+};
+
+describe("messageText", () => {
+  it("has values for every message of the catalog", () => {
+    expect(Object.keys(SHOWN).sort()).toEqual(Object.keys(english).sort());
+  });
+
+  it.each(Object.keys(SHOWN) as MessageId[])("shows %s whole, and says what it is for", (id) => {
+    expect(messageText(id, SHOWN[id])).not.toMatch(/[{}]|undefined/u);
+    expect(english[id].description).not.toBe("");
+  });
+
+  it("shows a number as its plain digits and a path as it is written", () => {
+    expect(
+      messageText("attention.ownerTurnStep.instruction", {
+        ...SHOWN["attention.ownerTurnStep.instruction"],
+        failures: 12_345,
+      }),
+    ).toContain("failed 12345 times");
+    expect(messageText("hookTimes.band.none", { band: "<b>'{x}'" })).toBe(
+      "<b>'{x}': none answered",
+    );
+  });
+
+  it("counts one failure as once, and says when each owner-turn step runs again", () => {
+    const failed = SHOWN["attention.ownerTurnStep.instruction"];
+    expect(
+      messageText("attention.ownerTurnStep.instruction", { ...failed, failures: 1 }),
+    ).toContain("The owner-turn step s failed once since t,");
+    const next = (step: string) => messageText("attention.ownerTurnStep.next", { step });
+    expect(next("placement_mark")).toContain(
+      "Run placement_mark again when the next owner rule is applied without a scope;",
+    );
+    expect(next("rule_report")).toContain(
+      "Run rule_report again in the knowledge resident's next cycle;",
+    );
+  });
+
+  it("says unknown for a count Lervo does not have, without a percent sign", () => {
+    const uncounted = "uncounted";
+    const shown = messageText("health.find", {
+      ...SHOWN["health.find"],
+      selectedTurns: uncounted,
+      cited: uncounted,
+      namedPaths: uncounted,
+      recall: uncounted,
+      precision: uncounted,
+    });
+    expect(shown).toContain("unknown/2 turns selected governing documents, unknown cited");
+    expect(shown).toContain("unknown/14 changed code paths");
+    expect(shown).toContain("recall unknown, precision unknown");
+    expect(messageText("health.find", SHOWN["health.find"])).toContain("recall 17%, precision 18%");
+  });
+
+  it("refuses a value the shown text needs, and needs none for a part it leaves out", () => {
+    expect(() => messageText("hookTimes.band.none")).toThrow(/band/u);
+    expect(
+      messageText("knowledgeCycleSlot.summary", {
+        holder: "unnamed",
+        heldSince: "t",
+        bound: "within",
+        step: "unknown",
+        waiting: 0,
+        waitingSince: "t",
+      }),
+    ).toBe(
+      "a repository this host does not name holds it since t · step unknown · 0 waiting since t",
+    );
+  });
+});

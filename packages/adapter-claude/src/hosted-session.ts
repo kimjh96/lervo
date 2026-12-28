@@ -1,5 +1,4 @@
 import {
-  HOSTED_CONTEXT_BUDGET_TOKENS,
   assertHostedLaunchIntent,
   type HostedStreamDecoding,
   type HostedLaunch,
@@ -139,15 +138,10 @@ export { claudeHostedModels } from "./hosted-models.js";
  * `terminal`, Lervo's terminal hooks join for the events the project's settings lack, and their
  * output is the Lervo context the model should receive; so does the every-reply group, which ends
  * the answers of the tools the knowledge handler does not send with the rules for every reply.
- * `autoCompactWindow` is the context budget (ADR-0740): Claude Code compacts the session there
- * instead of near the model's window, and the working state ADR-0726 restores follows at
- * `SessionStart`.
+ * No compaction window is written: Claude Code compacts at the one it recommends for the model, or
+ * at the user's own (ADR-1055).
  */
-export function claudeSessionSettings(
-  command: string,
-  terminal?: HostedTerminalHooks,
-  contextBudget: number = HOSTED_CONTEXT_BUDGET_TOKENS,
-): string {
+export function claudeSessionSettings(command: string, terminal?: HostedTerminalHooks): string {
   const recording = { hooks: [{ type: "command", command, timeout: HOOK_TIMEOUT_SECONDS }] };
   const hooks: Record<string, unknown[]> = { SessionStart: [recording], SessionEnd: [recording] };
   const terminalCommand = terminal?.command ?? "";
@@ -181,7 +175,7 @@ export function claudeSessionSettings(
         ],
       },
     ];
-  return `${JSON.stringify({ hooks, autoCompactWindow: contextBudget }, null, 2)}\n`;
+  return `${JSON.stringify({ hooks }, null, 2)}\n`;
 }
 
 /**
@@ -301,11 +295,7 @@ export function createClaudeHostedSessionAdapter(
             ? null
             : {
                 path: intent.hooks.settingsPath,
-                content: claudeSessionSettings(
-                  intent.hooks.command,
-                  intent.hooks.terminal,
-                  intent.contextBudget,
-                ),
+                content: claudeSessionSettings(intent.hooks.command, intent.hooks.terminal),
               },
         systemPromptFile:
           intent.systemPrompt === undefined

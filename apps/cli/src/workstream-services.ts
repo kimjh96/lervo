@@ -15,7 +15,7 @@ import { selectBranchWorkstream } from "./workstream-branch-selection.js";
 import { checkoutConversationId } from "./workstream-conversation-scope.js";
 import { WorkstreamProblem } from "./workstream-problem.js";
 import {
-  hasReplicatedWorkstreamOrigin,
+  hasImportedWorkstreamOrigin,
   latestWorkstreamEvent,
   recordedSnapshotPlace,
 } from "./workstream-snapshot-history.js";
@@ -150,7 +150,7 @@ export async function verifiedCurrentWorkstream(
     }
     const sourceUri = artifactUri(state.snapshot.origin.sourceContentHash);
     const sourceExists = await storage.artifacts.has(sourceUri);
-    if (!sourceExists && !hasReplicatedWorkstreamOrigin(storage, state.snapshot.workstreamId)) {
+    if (!sourceExists && !hasImportedWorkstreamOrigin(storage, state.snapshot.workstreamId)) {
       throw new WorkstreamProblem("workstream_origin_missing");
     }
     if (
@@ -163,17 +163,21 @@ export async function verifiedCurrentWorkstream(
   return state.snapshot;
 }
 
+/** What `verifiedCurrentWorkstream` answers, for a reader that only reports the problem. */
+export function inspectCurrentWorkstream(storage: ProjectStorage, checkoutRoot?: string) {
+  return workstreamOrProblem(() => verifiedCurrentWorkstream(storage, checkoutRoot));
+}
+
 /**
  * The verified workstream, or the problem that keeps it from being one. A turn's context and its
  * record hold more than the workstream, so they name the problem and keep the rest. Any other
  * failure, such as an unreadable store, still throws.
  */
-export async function inspectCurrentWorkstream(
-  storage: ProjectStorage,
-  checkoutRoot?: string,
+export async function workstreamOrProblem(
+  read: () => Promise<WorkstreamSnapshot | null>,
 ): Promise<{ snapshot: WorkstreamSnapshot | null; problem: WorkstreamProblem | null }> {
   try {
-    return { snapshot: await verifiedCurrentWorkstream(storage, checkoutRoot), problem: null };
+    return { snapshot: await read(), problem: null };
   } catch (error) {
     if (!(error instanceof WorkstreamProblem)) throw error;
     return { snapshot: null, problem: error };

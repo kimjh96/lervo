@@ -124,6 +124,7 @@ export * from "./document-size-split-settle.js";
 export { brokenRewrites } from "./document-size-split-link-check.js";
 export * from "./document-size-split-links.js";
 export * from "./durable-apply.js";
+export * from "./settled-workstream.js";
 export {
   cutOffUndoSavesText,
   linkIdentity,
@@ -134,6 +135,7 @@ export {
   withNewerSaves,
   type CutOffUndoSave,
   type PathContent,
+  type EffectApply,
   type PlannedWrites,
 } from "./planned-write-undo.js";
 export { listKeptSaves, type KeptSave } from "./kept-saves.js";
@@ -152,6 +154,7 @@ export {
 } from "./materialization-owner.js";
 export * from "./materialization-settlement.js";
 export * from "./durable-instruction.js";
+export { RULE_TEXT_INVALID } from "./durable-instruction-text.js";
 export * from "./durable-instruction-catalog.js";
 export * from "./durable-instruction-amendment.js";
 export {
@@ -196,10 +199,10 @@ export * from "./instruction-routes.js";
 export * from "./integrity.js";
 export * from "./knowledge-currency.js";
 export {
-  knowledgeIntakeDisposition,
+  compileKnowledgeIntakeDisposition,
   LERVO_PROJECTION_PREFIXES,
   loadKnowledgeIntakePolicy,
-  repositoryPathMatchesPatterns,
+  compileRepositoryPathPatterns,
   type KnowledgeIntakePolicy,
 } from "./knowledge-intake-policy.js";
 export * from "./knowledge-build-state.js";
@@ -347,6 +350,7 @@ export * from "./source-lineage.js";
 export * from "./state-projections.js";
 export * from "./store-reader.js";
 export { ConceptSidecarCache } from "./concept-sidecar-cache.js";
+export { documentDerivations, type DocumentDerivations } from "./document-derivations.js";
 export * from "./structural-projection.js";
 export * from "./terminal-integration.js";
 export * from "./types.js";
@@ -531,12 +535,9 @@ export * from "./relation-web-stats.js";
 export * from "./relation-web-store.js";
 export { relationWebSuccessors } from "./relation-web-supersession.js";
 export { stopPastDeadline, WorkDeadlineExceededError } from "./work-deadline.js";
-export {
-  refreshRelationWeb,
-  relationWebTaxonomy,
-  repositoryTrackedFiles,
-  type RelationWebRefresh,
-} from "./relation-web-refresh.js";
+export { relationWebTaxonomy } from "./relation-web-checkout.js";
+export { repositoryTrackedFiles } from "./relation-web-git-change.js";
+export { refreshRelationWeb, type RelationWebRefresh } from "./relation-web-refresh.js";
 export { relationWebReadsDocument } from "./relation-web-documents.js";
 export * from "./document-lifecycle-model.js";
 export * from "./normalization-protected-paths.js";

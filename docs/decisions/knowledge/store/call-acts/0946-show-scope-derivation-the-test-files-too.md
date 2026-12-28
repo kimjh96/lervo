@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-25
 Amends: [ADR-0739](../0739-show-scope-derivation-where-each-areas-work-lives.md) (tests are listed, on a budget of their own), [rule lifecycle](../../../../specifications/knowledge/knowledge-store/rule-lifecycle.md#deriving-scope) (inputs)
+Amended by: [ADR-1010](1010-search-the-repository-for-what-a-rule-scope-leaves-out.md) (a stored path scope decided without the search is derived once more)
 
 ## Context
 

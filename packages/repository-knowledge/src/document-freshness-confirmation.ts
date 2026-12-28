@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
 import { documentFreshnessLineHash } from "./document-freshness-commit-check.js";
+import { confirmedPathStates } from "./document-freshness-answers.js";
 import { documentFreshnessCheckoutDigest } from "./document-freshness-kind.js";
 import {
   openDocumentFreshnessSuspicions,
@@ -24,7 +25,16 @@ import {
 import { sha256, stableId } from "./integrity.js";
 
 export type DocumentFreshnessConfirmation =
-  | { status: "confirmed"; suspicionSetId: string; documentHash: string }
+  | {
+      status: "confirmed";
+      suspicionSetId: string;
+      documentHash: string;
+      /**
+       * Whether the confirmation holds what the paths behind it held. When they were `unreadable`,
+       * it settles this suspicion and answers no later question about them.
+       */
+      confirmedPaths: "recorded" | "unreadable";
+    }
   | { status: "not_suspect" }
   /** The recorded suspicions could not be read, so whether the document is suspect is unknown. */
   | { status: "suspicions_unreadable" }
@@ -90,16 +100,26 @@ export async function confirmDocumentFreshnessSuspicion(input: {
     confirmation,
     checkoutDigest,
   );
-  return settled === null
-    ? { status: "not_suspect" }
-    : { status: "confirmed", suspicionSetId: settled, documentHash: confirmation.documentHash };
+  return settled === null ? { status: "not_suspect" } : confirmedAs(settled, confirmation);
+}
+
+type RecordedConfirmation = DocumentFreshnessSuspicionSettlement & { documentHash: string };
+
+function confirmedAs(
+  suspicionSetId: string,
+  { documentHash, confirmedPaths }: RecordedConfirmation,
+): DocumentFreshnessConfirmation {
+  return {
+    ...{ status: "confirmed", suspicionSetId, documentHash },
+    confirmedPaths: confirmedPaths == null ? "unreadable" : "recorded",
+  };
 }
 
 /** The confirmation of a document's current bytes, or null when it cannot be read. */
 async function confirmationOf(
   input: { root: string; documentPath: string; sessionDigest: string | null; now: Date },
   suspicion: DocumentFreshnessSuspicion,
-): Promise<(DocumentFreshnessSuspicionSettlement & { documentHash: string }) | null> {
+): Promise<RecordedConfirmation | null> {
   let bytes: Buffer;
   try {
     bytes = await readFile(resolve(input.root, input.documentPath));
@@ -111,12 +131,15 @@ async function confirmationOf(
     const lineHash = reason.line > 0 ? documentFreshnessLineHash(content, reason.line) : null;
     return lineHash === null ? [] : [{ target: reason.target, lineHash }];
   });
+  // The statement stands without them, and both the record and the caller say they are missing.
+  const confirmedPaths = await confirmedPathStates(input.root, suspicion).catch(() => null);
   return {
     settlement: "confirmed",
     documentHash: sha256(bytes),
     occurredAt: input.now.toISOString(),
     ...(input.sessionDigest === null ? {} : { sessionDigest: input.sessionDigest }),
     lines,
+    confirmedPaths,
   };
 }
 
@@ -171,9 +194,5 @@ async function confirmTurnSuspicion(
     checkoutDigest,
   };
   await recordDocumentFreshnessSuspicionSet(stateRoot, input.now, set);
-  return {
-    status: "confirmed",
-    suspicionSetId: set.suspicionSetId,
-    documentHash: confirmation.documentHash,
-  };
+  return confirmedAs(set.suspicionSetId, confirmation);
 }

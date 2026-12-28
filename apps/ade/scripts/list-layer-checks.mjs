@@ -15,6 +15,9 @@
 // that can scroll keeps tiles drawn around the window (pli_2e6bc861). So the list's length is where
 // a mark at its end stands, never the list's own height, and the page does not scroll.
 //
+// Drawn into its row, a reply that grows made a new picture as large as itself every few letters, so
+// while it grows each of its blocks, and each item of its lists, is a layer too (pli_2e6bc861).
+//
 // The headless WebKit does not show the growth itself; the `busy-conversation` scenario of
 // `measure-webview.mjs` measures it in the real window.
 /* global document, getComputedStyle, MutationObserver, requestAnimationFrame -- handed to the page */
@@ -143,6 +146,28 @@ const listLength = (page) =>
 /** Items few enough that one more drops none: the app's window holds 600 (`MAX_WINDOW_ITEMS`). */
 const HELD_ITEMS = 100;
 
+/** A reply's text as it grows: every kind of block an agent mostly writes, with a list's items. */
+const GROWN =
+  "\n\nA second paragraph.\n\n- The first item\n- The second item\n\nThe last paragraph.";
+/** What `GROWN` ends with, which shows once all of it does. */
+const GROWN_END = "The last paragraph.";
+/** Its items, by which a row that holds the growing reply is known. */
+const GROWN_ITEMS = 2;
+
+/** The boxes inside the row at `place` that are layers, and the reply's parts that should be. */
+const layersInRow = (page, place) =>
+  page.evaluate((at) => {
+    const row = document.querySelector(`[role="log"] [data-index="${at}"]`);
+    const layer = (box) => getComputedStyle(box).willChange === "transform";
+    const items = [...row.querySelectorAll("li")];
+    const blocks = [...(items[0]?.parentElement.parentElement.children ?? [])];
+    return {
+      items: items.length,
+      drawnWithRow: [...blocks, ...items].filter((box) => !layer(box)).map((box) => box.tagName),
+      layers: [...row.querySelectorAll("*")].filter(layer).length,
+    };
+  }, place);
+
 /** How far the reader goes up: past the live end, and far enough that rows run under the dock. */
 const READ_UP_PX = 400;
 
@@ -209,6 +234,33 @@ export const listLayerChecks = (theme, messages) => [
       await page.waitForSelector('[role="log"] [data-index]');
       const { rows, plain } = await plainRows(page);
       assert.equal(plain, 0, `${theme}: ${plain} of ${rows} rows are drawn into the scroller`);
+    },
+  ],
+  [
+    `a reply draws each block and list item by itself while it grows, and not after, in ${theme}`,
+    async (page) => {
+      await page.evaluate(
+        ([shown, mode]) => globalThis.__mainArea.show(shown, mode),
+        [HELD_ITEMS, theme],
+      );
+      await page.waitForSelector('[role="log"][data-live="true"] [data-index]');
+      await settle(page);
+      await page.evaluate(
+        ([at, text]) => {
+          globalThis.__mainArea.arrive("growing", at);
+          globalThis.__mainArea.grow(at, text);
+        },
+        [HELD_ITEMS + 1, GROWN],
+      );
+      await page.waitForSelector(`[data-index="${HELD_ITEMS}"] >> text=${GROWN_END}`);
+      const growing = await layersInRow(page, HELD_ITEMS);
+      assert.equal(growing.items, GROWN_ITEMS, `${theme}: the list did not grow`);
+      assert.deepEqual(growing.drawnWithRow, [], `${theme}: parts are drawn with the whole reply`);
+      // The whole reply comes in the place of the one that grew.
+      await page.evaluate((at) => globalThis.__mainArea.arrive("reply", at), HELD_ITEMS + 1);
+      await settle(page);
+      const { layers } = await layersInRow(page, HELD_ITEMS);
+      assert.equal(layers, 0, `${theme}: ${layers} parts of a reply at rest are layers`);
     },
   ],
   [

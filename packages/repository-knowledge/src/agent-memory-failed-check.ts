@@ -5,6 +5,7 @@
  */
 import { AGENT_MEMORY_TEXT_LIMIT, type AgentMemoryEntry } from "./agent-memory-entry.js";
 import { sha256 } from "./integrity.js";
+import { shortCommit } from "./short-commit.js";
 
 const SUBJECT_PREFIX = "failed-check/";
 const SUBJECT_KEY_LENGTH = 16;
@@ -155,7 +156,7 @@ export function failedCheckLessons(
   }
   const lessons = causes.map(({ failure, followers }) => {
     const { check, reason, unread, files } = failure;
-    const head = `Check "${clip(check.name, NAME_LIMIT)}" failed at ${commit.slice(0, 9)}: `;
+    const head = `Check "${clip(check.name, NAME_LIMIT)}" failed at ${shortCommit(commit)}: `;
     const tail = followersText([...new Set(followers)]);
     const room = AGENT_MEMORY_TEXT_LIMIT - [...head].length - [...tail].length;
     const said = unread

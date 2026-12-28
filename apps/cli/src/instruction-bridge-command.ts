@@ -6,6 +6,7 @@ import {
   createKnowledgeInstructionBridgePlan,
   lintRepositoryKnowledge,
   serializableKnowledgeInstructionBridgePlan,
+  type EffectApply,
   type KnowledgeInstructionBridgePlan,
 } from "@lervo/repository-knowledge";
 import { lifecyclePlannedWrites } from "@lervo/repository-knowledge-runtime";
@@ -39,7 +40,7 @@ async function applyBridgeEffect<T>(input: {
   provider?: "codex" | "claude";
   crossCheckPlan: CrossCheckPlan;
   plan: KnowledgeInstructionBridgePlan;
-  apply(): Promise<T>;
+  apply: EffectApply<T>;
 }): Promise<{ receipt: T; lines: string[]; notice: object }> {
   const { repositoryRoot, plan, apply } = input;
   if (plan.status === "review_required") {
@@ -127,9 +128,10 @@ export async function runInstructionBridge(input: {
     )
       throw new Error("The same instruction bridge plan was already applied.");
     const identity = randomUUID().replaceAll("-", "");
-    const apply = () =>
+    const apply = (onWritesKept: () => void) =>
       applyKnowledgeInstructionBridgePlan({
         plan,
+        onWritesKept,
         // The plan's own content binding; a review_required plan applies only after agreement.
         ...(plan.status === "review_required"
           ? { approvedOperationId: plan.operationId, approvedHash: plan.approvalHash }

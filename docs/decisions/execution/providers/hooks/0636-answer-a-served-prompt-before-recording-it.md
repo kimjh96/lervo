@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-11-26
 Amends: [ADR-0531](0531-bound-terminal-hooks-and-retain-degraded-context.md)
+Amended by: [ADR-0677](0677-serve-concurrent-hooks-in-context-server-lanes.md) (a hook that arrives while the server records goes to a free lane, and is declined as `busy` only when none is free)
 Related: [ADR-0562](../../../foundation/0562-one-relation-web-one-context-assembler-and-a-stop-ledger.md), [ADR-0635](0635-never-block-a-prompt-over-hook-input-lervo-cannot-read.md)
 
 ## Context

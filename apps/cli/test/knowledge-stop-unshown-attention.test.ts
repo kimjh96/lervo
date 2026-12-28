@@ -9,8 +9,8 @@ import { withPrivateFileLock } from "../src/private-file-lock.js";
 import { readHealthEventHistory } from "../src/repository-health-events.js";
 
 import {
-  readUnshownStopAttention,
   recordUnshownStops,
+  reportUnshownStops,
   UNSHOWN_STOPS_PATH,
   unshownEndedStops,
 } from "../src/knowledge-stop-unshown-attention.js";
@@ -57,6 +57,10 @@ const read = (stored: EventEnvelope[]) =>
     now,
   );
 
+/** The items a report over the record carries. */
+const shownIn = (directory: string, at: Date, markShown: boolean) =>
+  reportUnshownStops(directory, at, markShown, (items) => items);
+
 async function root(): Promise<string> {
   const directory = await mkdtemp(join(tmpdir(), "lervo-unshown-stop-"));
   roots.push(directory);
@@ -73,7 +77,7 @@ describe("knowledge stops that ended unshown (ADR-0852 decision 7)", () => {
     const directory = await root();
     await recordUnshownStops(directory, found, now);
 
-    const first = await readUnshownStopAttention(directory, now, true);
+    const first = await shownIn(directory, now, true);
     expect(first).toHaveLength(1);
     expect(first[0]).toMatchObject({
       kind: "knowledge_stop_unshown",
@@ -88,18 +92,18 @@ describe("knowledge stops that ended unshown (ADR-0852 decision 7)", () => {
     );
 
     // Marked reported: a second read shows none, and the next prefetch does not raise it again.
-    expect(await readUnshownStopAttention(directory, now, true)).toEqual([]);
+    expect(await shownIn(directory, now, true)).toEqual([]);
     await recordUnshownStops(directory, unshownEndedStops(history, now), now);
-    expect(await readUnshownStopAttention(directory, now, true)).toEqual([]);
+    expect(await shownIn(directory, now, true)).toEqual([]);
   });
 
   it("leaves a window shown only to the background projection waiting for an owner-facing read", async () => {
     const history = read(stops);
     const directory = await root();
     await recordUnshownStops(directory, unshownEndedStops(history, now), now);
-    expect(await readUnshownStopAttention(directory, now, false)).toHaveLength(1);
-    expect(await readUnshownStopAttention(directory, now, true)).toHaveLength(1);
-    expect(await readUnshownStopAttention(directory, now, true)).toEqual([]);
+    expect(await shownIn(directory, now, false)).toHaveLength(1);
+    expect(await shownIn(directory, now, true)).toHaveLength(1);
+    expect(await shownIn(directory, now, true)).toEqual([]);
   });
 
   it("raises none for a stop that was shown, is still open, or whose showing is unknown", () => {
@@ -143,7 +147,7 @@ describe("knowledge stops that ended unshown (ADR-0852 decision 7)", () => {
     await recordUnshownStops(directory, unshownEndedStops(history, now), now);
     const later = new Date("2026-11-06T00:00:01Z");
     await recordUnshownStops(directory, [], later);
-    expect(await readUnshownStopAttention(directory, later, true)).toEqual([]);
+    expect(await shownIn(directory, later, true)).toEqual([]);
   });
 });
 
@@ -155,15 +159,32 @@ describe("the record of unshown stops under concurrent and failed access", () =>
       const directory = await root();
       await recordUnshownStops(directory, found, now);
       const reads = await Promise.all([
-        readUnshownStopAttention(directory, now, true),
+        shownIn(directory, now, true),
         recordUnshownStops(directory, found, now).then(() => []),
-        readUnshownStopAttention(directory, now, true),
+        shownIn(directory, now, true),
       ]);
-      const after = await readUnshownStopAttention(directory, now, true);
+      const after = await shownIn(directory, now, true);
       expect([...reads.flat(), ...after].map((item) => item.kind)).toEqual([
         "knowledge_stop_unshown",
       ]);
     }
+  });
+
+  // Nari on #2641: a report that failed had already marked the window shown, so no one saw it.
+  it("leaves a window waiting when the report fails, and passes the report's own error on", async () => {
+    const directory = await root();
+    await recordUnshownStops(directory, found, now);
+    const failed = new Error("report_failed");
+    for (const markShown of [true, false])
+      await expect(
+        reportUnshownStops(directory, now, markShown, () => {
+          throw failed;
+        }),
+      ).rejects.toBe(failed);
+    expect(await shownIn(directory, now, true)).toMatchObject([
+      { kind: "knowledge_stop_unshown", since: found[0]!.since },
+    ]);
+    expect(await shownIn(directory, now, true)).toEqual([]);
   });
 
   it.skipIf(process.getuid?.() === 0)(
@@ -172,7 +193,7 @@ describe("the record of unshown stops under concurrent and failed access", () =>
       const directory = await root();
       await recordUnshownStops(directory, found, now);
       await chmod(join(directory, UNSHOWN_STOPS_PATH), 0o000);
-      expect(await readUnshownStopAttention(directory, now, true)).toEqual([
+      expect(await shownIn(directory, now, true)).toEqual([
         expect.objectContaining({
           kind: "knowledge_stop_unshown_unreadable",
           state: "observed",
@@ -181,7 +202,7 @@ describe("the record of unshown stops under concurrent and failed access", () =>
         }),
       ]);
       await recordUnshownStops(directory, found, now);
-      expect(await readUnshownStopAttention(directory, now, true)).toMatchObject([
+      expect(await shownIn(directory, now, true)).toMatchObject([
         { kind: "knowledge_stop_unshown", since: found[0]!.since },
       ]);
     },
@@ -213,7 +234,7 @@ describe("the record of unshown stops under concurrent and failed access", () =>
     await recordUnshownStops(directory, found, now);
     await rm(join(directory, `${UNSHOWN_STOPS_PATH}.lock`), { force: true });
     await mkdir(join(directory, `${UNSHOWN_STOPS_PATH}.lock`, "kept"), { recursive: true });
-    expect(await readUnshownStopAttention(directory, now, true)).toMatchObject([
+    expect(await shownIn(directory, now, true)).toMatchObject([
       { kind: "knowledge_stop_unshown_unreadable", reason: "file" },
     ]);
   });
@@ -222,7 +243,7 @@ describe("the record of unshown stops under concurrent and failed access", () =>
     const directory = await root();
     await recordUnshownStops(directory, found, now);
     await writeFile(join(directory, UNSHOWN_STOPS_PATH), '{"schemaVersion":2}');
-    expect(await readUnshownStopAttention(directory, now, false)).toMatchObject([
+    expect(await shownIn(directory, now, false)).toMatchObject([
       { kind: "knowledge_stop_unshown_unreadable", reason: "shape" },
     ]);
   });

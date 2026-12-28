@@ -13,22 +13,33 @@ import { applyWorkingTreeEffect } from "../src/working-tree-effect.js";
 
 const cut = vi.hoisted(() => ({
   beforeMove: null as ((from: string) => Promise<void>) | null,
+  off: false,
 }));
-// The undo ends right after it took a file out, as a killed process does.
-vi.mock("../../../packages/repository-knowledge/src/file-placement.js", async (original) => {
-  const actual =
-    await original<typeof import("../../../packages/repository-knowledge/src/file-placement.js")>();
-  return {
-    ...actual,
-    moveAside: async (from: string, to: string) => {
-      const act = cut.beforeMove;
-      if (act === null) return actual.moveAside(from, to);
-      cut.beforeMove = null;
-      await act(from);
-      await actual.moveAside(from, to);
-      throw new Error("cut off");
-    },
+// The undo ends right after it moved a file out into its folder. As in a killed process, nothing
+// after that reaches the disk, whatever the code would do about a failed call.
+vi.mock("node:fs/promises", async (original) => {
+  const actual = await original<typeof import("node:fs/promises")>();
+  const untilCut = Object.entries(actual).map(([name, member]) => [
+    name,
+    typeof member !== "function"
+      ? member
+      : async (...args: unknown[]) => {
+          if (cut.off) throw new Error("cut off");
+          return (member as (...args: unknown[]) => unknown)(...args);
+        },
+  ]);
+  const renameThenCut: typeof actual.rename = async (from, to) => {
+    if (cut.off) throw new Error("cut off");
+    const act = cut.beforeMove;
+    if (act === null || !/\/undo-[^/]+\/written-\d+$/u.test(String(to)))
+      return actual.rename(from, to);
+    cut.beforeMove = null;
+    await act(String(from));
+    await actual.rename(from, to);
+    cut.off = true;
+    throw new Error("cut off");
   };
+  return { ...Object.fromEntries(untilCut), rename: renameThenCut } as typeof actual;
 });
 
 const PAGE = "docs/page.txt";
@@ -45,6 +56,7 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   cut.beforeMove = null;
+  cut.off = false;
   await rm(root, { recursive: true, force: true });
 });
 
@@ -64,14 +76,17 @@ async function cutUndo(beforeMove: () => Promise<void>): Promise<string> {
       repositoryRoot: root,
       writes: new Map([PAGE, OTHER].map((path) => [path, sha256(AFTER)])),
       notice: { effect: "knowledge_migration", planId: "kplan_fixture", reason: "r" },
-      apply: async () => {
+      apply: async (onWritesKept) => {
         await save(PAGE, AFTER);
         await save(OTHER, AFTER);
+        onWritesKept();
         cut.beforeMove = beforeMove;
         throw new Error("The effect stopped.");
       },
     }),
   ).rejects.toThrow();
+  expect(cut.off).toBe(true);
+  cut.off = false;
   const [backupId] = await readdir(backupsRoot(root));
   return backupId!;
 }

@@ -1,6 +1,7 @@
 import { lstat } from "node:fs/promises";
 import { resolve } from "node:path";
 
+import type { RepositorySnapshot } from "@lervo/orchestrator";
 import { openProjectStorage } from "@lervo/project-storage";
 import {
   inspectTerminalIntegration,
@@ -24,12 +25,13 @@ import {
   inspectTerminalRepositoryKnowledge,
   readRecordedTerminalRepositoryKnowledge,
 } from "./terminal-knowledge-lifecycle-inspection.js";
+import { terminalIntegrationIssues } from "./terminal-integration-repair.js";
 import { inspectTerminalRepositoryReplicaService } from "./terminal-repository-replica-service-inspection.js";
 import { inspectTurnDeclaration } from "./terminal-turn-declaration-inspection.js";
 import { inspectTerminalWorkspace } from "./terminal-workspace-lifecycle.js";
 import { failureIdentity } from "./work-save-failures.js";
 import { WORKSTREAM_STATE_INVALID, WorkstreamProblem } from "./workstream-problem.js";
-import { verifiedCurrentWorkstream } from "./workstream-services.js";
+import { recordedCurrentWorkstream } from "./workstream-first-history.js";
 
 /**
  * A healthy background owner settles canonicalization and knowledge for every observed change, so
@@ -39,6 +41,16 @@ import { verifiedCurrentWorkstream } from "./workstream-services.js";
  */
 export async function terminalTurnDeclarationRequired(root: string): Promise<boolean> {
   return (await inspectKnowledgeResidentHealth(root)).status !== "healthy";
+}
+
+/** Whether an inspection collects the knowledge lifecycle or takes the last recorded one. */
+type KnowledgeEvidence = "collected" | "as_recorded";
+
+/** What a reader that already holds part of the inspection hands it. */
+interface LifecycleInspectionReads {
+  knowledgeEvidence?: KnowledgeEvidence;
+  /** A capture of `checkoutRoot` the caller already started, taken instead of a second one. */
+  repositoryCapture?: Promise<RepositorySnapshot>;
 }
 
 /**
@@ -52,7 +64,7 @@ async function inspectLifecycleKnowledge(
     "supplementalSources"
   >,
   repositoryRoot: string,
-  knowledgeEvidence: "collected" | "as_recorded",
+  knowledgeEvidence: KnowledgeEvidence,
 ) {
   const recorded =
     knowledgeEvidence === "as_recorded"
@@ -83,10 +95,11 @@ export async function inspectTerminalLifecycle(
   checkoutRoot: string = root,
   /** Called once the repository is captured, after which the turn's bytes are fixed. */
   onRepositoryCaptured?: () => void,
-  knowledgeEvidence: "collected" | "as_recorded" = "collected",
+  { knowledgeEvidence = "collected", repositoryCapture }: LifecycleInspectionReads = {},
 ): Promise<TerminalLifecycleInspection> {
   // Execution-evidence sources scan the whole event log; only knowledge inspection needs them.
-  const currentRepository = await captureTerminalRepositorySnapshot(checkoutRoot);
+  const currentRepository = await (repositoryCapture ??
+    captureTerminalRepositorySnapshot(checkoutRoot));
   onRepositoryCaptured?.();
   const repositoryChange = {
     beforeRevision: expected?.repositoryRevision ?? currentRepository.revision,
@@ -141,7 +154,7 @@ export async function inspectTerminalLifecycle(
   issues.push(...replicaService.issues);
   const workstreamStorage = await openProjectStorage(root);
   try {
-    const current = await verifiedCurrentWorkstream(workstreamStorage, checkoutRoot);
+    const current = await recordedCurrentWorkstream(workstreamStorage, checkoutRoot);
     const checkpointRequired = expected === undefined || repositoryChange.changed;
     if (checkpointRequired && current === null) {
       issues.push({ code: "workstream_missing", command: "lervo workstream start --stdin" });
@@ -181,14 +194,7 @@ export async function inspectTerminalLifecycle(
     await workstreamStorage.close();
   }
   const terminal = await inspectTerminalIntegration(checkoutRoot);
-  if (terminal.status !== "current")
-    issues.push({
-      code:
-        terminal.status === "blocked"
-          ? "terminal_integration_blocked"
-          : "terminal_integration_stale",
-      command: "lervo migrate knowledge",
-    });
+  issues.push(...terminalIntegrationIssues(terminal, checkoutRoot));
   const knowledge =
     (expected === undefined || issues.length === 0) && repositoryKnowledgeInspectionRequired
       ? await inspectLifecycleKnowledge(

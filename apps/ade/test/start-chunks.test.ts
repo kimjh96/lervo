@@ -3,12 +3,12 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { IntlProvider } from "react-intl";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { HireMenuProps } from "../src/features/agents/view/HireMenu";
+import type { HireMenuProps } from "../src/features/agents/view/HireMenu/HireMenu";
 import type { Adapters, Application } from "../src/ports";
 import { everyMessage } from "./every-message";
 
 // The start screen's own chunks (pli_a94c365f): the first-run welcome, the removal notes,
-// the added project's notice, and the hire menu. A chunk whose request was cut off must leave a failed state that the place
+// the added project's notice, the sidebar footer's notices, and the hire menu. A chunk whose request was cut off must leave a failed state that the place
 // it opens shows, never a rejection nobody handles and a place that stays blank.
 
 const FAILED_TEXT = "Lervo could not load this part of the window (view_unavailable).Restart";
@@ -30,7 +30,7 @@ async function text(view: FunctionComponent): Promise<string> {
   const html = renderToStaticMarkup(
     createElement(
       AdaptersProvider,
-      { adapters: onlyApplication() },
+      { value: onlyApplication() },
       createElement(IntlProvider, { locale: "en", messages: everyMessage }, createElement(view)),
     ),
   );
@@ -57,19 +57,21 @@ describe("a start screen chunk whose request was cut off (pli_a94c365f)", () => 
   });
   afterEach(() => {
     process.off("unhandledRejection", keep);
-    vi.doUnmock("../src/features/start/view/FirstRunWelcome");
-    vi.doUnmock("../src/features/start/view/RemovalNotes");
-    vi.doUnmock("../src/features/agents/view/HireMenu");
+    vi.doUnmock("../src/features/start/view/FirstRunWelcome/FirstRunWelcome");
+    vi.doUnmock("../src/features/start/view/RemovalNotes/RemovalNotes");
+    vi.doUnmock("../src/features/agents/view/HireMenu/HireMenu");
     vi.doUnmock("../src/features/start/view/AddedHooksNotice/AddedHooksNotice");
+    vi.doUnmock("../src/features/connection/view/FooterNotices/FooterNotices");
     vi.doUnmock("../src/features/projects");
     vi.doUnmock("../src/features/workspaces");
+    vi.doUnmock("../src/features/workspaces/model/retire");
     vi.doUnmock("react");
     vi.resetModules();
   });
 
   it("shows the welcome's failure with its code where the welcome would be", async () => {
-    cutOff("../src/features/start/view/FirstRunWelcome");
-    const welcome = await import("../src/features/start/view/LazyFirstRunWelcome");
+    cutOff("../src/features/start/view/FirstRunWelcome/FirstRunWelcome");
+    const welcome = await import("../src/features/start/view/FirstRunWelcome/LazyFirstRunWelcome");
     welcome.preloadFirstRunWelcome();
     await settle();
 
@@ -78,8 +80,8 @@ describe("a start screen chunk whose request was cut off (pli_a94c365f)", () => 
   });
 
   it("settles the welcome when its chunk failed, so the start screen shows the failure", async () => {
-    cutOff("../src/features/start/view/FirstRunWelcome");
-    const welcome = await import("../src/features/start/view/LazyFirstRunWelcome");
+    cutOff("../src/features/start/view/FirstRunWelcome/FirstRunWelcome");
+    const welcome = await import("../src/features/start/view/FirstRunWelcome/LazyFirstRunWelcome");
     welcome.preloadFirstRunWelcome();
     await settle();
 
@@ -92,17 +94,22 @@ describe("a start screen chunk whose request was cut off (pli_a94c365f)", () => 
   });
 
   it("shows the removal notes' failure only while there is something to say", async () => {
-    cutOff("../src/features/start/view/RemovalNotes");
+    cutOff("../src/features/start/view/RemovalNotes/RemovalNotes");
     // A store's server snapshot is its initial state, so the notes' readers stand in for it:
     // whether there is something to say is all the loader reads.
     const kept = { restore: null as string | null, uncertain: false, failure: null };
     const left = { paths: [] as string[], unread: [] as object[] };
+    const unclosed = { failures: [] as object[] };
     vi.doMock("../src/features/workspaces", () => ({
       useLeftFolders: <T>(select: (state: typeof left) => T) => select(left),
       useKeptChanges: <T>(select: (state: typeof kept) => T) => select(kept),
       keptNotice: (state: typeof kept) => (state.restore === null ? null : {}),
+      useUnclosed: <T>(select: (state: typeof unclosed) => T) => select(unclosed),
+      useWorkspaceStore: <T>(select: (state: { workspaces: [] }) => T) =>
+        select({ workspaces: [] }),
+      unclosedNotice: (failures: object[]) => failures[0] ?? null,
     }));
-    const notes = await import("../src/features/start/view/LazyRemovalNotes");
+    const notes = await import("../src/features/start/view/RemovalNotes/LazyRemovalNotes");
     notes.preloadRemovalNotes();
     await settle();
 
@@ -115,6 +122,9 @@ describe("a start screen chunk whose request was cut off (pli_a94c365f)", () => 
     expect(await text(notes.RemovalNotes)).toBe(FAILED_TEXT);
     left.unread = [];
     left.paths = ["/work/web-fix"];
+    expect(await text(notes.RemovalNotes)).toBe(FAILED_TEXT);
+    left.paths = [];
+    unclosed.failures = [{}];
     expect(await text(notes.RemovalNotes)).toBe(FAILED_TEXT);
   });
 
@@ -134,9 +144,34 @@ describe("a start screen chunk whose request was cut off (pli_a94c365f)", () => 
     expect(await text(notice.AddedHooksNotice)).toBe(FAILED_TEXT);
   });
 
+  it("shows the footer's failure in the notices' place, since no notice can show (pli_2eaeeac4)", async () => {
+    cutOff("../src/features/connection/view/FooterNotices/FooterNotices");
+    const footer = await import("../src/features/connection/view/FooterNotices/LazyFooterNotices");
+    const shown = () => text(() => footer.FooterNotices({ knowledgeEmpty: false, turns: 0 }));
+    expect(await shown()).toBe("");
+    footer.preloadFooterNotices();
+    await settle();
+
+    expect(unhandled).toEqual([]);
+    expect(await shown()).toBe(FAILED_TEXT);
+  });
+
+  it("removes nothing and says why when the removal's code was cut off", async () => {
+    cutOff("../src/features/workspaces/model/retire");
+    const { retireWorkspace } = await import("../src/features/workspaces/model/removal-on-demand");
+    const touched: string[] = [];
+    // Any use of a port would be a step already taken.
+    const input = new Proxy({} as Parameters<typeof retireWorkspace>[0], {
+      get: (_, key) => touched.push(String(key)),
+    });
+    await expect(retireWorkspace(input)).rejects.toMatchObject({ code: "view_unavailable" });
+    expect(touched).toEqual([]);
+    expect(unhandled).toEqual([]);
+  });
+
   it("leaves no rejection behind when the hire menu's chunk was cut off", async () => {
-    cutOff("../src/features/agents/view/HireMenu");
-    const menu = await import("../src/features/agents/view/LazyHireMenu");
+    cutOff("../src/features/agents/view/HireMenu/HireMenu");
+    const menu = await import("../src/features/agents/view/HireMenu/LazyHireMenu");
     menu.preloadHireMenu();
     await settle();
 
@@ -144,13 +179,13 @@ describe("a start screen chunk whose request was cut off (pli_a94c365f)", () => 
   });
 
   it("closes the hire menu and names the failure under the plus when its chunk failed", async () => {
-    cutOff("../src/features/agents/view/HireMenu");
+    cutOff("../src/features/agents/view/HireMenu/HireMenu");
     // A static render runs no effects, so this render runs them as it meets them.
     vi.doMock("react", async (actual) => ({
       ...(await actual<typeof import("react")>()),
       useEffect: (effect: () => void) => effect(),
     }));
-    const menu = await import("../src/features/agents/view/LazyHireMenu");
+    const menu = await import("../src/features/agents/view/HireMenu/LazyHireMenu");
     const { useAgentStore } = await import("../src/features/agents/model/store");
     menu.preloadHireMenu();
     await settle();

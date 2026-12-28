@@ -260,6 +260,7 @@ export async function createKnowledgeInstructionBootstrapPlan(input: {
   await authorizeCurrentRepositoryDocumentLayout({
     repositoryRoot: root,
     operations: state.operations,
+    ...(input.preparedScan === undefined ? {} : { preparedScan: input.preparedScan }),
   });
   return { ...state, planId: stableId("kinstbootplan", state) };
 }
@@ -274,6 +275,8 @@ export async function applyKnowledgeInstructionBootstrapPlan(input: {
   failureInjector?: (
     checkpoint: KnowledgeMaterializationCheckpoint,
   ) => "interrupt" | void | Promise<"interrupt" | void>;
+  /** `DurableApplyInput.onWritesKept`. */
+  onWritesKept?: () => void;
 }): Promise<KnowledgeInstructionBootstrapReceipt> {
   if (
     input.plan.status !== "review_required" ||
@@ -325,5 +328,6 @@ export async function applyKnowledgeInstructionBootstrapPlan(input: {
     receipt,
     recordApplied: input.recordApplied,
     ...(input.failureInjector === undefined ? {} : { failureInjector: input.failureInjector }),
+    ...(input.onWritesKept === undefined ? {} : { onWritesKept: input.onWritesKept }),
   });
 }

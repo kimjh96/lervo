@@ -24,6 +24,10 @@ import {
   type TerminalContextRunner,
   type TerminalContextServing,
 } from "./terminal-context-serving.js";
+import {
+  terminalContextWaitingPrompts,
+  type TerminalContextArrival,
+} from "./terminal-context-waiting-prompts.js";
 import { parkedTerminalWorkSettled } from "./terminal-parked-work.js";
 
 const MAXIMUM_LINE_BYTES = 256 * 1024;
@@ -64,6 +68,8 @@ export interface TerminalContextLanes {
   /** Hands the connection and the bytes after its request line on; false when no lane is free. */
   hand(socket: Socket, request: TerminalContextRequest, rest: Buffer): boolean;
   busy(): boolean;
+  /** `freed` runs whenever a lane may take a request again: it loaded, or its hook ended. */
+  onFree(freed: () => void): void;
   /** Each lane's state now; a busy lane's phase and work once it answered or its wait ended. */
   slots(): Promise<TerminalContextLaneSlot[]>;
   /** Lets every lane finish the hook it holds, then resolves once they all exited. */
@@ -107,8 +113,9 @@ function readRequestLine(
 
 /**
  * Listens on `socketPath`, checks each request, and serves one request at a time itself. With
- * `lanes`, a request that arrives while the server holds one goes to a free lane instead of being
- * declined.
+ * `lanes`, a request that arrives while the server holds one goes to a free lane. With no slot
+ * free, a prompt waits a moment for one, because declining it costs its turn the prepared context;
+ * any other hook is declined at once and runs in its own process.
  */
 export function startTerminalContextServer(
   input: {
@@ -121,7 +128,6 @@ export function startTerminalContextServer(
     onTaken?: () => void;
   } & TerminalContextRunner,
 ): TerminalContextServer {
-  let bound: { dev: number; ino: number } | null = null;
   const own = effectiveTerminalContextEnvironment(terminalContextEnvironment(input.environment));
   let busy = false;
   /** The request the server itself serves, while `busy`. */
@@ -156,15 +162,7 @@ export function startTerminalContextServer(
     );
   }
 
-  function accept(socket: Socket, request: TerminalContextRequest, rest: Buffer) {
-    if (busy) {
-      if (input.lanes === undefined) return declineBusy(socket, request.kind);
-      // A lane owns the connection from here; this process keeps no copy of it.
-      connections.delete(socket);
-      if (input.lanes.hand(socket, request, rest)) return;
-      connections.add(socket);
-      return declineBusy(socket, request.kind);
-    }
+  function serveHere({ socket, request, rest }: TerminalContextArrival) {
     busy = true;
     input.onTaken?.();
     acceptedConnections.add(socket);
@@ -172,7 +170,35 @@ export function startTerminalContextServer(
       busy = false;
       serving = null;
       idle?.();
+      waiting.slotFreed();
     });
+  }
+
+  /** Gives the request to the server itself or to a free lane; false when every slot is held. */
+  function place(arrival: TerminalContextArrival): boolean {
+    if (!busy) {
+      serveHere(arrival);
+      return true;
+    }
+    if (input.lanes === undefined) return false;
+    // A lane owns the connection from here; this process keeps no copy of it.
+    connections.delete(arrival.socket);
+    if (input.lanes.hand(arrival.socket, arrival.request, arrival.rest)) return true;
+    connections.add(arrival.socket);
+    return false;
+  }
+
+  const waiting = terminalContextWaitingPrompts({
+    place,
+    expired: ({ socket, request }) => declineBusy(socket, request.kind),
+    now: input.now,
+  });
+  input.lanes?.onFree(waiting.slotFreed);
+
+  function accept(arrival: TerminalContextArrival) {
+    if (place(arrival)) return;
+    if (arrival.request.kind === "prompt") waiting.wait(arrival);
+    else declineBusy(arrival.socket, arrival.request.kind);
   }
 
   function serve(socket: Socket) {
@@ -185,39 +211,12 @@ export function startTerminalContextServer(
         const theirs = effectiveTerminalContextEnvironment(parsed.environment);
         if (TERMINAL_CONTEXT_ENVIRONMENT.some((name) => theirs[name] !== own[name]))
           return decline(socket, "environment_mismatch");
-        accept(socket, parsed, rest);
+        accept({ socket, request: parsed, rest });
       },
     });
   }
 
-  const owned = (path: string) => {
-    try {
-      const current = statSync(path);
-      return bound !== null && current.dev === bound.dev && current.ino === bound.ino;
-    } catch {
-      return false;
-    }
-  };
-  const ready = (async () => {
-    // Only the follower that holds the host lock starts a server, and one whose follower died
-    // exits when its parent disconnects, so a socket left here belongs to no live server.
-    await rm(input.socketPath, { force: true });
-    await new Promise<void>((resolveListen, reject) => {
-      server.once("error", reject);
-      server.listen(input.socketPath, () => {
-        server.off("error", reject);
-        resolveListen();
-      });
-    });
-    await chmod(input.socketPath, 0o600);
-    const listening = await stat(input.socketPath);
-    bound = { dev: listening.dev, ino: listening.ino };
-  })();
-
-  const releaseSocket = () => {
-    // Another server may have bound the name since; only this server's socket is removed.
-    if (owned(input.socketPath)) rmSync(input.socketPath, { force: true });
-  };
+  const { ready, releaseSocket } = bindTerminalContextSocket(server, input.socketPath);
   return {
     ready,
     releaseSocket,
@@ -243,4 +242,37 @@ export function startTerminalContextServer(
         for (const socket of connections) socket.destroy();
       }).then(releaseSocket),
   };
+}
+
+/** Binds the server to its socket name, and removes that name only while it is still this server's. */
+function bindTerminalContextSocket(server: Server, socketPath: string) {
+  let bound: { dev: number; ino: number } | null = null;
+  const owned = () => {
+    try {
+      const current = statSync(socketPath);
+      return bound !== null && current.dev === bound.dev && current.ino === bound.ino;
+    } catch {
+      return false;
+    }
+  };
+  const ready = (async () => {
+    // Only the follower that holds the host lock starts a server, and one whose follower died
+    // exits when its parent disconnects, so a socket left here belongs to no live server.
+    await rm(socketPath, { force: true });
+    await new Promise<void>((resolveListen, reject) => {
+      server.once("error", reject);
+      server.listen(socketPath, () => {
+        server.off("error", reject);
+        resolveListen();
+      });
+    });
+    await chmod(socketPath, 0o600);
+    const listening = await stat(socketPath);
+    bound = { dev: listening.dev, ino: listening.ino };
+  })();
+  const releaseSocket = () => {
+    // Another server may have bound the name since; only this server's socket is removed.
+    if (owned()) rmSync(socketPath, { force: true });
+  };
+  return { ready, releaseSocket };
 }

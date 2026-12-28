@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-import { turnOfKey } from "../src/features/conversation/view/turn-of-key";
+import { turnOfKey } from "../src/features/conversation/view/conversation-list/turn-of-key";
 import { commandModifier } from "../src/platform/keyboard";
 
 const COMMAND = commandModifier === "command" ? { metaKey: true } : { ctrlKey: true };

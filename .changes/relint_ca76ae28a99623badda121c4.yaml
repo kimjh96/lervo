@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_ca76ae28a99623badda121c4"
-"package": "@lervo/cli"
-"impact": "minor"
-"summary": "Let any current document that names a file govern it in whatever folder it stands, and show in a knowledge query which documents name a target file without governing it, with the reason"

@@ -18,6 +18,8 @@ const git = vi.hoisted(() => ({
   readBound: Infinity,
   /** Whether a read of the turn's own files never answers, as on a disk that stopped. */
   readsHang: false,
+  /** Whether finding the checkouts the turn's calls reached never answers. */
+  reachedHangs: false,
   /** The turn's own files the turn end read after the bound passed. */
   lateReads: [] as string[],
   /** The Git commands the turn end started after the read bound passed. */
@@ -65,15 +67,26 @@ vi.mock("@lervo/bounded-process", async (original) => {
   const real = await original<typeof import("@lervo/bounded-process")>();
   return { ...real, execFile: await countingGit(real.execFile) };
 });
+vi.mock("../src/terminal-turn-reached-checkouts.js", async (original) => {
+  const real = await original<typeof import("../src/terminal-turn-reached-checkouts.js")>();
+  const reachedCheckouts: typeof real.reachedCheckouts = (turn) =>
+    git.reachedHangs ? new Promise(() => undefined) : real.reachedCheckouts(turn);
+  return { ...real, reachedCheckouts };
+});
 
-const { refreshRelationWeb } =
-  await import("../../../packages/repository-knowledge/src/relation-web-refresh.js");
-const { readRelationWebStore, RELATION_WEB_STATE_PATH } =
-  await import("../../../packages/repository-knowledge/src/relation-web-store.js");
-const { readDocumentFreshnessSuspicionSets } =
-  await import("../../../packages/repository-knowledge/src/document-freshness-suspicion-store.js");
-const { readDocumentFreshnessUncheckedChanges } =
-  await import("../../../packages/repository-knowledge/src/document-freshness-unchecked-store.js");
+vi.mock("@lervo/repository-knowledge", async (original) => {
+  const { notingFreshnessHandover } = await import("./freshness-handover-fixture.js");
+  return notingFreshnessHandover(await original<typeof import("@lervo/repository-knowledge")>());
+});
+
+const {
+  listOpenDocumentFreshnessSuspicions,
+  readRelationWebStore,
+  refreshRelationWeb,
+  RELATION_WEB_STATE_PATH,
+} = await import("@lervo/repository-knowledge");
+const { checkedTurnEnds, forgetFreshnessHandover, handedMisses } =
+  await import("./freshness-handover-fixture.js");
 const { terminalProviderSessionDigest } = await import("../src/terminal-event-coordinates.js");
 const { freshnessBlockAtStop } = await import("../src/terminal-freshness-turn-end.js");
 const { writePreparedRepositorySnapshot } = await import("../src/terminal-prepared-snapshot.js");
@@ -83,9 +96,11 @@ const { captureTerminalRepositorySnapshot } =
 const roots: string[] = [];
 afterEach(async () => {
   vi.restoreAllMocks();
+  forgetFreshnessHandover();
   git.bound = 0;
   git.readBound = Infinity;
   git.readsHang = false;
+  git.reachedHangs = false;
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
 
@@ -122,17 +137,16 @@ async function turnWithChange() {
   run("add", "-A");
   run("commit", "-q", "-m", "change the runtime");
   await write("notes.txt", "not yet committed\n");
-  const uncheckedPath = resolve(root, ".lervo/state/knowledge/freshness-suspicions/unchecked.json");
   const frozen = performance.now();
   vi.spyOn(performance, "now").mockImplementation(() => (pastBound() ? frozen + 2_600 : frozen));
-  /** One turn end from a clean count, with no unchecked change left by the run before. */
+  /** One turn end from a clean count, with nothing noted of the run before. */
   const stop = async () => {
     git.started = [];
     git.finished = 0;
     git.reads = 0;
     git.lateReads = [];
     git.lateCommands = [];
-    await rm(uncheckedPath, { force: true });
+    forgetFreshnessHandover();
     git.on = true;
     try {
       return await freshnessBlockAtStop({
@@ -154,20 +168,22 @@ async function turnWithChange() {
       readRelationWebStore(resolve(root, RELATION_WEB_STATE_PATH))?.observedRevision,
       step,
     ).toBe(base);
-    expect(await readDocumentFreshnessSuspicionSets(root), step).toEqual([]);
-    const missed = await readDocumentFreshnessUncheckedChanges(root);
+    expect(checkedTurnEnds(root), step).toEqual([]);
+    expect(await listOpenDocumentFreshnessSuspicions(root), step).toEqual([]);
+    const missed = handedMisses(root);
     expect(
       missed.map((change) => change.reasonCode),
       step,
     ).toEqual(["deadline_exceeded"]);
-    return missed[0]?.failedStep;
+    // The knowledge package names the step of its own check that used the time.
+    return missed[0]?.failedStep ?? "its own check";
   };
   return { stop, expectStopped };
 }
 
 it("starts no Git command, web write, or suspicion set once the turn end's bound passes at any step (pli_0112a7d7)", async () => {
   const { stop, expectStopped } = await turnWithChange();
-  const failedSteps = new Set<string | undefined>();
+  const failedSteps = new Set<string>();
   for (git.bound = 1; ; git.bound += 1) {
     const bound = git.bound;
     const block = await stop();
@@ -181,9 +197,8 @@ it("starts no Git command, web write, or suspicion set once the turn end's bound
     expect(git.lateReads, step).toEqual([]);
     failedSteps.add(await expectStopped(block, step));
   }
-  // The record says whether reading the turn, or which step of the check, used the time.
-  expect([...failedSteps].slice(0, 3)).toEqual(["turn_change", "before_check", "relation_web"]);
-  expect(failedSteps).not.toContain(undefined);
+  // The record says whether reading the turn, or the check itself, used the time.
+  expect([...failedSteps]).toEqual(["turn_change", "its own check"]);
   // The turn end reads the turn's change, its authored files, and the core's tracked files and head.
   expect(git.bound).toBeGreaterThan(10);
 }, 60_000);
@@ -219,4 +234,14 @@ it("answers at the hook's own bound when a read never does, and records the chan
   const block = await stop();
   expect(git.reads).toBeGreaterThan(0);
   expect(await expectStopped(block, "a read that hangs")).toBe("hook_bound");
+});
+
+it("names the hook's bound when it passes before the turn's checkouts are known", async () => {
+  const { stop, expectStopped } = await turnWithChange();
+  git.bound = Infinity;
+  git.reachedHangs = true;
+  const block = await stop();
+  // The turn end was still finding where the turn worked, so it checked none of the turn's files.
+  expect(git.reads).toBe(0);
+  expect(await expectStopped(block, "a search for checkouts that hangs")).toBe("hook_bound");
 });

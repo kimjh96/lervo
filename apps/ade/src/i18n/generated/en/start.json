@@ -213,202 +213,109 @@
       "value": ")."
     }
   ],
-  "connection.notice.attention.agent_memory_unattributed": [
-    {
-      "type": 0,
-      "value": "Lervo could not save agent memory"
-    }
-  ],
-  "connection.notice.attention.cli_resident_stale": [
-    {
-      "type": 0,
-      "value": "A background program is outdated"
-    }
-  ],
-  "connection.notice.attention.conversation_cleanup_degraded": [
-    {
-      "type": 0,
-      "value": "Lervo could not close finished work"
-    }
-  ],
-  "connection.notice.attention.denial_effects_unaudited": [
-    {
-      "type": 0,
-      "value": "Lervo could not check refused actions"
-    }
-  ],
-  "connection.notice.attention.git_index_lock_stale": [
-    {
-      "type": 0,
-      "value": "A Git lock blocks commits"
-    }
-  ],
-  "connection.notice.attention.knowledge_convergence_owner": [
-    {
-      "type": 0,
-      "value": "A retired Hub holds the knowledge"
-    }
-  ],
-  "connection.notice.attention.knowledge_save_kept": [
-    {
-      "type": 0,
-      "value": "Lervo kept an older save"
-    }
-  ],
-  "connection.notice.attention.launch_records_set_aside": [
-    {
-      "type": 0,
-      "value": "Lervo could not list its data folder"
-    }
-  ],
-  "connection.notice.attention.other": [
-    {
-      "type": 0,
-      "value": "Lervo needs you"
-    }
-  ],
-  "connection.notice.attention.session_block_unsupported": [
-    {
-      "type": 0,
-      "value": "An agent program is too old"
-    }
-  ],
-  "connection.notice.attention.turn_judgments_unreadable": [
-    {
-      "type": 0,
-      "value": "Lervo could not check owner rules"
-    }
-  ],
-  "connection.notice.attention.work_ledger_fold_unkept": [
-    {
-      "type": 0,
-      "value": "Lervo could not save its work summary"
-    }
-  ],
-  "connection.notice.attention.work_records_unavailable": [
-    {
-      "type": 0,
-      "value": "Lervo could not read work records"
-    }
-  ],
-  "connection.notice.attention.workspace_worktree_foreign": [
-    {
-      "type": 0,
-      "value": "Lervo could not use a workspace folder"
-    }
-  ],
-  "connection.notice.attentionUnread": [
-    {
-      "type": 0,
-      "value": "Lervo could not check for problems"
-    }
-  ],
-  "connection.notice.connecting": [
-    {
-      "type": 0,
-      "value": "Connecting to Lervo"
-    }
-  ],
-  "connection.notice.knowledgeEmpty": [
-    {
-      "type": 0,
-      "value": "No Lervo knowledge yet"
-    }
-  ],
-  "connection.notice.more": [
-    {
-      "type": 0,
-      "value": "+"
-    },
+  "conversation.files.detail": [
     {
       "type": 1,
-      "value": "count"
-    }
-  ],
-  "connection.notice.moreLabel": [
+      "value": "folder"
+    },
     {
-      "type": 6,
-      "value": "count",
+      "type": 5,
+      "value": "kind",
       "options": {
-        "one": {
-          "value": [
-            {
-              "type": 7
-            },
-            {
-              "type": 0,
-              "value": " more notice"
-            }
-          ]
+        "none": {
+          "value": []
         },
         "other": {
           "value": [
             {
-              "type": 7
+              "type": 0,
+              "value": " · "
             },
             {
-              "type": 0,
-              "value": " more notices"
+              "type": 1,
+              "value": "kind"
             }
           ]
         }
-      },
-      "offset": 0,
-      "pluralType": "cardinal"
-    }
-  ],
-  "connection.notice.reconnecting": [
-    {
-      "type": 0,
-      "value": "Reconnecting"
-    }
-  ],
-  "connection.notice.restart": [
-    {
-      "type": 0,
-      "value": "Restart"
-    }
-  ],
-  "connection.notice.restartFailed": [
-    {
-      "type": 0,
-      "value": "Restart failed"
-    }
-  ],
-  "connection.notice.restarted": [
-    {
-      "type": 0,
-      "value": "Restarted"
-    }
-  ],
-  "connection.notice.restarting": [
-    {
-      "type": 0,
-      "value": "Restarting"
-    }
-  ],
-  "connection.notice.retry": [
-    {
-      "type": 0,
-      "value": "Try again"
-    }
-  ],
-  "connection.notice.startFailed": [
-    {
-      "type": 0,
-      "value": "Lervo could not start"
-    }
-  ],
-  "connection.notice.updated": [
-    {
-      "type": 0,
-      "value": "Lervo updated"
+      }
     }
   ],
   "conversation.files.drop": [
     {
       "type": 0,
       "value": "Drop to attach"
+    }
+  ],
+  "conversation.files.folder": [
+    {
+      "type": 0,
+      "value": "Folder"
+    }
+  ],
+  "conversation.files.remove": [
+    {
+      "type": 0,
+      "value": "Remove "
+    },
+    {
+      "type": 1,
+      "value": "name"
+    }
+  ],
+  "conversation.files.size": [
+    {
+      "type": 1,
+      "value": "value"
+    },
+    {
+      "type": 0,
+      "value": " "
+    },
+    {
+      "type": 5,
+      "value": "unit",
+      "options": {
+        "B": {
+          "value": [
+            {
+              "type": 0,
+              "value": "B"
+            }
+          ]
+        },
+        "KB": {
+          "value": [
+            {
+              "type": 0,
+              "value": "KB"
+            }
+          ]
+        },
+        "MB": {
+          "value": [
+            {
+              "type": 0,
+              "value": "MB"
+            }
+          ]
+        },
+        "GB": {
+          "value": [
+            {
+              "type": 0,
+              "value": "GB"
+            }
+          ]
+        },
+        "other": {
+          "value": [
+            {
+              "type": 0,
+              "value": "TB"
+            }
+          ]
+        }
+      }
     }
   ],
   "conversation.images.attached": [

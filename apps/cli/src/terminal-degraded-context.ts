@@ -8,43 +8,57 @@ import {
   TerminalHookFailure,
   withinTerminalDeadline,
 } from "./terminal-hook-budget.js";
+import type { LoadedEveryReplyEnding } from "./terminal-every-reply-rules.js";
 import { terminalPublicationInstruction } from "./terminal-publication-instruction.js";
-import { verifiedCurrentWorkstream } from "./workstream-services.js";
+import { WORKSTREAM_UNVERIFIED } from "./workstream-problem.js";
+import { inspectRecordedWorkstream } from "./workstream-first-history.js";
 
 /**
- * ADR-0719: a prompt whose hook failed carries no owner rule rather than part of them, and says
- * so. Session-start part handlers and tool calls deliver every rule that applies to every action
- * in full; nothing here chooses rules under a byte budget or in ID order.
+ * ADR-0719: a prompt answered without its prepared context never carries part of the owner rules,
+ * and says what it carries. This line stands where the rules for every reply could not be read.
+ * Session-start part handlers and tool calls deliver every rule that applies to every action in
+ * full; nothing here chooses rules under a byte budget or in ID order.
  */
 export const DEGRADED_OWNER_RULES_LINE =
   "Owner rules: this prompt's answer carries none rather than part of them. Every rule that applies to every action still reaches you in full; read them all now with `lervo knowledge rules` and `lervo knowledge rules show <rule-id>`.";
 
+/** Says which owner rules an answer without its prepared context carries: the ending's, or none. */
+export function fallbackOwnerRulesLine(ending: LoadedEveryReplyEnding | null): string {
+  if (ending === null) return DEGRADED_OWNER_RULES_LINE;
+  return `Owner rules: this prompt's answer ends with the rules for every reply in full, as Lervo knowledge v${ending.version} has them, and carries no other rule. Every other rule that applies to every action still reaches you in full; read them all now with \`lervo knowledge rules\` and \`lervo knowledge rules show <rule-id>\`.`;
+}
+
 /**
  * A failed prompt hook's base lines: independent local reads; no snapshot, freshness check, quality
- * recording, or provider call. It names the owner rules it does not carry.
+ * recording, or provider call. It says which owner rules the answer carries: its caller puts
+ * `everyReply` at the answer's end.
  */
 export async function prepareTerminalBaseContext(
   root: string,
   remainingBudgetDeadline = performance.now() + TERMINAL_HOOK_BUDGET_MS,
   checkoutRoot: string = root,
+  everyReply: Promise<LoadedEveryReplyEnding | null> = Promise.resolve(null),
 ): Promise<string[]> {
-  const [pointer, ...rest] = (
-    await prepareTerminalBaseParts(root, remainingBudgetDeadline, checkoutRoot)
-  ).lines;
-  return [pointer ?? TERMINAL_AGENTS_POINTER, DEGRADED_OWNER_RULES_LINE, ...rest];
+  const [{ lines }, ending] = await Promise.all([
+    prepareTerminalBaseParts(root, remainingBudgetDeadline, checkoutRoot),
+    everyReply,
+  ]);
+  const [pointer, ...rest] = lines;
+  return [pointer ?? TERMINAL_AGENTS_POINTER, fallbackOwnerRulesLine(ending), ...rest];
 }
 
-/**
- * The base lines. `abandoned` says a read reached the deadline: its work may still be running,
- * and `reads` resolves once every read this started has ended. `complete` says every read finished
- * in time. The policy and store come from the repository at `root`; the workstream is the one
- * `checkoutRoot`'s branch continues, which a linked worktree passes. No owner rule is read here:
- * knowledge delivery brings them (ADR-0687, ADR-0719).
- */
 /** Said when the base block shows only the headline; the restored working state replaces it (ADR-0726). */
 export const WORKSTREAM_NOT_INSPECTED =
   "Workstream freshness was not inspected; next actions, blockers, decisions, and approvals are not presented as current.";
 
+/**
+ * The base lines. `abandoned` says a read reached the deadline: its work may still be running,
+ * and `reads` resolves once every read this started has ended. `complete` says every read finished
+ * in time; a workstream that cannot be verified is a finished read whose problem the lines name.
+ * The policy and store come from the repository at `root`; the workstream is the one
+ * `checkoutRoot`'s branch continues, which a linked worktree passes. No owner rule is read here:
+ * knowledge delivery brings them (ADR-0687, ADR-0719).
+ */
 export async function prepareTerminalBaseParts(
   root: string,
   remainingBudgetDeadline: number,
@@ -75,7 +89,7 @@ export async function prepareTerminalBaseParts(
     read(async () => {
       const storage = await openProjectStorage(root);
       try {
-        return await verifiedCurrentWorkstream(storage, checkoutRoot);
+        return await inspectRecordedWorkstream(storage, checkoutRoot);
       } finally {
         await storage.close();
       }
@@ -92,13 +106,14 @@ export async function prepareTerminalBaseParts(
   const reads = Promise.allSettled(started).then(() => undefined);
   const lines = [TERMINAL_AGENTS_POINTER];
   if (publication.status === "fulfilled") lines.push(publication.value);
-  if (workstream.status === "fulfilled" && workstream.value !== null) {
-    const snapshot = workstream.value;
+  const { snapshot, problem } =
+    workstream.status === "fulfilled" ? workstream.value : { snapshot: null, problem: null };
+  if (problem !== null) lines.push(`${problem.code}: ${WORKSTREAM_UNVERIFIED} ${problem.message}`);
+  if (snapshot !== null)
     lines.push(
       `Lervo workstream: ${capContextBytes(snapshot.title, 200)} (revision ${snapshot.revision}).`,
       WORKSTREAM_NOT_INSPECTED,
       "If this turn changes repository-authored bytes, record the next bounded revision with `lervo workstream update --actor agent --provider <current-provider> --patch <json> --apply-now`; never ask the user to run bookkeeping.",
     );
-  }
   return { lines, abandoned, complete, reads };
 }

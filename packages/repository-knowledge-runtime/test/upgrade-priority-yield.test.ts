@@ -124,10 +124,13 @@ it(
     });
     expect(boundariesBeforeConvergence).toBeGreaterThan(0);
     expect(stages()).toBe(1);
+    // Whether the upgrade abandons the closing scan depends on the load; the state is known either way.
     expect(result).toEqual({
       status: "busy",
       reason: "knowledge_cycle_yielded_to_upgrade",
       comparedRequests: NO_REQUESTED_COMPARISON,
+      outcomes: [],
+      convergence: expect.objectContaining({ state: "queued", outstanding: 1 }),
     });
   },
 );
@@ -180,7 +183,9 @@ it(
       yieldUntil: null,
       observedAt: new Date().toISOString(),
     };
-    const run = (yieldToUpgrade: () => Promise<boolean>) =>
+    // Asked only between two steps. `yieldToUpgrade` is polled inside a step too, so how often it is
+    // asked depends on how long the step takes.
+    const run = (mustYield: () => Promise<boolean>) =>
       runAutonomousKnowledgeWorker({
         storage: f.storage,
         workerId: "resident",
@@ -188,7 +193,7 @@ it(
         executable: f.executable,
         admissionDirectory: f.admissionDirectory,
         owner: async () => verdict,
-        yieldToUpgrade,
+        mustYield,
       });
     // The upgrade arrives after owner-turn capture, before retention and debt inspection.
     let asked = 0;
@@ -229,7 +234,8 @@ async function yieldAfterStage(after: string, checksAfter = 1) {
       yieldToUpgrade: async () =>
         observer.snapshot().scopes[after] !== undefined && ++checks >= checksAfter,
     });
-    return { result, scopes: observer.snapshot().scopes, ownerRulesApplied };
+    const recorded = await readMaintenanceObservation(f.root, f.storage.manifest.projectId);
+    return { result, scopes: observer.snapshot().scopes, ownerRulesApplied, recorded };
   } finally {
     observer.close();
   }
@@ -295,3 +301,33 @@ it(
     expect(practice).not.toHaveProperty("yieldToUpgrade");
   },
 );
+
+it.each([
+  ["before the backlog comparison", "convergence", 1, []],
+  ["before back links", "convergence", 2, ["comparedBacklog"]],
+  ["before freshness", "back_links", 1, ["comparedBacklog", "backLinks"]],
+] as const)(
+  "keeps and records where convergence stood when it gives way %s",
+  { timeout: 120_000 },
+  async (_where, after, checksAfter, finished) => {
+    const { result, recorded } = await yieldAfterStage(after, checksAfter);
+    if (result.status !== "busy") return expect.unreachable(result.status);
+    expect(result.reason).toBe("knowledge_cycle_yielded_to_upgrade");
+    expect(result.outcomes).toEqual([]);
+    expect(result.convergence?.state).toEqual(expect.any(String));
+    expect(recorded).toMatchObject({
+      source: "worker",
+      status: { state: result.convergence?.state, reason: result.convergence?.reason },
+    });
+    // Only the steps that ended say how.
+    const steps = ["comparedBacklog", "backLinks", "freshness"];
+    expect(steps.filter((step) => step in result)).toEqual(finished);
+  },
+);
+
+it("claims nothing of convergence when it gives way before it", { timeout: 120_000 }, async () => {
+  const { result, recorded } = await yieldAfterStage("change_review");
+  expect(result).toMatchObject({ status: "busy", outcomes: [] });
+  expect(result).not.toHaveProperty("convergence");
+  expect(recorded).toBeNull();
+});

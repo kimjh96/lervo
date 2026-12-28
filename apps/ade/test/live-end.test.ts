@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { readersScroll, standsAtEnd } from "../src/features/conversation/view/live-end";
+import {
+  readersScroll,
+  standsAtEnd,
+} from "../src/features/conversation/view/conversation-list/live-end";
 
 /** The callbacks waiting for the next frame. */
 let frames: FrameRequestCallback[] = [];
@@ -188,6 +191,15 @@ describe("readersScroll", () => {
     element.scrollHeight -= 164;
     expect(place()).toBe(END - 164);
     expect(standsAtEnd(place(), END)).toBe(false);
+  });
+
+  it("leaves a reader where they stand when a list that became shorter still ends below them", () => {
+    const { element, hear, place, lay } = atEnd();
+    element.scrollHeight += 1000;
+    lay();
+    hear();
+    element.scrollHeight -= 200;
+    expect(place()).toBe(END);
   });
 
   it("takes a reader to stand at a shorter list's end once a frame passes with no word of them", () => {
