@@ -5,7 +5,7 @@ import {
 } from "@lervo/documents";
 import type { DocumentManifest } from "@lervo/schemas";
 
-import { extractDocumentReferences } from "./document-references.js";
+import { extractDocumentReferences, type DocumentReferenceReader } from "./document-references.js";
 import type { DocumentStalenessGitPort } from "./document-staleness-git.js";
 import { sha256, stableId } from "./integrity.js";
 import {
@@ -71,6 +71,8 @@ export interface DocumentStalenessInput {
   now: Date;
   assessments?: readonly DocumentFreshnessAssessmentV1[];
   assessmentPolicyHash?: string;
+  /** Reads a document's references; without one, every document is read here. */
+  referencesOf?: DocumentReferenceReader;
 }
 
 function compare(left: string, right: string): number {
@@ -87,9 +89,13 @@ export function inferConnectedPathCandidates(input: {
   content: string;
   ignored: (target: string) => boolean;
   topLevel: (segment: string) => boolean;
+  referencesOf?: DocumentReferenceReader | undefined;
 }): string[] {
   const candidates = new Set<string>();
-  for (const reference of extractDocumentReferences(input)) {
+  for (const reference of (input.referencesOf ?? extractDocumentReferences)({
+    path: input.path,
+    content: input.content,
+  })) {
     const target = reference.target;
     // A directory containing the document would connect it to its own siblings.
     if (
@@ -180,6 +186,31 @@ function emptyReport(
  * first-parent commit that changed its bytes and the last commit that changed a tracked
  * normalization record naming it as an output. Uncommitted edits are not evaluated.
  */
+interface StalenessPlan {
+  path: string;
+  verified: { revision: string; committedAt: string } | null;
+  candidates: string[];
+}
+
+/** Every object the evaluation compares: each path at HEAD and where its document was verified. */
+function revisionLookups(
+  plans: readonly StalenessPlan[],
+  assessments: readonly DocumentFreshnessAssessmentV1[],
+  head: string,
+): string[] {
+  const lookups = new Set<string>();
+  for (const { dependency } of assessments)
+    for (const lookup of documentFreshnessDependencyLookups(dependency, head)) lookups.add(lookup);
+  for (const plan of plans) {
+    if (plan.verified === null || plan.candidates.length === 0) continue;
+    for (const path of [plan.path, ...plan.candidates]) {
+      lookups.add(`${head}:${path}`);
+      lookups.add(`${plan.verified.revision}:${path}`);
+    }
+  }
+  return [...lookups].sort(compare);
+}
+
 export async function evaluateRepositoryDocumentStaleness(
   input: DocumentStalenessInput,
 ): Promise<DocumentStalenessReport> {
@@ -208,11 +239,7 @@ export async function evaluateRepositoryDocumentStaleness(
     for (const output of record.outputPaths)
       recordsByOutput.set(output, [...(recordsByOutput.get(output) ?? []), record.path]);
 
-  const plans: Array<{
-    path: string;
-    verified: { revision: string; committedAt: string } | null;
-    candidates: string[];
-  }> = documents.map((document) => {
+  const plans: StalenessPlan[] = documents.map((document) => {
     const changes = [document.path, ...(recordsByOutput.get(document.path) ?? [])]
       .map((path) => history.get(path))
       .filter((change) => change !== undefined)
@@ -225,22 +252,13 @@ export async function evaluateRepositoryDocumentStaleness(
         content: document.content,
         ignored: input.ignored,
         topLevel: input.topLevel,
+        referencesOf: input.referencesOf,
       }),
     };
   });
-  const lookups = new Set<string>();
-  for (const { dependency } of input.assessments ?? [])
-    for (const lookup of documentFreshnessDependencyLookups(dependency, head)) lookups.add(lookup);
-  for (const plan of plans) {
-    if (plan.verified === null || plan.candidates.length === 0) continue;
-    for (const path of [plan.path, ...plan.candidates]) {
-      lookups.add(`${head}:${path}`);
-      lookups.add(`${plan.verified.revision}:${path}`);
-    }
-  }
   let objects: Map<string, string | null>;
   try {
-    objects = await input.git.objectNames([...lookups].sort(compare));
+    objects = await input.git.objectNames(revisionLookups(plans, input.assessments ?? [], head));
   } catch {
     return emptyReport("unavailable", input.now, documents.length);
   }

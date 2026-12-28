@@ -1,7 +1,5 @@
 import { resolve } from "node:path";
 
-import { stringify } from "yaml";
-
 import { heldConceptRegistryItems, heldConceptFiles } from "./concept-registry-holds.js";
 import {
   createKnowledgeMigrationPlanForScan,
@@ -12,12 +10,14 @@ import {
   type DurableKnowledgeUserFileOperation,
   type KnowledgeMaterializationCheckpoint,
 } from "./durable-apply.js";
+import type { DocumentDerivations } from "./document-derivations.js";
 import { authorizeCurrentRepositoryDocumentLayout } from "./document-layout-enforcement.js";
 import { canonicalJson, sha256, stableId } from "./integrity.js";
 import {
   instructionBridgeProfile,
   parseInstructionBridgeRecord,
   type InstructionBridgeProfile,
+  instructionBridgeRecordContent,
   type InstructionBridgeProvider,
 } from "./instruction-bridge-record.js";
 import { createInstructionBridgeTarget } from "./instruction-bridge-target.js";
@@ -126,6 +126,7 @@ export async function createKnowledgeInstructionBridgePlan(input: {
   provider: InstructionBridgeProvider;
   supplementalSources?: RepositoryKnowledgeScanOptions["supplementalSources"];
   preparedScan?: RepositoryKnowledgePreparedScanOptions["preparedScan"];
+  derivations?: DocumentDerivations | undefined;
 }): Promise<KnowledgeInstructionBridgePlan> {
   const root = resolve(input.repositoryRoot);
   const profile = instructionBridgeProfile(input.provider);
@@ -214,29 +215,17 @@ export async function createKnowledgeInstructionBridgePlan(input: {
     scan: virtualScan,
     mode: "refresh",
     heldOutputPaths: heldConceptFiles(held),
+    derivations: input.derivations,
   });
   const structuralOperations = safeBridgeStructuralOperations(structural);
   const { bridgeId, bridgeRecordPath } = bridgeRecordLocation(scan.projectId, profile);
-  const bridgeRecordContent = stringify(
-    {
-      schemaVersion: 1,
-      bridgeId,
-      profile: {
-        id: profile.profileId,
-        version: profile.profileVersion,
-        provider: profile.provider,
-        discoveryContract: profile.discoveryContract,
-      },
-      canonical: { path: profile.canonicalPath, contentHash: canonical.contentHash },
-      target: {
-        path: profile.targetPath,
-        contentHash: targetAfterHash,
-        blockId: profile.blockId,
-        managedContentHash: target.managedContentHash,
-      },
-    },
-    { lineWidth: 0, sortMapEntries: true },
-  );
+  const bridgeRecordContent = instructionBridgeRecordContent({
+    bridgeId,
+    profile,
+    canonicalHash: canonical.contentHash,
+    targetHash: targetAfterHash,
+    managedContentHash: target.managedContentHash,
+  });
   const bridgeRecordOperation = planBridgeRecordOperation({
     path: bridgeRecordPath,
     bridgeId,
