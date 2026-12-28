@@ -1,18 +1,18 @@
-<!-- lervo-release package="@lervo/cli" version="0.108.1" schema="1" -->
+<!-- lervo-release package="@lervo/cli" version="0.108.2" schema="1" -->
 
 ## What's changed
 
-- A background knowledge cycle that gave way to an upgrade or another repository now runs again after 60 seconds, instead of waiting until the repository changes.
-- A handed program whose end its runner could not write now ends its wait about 10 seconds later, also in a repository where nothing else changes.
-- After a compaction, a session gets the rules for the files its last writing turn changed, before its next write.
-- After one document changes, background knowledge maintenance works out the outputs and references of that document and its category again, not those of every document.
-- Background knowledge maintenance starts with convergence after a turn that never reached it, and the status shows when convergence was really last observed
-- Background knowledge work takes back a lock left empty by a worker that died, and a worker kept out by another one no longer changes the order of the next turn.
-- Every session now receives in full, at its start, each owner rule its own words are judged by, also when the rule names particular acts.
-- Let hosted Claude Code sessions compact at the window Claude Code recommends for the model instead of a fixed 200,000 tokens
-- More failures now start with their fixed code, such as an unknown owner rule or learned skill, a memory that was not kept, and a wrong knowledge convergence, knowledge worker or migrate line, which then shows its own usage.
-- Name the command that updates an old terminal hook, and tell a session about old hooks in linked worktrees before it asks.
-- Recording what a turn did no longer checks the whole stored history for private text again; it checks only the records that turn added or changed.
-- Refusals of a repository whose event writer is too old keep their words, and the version each one names now comes from the event contract
-- Tell every open owner-rule break of a commit in one denied tool call, and list the open ones with 'lervo knowledge rules breaks'.
-- Two overlapping lervo init runs in a folder without .lervo no longer remove each other's files. The run that loses takes back only what it wrote and ends with plan_stale.
+- A background knowledge cycle that an upgrade interrupts during convergence still reports where convergence stands, with unknown debt shown as unknown.
+- A checkout whose store has no history of its workstream, as after `lervo repository node move-history`, now records its workstream file as the first history, so turns there are recorded to the end again. The file is not changed.
+- A learned-skill draft that today's private-text check refuses is dropped at once: it is never written as a skill, and it no longer makes a knowledge cycle lose the rest of its practice state.
+- A lervo init that fails on the disk leaves a published .lervo in place and keeps its own reason
+- Background knowledge maintenance no longer looks at a repository twice because a file's times moved while its content stayed the same.
+- Knowledge maintenance goes on a minute after a turn that only prepared stale documents, instead of resting until the repository changes.
+- Leave files alone when a knowledge effect fails before its writes stay, so that another process's identical result is kept, and keep a backup that alone holds a file's earlier content
+- lervo knowledge lint reads the repository once and keeps its file readings and Git histories, so the next lint reads again only what changed.
+- Make a tool hook look at a checkout through Lervo's own copy of its Git index, and record each hook step by how many other hooks ran beside it.
+- Print the usage after the code for a wrong command line that used to fail on the missing repository, conversation, or agent first
+- Report the same failure code for lervo knowledge proposal in text and under --json, and refuse arguments that plan list, knowledge store, and work list do not take
+- Repository health reads only the documents written since its last look at the document links, instead of every document, and says why when it could not keep what it read.
+- Stop asking about documents an agent already confirmed while the document and what its confirmation named stay the same.
+- Work given with --from none first shows the owner's messages near it, including the message that a near record's parent or reviewed record comes from. None is taken only for the list that was shown.

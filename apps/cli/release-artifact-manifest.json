@@ -2,7 +2,7 @@
   "schemaVersion": 11,
   "artifact": {
     "name": "@lervo/cli",
-    "version": "0.108.1",
+    "version": "0.108.2",
     "description": "Lervo CLI for managing AI agent execution and evidence in local repositories",
     "keywords": [
       "ai-agents",
@@ -195,8 +195,8 @@
       },
       {
         "path": "dist/repository-runtime-knowledge-gate.js",
-        "size": 1884025,
-        "sha256": "sha256:37c75cc038bb57db21f0ee139a96cc595a183997bdb0c9a7e48e6dc2a92cb836"
+        "size": 1887128,
+        "sha256": "sha256:59deb5f44811a026125728dc8e8a5c00ed5988a237e6191009ac7152a39b16c8"
       },
       {
         "path": "dist/repository-runtime-validator-adapter.cjs",
@@ -1345,8 +1345,8 @@
       },
       {
         "path": "dist/repository-runtime-validator-workstreamSnapshotRecordedEventPayload.cjs",
-        "size": 14444,
-        "sha256": "sha256:b1de03bc8317d4eda0f522e00764eb22c05a7add728de08662c332c94fa6aa49"
+        "size": 14474,
+        "sha256": "sha256:9ddb9e11792d7d62319a9b88558979c10291ab3938878b9e074b64ab4a614923"
       },
       {
         "path": "dist/repository-runtime-validator-writingContract.cjs",
@@ -1365,13 +1365,13 @@
       },
       {
         "path": "dist/repository-runtime.js",
-        "size": 16299565,
-        "sha256": "sha256:c0e1cafa639b4b7dd6455bb12daa68dbaaf40271672b9f9fbf03bb868f17b076"
+        "size": 16372719,
+        "sha256": "sha256:ae411e95b47daddd420b45629ecc84664656cce0ded58faa895f94a0d4f2258a"
       },
       {
         "path": "dist/repository-runtime.json",
         "size": 48521,
-        "sha256": "sha256:56ec0dc3da78739d981b609d875034b54ed9740ba79e35130b18df3a484bfcc1"
+        "sha256": "sha256:70312c4e841ad5ca74508eba82e10166b851f7b703475f356bdc22bd8b8e32f5"
       },
       {
         "path": "dist/terminal-hook-launcher.mjs",
@@ -1380,12 +1380,12 @@
       },
       {
         "path": "dist/terminal-hook.js",
-        "size": 3401265,
-        "sha256": "sha256:527f5b43f283ba8d2d05b86b1d04be61536cfa4f013bcc3affe6222a3b1ff764"
+        "size": 3431418,
+        "sha256": "sha256:05aacaefa99fa354b897158de4137623e6817ab6e355224e0ee9a6b15894c581"
       }
     ],
     "fileCount": 247,
-    "contentDigest": "sha256:d1b6c24d0b3d94d7b581959216724209d887dd0c568effb385e4080e99f659ee"
+    "contentDigest": "sha256:47cfc47957d2e35fc3d918c4d94ffd8b33b403b896f6f21630b4d82d9150de23"
   },
   "dependencies": {
     "portable": [
@@ -1498,5 +1498,5 @@
       }
     ]
   },
-  "artifactDigest": "sha256:e64fcad53f34e56db31b22b21ba66c536e8c4011a09ab2e9a51897224a136830"
+  "artifactDigest": "sha256:314b84445eea725743ddd76365ebdbc7072b874c89874c99d051fbef313ba218"
 }

@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_1fe1ecfcccbfb79f23de0676"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "A background knowledge cycle that an upgrade interrupts during convergence still reports where convergence stands, with unknown debt shown as unknown."
