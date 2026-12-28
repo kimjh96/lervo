@@ -17,6 +17,8 @@ export interface OriginChoice {
 export interface UnknownOrigin {
   readonly record: string;
   readonly step: string;
+  /** A kept message joined the record after the step; false when none that joined it is kept. */
+  readonly wroteSince: boolean;
 }
 
 /** What a refusal can offer. */
@@ -39,8 +41,12 @@ const noneText = (none: string): string =>
 
 const UNREAD = "Lervo could not read all of the owner's kept messages (owner_words_unreadable)";
 
-const unknownText = ({ record, step }: UnknownOrigin): string =>
-  `Lervo cannot tell which message ${record} came from when ${step} was made (owner_words_origin_unknown): the owner wrote there again since, and no message from before that was found.`;
+const unknownText = ({ record, step, wroteSince }: UnknownOrigin): string => {
+  const why = wroteSince
+    ? "the owner wrote there again since, and no message from before that is kept"
+    : "no message the owner wrote there is kept, so when each was written is unknown";
+  return `Lervo cannot tell which message ${record} came from when ${step} was made (owner_words_origin_unknown): ${why}.`;
+};
 
 /** Beside work given with none: what may be near it and was not shown, or "" for nothing. */
 export const notShownText = ({ unknown, unread }: NearbyMessages): string =>
@@ -84,6 +90,18 @@ export const originUnseenText = (nearby: NearbyMessages, none: string): string =
 export const originNotKeptText = (message: string, nearby: NearbyMessages, none: string): string =>
   withMessages(
     `${message} has no record of the owner's, no record near this work names it, and no kept message of the owner's has this number. Check the number, or ${noneText(none)}. Nothing was given.`,
+    nearby,
+  );
+
+/** For a message the owner's record names now, which may be newer than the step that led to it. */
+export const originNamedNowText = (
+  message: string,
+  { record, step }: Pick<UnknownOrigin, "record" | "step">,
+  nearby: NearbyMessages,
+  none: string,
+): string =>
+  withMessages(
+    `${record} names ${message} now, but no kept message of the owner's has this number, so Lervo cannot tell whether it was written before ${step} was made. Name another message, or ${noneText(none)}. Nothing was given.`,
     nearby,
   );
 
