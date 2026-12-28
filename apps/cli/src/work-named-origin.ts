@@ -11,13 +11,14 @@ import {
 import { CommandFailure } from "./command-error-output.js";
 import { isMessage, itemOfMessage, messageOfItem } from "./owner-message-ids.js";
 import {
-  ORIGIN_NOT_SHOWN_TEXT,
+  notShownText,
   originNotKeptText,
   originNeededText,
   originUnreadText,
   originUnseenText,
   type NearbyMessages,
   type OriginChoice,
+  type UnknownOrigin,
 } from "./work-named-origin-text.js";
 
 /** In `--from`: the agent can name no message of the owner's for the work. */
@@ -41,21 +42,38 @@ const CLIMBED_RECORDS = 16;
 export const isNamedOrigin = (value: string): boolean =>
   NO_ORIGIN_FORM.test(value) || isMessage(value);
 
+/** A record that names the owner's message it comes from, as read from a record near the work. */
+interface OriginSource {
+  readonly record: WorkRecord;
+  readonly origin: string;
+  /** The record straight below that led to it, or null when it is the near record itself. */
+  readonly step: WorkRecord | null;
+}
+
 /**
  * The record itself, or the nearest one above it by parent and reviewed record, that names the
  * owner's message it comes from; null when none within the bound does.
  */
-function nearestWithOrigin(ledger: WorkLedger, nearId: string): WorkRecord | null {
-  // A set is walked in the order its members came, also those added on the way.
-  const climbed = new Set([nearId]);
-  for (const itemId of climbed) {
+function nearestWithOrigin(ledger: WorkLedger, nearId: string): OriginSource | null {
+  // A map is walked in the order its keys came, also those added on the way.
+  const climbed = new Map<string, WorkRecord | null>([[nearId, null]]);
+  for (const [itemId, step] of climbed) {
     const record = ledger.records.get(itemId);
-    if (record?.origin !== undefined) return record;
-    for (const above of [record?.parentId, record?.reviews])
-      if (above != null && climbed.size < CLIMBED_RECORDS) climbed.add(above);
+    if (record === undefined) continue;
+    if (record.origin !== undefined) return { record, origin: record.origin, step };
+    for (const above of [record.parentId, record.reviews])
+      if (above !== null && !climbed.has(above) && climbed.size < CLIMBED_RECORDS)
+        climbed.set(above, record);
   }
   return null;
 }
+
+/**
+ * Whether the origin the record names now is also the one its step came from. The owner's record
+ * names the newest message that joined it, which may have been said after the step was made.
+ */
+const namedForStep = ({ record, origin, step }: OriginSource): boolean =>
+  step === null || record.requester.kind !== "owner" || origin === record.itemId;
 
 /**
  * Whether the message has the owner's record, or a record near the work leads to it, so its kept
@@ -63,7 +81,10 @@ function nearestWithOrigin(ledger: WorkLedger, nearId: string): WorkRecord | nul
  */
 const recorded = ({ ledger, near }: NamedOriginRequest, itemId: string): boolean =>
   ledger.records.get(itemId)?.requester.kind === "owner" ||
-  near.some((nearId) => nearestWithOrigin(ledger, nearId)?.origin === itemId);
+  near.some((nearId) => {
+    const source = nearestWithOrigin(ledger, nearId);
+    return source?.origin === itemId && namedForStep(source);
+  });
 
 export interface NamedOriginRequest {
   readonly root: string;
@@ -100,9 +121,10 @@ export async function namedOrigin(request: NamedOriginRequest): Promise<NamedOri
   if (recorded(request, itemId)) return named;
   const read = await ownerWordsFrom(root, { messageId: from, now }).catch(() => null);
   if (read !== null && !("missing" in read)) return named;
+  const nearby = await nearbyMessages(request);
   throw read === null || read.unreadable > 0
-    ? new CommandFailure("work_origin_unread", originUnreadText(from, NO_ORIGIN))
-    : new CommandFailure("work_origin_unknown", originNotKeptText(from, NO_ORIGIN));
+    ? new CommandFailure("work_origin_unread", originUnreadText(from, nearby, noneFor(nearby)))
+    : new CommandFailure("work_origin_unknown", originNotKeptText(from, nearby, noneFor(nearby)));
 }
 
 /**
@@ -112,7 +134,7 @@ export async function namedOrigin(request: NamedOriginRequest): Promise<NamedOri
 function noOrigin(from: string, nearby: NearbyMessages): NamedOrigin {
   if (from !== noneFor(nearby) && !nothingToShow(nearby))
     throw new CommandFailure("work_origin_unseen", originUnseenText(nearby, noneFor(nearby)));
-  return { origin: null, note: nearby.unread ? ORIGIN_NOT_SHOWN_TEXT : "" };
+  return { origin: null, note: notShownText(nearby) };
 }
 
 const nothingToShow = ({ choices, unread }: NearbyMessages): boolean =>
@@ -135,33 +157,53 @@ async function nearbyMessages(request: NamedOriginRequest): Promise<NearbyMessag
   const { root, ledger, agentId, near, now } = request;
   try {
     const said = await ownerWordsTo(root, { agentId, through: now, now });
-    const newest = said.turns.flatMap((turn) => choiceOf(turn, null)).slice(0, OFFERED_NEWEST);
-    const offered = new Set(newest.map(({ message }) => message));
-    const others: OriginChoice[] = [];
+    const choices = said.turns
+      .flatMap((turn) => choiceOf(turn, { record: null, step: null }))
+      .slice(0, OFFERED_NEWEST);
+    const unknown: UnknownOrigin[] = [];
+    const isListed = (message: string) => choices.some((choice) => choice.message === message);
     for (const nearId of new Set(near)) {
       const source = nearestWithOrigin(ledger, nearId);
-      if (source?.origin === undefined) continue;
-      const message = messageOfItem(source.origin);
-      if (offered.has(message)) continue;
-      offered.add(message);
-      const read = await ownerWordsFrom(root, { messageId: message, now });
-      const turn = "missing" in read ? undefined : read.turns[0];
-      others.push(
-        ...(turn === undefined
-          ? [{ message, saidAt: null, words: null, record: source.itemId }]
-          : choiceOf(turn, source.itemId)),
-      );
+      if (source === null) continue;
+      if (namedForStep(source) && isListed(messageOfItem(source.origin))) continue;
+      const found = await messageBehind(request, source);
+      if ("message" in found) {
+        if (!isListed(found.message)) choices.push(found);
+      } else if (!unknown.some(({ step }) => step === found.step)) unknown.push(found);
     }
-    return { choices: [...newest, ...others], unread: said.unreadable > 0 };
+    return { choices, unknown, unread: said.unreadable > 0 };
   } catch {
-    return { choices: [], unread: true };
+    return { choices: [], unknown: [], unread: true };
   }
 }
 
+/** The owner's message the source came from when its step was made, or that it is unknown. */
+async function messageBehind(
+  { root, ledger, now }: NamedOriginRequest,
+  source: OriginSource,
+): Promise<OriginChoice | UnknownOrigin> {
+  const { record, origin, step } = source;
+  if (step === null || namedForStep(source)) {
+    const message = messageOfItem(origin);
+    const from = { record: record.itemId, step: null };
+    const read = await ownerWordsFrom(root, { messageId: message, now });
+    const turn = "missing" in read ? undefined : read.turns[0];
+    return { message, saidAt: turn?.saidAt ?? null, words: turn?.words ?? null, ...from };
+  }
+  const from = { record: record.itemId, step: step.itemId };
+  const through = new Date(step.createdAt);
+  const said = await ownerWordsTo(root, { agentId: record.worker.agentId, through, now });
+  // Newest first, so the first that joined the record is the one it named at that time.
+  const [then] = said.turns
+    .flatMap((turn) => choiceOf(turn, from))
+    .filter(({ message }) => ledger.messages.get(itemOfMessage(message))?.itemId === record.itemId);
+  return then ?? from;
+}
+
 const choiceOf = (
-  turn: OwnerWordsReading["turns"][number],
-  record: string | null,
+  { messageId, saidAt, words }: OwnerWordsReading["turns"][number],
+  from: Pick<OriginChoice, "record" | "step">,
 ): OriginChoice[] =>
-  turn.messageId === null
+  messageId === null || !isMessage(messageId)
     ? []
-    : [{ message: turn.messageId, saidAt: turn.saidAt, words: turn.words, record }];
+    : [{ message: messageId, saidAt, words, ...from }];

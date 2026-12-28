@@ -68,8 +68,8 @@ async function setup() {
   };
   // The kept words are ordered by their time, so no two messages may share a millisecond.
   let saidAt = Date.now();
-  /** The kept words of a message the owner wrote to the agent. */
-  const said = (agentId: string, digit: string, words: string) =>
+  /** The kept words of a message the owner wrote to the agent, now or that many seconds ago. */
+  const said = (agentId: string, digit: string, words: string, secondsAgo = 0) =>
     enqueueInstructionCapture({
       repositoryRoot: root,
       source: "conversation",
@@ -77,6 +77,7 @@ async function setup() {
       ownerTurn: words,
       precedingAgentTurn: null,
       now: new Date((saidAt += 1)),
+      saidAt: new Date(saidAt - secondsAgo * 1_000),
       messageId: message(digit),
       addressedAgentId: agentId,
     });
@@ -140,9 +141,20 @@ describe("the owner's message new work names", () => {
     // Work that names a kept message keeps that name after its words are gone.
     await at.said(at.juno, "2", "Fix the parser first.");
     const parent = (await at.assign("The parser", "--from", message("2"))).record!.itemId;
+    const giveStep = (from: string) =>
+      at.run(
+        at.orin,
+        ...["assign", "--to", at.orin, "--title", "The step", "--done-when", "It is done"],
+        ...["--parent", parent, "--from", from],
+      );
+    const step = (await giveStep(noneShown((await giveStep("none")).error!.message)!)).record!;
+    expect(step.origin).toBeUndefined();
     await rm(join(at.root, KEPT_MESSAGES), { recursive: true, force: true });
     const near = await at.assign("Test it", "--after", parent, "--from", message("2"));
     expect(near.record).toMatchObject({ origin: item("2") });
+    // A record that names none leads to the one above it that does.
+    const below = await at.assign("Test the step", "--after", step.itemId, "--from", message("2"));
+    expect(below.record).toMatchObject({ origin: item("2") });
     expect(await at.assign("Elsewhere", "--from", message("2"))).toMatchObject({
       error: { code: "work_origin_unknown" },
     });
@@ -165,19 +177,24 @@ describe("the owner's message new work names", () => {
   it("is refused when neither a record nor the kept words know it", async () => {
     const at = await setup();
     await at.owner(at.juno, "1");
+    await at.said(at.juno, "2", "Fix the parser first.");
     const refused = await at.assign("Fix it", "--from", message("9"));
     expect(refused).toMatchObject({ code: 1, error: { code: "work_origin_unknown" } });
     expect((await at.ledger()).records.size).toBe(1);
+    // It shows the messages, so the none it names is taken as it stands.
+    expect(refused.error!.message).toContain("Fix the parser first.");
+    const none = noneShown(refused.error!.message)!;
+    expect((await at.assign("Fix it", "--from", none)).code).toBe(0);
   });
 
   it("is unread, not unknown, when the kept words did not read, and the list says so", async () => {
     const at = await setup();
     await at.owner(at.juno, "1");
     await at.wordsUnreadable();
-    expect(await at.assign("Fix it", "--from", message("9"))).toMatchObject({
-      error: { code: "work_origin_unread" },
-    });
+    const unread = await at.assign("Fix it", "--from", message("9"));
+    expect(unread).toMatchObject({ error: { code: "work_origin_unread" } });
     const refused = await at.assign("Fix it");
+    expect(noneShown(unread.error!.message)).toBe(noneShown(refused.error!.message));
     expect(refused.error).toMatchObject({ code: "work_origin_needed" });
     expect(refused.error!.message).toContain("owner_words_unreadable");
     expect((await at.ledger()).records.size).toBe(1);
@@ -302,14 +319,14 @@ describe("a record near the work that has no origin of its own", () => {
   /**
    * Orin's record of the owner's message, with records written straight below it: steps of
    * Orin's, one under another, or a review Juno took up by itself, which has no parent. None names
-   * an origin, and Juno's turn is for no work.
+   * an origin, and Juno's turn is for no work. They were made 30 seconds ago.
    */
-  async function under(records: readonly ("reviews" | "parentId")[]) {
+  async function under(records: readonly ("reviews" | "parentId")[], joined: string[] = []) {
     const at = await setup();
-    await at.owner(at.orin, "1");
+    for (const digit of ["1", ...joined]) await at.owner(at.orin, digit);
     const agent = (agentId: string) =>
       ({ kind: "agent", agentId, workspaceId: CONVERSATION }) as const;
-    const now = new Date().toISOString();
+    const now = new Date(Date.now() - 30_000).toISOString();
     const storage = await openProjectStorage(at.root);
     let last = item("1");
     try {
@@ -360,6 +377,66 @@ describe("a record near the work that has no origin of its own", () => {
     const refused = await at.assign("Test it", "--after", at.last, "--from", "none");
     expect(refused.error).toMatchObject({ code: "work_origin_unseen" });
     expect(refused.error!.message).toContain(`${message("1")} (what ${item("1")} comes from)`);
+  });
+
+  /** What Juno is shown for work after the last record: its lines for messages, and all of it. */
+  const shownAfter = async (at: Awaited<ReturnType<typeof under>>) => {
+    const text = (await at.assign("Test it", "--after", at.last)).error!.message;
+    return { text, lines: text.split("\n").filter((line) => line.startsWith("- ")) };
+  };
+  /** The owner writes to Orin again, after the records were made and before Juno asks. */
+  const wroteLater = async (at: Awaited<ReturnType<typeof under>>) => {
+    await at.owner(at.orin, "3");
+    await at.said(at.orin, "3", "Why is the fan loud?");
+  };
+
+  it("leads to the message of the time it was made, not to one the owner wrote there later", async () => {
+    const at = await under(["parentId"]);
+    await at.said(at.orin, "1", "Fix the parser.", 60);
+    await wroteLater(at);
+    expect((await at.ledger()).records.get(item("1"))!.origin).toBe(item("3"));
+    const { text, lines } = await shownAfter(at);
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toMatch(new RegExp(`^- ${message("1")} .*Fix the parser\\.$`, "u"));
+    expect(lines[0]).toContain(`what ${item("1")} came from when ${at.last} was made`);
+    expect(text).not.toContain(message("3"));
+  });
+
+  it("leads to the newest message there before it was made, and to none of another record", async () => {
+    const at = await under(["parentId"], ["2"]);
+    await at.said(at.orin, "1", "Fix the parser.", 60);
+    await at.said(at.orin, "2", "And the lexer.", 50);
+    await at.said(at.orin, "4", "Said to Orin elsewhere.", 40);
+    await wroteLater(at);
+    const { lines } = await shownAfter(at);
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain(message("2"));
+  });
+
+  it("is said to be unknown when the message of that time is not kept", async () => {
+    const at = await under(["parentId"]);
+    await wroteLater(at);
+    const { text, lines } = await shownAfter(at);
+    expect(lines).toEqual([]);
+    expect(text).toContain("owner_words_origin_unknown");
+    expect(text).not.toContain(message("3"));
+    // Nothing can be named, so none is taken at once, and the answer still says it.
+    const given = await at.assign("Test it", "--after", at.last, "--from", "none");
+    expect(given.code).toBe(0);
+    expect(given.warnings!.join("\n")).toContain("owner_words_origin_unknown");
+    // Without kept words, the later message is not one this work is known to come from.
+    await rm(join(at.root, KEPT_MESSAGES), { recursive: true, force: true });
+    expect(await at.assign("More", "--after", at.last, "--from", message("3"))).toMatchObject({
+      error: { code: "work_origin_unknown" },
+    });
+  });
+
+  it("is the owner's record itself, whose newest message is shown", async () => {
+    const at = await under([], ["3"]);
+    const { lines } = await shownAfter(at);
+    expect(lines).toEqual([
+      `- ${message("3")} (what ${item("1")} comes from): its words are not kept`,
+    ]);
   });
 
   it("is read up to 16 records, itself included", async () => {

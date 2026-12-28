@@ -9,11 +9,20 @@ export interface OriginChoice {
   readonly words: string | null;
   /** The record that comes from it, or null for a message the owner wrote to the agent. */
   readonly record: string | null;
+  /** The step made when that record came from it, or null when the record names it now. */
+  readonly step: string | null;
+}
+
+/** The owner's record a step was made under, whose message at that time Lervo cannot tell. */
+export interface UnknownOrigin {
+  readonly record: string;
+  readonly step: string;
 }
 
 /** What a refusal can offer. */
 export interface NearbyMessages {
   readonly choices: readonly OriginChoice[];
+  readonly unknown: readonly UnknownOrigin[];
   /** Kept messages of the owner's did not all read, so one near the work may be missing. */
   readonly unread: boolean;
 }
@@ -30,45 +39,71 @@ const noneText = (none: string): string =>
 
 const UNREAD = "Lervo could not read all of the owner's kept messages (owner_words_unreadable)";
 
-/** Beside work that was given with none while messages of the owner's may be near it. */
-export const ORIGIN_NOT_SHOWN_TEXT = `${UNREAD}, so one that asks for this work may not have been shown. The work names no message.`;
+const unknownText = ({ record, step }: UnknownOrigin): string =>
+  `Lervo cannot tell which message ${record} came from when ${step} was made (owner_words_origin_unknown): the owner wrote there again since, and no message from before that was found.`;
 
-function lineOf({ message, saidAt, words, record }: OriginChoice): string {
+/** Beside work given with none: what may be near it and was not shown, or "" for nothing. */
+export const notShownText = ({ unknown, unread }: NearbyMessages): string =>
+  [
+    ...(unread
+      ? [
+          `${UNREAD}, so one that asks for this work may not have been shown. The work names no message.`,
+        ]
+      : []),
+    ...unknown.map(unknownText),
+  ].join("\n");
+
+function lineOf({ message, saidAt, words, record, step }: OriginChoice): string {
   const characters = [...(words ?? "").replace(/\s+/gu, " ").trim()];
   const shown = characters.slice(0, SHOWN_CHARACTERS).join("");
   const said =
     words === null
       ? "its words are not kept"
       : `${shown}${characters.length > SHOWN_CHARACTERS ? "…" : ""}`;
-  const where = record === null ? "to you" : `what ${record} comes from`;
+  const source =
+    step === null ? `what ${record} comes from` : `what ${record} came from when ${step} was made`;
+  const where = record === null ? "to you" : source;
   return `- ${message} (${saidAt === null ? "" : `${saidAt}, `}${where}): ${said}`;
 }
 
-export function originNeededText(nearby: NearbyMessages, none: string): string {
-  const ask = `Name the owner's message this work comes from with --from <message-id>, the one whose words ask for this work; ${noneText(none)}. Nothing was given.`;
-  if (nearby.choices.length > 0) return listed(ask, nearby);
-  return nearby.unread
-    ? `${ask} ${UNREAD}, so it lists none.`
-    : `${ask} No kept message of the owner's is near this work.`;
-}
-
-/** For `none` from an agent that was not shown these messages, or not told that some did not read. */
-export function originUnseenText(nearby: NearbyMessages, none: string): string {
-  if (nearby.choices.length === 0)
-    return `${UNREAD}, so it could not check whether one is near this work. Name the one whose words ask for this work with --from <message-id> if you know it; ${noneText(none)}. Nothing was given.`;
-  return listed(
-    `Messages of the owner's are near this work, and none is taken only after you were shown them. Read them: name the one whose words ask for this work with --from <message-id>; ${noneText(none)}. Nothing was given.`,
+export const originNeededText = (nearby: NearbyMessages, none: string): string =>
+  withMessages(
+    `Name the owner's message this work comes from with --from <message-id>, the one whose words ask for this work; ${noneText(none)}. Nothing was given.`,
     nearby,
   );
+
+/** For `none` from an agent that was not shown these messages, or not told that some did not read. */
+export const originUnseenText = (nearby: NearbyMessages, none: string): string =>
+  withMessages(
+    nearby.choices.length === 0
+      ? `Lervo could not check whether a message of the owner's is near this work. Name the one whose words ask for this work with --from <message-id> if you know it; ${noneText(none)}. Nothing was given.`
+      : `Messages of the owner's are near this work, and none is taken only after you were shown them. Read them: name the one whose words ask for this work with --from <message-id>; ${noneText(none)}. Nothing was given.`,
+    nearby,
+  );
+
+export const originNotKeptText = (message: string, nearby: NearbyMessages, none: string): string =>
+  withMessages(
+    `${message} has no record of the owner's, no record near this work names it, and no kept message of the owner's has this number. Check the number, or ${noneText(none)}. Nothing was given.`,
+    nearby,
+  );
+
+export const originUnreadText = (message: string, nearby: NearbyMessages, none: string): string =>
+  withMessages(
+    `Lervo could not check ${message}: the owner's kept messages did not all read. Run the command again, or ${noneText(none)}. Nothing was given.`,
+    nearby,
+  );
+
+/** What is asked, then every message near the work, and what may be missing among them. */
+function withMessages(ask: string, { choices, unknown, unread }: NearbyMessages): string {
+  const notes = unknown.map(unknownText);
+  if (choices.length > 0) {
+    const missing = unread ? [`${UNREAD}, so one may be missing here.`] : [];
+    return [`${ask} Messages near this work:`, ...choices.map(lineOf), ...notes, ...missing].join(
+      "\n",
+    );
+  }
+  const nothing = unread
+    ? `${UNREAD}, so it lists none.`
+    : "No kept message of the owner's is near this work.";
+  return [`${ask} ${nothing}`, ...notes].join("\n");
 }
-
-function listed(ask: string, { choices, unread }: NearbyMessages): string {
-  const missing = unread ? [`${UNREAD}, so one may be missing here.`] : [];
-  return [`${ask} Messages near this work:`, ...choices.map(lineOf), ...missing].join("\n");
-}
-
-export const originNotKeptText = (message: string, none: string): string =>
-  `${message} has no record of the owner's, no record near this work names it, and no kept message of the owner's has this number. Check the number, or ${noneText(none)}. Nothing was given.`;
-
-export const originUnreadText = (message: string, none: string): string =>
-  `Lervo could not check ${message}: the owner's kept messages did not all read. Run the command again, or ${noneText(none)}. Nothing was given.`;
