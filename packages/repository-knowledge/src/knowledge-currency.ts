@@ -19,6 +19,7 @@ import {
 } from "./canonicalization-candidate-record.js";
 import type { DocumentNormalizationLifecycleInspection } from "./document-normalization.js";
 import { withProcessCostScope } from "./process-cost-observation.js";
+import type { DocumentDerivations } from "./document-derivations.js";
 import type { RepositoryKnowledgePreparedScanOptions } from "./types.js";
 
 export type RepositoryKnowledgeCurrencyReason =
@@ -40,6 +41,8 @@ export async function inspectRepositoryKnowledgeCurrency(
   options: RepositoryKnowledgePreparedScanOptions & {
     /** The normalization inspection of the same prepared scan, for a caller that already has it. */
     preparedNormalization?: DocumentNormalizationLifecycleInspection;
+    /** What earlier inspections of this repository derived from each document. */
+    derivations?: DocumentDerivations;
   } = {},
 ): Promise<{
   current: boolean;
@@ -52,15 +55,16 @@ export async function inspectRepositoryKnowledgeCurrency(
     options.preparedScan ?? (await scanCompleteConfiguredRepositoryKnowledge(repositoryRoot)).scan;
   assertCompleteRepositoryKnowledgeScan(repositoryRoot, scan);
   const shared = { preparedScan: scan };
+  const { derivations } = options;
   const [bootstrap, layout, migration, normalization] = await Promise.all([
     withProcessCostScope("bootstrap", () =>
       createKnowledgeInstructionBootstrapPlan({ repositoryRoot, ...shared }),
     ),
     withProcessCostScope("layout", () =>
-      createRepositoryLayoutMigrationPlan({ repositoryRoot, ...shared }),
+      createRepositoryLayoutMigrationPlan({ repositoryRoot, derivations, ...shared }),
     ),
     withProcessCostScope("migration", () =>
-      createKnowledgeMigrationPlan({ repositoryRoot, mode: "migrate", ...shared }),
+      createKnowledgeMigrationPlan({ repositoryRoot, mode: "migrate", derivations, ...shared }),
     ),
     options.preparedNormalization ??
       inspectConfiguredDocumentNormalization({ repositoryRoot, ...shared }),
@@ -70,6 +74,7 @@ export async function inspectRepositoryKnowledgeCurrency(
     planInstructionBridgeAfterMigration(migration, {
       repositoryRoot,
       provider: MAINTAINED_INSTRUCTION_BRIDGE,
+      derivations,
       ...shared,
     }),
   );
@@ -79,6 +84,7 @@ export async function inspectRepositoryKnowledgeCurrency(
       preparedNormalization: normalization,
       // The background knowledge pass owns the rebuildable document staleness projection.
       documentStaleness: "evaluate_and_record",
+      derivations,
     }),
   );
   const reasons: RepositoryKnowledgeCurrencyReason[] = [];

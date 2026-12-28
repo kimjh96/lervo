@@ -2,10 +2,24 @@ import { canonicalJson, stableIdOfJson } from "./integrity.js";
 import type { RepositoryKnowledgeScan, RepositorySource, RepositorySourceUnit } from "./types.js";
 
 /**
+ * The identity of each source already written, for as long as the source itself is held. A scan's
+ * sources are never changed in place, and one inspection names the same ones many times.
+ */
+const writtenSources = new WeakMap<RepositorySource, string>();
+
+/**
  * One source as the snapshot identities name it: canonical JSON of every field but its text. A
  * deferred source names the same bytes as a held one (ADR-0831), so the mark is left out too.
  */
 export function snapshotSourceJson(source: RepositorySource): string {
+  const written = writtenSources.get(source);
+  if (written !== undefined) return written;
+  const json = sourceJson(source);
+  writtenSources.set(source, json);
+  return json;
+}
+
+function sourceJson(source: RepositorySource): string {
   const { content: _content, ...held } = source;
   if (held.contentRetention !== "deferred") return canonicalJson(held);
   const { contentRetention: _deferred, ...unmarked } = held;
@@ -23,10 +37,11 @@ export function snapshotIdOfJson(
   return stableIdOfJson("ksnap", ['{"sources":[', sources, '],"units":[', unitVersions, "]}"]);
 }
 
-function unitVersionsJson(
+/** The unit versions as the elements of a JSON array, in the order given. */
+export function unitVersionsJson(
   units: ReadonlyArray<Pick<RepositorySourceUnit, "unitVersionId">>,
 ): string {
-  return units.map((unit) => JSON.stringify(unit.unitVersionId)).join(",");
+  return JSON.stringify(units.map((unit) => unit.unitVersionId)).slice(1, -1);
 }
 
 /**
