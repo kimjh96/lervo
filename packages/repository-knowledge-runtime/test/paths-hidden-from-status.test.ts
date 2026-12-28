@@ -1,12 +1,37 @@
 import { execFile } from "node:child_process";
-import { appendFile, mkdir, mkdtemp, realpath, rm, stat, writeFile } from "node:fs/promises";
+import {
+  access,
+  appendFile,
+  chmod,
+  mkdir,
+  mkdtemp,
+  realpath,
+  rm,
+  stat,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { hiddenFromStatusDigest } from "../src/paths-hidden-from-status.js";
+
+/** Every path a look asked the working tree for. */
+const looked = vi.hoisted((): string[] => []);
+vi.mock("node:fs/promises", async (original) => {
+  const actual = await original<typeof import("node:fs/promises")>();
+  const lstat = (path: string) => {
+    looked.push(path);
+    return actual.lstat(path);
+  };
+  const readdir = (path: string) => {
+    looked.push(`${path}/`);
+    return actual.readdir(path);
+  };
+  return { ...actual, lstat, readdir };
+});
 
 const execute = promisify(execFile);
 const roots: string[] = [];
@@ -73,6 +98,44 @@ describe("the paths hidden from git status (ADR-1051)", () => {
     expect(looks.listings).toBe(3);
   });
 
+  it("sees a hidden file in a folder that cannot be listed", async () => {
+    const { root } = await repository();
+    const docs = resolve(root, "docs");
+    await mkdir(docs);
+    await writeFile(resolve(docs, "c.md"), "c\n");
+    await git(root, "add", ".");
+    await git(root, "update-index", "--skip-worktree", "docs/c.md");
+    const looks = looksAt(root);
+    await chmod(docs, 0o300);
+    const there = await looks.look();
+    await rm(resolve(docs, "c.md"));
+    const gone = await looks.look();
+    await chmod(docs, 0o700);
+    expect(gone).not.toBe(there);
+  });
+
+  it("sees a hidden file put back in other letters where the file system takes them as one", async () => {
+    const { root } = await repository();
+    await git(root, "update-index", "--skip-worktree", "a.md");
+    await rm(resolve(root, "a.md"));
+    const looks = looksAt(root);
+    const removed = await looks.look();
+    await writeFile(resolve(root, "A.MD"), "a\n");
+    const isOne = await access(resolve(root, "a.md")).then(
+      () => true,
+      () => false,
+    );
+    expect((await looks.look()) !== removed).toBe(isOne);
+  });
+
+  it("asks the working tree for no assume-unchanged path", async () => {
+    const { root } = await repository();
+    await hide(root);
+    looked.length = 0;
+    await looksAt(root).look();
+    expect(looked).toEqual([]);
+  });
+
   // Git drops the bit of a file that is there in memory only, so the index file stays as it was.
   it.each([["--no-cone"], ["--cone"], ["--cone", "--sparse-index"]])(
     "sees a file of a sparse checkout put back and removed by hand (%s %s)",
@@ -97,8 +160,8 @@ describe("the paths hidden from git status (ADR-1051)", () => {
       expect([await looks.look(), await looks.look()]).toEqual([removed, removed]);
       expect(back).not.toBe(removed);
       expect(await index()).toBe(written);
-      // One listing as the index was written, then one per look.
-      expect(looks.listings).toBe(5);
+      // No index was written after the first look, so Git is not asked again.
+      expect(looks.listings).toBe(1);
     },
   );
 
@@ -110,7 +173,7 @@ describe("the paths hidden from git status (ADR-1051)", () => {
     expect(await looks.look()).not.toBe(shown);
     await git(root, "update-index", "--no-skip-worktree", "a.md");
     expect([await looks.look(), await looks.look()]).toEqual([shown, shown]);
-    expect(looks.listings).toBe(4);
+    expect(looks.listings).toBe(3);
   });
 
   it("sees a path with both bits removed by hand in a sparse checkout", async () => {
@@ -122,6 +185,38 @@ describe("the paths hidden from git status (ADR-1051)", () => {
     const there = await looks.look();
     await rm(resolve(root, "a.md"));
     expect(await looks.look()).not.toBe(there);
+  });
+
+  it("tells which of two hidden files is there", async () => {
+    const { root } = await repository();
+    await git(root, "update-index", "--skip-worktree", "a.md", "b.md");
+    await rm(resolve(root, "a.md"));
+    const looks = looksAt(root);
+    const withB = await looks.look();
+    await writeFile(resolve(root, "a.md"), "a\n");
+    await rm(resolve(root, "b.md"));
+    expect(await looks.look()).not.toBe(withB);
+  });
+
+  it("lists a folder once for all its hidden files, and none that is not there", async () => {
+    const { root } = await repository();
+    await mkdir(resolve(root, "docs/deep"), { recursive: true });
+    for (let at = 0; at < 40; at += 1) await writeFile(resolve(root, `docs/deep/${at}.md`), "c\n");
+    await git(root, "add", ".");
+    await git(root, "commit", "-qm", "second");
+    await git(root, "sparse-checkout", "set", "--cone", "src");
+    const looks = looksAt(root);
+    await looks.look();
+    looked.length = 0;
+    await looks.look();
+    expect(looked).toEqual([`${root}/`]);
+    await mkdir(resolve(root, "docs/deep"), { recursive: true });
+    await writeFile(resolve(root, "docs/deep/7.md"), "c\n");
+    looked.length = 0;
+    await looks.look();
+    const [docs, deep] = [resolve(root, "docs"), resolve(root, "docs/deep")];
+    const file = resolve(deep, "7.md");
+    expect(looked).toEqual([`${root}/`, docs, `${docs}/`, deep, `${deep}/`, file]);
   });
 
   it("does not keep an answer the index outran while it was listed", async () => {
