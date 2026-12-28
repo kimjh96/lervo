@@ -33,6 +33,8 @@ import {
   removalRefused,
   UNREADABLE,
 } from "./removal";
+import { draftBack, startCutOff } from "./restarted";
+import { joinedImages, joinPartly, joinRefused, replySending } from "./sent-replies";
 
 /** Stages one state, running the core's commands where the state needs them. */
 type Scene = (commands: ApplicationCommands) => Promise<Report>;
@@ -111,4 +113,10 @@ export const captureScenes: Record<string, Scene> = {
   ...everyWindow("room-lines", roomLines),
   ...everyWindow("turn-lines", turnLines),
   ...everyWindow("draft-not-saved", draftNotSaved),
+  ...everyWindow("reply-sending", replySending),
+  ...everyWindow("joined-images", joinedImages),
+  ...everyWindow("join-refused", joinRefused),
+  ...everyWindow("join-partly", joinPartly),
+  ...everyWindow("draft-back", draftBack),
+  ...everyWindow("start-cut-off", startCutOff),
 };

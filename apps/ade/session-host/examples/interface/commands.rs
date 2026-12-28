@@ -16,6 +16,7 @@ pub const HIRE_AGENT: &str = "agent.hire";
 pub const RENAME_AGENT: &str = "agent.rename";
 pub const SET_AGENT_STATUS: &str = "agent.status";
 pub const ROUTE_ROOM: &str = "room.route";
+pub const JOIN_ROOM: &str = "room.join";
 pub const READ_ATTENTION: &str = "attention.read";
 pub const INTERRUPT_DECODER: &str = "decoder.interrupt";
 pub const TAKE_IMAGES: &str = "decoder.images";

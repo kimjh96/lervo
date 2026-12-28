@@ -9,6 +9,8 @@ import { useWorkspaceStore } from "../src/features/workspaces";
 import { RequestFailure, type SessionHost } from "../src/ports";
 
 const member = { agentId: "agt_arin", sessionId: "ses_arin" };
+/** The code the session host refuses a session with that it does not run. */
+const NOT_RUNNING = "session_not_found";
 const page = {
   kind: "conversation.page",
   requestId: "req_1",
@@ -27,21 +29,36 @@ const said = {
 
 type Message = { sessionId: string };
 
+/** A session host in memory, with the attaches it took and `tell`, which sends a host message. */
+type FakeHost = SessionHost & {
+  attaches: Record<string, unknown>[];
+  tell: (message: HostMessage) => void;
+};
+
 /**
  * A session host whose sessions run once `runs()` says so, and whose index answers a stopped
- * session's range with `stored`, or `range` when given.
+ * session's range with `stored`, or `range` when given. It refuses an attach to a session that
+ * does not run with a message of its own, as the real one does.
  */
 function host(
   runs: (sessionId: string) => boolean,
   range?: (sessionId: string) => Promise<unknown>,
-): SessionHost & { attaches: Record<string, unknown>[] } {
+): FakeHost {
+  const listeners = new Set<(message: HostMessage) => void>();
+  const tell: FakeHost["tell"] = (message) => {
+    for (const listener of listeners) listener(message);
+  };
+  let posts = 0;
   const fake = {
+    tell,
     attaches: [] as Record<string, unknown>[],
     connection: "connected",
     async post(built: Message | (() => Message)) {
       const message = typeof built === "function" ? built() : built;
-      if (!runs(message.sessionId)) throw new RequestFailure("session_not_found");
-      fake.attaches.push(message);
+      const requestId = `req_${(posts += 1)}`;
+      if (runs(message.sessionId)) fake.attaches.push(message);
+      else tell({ kind: "request.failed", requestId, code: NOT_RUNNING, parameters: {} });
+      return requestId;
     },
     async request(build: () => Message) {
       const message = build();
@@ -49,10 +66,13 @@ function host(
       return runs(message.sessionId) ? page : { ...page, items: [said], stored: true };
     },
     async send() {},
-    onMessage: () => () => undefined,
+    onMessage: (listener: FakeHost["tell"]) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
     onState: () => () => undefined,
   };
-  return fake as unknown as SessionHost & { attaches: Record<string, unknown>[] };
+  return fake as unknown as FakeHost;
 }
 
 const settle = async () => {
@@ -141,7 +161,7 @@ describe("a joined agent's session in the open conversation", () => {
     const client = host(
       () => false,
       async () => {
-        throw new RequestFailure("session_not_found");
+        throw new RequestFailure(NOT_RUNNING);
       },
     );
     new RoomMembers(
@@ -196,23 +216,20 @@ describe("a joined agent's session in the open conversation", () => {
   // Attaching repeats the reply a member was still writing, before its newest page: the lane showed
   // it as a live arrival though the conversation was only opening (pli_7a1de43e).
   it("lets only what a member says after its lane showed arrive", async () => {
-    let receive: (message: HostMessage) => void = () => undefined;
     const appended = (itemId: string): HostMessage => ({
       kind: "conversation.appended",
       sessionId: "ses_arin",
       sequence: 1,
       items: [{ kind: "agent_message", itemId, createdAtMs: 1, state: "streaming", text: "On" }],
     });
-    const client = {
-      ...host(() => true),
-      async post() {
-        receive(appended("itm_1"));
+    const running = host(() => true);
+    const client: SessionHost = {
+      ...running,
+      async post(message) {
+        running.tell(appended("itm_1"));
+        return running.post(message);
       },
-      onMessage: (listener: typeof receive) => {
-        receive = listener;
-        return () => undefined;
-      },
-    } as unknown as SessionHost;
+    };
     useConversationStore.setState({ sessionId: "ses_lead" });
     const arrived: string[] = [];
     const stop = useRoomStore.subscribe((state) => arrived.push(...state.arrived));
@@ -225,7 +242,7 @@ describe("a joined agent's session in the open conversation", () => {
     members.follow([member]);
     await settle();
     expect(arrived).toEqual([]);
-    receive(appended("itm_2"));
+    running.tell(appended("itm_2"));
     expect([...useRoomStore.getState().arrived]).toEqual(["ses_arin:itm_2"]);
     stop();
     members.close();
@@ -267,23 +284,16 @@ describe("a joined agent's session in the open conversation", () => {
   // The lane waits for the others to show, and its session is attached to again meanwhile: what
   // the session said between the page and that attach is not known, so nothing joins the page.
   it("joins no item past a gap to a lane that was read and does not show yet", async () => {
-    let receive: (message: HostMessage) => void = () => undefined;
     let reads = 0;
-    const client = {
-      ...host(
-        () => true,
-        (sessionId) => {
-          if (sessionId === member.sessionId) reads += 1;
-          return sessionId === member.sessionId && reads === 1
-            ? Promise.resolve({ ...page, items: [said] })
-            : new Promise(() => undefined);
-        },
-      ),
-      onMessage: (listener: typeof receive) => {
-        receive = listener;
-        return () => undefined;
+    const client = host(
+      () => true,
+      (sessionId) => {
+        if (sessionId === member.sessionId) reads += 1;
+        return sessionId === member.sessionId && reads === 1
+          ? Promise.resolve({ ...page, items: [said] })
+          : new Promise(() => undefined);
       },
-    } as unknown as SessionHost;
+    );
     const room = new RoomMembers(
       client,
       "agt_elio",
@@ -293,9 +303,9 @@ describe("a joined agent's session in the open conversation", () => {
     room.follow([member, { agentId: "agt_bora", sessionId: "ses_bora" }]);
     await settle();
     expect(useRoomStore.getState().members).toEqual({});
-    receive({ kind: "session.resync_required", sessionId: member.sessionId } as HostMessage);
+    client.tell({ kind: "session.resync_required", sessionId: member.sessionId } as HostMessage);
     await settle();
-    receive({
+    client.tell({
       kind: "conversation.appended",
       sessionId: member.sessionId,
       sequence: 9,
@@ -408,10 +418,10 @@ describe("a conversation that opens with the agents that had joined it", () => {
     const client = {
       ...host(() => true),
       post: (build: () => Message) =>
-        new Promise<void>((resolve) => {
+        new Promise<string>((resolve) => {
           leave = () => {
             sent.push(build());
-            resolve();
+            resolve("req_1");
           };
         }),
     } as unknown as SessionHost;

@@ -77,10 +77,12 @@ export interface SessionHost {
    */
   request(message: Request | (() => Request), deadlineMs?: number): Promise<HostMessage>;
   /**
-   * Sends a request whose success has no answer, such as `session.attach`. A message given as a
-   * function is built as it leaves, as for `request`.
+   * Sends a request whose success has no answer, such as `session.attach`. Resolves with the
+   * request's ID once it left, before the session host took it: a refusal comes as a
+   * `request.failed` message that names the ID. A message given as a function is built as it
+   * leaves, as for `request`.
    */
-  post(message: Request | (() => Request)): Promise<void>;
+  post(message: Request | (() => Request)): Promise<string>;
   /** Sends a message that is not a request, such as `session.detach`. */
   send(message: ClientMessage): Promise<void>;
   onMessage(listener: (message: HostMessage) => void): () => void;

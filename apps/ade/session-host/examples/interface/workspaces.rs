@@ -46,9 +46,9 @@ pub struct Workspace {
 }
 
 impl Workspace {
-    /// How `workspace.list` answers it, last opened in `mode`.
-    pub fn listed(&self, mode: ConversationMode) -> Value {
-        json!({
+    /// How `workspace.list` answers it, last opened in `mode` and led by `lead`.
+    pub fn listed(&self, mode: ConversationMode, lead: Option<&str>) -> Value {
+        let mut listed = json!({
             "workspaceId": self.id,
             "projectId": self.project,
             "repositoryName": self.repository,
@@ -58,7 +58,12 @@ impl Workspace {
             "conversationMode": mode.code(),
             "sessionId": self.session,
             "preparedAt": "2026-11-23T00:00:00.000Z",
-        })
+        });
+        // A core without a team names no agent, as the measurements' listing always did.
+        if let Some(lead) = lead {
+            listed["agentId"] = json!(lead);
+        }
+        listed
     }
 }
 
