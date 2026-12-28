@@ -1,5 +1,5 @@
-// The Code quality run of a landing, as its verdict needs it (ADR-1047).
-import { allPages } from "./ci-github-rest.mjs";
+// The Code quality run of a landing (ADR-1047): what its verdict needs, its rerun, and its end.
+import { allPages, refusedCall, refusedWith } from "./ci-github-rest.mjs";
 import { CODE_QUALITY_WORKFLOW, headRuns } from "./ci-main-moved-head-runs.mjs";
 import { CANCELLED_RUN } from "./landing-verdict.mjs";
 
@@ -51,4 +51,28 @@ export async function newestRunOfHead(api, repository, head) {
     jobFailed,
     timedOutJob: jobFailed ? null : await timedOutJob(api, repository, jobs),
   };
+}
+
+/** Starts the ended run `runId` again; false when GitHub refuses it. */
+export async function rerunRun(api, repository, runId) {
+  try {
+    await api(`repos/${repository}/actions/runs/${runId}/rerun`, { method: "POST" });
+    return true;
+  } catch (error) {
+    if (refusedCall(error)) return false;
+    throw error;
+  }
+}
+
+/** Stops the Code quality runs of `head` that go on; GitHub does not when a pull request closes. */
+export async function cancelRunsOfHead(api, repository, head) {
+  for (const { id, status } of await headRuns(api, repository, CODE_QUALITY_WORKFLOW, head)) {
+    if (status === "completed") continue;
+    try {
+      await api(`repos/${repository}/actions/runs/${id}/cancel`, { method: "POST" });
+    } catch (error) {
+      // The run ended in the meantime.
+      if (!refusedWith(error, 409)) throw error;
+    }
+  }
 }
