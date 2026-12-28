@@ -1,4 +1,5 @@
 import type { DocumentFreshnessSettlementObservation } from "./document-freshness-pointer-edges.js";
+import type { DocumentFreshnessPathState } from "./document-freshness-path-state.js";
 import {
   documentFreshnessSuspicionActionable,
   type DocumentFreshnessSuspicion,
@@ -23,6 +24,12 @@ export interface DocumentFreshnessSuspicionSettlement {
   sessionDigest?: string;
   /** For a confirmation, the text hash of each line that names a reason's target. */
   lines?: { target: string; lineHash: string }[];
+  /**
+   * Additive (ADR-1064): for a confirmation, what each path behind the reasons held in the
+   * confirming checkout. Null when that could not be read, and absent in a confirmation an older
+   * version recorded; either answers no later question.
+   */
+  confirmedPaths?: DocumentFreshnessPathState[] | null;
 }
 
 export interface DocumentFreshnessSuspectDocument extends DocumentFreshnessSuspicion {
@@ -78,6 +85,9 @@ export interface QueuedDocumentFreshnessSuspicion {
 
 export const DOCUMENT_FRESHNESS_SUSPICION_SET_ID = /^kfsus_[a-f0-9]{24}$/u;
 export const MAXIMUM_SUSPECT_DOCUMENTS = 64;
+export const MAXIMUM_SUSPICION_REASONS = 256;
+/** A reason names at most two paths: its target and what it was reached through. */
+export const MAXIMUM_CONFIRMED_PATHS = 2 * MAXIMUM_SUSPICION_REASONS;
 /** An unresolved suspicion stays with its open work this long before it enters the queue. */
 export const DOCUMENT_FRESHNESS_UNRESOLVED_GRACE_MILLISECONDS = 24 * 60 * 60 * 1000;
 
@@ -104,8 +114,9 @@ export function documentFreshnessEntryQueued(
 /**
  * Whether an entry decides its document for the queue. An entry with only informational reasons
  * (`target_amended`) makes no claim that the document needs action, so it must not hide an older
- * actionable suspicion. A commit gate leaves its entries open for the turn end to settle; when no
- * turn end does, as when a turn never reaches `Stop`, such an entry must not hide one either.
+ * actionable suspicion, and neither must one whose reasons are all answered. A commit gate leaves
+ * its entries open for the turn end to settle; when no turn end does, as when a turn never reaches
+ * `Stop`, such an entry must not hide one either.
  */
 export function documentFreshnessEntryDecides(
   set: DocumentFreshnessSuspicionSetV1,
@@ -169,7 +180,10 @@ export function queuedDocumentFreshnessSuspicions(
       occurredAt: set.occurredAt,
       baseRevision: set.baseRevision,
       headRevision: set.headRevision,
-      document,
+      document: {
+        ...document,
+        reasons: document.reasons.filter((reason) => reason.answeredAt === undefined),
+      },
     };
   });
   return queued.sort((left, right) =>

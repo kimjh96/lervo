@@ -620,6 +620,7 @@ it("finds the document a commit's path change makes suspect at the next cycle (A
     residentUncheckedCount: 0,
     droppedUncheckedCount: 0,
     droppedResidentUncheckedCount: 0,
+    answers: "read",
   };
   expect((await readFreshnessCycleState(f.root)).suspicionQueue).toEqual(health);
   expect(

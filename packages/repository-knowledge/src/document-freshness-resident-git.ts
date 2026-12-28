@@ -19,6 +19,11 @@ export async function residentGit(root: string, args: string[], input?: string):
   return (await running).stdout;
 }
 
+/** Runs one Git command whose path arguments name exactly those paths, never a pattern. */
+export async function literalPathGit(root: string, args: string[]): Promise<string> {
+  return residentGit(root, ["--literal-pathspecs", ...args]);
+}
+
 /** Which of `revisions` are commits this repository still holds. */
 export async function existingCommits(
   root: string,

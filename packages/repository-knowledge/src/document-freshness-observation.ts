@@ -66,7 +66,8 @@ export interface DocumentFreshnessObservation {
   truncated: number;
   /**
    * False when a bound left out a document a source reported: the documents past
-   * `MAXIMUM_FINDINGS`, or reference findings the lint report collapsed into one truncation issue.
+   * `MAXIMUM_FINDINGS`, or reference findings the lint report collapsed into one truncation issue,
+   * or when the agents' store or its landed turns could not be read (ADR-1064).
    * A finding missing from an incomplete observation may still stand.
    */
   complete: boolean;
@@ -212,12 +213,49 @@ function boundedDocumentBytes(path: string): Buffer | null {
   }
 }
 
+interface ObservedDocument {
+  path: string;
+  documentHash: string;
+  publicationGroup: DocumentFreshnessPublicationGroup;
+  references: DocumentFreshnessReference[];
+}
+
+/** Reads each document once and keeps only what a finding needs, never the bodies. */
+function observedDocuments(input: {
+  root: string;
+  paths: readonly string[];
+  publicationRoot: string;
+  scopes: ReturnType<typeof archiveScopes>;
+  rolePaths: ReadonlySet<string>;
+}): ObservedDocument[] {
+  const oracle = filesystemDocumentFreshnessOracle(input.root);
+  return input.paths.flatMap((path) => {
+    const bytes = boundedDocumentBytes(resolve(input.root, path));
+    if (bytes === null) return [];
+    const content = bytes.toString("utf8");
+    return {
+      path,
+      documentHash: sha256(bytes),
+      publicationGroup: documentFreshnessPublicationGroup({
+        path,
+        content,
+        publicationRoot: input.publicationRoot,
+        archiveScopes: input.scopes,
+        rolePaths: input.rolePaths,
+      }),
+      references: documentFreshnessReferences({ path, content, oracle }),
+    };
+  });
+}
+
 export async function observeDocumentFreshnessFindings(input: {
   repositoryRoot: string;
   now: Date;
   lint?: KnowledgeLintResult;
   /** The base commit Lervo assembled, when the root is a knowledge store view. */
   assembledCommit?: string | null;
+  /** The checkout whose store the agents' gates write, when the root is a view of it. */
+  agentCheckout?: string | null;
 }): Promise<DocumentFreshnessObservation> {
   const root = resolve(input.repositoryRoot);
   let head: string;
@@ -248,13 +286,14 @@ export async function observeDocumentFreshnessFindings(input: {
     if (!documentFreshnessRecord(path, recordRoots))
       sources.set(path, (sources.get(path) ?? new Set()).add(source));
   };
-  const reading = await queuedLivingSuspicions(
+  const reading = await queuedLivingSuspicions({
     root,
     head,
-    input.now,
+    now: input.now,
     recordRoots,
-    input.assembledCommit ?? null,
-  );
+    assembledCommit: input.assembledCommit ?? null,
+    agentCheckout: input.agentCheckout ?? null,
+  });
   const queued = reading.queued;
   for (const path of queued.keys()) add(path, "document_suspect");
   for (const issue of lint.issues) {
@@ -264,7 +303,6 @@ export async function observeDocumentFreshnessFindings(input: {
   const taxonomy: DecisionTaxonomy | null = await loadDecisionTaxonomy(root).catch(() => null);
   const scopes = archiveScopes(taxonomy);
   const rolePaths = new Set((taxonomy?.documentPolicy.roles ?? []).map((role) => role.path));
-  const oracle = filesystemDocumentFreshnessOracle(root);
   const successors = await supersededDocuments(root);
   // ADR-0473: a repository tool owns these bytes, so no refresh is ever proposed for them.
   const toolGenerated = await observeToolGeneratedDocuments({
@@ -273,30 +311,11 @@ export async function observeDocumentFreshnessFindings(input: {
     roles: taxonomy?.documentPolicy.roles ?? [],
   });
   const paths = [...sources.keys()].filter((path) => !toolGenerated.has(path)).sort();
-  // The first pass keeps only what a finding needs, never the document bodies.
-  const documents: Array<{
-    path: string;
-    documentHash: string;
-    publicationGroup: DocumentFreshnessPublicationGroup;
-    references: DocumentFreshnessReference[];
-  }> = [];
-  for (const path of paths.slice(0, MAXIMUM_FINDINGS)) {
-    const bytes = boundedDocumentBytes(resolve(root, path));
-    if (bytes === null) continue;
-    const content = bytes.toString("utf8");
-    documents.push({
-      path,
-      documentHash: sha256(bytes),
-      publicationGroup: documentFreshnessPublicationGroup({
-        path,
-        content,
-        publicationRoot: policy.publicationRoot,
-        archiveScopes: scopes,
-        rolePaths,
-      }),
-      references: documentFreshnessReferences({ path, content, oracle }),
-    });
-  }
+  const documents = observedDocuments({
+    ...{ root, scopes, rolePaths },
+    paths: paths.slice(0, MAXIMUM_FINDINGS),
+    publicationRoot: policy.publicationRoot,
+  });
   // ADR-0558: one history lookup for every absent target in this observation that may need it.
   const neverTracked = await neverTrackedReferenceTargets({
     root,
@@ -357,6 +376,10 @@ export async function observeDocumentFreshnessFindings(input: {
     suspicionQueue: reading.health,
     findings,
     truncated: Math.max(0, paths.length - MAXIMUM_FINDINGS),
-    complete: !lintCutFindings(lint) && paths.length <= MAXIMUM_FINDINGS,
+    complete:
+      !lintCutFindings(lint) &&
+      paths.length <= MAXIMUM_FINDINGS &&
+      reading.health.answers !== "agent_store_unreadable" &&
+      reading.health.answers !== "undecided",
   };
 }

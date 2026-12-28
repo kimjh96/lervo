@@ -2,7 +2,9 @@
 // state another writer may have left, so a set that fails these checks proves nothing.
 import {
   DOCUMENT_FRESHNESS_SUSPICION_SET_ID,
+  MAXIMUM_CONFIRMED_PATHS,
   MAXIMUM_SUSPECT_DOCUMENTS,
+  MAXIMUM_SUSPICION_REASONS,
   type DocumentFreshnessSuspicionSetV1,
 } from "./document-freshness-suspicion-queue.js";
 
@@ -38,10 +40,20 @@ function validSettlement(value: unknown): boolean {
     (item.sessionDigest === undefined || typeof item.sessionDigest === "string") &&
     (item.lines === undefined ||
       (Array.isArray(item.lines) &&
-        item.lines.length <= 256 &&
+        item.lines.length <= MAXIMUM_SUSPICION_REASONS &&
         item.lines.every(
           (line: Record<string, unknown>) =>
             typeof line?.target === "string" && typeof line.lineHash === "string",
+        ))) &&
+    (item.confirmedPaths === undefined ||
+      item.confirmedPaths === null ||
+      (Array.isArray(item.confirmedPaths) &&
+        item.confirmedPaths.length <= MAXIMUM_CONFIRMED_PATHS &&
+        item.confirmedPaths.every(
+          (held: Record<string, unknown>) =>
+            relativePath(held?.path) &&
+            typeof held.state === "string" &&
+            /^sha256:[a-f0-9]{64}$/u.test(held.state),
         )))
   );
 }
@@ -54,13 +66,14 @@ function validDocument(value: unknown): boolean {
     relativePath(item.documentPath) &&
     typeof item.summary === "boolean" &&
     Array.isArray(item.reasons) &&
-    item.reasons.length <= 256 &&
+    item.reasons.length <= MAXIMUM_SUSPICION_REASONS &&
     item.reasons.every(
       (reason: Record<string, unknown>) =>
         typeof reason?.reason === "string" &&
         typeof reason.target === "string" &&
         Number.isSafeInteger(reason.line) &&
-        (reason.via === null || typeof reason.via === "string"),
+        (reason.via === null || typeof reason.via === "string") &&
+        (reason.answeredAt === undefined || validDocumentFreshnessTime(reason.answeredAt)),
     ) &&
     (item.suspectedHash === undefined ||
       item.suspectedHash === null ||

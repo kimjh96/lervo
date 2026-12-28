@@ -5,15 +5,16 @@ import { execFile } from "@lervo/bounded-process";
 import type { readDocumentFreshnessAssessments } from "./document-freshness-assessment-store.js";
 import type { DocumentFreshnessFindingSuspicionInput } from "./document-freshness-finding.js";
 import { documentFreshnessRecord } from "./document-freshness-kind.js";
-import {
-  queuedDocumentFreshnessSuspicions,
-  type QueuedDocumentFreshnessSuspicion,
-} from "./document-freshness-suspicion-queue.js";
+import type { QueuedDocumentFreshnessSuspicion } from "./document-freshness-suspicion-queue.js";
 import {
   recordResidentDocumentFreshnessSuspicions,
   type ResidentFreshnessCheck,
 } from "./document-freshness-resident-check.js";
 import { readDocumentFreshnessSuspicionStore } from "./document-freshness-suspicion-store.js";
+import {
+  unansweredSuspicions,
+  type DocumentFreshnessAnswerReading,
+} from "./document-freshness-unanswered.js";
 import { readDocumentFreshnessUncheckedStore } from "./document-freshness-unchecked-store.js";
 import { sha256 } from "./integrity.js";
 
@@ -69,6 +70,8 @@ export interface DocumentFreshnessQueueHealth {
   droppedUncheckedCount: number | null;
   /** How many of the dropped are ranges of the resident; null when an older store did not say. */
   droppedResidentUncheckedCount: number | null;
+  /** Additive (ADR-1064); absent in a state an older version wrote. */
+  answers?: DocumentFreshnessAnswerReading;
 }
 
 /** The queue as the freshness stage reads it, with its health. */
@@ -81,18 +84,27 @@ export interface DocumentFreshnessQueueReading {
  * ADR-0716 section 5: first the resident check records the commits since the last checked
  * revision, then the queued suspicions are read by document; a record never reaches a provider.
  */
-export async function queuedLivingSuspicions(
-  root: string,
-  head: string,
-  now: Date,
-  recordRoots: readonly string[],
-  assembledCommit: string | null,
-): Promise<DocumentFreshnessQueueReading> {
+export async function queuedLivingSuspicions(input: {
+  root: string;
+  head: string;
+  now: Date;
+  recordRoots: readonly string[];
+  assembledCommit: string | null;
+  /** The checkout whose store the agents' gates write; null when `root` is that checkout. */
+  agentCheckout: string | null;
+}): Promise<DocumentFreshnessQueueReading> {
+  const { root, head, now, recordRoots } = input;
+  const agentStore =
+    input.agentCheckout === null
+      ? null
+      : await readDocumentFreshnessSuspicionStore(input.agentCheckout);
+  const agentSets = agentStore?.sets ?? [];
   const resident = await recordResidentDocumentFreshnessSuspicions({
     root,
     head,
     now,
-    assembledCommit,
+    assembledCommit: input.assembledCommit,
+    checkedCommits: agentSets.flatMap((set) => set.checkedCommits ?? []),
   }).catch((): ResidentFreshnessCheck => ({
     status: "unchecked",
     reasonCode: "store_unavailable",
@@ -101,8 +113,16 @@ export async function queuedLivingSuspicions(
     readDocumentFreshnessSuspicionStore(root),
     readDocumentFreshnessUncheckedStore(root),
   ]);
+  const unanswered = await unansweredSuspicions({
+    ...{ root, head, now },
+    own: store.sets,
+    agentStore:
+      input.agentCheckout === null
+        ? null
+        : { root: input.agentCheckout, sets: agentStore?.unreadable === null ? agentSets : null },
+  });
   const queued = new Map<string, QueuedDocumentFreshnessSuspicion>();
-  for (const item of queuedDocumentFreshnessSuspicions(store.sets, now))
+  for (const item of unanswered.queued)
     if (!documentFreshnessRecord(item.document.documentPath, recordRoots))
       queued.set(item.document.documentPath, item);
   const kept = unchecked.unreadable === null ? unchecked.changes : null;
@@ -122,6 +142,7 @@ export async function queuedLivingSuspicions(
         kept?.filter((change) => change.enforcementPoint === "resident").length ?? null,
       droppedUncheckedCount: unchecked.droppedCount,
       droppedResidentUncheckedCount: unchecked.droppedResidentCount,
+      answers: unanswered.answers,
     },
   };
 }

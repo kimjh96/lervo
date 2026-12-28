@@ -150,6 +150,8 @@ export async function recordResidentDocumentFreshnessSuspicions(input: {
    * the change that made a document suspect.
    */
   assembledCommit?: string | null;
+  /** Commits turn ends recorded as checked in the store the agents' gates write (ADR-1064). */
+  checkedCommits?: readonly string[];
 }): Promise<ResidentFreshnessCheck> {
   const { root, head, now } = input;
   const view = (input.assembledCommit ?? null) !== null;
@@ -182,6 +184,7 @@ export async function recordResidentDocumentFreshnessSuspicions(input: {
       changeDigest,
       now,
       assembledCommit: input.assembledCommit ?? null,
+      checkedCommits: input.checkedCommits ?? [],
     });
   } catch (error) {
     const failedStep = error instanceof ResidentStepError ? error.step : undefined;
@@ -289,12 +292,14 @@ async function residentSets(input: {
   changeDigest: string;
   now: Date;
   assembledCommit: string | null;
+  checkedCommits: readonly string[];
 }): Promise<DocumentFreshnessSuspicionSetV1[]> {
-  const checked = new Set(
-    (await readDocumentFreshnessSuspicionSets(input.root)).flatMap(
+  const checked = new Set([
+    ...input.checkedCommits,
+    ...(await readDocumentFreshnessSuspicionSets(input.root)).flatMap(
       (set) => set.checkedCommits ?? [],
     ),
-  );
+  ]);
   const range = await step("git_range", () => residentChangedPaths({ ...input, checked }));
   const web = await step("relation_web", () => readCurrentRelationWeb(input.root));
   const { recordRoots, summaryMinimumAreas } = documentFreshnessPolicy(
