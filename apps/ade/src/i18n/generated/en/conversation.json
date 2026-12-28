@@ -3180,6 +3180,12 @@
       "value": "Answered for an owner rule break"
     }
   ],
+  "lervo.command.knowledge.rules.breaks": [
+    {
+      "type": 0,
+      "value": "Read the owner rule breaks without an answer"
+    }
+  ],
   "lervo.command.knowledge.rules.enforcement": [
     {
       "type": 0,

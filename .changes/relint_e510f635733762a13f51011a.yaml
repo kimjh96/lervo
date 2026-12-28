@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_e510f635733762a13f51011a"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Give one command that ends the owner's hold and installs the provider hooks, instead of a retry that fails while the hold stands."

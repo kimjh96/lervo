@@ -2,7 +2,10 @@
 
 Status: `accepted`
 Decision date: 2026-12-27
-Related: [ADR-0562](../../../foundation/0562-one-relation-web-one-context-assembler-and-a-stop-ledger.md), [ADR-0574](../../../distribution/0574-admit-upgrades-ahead-of-background-knowledge-cycles.md), [ADR-0832](../admission/0832-yield-every-long-resident-stage-to-a-waiting-upgrade.md), [ADR-0930](../../documents/links/0930-compare-each-new-decision-record-with-the-older-ones.md), [ADR-0982](../admission/0982-bound-how-long-one-cycle-holds-the-slot-while-others-wait.md)
+Amends: [ADR-0574](../../../distribution/0574-admit-upgrades-ahead-of-background-knowledge-cycles.md) (a yielded cycle whose convergence scheduled a retry wakes the resident for that attempt)
+Amended by: [ADR-1048](../wakes/1048-wake-a-cycle-that-gave-way-after-its-base-delay.md) (the resident also wakes after its base delay when that comes first)
+Amended by: [ADR-1053](../admission/1053-begin-a-turn-with-convergence-after-one-that-never-reached-it.md) (a turn that only prepared records no observation)
+Related: [ADR-0562](../../../foundation/0562-one-relation-web-one-context-assembler-and-a-stop-ledger.md), [ADR-0832](../admission/0832-yield-every-long-resident-stage-to-a-waiting-upgrade.md), [ADR-0930](../../documents/links/0930-compare-each-new-decision-record-with-the-older-ones.md), [ADR-0982](../admission/0982-bound-how-long-one-cycle-holds-the-slot-while-others-wait.md)
 
 ## Context
 
@@ -14,7 +17,7 @@ In the host log of this Mac from 2026-12-24T01:55Z to 2026-12-27T11:30Z, 1,077 c
 
 1. **The cycle records where convergence stood as soon as that is known**, before any later step starts. The record has the same content and source as before.
 2. **A `busy` outcome carries what the finished steps found:** `outcomes`, `convergence`, `comparedBacklog`, and `backLinks`, each only when its step ended. What counts for `convergence` is whether the convergence turn returned a state. A cycle that gives way before the turn, or whose turn is abandoned midway, has none, and has neither `convergence` nor a new observation. A turn that ends early for the waiter, between two of its stages, does return its state, and the cycle carries and records it. Absent therefore means not known, never settled.
-3. **A `busy` outcome with a scheduled retry wakes the resident for that attempt**, as a `processed` one does. Health stays `busy` with the reason the cycle gave way.
+3. **A `busy` outcome with a scheduled retry wakes the resident for that attempt**, as a `processed` one does, or after the base delay when that comes first (ADR-1048). Health stays `busy` with the reason the cycle gave way.
 
 `packages/repository-knowledge-runtime/src/worker.ts` owns when the state is recorded, `packages/repository-knowledge-runtime/src/worker-cycle-contract.ts` what an outcome carries, and `packages/repository-knowledge-runtime/src/resident-cycle.ts` the wake time.
 

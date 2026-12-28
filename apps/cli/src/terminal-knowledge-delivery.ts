@@ -250,7 +250,9 @@ export async function deliverTerminalKnowledge(
     const shell = await step("shell_writes", () => shellWrites(input, triggers, adjusted, rules));
     const calls = shell.steps.flatMap((each) => (each.memory === null ? [] : [each.rules]));
     const written = shell.written === null ? [] : [shell.written];
-    let session = withSessionEnforcementState(adjusted, rules, [...calls, ...written]);
+    // What a look found is this turn's; the rest `written` covers may be an earlier turn's.
+    const found = { kind: "written" as const, paths: shell.found.map(({ path }) => path) };
+    let session = withSessionEnforcementState(adjusted, rules, [...calls, found]);
     const starts = input.calls.some((call) => call.kind === "session_start");
     // ADR-0853: after a start the context holds no earlier answer, so the next ending is recorded.
     if (starts) session = withoutRecordedEnding(session);

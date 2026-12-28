@@ -18,6 +18,8 @@ const git = vi.hoisted(() => ({
   readBound: Infinity,
   /** Whether a read of the turn's own files never answers, as on a disk that stopped. */
   readsHang: false,
+  /** Whether finding the checkouts the turn's calls reached never answers. */
+  reachedHangs: false,
   /** The turn's own files the turn end read after the bound passed. */
   lateReads: [] as string[],
   /** The Git commands the turn end started after the read bound passed. */
@@ -65,6 +67,12 @@ vi.mock("@lervo/bounded-process", async (original) => {
   const real = await original<typeof import("@lervo/bounded-process")>();
   return { ...real, execFile: await countingGit(real.execFile) };
 });
+vi.mock("../src/terminal-turn-reached-checkouts.js", async (original) => {
+  const real = await original<typeof import("../src/terminal-turn-reached-checkouts.js")>();
+  const reachedCheckouts: typeof real.reachedCheckouts = (turn) =>
+    git.reachedHangs ? new Promise(() => undefined) : real.reachedCheckouts(turn);
+  return { ...real, reachedCheckouts };
+});
 
 vi.mock("@lervo/repository-knowledge", async (original) => {
   const { notingFreshnessHandover } = await import("./freshness-handover-fixture.js");
@@ -92,6 +100,7 @@ afterEach(async () => {
   git.bound = 0;
   git.readBound = Infinity;
   git.readsHang = false;
+  git.reachedHangs = false;
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
 
@@ -225,4 +234,14 @@ it("answers at the hook's own bound when a read never does, and records the chan
   const block = await stop();
   expect(git.reads).toBeGreaterThan(0);
   expect(await expectStopped(block, "a read that hangs")).toBe("hook_bound");
+});
+
+it("names the hook's bound when it passes before the turn's checkouts are known", async () => {
+  const { stop, expectStopped } = await turnWithChange();
+  git.bound = Infinity;
+  git.reachedHangs = true;
+  const block = await stop();
+  // The turn end was still finding where the turn worked, so it checked none of the turn's files.
+  expect(git.reads).toBe(0);
+  expect(await expectStopped(block, "a search for checkouts that hangs")).toBe("hook_bound");
 });

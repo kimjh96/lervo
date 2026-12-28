@@ -9,6 +9,7 @@ import {
   showPersonHeldPublicationPages,
   withProcessCostScope,
   listCanonicalizationCandidates,
+  type DocumentDerivations,
   type KnowledgeConvergenceBaseline,
 } from "@lervo/repository-knowledge";
 import type { ArtifactStore, OutboxStore } from "@lervo/storage-contract";
@@ -23,6 +24,7 @@ import { convergenceRepositoryDigest } from "./source-fingerprint.js";
 import { historicalObligations } from "./historical-obligations.js";
 import { settledCanonicalDispositions } from "./canonical-disposition-ledger.js";
 import { loadHistoricalAcceptanceByAuthority } from "./historical-acceptance.js";
+import { repositoryDerivationRetention } from "./repository-derivation-retention.js";
 import { repositoryObservationRetention } from "./repository-observation-retention.js";
 import { observeUnlessUpgradeWaits, type UpgradePreemptionSource } from "./upgrade-preemption.js";
 
@@ -51,6 +53,7 @@ async function observeConvergenceRepository(
   root: string,
   signal: AbortSignal,
   openingFence?: string,
+  derivations?: DocumentDerivations,
 ) {
   // A caller's fence, observed right before this call, is that same opening. A change that lands
   // while the fence itself is read differs from the closing fence, so it is captured again.
@@ -75,7 +78,11 @@ async function observeConvergenceRepository(
     inspected,
     inspected.then((preparedNormalization) =>
       withProcessCostScope("currency", () =>
-        inspectRepositoryKnowledgeCurrency(root, { preparedScan: scan, preparedNormalization }),
+        inspectRepositoryKnowledgeCurrency(root, {
+          preparedScan: scan,
+          preparedNormalization,
+          ...(derivations === undefined ? {} : { derivations }),
+        }),
       ),
     ),
     withProcessCostScope("candidates", () => listCanonicalizationCandidates(root)),
@@ -83,6 +90,8 @@ async function observeConvergenceRepository(
   // One complete byte capture; the cheap repository fence proves nothing moved around it.
   if ((await repositoryFence(root)) !== fence)
     throw new KnowledgeConvergenceRuntimeError("source_bytes_changed");
+  // Only a finished observation asked for every document, so only it tells what may be dropped.
+  derivations?.settle();
   // ADR-0715: a resident keeps this observation across cycles, so it keeps only what discovery
   // reads from the scan, each source's classification and reason, never the scanned contents.
   const sourceRecords = new Map(
@@ -259,6 +268,7 @@ async function observeStableConvergenceRepository(
         root,
         signal,
         attempt === 1 ? openingFence : undefined,
+        retainedDerivations.of(root),
       );
     } catch (error) {
       if (
@@ -290,6 +300,9 @@ function materializationCursor(events: OutboxStore) {
 
 /** ADR-0715: the resident's current repository observation, kept across its cycles. */
 const retainedObservations = repositoryObservationRetention<ConvergenceRepositoryObservation>();
+
+/** ADR-1045: what each document came to, so an edit derives only the documents it changed. */
+const retainedDerivations = repositoryDerivationRetention();
 
 /**
  * Cycle-scoped discovery. ADR-0486: the expensive repository observation is reused while the

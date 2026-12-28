@@ -46,6 +46,13 @@ vi.mock("../src/resident-file-watch.js", () => ({
 vi.mock("../src/retention-only-slice.js", () => ({
   runRetentionOnlySlice: vi.fn(async () => ({ kind: "held" as const })),
 }));
+// Nor the check of agents' memory: 30 to 90 seconds after the start it opened the fixture's store,
+// which does not exist, and reported that failure whenever the disk answered before the test ended
+// (pli_e14a8dd8). Its deadline and its composition stay real; loop-memory-canon covers its passes.
+vi.mock("../src/agent-memory-step-failures.js", async (original) => ({
+  ...(await original<typeof import("../src/agent-memory-step-failures.js")>()),
+  runAgentMemoryStep: vi.fn(async () => undefined),
+}));
 
 // No real presence socket either. Every health write first waits for the presence token, which
 // resolves only once a real socket listens. That wait runs in real time while fake timers run
@@ -222,7 +229,7 @@ it("counts its cycle as running, and as waiting while another repository holds t
 
 it("refreshes health by its age bound while a long cycle runs, one refresh at a time", async () => {
   vi.useFakeTimers();
-  let finishCycle!: () => void;
+  let finishCycle: () => void = () => undefined;
   vi.mocked(runResidentCycle).mockImplementationOnce(
     () =>
       new Promise((resolve) => {
@@ -272,6 +279,8 @@ it("refreshes health by its age bound while a long cycle runs, one refresh at a 
     expect(refreshHealth).toHaveBeenCalledTimes(4);
     expect(overlapped).toBe(false);
   } finally {
+    // `stop()` waits for a cycle that runs, so a failed check above must not leave one unfinished.
+    finishCycle();
     await stop();
   }
 });
@@ -293,7 +302,7 @@ it("arms a bounded number of timers while a long cycle runs past a moved head's 
     observedAt: Date.now(),
     outcome: { kind: "skipped" as const },
   });
-  let finishCycle!: () => void;
+  let finishCycle: () => void = () => undefined;
   // Two quick cycles: the first refreshes, the second sees a moved head inside the event interval
   // and leaves its deadline at the interval. The third runs past that deadline.
   vi.mocked(runResidentCycle)
@@ -353,6 +362,8 @@ it("arms a bounded number of timers while a long cycle runs past a moved head's 
     await vi.advanceTimersByTimeAsync(2_000);
     expect(onFailure).not.toHaveBeenCalled();
   } finally {
+    // `stop()` waits for a cycle that runs, so a failed check above must not leave one unfinished.
+    finishCycle();
     await stop();
     vi.mocked(runResidentCycle).mockReset();
     rmSync(root, { recursive: true, force: true });
@@ -367,7 +378,7 @@ it("runs once more when the hold store changes during a cycle (ADR-0602)", async
     reason: null,
     heldAt: new Date(0).toISOString(),
   }));
-  let finishCycle!: () => void;
+  let finishCycle: () => void = () => undefined;
   const result = {
     state: {
       schemaVersion: 1 as const,
@@ -412,6 +423,8 @@ it("runs once more when the hold store changes during a cycle (ADR-0602)", async
     await vi.advanceTimersByTimeAsync(3_600_000);
     expect(runResidentCycle).toHaveBeenCalledTimes(2);
   } finally {
+    // `stop()` waits for a cycle that runs, so a failed check above must not leave one unfinished.
+    finishCycle();
     await stop();
     vi.mocked(readRepositoryHold).mockImplementation(async () => null);
     vi.mocked(runResidentCycle).mockReset();
