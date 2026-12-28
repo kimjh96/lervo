@@ -3,6 +3,7 @@ import { lstat, readFile, readdir } from "node:fs/promises";
 import { dirname, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
+import { CODE_CONVENTION_REVIEWS } from "./lib/code-convention-reviews.mjs";
 import { isReexportFacade } from "./lib/reexport-facade.mjs";
 
 const sourceExtensions = new Set([".ts", ".tsx", ".js", ".mjs", ".cjs", ".rs"]);
@@ -83,7 +84,7 @@ function validReview(review) {
 
 export async function inspectCodeConventionReviews(input) {
   const repositoryRoot = resolve(input.repositoryRoot);
-  const reviewPath = input.reviewPath ?? "scripts/code-convention-reviews.json";
+  const reviewPath = input.reviewPath ?? CODE_CONVENTION_REVIEWS;
   const reviewSource = JSON.parse(await readFile(resolve(repositoryRoot, reviewPath), "utf8"));
   const issues = [];
   if (
