@@ -6,6 +6,7 @@ Amends: [ADR-0499](../0499-reuse-content-bound-knowledge-preparation-projections
 Amends: [ADR-0498](../0498-prepare-fresh-knowledge-reads-in-order.md) ("every preparation reads current bytes": a file whose stamp matches is not read again)
 Amends: [ADR-0500](../0500-avoid-duplicate-knowledge-cache-representations.md) (a stopped preparation keeps the readings its scan finished)
 Amended by: [ADR-0833](0833-prepare-a-query-from-its-own-terms-and-reusable-sidecars.md), [ADR-0838](0838-keep-a-stopped-querys-file-readings-and-extractions.md), [ADR-0842](0842-keep-only-unit-identities-in-a-querys-source-unit-cache.md), [ADR-0843](0843-recall-a-keyed-sources-checked-projection-when-building-the-lexical-index.md), [ADR-0988](0988-search-a-stored-inverted-index.md)
+Amended by: [ADR-0837](0837-reuse-a-querys-prepared-corpus-while-what-it-read-holds.md) (the stored corpus holds each publication's search text)
 Amended by: [ADR-0990](0990-prepare-only-what-an-edit-changed.md) (a stopped patch of the kept corpus keeps none of its readings)
 
 ## Context
