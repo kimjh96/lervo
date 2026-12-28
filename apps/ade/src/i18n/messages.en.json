@@ -1303,6 +1303,14 @@
     "defaultMessage": "Answered for an owner rule break",
     "description": "What Lervo did when the agent ran `lervo knowledge rules answer`, recording what the agent says of a break found in text it committed: that it is no break, that it is corrected, or that an open work record will correct it. A quiet line in the conversation."
   },
+  "lervo.command.knowledge.rules.breaks": {
+    "defaultMessage": "Read the owner rule breaks without an answer",
+    "description": "What Lervo did when the agent ran `lervo knowledge rules breaks`, listing the breaks found in text this checkout committed that the agent was told of and has neither corrected nor answered. A quiet line in the conversation."
+  },
+  "lervo.command.knowledge.rules.derive": {
+    "defaultMessage": "Decided when an owner rule is shown",
+    "description": "What Lervo did when the agent ran `lervo knowledge rules derive`, deciding again which work an owner rule is shown before, as a quiet line in the conversation."
+  },
   "lervo.command.knowledge.rules.enforcement": {
     "defaultMessage": "Read or set how the owner's rules are enforced",
     "description": "What Lervo did when the agent ran `lervo knowledge rules enforcement`, reading or setting where each owner rule is enforced, as a quiet line in the conversation."
@@ -2358,6 +2366,10 @@
   "start.leftFolders.dismiss": {
     "defaultMessage": "Dismiss",
     "description": "Closes the note that names the folders Lervo left, or the one that says they are not known."
+  },
+  "start.unclosedConversations": {
+    "defaultMessage": "{count, plural, one {Lervo could not close the finished conversation \"{title}\" ({code}). It stays open, and Lervo tries again when it next starts.} other {Lervo could not close # finished conversations ({code}). They stay open, and Lervo tries again when it next starts.}}",
+    "description": "Under the start card when Lervo could not close conversations whose work is done, which it does by itself; title is the conversation's own name, shown when there is one, and code is why, such as view_unavailable or application_timeout."
   },
   "start.unreadFolders": {
     "defaultMessage": "{code}: Lervo could not check whether a removal left folders on disk.",

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { endingOf, finishedSubConversations } from "../src/features/workspaces/model/finished";
+import { finishedSubConversations } from "../src/features/workspaces/model/decisions";
+import { endingOf } from "../src/features/workspaces/model/finished";
 import {
   nearestListedAncestor,
   nestedRows,

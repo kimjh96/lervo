@@ -124,14 +124,13 @@ it(
     });
     expect(boundariesBeforeConvergence).toBeGreaterThan(0);
     expect(stages()).toBe(1);
-    // Whether the upgrade abandons the turn or lets it return its state depends on when the turn
-    // hears of it, so this moment does not say whether `convergence` is known (ADR-1036).
-    const { convergence: _dependsOnTiming, ...certain } = { convergence: undefined, ...result };
-    expect(certain).toEqual({
+    // Whether the upgrade abandons the closing scan depends on the load; the state is known either way.
+    expect(result).toEqual({
       status: "busy",
       reason: "knowledge_cycle_yielded_to_upgrade",
       comparedRequests: NO_REQUESTED_COMPARISON,
       outcomes: [],
+      convergence: expect.objectContaining({ state: "queued", outstanding: 1 }),
     });
   },
 );
@@ -184,7 +183,9 @@ it(
       yieldUntil: null,
       observedAt: new Date().toISOString(),
     };
-    const run = (yieldToUpgrade: () => Promise<boolean>) =>
+    // Asked only between two steps. `yieldToUpgrade` is polled inside a step too, so how often it is
+    // asked depends on how long the step takes.
+    const run = (mustYield: () => Promise<boolean>) =>
       runAutonomousKnowledgeWorker({
         storage: f.storage,
         workerId: "resident",
@@ -192,7 +193,7 @@ it(
         executable: f.executable,
         admissionDirectory: f.admissionDirectory,
         owner: async () => verdict,
-        yieldToUpgrade,
+        mustYield,
       });
     // The upgrade arrives after owner-turn capture, before retention and debt inspection.
     let asked = 0;

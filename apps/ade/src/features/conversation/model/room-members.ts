@@ -6,6 +6,7 @@ import { forgetArrivals, useWorkspaceStore, withoutArrivals } from "../../worksp
 import { sendAttach, type SentAttach } from "./attach";
 import { DeltaBuffer } from "./deltas";
 import { withFailedRead } from "./failed-read";
+import { rowsBegun } from "./live-append";
 import { MemberLanes, type RoomMember } from "./member-lanes";
 import { showsNothing, stillOpens } from "./opening";
 import { PageReader } from "./page-reader";
@@ -66,7 +67,10 @@ export class RoomMembers {
     /** Runs `run` in the next frame, where streamed text reaches the lanes, as the lead's does. */
     nextFrame: (run: () => void) => void = (run) => requestAnimationFrame(run),
   ) {
-    this.deltas = new DeltaBuffer((deltas, arrived) => this.lanes.grow(deltas, arrived), nextFrame);
+    this.deltas = new DeltaBuffer((deltas, arrived) => {
+      for (const [sessionId, itemIds] of this.lanes.grow(deltas, arrived))
+        if (this.watches(sessionId)) this.arrive(sessionId, itemIds);
+    }, nextFrame);
     this.pages = new PageReader(client, pagesNameSequence, () => this.deltas.release());
     useRoomStore.setState({ leadAgentId, members: {}, opening: new Set() });
     this.unsubscribe.push(
@@ -282,30 +286,33 @@ export class RoomMembers {
       this.deltas.add(`${member.sessionId}:${message.itemId}`, message.append);
     else if (message.kind === "conversation.appended") {
       this.deltas.release();
-      const known = new Set(
-        this.lanes.windowOf(member.sessionId)?.items.map((item) => item.itemId),
-      );
-      this.lane(member, (lane) => ({ ...lane, window: applyAppended(lane.window, message.items) }));
-      // What was said before the lane shows opens with it, as its history does, and an item heard
-      // while the page is read shows with it, as part of what it brings back.
-      if (
-        !this.lanes.shows(member.sessionId) ||
-        !this.shown.has(member.sessionId) ||
-        this.loading.has(member.sessionId) ||
-        stillOpens()
-      )
-        return;
-      this.arrive(
-        message.items
-          .filter((item) => !known.has(item.itemId))
-          .map((item) => `${member.sessionId}:${item.itemId}`),
-      );
+      const { sessionId } = member;
+      const before = this.lanes.windowOf(sessionId) ?? emptyWindow;
+      const window = applyAppended(before, message.items);
+      this.lane(member, (lane) => ({ ...lane, window }));
+      const itemIds = message.items.map((item) => item.itemId);
+      if (this.watches(sessionId)) this.arrive(sessionId, rowsBegun(before, window, itemIds));
     }
   }
 
-  /** Marks a joined agent's new items as arriving, as the lead's are, until they have entered. */
-  private arrive(ids: readonly string[]): void {
-    if (this.closed || ids.length === 0) return;
+  /**
+   * Whether the person watches the session's lane, so its new rows arrive. What was said before the
+   * lane shows opens with it, as its history does, and an item heard while the page is read shows
+   * with it, as part of what it brings back.
+   */
+  private watches(sessionId: string): boolean {
+    return (
+      this.lanes.shows(sessionId) &&
+      this.shown.has(sessionId) &&
+      !this.loading.has(sessionId) &&
+      !stillOpens()
+    );
+  }
+
+  /** Marks a joined agent's new rows as arriving, as the lead's are, until they have entered. */
+  private arrive(sessionId: string, itemIds: readonly string[]): void {
+    if (this.closed || itemIds.length === 0) return;
+    const ids = itemIds.map((itemId) => `${sessionId}:${itemId}`);
     useRoomStore.setState((state) => ({ arrived: new Set([...state.arrived, ...ids]) }));
     forgetArrivals(ids, (done) =>
       useRoomStore.setState((state) => ({ arrived: withoutArrivals(state.arrived, done) })),

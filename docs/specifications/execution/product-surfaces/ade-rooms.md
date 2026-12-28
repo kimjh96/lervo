@@ -1,7 +1,7 @@
 # Lervo ADE rooms
 
 Status: `proposed`
-As of: 2026-12-07
+As of: 2026-12-28
 Amended by: [ADR-0700](../../../decisions/coordination/work-records/0700-call-agents-only-when-work-changes.md)
 Amended by: [ADR-0670](../../../decisions/coordination/conversations/agent-organization/0670-let-a-lead-send-work-between-its-own-conversations.md)
 
@@ -11,11 +11,11 @@ Text calls no agent. An agent gives work to another with `lervo work`, and the c
 
 ## Delivery
 
-| Slice | Delivers                                                                                                                                                                        |
-| ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1     | Mentions inside a conversation: each participant's own session, the owner's and agents' mentions, joining by mention, one timeline with speaker lines, and the exchange budget. |
-| 2     | Mentions across conversations, the quiet line in the mentioned agent's own conversation, and conversations an agent starts.                                                     |
-| 3     | Memory from conversation: a note after each published turn, and the roster each session sees naming what each agent knows.                                                      |
+| Slice | Delivers                                                                                                                                                                                                                 |
+| ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 1     | Mentions inside a conversation: each participant's own session, the owner's and agents' mentions, joining by mention, one timeline with speaker lines, and the exchange budget.                                          |
+| 2     | Mentions across conversations, the quiet line in the mentioned agent's own conversation, and conversations an agent starts.                                                                                              |
+| 3     | Memory from conversation: an agent writes what it learned when it changes a work record ([agent memory](../../knowledge/knowledge-store/agent-memory.md)). The first form, a note after each published turn, is removed. |
 
 ## Participants and their sessions
 
@@ -50,7 +50,7 @@ Text calls no agent. An agent gives work to another with `lervo work`, and the c
   - who it is;
   - the conversation's participants;
   - the project's team agents with their roles and IDs;
-  - how work is given (`lervo work assign` with `--message`, which the called agent reads at once, ADR-1005), that it names the owner's message it comes from or `none` (`--from`, [ADR-0993](../../../decisions/coordination/work-records/owner-words/0993-name-the-owners-message-when-giving-work.md)), that its result comes back as a turn, that an agent names the agent it assigns, asks, or returns work to with `@Name` in its turn's last message so the hand-over shows (rule_5a63f6742d2f8d6e96164197), and that a name in text calls nobody;
+  - how work is given (`lervo work assign` with `--message`, which the called agent reads at once, ADR-1005), that it names the owner's message it comes from or `none` (`--from`, [ADR-0993](../../../decisions/coordination/work-records/owner-words/0993-name-the-owners-message-when-giving-work.md)), that `none` is taken once a refusal showed the messages near the work ([ADR-1057](../../../decisions/coordination/work-records/owner-words/1057-show-the-owners-messages-before-none-is-taken.md)), that its result comes back as a turn, that an agent names the agent it assigns, asks, or returns work to with `@Name` in its turn's last message so the hand-over shows (rule_5a63f6742d2f8d6e96164197), and that a name in text calls nobody;
   - that an agent it gives work to joins and works in its own worktree, and that no role, the product owner's included, routes work;
   - that it keeps working until its work is done or blocked, gives the result with `lervo work done <item-id>` or asks with `lervo work ask --question <text>`, and says so in its last message; that the conversation's lead keeps the owner informed and raises what only the owner can decide; and that anyone speaks to the owner directly when only the owner can answer (ADR-0661);
   - that it commits in its own worktree, lands finished, committed work as the project's instructions say, names the commits in its report, and reads but never writes the other agents' worktrees, with each agent's worktree path; `lervo workspace seal` does not exist yet (coordination slice 2), so the block never names it; a reader from before ADR-0661 hears instead that it reads only;
@@ -58,7 +58,7 @@ Text calls no agent. An agent gives work to another with `lervo work`, and the c
   - that work on an open sub-conversation's topic is given to its lead there with `lervo work assign --in`, with the open ones (ADR-0666);
   - for an agent whose role carries `agent.hire`, how to hire: with `lervo agent hire --role <role ID> --name <nickname>`, naming each hire like a person, such as Bora, never by its specialty, which belongs in its role. An agent whose role also carries `organization.coordinate` learns to add a project role with `lervo role add` when no role fits, and to move a teammate with `lervo agent role`; any other hiring agent asks the product owner to add one ([ADR-0662](../../../decisions/coordination/conversations/agent-organization/team-staffing/0662-let-a-lead-shape-the-projects-roles-and-name-hires-like-people.md));
   - that work is handed over and asked for only through Lervo's commands, never through a provider's own messages to another session, and that no agent stops a process Lervo runs.
-- From slice 3, the block also says what each other agent knows from its reviewed expertise, so an agent can pick "the researcher who studied this API last week" by name. It never carries another agent's conversation notes: a session's block recalls only its own agent's notes ([ADR-0648](../../../decisions/coordination/conversations/agent-organization/0648-attest-a-conversation-note-by-its-delivery-receipt.md)).
+- The block does not say what each other agent knows from its reviewed expertise, and it never carries an agent's conversation notes, its own or another's.
 
 ## The core link and the session host
 
@@ -151,7 +151,7 @@ A conversation an agent starts from another is that conversation's sub-conversat
 - **Parent.** Every hosted session carries its conversation's ID as `LERVO_CONVERSATION_ID`, and `lervo workspace start --started-by` records it as the new conversation's `parent`. `workspace.list` reports it as `parentWorkspaceId`, and the conversations above it, nearest first, as `ancestorWorkspaceIds`, closed ones included, up to 16. The sidebar and the header place a sub-conversation whose parent was closed under its nearest listed ancestor (ADR-0666, amended 2026-11-29).
 - **Results up, answers down.** The work of a sub-conversation is a record its starter asked for. Its lead gives the result with `lervo work done <item-id>` and asks with `lervo work ask --question <text>`; both reach the starter in the conversation the work was given in, and the answer comes back down. Nothing else crosses.
 - **When to open one.** The room block names it: a long, separate stream of work, a deep exchange between specialists, or parallel work. Short work, answers, decisions, and coordination stay in the conversation. Work on an open sub-conversation's topic is given to its lead there with `lervo work assign --in`. The block lists the conversation's open sub-conversations, at most 12. These lines are written in `apps/cli/src/room-subconversations.ts`.
-- **Closing.** A sub-conversation is finished once all its work has ended ([closing](../../knowledge/work-records/closing.md)). `doneAt` in its host-side profile says so, and `workspace.list` reports it. Once no session of it works or waits on the owner, and the owner is not reading it, the ADE asks the core to close it with `workspace.retire` and `finished: true`. A refused close leaves it open, and is not tried again while the ADE runs.
+- **Closing.** A sub-conversation is finished once all its work has ended ([closing](../../knowledge/work-records/closing.md)). `doneAt` in its host-side profile says so, and `workspace.list` reports it. Once no session of it works or waits on the owner, and the owner is not reading it, the ADE asks the core to close it with `workspace.retire` and `finished: true`. It looks again whether that ending of the work still holds: once the code that closes has loaded, at each new try, and after the sessions stopped, right before it asks the core. One the owner opened, or whose work goes on, by then is left as it is, and closes once it is finished again. A close the core refuses because a stopped process has not left the worktree (`workspace_in_use`) is tried at most three times, 10 seconds apart. Any other failure leaves the conversation open until its work ends again or the ADE next starts. The core lists what it refused with the reason ([closing](../../knowledge/work-records/closing.md)). What failed before the core could say why (`view_unavailable`, `session_stop_timeout`, a core that did not answer) stands under the start card with its code, until the owner dismisses it. The core has no such look at what the owner reads: one opened while the core already removes it still goes.
 - **The sidebar and the header.** See [Lervo ADE motion](ade-motion.md), "Moving a row" and "Working status", and ADR-0666.
 
 ### How an agent starts a conversation
@@ -178,21 +178,9 @@ A pending start stays until its session opens, at most 256 on a host with the ol
 
 ## Memory from conversation (slice 3)
 
-- After each turn an agent publishes in a conversation, the agent records a `conversation_note`, its own summary of what it committed to, learned, or decided, as ADR-0454 defines:
-  - at most 512 characters;
-  - agent-scoped and non-canonical;
-  - expires after 30 days.
-
-  Event schema 16 adds this kind to `agent.context.promoted` before any writer emits it; older envelope versions refuse it ([event envelope compatibility](../events-and-privacy/event-envelope-compatibility.md)).
-
-- A note is attested by the agent's own result rather than by a review of its words ([ADR-0648](../../../decisions/coordination/conversations/agent-organization/0648-attest-a-conversation-note-by-its-delivery-receipt.md), amended by [ADR-0700](../../../decisions/coordination/work-records/0700-call-agents-only-when-work-changes.md)). Only a turn in which the agent gave the result of the work the turn was for writes one. Notes from before work records stay attested by the delivery of a mention.
-- **The writer.** When such a turn ends normally, the core hands its last published message to the note writer, off the turn's answer path.
-  - The message is the agent's own final text, never tool output. The writer drops its fenced code blocks and quoted lines, so a note never repeats another agent's words verbatim. It then collapses the whitespace and cuts the text at a word within 512 characters. A message with nothing left writes no note.
-  - It promotes the result as the agent's `conversation_note` through the same path `lervo agent context promote` takes. A later result on the same work replaces the note.
-  - The note's subject is `conversation/<conversation>/<work>`, and its source and review are the `plan.work.changed` that holds the result. It expires after 30 days.
-  - The writer records nothing where work records are not active. It gives up after 10 seconds. None of these changes the turn.
-
-- Reviewed decisions and feedback reach the agent's expertise layer through the knowledge resident, as ADR-0641 sets. The room block reads both. A session's block recalls its own agent's three newest notes, labeled as notes it wrote itself and no one reviewed. The recalled notes take at most 2,048 bytes, and the block waits at most one second for them before the session starts without them. A note reaches only its own agent: its block and its materialized context; the ADE profile does not show it ([Lervo ADE agents](ade-agents.md), "The profile"). The repository's compact context, which every session receives, never reads agent context.
+- **Lervo writes no conversation note.** From 2026-11-27 to 2026-12-06, after a turn an agent published, the core recorded a `conversation_note`, the agent's own last message cut to 512 characters. A session's block recalled the agent's three newest notes. [ADR-0726](../../../decisions/knowledge/store/0726-let-each-agent-keep-what-it-learned-at-the-moment-it-learned-it.md) decision 6 removed both the writer and the recall. `lervo agent context promote` does not accept the kind either.
+- **What an agent keeps instead** is its memory entries: what it learned or decided, stated at the moment it gave its result (ADR-0726, [agent memory](../../knowledge/knowledge-store/agent-memory.md)).
+- **Notes already written stay readable.** `agent.context.promoted` still carries them from event schema 16 on ([event envelope compatibility](../events-and-privacy/event-envelope-compatibility.md)). Each expires 30 days after its observation, and none is migrated. The projection accepts a note only when its receipt attests it ([ADR-0648](../../../decisions/coordination/conversations/agent-organization/0648-attest-a-conversation-note-by-its-delivery-receipt.md), amended by [ADR-0700](../../../decisions/coordination/work-records/0700-call-agents-only-when-work-changes.md)). A note reaches no session.
 
 ## State, events, privacy, and failure meaning
 

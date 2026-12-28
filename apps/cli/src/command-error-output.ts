@@ -67,6 +67,20 @@ export function isUsageError(error: unknown): boolean {
   );
 }
 
+/** A code that holds no path and no words: one Lervo names, or one of Node's such as `ENOENT`. */
+const PUBLIC_CODE = /^[A-Za-z][A-Za-z0-9_]{0,127}$/u;
+
+/**
+ * The failure to write when `error` may name a private path or hold a provider's own words: its
+ * code, or `code` when it carries none that may be shown, with `message` in place of its message.
+ * A wrong command line keeps its own words, because they say only what the caller typed.
+ */
+export function withheldFailure(error: unknown, code: string, message: string): unknown {
+  if (isUsageError(error)) return error;
+  const own = ownErrorCode(error);
+  return new CommandFailure(own !== undefined && PUBLIC_CODE.test(own) ? own : code, message);
+}
+
 function commandErrorEnvelope(
   error: unknown,
   { fallbackCode, warnings = [] }: CommandErrorOptions,
@@ -118,7 +132,11 @@ interface CommandErrorOptions {
  * the command line was wrong, because it answers no other failure and buries its code. A warning
  * comes after the failure it is said beside, so the failure's code stays first.
  */
-export function writeCommandError(io: CliIo, error: unknown, options: CommandErrorOptions): void {
+export function writeCommandError(
+  io: Pick<CliIo, "stdout" | "stderr">,
+  error: unknown,
+  options: CommandErrorOptions,
+): void {
   if (options.json === true) {
     io.stdout(`${JSON.stringify(commandErrorEnvelope(error, options), null, 2)}\n`);
     return;

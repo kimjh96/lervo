@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_13b3975bc39d6498e5632b58"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Print the usage after the code for a wrong command line that used to fail on the missing repository, conversation, or agent first"

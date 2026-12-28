@@ -100,8 +100,13 @@ export type KnowledgeWorkerCycleOutcome =
       comparedRequests?: DecisionComparisonStepResult;
       /** Kept when the cycle ended after change review. */
       outcomes?: RepositoryKnowledgeJobOutcome[];
-      /** Where convergence stood once its turn ended; absent when the cycle gave way before that. */
+      /**
+       * Where convergence stood once its turn ended; absent when the cycle gave way before that turn,
+       * and when an upgrade abandoned the turn's opening scan and there is no earlier observation.
+       */
       convergence?: KnowledgeConvergenceStatus;
+      /** When `convergence` was observed, if an earlier cycle did: the opening scan was abandoned. */
+      convergenceObservedAt?: string;
       /** ADR-0930: kept when the cycle ended after them. */
       comparedBacklog?: DecisionComparisonStepResult;
       /** ADR-0852: kept when the cycle ended after them. */
@@ -120,6 +125,13 @@ export type KnowledgeWorkerCycleOutcome =
       status: "processed";
       outcomes: RepositoryKnowledgeJobOutcome[];
       convergence: KnowledgeConvergenceStatus;
+      /**
+       * When `convergence` was observed, if an earlier cycle did: this one's work was the reserved
+       * freshness preparation and it did not look (ADR-1053).
+       */
+      convergenceObservedAt?: string;
+      /** ADR-1061: the reserved freshness preparation ended this turn, so every later step is undone. */
+      onlyPrepared?: true;
       /** ADR-0930: comparisons of the decision records this Mac's checkouts asked about. */
       comparedRequests?: DecisionComparisonStepResult;
       /** ADR-0930: comparisons of the merged decision records nobody asked about. */

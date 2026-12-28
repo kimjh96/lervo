@@ -92,6 +92,7 @@ export async function readRepositoryKnowledgeSources(
   fingerprint?.layout(sourceLineages, taxonomy);
   fingerprint?.git(revisionBefore, gitIgnored);
   const candidates: ScanRetentionCandidate[] = [];
+  const generatedPathsLeftOut: string[] = [];
   let visitedFiles = 0;
 
   const walked = await walkRepositoryScanTree({
@@ -145,6 +146,7 @@ export async function readRepositoryKnowledgeSources(
     const absolute = step.absolute;
     const exactStats = stat.stats;
     if (input.generatedPaths?.has(path)) {
+      generatedPathsLeftOut.push(path);
       continue;
     }
     fingerprint?.file(path, absolute, exactStats, stat.observedAtMilliseconds);
@@ -211,6 +213,7 @@ export async function readRepositoryKnowledgeSources(
       bytes: admitted.skippedForBudget.bytes + supplemental.skipped.bytes,
     },
     retention: admitted.retention,
+    generatedPathsLeftOut,
   };
 }
 
@@ -238,7 +241,7 @@ function observedStat(
  * Whether Lervo generated this page, by the first line the write plan judges it by (ADR-1014). Its
  * bytes stay in the scan's fingerprint, so a page a person takes over is read as their document.
  */
-async function isPublicationPage(
+export async function isPublicationPage(
   path: string,
   absolute: string,
   publicationRoot: string,

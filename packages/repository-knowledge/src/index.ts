@@ -34,6 +34,8 @@ export * from "./agent-memory-ref.js";
 export * from "./agent-memory-delivery.js";
 export * from "./agent-memory-corrections.js";
 export * from "./agent-memory-targets.js";
+export * from "./repeated-mistake-contract.js";
+export * from "./repeated-mistakes.js";
 export {
   agentMemoryCanonInstruction,
   agentMemoryCanonRequest,
@@ -124,6 +126,7 @@ export * from "./document-size-split-settle.js";
 export { brokenRewrites } from "./document-size-split-link-check.js";
 export * from "./document-size-split-links.js";
 export * from "./durable-apply.js";
+export * from "./settled-workstream.js";
 export {
   cutOffUndoSavesText,
   linkIdentity,
@@ -134,6 +137,7 @@ export {
   withNewerSaves,
   type CutOffUndoSave,
   type PathContent,
+  type EffectApply,
   type PlannedWrites,
 } from "./planned-write-undo.js";
 export { listKeptSaves, type KeptSave } from "./kept-saves.js";
@@ -205,6 +209,7 @@ export {
 } from "./knowledge-intake-policy.js";
 export * from "./knowledge-build-state.js";
 export * from "./lint-query.js";
+export type { LintPreparationCache } from "./lint-scan.js";
 export {
   documentDriftAttentionCodes,
   documentDriftAttentionIssues,
@@ -330,6 +335,14 @@ export * from "./publication-snapshot.js";
 export * from "./query.js";
 export { repositoryScanPriority } from "./scan-priority.js";
 export * from "./document-link-web.js";
+export {
+  keepDocumentLinks,
+  linksOfDocuments,
+  lookAtDocuments,
+  readDocumentLinks,
+  type DocumentLinkReadings,
+  type DocumentLook,
+} from "./document-link-readings.js";
 export { missingAmendmentBacklinks } from "./document-reverse-headers.js";
 export { repositorySourceKindForPath } from "./repository-source-classification.js";
 export { archiveScopes, historicalDocumentMarker } from "./historical-documents.js";
@@ -348,6 +361,7 @@ export * from "./source-lineage.js";
 export * from "./state-projections.js";
 export * from "./store-reader.js";
 export { ConceptSidecarCache } from "./concept-sidecar-cache.js";
+export { documentDerivations, type DocumentDerivations } from "./document-derivations.js";
 export * from "./structural-projection.js";
 export * from "./terminal-integration.js";
 export * from "./types.js";

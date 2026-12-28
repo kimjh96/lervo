@@ -16,7 +16,7 @@ import {
   readLater,
   readLatest,
 } from "./history-reads";
-import { appendLive } from "./live-append";
+import { appendLive, growLive } from "./live-append";
 import { checkSentMessage, readSentMessage, readSessionImage } from "./message-reads";
 import { OneAtATime } from "./one-at-a-time";
 import { openFailed, openStep, type Shown } from "./open-failure";
@@ -32,7 +32,6 @@ import {
   applyAppended,
   applyAttachFailed,
   applyAttaching,
-  applyDelta,
   applyLatest,
   applyReaderAtLiveEnd,
   applyPage,
@@ -99,11 +98,10 @@ export class ConversationController implements ConversationSource {
   ) {
     this.sessionId = target.sessionId;
     this.deltas = new DeltaBuffer((deltas, arrived) => {
-      this.hold.set((current) => {
-        let window = current.window;
-        for (const [itemId, text] of deltas) window = applyDelta(window, itemId, text);
-        return { window, grownAt: Object.fromEntries(arrived) };
-      });
+      const shown = useConversationStore.getState();
+      const { added, ...grown } = growLive(shown.window, shown.arrived, deltas, this.watched);
+      this.hold.set({ ...grown, grownAt: Object.fromEntries(arrived) });
+      this.forget(added);
     }, nextFrame);
     this.pages = new PageReader(client, target.pagesNameSequence, () => this.deltas.release());
   }
@@ -390,10 +388,13 @@ export class ConversationController implements ConversationSource {
     }
     const { window, arrived, added } = appendLive(state.window, state.arrived, message.items);
     this.hold.set({ window, arrived });
-    forgetArrivals(added, (done) =>
-      this.hold.set((current) => ({
-        arrived: withoutArrivals(current.arrived, done),
-      })),
+    this.forget(added);
+  }
+
+  /** Counts `itemIds` as arriving only until their rows have entered. */
+  private forget(itemIds: readonly string[]): void {
+    forgetArrivals(itemIds, (done) =>
+      this.hold.set((current) => ({ arrived: withoutArrivals(current.arrived, done) })),
     );
   }
 }

@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-27
 Amends: [ADR-0968](0968-judge-what-a-commit-wrote-and-send-its-breaks-back.md) (what a told break asks for, what a turn's end does, and what became of a break), [knowledge delivery](../../../../specifications/knowledge/knowledge-store/delivery.md)
+Amended by: [ADR-1041](1041-tell-every-open-break-of-committed-text-in-one-denied-call.md) (the command that names the breaks a text only counts)
 Related: [ADR-0854](0854-send-every-confirmed-owner-rule-break-back-at-the-next-tool-call.md), [ADR-0955](0955-ask-again-whether-a-rule-is-in-force-before-acting-on-its-break.md), [the encapsulation convention](../../../../foundation/code-convention/encapsulation.md), pli_df357e76bbf6eb5c1d0c41eb
 
 ## Context
@@ -34,9 +35,9 @@ Cause: a told break had no place for an answer. Lervo knew only whether the quot
 - **A decision rests on words.** It quotes the rule, a document the rule names, or another owner rule the answer names. A quote that is in none of these decides nothing and reads as `cannot_tell`. That other code is written the same way is no evidence. Code checks the quote, and reads no meaning.
 - **A break that a review upholds is told once more,** with the review's reason. The same place can then be corrected or held by a work record. Once a review has refused `--not-a-break` for a break, it stays refused for it, whatever other answer is refused in between. A break upheld after `--corrected` or a changed line can still get one `--not-a-break`: no review has heard that reason yet.
 - **A break left for later is held by an open work record.** The command refuses a record that is not open. When the record closes, or the project's ledger no longer holds it, and the line still stands, the break is told once more. Lervo looks at those records at most every 30 minutes.
-- **A turn's first end is held for a break of which nothing was said.** It names at most ten, counts the rest, and gives the same ways to answer. A turn is held once for them. When nothing is said, the next turn's first end asks again. A break whose file cannot be read there is not asked about and stays unknown. When the look itself does not finish, the held end says `written_breaks_unchecked` with the kind of the failure, instead of ending as if nothing stood.
+- **A turn's first end is held for a break of which nothing was said.** It names at most ten, counts the rest, and gives the same ways to answer. A turn is held once for them. When nothing is said, the next turn's first end asks again. The line is looked for in the checkout, and on the tip of the break's own branch once the checkout has left that commit. A break neither can show is not asked about and stays unknown. When the look itself does not finish, the held end says `written_breaks_unchecked` with the kind of the failure, instead of ending as if nothing stood.
 - **A line that changed is reviewed, not counted as left.** Lervo keeps the whole lines it told of. When one reads otherwise, or stands less often, although the quoted words still stand somewhere in the file, a review decides without waiting for the agent's word.
-- **Every break has one state.** `left` is replaced by `unanswered`, `disputed` (answered, not yet decided), `cleared` (a review found no break), `postponed`, `reopened` (to be told once more), `undecided` (a review could not tell or could not be made), and `unseen` (the turn's end could not read the file). `lervo knowledge rules violations` counts each. An unknown is never counted as corrected or as cleared.
+- **Every break has one state.** `left` is replaced by `unanswered`, `disputed` (answered, not yet decided), `cleared` (a review found no break), `postponed`, `reopened` (to be told once more), `undecided` (a review could not tell or could not be made), and `unseen` (the turn's end could not read the line in the checkout or on its branch). `lervo knowledge rules violations` counts each. An unknown is never counted as corrected or as cleared.
 - **Reviews are bounded.** One check reviews at most four answers, and each at most twice. A record or a document that cannot be read leaves the answer waiting or `undecided`, with that name. A line that is gone, or a rule that has ended, needs no model call. When the work records of postponed breaks cannot be read, those breaks stay postponed, and `lervo knowledge rules violations` counts the checkouts where that is unknown, until the records are read or none of those breaks is due for a look.
 
 ## The review on known cases
@@ -71,7 +72,45 @@ Measured from source on 2026-12-27 on one Mac at a load of 25 to 37, before and 
 
 The last row is new work: the end reads the rules' state and holds the turn. Within the 500 ms a tool call has, 2 of 25 such ends could not ask. The ask has 2 seconds of its own, and 40 of 40 asked. The delivery to a tool call was not slower in 60 samples a side. It took over 200 ms 17 times before and 15 times after. These are source runs and do not judge the 200 ms goal of a tool hook, which holds for the 95th percentile of the installed product. Before the change 59 of 60 calls delivered, after it 60 of 60.
 
+## After the checkout moved
+
+Counted on 2026-12-28 in the installed CLI (0.107.0, then 0.108.0), over the breaks found from 2026-12-27T09:00Z to 2026-12-28T07:43Z:
+
+| State                                            | Breaks (246) |
+| ------------------------------------------------ | ------------ |
+| corrected in the turn / later                    | 88 / 33      |
+| left for later, each under a record              | 54           |
+| told, the turn not ended                         | 28           |
+| `unseen`                                         | 25           |
+| answered, not reviewed                           | 10           |
+| gone before it was told / not told               | 7 / 1        |
+| `unanswered`, `cleared`, `undecided`, `reopened` | 0            |
+
+The record's bounds had dropped 350 other breaks by then, and one commit was not read.
+
+All 25 `unseen` breaks were already corrected on the branch their commit was made on. The agent had moved the checkout to another branch before its turn ended, and only the checkout was read. The 10 answers waited 19 hours for the same reason: their commit was on no branch any more, so no checkout could show the line.
+
+So a told break is now looked for on its own branch (`apps/cli/src/written-branch-lines.ts`):
+
+- Where the checkout stands on the commit, the checkout still answers, with its uncommitted edits.
+- Elsewhere the tip of the commit's branch answers, read from Git without a checkout. A line gone there is corrected. A line still there is asked about at the turn's end, and the words name the branch.
+- A branch that is gone, a commit made on no branch, or a Git that does not answer within 400 ms leaves the break unknown.
+- A review of `--not-a-break` may also read the commit itself once no branch is left. Whether the text broke the rule can be judged from it. Whether a line was corrected cannot, so `--corrected` stays waiting there.
+- A break is still told only in a checkout that stands on its commit, so a tool call reads nothing more than before.
+
+A turn's end, measured from source on 2026-12-28 at a load of about 17, with 256 checkouts and 64 told breaks that stand. Three rounds of 20 a side, in turn; each cell gives the lowest and highest round.
+
+| Scene                        | Before, median / p95     | After, median / p95     |
+| ---------------------------- | ------------------------ | ----------------------- |
+| Nothing followed             | 0.9–6.7 / 2.7–30.4 ms    | 1.0–1.8 / 2.6–61.8 ms   |
+| 64 breaks, on their commit   | 38.5–64.0 / 133–2,220 ms | 31.5–71.1 / 164–933 ms  |
+| 64 breaks, on another branch | 38.6–55.7 / 74–138 ms    | 83.6–115.1 / 184–274 ms |
+
+In the last scene nothing was asked before (0 of 60) and every end asked after it (60 of 60). That work is new: it reads the files from Git and the rules' state.
+
 ## Rejected alternatives
+
+- **Reading `main` as well for a break whose branch is gone.** A branch deleted after its merge usually left the correction there, but a branch given up left nothing, and the missing line would read as corrected.
 
 - **Accepting the agent's reason.** 12 of the 15 lines Nari read again broke the rule in their reading.
 - **An approval by the owner or a teammate for each answer.** The agent would wait, and the owner would read every line of a file.
@@ -89,4 +128,4 @@ The last row is new work: the end reads the rules' state and holds the turn. Wit
 - An answered break costs one call of about 6,800 tokens for each review.
 - A record written by an earlier release keeps its breaks: a told one that still stands reads as `unanswered` and is asked about once in the next turn there.
 - An earlier release that reads a newer record ignores the new fields and counts such breaks as `left`.
-- The installed product has not been measured yet. The record's condition is there: for one installed day, the told breaks by state with their denominators, and none that stands with nothing said.
+- The installed day under "After the checkout moved" was counted before that change. The change itself has not been measured in the installed product.

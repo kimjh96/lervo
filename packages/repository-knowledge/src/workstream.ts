@@ -1002,6 +1002,8 @@ export async function applyContinuationWorkstreamMigrationPlan(input: {
     checkpoint: KnowledgeMaterializationCheckpoint,
   ) => "interrupt" | void | Promise<"interrupt" | void>;
   supplementalSources?: RepositoryKnowledgeScanOptions["supplementalSources"];
+  /** `DurableApplyInput.onWritesKept`. */
+  onWritesKept?: () => void;
 }): Promise<ContinuationWorkstreamMigrationReceipt> {
   if (
     input.plan.status !== "review_required" ||
@@ -1092,6 +1094,7 @@ export async function applyContinuationWorkstreamMigrationPlan(input: {
     recordApplied: (applied) =>
       input.recordApplied(applied, { sourceContent: source.content, snapshotContent }),
     ...(input.failureInjector === undefined ? {} : { failureInjector: input.failureInjector }),
+    ...(input.onWritesKept === undefined ? {} : { onWritesKept: input.onWritesKept }),
   });
 }
 

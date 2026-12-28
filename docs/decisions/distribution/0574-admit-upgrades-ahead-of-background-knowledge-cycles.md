@@ -5,6 +5,7 @@ Decision date: 2026-11-17
 Amends: [ADR-0214](../operations/services/0214-bounded-repository-upgrade-orchestration.md) (apply acquires admission with priority), [ADR-0484](../operations/services/0484-keep-upgrades-exclusive-with-background-knowledge-work.md) (how an upgrade acquires the full-cycle admission), [ADR-0485](../knowledge/semantics/0485-reevaluate-settled-semantic-candidates-once-per-evaluation-contract.md) (where a holder yields)
 Amended by: [ADR-0576](../operations/storage/0576-keep-full-cycle-admission-waits-through-sqlite-lock-contention.md) (lock contention delays the wait and the release instead of failing them), [ADR-0577](0577-keep-the-upgrade-exclusion-through-event-loop-stalls.md) (a 2-hour upgrade lease, confirmed before each stage), [ADR-0578](0578-plan-the-upgrade-knowledge-stage-from-one-scan.md) (narrows the held materialization hand-off), [ADR-0587](0587-abandon-a-background-provider-call-for-a-waiting-upgrade.md) (a provider call in progress is abandoned instead of finishing first)
 Amended by: [ADR-0982](../knowledge/maintenance/admission/0982-bound-how-long-one-cycle-holds-the-slot-while-others-wait.md) (past 10 minutes a waiting resident stops the holder at any step, as an upgrade does)
+Amended by: [ADR-1036](../knowledge/maintenance/cycle-observation/1036-record-where-convergence-stood-when-its-turn-ends.md) (a yielded cycle with a scheduled retry wakes the resident for that attempt)
 Related: [ADR-0571](0571-install-the-verified-cli-on-each-host-and-roll-back-by-activation-id.md) (Stage 2, S3)
 
 ## Context
@@ -36,7 +37,7 @@ An upgrade registers its turn with `since` set one year in the past. Every reade
 
 When it answers true, the cycle returns `{ status: "busy", reason: "knowledge_cycle_yielded_to_upgrade" }` and releases admission. Each stage first finishes its own durable writes and fences. Nothing is cancelled mid-write, and no new boundary is invented. A provider call in progress finishes first.
 
-A yielded cycle counts as `processed`, so the fingerprint skip never hides the work it left. The resident runs again after its base delay, waits for the upgrade's admission, then continues.
+A yielded cycle counts as `processed`, so the fingerprint skip never hides the work it left. The resident runs again after its base delay ([ADR-1048](../knowledge/maintenance/wakes/1048-wake-a-cycle-that-gave-way-after-its-base-delay.md)), or for the retry its convergence scheduled when that comes first ([ADR-1036](../knowledge/maintenance/cycle-observation/1036-record-where-convergence-stood-when-its-turn-ends.md)), waits for the upgrade's admission, then continues.
 
 A resident only waiting behind another resident keeps the [ADR-0485](../knowledge/semantics/0485-reevaluate-settled-semantic-candidates-once-per-evaluation-contract.md) rule: it stops after its next convergence stage. Yielding at every stage to another resident could stop every cycle before it does any work. An upgrade is one bounded command, so yielding to it cannot repeat forever.
 

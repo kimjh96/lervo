@@ -10,7 +10,7 @@ import { resolve } from "node:path";
 
 import type { KnowledgeGateAction } from "./knowledge-action-gate.js";
 import type { CheckClaim } from "./knowledge-late-check.js";
-import { utcDayOf } from "./terminal-hook-times.js";
+import { utcDayOf } from "./terminal-hook-times-file.js";
 
 /** The directory, in the terminal runtime store, that holds one file per UTC day. */
 export const KNOWLEDGE_GATE_TIMES_DIRECTORY = "gate-times";

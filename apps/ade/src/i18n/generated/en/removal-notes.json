@@ -109,6 +109,63 @@
       "value": "Dismiss"
     }
   ],
+  "start.unclosedConversations": [
+    {
+      "type": 6,
+      "value": "count",
+      "options": {
+        "one": {
+          "value": [
+            {
+              "type": 0,
+              "value": "Lervo could not close the finished conversation \""
+            },
+            {
+              "type": 1,
+              "value": "title"
+            },
+            {
+              "type": 0,
+              "value": "\" ("
+            },
+            {
+              "type": 1,
+              "value": "code"
+            },
+            {
+              "type": 0,
+              "value": "). It stays open, and Lervo tries again when it next starts."
+            }
+          ]
+        },
+        "other": {
+          "value": [
+            {
+              "type": 0,
+              "value": "Lervo could not close "
+            },
+            {
+              "type": 7
+            },
+            {
+              "type": 0,
+              "value": " finished conversations ("
+            },
+            {
+              "type": 1,
+              "value": "code"
+            },
+            {
+              "type": 0,
+              "value": "). They stay open, and Lervo tries again when it next starts."
+            }
+          ]
+        }
+      },
+      "offset": 0,
+      "pluralType": "cardinal"
+    }
+  ],
   "start.unreadFolders": [
     {
       "type": 1,

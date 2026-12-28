@@ -38,6 +38,9 @@ function printable(plan: DocumentSizeSplitPlan): unknown {
   };
 }
 
+/** What a split says when its check disagrees; the check's own reason follows. */
+const SPLIT_CHECK_FAILED = "document_split_check_failed: large documents not split this run";
+
 /** Every document the split keeps whole, with why, so none is passed over silently. */
 function keptWholeLines(plan: DocumentSizeSplitPlan): string[] {
   const kept = [
@@ -120,7 +123,7 @@ export async function runDocumentSizeSplitStage(input: {
   } catch (error) {
     // A split that cannot be planned is named and waits; it never stops normalization (ADR-0653).
     input.io.stderr(
-      `large documents not split this run (${errorCode(error)}): ${sourcePaths.join(", ")}\n`,
+      `${errorCode(error)}: large documents not split this run: ${sourcePaths.join(", ")}\n`,
     );
     return null;
   }
@@ -135,7 +138,7 @@ export async function runDocumentSizeSplitStage(input: {
   const verdict = await verifyDocumentSizeSplitPlan(plan);
   if (!verdict.agreed) {
     input.io.stderr(
-      `${[...keptWholeLines(plan), `not split this run: ${verdict.rationale}`].join("\n")}\n`,
+      `${[`${SPLIT_CHECK_FAILED}: ${verdict.rationale}`, ...keptWholeLines(plan)].join("\n")}\n`,
     );
     return null;
   }
@@ -169,11 +172,7 @@ export async function runDocumentSizeSplitStage(input: {
         applyDocumentSizeSplitPlan({
           plan,
           sourcePaths,
-          approvedOperationId: approval.approvedOperationId,
-          approvedHash: approval.approvedHash,
-          now: approval.now,
-          supplementalSources: approval.supplementalSources,
-          recordApplied: approval.recordApplied,
+          ...approval,
         }),
       describe: (receipt) =>
         `Split ${receipt.documentCount} document(s) into ${receipt.partCount} parts.\nRun lervo migrate knowledge again to normalize them.`,

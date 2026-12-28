@@ -1,5 +1,6 @@
 // The documents of one checkout as the relation web takes them: read again when their file was
 // written since the stored web, and kept from it otherwise.
+import type { BigIntStats } from "node:fs";
 import { lstat, readFile, stat } from "node:fs/promises";
 import { resolve } from "node:path";
 
@@ -59,13 +60,77 @@ function keptDocument(path: string, stamp: string, stored: StoredRelationDocumen
     : null;
 }
 
+/** The documents of one checkout by their files' stats, before any text is read. */
+export interface DocumentFileStats {
+  root: string;
+  /** Every listed document, also one that no file is at now. */
+  paths: readonly string[];
+  /** Those a file of a readable size is at, in the order listed. */
+  found: readonly { path: string; info: BigIntStats }[];
+  /** The listed paths that are symbolic links. */
+  links: ReadonlySet<string>;
+}
+
+export async function statDocumentFiles(
+  root: string,
+  files: readonly string[],
+): Promise<DocumentFileStats> {
+  const links = new Set<string>();
+  const paths = files.filter(relationWebReadsDocument);
+  const stats = await Promise.all(
+    paths.map(async (path) => {
+      const info = await documentStat(resolve(root, path), () => links.add(path));
+      return info !== null && info.isFile() && info.size <= MAXIMUM_DOCUMENT_BYTES
+        ? { path, info }
+        : null;
+    }),
+  );
+  return { root, paths, found: stats.filter((item) => item !== null), links };
+}
+
+/** A document whose file was not written since it was kept, or its text now. */
+export type DocumentFileReading<Kept> = { path: string } & ({ kept: Kept } | { content: string });
+
 /**
- * Every document of `files`, and the stamps that vouch for what was read. A file gets none when it
- * changed too recently for a stamp to prove anything (`fileStampRacy`), or while it was read.
- * `beganAt` is a time no later than the stats; null vouches for nothing. `recheck` are the paths
- * whose rows can be wrong while Git sees no difference: those without a stamp, also when no file
- * was there to read, and symbolic links.
+ * Every document of `stats`, reading only those `keptAt` does not answer for at their stamp, and the
+ * stamps that vouch for what was read. A file gets none when it changed too recently for a stamp to
+ * prove anything (`fileStampRacy`), or since its stat until it was read. `beganAt` is a time no later
+ * than the stats; null vouches for nothing. `recheck` are the paths whose rows can be wrong while Git
+ * sees no difference: those without a stamp, also when no file was there to read, and symbolic links.
  */
+export async function readDocumentFiles<Kept>(input: {
+  stats: DocumentFileStats;
+  keptAt: (path: string, stamp: string) => Kept | null;
+  beganAt: Date | null;
+}): Promise<{
+  documents: DocumentFileReading<Kept>[];
+  stamps: Map<string, string>;
+  recheck: string[];
+}> {
+  const { stats, beganAt } = input;
+  const stamps = new Map<string, string>();
+  const documents = await Promise.all(
+    stats.found.map(async ({ path, info }): Promise<DocumentFileReading<Kept>> => {
+      const file = resolve(stats.root, path);
+      const stamp = fileStamp(info);
+      const kept = input.keptAt(path, stamp);
+      if (kept !== null) {
+        stamps.set(path, stamp);
+        return { path, kept };
+      }
+      const content = await readFile(file, "utf8");
+      if (beganAt !== null && !fileStampRacy(info, beganAt.getTime())) {
+        const after = await documentStat(file, () => {});
+        if (after !== null && fileStamp(after) === stamp) stamps.set(path, stamp);
+      }
+      return { path, content };
+    }),
+  );
+  const recheck = stats.paths.filter((path) => stats.links.has(path) || !stamps.has(path));
+  return { documents, stamps, recheck };
+}
+
+/** The documents of `files` as a build of the relation web takes them (`readDocumentFiles`). */
 export async function readRelationDocuments(input: {
   root: string;
   files: readonly string[];
@@ -77,30 +142,16 @@ export async function readRelationDocuments(input: {
   stamps: Map<string, string>;
   recheck: string[];
 }> {
-  const { root, stored, beganAt } = input;
-  const stamps = new Map<string, string>();
-  const links = new Set<string>();
-  const paths = input.files.filter(relationWebReadsDocument);
-  const documents = await Promise.all(
-    paths.map(async (path) => {
-      const file = resolve(root, path);
-      const info = await documentStat(file, () => links.add(path));
-      if (info === null || !info.isFile() || info.size > MAXIMUM_DOCUMENT_BYTES) return null;
-      const role = repositoryScanPriority(path, input.taxonomy);
-      const stamp = fileStamp(info);
-      const kept = keptDocument(path, stamp, stored);
-      if (kept !== null) {
-        stamps.set(path, stamp);
-        return { path, role, kept };
-      }
-      const content = await readFile(file, "utf8");
-      if (beganAt !== null && !fileStampRacy(info, beganAt.getTime())) {
-        const after = await documentStat(file, () => {});
-        if (after !== null && fileStamp(after) === stamp) stamps.set(path, stamp);
-      }
-      return { path, role, content };
-    }),
-  );
-  const recheck = paths.filter((path) => links.has(path) || !stamps.has(path));
-  return { documents: documents.filter((item) => item !== null), stamps, recheck };
+  const read = await readDocumentFiles({
+    stats: await statDocumentFiles(input.root, input.files),
+    keptAt: (path, stamp) => keptDocument(path, stamp, input.stored),
+    beganAt: input.beganAt,
+  });
+  return {
+    ...read,
+    documents: read.documents.map((document) => ({
+      ...document,
+      role: repositoryScanPriority(document.path, input.taxonomy),
+    })),
+  };
 }

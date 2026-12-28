@@ -389,6 +389,8 @@ describe("ADR-0716 turn end", () => {
     // The checked commit replaced one the turn amended, so the starts of both lead to it.
     await miss("sha256:amended", { baseRevision: amended });
     await miss("sha256:before-the-turn", { ...start, occurredAt: "2026-12-05T08:59:59.999Z" });
+    const later = new Date(now.getTime() + 1).toISOString();
+    await miss("sha256:after-the-turn", { ...start, occurredAt: later });
     await miss("sha256:other-checkout", { ...start, checkoutDigest: "sha256:other" });
     await miss("sha256:other-turn", { ...start, enforcementPoint: "turn_end" });
     await miss("sha256:other-branch", { baseRevision: side });
@@ -408,11 +410,12 @@ describe("ADR-0716 turn end", () => {
     };
     // A dry check records nothing, so it clears nothing either.
     await repo.turnEnd(change, false);
-    expect(await readDocumentFreshnessUncheckedChanges(repo.root)).toHaveLength(8);
+    expect(await readDocumentFreshnessUncheckedChanges(repo.root)).toHaveLength(9);
     expect((await repo.turnEnd(change)).status).toBe("checked");
     const store = await readDocumentFreshnessUncheckedStore(repo.root);
     expect(store.changes.map((item) => item.changeDigest)).toEqual([
       "sha256:before-the-turn",
+      "sha256:after-the-turn",
       "sha256:other-checkout",
       "sha256:other-turn",
       "sha256:other-branch",

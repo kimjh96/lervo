@@ -36,7 +36,7 @@ import {
   prepareManagedRunCapabilities,
   capabilitySelectionReason,
 } from "./managed-run-capabilities.js";
-import { verifiedCurrentWorkstream } from "./workstream-services.js";
+import { recordedCurrentWorkstream } from "./workstream-first-history.js";
 import { prepareRunVerification } from "./run-verification.js";
 import { resolveManagedRunCausality } from "./managed-run-causality.js";
 import { resolveManagedRunExpectedPaths, supervisedRunIsReadOnly } from "./managed-run-request.js";
@@ -144,7 +144,7 @@ export function createManagedRunExecutor(
           );
       }
       const knowledgePolicy = await loadRepositoryKnowledgePolicy(storage.paths.repositoryRoot);
-      const currentWorkstream = await verifiedCurrentWorkstream(storage);
+      const currentWorkstream = await recordedCurrentWorkstream(storage);
       if (request.supervisedInvocation !== undefined && currentWorkstream === null)
         throw new Error("Supervised execution requires its canonical workstream context.");
       const writingContract = writingContractForLanguage(knowledgePolicy.publication.language);

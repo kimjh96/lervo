@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_102be9252cf0b03879a1b349"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Keep the wording of a refused hook undo in one named constant; the command answers as before."

@@ -1,4 +1,7 @@
-import { CURRENT_WORKSTREAM_PATH } from "@lervo/repository-knowledge";
+import {
+  CURRENT_WORKSTREAM_PATH,
+  KNOWLEDGE_MATERIALIZATION_RECOVERY_COMMAND,
+} from "@lervo/repository-knowledge";
 
 /** What every problem below means for the turn; it stands between the code and its own sentence. */
 export const WORKSTREAM_UNVERIFIED = "Lervo could not verify this checkout's workstream.";
@@ -13,7 +16,8 @@ const WORKSTREAM_PROBLEMS = {
   workstream_projection_invalid: `The workstream file ${CURRENT_WORKSTREAM_PATH} could not be read.`,
   workstream_projection_unrecorded: `The current workstream differs from its latest committed event, and no event in its history recorded it. An update that is still being written looks the same for a moment, so read it once more first. ${RESTORE_STEP}`,
   workstream_projection_diverged: `The current workstream differs from its latest committed event: another update of the same revision was recorded after it, so the newest workstream does not continue this one. ${RESTORE_STEP}`,
-  workstream_history_missing: `The current workstream has no committed snapshot event. Read ${CURRENT_WORKSTREAM_PATH}, keep what you need from it, and remove it; then start this branch's workstream with \`lervo workstream start\`.`,
+  workstream_history_missing: `The current workstream has no committed snapshot event, and Lervo could not record ${CURRENT_WORKSTREAM_PATH} as its first one, because another write holds this checkout or was cut off in it. The file is unchanged, and the next read tries again. If this stays, run \`${KNOWLEDGE_MATERIALIZATION_RECOVERY_COMMAND}\`.`,
+  workstream_history_not_recorded: `The current workstream has no committed snapshot event, and recording ${CURRENT_WORKSTREAM_PATH} as its first one failed. The file is unchanged, and the next read tries again.`,
   workstream_history_elsewhere:
     "The current workstream's events are in the registered repository's store, but this linked worktree records into its own: run Lervo with the registry the workspace was started with (LERVO_USER_STATE_DIRECTORY), or register the main checkout.",
   workstream_event_invalid:

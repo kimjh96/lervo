@@ -37,6 +37,11 @@ export interface DocumentFreshnessSuspicionEvidence {
    */
   via: string | null;
   part?: string;
+  /**
+   * Additive (ADR-1064): when the agent confirmed the document for exactly what this reason names.
+   * An answered reason asks nothing any more; the entry's other reasons stay open.
+   */
+  answeredAt?: string;
 }
 
 export interface DocumentFreshnessSuspicion {
@@ -88,11 +93,13 @@ function compare(left: string, right: string): number {
   return left < right ? -1 : left > right ? 1 : 0;
 }
 
-/** True when a suspicion has a reason that blocks a `Stop` or reaches a provider. */
+/** True when a suspicion has an unanswered reason that blocks a `Stop` or reaches a provider. */
 export function documentFreshnessSuspicionActionable(
   suspicion: DocumentFreshnessSuspicion,
 ): boolean {
-  return suspicion.reasons.some((reason) => !informationalReasons.has(reason.reason));
+  return suspicion.reasons.some(
+    (reason) => reason.answeredAt === undefined && !informationalReasons.has(reason.reason),
+  );
 }
 
 function structuralReason(

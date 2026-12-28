@@ -2,7 +2,7 @@
 
 - Status: accepted design; implementation and installed acceptance pending
 - Decision date: 2026-09-19
-- Amended by: [ADR-0526](0526-bind-workstreams-to-branches.md) (the selected projection follows the checked-out branch)
+- Amended by: [ADR-0526](0526-bind-workstreams-to-branches.md) (the selected projection follows the checked-out branch), [ADR-1004](1004-move-a-checkout-forward-when-another-checkout-advanced-its-workstream.md) (a history may start at a checkout's file)
 
 Partially superseded by [ADR-0673](../../../applications/0673-make-the-ade-the-reference-surface-and-remove-discord.md) (the installed Discord speaker binding).
 
@@ -30,7 +30,7 @@ The deployment approval stays on the review workstream until the specified insta
 
 ## Failure, privacy, and compatibility
 
-Repository-scoped Hub replication transfers an exact head, not every intervening revision. The bound reader accepts a sparse `hub_replication_import` only after verifying its content-addressed snapshot and event coordinates. Subsequent local revisions must be contiguous from that checkpoint. This does not claim transfer of missing intermediate snapshots. Any other gap is an incomplete-history failure.
+Repository-scoped Hub replication transfers an exact head, not every intervening revision. The bound reader accepts a sparse `hub_replication_import` only after verifying its content-addressed snapshot and event coordinates. Subsequent local revisions must be contiguous from that checkpoint. This does not claim transfer of missing intermediate snapshots. A history may also start at a checkout's file, as [ADR-1004](1004-move-a-checkout-forward-when-another-checkout-advanced-its-workstream.md) decides. Any other gap is an incomplete-history failure.
 
 No new event type is required. The existing snapshot event must contain the exact workstream ID, revision, status, content hash, predecessor hash, and recorded time. Its artifact contains bounded workstream prose under the existing project data policy.
 

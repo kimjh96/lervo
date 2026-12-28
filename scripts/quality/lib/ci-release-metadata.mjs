@@ -9,7 +9,13 @@ const revisionPattern = /^[a-f0-9]{40}$/u;
 // The fallback candidate branch and the commit that release preparation adds to a pull request
 // (`scripts/release/lib/release-preparation-commit.sh`) name a prepared release head.
 const releaseCandidateBranch = "lervo/release-cli";
-const preparedReleaseCommit = "lervo-release[bot]\0chore(cli): prepare release";
+/** The subject of the commit that prepares each component's release. */
+export const RELEASE_PREPARATION_SUBJECTS = Object.freeze({
+  cli: "chore(cli): prepare release",
+  ade: "chore(ade): prepare release",
+});
+/** The CLI preparation commit as `git log --format=%an%x00%s` prints it. */
+export const PREPARED_CLI_RELEASE_COMMIT = `lervo-release[bot]\0${RELEASE_PREPARATION_SUBJECTS.cli}`;
 
 /**
  * Decides how a run verifies the committed CLI release manifest and SBOM (ADR-0572, ADR-0588).
@@ -77,7 +83,9 @@ function unpreparedPullRequest(git, { baseRevision, headRevision, headRef }, ver
     return false;
   if (cliVersion(git, baseRevision) !== version) return false;
   try {
-    return git(["log", "-1", "--format=%an%x00%s", headRevision]).trim() !== preparedReleaseCommit;
+    return (
+      git(["log", "-1", "--format=%an%x00%s", headRevision]).trim() !== PREPARED_CLI_RELEASE_COMMIT
+    );
   } catch {
     return false;
   }

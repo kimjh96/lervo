@@ -1,3 +1,4 @@
+import type { KnowledgeDeliveryTrigger } from "./knowledge-delivery-scope.js";
 import type { KnowledgeRuleProfile } from "./knowledge-rule-profile.js";
 
 // The lines a knowledge delivery puts around the rules it carries: what it names, counts, and
@@ -40,14 +41,21 @@ const NAMED_WRITTEN_PATHS = 3;
 /**
  * Says why rules for editing arrive after the files were written, and what to do (ADR-0886).
  * `unseen` says that other files may have been written, since the look for them failed (ADR-0908).
+ * Files only an earlier turn wrote were checked in it, so their rules are for the next edit alone.
  */
-export function writtenFilesLine(paths: readonly string[], unseen: boolean): string {
+export function writtenFilesLine(
+  written: Omit<Extract<KnowledgeDeliveryTrigger, { kind: "written" }>, "kind">,
+): string {
+  const { paths, unseen, earlierTurn } = written;
   if (paths.length === 0)
     return "Lervo could not see which files your earlier commands wrote. If they edited any, check those files against these rules and correct what breaks one.";
   const rest = paths.length - NAMED_WRITTEN_PATHS;
   const named = paths.slice(0, NAMED_WRITTEN_PATHS).join(", ");
-  const cover = `These rules cover files an earlier command wrote (${named}${rest > 0 ? `, +${rest} more` : ""}).`;
-  return unseen
+  const files = `${named}${rest > 0 ? `, +${rest} more` : ""}`;
+  if (earlierTurn === true)
+    return `These rules cover files an earlier turn of this session wrote (${files}). Follow them when you edit again.`;
+  const cover = `These rules cover files an earlier command wrote (${files}).`;
+  return unseen === true
     ? `${cover} Lervo could not see whether your earlier commands wrote others. Check those files, and any others they edited, against these rules and correct what breaks one.`
     : `${cover} Check those files against them and correct what breaks one.`;
 }

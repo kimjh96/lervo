@@ -10,23 +10,26 @@ const run = promisify(execFile);
 /**
  * Runs one Git command in `root`. Past `deadlineAt` (`performance.now()`), it starts none, stops one
  * still running, and throws `WorkDeadlineExceededError`, so no Git step of a bounded turn end, a hung
- * one included, outlives the bound.
+ * one included, outlives the bound. `stdin` may name the encoding its output is read in.
  */
 export async function turnGit(
   root: string,
   args: string[],
   deadlineAt: number | undefined,
-  stdin?: string,
+  stdin?: string | { input: string; encoding: BufferEncoding },
 ): Promise<string> {
   stopPastDeadline(deadlineAt);
+  const { input, encoding } =
+    typeof stdin === "object" ? stdin : { input: stdin, encoding: "utf8" as const };
   const running = run("git", ["-C", root, ...args], {
+    encoding,
     maxBuffer: 32 * 1024 * 1024,
     ...gitTimeLimit(deadlineAt),
   });
-  if (stdin !== undefined) {
+  if (input !== undefined) {
     // A Git that exits before reading its input fails the command itself, which `running` reports.
     running.child.stdin?.on("error", () => undefined);
-    running.child.stdin?.end(stdin);
+    running.child.stdin?.end(input);
   }
   try {
     return (await running).stdout;

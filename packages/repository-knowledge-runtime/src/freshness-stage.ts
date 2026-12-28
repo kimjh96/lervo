@@ -356,8 +356,15 @@ async function observeFreshnessUnlessUpgradeWaits(
 ) {
   try {
     const assembledCommit = await knowledgeStoreViewBaseOf(root);
+    // The agents' gates and `confirm` write the checkout's store, never the view's (ADR-1064).
+    const agentCheckout = (await knowledgeStoreViewOf(root))?.checkoutRoot ?? null;
     return await observeUnlessUpgradeWaits(context, () =>
-      observeDocumentFreshnessFindings({ repositoryRoot: root, now, assembledCommit }),
+      observeDocumentFreshnessFindings({
+        repositoryRoot: root,
+        now,
+        assembledCommit,
+        agentCheckout,
+      }),
     );
   } catch (error) {
     if (isUpgradePreemption(error)) throw error;
@@ -379,5 +386,5 @@ import {
 
 import { freshnessRecoveryKey, processFreshnessFindings } from "./freshness-finding-work.js";
 import { freshnessReviewDue } from "./freshness-request-pages.js";
-import { knowledgeStoreViewBaseOf } from "./knowledge-store-view-location.js";
+import { knowledgeStoreViewBaseOf, knowledgeStoreViewOf } from "./knowledge-store-view-location.js";
 import { isUpgradePreemption, observeUnlessUpgradeWaits } from "./upgrade-preemption.js";

@@ -1,9 +1,9 @@
-import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, open, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
 import { applyInitPlan, createInitPlan } from "@lervo/project";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   applyDocumentSizeSplitPlan,
@@ -508,6 +508,33 @@ describe("document size split plan", () => {
     expect(again.status).toBe("current");
     expect(again.unsplittable.map((item) => item.path)).toEqual(["docs/specs/dump.md"]);
   }, 180_000);
+
+  it("says that a split whose clean-up failed left its writes", async () => {
+    const source = "docs/specs/big.md";
+    const root = await repository({ [source]: document(7, 200) });
+    const plan = await createDocumentSizeSplitPlan({ repositoryRoot: root, sourcePaths: [source] });
+    const page = resolve(root, source);
+    const editor = await open(page, "r+");
+    const onWritesKept = vi.fn();
+    await expect(
+      applyDocumentSizeSplitPlan({
+        plan,
+        sourcePaths: [source],
+        approvedOperationId: plan.operationId,
+        approvedHash: plan.approvalHash,
+        now: new Date("2026-11-28T00:02:00Z"),
+        onWritesKept,
+        recordApplied: async () => {
+          await editor.truncate();
+          await editor.writeFile("# The older save\n");
+          await editor.close();
+          await writeFile(`${page}.tmp`, "# The newer save\n");
+          await rename(`${page}.tmp`, page);
+        },
+      }),
+    ).rejects.toMatchObject({ code: "knowledge_finalization_failed" });
+    expect(onWritesKept).toHaveBeenCalledTimes(1);
+  }, 120_000);
 
   it("names another document's lost link and isolates a document whose part path is taken", async () => {
     const big = document(7, 200);

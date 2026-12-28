@@ -13,7 +13,11 @@ import {
   readAgentContextEventSource,
 } from "@lervo/agent-organization";
 import { listAgents, type WorkforceAgent } from "@lervo/agent-workforce";
-import { coordinationEventSchemaVersion, writerEventSchemaVersion } from "@lervo/event-contract";
+import {
+  coordinationEventSchemaVersion,
+  eventWriterTooOldMessages,
+  writerEventSchemaVersion,
+} from "@lervo/event-contract";
 import { mutateAgentOrganization, type ProjectStorage } from "@lervo/project-storage";
 import type {
   AgentContextHandoffRecordedEventPayload,
@@ -96,7 +100,7 @@ export function appendContextEvent(
   const writable = writerEventSchemaVersion(storage.writableEventSchemaVersion);
   const note = "memoryKind" in payload && payload.memoryKind === "conversation_note";
   if (note && writable < coordinationEventSchemaVersion)
-    throw new Error("A conversation note needs event schema 16.");
+    throw new Error(eventWriterTooOldMessages.conversationNote);
   storage.events.append(
     note
       ? { ...draft, schemaVersion: coordinationEventSchemaVersion }

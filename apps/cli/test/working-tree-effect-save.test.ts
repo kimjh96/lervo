@@ -23,7 +23,11 @@ import {
 } from "@lervo/repository-knowledge";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { restoreEffectBackup, takeEffectBackup } from "../src/effect-backup.js";
+import {
+  effectBackupUndoCommand,
+  restoreEffectBackup,
+  takeEffectBackup,
+} from "../src/effect-backup.js";
 import { backupsRoot, readManifest } from "../src/effect-backup-manifest.js";
 import { applyWorkingTreeEffect } from "../src/working-tree-effect.js";
 
@@ -58,6 +62,23 @@ async function backup() {
   return readManifest(root, backupId!);
 }
 
+async function failureOf(effect: Promise<unknown>): Promise<{ backupId: string; message: string }> {
+  const error = await effect.then(
+    () => expect.unreachable("The effect did not fail."),
+    (cause: Error) => cause,
+  );
+  return { backupId: (await backup()).backupId, message: error.message };
+}
+
+/** What a person does with the backup an error names: move the save away, then restore. */
+async function expectBackupGivesBack(path: string): Promise<void> {
+  const { backupId } = await backup();
+  await rename(resolve(root, path), resolve(root, "my-save.txt"));
+  await restoreEffectBackup({ repositoryRoot: root, backupId });
+  expect(await at(path)).toBe(BEFORE);
+  expect(await at("my-save.txt")).toBe(SAVED);
+}
+
 /** The real durable write inside the effect, with one action at a checkpoint of it. */
 function applyTransaction(at: KnowledgeMaterializationCheckpoint, act: () => Promise<unknown>) {
   const text = { ownership: "user", mediaType: "text/plain", content: AFTER } as const;
@@ -71,9 +92,10 @@ function applyTransaction(at: KnowledgeMaterializationCheckpoint, act: () => Pro
     repositoryRoot: root,
     writes: WRITES,
     notice,
-    apply: () =>
+    apply: (onWritesKept) =>
       applyDurableKnowledgeOperations({
         repositoryRoot: root,
+        onWritesKept,
         projectId: "prj_effectsave",
         planId: `ksmat_${"a".repeat(24)}`,
         operations: [
@@ -97,8 +119,9 @@ function applyPlain(act: () => Promise<unknown>) {
     repositoryRoot: root,
     writes: WRITES,
     notice,
-    apply: async () => {
+    apply: async (onWritesKept) => {
       for (const path of WRITES.keys()) await save(path, AFTER);
+      onWritesKept();
       await act();
     },
   });
@@ -116,7 +139,7 @@ describe("a person's save while an effect runs", () => {
     });
     expect([await at(PAGE), await at(OTHER)]).toEqual([SAVED, BEFORE]);
     await expect(at(NEW)).rejects.toMatchObject({ code: "ENOENT" });
-    expect((await backup()).state).toBe("taken");
+    await expectBackupGivesBack(PAGE);
   });
 
   it("stays when a later step of the durable write fails after the page was replaced", async () => {
@@ -124,8 +147,56 @@ describe("a person's save while an effect runs", () => {
       await save(PAGE);
       fail();
     };
-    await expect(applyTransaction("published:1", act)).rejects.toThrow(PAGE);
+    const { backupId, message } = await failureOf(applyTransaction("published:1", act));
+    expect(message).toContain(PAGE);
+    expect(message).toContain(effectBackupUndoCommand(backupId, root));
     expect([await at(PAGE), await at(OTHER)]).toEqual([SAVED, BEFORE]);
+    await expectBackupGivesBack(PAGE);
+  });
+
+  it("keeps the backup when the effect undoes its other paths from it", async () => {
+    const act = async () => {
+      await save(PAGE);
+      fail();
+    };
+    const { backupId, message } = await failureOf(applyPlain(act));
+    expect(message).toContain(effectBackupUndoCommand(backupId, root));
+    await expectBackupGivesBack(PAGE);
+  });
+
+  it("does not keep the backup when only a new page was saved over", async () => {
+    const act = async () => {
+      await save(NEW);
+      fail();
+    };
+    await expect(applyTransaction("published:2", act)).rejects.toThrow(NEW);
+    expect(await at(NEW)).toBe(SAVED);
+    expect(await readdir(backupsRoot(root))).toEqual([]);
+  });
+
+  it("keeps the backup when the page cannot be read after the failure", async () => {
+    const act = async () => {
+      await rm(resolve(root, PAGE));
+      await mkdir(resolve(root, PAGE));
+      fail();
+    };
+    await expect(applyTransaction("published:1", act)).rejects.toThrow();
+    expect((await backup()).entries.some(({ path }) => path.endsWith(PAGE))).toBe(true);
+  });
+
+  it("keeps the backup and names it when Lervo cannot read which files it covers", async () => {
+    let backupId = "";
+    const act = async () => {
+      ({ backupId } = await backup());
+      await writeFile(resolve(backupsRoot(root), backupId, "manifest.json"), "{");
+      fail();
+    };
+    const error = await applyTransaction("staged", act).then(
+      () => expect.unreachable("The effect did not fail."),
+      (cause: Error) => cause,
+    );
+    expect(error.message).toContain(backupId);
+    expect(await readdir(backupsRoot(root))).toEqual([backupId]);
   });
 
   it("stays when an editor had the page open since before the write", async () => {
@@ -160,6 +231,27 @@ describe("a person's save while an effect runs", () => {
     });
     expect(await at(PAGE)).toBe(SAVED);
   });
+});
+
+describe("another process that lands the planned bytes while an effect runs", () => {
+  it("keeps them when the durable write is refused before it wrote", async () => {
+    const act = async () => {
+      await save(PAGE, AFTER);
+      await save(NEW, AFTER);
+    };
+    await expect(applyTransaction("staged", act)).rejects.toMatchObject({
+      code: "knowledge_plan_stale",
+    });
+    expect([await at(PAGE), await at(OTHER), await at(NEW)]).toEqual([AFTER, BEFORE, AFTER]);
+    expect(await readdir(backupsRoot(root))).toEqual([]);
+  });
+});
+
+it("puts back a durable write that failed after it was recorded", async () => {
+  const failed = applyTransaction("event_recorded", async () => fail());
+  await expect(failed).rejects.toMatchObject({ code: "knowledge_finalization_failed" });
+  expect([await at(PAGE), await at(OTHER)]).toEqual([BEFORE, BEFORE]);
+  await expect(at(NEW)).rejects.toMatchObject({ code: "ENOENT" });
 });
 
 it("puts every path of a failed effect back with its mode, and leaves nothing behind", async () => {

@@ -101,6 +101,8 @@ export const lervoCommandMessages: Readonly<Record<LervoCommandId, MessageDescri
   "knowledge revert": { id: "lervo.command.knowledge.revert" },
   "knowledge rules": { id: "lervo.command.knowledge.rules" },
   "knowledge rules answer": { id: "lervo.command.knowledge.rules.answer" },
+  "knowledge rules breaks": { id: "lervo.command.knowledge.rules.breaks" },
+  "knowledge rules derive": { id: "lervo.command.knowledge.rules.derive" },
   "knowledge rules enforcement": { id: "lervo.command.knowledge.rules.enforcement" },
   "knowledge rules report": { id: "lervo.command.knowledge.rules.report" },
   "knowledge rules violations": { id: "lervo.command.knowledge.rules.violations" },

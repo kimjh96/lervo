@@ -1,8 +1,9 @@
 import { openProjectStorage } from "@lervo/project-storage";
 
-import { CommandFailure, writeCommandError } from "./command-error-output.js";
+import { CommandFailure, CommandUsageError, writeCommandError } from "./command-error-output.js";
 import { createKnowledgeConvergenceContinuity } from "./knowledge-convergence-ownership.js";
 import type { CliIo } from "./types.js";
+import { KNOWLEDGE_BACKGROUND_TEXT } from "./knowledge-background-text.js";
 
 const usage = "Usage: lervo knowledge convergence delegation seed [--json]";
 
@@ -17,7 +18,10 @@ export async function runKnowledgeConvergenceSeedCommand(
   io: CliIo,
 ): Promise<number> {
   if (args.some((arg) => arg !== "--json")) {
-    io.stderr(`${usage}\n`);
+    writeCommandError(io, new CommandUsageError(KNOWLEDGE_BACKGROUND_TEXT.wrongSeedLine), {
+      json: args.includes("--json"),
+      usage,
+    });
     return 1;
   }
   try {

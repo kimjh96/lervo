@@ -109,6 +109,12 @@ export interface NoCapabilityJsonInvocationStrategy {
    * than the fast tier gives, such as a judgment of written files (ADR-0968). Absent as `fastModel`.
    */
   readonly balancedModel?: string;
+  /**
+   * The model of the provider's strong tier, for calls an owner's command makes whose answer the
+   * balanced tier gets wrong too often, such as whether a mistake came back (ADR-1060). Absent as
+   * `fastModel`.
+   */
+  readonly strongModel?: string;
   readonly admission: NoCapabilityAdmission;
   instructedRun(request: NoCapabilityInstructedJsonRunRequest): NoCapabilityJsonInvocation;
   documentNormalizationRun(

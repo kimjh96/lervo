@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_a81b0e0b28c0f3507f14e946"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Take the wording of the health line, the hook time report, the knowledge cycle slot, the owner-turn step and the landed-review work from one message catalog, with the shown text unchanged"

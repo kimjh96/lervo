@@ -2,6 +2,7 @@
 
 - Status: accepted
 - Decision date: 2026-08-23
+- Amended by: [ADR-0196](../../execution/providers/0196-fail-closed-provider-terminal-integration.md) (an applied plan also writes the provider hook files)
 
 Partially superseded by [ADR-0193](0193-semantic-repository-and-agent-surface-migration.md): reviewed semantic rules and skills may move with exact approval. Inventory-only configuration and telemetry boundaries remain unchanged.
 

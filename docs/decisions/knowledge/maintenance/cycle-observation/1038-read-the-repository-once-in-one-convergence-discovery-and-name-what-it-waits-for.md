@@ -2,6 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-12-27
+Amended by: [ADR-1058](../preparation/1058-lint-a-repository-from-one-scan-and-keep-its-git-histories-between-lints.md) (when the layout check scans for itself)
 Related: [ADR-0582](../../../distribution/0582-reuse-one-repository-scan-across-an-upgrade-command.md) (reuse of one scan in a command), [ADR-0715](../../repository/source-intake/0715-keep-the-repository-observation-across-resident-cycles.md) (the observation kept between cycles), [ADR-0577](../../../distribution/0577-keep-the-upgrade-exclusion-through-event-loop-stalls.md) and [ADR-0792](../../../distribution/0792-run-the-host-follower-at-interactive-priority.md) (the host's background priority), [ADR-0982](../admission/0982-bound-how-long-one-cycle-holds-the-slot-while-others-wait.md) (how long a cycle may hold the slot), `pli_4e4d8b4e`
 
 ## Context
@@ -24,7 +25,7 @@ The log could not show the first cause. Wall time far above CPU time looks the s
 ## Decision
 
 - **One discovery reads the repository once.** The scan it starts with, and the normalization inspection made from it, go to every read-only plan and check inside it. The closing scan that proves nothing moved stays. When Git shows no change since, it is answered from the first scan, as ADR-0582 allows.
-- **The layout check scans for itself when Lervo generated a document the scanner would read.** A configured scan leaves generated documents out, while a directory's capacity counts every document.
+- **The layout check reads the generated documents a prepared scan left out.** A directory's capacity counts every document. It scans for itself when one of them moved since the scan, or when complete coverage is required (amended 2026-12-28 by [ADR-1058](../preparation/1058-lint-a-repository-from-one-scan-and-keep-its-git-histories-between-lints.md); until then any generated document made it scan).
 - **An apply never takes the prepared scan.** It reads the files as they are when it writes.
 - **A previous version of a document gives its header only,** through one implementation.
 - **Path patterns are compiled once for each policy and purpose,** not for each path.
@@ -43,12 +44,12 @@ The host's priority stays as it is.
 
 - The host still waits under load. It waits for less work.
 - Busy time covers the whole process, so concurrent scopes share it, as they share CPU time. It does not tell a wait for a processor from a blocking call.
-- After one edit, a discovery still reads every file once, and the migration plan, the relation suspects and the layout plan still compute everything again. Their cost grows with the repository. `pli_228d6c71` holds that work.
+- After one edit, a discovery still reads every file once, and the migration plan, the relation suspects and the layout plan still compute everything again. Their cost grows with the repository. [ADR-1045](1045-keep-what-each-document-came-to-between-convergence-discoveries.md) amends this: it keeps what each document came to between discoveries.
 
 ## Verification
 
 - `packages/repository-knowledge/test/knowledge-currency-scan.test.ts`: a currency check with a prepared scan scans once more, for the closing check, also while an instruction bridge is pending. The bridge plan equals the one made without the prepared scan.
-- `document-layout-enforcement.test.ts`: the prepared scan gives the same evaluation, and a generated document makes the check scan for itself.
+- `document-layout-enforcement.test.ts`: the prepared scan gives the same evaluation, also with a generated document it left out.
 - `relation-web-suspects.test.ts`, `knowledge-intake-policy.test.ts`, `scan-budget.test.ts`, `process-cost-observation.test.ts`: header extraction, compiled patterns, and busy time.
 - On a clone of this repository, one run each before and after, the discovery's digest is the same in all three steps:
 

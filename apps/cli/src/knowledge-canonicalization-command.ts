@@ -19,7 +19,7 @@ export async function runKnowledgeCanonicalization(args: string[], io: CliIo): P
   try {
     const action = args[0];
     if (action === "review" || action === "promote")
-      throw new Error(REMOVED_CANONICALIZATION_REVIEW);
+      throw new CommandUsageError(REMOVED_CANONICALIZATION_REVIEW);
     if (action !== "status" && action !== "reopen")
       throw new CommandUsageError("Canonicalization requires status or reopen.");
     const parsed = parseArgs({
@@ -44,7 +44,7 @@ export async function runKnowledgeCanonicalization(args: string[], io: CliIo): P
       return 0;
     }
     if (parsed.positionals.length > 1)
-      throw new Error("Canonicalization status accepts at most one candidate ID.");
+      throw new CommandUsageError("Canonicalization status accepts at most one candidate ID.");
     const candidates = (await listCanonicalizationCandidates(root)).filter(
       (item) => parsed.positionals[0] === undefined || item.candidateId === parsed.positionals[0],
     );

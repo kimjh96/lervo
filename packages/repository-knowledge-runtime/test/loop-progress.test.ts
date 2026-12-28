@@ -1,5 +1,5 @@
 import type { ProjectStorage } from "@lervo/project-storage";
-import { withProcessCostScope } from "@lervo/repository-knowledge";
+import { withProcessCostScope, type KnowledgeConvergenceStatus } from "@lervo/repository-knowledge";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import type { ConvergenceContinuity } from "../src/convergence-continuity.js";
@@ -7,6 +7,7 @@ import { CONVERGENCE_CALLS_PER_TURN } from "../src/convergence-turn-calls.js";
 import { FRESHNESS_PREPARATION_CALLS_PER_TURN } from "../src/freshness-preparation.js";
 import { acquireFullCycleAdmission, onHeldAdmissionSignal } from "../src/full-cycle-admission.js";
 import { startAutonomousKnowledgeWorker } from "../src/loop.js";
+import type { KnowledgeWorkerCycleOutcome } from "../src/worker-cycle-contract.js";
 import { runAutonomousKnowledgeWorker } from "../src/worker.js";
 
 // Only the loop's own order and timers are under test, so every effect it calls is a fake and no
@@ -91,7 +92,44 @@ function resident(continuity?: ConvergenceContinuity) {
   return { still, stop };
 }
 
-const done = { status: "busy" } as const;
+const done: KnowledgeWorkerCycleOutcome = {
+  status: "processed",
+  outcomes: [],
+  convergence: { state: "idle" } as KnowledgeConvergenceStatus,
+};
+
+it("runs a cycle that gave way again after a minute, and a finished one only on a change (ADR-1048)", async () => {
+  vi.mocked(runAutonomousKnowledgeWorker).mockResolvedValue(done).mockResolvedValueOnce({
+    status: "busy",
+    reason: "knowledge_cycle_yielded_to_upgrade",
+  });
+  const { stop } = resident();
+  try {
+    await vi.advanceTimersByTimeAsync(MINUTE - 1_000);
+    expect(runAutonomousKnowledgeWorker).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(runAutonomousKnowledgeWorker).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(60 * MINUTE);
+    expect(runAutonomousKnowledgeWorker).toHaveBeenCalledTimes(2);
+  } finally {
+    await stop();
+  }
+});
+
+it("runs a cycle that only prepared again after a minute (ADR-1061)", async () => {
+  vi.mocked(runAutonomousKnowledgeWorker)
+    .mockResolvedValue(done)
+    .mockResolvedValueOnce({ ...done, onlyPrepared: true });
+  const { stop } = resident();
+  try {
+    await vi.advanceTimersByTimeAsync(MINUTE + 1_000);
+    expect(runAutonomousKnowledgeWorker).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(60 * MINUTE);
+    expect(runAutonomousKnowledgeWorker).toHaveBeenCalledTimes(2);
+  } finally {
+    await stop();
+  }
+});
 
 it("gives a turn one shared call and convergence the calls of a whole batch (ADR-0978)", async () => {
   vi.mocked(runAutonomousKnowledgeWorker).mockResolvedValue(done);

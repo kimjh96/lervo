@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_c6f5cf00add07e8d3a4abe9d"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Give no retry after the provider hooks fail their check, because the same change would fail again, and say to fix a file Lervo cannot merge before trying again."

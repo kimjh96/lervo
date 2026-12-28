@@ -75,7 +75,7 @@ async function approvedChild(landing: "child" | "result alone" | "after the appr
   const run = async (agentId: string, ...args: string[]): Promise<WorkRecord> => {
     const session = io(root);
     const code = await runWorkCommand(
-      [...withOrigin(withLearned(args)), "--json"],
+      [...(await withOrigin(withLearned(args), root, caller(agentId))), "--json"],
       session.value,
       caller(agentId),
     );

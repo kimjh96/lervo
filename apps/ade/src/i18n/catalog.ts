@@ -18,6 +18,7 @@ const viewCatalogs = {
   conversation: () => import("./generated/en/conversation.json"),
   "failed-starts": () => import("./generated/en/failed-starts.json"),
   "first-run": () => import("./generated/en/first-run.json"),
+  "footer-notices": () => import("./generated/en/footer-notices.json"),
   "hire-menu": () => import("./generated/en/hire-menu.json"),
   measure: () => import("./generated/en/measure.json"),
   "notice-detail": () => import("./generated/en/notice-detail.json"),

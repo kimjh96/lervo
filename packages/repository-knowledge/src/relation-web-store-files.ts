@@ -16,7 +16,8 @@ export interface RelationDocumentFile {
   markedHistorical: boolean;
 }
 
-function documentFilesOf(found: readonly Row[]): Map<string, RelationDocumentFile> {
+/** The files of `document_files` rows. */
+export function documentFilesOf(found: readonly Row[]): Map<string, RelationDocumentFile> {
   return new Map(
     found.map((row) => [
       text(row, "path"),

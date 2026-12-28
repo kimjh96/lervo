@@ -14,15 +14,12 @@ import {
   knowledgeStoreMigrationRequestId,
 } from "@lervo/repository-knowledge";
 import {
+  type KnowledgeStoreMigrationContext,
   knowledgeStoreMigrationStatus,
   readKnowledgeStore,
 } from "@lervo/repository-knowledge-runtime";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type {
-  KnowledgeStoreMigrationForge,
-  KnowledgeStoreMigrationPullRequest,
-} from "../../../packages/repository-knowledge-runtime/src/knowledge-store-migration-forge.js";
 import { runEventContractCommand } from "../src/event-contract-command.js";
 import type { CliIo } from "../src/types.js";
 import type { UpgradeReceipt } from "../src/upgrade-format.js";
@@ -37,31 +34,45 @@ const interruption = vi.hoisted(() => ({
   droppedRequestId: null as string | null,
 }));
 
-// A process that stops between two import versions: the write of the armed batch never happens.
-vi.mock(
-  "../../../packages/repository-knowledge-runtime/src/knowledge-store.js",
-  async (importOriginal) => {
-    const actual =
-      await importOriginal<
-        typeof import("../../../packages/repository-knowledge-runtime/src/knowledge-store.js")
-      >();
-    return {
-      ...actual,
-      writeKnowledge: (async (storage, input) => {
-        if (input.request.requestId === interruption.requestId) {
-          interruption.requestId = null;
-          throw new Error("interrupted between import versions");
-        }
-        if (input.request.requestId === interruption.droppedRequestId)
-          return {
-            outcome: "already_applied",
-            version: actual.readKnowledgeStore(storage).version,
-          };
-        return actual.writeKnowledge(storage, input);
-      }) satisfies typeof actual.writeKnowledge,
-    };
-  },
-);
+type KnowledgeStoreStorage = KnowledgeStoreMigrationContext["storage"];
+type KnowledgeStoreMigrationForge = KnowledgeStoreMigrationContext["forge"];
+type KnowledgeStoreMigrationPullRequest = NonNullable<
+  Awaited<ReturnType<KnowledgeStoreMigrationForge["pullRequest"]>>
+>;
+
+/**
+ * The real store, whose transactions meet the armed batch: a process that stops between two import
+ * versions rolls that batch back, and a dropped batch is answered as written while nothing is.
+ */
+function interruptible(storage: KnowledgeStoreStorage): KnowledgeStoreStorage {
+  const bound = (target: object, key: string | symbol): unknown => {
+    const value: unknown = Reflect.get(target, key, target);
+    return typeof value === "function" ? value.bind(target) : value;
+  };
+  const transact = (<T>(work: (transaction: StoreTransaction) => T) =>
+    storage.events.transact((transaction) =>
+      work({
+        ...transaction,
+        append: (event) => {
+          const { requestId } = event.payload as { requestId?: string };
+          if (requestId !== undefined && requestId === interruption.requestId) {
+            interruption.requestId = null;
+            throw new Error("interrupted between import versions");
+          }
+          return requestId !== undefined && requestId === interruption.droppedRequestId
+            ? ({ inserted: false, redactions: [] } as never)
+            : transaction.append(event);
+        },
+      }),
+    )) as KnowledgeStoreStorage["events"]["transact"];
+  const events = new Proxy(storage.events, {
+    get: (target, key) => (key === "transact" ? transact : bound(target, key)),
+  });
+  return new Proxy(storage, {
+    get: (target, key) => (key === "events" ? events : bound(target, key)),
+  });
+}
+type StoreTransaction = Parameters<Parameters<KnowledgeStoreStorage["events"]["transact"]>[0]>[0];
 
 class FakeForge implements KnowledgeStoreMigrationForge {
   pulls: (KnowledgeStoreMigrationPullRequest & { head: string })[] = [];
@@ -103,6 +114,7 @@ vi.mock("@lervo/repository-knowledge-runtime", async (importOriginal) => {
       actual.applyKnowledgeStoreMigration(
         {
           ...context,
+          storage: interruptible(context.storage),
           convergenceProposalsStored: true,
           restoreReady: true,
           proposalOfferingReady: true,

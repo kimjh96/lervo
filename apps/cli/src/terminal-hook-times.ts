@@ -4,25 +4,32 @@
 // time: an event per tool hook would add about 65,000 events a day to an append-only store that
 // gets about 7,500, so the counts live in small files beside the socket instead.
 //
-// Each server process writes only its own file, so a server that overlaps its replacement never
-// writes the other's counts; a day's report sums every file. Files untouched for the kept days
-// are removed when a server starts.
+// Each server process writes only its own file (terminal-hook-times-file.ts), so a server that
+// overlaps its replacement never writes the other's counts. Files untouched for the kept days are
+// removed when a server starts.
 import { mkdirSync, renameSync, writeFileSync } from "node:fs";
-import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
-import type { TerminalHookConditions } from "./terminal-hook-conditions.js";
 import {
-  addHookStageCounts,
+  TERMINAL_HOOK_CONDITION_UNKNOWN,
+  type TerminalHookConditions,
+} from "./terminal-hook-conditions.js";
+import {
   countHookStages,
-  isHookStageCounts,
-  type HookStageCounts,
   type HookStageTally,
   type TerminalHookStages,
 } from "./terminal-hook-stage-times.js";
+import {
+  conditionCell,
+  TERMINAL_HOOK_TIME_BOUNDS,
+  TERMINAL_HOOK_TIMES_FILE,
+  TERMINAL_HOOK_TIMES_SCHEMA_VERSION,
+  utcDayOf,
+  type ConditionCounts,
+  type TerminalHookTimesFile,
+} from "./terminal-hook-times-file.js";
 
-/** The directory, beside the socket, that holds one file per server process. */
-export const TERMINAL_HOOK_TIMES_DIRECTORY = "hook-times";
 /** How many UTC days a file keeps, and how long an untouched file stays. */
 const TERMINAL_HOOK_TIMES_DAYS = 14;
 const DAY_MILLISECONDS = 86_400_000;
@@ -31,57 +38,9 @@ const DAY_MILLISECONDS = 86_400_000;
  * a server's writes by the time it runs, not by its hooks, and what a forced kill loses.
  */
 const TERMINAL_HOOK_TIMES_WRITE_WAIT_MS = 10_000;
-const FILE = /^server-\d{1,10}-\d{1,16}\.json$/u;
 const TEMPORARY = /^server-\d{1,10}-\d{1,16}\.json(?:\.exit)?\.tmp$/u;
-const SCHEMA_VERSION = 1;
 
-/** Ascending upper bounds, in milliseconds, of the buckets a time falls in: at most each bound. */
-function bucketBounds(): readonly number[] {
-  const bounds: number[] = [];
-  const step = (from: number, to: number, by: number) => {
-    for (let bound = from; bound <= to; bound += by) bounds.push(bound);
-  };
-  // Fine where the 200 ms tool hook target is judged, coarse in the tail.
-  step(10, 300, 10);
-  step(350, 1_000, 50);
-  step(1_250, 3_000, 250);
-  step(4_000, 10_000, 1_000);
-  bounds.push(15_000, 30_000, 60_000, 600_000);
-  return bounds;
-}
-
-/** The bucket bounds every file names; a reader skips a file with others. */
-export const TERMINAL_HOOK_TIME_BOUNDS = bucketBounds();
-
-type KindBuckets = Readonly<Record<string, readonly number[]>>;
-/** Counts per load band, then per band of hooks held beside, then per kind. */
-export type ConditionBuckets = Readonly<Record<string, Readonly<Record<string, KindBuckets>>>>;
-
-/**
- * One UTC day of one server: per hook kind, the count in each bucket; and its untimed requests.
- * `client` and `server` split each answered time that came with the client's part: the client's
- * time before it connected, and the rest until the answer left. A file from before the split, or
- * an answer from a lane that sent no part, counts in `answered` alone. `wait` and `run` split the
- * server's part of each answer that came with the hook's run: the wait for the connection, a lane,
- * and admission, and the run from admission until the answer left. A file from before that split
- * has neither. `conditions` counts each answer that came with what surrounded it
- * (terminal-hook-conditions.ts) by both bands at once; a file from before it has none. `stages` sums
- * the named steps of each answer that came with them (terminal-hook-stage-times.ts); a file from
- * before them has none.
- */
-export interface TerminalHookTimesDay {
-  readonly answered: KindBuckets;
-  readonly client?: KindBuckets;
-  readonly server?: KindBuckets;
-  readonly wait?: KindBuckets;
-  readonly run?: KindBuckets;
-  readonly conditions?: ConditionBuckets;
-  readonly stages?: HookStageCounts;
-  readonly untimed: number;
-}
-
-type ConditionCounts = Record<string, Record<string, Record<string, number[]>>>;
-
+/** One UTC day's counts while this server still adds to them. */
 type DayCounts = {
   answered: Record<string, number[]>;
   client: Record<string, number[]>;
@@ -89,7 +48,7 @@ type DayCounts = {
   wait: Record<string, number[]>;
   run: Record<string, number[]>;
   conditions: ConditionCounts;
-  stages: HookStageTally;
+  stagesBeside: Record<string, HookStageTally>;
   untimed: number;
 };
 
@@ -97,20 +56,6 @@ function countIn(counts: Record<string, number[]>, kind: string, milliseconds: n
   const buckets = (counts[kind] ??= TERMINAL_HOOK_TIME_BOUNDS.map(() => 0));
   buckets[bucketOf(milliseconds)]! += 1;
 }
-
-/** The counts per kind of one load band and one band of hooks beside, empty at first. */
-function cellOf(counts: ConditionCounts, load: string, beside: string): Record<string, number[]> {
-  return ((counts[load] ??= {})[beside] ??= {});
-}
-
-interface TerminalHookTimesFile {
-  readonly schemaVersion: number;
-  readonly bounds: readonly number[];
-  readonly days: Readonly<Record<string, TerminalHookTimesDay>>;
-}
-
-export const utcDayOf = (milliseconds: number): string =>
-  new Date(milliseconds).toISOString().slice(0, 10);
 
 /** The bucket a time falls in; a time over the last bound counts in the last bucket. */
 function bucketOf(milliseconds: number): number {
@@ -120,7 +65,7 @@ function bucketOf(milliseconds: number): number {
 
 async function removeUntouched(directory: string, now: number, own: string): Promise<void> {
   for (const name of await readdir(directory)) {
-    if (name === own || (!FILE.test(name) && !TEMPORARY.test(name))) continue;
+    if (name === own || (!TERMINAL_HOOK_TIMES_FILE.test(name) && !TEMPORARY.test(name))) continue;
     const path = resolve(directory, name);
     const modified = await stat(path).then(
       (found) => found.mtimeMs,
@@ -183,7 +128,7 @@ export function terminalHookTimes(
         wait: {},
         run: {},
         conditions: {},
-        stages: {},
+        stagesBeside: {},
         untimed: 0,
       };
       days.set(day, counts);
@@ -195,7 +140,7 @@ export function terminalHookTimes(
   let writing: Promise<void> = ready.catch(() => undefined);
   const contents = () => {
     const file: TerminalHookTimesFile = {
-      schemaVersion: SCHEMA_VERSION,
+      schemaVersion: TERMINAL_HOOK_TIMES_SCHEMA_VERSION,
       bounds: TERMINAL_HOOK_TIME_BOUNDS,
       days: Object.fromEntries(days),
     };
@@ -224,7 +169,11 @@ export function terminalHookTimes(
       const counts = today();
       countIn(counts.answered, kind, milliseconds);
       if (conditions !== undefined)
-        countIn(cellOf(counts.conditions, conditions.load, conditions.beside), kind, milliseconds);
+        countIn(
+          conditionCell(counts.conditions, conditions.load, conditions.beside),
+          kind,
+          milliseconds,
+        );
       if (clientMilliseconds !== undefined) {
         const server = milliseconds - clientMilliseconds;
         countIn(counts.client, kind, clientMilliseconds);
@@ -234,7 +183,10 @@ export function terminalHookTimes(
           countIn(counts.run, kind, runMilliseconds);
         }
       }
-      if (stages !== undefined) countHookStages(counts.stages, stages);
+      if (stages !== undefined) {
+        const beside = conditions?.beside ?? TERMINAL_HOOK_CONDITION_UNKNOWN;
+        countHookStages((counts.stagesBeside[beside] ??= {}), stages);
+      }
       writeSoon();
     },
     untimed() {
@@ -256,123 +208,4 @@ export function terminalHookTimes(
       }
     },
   };
-}
-
-/** A day's counts summed over every server's file, and the files that could not be read. */
-export interface TerminalHookTimesRead {
-  readonly files: number;
-  readonly answered: KindBuckets;
-  /** The split of the answers that came with the client's part; see `TerminalHookTimesDay`. */
-  readonly client: KindBuckets;
-  readonly server: KindBuckets;
-  /** The split of the server's part of the answers that came with the hook's run. */
-  readonly wait: KindBuckets;
-  readonly run: KindBuckets;
-  /** The answers that came with what surrounded them, by both bands; the rest are unknown. */
-  readonly conditions: ConditionBuckets;
-  /** The steps of the answers that came with them; the rest are unknown. */
-  readonly stages: HookStageCounts;
-  readonly untimed: number;
-  readonly unreadable: readonly string[];
-}
-
-function isKindBuckets(value: unknown): value is KindBuckets {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    Object.values(value).every(
-      (buckets) =>
-        Array.isArray(buckets) &&
-        buckets.length === TERMINAL_HOOK_TIME_BOUNDS.length &&
-        buckets.every((count) => Number.isInteger(count) && count >= 0),
-    )
-  );
-}
-
-function isRecordOf(value: unknown, each: (entry: unknown) => boolean): boolean {
-  return typeof value === "object" && value !== null && Object.values(value).every(each);
-}
-
-function isConditionBuckets(value: unknown): value is ConditionBuckets {
-  return isRecordOf(value, (load) => isRecordOf(load, isKindBuckets));
-}
-
-function isDay(value: unknown): value is TerminalHookTimesDay {
-  if (typeof value !== "object" || value === null) return false;
-  const { answered, untimed, ...parts } = value as Record<string, unknown>;
-  const { client, server, wait, run, conditions, stages } = parts;
-  return (
-    Number.isInteger(untimed) &&
-    isKindBuckets(answered) &&
-    (conditions === undefined || isConditionBuckets(conditions)) &&
-    (stages === undefined || isHookStageCounts(stages)) &&
-    [client, server, wait, run].every((part) => part === undefined || isKindBuckets(part))
-  );
-}
-
-function addInto(sums: Record<string, number[]>, counts: KindBuckets | undefined): void {
-  for (const [kind, buckets] of Object.entries(counts ?? {})) {
-    const sum = (sums[kind] ??= TERMINAL_HOOK_TIME_BOUNDS.map(() => 0));
-    buckets.forEach((count, index) => (sum[index]! += count));
-  }
-}
-
-function sameBounds(bounds: unknown): boolean {
-  return (
-    Array.isArray(bounds) &&
-    bounds.length === TERMINAL_HOOK_TIME_BOUNDS.length &&
-    bounds.every((bound, index) => bound === TERMINAL_HOOK_TIME_BOUNDS[index])
-  );
-}
-
-/** Sums `day` (YYYY-MM-DD, UTC) over the files in `directory`; a missing directory has none. */
-export async function readTerminalHookTimes(
-  directory: string,
-  day: string,
-): Promise<TerminalHookTimesRead> {
-  const names = await readdir(directory).catch((error: NodeJS.ErrnoException) => {
-    if (error.code === "ENOENT") return [] as string[];
-    throw error;
-  });
-  const answered: Record<string, number[]> = {};
-  const client: Record<string, number[]> = {};
-  const server: Record<string, number[]> = {};
-  const wait: Record<string, number[]> = {};
-  const run: Record<string, number[]> = {};
-  const conditions: ConditionCounts = {};
-  const stages: HookStageTally = {};
-  let untimed = 0;
-  let files = 0;
-  const unreadable: string[] = [];
-  for (const name of names.filter((found) => FILE.test(found)).sort()) {
-    let file: Partial<TerminalHookTimesFile>;
-    try {
-      file = JSON.parse(await readFile(resolve(directory, name), "utf8")) as typeof file;
-    } catch {
-      unreadable.push(name);
-      continue;
-    }
-    if (file.schemaVersion !== SCHEMA_VERSION || !sameBounds(file.bounds)) {
-      unreadable.push(name);
-      continue;
-    }
-    const counts = (file.days as Record<string, unknown> | undefined)?.[day];
-    if (counts === undefined) continue;
-    if (!isDay(counts)) {
-      unreadable.push(name);
-      continue;
-    }
-    files += 1;
-    untimed += counts.untimed;
-    addInto(answered, counts.answered);
-    addInto(client, counts.client);
-    addInto(server, counts.server);
-    addInto(wait, counts.wait);
-    addInto(run, counts.run);
-    for (const [load, besides] of Object.entries(counts.conditions ?? {}))
-      for (const [beside, kinds] of Object.entries(besides))
-        addInto(cellOf(conditions, load, beside), kinds);
-    addHookStageCounts(stages, counts.stages ?? {});
-  }
-  return { files, answered, client, server, wait, run, conditions, stages, untimed, unreadable };
 }

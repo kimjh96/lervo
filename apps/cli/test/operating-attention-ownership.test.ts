@@ -375,6 +375,24 @@ describe("attention authority at consequential effects", () => {
       path: "/home/owner/lervo/app/.git/hooks/pre-commit",
       reason: "user_owned_hook",
     },
+    linked_worktree_hooks_outdated: {
+      ...base,
+      actionOwner: "agent",
+      requiresUserAction: false,
+      kind: "linked_worktree_hooks_outdated",
+      state: "observed",
+      itemId: "linked_worktree_hooks_outdated",
+      worktrees: [
+        {
+          path: "/home/owner/lervo/old-work",
+          state: "outdated",
+          command: "lervo upgrade --apply --root '/home/owner/lervo/old-work'",
+        },
+      ],
+      interrupted: 0,
+      outdated: 1,
+      unreadable: 0,
+    },
     structural_concept_near_bound: {
       ...base,
       actionOwner: "unassigned",
@@ -921,6 +939,8 @@ describe("attention authority at consequential effects", () => {
     ["workspace_worktree_foreign", "owner", true],
     // The user's hook stays as it is; the provider hook covers that repository, so nothing waits.
     ["git_hook_skipped_user_owned", "repository upgrade", false],
+    // The files belong to that worktree's branch, so an agent runs the command; Lervo never does.
+    ["linked_worktree_hooks_outdated", "agent", false],
     // ADR-0704: the provider hook refused each push before it ran, so nothing waits on anyone.
     ["git_push_verify_skipped", "provider hook", false],
     // ADR-0719: each miss delivered the whole set or said so; the next hook rebuilds it.

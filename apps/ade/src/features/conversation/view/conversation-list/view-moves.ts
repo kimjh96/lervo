@@ -3,6 +3,7 @@ import type { Virtualizer } from "@tanstack/react-virtual";
 import { type RefObject, useLayoutEffect, useState } from "react";
 
 import {
+  type JumpShown,
   type LastInput,
   type PageScroll,
   type PageScrollLog,
@@ -11,9 +12,11 @@ import {
   type ViewMove,
   type ViewMoveLog,
 } from "../../../../ports";
+import { BEFORE_MS, type EndLeft, JumpShowings } from "../../model/jump-shown";
 import { PageScrollRun } from "../../model/page-scroll";
-import { ViewMoves } from "../../model/view-moves";
+import { type ViewFrame, ViewMoves } from "../../model/view-moves";
 import { END_PX } from "./live-end";
+import { turnOfKey } from "./turn-of-key";
 
 type ScrollWrite = Virtualizer<HTMLDivElement, Element>["options"]["scrollToFn"];
 
@@ -75,8 +78,9 @@ function shiftBetween(before: Place, now: Place): number | null {
 }
 
 /**
- * Watches one conversation's view and records the moves no reader made, and what the page did while
- * a reader scrolled (ADE conversation scroll, "The record of a move" and "The record of a scroll").
+ * Watches one conversation's view and records the moves no reader made, each time "Jump to latest"
+ * showed, and what the page did while a reader scrolled (ADE conversation scroll, "The record of a
+ * move" and "The record of a scroll").
  * It reads a frame only while something moves or arrives, after that frame painted, and changes
  * nothing in the page.
  */
@@ -88,6 +92,14 @@ class ViewWatch {
   /** When the first script of the frame to be read ran. */
   private frameAt = 0;
   private moves = new ViewMoves();
+  private jumps = new JumpShowings();
+  /** Whether "Jump to latest" is in the page. */
+  private jumpDrawn = false;
+  /** Whether the list holds the view at its end, and how it last let it go. */
+  private held = true;
+  private left: EndLeft | null = null;
+  /** When a wheel or a key last turned up. */
+  private turnedUpAt = -Infinity;
   private place = new Place();
   private spare = new Place();
   private readAt = 0;
@@ -130,10 +142,28 @@ class ViewWatch {
     this.wake();
   };
 
+  /**
+   * Takes each judgment of whether the view stands at the end, and whether the reader had scrolled
+   * up then. What let the view go is known only at that moment: by the frame that shows the button,
+   * the list may have followed again.
+   */
+  readonly judged = (atEnd: boolean, up: boolean): void => {
+    if (this.held && !atEnd)
+      this.left = { up, turnedUp: performance.now() - this.turnedUpAt <= BEFORE_MS };
+    this.held = atEnd;
+  };
+
+  /** Takes "Jump to latest" as the page draws it, and null once it is gone. */
+  readonly jump = (button: Element | null): void => {
+    this.jumpDrawn = button !== null;
+    this.wake();
+  };
+
   /** Starts watching; the returned function records what was under way and stops. */
   start(scroller: HTMLElement, flow: HTMLElement): () => void {
     let stopped = false;
     this.moves = new ViewMoves();
+    this.jumps = new JumpShowings();
     this.openedAt = performance.now();
     void this.scrolls.limits().then((limits) => {
       if (!stopped && limits !== null) this.scroll = new PageScrollRun(limits);
@@ -168,21 +198,27 @@ class ViewWatch {
     };
     const listening = new AbortController();
     const { signal } = listening;
-    const heard = (kind: LastInput) => () => {
-      this.input = { kind, at: performance.now() };
+    const pressed = (event: KeyboardEvent) => {
+      const at = performance.now();
+      this.input = { kind: "key", at };
+      if ((turnOfKey(event, scroller)?.deltaY ?? 0) < 0) this.turnedUpAt = at;
+    };
+    const pointed = () => {
+      this.input = { kind: "pointer", at: performance.now() };
     };
     const quiet = { capture: true, passive: true, signal };
     scroller.addEventListener("scroll", shown, { passive: true, signal });
     const turned = ({ timeStamp, deltaY }: WheelEvent) => {
       const at = performance.now();
       this.input = { kind: "wheel", at };
+      if (deltaY < 0) this.turnedUpAt = at;
       this.scroll?.wheel({ at, ageMs: at - timeStamp, delta: deltaY }, Date.now());
       // A wheel that moves nothing still ends with the frames after it.
       this.wake();
     };
     scroller.addEventListener("wheel", turned, quiet);
-    globalThis.addEventListener("keydown", heard("key"), quiet);
-    globalThis.addEventListener("pointerdown", heard("pointer"), quiet);
+    globalThis.addEventListener("keydown", pressed, quiet);
+    globalThis.addEventListener("pointerdown", pointed, quiet);
     const resized = new ResizeObserver(shown);
     resized.observe(scroller);
     resized.observe(flow);
@@ -195,6 +231,7 @@ class ViewWatch {
       listening.abort();
       resized.disconnect();
       this.keep(this.moves.end());
+      this.keepJump(this.jumps.end(performance.now()));
       this.keepScroll(this.scroll?.end());
       this.scroll = null;
       this.place.clear();
@@ -215,27 +252,30 @@ class ViewWatch {
       const shift = shiftBetween(before, place);
       if (shift !== 0 || place.top !== before.top || place.list !== before.list) this.movedAt = now;
       const { kind, at } = this.input;
-      this.keep(
-        this.moves.take({
-          atMs: now,
-          clockMs: Date.now(),
-          gapMs: now - this.readAt,
-          shift,
-          topBefore: before.top,
-          top: place.top,
-          written: this.written,
-          endBefore: before.end,
-          end: place.end,
-          live: before.end - before.top <= END_PX,
-          rowsBefore: this.rowsBefore,
-          rowsAfter: this.rowsAfter,
-          listChange: place.list - before.list,
-          viewChange: place.view - before.view,
-          input: kind,
-          inputAgoMs: kind === "none" ? 0 : now - at,
-          openForMs: now - this.openedAt,
-        }),
-      );
+      const frame: ViewFrame = {
+        atMs: now,
+        clockMs: Date.now(),
+        gapMs: now - this.readAt,
+        shift,
+        topBefore: before.top,
+        top: place.top,
+        written: this.written,
+        endBefore: before.end,
+        end: place.end,
+        live: before.end - before.top <= END_PX,
+        rowsBefore: this.rowsBefore,
+        rowsAfter: this.rowsAfter,
+        listChange: place.list - before.list,
+        viewChange: place.view - before.view,
+        input: kind,
+        inputAgoMs: kind === "none" ? 0 : now - at,
+        openForMs: now - this.openedAt,
+      };
+      this.keep(this.moves.take(frame));
+      const atEnd = place.end - place.top <= END_PX;
+      this.keepJump(this.jumps.take(frame, { shown: this.jumpDrawn, atEnd, left: this.left }));
+      // Told by the showing it led to, and not again by one that something else brings.
+      if (this.held && !this.jumpDrawn) this.left = null;
     }
     const scroll = this.scroll?.frame({
       at: now,
@@ -263,17 +303,22 @@ class ViewWatch {
   private keep(move: ViewMove | null): void {
     if (move !== null) this.log.record(move);
   }
+
+  private keepJump(shown: JumpShown | null): void {
+    if (shown !== null) this.log.jumpShown(shown);
+  }
 }
 
 /**
  * Records the moves of the conversation's view that no reader made, and what the page did during each
  * scroll a reader made. `scroller` scrolls and `flow` holds the mounted rows; the list writes its
- * scroll through `writes` and tells each commit's rows to `rowsShown`.
+ * scroll through `writes` and tells each commit's rows to `rowsShown` and each judgment of its end to
+ * `judged`, and "Jump to latest" takes `jump` as its ref.
  */
 export function useViewMoves(
   scroller: RefObject<HTMLElement | null>,
   flow: RefObject<HTMLElement | null>,
-): Pick<ViewWatch, "writes" | "rowsShown"> {
+): Pick<ViewWatch, "writes" | "rowsShown" | "judged" | "jump"> {
   const log = useViewMoveLog();
   const scrolls = usePageScrollLog();
   const [watch] = useState(() => new ViewWatch(log, scrolls));

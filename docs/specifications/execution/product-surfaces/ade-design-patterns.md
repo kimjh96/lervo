@@ -1,7 +1,7 @@
 # Lervo ADE patterns and content
 
 Status: `active`
-As of: 2026-12-01
+As of: 2026-12-28
 
 This specification is the patterns and content chapter of the [design system](ade-design-system.md). A pattern says how the ADE handles one recurring situation, with the components, copy, and motion it uses. Content rules say how the ADE writes. Both follow the design language. Components and their rules are in the design system, colors and type in the [visual language](ade-visual-language.md), and timing in the [motion principles](ade-motion.md).
 
@@ -147,7 +147,7 @@ The sidebar footer holds the notices about Lervo itself: the session host, resta
 - **A problem only a person can solve.** Someone who uses only the application otherwise never learns that Lervo stopped for them (pli_b3d79dba). Each item the core's `attention.read` answers for the current project is one line with an amber dot and a caret, such as "A Git lock blocks commits". Its detail opens with the code, then names the next step, with the file and the command in the mono face. It offers no action, because Lervo cannot do the step. The interface owns every sentence, by code, and the core owns every command. A code this interface does not know reads "Lervo needs you", with `lervo application attention` as the next step, so a newer core is never silent. Work records stay in their conversations, and an outdated core stays "Lervo updated"; neither repeats here ([operating attention](../operating-attention/report-contract.md#in-the-application)).
 - **What could not be checked.** "Lervo could not check for problems" names the codes of the checks that failed, or of the failed request, so a failed check never looks like none. While the connection is down, its own line speaks instead.
 - **When the problems are read.** After the lists load, when the current project changes, on each new connection, and every five minutes while the window is seen. A solved problem leaves at the next read. Another project's problems leave at once with the switch. The read never delays the lists or a switch.
-- **Place.** The footer is the list's sibling under it, on the sidebar's own surface, with no line between them: the list's bottom fade ends where the footer starts (owner's choice B, 2026-12-04). The list scrolls above the footer and never behind it. With no notice there is no footer.
+- **Place.** The footer is the list's sibling under it, on the sidebar's own surface, with no line between them: the list's bottom fade ends where the footer starts (owner's choice B, 2026-12-04). The list scrolls above the footer and never behind it. With no notice there is no footer. The notices load right after the first paint ([performance](../../../foundation/ade-convention/performance.md), "Size"). When their code could not load, no notice can show, so the footer says so with `view_unavailable` and Restart.
 
 #### Sidebar scroll edges
 
