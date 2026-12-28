@@ -6,13 +6,19 @@ import type { Root } from "react-dom/client";
 import { type IntlShape, RawIntlProvider } from "react-intl";
 
 import { RemovalNotes } from "../../src/features/start/view/RemovalNotes/RemovalNotes";
-import { useLeftFolders, useWorkspaceStore } from "../../src/features/workspaces";
 import {
   reloadWorkspaces,
   useClosesFinishedSubConversations,
-} from "../../src/features/workspaces/model";
+  useLeftFolders,
+} from "../../src/features/workspaces";
 import { RequestFailure } from "../../src/ports";
 import { type Adapters, AdaptersProvider } from "../../src/ports/context";
+
+/** The core's lists: these conversations, and the commands it says it knows. */
+const lists = (workspaces: readonly object[], commands: readonly string[]) => ({
+  "workspace.list": { workspaces, commands },
+  "repository.list": { repositories: [] },
+});
 
 type Unread = ReturnType<typeof useLeftFolders.getState>["unread"];
 
@@ -20,22 +26,28 @@ type Unread = ReturnType<typeof useLeftFolders.getState>["unread"];
  * Shows the notes afresh for `paths` and the removals in `unread`; each folder a person opens is
  * told to `opened`. The core never answers a second read, so the wait stays to be looked at.
  */
-export function leftFolders(
+export async function leftFolders(
   root: Root,
   intl: IntlShape,
   paths: readonly string[],
   unread: Unread,
   opened: (path: string) => void,
-): void {
+): Promise<void> {
+  const listed = new Map<string, object>(Object.entries(lists([], ["workspace.left"])));
   const adapters = {
     files: { reveal: opened },
-    commands: { run: () => new Promise(() => undefined) },
+    commands: {
+      run: (name: string) => {
+        const answer = listed.get(name);
+        return answer === undefined ? new Promise(() => undefined) : Promise.resolve(answer);
+      },
+    },
     lists: {},
     clipboard: {},
   } as unknown as Adapters;
   useLeftFolders.setState({ paths: [], unread: [], checking: false });
-  useWorkspaceStore.setState({ advertisedCommands: ["workspace.left"] });
   flushSync(() => root.render(null));
+  await reloadWorkspaces(adapters.commands);
   flushSync(() => {
     root.render(
       <RawIntlProvider value={intl}>
@@ -83,13 +95,14 @@ export async function unclosed(
     parentWorkspaceId: "wsp_parent",
     doneAt: "2026-11-24T01:00:00Z",
   }));
+  const listed = new Map<string, object>(Object.entries(lists(workspaces, [])));
   const commands = {
-    run: (name: string) =>
-      name === "workspace.retire"
+    run: (name: string) => {
+      const answer = listed.get(name);
+      return answer === undefined
         ? Promise.reject(new RequestFailure(code))
-        : Promise.resolve(
-            name === "workspace.list" ? { workspaces, commands: [] } : { repositories: [] },
-          ),
+        : Promise.resolve(answer);
+    },
   };
   const adapters = {
     host: { onMessage: () => () => undefined },

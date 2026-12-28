@@ -293,7 +293,10 @@ function notice(): void {
       mentions: () => void;
       removal: (code: string, held?: boolean) => void;
       refuse: () => void;
-      leftFolders: (paths: readonly string[], unread?: Parameters<typeof leftFolders>[3]) => void;
+      leftFolders: (
+        paths: readonly string[],
+        unread?: Parameters<typeof leftFolders>[3],
+      ) => Promise<void>;
       unclosed: (titles: readonly (string | null)[], code: string) => Promise<void>;
       openedFolders: string[];
       addedHooks: (shown: ShownHooks) => void;
@@ -327,7 +330,7 @@ function notice(): void {
   refuse,
   leftFolders: (paths, unread = []) => {
     openedFolders.length = 0;
-    leftFolders(root, intl, paths, unread, (path) => openedFolders.push(path));
+    return leftFolders(root, intl, paths, unread, (path) => openedFolders.push(path));
   },
   unclosed: (titles, code) => unclosed(root, intl, titles, code),
   openedFolders,
