@@ -384,6 +384,8 @@ export async function applyKnowledgeDocumentMovePlan(input: {
   failureInjector?: (
     checkpoint: KnowledgeMaterializationCheckpoint,
   ) => "interrupt" | void | Promise<"interrupt" | void>;
+  /** `DurableApplyInput.onWritesKept`. */
+  onWritesKept?: () => void;
 }): Promise<KnowledgeDocumentMoveReceipt> {
   if (
     input.approvedOperationId !== input.plan.operationId ||
@@ -440,5 +442,6 @@ export async function applyKnowledgeDocumentMovePlan(input: {
     receipt,
     recordApplied: input.recordApplied,
     ...(input.failureInjector === undefined ? {} : { failureInjector: input.failureInjector }),
+    ...(input.onWritesKept === undefined ? {} : { onWritesKept: input.onWritesKept }),
   });
 }

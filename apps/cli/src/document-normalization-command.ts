@@ -93,6 +93,13 @@ function formatPlan(
   return `${lines.join("\n")}\n`;
 }
 
+/** The plan's own content bindings; the plan's cross-check agreed with these exact bytes. */
+function planContentApprovals(
+  plan: DocumentNormalizationPlan,
+): { operationId: string; approvalHash: string }[] {
+  return plan.items.map(({ operationId, approvalHash }) => ({ operationId, approvalHash }));
+}
+
 /**
  * The plan to apply is the current one, and this checkout may write normalization records. They
  * move to the knowledge store (ADR-0687), so once the store holds this project's knowledge,
@@ -241,15 +248,12 @@ export async function runDocumentNormalizationCommand(
           planId: plan.planId,
           reason: `normalized ${plan.items.length} documents to ${plan.outputLanguage} ${plan.formatVersion}`,
         },
-        apply: () =>
+        apply: (onWritesKept) =>
           applyDocumentNormalizationPlan({
             plan,
             candidate,
-            // The plan's own content bindings; the cross-check above agreed with these exact bytes.
-            approvals: plan.items.map(({ operationId, approvalHash }) => ({
-              operationId,
-              approvalHash,
-            })),
+            onWritesKept,
+            approvals: planContentApprovals(plan),
             now: new Date(),
             supplementalSources,
             recordApplied: async (applied) => {

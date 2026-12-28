@@ -53,9 +53,10 @@ function refresh(
       })),
     },
     notice: { effect: "knowledge_migration", planId: "kplan_fixture", reason: "fixture" },
-    apply: async () => {
+    apply: async (onWritesKept) => {
       expect(await kept()).not.toEqual([]);
       await write(contents);
+      onWritesKept();
       if (extra.fail === true) throw new Error("stopped part-way");
     },
   });
