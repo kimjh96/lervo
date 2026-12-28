@@ -234,8 +234,9 @@ export class WorkDeliveries {
 
   /**
    * Offers the call to the agent's running turn, once per revision; the call stays undelivered, so
-   * one its turn does not take is called after the turn ends. An offer not written is reported, and
-   * the call waits for the turn to end, as it does where no hook takes offers.
+   * one its turn does not take is called after the turn ends. An offer the session has no place for
+   * is said so and offered again at a later look. One not written is reported, and the call waits
+   * for the turn to end, as it does where no hook takes offers.
    */
   private async offer(
     at: CallAt,
@@ -258,9 +259,10 @@ export class WorkDeliveries {
       if ("writing" in made) return "writing";
       const { itemId, revision } = at.call;
       const shown = made.shown.map((item) => ({ itemId: item.itemId, revision: item.revision }));
-      const offer = { itemId, revision, text: made.text, shown, offeredAt: this.ports.now() };
-      await meter.part("offers", () => offers.offer(digest, offer));
-      return "offered";
+      const { text, ownerWords, brief } = made;
+      const offeredAt = this.ports.now();
+      const offer = { itemId, revision, text, ownerWords, brief, shown, offeredAt };
+      return await meter.part("offers", () => offers.offer(digest, offer));
     } catch (error) {
       offers.failed(error);
       return "failed";
