@@ -1,6 +1,5 @@
 // ADR-0551: the link web of a checkout, answered from the rows its relation web store keeps.
-import { readdir, rm } from "node:fs/promises";
-import { dirname, join, resolve } from "node:path";
+import { resolve } from "node:path";
 
 import { readLinkFindings, type StoredLinkFindings } from "./link-web-store.js";
 import { readMissingBacklinks, type MissingBacklink } from "./missing-backlink-store.js";
@@ -20,17 +19,6 @@ export interface RepositoryLinkWeb extends StoredLinkFindings {
   missingBacklinks: MissingBacklink[];
   /** Why the record folders are the last known ones, or none; absent when they were read. */
   recordRootsUnread?: string;
-}
-
-/** The files beside the store that an earlier release answered from; nothing reads either now. */
-const SUPERSEDED_STATE = new Set(["link-web.json", "governing-index.json"]);
-
-/** Removes the superseded files. A folder of that name is not what a release wrote, so it stays. */
-async function removeSupersededState(store: string): Promise<void> {
-  const folder = dirname(store);
-  for (const entry of await readdir(folder, { withFileTypes: true }))
-    if (entry.isFile() && SUPERSEDED_STATE.has(entry.name))
-      await rm(join(folder, entry.name), { force: true });
 }
 
 const readLinkWeb = (store: string): RepositoryLinkWeb | null =>
@@ -61,8 +49,7 @@ export async function refreshRepositoryLinkWeb(
   now: Date,
 ): Promise<RepositoryLinkWeb | RelationWebRefreshFailure> {
   const store = resolve(root, RELATION_WEB_STATE_PATH);
-  const refreshed = await refreshRelationWebOfCheckout(root, now);
-  if ("failure" in refreshed) return refreshed;
-  if (refreshed.looked === "whole") await removeSupersededState(store);
+  const failed = await refreshRelationWebOfCheckout(root, now);
+  if (failed !== null) return failed;
   return readLinkWeb(store) ?? { failure: "The stored relation web does not say what it links." };
 }

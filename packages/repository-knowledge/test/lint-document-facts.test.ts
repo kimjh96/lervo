@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, rm, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, relative, resolve } from "node:path";
@@ -191,6 +192,32 @@ describe("a lint with the facts an earlier lint read", () => {
       expect(await connected()).toBe(true);
     },
   );
+
+  it("clears what an earlier release answered from when it looks at every file", async () => {
+    const root = await repository();
+    const superseded = ["link-web.json", "governing-index.json"].map((name) =>
+      resolve(root, ".lervo/state", name),
+    );
+    for (const path of superseded) await write(root, relative(root, path), "{}\n");
+    await lintRepositoryKnowledge(root, reuse);
+    for (const path of superseded) expect(existsSync(path)).toBe(false);
+  });
+
+  it("reports a link to a path that is gone, but not to one Lervo generates", async () => {
+    const root = await repository();
+    await write(
+      root,
+      "docs/guide.md",
+      "# Guide\n\n[Gone](gone.md) [Made](knowledge/gone.md) [Here](other.md) [Folder](../src)\n",
+    );
+    for (const options of [{}, reuse]) {
+      const { issues } = await lintRepositoryKnowledge(root, options);
+      const links = issues.filter(({ path }) => path === "docs/guide.md");
+      expect(links.map(({ code, target }) => `${code} ${target}`)).toEqual([
+        "markdown_link_target_missing docs/gone.md",
+      ]);
+    }
+  });
 
   it("gives normalization the documents a full read gives it", async () => {
     const root = await repository();

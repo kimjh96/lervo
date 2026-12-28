@@ -1,6 +1,10 @@
 import { resolve } from "node:path";
 
-import { documentFreshnessUnconnected } from "./document-freshness-connection.js";
+import {
+  connectionDocumentsOfWeb,
+  documentFreshnessUnconnected,
+} from "./document-freshness-connection.js";
+import { storedConnectionDocuments } from "./document-freshness-connection-store.js";
 import { documentFreshnessKind } from "./document-freshness-kind.js";
 import { documentFreshnessPolicy } from "./document-freshness-policy.js";
 import type { DocumentTextFactsReader } from "./document-text-facts.js";
@@ -10,7 +14,7 @@ import {
 } from "./document-tool-ownership-observation.js";
 import { refreshRelationWebOfCheckout } from "./relation-web-checkout-refresh.js";
 import { buildRepositoryRelationWeb, readCurrentRelationWeb } from "./relation-web-refresh.js";
-import { readRelationWebStore, RELATION_WEB_STATE_PATH } from "./relation-web-store.js";
+import { readStoredRelationWeb, RELATION_WEB_STATE_PATH } from "./relation-web-store-schema.js";
 import type { RelationWeb } from "./relation-web.js";
 import type {
   KnowledgeLintIssue,
@@ -47,25 +51,35 @@ export function documentUnconnectedIssue(paths: readonly string[]): KnowledgeLin
   };
 }
 
-/** The web to judge by, and why it could not be kept for the next lint when it could not. */
-async function relationWebOf(
+type Living = Parameters<typeof documentFreshnessUnconnected>[1];
+
+/** The unconnected documents, and why the web could not be kept for the next lint if it was not. */
+async function unconnectedDocuments(
   root: string,
   from: LintRelationWeb,
   now: Date,
-): Promise<{ web: RelationWeb; unstored: UnstoredPreparationCache[] }> {
-  if (from === "read") return { web: await readCurrentRelationWeb(root), unstored: [] };
-  const refreshed = await refreshRelationWebOfCheckout(root, now);
+  living: Living,
+): Promise<{ candidates: string[]; unstored: UnstoredPreparationCache[] }> {
+  const ofWeb = (web: RelationWeb) =>
+    documentFreshnessUnconnected(connectionDocumentsOfWeb(web), living);
+  if (from === "read")
+    return { candidates: ofWeb(await readCurrentRelationWeb(root)), unstored: [] };
+  const failed = await refreshRelationWebOfCheckout(root, now);
   const stored =
-    "failure" in refreshed ? null : readRelationWebStore(resolve(root, RELATION_WEB_STATE_PATH));
-  if (stored !== null) return { web: stored, unstored: [] };
+    failed !== null
+      ? null
+      : readStoredRelationWeb(resolve(root, RELATION_WEB_STATE_PATH), (database) =>
+          documentFreshnessUnconnected(storedConnectionDocuments(database), living),
+        );
+  if (stored !== null) return { candidates: stored, unstored: [] };
   // A web that cannot be stored can still be built from the checkout.
   return {
-    web: (await buildRepositoryRelationWeb(root, { commands: "stored" })).web,
+    candidates: ofWeb((await buildRepositoryRelationWeb(root, { commands: "stored" })).web),
     unstored: [
       {
         cache: "relation-web",
         code: "preparation_cache_write_failed",
-        reason: "failure" in refreshed ? refreshed.failure : STORED_WEB_UNREADABLE,
+        reason: failed?.failure ?? STORED_WEB_UNREADABLE,
       },
     ],
   };
@@ -84,9 +98,12 @@ export async function lintUnconnectedDocuments(input: {
   relationWeb: LintRelationWeb;
   now: Date;
 }): Promise<{ issues: KnowledgeLintIssue[]; unstored: UnstoredPreparationCache[] }> {
-  let taken: Awaited<ReturnType<typeof relationWebOf>>;
+  const { recordRoots } = documentFreshnessPolicy(input.policy);
+  const living: Living = ({ path, historical }) =>
+    documentFreshnessKind({ path, recordRoots, historical, toolGenerated: false }) === "living";
+  let taken: Awaited<ReturnType<typeof unconnectedDocuments>>;
   try {
-    taken = await relationWebOf(input.root, input.relationWeb, input.now);
+    taken = await unconnectedDocuments(input.root, input.relationWeb, input.now, living);
   } catch {
     return {
       unstored: [],
@@ -101,18 +118,7 @@ export async function lintUnconnectedDocuments(input: {
       ],
     };
   }
-  const { web, unstored } = taken;
-  const { recordRoots } = documentFreshnessPolicy(input.policy);
-  const candidates = documentFreshnessUnconnected(
-    web,
-    (path) =>
-      documentFreshnessKind({
-        path,
-        recordRoots,
-        historical: web.documents.get(path)?.historical ?? false,
-        toolGenerated: false,
-      }) === "living",
-  );
+  const { candidates, unstored } = taken;
   const named = new Set(candidates);
   const toolGenerated = await observeToolGeneratedDocuments({
     repositoryRoot: input.root,

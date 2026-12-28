@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   compileKnowledgeIntakeDisposition,
   compileKnowledgeScannerExclusion,
+  compileRepositoryPathPatterns,
   knowledgeIntakePolicy,
   knowledgeScannerExcludes,
 } from "../src/knowledge-intake-policy.js";
@@ -48,6 +49,32 @@ describe("compiled scanner exclusion", () => {
     }
     expect(compileKnowledgeScannerExclusion({ exclude: ["src/**"] })("src")).toBe(true);
     expect(compileKnowledgeScannerExclusion({ exclude: ["*.md"] })("a/b.md")).toBe(false);
+  });
+
+  it("matches as the whole expression does, whatever literal a pattern has", () => {
+    const plain = (pattern: string) =>
+      new RegExp(
+        `^${pattern
+          .replace(/[.+^${}()|[\]\\]/gu, "\\$&")
+          .split("**")
+          .map((part) => part.replaceAll("*", "[^/]*"))
+          .join(".*")}$`,
+        "u",
+      );
+    const parts = ["a", "b.c", "*", "**", "x*", "*.md", "**/y", "[1]"];
+    const names = ["a", "b.c", "bxc", "x", "xy", "n.md", "y", "[1]", ""];
+    const paths = names.flatMap((one) => [
+      one,
+      ...names.flatMap((two) => [`${one}/${two}`, ...names.map((last) => `${one}/${two}/${last}`)]),
+    ]);
+    for (const pattern of parts.flatMap((one) => [one, ...parts.map((two) => `${one}/${two}`)])) {
+      const compiled = compileRepositoryPathPatterns([pattern]);
+      const forms = [pattern, ...(pattern.endsWith("/**") ? [pattern.slice(0, -3)] : [])].map(
+        plain,
+      );
+      const matched = paths.filter((path) => forms.some((form) => form.test(path)));
+      expect(paths.filter(compiled), pattern).toEqual(matched);
+    }
   });
 
   it("reads one policy for many paths as it reads each path alone", () => {

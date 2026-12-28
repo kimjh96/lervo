@@ -1,6 +1,7 @@
 // ADR-1069: brings the stored relation web to its checkout, and decides when what Git says changed
 // is enough for that. Every caller that names no change of its own refreshes through here.
-import { resolve } from "node:path";
+import { readdir, rm } from "node:fs/promises";
+import { dirname, join, resolve } from "node:path";
 
 import {
   refreshRelationWebOfChange,
@@ -24,16 +25,40 @@ function wholeLookDue(store: string, now: Date): boolean {
   return basis === null || Math.abs(now.getTime() - Date.parse(basis.wholeAt)) >= WHOLE_LOOK_MS;
 }
 
-/** Refreshes the stored web, and says whether this looked at every file or at what Git names. */
+/** The files beside the store that an earlier release answered from; nothing reads either now. */
+const SUPERSEDED_STATE = new Set(["link-web.json", "governing-index.json"]);
+
+/** Removes the superseded files. A folder of that name is not what a release wrote, so it stays. */
+async function removeSupersededState(store: string): Promise<void> {
+  const folder = dirname(store);
+  for (const entry of await readdir(folder, { withFileTypes: true }))
+    if (entry.isFile() && SUPERSEDED_STATE.has(entry.name))
+      await rm(join(folder, entry.name), { force: true });
+}
+
+async function refreshWhole(
+  root: string,
+  store: string,
+  now: Date,
+): Promise<RelationWebRefreshFailure | null> {
+  const whole = await refreshRelationWeb(root, { commands: "stored", now });
+  if (whole.status !== "current") return { failure: whole.message };
+  try {
+    await removeSupersededState(store);
+    return null;
+  } catch (error) {
+    return { failure: error instanceof Error ? error.message : String(error) };
+  }
+}
+
+/** Brings the stored web to the checkout. A refresh that fails says why; null means it is there. */
 export async function refreshRelationWebOfCheckout(
   root: string,
   now: Date,
-): Promise<{ looked: "whole" | "change" } | RelationWebRefreshFailure> {
-  if (wholeLookDue(resolve(root, RELATION_WEB_STATE_PATH), now)) {
-    const whole = await refreshRelationWeb(root, { commands: "stored", now });
-    return whole.status === "current" ? { looked: "whole" } : { failure: whole.message };
-  }
+): Promise<RelationWebRefreshFailure | null> {
+  const store = resolve(root, RELATION_WEB_STATE_PATH);
+  if (wholeLookDue(store, now)) return refreshWhole(root, store, now);
   const change = { changedPaths: [], deletedPaths: [] };
   const part = await refreshRelationWebOfChange(root, { now, change });
-  return "failure" in part ? part : { looked: "change" };
+  return "failure" in part ? part : null;
 }

@@ -8,9 +8,13 @@ import {
   listOpenDocumentFreshnessSuspicions,
 } from "../src/document-freshness-confirmation.js";
 import {
-  documentFreshnessConnected,
+  connectionDocumentsOfWeb,
   documentFreshnessUnconnected,
+  type ConnectionDocuments,
 } from "../src/document-freshness-connection.js";
+import { storedConnectionDocuments } from "../src/document-freshness-connection-store.js";
+import { readStoredRelationWeb } from "../src/relation-web-store-schema.js";
+import { writeRelationWebStore } from "../src/relation-web-store.js";
 import { defaultDocumentFreshnessPolicy } from "../src/document-freshness-contract.js";
 import { parseDocumentHeader } from "../src/document-header-grammar.js";
 import {
@@ -444,12 +448,17 @@ describe("ADR-0716 header grammar and policy", () => {
 });
 
 describe("ADR-0716 document_unconnected", () => {
-  it("separates documents a code change reaches from those it never reaches", () => {
+  it("separates documents a code change reaches from those it never reaches", async () => {
     const web = buildRelationWeb({
       documents: [
         { path: "docs/a.md", content: "# A\n\nRun `src/a.ts`.\n", role: "canonical_documents" },
         { path: "docs/b.md", content: "# B\n\nUses @lervo/core.\n", role: "canonical_documents" },
         { path: "docs/c.md", content: "# C\n\nSee [A](a.md).\n", role: "canonical_documents" },
+        {
+          path: "docs/old.md",
+          content: "---\nstatus: superseded\n---\n\n# Old\n",
+          role: "canonical_documents",
+        },
         {
           path: "docs/decisions/0001-d.md",
           content: "# ADR-0001: D\n",
@@ -463,11 +472,27 @@ describe("ADR-0716 document_unconnected", () => {
       archiveScopes: [],
       observedRevision: null,
     }).web;
-    expect(documentFreshnessConnected(web, "docs/a.md")).toBe(true);
-    expect(documentFreshnessConnected(web, "docs/b.md")).toBe(true);
-    expect(
-      documentFreshnessUnconnected(web, (path) => !path.startsWith("docs/decisions/")),
-    ).toEqual(["docs/c.md"]);
+    const root = await mkdtemp(join(tmpdir(), "lervo-suspicions-"));
+    directories.push(root);
+    const store = join(root, "relation-web.sqlite");
+    writeRelationWebStore(store, web, new Date().toISOString(), []);
+    const asked: string[] = [];
+    const unconnected = (documents: ConnectionDocuments) =>
+      documentFreshnessUnconnected(
+        {
+          documents: documents.documents,
+          edgesOf: (path) => (asked.push(path), documents.edgesOf(path)),
+        },
+        ({ path, historical }) => !historical && !path.startsWith("docs/decisions/"),
+      );
+    expect(unconnected(connectionDocumentsOfWeb(web))).toEqual(["docs/c.md"]);
+    asked.length = 0;
+    const stored = readStoredRelationWeb(store, (database) =>
+      unconnected(storedConnectionDocuments(database)),
+    );
+    expect(stored).toEqual(["docs/c.md"]);
+    // Edges of records and historical documents are never read.
+    expect(asked.sort()).toEqual(["docs/a.md", "docs/b.md", "docs/c.md"]);
   });
 
   it("aggregates into one finding with the count and at most 8 paths", () => {

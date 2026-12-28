@@ -68,10 +68,13 @@ export function repositoryPathOracle(
       directories.add(segments.slice(0, index).join("/"));
   }
   const confirmed = new Map<string, Promise<boolean>>();
+  const listed = (path: string) => files.has(path) || directories.has(path);
   return {
+    /** Whether the scan holds the path; one it does not hold may still exist. */
+    listed,
     topLevel: (segment: string) => files.has(segment) || directories.has(segment),
     exists(path: string): Promise<boolean> {
-      if (files.has(path) || directories.has(path)) return Promise.resolve(true);
+      if (listed(path)) return Promise.resolve(true);
       let observation = confirmed.get(path);
       if (observation === undefined) {
         observation = lstat(resolve(root, path)).then(
@@ -180,8 +183,9 @@ async function markdownLinkIssues(input: {
 }): Promise<KnowledgeLintIssue[]> {
   const issues: KnowledgeLintIssue[] = [];
   for (const reference of input.references) {
-    if (reference.kind !== "markdown_link" || input.ignored(reference.target)) continue;
-    if (await input.oracle.exists(reference.target)) continue;
+    // Most links have a listed target, and whether a target is ignored costs far more to tell.
+    if (reference.kind !== "markdown_link" || input.oracle.listed(reference.target)) continue;
+    if (input.ignored(reference.target) || (await input.oracle.exists(reference.target))) continue;
     issues.push({
       code: "markdown_link_target_missing",
       severity: "warning",

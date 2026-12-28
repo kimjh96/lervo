@@ -41,6 +41,16 @@ export interface KnowledgeIntakePolicy {
   readonly generated: readonly string[];
 }
 
+/**
+ * Whether a path matches one pattern. A path that lacks a literal piece of the pattern cannot, and
+ * asking that first spares most paths the expression.
+ */
+function globMatcher(pattern: string): (path: string) => boolean {
+  const [literal = ""] = pattern.split(/\*+/u).sort((left, right) => right.length - left.length);
+  const expression = globExpression(pattern);
+  return (path) => path.includes(literal) && expression.test(path);
+}
+
 function globExpression(pattern: string): RegExp {
   const escaped = pattern.replace(/[.+^${}()|[\]\\]/g, "\\$&");
   return new RegExp(
@@ -52,11 +62,11 @@ function globExpression(pattern: string): RegExp {
 export function compileRepositoryPathPatterns(
   patterns: readonly string[],
 ): (path: string) => boolean {
-  const expressions = patterns.flatMap((pattern) => [
-    globExpression(pattern),
-    ...(pattern.endsWith("/**") ? [globExpression(pattern.slice(0, -3))] : []),
+  const matchers = patterns.flatMap((pattern) => [
+    globMatcher(pattern),
+    ...(pattern.endsWith("/**") ? [globMatcher(pattern.slice(0, -3))] : []),
   ]);
-  return (path) => expressions.some((expression) => expression.test(path));
+  return (path) => matchers.some((matches) => matches(path));
 }
 
 /** One observation owns its compiled policy; no file observation or process-wide state is reused. */
