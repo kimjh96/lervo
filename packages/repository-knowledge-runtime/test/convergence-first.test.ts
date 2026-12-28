@@ -245,3 +245,17 @@ it("says when convergence was last looked at after a turn that only prepared", a
   // Its work was the preparation, so the next turn keeps its order.
   expect(await turnBeginsWithConvergence(root)).toBe(false);
 });
+
+it("says that a turn only prepared, with or without an earlier observation", async () => {
+  const { turn, root } = await repository();
+  await reserveFreshnessPreparation(root);
+  await reserveFreshnessPreparation(root);
+  const { steps: ran, outcome } = await turn();
+  expect(ran.at(-1)).toBe("preparation");
+  expect(outcome).toMatchObject({ status: "processed", onlyPrepared: true });
+  expect(outcome).not.toHaveProperty("convergenceObservedAt");
+
+  const full = await turn();
+  expect(full.steps).toEqual(NORMAL);
+  expect(full.outcome).not.toHaveProperty("onlyPrepared");
+});

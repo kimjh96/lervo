@@ -61,6 +61,17 @@ function withLocalWakeAfter(
   return due === null || due <= finishedAt ? at : Math.min(due, at);
 }
 
+/**
+ * Whether a cycle ended with its own work undone, though nothing it waits for has to change this
+ * repository. ADR-1048: a `busy` one gave way to an upgrade, another repository, or a live lock; a
+ * held repository did nothing and wakes when its hold changes (ADR-0595). ADR-1061: one that only
+ * prepared never came to the steps after the preparation.
+ */
+function leftWorkUndone(result: WorkerResult): boolean {
+  if (result.status === "busy") return result.reason !== "repository_owner_hold";
+  return result.status === "processed" && result.onlyPrepared === true;
+}
+
 export function classifyResidentCycle(result: WorkerResult, now: number): ResidentCycleResult {
   if (result.status === "waiting_owner")
     return ["waiting_owner", "ineligible", "yielding"].includes(result.owner.role)
@@ -68,8 +79,10 @@ export function classifyResidentCycle(result: WorkerResult, now: number): Reside
       : "attention";
   // ADR-0595: a held repository did nothing, so it backs off like an idle one instead of
   // spinning at the base cadence; the hold is in the fingerprint, so a release wakes it.
-  if (result.status === "busy")
-    return result.reason === "repository_owner_hold" ? "held" : "processed";
+  // Undone work counts as work whatever convergence state the result carries: that state is an
+  // earlier cycle's, and an idle class would let the next cycle be skipped.
+  if (leftWorkUndone(result)) return "processed";
+  if (result.status === "busy") return "held";
   if (result.outcomes.length > 0) return "processed";
   if (
     result.freshness?.status === "completed" &&
@@ -173,23 +186,10 @@ export function residentReconcileAt(input: {
 }
 
 /**
- * ADR-1048: a cycle that ended `busy` gave way to an upgrade, another repository, or a live lock and
- * left its work undone. Nothing it waits for has to change this repository, so no wake follows by
- * itself. A held repository did nothing and wakes when its hold changes (ADR-0595).
- */
-function gaveWay(outcome: ResidentCycleOutcome): boolean {
-  return (
-    outcome.kind === "completed" &&
-    outcome.result.status === "busy" &&
-    outcome.result.reason !== "repository_owner_hold"
-  );
-}
-
-/**
  * ADR-0602: the resident's next cycle after one that just ended: the reconcile deadline (a due
  * time), or a retry, whichever is first; Infinity when only a change can give it work. A failed
- * cycle and an ownership the Hub could not confirm retry with a growing delay. A cycle that gave way
- * retries after the base delay, because it resets the idle streak.
+ * cycle and an ownership the Hub could not confirm retry with a growing delay. A cycle that left its
+ * work undone retries after the base delay, because it resets the idle streak.
  */
 export function residentNextCycleAt(input: {
   now: number;
@@ -210,8 +210,9 @@ export function residentNextCycleAt(input: {
     // Projection refresh runs in between, so a due time can pass meanwhile.
     observedAt: cycle.observedAt,
   });
+  const undone = cycle.outcome.kind === "completed" && leftWorkUndone(cycle.outcome.result);
   const retryAt =
-    cycle.state.lastResult === "failed" || input.unverifiable || gaveWay(cycle.outcome)
+    cycle.state.lastResult === "failed" || input.unverifiable || undone
       ? now +
         residentReconcileDelay({
           idleStreak: cycle.state.idleStreak,

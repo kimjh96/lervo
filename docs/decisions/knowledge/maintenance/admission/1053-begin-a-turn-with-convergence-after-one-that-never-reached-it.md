@@ -6,6 +6,7 @@ Amends: [ADR-0982](0982-bound-how-long-one-cycle-holds-the-slot-while-others-wai
 Amends: [ADR-0493](../0493-schedule-knowledge-maintenance-by-ready-work-and-safe-effects.md) (a turn that begins with convergence neither prepares nor counts toward the next reserved preparation)
 Amends: [ADR-1036](../cycle-observation/1036-record-where-convergence-stood-when-its-turn-ends.md) (a turn that only prepared no longer records the last observation again)
 Amended by: [ADR-1059](../cycle-observation/1059-keep-where-convergence-stands-when-an-upgrade-ends-its-turn.md) (a `busy` outcome can carry `convergenceObservedAt` too)
+Amended by: [ADR-1061](../wakes/1061-wake-a-turn-that-only-prepared-after-its-base-delay.md) (a turn that a reserved preparation ended says so, and wakes after the base delay)
 Related: [ADR-1028](1028-let-a-convergence-round-finish-past-the-share-of-the-slot.md) (a round that began finishes), [ADR-0881](0881-give-owner-turn-work-its-own-provider-call.md) (owner-turn work has a call of its own)
 
 ## Context
