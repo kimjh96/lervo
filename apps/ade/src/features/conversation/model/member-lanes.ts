@@ -1,4 +1,5 @@
 // The joined agents' lanes, and when the open conversation shows them.
+import { rowsBegun } from "./live-append";
 import type { MemberLane } from "./room";
 import { useRoomStore } from "./room-store";
 import { applyDelta, emptyWindow } from "./window";
@@ -52,23 +53,32 @@ export class MemberLanes {
     else this.showTogether();
   }
 
-  /** Adds a frame's streamed text to the lanes it belongs to, in one update. */
-  grow(deltas: ReadonlyMap<string, string>, arrived: ReadonlyMap<string, number>): void {
+  /**
+   * Adds a frame's streamed text to the lanes it belongs to, in one update, and returns the items it
+   * gave their rows, by session.
+   */
+  grow(
+    deltas: ReadonlyMap<string, string>,
+    arrived: ReadonlyMap<string, number>,
+  ): ReadonlyMap<string, readonly string[]> {
     const lanes = { ...this.lanes };
+    const begun = new Map<string, string[]>();
     let shown = false;
     for (const [roomItemId, text] of deltas) {
       const split = roomItemId.indexOf(":");
       const sessionId = roomItemId.slice(0, split);
       const lane = lanes[sessionId];
       if (lane === undefined) continue;
-      lanes[sessionId] = {
-        ...lane,
-        window: applyDelta(lane.window, roomItemId.slice(split + 1), text),
-      };
+      const itemId = roomItemId.slice(split + 1);
+      const window = applyDelta(lane.window, itemId, text);
+      lanes[sessionId] = { ...lane, window };
+      const rows = rowsBegun(lane.window, window, [itemId]);
+      if (rows.length > 0) begun.set(sessionId, [...(begun.get(sessionId) ?? []), ...rows]);
       shown ||= this.shows(sessionId);
     }
     this.lanes = lanes;
     if (shown) this.show({ grownAt: Object.fromEntries(arrived) });
+    return begun;
   }
 
   /** Drops the lanes of sessions the conversation no longer follows. */
