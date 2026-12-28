@@ -166,6 +166,8 @@ async function sheetFailures(page) {
 /**
  * At 200% of the smallest window, every demo has the window's whole width, without the catalog's
  * index, and neither runs past it nor cuts a word: a text that a box clips without an ellipsis.
+ * Words that a block scrolls sideways are not cut, as WCAG 1.4.10 lets code and tables: but only
+ * while the block fades at the side that hides them and a key reaches it.
  */
 async function zoomFailures(page) {
   return page.evaluate(() => {
@@ -176,6 +178,11 @@ async function zoomFailures(page) {
     // The boxes CSS calls block containers, the only ones `text-overflow` draws in.
     const blockContainer = (style) =>
       /^(block|inline-block|flow-root|list-item|table-cell|table-caption)$/u.test(style.display);
+    const scrollsWords = (block, style) =>
+      /auto|scroll/u.test(style.overflowX) &&
+      block.matches("[data-hidden-left], [data-hidden-right]") &&
+      style.maskImage !== "none" &&
+      block.tabIndex === 0;
     for (const section of document.querySelectorAll("section")) {
       const right = innerWidth;
       const walker = document.createTreeWalker(section, NodeFilter.SHOW_TEXT);
@@ -197,6 +204,10 @@ async function zoomFailures(page) {
         let inline = true;
         for (let clip = element; clip !== section; clip = clip.parentElement) {
           const style = getComputedStyle(clip);
+          if (scrollsWords(clip, style)) {
+            shown = Math.min(shown, clip.getBoundingClientRect().right);
+            break;
+          }
           if (!/hidden|clip/u.test(style.overflowX)) {
             inline &&= style.display === "inline" || style.display === "contents";
             continue;

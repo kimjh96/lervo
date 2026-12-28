@@ -6,7 +6,7 @@ import {
 } from "@lervo/session-host-contract";
 import { Fragment, type KeyboardEvent, type ReactNode } from "react";
 import { FormattedMessage } from "react-intl";
-import { DisclosureCaret, MiddleTruncate, Presence, useScrollFocus } from "@lervo/ui";
+import { DisclosureCaret, MiddleTruncate, Presence, WideBlock } from "@lervo/ui";
 
 import { commandSummary } from "./command-summary";
 import { LervoSentence } from "../LervoSentence/LervoSentence";
@@ -177,9 +177,8 @@ function PreviewLines(props: {
 }) {
   const preview = props.preview ?? { format: "output", lines: [], omittedLines: 0, omittedAt: 0 };
   const omitted = preview.omittedLines > 0;
-  const scrolls = useScrollFocus<HTMLDivElement>();
   return (
-    <div ref={scrolls} className={styles.preview}>
+    <WideBlock filled className={styles.preview} wordsClassName={styles.previewWords}>
       {/* motion: Disclosure: tool activity, details */}
       {props.command === undefined ? null : (
         <div className={styles.commandLine}>{props.command}</div>
@@ -200,7 +199,7 @@ function PreviewLines(props: {
       {omitted && preview.omittedAt >= preview.lines.length ? (
         <Omitted count={preview.omittedLines} />
       ) : null}
-    </div>
+    </WideBlock>
   );
 }
 

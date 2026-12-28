@@ -127,7 +127,8 @@ export function scrollingClasses(css) {
 
 /**
  * The violations of one stylesheet's scrolling classes: each draws a ring for its focus, and each
- * component that renders it makes it focusable, with `useScrollFocus` or a `tabIndex` of its own.
+ * component that renders it makes it focusable, with `useScrollFocus`, `useScrollSides`, which
+ * includes it, or a `tabIndex` of its own.
  */
 export function scrollViolations(css, stylesheet, components) {
   const violations = [];
@@ -138,7 +139,7 @@ export function scrollViolations(css, stylesheet, components) {
     for (const { file, source, styles } of components)
       if (
         new RegExp(`\\b${styles}\\.${name}\\b`, "u").test(source) &&
-        !/useScrollFocus|tabIndex=\{0\}/u.test(source)
+        !/useScrollFocus|useScrollSides|tabIndex=\{0\}/u.test(source)
       )
         violations.push(`${file}: .${name} scrolls but cannot take the focus`);
   }

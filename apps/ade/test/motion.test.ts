@@ -75,8 +75,14 @@ describe("the motion check", () => {
     const css = `
       .a { transition: --scroll-edge-top var(--motion-duration-change) var(--motion-easing-fade); }
       .b { transition: --row-height var(--motion-duration-change) var(--motion-easing-fade); }
+      .c { transition: --scroll-edge-right var(--motion-duration-change) var(--motion-easing-fade),
+        mask-image var(--motion-duration-change) step-end allow-discrete; }
+      .d { transition: mask-image var(--motion-duration-change) var(--motion-easing-fade); }
     `;
-    expect(motionViolations(css, "x.css")).toEqual(["x.css: transition moves --row-height"]);
+    expect(motionViolations(css, "x.css")).toEqual([
+      "x.css: transition moves --row-height",
+      "x.css: transition moves mask-image",
+    ]);
   });
 
   it("lets only @lervo/ui turn a caret, not a view's stylesheet", () => {

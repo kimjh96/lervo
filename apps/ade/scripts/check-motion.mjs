@@ -31,11 +31,13 @@ const MOVING = new Set([
   "background-color",
   "border-color",
   "color",
-  // The sidebar list's scroll edges fade its rows with a mask, which needs no color on the glass;
+  // Scroll edges fade a list's rows or a wide block's words with a mask, which needs no color on glass;
   // an edge's fade opens and closes by its mask length over `change` (ADE motion, "Scroll edges").
-  // It repaints only the list's mask, and only when an edge starts or stops hiding rows.
+  // It repaints only that mask, and only when an edge starts or stops hiding something.
   "--scroll-edge-top",
   "--scroll-edge-bottom",
+  "--scroll-edge-left",
+  "--scroll-edge-right",
 ]);
 // The working line's highlight moves across its text with `background-position`; it repaints
 // only that line while an agent works (ADE motion, "Working status"). An overlay's blur eases in
@@ -114,6 +116,8 @@ export function motionViolations(css, file, parts = new Set(), worn = new Set())
         // A transition names properties, which CSS reads in any case; a custom one keeps its own.
         const name = word.startsWith("--") ? word : word.toLowerCase();
         if (name === "none" || name.length === 0) continue;
+        // A mask that stays until its edges have closed switches once and moves nothing itself.
+        if (name === "mask-image" && /\bstep-end allow-discrete$/u.test(part.trim())) continue;
         if (!MOVING.has(name) && !parts.has(name))
           violations.push(`${file}: transition moves ${name}`);
         else if (name === "transform" && VIEW_STYLESHEET.test(file))

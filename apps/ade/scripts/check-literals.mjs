@@ -16,12 +16,14 @@ const PERCENT = /(?<![\w.-])(\d*\.?\d+)%/gu;
 const NUMERIC =
   /^(?:font-size|line-height|font-weight|letter-spacing|opacity|z-index|border-radius)$/u;
 const MASK = /^(?:mask|mask-image|-webkit-mask|-webkit-mask-image)$/u;
-// Every scrolling list fades its edge over one length (ADE design system, "Space and layout"): the
+// Every scroll edge fades over one length (ADE design system, "Space and layout"): the
 // fade length is the scroll edge token, and each edge takes the fade length or none.
 const SCROLL_EDGE = new Map([
   ["--scroll-edge", /^var\(--size-scroll-edge\)$/u],
   ["--scroll-edge-top", /^(?:var\(--scroll-edge\)|0(?:px)?)$/u],
   ["--scroll-edge-bottom", /^(?:var\(--scroll-edge\)|0(?:px)?)$/u],
+  ["--scroll-edge-left", /^(?:var\(--scroll-edge\)|0(?:px)?)$/u],
+  ["--scroll-edge-right", /^(?:var\(--scroll-edge\)|0(?:px)?)$/u],
 ]);
 const VIEWPORT = /(?<![\w.])(\d*\.?\d+)(vh|vw|dvh|svh|lvh)\b/gu;
 /**

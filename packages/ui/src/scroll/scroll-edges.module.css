@@ -38,3 +38,56 @@
 .edges[data-hidden-below] {
   --scroll-edge-bottom: var(--scroll-edge);
 }
+
+/* The same edges turned sideways, for a block whose lines run past its side (`useScrollSides`;
+   Mira, 2026-12-28). Only a block that hides words has a mask, since a conversation holds many
+   blocks and most fit. */
+@property --scroll-edge-left {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --scroll-edge-right {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+.sides {
+  --scroll-edge: var(--size-scroll-edge);
+}
+
+.sides[data-fades-move] {
+  /* A block that comes to fit keeps its mask until its fades have closed. */
+  transition:
+    --scroll-edge-left var(--motion-duration-change) var(--motion-easing-fade),
+    --scroll-edge-right var(--motion-duration-change) var(--motion-easing-fade),
+    mask-image var(--motion-duration-change) step-end allow-discrete;
+}
+
+.sides[data-hidden-left],
+.sides[data-hidden-right] {
+  mask-image: linear-gradient(
+    to right,
+    transparent 0,
+    #000 var(--scroll-edge-left),
+    #000 calc(100% - var(--scroll-edge-right)),
+    transparent 100%
+  );
+}
+
+.sides[data-fades-move][data-hidden-left],
+.sides[data-fades-move][data-hidden-right] {
+  transition:
+    --scroll-edge-left var(--motion-duration-change) var(--motion-easing-fade),
+    --scroll-edge-right var(--motion-duration-change) var(--motion-easing-fade);
+}
+
+.sides[data-hidden-left] {
+  --scroll-edge-left: var(--scroll-edge);
+}
+
+.sides[data-hidden-right] {
+  --scroll-edge-right: var(--scroll-edge);
+}
