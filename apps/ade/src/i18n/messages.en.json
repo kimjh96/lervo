@@ -2208,8 +2208,8 @@
     "description": "An agent in the agent chooser whose CLI is not installed. {name} is the agent's product name."
   },
   "start.provider.older": {
-    "defaultMessage": "The installed Lervo starts its default agent. Update Lervo to choose the agent here.",
-    "description": "Under the start screen, when the installed Lervo is older than the app and offers no agent list."
+    "defaultMessage": "The installed version of Lervo starts its default agent. Update Lervo to choose the agent here.",
+    "description": "Under the start screen, when the installed version of Lervo is older than the app and offers no agent list."
   },
   "start.addedHooks.blocked": {
     "defaultMessage": "{code}: Lervo could not merge {path}.",
