@@ -1,80 +1,163 @@
-import { appendFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { dirname, resolve } from "node:path";
+import { describe, expect, it } from "vitest";
 
-import { applyInitPlan, createInitPlan } from "@lervo/project";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
-
+import { sha256, stableId } from "../src/integrity.js";
 import { KeptScanIndex } from "../src/kept-scan-index.js";
-import { loadRepositoryKnowledgePolicy } from "../src/policy.js";
-import { scanRepositoryKnowledge } from "../src/scanner.js";
+import { legacyPublicationSnapshotId, namesScan } from "../src/legacy-snapshot-ids.js";
+import { repositoryKnowledgePublicationSnapshotId } from "../src/publication-snapshot.js";
+import { scanSnapshotIds } from "../src/scan-snapshot-ids.js";
+import { SNAPSHOT_ID_SCHEME, snapshotGroupOf } from "../src/snapshot-groups.js";
+import type {
+  RepositoryKnowledgeScan,
+  RepositorySource,
+  RepositorySourceUnitIdentity,
+} from "../src/types.js";
 
-const projectId = "prj_keptscanindex";
-let root: string;
+type Scan = RepositoryKnowledgeScan<RepositorySourceUnitIdentity>;
 
-beforeEach(async () => {
-  root = await mkdtemp(resolve(tmpdir(), "lervo-kept-scan-index-"));
-  await applyInitPlan(await createInitPlan({ root, projectId }));
-  for (const name of ["a", "b", "c", "d"]) {
-    const file = resolve(root, `docs/specifications/${name}.md`);
-    await mkdir(dirname(file), { recursive: true });
-    await writeFile(file, `# ${name}\n\nText of ${name}.\n\n## More\n\nRest.\n`);
-  }
-});
-afterEach(() => rm(root, { recursive: true, force: true }));
-
-async function scanned() {
-  return scanRepositoryKnowledge({
-    repositoryRoot: root,
-    projectId,
-    policy: await loadRepositoryKnowledgePolicy(root),
-  });
-}
-type Scan = Awaited<ReturnType<typeof scanned>>;
-
-/** The scan's files that an edit replaces one for one, in the scan's order. */
-const texts = ({ sources }: Scan) =>
-  sources.filter(({ status, reason, path }) => {
-    return status === "included" && reason === undefined && path.endsWith(".md");
-  });
-
-/** The stored columns, whichever kind of byte array holds each. */
-function columns(index: KeptScanIndex) {
-  const { columns: held } = index.projection().header as { columns: Record<string, unknown> };
-  return Object.fromEntries(
-    Object.entries(held).map(([name, value]) => [
-      name,
-      ArrayBuffer.isView(value) ? Array.from(value as Uint8Array) : value,
-    ]),
-  );
+function source(path: string, text: string, kind: RepositorySource["kind"] = "code") {
+  return {
+    sourceId: stableId("src", path),
+    path,
+    kind,
+    status: "included",
+    classification: "ordinary",
+    byteCount: text.length,
+    contentHash: sha256(text),
+    content: text,
+  } satisfies RepositorySource;
 }
 
-describe("a kept scan index with sources replaced", () => {
-  // Each case names positions among the text sources; a cell's length follows its byte count's
-  // digits, which each edit adds to.
-  it.each([
-    { which: "the first", at: (count: number) => [0].filter((at) => at < count) },
-    { which: "the last", at: (count: number) => [count - 1] },
-    { which: "two that adjoin", at: (count: number) => [count - 2, count - 1] },
-    { which: "the first and the last, given last first", at: (count: number) => [count - 1, 0] },
-    { which: "every one", at: (count: number) => Array.from({ length: count }, (_, at) => at) },
-    { which: "none", at: () => [] },
-  ])("is the index of the scan after the edit of $which", async ({ at }) => {
-    const before = await scanned();
-    const files = texts(before);
-    const paths = at(files.length).map((position) => files[position]!.path);
-    for (const [index, path] of paths.entries())
-      await appendFile(
-        resolve(root, path),
-        `\n## Edit\n\n${"x".repeat(10 ** (3 + (index % 2)))}\n`,
-      );
-    const after = await scanned();
-    const replacements = paths.map((path) => {
-      const source = after.sources.find((candidate) => candidate.path === path)!;
-      return { source, units: after.units.filter((unit) => unit.sourceId === source.sourceId) };
+function unitsOf({ sourceId, contentHash, kind }: RepositorySource) {
+  const kinds: RepositorySourceUnitIdentity["unitKind"][] =
+    kind === "revision_metadata" ? ["revision"] : ["file", "markdown_section", "markdown_section"];
+  return kinds.map((unitKind, position) => {
+    const unitId = stableId("unit", { sourceId, position });
+    return { unitId, unitVersionId: stableId("uv", { unitId, contentHash }), sourceId, unitKind };
+  });
+}
+
+function scanOf(sources: RepositorySource[]): Scan {
+  const units = sources
+    .flatMap(unitsOf)
+    .sort((left, right) => (left.unitId < right.unitId ? -1 : 1));
+  return {
+    schemaVersion: 1,
+    projectId: "prj_keptscanindex",
+    policyId: "policy",
+    scannerBuild: "repository-scanner-v1",
+    coverage: "complete",
+    sources,
+    units,
+    ...scanSnapshotIds({ sources, units }),
+  } as Scan;
+}
+
+const paths = Array.from({ length: 400 }, (_, index) => `src/${String(index).padStart(3, "0")}.ts`);
+const revision = source(".git/HEAD", "revision one", "revision_metadata");
+const sources = [revision, ...paths.map((path) => source(path, `text of ${path}`))];
+const scan = scanOf(sources);
+const edited = source(paths[7]!, "edited text");
+const editedScan = scanOf(sources.map((held) => (held.path === edited.path ? edited : held)));
+
+const digests = (index: KeptScanIndex) =>
+  new Map(index.projection().entries.map(([key]) => [key.split("\0")[0]!, key]));
+
+describe("snapshot ids by group", () => {
+  // Stored bundles and corpora hold these ids. When what an id covers changes, its scheme moves too.
+  it("are the ones scheme 2 gave this scan when it was defined", () => {
+    expect(SNAPSHOT_ID_SCHEME).toBe(2);
+    expect({
+      scan: scan.snapshotId,
+      content: scan.contentSnapshotId,
+      publication: repositoryKnowledgePublicationSnapshotId(scan),
+    }).toEqual({
+      scan: "ksnap_c19088a33af5c43c575a27a4",
+      content: "ksnap_40c2f4667983c7d76139a165",
+      publication: "ksnap_e4a168c3ac09e7fc33e9120c",
     });
-    expect(columns(KeptScanIndex.of(before)!.replacing(replacements)!)).toEqual(
-      columns(KeptScanIndex.of(after)!),
+  });
+
+  it("moves the digests of the edited source's group alone", () => {
+    const before = digests(KeptScanIndex.of(scan)!);
+    const after = digests(KeptScanIndex.of(editedScan)!);
+    expect(before.size).toBeGreaterThan(100);
+    expect([...after].filter(([name, key]) => before.get(name) !== key)).toEqual([
+      [snapshotGroupOf(edited.path), after.get(snapshotGroupOf(edited.path))],
+    ]);
+  });
+
+  it("gives an index that replaced a source every identity a scan of it gives", () => {
+    const replaced = KeptScanIndex.of(scan)!.replacing([
+      { source: edited, units: unitsOf(edited) },
+    ])!;
+    expect(replaced.projection()).toEqual(KeptScanIndex.of(editedScan)!.projection());
+    expect(replaced.snapshotId).toBe(editedScan.snapshotId);
+    expect(replaced.snapshotId).not.toBe(scan.snapshotId);
+    expect(replaced.publicationSnapshotId()).toBe(
+      repositoryKnowledgePublicationSnapshotId(editedScan),
     );
+    expect(replaced.legacyPublicationSnapshotId()).toBe(legacyPublicationSnapshotId(editedScan));
+  });
+
+  it("keeps the content and publication ids when only the revision moves", () => {
+    // One source shares the revision's group, whose digest therefore moves.
+    const shared = Array.from({ length: 10_000 }, (_, index) => `src/shared-${index}.ts`).find(
+      (path) => snapshotGroupOf(path) === snapshotGroupOf(revision.path),
+    )!;
+    const [one, two] = ["revision one", "revision two"].map((text) =>
+      scanOf([source(revision.path, text, "revision_metadata"), source(shared, "held")]),
+    );
+    expect(two!.snapshotId).not.toBe(one!.snapshotId);
+    expect(two!.contentSnapshotId).toBe(one!.contentSnapshotId);
+    expect(repositoryKnowledgePublicationSnapshotId(two!)).toBe(
+      repositoryKnowledgePublicationSnapshotId(one!),
+    );
+  });
+});
+
+describe("a kept index that has to give way to a scan", () => {
+  it("is not restored without one of its groups, for another snapshot, or from schema 1", () => {
+    const { header, entries } = KeptScanIndex.of(scan)!.projection();
+    const restored = (projection: Parameters<typeof KeptScanIndex.restored>[0], id: string) =>
+      KeptScanIndex.restored(projection, id)?.snapshotId ?? null;
+    expect(restored({ header, entries }, scan.snapshotId)).toBe(scan.snapshotId);
+    expect(restored({ header, entries: entries.slice(1) }, scan.snapshotId)).toBeNull();
+    expect(restored({ header, entries }, editedScan.snapshotId)).toBeNull();
+    expect(restored({ header: { schemaVersion: 1 }, entries }, scan.snapshotId)).toBeNull();
+    expect(restored(null, scan.snapshotId)).toBeNull();
+  });
+
+  it.each(["uv_short", `uv_${"A".repeat(24)}`, `uv_${"g".repeat(24)}`, `xx_${"0".repeat(24)}`])(
+    "is not made with the unit version %s, which its columns cannot hold",
+    (unitVersionId) => {
+      const units = scan.units.map((unit, row) => (row === 5 ? { ...unit, unitVersionId } : unit));
+      expect(KeptScanIndex.of({ ...scan, units })).toBeNull();
+    },
+  );
+
+  it("does not take a source the scan did not hold", () => {
+    const added = source("src/added.ts", "added");
+    expect(
+      KeptScanIndex.of(scan)!.replacing([{ source: added, units: unitsOf(added) }]),
+    ).toBeNull();
+  });
+});
+
+describe("ids of scheme 1", () => {
+  // What the code before scheme 2 gave this scan.
+  const legacySnapshotId = "ksnap_666cb3ae0bbf6e5952d99f88";
+  const legacyPublicationId = "ksnap_9bb6785a88d6b5b0619131e5";
+
+  it("still name the scan they were made from, and no other", () => {
+    expect(namesScan(legacySnapshotId, scan)).toBe(true);
+    expect(namesScan(scan.snapshotId, scan)).toBe(true);
+    expect(namesScan(legacySnapshotId, editedScan)).toBe(false);
+    expect(namesScan(scan.snapshotId, editedScan)).toBe(false);
+  });
+
+  it("still name the publication, from a scan and from a kept index", () => {
+    expect(legacyPublicationSnapshotId(scan)).toBe(legacyPublicationId);
+    expect(KeptScanIndex.of(scan)!.legacyPublicationSnapshotId()).toBe(legacyPublicationId);
+    expect(legacyPublicationSnapshotId(editedScan)).not.toBe(legacyPublicationId);
   });
 });

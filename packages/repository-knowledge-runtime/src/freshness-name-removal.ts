@@ -1,0 +1,177 @@
+// ADR-1066: what removed a code name that a document still states, read from Git for its evidence.
+import {
+  removedNameSourceAllowed,
+  sha256,
+  type DocumentFreshnessRemovedName,
+} from "@lervo/repository-knowledge";
+
+import {
+  freshnessBlob,
+  freshnessDeletedPath,
+  freshnessGitOrEmpty,
+} from "./freshness-git-evidence.js";
+
+/** Diff lines kept on each side of a removed line that states the name. */
+const DIFF_CONTEXT_LINES = 6;
+const MAXIMUM_REMOVAL_BYTES = 1_536;
+/** The sources of one commit whose lines are read for that; each costs a Git process. */
+const MAXIMUM_REMOVED_SOURCES = 16;
+/** The name may still stand in documents, which are not sources (ADR-1066). */
+const SOURCE_PATHSPEC = [".", ":(top,exclude)*.md"];
+
+export interface FreshnessNameRemoval extends DocumentFreshnessRemovedName {
+  /**
+   * The commit that took the name out of `heldIn`, and the last one that took it out of any
+   * source when that is another; none when Git tells neither.
+   */
+  removals: Array<{ commit: string; subject: string; diff: string }>;
+}
+
+/** Git's pattern for the name as a word. */
+const wordOf = (name: string) => `(^|[^A-Za-z0-9_])${name}([^A-Za-z0-9_]|$)`;
+
+/** The last commit after `since` that changed how often the paths hold the name as a word. */
+async function lastChangeOf(
+  root: string,
+  name: string,
+  range: string,
+  pathspec: readonly string[],
+): Promise<{ commit: string; subject: string } | null> {
+  const output = await freshnessGitOrEmpty(root, [
+    ...["log", "-1", "--format=%H%x00%s", "--pickaxe-regex"],
+    ...[`-S${wordOf(name)}`, range, "--", ...pathspec],
+  ]);
+  const [commit, subject] = output.trim().split("\0");
+  return commit === undefined || commit === "" ? null : { commit, subject: subject ?? "" };
+}
+
+/** A file a commit changed, before and after; `after` is null for a deleted one. */
+interface ChangedSource {
+  before: string;
+  after: string | null;
+}
+
+/**
+ * The sources in which a commit changed how often the name stands, `heldIn` first. A file is left
+ * out when its bytes may not be sent under its name before or after the commit: a renamed file's
+ * diff holds the lines of both. The names come from Git's own list, never from the diff's text.
+ */
+async function sentSources(
+  root: string,
+  commit: string,
+  stated: DocumentFreshnessRemovedName,
+): Promise<ChangedSource[]> {
+  const output = await freshnessGitOrEmpty(root, [
+    ...["show", "--format=", "--name-status", "-z", "-M", "--pickaxe-regex"],
+    ...[`-S${wordOf(stated.name)}`, commit, "--", ...SOURCE_PATHSPEC],
+  ]);
+  const fields = output.split("\0");
+  const changed: ChangedSource[] = [];
+  for (let at = 0; at < fields.length;) {
+    const status = fields[at++]!.trim();
+    const before = fields[at++];
+    if (before === undefined) break;
+    if (status.startsWith("R")) changed.push({ before, after: fields[at++]! });
+    else if (status === "D") changed.push({ before, after: null });
+    else if (status === "M") changed.push({ before, after: before });
+  }
+  const sent = ({ before, after }: ChangedSource) =>
+    removedNameSourceAllowed(before) && (after === null || removedNameSourceAllowed(after));
+  return changed
+    .filter(sent)
+    .sort(
+      (left, right) =>
+        Number(right.before === stated.heldIn) - Number(left.before === stated.heldIn),
+    )
+    .slice(0, MAXIMUM_REMOVED_SOURCES);
+}
+
+/** The lines of one source's change: blob against blob, so no other file's bytes can be in it. */
+async function changedLines(
+  root: string,
+  commit: string,
+  { before, after }: ChangedSource,
+): Promise<string[]> {
+  if (after === null) {
+    const bytes = await freshnessBlob(root, `${commit}^`, before);
+    return bytes === null
+      ? []
+      : bytes
+          .toString("utf8")
+          .split("\n")
+          .map((line) => `-${line}`);
+  }
+  const output = await freshnessGitOrEmpty(root, [
+    ...["diff", "--no-color", "--no-ext-diff", "--no-textconv", `--unified=${DIFF_CONTEXT_LINES}`],
+    ...[`${commit}^:${before}`, `${commit}:${after}`],
+  ]);
+  const lines = output.split("\n");
+  const first = lines.findIndex((line) => line.startsWith("@@ "));
+  return first < 0 ? [] : lines.slice(first);
+}
+
+/** The parts of a commit's diff that took the name out, those of `heldIn` first. */
+async function removingDiff(
+  root: string,
+  commit: string,
+  stated: DocumentFreshnessRemovedName,
+): Promise<string> {
+  const word = new RegExp(`(?<![A-Za-z0-9_])${stated.name}(?![A-Za-z0-9_])`, "u");
+  const kept: string[] = [];
+  let bytes = 0;
+  for (const source of await sentSources(root, commit, stated)) {
+    const lines = await changedLines(root, commit, source);
+    const near = new Set<number>();
+    for (const [index, line] of lines.entries())
+      if (line.startsWith("-") && word.test(line))
+        for (let at = index - DIFF_CONTEXT_LINES; at <= index + DIFF_CONTEXT_LINES; at += 1)
+          if (/^[-+ ]/u.test(lines[at] ?? "")) near.add(at);
+    if (near.size === 0) continue;
+    for (const line of [
+      source.before,
+      ...[...near].sort((a, b) => a - b).map((at) => lines[at]!),
+    ]) {
+      bytes += Buffer.byteLength(line) + 1;
+      if (bytes > MAXIMUM_REMOVAL_BYTES) return kept.join("\n");
+      kept.push(line);
+    }
+  }
+  return kept.join("\n");
+}
+
+/**
+ * The evidence for one removed name, cited at the path that held it. The diffs are dropped, last
+ * first, while the text is over `maximumBytes`, and `truncated` reports it.
+ */
+export async function freshnessNameRemoval(
+  root: string,
+  currentRevision: string,
+  stated: DocumentFreshnessRemovedName,
+  maximumBytes: number,
+): Promise<{ entry: FreshnessNameRemoval; hash: string; text: string; truncated: boolean }> {
+  const { name, heldIn, writtenIn } = stated;
+  const range = `${writtenIn}..${currentRevision}`;
+  const found = [
+    await lastChangeOf(root, name, range, [`:(top,literal)${heldIn}`]),
+    await lastChangeOf(root, name, range, SOURCE_PATHSPEC),
+  ];
+  const removals: FreshnessNameRemoval["removals"] = [];
+  for (const change of found)
+    if (change !== null && !removals.some((item) => item.commit === change.commit))
+      removals.push({ ...change, diff: await removingDiff(root, change.commit, stated) });
+  const current = await freshnessBlob(root, currentRevision, heldIn);
+  const hash =
+    current === null ? (await freshnessDeletedPath(root, heldIn, writtenIn)).hash : sha256(current);
+  const textOf = () =>
+    [
+      heldIn,
+      `No source holds ${name} at ${currentRevision}; ${heldIn} held it at ${writtenIn}, which wrote line ${stated.line} of the document.`,
+      ...removals.map(({ commit, subject, diff }) => `${commit} ${subject}\n${diff}`),
+    ].join("\n");
+  let truncated = false;
+  while (removals.length > 0 && Buffer.byteLength(textOf()) > maximumBytes) {
+    removals.pop();
+    truncated = true;
+  }
+  return { entry: { ...stated, removals }, hash, text: textOf(), truncated };
+}
