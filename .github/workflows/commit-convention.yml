@@ -66,3 +66,16 @@ jobs:
           else
             pnpm commit:lint --last --verbose
           fi
+      # Code quality runs these for the pushes it starts on; a push that a newer one overtakes there
+      # gets them here, so no push goes without its release intent checks (ADR-1044). Each step runs
+      # after an earlier failure too, so one run reports every one.
+      - name: Check direct-main release completion
+        if: ${{ !cancelled() && github.event_name == 'push' }}
+        env:
+          BASE_SHA: ${{ github.event.before }}
+        run: pnpm release:completion:check --base "$BASE_SHA"
+      - name: Check direct-main ADE release intent
+        if: ${{ !cancelled() && github.event_name == 'push' }}
+        env:
+          BASE_SHA: ${{ github.event.before }}
+        run: pnpm release:ade:intent:check --base "$BASE_SHA"

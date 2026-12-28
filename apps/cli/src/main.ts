@@ -22,7 +22,8 @@ import {
 import { environmentUsage, runEnvironmentCommand } from "./environment-command.js";
 import { eventContractUsage, runEventContractCommand } from "./event-contract-command.js";
 import { executeEnvironmentQuery } from "./environment-services.js";
-import { migrateUsage, runMigrateCommand } from "./migrate-command.js";
+import { migrateUsage } from "./knowledge-migration-usage.js";
+import { runMigrateCommand } from "./migrate-command.js";
 import { knowledgeUsage, runKnowledgeCommand } from "./knowledge-command.js";
 import { roleUsage, runRoleCommand } from "./role-command.js";
 import { researchUsage, runResearchCommand } from "./research-command.js";

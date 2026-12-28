@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_1782c482c3084d733ca54f71"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "A knowledge query right after an edit takes about 12% fewer instructions, with the same answers."
