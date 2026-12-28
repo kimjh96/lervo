@@ -6,7 +6,7 @@ import { resolve } from "node:path";
 import { runHostKnowledgeResidentsCommand } from "./knowledge-host-resident-command.js";
 import { runKnowledgeWorkerCommand } from "./knowledge-worker-command.js";
 import { parseArgs } from "node:util";
-import { lintRepositoryKnowledge } from "@lervo/repository-knowledge";
+import { lintRepositoryKnowledge, type LintPreparationCache } from "@lervo/repository-knowledge";
 import { collectLocalKnowledgeSources } from "./knowledge-sources.js";
 import { runDocumentNormalizationCommand } from "./document-normalization-command.js";
 import type { CliIo, CliServices } from "./types.js";
@@ -92,7 +92,10 @@ export async function runKnowledgeCommand(
       | "crossCheckPlan"
       | "knowledgeMaterializationWait"
     >
-  > = {},
+  > & {
+    /** "disabled" for a caller that shares its own scan and must leave the repository as it is. */
+    lintPreparationCache?: LintPreparationCache;
+  } = {},
 ): Promise<number> {
   const subcommand = args[0];
   let insideTransaction = false;
@@ -147,7 +150,7 @@ export async function runKnowledgeCommand(
         supplementalSources,
         // Only a settled repository's readings are kept for the next lint and query (ADR-1058).
         ...(enclosing === null
-          ? { preparationCache: "reuse" as const }
+          ? { preparationCache: services.lintPreparationCache ?? "reuse" }
           : { allowTransactionPlanId: enclosing }),
       });
       // ADR-0687 authority precedence: compared only where this host has the project's store.

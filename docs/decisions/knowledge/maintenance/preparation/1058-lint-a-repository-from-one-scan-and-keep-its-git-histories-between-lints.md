@@ -54,7 +54,7 @@ One limit remains. On a filesystem with a coarse clock, a cut and its repair tha
 
 ### Only a settled repository's readings are kept
 
-A lint that runs inside a knowledge transaction keeps nothing. Every other caller of `lintRepositoryKnowledge` reads every file and writes nothing unless it asks for `preparationCache: "reuse"`. A cache that could not be stored is named in `unstoredPreparationCaches` and on its own line of the text output, code first, and the findings are not affected.
+A lint that runs inside a knowledge transaction keeps nothing. Neither does the lint at the end of `lervo upgrade --apply`: it also runs in a repository the owner holds, where an upgrade writes nothing ([ADR-0561](../../../foundation/0561-decide-without-the-owner-cross-check-reversible-effect-notice.md)), and it takes the scan the upgrade already made ([ADR-0582](../../../distribution/0582-reuse-one-repository-scan-across-an-upgrade-command.md)). Every other caller of `lintRepositoryKnowledge` reads every file and writes nothing unless it asks for `preparationCache: "reuse"`. A cache that could not be stored is named in `unstoredPreparationCaches` and on its own line of the text output, code first, and the findings are not affected.
 
 ## Measurements
 
@@ -105,6 +105,7 @@ A document that is added or removed shifts every later group of 256 paths, so th
 - `packages/repository-knowledge/test/document-layout-enforcement.test.ts`: the same evaluation with generated documents left out, and a scan of its own where one moved or completeness is required.
 - `packages/repository-knowledge/test/document-tool-ownership.test.ts`: the scan's text and the file give the same ownership.
 - `apps/cli/test/knowledge-lint-kept-readings.test.ts` and `apps/cli/test/upgrade-knowledge-materialization-wait.test.ts`: the command keeps its readings, names what it could not store, and keeps nothing inside a transaction.
+- `apps/cli/test/upgrade-hold-host-stages.test.ts` and `apps/cli/test/upgrade-knowledge-scan-reuse.test.ts`: an upgrade leaves a held repository as it was, and an apply with nothing to do scans once and keeps no readings.
 
 ## Rollout
 

@@ -205,6 +205,7 @@ export {
 } from "./knowledge-intake-policy.js";
 export * from "./knowledge-build-state.js";
 export * from "./lint-query.js";
+export type { LintPreparationCache } from "./lint-scan.js";
 export {
   documentDriftAttentionCodes,
   documentDriftAttentionIssues,
