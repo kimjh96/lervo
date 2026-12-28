@@ -4,6 +4,7 @@ Status: `accepted`
 Decision date: 2026-12-27
 Amends: [ADR-0574](../../../distribution/0574-admit-upgrades-ahead-of-background-knowledge-cycles.md) (a yielded cycle whose convergence scheduled a retry wakes the resident for that attempt)
 Amended by: [ADR-1048](../wakes/1048-wake-a-cycle-that-gave-way-after-its-base-delay.md) (the resident also wakes after its base delay when that comes first)
+Amended by: [ADR-1053](../admission/1053-begin-a-turn-with-convergence-after-one-that-never-reached-it.md) (a turn that only prepared records no observation)
 Related: [ADR-0562](../../../foundation/0562-one-relation-web-one-context-assembler-and-a-stop-ledger.md), [ADR-0832](../admission/0832-yield-every-long-resident-stage-to-a-waiting-upgrade.md), [ADR-0930](../../documents/links/0930-compare-each-new-decision-record-with-the-older-ones.md), [ADR-0982](../admission/0982-bound-how-long-one-cycle-holds-the-slot-while-others-wait.md)
 
 ## Context
