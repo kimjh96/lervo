@@ -1,11 +1,19 @@
 import { recordEffectNotice } from "@lervo/project";
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
-import type { AgentMemoryDormancy, AgentMemoryGroundVerdict } from "@lervo/repository-knowledge";
+import {
+  agentMemoryGroundOutcome,
+  agentMemoryGroundShows,
+  agentMemoryRemarked,
+  type AgentMemoryEntry,
+  type AgentMemoryGroundMaterial,
+  type AgentMemoryGroundVerdict,
+  type AgentMemoryGroundWhole,
+} from "@lervo/repository-knowledge";
 
 import { baseRef, git } from "./agent-memory-git.js";
 import { askAboutGround, type GroundAsked } from "./agent-memory-ground-ask.js";
 import { memoryGroundMaterial } from "./agent-memory-ground-material.js";
-import { groundRestNotice, type OutOfDate } from "./agent-memory-ground-notice.js";
+import { groundRestNotice } from "./agent-memory-ground-notice.js";
 import {
   readMemoryGroundState,
   writeMemoryGroundState,
@@ -46,6 +54,9 @@ export interface AgentMemoryGroundResult {
   /** Entries this pass settled on their ground as it stands: kept in delivery, or put to rest. */
   kept: number;
   rested: number;
+  /** Those of `kept` with words newly marked as no longer so, and with such a mark taken off. */
+  marked: number;
+  unmarked: number;
   /** Those of `kept` whose material settled nothing, and whose named evidence was not in it. */
   unsure: number;
   unproven: number;
@@ -91,31 +102,63 @@ function settle(state: MemoryGroundState, itemId: string, now: Date): void {
   state.items[itemId] = { words, ground, moved: null, judgedAt: now.toISOString() };
 }
 
-/** Puts an entry to rest, onto the version that was judged only. */
-async function rest(pass: GroundPass, stored: StoredAgentMemory, found: OutOfDate): Promise<void> {
-  const { state, result, context, root } = pass;
-  const now = context.now();
-  const at = now.toISOString();
-  const dormant: AgentMemoryDormancy = { reason: "outdated", ...found, at };
+/** Writes Lervo's marks, onto the version that was judged only. */
+async function remark(
+  { store, state, context }: GroundPass,
+  stored: StoredAgentMemory,
+  marks: Partial<Pick<AgentMemoryEntry, "dormant" | "outdatedPart">>,
+): Promise<"written" | "superseded" | "refused"> {
   try {
-    await recordAgentMemory(pass.store, {
-      entry: { ...stored.entry, dormant, recordedAt: at },
+    await recordAgentMemory(store, {
+      entry: agentMemoryRemarked(stored.entry, marks, context.now().toISOString()),
       // Its evidence was checked when it was written; what it rests on is what moved.
       checkEvidence: async () => ({ verdict: "verified" }),
       expectedContentHash: stored.contentHash,
     });
+    return "written";
   } catch (error) {
     if (!(error instanceof AgentMemoryError)) throw error;
+    if (error.code !== "agent_memory_superseded") return "refused";
     // A version written meanwhile is looked at on its own from the next pass.
-    if (error.code === "agent_memory_superseded") delete state.items[stored.itemId];
-    else fail(pass, stored.itemId);
-    return;
+    delete state.items[stored.itemId];
+    return "superseded";
   }
+}
+
+/** Puts an entry to rest that two judgments found out of date as a whole. */
+async function rest(
+  pass: GroundPass,
+  stored: StoredAgentMemory,
+  found: AgentMemoryGroundWhole,
+): Promise<void> {
+  const { state, result, context, root } = pass;
+  const at = context.now().toISOString();
+  const written = await remark(pass, stored, { dormant: { reason: "outdated", ...found, at } });
+  if (written === "refused") fail(pass, stored.itemId);
+  if (written !== "written") return;
   state.rested[stored.itemId] = state.items[stored.itemId]!.words;
   delete state.items[stored.itemId];
   result.rested += 1;
   const told = groundRestNotice(stored, found, at);
   await recordEffectNotice(root, told).catch(() => state.pendingNotices.push(told));
+}
+
+/** Keeps an entry in delivery, with `outdatedPart` as its mark when that is given. */
+async function keep(
+  pass: GroundPass,
+  stored: StoredAgentMemory,
+  outdatedPart?: AgentMemoryEntry["outdatedPart"],
+): Promise<void> {
+  const { state, result, context } = pass;
+  if (outdatedPart !== undefined) {
+    const written = await remark(pass, stored, { outdatedPart });
+    if (written === "refused") fail(pass, stored.itemId);
+    if (written !== "written") return;
+    if (outdatedPart === null) result.unmarked += 1;
+    else result.marked += 1;
+  }
+  settle(state, stored.itemId, context.now());
+  result.kept += 1;
 }
 
 function fail({ state, result, context }: GroundPass, itemId: string): void {
@@ -124,31 +167,45 @@ function fail({ state, result, context }: GroundPass, itemId: string): void {
   result.failed += 1;
 }
 
-/**
- * Takes one verdict in; returns whether the entry is asked about again now. One judgment that an
- * entry is out of date only raises the doubt: a second, asked separately, has to agree.
- */
+/** Takes one verdict in; returns whether the entry is asked about again now. */
 async function takeVerdict(
   pass: GroundPass,
   stored: StoredAgentMemory,
+  material: AgentMemoryGroundMaterial,
   verdict: AgentMemoryGroundVerdict,
 ): Promise<boolean> {
   const { state, result, context } = pass;
-  if ("shown" in verdict) {
-    const tracked = state.items[stored.itemId]!;
-    if (tracked.doubted !== true) {
-      tracked.doubted = true;
+  const tracked = state.items[stored.itemId]!;
+  const marked = stored.entry.outdatedPart ?? null;
+  const outcome = agentMemoryGroundOutcome(stored.entry.text, tracked.doubted ?? null, verdict);
+  switch (outcome.act) {
+    case "ask_again":
+      tracked.doubted = outcome.doubted;
       delete tracked.failed;
       return true;
+    case "rest":
+      await rest(pass, stored, outcome.found);
+      return false;
+    case "mark": {
+      const { words, shown } = outcome;
+      const same = marked?.words === words;
+      const at = context.now().toISOString();
+      await keep(pass, stored, same ? undefined : { words, shown, at });
+      return false;
     }
-    await rest(pass, stored, verdict);
-    return false;
+    case "keep": {
+      if (verdict.verdict === "unsure") result.unsure += 1;
+      if (verdict.verdict === "unproven") result.unproven += 1;
+      // A mark outlives an answer that only misses it, but not what showed it.
+      const over =
+        verdict.verdict === "keep" &&
+        tracked.doubted === undefined &&
+        marked !== null &&
+        !agentMemoryGroundShows(material, marked.shown);
+      await keep(pass, stored, over ? null : undefined);
+      return false;
+    }
   }
-  settle(state, stored.itemId, context.now());
-  result.kept += 1;
-  if (verdict.verdict === "unsure") result.unsure += 1;
-  if (verdict.verdict === "unproven") result.unproven += 1;
-  return false;
 }
 
 /** Why no further call may start, or null when one may. */
@@ -166,6 +223,7 @@ function endBeforeCall(
 async function takeAnswer(
   pass: GroundPass,
   due: StoredAgentMemory[],
+  material: AgentMemoryGroundMaterial,
   asked: GroundAsked,
 ): Promise<number | null> {
   const { result } = pass;
@@ -185,7 +243,7 @@ async function takeAnswer(
     due.shift();
     return restBeforeNextCall("unanswered", asked.answeredIn);
   }
-  if (!(await takeVerdict(pass, stored, asked.verdict))) due.shift();
+  if (!(await takeVerdict(pass, stored, material, asked.verdict))) due.shift();
   return restBeforeNextCall("answered", asked.answeredIn);
 }
 
@@ -222,6 +280,8 @@ export async function judgeMemoryGround(
     calls: 0,
     kept: 0,
     rested: 0,
+    marked: 0,
+    unmarked: 0,
     unsure: 0,
     unproven: 0,
     failed: 0,
@@ -252,9 +312,9 @@ export async function judgeMemoryGround(
   while (ended === null) {
     const stored = due[0]!;
     const material = await memoryGroundMaterial(root, tree, findWork, stored);
-    const asking = state.items[stored.itemId]!.doubted === true ? "second" : "first";
+    const asking = state.items[stored.itemId]!.doubted === undefined ? "first" : "second";
     const asked = await askAboutGround(context, material, { tip: tree.tip, asking });
-    const restFor = await takeAnswer(pass, due, asked);
+    const restFor = await takeAnswer(pass, due, material, asked);
     if (asked.status === "judged" || asked.status === "unanswered")
       await writeMemoryGroundState(root, state);
     if (restFor === null) {

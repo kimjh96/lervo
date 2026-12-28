@@ -3,7 +3,7 @@
 Status: `accepted`
 As of: 2026-12-29
 
-This page details how the knowledge resident judges an agent's memory entry again when what it rests on moved ([ADR-1071](../../../decisions/knowledge/store/agent-memory/1071-judge-a-lesson-again-when-its-ground-changes.md)). The entries themselves are in [agent memory entries](agent-memory-entries.md).
+This page details how the knowledge resident judges an agent's memory entry again when what it rests on moved ([ADR-1071](../../../decisions/knowledge/store/agent-memory/1071-judge-a-lesson-again-when-its-ground-changes.md)), and marks the words of it that are no longer so ([ADR-1087](../../../decisions/knowledge/store/agent-memory/1087-say-which-words-of-a-lesson-are-out-of-date.md)). The entries themselves are in [agent memory entries](agent-memory-entries.md).
 
 ## What is followed
 
@@ -13,7 +13,7 @@ This page details how the knowledge resident judges an agent's memory entry agai
 - **Work.** The records the entry names in its evidence or text, whole or by at least eight digits of the ID, and whether each is done or cancelled.
 - **The branch.** The one work lands on, as `baseRef` in `packages/repository-knowledge-runtime/src/agent-memory-git.ts` reads it. A repository without one is not judged (`no_base`).
 
-An entry seen first is compared with the lines that branch held when the entry was written. One recorded with other words or paths is seen first again.
+An entry seen first is compared with the lines that branch held when its words were written (`writtenAt`, else `recordedAt`), so a hold or a rest in between hides no change. One recorded with other words or paths is seen first again.
 
 ## When a question is due
 
@@ -26,23 +26,37 @@ An entry seen first is compared with the lines that branch held when the entry w
 
 `agent_memory_ground_check` is a governed no-capability call with the purpose `agent_memory_ground`. It carries one entry, at most five of its work records, and at most six of its files: whether each exists, the last eight commits to it since the entry was written, and at most 7,000 characters of its lines. Each line is marked by how it stands to the moment the entry was written: `+` came since, `-` stood there then and is gone from the file, and no mark stood there then and still does. A file none of whose shown lines came or went carries no lines at all, and neither does any file of an entry older than the branch. `packages/repository-knowledge-runtime/src/agent-memory-ground-material.ts` gathers it, and `packages/repository-knowledge/src/agent-memory-ground-contract.ts` holds the words and reads the answer.
 
-| Answer    | Meaning                                                                                                | Effect                         |
-| --------- | ------------------------------------------------------------------------------------------------------ | ------------------------------ |
-| `changed` | Something the entry states or tells the agent to do is no longer so, and no part of it is still of use | A second question, then rest   |
-| `over`    | It only reports work that ended, with nothing to use elsewhere                                         | A second question, then rest   |
-| `keep`    | It is still worth giving                                                                               | Settled until its ground moves |
-| `unsure`  | The material does not settle it                                                                        | Settled until its ground moves |
+| Answer    | Meaning                                                                                                | Effect                                       |
+| --------- | ------------------------------------------------------------------------------------------------------ | -------------------------------------------- |
+| `changed` | Something the entry states or tells the agent to do is no longer so, and no part of it is still of use | A second question, then rest                 |
+| `over`    | It only reports work that ended, with nothing to use elsewhere                                         | A second question, then rest                 |
+| `partly`  | Some of its words are no longer so, and another part is still of use                                   | A second question, then the words are marked |
+| `keep`    | It is still worth giving                                                                               | Settled until its ground moves               |
+| `unsure`  | The material does not settle it                                                                        | Settled until its ground moves               |
 
-The answer first names, in `usefulPart`, what an agent could still use in other work. A `changed` or `over` that names such a part is read as `keep`.
+The answer first names, in `usefulPart`, what an agent could still use in other work. Then it copies into `outdatedPart` the words of the entry that the material shows to be no longer so, at most 200 characters. A limit, a name, a place, a step, or a behavior that is another one now counts, and so does a fault the entry tells as found and the material shows fixed. What was done, measured, or decided at that time stays so. An `over` that names a useful part is read as `keep`. A `changed` that names one is read as `partly`.
 
-`changed` and `over` count only with evidence the material holds: an ended work record, or at least 12 characters quoted from a path's commits since the entry or from lines that touch one marked `+` or `-`. An unmarked line is older than the entry, so it is no evidence against it: a lesson is mostly written before its own change lands. Without evidence the answer is `unproven` and the entry is kept. The second question is a call of its own, and must again give `changed` or `over`.
+`changed`, `partly`, and `over` count only with evidence the material holds: an ended work record, or at least 12 characters quoted from a path's commits since the entry or from lines that touch one marked `+` or `-`. An unmarked line is older than the entry, so it is no evidence against it: a lesson is mostly written before its own change lands. A `partly` also counts only when its words stand in the entry. Without evidence the answer is `unproven` and the entry is kept.
+
+The second question is a call of its own. What is done is what both answers found (`packages/repository-knowledge/src/agent-memory-ground-doubt.ts`):
+
+| The two answers, in either order             | Effect                                             |
+| -------------------------------------------- | -------------------------------------------------- |
+| `changed` or `over`, and `changed` or `over` | The entry rests                                    |
+| `partly` and `partly`, words that overlap    | The fewer words are marked, and the entry is given |
+| `partly` and `changed`                       | The words are marked, and the entry is given       |
+| Anything else                                | The entry is given as it was                       |
+
+Marking writes `outdatedPart` onto the version that was judged. The mark is no new ground, so nothing is asked until a line or a work record moves. When the entry is judged again and the first answer is `keep`, the mark comes off if the material no longer holds what showed it. It stays when it still does, because one answer can miss what two found.
+
+Every version Lervo writes to mark an entry goes through `packages/repository-knowledge/src/agent-memory-rewrite.ts`, which keeps `writtenAt`; `apps/cli/src/agent-memory-promote-command.ts` retires an entry the same way. `apps/cli/src/agent-memory-read-command.ts` shows the mark in a listing. The check against owner rules leaves the mark and that time out of what it asks about (`packages/repository-knowledge-runtime/src/agent-memory-canon-state.ts`).
 
 Resting writes a `dormant` version with the reason `outdated`, the verdict, and `shown` (the path or record, and the quote), only onto the version that was judged. The notice is `agent_memory_dormant`. Its agent undoes it by recording the subject again.
 
 ## State and log line
 
-`.lervo/state/knowledge/agent-memory/ground.json` (at most 16 MiB) keeps, for each followed entry, digests of its words, lines, and work, what moved, a doubt, the time of the last answer, and a failed call's next time. It keeps no line of a file. It is written after every answer. A record that does not read starts anew, which asks again and loses no entry.
+`.lervo/state/knowledge/agent-memory/ground.json` (at most 16 MiB) keeps, for each followed entry, digests of its words, lines, and work, what moved, the first answer that raised a doubt, the time of the last answer, and a failed call's next time. Of a file it keeps only the words that answer quoted, until the second answer. It is written after every answer. A record that does not read starts anew, which asks again and loses no entry.
 
-A pass that called, found no gap, or was put off writes one line `{ at, pid, cliVersion, repositoryRoot, memoryGround, conditions }`. `memoryGround` holds `calls`, `kept`, `rested`, `unsure` and `unproven` (those of `kept`), `failed`, `noGap`, `due` (entries still due when the pass ended), `ended` (`no_base`, `none_due`, `time_spent`, `deferred`, or `stopped`), and `deferral`. The line carries no path, no work record, and no text. A pass that throws is kept as the step `ground` with the other steps' failures.
+A pass that called, found no gap, or was put off writes one line `{ at, pid, cliVersion, repositoryRoot, memoryGround, conditions }`. `memoryGround` holds `calls`, `kept`, `rested`, `marked`, `unmarked`, `unsure`, and `unproven` (the last four are those of `kept`), `failed`, `noGap`, `due` (entries still due when the pass ended), `ended` (`no_base`, `none_due`, `time_spent`, `deferred`, or `stopped`), and `deferral`. The line carries no path, no work record, and no text. A pass that throws is kept as the step `ground` with the other steps' failures.
 
 `packages/repository-knowledge-runtime/src/agent-memory-ground.ts` runs a pass, `packages/repository-knowledge-runtime/src/agent-memory-ground-track.ts` notices what moved, and `packages/repository-knowledge-runtime/src/resident-memory-ground.ts` says when a pass runs: after a cycle ends, and again while entries are due.

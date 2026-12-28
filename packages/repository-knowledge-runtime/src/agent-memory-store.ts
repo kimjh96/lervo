@@ -128,12 +128,12 @@ async function checkEvidence(
 }
 
 /**
- * The entry without its record time, which a repeat of the same entry does not change. An agent's
+ * The entry without its times, which a repeat of the same entry does not change. An agent's
  * repeat also leaves a hold against canon in place: only the check sets or releases it.
  */
 function sameEntry(stored: AgentMemoryEntry, entry: AgentMemoryEntry, keepsHold: boolean): boolean {
-  const { recordedAt: _left, ...left } = stored;
-  const { recordedAt: _right, ...right } = entry;
+  const { recordedAt: _left, writtenAt: _leftWritten, ...left } = stored;
+  const { recordedAt: _right, writtenAt: _rightWritten, ...right } = entry;
   if (keepsHold && (right.heldAgainstCanon ?? null) === null) {
     delete left.heldAgainstCanon;
     delete right.heldAgainstCanon;

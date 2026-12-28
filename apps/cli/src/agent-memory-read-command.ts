@@ -4,6 +4,7 @@ import { parseArgs } from "node:util";
 import { openKnowledgeStoreStorage } from "@lervo/project-storage";
 import {
   agentMemoryDormancyText,
+  agentMemoryOutdatedNote,
   sha256,
   type AgentMemoryEntry,
 } from "@lervo/repository-knowledge";
@@ -67,7 +68,7 @@ function detail(entry: AgentMemoryEntry, label: string, unchecked = ""): string 
   const held = heldBy(entry);
   return [
     held === null
-      ? `${label} ${entry.kind} ${entry.subject}${dormantNote(entry)}${unchecked}`
+      ? `${label} ${entry.kind} ${entry.subject}${dormantNote(entry)}${agentMemoryOutdatedNote(entry)}${unchecked}`
       : `Held ${entry.kind} ${entry.subject} (owner rule ${held} decides differently; supersede it)`,
     entry.text,
     `Source: ${source(entry)}.`,

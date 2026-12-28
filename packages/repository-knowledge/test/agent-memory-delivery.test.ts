@@ -342,6 +342,32 @@ describe("agent memory delivery (ADR-0693)", () => {
     ]);
   });
 
+  it("names the words of an entry that are no longer so, beside its text (ADR-1087)", () => {
+    const outdatedPart = {
+      words: "Decision 1",
+      shown: { in: "src/cache.ts", quote: "return entries.pop();" },
+      at: "2026-12-02T10:00:00.000Z",
+    };
+    const entry = stored(1, { outdatedPart, scope: { paths: ["src/cache.ts"], actions: [] } });
+    const line =
+      '- decision area/topic-1 (no longer so, as src/cache.ts shows: "Decision 1"): Decision 1 for later work.';
+    const given = { entries: [entry], states: none, characterLimit: 2000 };
+    expect(selectAgentMemoryAtStart({ ...given, conversationId: null }).text).toContain(line);
+    const trigger = { kind: "read" as const, paths: ["src/cache.ts"] };
+    expect(selectAgentMemoryForAction({ ...given, trigger, delivered: {} }).text).toContain(line);
+    // Another session that got the entry before the mark gets it again, now with the mark.
+    const before = { [entry.itemId]: stored(2).contentHash };
+    expect(selectAgentMemoryForAction({ ...given, trigger, delivered: before }).text).toContain(
+      line,
+    );
+    const unmarked = selectAgentMemoryAtStart({
+      ...given,
+      entries: [stored(1, { outdatedPart: null })],
+      conversationId: null,
+    });
+    expect(unmarked.text).toContain("- decision area/topic-1: Decision 1");
+  });
+
   it("gives an entry's text before the read or action its scope matches, once", () => {
     const entry = stored(1, { scope: { paths: ["packages/schemas/src/"], actions: ["merge"] } });
     const read = selectAgentMemoryForAction({

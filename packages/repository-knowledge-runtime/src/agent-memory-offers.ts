@@ -46,14 +46,15 @@ export async function writeAgentMemoryOffers(
 
 const OFFER_AFTER_MS = 14 * 86_400_000;
 
-/** Whether `stored` is an awake team lesson canon does not hold back. */
+/** Whether `stored` is an awake team lesson that nothing holds back and no word of is outdated. */
 export function awakeAgentMemoryLesson(stored: StoredAgentMemory): boolean {
   const { entry } = stored;
   return (
     (entry.kind === "decision" || entry.kind === "feedback") &&
     entry.anchors.length === 0 &&
     (entry.dormant ?? null) === null &&
-    (entry.heldAgainstCanon ?? null) === null
+    (entry.heldAgainstCanon ?? null) === null &&
+    (entry.outdatedPart ?? null) === null
   );
 }
 

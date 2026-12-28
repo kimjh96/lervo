@@ -4,6 +4,7 @@ import {
   agentMemoryDormancyText,
   agentMemoryGroundLinesSince,
   agentMemoryGroundNames,
+  agentMemoryGroundOutcome,
   agentMemoryGroundWork,
   parseAgentMemoryGroundResponse,
   type AgentMemoryEntry,
@@ -13,8 +14,10 @@ import {
 const done = `pli_${"d".repeat(24)}`;
 const open = `pli_${"0".repeat(24)}`;
 
+const TEXT = "The oldest entry\ngoes first. Copy the entries before a loop drops them.";
+
 const material: AgentMemoryGroundMaterial = {
-  lesson: { kind: "result", subject: "cache/order", writtenAt: "2026-12-01T00:00:00Z", text: "…" },
+  lesson: { kind: "result", subject: "cache/order", writtenAt: "2026-12-01T00:00:00Z", text: TEXT },
   work: [
     { id: done, state: "done", title: "Order the cache", finishedWhen: "It is ordered" },
     { id: open, state: "open", title: "Measure the cache", finishedWhen: "It is measured" },
@@ -38,6 +41,7 @@ const material: AgentMemoryGroundMaterial = {
 const answer = (verdict: string, shownIn = "", quote = "") => ({
   schemaVersion: 1,
   usefulPart: "",
+  outdatedPart: "",
   why: "",
   shownIn,
   quote,
@@ -117,17 +121,63 @@ describe("a judgment of an entry's ground (ADR-1071)", () => {
       expect(() => read(value)).toThrow(TypeError);
   });
 
-  it("keeps an entry whose answer names a part still of use, whatever else is out of date", () => {
-    for (const given of [
-      answer("changed", "src/cache.ts", "drop the newest entry first"),
-      answer("over", done),
-      answer("over", open),
-    ]) {
-      expect(
-        read({ ...given, usefulPart: "A cache that drops the oldest entry loses the owner's." }),
-      ).toEqual({ verdict: "keep" });
+  it("keeps an entry whose work ended while a part of it is still of use", () => {
+    for (const given of [answer("over", done), answer("over", open)]) {
+      expect(read({ ...given, usefulPart: "Copy the entries." })).toEqual({ verdict: "keep" });
       expect(read({ ...given, usefulPart: " \n" }).verdict).not.toBe("keep");
     }
+  });
+
+  it("names the outdated words only when the entry holds them and the material shows it", () => {
+    const quote = "return entries.pop();";
+    const part = (outdatedPart: string, change: object = {}) =>
+      read({
+        ...answer("partly", "src/cache.ts", quote),
+        usefulPart: "Copy the entries.",
+        outdatedPart,
+        ...change,
+      });
+    const shown = { in: "src/cache.ts", quote };
+    const words = "The oldest entry goes first.";
+    expect(part(words)).toEqual({ verdict: "partly", words, shown });
+    // A part still of use makes another verdict on the words the same one.
+    expect(part(words, { verdict: "changed" })).toEqual({ verdict: "partly", words, shown });
+    expect(part(words, { usefulPart: "" })).toEqual({ verdict: "partly", words, shown });
+    for (const [given, change] of [
+      ["The newest entry goes first.", {}],
+      [" ", {}],
+      [words, { quote: "words of no line at all" }],
+      [words, { shownIn: "src/other.ts" }],
+    ] as const)
+      expect(part(given, change)).toEqual({ verdict: "unproven" });
+    expect(() => part(words, { outdatedPart: undefined })).toThrow(TypeError);
+  });
+
+  it("does only what both judgments found", () => {
+    const shown = { in: "src/cache.ts", quote: "return entries.pop();" };
+    const partly = (words: string) => ({ verdict: "partly" as const, words, shown });
+    const whole = (verdict: "changed" | "over") => ({ verdict, shown });
+    const [long, short, other] = [
+      partly("The oldest entry goes first."),
+      partly("oldest entry goes"),
+      partly("Copy the entries"),
+    ];
+    const outcome = (first: Parameters<typeof agentMemoryGroundOutcome>[1], second: typeof first) =>
+      agentMemoryGroundOutcome(TEXT, first, second!);
+    const marks = { act: "mark", words: short.words, shown };
+    expect(outcome(null, long)).toEqual({ act: "ask_again", doubted: long });
+    expect(outcome(long, short)).toEqual(marks);
+    expect(outcome(short, long)).toEqual(marks);
+    expect(outcome(long, other)).toEqual({ act: "keep" });
+    expect(outcome(whole("changed"), short)).toEqual(marks);
+    expect(outcome(short, whole("changed"))).toEqual(marks);
+    expect(outcome(whole("over"), short)).toEqual({ act: "keep" });
+    expect(outcome(short, whole("over"))).toEqual({ act: "keep" });
+    expect(outcome(whole("changed"), whole("over"))).toEqual({ act: "rest", found: whole("over") });
+    for (const verdict of ["keep", "unsure", "unproven"] as const)
+      expect(agentMemoryGroundOutcome(TEXT, whole("changed"), { verdict })).toEqual({
+        act: "keep",
+      });
   });
 
   it("finds the names of code and the work records an entry's text uses, in any language", () => {

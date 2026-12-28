@@ -2,7 +2,7 @@ import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 
 import { openKnowledgeStoreStorage } from "@lervo/project-storage";
-import type { AgentMemoryEntry } from "@lervo/repository-knowledge";
+import { agentMemoryRemarked, type AgentMemoryEntry } from "@lervo/repository-knowledge";
 import {
   enqueueInstructionCapture,
   findOwnerTurnByDigest,
@@ -57,7 +57,7 @@ async function retire(
     });
     const at = new Date().toISOString();
     const recorded = await recordAgentMemory(storage, {
-      entry: { ...found.entry, dormant: { reason: "retired", at }, recordedAt: at },
+      entry: agentMemoryRemarked(found.entry, { dormant: { reason: "retired", at } }, at),
       checkEvidence: async () => ({ verdict: "verified" }),
     });
     io.stdout(

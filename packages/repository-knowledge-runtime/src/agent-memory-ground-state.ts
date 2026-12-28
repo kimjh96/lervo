@@ -1,4 +1,5 @@
 import type { recordEffectNotice } from "@lervo/project";
+import type { AgentMemoryGroundDoubt } from "@lervo/repository-knowledge";
 
 import { AGENT_MEMORY_STATE_BYTES, AGENT_MEMORY_STATE_ROOT } from "./agent-memory-git.js";
 import type { AgentMemoryRetry } from "./agent-memory-retry.js";
@@ -25,8 +26,8 @@ export interface TrackedMemory {
   ground: MemoryGround;
   /** What moved since the entry was last settled; ended work goes before lines. */
   moved: "work" | "lines" | null;
-  /** One judgment on this ground found the entry out of date; a second one decides. */
-  doubted?: true;
+  /** What one judgment on this ground found out of date; a second one decides (ADR-1087). */
+  doubted?: AgentMemoryGroundDoubt;
   judgedAt?: string;
   failed?: AgentMemoryRetry;
 }
@@ -50,6 +51,18 @@ export interface MemoryGroundState {
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
 
+function isDoubt(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    (value.verdict === "partly"
+      ? typeof value.words === "string"
+      : value.verdict === "changed" || value.verdict === "over") &&
+    isRecord(value.shown) &&
+    typeof value.shown.in === "string" &&
+    typeof value.shown.quote === "string"
+  );
+}
+
 function isTracked(value: unknown): value is TrackedMemory {
   if (!isRecord(value) || !isRecord(value.ground)) return false;
   const { ground, failed } = value;
@@ -58,7 +71,7 @@ function isTracked(value: unknown): value is TrackedMemory {
     (value.moved === null || value.moved === "work" || value.moved === "lines") &&
     typeof ground.work === "string" &&
     (ground.lines === null || typeof ground.lines === "string") &&
-    (value.doubted === undefined || value.doubted === true) &&
+    (value.doubted === undefined || isDoubt(value.doubted)) &&
     (value.judgedAt === undefined || typeof value.judgedAt === "string") &&
     (failed === undefined ||
       (isRecord(failed) &&

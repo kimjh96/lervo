@@ -12,6 +12,8 @@ const REQUEST_VERSION = 1;
 const RESPONSE_VERSION = 1;
 /** A shorter quote is found in almost any file, so it shows nothing. */
 const LEAST_QUOTE_CHARACTERS = 12;
+/** The words a mark names come with every delivery of the entry, so they are few. */
+const MOST_PART_CHARACTERS = 200;
 
 export const agentMemoryGroundResponseSchema = providerOutputSchema({
   type: "object",
@@ -19,12 +21,13 @@ export const agentMemoryGroundResponseSchema = providerOutputSchema({
   properties: {
     schemaVersion: { const: RESPONSE_VERSION },
     usefulPart: { type: "string", maxLength: 300 },
+    outdatedPart: { type: "string", maxLength: MOST_PART_CHARACTERS },
     why: { type: "string", maxLength: 400 },
     shownIn: { type: "string", maxLength: 1_000 },
     quote: { type: "string", maxLength: 300 },
-    verdict: { type: "string", enum: ["changed", "over", "keep", "unsure"] },
+    verdict: { type: "string", enum: ["changed", "partly", "over", "keep", "unsure"] },
   },
-  required: ["schemaVersion", "usefulPart", "why", "shownIn", "quote", "verdict"],
+  required: ["schemaVersion", "usefulPart", "outdatedPart", "why", "shownIn", "quote", "verdict"],
 } as const);
 
 export const agentMemoryGroundInstruction = [
@@ -32,13 +35,15 @@ export const agentMemoryGroundInstruction = [
   "You get the lesson, the work records it names as they stand now, and for each file it is about: whether the file still exists, the changes since the lesson was written, and the lines that carry the names the lesson uses.",
   `A line marked ${AGENT_MEMORY_GROUND_LINE_MARK.came.trim()} came after the lesson was written, one marked ${AGENT_MEMORY_GROUND_LINE_MARK.gone.trim()} stood there then and is gone from the file, and one with no mark stood there then and still does. A lesson is often written before its own change lands, so an unmarked line shows nothing against it, and neither does a file given with no lines: they did not change since. A line that is gone may stand in another file now.`,
   "Judge meaning in any language. First write in usefulPart what an agent could still use in other work and the material does not show to be out of date: a cause, a way of checking, a trap, a rule of thumb, how a tool or an outside program behaves, or a reason for a choice that still stands. A fault that is fixed now is no longer of use as a fault, but what it teaches about avoiding or finding another one is. Leave usefulPart empty when nothing is left.",
+  "Next write in outdatedPart the words of the lesson that would now mislead an agent, because the material shows that they are no longer so: a limit, a name, a place, a step, or a behavior that is another one now. A fault that the lesson tells as found counts too once the material shows it fixed, even when the lesson names the commit it was found at; a fault the lesson itself reports as fixed does not. Copy the words exactly from the lesson, one unbroken run of them, no longer than it takes to see what is wrong. What was done, measured, or decided at that time stays so, whatever came after. A file that merely changed shows nothing. Leave outdatedPart empty when the material shows no such words.",
   "Then answer with one verdict:",
-  "- changed: something the lesson states as so, or tells the agent to do, is no longer so, and usefulPart is empty. The material must show it. A file that merely changed shows nothing.",
+  "- changed: outdatedPart is not empty, and usefulPart is empty.",
+  "- partly: outdatedPart is not empty, and usefulPart is not empty either.",
   "- over: the lesson only reports the state of one piece of work that has ended, such as an approval, a pending check, a measured number, or what is left to do, and usefulPart is empty.",
-  "- keep: anything else. A lesson with one useful part is kept, however old it is and however finished its work.",
+  "- keep: anything else. A lesson with one useful part and no outdated one is kept, however old it is and however finished its work.",
   "- unsure: the material does not settle it.",
   "When in doubt between keep and another verdict, answer keep.",
-  `For changed and over, name in shownIn the one path or work record ID that shows it, exactly as given. For a path, copy into quote the exact words that show it, from its changes or from a line marked ${AGENT_MEMORY_GROUND_LINE_MARK.came.trim()} or ${AGENT_MEMORY_GROUND_LINE_MARK.gone.trim()}; for a work record, leave quote empty. For keep and unsure, leave both empty.`,
+  `For changed, partly, and over, name in shownIn the one path or work record ID that shows it, exactly as given. For a path, copy into quote the exact words that show it, from its changes or from a line marked ${AGENT_MEMORY_GROUND_LINE_MARK.came.trim()} or ${AGENT_MEMORY_GROUND_LINE_MARK.gone.trim()}; for a work record, leave quote empty. For keep and unsure, leave both empty.`,
   "Return exactly one raw JSON object that matches the response contract, with no Markdown or commentary.",
 ].join("\n");
 
@@ -78,10 +83,19 @@ export function agentMemoryGroundRequest(material: AgentMemoryGroundMaterial): P
   };
 }
 
+/** The path or work record that shows an entry out of date, and the words there. */
+export interface AgentMemoryGroundShown {
+  in: string;
+  /** Empty for a work record. */
+  quote: string;
+}
+
 export type AgentMemoryGroundVerdict =
   /** `shown` names the path or work record, and for a path the words there, that show it. */
-  | { verdict: "changed" | "over"; shown: { in: string; quote: string } }
-  /** It says the entry is out of date, and what it names is not in the material. */
+  | { verdict: "changed" | "over"; shown: AgentMemoryGroundShown }
+  /** `words` of the entry are no longer so, and another part of it is still of use. */
+  | { verdict: "partly"; words: string; shown: AgentMemoryGroundShown }
+  /** It says the entry is out of date, and what it names is not in the material or the entry. */
   | { verdict: "unproven" }
   | { verdict: "keep" | "unsure" };
 
@@ -120,26 +134,41 @@ function moved({ linesSince }: AgentMemoryGroundFileNow, words: string): boolean
     .some((line) => /\w/u.test(line) && (words.includes(line) || line.includes(words)));
 }
 
+/** Whether the material still holds what showed an entry out of date. */
+export function agentMemoryGroundShows(
+  material: AgentMemoryGroundMaterial,
+  shown: AgentMemoryGroundShown,
+): boolean {
+  return proves(material, shown.in, shown.quote);
+}
+
 /** The verdict one response states; any deviation is a `TypeError`, never a guessed verdict. */
 export function parseAgentMemoryGroundResponse(
   value: unknown,
   material: AgentMemoryGroundMaterial,
 ): AgentMemoryGroundVerdict {
   const answer = (value ?? {}) as Record<string, unknown>;
-  const { verdict, usefulPart, shownIn, quote } = answer;
+  const { verdict, usefulPart, outdatedPart, shownIn, quote } = answer;
   if (answer.schemaVersion === RESPONSE_VERSION && (verdict === "keep" || verdict === "unsure"))
     return { verdict };
   if (
     answer.schemaVersion !== RESPONSE_VERSION ||
-    (verdict !== "changed" && verdict !== "over") ||
+    (verdict !== "changed" && verdict !== "partly" && verdict !== "over") ||
     typeof usefulPart !== "string" ||
+    typeof outdatedPart !== "string" ||
     typeof shownIn !== "string" ||
     typeof quote !== "string"
   )
     throw new TypeError("The agent memory ground response is invalid.");
-  // An entry with a part still of use is kept, whatever else in it is out of date.
-  if (oneSpace(usefulPart) !== "") return { verdict: "keep" };
-  return proves(material, shownIn, quote)
-    ? { verdict, shown: { in: shownIn, quote: quoted(quote) } }
+  const useful = oneSpace(usefulPart) !== "";
+  // Work that ended makes no word of an entry untrue, so a useful part keeps such an entry whole.
+  if (verdict === "over" && useful) return { verdict: "keep" };
+  if (!proves(material, shownIn, quote)) return { verdict: "unproven" };
+  const shown = { in: shownIn, quote: quoted(quote) };
+  // Only an answer that leaves nothing of use puts the whole entry in doubt.
+  if (verdict !== "partly" && !useful) return { verdict, shown };
+  const words = oneSpace(outdatedPart);
+  return words !== "" && oneSpace(material.lesson.text).includes(words)
+    ? { verdict: "partly", words, shown }
     : { verdict: "unproven" };
 }

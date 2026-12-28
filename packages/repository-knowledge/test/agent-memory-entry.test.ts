@@ -4,6 +4,7 @@ import {
   agentMemoryEntryProblem,
   agentMemoryHoldsByItsPaths,
   agentMemoryItemId,
+  agentMemorySaidAt,
   parseAgentMemoryEntry,
   serializeAgentMemoryEntry,
   type AgentMemoryEntry,
@@ -46,6 +47,28 @@ describe("agent memory entries (ADR-0693)", () => {
     expect(
       parseAgentMemoryEntry(new TextEncoder().encode(JSON.stringify(withoutAnchors))),
     ).toBeNull();
+  });
+
+  it("keeps a whole mark and the time of the words, and refuses a damaged one (ADR-1087)", () => {
+    const shown = { in: "src/schema.ts", quote: "" };
+    const outdatedPart = { words: "Schema 21", shown, at: "2026-12-02T10:00:00.000Z" };
+    const marked = entry({
+      outdatedPart,
+      writtenAt: "2026-12-01T10:00:00.000Z",
+      recordedAt: "2026-12-02T10:00:00.000Z",
+    });
+    expect(parseAgentMemoryEntry(serializeAgentMemoryEntry(marked))).toEqual(marked);
+    expect(agentMemorySaidAt(marked)).toBe(Date.parse("2026-12-01T10:00:00.000Z"));
+    expect(agentMemoryEntryProblem(entry({ outdatedPart: null }))).toBeNull();
+    expect(agentMemoryEntryProblem(entry({ writtenAt: "before" }))).toMatch(/writtenAt/u);
+    for (const damaged of [
+      { ...outdatedPart, words: "" },
+      { ...outdatedPart, shown: { ...shown, in: "" } },
+      { words: "Schema 21", at: outdatedPart.at },
+    ])
+      expect(
+        agentMemoryEntryProblem(entry({ outdatedPart: damaged as typeof outdatedPart })),
+      ).toMatch(/outdated part/u);
   });
 
   it("keeps pathsFrom only as answered_turn, and holds by its paths only without it", () => {

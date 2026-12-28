@@ -2,6 +2,7 @@ import {
   agentMemoryGroundLinesSince,
   agentMemoryGroundNames,
   agentMemoryGroundWork,
+  agentMemoryWrittenAt,
   type AgentMemoryGroundFileNow,
   type AgentMemoryGroundMaterial,
 } from "@lervo/repository-knowledge";
@@ -66,11 +67,12 @@ export async function memoryGroundMaterial(
   findWork: FindWork,
   { entry }: StoredAgentMemory,
 ): Promise<AgentMemoryGroundMaterial> {
+  const writtenAt = agentMemoryWrittenAt(entry);
   const names = agentMemoryGroundNames(entry.text);
   const paths = entry.scope.paths.slice(0, MOST_FILES);
   const texts = await tree.read(paths);
   // Null before the branch's first commit, when nothing tells a line that came since from an older.
-  const written = await textsWhenWritten(root, tree.tip, entry.recordedAt, paths);
+  const written = await textsWhenWritten(root, tree.tip, writtenAt, paths);
   const files: AgentMemoryGroundFileNow[] = [];
   let left = LINES_CHARACTERS;
   for (const [index, path] of paths.entries()) {
@@ -84,7 +86,7 @@ export async function memoryGroundMaterial(
     files.push({
       path,
       exists: tree.named(path).length > 0,
-      changesSince: await changesSince(root, tree.tip, path, entry.recordedAt),
+      changesSince: await changesSince(root, tree.tip, path, writtenAt),
       linesSince,
     });
   }
@@ -92,7 +94,7 @@ export async function memoryGroundMaterial(
     lesson: {
       kind: entry.kind,
       subject: entry.subject,
-      writtenAt: entry.recordedAt,
+      writtenAt,
       text: entry.text,
     },
     work: agentMemoryGroundWork(entry)

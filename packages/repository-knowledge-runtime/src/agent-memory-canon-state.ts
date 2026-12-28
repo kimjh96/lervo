@@ -156,11 +156,18 @@ const keyOf = (value: unknown): string =>
 
 /**
  * The entry's content; a change to it is checked against every rule again. What only Lervo writes on
- * an entry is left out: a hold, the time, and whether the entry rests (ADR-1079) change no word of
- * it, so an entry that wakes keeps its verdicts.
+ * an entry is left out: a hold, the times, whether the entry rests (ADR-1079), and which of its words
+ * are out of date (ADR-1087) change no word of it, so an entry that wakes keeps its verdicts.
  */
 export function agentMemoryCanonKey(stored: CanonStored): string {
-  const { heldAgainstCanon: _held, recordedAt: _at, dormant: _rest, ...content } = stored.entry;
+  const {
+    heldAgainstCanon: _held,
+    recordedAt: _at,
+    writtenAt: _written,
+    dormant: _rest,
+    outdatedPart: _outdated,
+    ...content
+  } = stored.entry;
   return keyOf(content);
 }
 
