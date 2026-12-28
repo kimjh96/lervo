@@ -6,7 +6,7 @@
 
 `.lervo/state/relation-web.sqlite` is private, rebuildable state with mode 0600. Markdown, repository files, workspace manifests, the CLI usage text, and source lineage records stay canonical. Deleting the file loses nothing.
 
-It stores documents (path, content hash, extractor version, observed revision, ADR number, header status, scan role, historical flag, truncation), edges with evidence, tracked files, workspace packages, the CLI command catalog, and lineage facts. For each document it also stores what its file held: the file's stat stamp, the hash of the bytes read at that stamp, and whether the text marks itself historical. It stores no document text.
+It stores documents (path, content hash, extractor version, observed revision, ADR number, header status, scan role, historical flag, truncation), edges with evidence, tracked files, workspace packages, the CLI command catalog, and lineage facts. For each document it also stores what its file held: the file's stat stamp, the hash of the bytes read at that stamp, and whether the text marks itself historical. The Markdown links of each document, with their lines, are kept for the [link web](#the-links-of-the-link-web). It stores no document text.
 
 A refresh covers every tracked or untracked, not ignored, Markdown file of at most 1 MiB outside `.lervo/`. It reads only a file whose stamp is not the stored one, and takes the stamp again after the read: a file that changed while it was read gets no stored stamp. A listed path with no file behind it, such as a deleted document or a symbolic link that leads nowhere or to itself, is left out. Any other failure to look at a file fails the refresh. The stamp holds the device, inode, mode, size, and the modification and change times in nanoseconds. A file that changed within two seconds of the refresh gets no stored stamp, because a second edit in the same instant can leave the same stat; the next refresh reads it again. A stored stamp counts only while the stored document has the same content hash and the current extractor version, so a store last written by a release that keeps no stamps is safe. A document that is read and has the stored content hash and extractor version keeps its extraction too. The scan role and the archive scope are computed on every refresh, because the document layout can change while the file does not.
 
@@ -49,7 +49,30 @@ Medians of one whole turn-end freshness check in milliseconds, from the paths a 
 
 The two versions gave the same suspicions and notices in all 72 pairs, and the new one was the faster in each. The sizes ran one after another, so compare the two versions within a row; differences between the rows of one version include the load of that minute. These are development measurements; the time in an installed hook is unknown.
 
+The whole refresh reads only the documents that were written, but three of its steps follow the number of files: Git lists them, each document gets one stat, and the stored web is loaded and compared. Those steps find what `git status` does not tell, so the callers above keep them. With nothing changed, one whole refresh took 197 ms at 1,904 documents, 439 ms at 3,808, and 624 ms at 7,618 (one run each, load average about 30, development build).
+
 If the build or the write fails, the previous web stays in place and the refresh reports `relation_web_stale` with the failure message. A store that cannot be opened or has another schema version is deleted and created again.
+
+### The links of the link web
+
+The health prefetch looks at the link web ([ADR-0551](../../decisions/knowledge/documents/links/0551-measure-the-document-link-web-deterministically.md)) in the background. `lookAtDocuments` in `packages/repository-knowledge/src/document-link-readings.ts` lists the files and makes one digest of every document's path and file stamp. When that digest and the layout are those of the last summary, nothing was written, and the look ends there: it reads no document and nothing stored.
+
+The look does not end at the revision of the repository snapshot that the prefetch took just before. That revision covers the files on disk, except in folders the snapshot leaves out by name, such as `build` and `vendor`. The link web also follows Git's list of files, and a tracked document in such a folder. Committing a removal, or editing such a document, changes the answer and leaves the revision as it was. `apps/cli/test/repository-health-link-web.test.ts` holds these cases.
+
+Otherwise `readDocumentLinks` reads only a document whose file stamp is not the stored one. The table `document_links` holds the links of the others, each with the content hash and extractor version they were found with. Links count only while the stored file has the same content hash, because a refresh of the web can store a newer file without them. The table is additive: a store without it stays valid, and its documents are read once. `linksOfDocuments` parses the links, which only building the web needs.
+
+`keepDocumentLinks` writes the links and the file stamps of the documents it read in one transaction. It never makes a store, because an empty one would pass for the web of a checkout without documents. A write that fails costs the next look its time and changes no answer. The reason is in `linksNotKept` of `.lervo/state/link-web.json` until the links are kept, and until then the summary keeps no digest of the stamps. It keeps none either when a file changed too recently for its stamp to prove anything.
+
+The file list and one stat for each document are what finds the change, also in a file that `git status` hides. Medians of one look in milliseconds, as elapsed time and CPU time. Each version had its own copy of the same checkout and they took turns, 8 pairs for each case, load average 17 to 23 at the end of each size:
+
+| Documents | Nothing changed, before | after     | One document edited, before | after         |
+| --------- | ----------------------- | --------- | --------------------------- | ------------- |
+| 2,128     | 325 / 376               | 122 / 109 | 3,603 / 870                 | 2,376 / 466   |
+| 1,904     | 203 / 307               | 81 / 84   | 848 / 678                   | 521 / 373     |
+| 3,808     | 460 / 563               | 160 / 131 | 1,620 / 1,291               | 1,370 / 559   |
+| 7,618     | 647 / 1,091             | 228 / 222 | 3,018 / 2,237               | 3,384 / 1,073 |
+
+The first row is this repository; the others hold copies of its documents. The counts were equal in all 64 pairs, and the new version used less CPU in each. Elapsed time swung with the load of the minute, and after one edit at 7,618 documents its median was longer, so compare the CPU time. A look at an unchanged repository still follows the number of files, because of the list and the stats: 84 ms of CPU time at 1,904 documents and 222 ms at 7,618. An edit also refreshes the relation web and makes the governing index again. These are development measurements; the time in an installed host is unknown.
 
 ### The part one commit reads
 

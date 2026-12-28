@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_23325d157d489ed22522fe14"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "lervo knowledge lint reads the repository once and keeps its file readings and Git histories, so the next lint reads again only what changed."

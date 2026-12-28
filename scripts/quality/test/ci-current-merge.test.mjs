@@ -217,6 +217,42 @@ describe("the merge a pull request run verifies", () => {
     assert.deepEqual(plan.output, {});
   });
 
+  it("compares a stacked head with main as it is once its parent merged", async () => {
+    // #2722 on 2026-12-28: its event still named main from before #2692 merged, so ADE review
+    // counted #2692's 30 interface files as its own (pli_1b295d41).
+    const repo = await forge();
+    const work = join(repo.root, "work");
+    git(work, "checkout", "--quiet", "-b", "stacked", repo.head);
+    const head = await commit(work, "own.txt", "own\n", "stacked");
+    git(work, "push", "--quiet", "origin", "stacked");
+    git(work, "checkout", "--quiet", "main");
+    git(work, "merge", "--quiet", "--no-ff", "--no-edit", repo.head);
+    git(work, "push", "--quiet", "origin", "main");
+    // GitHub's merge commit of a rerun stays the one from before the parent merged.
+    const dir = checkout(repo, "check");
+    const api = await pullRequestApi();
+    const found = await run(dir, "base", api.env);
+    assert.equal(found.status, 0, found.stderr);
+    assert.deepEqual(found.output, { base: git(work, "rev-parse", "main") });
+    const files = (base) => git(dir, "diff", "--name-only", `${base}...${head}`).split("\n");
+    const subjects = (base) => git(dir, "log", "--format=%s", `${base}..${head}`).split("\n");
+    assert.deepEqual(files(repo.old), ["feature.txt", "own.txt"]);
+    assert.deepEqual(files(found.output.base), ["own.txt"]);
+    assert.deepEqual(subjects(repo.old), ["stacked", "feature"]);
+    assert.deepEqual(subjects(found.output.base), ["stacked"]);
+    // The checkout stays on the commit the workflow checked out.
+    assert.equal(git(dir, "rev-parse", "HEAD"), repo.stale);
+  });
+
+  it("names no base when the pull request's base cannot be read", async () => {
+    const repo = await forge();
+    const api = await pullRequestApi({ status: 404 });
+    const found = await run(checkout(repo, "check"), "base", api.env);
+    assert.equal(found.status, 1);
+    assert.match(found.stderr, /^ci_current_merge_base_unread: #1: /mu);
+    assert.deepEqual(found.output, {});
+  });
+
   it("keeps a merge's own error when there is no merge to abort", () => {
     const base = "b".repeat(40);
     const head = "c".repeat(40);

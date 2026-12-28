@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_2f9f96df478be613ae608ae2"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "Offer no command to add the provider hooks again when their check failed, because the same change would fail again"

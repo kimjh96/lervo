@@ -1,0 +1,69 @@
+// The branch that joins the heads of a landing (ADR-1047). It is built with GitHub's own merges, so no
+// checkout and no worktree is needed on the machine that drives it.
+import { refusedCall, refusedWith } from "./ci-github-rest.mjs";
+import { MAIN_BRANCH } from "./ci-main-moved.mjs";
+
+export function landingBranches({ api, repository }) {
+  const at = (path) => `repos/${repository}/${path}`;
+  const post = (path, body) => api(at(path), { method: "POST", body });
+
+  /** GitHub's merge of `head` into `branch`, as the outcome of `join`; anything else throws. */
+  const mergeInto = async (branch, head, message) => {
+    try {
+      const merge = await post("merges", { base: branch, head, commit_message: message });
+      return { outcome: merge === null ? "contained" : "joined" };
+    } catch (error) {
+      if (refusedWith(error, 409)) return { outcome: "conflicts" };
+      throw error;
+    }
+  };
+
+  return {
+    /** The commit `main` is on. */
+    async mainHead() {
+      return (await api(at(`git/ref/heads/${MAIN_BRANCH}`))).object.sha;
+    },
+
+    /** Creates `branch` at `sha`; false when it exists already. */
+    async createBranch(branch, sha) {
+      try {
+        await post("git/refs", { ref: `refs/heads/${branch}`, sha });
+        return true;
+      } catch (error) {
+        if (!refusedWith(error, 422)) throw error;
+        // GitHub answers 422 for other reasons too; a branch that is not there throws here.
+        await api(at(`git/ref/heads/${branch}`));
+        return false;
+      }
+    },
+
+    /**
+     * Merges `head` into `branch`. The `outcome` is `joined`, `contained` when it is already there,
+     * `conflicts`, or `refused` with GitHub's HTTP `status`: GitHub refused this head twice while it
+     * still answered for the branch, so neither the branch nor the login's limits are the reason.
+     */
+    async join(branch, head, message) {
+      try {
+        return await mergeInto(branch, head, message);
+      } catch (error) {
+        if (!refusedCall(error)) throw error;
+      }
+      await api(at(`git/ref/heads/${branch}`));
+      try {
+        return await mergeInto(branch, head, message);
+      } catch (error) {
+        if (!refusedCall(error)) throw error;
+        return { outcome: "refused", status: error.status };
+      }
+    },
+
+    async deleteBranch(branch) {
+      try {
+        await api(at(`git/refs/heads/${branch}`), { method: "DELETE" });
+      } catch (error) {
+        // GitHub deletes a merged branch itself, and another driver may have been first.
+        if (!refusedWith(error, 404, 422)) throw error;
+      }
+    },
+  };
+}

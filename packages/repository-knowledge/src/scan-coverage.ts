@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { lstatSync, mkdirSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-import type { RepositoryKnowledgeScan } from "./types.js";
+import type { RepositoryKnowledgeScan, RepositorySourceUnitIdentity } from "./types.js";
 import { requireCompleteRepositoryKnowledgeCoverage } from "./scan-completeness.js";
 
 /** One replaceable private diagnostic, with counts and classes only; no source paths or content. */
@@ -41,7 +41,7 @@ function recordRepositoryScanBudgetStop(
 /** Currency claims require complete admission, including caller-prepared and virtual scans. */
 export function assertCompleteRepositoryKnowledgeScan(
   repositoryRoot: string,
-  scan: RepositoryKnowledgeScan,
+  scan: RepositoryKnowledgeScan<RepositorySourceUnitIdentity>,
 ): void {
   try {
     requireCompleteRepositoryKnowledgeCoverage(scan);

@@ -1,4 +1,7 @@
-import type { DocumentFreshnessSuspicion } from "./document-freshness-suspicion.js";
+import type {
+  DocumentFreshnessSuspicion,
+  DocumentFreshnessSuspicionEvidence,
+} from "./document-freshness-suspicion.js";
 
 /** Runs one Git command in the repository and returns its standard output. */
 export type ResidentGit = (args: string[]) => Promise<string>;
@@ -38,6 +41,21 @@ export function suspicionTriggerPaths(
     for (const path of found) paths.add(path);
   }
   return [...paths].sort();
+}
+
+/**
+ * The paths behind one reason without a trailing slash, or null when it names something no path
+ * stands for. It reads no relation web, so a reason through a package names no path here.
+ */
+export function suspicionReasonPaths(
+  documentPath: string,
+  reason: DocumentFreshnessSuspicionEvidence,
+): string[] | null {
+  const paths = suspicionTriggerPaths(
+    { documentPath, summary: false, reasons: [reason] },
+    new Map(),
+  );
+  return paths?.map((path) => path.replace(/\/+$/u, "")) ?? null;
 }
 
 /** Where a pathspec names one path literally, so no character in it reads as a pattern. */

@@ -99,10 +99,15 @@ describe("a start screen chunk whose request was cut off (pli_a94c365f)", () => 
     // whether there is something to say is all the loader reads.
     const kept = { restore: null as string | null, uncertain: false, failure: null };
     const left = { paths: [] as string[], unread: [] as object[] };
+    const unclosed = { failures: [] as object[] };
     vi.doMock("../src/features/workspaces", () => ({
       useLeftFolders: <T>(select: (state: typeof left) => T) => select(left),
       useKeptChanges: <T>(select: (state: typeof kept) => T) => select(kept),
       keptNotice: (state: typeof kept) => (state.restore === null ? null : {}),
+      useUnclosed: <T>(select: (state: typeof unclosed) => T) => select(unclosed),
+      useWorkspaceStore: <T>(select: (state: { workspaces: [] }) => T) =>
+        select({ workspaces: [] }),
+      unclosedNotice: (failures: object[]) => failures[0] ?? null,
     }));
     const notes = await import("../src/features/start/view/RemovalNotes/LazyRemovalNotes");
     notes.preloadRemovalNotes();
@@ -117,6 +122,9 @@ describe("a start screen chunk whose request was cut off (pli_a94c365f)", () => 
     expect(await text(notes.RemovalNotes)).toBe(FAILED_TEXT);
     left.unread = [];
     left.paths = ["/work/web-fix"];
+    expect(await text(notes.RemovalNotes)).toBe(FAILED_TEXT);
+    left.paths = [];
+    unclosed.failures = [{}];
     expect(await text(notes.RemovalNotes)).toBe(FAILED_TEXT);
   });
 

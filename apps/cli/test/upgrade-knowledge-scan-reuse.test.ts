@@ -125,6 +125,12 @@ describe("upgrade knowledge inspection (ADR-0578)", () => {
     // One scan, and one more only when the event writer's own events change the evidence.
     expect(scans).toBeGreaterThanOrEqual(1);
     expect(scans).toBeLessThanOrEqual(2);
+
+    // With nothing left to apply, lint takes the scan the plan made.
+    const settledScans = await scansDuring(() =>
+      runCli(["upgrade", "--apply", "--json"], io(root, [], [])),
+    );
+    expect(settledScans).toBe(1);
   }, 120_000);
 
   it("converges a source edit made after the plan inside the window in the same run", async () => {
