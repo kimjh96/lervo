@@ -47,7 +47,11 @@ Status: built (pli_0dfcc5e2, decided in pli_c5e7f406). Not yet measured in the i
 - **What it is not.** The pause does not end the work: the record stays with the agent, and no turn-end check runs. The conversation does show the turn as finished for the seconds of the new start, and then a line from Lervo.
 - **When it fails.** An offer that a hook cannot take leaves the turn as it is, and the hook says `turn_pause_failed` with the system's code. When the turn that goes on cannot be written, the paused turn counts as cut off and its work is given again.
 
-**A message between two turns.** Claude Code repeats a message when it reads it. Between the end of one turn and the start of the next, prompt hooks run for seconds and nothing on the stream says that a turn has begun. Lervo took the session as resting then. A message the owner sent 0.3 seconds before a pause was dropped with the old process, and Lervo gave it again after 187 seconds. The adapter now counts a written message that was not repeated as a turn that has begun, so the session is not started again under it. The same gap was open at the ordinary end of a turn.
+**A message between two turns.** Between the end of one turn and the start of the next, prompt hooks run for seconds, and by default nothing on Claude Code's stream says that a turn has begun. Lervo took the session as resting then. A message the owner sent 0.3 seconds before a pause was dropped with the old process, and Lervo gave it again after 187 seconds. The same gap was open at the ordinary end of a turn, and before a turn that Claude Code begins by itself.
+
+- **Claude Code says its state.** Hosted sessions now start with [`CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS`](https://code.claude.com/docs/en/env-vars). Claude Code then writes `running` as it takes work up, before those hooks, and `idle` once nothing waits. Lervo ends a turn at its `result` only when nothing follows. Otherwise the turn ends as the next one begins (`packages/adapter-claude/src/hosted-turn-rest.ts`).
+- **Every turn has an end.** `idle` also comes after a prompt hook refused the message, which Claude Code never repeats. An earlier version of this change compared the words of each repeated message with those written. A refused message, or one that Claude Code trimmed, then left the session at work without an end (Orin, pli_5b89c93e).
+- **After a new core.** A core that opens a session inside a turn has not heard its state yet. Until it does, a message that was written and not repeated holds the turn's end. It counts messages and compares no words.
 
 **What the model reads at the pause.** Claude Code shows the model the hook's reason. The first wording made a small model take the pause as a request to stop, and it left the owner's next words undone for 44 to 223 seconds (8 of 8). The wording now says that nobody asked it to stop.
 
@@ -66,10 +70,25 @@ Status: built (pli_0dfcc5e2, decided in pli_c5e7f406). Not yet measured in the i
 
 From the end of the core to the new start took 3.5 to 4.0 seconds in the plain turn and 8.6 to 19.3 seconds past 200k tokens.
 
+**The gap once more.** After Orin's finding, the scenes that meet the gap ran again with the state lines, on the same day.
+
+| Scene                                                    | Runs | Result                                                                           |
+| -------------------------------------------------------- | ---- | -------------------------------------------------------------------------------- |
+| The owner writes at the pause                            | 5    | 28 of 28 messages and 132 of 132 calls, none twice, 28 new starts                |
+| A message that a prompt hook refuses, sent inside a turn | 1    | the next turn Lervo owed came after 46 seconds, once its 45-second wait was over |
+| A message with a line break at its end                   | 2    | the same, after 43 and 45 seconds                                                |
+| Plain turn                                               | 1    | 24 of 24 calls, 3 new starts                                                     |
+| A subagent in the foreground                             | 1    | 24 of 24 calls, 2 new starts                                                     |
+| Background work                                          | 1    | 46 of 46 calls, 1 new start, 1 pause without one                                 |
+| Owner rules                                              | 1    | 18 of 18 calls, 3 new starts                                                     |
+
+One run before the last change lost 3 of 4 messages: that build waited for a state line only, and a core that opened inside the turn had heard none.
+
 **Limits.**
 
 - Each count is small, and most runs used a small model. The installed app was not measured.
 - A new core does not know of background work that started before it. It may pause once without a new start. The turn goes on, and the pause comes again after the background work ends.
+- A session that a release up to 0.109.0 started writes no state lines. There, a message that the owner's own prompt hook refuses, sent after the model's last step of a turn, holds that turn's end until something else begins a turn. It ends with the session's next start.
 - The terminal records the paused part of the turn as one that ended without a Stop. The next prompt settles it.
 - When the owner's message comes first and the agent then finishes the earlier work too, the turn that goes on finds nothing left to do. It costs one short turn.
 
@@ -80,6 +99,7 @@ From the end of the core to the new start took 3.5 to 4.0 seconds in the plain t
 - **Changing the window of the running process.** Claude Code offers no way that works.
 - **Pausing at `PreCompact`.** It is the rarest boundary, but Claude Code discards `continue` there, and blocking the compaction only lets the turn go on.
 - **Pausing with `PostToolBatch`.** It works, but sessions that already run do not have it, and it would add a process to each batch of calls.
+- **Turning the state lines on in a running process.** Claude Code 2.1.358 refused `update_environment_variables` in both tries.
 - **Telling the agent to end its turn.** It depends on the agent and on the turn-end checks, as the amendment shows.
 - **Shortening the rest.** A session whose turns follow each other does not rest at all.
 

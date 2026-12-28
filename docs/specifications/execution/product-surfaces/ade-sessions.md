@@ -109,7 +109,7 @@ The Codex CLI ships in a distributed build only after OpenAI's terms are checked
 
 ## Provider memory
 
-Hosted Claude sessions run with Claude Code's auto memory off: the Claude adapter adds `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1` to every hosted launch's environment.
+Hosted Claude sessions run with Claude Code's auto memory off: the Claude adapter adds `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1` to every hosted launch's environment. It also adds `CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS=1`, so that Claude Code says when a turn is really over ([ADR-1076](../../../decisions/execution/providers/resource-limits/1076-start-a-running-sessions-provider-again-when-its-settings-are-outdated.md), "A message between two turns").
 
 - **Why.** In the ADE 0.5.0 canary on 2026-11-25, an ADE agent given an owner rule wrote it into Claude Code's auto memory as well as `AGENTS.md`. Claude Code shares one memory directory across every worktree of a repository, so that note would reach the owner's terminal sessions outside Lervo. Owner rules and corrections belong to Lervo, which captures them from the conversation (AGENTS.md); provider-private memory must not hold them. Turning auto memory off enforces that rule for the sessions Lervo launches.
 - **Scope.** Only hosted processes get the variable. The launch writes no user or project settings, so the owner's terminal sessions keep whatever they set. The setting lives in one place, `CLAUDE_HOSTED_ENVIRONMENT` in the Claude adapter.

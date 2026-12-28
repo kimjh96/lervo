@@ -475,7 +475,7 @@ describe("Claude Code transcripts", () => {
         workingDirectory: session.workingDirectory,
         start: { kind: "resume" },
       });
-      expect(launch.environment).toEqual({ CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1" });
+      expect(launch.environment).toMatchObject({ CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1" });
       // The launch never rewrites the owner's settings: only the session's own hooks file.
       expect(launch.settingsFile).toBeNull();
       expect(launch.environmentRemove).not.toContain("CLAUDE_CODE_DISABLE_AUTO_MEMORY");
