@@ -7,6 +7,8 @@ import type {
   KnowledgeRuleSurvey,
 } from "@lervo/repository-knowledge";
 
+import type { KnowledgeRuleCommitsLooked } from "./knowledge-rule-ending-evidence.js";
+
 /** When something last ran, and what it said. */
 export interface KnowledgeRuleReviewAttempt {
   at: string;
@@ -29,6 +31,8 @@ export interface KnowledgeRuleReviewEnding {
   lookedAt: string | null;
   /** The evidence the last answer was given on. */
   evidenceDigest: string | null;
+  /** How far the commits were read for that evidence; null before the first look. */
+  commitsLooked: KnowledgeRuleCommitsLooked | null;
   checked: KnowledgeRuleReviewAttempt | null;
 }
 
@@ -100,6 +104,7 @@ export function withKnowledgeRuleSurvey(
       contentHash: contentHashes.get(candidate.ruleId)!,
       lookedAt: null,
       evidenceDigest: null,
+      commitsLooked: null,
       checked: null,
     }));
   return {

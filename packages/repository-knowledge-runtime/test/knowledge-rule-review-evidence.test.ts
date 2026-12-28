@@ -14,6 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   knowledgeRuleEndingEvidenceReader,
+  type KnowledgeRuleCommitsLooked,
   type KnowledgeRuleEndingSource,
 } from "../src/knowledge-rule-ending-evidence.js";
 import { knowledgeRuleStatementTimes } from "../src/knowledge-rule-statement-time.js";
@@ -211,6 +212,7 @@ describe("what shows that something ended", () => {
     stated: number | string,
     source: Partial<KnowledgeRuleEndingSource> = {},
     over: Partial<KnowledgeRuleEndingCandidate> = {},
+    looked: KnowledgeRuleCommitsLooked | null = null,
   ) => {
     const written = typeof stated === "string" ? stated : at(stated);
     return knowledgeRuleEndingEvidenceReader({
@@ -219,7 +221,7 @@ describe("what shows that something ended", () => {
       work: null,
       now: new Date(at(20)),
       ...source,
-    })({ ...candidate, ...over }, { earliest: written, latest: written });
+    })({ ...candidate, ...over }, { earliest: written, latest: written }, looked);
   };
 
   const subjects = (facts: readonly KnowledgeRuleEndingFact[]) =>
@@ -307,6 +309,82 @@ describe("what shows that something ended", () => {
     expect(facts.filter((fact) => fact.kind === "files")).toMatchObject([
       { probe: "legacyMode", filesBefore: 0, filesNow: 1, examplesNow: ["b.txt"] },
     ]);
+  });
+
+  it("cuts a commit's subject that runs on, and shows none of it as the body", async () => {
+    await commit(3, `refactor: remove legacyMode ${"x".repeat(900)}`, { "a.txt": "1" });
+    const [, fact] = (await read(2)).facts;
+    const { subject, detail } = fact as { subject: string; detail: string };
+    expect([subject.length < 900, detail]).toEqual([true, ""]);
+  });
+
+  describe("on a later look", () => {
+    /** A look only its record holds: what it counts shows whether the commits were read again. */
+    const MARK = 1_000;
+    const marked = ({ commitsLooked: looked }: Awaited<ReturnType<typeof read>>) => ({
+      ...looked,
+      relevance: { ...looked.relevance, texts: looked.relevance.texts + MARK },
+    });
+
+    it("reads only the commits since the last one, and finds what a whole read finds", async () => {
+      await commit(3, "fix: remove what legacyMode left behind", { "a.txt": "3" });
+      const first = await read(2);
+      await commit(4, "refactor: remove legacyMode", { "a.txt": "4" });
+      await commit(5, "docs: paint a button", { "a.txt": "5" });
+      const [whole, later] = [await read(2), await read(2, {}, {}, first.commitsLooked)];
+      expect(later).toEqual(whole);
+      expect(subjects(later.facts)).toHaveLength(2);
+      const { commitsLooked } = await read(2, {}, {}, marked(first));
+      expect(commitsLooked.relevance.texts).toBe(3 + MARK);
+    });
+
+    it("reads all of them again once the last one left the history, or the start moved", async () => {
+      await commit(1, "chore: start", { "a.txt": "1" });
+      await commit(3, "refactor: remove legacyMode", { "a.txt": "3" });
+      const kept = marked(await read(2));
+      expect((await read(3, {}, {}, kept)).commitsLooked.relevance.texts).toBe(1);
+      const gone = { ...kept, head: "0".repeat(40) };
+      expect((await read(2, {}, {}, gone)).commitsLooked.relevance.texts).toBe(2);
+      await git("commit", "-q", "--amend", "-m", "refactor: reworded");
+      expect((await read(2, {}, {}, kept)).commitsLooked.relevance.texts).toBe(2);
+    });
+
+    it("is not new when the commits found only change places", async () => {
+      await commit(3, "legacyMode out", { "a.txt": "3" });
+      await commit(4, `${"legacyMode ".repeat(3)}${"filler ".repeat(30)}`, { "a.txt": "4" });
+      const first = await read(2);
+      await commit(5, `docs: elsewhere\n\n${"long ".repeat(3_000)}`, { "a.txt": "5" });
+      const later = await read(2, {}, {}, first.commitsLooked);
+      const order = ({ commitsLooked }: typeof first) =>
+        commitsLooked.relevance.first.map(({ key }) => key);
+      expect(order(later)).toEqual(order(first).reverse());
+      expect(later.digest).toBe(first.digest);
+    });
+  });
+
+  it("counts every file that holds the string, and names five of them", async () => {
+    const files = Array.from({ length: 7 }, (_, index) => [`${index}.txt`, "legacyMode"]);
+    await commit(1, "feat: start", Object.fromEntries(files) as Record<string, string>);
+    const [fact] = (await read(3)).facts.filter(({ kind }) => kind === "files");
+    expect(fact).toMatchObject({ filesNow: 7 });
+    expect((fact as { examplesNow: string[] }).examplesNow).toHaveLength(5);
+  });
+
+  it("finds work by what it was done when, not only by its title", async () => {
+    await commit(1, "feat: start", { "a.txt": "a" });
+    const record = {
+      itemId: "w",
+      state: "done",
+      title: "Tidy",
+      doneWhen: "No legacyMode is left.",
+    };
+    const work = {
+      records: new Map([["w", record]]),
+      changedAt: { linkedFrom: () => [["w", iso(5)]] },
+    } as unknown as NonNullable<KnowledgeRuleEndingSource["work"]>;
+    expect((await read(2, { work })).facts).toContainEqual(
+      expect.objectContaining({ kind: "work", title: "Tidy" }),
+    );
   });
 
   it("names the work done about it since, the closest four, and neither dropped nor older work", async () => {

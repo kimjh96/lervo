@@ -12,6 +12,7 @@ import {
   type KnowledgeRuleEndingCandidate,
   type KnowledgeRuleEndingFact,
   type KnowledgeRuleStatementTime,
+  type TextRelevanceKept,
   type WorkLedger,
 } from "@lervo/repository-knowledge";
 
@@ -46,6 +47,13 @@ export interface KnowledgeRuleEndingSource {
   now: Date;
 }
 
+/** How far the commits were read for one ending, so the next look reads only those after it. */
+export interface KnowledgeRuleCommitsLooked {
+  since: string;
+  head: string;
+  relevance: TextRelevanceKept;
+}
+
 export interface KnowledgeRuleEndingEvidence {
   facts: KnowledgeRuleEndingFact[];
   /** Whether the date the rule itself names has passed. */
@@ -56,6 +64,7 @@ export interface KnowledgeRuleEndingEvidence {
    * string shows nothing by itself, so neither makes the evidence new.
    */
   digest: string;
+  commitsLooked: KnowledgeRuleCommitsLooked;
 }
 
 /** The day an ISO time falls on, in UTC. */
@@ -117,16 +126,32 @@ interface Found {
 const soughtWords = ({ quote, endsWhen, probes }: KnowledgeRuleEndingCandidate): string =>
   [quote, endsWhen, ...probes].join("\n");
 
+/** Whether the commit is part of the history read now; one Git no longer has is not. */
+async function holdsCommit(source: KnowledgeRuleEndingSource, commit: string): Promise<boolean> {
+  try {
+    await git(source.root, ["merge-base", "--is-ancestor", commit, source.head]);
+    return true;
+  } catch {
+    // Any other fault of Git meets the whole read that follows, which reports it.
+    return false;
+  }
+}
+
 async function commitFacts(
   source: KnowledgeRuleEndingSource,
   candidate: KnowledgeRuleEndingCandidate,
   since: string,
-): Promise<Found> {
-  const relevance = textRelevance(soughtWords(candidate));
+  looked: KnowledgeRuleCommitsLooked | null,
+): Promise<Found & { looked: KnowledgeRuleCommitsLooked }> {
+  // Another start or a rewritten history makes the kept counts those of other commits.
+  const before =
+    looked?.since === since && (await holdsCommit(source, looked.head)) ? looked : null;
+  const relevance = textRelevance(soughtWords(candidate), before?.relevance);
+  const unread = before === null ? source.head : `${before.head}..${source.head}`;
   // A merge repeats what the commits it brings say.
   await eachRecord(
     source.root,
-    ["log", ...COMMIT_RECORDS, "--no-merges", `--since=${since}`, source.head],
+    ["log", ...COMMIT_RECORDS, "--no-merges", `--since=${since}`, unread],
     (record) => {
       const { hash, message } = commitOf(record);
       relevance.add(hash, message);
@@ -145,7 +170,11 @@ async function commitFacts(
         detail: message.slice(subject.length).trim().slice(0, MAXIMUM_DETAIL_CHARACTERS),
       });
     });
-  return { facts, names };
+  return {
+    facts,
+    names,
+    looked: { since, head: source.head, relevance: relevance.keep(COMMITS_KEPT) },
+  };
 }
 
 async function filesFact(
@@ -203,6 +232,7 @@ export function knowledgeRuleEndingEvidenceReader(
 ): (
   candidate: KnowledgeRuleEndingCandidate,
   statedAt: KnowledgeRuleStatementTime,
+  looked: KnowledgeRuleCommitsLooked | null,
 ) => Promise<KnowledgeRuleEndingEvidence> {
   const searches = new Map<string, KnowledgeRuleScopeTextSearch>();
   const searchAt = (commit: string) => {
@@ -210,7 +240,7 @@ export function knowledgeRuleEndingEvidenceReader(
     searches.set(commit, search);
     return search;
   };
-  return async (candidate, statedAt) => {
+  return async (candidate, statedAt, looked) => {
     const dayBefore = (at: string) => new Date(Date.parse(at) - WRITTEN_DOWN_WITHIN).toISOString();
     const since = dayBefore(statedAt.latest);
     const before = (
@@ -218,7 +248,7 @@ export function knowledgeRuleEndingEvidenceReader(
         ...["rev-list", "--max-count=1", `--before=${dayBefore(statedAt.earliest)}`, source.head],
       ])
     ).trim();
-    const commits = await commitFacts(source, candidate, since);
+    const commits = await commitFacts(source, candidate, since, looked);
     const work = workFacts(source, candidate, since);
     const files: Found[] = [];
     // Without a commit from before the statement, how many files held it then is not known.
@@ -235,6 +265,7 @@ export function knowledgeRuleEndingEvidenceReader(
     return {
       facts: numbered,
       deadlinePassed,
+      commitsLooked: commits.looked,
       digest: sha256(
         canonicalJson({ found: found.flatMap(({ names }) => names).sort(), deadlinePassed }),
       ),

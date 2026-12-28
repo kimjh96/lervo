@@ -452,7 +452,7 @@ export * from "./knowledge-rule-ended-parts.js";
 export * from "./knowledge-rule-told-parts.js";
 export * from "./knowledge-rule-survey-contract.js";
 export * from "./knowledge-rule-ending-contract.js";
-export { textRelevance } from "./text-relevance.js";
+export { textRelevance, type TextRelevanceKept } from "./text-relevance.js";
 export * from "./knowledge-rule-review.js";
 export * from "./knowledge-rule-scope-contract.js";
 export {

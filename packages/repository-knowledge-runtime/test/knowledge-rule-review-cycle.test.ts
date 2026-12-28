@@ -10,7 +10,10 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { changeKnowledgeRule } from "../src/knowledge-rule-changes.js";
 import { knowledgeRulesTakenBack } from "../src/knowledge-rule-taken-back.js";
 import { readKnowledgeStore } from "../src/knowledge-store.js";
-import { readKnowledgeRuleReviewState } from "../src/knowledge-rule-review-state.js";
+import {
+  readKnowledgeRuleReviewState,
+  updateKnowledgeRuleReviewState,
+} from "../src/knowledge-rule-review-state.js";
 import {
   DEFERRED,
   reading,
@@ -358,6 +361,24 @@ describe("a rule that asks for something that ends", () => {
       calls: 1,
       changed: 1,
     });
+  });
+
+  it("goes on from the commits it read on the day before", async () => {
+    await surveyed(REMOVE);
+    const stands = () => ({ ...ended([]), outcome: "not_ended", endedSentences: [] });
+    await scene.cycle({ ending: stands }, DAY(5));
+    // Counts only the record holds show that the commits before were not read again.
+    let read = 0;
+    await updateKnowledgeRuleReviewState(scene.root, (state) => {
+      const { relevance } = state.endings[0]!.commitsLooked!;
+      read = relevance.texts;
+      relevance.texts += 1_000;
+      return state;
+    });
+    await scene.commit(DAY(5, 1), "docs: paint a button", { "note.md": "red\n" });
+    expect(await scene.cycle({}, DAY(6))).toMatchObject({ calls: 0 });
+    const [ending] = (await readKnowledgeRuleReviewState(scene.root)).endings;
+    expect(ending!.commitsLooked!.relevance.texts).toBe(read + 1_001);
   });
 
   it("asks nothing without evidence, until the day the rule names has passed", async () => {

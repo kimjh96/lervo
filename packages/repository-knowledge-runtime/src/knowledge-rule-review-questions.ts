@@ -181,7 +181,8 @@ async function checkOverlap(
   return settled(whole?.reason ?? "replaced_part", written);
 }
 
-type EndingAnswered = Answered & { evidenceDigest?: string };
+type EndingAnswered = Answered &
+  Partial<Pick<KnowledgeRuleReviewEnding, "evidenceDigest" | "commitsLooked">>;
 
 async function checkEnding(
   review: Review,
@@ -198,13 +199,14 @@ async function checkEnding(
   const over = await knowledgeRuleSentencesOver(review.store, ledger, candidate.ruleId, stored);
   // No evidence is kept, so a sentence that holds again is judged on all of it.
   if (quoteIsOver(candidate.quote, over)) return settled(ALREADY_OVER);
-  const evidence = await evidenceOf(candidate, statedAt);
-  const { digest: evidenceDigest, facts } = evidence;
+  const evidence = await evidenceOf(candidate, statedAt, ending.commitsLooked);
+  const { digest: evidenceDigest, commitsLooked, facts } = evidence;
+  const looked = { evidenceDigest, commitsLooked };
   if (evidenceDigest === ending.evidenceDigest)
-    return { ...settled(ending.checked?.outcome ?? "nothing_new"), evidenceDigest };
+    return { ...settled(ending.checked?.outcome ?? "nothing_new"), ...looked };
   // Today's date alone shows an ending only when the rule named the day.
   if (facts.length === 1 && !evidence.deadlinePassed)
-    return { ...settled("no_evidence"), evidenceDigest };
+    return { ...settled("no_evidence"), ...looked };
   const text = knowledgeRuleDeliveredText(stored);
   const answer = await review.ask({
     stage: "check",
@@ -220,13 +222,13 @@ async function checkEnding(
     facts,
     verdict: parseKnowledgeRuleEndingResponse(answer.value),
   });
-  if (decided.outcome === "stands") return { ...settled(decided.reason), evidenceDigest };
+  if (decided.outcome === "stands") return { ...settled(decided.reason), ...looked };
   const { decision } = decided;
   if (
     decision.kind === "ended_part" &&
     decision.part.sentences.every((sentence) => over.has(normalizedRuleText(sentence)))
   )
-    return { ...settled(ALREADY_OVER), evidenceDigest };
+    return { ...settled(ALREADY_OVER), ...looked };
   const written = await writeKnowledgeRuleEnding(review.store, {
     root: review.root,
     ruleId: candidate.ruleId,
@@ -236,7 +238,7 @@ async function checkEnding(
   });
   return {
     ...settled(decision.kind === "ended_part" ? "ended_part" : "ended", written),
-    evidenceDigest,
+    ...looked,
   };
 }
 
@@ -295,6 +297,7 @@ export function endingQuestion(
                 checked,
                 lookedAt: review.now.toISOString(),
                 evidenceDigest: (answer as EndingAnswered).evidenceDigest ?? null,
+                commitsLooked: (answer as EndingAnswered).commitsLooked ?? null,
               }
             : { ...entry, checked },
       ),

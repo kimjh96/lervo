@@ -41,6 +41,19 @@ describe("the texts closest to what a sentence says", () => {
     ).toHaveLength(2);
   });
 
+  it("are the same when a ranking is taken up again as when all is read at once", () => {
+    const texts = { a: "one two", b: "paint", c: "two two filler", d: "one", e: "three one two" };
+    const entries = Object.entries(texts);
+    const [whole, before] = [textRelevance("one two three"), textRelevance("one two three")];
+    entries.forEach((entry) => whole.add(...entry));
+    entries.slice(0, 3).forEach((entry) => before.add(...entry));
+    const kept = JSON.parse(JSON.stringify(before.keep(10))) as ReturnType<typeof before.keep>;
+    const after = textRelevance("one two three", kept);
+    entries.slice(3).forEach((entry) => after.add(...entry));
+    expect(after.keep(10)).toEqual(whole.keep(10));
+    expect(before.keep(1).first).toHaveLength(1);
+  });
+
   it("are at most as many as asked for, the closest of them", () => {
     const texts = { a: "one", b: "one two", c: "one two three" };
     expect(ranked("one two three", texts, 1)).toEqual(["c"]);

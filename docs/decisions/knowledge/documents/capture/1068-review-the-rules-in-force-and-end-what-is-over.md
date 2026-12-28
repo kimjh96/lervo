@@ -103,7 +103,7 @@ The two unused functions are removed. A rule becomes `dormant` only when it is i
 - Where the first look finds a pair's order unknown, the pair is not asked again while both texts stay.
 - A whole rule ends when the check names nothing that remains. A request the check overlooked leaves with the rule, and the restore command brings it back.
 - The facts are chosen by shared words. A commit or a record of work in another language than the rule is found only through a word or a string both hold. Merges are left out, and a rule written down more than a day after the change it asks for can miss that change.
-- An ending is looked at once a day, in the background, and that look reads every commit since the rule was stated, because any of them can hold the proof. It took 0.3 seconds over 9,833 commits, and it grows with them.
+- An ending is looked at once a day, in the background, and reads only the commits since the last look. The first look, or one after a rewritten history, reads all since the statement: 0.3 seconds over 9,833. A commit that ranked below the first ten does not come back later.
 - One survey can miss a pair that another names, so one pass does not settle everything.
 - When the review ends a rule, sentences that rule had replaced in an older one hold again unless the same check covers them. A statement records those as `returnedParts`; the review does not.
 - Between the change of a part and the resident's next decision, a rule can lack its machine refusal. After a later rule is restored, a refusal can rest on a replaced sentence for the same time.
