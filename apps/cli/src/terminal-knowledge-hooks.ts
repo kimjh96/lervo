@@ -35,6 +35,9 @@ import { answerWithHeavyCheck, contextRoom, heavyCheckHookRewrite } from "./heav
 import { knowledgeReading } from "./terminal-knowledge-reading.js";
 import { outgrownCommandLines } from "./terminal-outgrown-command.js";
 
+import { providerSessionDigest } from "./hosted-session-events.js";
+import { TurnPauseOffers } from "./turn-pause-offers.js";
+import { PAUSE_REASON } from "./work-turn-pauses.js";
 import { callEndings } from "./terminal-batch-ending.js";
 import { endedWithEveryReplyRules } from "./terminal-every-reply-rules.js";
 import { startRuleLineCheck } from "./rule-line-check.js";
@@ -258,7 +261,8 @@ async function knowledgeHookAnswer(
     decisions,
     decisionStatus,
   ]);
-  const answerText = answerWithHeavyCheck(reading, input.toolInput, rewrite, context, endingText);
+  const letsRun = answerWithHeavyCheck(reading, input.toolInput, rewrite, context, endingText);
+  const answerText = pausedWhenOffered(letsRun, reading, input, provider, environment);
   return context.length === 0
     ? only(answerText)
     : {
@@ -269,6 +273,29 @@ async function knowledgeHookAnswer(
           await work?.shown();
         },
       };
+}
+
+/**
+ * The answer, made to pause the turn after this call when the core offers that (ADR-1076). Taken
+ * last, once nothing can refuse the call, and never by a subagent's call: its session would go on
+ * without what the subagent was doing.
+ */
+function pausedWhenOffered(
+  answer: string,
+  reading: KnowledgeDeliveryReading,
+  { providerSessionId, subagentId }: ParsedPreToolUseInput,
+  provider: TerminalIntegrationProvider,
+  environment: NodeJS.ProcessEnv,
+): string {
+  if (reading.pausingAnswer === undefined || subagentId !== undefined) return answer;
+  try {
+    const digest = providerSessionDigest(provider, providerSessionId);
+    if (!new TurnPauseOffers(environment).take(digest)) return answer;
+  } catch {
+    // The turn runs on as it is; the core that offered the pause logs a directory it cannot use.
+    return answer;
+  }
+  return reading.pausingAnswer(answer, PAUSE_REASON);
 }
 
 /** ADR-0700: the line that tells the session's agent its work changed, within its own budget. */

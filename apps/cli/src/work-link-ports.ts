@@ -4,6 +4,7 @@ import type { RoomContext, RoomDelivery } from "./room-delivery.js";
 import type { WorkArrival, WorkArrivals } from "./work-arrivals.js";
 import type { PartedLook } from "./work-room-look.js";
 import type { LookCause } from "./work-room-resting.js";
+import type { TurnPauses } from "./work-turn-pauses.js";
 import type { DeliverySender, EndedWorkTurn, MessageRead, OwnerMessage } from "./work-room.js";
 
 /** What the link asks of the work room. */
@@ -65,6 +66,8 @@ export interface WorkLinkPorts {
     "left" | "leftUnread" | "keep" | "settled" | "unsure" | "later" | "textOf"
   >;
   newItemId(): string;
+  /** The pauses of turns on outdated settings (ADR-1076); absent, a turn runs until it ends. */
+  readonly pauses?: Pick<TurnPauses, "opened" | "outdated" | "follow" | "ended" | "exited">;
   /** Whether the session's transcript shows the message; null when there is none Lervo can read. */
   given?(arrival: WorkArrival): Promise<boolean | null>;
 }

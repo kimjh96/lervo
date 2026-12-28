@@ -39,6 +39,8 @@ import { asRecord } from "./normalization-utils.js";
 const MAX_LINE_CHARACTERS = 16 * 1024 * 1024;
 const MAX_TOOL_NAME_CHARACTERS = 64;
 const MAX_PARAMETER_CHARACTERS = 256;
+/** The `terminal_reason` of a turn a hook ended with `continue: false`. */
+const HOOK_STOPPED = "hook_stopped";
 /** The status that returns a turn to work after the person answered its question. */
 const RESUMED: HostedDecodedEvent = { kind: "status", event: "turn_started" };
 
@@ -339,7 +341,7 @@ export class ClaudeHostedStreamDecoder
     const stopped = reason === undefined ? this.interrupting : reason.startsWith("aborted_");
     const failed = line.subtype !== "success" || line.is_error === true;
     this.interrupting = false;
-    this.signals.turnEnds.ended(stopped, failed);
+    this.signals.turnEnds.ended(stopped, failed, reason === HOOK_STOPPED);
     if (stopped)
       events.push(this.item({ kind: "lervo_notice", code: "turn_stopped", parameters: {} }));
     else if (failed)
