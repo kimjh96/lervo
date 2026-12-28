@@ -34,12 +34,21 @@ function silence({ run, checks, openedAt, now }) {
 }
 
 /**
+ * The end that a job of `run` decides before the run itself ends, or null. The required check needs
+ * every one of these jobs, so the attempt cannot pass any more, whatever its other jobs find.
+ */
+function endedByJob(run) {
+  if (run?.jobFailed) return ended("checksFailed", { runUrl: run.html_url });
+  if (run?.timedOutJob) return ended("jobTimedOut", { job: run.timedOutJob });
+  return null;
+}
+
+/**
  * Whether Code quality gave a failing verdict. A cancelled run leaves its required check failed even
- * when nothing it tested failed, so there only a job of its own that failed (`jobFailed`) is one.
+ * when nothing it tested failed, so only its own jobs say more (`endedByJob`).
  */
 function codeQualityFailed(run, codeQuality) {
   const has = (wanted) => codeQuality.some(({ state }) => state === wanted);
-  if (run?.conclusion === CANCELLED_RUN) return run.jobFailed && !has(CHECK_STATE.passed);
   // A run whose workflow could not start fails without any check.
   return has(CHECK_STATE.failed) || (codeQuality.length === 0 && FAILED_RUNS.has(run?.conclusion));
 }
@@ -50,17 +59,20 @@ function codeQualityFailed(run, codeQuality) {
  * the verdict if GitHub does not start it; or `ended`, with the reason and its values.
  */
 export function landingVerdict({ run, checks, openedAt, now }) {
-  if (run && run.status !== "completed") return VERIFYING;
   const other = checks.find(
     ({ name, state }) => name !== REQUIRED_CHECK && state === CHECK_STATE.failed,
   );
   if (other) return ended("requiredCheckFailed", { name: other.name });
+  if (run && run.status !== "completed") return endedByJob(run) ?? VERIFYING;
   const codeQuality = checks.filter(({ name }) => name === REQUIRED_CHECK);
-  if (codeQualityFailed(run, codeQuality))
+  const passed = codeQuality.some(({ state }) => state === CHECK_STATE.passed);
+  if (run?.conclusion === CANCELLED_RUN) {
+    const end = passed ? null : endedByJob(run);
+    if (end) return end;
+  } else if (codeQualityFailed(run, codeQuality))
     return ended("checksFailed", { runUrl: run?.html_url ?? "" });
   const quiet = silence({ run, checks, openedAt, now });
   const waits = checks.some(({ state }) => state === CHECK_STATE.pending);
-  const passed = codeQuality.some(({ state }) => state === CHECK_STATE.passed);
   if (!run || waits || passed) return quiet;
   if ((run.run_attempt ?? 1) >= RUN_ATTEMPTS_LIMIT)
     return ended("checksStopped", { runUrl: run.html_url });
