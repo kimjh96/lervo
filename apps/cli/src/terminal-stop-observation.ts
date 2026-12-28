@@ -30,7 +30,7 @@ import {
   stoppedTurnCheckouts,
   type TurnChanges,
 } from "./terminal-turn-changes.js";
-import { inspectCurrentWorkstream } from "./workstream-services.js";
+import { inspectRecordedWorkstream } from "./workstream-first-history.js";
 
 import { findLatestPreparedContext } from "./terminal-prepared-context-query.js";
 import { selectedTerminalDocuments } from "./terminal-turn-selection.js";
@@ -110,7 +110,7 @@ export async function recordObservedTerminalTurn(
     const checkout = input.executionRoot ?? input.root;
     const checkouts = await checkoutsOfStoppedTurn(input, context);
     // The lifecycle inspection names a workstream problem; the turn is recorded all the same.
-    const { snapshot: finalWorkstream } = await inspectCurrentWorkstream(storage, checkout);
+    const { snapshot: finalWorkstream } = await inspectRecordedWorkstream(storage, checkout);
     const referenceEventIds = references.map(() => newTerminalIdentifier("evt"));
     const turnEventId = newTerminalIdentifier("evt");
     const transcriptEnd = await terminalTranscriptPosition(

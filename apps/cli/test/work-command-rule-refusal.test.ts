@@ -83,7 +83,7 @@ async function setup() {
   const run = async (agentId: string, ...args: string[]): Promise<Answer> => {
     const session = io(root);
     const code = await runWorkCommand(
-      [...withLearned(withOrigin(args)), "--json"],
+      [...(await withOrigin(withLearned(args), root, caller(agentId))), "--json"],
       session.value,
       caller(agentId),
     );

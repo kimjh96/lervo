@@ -2,6 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-11-29
+Amended by: [ADR-1004](../../../execution/orchestration/governed-work/workstream-concurrency/1004-move-a-checkout-forward-when-another-checkout-advanced-its-workstream.md) (a quarantined workstream history)
 Amends: [ADR-0676](0676-refuse-a-checkout-move-that-would-leave-event-records-behind.md) (decides the carry it left open), [ADR-0672](0672-move-a-registered-node-to-another-checkout.md) (a move may now carry its store)
 Related: [ADR-0680](0680-hold-a-projects-event-writers-with-a-store-move-marker.md) (the marker every writer honors), [ADR-0489](../0489-migrate-node-configurations-only-inside-the-service-transition.md), [ADR-0470](../0470-admit-every-knowledge-resident-and-run-one-host-resident-service.md), [ADR-0658](../../storage/0658-name-what-stops-cas-retention-and-tombstone-what-it-prunes.md), [repository Node fleet roadmap](../../../../roadmap/coordination/repository-node-fleet/fleet.md)
 
@@ -101,6 +102,8 @@ Any failure from step 4 on undoes the move:
 ### Argo's 11 records are quarantined, not merged
 
 Yuna decided this. The 11 records in `~/Lervo/argo` are one workstream snapshot and two unmanaged terminal turns with no content. The snapshot is superseded by the old chain's workstream history. The turns recorded nothing worth keeping. Merging two chains would mean rewriting one of them, so the new store is kept whole in quarantine and never deleted.
+
+Correction, 2026-12-28: the old chain had no event of that workstream, so every later Stop there failed. The quarantine stands; ADR-1004 records the file left behind.
 
 ## Events, state, and failure meaning
 

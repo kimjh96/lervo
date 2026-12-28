@@ -64,6 +64,15 @@ const SHOWN: Readonly<Record<MessageId, MessageValues>> = {
   "hookTimes.band.none": { band: "1 to 2" },
   "hookTimes.beside.heading": {},
   "hookTimes.load.heading": {},
+  "hookTimes.stages.beside.band": {
+    handler: "knowledge",
+    beside: "1",
+    answered: "2",
+    run: "3.0",
+    cpu: "1.0",
+    unnamed: "0.5",
+  },
+  "hookTimes.stages.beside.heading": {},
   "knowledgeCycleSlot.summary": {
     holder: "named",
     repository: "/r",

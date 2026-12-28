@@ -31,6 +31,12 @@
       "value": "Hire"
     }
   ],
+  "connection.notice.attentionUnread": [
+    {
+      "type": 0,
+      "value": "Lervo could not check for problems"
+    }
+  ],
   "connection.notice.attentionUnread.detail": [
     {
       "type": 1,

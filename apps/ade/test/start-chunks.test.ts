@@ -8,7 +8,7 @@ import type { Adapters, Application, Drafts } from "../src/ports";
 import { everyMessage } from "./every-message";
 
 // The start screen's own chunks (pli_a94c365f): the first-run welcome, the removal notes,
-// the added project's notice, and the hire menu. A chunk whose request was cut off must leave a failed state that the place
+// the added project's notice, the sidebar footer's notices, and the hire menu. A chunk whose request was cut off must leave a failed state that the place
 // it opens shows, never a rejection nobody handles and a place that stays blank.
 
 const FAILED_TEXT = "view_unavailable: Lervo could not load this part of the window.Restart";
@@ -61,6 +61,7 @@ describe("a start screen chunk whose request was cut off (pli_a94c365f)", () => 
     vi.doUnmock("../src/features/start/view/RemovalNotes/RemovalNotes");
     vi.doUnmock("../src/features/agents/view/HireMenu/HireMenu");
     vi.doUnmock("../src/features/start/view/AddedHooksNotice/AddedHooksNotice");
+    vi.doUnmock("../src/features/connection/view/FooterNotices/FooterNotices");
     vi.doUnmock("../src/features/projects");
     vi.doUnmock("../src/features/workspaces");
     vi.doUnmock("../src/features/workspaces/model/retire");
@@ -151,6 +152,18 @@ describe("a start screen chunk whose request was cut off (pli_a94c365f)", () => 
     expect(await ready("1")).toBe(false);
     line.preloadFailedStarts();
     await vi.waitFor(async () => expect(await ready("1")).toBe(true));
+  });
+
+  it("shows the footer's failure in the notices' place, since no notice can show (pli_2eaeeac4)", async () => {
+    cutOff("../src/features/connection/view/FooterNotices/FooterNotices");
+    const footer = await import("../src/features/connection/view/FooterNotices/LazyFooterNotices");
+    const shown = () => text(() => footer.FooterNotices({ knowledgeEmpty: false, turns: 0 }));
+    expect(await shown()).toBe("");
+    footer.preloadFooterNotices();
+    await settle();
+
+    expect(unhandled).toEqual([]);
+    expect(await shown()).toBe(FAILED_TEXT);
   });
 
   it("removes nothing and says why when the removal's code was cut off", async () => {

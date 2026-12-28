@@ -126,7 +126,7 @@ export async function setup() {
     run: async (agentId: string, ...args: string[]) => {
       const session = io(root);
       const code = await runWorkCommand(
-        [...withOrigin(args), "--json"],
+        [...(await withOrigin(args, root, caller(agentId))), "--json"],
         session.value,
         caller(agentId),
       );
