@@ -38,8 +38,10 @@ const missing = () => Promise.reject(new CommandFailure("workspace_not_found", "
 
 function handlers(
   loadRoomContext: NonNullable<CoreLinkHandlers["loadRoomContext"]>,
+  extra: Partial<CoreLinkHandlers> = {},
 ): CoreLinkHandlers {
   return {
+    ...extra,
     startWorkspace: missing,
     openWorkspace: missing,
     retireWorkspace: missing,
@@ -57,7 +59,10 @@ function handlers(
 }
 
 /** A resident process the test writes to line by line, as a session host does. */
-function link(loadRoomContext: NonNullable<CoreLinkHandlers["loadRoomContext"]>) {
+function link(
+  loadRoomContext: NonNullable<CoreLinkHandlers["loadRoomContext"]>,
+  extra?: Partial<CoreLinkHandlers>,
+) {
   const written: Record<string, unknown>[] = [];
   const queued: string[] = [];
   let wake: (() => void) | undefined;
@@ -70,7 +75,7 @@ function link(loadRoomContext: NonNullable<CoreLinkHandlers["loadRoomContext"]>)
       else await new Promise<void>((resolve) => (wake = resolve));
     }
   }
-  const served = new CoreLinkServer(handlers(loadRoomContext), (line) =>
+  const served = new CoreLinkServer(handlers(loadRoomContext, extra), (line) =>
     written.push(JSON.parse(line) as Record<string, unknown>),
   ).serve(input());
   const push = (line: string | undefined) => {
@@ -168,6 +173,62 @@ describe("opening a routed decoder", () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(core.answer(2)).toMatchObject({ kind: "decoder.decoded", events: [] });
     vi.useRealTimers();
+    await core.end();
+  });
+});
+
+describe("a session on outdated settings (ADR-1065)", () => {
+  const renewing = (id: number) => ({ ...open(id, `dec_${id}`), renews: true });
+
+  it("is told only to a session host that renews, with the opening's answer", async () => {
+    const asked: string[] = [];
+    let outdated = true;
+    const core = link(async () => context, {
+      settingsOutdated: async (provider, sessionId) => {
+        asked.push(`${provider} ${sessionId}`);
+        return outdated;
+      },
+    });
+    core.send(open(1, "dec_1"));
+    core.send(renewing(2));
+    await vi.waitFor(() => expect(core.answer(2)).toBeDefined());
+    outdated = false;
+    core.send(renewing(3));
+    await vi.waitFor(() => expect(core.answer(3)).toBeDefined());
+    expect(core.answer(1)).not.toHaveProperty("settingsOutdated");
+    expect(core.answer(2)).toMatchObject({ settingsOutdated: true });
+    expect(core.answer(3)).not.toHaveProperty("settingsOutdated");
+    expect(asked).toEqual([`claude ${elioSession}`, `claude ${elioSession}`]);
+    await core.end();
+  });
+
+  it("opens all the same when the settings cannot be read, and reports why", async () => {
+    const reports: string[] = [];
+    const core = link(async () => context, {
+      settingsOutdated: () =>
+        Promise.reject(Object.assign(new Error("denied"), { code: "EACCES" })),
+      report: (line) => void reports.push(line),
+    });
+    core.send(renewing(1));
+    await vi.waitFor(() => expect(core.answer(1)).toBeDefined());
+    expect(core.answer(1)).toMatchObject({ kind: "decoder.decoded", events: [] });
+    expect(core.answer(1)).not.toHaveProperty("settingsOutdated");
+    expect(reports).toEqual(["session_settings_unread EACCES"]);
+    await core.end();
+  });
+});
+
+describe("a slow read of a session's settings (ADR-1065)", () => {
+  it("holds the opening no longer than its bound, and reports that it was late", async () => {
+    const reports: string[] = [];
+    const core = link(async () => context, {
+      settingsOutdated: () => new Promise<boolean>(() => undefined),
+      report: (line) => void reports.push(line),
+    });
+    core.send({ ...open(1, "dec_1"), renews: true });
+    await vi.waitFor(() => expect(core.answer(1)).toBeDefined(), { timeout: 5_000 });
+    expect(core.answer(1)).not.toHaveProperty("settingsOutdated");
+    expect(reports).toEqual(["session_settings_unread late"]);
     await core.end();
   });
 });

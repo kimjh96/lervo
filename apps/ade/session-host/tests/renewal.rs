@@ -1,0 +1,633 @@
+//! A session whose turns follow each other never rests, so its provider starts again before the
+//! next delivered turn once it runs on outdated settings (ADR-1065): with nothing cut, no turn
+//! lost, and whoever shows the conversation following it on.
+
+// A failing setup step should stop the test at once, so this test file may unwrap.
+#![allow(clippy::unwrap_used)]
+#![cfg(unix)]
+
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Duration;
+
+use lervo_session_core::ports::{
+    CallSink, CommandOutcome, ConversationMode, Core, CoreCall, Decoded, DeliveredTurn, Failure,
+    FailureCode, Launch, RoomDelivery, RunningTurns, StreamDecoder, TurnOutcome, TurnReport,
+};
+use lervo_session_core::signals::{BackgroundKind, BackgroundTask};
+use lervo_session_core::status::SessionEvent;
+use lervo_session_core::transcript::{Content, Input};
+use lervo_session_host::paths::Layout;
+use lervo_session_host::serve::{ServeError, run};
+use lervo_session_protocol::codec::MessageCodec;
+use lervo_session_protocol::{ClientMessage, HostMessage};
+use lervo_session_transport::client::{ClientIdentity, hello};
+use lervo_session_transport::framed::{FrameReader, FrameWriter, Incoming};
+use lervo_session_transport::handshake::HostIdentity;
+use lervo_session_transport::token;
+use serde_json::{Map, Value, json};
+use tokio::net::UnixStream;
+use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
+use tokio::sync::oneshot;
+
+const SESSION: &str = "ses_arin";
+/// How long a step may take on a busy machine.
+const STEP: Duration = Duration::from_secs(20);
+
+/// What a `room.join` that names a session to start again answers.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum Prepares {
+    #[default]
+    ThisSession,
+    AnotherSession,
+    Nothing,
+    /// This session, once the provider reported work it started meanwhile.
+    OnceBusy,
+    /// This session, with a program that is not there.
+    NoProgram,
+}
+
+/// A core whose first launch of a session starts from settings that are outdated by now. Each
+/// provider names its launch in its answers: `run1:<words>`.
+#[derive(Clone, Default)]
+struct Upgraded {
+    prepares: Prepares,
+    /// Where the provider's scripts leave and look for their files.
+    files: PathBuf,
+    calls: Arc<OnceLock<CallSink>>,
+    joins: Arc<Mutex<Vec<Map<String, Value>>>>,
+    reports: Arc<Mutex<Vec<String>>>,
+}
+
+/// Answers each line it reads. `waits` answers once the file `go` is there, `leaves` says first that
+/// it left work in the background, `later` leaves some once its next start is prepared, and `lingers`
+/// makes it take a while to end once asked to.
+const PROVIDER: &str = r#"
+trap 'touch "$FILES/asked"; [ -e "$FILES/lingers" ] && while [ ! -e "$FILES/go" ]; do sleep 0.05; done; exit 0' TERM
+while :; do
+  read -r line || { [ $? -gt 128 ] && continue; exit 0; }
+  case "$line" in
+    waits) while [ ! -e "$FILES/go" ]; do sleep 0.05; done ;;
+    leaves) echo holds ;;
+    later) (while [ ! -e "$FILES/preparing" ]; do sleep 0.05; done; echo holds) & ;;
+    lingers) touch "$FILES/lingers" ;;
+  esac
+  echo "run$RUN:$line"
+done
+"#;
+
+struct Lines {
+    outdated: bool,
+    /// Whether a request opened it, whose answer is what tells of the settings.
+    opened: bool,
+    partial: Vec<u8>,
+}
+
+impl StreamDecoder for Lines {
+    fn settings_outdated(&self) -> bool {
+        self.outdated && self.opened
+    }
+
+    fn takes_returns(&self) -> bool {
+        true
+    }
+
+    async fn send(&mut self, text: &str) -> (Vec<u8>, Vec<Decoded>) {
+        self.opened = true;
+        let bytes = format!("{text}\n").into_bytes();
+        (bytes, vec![Decoded::Status(SessionEvent::TurnStarted)])
+    }
+
+    async fn send_delivery(&mut self, text: &str, _: &str) -> DeliveredTurn {
+        let (bytes, decoded) = self.send(text).await;
+        DeliveredTurn::Encoded(bytes, decoded)
+    }
+
+    async fn output(&mut self, bytes: &[u8]) -> Vec<Decoded> {
+        self.partial.extend_from_slice(bytes);
+        let mut decoded = Vec::new();
+        while let Some(end) = self.partial.iter().position(|byte| *byte == b'\n') {
+            let line: Vec<u8> = self.partial.drain(..=end).collect();
+            let line = String::from_utf8(line).unwrap().trim().to_owned();
+            if line == "holds" {
+                decoded.push(Decoded::Background(vec![BackgroundTask {
+                    id: "task".to_owned(),
+                    kind: BackgroundKind::Command,
+                    description: String::new(),
+                    started_at_ms: 0,
+                }]));
+                continue;
+            }
+            decoded.push(Decoded::Conversation(Input::Item {
+                content: Content::AgentMessage(line),
+                created_at_ms: 1,
+            }));
+            decoded.push(Decoded::Status(SessionEvent::TurnFinished));
+        }
+        decoded
+    }
+}
+
+impl Core for Upgraded {
+    type Decoder = Lines;
+
+    fn decoder(&self, launch: &Launch) -> Lines {
+        let run = ("RUN".to_owned(), "1".to_owned());
+        Lines {
+            outdated: launch.environment.contains(&run),
+            opened: false,
+            partial: Vec::new(),
+        }
+    }
+
+    async fn open(
+        &self,
+        _: &str,
+        _: Option<ConversationMode>,
+        _: Vec<String>,
+    ) -> Result<Launch, Failure> {
+        Err(Failure::new(FailureCode::ApplicationUnavailable))
+    }
+
+    async fn command(
+        &self,
+        _: &str,
+        arguments: Map<String, Value>,
+    ) -> Result<CommandOutcome, Failure> {
+        let renews = arguments.contains_key("renewsSessionId");
+        let run = {
+            let mut joins = self.joins.lock().unwrap();
+            joins.push(arguments);
+            joins.len()
+        };
+        if renews && self.prepares == Prepares::OnceBusy {
+            std::fs::write(self.files.join("preparing"), "").unwrap();
+            tokio::time::sleep(Duration::from_millis(500)).await;
+        }
+        let session = match self.prepares {
+            Prepares::Nothing if renews => {
+                return Err(Failure::new(FailureCode::ApplicationFailed));
+            }
+            Prepares::AnotherSession if renews => "ses_other",
+            _ => SESSION,
+        };
+        Ok(CommandOutcome {
+            result: Map::new(),
+            launch: Some(Launch {
+                session_id: session.to_owned(),
+                workspace_id: "wks_1".to_owned(),
+                mode: ConversationMode::Native,
+                program: match self.prepares {
+                    Prepares::NoProgram if renews => "/nowhere/claude".to_owned(),
+                    _ => "/bin/sh".to_owned(),
+                },
+                arguments: vec!["-c".to_owned(), PROVIDER.to_owned()],
+                environment: vec![
+                    ("RUN".to_owned(), run.to_string()),
+                    ("FILES".to_owned(), self.files.display().to_string()),
+                ],
+                working_directory: std::env::temp_dir(),
+                provider: "fake".to_owned(),
+                initial_input: None,
+                initial_images: Vec::new(),
+                environment_remove: Vec::new(),
+                transcript: false,
+                continues: None,
+            }),
+        })
+    }
+
+    fn report_calls(&self, sink: CallSink, _: RunningTurns) {
+        let _ = self.calls.set(sink);
+    }
+
+    fn takes_returns(&self) -> bool {
+        true
+    }
+
+    async fn report_turn(&self, report: &TurnReport) -> bool {
+        let told = match &report.outcome {
+            TurnOutcome::Written => format!("written:{}", report.id),
+            TurnOutcome::Returned(code) => format!("returned:{}:{code}", report.id),
+            TurnOutcome::Unknown(code) => format!("unknown:{}:{code}", report.id),
+        };
+        self.reports.lock().unwrap().push(told);
+        true
+    }
+}
+
+struct Served {
+    core: Upgraded,
+    layout: Layout,
+    stop: oneshot::Sender<()>,
+    serving: tokio::task::JoinHandle<Result<(), ServeError>>,
+}
+
+impl Served {
+    async fn start(root: &Path, prepares: Prepares) -> Self {
+        let core = Upgraded {
+            prepares,
+            files: root.to_path_buf(),
+            ..Upgraded::default()
+        };
+        let layout = Layout::at(root.join("host"));
+        let (stop, stopped) = oneshot::channel::<()>();
+        let serving = {
+            let (layout, core) = (layout.clone(), core.clone());
+            tokio::spawn(async move {
+                let identity = HostIdentity {
+                    host_id: "host_test".to_owned(),
+                    name: "lervo-session-host".to_owned(),
+                    version: "0.1.0".to_owned(),
+                };
+                run(&layout, core, identity, async {
+                    let _ = stopped.await;
+                })
+                .await
+            })
+        };
+        let served = Self {
+            core,
+            layout,
+            stop,
+            serving,
+        };
+        until("the host serves", async || {
+            served.layout.token.exists()
+                && served.core.calls.get().is_some()
+                && UnixStream::connect(&served.layout.socket).await.is_ok()
+        })
+        .await;
+        served
+    }
+
+    /// Offers the agent's session a turn that says `words`, which also number it.
+    fn deliver(&self, words: &str, session: Option<&str>) {
+        self.core.calls.get().unwrap()(CoreCall::Deliver(RoomDelivery {
+            delivery_id: words.to_owned(),
+            workspace_id: "wks_1".to_owned(),
+            agent_id: "agt_arin".to_owned(),
+            session_id: session.map(str::to_owned),
+            source_session_id: None,
+            text: words.to_owned(),
+        }));
+    }
+
+    /// Waits until the core heard `told`.
+    async fn hears(&self, told: &str) {
+        until(told, async || {
+            self.core
+                .reports
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|line| line == told)
+        })
+        .await;
+    }
+
+    fn joins(&self) -> Vec<Map<String, Value>> {
+        self.core.joins.lock().unwrap().clone()
+    }
+
+    /// How the renewals went, in order.
+    async fn renewals(&self, count: usize) -> Vec<String> {
+        let read = || {
+            let log = std::fs::read_to_string(&self.layout.diagnostics).unwrap_or_default();
+            let entries = log
+                .lines()
+                .map(|line| serde_json::from_str::<Value>(line).unwrap());
+            entries
+                .filter(|entry| entry["event"] == "session.renewal")
+                .map(|entry| entry["outcome"].as_str().unwrap().to_owned())
+                .collect::<Vec<_>>()
+        };
+        until("the renewals are recorded", async || read().len() >= count).await;
+        read()
+    }
+
+    async fn end(self) {
+        self.stop.send(()).unwrap();
+        self.serving.await.unwrap().unwrap();
+    }
+}
+
+async fn until(what: &str, mut holds: impl AsyncFnMut() -> bool) {
+    let deadline = tokio::time::Instant::now() + STEP;
+    while !holds().await {
+        assert!(tokio::time::Instant::now() < deadline, "{what}");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+struct Client {
+    reader: FrameReader<OwnedReadHalf>,
+    writer: FrameWriter<OwnedWriteHalf>,
+    codec: MessageCodec,
+}
+
+impl Client {
+    async fn connect(layout: &Layout) -> Self {
+        let stream = UnixStream::connect(&layout.socket).await.unwrap();
+        let (read, write) = stream.into_split();
+        let mut client = Self {
+            reader: FrameReader::new(read),
+            writer: FrameWriter::new(write),
+            codec: MessageCodec::new().unwrap(),
+        };
+        let identity = ClientIdentity {
+            name: "lervo-ade".to_owned(),
+            version: "0.1.0".to_owned(),
+        };
+        let token = token::read(&layout.token).unwrap();
+        hello(
+            &mut client.reader,
+            &mut client.writer,
+            &client.codec,
+            &token,
+            &identity,
+        )
+        .await
+        .unwrap();
+        client
+    }
+
+    async fn post(&mut self, message: Value) {
+        let message: ClientMessage = serde_json::from_value(message).unwrap();
+        self.writer.control(&message).await.unwrap();
+    }
+
+    async fn attach(&mut self) {
+        self.post(json!({"kind": "session.attach", "requestId": "req_attach", "sessionId": SESSION, "afterSequence": 0}))
+            .await;
+    }
+
+    async fn says(&mut self, words: &str) {
+        self.post(json!({"kind": "session.send", "requestId": "req_send", "sessionId": SESSION, "text": words}))
+            .await;
+    }
+
+    /// Reads messages up to the first that `holds`, and answers all of them as JSON.
+    async fn heard(&mut self, holds: impl Fn(&Value) -> bool) -> Vec<Value> {
+        let mut heard = Vec::new();
+        loop {
+            let next = tokio::time::timeout(STEP, self.reader.next()).await;
+            let Ok(Ok(Some(Incoming::Control(payload)))) = next else {
+                panic!("heard only {heard:?}");
+            };
+            let message: HostMessage = self.codec.decode_host(&payload).unwrap();
+            heard.push(serde_json::to_value(message).unwrap());
+            if heard.last().is_some_and(&holds) {
+                return heard;
+            }
+        }
+    }
+
+    /// What the agent said in the whole conversation.
+    async fn said(&mut self) -> Vec<String> {
+        self.post(json!({"kind": "conversation.range", "requestId": "req_range", "sessionId": SESSION, "direction": "before", "limit": 50}))
+            .await;
+        let heard = self
+            .heard(|message| message["requestId"] == "req_range")
+            .await;
+        // A session that has not started yet has said nothing.
+        let items = heard.last().unwrap()["items"].as_array().cloned();
+        let texts = items.into_iter().flatten().filter_map(|item| {
+            let text = item["text"].as_str().map(str::to_owned);
+            text.filter(|_| item["kind"] == "agent_message")
+        });
+        texts.collect()
+    }
+
+    /// Waits until the agent said `words`, and answers all it said.
+    async fn hears_say(&mut self, words: &str) -> Vec<String> {
+        let deadline = tokio::time::Instant::now() + STEP;
+        loop {
+            let said = self.said().await;
+            if said.iter().any(|text| text == words) {
+                return said;
+            }
+            assert!(tokio::time::Instant::now() < deadline, "{words}: {said:?}");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn starts_an_outdated_session_again_before_its_next_turn_without_a_rest() {
+    let directory = tempfile::tempdir().unwrap();
+    let served = Served::start(directory.path(), Prepares::ThisSession).await;
+    served.deliver("one", None);
+    served.hears("written:one").await;
+    let mut client = Client::connect(&served.layout).await;
+    client.hears_say("run1:one").await;
+    client.attach().await;
+    client
+        .heard(|message| message["kind"] == "session.status")
+        .await;
+
+    served.deliver("two", Some(SESSION));
+    // Who shows the conversation hears of no end, only to attach again, which finds the new run.
+    let heard = client
+        .heard(|message| message["kind"] == "session.resync_required")
+        .await;
+    assert!(
+        heard.iter().all(|message| message["status"] != "ended"),
+        "{heard:?}"
+    );
+    client.attach().await;
+    // The same conversation goes on: what was said stays, and the new run takes the turn.
+    assert_eq!(client.hears_say("run2:two").await, ["run1:one", "run2:two"]);
+    let renewing = &served.joins()[1];
+    assert_eq!(renewing["renewsSessionId"], json!(SESSION));
+    assert_eq!(renewing["runningSessionIds"], json!([SESSION]));
+
+    // The new run is on the settings of now, so the next turn starts nothing.
+    served.deliver("three", Some(SESSION));
+    assert_eq!(
+        client.hears_say("run2:three").await,
+        ["run1:one", "run2:two", "run2:three"]
+    );
+    assert_eq!(served.joins().len(), 2);
+    assert_eq!(served.renewals(1).await, ["renewed"]);
+    let reports = served.core.reports.lock().unwrap().clone();
+    assert_eq!(reports, ["written:one", "written:two", "written:three"]);
+    served.end().await;
+}
+
+/// Most turns come while the one before them runs, so they never meet a session at rest.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn starts_again_between_a_turn_and_those_that_waited_for_it() {
+    let directory = tempfile::tempdir().unwrap();
+    let served = Served::start(directory.path(), Prepares::ThisSession).await;
+    served.deliver("waits", None);
+    served.hears("written:waits").await;
+    for words in ["two", "three", "four"] {
+        served.deliver(words, Some(SESSION));
+    }
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(served.joins().len(), 1, "a running turn is left alone");
+    assert!(!directory.path().join("asked").exists());
+    std::fs::write(directory.path().join("go"), "").unwrap();
+    let mut client = Client::connect(&served.layout).await;
+    // Each once and in order, and only the first of them had the provider start again.
+    assert_eq!(
+        client.hears_say("run2:four").await,
+        ["run1:waits", "run2:two", "run2:three", "run2:four"]
+    );
+    assert_eq!(served.joins().len(), 2);
+    served.hears("written:four").await;
+    let reports = served.core.reports.lock().unwrap().clone();
+    let written = ["waits", "two", "three", "four"].map(|words| format!("written:{words}"));
+    assert_eq!(reports, written);
+    served.end().await;
+}
+
+/// A conversation only the owner writes in stays on screen, so it never rests either.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn starts_again_before_the_owners_words_too() {
+    let directory = tempfile::tempdir().unwrap();
+    let served = Served::start(directory.path(), Prepares::ThisSession).await;
+    served.deliver("one", None);
+    let mut client = Client::connect(&served.layout).await;
+    client.hears_say("run1:one").await;
+    client.says("owner").await;
+    let heard = client
+        .heard(|message| message["requestId"] == "req_send")
+        .await;
+    assert_eq!(heard.last().unwrap()["kind"], "session.sent");
+    assert_eq!(
+        client.hears_say("run2:owner").await,
+        ["run1:one", "run2:owner"]
+    );
+    assert_eq!(served.renewals(1).await, ["renewed"]);
+    served.end().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn never_ends_a_provider_that_left_work_running() {
+    let directory = tempfile::tempdir().unwrap();
+    let served = Served::start(directory.path(), Prepares::ThisSession).await;
+    served.deliver("leaves", None);
+    let mut client = Client::connect(&served.layout).await;
+    client.hears_say("run1:leaves").await;
+    served.deliver("two", Some(SESSION));
+    client.hears_say("run1:two").await;
+    assert_eq!(served.joins().len(), 1);
+    served.end().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn goes_on_as_it_is_when_the_core_prepares_no_start_of_this_session() {
+    for (prepares, outcome) in [
+        (Prepares::Nothing, "not_prepared"),
+        (Prepares::AnotherSession, "not_resumed"),
+    ] {
+        let directory = tempfile::tempdir().unwrap();
+        let served = Served::start(directory.path(), prepares).await;
+        served.deliver("one", None);
+        let mut client = Client::connect(&served.layout).await;
+        client.hears_say("run1:one").await;
+        served.deliver("two", Some(SESSION));
+        client.hears_say("run1:two").await;
+        // Asked again after a turn, and what the owner wrote is not held back by it either.
+        client.says("owner").await;
+        client.hears_say("run1:owner").await;
+        assert_eq!(served.renewals(2).await, [outcome, outcome]);
+        assert!(!directory.path().join("asked").exists());
+        served.end().await;
+    }
+}
+
+/// What the provider started while its next start was prepared would end with it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn runs_on_when_it_got_work_while_its_next_start_was_prepared() {
+    let directory = tempfile::tempdir().unwrap();
+    let served = Served::start(directory.path(), Prepares::OnceBusy).await;
+    served.deliver("later", None);
+    let mut client = Client::connect(&served.layout).await;
+    client.hears_say("run1:later").await;
+    served.deliver("two", Some(SESSION));
+    client.hears_say("run1:two").await;
+    assert_eq!(served.renewals(1).await, ["occupied"]);
+    assert!(!directory.path().join("asked").exists());
+    served.end().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn takes_what_comes_while_the_provider_ends_to_the_next_run() {
+    let directory = tempfile::tempdir().unwrap();
+    let served = Served::start(directory.path(), Prepares::ThisSession).await;
+    served.deliver("lingers", None);
+    let mut client = Client::connect(&served.layout).await;
+    client.hears_say("run1:lingers").await;
+    served.deliver("two", Some(SESSION));
+    let asked = directory.path().join("asked");
+    until("the provider is asked to end", async || asked.exists()).await;
+    client.says("owner").await;
+    served.deliver("three", Some(SESSION));
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    std::fs::write(directory.path().join("go"), "").unwrap();
+    client
+        .heard(|message| message["requestId"] == "req_send" && message["kind"] == "session.sent")
+        .await;
+    assert_eq!(
+        client.hears_say("run2:three").await,
+        ["run1:lingers", "run2:owner", "run2:two", "run2:three"]
+    );
+    served.end().await;
+}
+
+/// A provider that does not end when asked is killed, and what waited still goes to the next run.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn kills_a_provider_that_does_not_end_and_starts_the_next() {
+    let directory = tempfile::tempdir().unwrap();
+    let served = Served::start(directory.path(), Prepares::ThisSession).await;
+    served.deliver("lingers", None);
+    let mut client = Client::connect(&served.layout).await;
+    client.hears_say("run1:lingers").await;
+    served.deliver("two", Some(SESSION));
+    assert_eq!(
+        client.hears_say("run2:two").await,
+        ["run1:lingers", "run2:two"]
+    );
+    served.end().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn gives_back_what_waited_when_the_next_run_does_not_start() {
+    let directory = tempfile::tempdir().unwrap();
+    let served = Served::start(directory.path(), Prepares::NoProgram).await;
+    served.deliver("one", None);
+    let mut client = Client::connect(&served.layout).await;
+    client.hears_say("run1:one").await;
+    served.deliver("two", Some(SESSION));
+    // The core offers it again, and the agent joins with it as after any end.
+    served.hears("returned:two:session_ended").await;
+    assert_eq!(served.renewals(1).await, ["not_started"]);
+    served.deliver("two", Some(SESSION));
+    client.hears_say("run3:two").await;
+    served.end().await;
+}
+
+/// The owner ends the session while it starts again: it stays ended, and nothing is lost unsaid.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn stays_ended_when_it_is_stopped_while_the_provider_ends() {
+    let directory = tempfile::tempdir().unwrap();
+    let served = Served::start(directory.path(), Prepares::ThisSession).await;
+    served.deliver("lingers", None);
+    let mut client = Client::connect(&served.layout).await;
+    client.hears_say("run1:lingers").await;
+    served.deliver("two", Some(SESSION));
+    let asked = directory.path().join("asked");
+    until("the provider is asked to end", async || asked.exists()).await;
+    client
+        .post(json!({"kind": "session.stop", "requestId": "req_stop", "sessionId": SESSION}))
+        .await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    std::fs::write(directory.path().join("go"), "").unwrap();
+    served.hears("returned:two:session_ended").await;
+    assert_eq!(served.renewals(1).await, ["ended"]);
+    assert_eq!(served.joins().len(), 2, "nothing starts in its place");
+    served.end().await;
+}

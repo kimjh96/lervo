@@ -35,6 +35,7 @@ mod owner_message;
 mod prepare;
 mod range;
 mod reading;
+mod renewal;
 mod rest;
 mod standing;
 
@@ -46,10 +47,11 @@ pub(crate) use prepare::{IndexPlace, StartError, Surroundings, prepare};
 pub(crate) use standing::{Ask, Stood};
 
 use ending::Ending;
-use finish::End;
+use finish::{End, Leave};
 use first_turn::FirstTurn;
 use known::Known;
 use owner_message::HeldMessage;
+use renewal::Renewing;
 use rest::{Holds, Rest};
 use standing::Standing;
 
@@ -90,6 +92,8 @@ struct Native<D> {
     first_turn: FirstTurn,
     /// What the provider started, and what its finished commands left.
     known: Known,
+    /// Whether the provider starts again before the next turn.
+    renewal: Renewing,
     /// What the session host asks before the next program takes over, and what this actor says.
     standing: Standing,
 }
@@ -112,7 +116,7 @@ impl<D: StreamDecoder> Native<D> {
         let mut ending = Ending::default();
         // While the session rests: unattended, between turns, asking nothing, owed nothing.
         let mut rest = Rest::new();
-        let mut idled = false;
+        let mut leave = Leave::Lingers;
         // Wakes the loop when unconfirmed background work stops keeping the session from resting.
         let unheld = tokio::time::sleep(Duration::ZERO);
         tokio::pin!(unheld);
@@ -162,14 +166,32 @@ impl<D: StreamDecoder> Native<D> {
                 command = commands.recv(), if listening => match command {
                     Some(Command::Stop) => {
                         stopped = true;
+                        // A session stopped while it starts again stays stopped.
+                        leave = Leave::Lingers;
                         ending.ask(&mut process, &self.known, kill.as_mut()).await;
                     }
-                    Some(Command::Send { request, text, images, message_id, arrived, reply }) => {
+                    // A provider asked to end takes nothing more: it would end with it.
+                    Some(command @ (Command::Send { .. } | Command::Deliver { .. })) if stopped => {
+                        self.keep_for_next(command, &leave);
+                    }
+                    Some(Command::Renew { agrees }) => {
+                        if let Some(next) = self.agree_to_renew(agrees, stopped) {
+                            stopped = true;
+                            leave = Leave::Renews(next);
+                            ending.ask(&mut process, &self.known, kill.as_mut()).await;
+                        } else if !stopped {
+                            self.give_waiting(&mut process).await;
+                        }
+                    }
+                    Some(Command::RunOn) if !stopped => {
+                        self.renewal.passes();
+                        self.give_waiting(&mut process).await;
+                    }
+                    Some(Command::Send { request, text, images, message_id, arrived, pressed_at_ms, reply }) => {
                         if text.is_empty() && images.is_empty() {
                             reply.send(messages::failed(&request, RequestFailedMessageCode::MessageEmpty));
                             continue;
                         }
-                        let pressed_at_ms = now_ms();
                         let held = HeldMessage { request, pressed_at_ms, text, images, message_id, arrived, reply };
                         self.held.push_back(held);
                         self.give_held(&mut process).await;
@@ -210,7 +232,7 @@ impl<D: StreamDecoder> Native<D> {
                 () = rest.over() => {
                     // The provider ends as a stop ends it; the conversation and its index stay.
                     stopped = true;
-                    idled = true;
+                    leave = Leave::Rested;
                     ending.ask(&mut process, &self.known, kill.as_mut()).await;
                 }
             }
@@ -220,7 +242,7 @@ impl<D: StreamDecoder> Native<D> {
             commands,
             End {
                 stopped,
-                idled,
+                leave,
                 ending,
             },
         )
@@ -266,6 +288,8 @@ impl<D: StreamDecoder> Native<D> {
             | Command::Input(_)
             | Command::Resize { .. }
             | Command::Stop
+            | Command::Renew { .. }
+            | Command::RunOn
             | Command::CoreReached
             | Command::Release => {}
         }

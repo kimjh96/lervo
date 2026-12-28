@@ -81,6 +81,8 @@ pub struct LinkDecoder {
     replies: Vec<u8>,
     /// The bytes that stop the provider's turn, once a process gave them.
     stop_input: Option<Vec<u8>>,
+    /// A process said that the provider runs on outdated settings (`settings_outdated`).
+    outdated: bool,
     /// The diagnostics log holds a `decoder.unrouted` for this decoder that no `decoder.rerouted`
     /// has followed.
     reported_unrouted: bool,
@@ -135,6 +137,7 @@ impl LinkDecoder {
             held: None,
             replies: Vec::new(),
             stop_input: None,
+            outdated: false,
             reported_unrouted: false,
             opened_before: false,
             reset: None,
@@ -339,6 +342,10 @@ impl StreamDecoder for LinkDecoder {
 
     fn stop_input(&self) -> Option<Vec<u8>> {
         self.stop_input.clone()
+    }
+
+    fn settings_outdated(&self) -> bool {
+        self.outdated
     }
 
     fn takes_returns(&self) -> bool {
