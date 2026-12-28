@@ -13,7 +13,7 @@ import { tmpdir } from "node:os";
 import { dirname, resolve } from "node:path";
 
 import { applyInitPlan, createInitPlan } from "@lervo/project";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   applyKnowledgeDocumentMovePlan,
@@ -152,6 +152,7 @@ describe("user document structure move", () => {
       plan.operations.filter(
         (item) => item.action === "create" || item.action === "update" || item.action === "move",
       ).length - 1;
+    const onWritesKept = vi.fn();
     await expect(
       applyKnowledgeDocumentMovePlan({
         plan,
@@ -159,10 +160,12 @@ describe("user document structure move", () => {
         approvedHash: plan.approvalHash,
         now: new Date("2026-08-23T00:02:00.000Z"),
         recordApplied: () => undefined,
+        onWritesKept,
         failureInjector: (checkpoint) =>
           checkpoint === `published:${last}` ? "interrupt" : undefined,
       }),
     ).rejects.toMatchObject({ code: "knowledge_recovery_required" });
+    expect(onWritesKept).toHaveBeenCalledTimes(1);
     expect(
       (await recoverKnowledgeMaterialization({ repositoryRoot: root, eventRecorded: () => false }))
         .disposition,

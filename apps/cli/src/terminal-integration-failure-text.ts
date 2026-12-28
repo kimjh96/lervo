@@ -21,7 +21,3 @@ export const terminalVerificationFailedText = {
   nothingChanged: "No provider hook file was changed.",
   restored: "The provider hook files were restored from their backup.",
 } as const;
-
-/** Added to the cause of a refused apply whose backup covers no write and could not be deleted. */
-export const unneededBackupStaysText = (backupId: string): string =>
-  ` Lervo could not delete the backup ${backupId}; it covers no change, and Lervo tries again with the next one.`;

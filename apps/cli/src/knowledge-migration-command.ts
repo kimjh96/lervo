@@ -349,7 +349,7 @@ export async function runKnowledgeMigration(input: {
           planId: plan.planId,
           reason: "refreshed the generated repository knowledge outputs",
         },
-        apply: () =>
+        apply: (onWritesKept) =>
           applyKnowledgeMigrationPlan(
             plan,
             new Date(),
@@ -366,7 +366,7 @@ export async function runKnowledgeMigration(input: {
               });
               await recordStructuralMaterialization({ storage, plan, applied, validation });
             },
-            { supplementalSources },
+            { supplementalSources, onWritesKept },
           ),
       });
     } finally {

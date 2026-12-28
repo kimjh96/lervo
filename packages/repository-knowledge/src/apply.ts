@@ -4,6 +4,7 @@ import { dirname, relative, resolve, sep } from "node:path";
 import { sha256 } from "./integrity.js";
 import { createKnowledgeMigrationPlan } from "./compiler.js";
 import { createGuardedFileSwap } from "./guarded-file-swap.js";
+import { withSavesFound } from "./planned-write-undo.js";
 import type {
   KnowledgeMigrationOperation,
   KnowledgeMaterializationReceipt,
@@ -119,11 +120,19 @@ async function preflight(root: string, operation: KnowledgeMigrationOperation): 
   }
 }
 
+/** The hash of the file an operation found when it was planned, or null for no file. */
+function originalHash(operation: KnowledgeMigrationOperation): string | null {
+  return operation.action === "create" ? null : (operation.expectedCurrentHash ?? null);
+}
+
 export async function applyKnowledgeMigrationPlan(
   plan: KnowledgeMigrationPlan,
   now: Date,
   recordApplied: (receipt: KnowledgeMaterializationReceipt) => void | Promise<void>,
-  options: RepositoryKnowledgeScanOptions = {},
+  options: RepositoryKnowledgeScanOptions & {
+    /** `DurableApplyInput.onWritesKept`, for this transaction of its own. */
+    onWritesKept?: () => void;
+  } = {},
 ): Promise<KnowledgeMaterializationReceipt> {
   if (plan.schemaVersion !== 1 || plan.status !== "ready") {
     throw new RepositoryKnowledgeError(
@@ -211,8 +220,7 @@ export async function applyKnowledgeMigrationPlan(
       await files.swap({
         path: operation.path,
         target,
-        expectedHash:
-          operation.action === "create" ? null : (operation.expectedCurrentHash ?? null),
+        expectedHash: originalHash(operation),
         next:
           operation.action === "delete"
             ? null
@@ -222,17 +230,33 @@ export async function applyKnowledgeMigrationPlan(
     await files.assertTakenUnchanged();
     await recordApplied(receipt);
   } catch (error) {
-    await files.undo();
+    try {
+      await files.undo();
+    } catch (undoError) {
+      options.onWritesKept?.();
+      throw undoError;
+    }
     await finish("knowledge_rollback_failed");
-    throw error instanceof RepositoryKnowledgeError
-      ? error
-      : new RepositoryKnowledgeError(
-          "knowledge_apply_failed",
-          error instanceof Error ? error.message : String(error),
-          undefined,
-          { cause: error },
-        );
+    const originals = new Map(
+      changed.map((operation) => [operation.path, originalHash(operation)]),
+    );
+    const cause =
+      error instanceof RepositoryKnowledgeError
+        ? error
+        : new RepositoryKnowledgeError(
+            "knowledge_apply_failed",
+            error instanceof Error ? error.message : String(error),
+            undefined,
+            { cause: error },
+          );
+    throw await withSavesFound(cause, root, originals);
   }
-  await finish("knowledge_finalization_failed");
+  // Recorded: a failed clean-up leaves every write in place.
+  try {
+    await finish("knowledge_finalization_failed");
+  } catch (error) {
+    options.onWritesKept?.();
+    throw error;
+  }
   return receipt;
 }

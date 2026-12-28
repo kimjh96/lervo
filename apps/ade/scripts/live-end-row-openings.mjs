@@ -1,0 +1,187 @@
+// How one row opens at the live end of the main area harness: a tool line, a reply, a message, and a
+// reply that began without words, each held at set moments of its entrance, and a reply whose row
+// grows taller while it opens. The rows before it rise by its height at each moment, so its space
+// opens with it. What a run of arrivals does to those rows is `live-end-arrivals.mjs`'s.
+/* global document, requestAnimationFrame -- handed to the page */
+import assert from "node:assert/strict";
+
+import { DOWN_TOLERANCE, ROWS } from "./live-end-arrivals.mjs";
+import { settle } from "./page-settle.mjs";
+
+/** Where in its entrance an arriving row is held, as parts of the entrance's time. */
+const HELD_AT = [0, 0.25, 0.5, 1];
+
+/**
+ * What brings each row, by what arrives: a provider opens a reply before its first words, and the
+ * reply arrives with them (pli_e47fb490).
+ */
+const ARRIVES = {
+  tool: [["arrive", "tool", 10_000]],
+  reply: [["arrive", "reply", 10_000]],
+  message: [["arrive", "message", 10_000]],
+  "reply that began without words": [
+    ["arrive", "wordless", 10_000],
+    ["grow", 10_000],
+  ],
+};
+
+/**
+ * Brings one row to the live end with `calls`, a few frames apart, and holds its entrance at each of
+ * `HELD_AT`, so the machine's speed has no part in what is read. Answers whether the row was there
+ * before the last call, and for each part how far the newest row there before has risen and how tall
+ * the arriving row stands.
+ */
+const holdArrival = (page, calls) =>
+  page.evaluate(
+    async ([arriving, rows, parts]) => {
+      const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+      const newest = () =>
+        [...document.querySelectorAll(rows)].reduce((last, row) =>
+          Number(row.dataset.index) > Number(last.dataset.index) ? row : last,
+        );
+      const before = newest();
+      const rested = before.getBoundingClientRect().top;
+      const [last, ...earlier] = arriving.toReversed();
+      for (const [call, ...given] of earlier.toReversed()) {
+        globalThis.__mainArea[call](...given);
+        for (let count = 0; count < 3; count += 1) await frame();
+      }
+      const early = newest() !== before;
+      const [call, ...given] = last;
+      globalThis.__mainArea[call](...given);
+      while (newest() === before) await frame();
+      const row = newest();
+      const moves = row.getAnimations();
+      // A motion waits paused for the frame that first shows it, and one paused before is let run.
+      while (moves.some(({ startTime }) => startTime === null)) await frame();
+      for (const move of moves) move.pause();
+      const held = [];
+      for (const part of parts) {
+        for (const move of moves) move.currentTime = move.effect.getComputedTiming().endTime * part;
+        // The list follows a height in the frame that lays it out; the next one has painted it.
+        await frame();
+        await frame();
+        held.push({
+          part,
+          rose: rested - before.getBoundingClientRect().top,
+          height: row.getBoundingClientRect().height,
+        });
+      }
+      return { early, moves: moves.length, held };
+    },
+    [calls, ROWS, HELD_AT],
+  );
+
+/**
+ * What makes a reply's row taller while it opens, the least it must add to judge, in px, and what
+ * the page needs first.
+ */
+const TALLER_WHILE_OPENING = {
+  // The reply was there from the start of the opening, and grows by 8 sentences.
+  "a reply that grows": {
+    first: [],
+    calls: Array.from({ length: 8 }, () => ["grow", 10_000]),
+    least: 40,
+  },
+  // Another agent's item lands before the reply, whose speaker line then joins the row (pli_f0b04699).
+  "a speaker line that joins a reply": {
+    first: [["nameAgents"]],
+    calls: [["join", 9_999]],
+    least: 15,
+  },
+};
+
+/**
+ * Brings a reply to the live end, holds its entrance halfway, makes its row taller there with
+ * `calls`, and then lets the entrance end. Answers how tall the row stood before and after that, at
+ * the entrance's last moment, and once the entrance was over.
+ */
+const tallerWhileOpening = (page, calls) =>
+  page.evaluate(
+    async ([rows, changes]) => {
+      const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+      const { arrive } = globalThis.__mainArea;
+      const newest = () =>
+        [...document.querySelectorAll(rows)].reduce((last, row) =>
+          Number(row.dataset.index) > Number(last.dataset.index) ? row : last,
+        );
+      const last = newest();
+      arrive("growing", 10_000);
+      while (newest() === last) await frame();
+      const row = newest();
+      const moves = row.getAnimations();
+      while (moves.some(({ startTime }) => startTime === null)) await frame();
+      for (const move of moves) move.pause();
+      const at = (part) => {
+        for (const move of moves) move.currentTime = move.effect.getComputedTiming().endTime * part;
+      };
+      const height = () => row.getBoundingClientRect().height;
+      // What the reply shows is over once its content keeps one height for this many frames.
+      const settled = async () => {
+        const tall = () => row.scrollHeight;
+        for (let still = 0, was = tall(); still < 20; was = tall()) {
+          await frame();
+          still = tall() === was ? still + 1 : 0;
+        }
+      };
+      at(0.5);
+      await settled();
+      const before = height();
+      for (const [call, ...given] of changes) globalThis.__mainArea[call](...given);
+      await settled();
+      const grown = height();
+      at(0.999);
+      await frame();
+      const ending = height();
+      for (const move of moves) move.finish();
+      await frame();
+      await frame();
+      return { moves: moves.length, before, grown, ending, after: height() };
+    },
+    [ROWS, calls],
+  );
+
+/** Each check of a row's opening by its name; `open` shows a conversation at rest at its end. */
+export const rowOpeningChecks = (theme, open) => [
+  ...Object.entries(ARRIVES).map(([kind, calls]) => [
+    `a ${kind} that arrives at the live end opens its space as it fades in, in ${theme}`,
+    async (page) => {
+      await open(page);
+      const { early, moves, held } = await holdArrival(page, calls);
+      const told = `${theme}, ${kind}: ${JSON.stringify(held)}`;
+      assert.ok(!early, `${told}: the row was there before it had anything to show`);
+      assert.ok(moves > 0, `${told}: the row arrived without an entrance`);
+      const [start, , half, end] = held;
+      assert.ok(end.rose > 20, `${told}: the arrival raised the rows too little to judge`);
+      assert.ok(start.rose <= DOWN_TOLERANCE, `${told}: the rows rose before the row opened`);
+      assert.ok(
+        half.rose > DOWN_TOLERANCE && half.rose < end.rose - DOWN_TOLERANCE,
+        `${told}: the rows were not on their way halfway through`,
+      );
+      for (const { rose, height } of held)
+        assert.ok(
+          Math.abs(rose - height) <= DOWN_TOLERANCE,
+          `${told}: the rows rose by another height than the row's`,
+        );
+    },
+  ]),
+  ...Object.entries(TALLER_WHILE_OPENING).map(([what, { first, calls, least }]) => [
+    `${what} while its row opens shows then, not as the opening ends, in ${theme}`,
+    async (page) => {
+      await open(page);
+      await page.evaluate((named) => {
+        for (const [call, ...given] of named) globalThis.__mainArea[call](...given);
+      }, first);
+      await settle(page);
+      const { moves, before, grown, ending, after } = await tallerWhileOpening(page, calls);
+      const told = `${theme}: ${JSON.stringify({ before, grown, ending, after })}`;
+      assert.ok(moves > 0, `${told}: the row arrived without an entrance`);
+      assert.ok(after - before > least, `${told}: the row grew too little to judge`);
+      assert.ok(grown - before > least / 2, `${told}: the opening row kept its growth back`);
+      assert.ok(
+        Math.abs(after - ending) <= DOWN_TOLERANCE,
+        `${told}: the row changed its height in the frame its opening ended`,
+      );
+    },
+  ]),
+];

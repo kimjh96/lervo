@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_87eebca89f4632c19eebb1ee"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "A reply opens its space smoothly with its first words, instead of taking their whole height in one frame."
