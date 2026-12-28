@@ -8,8 +8,9 @@ export const AGENT_MEMORY_REPORT_MINIMUM = 30;
 
 /**
  * `too_few`: the window has fewer than the minimum to judge. `no_baseline`: there is nothing to
- * compare it with, such as no work on the same paths before the lessons.
+ * compare it with, such as no work on the same paths before the lessons. `undecided`: the answers not
+ * known are enough to turn the result either way.
  */
-export type AgentMemoryVerdict = "met" | "missed" | "too_few" | "no_baseline";
+export type AgentMemoryVerdict = "met" | "missed" | "too_few" | "no_baseline" | "undecided";
 
 export const agentMemoryVerdict = (met: boolean): AgentMemoryVerdict => (met ? "met" : "missed");

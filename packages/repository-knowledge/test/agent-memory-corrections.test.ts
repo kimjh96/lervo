@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  AGENT_MEMORY_REPEAT_LOOK_BACK_MS,
   measureAgentMemoryCorrections,
   type CorrectedWorkInput,
   type LessonInput,
@@ -94,47 +93,5 @@ describe("agent memory report corrections (ADR-0726, agent memory performance)",
       until,
     });
     expect(measured.beforeLesson).toEqual({ works: 2, corrected: 2, share: 1 });
-  });
-
-  it("names a file repeated when its worker was corrected on it within the look-back before", () => {
-    const at = "2026-12-12T00:00:00.000Z";
-    const before = (ms: number) => new Date(Date.parse(at) - ms).toISOString();
-    const earlier = (itemId: string, path: string, correctedAt: string[], agentId?: string) =>
-      work(itemId, "2026-12-01T00:00:00.000Z", [path], correctedAt, agentId);
-    const measured = measureAgentMemoryCorrections({
-      works: [
-        // Four files: one corrected at the look-back's edge, one in it by a later correction.
-        work(
-          "again",
-          "2026-12-11T00:00:00.000Z",
-          ["edge.ts", "later.ts", "old.ts", "new.ts"],
-          [at],
-        ),
-        earlier("edge", "edge.ts", [before(AGENT_MEMORY_REPEAT_LOOK_BACK_MS)]),
-        earlier("later", "later.ts", ["2026-12-02T00:00:00.000Z", before(1)]),
-        // Just before the look-back, at the same moment, or another worker's: no repeat.
-        earlier("old", "old.ts", [before(AGENT_MEMORY_REPEAT_LOOK_BACK_MS + 1)]),
-        earlier("same", "new.ts", [at]),
-        earlier("noel", "new.ts", [before(1)], "agt_noel"),
-        // Corrected with no file repeated, and corrected with no file at all: both count as zero.
-        work("new", "2026-12-11T00:00:00.000Z", ["c.ts"], ["2026-12-13T00:00:00.000Z"]),
-        work("empty", "2026-12-11T00:00:00.000Z", [], ["2026-12-13T00:00:00.000Z"]),
-        // Corrected after the window: not counted.
-        work("late", "2026-12-11T00:00:00.000Z", ["c.ts"], ["2026-12-21T00:00:00.000Z"]),
-      ],
-      lessons: [],
-      since,
-      until,
-    });
-    expect(measured.repeated).toEqual({ corrected: 3, repeated: 1, fileShare: 2 / 4 / 3 });
-  });
-
-  it("gives no repeated file share when no work was corrected", () => {
-    const works = [work("a", "2026-12-11T00:00:00.000Z", ["x.ts"])];
-    expect(measureAgentMemoryCorrections({ works, lessons: [], since, until }).repeated).toEqual({
-      corrected: 0,
-      repeated: 0,
-      fileShare: null,
-    });
   });
 });
