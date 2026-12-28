@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_144af1f5dfed72b84dd42fad"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A checkout whose store has no history of its current workstream now records its workstream file as the first history, so turns there are recorded to the end again. This happened after `lervo repository node move-history` set the checkout's own store aside. The file is not changed."

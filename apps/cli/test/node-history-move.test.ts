@@ -166,6 +166,48 @@ describe("carrying a Node's event history into another checkout (ADR-0681)", () 
     }
   });
 
+  it("leaves a workstream the next read takes from the new checkout's file", async () => {
+    const f = await historyMoveNode(roots);
+    try {
+      const refusals: string[] = [];
+      const io = (stdin?: string) => ({
+        cwd: f.next,
+        stdout: () => undefined,
+        stderr: (message: string) => refusals.push(message),
+        ...(stdin === undefined ? {} : { stdin: async () => stdin }),
+      });
+      const draft = {
+        schemaVersion: 1,
+        title: "Fix the login form",
+        objective: "Make the login form accept a long password.",
+        status: "active",
+        blockers: [],
+        nextActions: [],
+        references: [],
+        pendingApprovals: [],
+        pendingDecisions: [],
+      };
+      await runCli(
+        ["workstream", "start", "--stdin", "--apply-now", "--json"],
+        io(JSON.stringify(draft)),
+      );
+      expect(refusals).toEqual([]);
+      const file = resolve(f.next, ".lervo/state/workstreams/current.json");
+      const kept = await readFile(file, "utf8");
+      await apply(f);
+      const sourceHead = head(f.next);
+
+      await runCli(["workstream", "current", "--json"], io());
+
+      expect(refusals).toEqual([]);
+      expect(head(f.next)?.seq).toBe(sourceHead!.seq + 1);
+      expect(await readFile(file, "utf8")).toBe(kept);
+      expect(await quarantines(f.next)).toHaveLength(1);
+    } finally {
+      await f.close();
+    }
+  });
+
   it("undoes the move when the old checkout's head changes while the move holds it", async () => {
     const f = await historyMoveNode(roots);
     try {

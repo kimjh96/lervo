@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 
 import {
-  hasReplicatedWorkstreamOrigin,
+  hasImportedWorkstreamOrigin,
   recordedSnapshotPlace,
 } from "../src/workstream-snapshot-history.js";
 
@@ -96,7 +96,7 @@ it("ends at the start of the workstream, whose predecessor may be another workst
   const { store, read } = storage([...older, start]);
   const snapshot = { workstreamId: "wks_a", revision: 1, contentHash: "edited" };
   expect(recordedSnapshotPlace(store, snapshot)).toBe("unrecorded");
-  expect(hasReplicatedWorkstreamOrigin(store, "wks_a")).toBe(false);
+  expect(hasImportedWorkstreamOrigin(store, "wks_a")).toBe(false);
   // Each read decodes its first page only.
   expect(read.count).toBe(8);
 });
@@ -107,8 +107,8 @@ it("finds the event that imported a workstream without reading what came before 
       event.revision === position ? { ...event, kind: "hub_replication_import" } : event,
     );
   const { store, read } = storage(imported(4_990));
-  expect(hasReplicatedWorkstreamOrigin(store, "wks_a")).toBe(true);
+  expect(hasImportedWorkstreamOrigin(store, "wks_a")).toBe(true);
   expect(read.count).toBeLessThanOrEqual(104);
-  expect(hasReplicatedWorkstreamOrigin(store, "wks_b")).toBe(false);
-  expect(hasReplicatedWorkstreamOrigin(storage(chain(3)).store, "wks_a")).toBe(false);
+  expect(hasImportedWorkstreamOrigin(store, "wks_b")).toBe(false);
+  expect(hasImportedWorkstreamOrigin(storage(chain(3)).store, "wks_a")).toBe(false);
 });

@@ -30,7 +30,7 @@ import { inspectTurnDeclaration } from "./terminal-turn-declaration-inspection.j
 import { inspectTerminalWorkspace } from "./terminal-workspace-lifecycle.js";
 import { failureIdentity } from "./work-save-failures.js";
 import { WORKSTREAM_STATE_INVALID, WorkstreamProblem } from "./workstream-problem.js";
-import { verifiedCurrentWorkstream } from "./workstream-services.js";
+import { recordedCurrentWorkstream } from "./workstream-first-history.js";
 
 /**
  * A healthy background owner settles canonicalization and knowledge for every observed change, so
@@ -153,7 +153,7 @@ export async function inspectTerminalLifecycle(
   issues.push(...replicaService.issues);
   const workstreamStorage = await openProjectStorage(root);
   try {
-    const current = await verifiedCurrentWorkstream(workstreamStorage, checkoutRoot);
+    const current = await recordedCurrentWorkstream(workstreamStorage, checkoutRoot);
     const checkpointRequired = expected === undefined || repositoryChange.changed;
     if (checkpointRequired && current === null) {
       issues.push({ code: "workstream_missing", command: "lervo workstream start --stdin" });
