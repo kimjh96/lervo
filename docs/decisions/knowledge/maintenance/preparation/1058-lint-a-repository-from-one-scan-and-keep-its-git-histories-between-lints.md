@@ -44,7 +44,7 @@ This gives the answer a full read would give. For a commit that left the asked p
 
 In a shallow clone, under a replacement ref, and under a grafts file, a commit's name does not decide its history. There the lint neither uses nor writes a kept history, and the ones kept before hold again once the history is whole.
 
-Asking once is not enough. A `git fetch --depth 1` that ends between the question and the read stores the cut history under the name of a whole commit. In a review of the first version, this happened in 6 of 8 runs of the built command, and the authors of all 300 documents stayed wrong after `git fetch --unshallow`, two more commits and two more lints. So the lint takes a stamp before its first read and again after its last (`packages/repository-knowledge/src/whole-history-stamp.ts`). The stamp exists only where no such cut is present. It is made of the file stamps of the directories in which Git replaces the files that say so: the common Git directory, `refs/replace`, `reftable`, and the directory of the grafts file. Git renames a new file into place there, so a cut that is taken back before the lint ends moves the stamp too.
+Asking once is not enough. A `git fetch --depth 1` that ends between the question and the read stores the cut history under the name of a whole commit. In a review of the first version, this happened in 6 of 8 runs of the built command, and the authors of all 300 documents stayed wrong after `git fetch --unshallow`, two more commits and two more lints. So the lint takes a stamp before its first read and again after its last (`packages/repository-knowledge/src/whole-history-stamp.ts`), and stores what the two caches read (`packages/repository-knowledge/src/stored-author-history.ts` and `packages/repository-knowledge/src/stored-document-revisions.ts`) only when both are equal. The stamp exists only where no such cut is present. It is made of the file stamps of the directories in which Git replaces the files that say so: the common Git directory, `refs/replace`, `reftable`, and the directory of the grafts file. Git renames a new file into place there, so a cut that is taken back before the lint ends moves the stamp too.
 
 The lint writes its histories only when both stamps are equal. Otherwise it answers with what it read, leaves the earlier kept histories in place, and names each history it did not write with `preparation_cache_history_moved`. The next lint reads it again. With this, the runs of that review gave no wrong author and no wrong latest change in 8 of 8.
 
@@ -101,10 +101,10 @@ A document that is added or removed shifts every later group of 256 paths, so th
 ## Verification
 
 - `packages/repository-knowledge/test/lint-one-scan.test.ts`: one scan with and without kept readings, the same answer after edits, additions, removals and commits, no read of unchanged code, and named caches that could not be stored.
-- `stored-git-history.test.ts`: each kept history against a fresh read, across a commit, a merge, a reset, and another version. For a shallow fetch, a replacement ref, and a grafts file, it cuts the history while it is read, cuts it and takes that back within one lint, and lints under the cut and after it.
-- `document-layout-enforcement.test.ts`: the same evaluation with generated documents left out, and a scan of its own where one moved or completeness is required.
-- `document-tool-ownership.test.ts`: the scan's text and the file give the same ownership.
-- `apps/cli/test/knowledge-lint-kept-readings.test.ts` and `upgrade-knowledge-materialization-wait.test.ts`: the command keeps its readings, names what it could not store, and keeps nothing inside a transaction.
+- `packages/repository-knowledge/test/stored-git-history.test.ts`: each kept history against a fresh read, across a commit, a merge, a reset, and another version. For a shallow fetch, a replacement ref, and a grafts file, it cuts the history while it is read, cuts it and takes that back within one lint, and lints under the cut and after it.
+- `packages/repository-knowledge/test/document-layout-enforcement.test.ts`: the same evaluation with generated documents left out, and a scan of its own where one moved or completeness is required.
+- `packages/repository-knowledge/test/document-tool-ownership.test.ts`: the scan's text and the file give the same ownership.
+- `apps/cli/test/knowledge-lint-kept-readings.test.ts` and `apps/cli/test/upgrade-knowledge-materialization-wait.test.ts`: the command keeps its readings, names what it could not store, and keeps nothing inside a transaction.
 
 ## Rollout
 

@@ -148,6 +148,28 @@ function unsearchedDocumentsLine({ reason, count, paths }: UnsearchedDocuments):
   return `${reason}: Lervo could not search ${count} current ${count === 1 ? "document" : "documents"}: ${paths.join(", ")}${andMoreText(more)}.`;
 }
 
+/** Why a projection could not be stored, in the words the answer prints. */
+const UNSTORED_CACHE_TEXT = {
+  oversize: (bytes: number, maximumBytes: number) =>
+    `it is ${bytes} bytes, over the ${maximumBytes}-byte bound`,
+  directoryUnsafe: "its directory under .lervo/state is missing, not a directory, or a link",
+  historyMoved: "the repository's Git directory changed while the history was read",
+  writeFailed: (reason: string) => `the write failed with ${reason}`,
+} as const;
+
+function unstoredCacheCause(unstored: UnstoredPreparationCache): string {
+  switch (unstored.code) {
+    case "preparation_cache_oversize":
+      return UNSTORED_CACHE_TEXT.oversize(unstored.bytes, unstored.maximumBytes);
+    case "preparation_cache_directory_unsafe":
+      return UNSTORED_CACHE_TEXT.directoryUnsafe;
+    case "preparation_cache_history_moved":
+      return UNSTORED_CACHE_TEXT.historyMoved;
+    case "preparation_cache_write_failed":
+      return UNSTORED_CACHE_TEXT.writeFailed(unstored.reason);
+  }
+}
+
 /** One line per projection the preparation could not store, its fixed code first. */
 export function unstoredPreparationCacheLine(
   unstored: UnstoredPreparationCache,
@@ -161,7 +183,7 @@ export function unstoredPreparationCacheLine(
         : unstored.code === "preparation_cache_history_moved"
           ? "the repository's Git directory changed while the history was read"
           : `the write failed with ${unstored.reason}`;
-  return `${unstored.code}: Lervo could not store the ${unstored.cache} preparation cache: ${cause}. The next ${command} prepares it again.`;
+  return `${unstored.code}: Lervo could not store the ${unstored.cache} preparation cache: ${unstoredCacheCause(unstored)}. The next ${command} prepares it again.`;
 }
 
 const OMITTED_PATHS_SHOWN = 5;
