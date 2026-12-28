@@ -10,7 +10,10 @@ import { afterEach, beforeEach, expect, it } from "vitest";
 import { runKnowledgeRuleEnforcementCycle, type KnowledgeRuleScopeAsk } from "../src/index.js";
 import { changeKnowledgeRule } from "../src/knowledge-rule-changes.js";
 import { recordKnowledgeRuleEnforcements } from "../src/knowledge-rule-enforcement-write.js";
-import { writeKnowledgeRuleEnding } from "../src/knowledge-rule-review-write.js";
+import {
+  writeKnowledgeRuleEnding,
+  writeKnowledgeRuleOverlap,
+} from "../src/knowledge-rule-review-write.js";
 import {
   reviewScene,
   ruleId,
@@ -21,6 +24,7 @@ import {
 const roots: string[] = [];
 const configured = process.env.LERVO_USER_STATE_DIRECTORY;
 const RULE = ruleId("c");
+const LATER = ruleId("d");
 const OVER = "Keep the old hook until the new one ships.";
 const HOLDS = "Never write under the archive folder.";
 const ENDS_WHEN = "until the new one ships";
@@ -107,6 +111,20 @@ const endPart = async () => {
   );
 };
 
+const ownerChange = (
+  rule: string,
+  toState: "active" | "retired",
+  reason: "restored" | "owner_said",
+  now: Date,
+) =>
+  scene.store((store) =>
+    changeKnowledgeRule(store, {
+      ruleId: rule,
+      request: { kind: "state", toState, reason, by: "owner", evidenceRefs: [] },
+      now,
+    }),
+  );
+
 it("decides the profile again, told which sentence is over, and does not wait a day for it", async () => {
   await placeAll();
   expect((await scene.profile(RULE)).enforcement).toMatchObject({ by: "lervo", points: [point] });
@@ -124,19 +142,7 @@ it("decides it again when the owner takes the whole rule back", async () => {
   await placeAll();
   await endPart();
   await cycle(minutes(11));
-  await scene.store((store) =>
-    changeKnowledgeRule(store, {
-      ruleId: RULE,
-      request: {
-        kind: "state",
-        toState: "active",
-        reason: "restored",
-        by: "owner",
-        evidenceRefs: [],
-      },
-      now: minutes(12),
-    }),
-  );
+  await ownerChange(RULE, "active", "restored", minutes(12));
   expect((await scene.profile(RULE)).endedParts).toBeUndefined();
   expect((await scene.profile(RULE)).enforcement).toBeUndefined();
 });
@@ -167,4 +173,43 @@ it("stores no profile decided on sentences that ended meanwhile", async () => {
   expect(result).toMatchObject({ status: "dropped" });
   expect(await scene.profile(RULE)).toMatchObject({ endedParts: [{ sentences: [OVER] }] });
   expect((await scene.profile(RULE)).enforcement).toBeUndefined();
+});
+
+it("decides it again when the later rule that took a sentence's place ends, and when it is back", async () => {
+  const text = ruleText("The new hook", "The old hook goes today.");
+  await scene.state(LATER, text, minutes(-30).toISOString());
+  const newer = { ruleId: LATER, contentHash: (await scene.profile(LATER)).basedOn };
+  const { basedOn } = await scene.profile(RULE);
+  await scene.store((store) =>
+    writeKnowledgeRuleOverlap(store, {
+      root: scene.root,
+      newer,
+      olderRuleId: RULE,
+      supersedes: [],
+      replacedParts: [
+        { ruleId: RULE, olderContentHash: basedOn, sentences: [OVER], checkRef: EVIDENCE },
+      ],
+      now: minutes(-20),
+    }),
+  );
+  await placeAll();
+  const whileReplaced = await scene.profile(RULE);
+  expect(whileReplaced.enforcement?.decidedOn).toContain(basedOn);
+
+  await ownerChange(LATER, "retired", "owner_said", minutes(20));
+  // The older rule's own profile is untouched, so only the later rule's state tells it changed.
+  expect((await scene.profile(RULE)).enforcement).toEqual(whileReplaced.enforcement);
+  const again = await cycle(minutes(21));
+  expect(again.result).toMatchObject({ status: "placed", ruleId: RULE });
+  for (const request of again.asked) expect(request).not.toContain(LATER);
+  expect((await scene.profile(RULE)).enforcement).not.toHaveProperty("decidedOn");
+  expect((await cycle(minutes(22))).result).toEqual({ status: "idle" });
+
+  await ownerChange(LATER, "active", "restored", minutes(23));
+  const back = await cycle(minutes(24));
+  expect(back.result).toMatchObject({ status: "placed", ruleId: RULE });
+  expect(back.asked[0]).toContain(LATER);
+  expect((await scene.profile(RULE)).enforcement?.decidedOn).toBe(
+    whileReplaced.enforcement?.decidedOn,
+  );
 });

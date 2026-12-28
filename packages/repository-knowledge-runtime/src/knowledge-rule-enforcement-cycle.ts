@@ -6,6 +6,7 @@
 import { openKnowledgeStoreStorage, type KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
   canonicalJson,
+  decidedOnOtherSentences,
   knowledgeAuthority,
   knowledgeRuleDeliveredToken,
   knowledgeRuleProfile,
@@ -33,6 +34,7 @@ import {
 } from "./knowledge-rule-enforcement-place.js";
 import { recordKnowledgeRuleEnforcements } from "./knowledge-rule-enforcement-write.js";
 import { readKnowledgeRuleProfile } from "./knowledge-rule-changes.js";
+import { knowledgeRulePartsNow } from "./knowledge-rule-holds-now.js";
 import type { KnowledgeRuleScopeAsk } from "./knowledge-rule-scope-derive.js";
 import { currentOwnerRuleIds } from "./knowledge-rule-scope-place.js";
 import { readKnowledgeContent, readKnowledgeStore } from "./knowledge-store.js";
@@ -124,7 +126,8 @@ interface DueRule {
 
 /**
  * The next rule due: in force or dormant, with no profile for its current text or one Lervo
- * decided that leaves an action of its stored scope with no point (ADR-0852), and no attempt
+ * decided that leaves an action of its stored scope with no point (ADR-0852) or that rests on
+ * other sentences than hold now, and no attempt
  * spent on that text in the last day, a kept proposal's check included. A rule whose call was held back goes behind
  * every rule that was not, the one held back longest ago first, so a rule whose calls keep waiting
  * never holds back the others. Among the rest, a kept proposal goes first, then texts never
@@ -144,11 +147,17 @@ async function nextDueRule(
     const stated = knowledgeRuleProfile(item.itemId, text, item.contentHash);
     if (stated === null) continue;
     const profile = await readKnowledgeRuleProfile(store, ledger, item.itemId);
-    const rule = withStoredKnowledgeRuleProfile(stated, profile);
-    const basis = derivedOn(rule);
     if (profile.state === "superseded" || profile.state === "retired") continue;
+    const { replacedParts, endedParts } = await knowledgeRulePartsNow(store, ledger, profile, text);
+    const rule = {
+      ...withStoredKnowledgeRuleProfile(stated, profile),
+      replacedParts,
+      endedParts,
+    };
+    const basis = derivedOn(rule);
     if (
       profile.enforcement !== undefined &&
+      !decidedOnOtherSentences(profile.enforcement, knowledgeRuleDeliveredToken(rule)) &&
       (profile.enforcement.by !== "lervo" ||
         knowledgeRuleUncoveredActions(profile.scope.actions, profile.enforcement).length === 0)
     )

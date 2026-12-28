@@ -5,6 +5,7 @@
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
   canonicalJson,
+  decidedOnOtherSentences,
   knowledgeAuthority,
   knowledgeRuleEnforcementChangeProblem,
   knowledgeRuleDeliveredToken,
@@ -18,10 +19,17 @@ import {
   type KnowledgeRuleEnforcementPointKind,
   type KnowledgeRuleUnenforcedReason,
   type KnowledgeStoreLedger,
+  type StoredKnowledgeRuleProfile,
 } from "@lervo/repository-knowledge";
 
 import { readKnowledgeRuleProfile, type KnowledgeRuleRestorer } from "./knowledge-rule-changes.js";
-import { KnowledgeStoreError, readKnowledgeStore, writeKnowledge } from "./knowledge-store.js";
+import { knowledgeRulePartsNow } from "./knowledge-rule-holds-now.js";
+import {
+  KnowledgeStoreError,
+  readKnowledgeContent,
+  readKnowledgeStore,
+  writeKnowledge,
+} from "./knowledge-store.js";
 
 /** One rule's decided points, or the reason it has none. */
 export interface KnowledgeRuleEnforcementProfileInput {
@@ -33,7 +41,7 @@ export interface KnowledgeRuleEnforcementProfileInput {
    * The rule text and the parts told with it that the profile was derived on
    * (`knowledgeRuleDeliveredToken`). With it, the profile is stored only on that text and
    * only while the text has none, or has one Lervo decided that leaves an action of the rule's
-   * scope with no point (ADR-0852): a rule whose text changed, that left the store, or that got a
+   * scope with no point (ADR-0852) or that rests on other sentences than hold now: a rule whose text changed, that left the store, or that got a
    * profile meanwhile, the owner's included, is left as it is and listed in `dropped`.
    */
   placeOn?: string;
@@ -119,6 +127,7 @@ export async function recordKnowledgeRuleEnforcements(
 
 const sameProfile = (left: KnowledgeRuleEnforcement, right: KnowledgeRuleEnforcement) =>
   left.basedOn === right.basedOn &&
+  left.decidedOn === right.decidedOn &&
   canonicalJson([left.points, left.none, left.noMechanism]) ===
     canonicalJson([right.points, right.none, right.noMechanism]);
 
@@ -129,26 +138,40 @@ interface ProfileChange {
   bytes: Uint8Array;
 }
 
+/** The rule's text and what of it holds now, as a session is told it. */
+async function toldNow(
+  storage: KnowledgeStoreStorage,
+  ledger: KnowledgeStoreLedger,
+  profile: StoredKnowledgeRuleProfile,
+): Promise<string> {
+  if (profile.replacedParts === undefined && profile.endedParts === undefined)
+    return profile.basedOn;
+  const text = new TextDecoder().decode(await readKnowledgeContent(storage, profile.basedOn));
+  const { replacedParts, endedParts } = await knowledgeRulePartsNow(storage, ledger, profile, text);
+  return knowledgeRuleDeliveredToken({ contentHash: profile.basedOn, replacedParts, endedParts });
+}
+
 /**
  * The rule a `placeOn` write may place a profile on, or null when its rule changed or got one
- * meanwhile. A profile Lervo decided that leaves a scope action uncovered is replaced.
+ * meanwhile. A profile Lervo decided that leaves a scope action uncovered is replaced, and one it
+ * decided on other sentences than hold now is gone from the rule given back, as with other text.
  */
 async function placeable(
   storage: KnowledgeStoreStorage,
   ledger: KnowledgeStoreLedger,
   ruleId: string,
   placeOn: string,
-) {
+): Promise<StoredKnowledgeRuleProfile | null> {
   const current = await readKnowledgeRuleProfile(storage, ledger, ruleId).catch((error) => {
     if (error instanceof KnowledgeStoreError && error.code === "knowledge_rule_missing")
       return null;
     throw error;
   });
-  if (
-    current === null ||
-    knowledgeRuleDeliveredToken({ ...current, contentHash: current.basedOn }) !== placeOn
-  )
-    return null;
+  if (current === null || (await toldNow(storage, ledger, current)) !== placeOn) return null;
+  if (current.enforcement !== undefined && decidedOnOtherSentences(current.enforcement, placeOn)) {
+    const { enforcement: _onOtherSentences, ...undecided } = current;
+    return undecided;
+  }
   const replaceable =
     current.enforcement === undefined ||
     (current.enforcement.by === "lervo" &&
@@ -172,8 +195,10 @@ async function profileChange(
       ? await readKnowledgeRuleProfile(storage, ledger, profile.ruleId)
       : await placeable(storage, ledger, profile.ruleId, profile.placeOn);
   if (current === null) return "dropped";
+  const told = await toldNow(storage, ledger, current);
   const enforcement: KnowledgeRuleEnforcement = {
     basedOn: current.basedOn,
+    ...(told === current.basedOn ? {} : { decidedOn: told }),
     points: [...profile.points].sort((left, right) => (left.point < right.point ? -1 : 1)),
     none: profile.none,
     noMechanism: [...new Set(profile.noMechanism)].sort(),

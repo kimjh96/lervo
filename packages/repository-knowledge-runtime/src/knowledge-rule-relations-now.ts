@@ -4,17 +4,16 @@ import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
   currentReplacedParts,
   knowledgeRuleInForce,
-  withReplacedParts,
-  type KnowledgeRuleState,
   type KnowledgeStoreLedger,
   type StoredKnowledgeRuleProfile,
 } from "@lervo/repository-knowledge";
 
 import { currentRuleProfile } from "./knowledge-owner-replacements.js";
+import { knowledgeRulePartsNow } from "./knowledge-rule-holds-now.js";
 import { readKnowledgeContent } from "./knowledge-store.js";
 
 export interface KnowledgeRuleRelations {
-  /** The rule's profile, naming only the replaced parts that hold now. */
+  /** The rule's profile, naming only the replaced and ended parts that stand now. */
   profile?: StoredKnowledgeRuleProfile;
   /**
    * The sources in the profile's `mergedFrom` that this rule still supersedes; a source restored
@@ -59,14 +58,15 @@ export async function knowledgeRuleRelationsNow(
     if (currentReplacedParts(mine, olderText, () => "active").length > 0)
       partlyReplaces.push(olderId);
   }
-  const states = new Map<string, KnowledgeRuleState | "absent" | "unknown">();
-  for (const { by } of profile.replacedParts ?? []) {
-    const later = await beside(by);
-    states.set(by, later?.state ?? (unreadable.has(by) ? "unknown" : "absent"));
-  }
-  const parts = currentReplacedParts(profile.replacedParts, text, (id) => states.get(id)!);
+  const now = await knowledgeRulePartsNow(storage, ledger, profile, text);
+  for (const by of now.unreadable) unreadable.add(by);
+  const { replacedParts: _everReplaced, endedParts: _everEnded, ...rest } = profile;
   return {
-    profile: withReplacedParts(profile, parts),
+    profile: {
+      ...rest,
+      ...(now.replacedParts.length === 0 ? {} : { replacedParts: now.replacedParts }),
+      ...(now.endedParts.length === 0 ? {} : { endedParts: now.endedParts }),
+    },
     ...(partlyReplaces.length === 0 ? {} : { partlyReplaces: partlyReplaces.sort() }),
     ...(merged.length === 0 ? {} : { merged }),
     ...(unreadable.size === 0 ? {} : { unreadable: [...unreadable].sort() }),

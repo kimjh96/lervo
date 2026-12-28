@@ -6,6 +6,7 @@ import {
   type KnowledgeRuleHeldKept,
 } from "./knowledge-rule-held-kept.js";
 import {
+  decidedOnOtherSentences,
   knowledgeRuleEnforcementProblem,
   type KnowledgeRuleEnforcement,
 } from "./knowledge-rule-enforcement.js";
@@ -135,7 +136,8 @@ function enforcedByWhatHolds(
   if (next.enforcement?.by !== "lervo") return next;
   const told = (profile: StoredKnowledgeRuleProfile) =>
     knowledgeRuleDeliveredToken({ ...profile, contentHash: profile.basedOn });
-  if (told(before) === told(next)) return next;
+  const now = told(next);
+  if (told(before) === now || !decidedOnOtherSentences(next.enforcement, now)) return next;
   const { enforcement: _decidedOnOtherSentences, ...kept } = next;
   return kept;
 }
