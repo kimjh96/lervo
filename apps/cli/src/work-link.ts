@@ -575,11 +575,7 @@ export class WorkLink {
     this.ports.pauses?.exited(sessionId);
     // Its process may have ended before it read them.
     void this.inOrder("exit", () => this.messages.exited(sessionId)).catch(() => undefined);
-    if (session !== undefined && session.paused !== null) {
-      // It ended to start again, and its turn goes on there; its background work ended with it.
-      session.tasks = 0;
-      return;
-    }
+    if (session?.startsAgain() === true) return;
     this.sessions.delete(sessionId);
     if (session?.running !== true) return;
     void this.judged(sessionId, {

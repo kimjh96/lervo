@@ -56,7 +56,7 @@ const WORK_CHANGE_BUDGET_MS = 500;
 export async function answerKnowledgeHook(
   input: ParsedPreToolUseInput,
   provider: TerminalIntegrationProvider,
-  io: Pick<CliIo, "cwd" | "stdout" | "answer">,
+  io: Pick<CliIo, "cwd" | "stdout" | "answer"> & Partial<Pick<CliIo, "stderr">>,
   now: Date = new Date(),
   environment: NodeJS.ProcessEnv = process.env,
   budgetMs: number = KNOWLEDGE_HOOK_BUDGET_MS,
@@ -70,6 +70,7 @@ export async function answerKnowledgeHook(
     environment,
     now,
     budgetMs,
+    (line) => io.stderr?.(line),
   );
   if (io.answer === undefined) io.stdout(answer);
   else {
@@ -132,6 +133,7 @@ async function knowledgeHookAnswer(
   environment: NodeJS.ProcessEnv,
   now: Date,
   budgetMs: number,
+  tell: (line: string) => void,
 ): Promise<{ answer: string; shown(): Promise<void> }> {
   const only = (text: string) => ({ answer: text, shown: async () => undefined });
   const reading = knowledgeReading(provider);
@@ -262,7 +264,7 @@ async function knowledgeHookAnswer(
     decisionStatus,
   ]);
   const letsRun = answerWithHeavyCheck(reading, input.toolInput, rewrite, context, endingText);
-  const answerText = pausedWhenOffered(letsRun, reading, input, provider, environment);
+  const answerText = pausedWhenOffered(letsRun, reading, input, provider, environment, tell);
   return context.length === 0
     ? only(answerText)
     : {
@@ -286,13 +288,15 @@ function pausedWhenOffered(
   { providerSessionId, subagentId }: ParsedPreToolUseInput,
   provider: TerminalIntegrationProvider,
   environment: NodeJS.ProcessEnv,
+  tell: (line: string) => void,
 ): string {
   if (reading.pausingAnswer === undefined || subagentId !== undefined) return answer;
   try {
     const digest = providerSessionDigest(provider, providerSessionId);
     if (!new TurnPauseOffers(environment).take(digest)) return answer;
-  } catch {
-    // The turn runs on as it is; the core that offered the pause logs a directory it cannot use.
+  } catch (error) {
+    // The turn runs on as it is, and the pause stays offered to the next call.
+    tell(`turn_pause_failed (${(error as NodeJS.ErrnoException).code ?? "unknown"})\n`);
     return answer;
   }
   return reading.pausingAnswer(answer, PAUSE_REASON);

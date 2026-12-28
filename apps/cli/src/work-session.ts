@@ -83,6 +83,16 @@ export class WorkSession<End> {
     return true;
   }
 
+  /**
+   * Its provider process ended. Answers whether it ended to start again for a paused turn, whose work
+   * goes on there; what ran in the background ended with the process.
+   */
+  startsAgain(): boolean {
+    if (this.pausedFor === null) return false;
+    this.tasks = 0;
+    return true;
+  }
+
   /** The turn that was to go on is not written, so the paused one is over. */
   goesOnNoMore(id: string): void {
     if (this.pausedFor === id) this.pausedFor = null;

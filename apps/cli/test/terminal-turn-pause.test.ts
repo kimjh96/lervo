@@ -1,6 +1,6 @@
 // ADR-1076: the pre-tool hook takes the pause the core offers a running turn, beside whatever else
 // its answer says, and never for a refused call or a subagent's.
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -15,7 +15,9 @@ const now = new Date("2026-12-29T01:00:00.000Z");
 
 describe("the pre-tool hook at an offered pause", () => {
   let environment: NodeJS.ProcessEnv;
+  let told: string[];
   beforeEach(() => {
+    told = [];
     environment = {
       LERVO_USER_STATE_DIRECTORY: mkdtempSync(resolve(tmpdir(), "lervo-turn-pause-")),
       LERVO_TERMINAL_HOOK_RUNTIME: "/Users/me/.lervo/terminal-hooks/abc/runtime-v2.mjs",
@@ -49,7 +51,11 @@ describe("the pre-tool hook at an offered pause", () => {
       permissionMode: "bypassPermissions",
       ...extra,
     };
-    const io = { cwd: root, stdout: (text: string) => printed.push(text) };
+    const io = {
+      cwd: root,
+      stdout: (text: string) => printed.push(text),
+      stderr: (text: string) => told.push(text),
+    };
     // A spent budget, so the answer holds nothing but what the call itself decides.
     await answerKnowledgeHook(input, provider, io, now, environment, 0);
     const text = printed.join("");
@@ -70,6 +76,13 @@ describe("the pre-tool hook at an offered pause", () => {
     const given = await answer("pnpm test");
     expect(given).toMatchObject({ continue: false });
     expect(JSON.stringify(given.hookSpecificOutput)).toContain("updatedInput");
+  });
+
+  it("answers as it would without a pause it cannot take, and says so", async () => {
+    // The directory of the pauses is a file.
+    writeFileSync(resolve(environment.LERVO_USER_STATE_DIRECTORY!, "turn-pauses"), "");
+    expect(await answer("ls")).not.toHaveProperty("continue");
+    expect(told).toEqual(["turn_pause_failed (ENOTDIR)\n"]);
   });
 
   it("leaves the pause for a later call of the session's own", async () => {
