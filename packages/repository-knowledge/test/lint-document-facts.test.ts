@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, rm, unlink, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, mkdtemp, rm, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, relative, resolve } from "node:path";
 
@@ -203,12 +203,14 @@ describe("a lint with the facts an earlier lint read", () => {
     for (const path of superseded) expect(existsSync(path)).toBe(false);
   });
 
-  it("reports a link to a path that is gone, but not to one Lervo generates", async () => {
+  it("reports a link to a path that is gone, but not to one Lervo generates or Git ignores", async () => {
     const root = await repository();
+    await appendFile(resolve(root, ".git/info/exclude"), "local.txt\n");
+    await write(root, "docs/local.txt", "Only here.\n");
     await write(
       root,
       "docs/guide.md",
-      "# Guide\n\n[Gone](gone.md) [Made](knowledge/gone.md) [Here](other.md) [Folder](../src)\n",
+      "# Guide\n\n[Gone](gone.md) [Made](knowledge/gone.md) [Here](other.md) [Folder](../src) [Local](local.txt)\n",
     );
     for (const options of [{}, reuse]) {
       const { issues } = await lintRepositoryKnowledge(root, options);

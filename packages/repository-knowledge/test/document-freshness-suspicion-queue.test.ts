@@ -11,6 +11,7 @@ import {
   connectionDocumentsOfWeb,
   documentFreshnessUnconnected,
   type ConnectionDocuments,
+  type ConnectionEdge,
 } from "../src/document-freshness-connection.js";
 import { storedConnectionDocuments } from "../src/document-freshness-connection-store.js";
 import { readStoredRelationWeb } from "../src/relation-web-store-schema.js";
@@ -493,6 +494,20 @@ describe("ADR-0716 document_unconnected", () => {
     expect(stored).toEqual(["docs/c.md"]);
     // Edges of records and historical documents are never read.
     expect(asked.sort()).toEqual(["docs/a.md", "docs/b.md", "docs/c.md"]);
+  });
+
+  it("counts a strong edge of the document's own only", () => {
+    const own = { kind: "names_path", from: "path:docs/a.md", to: "path:src/a.ts" } as const;
+    const unconnected = (edge: ConnectionEdge) =>
+      documentFreshnessUnconnected(
+        { documents: [{ path: "docs/a.md", historical: false }], edgesOf: () => [edge] },
+        () => true,
+      );
+    expect(unconnected({ ...own, strength: "strong" })).toEqual([]);
+    expect(unconnected({ ...own, strength: "weak" })).toEqual(["docs/a.md"]);
+    expect(unconnected({ ...own, from: "path:docs/b.md", strength: "strong" })).toEqual([
+      "docs/a.md",
+    ]);
   });
 
   it("aggregates into one finding with the count and at most 8 paths", () => {
