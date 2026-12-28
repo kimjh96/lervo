@@ -1,4 +1,5 @@
 import { rm } from "node:fs/promises";
+import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -88,6 +89,69 @@ describe("ADR-1066 the evidence for a removed code name", () => {
     expect(removal.text).not.toContain(".env");
   });
 
+  it("never sends them when the commit renames a source to such a file", async () => {
+    const { f, written } = await removedName();
+    const body = Array.from({ length: 20 }, (_, i) => `export const setting${i} = ${i};\n`);
+    await f.write("src/settings.ts", [...body, `export const ${NAME} = "";\n`].join(""));
+    const held = await f.commit("add the settings");
+    await rm(join(f.root, "src/settings.ts"));
+    await f.write("src/credentials.ts", [...body, 'export const token = "hidden";\n'].join(""));
+    const head = await f.commit("move the settings");
+    const removal = await freshnessNameRemoval(
+      f.root,
+      head,
+      { ...stated(held), heldIn: "src/settings.ts" },
+      4_096,
+    );
+    expect(removal.entry.removals).toMatchObject([{ commit: head, diff: "" }]);
+    expect(removal.text).not.toContain("hidden");
+    expect(written).not.toBe(held);
+  });
+
+  it.each([
+    { from: "src/credentials.ts", sent: false },
+    { from: "src/settings.ts", sent: true },
+  ])("sends a renamed source's lines by both of its names: $from", async ({ from, sent }) => {
+    const { f, written, removedIn } = await removedName();
+    const body = Array.from({ length: 20 }, (_, i) => `export const setting${i} = ${i};\n`);
+    await f.write(from, [...body, `export const ${NAME} = "kept";\n`].join(""));
+    await f.commit("add the settings");
+    await rm(join(f.root, from));
+    await f.write("src/options.ts", body.join(""));
+    const head = await f.commit("move the settings");
+    const removal = await freshnessNameRemoval(f.root, head, stated(written), 4_096);
+    expect(removal.entry.removals.map(({ commit }) => commit)).toEqual([removedIn, head]);
+    const [, moved] = removal.entry.removals;
+    if (sent) expect(moved!.diff).toContain(`${from}\n`);
+    else expect(moved!.diff).toBe("");
+    expect(removal.text.includes(`-export const ${NAME} = "kept";`)).toBe(sent);
+  });
+
+  it("never sends them when their path has a space, and sends the other sources of a commit", async () => {
+    const { f, written, removedIn } = await removedName({
+      "my dir/.env": `${NAME}=hidden\n`,
+      "my dir/b.ts": `call(${NAME});\n`,
+    });
+    const removal = await freshnessNameRemoval(f.root, removedIn, stated(written), 4_096);
+    expect(removal.entry.removals[0]!.diff).toBe(
+      [
+        `${SOURCE}\n-export function ${NAME}() {}\n+export function ${NEXT}() {}`,
+        `my dir/b.ts\n-call(${NAME});\n+call(${NEXT});`,
+      ].join("\n"),
+    );
+  });
+
+  it("sends the lines of a deleted source", async () => {
+    const { f } = await removedName();
+    await f.write("src/gone.ts", `// one\nexport const ${NAME} = 1;\n`);
+    const held = await f.commit("add another");
+    await rm(join(f.root, "src/gone.ts"));
+    const head = await f.commit("take it out");
+    const gone = { ...stated(held), heldIn: "src/gone.ts" };
+    const removal = await freshnessNameRemoval(f.root, head, gone, 4_096);
+    expect(removal.entry.removals[0]!.diff).toContain(`-// one\n-export const ${NAME} = 1;`);
+  });
+
   it("leaves the diffs out and says so when they do not fit", async () => {
     const { f, written, removedIn } = await removedName();
     const removal = await freshnessNameRemoval(f.root, removedIn, stated(written), 10);
@@ -121,6 +185,46 @@ describe("ADR-1066 the evidence for a removed code name", () => {
     });
     expect(bundle.evidence.map((item) => item.path)).toEqual([SOURCE]);
     expect(bundle.coverage.status).toBe("incomplete");
+  });
+
+  it("is incomplete when only another question's evidence stands at the same path", async () => {
+    const { f, finding } = await removedName();
+    const found = (await finding())!;
+    const [first] = found.removedNames!;
+    const unfit = { ...first!, name: `unfit_${"name_".repeat(100)}end` };
+    const input = {
+      repositoryRoot: f.root,
+      content: Buffer.from(await f.read(DOCUMENT)),
+      maximumEvidenceBytes: 900,
+    };
+    const names = await buildFreshnessEvidenceBundle({
+      ...input,
+      finding: { ...found, removedNames: [first!, unfit] },
+    });
+    expect(names.bundle).toMatchObject({
+      evidence: [{ path: SOURCE }],
+      withoutEvidence: { paths: [], names: [unfit.name] },
+      coverage: { status: "incomplete" },
+    });
+    // The changed source is binary now: its removed name has evidence, and its change has none.
+    await f.write(SOURCE, "\0binary\n");
+    const currentRevision = await f.commit("make it binary");
+    const change = {
+      ...{ path: SOURCE, disposition: "modified" as const, renamedTo: null },
+      ...{ beforeHash: null, afterHash: null },
+    };
+    const path = await buildFreshnessEvidenceBundle({
+      ...{ repositoryRoot: f.root, content: input.content },
+      finding: {
+        ...{ ...found, currentRevision, verifiedRevision: first!.writtenIn },
+        connectedPathChanges: [change],
+      },
+    });
+    expect(path.bundle).toMatchObject({
+      evidence: [{ path: SOURCE }],
+      withoutEvidence: { paths: [SOURCE], names: [] },
+      coverage: { status: "incomplete" },
+    });
   });
 
   it("names the document's line, and opens an exhausted recovery again for another name", async () => {

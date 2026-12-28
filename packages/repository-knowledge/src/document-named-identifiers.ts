@@ -110,10 +110,10 @@ export function namesTouchedByChange(
 const removalMarker =
   /\b(?:remov(?:e|ed|es|al|ing)|delet(?:e|ed|es|ion)|retir(?:e|ed|es|ing)|dropp(?:ed|ing)|no longer|replaced by)\b/iu;
 
-/** A name of code in a document, at the first line that states it. */
+/** A name of code in a document, at every line that states it, in order. */
 export interface DocumentCodeNameMention {
   name: string;
-  line: number;
+  lines: number[];
 }
 
 /**
@@ -122,7 +122,7 @@ export interface DocumentCodeNameMention {
  * says something was removed or was so in the past states no current name.
  */
 export function documentCodeNameMentions(content: string): DocumentCodeNameMention[] {
-  const mentions = new Map<string, number>();
+  const mentions = new Map<string, number[]>();
   for (const { text, line, fence } of documentLines(content)) {
     if (fence !== null || removalMarker.test(text) || isHistoricalReferenceLine(text)) continue;
     for (const match of text.matchAll(inlineCodePattern)) {
@@ -130,10 +130,12 @@ export function documentCodeNameMentions(content: string): DocumentCodeNameMenti
       if (name.length < MINIMUM_CODE_NAME_LENGTH || !codeNameShape.test(name)) continue;
       // A record's ID ends in a hash: it names what is stored, not code.
       if (hexadecimal.test(name.slice(name.lastIndexOf("_") + 1))) continue;
-      if (!mentions.has(name)) mentions.set(name, line);
+      const lines = mentions.get(name);
+      if (lines === undefined) mentions.set(name, [line]);
+      else if (lines.at(-1) !== line) lines.push(line);
     }
   }
-  return [...mentions].map(([name, line]) => ({ name, line }));
+  return [...mentions].map(([name, lines]) => ({ name, lines }));
 }
 
 /**

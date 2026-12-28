@@ -72,6 +72,11 @@ export interface FreshnessEvidenceBundleV1 {
   }>;
   /** Additive (ADR-1066): the removed code names the document states, with what removed them. */
   removedNames?: FreshnessNameRemoval[];
+  /**
+   * Additive (ADR-1066): the changed paths and removed names without an evidence item of their
+   * own. The path alone does not tell: one item may stand for another question about that path.
+   */
+  withoutEvidence?: { paths: string[]; names: string[] };
   relatedDocuments: Array<{ path: string; hash: string; excerpt: string }>;
   /** Every `{ path, hash }` a claim may cite. */
   evidence: Array<{ path: string; hash: string }>;
@@ -117,6 +122,21 @@ function relatedPaths(finding: DocumentFreshnessFindingV1): string[] {
   return paths;
 }
 
+/** Related documents, best first: those the finding cites, then those that name a replacement. */
+async function relatedCandidates(
+  root: string,
+  finding: DocumentFreshnessFindingV1,
+  replacementPaths: ReadonlySet<string>,
+): Promise<Array<{ path: string; needle: string }>> {
+  const candidates = relatedPaths(finding).map((path) => ({ path, needle: finding.documentPath }));
+  for (const needle of [...replacementPaths].sort()) {
+    const output = await git(root, ["grep", "-l", "-I", "-F", "-e", needle, "HEAD", "--", "*.md"]);
+    for (const line of output.split("\n").slice(0, 8))
+      if (line.startsWith("HEAD:")) candidates.push({ path: line.slice("HEAD:".length), needle });
+  }
+  return candidates;
+}
+
 function findingReasons(
   finding: DocumentFreshnessFindingV1,
 ): Pick<FreshnessEvidenceBundleV1, "reasons" | "suspicions"> {
@@ -136,16 +156,13 @@ function symbolsByTarget(finding: DocumentFreshnessFindingV1): Map<string, strin
 function bundleCoverage(
   expanded: Awaited<ReturnType<typeof expandFreshnessPathChanges>>,
   items: readonly DocumentFreshnessEvidenceItem[],
-  removedNames: readonly FreshnessNameRemoval[],
+  { paths, names }: NonNullable<FreshnessEvidenceBundleV1["withoutEvidence"]>,
 ): FreshnessEvidenceBundleV1["coverage"] {
   return {
     status: expanded.unavailable
       ? "unavailable"
       : items.length === 0 ||
-          expanded.changes.some(
-            (change) => !items.some((item) => item.path === (change.renamedTo ?? change.path)),
-          ) ||
-          removedNames.some((name) => !items.some((item) => item.path === name.heldIn)) ||
+          paths.length + names.length > 0 ||
           expanded.directories.some((directory) => directory.omitted > 0)
         ? "incomplete"
         : "ready",
@@ -284,12 +301,20 @@ export async function buildFreshnessEvidenceBundle(input: {
       replacements: replacements.slice(0, FRESHNESS_MAXIMUM_REPLACEMENTS),
     });
   }
+  const covered = new Set([...evidence.values()].map((item) => item.path));
+  const withoutEvidence = {
+    paths: expanded.changes
+      .map((change) => change.renamedTo ?? change.path)
+      .filter((path) => !covered.has(path)),
+    names: [] as string[],
+  };
   const removedNames: FreshnessNameRemoval[] = [];
   for (const stated of statedNames) {
     const removal = await freshnessNameRemoval(root, finding.currentRevision, stated, share());
     pathsLeft -= 1;
     if (removal.truncated) truncated = true;
-    addEvidence(stated.heldIn, removal.hash, removal.text, share(pathsLeft + 1));
+    if (!addEvidence(stated.heldIn, removal.hash, removal.text, share(pathsLeft + 1)))
+      withoutEvidence.names.push(stated.name);
     removedNames.push(removal.entry);
   }
   const relatedDocuments: FreshnessEvidenceBundleV1["relatedDocuments"] = [];
@@ -304,22 +329,8 @@ export async function buildFreshnessEvidenceBundle(input: {
     if (addEvidence(path, hash, `${path}\n${excerpt}`))
       relatedDocuments.push({ path, hash, excerpt });
   };
-  for (const path of relatedPaths(finding)) await addRelated(path, [finding.documentPath]);
-  for (const replacement of [...replacementPaths].sort()) {
-    const output = await git(root, [
-      "grep",
-      "-l",
-      "-I",
-      "-F",
-      "-e",
-      replacement,
-      "HEAD",
-      "--",
-      "*.md",
-    ]);
-    for (const line of output.split("\n").slice(0, 8))
-      if (line.startsWith("HEAD:")) await addRelated(line.slice("HEAD:".length), [replacement]);
-  }
+  for (const { path, needle } of await relatedCandidates(root, finding, replacementPaths))
+    await addRelated(path, [needle]);
   const items = [...evidence.values()].sort((left, right) =>
     left.path === right.path
       ? left.hash.localeCompare(right.hash)
@@ -338,11 +349,14 @@ export async function buildFreshnessEvidenceBundle(input: {
     changedPaths,
     deletedPaths,
     ...(removedNames.length === 0 ? {} : { removedNames }),
+    ...(withoutEvidence.paths.length + withoutEvidence.names.length === 0
+      ? {}
+      : { withoutEvidence }),
     relatedDocuments,
     evidence: items.map((item) => ({ path: item.path, hash: item.hash })),
     evidenceTruncated: truncated,
     directories: expanded.directories,
-    coverage: bundleCoverage(expanded, items, removedNames),
+    coverage: bundleCoverage(expanded, items, withoutEvidence),
     writingContract: documentFreshnessWritingContract(),
     instructions: documentFreshnessGenerationInstruction,
     ...(input.regeneration === undefined ? {} : { regeneration: input.regeneration }),

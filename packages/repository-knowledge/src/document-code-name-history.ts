@@ -4,16 +4,21 @@
  * system's field or a design not built yet, and it is not stale for that.
  */
 
+import { readFile } from "node:fs/promises";
+
 import type { DocumentCodeNameMention } from "./document-named-identifiers.js";
 import { residentGit } from "./document-freshness-resident-git.js";
+import { sha256 } from "./integrity.js";
 
 /**
- * `removed`: the sources held the name at `writtenIn`, the commit that wrote the line; `heldIn`
- * is one that did. `never`: they did not. `undated`: Git does not tell which commit wrote the line,
- * because Lervo's own commit or a shallow clone's first commit stands in its place.
+ * `removed`: the sources held the name at `writtenIn`, the commit that wrote `line`; `heldIn` is
+ * one that did, and `line` the first such line of the committed document. `never`: they did not for
+ * any line. `undated`: no line is known to be `removed`, and Git does not tell which commit wrote
+ * one of them, because Lervo's own commit or a shallow clone's first commit stands in its place.
  */
 export type CodeNameVerdict =
-  { verdict: "removed"; writtenIn: string; heldIn: string } | { verdict: "never" | "undated" };
+  | { verdict: "removed"; line: number; writtenIn: string; heldIn: string }
+  | { verdict: "never" | "undated" };
 
 const blamedLine = /^([a-f0-9]{40,64}) \d+ (\d+)(?: \d+)?$/u;
 
@@ -76,7 +81,14 @@ export async function shallowRepository(root: string): Promise<boolean> {
   return (await residentGit(root, ["rev-parse", "--is-shallow-repository"])).trim() === "true";
 }
 
-/** The verdict on each of a document's mentions, by name. */
+/** Where a shallow history is cut, as a hash of the commits Git lists for it; null when whole. */
+export async function historyCut(root: string): Promise<string | null> {
+  if (!(await shallowRepository(root))) return null;
+  const args = ["rev-parse", "--path-format=absolute", "--git-path", "shallow"];
+  return sha256(await readFile((await residentGit(root, args)).trimEnd()));
+}
+
+/** The verdict on each of a document's mentions, by name, over every line that states it. */
 export async function codeNameVerdicts(input: {
   root: string;
   commit: string;
@@ -90,29 +102,39 @@ export async function codeNameVerdicts(input: {
 }): Promise<Map<string, CodeNameVerdict>> {
   const { byLine, boundaries } = await writingCommits({
     ...input,
-    lines: input.mentions.map((mention) => mention.line),
+    lines: input.mentions.flatMap((mention) => mention.lines),
   });
-  const byCommit = new Map<string, string[]>();
+  /** For each commit, the names whose lines it wrote, each at the first of those lines. */
+  const byCommit = new Map<string, Map<string, number>>();
   const verdicts = new Map<string, CodeNameVerdict>();
-  for (const { name, line } of input.mentions) {
-    const commit = byLine.get(line);
-    if (commit === undefined || commit === input.assembledCommit)
-      verdicts.set(name, { verdict: "undated" });
-    else byCommit.set(commit, [...(byCommit.get(commit) ?? []), name]);
+  for (const { name, lines } of input.mentions) {
+    verdicts.set(name, { verdict: "never" });
+    for (const line of lines) {
+      const commit = byLine.get(line);
+      if (commit === undefined || commit === input.assembledCommit)
+        verdicts.set(name, { verdict: "undated" });
+      else {
+        const names = byCommit.get(commit) ?? new Map<string, number>();
+        if (!names.has(name)) names.set(name, line);
+        byCommit.set(commit, names);
+      }
+    }
   }
   for (const [commit, names] of byCommit) {
-    const holding = await sourcesHolding(input.root, commit, names, input.isSource);
+    const holding = await sourcesHolding(input.root, commit, [...names.keys()], input.isSource);
     // A fetch may cut the history, or complete it, while it is read: only a commit without parents
     // in a history that was whole before and after is known to be the first.
     const cut =
-      names.some((name) => !holding.has(name)) &&
+      [...names.keys()].some((name) => !holding.has(name)) &&
       boundaries.has(commit) &&
       (input.shallow || (await shallowRepository(input.root)));
-    for (const name of names) {
+    for (const [name, line] of names) {
       const heldIn = holding.get(name);
-      if (heldIn !== undefined)
-        verdicts.set(name, { verdict: "removed", writtenIn: commit, heldIn });
-      else verdicts.set(name, { verdict: cut ? "undated" : "never" });
+      const known = verdicts.get(name)!;
+      if (heldIn !== undefined) {
+        if (known.verdict !== "removed" || line < known.line)
+          verdicts.set(name, { verdict: "removed", line, writtenIn: commit, heldIn });
+      } else if (cut && known.verdict === "never") verdicts.set(name, { verdict: "undated" });
     }
   }
   return verdicts;

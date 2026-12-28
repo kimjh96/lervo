@@ -235,9 +235,14 @@ describe("freshness document pages", () => {
       expect(page.evidence).toContainEqual(held);
       expect(page.coverage.status).toBe("ready");
     }
-    // A name whose evidence did not fit the bundle is not covered by any of its pages.
-    for (const page of freshnessRequestPages({ ...named, evidence: plain.evidence }, bound)!)
-      expect(page.coverage.status).toBe("incomplete");
+    const statuses = (withoutEvidence: { paths: string[]; names: string[] }) =>
+      freshnessRequestPages({ ...named, withoutEvidence }, bound)!.map(
+        (page) => page.coverage.status,
+      );
+    // A name whose evidence did not fit the bundle is not covered by any of its pages, also when
+    // another question's evidence stands at the path that held it.
+    expect(statuses({ paths: [], names: ["rankFinding"] })).toEqual(["incomplete", "incomplete"]);
+    expect(statuses({ paths: ["src/b.ts"], names: [] })).toEqual(["ready", "incomplete"]);
   });
 
   it("returns null when one part with one path is over the bound", () => {

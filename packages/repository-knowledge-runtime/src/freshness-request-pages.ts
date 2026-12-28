@@ -80,17 +80,18 @@ function pageOf(
 
 /**
  * A page's coverage, read as the bundle's is (`bundleCoverage`) over the page's own paths and
- * evidence: the directories and removed names every page repeats keep what they lack.
+ * evidence: the directories and removed names every page repeats keep what they lack, also when
+ * another question's evidence stands at the same path.
  */
 function pageCoverage(
-  { coverage, removedNames = [] }: FreshnessEvidenceBundleV1,
+  { coverage, withoutEvidence }: FreshnessEvidenceBundleV1,
   changedPaths: FreshnessEvidenceBundleV1["changedPaths"],
   evidence: FreshnessEvidenceBundleV1["evidence"],
 ): FreshnessEvidenceBundleV1["coverage"] {
-  const uncovered = [
-    ...changedPaths.map((change) => change.renamedTo ?? change.path),
-    ...removedNames.map((name) => name.heldIn),
-  ].some((path) => !evidence.some((item) => item.path === path));
+  const { paths = [], names = [] } = withoutEvidence ?? {};
+  const uncovered =
+    names.length > 0 ||
+    changedPaths.some((change) => paths.includes(change.renamedTo ?? change.path));
   return {
     ...coverage,
     status:

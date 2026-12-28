@@ -7,7 +7,6 @@ import {
   observeRemovedCodeNames,
   statedRemovedNames,
   type DocumentCodeNameHealth,
-  type RemovedCodeName,
 } from "./document-code-names.js";
 import { documentFreshnessDocumentOwnership } from "./document-freshness-classification.js";
 import type {
@@ -149,7 +148,7 @@ function observedDocuments(input: {
   publicationRoot: string;
   scopes: ReturnType<typeof archiveScopes>;
   rolePaths: ReadonlySet<string>;
-  removedNames: ReadonlyMap<string, readonly RemovedCodeName[]>;
+  removedNames: ReadonlyMap<string, readonly DocumentFreshnessRemovedName[]>;
   assessments: Awaited<ReturnType<typeof readDocumentFreshnessAssessments>>;
 }): ObservedDocument[] {
   const oracle = filesystemDocumentFreshnessOracle(input.root);

@@ -5,20 +5,20 @@ import { documentCodeNameMentions } from "../src/document-named-identifiers.js";
 const names = (content: string) => documentCodeNameMentions(content).map(({ name }) => name);
 
 describe("the code names a document states (ADR-1066)", () => {
-  it("reads a whole code span as one name, at the first line that states it", () => {
+  it("reads a whole code span as one name, at every line that states it", () => {
     expect(
       documentCodeNameMentions(
         [
           "# Runtime",
           "",
           "`admitFinding()` calls `stage_fence_key` and `LoopRunner`.",
-          "Then `admitFinding` again.",
+          "Then `admitFinding` again, and `admitFinding()`.",
         ].join("\n"),
       ),
     ).toEqual([
-      { name: "admitFinding", line: 3 },
-      { name: "stage_fence_key", line: 3 },
-      { name: "LoopRunner", line: 3 },
+      { name: "admitFinding", lines: [3, 4] },
+      { name: "stage_fence_key", lines: [3] },
+      { name: "LoopRunner", lines: [3] },
     ]);
   });
 
@@ -41,7 +41,7 @@ describe("the code names a document states (ADR-1066)", () => {
       expect(names(`The stage ${past} \`admitFinding\`.\n`)).toEqual([]);
     // Another line still states it as current.
     expect(documentCodeNameMentions("`admitFinding` was removed.\nCall `admitFinding`.\n")).toEqual(
-      [{ name: "admitFinding", line: 2 }],
+      [{ name: "admitFinding", lines: [2] }],
     );
   });
 });

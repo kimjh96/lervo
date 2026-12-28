@@ -70,7 +70,7 @@ describe("removed code names (ADR-1066)", () => {
     await r.commit({ [SOURCE]: LACKS });
     const found = await r.observe();
     expect(found).toEqual({
-      removed: new Map([[DOCUMENT, [{ name: NAME, heldIn: SOURCE, writtenIn }]]]),
+      removed: new Map([[DOCUMENT, [{ name: NAME, line: 3, heldIn: SOURCE, writtenIn }]]]),
       health: read,
     });
     // The kept answer says the same, and so does one read again from nothing.
@@ -113,6 +113,32 @@ describe("removed code names (ADR-1066)", () => {
     expect([...(await r.observe()).removed.keys()]).toEqual(["generated/runtime.md"]);
   });
 
+  it("keeps asking about an older line when a line written later states the name too", async () => {
+    const r = await repository();
+    const writtenIn = await r.commit({ [DOCUMENT]: STATES, [SOURCE]: HOLDS });
+    await r.commit({ [SOURCE]: LACKS });
+    await r.commit({ [DOCUMENT]: STATES.replace("\n\n", `\n\nSee \`${NAME}\` below.\n\n`) });
+    expect((await r.observe()).removed.get(DOCUMENT)).toEqual([
+      { name: NAME, line: 5, heldIn: SOURCE, writtenIn },
+    ]);
+    // A line Git cannot date does not hide one it can.
+    const again = `${STATES}\nThen \`${NAME}\` ends.\n`;
+    const assembledCommit = await r.commit({ [DOCUMENT]: again });
+    expect((await r.observe({ assembledCommit })).removed.get(DOCUMENT)).toMatchObject([
+      { line: 3, writtenIn },
+    ]);
+  });
+
+  it("names the first of the lines whose commits held the name", async () => {
+    const r = await repository();
+    await r.commit({ [DOCUMENT]: STATES, [SOURCE]: HOLDS });
+    const first = await r.commit({ [DOCUMENT]: `Uses \`${NAME}\`.\n${STATES}` });
+    await r.commit({ [SOURCE]: LACKS });
+    expect((await r.observe()).removed.get(DOCUMENT)).toEqual([
+      { name: NAME, line: 1, heldIn: SOURCE, writtenIn: first },
+    ]);
+  });
+
   it("counts the documents it had no time to date and reads them the next time", async () => {
     const r = await repository();
     await r.commit({ [DOCUMENT]: STATES, [SOURCE]: HOLDS });
@@ -140,13 +166,50 @@ describe("removed code names (ADR-1066)", () => {
     expect(await r.observe({ root: clone })).toEqual({ removed: new Map(), health: read });
   });
 
+  it("dates a line nobody can date once, until the history or the document under it differs", async () => {
+    const r = await repository();
+    await r.commit({ [SOURCE]: HOLDS });
+    const writtenIn = await r.commit({ [DOCUMENT]: STATES });
+    await r.commit({ [SOURCE]: LACKS });
+    const clone = join(r.directory, "clone");
+    execFileSync("git", ["clone", "-q", "--depth", "1", `file://${r.root}`, clone]);
+    const noTime = { root: clone, datingMilliseconds: 0 };
+    const health = { ...read, undatedNames: 1 };
+    expect(await r.observe(noTime)).toMatchObject({ health: { ...read, waitingDocuments: 1 } });
+    expect(await r.observe({ root: clone })).toMatchObject({ health });
+    // Without time to date anything, the kept answer still says it, so no document waits.
+    expect(await r.observe(noTime)).toMatchObject({ health });
+    // Another cut may hold the line's commit: it is asked again, and found.
+    execFileSync("git", ["-C", clone, "fetch", "-q", "--depth", "2"]);
+    expect(await r.observe(noTime)).toMatchObject({ health: { ...read, waitingDocuments: 1 } });
+    execFileSync("git", ["-C", clone, "fetch", "-q", "--depth", "3"]);
+    expect((await r.observe({ root: clone })).removed.get(DOCUMENT)).toMatchObject([{ writtenIn }]);
+  });
+
+  it("dates a line only Lervo's commit wrote again once the repository's own document has it", async () => {
+    const r = await repository();
+    await r.commit({ [DOCUMENT]: "# Runtime\n", [SOURCE]: HOLDS });
+    await r.commit({ [SOURCE]: LACKS });
+    const base = r.git("rev-parse", "HEAD");
+    const assembled = async () => {
+      const assembledCommit = await r.commit({ [DOCUMENT]: STATES });
+      return r.observe({ assembledCommit });
+    };
+    expect(await assembled()).toMatchObject({ health: { ...read, undatedNames: 1 } });
+    // The repository takes the line over from a branch that wrote it before the removal.
+    r.git("reset", "-q", "--hard", `${base}^`);
+    const writtenIn = await r.commit({ [DOCUMENT]: STATES });
+    await r.commit({ [SOURCE]: LACKS });
+    expect((await assembled()).removed.get(DOCUMENT)).toMatchObject([{ writtenIn }]);
+  });
+
   it("dates a line the assembled commit only carried by the commit that wrote it", async () => {
     const r = await repository();
     const writtenIn = await r.commit({ [DOCUMENT]: STATES, [SOURCE]: HOLDS });
     await r.commit({ [SOURCE]: LACKS });
     const assembledCommit = await r.commit({ [DOCUMENT]: `${STATES}\nMore.\n` });
     expect((await r.observe({ assembledCommit })).removed.get(DOCUMENT)).toEqual([
-      { name: NAME, heldIn: SOURCE, writtenIn },
+      { name: NAME, line: 3, heldIn: SOURCE, writtenIn },
     ]);
   });
 
@@ -158,7 +221,7 @@ describe("removed code names (ADR-1066)", () => {
       [DOCUMENT]: STATES.replace("stage calls", "stage now calls"),
     });
     expect((await r.observe({ assembledCommit: reworded })).removed.get(DOCUMENT)).toEqual([
-      { name: NAME, heldIn: SOURCE, writtenIn },
+      { name: NAME, line: 3, heldIn: SOURCE, writtenIn },
     ]);
     await r.commit({ [DOCUMENT]: "# Runtime\n" });
     const added = await r.commit({ [DOCUMENT]: STATES });
@@ -179,10 +242,50 @@ describe("removed code names (ADR-1066)", () => {
         ...{ root, commit, assembledCommit: null, path: DOCUMENT, isSource: () => true },
         // The history was whole when it was asked about, before the lines were read.
         shallow: false,
-        mentions: [{ name: NAME, line: 3 }],
+        mentions: [{ name: NAME, lines: [3] }],
       });
     expect(await verdicts(clone)).toEqual(new Map([[NAME, { verdict: "undated" }]]));
     expect(await verdicts(r.root)).toEqual(new Map([[NAME, { verdict: "never" }]]));
+  });
+
+  it("keeps no undated answer from a history that was cut while it was dated", async () => {
+    const r = await repository();
+    const writtenIn = await r.commit({ [DOCUMENT]: STATES, [SOURCE]: HOLDS });
+    await r.commit({ [SOURCE]: LACKS });
+    const clone = join(r.directory, "clone");
+    execFileSync("git", ["clone", "-q", `file://${r.root}`, clone]);
+    const fetch = (...args: string[]) =>
+      execFileSync("git", ["-C", clone, "fetch", "-q", ...args], { encoding: "utf8" });
+    const cutWhileDating = {
+      ...{ root: clone, commit: r.git("rev-parse", "HEAD"), assembledCommit: null },
+      ...{ policy: { exclude: [] }, recordRoots: ["docs/decisions"] },
+      // Read once the cut is known and before the first line is dated.
+      get datingMilliseconds() {
+        fetch("--depth", "1");
+        return 60_000;
+      },
+    };
+    expect(await observeRemovedCodeNames(cutWhileDating)).toMatchObject({
+      health: { ...read, undatedNames: 1 },
+    });
+    fetch("--unshallow");
+    expect((await r.observe({ root: clone })).removed.get(DOCUMENT)).toMatchObject([{ writtenIn }]);
+  });
+
+  it("finds a removed name also when a line below it cannot be dated", async () => {
+    const r = await repository();
+    await r.commit({ [DOCUMENT]: STATES, [SOURCE]: LACKS });
+    await r.commit({});
+    const writtenIn = await r.commit({
+      [DOCUMENT]: `Uses \`${NAME}\`.\n${STATES}`,
+      [SOURCE]: HOLDS,
+    });
+    await r.commit({ [SOURCE]: LACKS });
+    const clone = join(r.directory, "clone");
+    execFileSync("git", ["clone", "-q", "--depth", "3", `file://${r.root}`, clone]);
+    expect((await r.observe({ root: clone })).removed.get(DOCUMENT)).toMatchObject([
+      { line: 1, writtenIn },
+    ]);
   });
 
   it("names a source the scanner keeps as the one that held the name", async () => {
@@ -194,7 +297,7 @@ describe("removed code names (ADR-1066)", () => {
     });
     await r.commit({ [SOURCE]: LACKS, "generated/runtime.ts": LACKS });
     const { removed } = await r.observe({ policy: { exclude: ["generated/**"] } });
-    expect(removed.get(DOCUMENT)).toEqual([{ name: NAME, heldIn: SOURCE, writtenIn }]);
+    expect(removed.get(DOCUMENT)).toEqual([{ name: NAME, line: 3, heldIn: SOURCE, writtenIn }]);
   });
 
   it("starts again from a damaged state and from one made under another policy", async () => {
@@ -225,7 +328,7 @@ describe("removed code names (ADR-1066)", () => {
 
   it("states a removed name at its line in the present bytes until it is answered", () => {
     const removed = Array.from({ length: 20 }, (_, index) => ({
-      ...{ name: `removedName${index}x`, heldIn: SOURCE, writtenIn: "a".repeat(40) },
+      ...{ name: `removedName${index}x`, line: 1, heldIn: SOURCE, writtenIn: "a".repeat(40) },
     }));
     const content = removed.map(({ name }) => `Call \`${name}\`.`).join("\n");
     const stated = statedRemovedNames(content, removed, ["removedName0x"]);
@@ -234,6 +337,10 @@ describe("removed code names (ADR-1066)", () => {
       removed.slice(1, 17).map(({ name }, index) => [name, index + 2]),
     );
     expect(statedRemovedNames("Nothing.", removed, [])).toEqual([]);
+    // Of several lines, the one nearest to the judged line: the text above may have moved.
+    const moved = `${"Call \`removedName1x\`.\n".repeat(2)}\n\n\nCall \`removedName1x\`.\n`;
+    const judged = [{ ...removed[1]!, line: 5 }];
+    expect(statedRemovedNames(moved, judged, [])).toMatchObject([{ line: 6 }]);
   });
 });
 

@@ -5,7 +5,7 @@
  */
 
 import { visitGitBlobs } from "./document-code-name-blobs.js";
-import { codeNameVerdicts, shallowRepository } from "./document-code-name-history.js";
+import { codeNameVerdicts, historyCut } from "./document-code-name-history.js";
 import { codeNameSources, trackedBlobs } from "./document-code-name-sources.js";
 import {
   readCodeNameState,
@@ -30,9 +30,6 @@ const MAXIMUM_DETAIL_CHARACTERS = 200;
 /** One finding's names; the rest are asked about once these are answered or gone. */
 const MAXIMUM_NAMES_PER_FINDING = 16;
 
-/** A removed name before the document's present bytes say on which line it stands. */
-export type RemovedCodeName = Omit<DocumentFreshnessRemovedName, "line">;
-
 /** What the check could not say, so that a missing finding is not read as a clean document. */
 export type DocumentCodeNameHealth =
   | {
@@ -45,7 +42,8 @@ export type DocumentCodeNameHealth =
   | { status: "unavailable"; reasonCode: typeof CODE_NAMES_UNREADABLE; detail: string };
 
 export interface DocumentCodeNameObservation {
-  removed: Map<string, RemovedCodeName[]>;
+  /** The names of each document, at the lines of the commit. */
+  removed: Map<string, DocumentFreshnessRemovedName[]>;
   health: DocumentCodeNameHealth;
 }
 
@@ -78,22 +76,21 @@ async function statedNames(
     (index, bytes) => {
       const [path, blob] = unread[index]!;
       const mentions = documentCodeNameMentions(bytes.toString("utf8"));
-      stated.set(path, { blob, mentions, verdicts: new Map() });
+      stated.set(path, { blob, mentions, verdicts: new Map(), undatedFrom: null });
       return true;
     },
   );
   return stated;
 }
 
-/** The documents an assembled commit holds and the repository's own commit under it does not. */
-async function unwrittenDocuments(
+/** The documents' blobs in the repository's own commit under an assembled one, or null without. */
+async function ownDocuments(
   root: string,
   assembledCommit: string | null,
   excluded: (path: string) => boolean,
-): Promise<(path: string) => boolean> {
-  if (assembledCommit === null) return () => false;
-  const own = await trackedBlobs(root, `${assembledCommit}^`, excluded);
-  return (path) => !own.documents.has(path);
+): Promise<ReadonlyMap<string, string> | null> {
+  if (assembledCommit === null) return null;
+  return (await trackedBlobs(root, `${assembledCommit}^`, excluded)).documents;
 }
 
 async function judgeDocuments(input: DocumentCodeNameInput): Promise<DocumentCodeNameObservation> {
@@ -113,37 +110,49 @@ async function judgeDocuments(input: DocumentCodeNameInput): Promise<DocumentCod
     ...{ root, commit, sources: tracked.sources, kept: kept?.sources ?? null },
     names: new Set([...documents.values()].flatMap(({ mentions }) => mentions.map((m) => m.name))),
   });
-  const removed = new Map<string, RemovedCodeName[]>();
+  const removed = new Map<string, DocumentFreshnessRemovedName[]>();
   const health = { status: "read" as const, waitingDocuments: 0, undatedNames: 0 };
-  const unwritten = await unwrittenDocuments(root, input.assembledCommit, excluded);
-  const shallow = await shallowRepository(root);
+  const own = await ownDocuments(root, input.assembledCommit, excluded);
+  const cut = await historyCut(root);
   const until = Date.now() + (input.datingMilliseconds ?? DATING_MILLISECONDS);
   for (const [path, document] of documents) {
+    // Only another cut, or other bytes under Lervo's commit, can date a line of the same blob.
+    const readFrom = canonicalJson({ cut, own: own?.get(path) ?? null });
+    if (document.undatedFrom !== readFrom) {
+      for (const [name, { verdict }] of document.verdicts)
+        if (verdict === "undated") document.verdicts.delete(name);
+      document.undatedFrom = readFrom;
+    }
+    const unwritten = own !== null && !own.has(path);
     const gone = document.mentions.filter(({ name }) => sources.absent.has(name));
     const undecided = gone.filter(({ name }) => !document.verdicts.has(name));
-    if (undecided.length > 0 && !unwritten(path)) {
+    if (undecided.length > 0 && !unwritten) {
       if (Date.now() >= until) health.waitingDocuments += 1;
       else
         for (const [name, verdict] of await codeNameVerdicts({
-          ...{ root, commit, path, shallow, assembledCommit: input.assembledCommit },
+          ...{ root, commit, path, shallow: cut !== null },
+          assembledCommit: input.assembledCommit,
           mentions: undecided,
           isSource: (source) =>
             !source.endsWith(".md") && !excluded(source) && removedNameSourceAllowed(source),
         }))
           document.verdicts.set(name, verdict);
     }
-    const names: RemovedCodeName[] = [];
+    const names: DocumentFreshnessRemovedName[] = [];
     for (const { name } of gone) {
       const verdict = document.verdicts.get(name);
       if (verdict?.verdict === "removed")
-        names.push({ name, heldIn: verdict.heldIn, writtenIn: verdict.writtenIn });
-      else if (verdict?.verdict === "undated" || (verdict === undefined && unwritten(path)))
+        names.push({
+          ...{ name, line: verdict.line, heldIn: verdict.heldIn, writtenIn: verdict.writtenIn },
+        });
+      else if (verdict?.verdict === "undated" || (verdict === undefined && unwritten))
         health.undatedNames += 1;
-      // A later commit may date the line, so only a dated answer is kept.
-      if (verdict?.verdict === "undated") document.verdicts.delete(name);
     }
     if (names.length > 0) removed.set(path, names);
   }
+  // A fetch moved the cut while lines were dated, so no undated verdict says what it was read from.
+  if ((await historyCut(root)) !== cut)
+    for (const document of documents.values()) document.undatedFrom = null;
   await writeCodeNameState(root, rules, { sources, documents });
   return { removed, health };
 }
@@ -170,18 +179,25 @@ export async function observeRemovedCodeNames(
   }
 }
 
-/** Those of `removed` that a document's present bytes still state and no assessment answered. */
+/**
+ * Those of `removed` that a document's present bytes still state and no assessment answered, each
+ * at the present line nearest to the one the commit held it on.
+ */
 export function statedRemovedNames(
   content: string,
-  removed: readonly RemovedCodeName[],
+  removed: readonly DocumentFreshnessRemovedName[],
   answered: readonly string[],
 ): DocumentFreshnessRemovedName[] {
   if (removed.length === 0) return [];
-  const lines = new Map(documentCodeNameMentions(content).map(({ name, line }) => [name, line]));
+  const mentions = new Map(documentCodeNameMentions(content).map((m) => [m.name, m.lines]));
   return removed
     .flatMap((item) => {
-      const line = lines.get(item.name);
-      return line === undefined || answered.includes(item.name) ? [] : [{ ...item, line }];
+      const lines = mentions.get(item.name);
+      if (lines === undefined || answered.includes(item.name)) return [];
+      const line = lines.reduce((nearest, at) =>
+        Math.abs(at - item.line) < Math.abs(nearest - item.line) ? at : nearest,
+      );
+      return [{ ...item, line }];
     })
     .slice(0, MAXIMUM_NAMES_PER_FINDING);
 }

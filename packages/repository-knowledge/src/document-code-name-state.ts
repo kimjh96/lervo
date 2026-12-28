@@ -19,6 +19,11 @@ export interface JudgedDocument {
   blob: string;
   mentions: DocumentCodeNameMention[];
   verdicts: Map<string, CodeNameVerdict>;
+  /**
+   * What the `undated` verdicts were read from (`CodeNameHistory`): they are asked again once it
+   * differs, and none are kept while it is null. The other verdicts hold for the blob.
+   */
+  undatedFrom: string | null;
 }
 
 export interface CodeNameState {
@@ -35,8 +40,9 @@ interface StoredState {
   documents: [
     path: string,
     blob: string,
-    mentions: [name: string, line: number][],
+    mentions: [name: string, lines: number[]][],
     verdicts: [name: string, verdict: CodeNameVerdict][],
+    undatedFrom: string | null,
   ][];
 }
 
@@ -57,12 +63,13 @@ export async function readCodeNameState(
         absent: new Set(stored.absent),
       },
       documents: new Map(
-        stored.documents!.map(([path, blob, mentions, verdicts]) => [
+        stored.documents!.map(([path, blob, mentions, verdicts, undatedFrom]) => [
           path,
           {
             blob,
-            mentions: mentions.map(([name, line]) => ({ name, line })),
+            mentions: mentions.map(([name, lines]) => ({ name, lines })),
             verdicts: new Map(verdicts),
+            undatedFrom,
           },
         ]),
       ),
@@ -84,11 +91,12 @@ export async function writeCodeNameState(
     commit: state.sources.commit,
     holders: [...state.sources.holders].map(([name, { path, blob }]) => [name, path, blob]),
     absent: [...state.sources.absent],
-    documents: [...state.documents].map(([path, { blob, mentions, verdicts }]) => [
+    documents: [...state.documents].map(([path, { blob, mentions, verdicts, undatedFrom }]) => [
       path,
       blob,
-      mentions.map(({ name, line }) => [name, line]),
+      mentions.map(({ name, lines }) => [name, lines]),
       [...verdicts],
+      undatedFrom,
     ]),
   };
   await writeSuspicionFile(root, STATE_PATH, stored);
