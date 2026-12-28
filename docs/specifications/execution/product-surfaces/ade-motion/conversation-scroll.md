@@ -216,7 +216,7 @@ Renders per arriving item, over 40 items after the opening had settled, in Playw
 
 In a full window the frame around each row is still drawn, since it carries the index. While a conversation grew from 100 to 600 items, the page allocated 122.0 and 122.6 MB before and 86.0 and 85.6 MB after, in two runs each.
 
-This does not show that the process holds less memory. In six pairs of WebKit runs, made before the full window was fixed too, the build after ended lower in five and 2 MB higher in one, but the runs of one build differed by up to 175 MB. WebKit also does not collect by itself while the page rests: in one run each, readings stayed the same for minutes after such a burst, at 290 MB before and 227 after, above the 150 MB an idle interface may hold (pli_cde61fe2). Not known: the figures in the installed app.
+This does not show that the process holds less memory. In six pairs of WebKit runs, made before the full window was fixed too, the build after ended lower in five and 2 MB higher in one, but the runs of one build differed by up to 175 MB. WebKit also does not collect by itself while the page rests: in one run each, readings stayed the same for minutes after such a burst, at 290 MB before and 227 after (pli_cde61fe2). Whether the installed app keeps its idle budget after a burst is not known.
 
 ## The mechanism
 
