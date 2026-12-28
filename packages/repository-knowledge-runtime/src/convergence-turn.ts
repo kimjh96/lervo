@@ -8,6 +8,7 @@ import { withTurnCalls } from "./convergence-turn-calls.js";
 import { processConvergenceByWriteRoute } from "./convergence-write-route.js";
 import { createConvergenceRuntimeHost } from "./host.js";
 import { convergenceStageAdmitted } from "./stage-admission-wait.js";
+import { isUpgradePreemption } from "./upgrade-preemption.js";
 import type { workerCycleBoundaries } from "./worker-cycle-boundaries.js";
 import type { KnowledgeWorkerCycleInput } from "./worker-cycle-contract.js";
 
@@ -41,6 +42,7 @@ export function runConvergenceTurn(input: {
       host: (written) => createConvergenceRuntimeHost(input.contextFor(written, calls)),
       maximumStages: input.maximumStages,
       shouldStop: input.boundaries.mustEndRound,
+      scanAbandoned: isUpgradePreemption,
       ...convergenceStageTurn({
         now: Date.now,
         admitted: input.boundaries.at((stage) =>
