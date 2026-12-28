@@ -146,18 +146,21 @@ export const footerNoticeChecks = {
     await page.evaluate(() => globalThis.__layout.footer(false));
     await page.evaluate(() => globalThis.__layout.loadFooter());
     await page.waitForTimeout(QUIET_MS);
-    const placed = await page.evaluate((failure) => {
-      const footer = document.querySelector("[data-footer]");
-      const line = footer.querySelector(failure);
-      if (line === null) return null;
-      const [outer, inner] = [footer, line].map((node) => node.getBoundingClientRect());
-      return {
-        text: line.textContent,
-        inside:
-          inner.left > outer.left && inner.right <= outer.right && inner.bottom < outer.bottom,
-        cut: line.scrollWidth > line.clientWidth,
-      };
-    }, FAILURE);
+    const placed = await page.evaluate(
+      ({ footer: place, failure }) => {
+        const footer = document.querySelector(place);
+        const line = footer.querySelector(failure);
+        if (line === null) return null;
+        const [outer, inner] = [footer, line].map((node) => node.getBoundingClientRect());
+        return {
+          text: line.textContent,
+          inside:
+            inner.left > outer.left && inner.right <= outer.right && inner.bottom < outer.bottom,
+          cut: line.scrollWidth > line.clientWidth,
+        };
+      },
+      { footer: FOOTER, failure: FAILURE },
+    );
     assert.deepEqual(placed, {
       text: "Lervo could not load this part of the window (view_unavailable).Restart",
       inside: true,
