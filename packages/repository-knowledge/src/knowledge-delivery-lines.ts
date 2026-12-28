@@ -1,4 +1,7 @@
-import type { KnowledgeDeliveryTrigger } from "./knowledge-delivery-scope.js";
+import type {
+  KnowledgeConsequentialAction,
+  KnowledgeDeliveryTrigger,
+} from "./knowledge-delivery-scope.js";
 import type { KnowledgeRuleProfile } from "./knowledge-rule-profile.js";
 
 // The lines a knowledge delivery puts around the rules it carries: what it names, counts, and
@@ -69,6 +72,18 @@ function writtenFilesCover(
   return unseen === true
     ? `${cover} Lervo could not see whether your earlier commands wrote others. Check those files, and any others they edited, against these rules and correct what breaks one.`
     : `${cover} Check those files against them and correct what breaks one.`;
+}
+
+/** Says why a start brings rules for actions before the next one, and when to follow them. */
+export function takenActionsLine(actions: readonly KnowledgeConsequentialAction[]): string {
+  const taken = actions.map((action) => action.replaceAll("_", " ")).join(", ");
+  return `These rules cover acts this session has taken or tried (${taken}). Follow them at your next such act.`;
+}
+
+/** Says how many parts of a start's rules no part handler was left to print. */
+export function partsToComeLine(count: number): string {
+  const parts = count === 1 ? "part" : "parts";
+  return `${count} more ${parts} of these rules come in full with your next tool calls, or before the act they cover.`;
 }
 
 /** Says how many more rules for written files are still to come, without holding the call. */
