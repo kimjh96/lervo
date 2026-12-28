@@ -202,6 +202,56 @@ function pass(storage: ProjectStorage, at = LATER, signal = new AbortController(
 const turnAround = ({ land }: Project, at = "2026-12-02T12:00:00Z") =>
   land(at, "src/cache.ts", `export function dropOldest() {\n  ${QUOTE}\n}\n`, "drop the newest");
 
+describe("a lesson on a folder that names its exact files (ADR-1074)", () => {
+  const FOLDER = { paths: ["src/"], actions: [] };
+  const asked = (index = 0) => judged[index]!.material.files;
+
+  it("asks again when a line of one of its files moved, and stays silent for one on the folder", async () => {
+    const it = await project();
+    const exact = await write(it.storage, { scope: { ...FOLDER, files: ["src/cache.ts"] } });
+    const folder = await write(it.storage, { subject: "cache/folder", scope: FOLDER });
+    await it.reach(exact, folder);
+    answers();
+    expect(await pass(it.storage, WRITTEN)).toMatchObject({ calls: 0, due: 0 });
+    await turnAround(it);
+    answers(says("keep"));
+    expect(await pass(it.storage)).toMatchObject({ calls: 1, kept: 1 });
+    expect(asked()).toMatchObject([{ path: "src/cache.ts", exists: true }]);
+    expect(asked()[0]!.linesSince).toContain(`+   ${QUOTE}`);
+  });
+
+  it("asks for a line that moved before its files were filled in", async () => {
+    const it = await project();
+    const itemId = await write(it.storage, { scope: FOLDER });
+    await it.reach(itemId);
+    await turnAround(it);
+    answers();
+    expect(await pass(it.storage)).toMatchObject({ calls: 0, due: 0 });
+    await write(it.storage, { scope: { ...FOLDER, files: ["src/cache.ts"] } });
+    await it.reach(itemId);
+    answers(says("keep"));
+    expect(await pass(it.storage)).toMatchObject({ calls: 1, kept: 1 });
+  });
+
+  it("shows the file whose line moved first, however many files come before it", async () => {
+    const it = await project();
+    const others = Array.from({ length: 8 }, (_, index) => `src/a${index}.ts`);
+    for (const path of others) await it.land(START, path, "dropOldest();\n");
+    const itemId = await write(it.storage, {
+      scope: { ...FOLDER, files: [...others, "src/cache.ts"] },
+    });
+    await it.reach(itemId);
+    await turnAround(it);
+    answers(says("keep"));
+    expect(await pass(it.storage)).toMatchObject({ calls: 1 });
+    expect(asked().map(({ path }) => path)).toEqual(["src/cache.ts", ...others.slice(0, 5)]);
+    expect(asked().map(({ linesSince }) => linesSince.length > 0)).toEqual([
+      true,
+      ...Array.from({ length: 5 }, () => false),
+    ]);
+  });
+});
+
 describe("a lesson that is out of date in part (ADR-1087)", () => {
   const OUTDATED = "drops the oldest entry first";
 
