@@ -764,6 +764,41 @@ it("discovers again for the closing status after a stage settles", async () => {
   }
 });
 
+it("reports the settled stage with the debt unknown when the closing scan is abandoned, and fails on any other error", async () => {
+  const f = await fixture();
+  const gaveWay = new Error("the scan gave way");
+  const scanAbandoned = (error: unknown) => error === gaveWay;
+  const discover = f.host.discover;
+  const closingScanFailsWith = (error: Error) => {
+    let scans = 0;
+    f.host.discover = async () => {
+      if (++scans > 1) throw error;
+      return discover();
+    };
+  };
+  const turn = () =>
+    processKnowledgeConvergence({
+      ...f,
+      workerId: "worker",
+      maximumStages: 1,
+      writableEventSchemaVersion: 4,
+      scanAbandoned,
+    });
+  try {
+    closingScanFailsWith(gaveWay);
+    expect(await turn()).toMatchObject({ state: "queued", outstanding: 1, debtCounts: null });
+    expect(f.calls).toEqual(["assessment"]);
+    closingScanFailsWith(new Error("the scan failed"));
+    await expect(turn()).rejects.toThrow("the scan failed");
+    f.host.discover = async () => {
+      throw gaveWay;
+    };
+    await expect(turn()).rejects.toBe(gaveWay);
+  } finally {
+    f.events.close();
+  }
+});
+
 it("lets the host settle a stage before the pre-stage currency check rejects it", async () => {
   // digimon after ADR-0486: the owner's pre-stage check threw review_context_stale before the
   // host's stage could regenerate the review, so the review stalled at attention every cycle.
