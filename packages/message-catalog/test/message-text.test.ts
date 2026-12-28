@@ -129,6 +129,18 @@ const SHOWN: Readonly<Record<MessageId, MessageValues>> = {
   "ownerRule.related.returned": { sentences: "s", ruleId: "r", by: "b" },
   "ownerRule.related.unreadable": { rules: "r" },
   "ownerRule.shown.profileUnread": {},
+  "workApproved.answer": { answer: "yes", commit: "c" },
+  "workApproved.commitUnknown": { commit: "c" },
+  "workApproved.makers": { known: "yes", makers: "agt_1" },
+  "workApproved.noWork": {},
+  "workApproved.verdict": {
+    kind: "approval",
+    reviewer: "r",
+    itemId: "pli_1",
+    at: "t",
+    named: "yes",
+    commit: "c",
+  },
 };
 
 describe("messageText", () => {

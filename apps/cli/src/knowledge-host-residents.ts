@@ -20,6 +20,7 @@ import {
   hostKnowledgeResidentStatusPath,
   startAutonomousKnowledgeWorker,
   type AgentMemoryCanonResult,
+  type AgentMemoryGroundResult,
   type DecisionComparisonPassResult,
   type HostKnowledgeResidentLock,
   type HostResidentRepository,
@@ -91,17 +92,23 @@ function residentReports(
   root: string,
   host: Pick<
     HostKnowledgeResidentsInput,
-    "activity" | "onCycle" | "onMemoryCheck" | "onDecisionComparison" | "onFailure"
+    | "activity"
+    | "onCycle"
+    | "onMemoryCheck"
+    | "onDecisionComparison"
+    | "onMemoryGround"
+    | "onFailure"
   >,
 ): Pick<
   Parameters<typeof startAutonomousKnowledgeWorker>[0],
-  "activity" | "onCycle" | "onMemoryCheck" | "onDecisionComparison" | "onFailure"
+  "activity" | "onCycle" | "onMemoryCheck" | "onDecisionComparison" | "onMemoryGround" | "onFailure"
 > {
   return {
     ...(host.activity === undefined ? {} : { activity: host.activity }),
     onCycle: (result, cost) => host.onCycle?.(root, result, cost),
     onMemoryCheck: (result) => host.onMemoryCheck?.(root, result),
     onDecisionComparison: (result) => host.onDecisionComparison?.(root, result),
+    onMemoryGround: (result) => host.onMemoryGround?.(root, result),
     onFailure: (error, subject) => host.onFailure(root, error, subject),
   };
 }
@@ -115,6 +122,8 @@ interface HostKnowledgeResidentsInput {
   onMemoryCheck?: (root: string, result: AgentMemoryCanonResult) => void;
   /** A pass of the comparison of decision records, beside the cycles (ADR-1065). */
   onDecisionComparison?: (root: string, result: DecisionComparisonPassResult) => void;
+  /** A pass of the judgment of memory whose ground moved, beside the cycles (ADR-1071). */
+  onMemoryGround?: (root: string, result: AgentMemoryGroundResult) => void;
   onFailure: (root: string, error: unknown, subject?: ResidentFailureSubject) => void;
   /** Counts the cycles of every repository this process serves. */
   activity?: ResidentActivity;

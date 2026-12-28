@@ -10,9 +10,10 @@ import {
   queueOf,
   requestDescription,
 } from "../lib/landing-queue.mjs";
-import { requestAndDrive, withdraw } from "../lib/landing-request.mjs";
+import { withdraw } from "../lib/landing-request.mjs";
 import { landingStep } from "../lib/landing-step.mjs";
 import { CANCELLED_RUN, RUN_ATTEMPTS_LIMIT, SILENCE_LIMIT_HOURS } from "../lib/landing-verdict.mjs";
+import { requestAndDrive } from "./fixtures/drive-landing.mjs";
 import { landingGitHubDouble } from "./fixtures/landing-github-double.mjs";
 
 const review = `pli_${"c".repeat(24)}`;

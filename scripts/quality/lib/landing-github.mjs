@@ -92,6 +92,8 @@ export function landingGitHub({ api, repository }) {
       return post("pulls", { head: branch, base: MAIN_BRANCH, title, body });
     },
 
+    comment: (number, body) => post(`issues/${number}/comments`, { body }),
+
     /** Closes a landing, deletes its branch, and stops its checks, which decide nothing any more. */
     async close({ number, branch, head }) {
       await api(at(`pulls/${number}`), { method: "PATCH", body: { state: "closed" } });

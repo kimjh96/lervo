@@ -64,7 +64,7 @@ pub(super) struct Ledger {
 /// What became of a message of the owner's, as `message.check` answers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum MessageOutcome {
-    /// This session host is giving it to its agent now.
+    /// This session host has it and did not answer it yet.
     Pending,
     Written,
     Returned,
@@ -86,10 +86,7 @@ impl Ledger {
     pub(super) fn put(&mut self, id: &str, session: &str, phase: Phase) {
         self.settle(id);
         if id.starts_with(MESSAGE) && matches!(phase, Phase::Written | Phase::Returned) {
-            self.ended.retain(|(ended, _)| ended != id);
-            self.ended.push((id.to_owned(), phase));
-            let over = self.ended.len().saturating_sub(KEPT);
-            self.ended.drain(..over);
+            self.end(id, phase);
         }
         self.turns.push(Entry {
             id: id.to_owned(),
@@ -98,6 +95,14 @@ impl Ledger {
         });
         let over = self.turns.len().saturating_sub(KEPT);
         self.turns.drain(..over);
+    }
+
+    /// Keeps what became of a message, which the core need not hear.
+    pub(super) fn end(&mut self, id: &str, phase: Phase) {
+        self.ended.retain(|(ended, _)| ended != id);
+        self.ended.push((id.to_owned(), phase));
+        let over = self.ended.len().saturating_sub(KEPT);
+        self.ended.drain(..over);
     }
 
     /// True when the turn was kept.
