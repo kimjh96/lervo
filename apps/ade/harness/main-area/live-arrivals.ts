@@ -94,6 +94,9 @@ function sendAtOnce(at: number): void {
   countSend();
 }
 
+/** Whether the item sent or appended `at` has come, whatever the conversation shows of it. */
+const came = (at: number): boolean => index.some((item) => item.itemId === `live_${at}`);
+
 /** Adds `text` to the growing reply that arrived `at`, as a delta of the session host does. */
 function grow(at: number, text = words(at)): void {
   const itemId = `live_${at}`;
@@ -108,4 +111,4 @@ function grow(at: number, text = words(at)): void {
 }
 
 /** What a driver does at the live end. */
-export const liveArrivals = { arrive, send, sendAtOnce, grow };
+export const liveArrivals = { arrive, send, sendAtOnce, came, grow };
