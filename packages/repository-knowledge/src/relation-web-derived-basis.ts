@@ -24,6 +24,15 @@ interface StoredDerivedBasis extends StoredBuild {
   basis: DerivedBasis;
 }
 
+/** What `value` holds, or null when it is no JSON: rows of an unknown basis are derived again. */
+function basisIn(value: string): StoredDerivedBasis | null {
+  try {
+    return JSON.parse(value) as StoredDerivedBasis | null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * The basis of the derived rows, or null when they are not those of the stored web: an earlier
  * release writes its own time and revision with the web and leaves the derived rows as they were.
@@ -31,9 +40,9 @@ interface StoredDerivedBasis extends StoredBuild {
 export function storedDerivedBasis(database: DatabaseSync): DerivedBasis | null {
   const value = storedMeta(database, META_KEY);
   if (value === null) return null;
-  const stored = JSON.parse(value) as StoredDerivedBasis;
+  const stored = basisIn(value);
   const build = storedBuild(database);
-  return stored.ruleVersion === DERIVED_RULE_VERSION &&
+  return stored?.ruleVersion === DERIVED_RULE_VERSION &&
     stored.builtAt === build.builtAt &&
     stored.observedRevision === build.observedRevision
     ? stored.basis
