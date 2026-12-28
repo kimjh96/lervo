@@ -155,7 +155,7 @@ export function Clauses(props: {
 
   if (phase.kind === "crossing") return <Crossing phase={phase} cut={props.cut} ref={sentence} />;
   return (
-    <span ref={sentence} className={styles.sentence}>
+    <span ref={sentence} className={styles.sentence} data-cut={props.cut ? "" : undefined}>
       {phase.items.map((item) => (
         <span key={item.key} data-place={item.key} className={styles.clause}>
           <Comma show={item.comma} />

@@ -20,6 +20,7 @@ import { StatusLine } from "../../src/features/conversation/view/StatusLine/Stat
 import { defaultLocale, messagesFor, withMessages } from "../../src/i18n/catalog";
 import { type Adapters, AdaptersProvider } from "../../src/ports/context";
 import { hold, tick } from "../motion/clock";
+import { roomsOf } from "./rooms";
 import { none, type Records, TEAM } from "./scene-records";
 import { scenesOf } from "./scenes";
 
@@ -368,4 +369,5 @@ function read() {
   },
   tick: advance,
   frame,
+  rooms: roomsOf(render),
 };

@@ -20,7 +20,8 @@ export function useFittedStage(key: string, stages: number) {
     if (line === null || shapes === null) return;
     const measure = () => {
       const widths = [...shapes.children].map((each) => each.getBoundingClientRect().width);
-      const room = line.clientWidth;
+      // With the forms' ruler: `clientWidth` is rounded, so words up to a pixel too long fitted.
+      const room = line.getBoundingClientRect().width;
       setFit((last) => nextFit(last, key, widths, room));
     };
     measure();
