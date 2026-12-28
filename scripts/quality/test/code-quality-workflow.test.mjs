@@ -1002,10 +1002,10 @@ it("compares predicted test reuse in a shadow job that can never fail the run", 
       options["retention-days"],
     ]),
     [
-      ["always()", "lervo-ci-test-input-index", 7],
+      ["always() && steps.shadow.outputs.index != ''", "lervo-ci-test-input-index", 7],
       // The next shadow of this event and branch starts from it (ADR-0998); it covers a 30 h window.
-      ["always()", "lervo-ci-test-history", 2],
-      ["always()", "lervo-ci-test-shadow", 30],
+      ["always() && steps.shadow.outputs.history != ''", "lervo-ci-test-history", 2],
+      ["always() && steps.shadow.outputs.report != ''", "lervo-ci-test-shadow", 30],
     ],
   );
   assert.ok(!workflow.jobs.verification.needs.includes("test-shadow"));
