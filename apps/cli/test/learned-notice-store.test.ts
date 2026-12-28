@@ -1,12 +1,12 @@
 // The learned notice under store authority (ADR-0687): an owner rule written to the knowledge
 // store makes no Git commit, so the notice reads the store's rule events beside the commits.
 import { execFileSync } from "node:child_process";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 
 import { openKnowledgeStoreStorage } from "@lervo/project-storage";
-import { sha256 } from "@lervo/repository-knowledge";
+import { knowledgeRuleProfileItemId, sha256 } from "@lervo/repository-knowledge";
 import { openProjectStorage } from "@lervo/project-storage";
 import {
   applyKnowledgeStoreMigration,
@@ -317,6 +317,55 @@ it("names a rule the statement replaced only in part", async () => {
     },
   ]);
   expect(formatLearnedNotice(notice!)).toContain(`(replaced part of ${ruleId}, still in force)`);
+
+  // Stated again, the rule still lists what it replaced; this version replaced nothing.
+  await withStore(root, async (storage) => {
+    await writeOwnerKnowledgeRule(storage, {
+      statementId: "statement-korean-again",
+      ruleId: newRuleId,
+      text: `${newRuleText}\nStated again.\n`,
+      supersedes: [],
+    });
+  });
+  const again = await projectLearnedNotice({
+    root,
+    shownThrough: head,
+    storeShownThrough: notice!.storeThrough!,
+    now: new Date(),
+  });
+  expect(again!.entries).toHaveLength(1);
+  expect(again!.entries[0]).not.toHaveProperty("partlyReplaced");
+});
+
+it("says when it cannot read what a stored rule kept or replaced in part", async () => {
+  const { root, head } = await moved();
+  const first = await projectLearnedNotice({ root, shownThrough: head, now: new Date() });
+  await replaceInPart(root);
+  const state = process.env.LERVO_USER_STATE_DIRECTORY!;
+  await withStore(root, async (storage) => {
+    const digest = readKnowledgeStore(storage)
+      .items.get(knowledgeRuleProfileItemId(newRuleId))!
+      .contentHash.slice("sha256:".length);
+    const files = (await readdir(state, { recursive: true })).filter((path) =>
+      path.replaceAll("/", "").endsWith(digest),
+    );
+    expect(files).toHaveLength(1);
+    await rm(join(state, files[0]!));
+  });
+  const notice = await projectLearnedNotice({
+    root,
+    shownThrough: head,
+    ...(first!.storeThrough === undefined ? {} : { storeShownThrough: first!.storeThrough }),
+    now: new Date(),
+  });
+  expect(notice!.entries[0]).toEqual({
+    kind: "owner_rule",
+    path: `docs/instructions/generated/${newRuleId}.md`,
+    title: "Answer in Korean",
+    links: [],
+    profileUnread: true,
+  });
+  expect(formatLearnedNotice(notice!)).toContain("rule_profile_unread: Lervo could not read");
 });
 
 it("says the store could not be read instead of reporting nothing learned", async () => {

@@ -3,7 +3,12 @@ import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
 import { openKnowledgeStoreStorage, type KnowledgeStoreStorage } from "@lervo/project-storage";
-import { knowledgeRuleProfileItemId, sha256 } from "@lervo/repository-knowledge";
+import {
+  knowledgeRuleProfileItemId,
+  serializeKnowledgeRuleProfile,
+  sha256,
+  type StoredKnowledgeRuleProfile,
+} from "@lervo/repository-knowledge";
 import {
   changeKnowledgeRule,
   checkHeldReplacements,
@@ -13,6 +18,7 @@ import {
   readKnowledgeStore,
   readStoreInstructionPlanning,
   restoreKnowledgeRule,
+  writeKnowledge,
   writeOwnerKnowledgeRule,
 } from "@lervo/repository-knowledge-runtime";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -111,6 +117,47 @@ async function sceneOf(root: string, storage: KnowledgeStoreStorage) {
           evidenceRefs: [],
         },
       }),
+    /** What a statement brings when the check found that it merges the deflection rule. */
+    merging: () => ({
+      checkedSupersedes: [
+        {
+          ruleId: DEFLECTION,
+          olderContentHash: sha256(deflectionText),
+          reason: "merged" as const,
+          evidenceRefs: [checkRef],
+        },
+      ],
+    }),
+    /** Stores a profile as given, for a state no single statement leaves. */
+    async writeProfile(next: StoredKnowledgeRuleProfile) {
+      const bytes = serializeKnowledgeRuleProfile(next);
+      const contentHash = sha256(bytes);
+      const itemId = knowledgeRuleProfileItemId(next.ruleId);
+      const written = await writeKnowledge(storage, {
+        request: {
+          requestId: `kwr_${String((statement += 1)).padStart(24, "a")}`,
+          origin: "owner",
+          baseVersion: readKnowledgeStore(storage).version,
+          afterRequestIds: [],
+          changes: [{ itemId, kind: "rule_profile", contentHash }],
+        },
+        contents: new Map([[contentHash, bytes]]),
+        writer: "local",
+        whileStoreAuthority: true,
+      });
+      expect(written.outcome).toBe("publish");
+    },
+    /** Removes the stored content of the rule's profile, so it cannot be read. */
+    async loseProfile(ruleId: string) {
+      const digest = readKnowledgeStore(storage)
+        .items.get(knowledgeRuleProfileItemId(ruleId))!
+        .contentHash.slice("sha256:".length);
+      const files = (await readdir(home, { recursive: true })).filter((path) =>
+        path.replaceAll("/", "").endsWith(digest),
+      );
+      expect(files).toHaveLength(1);
+      await rm(resolve(home, files[0]!));
+    },
     shown: async (ruleId: string) =>
       formatKnowledgeRule((await readKnowledgeRule(storage, root, ruleId))!, null),
   };
@@ -224,19 +271,164 @@ describe("what a rule shows of the parts replaced", () => {
     });
   });
 
+  it("says the rule's own profile could not be read, instead of showing none", async () => {
+    await withSafetyRule(async (scene) => {
+      await scene.stated();
+      expect(await scene.shown(DEFLECTION)).not.toContain("rule_profile_unread");
+      await scene.loseProfile(DEFLECTION);
+      expect(await scene.shown(DEFLECTION)).toContain("rule_profile_unread: Lervo could not read");
+    });
+  });
+
+  it("leaves a rule whose text changed after the check whole, and records why", async () => {
+    await withSafetyRule(async (scene) => {
+      const written = await scene.write(DEFLECTION, deflectionText, {
+        ...scene.replacing([UNKNOWN], `${safetyText}An older wording.\n`),
+        held: { ruleIds: [SAFETY], checkedKept: [] },
+      });
+      expect(written.partlyReplacedRuleIds).toEqual([]);
+      expect(written.heldKept).toEqual([{ ruleId: SAFETY, reason: "rule_changed" }]);
+      expect(await scene.delivered()).toEqual([]);
+    });
+  });
+
+  it("names no rule as partly replaced for a sentence its text does not hold", async () => {
+    await withSafetyRule(async (scene) => {
+      const written = await scene.write(
+        DEFLECTION,
+        deflectionText,
+        scene.replacing(["A sentence the rule never had."]),
+      );
+      expect(written.partlyReplacedRuleIds).toEqual([]);
+      expect(await scene.delivered()).toEqual([]);
+    });
+  });
+
+  it("supersedes the whole rule when the owner named it", async () => {
+    await withSafetyRule(async (scene) => {
+      const written = await scene.write(DEFLECTION, deflectionText, {
+        ...scene.replacing(),
+        supersedes: [SAFETY],
+      });
+      expect(written.partlyReplacedRuleIds).toEqual([]);
+      expect(await scene.profile(SAFETY)).toMatchObject({ state: "superseded" });
+      expect(await scene.profile(SAFETY)).not.toHaveProperty("replacedParts");
+    });
+  });
+
+  it.each(["retired", "superseded"])("changes nothing of a rule already %s", async (state) => {
+    await withSafetyRule(async (scene) => {
+      if (state === "retired") await scene.end(SAFETY);
+      else await scene.write(THIRD, "# Another\n\nAnother rule.\n", { supersedes: [SAFETY] });
+      const before = await scene.profile(SAFETY);
+      const written = await scene.stated();
+      expect(written).toMatchObject({ outcome: "publish", partlyReplacedRuleIds: [] });
+      expect(before).toMatchObject({ state });
+      expect(await scene.profile(SAFETY)).toEqual(before);
+    });
+  });
+});
+
+describe("what a rule shows of the parts replaced", () => {
+  it("names only the later rule's own parts, and only of a rule still in force", async () => {
+    await withSafetyRule(async (scene) => {
+      await scene.stated();
+      await scene.write(THIRD, "# Another\n\nAnother rule.\n");
+      expect(await scene.shown(THIRD)).not.toContain("Replaces part of");
+      await scene.end(SAFETY);
+      expect(await scene.shown(DEFLECTION)).not.toContain("Replaces part of");
+    });
+  });
+
+  it("names an older rule only while that rule holds a part of this one in its text", async () => {
+    await withSafetyRule(async (scene) => {
+      await scene.stated();
+      await scene.write(THIRD, "# Another\n\nAnother rule.\n", scene.replacing([ASK]));
+      // The older rule lost this rule's part and keeps the other one's.
+      const safety = (await scene.profile(SAFETY))!;
+      await scene.writeProfile({
+        ...safety,
+        replacedParts: [{ by: THIRD, sentences: [ASK], checkRef }],
+      });
+      expect(await scene.shown(DEFLECTION)).not.toContain("Replaces part of");
+      expect(await scene.shown(THIRD)).toContain(`Replaces part of: ${SAFETY}`);
+      await scene.writeProfile({
+        ...safety,
+        replacedParts: [{ by: THIRD, sentences: ["No such words."], checkRef }],
+      });
+      expect(await scene.shown(THIRD)).not.toContain("Replaces part of");
+    });
+  });
+
+  it("shows no part replaced by a rule the store no longer holds", async () => {
+    await withSafetyRule(async (scene) => {
+      const safety = (await scene.profile(SAFETY))!;
+      await scene.writeProfile({
+        ...safety,
+        replacedParts: [{ by: THIRD, sentences: [ASK], checkRef }],
+      });
+      const shown = await scene.shown(SAFETY);
+      expect(shown).not.toContain("Replaced in part by");
+      expect(shown).not.toContain("rule_relation_unread");
+    });
+  });
+
   it("keeps a part shown while the later rule's profile cannot be read", async () => {
     await withSafetyRule(async (scene) => {
       await scene.stated();
-      const { items } = readKnowledgeStore(scene.storage);
-      const digest = items
-        .get(knowledgeRuleProfileItemId(DEFLECTION))!
-        .contentHash.slice("sha256:".length);
-      const files = (await readdir(home, { recursive: true })).filter((path) =>
-        path.replaceAll("/", "").endsWith(digest),
+      await scene.loseProfile(DEFLECTION);
+      const shown = await scene.shown(SAFETY);
+      expect(shown).toContain(`Replaced in part by ${DEFLECTION}`);
+      expect(shown).toContain(`rule_relation_unread: Lervo could not read ${DEFLECTION}`);
+    });
+  });
+
+  it("names an older rule it cannot read, instead of showing that it replaced nothing", async () => {
+    await withSafetyRule(async (scene) => {
+      await scene.stated();
+      expect(await scene.shown(DEFLECTION)).toContain(`Replaces part of: ${SAFETY}`);
+      expect(await scene.shown(DEFLECTION)).not.toContain("rule_relation_unread");
+      await scene.loseProfile(SAFETY);
+      const shown = await scene.shown(DEFLECTION);
+      expect(shown).not.toContain("Replaces part of");
+      expect(shown).toContain(`rule_relation_unread: Lervo could not read ${SAFETY}`);
+    });
+  });
+
+  it("names a merged rule it cannot read", async () => {
+    await withSafetyRule(async (scene) => {
+      await scene.stated();
+      await scene.write(THIRD, deflectionText, scene.merging());
+      expect(await scene.shown(THIRD)).toContain(`Merged from: ${DEFLECTION}`);
+      await scene.loseProfile(DEFLECTION);
+      expect(await scene.shown(THIRD)).toContain(
+        `rule_relation_unread: Lervo could not read ${DEFLECTION}`,
       );
-      expect(files).toHaveLength(1);
-      await rm(resolve(home, files[0]!));
-      expect(await scene.shown(SAFETY)).toContain(`Replaced in part by ${DEFLECTION}`);
+    });
+  });
+
+  it("does not call a rule the store no longer holds unreadable", async () => {
+    await withSafetyRule(async (scene) => {
+      await scene.stated();
+      await scene.writeProfile({
+        ...(await scene.profile(DEFLECTION))!,
+        partlyReplaces: [SAFETY, THIRD],
+      });
+      const shown = await scene.shown(DEFLECTION);
+      expect(shown).toContain(`Replaces part of: ${SAFETY}\n`);
+      expect(shown).not.toContain("rule_relation_unread");
+    });
+  });
+
+  it("keeps the rules it replaced in part when it is stated again, until it ends one whole", async () => {
+    await withSafetyRule(async (scene) => {
+      await scene.stated();
+      expect(await scene.profile(DEFLECTION)).toMatchObject({ partlyReplaces: [SAFETY] });
+      const again = `${deflectionText}\nStated again.\n`;
+      await scene.write(DEFLECTION, again);
+      expect(await scene.shown(DEFLECTION)).toContain(`Replaces part of: ${SAFETY}`);
+      await scene.write(DEFLECTION, deflectionText, { supersedes: [SAFETY] });
+      expect(await scene.profile(DEFLECTION)).not.toHaveProperty("partlyReplaces");
     });
   });
 });
@@ -255,18 +447,12 @@ describe("how long a part stays replaced", () => {
   it("passes on to a rule that merges the later one", async () => {
     await withSafetyRule(async (scene) => {
       await scene.stated();
-      await scene.write(THIRD, deflectionText, {
-        checkedSupersedes: [
-          {
-            ruleId: DEFLECTION,
-            olderContentHash: sha256(deflectionText),
-            reason: "merged",
-            evidenceRefs: [checkRef],
-          },
-        ],
-      });
+      const written = await scene.write(THIRD, deflectionText, scene.merging());
+      // Passed on, not replaced by this statement's own check.
+      expect(written.partlyReplacedRuleIds).toEqual([]);
       expect(await scene.profile(DEFLECTION)).toMatchObject({ state: "superseded" });
       expect(await scene.delivered()).toEqual([partBy(THIRD)]);
+      expect(await scene.shown(THIRD)).toContain(`Replaces part of: ${SAFETY}`);
       // The merged rule's own entry is gone, so restoring that rule does not bring it back.
       expect((await scene.profile(SAFETY))!.replacedParts).toEqual([partBy(THIRD)]);
     });
@@ -291,16 +477,7 @@ describe("how long a part stays replaced", () => {
   it("gives a rule no part by itself when it is restated and merges the later one", async () => {
     await withSafetyRule(async (scene) => {
       await scene.stated();
-      await scene.write(SAFETY, safetyText, {
-        checkedSupersedes: [
-          {
-            ruleId: DEFLECTION,
-            olderContentHash: sha256(deflectionText),
-            reason: "merged",
-            evidenceRefs: [checkRef],
-          },
-        ],
-      });
+      await scene.write(SAFETY, safetyText, scene.merging());
       expect(await scene.profile(DEFLECTION)).toMatchObject({ state: "superseded" });
       expect(await scene.delivered()).toEqual([]);
       expect((await scene.profile(SAFETY))!.replacedParts ?? []).not.toContainEqual(partBy(SAFETY));

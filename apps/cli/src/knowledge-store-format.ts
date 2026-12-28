@@ -1,3 +1,4 @@
+import { messageText } from "@lervo/message-catalog";
 import {
   restatedOwnerWords,
   type KnowledgeRuleListing,
@@ -146,18 +147,28 @@ export function formatRuleRelations(
   profile: StoredKnowledgeRuleProfile,
   merged: readonly string[],
   partlyReplaces: readonly string[] = [],
+  unreadable: readonly string[] = [],
 ): string {
   const lines: string[] = [];
   if (merged.length > 0) lines.push(`Merged from: ${merged.join(", ")}`);
-  if (partlyReplaces.length > 0) lines.push(`Replaces part of: ${partlyReplaces.join(", ")}`);
+  if (partlyReplaces.length > 0)
+    lines.push(
+      messageText("ownerRule.related.partlyReplaces", { rules: partlyReplaces.join(", ") }),
+    );
   for (const part of profile.replacedParts ?? [])
     lines.push(
-      `Replaced in part by ${part.by}: ${part.sentences.map((sentence) => `"${normalizedRuleText(sentence)}"`).join(", ")}; take it back with \`lervo knowledge rules restore ${profile.ruleId}\``,
+      messageText("ownerRule.related.partlyReplacedBy", {
+        by: part.by,
+        sentences: part.sentences.map((sentence) => `"${normalizedRuleText(sentence)}"`).join(", "),
+        ruleId: profile.ruleId,
+      }),
     );
   if ((profile.heldKept ?? []).length > 0)
     lines.push(
       `Kept beside it when stated: ${profile.heldKept!.map((kept) => `${kept.ruleId} (${kept.reason})`).join(", ")}; retire one with \`lervo knowledge instruction retire <rule-id>\``,
     );
+  if (unreadable.length > 0)
+    lines.push(messageText("ownerRule.related.unreadable", { rules: unreadable.join(", ") }));
   return lines.length === 0 ? "" : `--- Related rules ---\n${lines.join("\n")}\n`;
 }
 
@@ -168,6 +179,8 @@ export function formatKnowledgeRule(
     profile?: StoredKnowledgeRuleProfile;
     merged?: string[];
     partlyReplaces?: string[];
+    unreadable?: string[];
+    profileUnread?: true;
   },
   source: RuleSource | null,
 ): string {
@@ -185,8 +198,10 @@ export function formatKnowledgeRule(
   const ended = profile !== undefined && !knowledgeRuleInForce(profile.state);
   const standing =
     profile === undefined
-      ? ""
-      : `${ended ? formatRuleEnd(profile) : formatRuleScope(profile.ruleId, profile)}\n${formatRuleRelations(profile, rule.merged ?? [], rule.partlyReplaces)}`;
+      ? rule.profileUnread
+        ? `${messageText("ownerRule.shown.profileUnread", {})}\n`
+        : ""
+      : `${ended ? formatRuleEnd(profile) : formatRuleScope(profile.ruleId, profile)}\n${formatRuleRelations(profile, rule.merged ?? [], rule.partlyReplaces, rule.unreadable)}`;
   return `${text}\n${standing}${formatRuleSource(source, ended)}`;
 }
 

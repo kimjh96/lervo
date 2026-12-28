@@ -53,20 +53,27 @@ export async function partlyReplacedRules(
   ledger: KnowledgeStoreLedger,
   input: OwnerRuleReplacement,
   ended: { ruleIds: ReadonlySet<string>; mergedRuleIds: readonly string[] },
-): Promise<{ changes: PendingRuleChange[]; partlyReplacedRuleIds: string[] }> {
+): Promise<{
+  changes: PendingRuleChange[];
+  /** The checked rules this version replaced in part. */
+  partlyReplacedRuleIds: string[];
+  /** Those, and the ones an ended rule passed on: what the statement's own profile lists. */
+  partlyReplaces: string[];
+}> {
   const checked = new Map((input.checkedReplacedParts ?? []).map((entry) => [entry.ruleId, entry]));
   const repeated = new Set([
     ...ended.mergedRuleIds,
     ...(input.restates === undefined ? [] : [input.restates]),
   ]);
-  // Only a statement that repeats an ended rule looks at the others; any other reads its own.
-  const looked =
-    repeated.size === 0
-      ? [...checked.keys()]
-      : [...ledger.items].flatMap(([itemId, item]) => (item.kind === "owner_rule" ? [itemId] : []));
+  // Each repeated rule names the rules it replaced in part, so no other rule is read.
+  const looked = new Set(checked.keys());
+  for (const ruleId of repeated)
+    for (const older of (await currentRuleProfile(storage, ledger, ruleId))?.partlyReplaces ?? [])
+      looked.add(older);
   const changes: PendingRuleChange[] = [];
   const partlyReplacedRuleIds: string[] = [];
-  for (const ruleId of [...new Set(looked)].sort()) {
+  const partlyReplaces: string[] = [];
+  for (const ruleId of [...looked].sort()) {
     if (ruleId === input.ruleId || ended.ruleIds.has(ruleId)) continue;
     const contentHash = ledger.items.get(ruleId)?.contentHash;
     const profile = await currentRuleProfile(storage, ledger, ruleId);
@@ -92,8 +99,9 @@ export async function partlyReplacedRules(
       input.ruleId,
     );
     changes.push(ruleProfileChange(withReplacedParts(profile, parts)));
-    if (stands !== undefined && parts.some((part) => part.by === input.ruleId))
-      partlyReplacedRuleIds.push(ruleId);
+    if (!parts.some((part) => part.by === input.ruleId)) continue;
+    partlyReplaces.push(ruleId);
+    if (stands !== undefined) partlyReplacedRuleIds.push(ruleId);
   }
-  return { changes, partlyReplacedRuleIds };
+  return { changes, partlyReplacedRuleIds, partlyReplaces };
 }

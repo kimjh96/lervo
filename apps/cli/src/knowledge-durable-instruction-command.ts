@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 
+import { messageText } from "@lervo/message-catalog";
 import {
   listDurableInstructionCandidates,
   loadDurableInstructionCandidate,
@@ -125,7 +126,7 @@ export function formatIntake(
     const partly =
       result.partlyReplacedPaths.length === 0
         ? ""
-        : `replaced in part, still in force: ${result.partlyReplacedPaths.join(", ")}; see the sentences with lervo knowledge rules show <rule-id>\n`;
+        : `${messageText("ownerRule.intake.partlyReplaced", { paths: result.partlyReplacedPaths.join(", ") })}\n`;
     // Issue #830: a rule the classifier called replaced stays unless the conflict check found
     // this rule reverses or repeats it (ADR-0782); each kept rule says why.
     const why = result.heldReplacementKept.map((kept) => `${kept.ruleId} ${kept.reason}`);

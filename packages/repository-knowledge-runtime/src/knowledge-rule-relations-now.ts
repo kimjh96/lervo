@@ -10,7 +10,7 @@ import {
   type StoredKnowledgeRuleProfile,
 } from "@lervo/repository-knowledge";
 
-import { readKnowledgeRuleProfile } from "./knowledge-rule-changes.js";
+import { currentRuleProfile } from "./knowledge-owner-replacements.js";
 import { readKnowledgeContent } from "./knowledge-store.js";
 
 export interface KnowledgeRuleRelations {
@@ -23,46 +23,52 @@ export interface KnowledgeRuleRelations {
   merged?: string[];
   /** The rules in force that this one replaces in part. */
   partlyReplaces?: string[];
+  /** The rules beside this one that could not be read, so how they stand to it is unknown. */
+  unreadable?: string[];
+  /** The rule's own profile could not be read, so where it applies and what it replaced is unknown. */
+  profileUnread?: true;
 }
 
-/** Each relation is absent when there is none, and all of them without a readable profile. */
+/** Each relation is absent when there is none. */
 export async function knowledgeRuleRelationsNow(
   storage: KnowledgeStoreStorage,
   ledger: KnowledgeStoreLedger,
-  rule: { ruleId: string; text: string; profile: StoredKnowledgeRuleProfile | undefined },
+  rule: { ruleId: string; text: string; profile: StoredKnowledgeRuleProfile },
 ): Promise<KnowledgeRuleRelations> {
   const { ruleId, text, profile } = rule;
-  if (profile === undefined) return {};
+  const unreadable = new Set<string>();
+  // Null for a rule the store no longer holds; one that cannot be read is named, never left out.
+  const beside = (otherId: string): Promise<StoredKnowledgeRuleProfile | null> =>
+    currentRuleProfile(storage, ledger, otherId).catch(() => {
+      unreadable.add(otherId);
+      return null;
+    });
   const merged: string[] = [];
   for (const sourceId of profile.mergedFrom ?? []) {
-    const source = await readKnowledgeRuleProfile(storage, ledger, sourceId).catch(() => null);
+    const source = await beside(sourceId);
     if (source?.state === "superseded" && source.supersededBy === ruleId) merged.push(sourceId);
   }
-  const inForce = knowledgeRuleInForce(profile.state);
-  const states = new Map<string, KnowledgeRuleState>();
   const partlyReplaces: string[] = [];
-  for (const [otherId, other] of ledger.items) {
-    if (other.kind !== "owner_rule" || otherId === ruleId) continue;
-    const beside = await readKnowledgeRuleProfile(storage, ledger, otherId).catch(() => null);
-    if (beside === null) continue;
-    states.set(otherId, beside.state);
-    if (!inForce || !knowledgeRuleInForce(beside.state)) continue;
-    const mine = beside.replacedParts?.filter((part) => part.by === ruleId);
-    if (mine === undefined || mine.length === 0) continue;
-    const besideText = new TextDecoder().decode(
-      await readKnowledgeContent(storage, other.contentHash),
+  for (const olderId of knowledgeRuleInForce(profile.state) ? (profile.partlyReplaces ?? []) : []) {
+    const older = await beside(olderId);
+    if (older === null || !knowledgeRuleInForce(older.state)) continue;
+    const mine = older.replacedParts?.filter((part) => part.by === ruleId);
+    const olderText = new TextDecoder().decode(
+      await readKnowledgeContent(storage, ledger.items.get(olderId)!.contentHash),
     );
-    if (currentReplacedParts(mine, besideText, () => "active").length > 0)
-      partlyReplaces.push(otherId);
+    if (currentReplacedParts(mine, olderText, () => "active").length > 0)
+      partlyReplaces.push(olderId);
   }
-  const parts = currentReplacedParts(
-    profile.replacedParts,
-    text,
-    (id) => states.get(id) ?? (ledger.items.has(id) ? "unknown" : "absent"),
-  );
+  const states = new Map<string, KnowledgeRuleState | "absent" | "unknown">();
+  for (const { by } of profile.replacedParts ?? []) {
+    const later = await beside(by);
+    states.set(by, later?.state ?? (unreadable.has(by) ? "unknown" : "absent"));
+  }
+  const parts = currentReplacedParts(profile.replacedParts, text, (id) => states.get(id)!);
   return {
     profile: withReplacedParts(profile, parts),
     ...(partlyReplaces.length === 0 ? {} : { partlyReplaces: partlyReplaces.sort() }),
     ...(merged.length === 0 ? {} : { merged }),
+    ...(unreadable.size === 0 ? {} : { unreadable: [...unreadable].sort() }),
   };
 }

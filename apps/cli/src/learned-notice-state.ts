@@ -41,6 +41,8 @@ export interface LearnedNoticeEntry {
   replaced?: string[];
   /** Owner rules that stay in force with some sentences replaced by this one. */
   partlyReplaced?: string[];
+  /** The rule's profile could not be read, so which rules it kept or replaced in part is unknown. */
+  profileUnread?: true;
   /** Rule IDs this owner rule's classifier listed as replaced, which stayed (issue #830). */
   kept?: string[];
   /**
@@ -171,6 +173,7 @@ function validNotice(value: unknown): value is LearnedNotice {
         (entry.partlyReplaced === undefined ||
           (Array.isArray(entry.partlyReplaced) &&
             entry.partlyReplaced.every((path) => typeof path === "string"))) &&
+        (entry.profileUnread === undefined || entry.profileUnread === true) &&
         (entry.kept === undefined ||
           (Array.isArray(entry.kept) && entry.kept.every((id) => typeof id === "string"))) &&
         validKeptReasons(entry.keptReasons) &&

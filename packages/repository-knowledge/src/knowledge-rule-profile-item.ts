@@ -1,7 +1,7 @@
 import { canonicalJson } from "./integrity.js";
 import {
   validKnowledgeRuleHeldKept,
-  validKnowledgeRuleMergedFrom,
+  validKnowledgeRuleLinks,
   type KnowledgeRuleHeldKept,
 } from "./knowledge-rule-held-kept.js";
 import {
@@ -51,6 +51,11 @@ export interface StoredKnowledgeRuleProfile extends KnowledgeRuleLifecycle {
    * with reason `merged` and `supersededBy` this rule. Absent when none was.
    */
   mergedFrom?: string[];
+  /**
+   * The rules this one replaced in part (ADR-1063), so a reader finds them without reading every
+   * rule. What holds now is in each older rule's `replacedParts`. Absent when it replaced none.
+   */
+  partlyReplaces?: string[];
 }
 
 const STATES = new Set(["active", "dormant", "superseded", "retired"]);
@@ -88,8 +93,9 @@ export function parseKnowledgeRuleProfile(bytes: Uint8Array): StoredKnowledgeRul
     (value.enforcement !== undefined &&
       knowledgeRuleEnforcementProblem(value.enforcement) !== null) ||
     (value.heldKept !== undefined && !validKnowledgeRuleHeldKept(value.heldKept, value.ruleId)) ||
-    (value.mergedFrom !== undefined &&
-      !validKnowledgeRuleMergedFrom(value.mergedFrom, value.ruleId)) ||
+    (value.mergedFrom !== undefined && !validKnowledgeRuleLinks(value.mergedFrom, value.ruleId)) ||
+    (value.partlyReplaces !== undefined &&
+      !validKnowledgeRuleLinks(value.partlyReplaces, value.ruleId)) ||
     (value.replacedParts !== undefined &&
       !validKnowledgeRuleReplacedParts(value.replacedParts, value.ruleId))
   )
@@ -236,6 +242,7 @@ export function ownerStatedKnowledgeRuleProfile(
       : {}),
     // A rule's sources stay with it whatever its text; the writer sets what this statement held.
     ...(previous?.mergedFrom === undefined ? {} : { mergedFrom: previous.mergedFrom }),
+    ...(previous?.partlyReplaces === undefined ? {} : { partlyReplaces: previous.partlyReplaces }),
   };
   return {
     profile,

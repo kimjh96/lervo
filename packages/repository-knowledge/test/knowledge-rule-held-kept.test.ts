@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   knowledgeRuleHeldKept,
-  knowledgeRuleMergedFrom,
+  knowledgeRuleLinks,
   parseKnowledgeRuleProfile,
   serializeKnowledgeRuleProfile,
   validKnowledgeRuleHeldKept,
@@ -69,20 +69,14 @@ describe("the held rules a statement keeps", () => {
 
 describe("the sources a rule lists", () => {
   it("adds each merged rule after the ones it listed, once, and drops the oldest past the bound", () => {
-    expect(knowledgeRuleMergedFrom(undefined, [])).toBeUndefined();
-    expect(knowledgeRuleMergedFrom(undefined, [rule("b"), rule("a")])).toEqual([
-      rule("a"),
-      rule("b"),
-    ]);
-    expect(knowledgeRuleMergedFrom([rule("c")], [rule("a"), rule("c")])).toEqual([
-      rule("c"),
-      rule("a"),
-    ]);
+    expect(knowledgeRuleLinks(undefined, [])).toBeUndefined();
+    expect(knowledgeRuleLinks(undefined, [rule("b"), rule("a")])).toEqual([rule("a"), rule("b")]);
+    expect(knowledgeRuleLinks([rule("c")], [rule("a"), rule("c")])).toEqual([rule("c"), rule("a")]);
     const listed = Array.from(
       { length: 64 },
       (_, index) => `rule_${index.toString(16).padStart(24, "0")}`,
     );
-    const merged = knowledgeRuleMergedFrom(listed, [rule("f")])!;
+    const merged = knowledgeRuleLinks(listed, [rule("f")])!;
     expect(merged).toHaveLength(64);
     expect(merged[0]).toBe(listed[1]);
     expect(merged.at(-1)).toBe(rule("f"));
@@ -118,6 +112,8 @@ describe("the profile that records them", () => {
   it("never reads a malformed record as one", () => {
     expect(parsed({ ...profile, heldKept: [{ ruleId: own, reason: "unrelated" }] })).toBeNull();
     expect(parsed({ ...profile, heldKept: [{ ruleId: rule("a"), reason: "maybe" }] })).toBeNull();
+    expect(parsed({ ...profile, partlyReplaces: [rule("c")] })).not.toBeNull();
+    expect(parsed({ ...profile, partlyReplaces: [own] })).toBeNull();
     expect(parsed({ ...profile, mergedFrom: [] })).toBeNull();
     expect(parsed({ ...profile, mergedFrom: [own] })).toBeNull();
     expect(parsed({ ...profile, mergedFrom: [rule("a"), rule("a")] })).toBeNull();

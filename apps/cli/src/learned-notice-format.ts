@@ -1,3 +1,5 @@
+import { messageText } from "@lervo/message-catalog";
+
 import type {
   LearnedEffectNotice,
   LearnedNotice,
@@ -53,7 +55,7 @@ function describe(entry: LearnedNoticeEntry): string {
       : `scoped owner rule ${id} to ${where.slice(0, 2).join(", ")}${where.length > 2 ? ` and ${where.length - 2} more` : ""} (undo: lervo knowledge rules restore ${id} --scope)`;
   }
   if (entry.kind === "owner_rule")
-    return `stored owner rule ${name}${entry.replaced?.length ? ` (replaced ${entry.replaced.map(ruleId).join(", ")})` : ""}${entry.partlyReplaced?.length ? ` (replaced part of ${entry.partlyReplaced.map(ruleId).join(", ")}, still in force)` : ""}${entry.kept?.length ? ` (kept ${keptRules(entry)}, not named as replaced; retire one with lervo knowledge instruction retire <rule-id>)` : ""}`;
+    return `stored owner rule ${name}${entry.replaced?.length ? ` (replaced ${entry.replaced.map(ruleId).join(", ")})` : ""}${entry.partlyReplaced?.length ? ` ${messageText("ownerRule.learned.partlyReplaced", { rules: entry.partlyReplaced.map(ruleId).join(", ") })}` : ""}${entry.profileUnread === true ? ` ${messageText("ownerRule.learned.profileUnread")}` : ""}${entry.kept?.length ? ` (kept ${keptRules(entry)}, not named as replaced; retire one with lervo knowledge instruction retire <rule-id>)` : ""}`;
   if (entry.kind === "skill") return `skill ${entry.title ?? entry.path}`;
   if (entry.kind === "freshness" && entry.freshness !== undefined)
     return `${entry.freshness.effect === "archive" ? "archived" : "refreshed"} ${entry.path} (${noticeClause(entry.freshness)})`;

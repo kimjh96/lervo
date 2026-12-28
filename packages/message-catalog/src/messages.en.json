@@ -154,5 +154,33 @@
   "landedReview.withoutApproved.title": {
     "defaultMessage": "Review {shortHead}, which landed for {itemId} without the commit you approved",
     "description": "Title of the review when the approved commit is not in the landed history."
+  },
+  "ownerRule.intake.partlyReplaced": {
+    "defaultMessage": "replaced in part, still in force: {paths}; see the sentences with lervo knowledge rules show <rule-id>",
+    "description": "Line after an owner rule was stored, naming the older rules it replaced only some sentences of."
+  },
+  "ownerRule.learned.partlyReplaced": {
+    "defaultMessage": "(replaced part of {rules}, still in force)",
+    "description": "Added to a stored owner rule in the notice of what Lervo learned; {rules} is a list of rule IDs."
+  },
+  "ownerRule.learned.profileUnread": {
+    "defaultMessage": "(rule_profile_unread: Lervo could not read what it kept or replaced in part; check: lervo knowledge rules)",
+    "description": "Added to a stored owner rule in that notice when the record of what the rule changed could not be read."
+  },
+  "ownerRule.related.partlyReplacedBy": {
+    "defaultMessage": "Replaced in part by {by}: {sentences}; take it back with `lervo knowledge rules restore {ruleId}`",
+    "description": "Under a shown owner rule: the later rule, the quoted sentences it took the place of, and how to undo it."
+  },
+  "ownerRule.related.partlyReplaces": {
+    "defaultMessage": "Replaces part of: {rules}",
+    "description": "Under a shown owner rule: the older rules in force that it replaces some sentences of."
+  },
+  "ownerRule.related.unreadable": {
+    "defaultMessage": "rule_relation_unread: Lervo could not read {rules}, so how they stand to this rule is unknown; read one with `lervo knowledge rules show <rule-id>`",
+    "description": "Under a shown owner rule: the related rules that could not be read."
+  },
+  "ownerRule.shown.profileUnread": {
+    "defaultMessage": "rule_profile_unread: Lervo could not read where this rule applies, whether it is still in force, or what it replaced; check: lervo knowledge rules",
+    "description": "Under a shown owner rule whose own record of scope, state and relations could not be read."
   }
 }

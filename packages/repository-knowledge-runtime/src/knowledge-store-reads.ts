@@ -25,6 +25,7 @@ import {
 
 import { readKnowledgeRuleProfile } from "./knowledge-rule-changes.js";
 import { keptRuleProfile } from "./knowledge-rule-kept-profiles.js";
+import { currentRuleProfile } from "./knowledge-owner-replacements.js";
 import {
   knowledgeRuleRelationsNow,
   type KnowledgeRuleRelations,
@@ -196,8 +197,10 @@ export async function readKnowledgeRule(
         : await decode(conflict.proposedContentHash),
     );
   // Where the rule applies and why, as delivery reads it (rule lifecycle, "Deriving scope").
-  const profile = await readKnowledgeRuleProfile(storage, ledger, ruleId).catch(() => undefined);
+  const profile = await currentRuleProfile(storage, ledger, ruleId).catch(() => "unread" as const);
   const text = await decode(item.contentHash);
+  if (profile === "unread") return { text, pending, profileUnread: true };
+  if (profile === null) return { text, pending };
   const relations = await knowledgeRuleRelationsNow(storage, ledger, { ruleId, text, profile });
   return { text, pending, ...relations };
 }

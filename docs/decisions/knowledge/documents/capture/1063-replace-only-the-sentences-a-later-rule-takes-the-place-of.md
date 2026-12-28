@@ -28,6 +28,8 @@ The conflict check's answer is `{schemaVersion: 2, sharedScope, relation, citati
 
 The older rule's `rule_profile` item gains `replacedParts: [{by, sentences, checkRef}]`, one entry per later rule in rule ID order. The older rule's text never changes. The candidate carries the parts to the apply as `checkedReplacedParts: [{ruleId, olderContentHash, sentences, checkRef}]`, at most 16, and no rule is in it and also in `checkedSupersedes` or `checkedKept`. The owner writer publishes the profile in the statement's own version, under the same guard as a supersession: the older rule must be in force with the text the check read. A refused part is recorded as `rule_changed` in the statement's `heldKept`.
 
+The later rule's own profile lists the rules it replaced in part as `partlyReplaces`. A reader of the later rule, and a statement that restates or merges it, find those rules there and read no others, so neither costs more as rules accumulate. The list is a way to the older rules, not the record: what is replaced now is in their `replacedParts`.
+
 - **A part lasts as long as the later rule.** When the later rule is superseded, retired, or gone, its part no longer applies and the older rule is whole again. When the later rule's profile cannot be read, the part still applies, because its end is not known. A dormant later rule keeps its parts.
 - **A later rule that is restated or merged** passes its parts to the statement that takes its place. Otherwise the sentences would come back beside a rule that says the same thing.
 - **New text for the older rule** ends the parts whose sentences are no longer in it.
@@ -40,6 +42,8 @@ Every place that delivers a rule in full adds one note under its text: the later
 ### New fields
 
 - **`replacedParts`** on the profile, and **`checkedReplacedParts`** on the candidate. Privacy: rule IDs, digests, and sentences quoted from a rule the store already holds in full. No owner words that are not in the rule. Failure meaning: a profile without the field has nothing replaced, and a malformed one does not parse. An older binary refuses a candidate that carries the new field, so the CLI and the knowledge resident must run the same release, as ADR-0782 already requires. An older binary reads a profile with the field and delivers the rule whole.
+- **`partlyReplaces`** on the later rule's profile. Privacy: rule IDs. Failure meaning: a rule in it that cannot be read is named as unread (`rule_relation_unread`) where the later rule is shown, never as a rule left whole.
+- **`profileUnread`** on a learned notice entry and on a shown rule. Privacy: a flag. Failure meaning: the rule's profile could not be read, so the notice says that what the rule kept or replaced in part is unknown, and `lervo knowledge rules show` says the same of its scope, its state, and its relations (`rule_profile_unread`).
 - **`partlyReplacedPaths`** in the intake result and **`partlyReplaced`** in the learned notice. Privacy: rule paths. Failure meaning: absent from an older CLI.
 
 ### Where the code is

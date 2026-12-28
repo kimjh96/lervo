@@ -6,7 +6,7 @@ import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
   canonicalJson,
   knowledgeRuleHeldKept,
-  knowledgeRuleMergedFrom,
+  knowledgeRuleLinks,
   knowledgeRuleProfile,
   knowledgeRuleUncoveredActions,
   ownerStatedKnowledgeRuleProfile,
@@ -63,7 +63,8 @@ export interface OwnerKnowledgeRuleWrite extends OwnerRuleReplacement {
 
 /**
  * The stated profile with what this statement decided about the rules it held: each it left in
- * force, with why, and each merged into it as a source (rule lifecycle, "Merging"). A statement
+ * force, with why, each merged into it as a source (rule lifecycle, "Merging"), and each it
+ * replaced in part. A statement
  * that held nothing records nothing kept, so an earlier statement's list never outlives it.
  */
 async function withHeldDecisions(
@@ -74,11 +75,13 @@ async function withHeldDecisions(
   replaced: {
     checkedRuleIds: readonly string[];
     mergedRuleIds: readonly string[];
+    supersededRuleIds: readonly string[];
     partlyReplacedRuleIds: readonly string[];
+    partlyReplaces: readonly string[];
   },
 ): Promise<{ profile: StoredKnowledgeRuleProfile; heldKept: KnowledgeRuleHeldKept[] }> {
   // The stated profile carries no earlier `heldKept`: each statement records only what it held.
-  const { mergedFrom: listed, ...rest } = profile;
+  const { mergedFrom: listed, partlyReplaces: listedInPart, ...rest } = profile;
   // A held rule another write superseded or retired after planning is out of force, not kept.
   const inForce: string[] = [];
   for (const ruleId of input.held?.ruleIds ?? []) {
@@ -98,12 +101,17 @@ async function withHeldDecisions(
           ].map((entry) => entry.ruleId),
           replacedRuleIds: [...replaced.checkedRuleIds, ...replaced.partlyReplacedRuleIds],
         });
-  const mergedFrom = knowledgeRuleMergedFrom(listed, replaced.mergedRuleIds);
+  const mergedFrom = knowledgeRuleLinks(listed, replaced.mergedRuleIds);
+  const partlyReplaces = knowledgeRuleLinks(
+    listedInPart?.filter((ruleId) => !replaced.supersededRuleIds.includes(ruleId)),
+    replaced.partlyReplaces,
+  );
   return {
     profile: {
       ...rest,
       ...(heldKept.length === 0 ? {} : { heldKept }),
       ...(mergedFrom === undefined ? {} : { mergedFrom }),
+      ...(partlyReplaces === undefined ? {} : { partlyReplaces }),
     },
     heldKept,
   };
@@ -206,7 +214,7 @@ async function attemptOwnerKnowledgeRule(
   });
   const { profile, heldKept } = await withHeldDecisions(storage, ledger, enforced, input, {
     ...replaced,
-    partlyReplacedRuleIds: partly.partlyReplacedRuleIds,
+    ...partly,
   });
   const changes: PendingRuleChange[] = [
     { itemId: input.ruleId, kind: "owner_rule", bytes },

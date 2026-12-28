@@ -102,6 +102,13 @@ const SHOWN: Readonly<Record<MessageId, MessageValues>> = {
   "landedReview.pastApproval.title": landed,
   "landedReview.withoutApproved.doneWhen": landed,
   "landedReview.withoutApproved.title": landed,
+  "ownerRule.intake.partlyReplaced": { paths: "p" },
+  "ownerRule.learned.partlyReplaced": { rules: "r" },
+  "ownerRule.learned.profileUnread": {},
+  "ownerRule.related.partlyReplacedBy": { by: "b", sentences: "s", ruleId: "r" },
+  "ownerRule.related.partlyReplaces": { rules: "r" },
+  "ownerRule.related.unreadable": { rules: "r" },
+  "ownerRule.shown.profileUnread": {},
 };
 
 describe("messageText", () => {

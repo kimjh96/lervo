@@ -36,8 +36,8 @@ export interface KnowledgeRuleHeldKept {
 
 /** A statement holds at most 16 rules, the classifier's `replaces` bound. */
 export const maximumKnowledgeRuleHeldKept = 16;
-/** The source rules one rule lists; a longer history keeps its newest merges. */
-export const maximumKnowledgeRuleMergedFrom = 64;
+/** The rules one rule lists as merged into it, or as replaced by it in part; the newest stay. */
+export const maximumKnowledgeRuleLinks = 64;
 
 const RULE_ID = /^rule_[a-f0-9]{24}$/u;
 const REASONS = new Set<string>(knowledgeRuleHeldKeptReasons);
@@ -65,12 +65,12 @@ export function validKnowledgeRuleHeldKept(value: unknown, ownRuleId: string): b
   return true;
 }
 
-/** Whether `value` is a non-empty list of distinct source rule IDs, none of them `ownRuleId`. */
-export function validKnowledgeRuleMergedFrom(value: unknown, ownRuleId: string): boolean {
+/** Whether `value` is a non-empty list of distinct rule IDs, none of them `ownRuleId`. */
+export function validKnowledgeRuleLinks(value: unknown, ownRuleId: string): boolean {
   return (
     Array.isArray(value) &&
     value.length > 0 &&
-    value.length <= maximumKnowledgeRuleMergedFrom &&
+    value.length <= maximumKnowledgeRuleLinks &&
     new Set(value).size === value.length &&
     value.every(
       (ruleId) => typeof ruleId === "string" && RULE_ID.test(ruleId) && ruleId !== ownRuleId,
@@ -111,14 +111,15 @@ export function knowledgeRuleHeldKept(input: {
 }
 
 /**
- * The rule's sources after a version merged `merged` into it, oldest merge first: the ones it
- * listed, then each newly merged rule in rule ID order; `undefined` when it has none. Past
- * `maximumKnowledgeRuleMergedFrom` the oldest merges drop out; their `merged` state events stay.
+ * The rules a rule lists after a version added `added`, oldest first: its sources (`mergedFrom`)
+ * or the rules it replaces in part (`partlyReplaces`). The ones it listed come first, then each new
+ * one in rule ID order; `undefined` when it has none. Past `maximumKnowledgeRuleLinks` the oldest
+ * drop out.
  */
-export function knowledgeRuleMergedFrom(
+export function knowledgeRuleLinks(
   listed: readonly string[] | undefined,
-  merged: readonly string[],
+  added: readonly string[],
 ): string[] | undefined {
-  const all = [...new Set([...(listed ?? []), ...[...merged].sort()])];
-  return all.length === 0 ? undefined : all.slice(-maximumKnowledgeRuleMergedFrom);
+  const all = [...new Set([...(listed ?? []), ...[...added].sort()])];
+  return all.length === 0 ? undefined : all.slice(-maximumKnowledgeRuleLinks);
 }
