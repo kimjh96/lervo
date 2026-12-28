@@ -22,6 +22,12 @@ const BATCH_HOOK_SEEN_DIRECTORY = "batch-hook-seen";
 /** Past `maximum` marks the oldest go until `rest` are left; a session without one is seen again. */
 const KEPT_MARKS = { maximum: 512, rest: 384 } as const;
 
+/** What the batch hook says when it cannot keep its mark; the system's own code follows ours. */
+export const BATCH_HOOK_MARK_FAILURE = {
+  code: "batch_hook_mark_failed",
+  text: "Lervo could not keep the mark of this session's batch hook. Each tool call keeps the rule titles, and the next batch tries again.",
+} as const;
+
 /** Next to the repository registry in the user state directory, as the launch records are. */
 const marksDirectory = () =>
   resolve(dirname(defaultRepositoryRegistryPath()), BATCH_HOOK_SEEN_DIRECTORY);

@@ -9,7 +9,11 @@ import {
   type TerminalIntegrationProvider,
 } from "@lervo/repository-knowledge";
 
-import { batchEndsWithTitles, noteBatchHook } from "./terminal-batch-ending.js";
+import {
+  BATCH_HOOK_MARK_FAILURE,
+  batchEndsWithTitles,
+  noteBatchHook,
+} from "./terminal-batch-ending.js";
 import type { ParsedPostToolBatchInput, ParsedPreToolUseInput } from "./terminal-hook-contract.js";
 import { everyReplyEndingAt } from "./terminal-every-reply-rules.js";
 import { knowledgeReading } from "./terminal-knowledge-reading.js";
@@ -55,9 +59,8 @@ function leftToBatch(
   io: BatchHookIo,
 ): Promise<boolean> {
   return noteBatchHook(provider, input.providerSessionId).catch((error: NodeJS.ErrnoException) => {
-    io.stderr(
-      `Lervo could not keep the mark that this session ends its batches (${error.code ?? "unknown"}), so each call keeps the rule titles.\n`,
-    );
+    const { code, text } = BATCH_HOOK_MARK_FAILURE;
+    io.stderr(`${code} (${error.code ?? "unknown"}): ${text}\n`);
     return false;
   });
 }

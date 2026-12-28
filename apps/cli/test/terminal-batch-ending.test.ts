@@ -125,7 +125,7 @@ it("keeps the titles on each call when the mark cannot be written", async () => 
   const root = await everyReplyCheckout(roots, [ruleId]);
   await writeFile(join(state, "batch-hook-seen"), "not a directory");
   expect(await batchEnd(root)).toBe("");
-  expect(stderr.join("")).toContain("could not keep the mark that this session ends its batches (");
+  expect(stderr.join("")).toMatch(/^batch_hook_mark_failed \([A-Z]+\): Lervo could not keep/u);
   expect(await fetchPage(root)).toBe(TITLES);
   expect(await batchEnd(root)).toBe("");
 });
