@@ -27,21 +27,19 @@ export const textEntries: readonly Entry[] = [
       {
         name: "Note size",
         render: () => (
-          <InlineAlert size="note">Lervo could not start the work (worktree_locked).</InlineAlert>
+          <InlineAlert size="note">worktree_locked: Lervo could not start the work.</InlineAlert>
         ),
       },
       {
         name: "Meta size",
         render: () => (
-          <InlineAlert size="meta">The reply did not reach the agent (session_ended).</InlineAlert>
+          <InlineAlert size="meta">session_ended: The reply did not reach the agent.</InlineAlert>
         ),
       },
       {
         name: "Caption size",
         render: () => (
-          <InlineAlert size="caption">
-            The switch did not happen (session_stop_timeout).
-          </InlineAlert>
+          <InlineAlert size="caption">session_stop_timeout: The switch did not happen.</InlineAlert>
         ),
       },
     ],

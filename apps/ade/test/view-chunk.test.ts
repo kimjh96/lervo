@@ -65,7 +65,7 @@ describe("a view loaded as its own chunk (pli_f916baa2)", () => {
       ),
     );
     expect(html.replace(/<[^>]+>/gu, "")).toBe(
-      "Lervo could not load this part of the window (view_unavailable).Restart",
+      "view_unavailable: Lervo could not load this part of the window.Restart",
     );
     expect(html).toContain('data-place="content"');
   });

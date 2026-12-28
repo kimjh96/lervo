@@ -2,22 +2,24 @@ use lervo_session_core::ports::Core;
 use serde_json::{Map, json};
 
 use super::Team;
+use crate::commands::{LIST_AGENTS, LIST_WORKSPACES};
 use crate::core::{InterfaceCore, Provider};
 use crate::projects::Projects;
+use crate::workspaces::FIRST_PROJECT;
 
 #[tokio::test]
 async fn only_a_core_with_a_team_offers_and_lists_agents() {
-    let project = Map::from_iter([("projectId".to_owned(), json!("prj_interface_lervo"))]);
+    let project = Map::from_iter([("projectId".to_owned(), json!(FIRST_PROJECT))]);
     for (team, names) in [(Team::None, vec![]), (Team::Hired, vec!["Mina", "Theo"])] {
         let core = InterfaceCore::new(Provider::Present, team, Projects::Two);
-        let listed = core.command("workspace.list", Map::new()).await;
+        let listed = core.command(LIST_WORKSPACES, Map::new()).await;
         let offered = listed.is_ok_and(|outcome| {
             outcome.result["commands"]
                 .as_array()
-                .is_some_and(|commands| commands.contains(&json!("agents.list")))
+                .is_some_and(|commands| commands.contains(&json!(LIST_AGENTS)))
         });
         assert_eq!(offered, team == Team::Hired, "{team:?}");
-        let agents = core.command("agents.list", project.clone()).await;
+        let agents = core.command(LIST_AGENTS, project.clone()).await;
         let listed: Vec<String> = agents
             .ok()
             .and_then(|outcome| outcome.result["agents"].as_array().cloned())

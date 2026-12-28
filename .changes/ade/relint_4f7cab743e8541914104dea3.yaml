@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_4f7cab743e8541914104dea3"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Open every message about work that could not start with its code, and say in each one what Lervo could not do."

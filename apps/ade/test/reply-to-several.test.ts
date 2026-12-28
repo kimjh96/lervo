@@ -15,7 +15,7 @@ import { routeTurn } from "../src/features/conversation/model/room-routing";
 import { useRoomStore } from "../src/features/conversation/model/room-store";
 import type { ConversationWindow } from "../src/features/conversation/model/window";
 import { type ApplicationCommands, RequestFailure, type SessionHost } from "../src/ports";
-import { storedDrafts } from "./stored-drafts";
+import { lentImages, noImages, storedDrafts } from "./stored-drafts";
 
 const CARD = "reply:wsp_1";
 const LEAD = "agt_lead";
@@ -41,6 +41,7 @@ const reply = (words: string, key = `sending_${words}`) => ({
   text: words,
   marks: [],
   card: { words, images: [], files: [] },
+  lent: noImages,
 });
 
 const windowOf = (items: ConversationItem[]) => ({ items }) as unknown as ConversationWindow;
@@ -151,11 +152,17 @@ describe("a reply to several agents", () => {
   });
 
   it("goes to each with its image, and its row to the copy that shows it", async () => {
-    const outbox = new ReplyOutbox(storedDrafts(), CARD, clock);
+    const drafts = storedDrafts();
+    const outbox = new ReplyOutbox(drafts, CARD, clock);
     const { send, pictures } = conversation(outbox, [REMI, JUNO, LEAD], new Set([JUNO]));
     outbox.connect({ send, check: undefined });
     const card = { words: "@all look", images: [PICTURE], files: [] };
-    outbox.post({ ...reply("@all look"), marks: [MARK], card });
+    outbox.post({
+      ...reply("@all look"),
+      marks: [MARK],
+      card,
+      lent: lentImages(drafts, [PICTURE]),
+    });
     await rest();
     expect(pictures).toEqual([1]);
     expect(outbox.store.getState().replies[0]).toMatchObject({ stage: "partly", landed: true });
@@ -311,7 +318,7 @@ describe("a reply to several agents on its way when the app ended", () => {
 
   it("does not bring back the one after it before asking what became of that one", async () => {
     const saved = storedDrafts();
-    const stored = { sentAtMs: 10_000, images: 0 };
+    const stored = { sentAtMs: 10_000, images: 0, kept: [] };
     const [first, second] = ["a", "b"].map((digit) => `msg_${digit.repeat(24)}`);
     new HeldReplies(saved, CARD).write([
       { ...stored, messageId: first, text: "@all go", to: [REMI, LEAD], has: [REMI] },

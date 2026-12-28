@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_5fb5f6c9855ca7dfece5500f"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Keep saying, after Lervo restarts, that a start which got no answer may already exist, until the draft in the start card is sent or changed."

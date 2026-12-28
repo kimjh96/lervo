@@ -19,16 +19,19 @@ export interface LaunchProgress {
    * removed outside the ADE, never shows and is then replaced.
    */
   readonly listsSettled: boolean;
+  /** Whether the views the first screen shows from what is stored have loaded or failed. */
+  readonly viewsReady: boolean;
   /** Whether the cold-start budget has passed since the window's navigation start. */
   readonly budgetPassed: boolean;
 }
 
 /**
- * Whether the first screen may replace the launch view: its lists have loaded or failed, the
- * session host is unavailable, or the cold-start budget has passed.
+ * Whether the first screen may replace the launch view: its views are ready and its lists have
+ * loaded or failed or the session host is unavailable, or the cold-start budget has passed.
  */
 export function launchReady(progress: LaunchProgress): boolean {
-  return progress.listsSettled || progress.connection === "unavailable" || progress.budgetPassed;
+  const { connection, listsSettled, viewsReady, budgetPassed } = progress;
+  return budgetPassed || (viewsReady && (listsSettled || connection === "unavailable"));
 }
 
 /**
@@ -36,13 +39,14 @@ export function launchReady(progress: LaunchProgress): boolean {
  * fades out as the frame fades in, on one clock over `motion.duration.enter`, and leaves the
  * document, and the answer stays true.
  */
-export function useLaunched(): boolean {
+export function useLaunched(viewsReady: boolean): boolean {
   const connection = useConnectionStore((store) => store.state);
   const listsSettled = useWorkspaceStore((store) => store.loaded || store.listFailure !== null);
   const [budgetPassed, setBudgetPassed] = useState(() => performance.now() >= launchLimitMs);
   // The first screen never goes back to the launch view, even if the connection changes again.
   const [launched, setLaunched] = useState(false);
-  if (!launched && launchReady({ connection, listsSettled, budgetPassed })) setLaunched(true);
+  if (!launched && launchReady({ connection, listsSettled, viewsReady, budgetPassed }))
+    setLaunched(true);
 
   useEffect(() => {
     if (launched || budgetPassed) return;

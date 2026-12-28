@@ -4,18 +4,10 @@
 import type { SentImage } from "@lervo/session-host-contract";
 
 import { RequestFailure, type SessionHost } from "../../../ports";
+import { newMessageNumber } from "./message-number";
 
 /** What became of a reply the card still held when the app ended, as the session host says. */
 export type ReplyOutcome = "written" | "returned" | "unknown" | "absent";
-
-/** A number for a message of the owner's: `msg_` and 24 hex digits. */
-export function newMessageNumber(
-  random: (bytes: Uint8Array) => void = (bytes) => crypto.getRandomValues(bytes),
-): string {
-  const bytes = new Uint8Array(12);
-  random(bytes);
-  return `msg_${[...bytes].map((byte) => byte.toString(16).padStart(2, "0")).join("")}`;
-}
 
 /**
  * The numbers of one reply: the first, stored with its words before anything is sent, and each one

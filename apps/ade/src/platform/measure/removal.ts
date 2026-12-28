@@ -4,43 +4,30 @@
 // removal that leaves a folder shows how the start screen names it.
 
 import {
+  atRest,
+  DEPLOY,
+  edges,
   HISTORY,
   openWorkspace,
   replyField,
   type Report,
-  rounded,
-  startScreen,
+  type ScriptedRoom,
+  startScreenIn,
+  STREAM,
+  turnToNewWork,
   waitFor,
+  type WindowSize,
 } from "./page";
-
-/** The header's words, as a person reads them ("workspace.retire.action", "…confirm"). */
-const REMOVE = '[aria-label="Remove workspace"]';
-const CONFIRM = "Remove";
-/** The sidebar's way to the start screen. */
-const NEW_WORK = "New work";
-/** The note's retry ("start.unreadFolders.again"). */
-const CHECK_AGAIN = "Check again";
+import { words } from "./words";
 
 const header = () => document.querySelector<HTMLElement>("main header");
+/** The header's trash button. */
+const trash = () =>
+  header()?.querySelector<HTMLElement>(`[aria-label="${words("workspace.retire.action")}"]`) ??
+  null;
 
-/** Longer than any motion, so what is read has come to rest. */
-const REST_MS = 1_000;
-const rest = () => new Promise((resolve) => setTimeout(resolve, REST_MS));
-
-/** An element's edges in the window, as `left-right/top-bottom`. */
-function edges(element: Element | null | undefined): string {
-  if (element === null || element === undefined) return "absent";
-  const box = element.getBoundingClientRect();
-  return `${rounded(box.left)}-${rounded(box.right)}/${rounded(box.top)}-${rounded(box.bottom)}`;
-}
-
-/** The window as it opens, or at its smallest. */
-export type WindowSize = "opened" | "smallest";
-
-/** A workspace of the scripted core, by its title, and by its project where that is not shown. */
-interface Removed {
-  readonly title: string;
-  readonly project?: string;
+/** The workspace a scene removes. */
+interface Removed extends ScriptedRoom {
   /** It opens in the terminal, which has no reply field to wait for. */
   readonly terminal?: true;
 }
@@ -48,9 +35,9 @@ interface Removed {
 /** Refused with `workspace_holds_only_copy`, the longest refusal. */
 export const HOLDS_ONLY_COPY: Removed = { title: HISTORY };
 /** Refused with `workspace_partly_removed`. */
-export const PARTLY_REMOVED: Removed = { title: "Stream a long reply" };
+export const PARTLY_REMOVED: Removed = STREAM;
 /** Removed, with a folder left. */
-const LEAVES_A_FOLDER: Removed = { title: "Tidy the deploy checks", project: "shiflo" };
+const LEAVES_A_FOLDER: Removed = DEPLOY;
 
 /**
  * Refused first with `worktrees_unreadable`, then removed without its work handed on. The first
@@ -60,15 +47,11 @@ export const UNREADABLE: Removed = { title: "Echo in the terminal", terminal: tr
 
 /** Opens `workspace` in a window of `size`, and answers its trash button at rest. */
 async function opened(workspace: Removed, size: WindowSize): Promise<HTMLElement> {
-  await startScreen();
-  if (size === "smallest") {
-    const { invoke } = await import("@tauri-apps/api/core");
-    await invoke("measure_smallest");
-  }
+  await startScreenIn(size);
   await openWorkspace(workspace.title, workspace.project);
   if (workspace.terminal !== true) await replyField();
-  const remove = await waitFor(() => header()?.querySelector<HTMLElement>(REMOVE) ?? null);
-  await rest();
+  const remove = await waitFor(trash);
+  await atRest();
   return remove;
 }
 
@@ -78,7 +61,7 @@ async function confirmed(remove: HTMLElement): Promise<void> {
   const confirm = await waitFor(
     () =>
       [...(header()?.querySelectorAll("button") ?? [])].find(
-        (button) => button.textContent?.trim() === CONFIRM,
+        (button) => button.textContent?.trim() === words("workspace.retire.confirm"),
       ) ?? null,
   );
   confirm.click();
@@ -91,14 +74,14 @@ export async function removalRefused(workspace: Removed, size: WindowSize): Prom
   const before = { title: edges(title()), remove: edges(remove) };
   await confirmed(remove);
   const alert = await waitFor(() => document.querySelector<HTMLElement>('[role="alert"]'));
-  await rest();
+  await atRest();
   return {
     windowWidth: innerWidth,
     header: edges(header()),
     titleBefore: before.title,
     titleAfter: edges(title()),
     removeBefore: before.remove,
-    removeAfter: edges(document.querySelector(REMOVE)),
+    removeAfter: edges(trash()),
     alert: edges(alert),
     said: alert.textContent ?? "",
   };
@@ -108,7 +91,7 @@ export async function removalRefused(workspace: Removed, size: WindowSize): Prom
 export async function folderLeft(size: WindowSize): Promise<Report> {
   await confirmed(await opened(LEAVES_A_FOLDER, size));
   const note = await waitFor(() => document.querySelector<HTMLElement>('[role="status"] [title]'));
-  await rest();
+  await atRest();
   const notice = note.closest('[role="status"]');
   return {
     windowWidth: innerWidth,
@@ -120,9 +103,9 @@ export async function folderLeft(size: WindowSize): Promise<Report> {
 }
 
 /** A button of the start screen's note, by its words. */
-const noteButton = (words: string) =>
+const noteButton = (text: string) =>
   [...document.querySelectorAll<HTMLElement>('main [role="status"] button')].find(
-    (button) => button.textContent?.trim() === words,
+    (button) => button.textContent?.trim() === text,
   ) ?? null;
 
 /**
@@ -140,29 +123,23 @@ export async function foldersUnread(size: WindowSize, again = false): Promise<Re
         ) ?? null,
     );
   await refusal("worktrees_unreadable");
-  await rest();
-  await confirmed(await waitFor(() => header()?.querySelector<HTMLElement>(REMOVE) ?? null));
+  await atRest();
+  await confirmed(await waitFor(trash));
   await refusal("work_not_handed_on");
-  await rest();
-  const start = await waitFor(
-    () =>
-      [...document.querySelectorAll<HTMLElement>("nav button")].find((button) =>
-        (button.textContent ?? "").includes(NEW_WORK),
-      ) ?? null,
-  );
-  start.click();
+  await atRest();
+  turnToNewWork();
   // The view that is leaving still holds its own empty status, so the note is told by its actions.
   const notice = await waitFor(() =>
     document.querySelector<HTMLElement>('main [role="status"]:has(button)'),
   );
-  await rest();
+  await atRest();
   if (again) {
-    const check = await waitFor(() => noteButton(CHECK_AGAIN));
+    const check = await waitFor(() => noteButton(words("start.unreadFolders.again")));
     check.click();
     await waitFor(() =>
       notice.textContent?.includes("workspace_members_unknown") ? notice : null,
     );
-    await rest();
+    await atRest();
   }
   return {
     windowWidth: innerWidth,
