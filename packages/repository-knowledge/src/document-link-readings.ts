@@ -18,8 +18,11 @@ import { readStoredRelationWeb } from "./relation-web-store-schema.js";
 import { writeStoredRelationWeb } from "./relation-web-store-transaction.js";
 import { RELATION_WEB_STATE_PATH } from "./relation-web-store.js";
 
-interface DocumentLinkReading extends DocumentLinks {
+interface DocumentLinkReading {
   contentHash: string;
+  markedHistorical: boolean;
+  /** The links as the store holds them; `linksOfDocuments` parses them. */
+  linksJson: string;
 }
 
 export interface DocumentLinkReadings {
@@ -44,10 +47,7 @@ function keptReadings(root: string): Map<string, DocumentLinkReading & { stamp: 
       const file = files.get(path);
       // Another refresh may have stored the file since, so both must name the same bytes.
       if (file === undefined || file.contentHash !== text(row, "content_hash")) continue;
-      found.set(path, {
-        ...file,
-        links: JSON.parse(text(row, "links")) as DocumentLinks["links"],
-      });
+      found.set(path, { ...file, linksJson: text(row, "links") });
     }
     return found;
   });
@@ -76,16 +76,32 @@ export async function readDocumentLinks(root: string, now: Date): Promise<Docume
     if ("kept" in document) return [path, document.kept];
     read.set(path, stamps.get(path) ?? null);
     const contentHash = relationContentHash(document.content);
-    return [path, { contentHash, ...documentLinksOf(document) }];
+    const { markedHistorical, links } = documentLinksOf(document);
+    return [path, { contentHash, markedHistorical, linksJson: JSON.stringify(links) }];
   });
   return { files, documents: new Map(readings), read };
+}
+
+/**
+ * The links of every document. Parsing them costs time for each document, and only building the web
+ * needs them: the content hashes alone tell whether the last web still holds.
+ */
+export function linksOfDocuments(
+  readings: DocumentLinkReadings,
+): ReadonlyMap<string, DocumentLinks> {
+  return new Map(
+    [...readings.documents].map(([path, { markedHistorical, linksJson }]) => [
+      path,
+      { markedHistorical, links: JSON.parse(linksJson) as DocumentLinks["links"] },
+    ]),
+  );
 }
 
 function updateLinks(database: DatabaseSync, readings: DocumentLinkReadings): void {
   const replace = database.prepare("INSERT OR REPLACE INTO document_links VALUES (?, ?, ?, ?)");
   for (const path of readings.read.keys()) {
-    const { contentHash, links } = readings.documents.get(path)!;
-    replace.run(path, contentHash, RELATION_WEB_EXTRACTOR_VERSION, JSON.stringify(links));
+    const { contentHash, linksJson } = readings.documents.get(path)!;
+    replace.run(path, contentHash, RELATION_WEB_EXTRACTOR_VERSION, linksJson);
   }
   const remove = database.prepare("DELETE FROM document_links WHERE path = ?");
   for (const row of rows(database, "SELECT path FROM document_links")) {

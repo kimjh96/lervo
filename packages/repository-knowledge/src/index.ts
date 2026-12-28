@@ -332,6 +332,7 @@ export { repositoryScanPriority } from "./scan-priority.js";
 export * from "./document-link-web.js";
 export {
   keepDocumentLinks,
+  linksOfDocuments,
   readDocumentLinks,
   type DocumentLinkReadings,
 } from "./document-link-readings.js";

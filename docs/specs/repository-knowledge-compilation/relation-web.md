@@ -59,16 +59,16 @@ The health prefetch looks at the link web ([ADR-0551](../../decisions/knowledge/
 
 `keepDocumentLinks` writes the links and the file stamps of the documents it read in one transaction. It never makes a store, because an empty one would pass for the web of a checkout without documents. A write that fails costs the next look its time and changes no answer. The reason is in `linksNotKept` of `.lervo/state/link-web.json` until the links are kept.
 
-A look still lists the files, takes one stat for each document, and loads the kept links. Those steps follow the number of documents, and they find a file that `git status` hides. Medians of one look in milliseconds, as elapsed time and CPU time. Each version had its own copy of the same checkout and they took turns, 8 pairs for each case, load average 18 to 33:
+A look at unchanged documents compares content hashes and parses no links; `linksOfDocuments` parses them only when the web is built again. A look still lists the files, takes one stat for each document, and loads its stored row. Those steps follow the number of documents, because only a stat finds a file that `git status` hides. Loading the rows with their links took 7.7 ms for 8,000 documents, and a query that only compares the hashes took 9.2 ms, so the links are not left out of it. Parsing them took 20 ms more. Medians of one look in milliseconds, as elapsed time and CPU time. Each version had its own copy of the same checkout and they took turns, 8 pairs for each case, load average 21 to 33:
 
 | Documents | Nothing changed, before | after     | One document edited, before | after         |
 | --------- | ----------------------- | --------- | --------------------------- | ------------- |
-| 2,128     | 299 / 367               | 169 / 133 | 3,420 / 841                 | 2,720 / 471   |
-| 1,904     | 172 / 313               | 75 / 98   | 532 / 629                   | 360 / 335     |
-| 3,808     | 258 / 520               | 128 / 132 | 1,347 / 1,167               | 596 / 507     |
-| 7,618     | 973 / 958               | 405 / 267 | 4,544 / 2,100               | 3,715 / 1,027 |
+| 2,128     | 245 / 365               | 154 / 132 | 3,284 / 844                 | 3,035 / 476   |
+| 1,904     | 172 / 294               | 68 / 87   | 792 / 670                   | 400 / 340     |
+| 3,808     | 369 / 547               | 139 / 137 | 1,366 / 1,253               | 961 / 549     |
+| 7,618     | 1,155 / 1,058           | 294 / 266 | 5,565 / 2,318               | 3,634 / 1,106 |
 
-The first row is this repository; the others hold copies of its documents. The counts were equal in all 64 pairs, and the new version used less CPU in each. Elapsed time swung with the load of the minute, up to 12 seconds for one edit, so compare the CPU time. An edit also refreshes the relation web and makes the governing index again. These are development measurements; the time in an installed host is unknown.
+The first row is this repository; the others hold copies of its documents. The counts were equal in all 64 pairs, and the new version used less CPU in each. Elapsed time swung with the load of the minute, up to 11 seconds for one edit, so compare the CPU time. An edit also refreshes the relation web and makes the governing index again. These are development measurements; the time in an installed host is unknown.
 
 ### The part one commit reads
 

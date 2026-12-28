@@ -19,7 +19,8 @@ vi.mock("node:fs/promises", async (original) => {
   return { ...real, readFile, default: { ...real, readFile } };
 });
 
-const { keepDocumentLinks, readDocumentLinks } = await import("../src/document-link-readings.js");
+const { keepDocumentLinks, linksOfDocuments, readDocumentLinks } =
+  await import("../src/document-link-readings.js");
 const { refreshRelationWeb } = await import("../src/relation-web-refresh.js");
 const { RELATION_WEB_STATE_PATH } = await import("../src/relation-web-store.js");
 
@@ -54,18 +55,17 @@ describe("the links of documents that were not written since", () => {
     try {
       execFileSync("cp", ["-R", `${root}/.`, elsewhere]);
       await rm(join(elsewhere, ".lervo"), { recursive: true, force: true });
-      const { files, documents } = await readDocumentLinks(elsewhere, later());
-      return { files, documents: plain(documents) };
+      const readings = await readDocumentLinks(elsewhere, later());
+      return { files: readings.files, documents: plain(readings) };
     } finally {
       await rm(elsewhere, { recursive: true, force: true });
     }
   };
-  const plain = (documents: Awaited<ReturnType<typeof readDocumentLinks>>["documents"]) =>
-    [...documents].map(([path, { contentHash, markedHistorical, links }]) => ({
+  const plain = (readings: Awaited<ReturnType<typeof readDocumentLinks>>) =>
+    [...linksOfDocuments(readings)].map(([path, links]) => ({
       path,
-      contentHash,
-      markedHistorical,
-      links,
+      contentHash: readings.documents.get(path)?.contentHash,
+      ...links,
     }));
 
   beforeEach(async () => {
@@ -82,9 +82,9 @@ describe("the links of documents that were not written since", () => {
     expect(await look()).toMatchObject({ documents: [GUIDE, OTHER], notKept: null });
     const { readings, documents } = await look();
     expect(documents).toEqual([]);
-    expect(plain(readings.documents)).toEqual((await fresh()).documents);
+    expect(plain(readings)).toEqual((await fresh()).documents);
     expect(readings.documents.get(OTHER)?.markedHistorical).toBe(true);
-    expect(readings.documents.get(GUIDE)?.links).toEqual([
+    expect(linksOfDocuments(readings).get(GUIDE)?.links).toEqual([
       { line: 3, target: OTHER },
       { line: 5, target: "docs/gone.md" },
     ]);
@@ -107,12 +107,25 @@ describe("the links of documents that were not written since", () => {
       const { readings, documents, notKept } = await look();
       expect({ name, documents, notKept }).toEqual({ name, documents: expected, notKept: null });
       const { files, documents: all } = await fresh();
-      expect({ name, files: readings.files, documents: plain(readings.documents) }).toEqual({
+      expect({ name, files: readings.files, documents: plain(readings) }).toEqual({
         name,
         files,
         documents: all,
       });
       expect({ name, documents: (await look()).documents }).toEqual({ name, documents: [] });
+    }
+  });
+
+  it("parses no kept links to tell that nothing changed", async () => {
+    await look();
+    const parse = vi.spyOn(JSON, "parse");
+    try {
+      const readings = await readDocumentLinks(root, later());
+      expect(parse).not.toHaveBeenCalled();
+      linksOfDocuments(readings);
+      expect(parse).toHaveBeenCalledTimes(2);
+    } finally {
+      parse.mockRestore();
     }
   });
 
@@ -123,7 +136,10 @@ describe("the links of documents that were not written since", () => {
     await utimes(join(root, GUIDE), time, time);
     const { readings, documents } = await look();
     expect(documents).toEqual([GUIDE]);
-    expect(readings.documents.get(GUIDE)?.links[0]).toEqual({ line: 3, target: "docs/OTHER.md" });
+    expect(linksOfDocuments(readings).get(GUIDE)?.links[0]).toEqual({
+      line: 3,
+      target: "docs/OTHER.md",
+    });
   });
 
   it("reads a document again that changed too recently to vouch for", async () => {
@@ -138,7 +154,9 @@ describe("the links of documents that were not written since", () => {
     await refreshRelationWeb(root, { commands: "stored", now: later() });
     const { readings, documents } = await look();
     expect(documents).toEqual([GUIDE]);
-    expect(readings.documents.get(GUIDE)?.links).toEqual([{ line: 1, target: "docs/new.md" }]);
+    expect(linksOfDocuments(readings).get(GUIDE)?.links).toEqual([
+      { line: 1, target: "docs/new.md" },
+    ]);
   });
 
   it.each([
@@ -198,7 +216,7 @@ describe("the links of documents that were not written since", () => {
     await put(GUIDE, "[new](new.md)\n");
     const { readings, notKept } = await look();
     expect(notKept).toBe("refused");
-    expect(plain(readings.documents)).toEqual((await fresh()).documents);
+    expect(plain(readings)).toEqual((await fresh()).documents);
     // Links and files are kept together or not at all.
     expect((await look()).documents).toEqual([GUIDE, OTHER]);
   });

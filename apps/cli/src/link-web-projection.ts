@@ -7,6 +7,7 @@ import {
   GOVERNING_INDEX_RULE_VERSION,
   governingIndexFromRelationWeb,
   keepDocumentLinks,
+  linksOfDocuments,
   missingAmendmentBacklinks,
   readDocumentLinks,
   refreshRelationWeb,
@@ -94,7 +95,7 @@ export function linkWebOf(input: LinkWebInput): DocumentLinkWeb {
       trackedPaths.add(segments.slice(0, index).join("/"));
   }
   return buildDocumentLinkWeb({
-    documents: input.readings.documents,
+    documents: linksOfDocuments(input.readings),
     trackedPaths,
     canonical: (path) =>
       needsInboundLink(
