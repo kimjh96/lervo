@@ -26,6 +26,24 @@ function parseActionArguments(args: string[]) {
   });
 }
 
+/** What the action needs of its own line, checked before the project is read (ADR-1032). */
+function checkActionArguments(
+  action: string,
+  { positionals, values }: ReturnType<typeof parseActionArguments>,
+): void {
+  if (action === "status") {
+    if (positionals.length !== 0 || values.operator !== undefined)
+      throw new CommandUsageError("search plan status accepts no bundle or operator.");
+    return;
+  }
+  if (values.operator === undefined)
+    throw new CommandUsageError("search plan activation and rollback require --operator.");
+  if (action === "activate" && positionals.length !== 1)
+    throw new CommandUsageError("search plan activate requires exactly one bundle ID.");
+  if (action === "rollback" && positionals.length !== 0)
+    throw new CommandUsageError("search plan rollback accepts no bundle ID.");
+}
+
 export async function runSearchRetrievalPlanCommand(args: string[], io: CliIo): Promise<number> {
   const action = args[0];
   if (!new Set(["activate", "rollback", "status"]).has(action ?? "")) {
@@ -39,6 +57,7 @@ export async function runSearchRetrievalPlanCommand(args: string[], io: CliIo): 
   let parsed;
   try {
     parsed = parseActionArguments(args.slice(1));
+    checkActionArguments(action!, parsed);
   } catch (error) {
     writeCommandError(io, error, { usage: searchUsage });
     return 1;
@@ -47,9 +66,6 @@ export async function runSearchRetrievalPlanCommand(args: string[], io: CliIo): 
   try {
     const manifest = await loadProjectManifest(root);
     if (action === "status") {
-      if (parsed.positionals.length !== 0 || parsed.values.operator !== undefined) {
-        throw new CommandUsageError("search plan status accepts no bundle or operator.");
-      }
       const status = await inspectOperationalSearchRetrievalPlan({
         repositoryRoot: root,
         projectId: manifest.projectId,
@@ -68,32 +84,21 @@ export async function runSearchRetrievalPlanCommand(args: string[], io: CliIo): 
       );
       return status.resolverState === "ready" ? 0 : 1;
     }
-    if (parsed.values.operator === undefined) {
-      throw new CommandUsageError("search plan activation and rollback require --operator.");
-    }
     const activation =
       action === "activate"
-        ? await (async () => {
-            if (parsed.positionals.length !== 1)
-              throw new CommandUsageError("search plan activate requires exactly one bundle ID.");
-            return activateLocalSearchRetrievalPlan({
-              repositoryRoot: root,
-              projectId: manifest.projectId,
-              bundleId: parsed.positionals[0]!,
-              operatorId: parsed.values.operator!,
-              decidedAt: new Date(),
-            });
-          })()
-        : await (async () => {
-            if (parsed.positionals.length !== 0)
-              throw new CommandUsageError("search plan rollback accepts no bundle ID.");
-            return rollbackLocalSearchRetrievalPlan({
-              repositoryRoot: root,
-              projectId: manifest.projectId,
-              operatorId: parsed.values.operator!,
-              decidedAt: new Date(),
-            });
-          })();
+        ? await activateLocalSearchRetrievalPlan({
+            repositoryRoot: root,
+            projectId: manifest.projectId,
+            bundleId: parsed.positionals[0]!,
+            operatorId: parsed.values.operator!,
+            decidedAt: new Date(),
+          })
+        : await rollbackLocalSearchRetrievalPlan({
+            repositoryRoot: root,
+            projectId: manifest.projectId,
+            operatorId: parsed.values.operator!,
+            decidedAt: new Date(),
+          });
     io.stdout(
       parsed.values.json
         ? `${JSON.stringify(activation, null, 2)}\n`

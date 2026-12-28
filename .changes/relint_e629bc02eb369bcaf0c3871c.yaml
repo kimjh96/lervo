@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_e629bc02eb369bcaf0c3871c"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Let hosted Claude Code sessions compact at the window Claude Code recommends for the model instead of a fixed 200,000 tokens"

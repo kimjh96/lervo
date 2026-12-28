@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-24
 Amends: [ADR-0716](0716-check-living-documents-at-the-commit-and-turn-that-change-what-they-name.md) (which suspicion sets the store lets go of first)
+Amended by: [ADR-1064](1064-let-an-agents-confirmation-answer-the-background.md) (an answer is also written into the entry that asks)
 Related: [ADR-0932](0932-check-a-lost-resident-range-from-the-covered-head.md) (the lost ranges of the same store)
 
 ## Context

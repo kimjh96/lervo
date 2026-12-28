@@ -1,27 +1,18 @@
-<!-- lervo-release package="@lervo/cli" version="0.108.0" schema="1" -->
+<!-- lervo-release package="@lervo/cli" version="0.108.1" schema="1" -->
 
 ## What's changed
 
-- A held owner decision or rejected rule is no longer dropped when more than 16 are held; each one stays for its 30 days and names its removal date a week before.
-- A knowledge query after an edit of more than 100 files now reads only the edited files, and a query stopped by its deadline keeps the files it finished for the next one.
-- A knowledge query right after an edit takes about 12% fewer instructions, with the same answers.
-- A relation web refresh also notices a commit that ends while Git reads a checkout that keeps no log of HEAD.
-- Agents and turn ends wait less while many work calls are pending: Lervo reads each kept owner message once instead of once for every call.
-- An owner rule or decision whose captured text does not fit a rule is held and shown after the last attempt instead of being dropped, and line breaks or spaces around captured text no longer stop it from being stored.
-- Answer a tool call within its set time while another process holds the knowledge store: a refused merge stays refused, and each check is recorded once.
-- Background document upkeep no longer rewrites owner rule documents. The store never took those rewrites, so each cost an agent turn and stayed counted as waiting work.
-- Background knowledge maintenance reads the repository once in one discovery instead of up to three times, and its cost log says how long the process was ready to run but waited.
-- Background knowledge upkeep now records where convergence stood even when the cycle then gives way to an upgrade or another repository, and wakes on time for a scheduled retry.
-- Define the attention recommendation texts once as named constants; the text shown does not change.
-- Give no retry after the provider hooks fail their check, because the same change would fail again, and say to fix a file Lervo cannot merge before trying again.
-- Give one command that ends the owner's hold and installs the provider hooks, instead of a retry that fails while the hold stands.
-- Install provider hooks when two project starts overlap or an earlier start was cut off.
-- Keep the wording of a refused hook undo in one named constant; the command answers as before.
-- Prompts whose hook failed or was not served now end with the owner rules for every reply, and a prompt waits briefly for a free context server slot.
-- Read the repository once for an attention report, beside its other reads, and find a workstream's newest snapshot without decoding a hundred events when it is a few events back
-- Take the wording of the health line, the hook time report, the knowledge cycle slot, the owner-turn step and the landed-review work from one message catalog, with the shown text unchanged
-- The check for decisions left proposed finds a cited record without listing every file name of the repository
-- The Git hook refuses an AI session's commit or push, with a code and next step, when Lervo is missing or its check fails. For a person the hook answers the rule check itself and says so.
-- The trial that refused an agent's step once so it could be read against its lessons ended at its early look: 1 of 28 such steps was sent without the break. The hold and the lervo knowledge lesson-comparison command are removed.
-- The turn-end document check reads and stores only what changed, so its time no longer grows with the number of documents.
-- The turn-end document check skips a Markdown link that leads to itself, instead of failing on every refresh.
+- A background knowledge cycle that gave way to an upgrade or another repository now runs again after 60 seconds, instead of waiting until the repository changes.
+- A handed program whose end its runner could not write now ends its wait about 10 seconds later, also in a repository where nothing else changes.
+- After a compaction, a session gets the rules for the files its last writing turn changed, before its next write.
+- After one document changes, background knowledge maintenance works out the outputs and references of that document and its category again, not those of every document.
+- Background knowledge maintenance starts with convergence after a turn that never reached it, and the status shows when convergence was really last observed
+- Background knowledge work takes back a lock left empty by a worker that died, and a worker kept out by another one no longer changes the order of the next turn.
+- Every session now receives in full, at its start, each owner rule its own words are judged by, also when the rule names particular acts.
+- Let hosted Claude Code sessions compact at the window Claude Code recommends for the model instead of a fixed 200,000 tokens
+- More failures now start with their fixed code, such as an unknown owner rule or learned skill, a memory that was not kept, and a wrong knowledge convergence, knowledge worker or migrate line, which then shows its own usage.
+- Name the command that updates an old terminal hook, and tell a session about old hooks in linked worktrees before it asks.
+- Recording what a turn did no longer checks the whole stored history for private text again; it checks only the records that turn added or changed.
+- Refusals of a repository whose event writer is too old keep their words, and the version each one names now comes from the event contract
+- Tell every open owner-rule break of a commit in one denied tool call, and list the open ones with 'lervo knowledge rules breaks'.
+- Two overlapping lervo init runs in a folder without .lervo no longer remove each other's files. The run that loses takes back only what it wrote and ends with plan_stale.

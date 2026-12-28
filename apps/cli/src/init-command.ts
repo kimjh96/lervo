@@ -9,7 +9,7 @@ import { bootstrapOnboarding } from "./init-onboarding.js";
 import { onboardingText } from "./init-onboarding-text.js";
 import { knowledgeContinuityText } from "./knowledge-continuity-onboarding-text.js";
 import { onboardKnowledgeContinuity } from "./knowledge-continuity-onboarding.js";
-import { KNOWLEDGE_POLICY_PATH, onboardKnowledgeStore } from "./knowledge-store-onboarding.js";
+import { onboardKnowledgeStore } from "./knowledge-store-onboarding.js";
 import { terminalHooksText } from "./terminal-hooks-onboarding-text.js";
 import { onboardTerminalHooks } from "./terminal-hooks-onboarding.js";
 
@@ -114,12 +114,7 @@ export async function runInitCommand(args: string[], io: CliIo): Promise<number>
     const onboards = !(values.minimal || (process.env.NODE_ENV === "test" && !values.onboard));
     // Before the knowledge stages, which write where the project's knowledge lives.
     const knowledgeStore = onboards
-      ? await onboardKnowledgeStore(root, {
-          policyCreated: plan.operations.some(
-            (operation) =>
-              operation.path === KNOWLEDGE_POLICY_PATH && operation.action === "create",
-          ),
-        })
+      ? await onboardKnowledgeStore(root, { policy: "name_when_initial" })
       : null;
     // Before the knowledge stages and apart from them, so none of them can hold the hooks back.
     const terminalHooks = onboards ? await onboardTerminalHooks(root, new Date()) : null;

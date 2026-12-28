@@ -124,14 +124,13 @@ it(
     });
     expect(boundariesBeforeConvergence).toBeGreaterThan(0);
     expect(stages()).toBe(1);
-    // Whether the upgrade abandons the turn or lets it return its state depends on when the turn
-    // hears of it, so this moment does not say whether `convergence` is known (ADR-1036).
-    const { convergence: _dependsOnTiming, ...certain } = { convergence: undefined, ...result };
-    expect(certain).toEqual({
+    // Whether the upgrade abandons the closing scan depends on the load; the state is known either way.
+    expect(result).toEqual({
       status: "busy",
       reason: "knowledge_cycle_yielded_to_upgrade",
       comparedRequests: NO_REQUESTED_COMPARISON,
       outcomes: [],
+      convergence: expect.objectContaining({ state: "queued", outstanding: 1 }),
     });
   },
 );

@@ -17,17 +17,32 @@ export interface WorkRunAction {
   readonly program: string;
 }
 
+export const TESTED_ACTION: WorkRunAction = {
+  action: "tested",
+  category: "tests",
+  program: "the program",
+};
+
+/** A run needs a program to run. */
+export function checkRunProgram(
+  { action, program: what }: WorkRunAction,
+  program: readonly string[],
+): void {
+  if (program.length === 0) throw new WorkUsageError(`${action} takes ${what} to run after --.`);
+}
+
 /**
  * The work whose checks the run is evidence for: the named record, else the work this turn is for,
  * taken as `checkedWorkOf` it, so a reviewer's run counts for the reviewed work.
  */
 export function runItemOf(
-  { action, program: what }: WorkRunAction,
+  runAction: WorkRunAction,
   context: Context,
   ledger: WorkLedger,
   program: readonly string[],
 ): WorkRecord {
-  if (program.length === 0) throw new WorkUsageError(`${action} takes ${what} to run after --.`);
+  checkRunProgram(runAction, program);
+  const { action } = runAction;
   const itemId = itemOf(context, ledger);
   const record = ledger.records.get(itemId);
   const work = record === undefined ? undefined : checkedWorkOf(ledger, record);

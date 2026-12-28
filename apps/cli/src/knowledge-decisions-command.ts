@@ -20,7 +20,7 @@ import {
 } from "@lervo/repository-knowledge";
 import { readDefaultBranchFiles } from "@lervo/repository-knowledge-runtime";
 
-import { writeCommandError } from "./command-error-output.js";
+import { CommandUsageError, writeCommandError } from "./command-error-output.js";
 import {
   checkoutText,
   restoreDecisionRequests,
@@ -30,8 +30,7 @@ import { retriedStatusChecks } from "./decision-status-checkout.js";
 import { resolveTerminalRoots } from "./terminal-roots.js";
 import type { CliIo } from "./types.js";
 
-const usage = `Usage:
-  lervo knowledge decisions [--root <path>] [--json]
+const usage = `  lervo knowledge decisions [--root <path>] [--json]
   lervo knowledge decisions keep <new-record> <older-record> --reason <text> [--root <path>] [--json]`;
 
 const NOTHING = "Lervo has compared no decision record in this repository.\n";
@@ -115,13 +114,16 @@ export async function runKnowledgeDecisions(
         reason: { type: "string" },
       },
     });
-    const root = resolve(io.cwd, values.root ?? ".");
-    const { evidenceRoot, executionRoot } = await resolveTerminalRoots(root);
     const [action, ...names] = positionals;
     const reason = values.reason?.trim() ?? "";
     if (action === undefined ? values.reason !== undefined : action !== "keep")
-      throw new Error(usage);
-    if (action === "keep" && (names.length !== 2 || reason === "")) throw new Error(usage);
+      throw new CommandUsageError("knowledge decisions takes no action, or keep with --reason.");
+    if (action === "keep" && (names.length !== 2 || reason === ""))
+      throw new CommandUsageError(
+        "knowledge decisions keep takes the new record, the older record, and --reason.",
+      );
+    const root = resolve(io.cwd, values.root ?? ".");
+    const { evidenceRoot, executionRoot } = await resolveTerminalRoots(root);
     store = openDecisionComparisonStore(evidenceRoot, "existing", { now });
     if (action === "keep") {
       const [recordPath, older] = names.map((name) =>
@@ -170,7 +172,7 @@ export async function runKnowledgeDecisions(
     );
     return 0;
   } catch (error) {
-    writeCommandError(io, error, { json });
+    writeCommandError(io, error, { json, usage });
     return 1;
   } finally {
     store?.close();

@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_455c0504dc1c58ea34266d3c"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "After a compaction, a session gets the rules for the files its last writing turn changed, before its next write."
