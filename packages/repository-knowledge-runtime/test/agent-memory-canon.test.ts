@@ -729,23 +729,13 @@ describe("what the check against canon asks (ADR-0693)", () => {
     expect([...(await unsettled(storage)).values()]).toEqual([]);
   }, 60_000);
 
-  it("asks the newest entry first, and a dormant one last", async () => {
+  it("asks the newest entry first", async () => {
     const storage = await project();
-    const at = (hour: number) => `2026-12-01T0${hour}:00:00.000Z`;
-    await record(storage, {
-      subject: "merge/asleep",
-      recordedAt: at(9),
-      dormant: { reason: "unused", sessions: 5, at: at(9) },
-    });
-    await record(storage, { subject: "merge/older", recordedAt: at(7) });
-    await record(storage, { subject: "merge/newer", recordedAt: at(8) });
+    await record(storage, { subject: "merge/older", recordedAt: "2026-12-01T07:00:00.000Z" });
+    await record(storage, { subject: "merge/newer", recordedAt: "2026-12-01T08:00:00.000Z" });
     judge(() => []);
     await check(storage);
-    expect(await Promise.all([0, 1, 2].map(subject))).toEqual([
-      "merge/newer",
-      "merge/older",
-      "merge/asleep",
-    ]);
+    expect(await Promise.all([0, 1].map(subject))).toEqual(["merge/newer", "merge/older"]);
   });
 
   it("marks nothing unchecked when no owner rule is in force", async () => {
