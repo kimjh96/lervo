@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-28
 Amends: [ADR-0996](0996-ask-a-changed-rule-about-many-entries-at-once.md) (a contradiction from a call about several entries holds its entry at once; a rule that one entry misses uses the words for several), [ADR-0925](0925-check-every-memory-entry-against-each-owner-rule-once.md) (a suspected rule is asked about before the entries that reach an agent), [ADR-0951](0951-give-the-check-against-canon-calls-of-its-own-and-ask-first-about-what-reaches-agents.md) (a suspected rule is asked about before what last reached an agent, dormant entries included), [ADR-0973](0973-check-agents-memory-against-the-owner-rules-beside-the-cycles.md) (an entry just written or delivered waits behind open suspicions)
+Amended by: [ADR-1079](1079-ask-about-an-entry-once-an-agent-reads-it.md) (a suspicion of a dormant entry waits until the entry wakes)
 Related: [ADR-0925](0925-check-every-memory-entry-against-each-owner-rule-once.md) (one entry in a call), [agent memory entries](../../../../specifications/knowledge/knowledge-store/agent-memory-entries.md), pli_9b771cea3e323842b98abdf2, pli_ce9886627e1b581ba8bfcc57
 
 ## Context
