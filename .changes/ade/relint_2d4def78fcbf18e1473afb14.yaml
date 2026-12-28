@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_2d4def78fcbf18e1473afb14"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "Load the steps of removing a conversation with the first removal instead of with the start screen, which leaves more room under its size budget."
