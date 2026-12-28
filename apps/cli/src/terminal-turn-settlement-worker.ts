@@ -47,7 +47,7 @@ import {
 import { terminalTurnSettlementFailures } from "./terminal-turn-settlement-failures.js";
 import { selectedTerminalDocuments } from "./terminal-turn-selection.js";
 import { terminalTurnAlreadyObserved } from "./terminal-unobserved-turn-end.js";
-import { inspectCurrentWorkstream } from "./workstream-services.js";
+import { inspectRecordedWorkstream } from "./workstream-first-history.js";
 
 /**
  * Records the turn `request` names, unless it was recorded already or its context is gone. Returns
@@ -96,7 +96,7 @@ async function settleTurn(
   const afterRevision = after?.revision ?? lifecycle.repositoryChange.afterRevision;
   const changed = beforeRevision !== afterRevision;
   // The lifecycle inspection names a workstream problem; the turn is recorded all the same.
-  const { snapshot: finalWorkstream } = await inspectCurrentWorkstream(storage, executionRoot);
+  const { snapshot: finalWorkstream } = await inspectRecordedWorkstream(storage, executionRoot);
   const occurredAt = now.toISOString();
   const change = await storedRepositoryChange({
     root,
