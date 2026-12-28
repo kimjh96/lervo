@@ -7,16 +7,23 @@ import { sanitizePracticeText } from "@lervo/repository-knowledge";
 export const PRACTICE_ROOT = ".lervo/state/knowledge/practice";
 const DAY = 86_400_000;
 const MAXIMUM_STATE_BYTES = 16 * 1024 * 1024;
-/** Every list of records the state holds. */
-const RECORD_LISTS = [
-  "works",
-  "evidence",
-  "candidates",
-  "generated",
-  "shapes",
-  "assessed",
-  "funnel",
-] as const satisfies readonly (keyof PracticeState)[];
+/**
+ * Every list of records the state holds. The type asks for each member of the state, so a new list
+ * left out here fails the type check, and so does a new member that is not a list: a write would
+ * keep either one without the private-text check.
+ */
+const RECORD_LISTS = Object.keys({
+  works: true,
+  evidence: true,
+  candidates: true,
+  generated: true,
+  shapes: true,
+  assessed: true,
+  funnel: true,
+} satisfies {
+  [Name in PracticeMember]: PracticeState[Name] extends readonly unknown[] ? true : never;
+}) as PracticeMember[];
+type PracticeMember = Exclude<keyof PracticeState, "schemaVersion">;
 
 async function assertPrivateParents(root: string): Promise<void> {
   let path = resolve(root);
@@ -67,6 +74,8 @@ export function compactPracticeState(state: PracticeState, now: Date): void {
     ) {
       candidate.state = "reviewed_rejected";
       candidate.reason = "assessment_expired";
+      // Nothing reads a closed draft, and one that today's check refuses would fail every write.
+      candidate.draft = null;
       practiceFunnel(state, now, "accepted", "assessment_expired");
     }
   }
