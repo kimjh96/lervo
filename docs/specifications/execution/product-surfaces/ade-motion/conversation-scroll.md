@@ -168,7 +168,7 @@ What is left at a change each 1.2 seconds is mostly the new view being drawn: wi
 
 The wait for an opening conversation stood in a place that opened and closed its space over a motion, also when the conversation came before the wait was named and no words showed. Each frame of that motion changed the place's height and width, which lays out the main area, and WebKit then drew the whole window again: eight tiles, 32 MB, each time (pli_6a41303f). With the motion of the space taken out by a style and nothing else changed, 13 to 17 draws of the window's tiles fell to 6 to 9.
 
-**The rule.** The pane holds the space of its wait (`held`): nothing stands beside the wait, so nothing has to slide, and only the words fade. A wait that stands in a line or a list still opens and closes its space.
+**The rule.** The wait lies over the pane and takes no space from anything (`held`), so there is nothing around it to slide, and only the words fade. A wait that stands in a line or a list still opens and closes its space.
 
 Opening a conversation at its newest 100 items, in the system's web view off screen at 1920 by 985 points and 2x, before and after in turn, five openings each:
 
