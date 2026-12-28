@@ -306,13 +306,13 @@ Rollback the workflow graph to the prior full verification configuration if admi
 
 The day before ends at 2026-12-27T09:20Z and the day after starts at the merge:
 
-| Pull requests merged in the day                            | Day before      | Day after       |
-| ---------------------------------------------------------- | --------------- | --------------- |
-| Merged                                                     | 118             | 128             |
-| Attempts for each: median, 90th percentile, most           | 3, 9, 21        | 2, 7, 14        |
-| Attempts after a pass, over all pull requests              | 93 on 56 heads  | 22 on 19 heads  |
-| Hours from opening to merge: median, 90th percentile, most | 3.4, 14.6, 27.3 | 6.4, 16.8, 42.4 |
-| Open pull requests held, at the end of the day             | 22 of 41        | 12 of 21        |
+| Pull requests merged in the day                                | Day before      | Day after       |
+| -------------------------------------------------------------- | --------------- | --------------- |
+| Merged                                                         | 118             | 128             |
+| Attempts for each: median, 90th percentile, most               | 3, 9, 21        | 2, 7, 14        |
+| Attempts after a pass, over all pull requests                  | 93 on 56 heads  | 22 on 19 heads  |
+| Hours from opening to merge: median, 90th percentile, most     | 3.4, 14.6, 27.3 | 6.4, 16.8, 42.4 |
+| Open pull requests held, without drafts, at the end of the day | 22 of 31        | 12 of 21        |
 
 - **Attempts fell, and the time to merge grew.** Why the time grew was not separated by cause. Part of it is the wait for a landing, which the next section measures.
 - **19 of the 22 attempts after a pass started before the landing queue merged**, 9 hours and 18 minutes into the day. The other 3 came in the remaining 15 hours.
@@ -331,14 +331,16 @@ The same tool counted 24 hours on each side of the merge:
 | ------------------------------------------------------------------------ | -------------- | ---------------------------- |
 | Attempts after a pass                                                    | 69 on 48 heads | 4 on 4 heads                 |
 | Attempts started                                                         | 301            | 280, 50 of them for landings |
-| Cancelled attempts                                                       | 89             | 50                           |
+| Cancelled attempts                                                       | 92             | 53                           |
 | Merged pull requests                                                     | 100            | 145                          |
-| Hours from the first pass to the merge: median, 90th percentile, longest | 0.3, 7.8, 13.0 | 2.3, 4.8, 6.3                |
+| Hours from the first pass to the merge: median, 90th percentile, longest | 0.4, 9.0, 13.0 | 3.0, 10.0, 21.1              |
+| The same without one hand-made bundle of 33 pull requests                | 0.4, 9.0, 13.0 | 2.4, 4.9, 12.5               |
 
 - **All 4 attempts after a pass were landings** that a push to `main` held again. 33 pull requests were open and not drafts at the end of the day.
-- **The median wait grew.** A passed pull request now waits for the landing before it. The 73 that landed that way and had a known first pass waited a median of 2.9 hours. The longest waits became shorter.
+- **The median wait grew.** A passed pull request now waits for the landing before it. The 74 that landed that way waited a median of 3.0 hours and at most 12.5.
+- **The longest waits came from before the queue.** 33 pull requests that had passed earlier merged in one hand-made bundle at 23:54Z, up to 21.1 hours after their first pass. Without them the longest wait hardly changed, and the 90th percentile fell from 9.0 to 4.9 hours.
 - **`main` stayed green.** Its own runs that day were 25 passed, 8 cancelled for a newer commit, 1 still queued, and none failed.
-- **Limits.** Yuna stopped six of the cancelled runs by hand at 08:11Z, all of landings that were already closed. For 41 of the 145 merged pull requests no first pass was found, 32 of them in one hand-made bundle, and for 13 of the 100 the day before.
+- **Limits.** Yuna stopped six of the cancelled runs by hand at 08:11Z, all of landings that were already closed. No first pass before the merge was found for 9 of the 145 merged pull requests and 11 of the 100 the day before. 10 attempts of the day after were still running when they were counted.
 
 ## Related contracts
 
