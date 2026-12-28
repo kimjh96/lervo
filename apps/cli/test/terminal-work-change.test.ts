@@ -306,7 +306,9 @@ describe("the pre-tool hook's line of changed work", () => {
   /** The core offers the call for it to Haru's running turn. */
   async function offerSide(): Promise<WorkOffers> {
     const offers = new WorkOffers();
-    expect(await offers.offer(session, { ...sideCall, text: CALL, offeredAt: now })).toBe(true);
+    expect(await offers.offer(session, { ...sideCall, text: CALL, offeredAt: now })).toBe(
+      "offered",
+    );
     return offers;
   }
 
@@ -524,8 +526,10 @@ describe("the pre-tool hook's line of changed work", () => {
     const offers = new WorkOffers();
     const long = { ...sideCall, itemId: other, shown: [] };
     const LONG = `${"가".repeat(answerLimit("claude") + 1)}END-OF-CALL`;
-    expect(await offers.offer(session, { ...long, text: LONG, offeredAt: now })).toBe(true);
-    expect(await offers.offer(session, { ...sideCall, text: CALL, offeredAt: now })).toBe(true);
+    expect(await offers.offer(session, { ...long, text: LONG, offeredAt: now })).toBe("offered");
+    expect(await offers.offer(session, { ...sideCall, text: CALL, offeredAt: now })).toBe(
+      "offered",
+    );
     const told = JSON.parse(await toolCall()).hookSpecificOutput.additionalContext as string;
     expect(told.length).toBeLessThanOrEqual(answerLimit("claude"));
     expect(told).not.toContain("END-OF-CALL");
@@ -533,6 +537,77 @@ describe("the pre-tool hook's line of changed work", () => {
     expect(await offers.told(session)).toEqual([{ ...sideCall, toldAt: now }]);
     expect((await offers.of(session)).has(long)).toBe(true);
     expect(await toolCall()).not.toContain("END-OF-CALL");
+  });
+
+  /** A call from Nari with the owner's words of `origin`, as the core offers it. */
+  function longCall(itemId: string, origin: string, said: string, words: string) {
+    const parts = [`[Lervo room] From Nari:\n${said}`, words, "[Lervo room] Results:\n- one"];
+    const from = parts[0]!.length + 2;
+    return {
+      ...{ itemId, revision: 3, shown: [], offeredAt: now, text: parts.join("\n\n") },
+      ownerWords: [{ origin, records: [itemId], from, to: from + words.length }],
+      brief: `[Lervo room] In brief. Read it with \`lervo work list ${itemId}\`.`,
+    };
+  }
+  const contextOf = (answer: string): string =>
+    answer === "" ? "" : JSON.parse(answer).hookSpecificOutput.additionalContext;
+
+  // pli_c4d9db32: 24 of 24 calls over the limit stayed silent until the turn ended.
+  it("tells a call the owner's words make too long at the next tool call, without them", async () => {
+    const { checkout, toolCall } = await haruRunning();
+    await toolCall();
+    await answerSide(checkout);
+    await toolCall();
+    const offers = new WorkOffers();
+    const long = longCall(side, root, "It is approved.", "말".repeat(answerLimit("claude")));
+    await offers.offer(session, long);
+    const told = contextOf(await toolCall());
+    expect(told).toContain("From Nari:\nIt is approved.\n\n[Lervo room] The owner's words behind");
+    expect(told).toContain(
+      "they do not fit beside this tool call. Read them with `lervo work list",
+    );
+    expect(told).toContain("[Lervo room] Results:\n- one");
+    expect(told).not.toContain("말말");
+    expect(told.length).toBeLessThanOrEqual(answerLimit("claude"));
+    expect(await offers.told(session)).toEqual([
+      { itemId: side, revision: 3, shown: [], toldAt: now },
+    ]);
+    expect(await offers.wholeText(session, side)).toBe(long.text);
+  });
+
+  it("tells a call in brief when what was written for the agent is too long by itself", async () => {
+    const { checkout, toolCall } = await haruRunning();
+    await toolCall();
+    await answerSide(checkout);
+    await toolCall();
+    const offers = new WorkOffers();
+    const long = longCall(side, root, "승인".repeat(answerLimit("claude")), "Go on.");
+    await offers.offer(session, long);
+    expect(contextOf(await toolCall())).toContain(long.brief);
+    expect((await offers.told(session)).map(({ itemId }) => itemId)).toEqual([side]);
+    expect(await offers.wholeText(session, side)).toBe(long.text);
+  });
+
+  it("shows a turn the owner's words of one message once, in one answer and in a later one", async () => {
+    const { checkout, toolCall } = await haruRunning();
+    await toolCall();
+    const third = "pli_000000000000000000000005";
+    for (const itemId of [side, other, third]) await answerSide(checkout, itemId, itemId);
+    await toolCall();
+    const offers = new WorkOffers();
+    const WORDS = "The owner said this.";
+    await offers.offer(session, longCall(side, root, "First.", WORDS));
+    await offers.offer(session, longCall(other, root, "Second.", WORDS));
+    const both = contextOf(await toolCall());
+    expect(both).toContain("First.");
+    expect(both).toContain("Second.");
+    expect(both.split(WORDS)).toHaveLength(2);
+    await offers.offer(session, longCall(third, root, "Third.", WORDS));
+    const later = contextOf(await toolCall());
+    expect(later).toContain("Third.");
+    expect(later).not.toContain(WORDS);
+    expect(later).toContain("this turn was shown them before. Read them with `lervo work list");
+    expect(await offers.told(session)).toHaveLength(3);
   });
 
   it("keeps a taken call as told only once the answer that tells it is out", async () => {
