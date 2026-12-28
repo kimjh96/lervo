@@ -124,7 +124,7 @@ class Host {
       },
       offer: async () => {
         this.read("offer");
-        return true;
+        return "offered";
       },
       told: async () => [],
       clear: async () => undefined,
