@@ -6,7 +6,7 @@ import type { Root } from "react-dom/client";
 import { type IntlShape, RawIntlProvider } from "react-intl";
 
 import { RemovalNotes } from "../../src/features/start/view/RemovalNotes/RemovalNotes";
-import { useLeftFolders, useWorkspaceStore } from "../../src/features/workspaces";
+import { useLeftFolders, useUnclosed, useWorkspaceStore } from "../../src/features/workspaces";
 import { type Adapters, AdaptersProvider } from "../../src/ports/context";
 
 type Unread = ReturnType<typeof useLeftFolders.getState>["unread"];
@@ -29,7 +29,8 @@ export function leftFolders(
     clipboard: {},
   } as unknown as Adapters;
   useLeftFolders.setState({ paths: [], unread: [], checking: false });
-  useWorkspaceStore.setState({ advertisedCommands: ["workspace.left"] });
+  useUnclosed.setState({ failures: [] });
+  useWorkspaceStore.setState({ advertisedCommands: ["workspace.left"], workspaces: [] });
   flushSync(() => root.render(null));
   flushSync(() => {
     root.render(
@@ -43,4 +44,27 @@ export function leftFolders(
     );
   });
   flushSync(() => useLeftFolders.setState({ paths, unread }));
+}
+
+/** Shows the notes afresh for finished conversations with these titles, none of which closed. */
+export function unclosed(
+  root: Root,
+  intl: IntlShape,
+  titles: readonly (string | null)[],
+  code: string,
+): void {
+  leftFolders(root, intl, [], [], () => undefined);
+  const doneAt = "2026-11-24T01:00:00Z";
+  const workspaces = titles.map((title, at) => ({
+    workspaceId: `wsp_${String(at)}`,
+    branch: "lervo/fix-the-build-1a2b3c",
+    title,
+    doneAt,
+  })) as unknown as ReturnType<typeof useWorkspaceStore.getState>["workspaces"];
+  flushSync(() => {
+    useWorkspaceStore.setState({ workspaces });
+    useUnclosed.setState({
+      failures: workspaces.map(({ workspaceId }) => ({ workspaceId, doneAt, code })),
+    });
+  });
 }

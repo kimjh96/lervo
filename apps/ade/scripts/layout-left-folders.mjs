@@ -118,4 +118,31 @@ export const leftFoldersChecks = {
     await page.getByRole("button", { name: DISMISS, exact: true }).click();
     await goneOnceSettled(page, '[role="status"]', "it was dismissed");
   },
+  "finished conversations Lervo could not close are said to stay open, with the code, whole":
+    async (page) => {
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      const long = "Rename the settings page and every link that points at it, on all platforms";
+      for (const width of WIDTHS) {
+        await page.setViewportSize({ width, height: 700 });
+        for (const [titles, says] of [
+          [["Fix the build"], 'the finished conversation "Fix the build" (view_unavailable)'],
+          [[long], `the finished conversation "${long}" (view_unavailable)`],
+          [[null], 'the finished conversation "lervo/fix-the-build-1a2b3c" (view_unavailable)'],
+          [["Fix the build", long], "2 finished conversations (view_unavailable)"],
+        ]) {
+          await page.evaluate(
+            (titles) => globalThis.__layout.unclosed(titles, "view_unavailable"),
+            titles,
+          );
+          await page.waitForTimeout(SETTLED_MS);
+          const seen = await note(page);
+          const where = `${says} at ${String(width)} px`;
+          assert.ok(seen.sentence.startsWith(`Lervo could not close ${says}.`), seen.sentence);
+          assert.equal(seen.cut, false, `${where}: the sentence is cut`);
+          assert.equal(seen.outside, 0, `${where}: a button stands outside the note`);
+        }
+      }
+      await page.getByRole("button", { name: DISMISS, exact: true }).click();
+      await goneOnceSettled(page, '[role="status"]', "it was dismissed");
+    },
 };
