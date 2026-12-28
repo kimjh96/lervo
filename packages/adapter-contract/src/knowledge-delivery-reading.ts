@@ -136,6 +136,11 @@ export interface KnowledgeDeliveryReading {
    */
   readonly contextResetSources: readonly KnowledgeSessionStartSource[] | "each_prompt";
   /**
+   * Whether the provider adds what the hook before a compaction prints to its own instructions for
+   * the summary. False for a provider that does not, or where no run has shown it.
+   */
+  readonly compactionTakesInstruction: boolean;
+  /**
    * What one tool call does, in order, read from its direct statements; empty for a call delivery
    * has nothing to say about. What another program the call runs does is not read (ADR-0808).
    */
