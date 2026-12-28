@@ -30,6 +30,9 @@ const finished = (workspaceId: string): Workspace => ({
 });
 const FIRST = finished("wsp_a");
 const SECOND = finished("wsp_b");
+const THIRD = finished("wsp_c");
+const LEAVING = new RequestFailure("command_failed", { coreCode: "workspace_in_use" });
+const REFUSED = new RequestFailure("command_failed", { coreCode: "workspace_not_finished" });
 
 const warn = vi.spyOn(console, "warn");
 const ports = {} as Parameters<typeof useClosesFinishedSubConversations>[0];
@@ -49,15 +52,24 @@ afterEach(() => {
   useWorkspaceStore.setState(useWorkspaceStore.getInitialState());
 });
 
-/** Closes both while every close fails so; returns the closes tried once no more is waiting. */
-async function closesRefusedWith(failure: RequestFailure): Promise<string[]> {
+/** Every close fails so while `during` runs; returns the closes tried in it. */
+async function closesDuring(
+  failure: RequestFailure,
+  during: () => Promise<unknown>,
+): Promise<string[]> {
   const close = vi.mocked(retireWorkspace).mockReset().mockRejectedValue(failure);
   const root = createRoot(emptyPage());
   await act(async () => root.render(createElement(Closes)));
-  await act(async () => vi.runAllTimersAsync());
+  await act(during);
   await act(async () => root.unmount());
+  // The core closes a conversation of another state than a finished one only when a person asks.
+  for (const [input] of close.mock.calls) expect(input.finished).toBe(true);
   return close.mock.calls.map(([input]) => input.workspaceId);
 }
+
+/** Closes both while every close fails so; returns the closes tried once no more is waiting. */
+const closesRefusedWith = (failure: RequestFailure) =>
+  closesDuring(failure, () => vi.runAllTimersAsync());
 
 it("warns once for each conversation when the code that closes it did not load", async () => {
   const closed = await closesRefusedWith(new RequestFailure(VIEW_UNAVAILABLE));
@@ -68,15 +80,26 @@ it("warns once for each conversation when the code that closes it did not load",
 });
 
 it("tries again, a bounded number of times, only while a stopped process leaves", async () => {
-  const leaving = new RequestFailure("command_failed", { coreCode: "workspace_in_use" });
-  const closed = await closesRefusedWith(leaving);
+  const closed = await closesRefusedWith(LEAVING);
   for (const { workspaceId } of [FIRST, SECOND])
     expect(closed.filter((id) => id === workspaceId)).toHaveLength(CLOSES_WHILE_LEAVING);
   expect(warn).not.toHaveBeenCalled();
 });
 
 it("does not try again after another refusal", async () => {
-  const refused = new RequestFailure("command_failed", { coreCode: "workspace_not_finished" });
-  expect(await closesRefusedWith(refused)).toEqual([FIRST.workspaceId, SECOND.workspaceId]);
+  expect(await closesRefusedWith(REFUSED)).toEqual([FIRST.workspaceId, SECOND.workspaceId]);
   expect(warn).not.toHaveBeenCalled();
+});
+
+it("gives a stopped process time to leave before it tries again", async () => {
+  const closed = await closesDuring(LEAVING, async () => undefined);
+  expect(closed).toEqual([FIRST.workspaceId, SECOND.workspaceId]);
+  expect(vi.getTimerCount()).toBe(closed.length);
+});
+
+it("closes only the ending that is new when another conversation finishes", async () => {
+  const closed = await closesDuring(REFUSED, async () =>
+    useWorkspaceStore.setState({ workspaces: [FIRST, SECOND, THIRD] }),
+  );
+  expect(closed).toEqual([FIRST.workspaceId, SECOND.workspaceId, THIRD.workspaceId]);
 });

@@ -113,7 +113,7 @@ export const addedHooksChecks = {
       await show(page, { added: { ...NOT_INSTALLED, terminalHooks } });
       const seen = await notice(page);
       const where = `at ${String(width)} px`;
-      assert.ok(seen.text.includes(`(${terminalHooks.code})`), where);
+      assert.ok(seen.text.includes(`${terminalHooks.code}: `), where);
       assert.ok(seen.text.includes(words("nextDifferent")), where);
       assert.deepEqual(seen.buttons, [words("dismiss")], where);
       assert.deepEqual([seen.cut, seen.outside], [0, 0], `${where}: cut, outside`);
