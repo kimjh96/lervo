@@ -16,6 +16,10 @@ use crate::record_lines::{append, line};
 const LOG_FILE_BYTES: u64 = 256 * 1024;
 /// Entries one call may bring. The interface holds no more than this between its calls.
 const ENTRIES_AT_ONCE: usize = 64;
+/// The events of the log, as the specification's table names them.
+const MOVED_EVENT: &str = "view.moved";
+const JUMP_SHOWN_EVENT: &str = "view.jump_shown";
+const DROPPED_EVENT: &str = "view.moves_dropped";
 
 /// The entries could not be written; the interface counts them as dropped.
 const UNWRITTEN: &str = "view_moves_unwritten";
@@ -104,13 +108,13 @@ impl ViewMoveLog {
         }
         let mut lines = String::new();
         if dropped > 0 {
-            lines += &line("view.moves_dropped", Dropped { count: dropped }).ok_or(UNWRITTEN)?;
+            lines += &line(DROPPED_EVENT, Dropped { count: dropped }).ok_or(UNWRITTEN)?;
         }
         for moved in moves {
-            lines += &line("view.moved", moved).ok_or(UNWRITTEN)?;
+            lines += &line(MOVED_EVENT, moved).ok_or(UNWRITTEN)?;
         }
         for shown in jumps {
-            lines += &line("view.jump_shown", shown).ok_or(UNWRITTEN)?;
+            lines += &line(JUMP_SHOWN_EVENT, shown).ok_or(UNWRITTEN)?;
         }
         let layout = self.layout.as_ref().ok_or(UNWRITTEN)?;
         append(
