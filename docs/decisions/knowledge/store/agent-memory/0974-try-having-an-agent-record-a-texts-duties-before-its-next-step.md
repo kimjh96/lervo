@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-26
 Amends: [ADR-0928](0928-try-holding-a-step-once-to-read-it-against-the-agents-lessons.md) (how its main measure is counted while both trials run)
+Amended by: [ADR-1034](1034-end-the-lesson-trial-and-remove-its-hold.md) (the lesson trial ended on 2026-12-27)
 Related: [ADR-0693](../0693-keep-agent-memory-as-merged-entries-in-the-knowledge-store.md), [ADR-0808](../0808-stop-reading-command-text-in-owner-rule-denials.md), [ADR-0822](../0822-end-tool-answers-with-the-every-reply-rules-by-title.md), [agent memory](../../../../specifications/knowledge/knowledge-store/agent-memory.md), pli_3e545e7e6d0a72ae13fc274f
 
 ## Context

@@ -9,6 +9,5 @@ export {
 export { subshellDirectories } from "./subshell-directories.js";
 export { shellConsequentialActions } from "./shell-actions.js";
 export { shellStatementCalls } from "./shell-statement-calls.js";
-export { shellRecordsWork } from "./shell-work-moves.js";
 export { braceWords } from "./shell-path-words.js";
 export { namedPath } from "./tool-paths.js";

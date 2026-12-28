@@ -6,7 +6,10 @@
 // or of the landed head when its problem held. When no reviewer can be given one, because only the
 // worker's own word or that of a reviewer that is gone holds it, the worker is asked once to find
 // another reviewer, since only another reviewer's approval answers those words.
+import { messageText } from "@lervo/message-catalog";
+
 import { canonicalJson, sha256 } from "./integrity.js";
+import { shortCommit } from "./short-commit.js";
 import type { HoldingWord, WorkLanded } from "./work-record-approval.js";
 import { FRESH, type WorkDraft } from "./work-record-draft.js";
 import type { WorkAgent, WorkLedger, WorkRecord } from "./work-record.js";
@@ -35,11 +38,22 @@ export type LandedFollows = ReadonlyMap<string, boolean>;
 
 export const landedRangeKey = ({ approved, head }: LandedRange): string => `${approved}..${head}`;
 
+/** Which review the landed head needs from the commit its reviewer approved, when there is one. */
+type LandedCase = "notApproved" | "pastApproval" | "withoutApproved" | "historyUnknown";
+
 /**
- * What the review asks: the range after the approved commit when the landed head has it in its
- * history, or the landed head alone. A head without it, such as a branch written again, is no
- * range, and a review that called it one said something Git does not (pli_c1c632c0).
+ * The range after the approved commit when the landed head has it in its history, or the landed
+ * head alone. A head without it, such as a branch written again, is no range, and a review that
+ * called it one said something Git does not (pli_c1c632c0).
  */
+function landedCase(approved: string | null, head: string, follows: LandedFollows): LandedCase {
+  if (approved === null) return "notApproved";
+  const follow = follows.get(landedRangeKey({ approved, head }));
+  if (follow === undefined) return "historyUnknown";
+  return follow ? "pastApproval" : "withoutApproved";
+}
+
+/** What the review asks; the record keeps these texts, so a later wording never changes them. */
 function asked(
   record: WorkRecord,
   word: HoldingWord,
@@ -47,29 +61,19 @@ function asked(
   head: string,
   follows: LandedFollows,
 ): { readonly title: string; readonly doneWhen: string } {
-  const landedWith = head === commit ? "" : ` with ${commit}`;
-  const from = word.holds === "other" ? word.commit : null;
-  if (from === null)
-    return {
-      title: `Review ${head.slice(0, 9)}, which landed for ${record.itemId} before you approved it`,
-      doneWhen: `A verdict on ${head}: it landed${landedWith} while your word did not approve it`,
-    };
-  const follow = follows.get(landedRangeKey({ approved: from, head }));
-  const landedFor = `Review ${head.slice(0, 9)}, which landed for ${record.itemId}`;
-  const verdict = `A verdict on ${head}: it landed${landedWith}, and your approval named ${from}`;
-  if (follow === undefined)
-    return {
-      title: `${landedFor} and is not the commit you approved`,
-      doneWhen: `${verdict}; Git did not say whether that is in its history`,
-    };
-  if (!follow)
-    return {
-      title: `${landedFor} without the commit you approved`,
-      doneWhen: `${verdict}, which is not in its history`,
-    };
+  const approved = word.holds === "other" ? word.commit : null;
+  const values = {
+    itemId: record.itemId,
+    head,
+    shortHead: shortCommit(head),
+    merge: head === commit ? "no" : "yes",
+    commit,
+    ...(approved === null ? {} : { approved, shortApproved: shortCommit(approved) }),
+  };
+  const landed = landedCase(approved, head, follows);
   return {
-    title: `Review ${from.slice(0, 9)}..${head.slice(0, 9)}, which landed for ${record.itemId} past your approval`,
-    doneWhen: verdict,
+    title: messageText(`landedReview.${landed}.title`, values),
+    doneWhen: messageText(`landedReview.${landed}.doneWhen`, values),
   };
 }
 
@@ -132,8 +136,11 @@ export function reviewWhatLanded(
   const head = landedHead(commit, look.landed);
   if (reviewable(holding).length === 0)
     return askForReviewer(draft, record, worker, landedReviewerAskId(record.itemId, commit), {
-      title: `Find another reviewer for ${head.slice(0, 9)}, which landed for ${record.itemId} unapproved`,
-      doneWhen: `Another reviewer's verdict on ${head}: no word that holds it can be asked again`,
+      title: messageText("landedReview.findReviewer.title", {
+        shortHead: shortCommit(head),
+        itemId: record.itemId,
+      }),
+      doneWhen: messageText("landedReview.findReviewer.doneWhen", { head }),
       createdAt: now,
     });
   const started: string[] = [];

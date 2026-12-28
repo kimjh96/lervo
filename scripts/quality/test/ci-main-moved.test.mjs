@@ -340,6 +340,8 @@ describe("a push that changed only list entries (ADR-0889)", () => {
     assert.deepEqual(select("docs/a"), affected);
     assert.deepEqual(select("docs/other.md"), []);
     assert.match(holdSummary(affected[0], head1391), /list says about paths.*- `docs\/a\/b\.md`/su);
+    // The author reads here how the head goes on, now that no rerun comes by itself (ADR-1047).
+    assert.match(holdSummary(affected[0], head1391), /landing\.mjs land` \(ADR-1047\)/u);
   });
 
   /** The allowlist of push 2446 with one more timer entry for each of `paths`. */
@@ -993,7 +995,7 @@ describe("#1421 replayed on the mains that took #1464 and #1541 (ADR-0800)", () 
     const notices = {
       number: 1,
       head: otherHead,
-      files: ["apps/ade/src/features/connection/view/NoticeLine.tsx"],
+      files: ["apps/ade/src/features/connection/view/NoticeLine/NoticeLine.tsx"],
     };
     for (const changed of [
       "docs/specifications/execution/product-surfaces/ade-motion.md",
@@ -2414,6 +2416,16 @@ describe("sweeping the open heads", () => {
   });
 
   describe("a few reruns at once (ADR-0971)", () => {
+    const earlierPass = {
+      id: 900,
+      name: REQUIRED_CHECK,
+      status: "completed",
+      conclusion: "success",
+      started_at: "2026-12-08T20:00:00Z",
+      completed_at: "2026-12-08T20:02:00Z",
+      output: { title: null },
+    };
+
     /** Sweeps `heads`: each has a run attempt, its start and status, and whether it is a draft. */
     async function sweepHeads(heads, routes = {}) {
       const listed = heads.map((head, index) => ({
@@ -2423,10 +2435,12 @@ describe("sweeping the open heads", () => {
         attempt: 1,
         status: "completed",
         started: "2026-12-08T21:00:00Z",
+        passed: false,
+        ref: "noel/change",
         ...head,
       }));
       const all = { ...routes };
-      for (const { sha, run, attempt, status, started } of listed) {
+      for (const { sha, run, attempt, status, started, passed } of listed) {
         const path = `repos/${repository}/actions/runs/${run}`;
         all[`GET ${path}`] ??= endedRun({
           id: run,
@@ -2445,11 +2459,12 @@ describe("sweeping the open heads", () => {
               ...openHold,
               output: { title: MAIN_MOVED_HOLD_TITLE, text: holdText(run) },
             },
+            ...(passed ? [earlierPass] : []),
           ],
         };
       }
       const swept = sweepWith({
-        open: listed.map(({ number, sha, draft }) => ({ number, head: { sha }, draft })),
+        open: listed.map(({ number, sha, ref, draft }) => ({ number, head: { sha, ref }, draft })),
         routes: all,
       });
       const outcomes = await swept.run();
@@ -2508,6 +2523,25 @@ describe("sweeping the open heads", () => {
       const { outcomes, reran } = await sweepHeads([{ draft: true }, {}, {}]);
       assert.deepEqual(outcomes, ["draft", "rerun", "rerun"]);
       assert.deepEqual(reran, [602, 603]);
+    });
+
+    it("reruns no head that passed before, however many wait (ADR-1047)", async () => {
+      const passed = Array.from({ length: 8 }, () => ({ passed: true }));
+      const { outcomes, reran } = await sweepHeads([...passed, {}]);
+      assert.deepEqual(outcomes, [...passed.map(() => "awaits_landing"), "rerun"]);
+      assert.deepEqual(reran, [609]);
+    });
+
+    it("still reruns the passed heads that merge themselves, a landing first (ADR-1047)", async () => {
+      const { outcomes, reran } = await sweepHeads([
+        { passed: true, ref: "lervo/release-cli", started: "2026-12-08T20:30:00Z" },
+        { passed: true, ref: "lervo/main-guard/revert-0123456789ab" },
+        { passed: true, ref: "landing/11-abc", started: "2026-12-08T21:09:00Z" },
+        // Agents name branches this way too, so the prefix alone says nothing.
+        { passed: true, ref: "lervo/noel-crash-leftovers" },
+      ]);
+      assert.deepEqual(outcomes, ["rerun", "waits", "rerun", "awaits_landing"]);
+      assert.deepEqual(reran, [603, 601]);
     });
 
     it("gives the place of a head GitHub does not rerun to the next one", async () => {

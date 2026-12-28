@@ -2,8 +2,8 @@ import { type ReactNode, type Ref, useMemo } from "react";
 import { FormattedMessage } from "react-intl";
 import { FloatingButton, Presence } from "@lervo/ui";
 
-import styles from "../Conversation.module.css";
-import { LatestFailureCard } from "../LatestFailureCard";
+import styles from "../Conversation/Conversation.module.css";
+import { LatestFailureCard } from "../LatestFailureCard/LatestFailureCard";
 
 /**
  * What floats over the conversation's end: the newest failure, "Jump to latest" away from the live

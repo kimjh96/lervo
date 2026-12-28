@@ -90,7 +90,7 @@ Finding the words was not enough. A rule replaces another only when its text nam
 - `apps/cli/test/owner-rule-correction-fixture.ts`: the rules, kept words, and stand-in answers the correction tests share.
 - `apps/cli/test/knowledge-rule-conflict-supersede.test.ts`: the store's writer refuses a restatement when the rules changed after its plan.
 - `packages/repository-knowledge-runtime/test/instruction-capture-stage.test.ts`: a restatement with another title replaces the old rule, one that gives an ended rule is held, and one settled without a rule marks the rule it restates; words that state a rule in force again, with its text or only its name, are kept only when the check agrees, and nothing is asked for older ones.
-- `apps/cli/test/instruction-capture-held-check.test.ts`: covered words date the named rule in the store, and an older correction is then held.
+- `packages/repository-knowledge-runtime/test/instruction-capture-held-check.test.ts`: covered words date the named rule in the store, and an older correction is then held.
 - `apps/cli/test/instruction-candidate-owner-apply.test.ts`: when the commit of such a replacement fails, the next apply commits the old rule's deletion and does not restore the rule.
 
 In the installed product, the measure is whether a rule whose words are older than seven days is corrected through intake.

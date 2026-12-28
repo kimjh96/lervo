@@ -1,7 +1,10 @@
 import type { VirtualItem, Virtualizer } from "@tanstack/react-virtual";
 import { describe, expect, it } from "vitest";
 
-import { isNewHeight, judgeHeight } from "../src/features/conversation/view/first-height";
+import {
+  isNewHeight,
+  judgeHeight,
+} from "../src/features/conversation/view/conversation-list/first-height";
 
 type List = Virtualizer<HTMLDivElement, Element>;
 

@@ -1,11 +1,23 @@
+import { execFile } from "node:child_process";
 import { appendFile, mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
+import { promisify } from "node:util";
 import { expect, it, vi } from "vitest";
 import { openProjectStorage } from "@lervo/project-storage";
 import { sha256 } from "@lervo/repository-knowledge";
-import { terminalTranscriptPosition } from "@lervo/repository-knowledge-runtime";
-import { privateTerminalSkillTurns } from "../../../packages/repository-knowledge-runtime/src/terminal-skill-private.js";
-import { fixture, now, body, skillLine, commitSkills } from "./terminal-native-skill-fixture.js";
+import {
+  readTerminalSkillUsage,
+  terminalTranscriptPosition,
+} from "@lervo/repository-knowledge-runtime";
+import {
+  fixture,
+  body,
+  keptByLervo,
+  skillLine,
+  commitSkills,
+} from "./terminal-native-skill-fixture.js";
+
+const execute = promisify(execFile);
 
 it("rejects a repository-controlled transcript and a provider directory symlink escape", async () => {
   const f = await fixture();
@@ -153,13 +165,16 @@ it("keeps observations private while an older writer is selected so old readers 
       ["terminal.context.prepared", "terminal.turn.observed"].includes(event.type),
     ),
   ).toBe(true);
-  const privateTurns = await privateTerminalSkillTurns(f.root, now);
-  expect(privateTurns).toHaveLength(1);
-  expect(
-    privateTurns[0]!.events.find((event) => event.type === "terminal.skill.observed")!.payload
-      .contentHash,
-  ).toBe(sha256(body));
-  expect(JSON.stringify(privateTurns)).not.toContain(f.transcriptPath);
+  // The usage a person reads still counts the invocation that no event carries.
+  const usage = await readTerminalSkillUsage(f.root);
+  expect(usage!.skills.filter((skill) => skill.observedInvocationCount > 0)).toEqual([
+    expect.objectContaining({
+      skillId: "eli5",
+      contentHash: sha256(body),
+      observedInvocationCount: 1,
+    }),
+  ]);
+  expect(await keptByLervo(f.root)).not.toContain(f.transcriptPath);
   const storage = await openProjectStorage(f.root);
   try {
     expect(storage.events.verifyIntegrity().valid).toBe(true);
@@ -172,14 +187,14 @@ it("cannot substitute the current catalog when the queued commit is unavailable"
   const f = await fixture();
   await appendFile(f.transcriptPath, skillLine("eli5"));
   await f.stop();
-  const path = resolve(
-    f.root,
-    ".lervo/state/knowledge/terminal-skills/queue",
-    `${f.contextEventId}.json`,
-  );
-  const queued = JSON.parse(await readFile(path, "utf8"));
-  queued.repositoryRevision = "f".repeat(40);
-  await writeFile(path, JSON.stringify(queued));
+  // The stopped commit leaves the repository; the current one holds the same skills.
+  const git = (...args: string[]) => execute("git", ["-C", f.root, ...args]);
+  const stopped = (await git("rev-parse", "HEAD")).stdout.trim();
+  await git("update-ref", "-d", "HEAD");
+  await commitSkills(f.root, "again");
+  await git("reflog", "expire", "--expire=now", "--all");
+  await git("gc", "--quiet", "--prune=now");
+  await expect(git("cat-file", "-e", stopped)).rejects.toBeDefined();
   const events = await f.resident();
   expect(events.filter((event) => event.type === "terminal.skill.observed")).toEqual([]);
   expect(

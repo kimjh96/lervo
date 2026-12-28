@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_70ff536d9c17651b136c0558"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "The turn-end document check reads only documents written since the stored relation web, instead of reading every living document again."

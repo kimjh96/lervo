@@ -15,8 +15,8 @@ import { createIntl, RawIntlProvider } from "react-intl";
 import { ListRow, PaneHeader, startMotionsOnTheirFrame, StatusDot } from "@lervo/ui";
 import "../../src/app/global.css";
 import "@lervo/ui/motion.css";
-import frame from "../../src/app/Frame.module.css";
-import { MainView } from "../../src/app/MainView";
+import frame from "../../src/app/Frame/Frame.module.css";
+import { MainView } from "../../src/app/MainView/MainView";
 import { useAgentStore } from "../../src/features/agents";
 import { useConversationStore } from "../../src/features/conversation/model/store";
 import { useRoomStore } from "../../src/features/conversation/model/room-store";
@@ -24,7 +24,7 @@ import type { ReplyOutcome } from "../../src/features/conversation/model/reply-s
 import { LEAD_LANE } from "../../src/features/conversation/model/questions";
 import type { ConversationSource } from "../../src/features/conversation/model/source";
 import type { LineAgent } from "../../src/features/conversation/model/working-line";
-import { ConversationPane } from "../../src/features/conversation/view/ConversationPane";
+import { ConversationPane } from "../../src/features/conversation/view/ConversationPane/ConversationPane";
 import { defaultLocale, messagesFor, withMessages } from "../../src/i18n/catalog";
 import { type Adapters, AdaptersProvider } from "../../src/ports/context";
 import { pictured, readImage } from "./message-images";
@@ -103,11 +103,14 @@ let shownScene: Scene = "B";
 let shownTheme: "light" | "dark" = "light";
 /** Counts the app's starts: each mounts the conversation afresh. */
 let starts = 0;
+/** The core's code of a last reply it could not route, until a scene shows again. */
+let unrouted: string | null = null;
 
 /** Shows a scene in a theme. */
 function show(scene: Scene, theme: "light" | "dark"): void {
   shownScene = scene;
   shownTheme = theme;
+  unrouted = null;
   document.documentElement.dataset.theme = theme;
   const lanes = lanesOf(scene);
   useAgentStore.setState({ agents: AGENTS, loaded: true });
@@ -124,7 +127,6 @@ function show(scene: Scene, theme: "light" | "dark"): void {
       ses_sena: { agentId: "agt_sena", sessionId: "ses_sena", window: windowOf(lanes.sena) },
     },
     arrived: new Set(),
-    unrouted: null,
   });
   const line =
     scene === "B"
@@ -143,7 +145,7 @@ function render(line: readonly LineAgent[]): void {
   flushSync(() => {
     root.render(
       <RawIntlProvider value={intl}>
-        <AdaptersProvider adapters={ADAPTERS}>
+        <AdaptersProvider value={ADAPTERS}>
           <div className={frame.frame}>
             <nav className={frame.sidebar} style={{ paddingBlockStart: "var(--space-48)" }}>
               {CONVERSATIONS.map((title, index) => (
@@ -170,6 +172,7 @@ function render(line: readonly LineAgent[]): void {
                   draftKey="harness"
                   acceptsImages
                   readsMessages
+                  unrouted={unrouted}
                   onSend={(text, images, _numbering, handing) =>
                     replyCard.take(text, images.length, handing)
                   }
@@ -259,7 +262,8 @@ function picture(): void {
 
 /** The core could not route the last reply, so it went to the lead alone. */
 function unroute(code: string): void {
-  useRoomStore.setState({ unrouted: code });
+  unrouted = code;
+  render([]);
 }
 
 /** The app ends with a reply on its way and starts again in the same conversation. */
@@ -280,6 +284,8 @@ function restart(outcome: ReplyOutcome): void {
       stops: typeof replyCard.stops;
       stoppable: (can: boolean) => void;
       drop: typeof replyCard.drop;
+      moveAway: typeof replyCard.moveAway;
+      holdPreparation: typeof replyCard.holdPreparation;
       hold: typeof replyCard.hold;
       answer: typeof replyCard.answer;
       refuse: typeof replyCard.refuse;
@@ -303,6 +309,8 @@ function restart(outcome: ReplyOutcome): void {
     render([]);
   },
   drop: replyCard.drop,
+  moveAway: replyCard.moveAway,
+  holdPreparation: replyCard.holdPreparation,
   hold: replyCard.hold,
   answer: replyCard.answer,
   refuse: replyCard.refuse,

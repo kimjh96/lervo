@@ -1,19 +1,16 @@
 // What the ADE release gate's real-app check decides from a measurement (ADE performance,
 // "Measurement"; pli_27453b6f): ADE 0.22.1 shipped although its long conversation could not
 // scroll or take typing, since nothing opened the real app before it was installed. The check
-// passes only when both long-conversation scenarios ran in the release shell and found no miss.
+// passes only when every scenario below ran in the release shell and stayed within its budget: a
+// long conversation in light and in dark, and the memory while a long reply grows (pli_2e6bc861).
+import { GATED_MEASURES } from "./measure-verdicts.mjs";
 
 /** Each scenario the gate runs, over the scripted core's 100,000-item conversation, with the
- * verdict it reads for it, by the name `measure-verdicts.mjs` gives it. */
+ * verdict it reads for it. */
 const GATE = [
-  {
-    scenario: "long-conversation-light",
-    measure: "Long conversation out of place, light (misses)",
-  },
-  {
-    scenario: "long-conversation-dark",
-    measure: "Long conversation out of place, dark (misses)",
-  },
+  { scenario: "long-conversation-light", measure: GATED_MEASURES.longConversationLight },
+  { scenario: "long-conversation-dark", measure: GATED_MEASURES.longConversationDark },
+  { scenario: "growing-reply", measure: GATED_MEASURES.growingReply },
 ];
 
 /** The scenarios the gate runs. */

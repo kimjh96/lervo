@@ -101,15 +101,49 @@ describe("edits to the capture state while a cycle runs (pli_c151ae00)", () => {
   });
 
   it("counts a reopened item's 30 days from its reopening", async () => {
+    const { state } = await setup();
     const reopened = item("d", { reopenedAt: at(20).toISOString() });
-    const kept = compactInstructionCaptureState(
-      {
-        ...(await readInstructionCaptureState(await setup().then((s) => s.root))),
-        held: [reopened, item("e")],
-      },
-      new Date(Date.UTC(2027, 0, 5)),
+    const kept = compactInstructionCaptureState({ ...state, held: [reopened, item("e")] }, at(24));
+    // 23 days after capture the other item is in its last seven days; the reopened one is not.
+    expect(kept.held).toEqual([reopened, item("e", { removeAfter: at(31).toISOString() })]);
+  });
+});
+
+describe("how long the state keeps a held item (pli_982f079f)", () => {
+  const marked = async (root: string) =>
+    (await readInstructionCaptureState(root)).held.map((entry) => entry.removeAfter);
+
+  it("keeps every item, however many there are", async () => {
+    const { root, state } = await setup();
+    const many = Array.from({ length: 200 }, (_, index) =>
+      item("a", {
+        captureId: `kcap_${String(index).padStart(24, "0")}`,
+        statement: "x".repeat(4096),
+      }),
     );
-    // 35 days after capture: the reopened item stays, the other is past its 30 days.
-    expect(kept.held.map((entry) => entry.title)).toEqual(["Item d"]);
+    await writeInstructionCaptureState(root, { ...state, held: many }, at(2));
+    expect((await readInstructionCaptureState(root)).held).toEqual(many);
+  });
+
+  it("removes an item only after its removal date was on disk for seven days", async () => {
+    const { root } = await setup();
+    const write = async (now: Date) =>
+      writeInstructionCaptureState(root, await readInstructionCaptureState(root), now);
+    // Nothing ran for two months: the first write marks the item instead of removing it.
+    await write(at(61));
+    expect(await marked(root)).toEqual([at(68).toISOString()]);
+    await write(new Date(at(68).getTime() - 1));
+    expect(await marked(root)).toEqual([at(68).toISOString()]);
+    await write(at(68));
+    expect(await marked(root)).toEqual([]);
+  });
+
+  it("refuses a state its reader would set aside, and keeps the one before it", async () => {
+    const { root, state } = await setup();
+    const huge = item("c", { statement: "x".repeat(16 * 1024 * 1024) });
+    await expect(
+      writeInstructionCaptureState(root, { ...state, held: [...state.held, huge] }, at(3)),
+    ).rejects.toMatchObject({ code: "private_record_too_large" });
+    expect(await readInstructionCaptureState(root)).toEqual(state);
   });
 });

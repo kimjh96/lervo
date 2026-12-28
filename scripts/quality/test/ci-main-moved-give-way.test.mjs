@@ -59,6 +59,7 @@ function gitHub({
   run = {},
   landed = landedAt,
   statuses = { [REQUIRED_CHECK]: "PENDING" },
+  ref = "sena/held",
 } = {}) {
   const state = {
     checks: structuredClone(checks),
@@ -80,7 +81,7 @@ function gitHub({
     refuse: {},
   };
   const answers = [
-    [/^GET .*\/pulls\?state=open/u, () => [{ number: 2494, head: { sha: head } }]],
+    [/^GET .*\/pulls\?state=open/u, () => [{ number: 2494, head: { sha: head, ref } }]],
     [/^GET .*\/check-runs\?/u, () => ({ check_runs: structuredClone(state.checks) })],
     [/^GET .*\/commits\/[a-f0-9]{40}$/u, () => ({ commit: { committer: { date: landed } } })],
     [
@@ -161,8 +162,8 @@ describe("a run a newer main made stale gives way (ADR-0997)", () => {
     assert.match(output.summary, new RegExp(`${runId}/2 tested this head on an older`, "u"));
   });
 
-  it("opens the hold again from the cancelled run, and the next sweep reruns it", async () => {
-    const github = gitHub();
+  it("opens the hold again from the cancelled run, and the next sweep reruns a landing", async () => {
+    const github = gitHub({ ref: "landing/2494-x" });
     await github.sweep();
     assert.equal(await github.settle(), "gave_way");
     const reopened = github.state.checks.at(-1);
@@ -174,6 +175,17 @@ describe("a run a newer main made stale gives way (ADR-0997)", () => {
     github.state.run.status = "completed";
     assert.equal(await github.sweep(), "rerun");
     assert.equal(github.state.writes.at(-1), rerun);
+  });
+
+  it("leaves any other passed head that gave way to a landing (ADR-1047)", async () => {
+    const github = gitHub();
+    await github.sweep();
+    await github.settle();
+    github.state.run.status = "completed";
+    const writes = github.state.writes.length;
+    assert.equal(await github.sweep(), "awaits_landing");
+    assert.equal(github.state.writes.length, writes);
+    assert.equal(github.state.checks.at(-1).status, "in_progress");
   });
 
   it("refuses the merge of the head that gave way by its status too (ADR-1000)", async () => {

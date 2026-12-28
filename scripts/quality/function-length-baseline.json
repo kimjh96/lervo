@@ -100,7 +100,7 @@
     "packages/repository-knowledge/src/document-structure-merge.ts:createKnowledgeDocumentMergePlan": 354,
     "packages/repository-knowledge/src/document-structure-move.ts:createKnowledgeDocumentMovePlan": 230,
     "packages/repository-knowledge/src/document-structure-split.ts:createKnowledgeDocumentSplitPlan": 277,
-    "packages/repository-knowledge/src/durable-apply.ts:applyOperationsUnderGate": 255,
+    "packages/repository-knowledge/src/durable-apply.ts:applyOperationsUnderGate": 238,
     "packages/repository-knowledge/src/instruction-bridge.ts:createKnowledgeInstructionBridgePlan": 218,
     "packages/repository-knowledge/src/knowledge-convergence-owner.ts:processKnowledgeConvergence": 157,
     "packages/repository-knowledge/src/lint-query.ts:lintRepositoryKnowledge": 314,
@@ -128,7 +128,6 @@
     "scripts/release/first-publication/adapters/npm-interactive-first-publisher.mjs:prepareNpmInteractiveFirstPublisher": 167,
     "scripts/release/first-publication/adapters/npm-staged-package-review-observer.mjs:observeNpmStagedPackageReview": 182,
     "scripts/release/first-publication/stage/first-publication-stage-result-report.mjs:validateFirstPublicationStageResultReportDocument": 166,
-    "scripts/release/first-publication/workflow/first-publication-workflow-execution-report.mjs:validateFirstPublicationWorkflowExecutionReportDocument": 180,
-    "scripts/shared/release-artifact-manifest.mjs:validateReleaseArtifactManifest": 194
+    "scripts/release/first-publication/workflow/first-publication-workflow-execution-report.mjs:validateFirstPublicationWorkflowExecutionReportDocument": 180
   }
 }

@@ -533,6 +533,7 @@ it("hands a hook to its lanes only while it holds one itself, and finishes with 
     busy: () => false,
     finish: () => new Promise<void>((done) => (lanesFinished = done)),
     slots: () => Promise.resolve([]),
+    onFree: () => undefined,
   };
   // Each hook the server takes itself, and whether it already counted as busy then.
   const taken: boolean[] = [];
@@ -596,6 +597,7 @@ it("names what held the server and each lane when it declines a hook as busy (AD
     hand: () => false,
     busy: () => true,
     finish: () => Promise.resolve(),
+    onFree: () => undefined,
     slots: () => {
       clock += 1_000;
       return meanwhile().then(() => laneSlots);

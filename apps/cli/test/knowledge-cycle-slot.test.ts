@@ -122,6 +122,9 @@ describe("the knowledge cycle slot (ADR-0960)", () => {
     ).toBe(
       "a repository this host does not name holds it since 2026-12-25T00:37:16.000Z · step unknown · 7 waiting since 2026-12-25T00:38:00.000Z",
     );
+    expect(knowledgeCycleSlotSummary({ ...item, stepSince: null })).toBe(
+      "holder holds it since 2026-12-25T00:37:16.000Z · owner_turns/rule_report since unknown · 7 waiting since 2026-12-25T00:38:00.000Z",
+    );
   });
 
   it("says that a hold is past its bound (ADR-0982)", () => {

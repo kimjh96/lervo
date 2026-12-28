@@ -2,7 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { useMeasuredAbove } from "../src/features/conversation/view/measure-above";
+import { useMeasuredAbove } from "../src/features/conversation/view/conversation-list/measure-above";
 
 const ROWS = [
   { index: 0, key: "reply" },

@@ -1,7 +1,8 @@
 import { writerEventSchemaVersion } from "@lervo/event-contract";
 import { parseInstructionCaptureAssessment, stableId } from "@lervo/repository-knowledge";
-import { holdSettledRule, pruneHeldOwnerRules } from "./instruction-capture-held-rule.js";
+import { pruneHeldOwnerRules } from "./instruction-capture-held-rule.js";
 import { settleInstructionCapture } from "./instruction-capture-settlement.js";
+import { assessedEntry, outcomeName, removeSettledCapture } from "./instruction-capture-settled.js";
 import { cycleInstructionCatalog } from "./instruction-capture-inputs.js";
 import {
   assessOrTakeKeptCapture,
@@ -38,10 +39,8 @@ import {
   currentCaptureBudget,
   isCoveredRuleUnknown,
   MAXIMUM_ASSESSMENTS_PER_CYCLE,
-  type InstructionCaptureState,
 } from "./instruction-capture-state.js";
 import { ruleCaptureTokens } from "./instruction-capture-rule-tokens.js";
-import { markRestatementHeld, restatementHoldReason } from "./instruction-capture-restatement.js";
 import { readCycleState, writeCycleState } from "./instruction-capture-state-edits.js";
 
 const MAXIMUM_ATTEMPTS = 3;
@@ -97,59 +96,9 @@ async function assessableCaptures(
   return queue;
 }
 
-/**
- * Removes a settled turn. An agent's rule that the owner's words, read alone, do not state, such as
- * an approval of what the agent proposed, is held first: not stored, and never dropped without a word.
- */
-async function removeSettledCapture(
-  root: string,
-  capture: QueuedInstructionCapture,
-  outcome: string | null,
-  now: Date,
-): Promise<void> {
-  const reasonId =
-    outcome === "rejected"
-      ? "cross_check_disagreed"
-      : outcome === "ignored" || outcome === "personal_preference"
-        ? "owner_words_state_no_rule"
-        : restatementHoldReason(outcome);
-  // ADR-0809: a restatement that was not stored leaves its reason on the rule it restates.
-  if (outcome !== null) await markRestatementHeld(root, capture, { outcome, reasonId });
-  if (reasonId !== null && capture.retained === true)
-    return holdSettledRule(root, capture, reasonId, now);
-  await removeQueuedInstructionCapture(root, capture.captureId);
-  // The exchange settled as one: its earlier messages need no assessment of their own.
-  for (const member of exchangeMembers(capture))
-    await removeQueuedInstructionCapture(root, member.captureId);
-}
-
 function countAssessment(budget: { assessmentsThisHour: number; assessmentsToday: number }): void {
   budget.assessmentsThisHour += 1;
   budget.assessmentsToday += 1;
-}
-
-type SettledOutcome = Exclude<
-  Awaited<ReturnType<typeof settleInstructionCapture>>,
-  { deferred: string }
->;
-
-/** A turn whose rule another one from the same words states is covered by it (ADR-0979). */
-function outcomeName(outcome: SettledOutcome): string {
-  return typeof outcome === "object" ? "covered" : outcome;
-}
-
-/** What the state keeps of one settled turn, or of one whose attempts are spent. */
-function assessedEntry(
-  captureId: string,
-  outcome: SettledOutcome | null,
-  now: Date,
-): InstructionCaptureState["assessed"][number] {
-  return {
-    captureId,
-    at: now.toISOString(),
-    ...(isCoveredRuleUnknown(outcome) ? { coveredUnknown: outcome } : {}),
-    ...(typeof outcome === "object" && outcome !== null ? { statedBy: outcome.statedBy } : {}),
-  };
 }
 
 /** Counts one settled turn by its outcome. */
@@ -258,7 +207,7 @@ export async function runInstructionCaptureCycle(
   };
   const queue = await assessableCaptures(storage, now);
   await pruneKeptCaptureAssessments(root);
-  const { state, base } = await readCycleState(root);
+  let { state, base } = await readCycleState(root);
   const idle = queue.length === 0 && counts.expiredCount === 0;
   if (idle && !(await keptRuleWorkDue(root, state, now))) return { status: "idle" };
   state.budget = currentCaptureBudget(state, now);
@@ -296,6 +245,7 @@ export async function runInstructionCaptureCycle(
     // ADR-0755: a kept assessment was counted when it was made.
     if (!turn.kept) countAssessment(state.budget);
     let outcome: Awaited<ReturnType<typeof settleAssessedTurn>> = null;
+    const heldBefore = state.held;
     // An assessed call was admitted, so it read its inputs.
     const { openPlanItems = [], catalog: read } = turn.inputs ?? {};
     if (call.status === "assessed" && read !== undefined) {
@@ -335,8 +285,10 @@ export async function runInstructionCaptureCycle(
       counts.failedCount += 1;
     } else countSettled(counts, outcomeName(outcome));
     state.assessed.push(assessedEntry(capture.captureId, outcome, now));
-    const settled = outcome === null ? null : outcomeName(outcome);
-    await removeSettledCapture(root, capture, settled, now);
+    // What the state holds is on disk before the queued words go, so an ending here loses neither.
+    if (state.held !== heldBefore)
+      ({ state, base } = await writeCycleState(root, base, state, now));
+    await removeSettledCapture(root, capture, outcome, now);
   }
   // A deferral only delays the turn it stopped at and those after it, as a budget does; it never
   // lets them expire unassessed (Bora's note on #1052).

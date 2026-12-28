@@ -1,0 +1,115 @@
+/* Markdown in agent messages (ADE design system, "Typography"): headings in the body size at a
+   heavier weight, code in the mono face on a code surface, and quotes in the secondary color. */
+.markdown {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+  min-width: 0;
+}
+
+.markdown p {
+  margin: 0;
+}
+
+/* While a text grows, each block and each list item is a layer of its own, so only the one that
+   grows is drawn again. Drawn into the row, every few letters made a new picture as large as the
+   message (conversation-scroll.md, "What a growing message draws"). A text at rest needs none. */
+.growing > *,
+.growing > .list > li {
+  will-change: transform;
+}
+
+/* A block that starts while the reply streams fades in; it does not rise, because the view
+   follows the end (ADE motion, "A reply streams"). */
+.arriving {
+  animation: global(lervo-appear) var(--motion-duration-enter) var(--motion-easing-fade);
+}
+
+.heading {
+  font-weight: var(--font-weight-medium);
+}
+
+.heading[data-depth="1"] {
+  font-weight: var(--font-weight-semibold);
+}
+
+.code {
+  margin: 0;
+  padding: var(--space-12);
+  overflow-x: auto;
+  border-radius: var(--radius-sm);
+  color: var(--color-text-primary);
+  font-family: var(--font-family-mono);
+  font-size: var(--type-mono-size);
+  line-height: var(--type-mono-line-height);
+  white-space: pre;
+  background: var(--color-surface-code);
+}
+
+.inlineCode {
+  padding-inline: var(--space-4);
+  border-radius: calc(var(--radius-sm) / 2);
+  font-family: var(--font-family-mono);
+  font-size: var(--type-meta-size);
+  background: var(--color-surface-code);
+}
+
+.quote {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  margin: 0;
+  padding-inline-start: var(--space-12);
+  border-inline-start: var(--border-width-strong) solid var(--color-border-default);
+  color: var(--color-text-secondary);
+}
+
+.list {
+  margin: 0;
+  padding-inline-start: var(--space-20);
+}
+
+.list li + li {
+  margin-block-start: var(--space-4);
+}
+
+.tableFrame {
+  overflow-x: auto;
+}
+
+/* A block that scrolls takes the focus while it overflows; its ring sits inside it, where its
+   overflow would clip one outside. */
+.code:focus-visible,
+.tableFrame:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-accent);
+  outline-offset: var(--focus-ring-inset);
+}
+
+.table {
+  border-collapse: collapse;
+  font-size: var(--type-meta-size);
+  line-height: var(--type-meta-line-height);
+}
+
+.table th,
+.table td {
+  padding-block: var(--space-6);
+  padding-inline: var(--space-10);
+  border-block-end: 1px solid var(--color-border-subtle);
+  text-align: start;
+}
+
+.table th {
+  font-weight: var(--font-weight-medium);
+}
+
+.rule {
+  width: 100%;
+  margin: 0;
+  border: 0;
+  border-block-start: 1px solid var(--color-border-subtle);
+}
+
+.link {
+  color: var(--color-text-link);
+}

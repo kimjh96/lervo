@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_70f060558157003c178c3903"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Tool calls pick an agent's memory without comparing their paths with other agents' entries"

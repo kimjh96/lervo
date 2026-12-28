@@ -38,6 +38,7 @@ import { ORIGIN_FORM_TEXT } from "./work-named-origin-text.js";
 import { broughtChanges, sentBackCommit } from "./work-newness.js";
 import { decideWithSteps, nameNextSteps, type NextStepsCaller } from "./work-next-steps.js";
 import { ownerDelegateFor } from "./work-owner-delegate.js";
+import { withWorkMoveLock } from "./work-move-lock.js";
 import { givesNewWords } from "./work-question-words.js";
 import { refuseRuleDeniedMove } from "./work-rule-move-refusal.js";
 import {
@@ -297,10 +298,17 @@ const ACTIONS: Readonly<Record<MoveAction, Action>> = {
  */
 export type BeforeMove = (move: Extract<WorkMove, { ok: true }>) => Promise<void>;
 
+/** What a command says with its move: kept before it is written, and taken back when it is not. */
+export interface MoveWords {
+  readonly keep: BeforeMove;
+  /** Never throws: why the move was not written is the command's answer, not why words stayed. */
+  readonly forget: () => Promise<void>;
+}
+
 export async function change(
   context: Context,
   action: MoveAction,
-  before?: BeforeMove,
+  words: MoveWords,
 ): Promise<WorkMove> {
   for (let attempt = 1; ; attempt += 1) {
     // A move that starts over decides its rule results again from the records it reads.
@@ -309,13 +317,8 @@ export async function change(
     const decided = await ACTIONS[action](context, ledger);
     // A move that names its next steps names them in the same write (pli_a0cabb24).
     const decide = decideWithSteps(action, decided, stepsCaller(context), context.next);
-    const planned = before === undefined ? null : decide(ledger);
-    if (planned?.ok === true && planned.events.length > 0) await before!(planned);
     try {
-      return moveWork(context.storage, planned === null ? decide : asPlanned(decide, planned), {
-        now: context.now.toISOString(),
-        executedBy: context.executedBy,
-      });
+      return await writeWithWords(context, decide, words);
     } catch (error) {
       if (!(error instanceof WorkChangedMeanwhile)) throw error;
       if (attempt === ATTEMPTS)
@@ -328,7 +331,27 @@ export async function change(
 }
 
 /**
- * The move only as `before` saw it: one that changes other records, or leaves them at other
+ * Decides the move from the latest records, keeps its words, and writes it, while no other command
+ * of the project does (pli_37505f40): one that lost to another is refused before it keeps any words.
+ * One that ends after it kept them takes them back before the next command keeps its own.
+ */
+function writeWithWords(context: Context, decide: Decide, words: MoveWords): Promise<WorkMove> {
+  const { storage, environment, now, executedBy } = context;
+  return withWorkMoveLock(storage.manifest.projectId, environment, async () => {
+    try {
+      const planned = decide(readActiveWorkLedger(storage));
+      if (planned.ok && planned.events.length > 0) await words.keep(planned);
+      const stamp = { now: now.toISOString(), executedBy };
+      return moveWork(storage, asPlanned(decide, planned), stamp);
+    } catch (error) {
+      await words.forget();
+      throw error;
+    }
+  });
+}
+
+/**
+ * The move only as its words were kept for it: one that changes other records, or leaves them at other
  * revisions, starts over, so nothing is written beside a revision the move did not write.
  */
 function asPlanned(decide: Decide, planned: WorkMove): Decide {

@@ -8,9 +8,9 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { IntlProvider } from "react-intl";
 import { describe, expect, it } from "vitest";
 
-import { MarkStack } from "../src/features/agents/view/MarkStack";
-import { ParticipantMarks } from "../src/features/agents/view/ParticipantMarks";
-import { WorkingMarks } from "../src/features/agents/view/WorkingMarks";
+import { MarkStack } from "../src/features/agents/view/MarkStack/MarkStack";
+import { ParticipantMarks } from "../src/features/agents/view/ParticipantMarks/ParticipantMarks";
+import { WorkingMarks } from "../src/features/agents/view/WorkingMarks/WorkingMarks";
 import type { Workspace } from "../src/features/workspaces/model/types";
 import { everyMessage } from "./every-message";
 
@@ -51,7 +51,7 @@ describe("motion of the row's and the header's marks", () => {
   it("gives each mark's place its own share of the overlap, so the ring follows the marks that stay", async () => {
     const css = (
       await readFile(
-        new URL("../src/features/agents/view/MarkStack.module.css", import.meta.url),
+        new URL("../src/features/agents/view/MarkStack/MarkStack.module.css", import.meta.url),
         "utf8",
       )
     ).replace(/\/\*[\s\S]*?\*\//gu, "");
@@ -74,7 +74,7 @@ describe("motion of the row's and the header's marks", () => {
     // and moves the cut itself on its place's clock (pli_15a486e7).
     expect(rule("\\.mark\\[data-cut\\]")).toContain("--mark-cut:");
     const stack = await readFile(
-      new URL("../src/features/agents/view/MarkStack.tsx", import.meta.url),
+      new URL("../src/features/agents/view/MarkStack/MarkStack.tsx", import.meta.url),
       "utf8",
     );
     expect(stack).toContain("cut={shown.slice(index + 1).some((later) => !later.leaving)}");
@@ -83,7 +83,7 @@ describe("motion of the row's and the header's marks", () => {
   it("moves the cut by the mask's stops, so a whole mark's mask still has a circle (pli_f78f7541)", async () => {
     const css = (
       await readFile(
-        new URL("../src/features/agents/view/MarkStack.module.css", import.meta.url),
+        new URL("../src/features/agents/view/MarkStack/MarkStack.module.css", import.meta.url),
         "utf8",
       )
     ).replace(/\/\*[\s\S]*?\*\//gu, "");
@@ -106,13 +106,13 @@ describe("motion of the row's and the header's marks", () => {
     // Server rendering reads only the stores' initial state, so the wiring is checked here and the
     // agents a row shows are checked through `rowWorkingAgents` in the agents tests.
     const read = (path: string) => readFile(new URL(path, import.meta.url), "utf8");
-    const list = await read("../src/features/workspaces/view/WorkspaceList.tsx");
+    const list = await read("../src/features/workspaces/view/WorkspaceList/WorkspaceList.tsx");
     // The signs render folded or not, with the sub-conversations the fold hides.
     expect(list).toContain("props.signs?.(workspace, folded ? props.subs : [])");
     expect(list).not.toContain("folded ? null : props.signs");
-    const frame = await read("../src/app/Frame.tsx");
+    const frame = await read("../src/app/Frame/Frame.tsx");
     expect(frame).toContain("<WorkingMarks workspace={workspace} folded={folded} />");
-    const marks = await read("../src/features/agents/view/WorkingMarks.tsx");
+    const marks = await read("../src/features/agents/view/WorkingMarks/WorkingMarks.tsx");
     expect(marks).toContain(
       "rowWorkingAgents(props.workspace, props.folded ?? [], store.statuses)",
     );
@@ -122,7 +122,7 @@ describe("motion of the row's and the header's marks", () => {
 
   it("keeps every conversation row one height, working or not, top-level or under a parent", async () => {
     const source = await readFile(
-      new URL("../src/features/workspaces/view/WorkspaceList.tsx", import.meta.url),
+      new URL("../src/features/workspaces/view/WorkspaceList/WorkspaceList.tsx", import.meta.url),
       "utf8",
     );
     // The marks keep their own place directly in the signs' flex group: wrapped in another place's
@@ -130,7 +130,10 @@ describe("motion of the row's and the header's marks", () => {
     expect(source).not.toMatch(/<Presence[^>]*>\s*\{[^}]*props\.signs/u);
     const css = (
       await readFile(
-        new URL("../src/features/workspaces/view/WorkspaceList.module.css", import.meta.url),
+        new URL(
+          "../src/features/workspaces/view/WorkspaceList/WorkspaceList.module.css",
+          import.meta.url,
+        ),
         "utf8",
       )
     ).replace(/\/\*[\s\S]*?\*\//gu, "");

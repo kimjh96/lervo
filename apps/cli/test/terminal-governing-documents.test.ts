@@ -7,7 +7,7 @@ import { governingDocumentsNotice } from "../src/terminal-governing-documents.js
 import { writeSessionPromptEvidence } from "../src/session-prompt-evidence.js";
 import { checkedKnowledgeAnswer } from "../src/terminal-knowledge-checked-answer.js";
 import { deliverTerminalKnowledge } from "../src/terminal-knowledge-delivery.js";
-import { knowledgeReading } from "../src/terminal-knowledge-reading.js";
+import { governingAnswerCharacters, knowledgeReading } from "../src/terminal-knowledge-reading.js";
 import {
   emptiedKnowledgeSession,
   EMPTY_TERMINAL_KNOWLEDGE_SESSION,
@@ -270,8 +270,8 @@ it("leaves the provider's answer room for the rules that end it and the lines th
   };
   const whole = await answered("short-ending", 1);
   expect(whole.endsWith(notice("apps/a.ts"))).toBe(true);
-  // The hook's own lines after the knowledge, such as work changes, have 1,000 characters.
-  const longest = reading.contextCharacterLimit - 1_000 - whole.length;
+  // The hook's own lines after the knowledge, such as work changes, keep their room.
+  const longest = governingAnswerCharacters(reading.contextCharacterLimit) - whole.length;
   expect(await answered("longest-ending", longest)).toBe(whole);
   expect(await answered("longer-ending", longest + 1)).not.toContain(NOTICE);
 });

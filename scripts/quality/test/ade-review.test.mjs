@@ -41,7 +41,9 @@ describe("ADE review checklist", () => {
     assert.ok(row, "the checklist has an A13 row");
     assert.match(row, /"ADE checks"/u);
     assert.match(row, /"ADE layout"/u);
+    assert.match(row, /"ADE questions"/u);
     assert.match(row, /"ADE conversation"/u);
+    assert.match(row, /"ADE reading"/u);
     assert.match(row, /"ADE motion"/u);
   });
 

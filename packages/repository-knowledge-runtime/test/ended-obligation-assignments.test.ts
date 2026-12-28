@@ -7,6 +7,7 @@ import {
   createAssignmentCancellationPlan,
   createConvergenceAssignment,
   listAssignments,
+  WORKFORCE_LOCK_FILE,
   type WorkforceAssignment,
 } from "@lervo/agent-workforce";
 import { resolveRepositoryCoordinationHome } from "@lervo/project-storage";
@@ -100,12 +101,11 @@ async function endedObligation() {
         recordEvent,
       }),
     /**
-     * Holds the workforce lock as a process killed before it wrote its name leaves it. The file name
-     * is what such a process left on disk, so the test states it instead of taking it from the code.
+     * Holds the workforce lock as a process killed before it wrote its name leaves it.
      */
     lockWorkforce: async () => {
       const home = await resolveRepositoryCoordinationHome(f.root, { readOnly: true });
-      const path = resolve(home.workforce, "scheduler.lock");
+      const path = resolve(home.workforce, WORKFORCE_LOCK_FILE);
       await writeFile(path, "", { mode: 0o600 });
       return () => rm(path);
     },

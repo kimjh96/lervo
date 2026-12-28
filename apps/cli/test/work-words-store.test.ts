@@ -11,6 +11,7 @@ import {
 } from "@lervo/repository-knowledge";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { residentRoomPorts } from "../src/work-link-resident.js";
 import { TurnWords, type PersistWords } from "../src/work-room-words.js";
 import { StepTimes } from "../src/work-step-times.js";
 import { TURN_END_STEPS } from "../src/work-turn-end-cost.js";
@@ -68,6 +69,25 @@ describe("the words exchanged on a piece of work (ADR-0726 decision 1)", () => {
     // A name that is not a work record's is never a path.
     await keepWorkWords(["../escape"], () => exchange(1, "x"), at);
     expect(await readWorkWords("../escape", at)).toEqual([]);
+  });
+
+  it("keeps the words of every agent that writes at once (pli_37505f40)", async () => {
+    const at = await directory();
+    const agents = Array.from({ length: KEPT_EXCHANGES }, (_, n) => `agt_${n}`);
+    const words = (agentId: string) => ({
+      ...exchange(1, `from ${agentId}`),
+      by: { agentId, workspaceId: "wsp_room" },
+      message: true as const,
+    });
+    const texts = async () => (await readWorkWords(item, at)).map(({ text }) => text).sort();
+    const [leaving, ...staying] = agents;
+    await keepWorkWords([item], () => words(leaving!), at);
+    // One takes its words back while the others keep theirs.
+    await Promise.all([
+      forgetOwnWords([item], words(leaving!), at),
+      ...staying.map((agentId) => keepWorkWords([item], () => words(agentId), at)),
+    ]);
+    expect(await texts()).toEqual(staying.map((agentId) => `from ${agentId}`).sort());
   });
 
   it("takes back only the words of the agent whose change was not written", async () => {
@@ -128,7 +148,7 @@ describe("the words exchanged on a piece of work (ADR-0726 decision 1)", () => {
     ]);
   });
 
-  it("hands a turn's words to persistence when the turn ends, and never fails the end over it", async () => {
+  it("hands a turn's words to persistence when the turn ends, and tells a miss without failing the end", async () => {
     const seen: Parameters<PersistWords>[0][] = [];
     const ledger = {
       records: derivedMap(
@@ -145,8 +165,9 @@ describe("the words exchanged on a piece of work (ADR-0726 decision 1)", () => {
       ms += 40;
       throw new Error("disk full");
     });
+    const unkept: unknown[] = [];
     const saved = await words.saved(
-      { ledger: async () => ledger },
+      { ledger: async () => ledger, wordsUnkept: (error) => unkept.push(error) },
       { root: "/repo", agent: bora },
       "Found a problem: the cap evicts.",
       "whole",
@@ -154,10 +175,22 @@ describe("the words exchanged on a piece of work (ADR-0726 decision 1)", () => {
       async () => ({ changed: [item] }),
     );
     expect(saved).toEqual({ changed: [item] });
+    expect(unkept).toEqual([new Error("disk full")]);
     expect(seen).toEqual([
       { ledger, agent: bora, itemIds: [item], text: "Found a problem: the cap evicts." },
     ]);
     expect(steps.read().words).toBe(40);
+  });
+
+  it("logs words that could not be kept by the error's name and code, never its path (pli_37505f40)", () => {
+    const lines: string[] = [];
+    const ports = residentRoomPorts(
+      () => undefined,
+      (line) => lines.push(line),
+      () => undefined,
+    );
+    ports.wordsUnkept!(Object.assign(new Error("open /private/words"), { code: "EACCES" }));
+    expect(lines).toEqual(["work_words_unkept error=Error:EACCES"]);
   });
 
   it("keeps long Korean exchanges readable: the oldest leave until the file fits a read", async () => {

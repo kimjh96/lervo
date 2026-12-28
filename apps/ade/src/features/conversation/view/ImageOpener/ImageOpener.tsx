@@ -1,7 +1,7 @@
 import { createContext, type PropsWithChildren, useCallback, useContext, useState } from "react";
 import type { ViewedImage } from "@lervo/ui";
 
-import { type Opened, OpenedImages } from "../OpenedImages";
+import { type Opened, OpenedImages } from "../OpenedImages/OpenedImages";
 
 type OpenImages = (images: readonly ViewedImage[], index: number) => void;
 
