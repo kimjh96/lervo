@@ -4,7 +4,7 @@ Status: `accepted`
 Decision date: 2026-11-27
 Amends: [ADR-0454](0454-open-multi-responder-rooms-and-natural-staffing.md) (how a `conversation_note` is attested), [ADR-0390](../0390-project-reviewed-agent-context-and-headless-organization-control.md) (a note enters without a review), [ADR-0411](0411-governed-agent-memory-and-autonomous-participation.md) (a note needs no review of its summary hash), [ADR-0641](0641-let-agents-mention-each-other-in-core-rooms-and-keep-their-own-context.md) (only an agent-to-agent turn writes a note)
 Related: [Lervo ADE rooms](../../../../specifications/execution/product-surfaces/ade-rooms.md)
-Amended by: [ADR-0693](../../../knowledge/store/0693-keep-agent-memory-as-merged-entries-in-the-knowledge-store.md) (proposed: the per-turn note is removed for merged memory entries), [ADR-0700](../../work-records/0700-call-agents-only-when-work-changes.md) (the agent's own result attests a note)
+Amended by: [ADR-0693](../../../knowledge/store/0693-keep-agent-memory-as-merged-entries-in-the-knowledge-store.md) (proposed: the per-turn note is removed for merged memory entries), [ADR-0700](../../work-records/0700-call-agents-only-when-work-changes.md) (the agent's own result attests a note), [ADR-0726](../../../knowledge/store/0726-let-each-agent-keep-what-it-learned-at-the-moment-it-learned-it.md) (no note is written since 2026-12-06; this decision now only governs reading those already recorded)
 
 ## Context
 
