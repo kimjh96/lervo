@@ -10,7 +10,7 @@ import { Readable } from "node:stream";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 // See ADR-0539. Raise the version on any behavior change.
-const launcherVersion = 11;
+const launcherVersion = 12;
 const fail = () => {
   throw new Error("integrity");
 };
@@ -103,15 +103,10 @@ async function marker(repair = false) {
   }
 }
 async function locate() {
+  let pointer;
   try {
     await trustedParents();
     await directory(store);
-  } catch (error) {
-    if (error.code === "ENOENT") return null;
-    throw error;
-  }
-  let pointer;
-  try {
     pointer = JSON.parse(await bytes(resolve(store, "current.json"), 4096));
   } catch (error) {
     if (error.code === "ENOENT") return null;
@@ -209,6 +204,7 @@ const servedEvents = {
   PreToolUse: "tool",
   PostToolUse: "tool_end",
   PostToolUseFailure: "tool_failure",
+  PostToolBatch: "batch",
 };
 function sessionEnvironment() {
   const values = Object.fromEntries(sessionNames.map((name) => [name, process.env[name] ?? null]));
@@ -287,14 +283,16 @@ async function readInput() {
   const chunks = [];
   for await (const chunk of process.stdin) chunks.push(Buffer.from(chunk));
   input = Buffer.concat(chunks);
+  try {
+    hookInput = JSON.parse(input.toString("utf8"));
+    // No hook reads results.
+    if (hookInput.tool_calls) input = Buffer.from(JSON.stringify({ ...hookInput, tool_calls: 0 }));
+  } catch {}
   Object.defineProperty(process, "stdin", {
     value: Readable.from([input]),
     configurable: true,
     writable: true,
   });
-  try {
-    hookInput = JSON.parse(input.toString("utf8"));
-  } catch {}
 }
 // An unanswered claim refuses the write (ADR-0652).
 const claiming = process.argv.includes("--claim");

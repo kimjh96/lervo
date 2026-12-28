@@ -72,6 +72,7 @@ async function parseTerminalHookArguments(args: string[], io: CliIo) {
       knowledge: { type: "boolean" },
       "every-reply": { type: "boolean" },
       observe: { type: "boolean" },
+      "batch-end": { type: "boolean" },
       "rule-part": { type: "string" },
     },
   });
@@ -90,10 +91,14 @@ async function parseTerminalHookArguments(args: string[], io: CliIo) {
   );
   if (flags.length > 1) throw new TerminalHookInputError("hook_handler_conflict");
   const handler = flags[0] ?? null;
-  const toolCall = input.event === "PreToolUse" || input.event === "PostToolUse";
+  const toolCall = ["PreToolUse", "PostToolUse", "PostToolBatch"].includes(input.event);
   if ((handler !== null) !== toolCall) throw new TerminalHookInputError("hook_handler_mismatch");
   if (input.event === "PostToolUse" && handler !== "observe")
     throw new TerminalHookInputError("hook_observation_handler_required");
+  if (input.event === "PostToolBatch" && handler !== "every-reply")
+    throw new TerminalHookInputError("hook_every_reply_handler_required");
+  if (input.event === "PreToolUse" && parsed.values["batch-end"] === true)
+    input.batchHookRegistered = true;
   return {
     rulePart: rulePartOf(parsed.values["rule-part"], input.event),
     handler,

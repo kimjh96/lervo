@@ -45,7 +45,7 @@ export type TerminalContextLaneCommand =
   | { type: "holding"; query: number }
   | { type: "finish" };
 
-const KINDS = new Set(["prompt", "stop", "tool"]);
+const KINDS = new Set(["prompt", "stop", "tool", "batch"]);
 
 /** The `timed` message for a request's time and the parts known of it (`onTimed`). */
 export function terminalContextTimedMessage(
