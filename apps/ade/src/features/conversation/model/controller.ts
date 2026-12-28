@@ -35,6 +35,7 @@ import {
   applyLatest,
   applyReaderAtLiveEnd,
   applyPage,
+  applyRevisitFailed,
   emptyWindow,
 } from "./window";
 
@@ -258,12 +259,7 @@ export class ConversationController implements ConversationSource {
     this.hold.set(({ window }) =>
       recent === undefined
         ? { window: applyAttachFailed(window), error }
-        : {
-            sessionId: this.target.sessionId,
-            // What arrived since is not known to follow the rows of the last visit.
-            window: applyAttachFailed(applyAppended(applyAttaching(recent), window.items)),
-            error,
-          },
+        : { sessionId: this.target.sessionId, window: applyRevisitFailed(recent, window), error },
     );
   }
 
