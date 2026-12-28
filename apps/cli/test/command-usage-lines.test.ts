@@ -144,6 +144,7 @@ const wrongLines = [
   "knowledge rules report --bogus",
   "knowledge rules answer",
   "knowledge rules derive",
+  "knowledge rules breaks --bogus",
   "knowledge decisions --bogus",
   "knowledge proposal bogus",
   "knowledge store bogus",

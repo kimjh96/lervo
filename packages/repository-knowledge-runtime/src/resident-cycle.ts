@@ -173,14 +173,28 @@ export function residentReconcileAt(input: {
 }
 
 /**
+ * ADR-1048: a cycle that ended `busy` gave way to an upgrade, another repository, or a live lock and
+ * left its work undone. Nothing it waits for has to change this repository, so no wake follows by
+ * itself. A held repository did nothing and wakes when its hold changes (ADR-0595).
+ */
+function gaveWay(outcome: ResidentCycleOutcome): boolean {
+  return (
+    outcome.kind === "completed" &&
+    outcome.result.status === "busy" &&
+    outcome.result.reason !== "repository_owner_hold"
+  );
+}
+
+/**
  * ADR-0602: the resident's next cycle after one that just ended: the reconcile deadline (a due
- * time), a retry with a growing delay while a failed cycle or an ownership the Hub could not
- * confirm stands, whichever is first; Infinity when only a change can
- * give it work.
+ * time), or a retry, whichever is first; Infinity when only a change can give it work. A failed
+ * cycle and an ownership the Hub could not confirm retry with a growing delay. A cycle that gave way
+ * retries after the base delay, because it resets the idle streak.
  */
 export function residentNextCycleAt(input: {
   now: number;
   cycle: {
+    outcome: ResidentCycleOutcome;
     state: Pick<ResidentCycleState, "lastCycleAt" | "lastResult" | "idleStreak">;
     earliestAvailableAt: number | null;
     observedAt: number;
@@ -197,7 +211,7 @@ export function residentNextCycleAt(input: {
     observedAt: cycle.observedAt,
   });
   const retryAt =
-    cycle.state.lastResult === "failed" || input.unverifiable
+    cycle.state.lastResult === "failed" || input.unverifiable || gaveWay(cycle.outcome)
       ? now +
         residentReconcileDelay({
           idleStreak: cycle.state.idleStreak,

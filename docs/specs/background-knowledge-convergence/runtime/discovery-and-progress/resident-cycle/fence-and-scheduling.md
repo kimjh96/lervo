@@ -39,6 +39,8 @@ A one-shot timer replaces the fixed 60-second interval. Its delay is `min(ceilin
 
 `idleStreak` counts consecutive idle-class, skipped or failed cycles, producing delays of 1, 2, 4, 8 and then 15 minutes. Change-job outcomes, a non-idle convergence state, a retry that is already due, or a busy repository lock reset the streak. A retry parked in the future is idle-class. Failed cycles keep backing off but are never skippable because they record no fingerprint.
 
+A cycle that ended `busy` left its work undone, so the resident wakes again after the base delay, or at an earlier due time ([ADR-1048](../../../../../decisions/knowledge/maintenance/wakes/1048-wake-a-cycle-that-gave-way-after-its-base-delay.md)). The owner's hold is the exception: only a change of the hold wakes it.
+
 Canonical event appends and repository edits wake the resident and reset the streak. The Node `knowledge-worker` child subscribes to `watchProjectEventChanges` and `watchRepositoryChanges`. A failed repository watcher wakes the resident once and restarts after 60 seconds. Wakeups retain the 30-second quiet window and 60-second maximum delay; the woken cycle still passes through the fence.
 
 ## Private cycle state

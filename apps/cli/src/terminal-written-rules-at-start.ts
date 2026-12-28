@@ -1,5 +1,6 @@
-// ADR-0970: the rules for the files a turn wrote, at the session start that emptied its context.
-// The turn goes on writing after a compaction, so these rules go out with the start's part
+// ADR-0970: the rules for the files the session's last turn that wrote did, the running one
+// included (ADR-1054), at the session start that emptied its context. The session goes on writing
+// after a compaction, so these rules go out with the start's part
 // handlers, before its next tool call. They are the ones that call would bring, chosen the same
 // way. Each part handler reads them itself and changes no state: a rule counts as delivered only by
 // the evidence its part leaves, and one no part printed stays due with the next call.
@@ -50,8 +51,8 @@ function rulesForWritten(
 }
 
 /**
- * The rules for what the session's turn wrote before this start emptied its context, or null when
- * it wrote nothing. The start's own handler empties the stored state beside this one, and both
+ * The rules for what the session's last turn that wrote did before this start emptied its context,
+ * or null when none wrote. The start's own handler empties the stored state beside this one, and both
  * forms of it say what was written, so their order does not matter.
  */
 export async function writtenRulesAtStart(input: {
@@ -83,9 +84,7 @@ export async function writtenRulesAtStart(input: {
     });
     if (written === null) return null;
     const covering = rulesForWritten(rules, written);
-    return covering.length === 0
-      ? null
-      : { cover: writtenFilesLine(written.paths, written.unseen === true), rules: covering };
+    return covering.length === 0 ? null : { cover: writtenFilesLine(written), rules: covering };
   } finally {
     await storage.close();
   }

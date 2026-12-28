@@ -66,16 +66,6 @@ export function hostedConversationModes(
   return capabilities.nativeConversation ? ["native", "cli"] : ["cli"];
 }
 
-/** What Lervo asks for. The session ID is a lowercase UUID that Lervo generated. */
-/**
- * The context a hosted session may carry into a call before its provider compacts it (ADR-0740).
- * Every call re-reads the whole session, so a session that runs long reads close to the model's
- * window at each tool call; compacting at this size, with the working state ADR-0726 restores after
- * a compaction, keeps each call near it. Measured 2026-12-06: 394k context tokens per call, 34k at
- * a session's first call.
- */
-export const HOSTED_CONTEXT_BUDGET_TOKENS = 200_000;
-
 /**
  * The size of a provider's record of a session past which a resting agent's next session starts
  * under a new ID (ADR-0821). A provider appends every resumed turn to one record and a compaction
@@ -84,6 +74,7 @@ export const HOSTED_CONTEXT_BUDGET_TOKENS = 200_000;
  */
 export const HOSTED_TRANSCRIPT_BOUND_BYTES = 256 * 1024 * 1024;
 
+/** What Lervo asks for. The session ID is a lowercase UUID that Lervo generated. */
 export interface HostedLaunchIntent {
   readonly sessionId: string;
   readonly mode: HostedConversationMode;
@@ -113,11 +104,6 @@ export interface HostedLaunchIntent {
    * private file Lervo writes it to (ADR-0728). Needs an adapter that declares `systemPromptFile`.
    */
   readonly systemPrompt?: HostedSystemPrompt;
-  /**
-   * The context, in tokens, past which the provider compacts the session (ADR-0740), for an
-   * adapter that declares `contextBudget`; `HOSTED_CONTEXT_BUDGET_TOKENS` when absent.
-   */
-  readonly contextBudget?: number;
 }
 
 /** The session block a launch appends to the provider's system prompt (ADR-0728). */

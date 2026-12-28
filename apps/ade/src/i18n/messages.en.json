@@ -1300,6 +1300,10 @@
     "defaultMessage": "Answered for an owner rule break",
     "description": "What Lervo did when the agent ran `lervo knowledge rules answer`, recording what the agent says of a break found in text it committed: that it is no break, that it is corrected, or that an open work record will correct it. A quiet line in the conversation."
   },
+  "lervo.command.knowledge.rules.breaks": {
+    "defaultMessage": "Read the owner rule breaks without an answer",
+    "description": "What Lervo did when the agent ran `lervo knowledge rules breaks`, listing the breaks found in text this checkout committed that the agent was told of and has neither corrected nor answered. A quiet line in the conversation."
+  },
   "lervo.command.knowledge.rules.derive": {
     "defaultMessage": "Decided when an owner rule is shown",
     "description": "What Lervo did when the agent ran `lervo knowledge rules derive`, deciding again which work an owner rule is shown before, as a quiet line in the conversation."

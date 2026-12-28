@@ -38,6 +38,7 @@ export const knowledgeUsage = `  lervo knowledge refresh [--root <path>] [--rebu
   lervo knowledge rules violations [--agent <agent-id>] [--since <ISO time | 6h | 2d>] [--root <path>] [--json]
   lervo knowledge rules enforcement [set <rule-id> (--point <point>[=<check>]... [--no-mechanism <point>...] | --none <permission|policy|no_mechanism>) [--drop-denial] [--evidence <evt_…|sha256:…>...]] [--root <path>] [--json]
   lervo knowledge rules report [--day <YYYY-MM-DD>] [--root <path>] [--json]
+  lervo knowledge rules breaks [--root <path>] [--json]
 ${writtenAnswerUsage}
 ${knowledgeRuleScopeDeriveUsage}
   lervo knowledge duties (start --days <1-14> | stop | report) [--root <path>] [--json]

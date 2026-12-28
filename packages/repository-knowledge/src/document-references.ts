@@ -126,6 +126,12 @@ function fenceReference(info: string): string | null {
   return null;
 }
 
+/** Reads every reference of one document's bytes, without a filter. */
+export type DocumentReferenceReader = (document: {
+  path: string;
+  content: string;
+}) => ReadonlyArray<Readonly<DocumentReference>>;
+
 /**
  * Extracts bounded, deduplicated references in first-occurrence order; a target mentioned weakly
  * and later strongly is strong, and a target linked both ways is not `fromRoot`. `markdownLinksOnly` keeps code references from spending the bound,

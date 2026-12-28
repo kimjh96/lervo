@@ -12,12 +12,10 @@ import { hold, settle, sweep } from "../ci-main-moved.mjs";
 import { adeVerificationRequired } from "../lib/ci-ade-scope.mjs";
 import { BudgetSpentError, GitHubCallError, githubApi } from "../lib/ci-github-rest.mjs";
 import {
-  COMPARE_FILE_LIMIT,
   MAIN_MOVED_HOLD_TITLE,
   REQUIRED_CHECK,
   SETTLE_STEP,
   affectedPullRequests,
-  changedPaths,
   HOLD_STAYS_TEXT,
   attemptName,
   gaveWayText,
@@ -37,6 +35,8 @@ import { aggregateCiVerification } from "../lib/ci-verification-result.mjs";
 import { BASE_CHANGE_HOLD_TITLE } from "../lib/ci-main-moved-gate.mjs";
 import { holdSummary } from "../lib/ci-main-moved-holds.mjs";
 import { baseChanges } from "../lib/ci-main-moved-base-changes.mjs";
+import { COMPARE_FILE_LIMIT } from "../lib/ci-compared-paths.mjs";
+import { gitTree } from "./fixtures/github-git-tree.mjs";
 import { pullRequestTimelines } from "./fixtures/github-pull-request-timelines.mjs";
 
 const repositoryRoot = resolve(import.meta.dirname, "../../..");
@@ -170,23 +170,6 @@ function writesOf(calls) {
 const quiet = () => {};
 
 describe("what a push to main changed", () => {
-  it("reads changed paths only from a complete forward comparison", () => {
-    assert.deepEqual(
-      changedPaths({
-        status: "ahead",
-        files: [{ filename: "a.md" }, { filename: "b/new.ts", previous_filename: "b/old.ts" }],
-      }),
-      ["a.md", "b/new.ts", "b/old.ts"],
-    );
-    assert.equal(changedPaths({ status: "diverged", files: [] }), null);
-    assert.equal(changedPaths({ status: "ahead" }), null);
-    const full = Array.from({ length: COMPARE_FILE_LIMIT }, (_, index) => ({
-      filename: `docs/${index}.md`,
-    }));
-    assert.equal(changedPaths({ status: "ahead", files: full }), null);
-    assert.equal(changedPaths({ status: "ahead", files: full.slice(1) }).length, 299);
-  });
-
   it("selects pull requests that share a path, or all of them for a shared or unknown change", () => {
     const pullRequests = [
       { number: 1, head: head1391, files: [adr0742] },
@@ -1395,17 +1378,90 @@ describe("holding on a push", () => {
     assert.equal(outcomes[0].reason, "same_path");
   });
 
-  it("holds a pull request whose comparison may be cut off or lists no files", async () => {
-    const full = Array.from({ length: COMPARE_FILE_LIMIT }, (_, index) => ({
-      filename: `docs/${index}.md`,
-    }));
-    for (const answer of [{ status: "diverged", files: full }, { status: "diverged" }]) {
+  it("holds a pull request whose comparison lists no files, and logs why", async () => {
+    const { outcomes, logged } = await holdWith({
+      compare: { status: "ahead", files: [{ filename: "docs/z.md" }] },
+      routes: {
+        [`GET repos/${repository}/compare/${after}...${head1391}`]: { status: "diverged" },
+      },
+    });
+    assert.equal(outcomes[0].reason, "files_unknown");
+    assert.equal(
+      logged.some((line) => line.includes("compare_files_missing")),
+      true,
+    );
+  });
+
+  it("holds every pull request when the push is no forward move of main", async () => {
+    const { outcomes, logged } = await holdWith({ compare: { status: "diverged", files: [] } });
+    assert.equal(outcomes[0].reason, "changes_unknown");
+    assert.equal(
+      logged.some((line) => line.includes("push_not_ahead: diverged")),
+      true,
+    );
+  });
+
+  describe("a comparison GitHub cut off at its file limit", () => {
+    const mergeBase = "e".repeat(40);
+    const small = { status: "ahead", files: [{ filename: "docs/z.md" }] };
+    // One file more than a comparison lists, so the last one shows only in the trees.
+    const large = Array.from({ length: COMPARE_FILE_LIMIT + 1 }, (_, index) => `docs/${index}.md`);
+    const unlisted = large.at(-1);
+    const cutOff = (status) => ({
+      status,
+      merge_base_commit: { sha: mergeBase },
+      files: large.slice(0, COMPARE_FILE_LIMIT).map((filename) => ({ filename })),
+    });
+    const treeRoutes = (head, truncated = false) => ({
+      [`GET repos/${repository}/git/trees/${mergeBase}?recursive=1`]: gitTree(["docs/z.md"]),
+      [`GET repos/${repository}/git/trees/${head}?recursive=1`]: {
+        ...gitTree(["docs/z.md", ...large]),
+        truncated,
+      },
+    });
+    const largeHead = (truncated) => ({
+      [`GET repos/${repository}/compare/${after}...${head1391}`]: cutOff("diverged"),
+      ...treeRoutes(head1391, truncated),
+    });
+
+    it("leaves a large pull request alone when the push reaches none of its files", async () => {
+      const { outcomes, calls } = await holdWith({ compare: small, routes: largeHead() });
+      assert.deepEqual(outcomes, []);
+      assert.deepEqual(writesOf(calls), []);
+    });
+
+    it("holds a large pull request for a shared path the comparison left out", async () => {
       const { outcomes } = await holdWith({
-        compare: { status: "ahead", files: [{ filename: "docs/z.md" }] },
-        routes: { [`GET repos/${repository}/compare/${after}...${head1391}`]: answer },
+        compare: { status: "ahead", files: [{ filename: unlisted }] },
+        routes: largeHead(),
       });
+      assert.equal(outcomes[0].reason, "same_path");
+    });
+
+    it("holds a large pull request whose tree GitHub cut off too, and logs why", async () => {
+      const { outcomes, logged } = await holdWith({ compare: small, routes: largeHead(true) });
       assert.equal(outcomes[0].reason, "files_unknown");
-    }
+      assert.equal(
+        logged.some((line) => line.includes(`git_tree_incomplete: ${head1391}`)),
+        true,
+      );
+    });
+
+    it("selects by path after a large push, as a landing of several pull requests is", async () => {
+      const push = (files) =>
+        holdWith({ compare: cutOff("ahead"), files: { 7: files }, routes: treeRoutes(after) });
+      assert.deepEqual((await push(["docs/other.md"])).outcomes, []);
+      assert.equal((await push([unlisted])).outcomes[0].reason, "same_path");
+    });
+
+    it("holds every pull request after a large push whose tree GitHub cut off", async () => {
+      const { outcomes } = await holdWith({
+        compare: cutOff("ahead"),
+        files: { 7: ["docs/other.md"] },
+        routes: treeRoutes(after, true),
+      });
+      assert.equal(outcomes[0].reason, "changes_unknown");
+    });
   });
 
   it("holds a pull request whose files cannot be read, and stops at the release reserve", async () => {
