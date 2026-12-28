@@ -24,8 +24,8 @@ vi.mock("@lervo/repository-knowledge", async (original) => ({
   ...(await original<typeof import("@lervo/repository-knowledge")>()),
   loadRepositoryKnowledgePolicy: ports.policy,
 }));
-vi.mock("../src/workstream-services.js", () => ({
-  inspectCurrentWorkstream: ports.workstream,
+vi.mock("../src/workstream-first-history.js", () => ({
+  inspectRecordedWorkstream: ports.workstream,
 }));
 beforeEach(() => {
   vi.resetAllMocks();
