@@ -22,6 +22,7 @@ mod output;
 mod stop;
 mod stretch;
 mod turn;
+mod words;
 
 use late::{LATE_ANSWER, Late};
 pub use stretch::OutputPatience;
@@ -32,10 +33,7 @@ use crate::advertised::Ask;
 use crate::link::{LinkError, Pin, Route};
 use crate::names::{DECODER_MESSAGE_ID, DECODER_PRESSED_AT};
 use crate::queued::queue;
-use crate::{
-    CoreLink, DECODE_DEADLINE, DECODER_DELIVERIES, DECODER_IMAGES, DECODER_QUESTIONS,
-    DECODER_SESSION, failures,
-};
+use crate::{CoreLink, DECODE_DEADLINE, DECODER_DELIVERIES, DECODER_SESSION, failures};
 
 /// One native session's decoder in the resident process. It opens there on first use and again
 /// after the resident process restarted; a restart loses only a partial line. After a CLI upgrade
@@ -310,22 +308,7 @@ impl StreamDecoder for LinkDecoder {
         images: &[SentImage],
         message: &OwnerMessage,
     ) -> Result<(Vec<u8>, Vec<Decoded>), Failure> {
-        let mut request =
-            json!({"kind": "decoder.send", "decoderId": self.decoder_id, "text": text});
-        if !images.is_empty() {
-            if self.core.advertiser_of(DECODER_IMAGES).is_none() {
-                return Err(Failure::new(FailureCode::ImagesUnsupported));
-            }
-            request["images"] = images
-                .iter()
-                .map(|image| json!({"mediaType": image.media_type, "data": image.data}))
-                .collect();
-        }
-        let carries = Carries::Message(&message.id, Some(message.pressed_at_ms));
-        match self.encode(request, carries).await? {
-            (bytes, _) if bytes.is_empty() => Err(Failure::new(FailureCode::ApplicationFailed)),
-            encoded => Ok(encoded),
-        }
+        self.write_message(text, images, message).await
     }
 
     /// Asks the resident process this decoder is open on for the bytes that stop the turn, when
@@ -360,25 +343,7 @@ impl StreamDecoder for LinkDecoder {
         answers: &BTreeMap<String, String>,
         message_id: &str,
     ) -> Result<(Vec<u8>, Vec<Decoded>), Failure> {
-        if !self.open || !self.core.advertised_by(self.generation, DECODER_QUESTIONS) {
-            return Err(Failure::new(FailureCode::QuestionNotOpen));
-        }
-        let request = json!({
-            "kind": "decoder.answer",
-            "decoderId": self.decoder_id,
-            "requestId": question,
-            "answers": answers,
-        });
-        let carries = Carries::Message(message_id, None);
-        let (decoded, input, pin) = self.decode(request, carries).await?;
-        self.track(&decoded, None, pin);
-        let bytes = match input {
-            Some(input) => STANDARD
-                .decode(input)
-                .map_err(|_| Failure::new(FailureCode::ApplicationFailed))?,
-            None => Vec::new(),
-        };
-        Ok((bytes, decoded))
+        self.write_answer(question, answers, message_id).await
     }
 
     fn take_replies(&mut self) -> Vec<u8> {

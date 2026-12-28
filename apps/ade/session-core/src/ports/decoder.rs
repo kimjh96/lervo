@@ -31,7 +31,7 @@ pub struct CarriedDecoder {
     #[serde(default)]
     pub unsure: bool,
     /// Whether the provider runs on outdated settings (`StreamDecoder::settings_outdated`). A
-    /// program from before ADR-1065 leaves this out, and the core says it again.
+    /// program from before ADR-1076 leaves this out, and the core says it again.
     #[serde(default)]
     pub outdated: bool,
 }
@@ -131,7 +131,7 @@ pub trait StreamDecoder: Send + 'static {
     }
 
     /// Whether the core said that the provider started from settings no launch writes any more. A
-    /// provider reads them only as it starts, so another start is what changes them (ADR-1065).
+    /// provider reads them only as it starts, so another start is what changes them (ADR-1076).
     fn settings_outdated(&self) -> bool {
         false
     }

@@ -1,5 +1,5 @@
 //! Starting a session's provider again before its next turn because it runs on outdated settings
-//! (ADR-1065). The session asks for it (`native::renewal`) and keeps what waits meanwhile.
+//! (ADR-1076). The session asks for it (`native::renewal`) and keeps what waits meanwhile.
 
 use std::sync::Arc;
 use std::time::Duration;

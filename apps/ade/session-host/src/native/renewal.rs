@@ -1,5 +1,5 @@
 //! A session whose provider runs on outdated settings has it started again before the next turn
-//! (ADR-1065). The provider reads its settings only as it starts, and a session whose turns follow
+//! (ADR-1076). The provider reads its settings only as it starts, and a session whose turns follow
 //! each other never rests long enough to end. The moment is here, right before a turn is written:
 //! one that waited for the turn before it, as most do, meets no other.
 

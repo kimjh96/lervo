@@ -90,7 +90,7 @@ export async function writeLaunchSettings(
 }
 
 /**
- * Whether the session's provider runs on settings a launch writes otherwise now (ADR-1065). The
+ * Whether the session's provider runs on settings a launch writes otherwise now (ADR-1076). The
  * session's file holds what its provider started from (`writeLaunchSettings`).
  * False for a provider that cannot tell, and for a session with no file, which started from none.
  */

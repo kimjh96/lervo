@@ -136,7 +136,7 @@ export const decoderOpenRequestSchema = request(
     inTurn: { type: "boolean" },
     /**
      * Whether the session host starts a session's provider again when the session runs on settings
-     * no launch writes any more, so the core says so with the opening's answer (ADR-1065). It sends
+     * no launch writes any more, so the core says so with the opening's answer (ADR-1076). It sends
      * it only to a core that advertised `session.renews`.
      */
     renews: { type: "boolean" },
@@ -248,7 +248,7 @@ export const changesWatchRequestSchema = request("ChangesWatchRequest", "changes
  * Lervo, which `work_next` names `lervo` (pli_ea026e37): an older core answers `work: null` to such
  * a request, which an interface would show as a failure.
  * `turns.unread` names `turns.ended`'s `unread`. `session.renews` names `decoder.open`'s `renews`
- * and `room.join`'s `renewsSessionId` (ADR-1065).
+ * and `room.join`'s `renewsSessionId` (ADR-1076).
  * `room.interrupted` names no request: a core that advertises it closes a
  * delivered turn that shows no end as interrupted and routes nothing the turn said, so a session
  * host may close a decoder when its session's process ends.
