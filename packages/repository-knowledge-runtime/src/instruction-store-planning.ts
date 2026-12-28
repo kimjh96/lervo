@@ -219,7 +219,14 @@ export async function inspectStoreAwareInstructionCatalog(
   const store = await readStoreInstructionPlanning(repositoryRoot);
   return inspectDurableInstructionCatalog({
     ...scanned,
-    ...(store === null ? {} : { ownerRules: store.rules }),
+    ...(store === null
+      ? {}
+      : {
+          ownerRules: store.rules.map((rule) => ({
+            ...rule,
+            partsNote: store.partsNote(rule.path),
+          })),
+        }),
   });
 }
 

@@ -20,6 +20,7 @@ import {
   type KnowledgeRuleReplacedPart,
   type KnowledgeRuleReturnedPart,
 } from "./knowledge-rule-replaced-parts.js";
+import { knowledgeRuleDeliveredToken } from "./knowledge-rule-told-parts.js";
 import type { KnowledgeRuleLifecycle } from "./knowledge-rule-lifecycle.js";
 import {
   knowledgeRuleUnscoped,
@@ -122,14 +123,31 @@ export function parseKnowledgeRuleProfile(bytes: Uint8Array): StoredKnowledgeRul
   return value as StoredKnowledgeRuleProfile;
 }
 
+/**
+ * `next` without the enforcement profile Lervo decided, when which sentences hold changed since:
+ * a refusal may rest on a sentence that no longer holds, or miss one that holds again. The
+ * resident decides it again from what holds now (ADR-1068). One the owner decided stays.
+ */
+function enforcedByWhatHolds(
+  before: StoredKnowledgeRuleProfile,
+  next: StoredKnowledgeRuleProfile,
+): StoredKnowledgeRuleProfile {
+  if (next.enforcement?.by !== "lervo") return next;
+  const told = (profile: StoredKnowledgeRuleProfile) =>
+    knowledgeRuleDeliveredToken({ ...profile, contentHash: profile.basedOn });
+  if (told(before) === told(next)) return next;
+  const { enforcement: _decidedOnOtherSentences, ...kept } = next;
+  return kept;
+}
+
 /** `profile` with exactly `parts`, and no field for none. */
 export function withReplacedParts(
   profile: StoredKnowledgeRuleProfile,
   parts: KnowledgeRuleReplacedPart[],
 ): StoredKnowledgeRuleProfile {
-  const next = { ...profile, replacedParts: parts };
-  if (parts.length === 0) delete (next as StoredKnowledgeRuleProfile).replacedParts;
-  return next;
+  const next: StoredKnowledgeRuleProfile = { ...profile, replacedParts: parts };
+  if (parts.length === 0) delete next.replacedParts;
+  return enforcedByWhatHolds(profile, next);
 }
 
 /** `profile` with exactly the ended `parts`, and no field for none. */
@@ -137,9 +155,9 @@ export function withEndedParts(
   profile: StoredKnowledgeRuleProfile,
   parts: KnowledgeRuleEndedPart[],
 ): StoredKnowledgeRuleProfile {
-  const next = { ...profile, endedParts: parts };
-  if (parts.length === 0) delete (next as StoredKnowledgeRuleProfile).endedParts;
-  return next;
+  const next: StoredKnowledgeRuleProfile = { ...profile, endedParts: parts };
+  if (parts.length === 0) delete next.endedParts;
+  return enforcedByWhatHolds(profile, next);
 }
 
 /** The lifecycle a rule starts from when no profile was stored: what its frontmatter says. */

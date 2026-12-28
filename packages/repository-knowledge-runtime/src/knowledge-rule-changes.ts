@@ -67,10 +67,8 @@ function changedProfile(
   profile: StoredKnowledgeRuleProfile,
   next: KnowledgeRuleLifecycle,
 ): StoredKnowledgeRuleProfile {
-  return withEndedParts(
-    withReplacedParts({ ...profile, ...next }, next.replacedParts ?? []),
-    next.endedParts ?? [],
-  );
+  const { replacedParts = [], endedParts = [], ...lifecycle } = next;
+  return withEndedParts(withReplacedParts({ ...profile, ...lifecycle }, replacedParts), endedParts);
 }
 
 /** The `state_changed` or `weight_changed` event a decided change records with its version. */

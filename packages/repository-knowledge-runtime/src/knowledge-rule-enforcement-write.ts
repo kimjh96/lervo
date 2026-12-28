@@ -7,6 +7,7 @@ import {
   canonicalJson,
   knowledgeAuthority,
   knowledgeRuleEnforcementChangeProblem,
+  knowledgeRuleDeliveredToken,
   knowledgeRuleEnforcementProblem,
   knowledgeRuleProfileItemId,
   knowledgeRuleUncoveredActions,
@@ -29,7 +30,8 @@ export interface KnowledgeRuleEnforcementProfileInput {
   none: KnowledgeRuleUnenforcedReason | null;
   noMechanism: KnowledgeRuleEnforcementPointKind[];
   /**
-   * The rule text the profile was derived on. With it, the profile is stored only on that text and
+   * The rule text and the parts told with it that the profile was derived on
+   * (`knowledgeRuleDeliveredToken`). With it, the profile is stored only on that text and
    * only while the text has none, or has one Lervo decided that leaves an action of the rule's
    * scope with no point (ADR-0852): a rule whose text changed, that left the store, or that got a
    * profile meanwhile, the owner's included, is left as it is and listed in `dropped`.
@@ -142,7 +144,11 @@ async function placeable(
       return null;
     throw error;
   });
-  if (current === null || current.basedOn !== placeOn) return null;
+  if (
+    current === null ||
+    knowledgeRuleDeliveredToken({ ...current, contentHash: current.basedOn }) !== placeOn
+  )
+    return null;
   const replaceable =
     current.enforcement === undefined ||
     (current.enforcement.by === "lervo" &&

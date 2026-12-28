@@ -7,9 +7,11 @@ import { openKnowledgeStoreStorage, type KnowledgeStoreStorage } from "@lervo/pr
 import {
   canonicalJson,
   knowledgeAuthority,
+  knowledgeRuleDeliveredToken,
   knowledgeRuleProfile,
   knowledgeRuleUncoveredActions,
   sha256,
+  withStoredKnowledgeRuleProfile,
   type KnowledgeRuleAction,
   type KnowledgeRuleCiCheck,
   type KnowledgeRuleProfile,
@@ -72,7 +74,9 @@ function governedAsk(
   rule: KnowledgeRuleProfile,
 ): KnowledgeRuleScopeAsk {
   return async ({ stage, systemPrompt, request, placement }) => {
-    const key = sha256(canonicalJson([rule.ruleId, rule.contentHash, "enforcement", stage]));
+    const key = sha256(
+      canonicalJson([rule.ruleId, knowledgeRuleDeliveredToken(rule), "enforcement", stage]),
+    );
     const call = await runGovernedCaptureCall({
       context,
       call: {
@@ -96,7 +100,17 @@ function governedAsk(
   };
 }
 
+/**
+ * What a derivation of `rule` rests on, as the hash its attempts are kept by: its text, and the
+ * sentences told as no longer holding, so a changed part starts afresh as a changed text does.
+ */
+function derivedOn(rule: KnowledgeRuleProfile): string {
+  const told = knowledgeRuleDeliveredToken(rule);
+  return told === rule.contentHash ? told : sha256(told);
+}
+
 interface DueRule {
+  /** The rule with the sentences of it that no longer hold. */
   rule: KnowledgeRuleProfile;
   /** The actions of the scope the rule is stored with, which its profile must cover. */
   actions: readonly KnowledgeRuleAction[];
@@ -127,9 +141,11 @@ async function nextDueRule(
   for (const item of ledger.items.values()) {
     if (item.kind !== "owner_rule") continue;
     const text = new TextDecoder().decode(await readKnowledgeContent(store, item.contentHash));
-    const rule = knowledgeRuleProfile(item.itemId, text, item.contentHash);
-    if (rule === null) continue;
+    const stated = knowledgeRuleProfile(item.itemId, text, item.contentHash);
+    if (stated === null) continue;
     const profile = await readKnowledgeRuleProfile(store, ledger, item.itemId);
+    const rule = withStoredKnowledgeRuleProfile(stated, profile);
+    const basis = derivedOn(rule);
     if (profile.state === "superseded" || profile.state === "retired") continue;
     if (
       profile.enforcement !== undefined &&
@@ -139,12 +155,12 @@ async function nextDueRule(
       continue;
     const held = state.held[rule.ruleId];
     const attempt = state.attempts[rule.ruleId];
-    const attemptedAt = attempt?.contentHash === rule.contentHash ? Date.parse(attempt.at) : null;
+    const attemptedAt = attempt?.contentHash === basis ? Date.parse(attempt.at) : null;
     const waited = state.waited[rule.ruleId];
-    const waitedAt = waited?.contentHash === rule.contentHash ? Date.parse(waited.at) : null;
+    const waitedAt = waited?.contentHash === basis ? Date.parse(waited.at) : null;
     // A kept proposal gives its attempt back, so a recent attempt means a call that may have run.
     if (attemptedAt !== null && now.getTime() - attemptedAt < RETRY_AFTER_MS) continue;
-    const kept = held?.contentHash === rule.contentHash ? held.value : undefined;
+    const kept = held?.contentHash === basis ? held.value : undefined;
     due.push({ rule, actions: profile.scope.actions, held: kept, attemptedAt, waitedAt });
   }
   const tier = (each: DueRule) => (each.held !== undefined ? 0 : each.attemptedAt === null ? 1 : 2);
@@ -182,6 +198,7 @@ export async function runKnowledgeRuleEnforcementCycle(
     const due = await nextDueRule(store, state, now);
     if (due === null) return { status: "idle" };
     const { rule } = due;
+    const basis = derivedOn(rule);
     // Proposing without the jobs would drop every `ci` point as one the repository does not run.
     const ciChecks = await (options.readCiChecks ?? readKnowledgeRuleCiChecks)(root).catch(
       () => null,
@@ -196,12 +213,12 @@ export async function runKnowledgeRuleEnforcementCycle(
     const record = (entry: Parameters<typeof writeKnowledgeRuleEnforcementEntry>[2]) =>
       writeKnowledgeRuleEnforcementEntry(root, rule.ruleId, entry, currentOwnerRuleIds(store));
     const attempt = state.attempts[rule.ruleId];
-    const waited = { contentHash: rule.contentHash, at: now.toISOString() };
+    const waited = { contentHash: basis, at: now.toISOString() };
     // The attempt is spent before any call, so a derivation that runs and then fails to store what
     // it placed, or to record what it spent, still waits a day instead of running every cycle. A
     // call held back before it ran, or a proposal kept for its check, gives the attempt back.
     const spent = await record({
-      attempt: { contentHash: rule.contentHash, at: now.toISOString() },
+      attempt: { contentHash: basis, at: now.toISOString() },
       held: state.held[rule.ruleId],
       waited: state.waited[rule.ruleId],
     }).then(
@@ -224,14 +241,14 @@ export async function runKnowledgeRuleEnforcementCycle(
       case "held":
         await record({
           attempt,
-          held: { contentHash: rule.contentHash, value: step.proposalValue, at: now.toISOString() },
+          held: { contentHash: basis, value: step.proposalValue, at: now.toISOString() },
           waited,
         });
         return { status: "waiting", ruleId: rule.ruleId };
       case "not_placed":
         // The attempt is already spent; a proposal kept for this text is not checked again.
         await record({
-          attempt: { contentHash: rule.contentHash, at: now.toISOString() },
+          attempt: { contentHash: basis, at: now.toISOString() },
           held: undefined,
           waited: undefined,
         });
@@ -247,7 +264,7 @@ export async function runKnowledgeRuleEnforcementCycle(
               points: enforcement.points,
               none: enforcement.none,
               noMechanism: enforcement.noMechanism,
-              placeOn: rule.contentHash,
+              placeOn: knowledgeRuleDeliveredToken(rule),
             },
           ],
           decider: { by: "lervo", evidenceRefs: enforcement.evidenceRefs },
