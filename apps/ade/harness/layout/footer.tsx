@@ -1,6 +1,7 @@
 // The layout harness's sidebar footer (ADE performance, "Size"; pli_2eaeeac4). It mounts the
-// footer's notices as the frame does, as wide as the sidebar, and then loads their chunk as the frame does once it has painted, so `scripts/layout-footer-notice.mjs` can watch a
-// notice that already waits arrive, or fail the chunk's request.
+// footer's notices as the frame does, as wide as the sidebar, and then loads their chunk as the
+// frame does once it has painted, so `scripts/layout-footer-notice.mjs` can watch a notice that
+// already waits arrive, or fail the chunk's request.
 import { flushSync } from "react-dom";
 import type { Root } from "react-dom/client";
 import { type IntlShape, RawIntlProvider } from "react-intl";
