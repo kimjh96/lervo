@@ -65,17 +65,19 @@ export async function readPracticeState(root: string): Promise<PracticeState> {
 }
 
 /**
- * The records of `state` that the stored state does not hold byte for byte. A stored record passed
- * the private-text check when it was written, so only these need it. Checking the whole state cost
- * 0.7 s of CPU for each observed turn once the lists were full.
+ * Says whether the stored state holds a record byte for byte in the list of that name. Such a
+ * record passed the private-text check when it was written, so a write checks only the others.
+ * Checking the whole state cost 0.7 s of CPU for each observed turn once the lists were full.
  */
-function recordsNotStored(state: PracticeState, stored: unknown): unknown[] {
-  const lists = (stored ?? {}) as Partial<Record<keyof PracticeState, unknown>>;
-  return RECORD_LISTS.flatMap((name) => {
-    const list = lists[name];
-    const kept = new Set(Array.isArray(list) ? list.map((record) => JSON.stringify(record)) : []);
-    return (state[name] as unknown[]).filter((record) => !kept.has(JSON.stringify(record)));
-  });
+function storedRecords(stored: unknown): (name: PracticeMember, record: unknown) => boolean {
+  const lists = (stored ?? {}) as Partial<Record<PracticeMember, unknown>>;
+  const kept = new Map(
+    RECORD_LISTS.map((name) => {
+      const list = lists[name];
+      return [name, new Set(Array.isArray(list) ? list.map((r) => JSON.stringify(r)) : [])];
+    }),
+  );
+  return (name, record) => kept.get(name)!.has(JSON.stringify(record));
 }
 
 export async function writePracticeState(
@@ -83,8 +85,6 @@ export async function writePracticeState(
   state: PracticeState,
   now: Date,
 ): Promise<void> {
-  compactPracticeState(state, now);
-  for (const work of state.works) work.reply = sanitizePracticeText(work.reply);
   let path = resolve(root);
   for (const part of PRACTICE_ROOT.split("/")) {
     path = resolve(path, part);
@@ -96,14 +96,21 @@ export async function writePracticeState(
       throw new Error("Unsafe practice state directory.");
     await chmod(path, 0o700);
   }
-  const serialized = JSON.stringify(state);
-  if (Buffer.byteLength(serialized) > MAXIMUM_STATE_BYTES)
-    throw new Error("Practice state exceeds its bound.");
   const target = resolve(root, PRACTICE_ROOT, "state.json");
   const previous = await readPrivateJsonFile(target, MAXIMUM_STATE_BYTES);
   const stored = previous.status === "read" ? previous.value : null;
+  const isStored = storedRecords(stored);
+  compactPracticeState(state, now, (candidate) => isStored("candidates", candidate));
+  for (const work of state.works) work.reply = sanitizePracticeText(work.reply);
+  const serialized = JSON.stringify(state);
+  if (Buffer.byteLength(serialized) > MAXIMUM_STATE_BYTES)
+    throw new Error("Practice state exceeds its bound.");
   if (stored !== null && JSON.stringify(stored) === serialized) return;
-  const added = JSON.stringify(recordsNotStored(state, stored));
+  const added = JSON.stringify(
+    RECORD_LISTS.flatMap((name) =>
+      (state[name] as unknown[]).filter((record) => !isStored(name, record)),
+    ),
+  );
   if (sanitizePracticeText(added) !== added) throw new TypeError("Private practice state.");
   await writePrivateJsonFile(target, state);
 }

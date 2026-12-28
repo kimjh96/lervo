@@ -102,9 +102,13 @@ async function stored(to: "drafted" | "reviewed_accepted", line: string) {
       change(next);
       await writeFile(file, JSON.stringify(next), { mode: 0o600 });
     },
-    cycle: (hours: number) =>
+    cycle: (hours: number, pending = false) =>
       runPracticeLearningCycle(
-        { ...context, now: () => new Date(now.getTime() + hours * 3_600_000) },
+        {
+          ...context,
+          now: () => new Date(now.getTime() + hours * 3_600_000),
+          liveWorkPending: async () => pending,
+        },
         "write",
       ),
   };
@@ -130,6 +134,13 @@ describe("a stored draft the private-text check of today refuses", () => {
     await scene.cycle(2);
     expect((await scene.read()).funnel.at(-1)!.drops["accepted:private_draft"]).toBe(1);
     expect(mocks.route).not.toHaveBeenCalled();
+  });
+
+  it("is closed at the start of a cycle that does nothing else", async () => {
+    const scene = await stored("drafted", PRIVATE);
+    await scene.cycle(1, true);
+    expect((await scene.read()).candidates).toMatchObject([closed]);
+    expect(mocks.call).not.toHaveBeenCalled();
   });
 
   it("does not throw away the assessment of the same practice in another work", async () => {

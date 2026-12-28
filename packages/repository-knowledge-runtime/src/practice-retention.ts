@@ -66,8 +66,16 @@ export function closePrivateDraft(
   return true;
 }
 
-/** Closes what may no longer stay open, then drops the records past their age or count. */
-export function compactPracticeState(state: PracticeState, now: Date): void {
+/**
+ * Closes what may no longer stay open, then drops the records past their age or count. A write says
+ * which candidates the stored file already holds: their drafts passed a check when they were
+ * written, and the start of each cycle checks them all against the check of now.
+ */
+export function compactPracticeState(
+  state: PracticeState,
+  now: Date,
+  isStored: (candidate: PracticeCandidate) => boolean = () => false,
+): void {
   const age = (at: string) => now.getTime() - Date.parse(at);
   for (const candidate of state.candidates) {
     // The skill holds the text now, and the record still changes as the skill is used.
@@ -75,7 +83,7 @@ export function compactPracticeState(state: PracticeState, now: Date): void {
     if (!OPEN_STATES.has(candidate.state)) continue;
     if (age(candidate.observedAt) >= OPEN_CANDIDATE_DAYS * DAY && !candidate.commit)
       closeCandidate(state, candidate, now, "assessment_expired");
-    else closePrivateDraft(state, candidate, now);
+    else if (!isStored(candidate)) closePrivateDraft(state, candidate, now);
   }
   const retained = new Set(
     state.candidates
