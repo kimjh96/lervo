@@ -29,6 +29,7 @@ Two other parts of the growth are not this decision's. Command results per reque
 5. **A lesson on the called file has 3,000 characters, a folder's lesson 1,500.** A file often carries several lessons. While folder lessons came with every file, they had often come before the file was opened; once each comes on its own files, they come together, and 1,500 characters did not hold them. A folder's lessons are taken only while the whole text stays within the 1,500 of ADR-0726. No text is ever cut to fit; one that does not fit waits for a later call.
 
    **A commit also brings the lessons on what it takes**, and so do files a look at the checkout found. Until now those brought rules only, so a file written by a program could be committed before its lesson came. Such a step stands for many files, so its folder lessons share the 3,000. Every room is within what the provider still takes whole. The size budget ADR-0726 set for `tool_call` is 3,000 for all of these.
+
 6. **A held call carries rules alone, and its lessons come with the first call that runs.** The rules of every step of a call are chosen first and take their room first; the memory follows only when none of them denies the call, in the room the whole answer has left. A held call can use up every rule for editing, after which nothing would look at the checkout again, so the session keeps that a look found files on a held call (`lessonsDue`), and the next call looks at once. Without this, a lesson on a file an earlier command wrote rode on the denial of a commit, or never came after the denial of a program Lervo does not read.
 
 No text is cut.
@@ -38,29 +39,45 @@ No text is cut.
 - **Raise the bound of 16 paths.** An installed CLI refuses an entry with more, so the lesson would vanish there until every process is upgraded.
 - **Bring folder lessons only at a proven write.** On the three days replayed below it lost 2 of 42, 2 of 93, and 6 of 72 lessons that agents said had changed their work.
 - **Never repeat a text after a compaction.** The summary does not promise to keep it, and repeated mistakes are the outcome lessons exist for.
+- **Keep 1,500 characters for a file a call opens.** Fewer lessons were then in context at a write and at a read than in 0.109.0; see the consequences.
 - **Resolve an agent's own folder lessons to files as well.** An agent may name a folder on purpose. It lost 8 of 93 used lessons on 12-27 and 6 of 72 on 12-28.
 
 ## Consequences
 
-The deliveries of three days were replayed from the recorded tool calls, once with the selection on `main` before this change and once with this one as committed in 7f7c726f0b, on the lessons as the backfill left them in a copy of the store (154 got their files, 3 stayed on folders because the commit holds none of a folder's files). Adding the files a reason names to 7 of them changed none of the counts below. 12-28 ends at 12:46 UTC, when the lessons were copied. Sessions whose agent is unknown are left out.
+Two measures were taken against the release before this change, 0.109.0.
 
-| Measured, before → after                                      | 12-26 (8 sessions)           | 12-27 (12 sessions)          | 12-28 (16 sessions)          |
-| ------------------------------------------------------------- | ---------------------------- | ---------------------------- | ---------------------------- |
-| Memory characters                                             | 1,567,491 → 1,287,645 (−18%) | 8,834,836 → 5,586,125 (−37%) | 5,161,891 → 2,935,685 (−43%) |
-| Lessons an agent said had changed its work, given before that | 42 → 42 of 51                | 94 → 95 of 113               | 75 → 75 of 91                |
-| Lessons on a committed file itself, in context at the commit  | 190 → 291 of 347             | 2,336 → 2,926 of 4,455       | 1,298 → 1,481 of 2,882       |
-| The same, just before the commit's own look                   | 190 → 191                    | 2,336 → 2,097                | 1,298 → 1,061                |
-| All lessons on a committed file or its folders, at the commit | 342 → 378 of 521             | 6,020 → 4,614 of 9,115       | 3,139 → 2,189 of 5,259       |
-| The same, given to the session at any time before the commit  | 508 → 492                    | 8,304 → 7,770                | 4,455 → 3,831                |
+**The real hooks of both builds** ran the same 484 recorded calls of 8 sessions on equal copies of the store, once each. A pair is one lesson and one file the call names. The Mac was loaded, so both builds had 14 seconds for a hook instead of 3.
 
-A pair of a committed file and a lesson counts once per commit.
+| Measured                                              | 0.109.0    | This change    |
+| ----------------------------------------------------- | ---------- | -------------- |
+| Lessons on the written file, in context at the write  | 386 of 661 | 477 of 661     |
+| Lessons on the read file, in context at the read      | 384 of 702 | 538 of 702     |
+| Lessons on a committed file, in context at the commit | 36 of 151  | 127 of 151     |
+| Commits with at least one of those lessons            | 16 of 31   | 31 of 31       |
+| Owner rules missing at a call                         | 0          | 0              |
+| Characters beside the calls                           | 610,289    | 542,177 (−11%) |
+| Refused calls                                         | 27         | 25             |
 
-- **What it costs.** The last three rows fall on 12-27 and 12-28, and the last one on 12-26 too: a folder's lesson is in the context of fewer commits, and fewer lessons on the file itself are there until the commit's own look brings them. On 12-28 one lesson no longer came before the agent said it had changed its work, and another newly did.
+**The deliveries of three days** were replayed from the recorded tool calls, with the selection on `main` before this change and with this one, on the lessons as the filling leaves them. 12-28 ends at 12:46 UTC, when the lessons were copied. Sessions whose agent is unknown are left out.
+
+| Measured, before → after                                      | 12-26 (6 sessions)      | 12-27 (10 sessions)          | 12-28 (14 sessions)          |
+| ------------------------------------------------------------- | ----------------------- | ---------------------------- | ---------------------------- |
+| Memory characters                                             | 485,643 → 450,655 (−7%) | 7,165,075 → 5,607,781 (−22%) | 4,253,942 → 3,072,491 (−28%) |
+| Lessons on the written file, in context at a possible write   | 1,344 → 1,604 of 1,726  | 10,822 → 14,739 of 18,139    | 5,207 → 7,410 of 11,246      |
+| Lessons on the read file, in context at the read              | 969 → 1,083 of 1,130    | 15,918 → 19,119 of 24,273    | 6,428 → 7,956 of 11,287      |
+| Lessons an agent said had changed its work, given before that | 25 → 25 of 30           | 75 → 76 of 91                | 59 → 61 of 71                |
+| Lessons on a committed file itself, in context at the commit  | 80 → 133 of 148         | 1,778 → 2,601 of 3,647       | 927 → 1,255 of 2,268         |
+| The same, just before the commit's own look                   | 80 → 97                 | 1,778 → 2,136                | 927 → 1,008                  |
+| All lessons on a committed file or its folders, at the commit | 112 → 162 of 184        | 4,964 → 4,246 of 7,759       | 2,457 → 1,933 of 4,282       |
+| The same, given to the session at any time before the commit  | 178 → 183               | 7,007 → 6,924                | 3,542 → 3,433                |
+
+- **What it costs.** The last two rows fall on 12-27 and 12-28: a folder's lesson is in the context of fewer commits.
+- **A file with many lessons gets only what one call holds.** In one of the 8 sessions the lessons in context at a write fell from 52 to 33. Its two files have 10 and 26 lessons; 0.109.0 had spread those over many earlier calls on other files, and one call holds 2 to 4 of them. A later call on the file brings the next ones.
 - **What the replay leaves out.** It gives the rules no room, so a commit whose rules fill the answer brings fewer lessons than counted here, and it does not play a held call and its repeat apart. The hook tests cover those.
 - **Where a lesson on a written file still waits.** While no rule for editing is awaited, neither a read nor a program Lervo does not read looks at the checkout ([ADR-1067](../call-acts/1067-hold-a-program-lervo-does-not-read-until-the-rules-for-written-files-are-whole.md)), so the lesson comes with the next commit Lervo reads. A commit made inside such a program goes without it, as before this change.
-- **Why 3,000.** With 1,500 characters the lessons on the file itself at the commit fell on 12-28, to 1,238. With 3,000 they rise on all three days for 2 to 3% more characters; 6,000 would bring 1,823 there for 5% more again.
-- **Time.** Choosing the lessons of one step took 4.5, 5.8, and 5.3 ms at the 95th percentile of the three days in the replay, against 4.2, 5.4, and 5.0 ms before; the target is 20 ms.
-- **What the filling still misses.** A file a reason names that stands only on an unmerged branch is not found, and the filling runs once per checkout, so it is not looked for again.
+- **Why 3,000, and why for a read and a write too.** With 1,500 characters for the called file, 0.109.0 had 33 pairs more at a write and 25 more at a read in an independent run of the hooks: the lessons that used to come early with other files' calls now waited together for one room. Replayed over the three days, 1,500 left the lessons on a committed file just before its commit at 1,625 of the former 1,778 on 12-27 and at 728 of 927 on 12-28. With 2,000 they still fell on 12-28, to 856; with 2,500 they rose by 17; with 3,000 they rise on all three days. 6,000 would bring 15% more of them on 12-27 and 22% more on 12-28 for 14% and 20% more characters.
+- **Time.** Choosing the lessons of one step took 13.0, 16.5, and 17.3 ms at the 95th percentile of the three days in the replay, against 11.9, 15.4, and 15.9 ms before, on a loaded Mac; the target is 20 ms. The whole hook took 3,111 ms at the median and 5,896 ms at the 95th percentile, against 3,151 and 5,926 ms before, under the same load.
+- **What the filling still misses.** A file a reason names that stands only on an unmerged branch is not found, and the filling runs once per checkout and version of its rules, so it is not looked for again until those change.
 - A replay cannot show whether an agent follows a lesson; it shows only what would have reached it.
 
 - The seven-day measure of [ADR-0895](0895-judge-repeats-over-one-look-back-and-say-why-a-result-came-back.md) still reads `scope.paths`, so its baseline does not move with this change.
@@ -68,8 +85,8 @@ A pair of a committed file and a lesson counts once per commit.
 
 ## Verification
 
-- Tests: 56 files that name a changed module or contract, 770 tests passed, 0 failed, before decision 6 was added; with it, 62 files that name a changed CLI module or the hooks, 662 passed, 0 failed. They cover the closeness of a call to a lesson, the texts remembered through a compaction, the room of each step, and the backfill's refusals and retries. With the files a reason names added, 88 files that name a changed module or a sent-back reason, 1,227 passed, 0 failed.
-- Seeded defects: 64. The tests catch 61 and the type check 1. The other 2 leave the answer the same: one only reads lessons it then does not give, and one drops a value the session still holds. Another 32 in the code of decision 6, and 22 in the search for the files a reason names, are all caught by the tests.
-- The backfill, run on a copy of this project's store and a clone of its repository: 158 of 161 lessons on folders got their files and 3 kept their folders, in 7 seconds, once per checkout. The five lessons a review had found no longer coming on a file their own text names came on it again, 5 of 5.
+- Tests: 106 files that name a changed module, a lesson, or the hooks, 1,664 tests passed, 0 failed, with the called file's room and the places a check's log names; two more tests were added after it.
+- Seeded defects: 34 in the code of those two parts. The tests caught 32, and the two added tests catch the others. Of 118 seeded in the earlier parts, the tests catch 115 and the type check 1; the other 2 leave the answer the same.
+- The filling, run on a copy of this project's store and a clone of its repository: 194 lessons on folders got their files and 3 kept their folders. A store the first version of the rules had filled got the missing places in 31 lessons and then held the same scopes as one filled once, 5,054 of 5,054. A second run changed nothing.
 
 Not measured: the installed product. The day after a release holds this, the characters per request, the used lessons, and the share of repeated mistakes are read again under pli_97886bde.
