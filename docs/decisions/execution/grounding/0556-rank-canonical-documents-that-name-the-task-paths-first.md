@@ -3,7 +3,7 @@
 Status: `accepted`
 Decision date: 2026-11-01
 Amends: [ADR-0550](0550-measure-find-on-terminal-turns-and-replay-past-changes.md) (ranking judged by replay)
-Amended by: [ADR-0562](../../foundation/0562-one-relation-web-one-context-assembler-and-a-stop-ledger.md), [ADR-0903](0903-weigh-canon-that-names-only-a-directory-as-weak-evidence.md) (a document that names only a directory gets no reserved place), [ADR-0929](0929-find-every-document-a-query-names-however-long-it-is.md) (documents the query names come before them), [ADR-0852](../../knowledge/store/0852-name-why-owner-discipline-goes-unchecked-and-rebuild-each-check-where-it-is-owned.md) (nearest level only)
+Amended by: [ADR-0562](../../foundation/0562-one-relation-web-one-context-assembler-and-a-stop-ledger.md), [ADR-0903](0903-weigh-canon-that-names-only-a-directory-as-weak-evidence.md) (a document that names only a directory gets no reserved place), [ADR-0929](0929-find-every-document-a-query-names-however-long-it-is.md) (documents the query names come before them), [ADR-0852](../../knowledge/store/0852-name-why-owner-discipline-goes-unchecked-and-rebuild-each-check-where-it-is-owned.md) (nearest level only), [ADR-1069](../../knowledge/documents/links/1069-keep-what-the-links-and-names-of-documents-answer-in-the-relation-web-store.md) (where the index is read)
 Related: [ADR-0552](0552-check-changes-against-the-canon-that-names-them.md) (governing index)
 
 ## Context
@@ -41,7 +41,7 @@ A missing or unreadable governing index prefers nothing; the ranked list is unch
 
 - No event or schema changes. Hits keep their shape; a preferred document outside the ranked page carries score 1.
 - Historical documents are excluded inside the ranker (`exclude`), not by asking it for more results. Until 2026-11-22 the ranked depth grew by one for each withheld document. Once a repository held more than 30 historical documents, the depth passed the engine's 50-result bound, and every `lervo knowledge query` and terminal context selection failed with `invalid_query`.
-- The governing index stays the host-private `.lervo/state/governing-index.json` of ADR-0552.
+- The governing index stays the host-private one of ADR-0552, kept in the relation web's store.
 - The replay can overstate the gain slightly: today's governing index includes references written after a replayed commit. It measures the ranking an agent gets now, not the one it would have had then.
 
 ## Verification

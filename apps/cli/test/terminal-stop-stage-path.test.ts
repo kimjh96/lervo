@@ -7,14 +7,13 @@ import type { ExecutionStagesObservedEventPayload } from "@lervo/schemas";
 import { terminalStopStageIds } from "@lervo/schemas";
 import { afterEach, expect, it } from "vitest";
 
-import { writeGoverningIndex } from "../src/turn-governance.js";
-
 import {
   removeTerminalHookRepositories,
   terminalEvents,
   terminalHook,
   terminalHookRepository,
 } from "./terminal-hook-repository-fixture.js";
+import { storeGoverningIndex } from "./governing-index-fixture.js";
 
 afterEach(removeTerminalHookRepositories);
 
@@ -79,7 +78,7 @@ it("records the governance stage as failed and leaves its record alone when it c
   let repository = "";
   const { stop } = await promptAndStop(25, async (root) => {
     repository = root;
-    await writeGoverningIndex(root, { documents: ["AGENTS.md"], entries: {}, truncated: [] });
+    await storeGoverningIndex(root, { "AGENTS.md": [] });
     await writeFile(resolve(root, "login.ts"), "export const maximum = 128;\n");
     await mkdir(resolve(root, ".lervo/state/knowledge"), { recursive: true });
     await writeFile(resolve(root, record), "{broken");

@@ -13,8 +13,14 @@ import {
   rows,
   text,
 } from "./relation-web-store-rows.js";
+import type { RecordRootsReading } from "./document-record-roots.js";
+import type { StoredLinksByPath } from "./link-web-store.js";
+import { storedDerivedBasis, storeDerivedBasis } from "./relation-web-derived-basis.js";
+import { deriveFromWholeWeb } from "./relation-web-derived-rows.js";
 import type { RelationWebChangeBasis } from "./relation-web-change-basis.js";
 import { readStoredRelationWeb, storedRevision } from "./relation-web-store-schema.js";
+
+export { RELATION_WEB_STATE_PATH } from "./relation-web-store-schema.js";
 import { writeStoredRelationWeb } from "./relation-web-store-transaction.js";
 import {
   updateRelationDocumentFiles,
@@ -26,9 +32,6 @@ import {
   type RelationWeb,
   type RelationWebDocuments,
 } from "./relation-web.js";
-
-/** Repository-relative location of the private, rebuildable relation web (ADR-0562). */
-export const RELATION_WEB_STATE_PATH = ".lervo/state/relation-web.sqlite";
 
 const storedDocuments = (database: DatabaseSync) =>
   relationDocumentsOf(
@@ -117,24 +120,42 @@ function writeLifecycle(
     );
 }
 
+/** What a build knows beside its web, for the refreshes and readings after it. */
+export interface RelationWebBuildFacts {
+  /** What is known of the documents' files, naming the bytes they were read from. */
+  files: ReadonlyMap<string, RelationDocumentFile>;
+  /** Lets the next refresh look only at what changed; without it that one looks at every file. */
+  basis: RelationWebChangeBasis | null;
+  /** The Markdown links of every document of the web. */
+  links: StoredLinksByPath;
+  /** The folders whose documents are records, or why they are not known. */
+  recordRoots: RecordRootsReading;
+}
+
 /**
  * Brings the stored web to `web` in one transaction (`writeStoredRelationWeb`), writing only the
  * rows that differ (`relation-web-store-update.ts`). `lifecycle` replaces the lifecycle rows, or
- * `"keep"` keeps the rows of documents that still exist. `files` replaces what is known of the
- * documents' files; without it that stays, because it names the bytes it was read from. `basis` lets
- * the next refresh look only at what changed; without it that one looks at every file.
+ * `"keep"` keeps the rows of documents that still exist. Without `facts` the stored files stay,
+ * because they name the bytes they were read from, and what governs or is linked is unknown until
+ * a refresh that has them.
  */
 export function writeRelationWebStore(
   path: string,
   web: RelationWeb,
   builtAt: string,
   lifecycle: readonly DocumentLifecycleEntry[] | "keep",
-  files?: ReadonlyMap<string, RelationDocumentFile>,
-  basis: RelationWebChangeBasis | null = null,
+  facts?: RelationWebBuildFacts,
 ): void {
   writeStoredRelationWeb(path, (database) => {
-    updateStoredRelationWeb(database, web, builtAt, basis);
+    const last = storedDerivedBasis(database);
+    updateStoredRelationWeb(database, web, builtAt, facts?.basis ?? null);
     writeLifecycle(database, web, lifecycle);
-    if (files !== undefined) updateRelationDocumentFiles(database, files);
+    if (facts === undefined) {
+      storeDerivedBasis(database, null);
+      return;
+    }
+    const { files, links, recordRoots } = facts;
+    updateRelationDocumentFiles(database, files);
+    deriveFromWholeWeb(database, web, { links, recordRoots, last, builtAt });
   });
 }
