@@ -5,10 +5,12 @@
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
   createDurableInstructionPlan,
+  generatedRulePath,
   sha256,
   type DurableInstructionCandidateInspection,
   type KnowledgeRuleEnforcement,
   type KnowledgeRuleHeldKept,
+  type KnowledgeRuleReturnedPart,
 } from "@lervo/repository-knowledge";
 
 import {
@@ -50,9 +52,13 @@ export interface StoredDurableInstruction {
   planId: string;
   /** The rule paths whose rules this statement superseded in the store. */
   replacedPaths: string[];
+  /** The rules that stay in force with some sentences replaced by this statement. */
+  partlyReplacedPaths: string[];
   heldReplacementPaths: string[];
   /** Each rule in `heldReplacementPaths` with why it stays, as the rule's profile records (ADR-0782). */
   heldReplacementKept: KnowledgeRuleHeldKept[];
+  /** Sentences of older rules that hold again beside this one (ADR-1063). */
+  returnedParts: KnowledgeRuleReturnedPart[];
   /** Whether the version carried the scope intake derived, which holds only for the same text. */
   scopePlaced: boolean;
   /** The scope was left out because it was taken back while intake derived it. */
@@ -124,6 +130,9 @@ export async function applyDurableInstructionByRoute(input: {
     ...(candidate.checkedSupersedes === undefined
       ? {}
       : { checkedSupersedes: candidate.checkedSupersedes }),
+    ...(candidate.checkedReplacedParts === undefined
+      ? {}
+      : { checkedReplacedParts: candidate.checkedReplacedParts }),
     // The rules it holds now, and why the check kept each; the version records each left in force.
     held: {
       ruleIds: plan.heldReplacementPaths.flatMap((path) => generatedRuleIdOf(path) ?? []),
@@ -155,14 +164,20 @@ export async function applyDurableInstructionByRoute(input: {
         mark.placementMarkUnkept = why;
       },
     });
-  const checked = new Set(decision.checkedSupersededRuleIds);
-  const isChecked = (path: string) => checked.has(generatedRuleIdOf(path) ?? "");
   return {
     status: decision.outcome === "publish" ? "applied" : "current",
     planId: plan.planId,
-    replacedPaths: [...plan.replacedPaths, ...plan.heldReplacementPaths.filter(isChecked)].sort(),
-    heldReplacementPaths: plan.heldReplacementPaths.filter((path) => !isChecked(path)),
+    // By rule ID, since the check also judges rules the plan does not hold (ADR-1063).
+    replacedPaths: [
+      ...new Set([
+        ...plan.replacedPaths,
+        ...decision.checkedSupersededRuleIds.map(generatedRulePath),
+      ]),
+    ].sort(),
+    partlyReplacedPaths: decision.partlyReplacedRuleIds.map(generatedRulePath),
+    heldReplacementPaths: decision.heldKept.map((kept) => generatedRulePath(kept.ruleId)),
     heldReplacementKept: decision.heldKept,
+    returnedParts: decision.returnedParts,
     scopePlaced,
     scopeTakenBack: decision.scopeTakenBack,
     enforcementPlaced: decision.enforcementCarried,
@@ -209,8 +224,10 @@ export async function applyCandidateByRoute(
     ruleId: candidate.ruleId,
     targetPath: candidate.targetPath,
     replacedPaths: stored.replacedPaths,
+    partlyReplacedPaths: stored.partlyReplacedPaths,
     heldReplacementPaths: stored.heldReplacementPaths,
     heldReplacementKept: stored.heldReplacementKept,
+    returnedParts: stored.returnedParts,
     appliedAt: input.now.toISOString(),
     commitHash: null,
     scopePlaced: stored.scopePlaced,

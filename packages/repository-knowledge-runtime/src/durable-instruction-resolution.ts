@@ -3,6 +3,7 @@ import {
   removeDurableInstructionCandidate,
   type DurableInstructionCandidateInspection,
   type KnowledgeRuleHeldKept,
+  type KnowledgeRuleReturnedPart,
 } from "@lervo/repository-knowledge";
 
 import { forgetRuleSource } from "./instruction-capture-rule-source.js";
@@ -22,6 +23,10 @@ export interface AppliedDurableInstruction {
   ruleId: string;
   targetPath: string;
   replacedPaths: string[];
+  /** Rules that stay in force with some sentences replaced; absent on the repository route. */
+  partlyReplacedPaths?: string[];
+  /** Sentences of older rules that hold again (ADR-1063); absent on the repository route. */
+  returnedParts?: KnowledgeRuleReturnedPart[];
   /** Rules the candidate listed as replaced without naming them; they stay (issue #830). */
   heldReplacementPaths: string[];
   /**

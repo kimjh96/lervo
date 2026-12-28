@@ -10,13 +10,14 @@ import {
 
 const ids = { older: `rule_${"1".repeat(24)}`, newer: `rule_${"2".repeat(24)}` };
 const answer = {
-  schemaVersion: 1,
+  schemaVersion: 2,
   sharedScope: true,
   relation: "contradict",
   citations: [
     { rule: "older", sentence: "Move every project." },
     { rule: "newer", sentence: "Do not move the projects." },
   ],
+  olderRemains: ["Keep the registry."],
 };
 
 describe("the provider contract of the owner rule conflict check (ADR-0782)", () => {
@@ -43,6 +44,7 @@ describe("the provider contract of the owner rule conflict check (ADR-0782)", ()
         { ruleId: ids.older, sentence: "Move every project." },
         { ruleId: ids.newer, sentence: "Do not move the projects." },
       ],
+      olderRemains: ["Keep the registry."],
       checkRef: sha256(canonicalJson(answer)),
     });
   });
@@ -52,7 +54,7 @@ describe("the provider contract of the owner rule conflict check (ADR-0782)", ()
     for (const invalid of [
       null,
       [],
-      { ...answer, schemaVersion: 2 },
+      { ...answer, schemaVersion: 1 },
       { ...answer, sharedScope: "yes" },
       { ...answer, relation: "replaces" },
       { ...answer, citations: "none" },
@@ -61,7 +63,14 @@ describe("the provider contract of the owner rule conflict check (ADR-0782)", ()
       { ...answer, citations: [{ rule: "older", sentence: "" }] },
       { ...answer, citations: [{ rule: "older", sentence: "x".repeat(601) }] },
       { ...answer, citations: [null] },
+      { ...answer, olderRemains: undefined },
+      { ...answer, olderRemains: "Keep the registry." },
+      { ...answer, olderRemains: [""] },
+      { ...answer, olderRemains: ["x".repeat(601)] },
+      { ...answer, olderRemains: Array.from({ length: 9 }, () => "Keep the registry.") },
     ])
-      expect(() => parseKnowledgeRuleConflictResponse(invalid, ids)).toThrow(TypeError);
+      expect(() => parseKnowledgeRuleConflictResponse(invalid, ids)).toThrow(
+        /^The rule conflict check /u,
+      );
   });
 });

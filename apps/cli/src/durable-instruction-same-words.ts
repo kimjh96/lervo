@@ -95,12 +95,14 @@ export async function checkHeldUntilSettled(
   look: SameWordsLook,
 ): Promise<Settled | { planned: PlannedInstruction; held: IntakeHeldCheck }> {
   let planned = first;
+  const restates = input.owner.corrects?.path;
   for (;;) {
     const { plan } = planned;
     const held = await checkIntakeHeldReplacements({
       provider: input.provider,
       plan,
-      readRule: (await readStoreInstructionPlanning(input.repositoryRoot))?.readRule ?? null,
+      store: await readStoreInstructionPlanning(input.repositoryRoot),
+      ...(restates === undefined ? {} : { restates }),
       ask: input.services.askKnowledgeRuleScope,
     });
     const looked = await look(planned);

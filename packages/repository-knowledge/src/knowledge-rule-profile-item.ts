@@ -1,13 +1,20 @@
 import { canonicalJson } from "./integrity.js";
 import {
+  maximumKnowledgeRuleMergedFrom,
   validKnowledgeRuleHeldKept,
-  validKnowledgeRuleMergedFrom,
+  validKnowledgeRuleLinks,
   type KnowledgeRuleHeldKept,
 } from "./knowledge-rule-held-kept.js";
 import {
   knowledgeRuleEnforcementProblem,
   type KnowledgeRuleEnforcement,
 } from "./knowledge-rule-enforcement.js";
+import {
+  validKnowledgeRuleReplacedParts,
+  validKnowledgeRuleReturnedParts,
+  type KnowledgeRuleReplacedPart,
+  type KnowledgeRuleReturnedPart,
+} from "./knowledge-rule-replaced-parts.js";
 import type { KnowledgeRuleLifecycle } from "./knowledge-rule-lifecycle.js";
 import {
   knowledgeRuleUnscoped,
@@ -47,6 +54,17 @@ export interface StoredKnowledgeRuleProfile extends KnowledgeRuleLifecycle {
    * with reason `merged` and `supersededBy` this rule. Absent when none was.
    */
   mergedFrom?: string[];
+  /**
+   * The rules this one replaced in part (ADR-1063), so a reader finds them without reading every
+   * rule. What holds now is in each older rule's `replacedParts`. Absent when it replaced none.
+   */
+  partlyReplaces?: string[];
+  /**
+   * The sentences of older rules in force that this rule's latest statement brought back, because it
+   * ended the rule that had replaced them and nothing marks them now (ADR-1063). Absent when it
+   * brought none back.
+   */
+  returnedParts?: KnowledgeRuleReturnedPart[];
 }
 
 const STATES = new Set(["active", "dormant", "superseded", "retired"]);
@@ -85,10 +103,27 @@ export function parseKnowledgeRuleProfile(bytes: Uint8Array): StoredKnowledgeRul
       knowledgeRuleEnforcementProblem(value.enforcement) !== null) ||
     (value.heldKept !== undefined && !validKnowledgeRuleHeldKept(value.heldKept, value.ruleId)) ||
     (value.mergedFrom !== undefined &&
-      !validKnowledgeRuleMergedFrom(value.mergedFrom, value.ruleId))
+      (!validKnowledgeRuleLinks(value.mergedFrom, value.ruleId) ||
+        value.mergedFrom.length > maximumKnowledgeRuleMergedFrom)) ||
+    (value.partlyReplaces !== undefined &&
+      !validKnowledgeRuleLinks(value.partlyReplaces, value.ruleId)) ||
+    (value.replacedParts !== undefined &&
+      !validKnowledgeRuleReplacedParts(value.replacedParts, value.ruleId)) ||
+    (value.returnedParts !== undefined &&
+      !validKnowledgeRuleReturnedParts(value.returnedParts, value.ruleId))
   )
     return null;
   return value as StoredKnowledgeRuleProfile;
+}
+
+/** `profile` with exactly `parts`, and no field for none. */
+export function withReplacedParts(
+  profile: StoredKnowledgeRuleProfile,
+  parts: KnowledgeRuleReplacedPart[],
+): StoredKnowledgeRuleProfile {
+  const next = { ...profile, replacedParts: parts };
+  if (parts.length === 0) delete (next as StoredKnowledgeRuleProfile).replacedParts;
+  return next;
 }
 
 /** The lifecycle a rule starts from when no profile was stored: what its frontmatter says. */
@@ -220,6 +255,7 @@ export function ownerStatedKnowledgeRuleProfile(
       : {}),
     // A rule's sources stay with it whatever its text; the writer sets what this statement held.
     ...(previous?.mergedFrom === undefined ? {} : { mergedFrom: previous.mergedFrom }),
+    ...(previous?.partlyReplaces === undefined ? {} : { partlyReplaces: previous.partlyReplaces }),
   };
   return {
     profile,
@@ -251,5 +287,6 @@ export function withStoredKnowledgeRuleProfile(
     fixedLanguage: knowledgeRuleFixedLanguage(current)?.tag ?? null,
     enforcement: current.enforcement?.basedOn === rule.contentHash ? current.enforcement : null,
     dormantBecause: current.dormantBecause,
+    ...(current.replacedParts === undefined ? {} : { replacedParts: current.replacedParts }),
   };
 }

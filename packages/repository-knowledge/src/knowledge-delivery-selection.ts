@@ -22,6 +22,7 @@ import type {
   KnowledgeDeliveryTrigger,
 } from "./knowledge-delivery-scope.js";
 import type { KnowledgeRuleProfile } from "./knowledge-rule-profile.js";
+import { knowledgeRuleDeliveredToken } from "./knowledge-rule-replaced-parts.js";
 
 /**
  * Budgets in characters for rules with a narrower scope (delivery, "Session start" and "Before an
@@ -293,7 +294,7 @@ export function selectKnowledgeDelivery(input: {
       (loaded.some(fullRule) || actionDeferred.some(fullRule)));
   const delivered = { ...session.delivered };
   for (const candidate of [...loaded, ...shown])
-    delivered[candidate.rule.ruleId] = candidate.rule.contentHash;
+    delivered[candidate.rule.ruleId] = knowledgeRuleDeliveredToken(candidate.rule);
   // A rule too long for any delivery is named once; one left out beside others comes next time.
   // An action's or write's rule is never named: it comes whole with the retried call.
   for (const candidate of omitted)
@@ -301,7 +302,8 @@ export function selectKnowledgeDelivery(input: {
       tooLong.includes(candidate) ||
       (!action && `${input.header}\n\n${fullBlock(candidate)}`.length > input.characterLimit)
     )
-      delivered[candidate.rule.ruleId] = `${KNOWLEDGE_NAMED_DELIVERY}${candidate.rule.contentHash}`;
+      delivered[candidate.rule.ruleId] =
+        `${KNOWLEDGE_NAMED_DELIVERY}${knowledgeRuleDeliveredToken(candidate.rule)}`;
   const nothing = loaded.length + shown.length + omitted.length === 0;
   const text = parts.filter((part) => part !== "").join("\n\n");
   return {

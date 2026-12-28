@@ -1,12 +1,12 @@
 // The learned notice under store authority (ADR-0687): an owner rule written to the knowledge
 // store makes no Git commit, so the notice reads the store's rule events beside the commits.
 import { execFileSync } from "node:child_process";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 
 import { openKnowledgeStoreStorage } from "@lervo/project-storage";
-import { sha256 } from "@lervo/repository-knowledge";
+import { knowledgeRuleProfileItemId, sha256 } from "@lervo/repository-knowledge";
 import { openProjectStorage } from "@lervo/project-storage";
 import {
   applyKnowledgeStoreMigration,
@@ -16,6 +16,7 @@ import {
   importKnowledgeStore,
   planKnowledgeStoreMigration,
   readKnowledgeStore,
+  readKnowledgeRule,
   restoreKnowledgeRule,
   writeKnowledge,
   writeOwnerKnowledgeRule,
@@ -228,6 +229,212 @@ it("shows each held rule the statement kept, with the reason its version recorde
   expect(restored!.entries[0]).not.toHaveProperty("kept");
 });
 
+/** One scope cycle whose provider narrows the standing rule to apps/chat. */
+async function deriveScope(root: string): Promise<void> {
+  const storage = await openProjectStorage(root);
+  try {
+    await runKnowledgeRuleScopeCycle(
+      {
+        storage,
+        provider: "claude",
+        signal: new AbortController().signal,
+        liveWorkPending: async () => false,
+        now: () => new Date(),
+      },
+      {
+        readRepository: async () => ({
+          map: { areas: [], documents: [] },
+          trackedPaths: ["apps/chat/src/reply.ts", "apps/cli/src/bin.ts"],
+          head: "0".repeat(40),
+          findTexts: async () => [],
+        }),
+        ask:
+          () =>
+          async ({ stage }) =>
+            stage === "check"
+              ? {
+                  status: "answered",
+                  value: { schemaVersion: 1, verdict: "agree", reasonIds: [], missedPaths: [] },
+                }
+              : {
+                  status: "answered",
+                  value: {
+                    schemaVersion: 1,
+                    reach: "narrower",
+                    paths: [{ glob: "apps/chat/**", quote: "Reply in two sentences." }],
+                    actions: [],
+                    documents: [],
+                    language: null,
+                    confidence: "high",
+                    probes: [],
+                  },
+                },
+      },
+    );
+  } finally {
+    await storage.close();
+  }
+}
+
+/** The new rule stated, the last line of the standing rule replaced by it. */
+async function replaceInPart(root: string): Promise<void> {
+  await withStore(root, async (storage) => {
+    const older = (await readKnowledgeRule(storage, root, ruleId))!;
+    await writeOwnerKnowledgeRule(storage, {
+      statementId: "statement-korean",
+      ruleId: newRuleId,
+      text: newRuleText,
+      supersedes: [],
+      checkedReplacedParts: [
+        {
+          ruleId,
+          olderContentHash: sha256(older.text),
+          sentences: [older.text.trim().split("\n").at(-1)!],
+          checkRef: sha256("a check"),
+        },
+      ],
+    });
+  });
+}
+
+/** Removes the stored content of the rule's profile, so it cannot be read. */
+async function loseProfile(root: string, lostRuleId: string): Promise<void> {
+  const state = process.env.LERVO_USER_STATE_DIRECTORY!;
+  await withStore(root, async (storage) => {
+    const digest = readKnowledgeStore(storage)
+      .items.get(knowledgeRuleProfileItemId(lostRuleId))!
+      .contentHash.slice("sha256:".length);
+    const files = (await readdir(state, { recursive: true })).filter((path) =>
+      path.replaceAll("/", "").endsWith(digest),
+    );
+    expect(files).toHaveLength(1);
+    await rm(join(state, files[0]!));
+  });
+}
+
+it("names a rule replaced in part whose own profile it cannot read", async () => {
+  const { root, head } = await moved();
+  const first = await projectLearnedNotice({ root, shownThrough: head, now: new Date() });
+  await replaceInPart(root);
+  await loseProfile(root, ruleId);
+  const notice = await projectLearnedNotice({
+    root,
+    shownThrough: head,
+    ...(first!.storeThrough === undefined ? {} : { storeShownThrough: first!.storeThrough }),
+    now: new Date(),
+  });
+  expect(notice!.entries[0]).toMatchObject({
+    partlyReplaced: [`docs/instructions/generated/${ruleId}.md`],
+  });
+});
+
+it("names a rule the statement replaced only in part", async () => {
+  const { root, head } = await moved();
+  const first = await projectLearnedNotice({ root, shownThrough: head, now: new Date() });
+  await replaceInPart(root);
+  const notice = await projectLearnedNotice({
+    root,
+    shownThrough: head,
+    ...(first!.storeThrough === undefined ? {} : { storeShownThrough: first!.storeThrough }),
+    now: new Date(),
+  });
+  expect(notice!.entries).toEqual([
+    {
+      kind: "owner_rule",
+      path: `docs/instructions/generated/${newRuleId}.md`,
+      title: "Answer in Korean",
+      links: [],
+      partlyReplaced: [`docs/instructions/generated/${ruleId}.md`],
+    },
+  ]);
+  expect(formatLearnedNotice(notice!)).toContain(`(replaced part of ${ruleId}, still in force)`);
+
+  // Stated again, the rule still lists what it replaced; this version replaced nothing.
+  await withStore(root, async (storage) => {
+    await writeOwnerKnowledgeRule(storage, {
+      statementId: "statement-korean-again",
+      ruleId: newRuleId,
+      text: `${newRuleText}\nStated again.\n`,
+      supersedes: [],
+    });
+  });
+  const again = await projectLearnedNotice({
+    root,
+    shownThrough: head,
+    storeShownThrough: notice!.storeThrough!,
+    now: new Date(),
+  });
+  expect(again!.entries).toHaveLength(1);
+  expect(again!.entries[0]).not.toHaveProperty("partlyReplaced");
+
+  // It still lists the rule when it ends it whole, which is then no rule still in force.
+  await withStore(root, async (storage) => {
+    await writeOwnerKnowledgeRule(storage, {
+      statementId: "statement-korean-whole",
+      ruleId: newRuleId,
+      text: newRuleText,
+      supersedes: [ruleId],
+    });
+  });
+  const whole = await projectLearnedNotice({
+    root,
+    shownThrough: head,
+    storeShownThrough: again!.storeThrough!,
+    now: new Date(),
+  });
+  const entry = whole!.entries.find((each) => each.path?.includes(newRuleId));
+  expect(entry).toBeDefined();
+  expect(entry).not.toHaveProperty("partlyReplaced");
+});
+
+it("names a rule with sentences that hold again since the rule was stated", async () => {
+  const { root, head } = await moved();
+  await replaceInPart(root);
+  const first = await projectLearnedNotice({ root, shownThrough: head, now: new Date() });
+  const latestRuleId = `rule_${"9".repeat(24)}`;
+  await withStore(root, async (storage) => {
+    await writeOwnerKnowledgeRule(storage, {
+      statementId: "statement-latest",
+      ruleId: latestRuleId,
+      text: "# Answer in both\n\nAnswer in both languages.\n",
+      supersedes: [newRuleId],
+      held: { ruleIds: [ruleId], checkedKept: [{ ruleId, reason: "check_deferred" }] },
+    });
+  });
+  const notice = await projectLearnedNotice({
+    root,
+    shownThrough: head,
+    storeShownThrough: first!.storeThrough!,
+    now: new Date(),
+  });
+  const entry = notice!.entries.find((learned) => learned.path.includes(latestRuleId));
+  expect(entry).toMatchObject({ returned: [ruleId] });
+  expect(formatLearnedNotice(notice!)).toContain(
+    `(replaced ${newRuleId}) (sentences of ${ruleId} hold again)`,
+  );
+});
+
+it("says when it cannot read what a stored rule kept or replaced in part", async () => {
+  const { root, head } = await moved();
+  const first = await projectLearnedNotice({ root, shownThrough: head, now: new Date() });
+  await replaceInPart(root);
+  await loseProfile(root, newRuleId);
+  const notice = await projectLearnedNotice({
+    root,
+    shownThrough: head,
+    ...(first!.storeThrough === undefined ? {} : { storeShownThrough: first!.storeThrough }),
+    now: new Date(),
+  });
+  expect(notice!.entries[0]).toEqual({
+    kind: "owner_rule",
+    path: `docs/instructions/generated/${newRuleId}.md`,
+    title: "Answer in Korean",
+    links: [],
+    profileUnread: true,
+  });
+  expect(formatLearnedNotice(notice!)).toContain("rule_profile_unread: Lervo could not read");
+});
+
 it("says the store could not be read instead of reporting nothing learned", async () => {
   const { root, head } = await moved();
   // Another state directory holds no store for this project, so the store cannot be opened.
@@ -379,52 +586,26 @@ it("keeps the shown store version in the cursor", async () => {
   });
 });
 
+it("does not tell an earlier scope again when part of the rule was replaced since", async () => {
+  const { root, head } = await moved();
+  await deriveScope(root);
+  const first = await projectLearnedNotice({ root, shownThrough: head, now: new Date() });
+  await replaceInPart(root);
+  const notice = await projectLearnedNotice({
+    root,
+    shownThrough: head,
+    ...(first!.storeThrough === undefined ? {} : { storeShownThrough: first!.storeThrough }),
+    now: new Date(),
+  });
+  expect(notice!.entries.map((entry) => entry.path)).toEqual([
+    `docs/instructions/generated/${newRuleId}.md`,
+  ]);
+});
+
 it("tells the owner where Lervo scoped a rule, with its undo", async () => {
   const { root, head } = await moved();
   const first = await projectLearnedNotice({ root, shownThrough: head, now: new Date() });
-  const storage = await openProjectStorage(root);
-  try {
-    await runKnowledgeRuleScopeCycle(
-      {
-        storage,
-        provider: "claude",
-        signal: new AbortController().signal,
-        liveWorkPending: async () => false,
-        now: () => new Date(),
-      },
-      {
-        readRepository: async () => ({
-          map: { areas: [], documents: [] },
-          trackedPaths: ["apps/chat/src/reply.ts", "apps/cli/src/bin.ts"],
-          head: "0".repeat(40),
-          findTexts: async () => [],
-        }),
-        ask:
-          () =>
-          async ({ stage }) =>
-            stage === "check"
-              ? {
-                  status: "answered",
-                  value: { schemaVersion: 1, verdict: "agree", reasonIds: [], missedPaths: [] },
-                }
-              : {
-                  status: "answered",
-                  value: {
-                    schemaVersion: 1,
-                    reach: "narrower",
-                    paths: [{ glob: "apps/chat/**", quote: "Reply in two sentences." }],
-                    actions: [],
-                    documents: [],
-                    language: null,
-                    confidence: "high",
-                    probes: [],
-                  },
-                },
-      },
-    );
-  } finally {
-    await storage.close();
-  }
+  await deriveScope(root);
   const notice = await projectLearnedNotice({
     root,
     shownThrough: head,
