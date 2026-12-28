@@ -23,8 +23,8 @@ export const workCorrectionId = ({ itemId, revision }: WorkCorrection): string =
   `${itemId}@${revision}`;
 
 /**
- * What is known of one correction: a judge's verdict; `first`, when its agent was never corrected
- * on other work before; `no_reason`, when no words of it, or of any earlier one, are kept; or
+ * What is known of one correction: a judge's verdict; `first`, when its agent was not corrected
+ * on other work in the look-back before it; `no_reason`, when no words of it, or of any earlier one, are kept; or
  * `unjudged`, when no judge was asked or none answered.
  */
 export type RepeatOutcome = RepeatedMistakeVerdict["verdict"] | "first" | "no_reason" | "unjudged";

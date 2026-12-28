@@ -15,9 +15,15 @@ export const REPEATED_MISTAKE_QUESTION_VERSION = 1;
 
 /** The earlier reasons one correction is compared with: the newest, each from another work. */
 export const REPEATED_MISTAKE_EARLIER_REASONS = 10;
+/**
+ * How long before a correction an earlier one still counts. The words of a send-back are kept for
+ * as long, and a fixed time keeps the measure, and its cost, from growing with the history.
+ */
+export const REPEATED_MISTAKE_LOOK_BACK_MS = 30 * 24 * 60 * 60 * 1000;
 /** The most characters of one reason a judge reads. */
 const REASON_CHARACTERS = 2_400;
 const STATED_CHARACTERS = 200;
+const REQUEST_VERSION = 1;
 const RESPONSE_VERSION = 1;
 
 const ANSWERS = ["same", "same_change", "different"] as const;
@@ -34,6 +40,15 @@ export interface RepeatedMistakeQuestion {
   /** Newest first, at most `REPEATED_MISTAKE_EARLIER_REASONS`. */
   readonly earlier: readonly SentBackReason[];
 }
+
+/** Every verdict an answer can give. */
+export const REPEATED_MISTAKE_VERDICTS = [
+  "repeats",
+  "same_change",
+  "different",
+  "unknown",
+  "unquoted",
+] as const;
 
 /**
  * `same_change` is one defect of one change found again, not a second mistake. `unquoted` names an
@@ -98,9 +113,9 @@ export function repeatedMistakeRequest({
   earlier,
 }: RepeatedMistakeQuestion): ProviderJsonRequest {
   return {
-    schemaVersion: 1,
+    schemaVersion: REQUEST_VERSION,
     task: REPEATED_MISTAKE_TASK,
-    responseContract: { schemaVersion: 1, schema: responseSchema },
+    responseContract: { schemaVersion: RESPONSE_VERSION, schema: responseSchema },
     now: shown(now),
     earlier: earlier.map((reason, index) => ({ number: index + 1, ...shown(reason) })),
   };

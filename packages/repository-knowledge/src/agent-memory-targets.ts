@@ -28,6 +28,9 @@ export const AGENT_MEMORY_TEXTS_THAT_SHOULD_BE_USED = 5;
 /** The share of delivered lesson texts that should be used. */
 export const AGENT_MEMORY_USED_TARGET = 0.25;
 
+/** The most a corrected share may be, as a part of the share before lessons. */
+export const AGENT_MEMORY_CORRECTION_TARGET = 0.5;
+
 export interface AgentMemoryTargets extends AgentMemoryDeliveryTargets {
   /** At most half the rate on the same paths before their lessons, over at least the minimum works. */
   readonly withLesson: { readonly target: number | null; readonly verdict: AgentMemoryVerdict };
@@ -68,7 +71,7 @@ function judgeRepeated(
   baseline: RepeatedMistakes,
 ): AgentMemoryTargets["repeated"] {
   const baselineShare = baseline.share;
-  const target = baselineShare === null ? null : baselineShare / 2;
+  const target = baselineShare === null ? null : baselineShare * AGENT_MEMORY_CORRECTION_TARGET;
   const decided = (): AgentMemoryVerdict => {
     if (judged < AGENT_MEMORY_REPORT_MINIMUM || least === null || most === null) return "too_few";
     if (baseline.judged < AGENT_MEMORY_REPORT_MINIMUM || target === null) return "no_baseline";
@@ -96,7 +99,8 @@ export function judgeAgentMemoryTargets(input: {
   readonly notices: number;
 }): AgentMemoryTargets {
   const { withLesson, beforeLesson } = input.corrections;
-  const lessonTarget = beforeLesson.share === null ? null : beforeLesson.share / 2;
+  const lessonTarget =
+    beforeLesson.share === null ? null : beforeLesson.share * AGENT_MEMORY_CORRECTION_TARGET;
   const receivers = Object.entries(input.byReceiver);
   const used = receivers.reduce((sum, [, count]) => sum + count.used, 0);
   const texts = receivers.reduce((sum, [, count]) => sum + delivered(count), 0);

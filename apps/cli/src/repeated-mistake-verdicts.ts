@@ -3,25 +3,23 @@
 // Lervo state; it holds the judge's one sentence on the mistake, never the words themselves.
 import { resolve } from "node:path";
 
-import type { RepeatedMistakeVerdict } from "@lervo/repository-knowledge";
+import {
+  REPEATED_MISTAKE_VERDICTS,
+  type RepeatedMistakeVerdict,
+} from "@lervo/repository-knowledge";
 import { readPrivateJsonFile, writePrivateJsonFile } from "@lervo/repository-knowledge-runtime";
 
 import { withPrivateFileLock } from "./private-file-lock.js";
 import type { TurnJudgmentJudge } from "./turn-judgment-ask.js";
 
-const REPEATED_MISTAKE_VERDICTS = ".lervo/state/knowledge/repeated-mistakes.json";
+const VERDICTS_FILE = ".lervo/state/knowledge/repeated-mistakes.json";
 /** How long a verdict stays after its correction: longer than any window the report compares. */
 const RETENTION_MS = 90 * 24 * 60 * 60 * 1000;
 /** The newest verdicts the file keeps, and the most bytes that many can take. */
 const MAXIMUM_VERDICTS = 8_000;
 const MAXIMUM_BYTES = 16 * 1024 * 1024;
-const VERDICTS: readonly RepeatedMistakeVerdict["verdict"][] = [
-  "repeats",
-  "same_change",
-  "different",
-  "unknown",
-  "unquoted",
-];
+/** The version of the file's form; a file of another version does not read. */
+const FILE_VERSION = 1;
 
 /** Who judged with which question; verdicts of two askings are never counted together. */
 export interface RepeatedMistakeAsking {
@@ -42,7 +40,7 @@ export interface KeptRepeatedMistake extends RepeatedMistakeAsking {
 const invalid = () =>
   Object.assign(
     new Error(
-      `The kept verdicts on repeated mistakes do not read: ${REPEATED_MISTAKE_VERDICTS}. Move the file away and judge again.`,
+      `The kept verdicts on repeated mistakes do not read: ${VERDICTS_FILE}. Move the file away and judge again.`,
     ),
     { code: "repeated_mistake_verdicts_invalid" },
   );
@@ -55,7 +53,7 @@ function isKept(value: unknown): value is KeptRepeatedMistake {
     typeof entry.correctedAt === "string" &&
     !Number.isNaN(Date.parse(entry.correctedAt)) &&
     typeof entry.judgedAt === "string" &&
-    VERDICTS.includes(entry.verdict as RepeatedMistakeVerdict["verdict"]) &&
+    REPEATED_MISTAKE_VERDICTS.some((verdict) => verdict === entry.verdict) &&
     typeof judge?.provider === "string" &&
     (judge.model === null || typeof judge.model === "string") &&
     Number.isInteger(entry.questionVersion) &&
@@ -66,11 +64,14 @@ function isKept(value: unknown): value is KeptRepeatedMistake {
 
 /** Every kept verdict; none when nothing was judged yet. Throws when the file does not read. */
 async function readAll(root: string): Promise<KeptRepeatedMistake[]> {
-  const file = await readPrivateJsonFile(resolve(root, REPEATED_MISTAKE_VERDICTS), MAXIMUM_BYTES);
+  const file = await readPrivateJsonFile(resolve(root, VERDICTS_FILE), MAXIMUM_BYTES);
   if (file.status === "absent") return [];
-  const verdicts =
-    file.status === "read" ? (file.value as { verdicts?: unknown } | null)?.verdicts : undefined;
-  if (!Array.isArray(verdicts) || !verdicts.every(isKept)) throw invalid();
+  const { schemaVersion, verdicts } = (file.status === "read" ? (file.value ?? {}) : {}) as Record<
+    string,
+    unknown
+  >;
+  if (schemaVersion !== FILE_VERSION || !Array.isArray(verdicts) || !verdicts.every(isKept))
+    throw invalid();
   return verdicts;
 }
 
@@ -98,7 +99,7 @@ export async function keepRepeatedMistakeVerdicts(
   now: Date,
 ): Promise<void> {
   if (verdicts.length === 0) return;
-  const path = resolve(root, REPEATED_MISTAKE_VERDICTS);
+  const path = resolve(root, VERDICTS_FILE);
   await withPrivateFileLock(path, async () => {
     const earlier = (await readAll(root)).filter(
       (entry) =>
@@ -108,7 +109,7 @@ export async function keepRepeatedMistakeVerdicts(
         ),
     );
     await writePrivateJsonFile(path, {
-      schemaVersion: 1,
+      schemaVersion: FILE_VERSION,
       verdicts: [...earlier, ...verdicts]
         .sort((one, other) => Date.parse(one.correctedAt) - Date.parse(other.correctedAt))
         .slice(-MAXIMUM_VERDICTS),

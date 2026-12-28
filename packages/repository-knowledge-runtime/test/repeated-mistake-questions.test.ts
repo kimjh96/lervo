@@ -13,6 +13,8 @@ const nari: Party = { kind: "agent", agentId: "agt_nari" };
 /** The ledger's changes as its events hold them, with only the fields these readers use. */
 function ledger() {
   const events: { seq: number; payload: unknown }[] = [];
+  /** The changes the store handed out, newest first. */
+  const read = { count: 0 };
   const revisions = new Map<string, number>();
   const change = (
     itemId: string,
@@ -55,9 +57,14 @@ function ledger() {
     events: {
       list: ({ afterSeq, limit }: { afterSeq: number; limit: number }) =>
         events.filter(({ seq }) => seq > afterSeq).slice(0, limit),
+      listNewestFirst: ({ beforeSeq = Infinity, limit }: { beforeSeq?: number; limit: number }) => {
+        const page = events.filter(({ seq }) => seq < beforeSeq).slice(-limit);
+        read.count += page.length;
+        return page.reverse();
+      },
     },
   } as unknown as Pick<ProjectStorage, "events">;
-  return { project, change, sentBack };
+  return { project, change, sentBack, read };
 }
 
 const day = (date: number) => `2026-12-${String(date).padStart(2, "0")}T00:00:00.000Z`;
@@ -85,7 +92,7 @@ describe("the corrections of a project's works (ADR-1060)", () => {
     sentBack("late", day(20));
     // A change of an older copy never applied, so it corrects nothing.
     change("b", day(14), { cause: "returned", revision: 3 });
-    expect(readWorkCorrections(project, day(20))).toEqual([
+    expect(readWorkCorrections(project, { since: day(1), until: day(20) })).toEqual([
       {
         itemId: "a",
         revision: 2,
@@ -177,5 +184,26 @@ describe("the open questions of a window (ADR-1060)", () => {
     expect(open.map(({ correctionId }) => correctionId)).toEqual(["open@2"]);
     // Words are read once each, however many corrections compare with them.
     expect(asked).toHaveLength(new Set(asked).size);
+  });
+
+  it("compares with the 30 days before a correction, and leaves older history unread", async () => {
+    const { project, change, sentBack, read } = ledger();
+    for (let n = 0; n < 2_000; n += 1) change(`old${n}`, "2026-10-01T00:00:00.000Z");
+    change("early", "2026-11-10T00:00:00.000Z");
+    sentBack("early", "2026-11-11T00:00:00.000Z");
+    sentBack("now", day(12));
+    sentBack("later", day(13));
+    const { asked, reasonOf } = said({ early: "e", now: "w", later: "l" });
+    const { outcomes, open } = await readRepeatOutcomes({
+      project,
+      ...window,
+      kept: new Map(),
+      reasonOf,
+    });
+    // 31 days lie between the first two.
+    expect(outcomes).toEqual(["first", "unjudged"]);
+    expect(open[0]!.earlierIds).toEqual(["now@2"]);
+    expect(asked).not.toContain("early@2");
+    expect(read.count).toBeLessThanOrEqual(500);
   });
 });

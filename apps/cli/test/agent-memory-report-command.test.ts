@@ -117,7 +117,7 @@ describe("lervo agent memory report (ADR-0726)", () => {
     );
     // Every measure it computes ends with its target; with no data, none is judged (Bora, #1372).
     expect(lines).toContain(
-      "target at most half the rate before (none); fewer than 30 works with a lesson, so not judged.",
+      "target at most 50.0% of the rate before (none); fewer than 30 works with a lesson, so not judged.",
     );
     expect(lines).toMatch(
       /Repeated a mistake its agent was corrected for on other work: 0 of 0 judged corrections \(none\); .*fewer than 30 judged corrections, so not judged\./u,
@@ -187,13 +187,13 @@ describe("lervo agent memory report (ADR-0726)", () => {
     };
     // One work before the lessons, corrected, would make 40% look met against a 50% target.
     expect(line(rate(1, 1))).toBe(
-      "- With a lesson on its paths: 12 of 30 (40.0%); target at most half the rate before (50.0%); fewer than 30 works on the same paths before the lessons, so not judged.",
+      "- With a lesson on its paths: 12 of 30 (40.0%); target at most 50.0% of the rate before (50.0%); fewer than 30 works on the same paths before the lessons, so not judged.",
     );
     expect(line(rate(30, 30))).toBe(
-      "- With a lesson on its paths: 12 of 30 (40.0%); target at most half the rate before (50.0%): met.",
+      "- With a lesson on its paths: 12 of 30 (40.0%); target at most 50.0% of the rate before (50.0%): met.",
     );
     expect(line(rate(30, 30), "- Repeated a mistake")).toBe(
-      "- Repeated a mistake its agent was corrected for on other work: 6 of 36 judged corrections (16.7%); of 51 corrections, 3 had none before them and 12 have no answer (4 without kept words, 5 not judged, 3 unclear), so the share lies between 12.5% and 37.5%; target at most half the baseline's 40.0% (20.0%), from 100 judged corrections in 2026-12-15T14:19:00.000Z to 2026-12-22T14:19:00.000Z; the corrections without an answer could turn it either way, so not judged.",
+      "- Repeated a mistake its agent was corrected for on other work: 6 of 36 judged corrections (16.7%); of 51 corrections, 3 had none before them and 12 have no answer (4 without kept words, 5 not judged, 3 unclear), so the share lies between 12.5% and 37.5%; target at most 50.0% of the baseline's 40.0% (20.0%), from 100 judged corrections in 2026-12-15T14:19:00.000Z to 2026-12-22T14:19:00.000Z; the corrections without an answer could turn it either way, so not judged.",
     );
   });
 

@@ -1,6 +1,7 @@
 import type { ProjectStorage } from "@lervo/project-storage";
 import {
   REPEATED_MISTAKE_EARLIER_REASONS,
+  REPEATED_MISTAKE_LOOK_BACK_MS,
   workCorrectionId,
   type RepeatedMistakeQuestion,
   type RepeatedMistakeVerdict,
@@ -43,7 +44,12 @@ export async function readRepeatOutcomes(input: {
   readonly kept: ReadonlyMap<string, RepeatedMistakeVerdict["verdict"]>;
   readonly reasonOf: SentBackReasonOf;
 }): Promise<RepeatOutcomeRead> {
-  const corrections = readWorkCorrections(input.project, input.until);
+  const lookBack = (at: string) =>
+    new Date(Date.parse(at) - REPEATED_MISTAKE_LOOK_BACK_MS).toISOString();
+  const corrections = readWorkCorrections(input.project, {
+    since: lookBack(input.since),
+    until: input.until,
+  });
   const read = new Map<string, Promise<string | null>>();
   const reasonOf = (correction: WorkCorrection) => {
     const id = workCorrectionId(correction);
@@ -60,10 +66,11 @@ export async function readRepeatOutcomes(input: {
       outcomes.push(kept);
       continue;
     }
+    const oldest = lookBack(now.at);
     const earlier = corrections
       .filter(
         ({ agentId, itemId, at }) =>
-          agentId === now.agentId && itemId !== now.itemId && at < now.at,
+          agentId === now.agentId && itemId !== now.itemId && at < now.at && at >= oldest,
       )
       .reverse();
     if (earlier.length === 0) {

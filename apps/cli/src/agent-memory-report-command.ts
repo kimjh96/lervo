@@ -4,6 +4,7 @@ import { parseArgs, promisify } from "node:util";
 import { execFile } from "@lervo/bounded-process";
 import { openKnowledgeStoreStorage, openProjectStorage } from "@lervo/project-storage";
 import {
+  AGENT_MEMORY_CORRECTION_TARGET,
   AGENT_MEMORY_FLATNESS,
   AGENT_MEMORY_JUDGED_WEEKS,
   AGENT_MEMORY_REPORT_MINIMUM,
@@ -169,7 +170,7 @@ function repeatedLine(
 ): string {
   const minimum = AGENT_MEMORY_REPORT_MINIMUM;
   return `- Repeated a mistake its agent was corrected for on other work: ${repeated} of ${answered} judged corrections (${percent(target.share)}); of ${corrections} corrections, ${outcomes.first} had none before them and ${undecided} have no answer (${outcomes.no_reason} without kept words, ${outcomes.unjudged} not judged, ${outcomes.unknown + outcomes.unquoted} unclear), so the share lies between ${percent(least)} and ${percent(most)}; ${judged(
-    `target at most half the baseline's ${percent(target.baselineShare)} (${percent(target.target)}), from ${baseline.repeated.judged} judged corrections in ${baseline.since} to ${baseline.until}`,
+    `target at most ${percent(AGENT_MEMORY_CORRECTION_TARGET)} of the baseline's ${percent(target.baselineShare)} (${percent(target.target)}), from ${baseline.repeated.judged} judged corrections in ${baseline.since} to ${baseline.until}`,
     target.verdict,
     `fewer than ${minimum} judged corrections`,
     `fewer than ${minimum} judged corrections in the baseline window`,
@@ -185,7 +186,7 @@ export function formatAgentMemoryReport(report: AgentMemoryReport): string {
     `Agent memory report, ${report.since} to ${report.until} (ADR-0726).`,
     `Committed work corrected: ${corrected(corrections.all)}${corrections.pathsUnread === 0 ? "" : `; ${corrections.pathsUnread} with a commit Git could not read`}.`,
     `- With a lesson on its paths: ${corrected(corrections.withLesson)}; ${judged(
-      `target at most half the rate before (${percent(targets.withLesson.target)})`,
+      `target at most ${percent(AGENT_MEMORY_CORRECTION_TARGET)} of the rate before (${percent(targets.withLesson.target)})`,
       targets.withLesson.verdict,
       `fewer than ${minimum} works with a lesson`,
       `fewer than ${minimum} works on the same paths before the lessons`,
@@ -209,8 +210,11 @@ export function formatAgentMemoryReport(report: AgentMemoryReport): string {
   return `${lines.join("\n")}\n`;
 }
 
+/** The code of a `--judge` run that left corrections without a verdict. */
+const JUDGING_INCOMPLETE = "repeated_mistake_judging_incomplete";
+
 const judgingLine = ({ asked, answered, failed }: RepeatedMistakeJudging) =>
-  `Judged ${answered} of ${asked} open corrections; ${failed} calls failed and ${asked - answered - failed} were not made. Run it again to judge the rest.\n`;
+  `${JUDGING_INCOMPLETE}: Judged ${answered} of ${asked} open corrections; ${failed} calls gave no answer that reads and ${asked - answered - failed} were not made. The verdicts so far are kept, so the same command goes on with the rest once the provider answers.\n`;
 
 /** `lervo agent memory report`: the ADR-0726 measures over a window. */
 export async function runAgentMemoryReportCommand(
