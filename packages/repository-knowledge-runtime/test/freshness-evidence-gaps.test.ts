@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   lintRepositoryKnowledge,
+  MAXIMUM_FRESHNESS_DEPENDENCY_PATHS,
   observeDocumentFreshnessFindings,
   readDocumentFreshnessAssessments,
   REPOSITORY_KNOWLEDGE_POLICY_PATH,
@@ -151,6 +152,44 @@ describe("what a judgment is bound to (ADR-1070)", () => {
     await f.write(`${LINKED}/inner.md`, "# Inner\n");
     await f.commit("put a folder where the file was");
     expect(await freshnessDependenciesCurrent(f.root, witness)).toBe(false);
+    // A file put back only in the working tree does not bring the committed one back.
+    await rm(resolve(f.root, LINKED), { recursive: true });
+    await f.write(LINKED, "# Linked\n");
+    expect(await freshnessDependenciesCurrent(f.root, witness)).toBe(false);
+  });
+
+  it("binds a changed file to its bytes although the document links it too", async () => {
+    const { f } = await linkedWitness("See [the runtime](../../src/runtime.ts).");
+    const finding = await findingOf(f, "src/runtime.ts", null);
+    expect(finding.connectedPathChanges.map((item) => item.path)).toEqual(["src/runtime.ts"]);
+    expect(finding.references.map((item) => item.target)).toContain("src/runtime.ts");
+    const { witness } = await captureFreshnessDependencies({ root: f.root, finding, evidence: [] });
+    expect(witness!.objects.map((item) => item.path)).toEqual(["src/runtime.ts"]);
+    expect(witness!.references?.map((item) => item.path) ?? []).not.toContain("src/runtime.ts");
+    await f.write("src/runtime.ts", "export const alive = false;\n");
+    expect(await freshnessDependenciesCurrent(f.root, witness!)).toBe(false);
+  });
+
+  it("binds nothing when changed, cited, and linked paths are over the bound", async () => {
+    const f = await documented();
+    const finding = await findingOf(f, "src", "src/runtime.ts");
+    const [reference] = finding.references;
+    const linking = (count: number) => ({
+      ...finding,
+      references: Array.from({ length: count }, (_, index) => ({
+        ...reference!,
+        target: `docs/linked-${index}.md`,
+      })),
+    });
+    const bound = async (count: number) =>
+      (await captureFreshnessDependencies({ root: f.root, finding: linking(count), evidence: [] }))
+        .gap;
+    const changed = new Set(finding.connectedPathChanges.map((item) => item.path)).size;
+    expect(await bound(MAXIMUM_FRESHNESS_DEPENDENCY_PATHS - changed)).toBeNull();
+    expect(await bound(MAXIMUM_FRESHNESS_DEPENDENCY_PATHS - changed + 1)).toEqual({
+      reason: "too_many_dependency_paths",
+      path: null,
+    });
   });
 
   it("names a linked path that may not be read, and binds the rest", async () => {
@@ -221,6 +260,7 @@ describe("what a judgment is bound to (ADR-1070)", () => {
     expect(await readDocumentFreshnessAssessments(f.root)).toHaveLength(1);
     expect(await stale()).toBe(false);
     await f.write(LINKED, "# Linked\n\nNew words.\n");
+    expect(await stale()).toBe(true);
     await f.commit("edit the linked document");
     expect(await stale()).toBe(true);
   });
