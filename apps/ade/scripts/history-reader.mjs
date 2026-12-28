@@ -14,8 +14,9 @@ export const WHEEL_PX = 240;
 export const WHEEL_GAP_MS = 12;
 /**
  * How many frames the page may draw while a reader who scrolls on comes no farther from the live
- * end: 1.5 s of them at 60 a second. Frames and not time, for a page only moves in them: a runner
- * that drew 22 in 2.5 s had not stopped the reader (pli_1a1e9719).
+ * end: 1.5 s of them at 60 a second. Frames and not time, for a page only moves in them: a page
+ * whose frames were held back, so that it drew 22 in 2.5 s, had not stopped the reader
+ * (pli_1a1e9719).
  */
 export const STALLED_FRAMES = 90;
 /** How long the page may take to draw those frames before the reader counts as stopped, in ms. */
