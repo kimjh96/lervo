@@ -125,6 +125,7 @@ describe("Claude Code knowledge reading (ADR-0687)", () => {
     });
     expect(claudeKnowledge.contextResetSources).not.toContain("resume");
     expect(claudeKnowledge.contextResetSources).toContain("compact");
+    expect(claudeKnowledge.compactionTakesInstruction).toBe(true);
   });
 
   it("shows a file's text only through a Read that ran without error (ADR-0852, section 5)", () => {

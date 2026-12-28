@@ -48,6 +48,7 @@ export type TerminalWorkName =
   | "session_start"
   | "resume"
   | "checkpoint"
+  | "compaction_instruction"
   | "session_start_knowledge"
   | "subagent_start"
   | "stage_record"
