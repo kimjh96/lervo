@@ -812,15 +812,17 @@ const changeUnread = {
 describe("the older sentences that hold again when the review replaced a rule", () => {
   const thirdRuleId = `rule_${"7".repeat(24)}`;
   /** The later rule's place and the sentences that hold again, in one version as the review writes. */
-  const replaced = (root: string, returnedBy: string) =>
+  const replaced = (root: string, returnedBy: string, holdAgain = [thirdRuleId]) =>
     publishProfiles(
       root,
       {
         [profileId]: { state: "superseded", supersededBy: standingRuleId },
         [knowledgeRuleProfileItemId(standingRuleId)]: {
-          returnedParts: [
-            { ruleId: thirdRuleId, by: returnedBy, sentences: ["Reply in two sentences."] },
-          ],
+          returnedParts: holdAgain.map((older) => ({
+            ruleId: older,
+            by: returnedBy,
+            sentences: ["Reply in two sentences."],
+          })),
         },
       },
       (projectId, version) => [
@@ -847,6 +849,19 @@ describe("the older sentences that hold again when the review replaced a rule", 
       { ...reviewed({ outcome: "replaced", by: standingRuleId }), returned: [thirdRuleId] },
     ]);
     expect(line).toContain(`with ${standingRuleId} (sentences of ${thirdRuleId} hold again)`);
+  });
+
+  it("name each of their rules once, in order", async () => {
+    const fourthRuleId = `rule_${"8".repeat(24)}`;
+    const { entries } = await toldOfReview((root) =>
+      replaced(root, ruleId, [fourthRuleId, thirdRuleId, fourthRuleId]),
+    );
+    expect(entries).toEqual([
+      {
+        ...reviewed({ outcome: "replaced", by: standingRuleId }),
+        returned: [thirdRuleId, fourthRuleId],
+      },
+    ]);
   });
 
   it("are not told for a rule that this change did not replace", async () => {

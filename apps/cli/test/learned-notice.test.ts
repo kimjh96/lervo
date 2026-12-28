@@ -463,11 +463,15 @@ describe("learned notice", () => {
       JSON.stringify({ ...notice, entries: [{ ...notice.entries[0], partlyReplaced }] });
     const returnedTo = (returned: unknown) =>
       JSON.stringify({ ...notice, entries: [{ ...notice.entries[0], returned }] });
-    const unread = (profileUnread: unknown) =>
-      JSON.stringify({ ...notice, entries: [{ ...notice.entries[0], profileUnread }] });
+    const unread = (field: "profileUnread" | "textUnread" | "changeUnread", value: unknown) =>
+      JSON.stringify({ ...notice, entries: [{ ...notice.entries[0], [field]: value }] });
     for (const [text, reads] of [
-      [unread(true), true],
-      [unread("yes"), false],
+      [unread("profileUnread", true), true],
+      [unread("profileUnread", "yes"), false],
+      [unread("textUnread", true), true],
+      [unread("textUnread", "yes"), false],
+      [unread("changeUnread", true), true],
+      [unread("changeUnread", "yes"), false],
       [partly(["docs/older.md"]), true],
       [partly("docs/older.md"), false],
       [partly([1]), false],
