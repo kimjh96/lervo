@@ -16,6 +16,7 @@ import {
   readKnowledgeStore,
   recallAgentMemory,
   recordKnowledgeDelivery,
+  type AgentMemoryRecall,
   type StoredAgentMemory,
 } from "@lervo/repository-knowledge-runtime";
 
@@ -41,11 +42,11 @@ const READ_UNRECORDED = {
     `Lervo could not record this read (${cause}), so the check against the owner rules may not ask about it. Read it again to record it.`,
 } as const;
 
-/** The recall answered from less than the agent's whole memory. */
+/** The recall may have answered from less than the agent's whole memory. */
 const RECALL_INCOMPLETE = {
   code: "agent_memory_recall_incomplete",
-  text: (unreadable: number, unsearched: number) =>
-    `Lervo could not search all of this memory: ${unreadable} texts could not be read, and ${unsearched} older replaced texts are past the limit of one recall.`,
+  text: ({ unreadable, unowned, unsearched }: Omit<AgentMemoryRecall, "results">) =>
+    `Lervo could not search every text: ${unreadable} of this agent's could not be read, ${unowned} more could not be read and may be another agent's, and ${unsearched} older replaced texts are past the limit of one recall.`,
 } as const;
 
 class AgentMemoryReadUsageError extends CommandUsageError {}
@@ -312,10 +313,8 @@ export async function runAgentMemoryReadCommand(
             ? "No memory matches.\n"
             : `${NON_CANONICAL}\n\n${found.map((item) => (!withheld(item) ? detail(item.entry, item.current ? "Current" : "Replaced", item.current ? canon.note(item) : "") : `Held ${item.entry.kind} ${item.entry.subject} (an owner rule decides differently; its text is withheld)`)).join("\n\n")}\n`,
       );
-      if (recall.unreadable > 0 || recall.unsearched > 0)
-        io.stderr(
-          `${RECALL_INCOMPLETE.code}: ${RECALL_INCOMPLETE.text(recall.unreadable, recall.unsearched)}\n`,
-        );
+      if (recall.unreadable > 0 || recall.unowned > 0 || recall.unsearched > 0)
+        io.stderr(`${RECALL_INCOMPLETE.code}: ${RECALL_INCOMPLETE.text(recall)}\n`);
       recordRead(io, storage, {
         sessionId,
         agentId,

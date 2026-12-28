@@ -116,7 +116,7 @@ describe("recall of an agent's own memory (ADR-0693)", () => {
     ).toEqual([]);
     expect(
       await recallAgentMemory(storage, { agentId, query: "", conversationId: null, limit: 5 }),
-    ).toEqual({ results: [], unreadable: 0, unsearched: 0 });
+    ).toEqual({ results: [], unreadable: 0, unowned: 0, unsearched: 0 });
   });
 
   it("finds a path by its parts and a word before a full stop, and a whole path alone", async () => {
@@ -217,5 +217,52 @@ describe("recall of an agent's own memory (ADR-0693)", () => {
     });
     expect(recall.results.map((item) => item.current)).toEqual([true, false]);
     expect(recall).toMatchObject({ unreadable: RECALL_REPLACED_LIMIT - 1, unsearched: 2 });
+  });
+
+  it("counts an unreadable text as the agent's only when the item says whose it is", async () => {
+    const storage = await project();
+    const mine = entry({ subject: "ledger/fold", text: "Fold the ledger once." });
+    const theirs = entry({ agentId: other, subject: "ledger/theirs", text: "Fold it." });
+    await publish(storage, [{ of: mine }, { of: theirs }]);
+    const ledger = readKnowledgeStore(storage);
+    const lost = (name: string) => sha256(`no text is stored for ${name}`);
+    const recallWith = async (losing: Record<string, "current" | "older">) => {
+      const history = new Map(ledger.history);
+      const items = new Map(ledger.items);
+      for (const [itemId, what] of Object.entries(losing)) {
+        const [kept] = history.get(itemId) ?? [];
+        const missing = { version: what === "older" ? 0 : 9, contentHash: lost(itemId) };
+        history.set(
+          itemId,
+          what === "older" ? [missing, kept!] : [...(kept ? [kept] : []), missing],
+        );
+        if (what === "current")
+          items.set(itemId, {
+            ...ledger.items.values().next().value!,
+            itemId,
+            contentHash: lost(itemId),
+          });
+      }
+      vi.mocked(readKnowledgeStore).mockReturnValue({ ...ledger, history, items });
+      const { results, ...missed } = await recallAgentMemory(storage, {
+        agentId,
+        query: "ledger",
+        conversationId: null,
+        limit: 5,
+      });
+      expect(results.map((item) => item.entry.subject)).toEqual(["ledger/fold"]);
+      return missed;
+    };
+    const mineId = agentMemoryItemId(agentId, mine.subject);
+    const theirsId = agentMemoryItemId(other, theirs.subject);
+    const none = { unreadable: 0, unowned: 0, unsearched: 0 };
+    expect(await recallWith({ [mineId]: "older" })).toEqual({ ...none, unreadable: 1 });
+    expect(await recallWith({ [mineId]: "current" })).toEqual({ ...none, unreadable: 1 });
+    expect(await recallWith({ [theirsId]: "older" })).toEqual(none);
+    expect(await recallWith({ [theirsId]: "current" })).toEqual(none);
+    expect(await recallWith({ [`memory_${"f".repeat(24)}`]: "current" })).toEqual({
+      ...none,
+      unowned: 1,
+    });
   });
 });

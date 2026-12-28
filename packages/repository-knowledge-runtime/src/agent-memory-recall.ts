@@ -59,8 +59,10 @@ export const RECALL_REPLACED_LIMIT = 512;
 /** What a recall found, and how much of the agent's memory it could not look through. */
 export interface AgentMemoryRecall {
   results: RecalledAgentMemory[];
-  /** Versions whose text could not be read or parsed. */
+  /** The agent's versions whose text could not be read or parsed. */
   unreadable: number;
+  /** Such versions of items of which no text reads, so whose they are is unknown. */
+  unowned: number;
   /** Replaced versions past `RECALL_REPLACED_LIMIT`. */
   unsearched: number;
 }
@@ -91,16 +93,26 @@ async function versionsOf(
     }
   }
   replaced.sort((left, right) => right.version - left.version);
-  let unreadable = 0;
+  const ownerOf = new Map([...currentOf].map(([itemId, stored]) => [itemId, stored.entry.agentId]));
+  const unread: string[] = [];
   for (const text of replaced.slice(0, RECALL_REPLACED_LIMIT)) {
     const entry = await readKnowledgeContent(storage, text.contentHash).then(
       parseAgentMemoryEntry,
       () => null,
     );
-    if (entry === null) unreadable += 1;
-    else if (entry.agentId === agentId) versions.push({ ...text, current: false, entry });
+    if (entry === null) {
+      unread.push(text.itemId);
+      continue;
+    }
+    ownerOf.set(text.itemId, entry.agentId);
+    if (entry.agentId === agentId) versions.push({ ...text, current: false, entry });
   }
-  return { versions, unreadable, unsearched: Math.max(0, replaced.length - RECALL_REPLACED_LIMIT) };
+  return {
+    versions,
+    unreadable: unread.filter((itemId) => ownerOf.get(itemId) === agentId).length,
+    unowned: unread.filter((itemId) => !ownerOf.has(itemId)).length,
+    unsearched: Math.max(0, replaced.length - RECALL_REPLACED_LIMIT),
+  };
 }
 
 export async function recallAgentMemory(
@@ -108,8 +120,8 @@ export async function recallAgentMemory(
   input: { agentId: string; query: string; conversationId: string | null; limit: number },
 ): Promise<AgentMemoryRecall> {
   const terms = words(input.query);
-  if (terms.length === 0) return { results: [], unreadable: 0, unsearched: 0 };
-  const { versions, unreadable, unsearched } = await versionsOf(storage, input.agentId);
+  if (terms.length === 0) return { results: [], unreadable: 0, unowned: 0, unsearched: 0 };
+  const { versions, ...missed } = await versionsOf(storage, input.agentId);
   const found: RecalledAgentMemory[] = [];
   for (const version of versions) {
     const { entry } = version;
@@ -124,5 +136,5 @@ export async function recallAgentMemory(
     .sort((left, right) => right.score - left.score || right.version - left.version)
     .filter((item) => !seen.has(item.contentHash) && seen.add(item.contentHash) !== undefined)
     .slice(0, input.limit);
-  return { results, unreadable, unsearched };
+  return { results, ...missed };
 }
