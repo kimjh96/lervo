@@ -45,6 +45,32 @@ describe("the changes of speaker that show a line", () => {
   });
 });
 
+describe("a reply that has no words yet", () => {
+  const window = (...items: ConversationItem[]) => ({ items, hasEarlier: false, hasLater: false });
+  const lead = window(owner("i1", 1000, "Go."), said("i2", 2000, ""));
+  const arin = (text: string) => ({
+    agentId: "agt_arin",
+    sessionId: "ses_arin",
+    window: window(said("i1", 3000, text)),
+  });
+
+  it("has no row and names no speaker, though the agent's own lane keeps it", () => {
+    const alone = roomView(lead, "agt_lead", []);
+    expect(alone.window.items.map(({ itemId }) => itemId)).toEqual(["i1"]);
+    expect(alone.lanes).toHaveLength(2);
+    const room = roomView(lead, "agt_lead", [arin("")]);
+    expect(room.window.items.map(({ itemId }) => itemId)).toEqual(["i1"]);
+    expect([...room.changes]).toEqual([]);
+    expect(room.lanes).toHaveLength(3);
+  });
+
+  it("has its row and its speaker's line with its first words", () => {
+    const room = roomView(lead, "agt_lead", [arin("Read")]);
+    expect(room.window.items.map(({ itemId }) => itemId)).toEqual(["i1", "ses_arin:i1"]);
+    expect([...room.changes]).toEqual(["ses_arin:i1"]);
+  });
+});
+
 describe("a conversation of several agents' sessions", () => {
   it("interleaves the sessions by time, names each speaker change, and drops repeats", () => {
     const lead = {

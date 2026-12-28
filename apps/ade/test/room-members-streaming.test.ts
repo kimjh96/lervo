@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { RoomMembers } from "../src/features/conversation/model/room-members";
 import { useRoomStore } from "../src/features/conversation/model/room-store";
+import { useConversationStore } from "../src/features/conversation/model/store";
 import { settled } from "../src/features/conversation/model/window";
 import type { SessionHost } from "../src/ports";
 
@@ -50,12 +51,12 @@ async function joined() {
     runFrames: () => {
       for (const run of frames.splice(0)) run();
     },
-    grow: (sessionId: string, append: string) =>
+    grow: (sessionId: string, append: string, itemId = "itm_1") =>
       hear({
         kind: "conversation.delta",
         sessionId,
         sequence: (sequence += 1),
-        itemId: "itm_1",
+        itemId,
         append,
       }),
     append: (sessionId: string, item: ConversationItem) =>
@@ -78,7 +79,10 @@ function shown(): (string | undefined)[] {
   });
 }
 
-afterEach(() => useRoomStore.setState({ members: {}, grownAt: {} }));
+afterEach(() => {
+  useRoomStore.setState({ members: {}, grownAt: {}, arrived: new Set() });
+  useConversationStore.setState(useConversationStore.getInitialState());
+});
 
 describe("several joined agents writing at once", () => {
   it("shows a frame's text from all of them in one update", async () => {
@@ -116,6 +120,27 @@ describe("several joined agents writing at once", () => {
     expect(shown()).toEqual(["Hello", "Hello", "He"]);
     runFrames();
     expect(shown()).toEqual(["Hello", "Hello", "He"]);
+    room.close();
+  });
+
+  it("brings a reply that began without words with the first of them", async () => {
+    const { room, runFrames, grow, append } = await joined();
+    useConversationStore.setState({ sessionId: "ses_lead" });
+    append("ses_bora", { ...reply(""), itemId: "itm_2" });
+    expect([...useRoomStore.getState().arrived]).toEqual([]);
+    grow("ses_bora", "Rea", "itm_2");
+    runFrames();
+    expect([...useRoomStore.getState().arrived]).toEqual(["ses_bora:itm_2"]);
+    room.close();
+  });
+
+  it("brings no reply while the conversation still opens", async () => {
+    const { room, runFrames, grow, append } = await joined();
+    expect(useConversationStore.getState().sessionId).toBeNull();
+    append("ses_bora", { ...reply(""), itemId: "itm_2" });
+    grow("ses_bora", "Rea", "itm_2");
+    runFrames();
+    expect([...useRoomStore.getState().arrived]).toEqual([]);
     room.close();
   });
 
