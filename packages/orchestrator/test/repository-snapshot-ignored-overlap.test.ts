@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile, rename, utimes } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
@@ -175,4 +175,44 @@ it("reports a deadline Git's listing ran into as the deadline", async () => {
     );
     expect(failed).toBe("repository_snapshot_deadline_exceeded");
   }
+});
+
+it("returns the previous cache itself only when no entry and no ignored path changed", async () => {
+  const root = await repository();
+  await mkdir(resolve(root, "lib"));
+  await writeFile(resolve(root, "lib/part.ts"), "part\n");
+  const first = await incremental(root);
+  expect((await incremental(root, first.cache)).cache).toBe(first.cache);
+
+  // A cache written before the ignored paths were kept gets them.
+  const { ignoredPaths, ...before } = first.cache;
+  expect((await incremental(root, before)).cache.ignoredPaths).toEqual(ignoredPaths);
+
+  // Another policy judges other files, even when it records the same ones here.
+  const policy = { ...defaultRepositorySnapshotPolicy, excludedPaths: ["absent.txt"] };
+  expect((await incremental(root, first.cache, policy)).cache.cacheKey).not.toBe(
+    first.cache.cacheKey,
+  );
+
+  // Only the ignored list changes: no recorded file did.
+  await writeFile(resolve(root, "out/.keep"), "");
+  await mkdir(resolve(root, "src/out"));
+  await writeFile(resolve(root, "src/out/bundle.js"), "ignored\n");
+  const second = await incremental(root, first.cache);
+  expect(second.snapshot.revision).toBe(first.snapshot.revision);
+  expect(second.cache.ignoredPaths).toEqual(["out/", "src/out/"]);
+
+  // As many ignored paths as before, but another one.
+  await rename(resolve(root, "src/out"), resolve(root, "lib/out"));
+  const third = await incremental(root, second.cache);
+  expect(third.snapshot.revision).toBe(first.snapshot.revision);
+  expect(third.cache.ignoredPaths).toEqual(["lib/out/", "out/"]);
+
+  // A file whose times moved keeps its hash, and its new identity spares the next capture a read.
+  await utimes(resolve(root, "src/main.ts"), new Date(0), new Date(0));
+  const reads: string[] = [];
+  const touched = await incremental(root, third.cache, undefined, reads);
+  expect(touched.snapshot.revision).toBe(first.snapshot.revision);
+  await incremental(root, touched.cache, undefined, reads);
+  expect(reads).toEqual(["src/main.ts"]);
 });
