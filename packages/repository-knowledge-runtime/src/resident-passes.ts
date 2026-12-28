@@ -17,7 +17,7 @@ export interface ResidentPasses {
   run(): Promise<void>;
   /** Arms a pass for what the last cycle left; one that waits for a far moment comes forward. */
   arm(): void;
-  /** Something may have asked for work: arms a pass for it when it is new. */
+  /** Something may have asked for work: arms a pass when it is new, `newWorkMilliseconds` later. */
   hurry(): void;
   settled(): Promise<void>;
 }
@@ -32,7 +32,7 @@ export function residentPasses(input: {
   stopped: () => boolean;
   /** Whether what asked holds work no pass has seen; the work's own writes ask too. */
   newWork?: () => boolean;
-  /** How long after new work its pass comes, so one takes in a burst; the soonest by default. */
+  /** How long new work waits, so one pass takes in what else arrives; the soonest by default. */
   newWorkMilliseconds?: number;
   now?: () => number;
   startDelay?: () => number;
