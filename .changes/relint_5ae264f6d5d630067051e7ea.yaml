@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_5ae264f6d5d630067051e7ea"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Bring a review's or a check's lesson on the exact files it is about, an agent's own folder lesson again only at a write after a compaction, and lessons on the files a commit takes. A called file's lessons get 3,000 characters."
