@@ -7,6 +7,7 @@ import {
   type DocumentFreshnessOwnership,
   type PrioritizedDocumentFreshnessFinding,
 } from "@lervo/repository-knowledge";
+import { evidenceRecoveryExhausted, type EvidenceRecovery } from "./freshness-evidence-recovery.js";
 import type { FreshnessGenerationContext } from "./freshness-generation.js";
 import { generateFreshnessCandidate } from "./freshness-candidate-generation.js";
 import { freshnessRegenerationEvidence } from "./freshness-regeneration.js";
@@ -69,8 +70,6 @@ export function freshnessRecoveryKey(
 /** ADR-0721: how long one cycle keeps paging a finding's evidence before the next cycle resumes it. */
 export const EVIDENCE_PAGING_MILLISECONDS = 20_000;
 
-type EvidenceRecovery = NonNullable<FreshnessCycleState["evidenceRecovery"]>[string];
-
 /** Records one deferred evidence page as the finding's recovery state and its maintenance event. */
 async function recordEvidenceDeferral(input: {
   storage: FreshnessGenerationContext["storage"];
@@ -90,14 +89,12 @@ async function recordEvidenceDeferral(input: {
   const unsent =
     outcome.reason === "freshness_request_over_budget" ||
     outcome.reason === "freshness_evidence_truncated";
+  const exhausted = evidenceRecoveryExhausted({ attempts, nextCursor: outcome.nextCursor });
   const record: EvidenceRecovery = {
     attempts,
     receiptHash: outcome.receiptHash,
     nextCursor: attempts >= 8 ? null : outcome.nextCursor,
-    reason:
-      attempts >= 2 && outcome.nextCursor === null && !unsent
-        ? "freshness_evidence_recovery_exhausted"
-        : outcome.reason,
+    reason: exhausted && !unsent ? "freshness_evidence_recovery_exhausted" : outcome.reason,
     ...(outcome.gaps === undefined || outcome.gaps.length === 0
       ? {}
       : { gaps: outcome.gaps.slice(0, MAXIMUM_RECORDED_GAPS) }),
@@ -113,12 +110,11 @@ async function recordEvidenceDeferral(input: {
       findingDigest: entry.finding.findingDigest,
       documentHash: entry.finding.documentHash,
       evidenceContractHash: DOCUMENT_FRESHNESS_EVIDENCE_CONTRACT,
-      outcome:
-        attempts >= 2 && outcome.nextCursor === null
-          ? "exhausted"
-          : outcome.reason === "freshness_evidence_unavailable"
-            ? "unavailable"
-            : "incomplete",
+      outcome: exhausted
+        ? "exhausted"
+        : outcome.reason === "freshness_evidence_unavailable"
+          ? "unavailable"
+          : "incomplete",
       predecessorCandidateId: input.predecessorCandidateId,
       attempt: attempts,
     },
@@ -217,7 +213,7 @@ export async function processFreshnessFindings(input: {
   for (let entry = slots.next(); entry !== undefined; entry = slots.next()) {
     const workKey = freshnessRecoveryKey(entry, policy);
     const priorRecovery = state.evidenceRecovery?.[workKey];
-    if (priorRecovery?.nextCursor === null && priorRecovery.attempts >= 2) {
+    if (priorRecovery !== undefined && evidenceRecoveryExhausted(priorRecovery)) {
       recovery[workKey] = priorRecovery;
       slots.passOn();
       continue;
@@ -270,7 +266,7 @@ export async function processFreshnessFindings(input: {
       tokensObserved += spent;
       const evidence = recovery[workKey];
       // Evidence with a cursor goes on in the next cycle, and one failed read is tried once more.
-      if (evidence !== undefined && evidence.attempts >= 2 && evidence.nextCursor === null)
+      if (evidence !== undefined && evidenceRecoveryExhausted(evidence))
         recordFreshnessTurn(state, entry.finding.documentPath, now);
       if (spent === 0 && evidence?.nextCursor == null) slots.passOn();
       continue;

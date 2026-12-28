@@ -13,7 +13,11 @@ import {
   type DocumentFreshnessDependencyWitness,
 } from "@lervo/repository-knowledge";
 import type { FreshnessEvidenceGap, FreshnessEvidenceGapReason } from "./freshness-evidence-gap.js";
-import { freshnessGit, freshnessObjects } from "./freshness-git-evidence.js";
+import {
+  FreshnessObjectKindError,
+  freshnessGit,
+  freshnessObjects,
+} from "./freshness-git-evidence.js";
 
 /** The witness of a finding's dependencies, or the gap that left it without one (ADR-1070). */
 export type FreshnessDependencyCapture =
@@ -48,6 +52,12 @@ export async function captureFreshnessDependencies(input: {
   const unread = connected.filter((path) => !freshnessEvidencePathAllowed(path));
   if (paths.length > MAXIMUM_FRESHNESS_DEPENDENCY_PATHS)
     return unbound("too_many_dependency_paths");
+  let policyHash: string;
+  try {
+    policyHash = sha256(canonicalJson(await loadRepositoryKnowledgePolicy(input.root)));
+  } catch {
+    return unbound("knowledge_policy_unreadable");
+  }
   try {
     // ADR-0606: one Git process per batch of paths, not one per path.
     const found = await freshnessObjects(input.root, input.finding.currentRevision, paths);
@@ -65,7 +75,7 @@ export async function captureFreshnessDependencies(input: {
     }
     const witness: DocumentFreshnessDependencyWitness = {
       schemaVersion: 1,
-      policyHash: sha256(canonicalJson(await loadRepositoryKnowledgePolicy(input.root))),
+      policyHash,
       verificationContractHash: DOCUMENT_FRESHNESS_ASSESSMENT_CONTRACT,
       referenceDigest: sha256(canonicalJson(input.finding.references)),
       objects,
@@ -78,8 +88,12 @@ export async function captureFreshnessDependencies(input: {
       evidence: input.evidence,
     };
     return { witness, gap: null };
-  } catch {
-    return unbound("dependencies_unreadable");
+  } catch (error) {
+    return unbound(
+      error instanceof FreshnessObjectKindError
+        ? "dependency_not_file_or_directory"
+        : "dependencies_unreadable",
+    );
   }
 }
 

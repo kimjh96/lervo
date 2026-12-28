@@ -40,9 +40,12 @@ All fields are additive. None holds document text.
 | `changed_path_not_readable`           | A changed path is private, sensitive, or a store record. Its change is never sent. |
 | `too_many_changed_paths`              | More than 256 readable changed files.                                              |
 | `directory_without_verified_revision` | A changed directory has no verified revision to list its changes from.             |
-| `changed_path_unreadable`             | Git did not answer for the path, or it holds neither a file nor a directory.       |
+| `changed_path_unreadable`             | Git did not answer for the path.                                                   |
+| `changed_path_not_file_or_directory`  | Git holds a link or a submodule at the path or below it. It is never read.         |
 | `too_many_dependency_paths`           | Changed, cited, and linked paths together are more than 256.                       |
-| `dependencies_unreadable`             | Git or the knowledge policy did not answer while the dependencies were bound.      |
+| `dependencies_unreadable`             | Git did not answer while the dependencies were bound.                              |
+| `dependency_not_file_or_directory`    | Git holds a link or a submodule at a changed, cited, or linked path.               |
+| `knowledge_policy_unreadable`         | The knowledge policy the judgment is bound to could not be read.                   |
 
 ## Alternatives
 
@@ -63,7 +66,7 @@ All fields are additive. None holds document text.
 - A changed directory that holds only store records stays unavailable, on purpose.
 - An `unread` path is not bound, so a judgment does not settle the staleness report about that path.
 - An older installed version ignores `references`. It may keep a settled answer although a linked file changed.
-- A linked symbolic link or submodule leaves the finding with `dependencies_unreadable`. None was seen.
+- A linked symbolic link or submodule leaves the finding with `dependency_not_file_or_directory`. None was seen.
 - An answer and its review may still run in cycles hours apart.
 - How many corrections are applied in a day is not known until one day is measured on an installed build.
 

@@ -42,6 +42,9 @@ function counts(record: Record<string, number>): string {
     : entries.map(([key, value]) => `${key} ${value}`).join(", ");
 }
 
+/** ADR-1070: why evidence was not whole, counted by reason. */
+const EVIDENCE_GAPS_TEXT = (gaps: Record<string, number>) => `evidence gaps: ${counts(gaps)}`;
+
 /** ADR-0716 section 6: the summary set with each document's margin; 0 means one link from leaving. */
 function summarySetLines(summary: DocumentFreshnessStatusReport["summarySet"]): string[] {
   if (summary === undefined) return [];
@@ -113,7 +116,7 @@ export function formatDocumentFreshnessStatus(status: DocumentFreshnessStatusRep
           `evidence recovery: pending ${status.technicalRecovery.pending} · exhausted ${status.technicalRecovery.exhausted} · ${counts(status.technicalRecovery.reasonCounts)}`,
           ...(Object.keys(status.technicalRecovery.gapCounts).length === 0
             ? []
-            : [`evidence gaps: ${counts(status.technicalRecovery.gapCounts)}`]),
+            : [EVIDENCE_GAPS_TEXT(status.technicalRecovery.gapCounts)]),
         ]),
     ...suspicionQueueLines(status.suspicionQueue),
     ...codeNameLines(status.codeNames),

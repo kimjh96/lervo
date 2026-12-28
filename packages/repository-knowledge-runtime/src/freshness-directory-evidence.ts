@@ -8,7 +8,12 @@ import {
   type DocumentFreshnessPathChange,
 } from "@lervo/repository-knowledge";
 import type { FreshnessEvidenceGap, FreshnessEvidenceGapReason } from "./freshness-evidence-gap.js";
-import { freshnessGit, freshnessObject, freshnessObjects } from "./freshness-git-evidence.js";
+import {
+  FreshnessObjectKindError,
+  freshnessGit,
+  freshnessObject,
+  freshnessObjects,
+} from "./freshness-git-evidence.js";
 
 export interface FreshnessDirectoryWitness {
   path: string;
@@ -185,8 +190,12 @@ export async function expandFreshnessPathChanges(input: {
         nextCursor:
           start + selected.length < children.length ? `${prefix}${start + selected.length}` : null,
       });
-    } catch {
-      missing("changed_path_unreadable");
+    } catch (error) {
+      missing(
+        error instanceof FreshnessObjectKindError
+          ? "changed_path_not_file_or_directory"
+          : "changed_path_unreadable",
+      );
     }
   }
   return { changes: [...changes.values()], directories, gaps };

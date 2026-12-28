@@ -9,11 +9,17 @@ export type FreshnessEvidenceGapReason =
   | "too_many_changed_paths"
   /** A changed directory has no verified revision to list its changes from. */
   | "directory_without_verified_revision"
-  /** Git did not answer for this path, or holds something else than a file or a directory there. */
+  /** Git holds a link or a submodule at this path or below it, which is never read. */
+  | "changed_path_not_file_or_directory"
+  /** Git did not answer for this path. */
   | "changed_path_unreadable"
   /** Changed, cited, and linked paths together are more than one witness binds. */
   | "too_many_dependency_paths"
-  /** Git or the knowledge policy did not answer while the dependencies were bound. */
+  /** Git holds a link or a submodule at one of these paths, which is never bound. */
+  | "dependency_not_file_or_directory"
+  /** The knowledge policy the judgment is bound to could not be read. */
+  | "knowledge_policy_unreadable"
+  /** Git did not answer while the dependencies were bound. */
   | "dependencies_unreadable";
 
 export interface FreshnessEvidenceGap {

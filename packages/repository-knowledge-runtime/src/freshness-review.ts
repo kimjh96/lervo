@@ -17,6 +17,7 @@ import {
 import { withRepositoryKnowledgeWorkerLock } from "@lervo/repository-knowledge-compiler";
 
 import { DocumentFreshnessOperationError } from "./freshness-document-io.js";
+import { evidenceRecoveryExhausted } from "./freshness-evidence-recovery.js";
 import {
   heldFreshnessCandidates,
   type HeldFreshnessCandidate,
@@ -113,11 +114,10 @@ export async function inspectDocumentFreshnessStatus(
     summarySet: await documentFreshnessSummaryStatus(root),
     technicalRecovery: {
       pending: Object.values(cycle.evidenceRecovery ?? {}).filter(
-        (item) => item.attempts < 2 || item.nextCursor !== null,
+        (item) => !evidenceRecoveryExhausted(item),
       ).length,
-      exhausted: Object.values(cycle.evidenceRecovery ?? {}).filter(
-        (item) => item.attempts >= 2 && item.nextCursor === null,
-      ).length,
+      exhausted: Object.values(cycle.evidenceRecovery ?? {}).filter(evidenceRecoveryExhausted)
+        .length,
       reasonCounts: tally(Object.values(cycle.evidenceRecovery ?? {}).map((item) => item.reason)),
       gapCounts: tally(
         Object.values(cycle.evidenceRecovery ?? {}).flatMap((item) => [

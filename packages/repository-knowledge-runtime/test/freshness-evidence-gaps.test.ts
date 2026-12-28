@@ -5,6 +5,7 @@ import {
   lintRepositoryKnowledge,
   observeDocumentFreshnessFindings,
   readDocumentFreshnessAssessments,
+  REPOSITORY_KNOWLEDGE_POLICY_PATH,
 } from "@lervo/repository-knowledge";
 
 import {
@@ -177,6 +178,35 @@ describe("what a judgment is bound to (ADR-1070)", () => {
     });
   });
 
+  it("tells a link, an unread policy, and a Git that did not answer apart", async () => {
+    const f = await documented();
+    const observed = await findingOf(f, "src", "src/runtime.ts");
+    const [change] = observed.connectedPathChanges;
+    const finding = { ...observed, connectedPathChanges: [{ ...change!, path: "src/runtime.ts" }] };
+    const reasonFor = async (currentRevision: string) =>
+      (
+        await captureFreshnessDependencies({
+          root: f.root,
+          finding: { ...finding, currentRevision },
+          evidence: [],
+        })
+      ).gap?.reason;
+    const unknownRevision = "0".repeat(40);
+    expect(await reasonFor(unknownRevision)).toBe("dependencies_unreadable");
+    const { gaps } = await expandFreshnessPathChanges({
+      repositoryRoot: f.root,
+      finding: { ...finding, currentRevision: unknownRevision },
+    });
+    expect(gaps.map((gap) => gap.reason)).toEqual(["changed_path_unreadable"]);
+    await rm(resolve(f.root, "src/runtime.ts"));
+    await symlink("../docs", resolve(f.root, "src/runtime.ts"));
+    await f.commit("put a link where the file was");
+    const head = (await f.git(["rev-parse", "HEAD"])).trim();
+    expect(await reasonFor(head)).toBe("dependency_not_file_or_directory");
+    await writeFile(resolve(f.root, REPOSITORY_KNOWLEDGE_POLICY_PATH), "{");
+    expect(await reasonFor(head)).toBe("knowledge_policy_unreadable");
+  });
+
   it("settles no staleness report about a linked file that changed after the answer", async () => {
     const { f } = await linkedWitness("See [the linked document](linked.md).", {
       [LINKED]: "# Linked\n",
@@ -247,7 +277,9 @@ describe("a queue where one document never rests (ADR-1070)", () => {
     await f.queueSuspicion(GUIDE, "src/runtime.ts");
     await f.cycle();
     const status = await inspectDocumentFreshnessStatus(f.root, new Date(testNow()));
-    expect(status.technicalRecovery?.gapCounts).toEqual({ changed_path_unreadable: 1 });
+    expect(status.technicalRecovery?.gapCounts).toEqual({
+      changed_path_not_file_or_directory: 1,
+    });
     expect(await f.providerCalls()).toEqual([]);
   });
 });

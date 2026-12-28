@@ -12,6 +12,7 @@ import {
 } from "@lervo/repository-knowledge";
 
 import { appendFreshnessEvent, FRESHNESS_EVENT_SCHEMA_VERSION } from "./freshness-events.js";
+import { evidenceRecoveryExhausted } from "./freshness-evidence-recovery.js";
 import type { FreshnessGenerationContext } from "./freshness-generation.js";
 import {
   recoverFreshnessCandidates,
@@ -112,9 +113,7 @@ export async function runDocumentFreshnessCycle(input: {
       )
     ) &&
     !freshnessBackoffDue(state, candidates, now, policy) &&
-    !Object.values(state.evidenceRecovery ?? {}).some(
-      (item) => item.attempts < 2 || item.nextCursor !== null,
-    )
+    !Object.values(state.evidenceRecovery ?? {}).some((item) => !evidenceRecoveryExhausted(item))
   )
     return { status: "unchanged" };
   // ADR-0604: an ended pause was due this once; written now, since some exits below write nothing.
@@ -219,7 +218,7 @@ export async function runDocumentFreshnessCycle(input: {
   const admitted = admitDocumentFreshnessFindings({
     ordered: ordered.filter((entry) => {
       const recovery = state.evidenceRecovery?.[freshnessRecoveryKey(entry, policy)];
-      return recovery === undefined || recovery.attempts < 2 || recovery.nextCursor !== null;
+      return recovery === undefined || !evidenceRecoveryExhausted(recovery);
     }),
     candidates,
     holds,
