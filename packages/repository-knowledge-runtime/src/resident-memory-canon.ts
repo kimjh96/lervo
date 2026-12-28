@@ -15,7 +15,7 @@ const DEFERRED_RETRY_MILLISECONDS = 5 * 60_000;
 /** The next pass only reads again what is due; the pace of calls belongs to the pass. */
 const NEXT_PASS_MILLISECONDS = 1_000;
 /**
- * ADR-1078: how long after a change in the knowledge store a pass looks for a lesson just written
+ * ADR-1079: how long after a change in the knowledge store a pass looks for a lesson just written
  * or just read. Changes come about ten a minute while agents work, so one pass takes in many.
  */
 const CHANGED_PASS_MILLISECONDS = 60_000;

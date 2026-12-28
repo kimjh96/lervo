@@ -1,4 +1,4 @@
-# ADR-1078: Ask about an entry once an agent reads it
+# ADR-1079: Ask about an entry once an agent reads it
 
 Status: `accepted`
 Decision date: 2026-12-28

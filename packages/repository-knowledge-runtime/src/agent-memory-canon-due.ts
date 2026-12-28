@@ -11,7 +11,7 @@ import type { StoredAgentMemory } from "./agent-memory-store.js";
 const RETRY_FIRST_MS = 10 * 60_000;
 const RETRY_LONGEST_MS = 24 * 3_600_000;
 /**
- * ADR-1078: an entry no call asked about yet is asked while it is this fresh, by when it was written
+ * ADR-1079: an entry no call asked about yet is asked while it is this fresh, by when it was written
  * or its text last reached a session. Past it, it waits until its text reaches one again.
  */
 const FRESH_MS = 3 * 24 * 3_600_000;
@@ -69,7 +69,7 @@ function waitsForReader(
 
 /**
  * The entries a check is due for, in the order they are asked, and how many wait until an agent
- * reads them (ADR-1078). The one last given to an agent or written goes first: a few entries carry
+ * reads them (ADR-1079). The one last given to an agent or written goes first: a few entries carry
  * most deliveries, and the newest are seldom among them (ADR-0951).
  */
 export function agentMemoryCanonDue(

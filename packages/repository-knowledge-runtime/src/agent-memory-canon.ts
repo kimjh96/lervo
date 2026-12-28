@@ -86,7 +86,7 @@ export interface AgentMemoryCanonResult {
   noGap: number;
   /** Entries still due a call when the pass ended. */
   due: number;
-  /** Entries no call asks about until an agent reads them: dormant, or unread for long (ADR-1078). */
+  /** Entries no call asks about until an agent reads them: dormant, or unread for long (ADR-1079). */
   waiting: number;
   ended: AgentMemoryCanonEnd;
   deferral: GovernedCallDeferral | null;
@@ -284,7 +284,7 @@ async function waitUnlessStopped(milliseconds: number, signal: AbortSignal): Pro
 /**
  * ADR-0693 decision 3, "Against canon", in the knowledge resident, beside its full cycles
  * (ADR-0973). Every entry an agent reads, whatever its kind, is judged once against each owner rule
- * in force, and one nobody reads waits for a reader (ADR-1078): a new
+ * in force, and one nobody reads waits for a reader (ADR-1079): a new
  * one alone, and a changed rule together with other entries it is asked about (ADR-0996), whose
  * contradictions are asked about alone before they count (ADR-1062). A contradicted entry gets a new
  * version that holds it back from delivery, naming the rules; one a rule change made consistent is

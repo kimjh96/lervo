@@ -21,7 +21,7 @@ import { runGovernedCaptureCall } from "../src/instruction-capture-assessment.js
 import { recordKnowledgeDelivery } from "../src/knowledge-store-delivery.js";
 import { readDeliverableKnowledgeRules } from "../src/knowledge-store-reads.js";
 
-// ADR-1078: a question is asked for an agent that reads the entry.
+// ADR-1079: a question is asked for an agent that reads the entry.
 
 vi.mock("../src/instruction-capture-assessment.js", async (original) => ({
   ...(await original<typeof import("../src/instruction-capture-assessment.js")>()),
