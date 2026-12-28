@@ -29,6 +29,7 @@ Tests live in the owning domain's `test/` directory. Private implementations liv
 ```text
 release -> distribution -> shared
        \-----------------> shared
+quality -----------------> shared
 
 evaluation -> evaluation-owned implementation
 foundation -> foundation-owned implementation

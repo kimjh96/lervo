@@ -49,7 +49,7 @@ Three alternatives were not taken. More reruns at once need runners the account 
 
 ## Consequences
 
-- **Reruns follow landings, not waiting pull requests.** Ten waiting heads need one run instead of ten. A direct merge that holds an open landing costs one rerun of that landing.
+- **Reruns follow landings, not waiting pull requests.** Ten waiting heads need one run instead of ten. A direct merge can cost a landing [one rerun](1086-hold-a-landing-only-for-a-change-of-main-that-can-break-it.md).
 - **A held passed head no longer reaches `main` by waiting.** Someone has to ask for it. The hold's summary names the command.
 - **A failure before a cancel still counts.** Of the 60 pull request runs cancelled last by 2026-12-27, 51 left the Code quality check failed. In 42 of them no other job had failed. In the other 9, a test or a check had failed before anything was cancelled, so running them again would repeat a known failure.
 - **A failure costs more runs.** One failing head among ten took at most nine runs in the tests. A flaky failure or a lost runner halves the landing too.
@@ -57,13 +57,13 @@ Three alternatives were not taken. More reruns at once need runners the account 
 - **A broken `main` without a marker still costs runs.** Groups are halved until each head is alone, and only then does `main` answer. A break that came and was repaired within superseded commits has no run, so it is not seen, and the head leaves.
 - **A driver in a checkout older than [ADR-1080](1080-run-every-landing-on-mains-own-code-and-let-a-wrongly-split-landing-stand-again.md) runs that checkout's code**, whenever it starts. Without `awaits-main` it reads the head as gone and ends; ask again to go on. Its writes can cover a withdrawal, and it merges without reading the history.
 - **A withdrawal can still come too late.** One made after a step read the queue and before GitHub merges, a few calls later, does not stop that merge. Whether this or a covered withdrawal ever happened is unknown.
-- **A GitHub outage empties the queue slowly.** If no run starts at all, each landing waits two hours before it is halved, and each head then leaves with `landing_checks_silent`. Someone asks again once GitHub works.
+- **A GitHub outage empties the queue slowly.** If no run starts at all, each landing waits two hours before it is halved, and each head then leaves with `landing_checks_silent`. Someone then asks again.
 - **A refused merge does not stay silent.** When GitHub refuses 15 merges in a row that the checks allow, the driver ends with `landing_merge_refused`. The request stays in the queue.
 - **The tool does not check the approval.** `land` refuses a request without a review record, but not one whose record does not approve the head. Approvals live only in the Lervo store. No Lervo command answers for a commit, and reading the store's file would go around its owner. On 2026-12-28, 15 of the 16 waiting requests named an approval of their exact head. The other, #2717, named a work record, and its last commit had no approval. Two places catch this later. The landing's body shows the record beside each head, and Lervo opens a review of what landed past an approval ([ADR-1026](../../../coordination/work-records/reviews/1026-count-a-reviewers-approval-of-a-commit-wherever-it-was-said.md)). `pli_ecc4bea129cb275398e870ff` adds the command, and `land` then refuses such a head.
 - **A requester can learn the end later.** With five or more heads waiting, up to ten minutes pass between a driver's steps. When all other drivers have ended, the queue also moves only that often.
 - **A closed landing can leave a run behind.** A run GitHub has not created yet when the landing closes is not cancelled and goes on to its end.
 - **A fix for a red `main` merges on its own pass.** If it is held, run its Code quality again by hand, as ADR-0971 decision 7 allows. When such a run is cancelled for a newer `main`, nothing reruns it.
-- **An unheld passed head can still merge directly.** While a landing is open, asking to join the next one avoids overtaking it.
+- **An unheld passed head can still merge directly.** Joining the next landing avoids overtaking one.
 - **A driver that dies before it opens the pull request leaves a `landing/` branch behind.** It can be deleted.
 - **Rollback.** Remove the `awaits_landing` outcome, and the sweep reruns passed heads again.
 
