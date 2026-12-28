@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
+import { REPOSITORY_RULE_SET_SCHEMA_VERSION } from "@lervo/repository-knowledge";
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
@@ -42,7 +43,7 @@ const version = (seq: number, kinds: string[]) => ({
 });
 
 const ruleSet: RepositoryRuleSetFile = {
-  schemaVersion: 1,
+  schemaVersion: REPOSITORY_RULE_SET_SCHEMA_VERSION,
   authority: "store",
   emptyHost: false,
   version: 3,
@@ -134,6 +135,9 @@ describe("the built set beside the store (ADR-0719)", () => {
     const set = ruleSet;
     await writeFile(repositoryRuleSetPath(directory), JSON.stringify(set));
     expect(await readRepositoryRuleSetFile(directory)).toEqual({ status: "read", set });
+    // A set an earlier release kept lacks rules that belong to a set now (ADR-1050).
+    await writeFile(repositoryRuleSetPath(directory), JSON.stringify({ ...set, schemaVersion: 1 }));
+    expect(await readRepositoryRuleSetFile(directory)).toEqual({ status: "invalid" });
     await writeFile(
       repositoryRuleSetPath(directory),
       JSON.stringify({ ...set, rules: [{ ruleId: "rule_a" }] }),
