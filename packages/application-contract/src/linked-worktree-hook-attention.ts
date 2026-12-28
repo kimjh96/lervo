@@ -6,7 +6,7 @@ export interface LinkedWorktreeHookV1 {
   path: string;
   /**
    * `interrupted`: a Lervo write was cut off there and the hooks are not current. `unreadable`:
-   * something stands at the hook's path, and Lervo could not tell what.
+   * Lervo could not read the hooks, or whether a write was cut off there.
    */
   state: "interrupted" | "outdated" | "unreadable";
   /** The command that updates this worktree's hooks from any folder; null while unreadable. */

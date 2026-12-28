@@ -149,18 +149,24 @@ describe("an upgrade cut off while it changes a linked worktree's hooks", () => 
     expect(await shownItem(main)).toBeUndefined();
   }, 120_000);
 
-  it("is shown when its marker or a hook file cannot be read", async () => {
+  it("is unreadable, not cut off, when its marker or a hook file cannot be read", async () => {
     const { base, main } = await currentHookRepository();
     const cut = await oldWorktree(main, base);
     await mkdir(resolve(cut, ".lervo/state/knowledge"), { recursive: true });
     await symlink(base, resolve(cut, TRANSACTION));
-    expect(await readLinkedWorktreeHooks(main)).toMatchObject({ interrupted: [cut], outdated: [] });
+    expect(await readLinkedWorktreeHooks(main)).toMatchObject({
+      interrupted: [],
+      unreadable: [cut],
+    });
 
     await rm(resolve(cut, TRANSACTION));
     await cutUpgrade(cut, "published:0");
     await rm(resolve(cut, CLAUDE_SETTINGS));
     await mkdir(resolve(cut, CLAUDE_SETTINGS));
-    expect(await readLinkedWorktreeHooks(main)).toMatchObject({ interrupted: [cut], outdated: [] });
+    expect(await readLinkedWorktreeHooks(main)).toMatchObject({
+      interrupted: [],
+      unreadable: [cut],
+    });
   }, 120_000);
 });
 

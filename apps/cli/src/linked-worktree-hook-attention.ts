@@ -48,18 +48,13 @@ function absent(error: unknown): boolean {
 
 /**
  * Whether a write was cut off in the checkout and its hooks are not current. The write's own marker
- * answers first, so a checkout without one costs a single look. A marker or a hook that cannot be
- * read counts: neither shows the hooks to be whole. A write still running settles on its own.
+ * answers first, so a checkout without one costs a single look. A write still running settles on
+ * its own. Throws when the marker or the hooks cannot be read.
  */
 async function cutOffWithOldHooks(checkoutRoot: string): Promise<boolean> {
-  const owner = await describeKnowledgeMaterializationOwner({ repositoryRoot: checkoutRoot }).catch(
-    () => ({ state: "interrupted" as const }),
-  );
+  const owner = await describeKnowledgeMaterializationOwner({ repositoryRoot: checkoutRoot });
   if (owner.state !== "interrupted") return false;
-  return inspectTerminalIntegration(checkoutRoot).then(
-    ({ status }) => status !== "current",
-    () => true,
-  );
+  return (await inspectTerminalIntegration(checkoutRoot)).status !== "current";
 }
 
 /**
@@ -69,7 +64,9 @@ async function cutOffWithOldHooks(checkoutRoot: string): Promise<boolean> {
 export async function checkoutHookState(
   checkoutRoot: string,
 ): Promise<"none" | "launcher" | LinkedWorktreeHookV1["state"]> {
-  if (await cutOffWithOldHooks(checkoutRoot)) return "interrupted";
+  const cutOff = await cutOffWithOldHooks(checkoutRoot).catch(() => null);
+  if (cutOff === null) return "unreadable";
+  if (cutOff) return "interrupted";
   try {
     const entry = await lstat(resolve(checkoutRoot, TERMINAL_HOOK_RUNTIME_PATH));
     if (!entry.isFile()) return "unreadable";
