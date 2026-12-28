@@ -8,7 +8,7 @@ use tauri::State;
 
 use crate::record_lines::{append, line};
 
-/// Bytes in the current file before it rotates; a scroll of two seconds takes about 20 KiB.
+/// Bytes in the current file before it rotates; a scroll of two seconds at 120 Hz takes about 60 KiB.
 const LOG_FILE_BYTES: u64 = 4 * 1024 * 1024;
 /// When a scroll is over and how much of it is kept, for both records of it: the shell hands these
 /// to its own and answers the page with them, so that both hold the same flicks.
@@ -30,7 +30,7 @@ const TOO_MANY: &str = "scroll_too_many";
 pub struct ScrollLimits {
     /// How long after its last wheel event a scroll is over.
     rest_ms: f64,
-    /// The most frames, and the most wheel events, one scroll holds.
+    /// The most frames, the most places, and the most wheel events one scroll holds.
     most: usize,
 }
 
