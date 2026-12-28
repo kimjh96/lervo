@@ -36,7 +36,7 @@ apps/ade/src/i18n/generated/
 /docs/architecture/repository-knowledge/document-ownership.md
 # sha256:8926e9b0e2b8581a50a75b0e42a351a5a105e31a510b5f99e73e60e2f2afe6ff
 /docs/architecture/repository-knowledge/knowledge-pipeline.md
-# sha256:34d1f44a057eb5daa75ca8072631a8fadc5816d8d92375e49f6fbf217325c1e2
+# sha256:1666509a418690c480fe293a91897b9278a9da674bede129ac601cd089946dd3
 /docs/architecture/repository-scripts.md
 # sha256:11858d58a6560edbc3f377ed680b51e2ad90d8dfe93b0f16c35b33a13157001d
 /docs/architecture/search-and-context.md
@@ -530,7 +530,6 @@ apps/ade/src/i18n/generated/
 /docs/decisions/knowledge/documents/0473-publish-knowledge-within-its-write-scope-and-never-rewrite-a-tool-generated-document.md
 # sha256:8104b917bc3ed802075870ce1e6ac1c0b19a1ba61a6791468c85d2f65bd38b28
 /docs/decisions/knowledge/documents/0474-name-normalization-documents-outside-the-delegation.md
-# sha256:554a43561f3e1b65e8ba9277f58571a6dae441cd6f794b30483c018970679777
 # sha256:8c1a7b6769560cd6de750cdf2c6850df6935cdb05d5bc29137f3bcbb9fab6fd7
 /docs/decisions/knowledge/repository/0144-explicit-project-identity-migration.md
 # sha256:06a318bcac4aed7f78c2f6d5c70309fabc209020f5d3d83dc8e991178854c845
@@ -547,10 +546,8 @@ apps/ade/src/i18n/generated/
 /docs/decisions/knowledge/repository/0175-bounded-git-head-revision-source.md
 # sha256:2f43189c5a9410e6ee0e59c4f07c237d0feba6b32f8bb92336d47d74faaca85f
 /docs/decisions/knowledge/repository/0179-bounded-parser-grade-css-symbol-units.md
-# sha256:126e8e6b1f32c7b32e062b1d3ec8391b7348b894715c3605d2d857ac58434e65
 # sha256:94ecc7c5cc1085d3f053e3da3e9450d9a360f11abef83591f20d535ad52bf50d
 /docs/decisions/knowledge/repository/0190-language-aware-bounded-repository-publication.md
-# sha256:1959f5187c4a5276c5129d62bc656ce98a9fe47687a7de68eed197606d205742
 # sha256:052e43545271557e62a16791199a9c576475078298328ca61311bc426842186a
 /docs/decisions/knowledge/repository/0192-repository-scoped-decision-taxonomy.md
 # sha256:73e288bc48ada7bfebd14c625b23d97ff014a4ad41ac8a5d5060451d8a3d616d
@@ -613,7 +610,6 @@ apps/ade/src/i18n/generated/
 /docs/decisions/knowledge/semantics/0227-approval-gated-cross-provider-fuzzy-merge.md
 # sha256:9bd673283d5d254a381945ca9e20477835695d5d13006d0d6d0f6cc1db77b0b2
 /docs/decisions/knowledge/semantics/0304-bounded-instruction-registry-and-semantic-durable-rule-intake.md
-# sha256:067061edaac8b019fd79cee8f2334fac11157de8f15b4a317aca81cbdfafa58d
 # sha256:9a446a3b2e6c52673ae5b7dd21c8d36dde7cd0831cfcac573cb85a84c9fb7e40
 /docs/decisions/knowledge/semantics/0481-bind-generated-projections-by-hash-in-lifecycle-plan-review.md
 # sha256:3aa28499759195fe88acd0b39893e1b8c959161a69fbeac750bcd49ee8f09ae6
@@ -2602,15 +2598,12 @@ apps/ade/src/i18n/generated/
 /docs/specs/background-knowledge-convergence/runtime/cli-wrappers/delegation.md
 # sha256:3ccd36376761ffaaf7af9e991e85426a4301647d89b026a2f4cfd015fe19c924
 /docs/specs/background-knowledge-convergence/runtime/cli-wrappers/detached-launch.md
-# sha256:42f72498c4de461fa9b3f65eac19260929a47156c154de72eacf1cfe42292c09
-# sha256:2da28433532d895988946fb6a8ad43343ccdd62d39134a1747b8db37504ac5fd
 # sha256:313b451c0368ec317d8cefd6e69a2c1e3b4234cdc9b7d938ece35c684ef6d583
 /docs/specs/background-knowledge-convergence/runtime/cli-wrappers/worker-selection.md
 # sha256:ebb07b374d1f5ad7f2e407580b11e4369fd38de6b4b693a9cfe44726aa9ffae8
 /docs/specs/background-knowledge-convergence/runtime/discovery-and-progress.md
 # sha256:499ad42f054ce7e3054677a9aeb434252eb0637049ac621fb30e86c8ae006d86
 /docs/specs/background-knowledge-convergence/runtime/discovery-and-progress/discovery-and-stages.md
-# sha256:e8b3b690cd855b34736a11f41cae24714875bbe783e975179993c0fd1c28b0c1
 # sha256:2f77d9d58596949667c182654208dc9a399d6b64a24d35f44e3013884238b57c
 /docs/specs/background-knowledge-convergence/runtime/discovery-and-progress/discovery-and-stages/rejection-and-integration/integration-preconditions.md
 # sha256:203bf89fc161cda299105d5f8291e5c6e0f5172f337e3cd16c6d6a43ab3baff6

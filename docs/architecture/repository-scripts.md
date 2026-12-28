@@ -6,7 +6,7 @@ As of: 2026-09-04
 
 ## Purpose
 
-Repository automation is production infrastructure. Its layout must expose ownership, dependency direction, test scope, and release impact without relying on filenames or historical knowledge.
+Repository automation is production infrastructure. Its layout must show ownership, dependency direction, test scope, and release impact without relying on filenames or historical knowledge.
 
 ## Ownership layout
 
@@ -20,7 +20,10 @@ scripts/
   shared/                       dependency-free script contracts used by multiple domains
 ```
 
-Tests live in the owning domain's `test/` directory. Private implementations live in the owning domain or its `lib/` directory. First-publication code is divided by transition, metadata, workflow, stage, evidence, adapters, and shared lifecycle concerns. Create a new directory only with its first artifact.
+- Tests live in the owning domain's `test/` directory.
+- Private implementations live in the owning domain or its `lib/` directory.
+- First-publication code is divided by transition, metadata, workflow, stage, evidence, adapters, and shared lifecycle concerns.
+- Create a new directory only together with its first artifact.
 
 `natural-language-evaluation` is an evidence boundary, not a second evaluation domain: reviewed canary contracts bind exact source paths and bytes there. New evaluation code belongs in `scripts/evaluation/` unless a new reviewed evidence contract explicitly requires otherwise.
 
@@ -36,7 +39,10 @@ foundation -> foundation-owned implementation
 quality -> quality-owned implementation
 ```
 
-`shared` contains only low-level contracts and cannot depend on an owning domain. Release may compose distribution verification and packaging, but distribution cannot import release orchestration. Evaluation, foundation, and quality cannot access another domain's private implementation. Production modules cannot import test-owned modules.
+- `shared` contains only low-level contracts and cannot depend on an owning domain.
+- Release may compose distribution verification and packaging; distribution cannot import release orchestration.
+- Evaluation, foundation, and quality cannot access another domain's private implementation.
+- Production modules cannot import test-owned modules.
 
 `repository-scripts:check` validates these edges and relative script imports, verifies repository-relative execution references, rejects unowned root artifacts, and confirms that every `package.json` Node command uses an owned entrypoint. It runs as part of `quality:check`.
 
