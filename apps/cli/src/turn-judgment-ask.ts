@@ -24,8 +24,11 @@ export interface BoundTurnJudgmentAsk {
   ask: OwnerRuleTurnAsk;
 }
 
-/** The provider's tier that judges: `fast` for what a hook waits for, `balanced` for files. */
-export type TurnJudgmentTier = "fast" | "balanced";
+/**
+ * The provider's tier that judges: `fast` for what a hook waits for, `balanced` for files, and
+ * `strong` for what a command asks and no hook waits for (ADR-1060).
+ */
+export type TurnJudgmentTier = "fast" | "balanced" | "strong";
 
 /** Binds the provider's calls to `deadline`, on the `performance.now()` clock; `fast` by default. */
 export type OpenTurnJudgmentAsk = (
@@ -45,7 +48,12 @@ export const openTurnJudgmentAsk: OpenTurnJudgmentAsk = async (
   tier = "fast",
 ) => {
   const strategy = noCapabilityJsonInvocationStrategy(provider);
-  const model = (tier === "balanced" ? strategy.balancedModel : strategy.fastModel) ?? null;
+  const models = {
+    fast: strategy.fastModel,
+    balanced: strategy.balancedModel,
+    strong: strategy.strongModel,
+  };
+  const model = models[tier] ?? null;
   const remaining = () => deadline - performance.now();
   // ADR-0799: the calls run after the served hook restored the server's own values, while the
   // server may apply another session's, so each spawns with the environment of the hook that asked.
