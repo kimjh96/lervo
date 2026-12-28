@@ -2,8 +2,8 @@
 
 Status: `accepted`
 Decision date: 2026-12-28
-Amends: [ADR-0551](0551-measure-the-document-link-web-deterministically.md) (where the answers are kept, and what a look reads), [ADR-0552](../../../execution/grounding/0552-check-changes-against-the-canon-that-names-them.md) (where the governing index is kept, and its 4 MiB bound), [ADR-0556](../../../execution/grounding/0556-rank-canonical-documents-that-name-the-task-paths-first.md) (where the index is read), [ADR-0880](0880-count-a-missing-back-link-by-the-planners-own-answer.md) (decision 5: what is unknown when the relation web cannot refresh)
-Related: [ADR-0562](../../../foundation/0562-one-relation-web-one-context-assembler-and-a-stop-ledger.md) (one relation web), [ADR-1023](../../../execution/grounding/1023-let-any-current-document-that-names-a-file-govern-it-wherever-it-stands.md) (which documents govern a path)
+Amends: [ADR-0551](0551-measure-the-document-link-web-deterministically.md) (where the answers are kept, and what a look reads), [ADR-0552](../../../execution/grounding/0552-check-changes-against-the-canon-that-names-them.md) (where the governing index is kept, and its 4 MiB bound), [ADR-0556](../../../execution/grounding/0556-rank-canonical-documents-that-name-the-task-paths-first.md) (where the index is read), [ADR-0880](0880-count-a-missing-back-link-by-the-planners-own-answer.md) (decision 5: what is unknown when the relation web cannot refresh), [ADR-1023](../../../execution/grounding/1023-let-any-current-document-that-names-a-file-govern-it-wherever-it-stands.md) (what a refresh does when the policy cannot be read)
+Related: [ADR-0562](../../../foundation/0562-one-relation-web-one-context-assembler-and-a-stop-ledger.md) (one relation web)
 Work records: `pli_b1877b7b`, `pli_1e6bf4a7`, `pli_dee6a1f8`
 
 ## Context
@@ -49,7 +49,7 @@ The counts were equal in all 60 pairs, and the new version used less CPU in each
 - `.lervo/state/relation-web.sqlite` gains `governed_paths`, `link_documents`, `link_rows`, `broken_links`, and `missing_backlinks`, and the key `derivedBasis`. It holds repository paths, line numbers, and hashes, and no document text. It stays private and rebuildable.
 - `.lervo/state/link-web.json` and `.lervo/state/governing-index.json` are removed after a look at every file. A folder with either name stays.
 - A `derivedBasis` that does not read counts as none, so the next look covers every file and derives every answer again.
-- `knowledge_policy_unreadable` on the Find measure says that the record folders are the last known ones. No event is added.
+- When the knowledge policy cannot be read, a refresh goes on with the record folders that were last read, so the governing answers follow the documents. ADR-1023 failed the refresh and kept the last index. Records still do not govern: when no folders were ever read, which documents govern is unknown. `knowledge_policy_unreadable` on the Find measure says that the folders are the last known ones. No event is added.
 
 ## Verification
 

@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-27
 Amends: [ADR-0552](0552-check-changes-against-the-canon-that-names-them.md) (which documents the governing index holds), [ADR-0862](0862-find-changed-code-no-canon-names-and-have-its-author-name-it.md) (which documents name a changed path), [ADR-1022](1022-name-the-documents-that-govern-a-file-before-it-is-edited.md) (which documents an agent is told of, and what the answer says of the rest)
+Amended by: [ADR-1069](../../knowledge/documents/links/1069-keep-what-the-links-and-names-of-documents-answer-in-the-relation-web-store.md) (what a refresh does when the policy cannot be read)
 Related: [ADR-0556](0556-rank-canonical-documents-that-name-the-task-paths-first.md) (the query order that reads the index), [ADR-0852](../../knowledge/store/0852-name-why-owner-discipline-goes-unchecked-and-rebuild-each-check-where-it-is-owned.md) (the verdict over selected documents)
 
 ## Context
