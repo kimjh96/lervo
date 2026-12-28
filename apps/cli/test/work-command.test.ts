@@ -123,7 +123,7 @@ async function setup() {
   const run = async (agentId: string, ...args: string[]): Promise<Answer> => {
     const session = io(root);
     const code = await runWorkCommand(
-      [...withOrigin(withLearned(args)), "--json"],
+      [...(await withOrigin(withLearned(args), root, caller(agentId))), "--json"],
       session.value,
       caller(agentId),
     );
@@ -2187,7 +2187,7 @@ describe("lervo work (ADR-0700)", () => {
     const refused = async (agentId: string, ...args: string[]) => {
       const session = io(at.root);
       const code = await runWorkCommand(
-        [...withOrigin(withLearned(args)), "--json"],
+        [...(await withOrigin(withLearned(args), at.root, caller(agentId))), "--json"],
         session.value,
         caller(agentId),
       );

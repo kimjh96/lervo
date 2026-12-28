@@ -92,7 +92,7 @@ export async function runContinuationWorkstreamStage(input: {
         planId: reviewed.planId,
         reason: `migrated ${reviewed.sourcePath} into Lervo workstream state`,
       },
-      apply: () =>
+      apply: (onWritesKept) =>
         applyContinuationWorkstreamMigrationPlan({
           plan: reviewed,
           // The plan's own content binding; the cross-check above agreed with these exact bytes.
@@ -100,6 +100,7 @@ export async function runContinuationWorkstreamStage(input: {
           approvedHash: reviewed.approvalHash!,
           now: new Date(),
           supplementalSources: input.supplementalSources,
+          onWritesKept,
           recordApplied: async (applied, artifacts) => {
             const sourceArtifact = await storage.artifacts.put(artifacts.sourceContent);
             const snapshotArtifact = await storage.artifacts.put(artifacts.snapshotContent);

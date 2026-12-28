@@ -24,7 +24,7 @@ export const workUsage = [
   "  lervo work tested [<item-id>] --check <check-id> [--root <path>] -- <program> [<argument>...]",
   "    The caller is the session's agent, never a flag. Without <item-id>, done and ask mean the work this turn is for; such a done says what came of it with --commit, --approve, --problem, or --learned.",
   "    New work goes under --parent, or under your record that --reviews or --after names; otherwise it is work of its own.",
-  "    --from names the owner's message the new work comes from, the one whose words ask for it, so whoever does the work reads them; none says it comes from no message, or you cannot tell which. Without --from nothing is given, and the refusal lists the messages near the work.",
+  "    --from names the owner's message the new work comes from, the one whose words ask for it, so whoever does the work reads them; none says it comes from no message, or you cannot tell which. Without --from nothing is given, and the refusal lists the messages near the work; so does none until you were shown them, and the refusal gives the none:<value> to use then.",
   "    ask --to owner on your own work makes a question record; work assigned --after it starts when the owner answers.",
   "    next names the records that bring you back for each next step your last message states: work you hold, or work you gave out whose result comes back. Every move takes the same as --next <item-id>|none, and an assign with --title takes --next new for the work it creates; a turn that names none is held once at its end.",
   "    wait hands your work a wait that outlives your session: Lervo runs the program apart from it, such as a long",

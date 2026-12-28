@@ -1,9 +1,10 @@
 import { codeSchema, type HostMessage } from "@lervo/session-host-contract";
 
 import type { ApplicationCommands, SessionHost } from "../../../ports";
-import { CORE_FAILED_CODE } from "./notices";
 import { useConnectionStore } from "./store";
 
+/** The code a resident core that could not be reached is shown with when no reason is known. */
+const CORE_FAILED_CODE = "core_unavailable";
 const CODE = new RegExp(codeSchema.pattern, "u");
 
 /**

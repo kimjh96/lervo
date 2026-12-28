@@ -5,6 +5,7 @@ import { resolve } from "node:path";
 import { recordOwnerTurn } from "@lervo/repository-knowledge-runtime";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { KEPT_MESSAGES } from "./work-origin-fixture.js";
 import { hostedLaunchRecordsPath, recordHostedLaunch } from "../src/hosted-launch-records.js";
 import {
   messageIn,
@@ -51,7 +52,7 @@ describe("the owner's words of the calls of one look (pli_8dca1c5b)", () => {
     const first = await ownerWords?.(root, origin);
     expect(first).toMatchObject({ reading: { turns: [{ words: "Go on." }] } });
     // A second read of the file would fail, and the call would say the words are unreadable.
-    const kept = resolve(root, ".lervo/state/knowledge/instruction-capture/owner-turns");
+    const kept = resolve(root, KEPT_MESSAGES);
     for (const name of await readdir(kept)) await chmod(resolve(kept, name), 0o000);
     expect(await ownerWords?.(root, origin)).toEqual(first);
   });

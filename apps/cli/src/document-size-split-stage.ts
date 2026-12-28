@@ -172,11 +172,7 @@ export async function runDocumentSizeSplitStage(input: {
         applyDocumentSizeSplitPlan({
           plan,
           sourcePaths,
-          approvedOperationId: approval.approvedOperationId,
-          approvedHash: approval.approvedHash,
-          now: approval.now,
-          supplementalSources: approval.supplementalSources,
-          recordApplied: approval.recordApplied,
+          ...approval,
         }),
       describe: (receipt) =>
         `Split ${receipt.documentCount} document(s) into ${receipt.partCount} parts.\nRun lervo migrate knowledge again to normalize them.`,

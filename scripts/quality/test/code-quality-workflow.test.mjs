@@ -136,6 +136,7 @@ describe("code-quality workflow", () => {
       "check-reading",
       "check-questions",
       "check-popovers",
+      "check-built-app",
       "check-status-line",
       "check-motion-rules",
       "check-fade-clocks",

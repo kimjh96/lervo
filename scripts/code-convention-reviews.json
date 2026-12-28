@@ -18,7 +18,7 @@
     },
     {
       "path": "apps/cli/src/managed-run.ts",
-      "contentHash": "sha256:9df0ccb7693624a2ce4d25ea30ba9eafeb5e59f3db07d0826ffde03a1ff3caee",
+      "contentHash": "sha256:8227e610dc1dd5d4aca73c7ab731794fc1c5bae23c26226cee58a58d31b3bdb4",
       "responsibility": "Managed provider run command orchestration",
       "rationale": "The module sequences one admitted run through context, execution, outcome checks, writing publication, finalization, and cleanup. Public command contracts, provider construction, grounded capability selection and package ceilings, and outcome verification are separate modules. Existing research, role, skill, workspace and project-verification owners retain their boundaries; the remaining lifecycle shares one ordered failure and storage-cleanup contract.",
       "disposition": "cohesive"
@@ -151,42 +151,42 @@
     },
     {
       "path": "packages/repository-knowledge/src/document-normalization.ts",
-      "contentHash": "sha256:ef7887a69780c5a907019b65ccb11676d85cb1b0e681d5a6840b5c7873b4fa2d",
+      "contentHash": "sha256:6b5c3397b04047ce52b7fd269130aa98fd29d3b0ebc108339208cd03929d2a56",
       "responsibility": "Reviewed document normalization lifecycle",
       "rationale": "One reviewed rewrite lifecycle binds profiles, candidates, exact plans, and atomic apply. Observation, resource tracking, selection, caching, tool ownership, protected fragments, the failed-shard split (ADR-0752), bridge rebinding (ADR-0912), the refused answer, and authorship are separate modules. Coverage is guarded before provider calls; a same-snapshot mismatch is stale (ADR-0604), the split layout judges oversized documents (ADR-0653), and an inspection takes a caller's scan (ADR-1058).",
       "disposition": "cohesive"
     },
     {
       "path": "packages/repository-knowledge/src/document-structure-merge.ts",
-      "contentHash": "sha256:dda8a68981e737c0eec77cf12f95f6a0ff1d1831f1ee85bdc1f82625b3b04c3f",
+      "contentHash": "sha256:c5940cf7166c81adce0f05de7d5c32eabf5635f341ad59c04ad071ac48119f8c",
       "responsibility": "Exact-approved document merge operation",
       "rationale": "One exact-approved merge binds source and destination validation, byte composition, lineage, normalization records, source concept deprecation and atomic apply. Registry digests and the hold of an unreadable concept file are delegated to concept-registry-holds (ADR-0713); the module only names its own two documents for that check. No independent responsibility is added.",
       "disposition": "cohesive"
     },
     {
       "path": "packages/repository-knowledge/src/document-structure-move.ts",
-      "contentHash": "sha256:3c6884e014e28a9415c49616ad97bd75a98f945071ce591b74c53b1bab32d1ce",
+      "contentHash": "sha256:4ff40cb3e65a0ba1b31eaf1b8dec4103bdf10792ff8fe8195c35ff298c3fe011",
       "responsibility": "Exact-approved document move operation",
       "rationale": "One exact-approved move binds destination safety, serialization, lineage, normalization record relocation and atomic apply. Shared modules retain record mechanics and layout policy. Registry digests and the hold of an unreadable concept file are delegated to concept-registry-holds (ADR-0713); the module only names its own source document for that check. No independent responsibility is added.",
       "disposition": "cohesive"
     },
     {
       "path": "packages/repository-knowledge/src/document-structure-split.ts",
-      "contentHash": "sha256:351b9afdc2d69e6f109757cb117836369645b11a0236ff3bc8f7ffb731da7e74",
+      "contentHash": "sha256:9cc4231c7d983e4bf7bfaa2a96e420155933f663e83eaeb3dd07021e08373449",
       "responsibility": "Exact-approved document split operation",
       "rationale": "One exact-approved split binds source and destination validation, byte-preserving partition, lineage, structural refresh and atomic apply. Registry digests and the hold of an unreadable concept file are delegated to concept-registry-holds (ADR-0713); the module only names its own source document for that check. No independent responsibility is added.",
       "disposition": "cohesive"
     },
     {
       "path": "packages/repository-knowledge/src/durable-apply.ts",
-      "contentHash": "sha256:c7d8f5488b5efe71948ada0e86e5be27cea821c6d330815bbe75e8bcf83f61e4",
+      "contentHash": "sha256:7d0325ae26e6661731b0679981de03a653bb0ef2a2d7e07a53009132eb3bb792",
       "responsibility": "Durable knowledge filesystem transaction",
-      "rationale": "One transaction owns staging, exact before/after bindings, the order of publication, and crash settlement; materialization-originals owns undoing, kept-saves the saves with no free place, and transaction-disposal the clean-up. Apply snapshots its inputs before acquiring its source gate; recovery captures the same root. It alone knows whether a failed apply left its writes, and tells the caller. Receipt interpretation stays with the caller; no provider or artifact policy enters the transaction.",
+      "rationale": "One transaction owns staging, exact before/after bindings, the order of publication, and crash settlement; materialization-originals owns undoing, kept-saves the saves with no free place, and transaction-disposal the clean-up. Apply snapshots inputs before its source gate; recovery captures the same root. It alone knows whether a failed apply left its writes, tells the caller, and names saves its rollback left. The caller interprets receipts; no provider or artifact policy enters it.",
       "disposition": "cohesive"
     },
     {
       "path": "packages/repository-knowledge/src/instruction-bridge.ts",
-      "contentHash": "sha256:e3389337348d46ce59befa8902655bbe84cb0d658dedae8ead1bd7da0c8929b4",
+      "contentHash": "sha256:d163116a4c6176e439e49250ede6b2968e3b262a15ad392d1cc02548befac964",
       "responsibility": "Provider instruction bridge lifecycle",
       "rationale": "Plan creation, its wait on migration (ADR-0872), and exact-approved apply share one bridge lifecycle. The parts every plan is made of, the plan for a target Git ignores (ADR-0922), the profile, record shape, and rebinding (ADR-0912), target construction, and classification are separate modules. Registry digests and the hold of an unreadable concept file are delegated to concept-registry-holds (ADR-0713). No independent policy, provider, or persistence concern is added.",
       "disposition": "cohesive"
@@ -228,7 +228,7 @@
     },
     {
       "path": "packages/repository-knowledge/src/workstream.ts",
-      "contentHash": "sha256:2ecbf6da2f143412f46b16cf5d5a1285590784d0be7d1a9b9ff0453f791c1f7f",
+      "contentHash": "sha256:77d10c0b95b23dd5d85558e2124da76031e31dea8a4331d72133dffd0c1eebd7",
       "responsibility": "Revisioned workstream snapshot lifecycle",
       "rationale": "Current state, continuation import, start, and update preserve one WorkstreamSnapshot aggregate, origin and predecessor invariants, CAS binding, plan identity, plan admission such as the ADR-0561 refusal of new approvals and the ADR-0866 refusal of retired notes, and the durable apply protocol. Snapshot construction, bookkeeping, revisions, freshness, branch bindings, the projection file's write, and context rendering live in sibling modules.",
       "disposition": "cohesive"

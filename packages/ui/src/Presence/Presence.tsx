@@ -5,22 +5,20 @@ import {
   type SetStateAction,
   useCallback,
   useContext,
-  useEffect,
   useMemo,
   useRef,
   useState,
 } from "react";
-import { motion } from "@lervo/design-tokens";
 
 import { Arriving } from "../motion";
 
+import { useDwell } from "./dwell";
 import { useLayerMotion } from "./layer-motion";
 import { OwnLayer } from "./own-layer";
 import { usePlaceSpace } from "./place-space";
 import styles from "./Presence.module.css";
 import {
   differs,
-  dwelt,
   initialPresence,
   type Layer,
   type PresenceState,
@@ -131,14 +129,9 @@ export function Presence(props: {
   );
   // The layers follow the children during render, so the leaving content is still at hand.
   const urgent = !(props.dwell ?? (props.arrival ?? "fade") === "fade");
+  const standing = useDwell(state, setState);
   if (differs(state, wanted))
-    setState(want(state, wanted, urgent, holderArrives ? "arrives" : "shows"));
-  const dwelling = state.dwelling;
-  useEffect(() => {
-    if (dwelling === null) return;
-    const timer = setTimeout(() => setState((current) => dwelt(current, dwelling)), motion.dwellMs);
-    return () => clearTimeout(timer);
-  }, [dwelling]);
+    setState(want(standing(state), wanted, urgent, holderArrives ? "arrives" : "shows"));
   const own = useRef<HTMLElement | null>(null);
   useLayerMotion(own, state, setState);
   const Element = props.as ?? "div";

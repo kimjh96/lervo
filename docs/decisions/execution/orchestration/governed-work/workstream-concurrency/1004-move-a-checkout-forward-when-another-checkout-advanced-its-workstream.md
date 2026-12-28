@@ -2,7 +2,8 @@
 
 Status: `accepted`
 Decision date: 2026-12-26
-Amends: [ADR-0199](../../../../knowledge/repository/0199-structured-workstream-continuation-state.md) (what a mismatched projection invalidates), [ADR-0526](0526-bind-workstreams-to-branches.md) (a projection that differs from its latest event)
+Amended: 2026-12-28 (a checkout's file becomes the first history of a workstream that has none; the cause of project B's two)
+Amends: [ADR-0199](../../../../knowledge/repository/0199-structured-workstream-continuation-state.md) (what a mismatched projection invalidates), [ADR-0526](0526-bind-workstreams-to-branches.md) (a projection that differs from its latest event), [ADR-0423](0423-parallel-bound-workstreams.md) (which first event may start above revision 1)
 
 ## Context
 
@@ -40,7 +41,8 @@ Lervo never overwrites a projection that the newest snapshot does not descend fr
 | ---------------------------------- | ------------------------------------------------------------------------------- |
 | `workstream_projection_unrecorded` | No event in the history recorded this snapshot                                  |
 | `workstream_projection_diverged`   | Another update of the same revision was recorded later, and the history went on |
-| `workstream_history_missing`       | The workstream has no snapshot event                                            |
+| `workstream_history_missing`       | No history, and none could be taken from the file at this read                  |
+| `workstream_history_not_recorded`  | Taking the file as the first history failed                                     |
 | `workstream_history_elsewhere`     | The events are in the registered repository's store, not in this one            |
 | `workstream_projection_invalid`    | The file cannot be read as a snapshot                                           |
 | `workstream_event_invalid`         | The event's coordinates do not match the snapshot it names                      |
@@ -50,6 +52,18 @@ Lervo never overwrites a projection that the newest snapshot does not descend fr
 | `workstream_origin_missing`        | The origin artifact is gone or altered                                          |
 
 `apps/cli/src/workstream-problem.ts` owns the codes and their words. The words name a next step only where one leads out of the case.
+
+### A file with no history becomes the first history
+
+A valid projection whose workstream has no snapshot event at all is the only record of that workstream here. Nothing can contradict it, so Lervo records its exact bytes as the workstream's first event in this store and then verifies as usual. The file is not changed. This serves every cause of a missing history, so no command needs its own repair.
+
+- The event is `workstream.snapshot.recorded` with `changeKind` `checkout_projection_import` and the actor `system`. It carries the projection's own revision and status, no previous snapshot, and no source. It never claims that a person or an agent started the workstream.
+- Such a history can start above revision 1, and the artifact of its origin can be absent, as after a Hub import. An origin artifact that is present and altered is still refused.
+- The prompt, Stop, the settlement worker, the lifecycle inspection, session resume, `lervo workstream current` and `update`, managed runs, and instruction intake take this step through `recordedCurrentWorkstream` in `apps/cli/src/workstream-first-history.ts`. A read-only store records nothing, and the operating attention report, which opens one, keeps naming `workstream_history_missing`.
+- A start writes its file before its event and undoes the file when the event fails. The step therefore takes the checkout's knowledge source gate, which a start and an update hold too, and reads the file again inside it. While another write or a managed run holds the gate, or a cut-off write waits for its recovery, the read names `workstream_history_missing` and a later read records.
+- Checkouts share the store but not the gate. The step looks for an event again inside the append transaction, so any number of readers leave one event, and a newer event recorded meanwhile stays the newest.
+
+`workstream_history_elsewhere` is not this case: the history exists, in another store.
 
 ### A workstream problem costs only the workstream
 
@@ -67,9 +81,13 @@ Any other error, such as an unreadable store, still fails the caller.
 - When another checkout records again while this one restores, this one stays one revision behind until its next read.
 - An update from another checkout during a turn moves this checkout's revision too. It can satisfy the check that a changed turn updated its workstream. Two sessions in one checkout could already do this.
 
+- When the artifact or the event of a first history cannot be written, the read answers `workstream_history_not_recorded` with the cause attached. The file is unchanged, and the next read tries again.
+
 ## Consequences
 
-The 28 projections of project A move forward at their next read, without a migration. The two of project B stay as they are and are named. Why their events are missing is unknown.
+The 28 projections of project A move forward at their next read, without a migration. The two of project B had no history because `lervo repository node move-history` ([ADR-0681](../../../../operations/services/repository-nodes/0681-carry-a-nodes-event-history-into-another-checkout.md)) set aside the store that held their only event and kept their files. Every Stop there failed its lifecycle inspection, 41 of 41 by 2026-12-28, and nobody followed the advice to remove the file and start again. Their next read records the file.
+
+When two checkouts hold different revisions of one workstream that has no history, the first one read is recorded. The other becomes `workstream_projection_unrecorded` and keeps its bytes.
 
 Two updates at the same moment can still record the same revision twice. The later one wins and the earlier one's words stay only in its snapshot. This record names that state for the checkout that holds the earlier one; it does not prevent it.
 
@@ -77,7 +95,11 @@ The hook still reports every other error of this stage as `knowledge_inspection_
 
 ## Verification
 
-- `apps/cli/test/workstream-behind-another-checkout.test.ts` runs the prompt and Stop hooks in a detached checkout after another checkout recorded two updates. The context is whole, names revision 3, and the turn is recorded. A projection in no event, and one without history, are kept byte for byte, named, and their turns are recorded.
+- `apps/cli/test/workstream-behind-another-checkout.test.ts` runs the prompt and Stop hooks in a detached checkout after another checkout recorded two updates. The context is whole, names revision 3, and the turn is recorded. A projection in no event is kept byte for byte and named, and its turn is recorded. In a checkout whose store has no history of its workstream, prompt first or Stop first, the turn is recorded with its final workstream, the file is unchanged, and `lervo workstream update` then succeeds.
+- `apps/cli/test/workstream-first-history.test.ts` covers 20 readers over four open stores, two checkouts at different revisions, a history recorded and advanced in between, a read-only store, a history elsewhere, a missing and an altered origin artifact, failed artifact and event writes, a cut-off write, and a start that is part-way or undone.
+- `packages/repository-knowledge/test/settled-workstream.test.ts` covers the gate: no second operation runs until the first ends.
+- `apps/cli/test/node-history-move.test.ts` moves a real history, which quarantines the new checkout's store, and then records the file that was left.
+- `apps/node-runtime/test/supervision-workstream-state.test.ts` covers a bound goal whose history starts at a checkout's file.
 - `apps/cli/test/recorded-snapshot-place.test.ts` covers an ancestor, both sides of a doubled revision, an unrecorded snapshot, the end of the walk at the workstream's first event, and the bound on events read.
 - `apps/cli/test/recorded-workstream-restore.test.ts` runs 20 reads at once on a checkout that is behind, runs two readers that see different newest events, and refuses a diverged projection with its bytes unchanged.
 - `packages/repository-knowledge/test/workstream-selection-file.test.ts` covers 20 writes at once and the staged file of a killed write.
