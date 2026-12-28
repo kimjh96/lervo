@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_f31ab47af5d5640884de4f1a"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Knowledge lint no longer reuses or keeps Git histories while GIT_REPLACE_REF_BASE names replacement refs."

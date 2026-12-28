@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_6b09fe279c62db3a7df8fda1"
-"package": "@lervo/cli"
-"impact": "minor"
-"summary": "A new owner rule about one point of an older rule now replaces only that point. The rest of the older rule stays in force, and sessions are told which sentences the new rule takes the place of."
