@@ -1,4 +1,5 @@
 import type * as Assessment from "../src/instruction-capture-assessment.js";
+import type { GovernedCallDeferral } from "../src/instruction-capture-assessment.js";
 
 type Verdict = "differs" | "same" | "unrelated";
 
@@ -9,6 +10,8 @@ const initial = () => ({
   /** Whether a call goes to the fixture's provider instead of this script. */
   live: false,
   status: "assessed" as "assessed" | "failed" | "deferred",
+  /** Why a deferred call was put off. */
+  deferral: "knowledge_foreground_yield" as GovernedCallDeferral,
   judge: "differs" as Verdict,
   confirm: "differs" as Verdict,
   asked: [] as string[],
@@ -29,8 +32,7 @@ export async function scriptedAssessment(
     ...actual,
     runGovernedCaptureCall: async (input) => {
       if (model.live) return actual.runGovernedCaptureCall(input);
-      if (model.status === "deferred")
-        return { status: "deferred", reason: "knowledge_foreground_yield" };
+      if (model.status === "deferred") return { status: "deferred", reason: model.deferral };
       const request = await input.request();
       const task = String(request.task);
       const { untrustedEntry } = request;

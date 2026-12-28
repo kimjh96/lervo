@@ -1,20 +1,21 @@
 // ADR-0930: the private database of decision comparisons, under the evidence root that every
 // worktree of the repository shares: its tables, its version, and a file that cannot be used.
-import { chmodSync, existsSync, mkdirSync, renameSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, renameSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 
 import {
-  OWNER_ONLY_FILE_MODE,
   createPrivateSqliteFile,
   isSqliteUnusableFile,
   openSqliteDatabase,
+  restrictSqliteFileToOwner,
   SQLITE_BUSY_TIMEOUT_MS,
 } from "@lervo/sqlite-connection";
 
 import { integer, type Row } from "./relation-web-store-rows.js";
 
-const STATE_PATH = ".lervo/state/decision-comparisons.sqlite";
+/** The store of every checkout of a repository, in its main checkout. */
+export const DECISION_COMPARISON_STATE_PATH = ".lervo/state/decision-comparisons.sqlite";
 /** Held while an unusable file is replaced; it stays, so that every process locks the same file. */
 const RESTART_LOCK_SUFFIX = ".restart-lock";
 /** The next database while it is prepared under that lock; one left by a stopped process is redone. */
@@ -62,7 +63,7 @@ export interface DecisionComparisonOpening {
 /** Creates the file owner-only before SQLite opens it; its journal takes the same mode. */
 function openPrivateFile(path: string, busyTimeoutMs: number): DatabaseSync {
   createPrivateSqliteFile(path);
-  chmodSync(path, OWNER_ONLY_FILE_MODE);
+  restrictSqliteFileToOwner(path);
   return openSqliteDatabase(path, { busyTimeoutMs });
 }
 
@@ -164,7 +165,7 @@ export function openDecisionComparisonDatabase(
   mode: "existing" | "create",
   { now, lockWaitMs = SQLITE_BUSY_TIMEOUT_MS }: DecisionComparisonOpening,
 ): DatabaseSync | null {
-  const path = join(evidenceRoot, STATE_PATH);
+  const path = join(evidenceRoot, DECISION_COMPARISON_STATE_PATH);
   if (mode === "existing" && !existsSync(path)) return null;
   mkdirSync(dirname(path), { recursive: true });
   try {
@@ -183,5 +184,5 @@ export function restartDecisionComparisonDatabase(
   evidenceRoot: string,
   { now, lockWaitMs = SQLITE_BUSY_TIMEOUT_MS }: DecisionComparisonOpening,
 ): void {
-  restartDatabase(join(evidenceRoot, STATE_PATH), now, lockWaitMs).close();
+  restartDatabase(join(evidenceRoot, DECISION_COMPARISON_STATE_PATH), now, lockWaitMs).close();
 }

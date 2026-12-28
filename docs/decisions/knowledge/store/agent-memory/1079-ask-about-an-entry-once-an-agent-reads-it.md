@@ -5,6 +5,7 @@ Decision date: 2026-12-28
 Amends: [ADR-0925](0925-check-every-memory-entry-against-each-owner-rule-once.md) (every entry is checked, dormant ones last; an entry nobody reads now waits)
 Amends: [ADR-0951](0951-give-the-check-against-canon-calls-of-its-own-and-ask-first-about-what-reaches-agents.md) (decision 3, dormant entries stay last)
 Amends: [ADR-0973](0973-check-agents-memory-against-the-owner-rules-beside-the-cycles.md) (decisions 1 and 2, only the end of a cycle arms a pass after one that found nothing due)
+Amends: [ADR-1062](1062-ask-about-a-contradiction-alone-before-it-holds-an-entry.md) (a suspicion of a dormant entry goes ahead of the others; it now waits until the entry wakes)
 Related: [ADR-0991](0991-let-the-check-against-canon-follow-its-answers.md) (the pace, which stays), [ADR-0996](0996-ask-a-changed-rule-about-many-entries-at-once.md) (a changed rule and many entries), [ADR-0461](../../../operations/services/0461-drive-resident-runtime-service-work-from-changes-not-timers.md) (work follows changes), [agent memory entries](../../../../specifications/knowledge/knowledge-store/agent-memory-entries.md), pli_517bc675cacc7622ec7bdd84
 
 ## Context
@@ -23,7 +24,7 @@ One defect did ask again. Whether an entry is dormant was part of the key its ve
 ## Decision
 
 1. **Resting changes no verdict.** The key of an entry leaves out `dormant`, as it leaves out the hold and the time: only Lervo writes them. An entry that never rested keeps the key it had, so nothing is asked again for this change.
-2. **A dormant entry is asked nothing until it wakes.** It is delivered to no one before that. A hold whose rule is gone is still released, which takes no call.
+2. **A dormant entry is asked nothing until it wakes.** It is delivered to no one before that. A suspicion of it is kept and asked about then. A hold whose rule is gone is still released, which takes no call.
 3. **An entry no call asked about yet waits once nobody has read it for three days.** The time counts from when it was written or its text last reached a session, whichever is later. When its text reaches a session, by delivery or by `recall`, it is due. A subject line does not count.
 4. **What does not wait.** An entry judged against some rules goes on, since a changed rule is asked about many of them in one call. So does a held entry: it is never delivered, so waiting would hold it for good.
 5. **A change in the store arms a pass.** Every commit to the knowledge store wakes the resident, which looks after one minute, once for however many commits came, and after the pass in progress for one that came during it. Without this, once the backlog is gone, a new lesson would wait for the end of the next cycle, 30 to 34 minutes at the median on 12-28.
@@ -31,7 +32,7 @@ One defect did ask again. Whether an entry is dormant was part of the key its ve
 
 The question, the split of the rules, the model, the order, and the pace stay as they are.
 
-`packages/repository-knowledge-runtime/src/agent-memory-canon-due.ts` decides who waits, `packages/repository-knowledge-runtime/src/resident-memory-canon.ts` when a pass runs, and `packages/project-storage/src/event-wakeup.ts` the wake.
+`packages/repository-knowledge-runtime/src/agent-memory-canon-due.ts` decides who waits, `packages/repository-knowledge-runtime/src/resident-memory-canon.ts` when a pass runs, `packages/repository-knowledge-runtime/src/resident-passes.ts` what a change arms, and `packages/project-storage/src/event-wakeup.ts` the wake.
 
 ## What it is expected to do
 

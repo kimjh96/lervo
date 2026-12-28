@@ -2,6 +2,7 @@ import type { ProjectStorage } from "@lervo/project-storage";
 import type { ProcessCostMeasurement } from "@lervo/repository-knowledge";
 
 import type { AgentMemoryCanonResult } from "./agent-memory-canon.js";
+import type { DecisionComparisonPassResult } from "./decision-comparison-pass.js";
 import type { ConvergenceContinuity } from "./convergence-continuity.js";
 import type { ConvergenceOwnership } from "./convergence-owner.js";
 import type { ResidentActivity } from "./resident-activity.js";
@@ -34,6 +35,8 @@ export interface AutonomousKnowledgeWorkerInput {
   onCycle?: (result: AutonomousKnowledgeWorkerResult, cost: ProcessCostMeasurement) => void;
   /** Each pass of the memory check beside the cycles that asked or was put off (ADR-0973). */
   onMemoryCheck?: ((result: AgentMemoryCanonResult) => void) | undefined;
+  /** Each comparison of decision records beside the cycles that asked or could not (ADR-1065). */
+  onDecisionComparison?: ((result: DecisionComparisonPassResult) => void) | undefined;
   /**
    * Read-only projections, offered after every observation (including skipped and failed cycles)
    * and on their own check cadence, so a long cycle never leaves the projection older than its

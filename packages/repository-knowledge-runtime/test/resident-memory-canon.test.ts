@@ -80,12 +80,12 @@ it("looks a minute after a change in the store, once for many, and after a pass 
   r.check.mockImplementation(
     () => new Promise((resolve) => (end = () => resolve(result({ calls: 1, checked: 1 })))),
   );
-  r.canon.changed();
-  r.canon.changed();
+  r.canon.hurry();
+  r.canon.hurry();
   expect(r.deadlines).toEqual([START + 60_000]);
   const pass = r.canon.run();
   await vi.waitFor(() => expect(r.check).toHaveBeenCalledTimes(1));
-  r.canon.changed();
+  r.canon.hurry();
   expect(r.deadlines).toHaveLength(1);
   end();
   await pass;
@@ -102,9 +102,9 @@ it("leaves a pass that is already armed where it is when the store changes", asy
   const deferred = result({ due: 3, ended: "deferred", deferral: "knowledge_provider_paused" });
   const r = resident([deferred]);
   const pass = r.canon.run();
-  r.canon.changed();
+  r.canon.hurry();
   await pass;
-  r.canon.changed();
+  r.canon.hurry();
   expect(r.deadlines).toEqual([START + 5 * 60_000]);
 });
 

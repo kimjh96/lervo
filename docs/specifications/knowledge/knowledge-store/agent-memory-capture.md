@@ -18,6 +18,8 @@ ADR-0726 ranks this first: after compaction or a new session, the agent continue
 - the commands it started in the background. The decoded transcript hides a background task's completion notice, so the checkpoint says it started them and asks the next session to check whether each still runs;
 - the work records its last commands named.
 
+**The summary's instruction.** At `PreCompact` the hook also answers an agent's session with an instruction for the provider's summary: what the next start gives back, and to say each thing once ([ADR-1073](../../../decisions/execution/providers/resource-limits/1073-ask-a-compaction-to-say-each-thing-once.md)). Any other session, and a subagent, gets no instruction.
+
 A Codex session's transcript is not decoded here, so its checkpoint keeps only the last message its `Stop` hook gave. `PreCompact` is registered for Claude only.
 
 A subagent has no checkpoint of its own. A `PreCompact` or a `SessionStart` that names a subagent writes and restores none, and leaves the session's as it is ([ADR-0941](../../../decisions/knowledge/store/delivery-evidence/0941-keep-what-each-subagent-received-apart-from-its-session.md)).

@@ -16,9 +16,7 @@ export const KNOWLEDGE_FOREGROUND_YIELD = "knowledge_foreground_yield";
  * on the same terms (ADR-0745); and `owner_rule_cross_check` when one ran and the call
  * cross-checks the owner rule an owner-turn assessment planned, on the same terms (ADR-0755); and
  * `owner_turn_assessment` when one ran and the call assesses a queued owner turn, on the same
- * terms, bounded by capture's own budgets (ADR-0787); and `decision_comparison` when one ran and
- * the call compares a decision record with older ones, on the same terms, bounded by the
- * comparison's own budgets (ADR-0930).
+ * terms, bounded by capture's own budgets (ADR-0787).
  */
 export type KnowledgeProviderAdmissionMode =
   | "idle"
@@ -26,8 +24,7 @@ export type KnowledgeProviderAdmissionMode =
   | "owner_rule_placement"
   | "owner_rule_turn_rejudge"
   | "owner_rule_cross_check"
-  | "owner_turn_assessment"
-  | "decision_comparison";
+  | "owner_turn_assessment";
 
 /** Purposes a running turn admits outside the share's class order, one call at a time. */
 export const OUTSIDE_SHARE_PURPOSES = [
@@ -49,8 +46,6 @@ export const OUTSIDE_SHARE_PURPOSES = [
    * they arrive. Capture's budgets bound it: four a cycle, twelve an hour, sixty a day (ADR-0787).
    */
   "owner_turn_assessment",
-  /** The answer has to reach the agent before its decision merges (ADR-0930). */
-  "decision_comparison",
 ] as const;
 
 export type OutsideSharePurpose = (typeof OUTSIDE_SHARE_PURPOSES)[number];
@@ -60,11 +55,21 @@ export function isOutsideSharePurpose(purpose: string | undefined): purpose is O
 }
 
 /**
- * The check of agents' memory against the owner rules, which runs beside full cycles (ADR-0973).
- * Its calls only fill gaps: admission grants one while no other background call runs, and no other
- * caller counts it.
+ * The work that runs beside full cycles: the check of agents' memory against the owner rules
+ * (ADR-0973) and the comparison of decision records (ADR-1065). Its calls only fill gaps: admission
+ * grants one while no other background call runs, and no cycle's or turn's call counts it.
  */
-export const BESIDE_CYCLES_PURPOSE = "agent_memory_canon";
+export const AGENT_MEMORY_CANON_PURPOSE = "agent_memory_canon";
+export const DECISION_COMPARISON_PURPOSE = "decision_comparison";
+const BESIDE_CYCLES_PURPOSES = [AGENT_MEMORY_CANON_PURPOSE, DECISION_COMPARISON_PURPOSE] as const;
+
+export type BesideCyclesPurpose = (typeof BESIDE_CYCLES_PURPOSES)[number];
+
+export function isBesideCyclesPurpose(
+  purpose: string | null | undefined,
+): purpose is BesideCyclesPurpose {
+  return (BESIDE_CYCLES_PURPOSES as readonly string[]).includes(purpose ?? "");
+}
 
 /** The calls that may place one owner rule text outside the share: a proposal and its check. */
 export const OWNER_RULE_PLACEMENT_CALLS = 2;
