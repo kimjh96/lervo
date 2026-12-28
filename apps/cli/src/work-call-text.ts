@@ -16,13 +16,24 @@ import {
 } from "@lervo/repository-knowledge";
 
 import type { QuestionTold } from "./work-answer-words.js";
+import {
+  CALL_MARK as MARK,
+  type CallText,
+  type OwnerWordsAt,
+  readWholeCall,
+} from "./work-call-forms.js";
 import { askedHead } from "./work-closed-words.js";
 import { holdingText } from "./work-holding-text.js";
 import { type LandedReading, landedMissText } from "./work-landed.js";
+import type { OriginBlock } from "./work-origin-words-text.js";
 import type { QuestionAsked } from "./work-question-words.js";
 import { handedWaitWhy } from "./work-wait-text.js";
 
-const MARK = "[Lervo room]";
+/** What parts a call's parts. */
+const SEPARATOR = "\n\n";
+
+/** The most characters of a result's title in a call told in brief. */
+const BRIEF_TITLE_CHARACTERS = 60;
 
 export interface WorkCallMessage {
   /** Who wrote it, as the conversation shows them; null for Lervo's own word. */
@@ -34,6 +45,24 @@ export interface WorkCallMessage {
 
 export type NameOf = (party: WorkParty) => string;
 
+/** Who gave a result, on what, and its verdict. */
+function resultLine(record: WorkRecord, title: string, nameOf: NameOf): string {
+  const { verdict, commit } = record.result!;
+  const said =
+    verdict === "problem" ? "found a problem" : verdict === "approve" ? "approves" : "is done";
+  return `- ${record.itemId} "${title}": ${nameOf(record.worker)} ${said}${commit === null ? "" : ` (${commit})`}`;
+}
+
+/** A result in a call told in brief: its title cut, and no word of what holds it. */
+function briefResult(record: WorkRecord, nameOf: NameOf): string {
+  const title = [...record.title];
+  const cut =
+    title.length <= BRIEF_TITLE_CHARACTERS
+      ? record.title
+      : `${title.slice(0, BRIEF_TITLE_CHARACTERS).join("")}…`;
+  return resultLine(record, cut, nameOf);
+}
+
 /**
  * One result, with each approval the result does not show by itself: whether it counts, the record
  * it was said on when that is another work's (ADR-1026), and what still holds the result. So what the turn's end takes, or leaves open, is never silent (pli_a5c467f2).
@@ -44,9 +73,7 @@ function result(
   { landed, misses }: LandedReading,
   nameOf: NameOf,
 ): string {
-  const { verdict, commit } = record.result!;
-  const said =
-    verdict === "problem" ? "found a problem" : verdict === "approve" ? "approves" : "is done";
+  const { commit } = record.result!;
   const reviews = approvalsBeside(ledger, record, landed).map((beside) => {
     const { by, commit: approved, counts, on } = beside;
     if (approved === null)
@@ -62,7 +89,7 @@ function result(
       // pli_9d2c82ed: a merge Git would not count is never a silent reason the result stays open.
       ...landedMissText(misses.get(commit ?? "") ?? []),
     );
-  const line = `- ${record.itemId} "${record.title}": ${nameOf(record.worker)} ${said}${commit === null ? "" : ` (${commit})`}`;
+  const line = resultLine(record, record.title, nameOf);
   return reviews.length === 0 ? line : `${line}; ${reviews.join("; ")}`;
 }
 
@@ -147,6 +174,17 @@ function questionLines(questions: readonly QuestionTold[], nameOf: NameOf): stri
   ]);
 }
 
+/** The call's parts as one text, and where the owner's words stand in it. */
+function joined(parts: readonly OriginBlock[]): Omit<CallText, "brief"> {
+  const ownerWords: OwnerWordsAt[] = [];
+  let from = 0;
+  for (const { text, words } of parts) {
+    if (words !== undefined) ownerWords.push({ ...words, from, to: from + text.length });
+    from += text.length + SEPARATOR.length;
+  }
+  return { text: parts.map(({ text }) => text).join(SEPARATOR), ownerWords };
+}
+
 export function workCallText(input: {
   readonly ledger: WorkLedger;
   readonly record: WorkRecord;
@@ -165,14 +203,14 @@ export function workCallText(input: {
   readonly answers?: readonly { readonly by: WorkParty; readonly text: string }[];
   /** What the record asks while its question is open (pli_eb6c143a). */
   readonly question?: QuestionAsked | null;
-  /** ADR-0882: the owner's words the record and its shown results come from, as lines. */
-  readonly ownerWords?: string | null;
+  /** ADR-0882: the owner's words the record and its shown results come from. */
+  readonly ownerWords?: readonly OriginBlock[];
   /** Each question it waited for that ended since its last call, in the order they ended. */
   readonly questions?: readonly QuestionTold[];
-}): string {
+}): CallText {
   const { ledger, record, shown, landed, message, nameOf } = input;
   const from = message.from ?? { name: "Lervo", role: "Lervo" };
-  const lines = [
+  const written = [
     `${MARK} From ${from.name} (${from.role}):\n${message.text.trim()}`,
     ...(input.messages ?? []).map(
       ({ by, text }) => `${MARK} Message from ${nameOf(by)}:\n${text.trim()}`,
@@ -188,18 +226,27 @@ export function workCallText(input: {
     ...(input.question?.words == null
       ? []
       : [`${MARK} Question from ${nameOf(input.question.by)}:\n${input.question.words.trim()}`]),
-    [
-      `${MARK} Work ${record.itemId}: "${record.title}"`,
-      `Asked by: ${nameOf(record.requester)}. Finished when: ${record.doneWhen}`,
-      why(ledger, record, shown, nameOf, input.waitOutput ?? null),
-    ].join("\n"),
   ];
-  if (input.ownerWords != null) lines.push(input.ownerWords);
-  if (shown.length > 0)
-    lines.push(
-      `${MARK} Results:\n${shown.map((item) => result(ledger, item, landed, nameOf)).join("\n")}`,
-    );
-  // Its own last line, as a transcript reads it back.
-  if (message.source !== undefined) lines.push(`${MARK} Sent from conversation ${message.source}.`);
-  return lines.join("\n\n");
+  const work = [
+    `${MARK} Work ${record.itemId}: "${record.title}"`,
+    `Asked by: ${nameOf(record.requester)}. Finished when: ${record.doneWhen}`,
+    why(ledger, record, shown, nameOf, input.waitOutput ?? null),
+  ].join("\n");
+  const results = (line: (item: WorkRecord) => string): string[] =>
+    shown.length === 0 ? [] : [`${MARK} Results:\n${shown.map(line).join("\n")}`];
+  const whole = joined([
+    ...[...written, work].map((text) => ({ text })),
+    ...(input.ownerWords ?? []),
+    ...results((item) => result(ledger, item, landed, nameOf)).map((text) => ({ text })),
+    // Its own last line, as a transcript reads it back.
+    ...(message.source === undefined
+      ? []
+      : [{ text: `${MARK} Sent from conversation ${message.source}.` }]),
+  ]);
+  const brief = [
+    `${MARK} From ${from.name} (${from.role}), in brief: the whole call has ${whole.text.length} characters and does not fit beside this tool call. What was written for you, the owner's words, and what holds a result are left out. Read it with ${readWholeCall(record.itemId)} before you act on it.`,
+    work,
+    ...results((item) => briefResult(item, nameOf)),
+  ].join(SEPARATOR);
+  return { ...whole, brief };
 }

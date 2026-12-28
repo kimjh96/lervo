@@ -6,6 +6,7 @@ Amended by: [ADR-0697](0697-hold-over-the-exchange-budget-and-stop-loops-by-evid
 Amended by: [ADR-0700](../../work-records/0700-call-agents-only-when-work-changes.md) (work in the topic is assigned; no budget or depth)
 Amended by: [ADR-0821](../../../execution/providers/resource-limits/0821-start-a-resting-agents-next-session-fresh-past-a-transcript-bound.md)
 Amends: [ADR-0661](0661-let-every-member-of-a-conversation-work-in-it-from-its-own-worktree.md) (sessions from before it), [ADR-0454](0454-open-multi-responder-rooms-and-natural-staffing.md) (the exchange budget and depth), [Lervo ADE rooms](../../../../specifications/execution/product-surfaces/ade-rooms.md) "Routing" and "What each session knows"
+Amended by: [ADR-0821](../../../execution/providers/resource-limits/0821-start-a-resting-agents-next-session-fresh-past-a-transcript-bound.md)
 
 ## Context
 

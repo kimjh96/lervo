@@ -1,9 +1,10 @@
 // The rules and memory each step of one terminal knowledge answer brings, in order and in the room
 // the steps before it left (delivery, "What is delivered"; ADR-0823, ADR-0886). It chooses and
 // records nothing: the caller records what was chosen once every step has.
+import { AGENT_MEMORY_WRITTEN_CHARACTERS } from "@lervo/repository-knowledge";
 import type { DeliverableKnowledgeRules } from "@lervo/repository-knowledge-runtime";
 
-import { callSelection, type TerminalCallRoom } from "./terminal-call-selection.js";
+import { answerLength, callSelection, type TerminalCallRoom } from "./terminal-call-selection.js";
 import {
   selectionRecord,
   type TerminalDeliveryRecord,
@@ -42,12 +43,22 @@ function stepMemory(
   const { memory } = input;
   // A deny reason carries rules only; memory rides on the next allowed call.
   if (memory === null || trigger === null || selection.decision === "deny") return null;
+  const { room, texts } = input;
+  // One look can find many files, whose lessons get more room than one call's (ADR-1074), within
+  // what the provider still takes whole.
+  const limit =
+    trigger.kind === "written"
+      ? Math.min(
+          AGENT_MEMORY_WRITTEN_CHARACTERS,
+          (room.wholeCharacterLimit ?? Infinity) - answerLength(texts),
+        )
+      : room.characterLimit;
   return measured(input.meter, () =>
     memoryForTrigger(memory, trigger, {
       delivered: session.delivered,
       givenBefore: session.memoryGivenBefore,
-      conversationId: input.room.conversationId ?? null,
-      characterLimit: input.room.characterLimit - selection.text.length - 2,
+      conversationId: room.conversationId ?? null,
+      characterLimit: limit - selection.text.length - 2,
     }),
   );
 }
@@ -58,7 +69,7 @@ function stepMemory(
  */
 function writtenRoom(input: CallStepsInput): TerminalCallRoom | null {
   const { room, texts } = input;
-  if (texts.filter((text) => text !== "").join("\n\n").length > room.characterLimit) return null;
+  if (answerLength(texts) > room.characterLimit) return null;
   if (room.wholeCharacterLimit === undefined) return room;
   return { ...room, wholeCharacterLimit: room.wholeCharacterLimit - room.characterLimit };
 }
@@ -95,23 +106,24 @@ export function answerCallSteps(input: CallStepsInput): {
     if (delivery !== null) chosen.push({ call: step.call, delivery });
     return selection;
   };
+  const { written, writtenMemory } = input.shell;
+  const writtenStep = (stepRoom: TerminalCallRoom) => {
+    const call: TerminalKnowledgeCall = { kind: "write", paths: written!.paths };
+    const selection = answer({ call, rules: written!, memory: writtenMemory }, stepRoom);
+    return selection.omittedRules.length === 0 && selection.deferredRuleIds.length === 0;
+  };
+  // What the call may commit comes first, in the room of a call held for its own rules.
+  const heldGiven = written?.held === true ? writtenStep(room) : null;
   for (const step of input.shell.steps) {
     // ADR-0823: a denial that fills the answer leaves later calls no room; the repeated call
     // selects for them, so nothing the provider cuts is counted as delivered.
     if (denied && room.wholeCharacterLimit !== undefined) break;
     answer(step, room);
   }
-  const { written, writtenMemory } = input.shell;
+  if (heldGiven !== null) return { session, denied, chosen, writtenRulesGiven: heldGiven };
   const left = written === null || denied ? null : writtenRoom(input);
   if (written === null || left === null)
     return { session, denied, chosen, writtenRulesGiven: false };
-  const call: TerminalKnowledgeCall = { kind: "write", paths: written.paths };
-  const selection = answer({ call, rules: written, memory: writtenMemory }, left);
-  return {
-    session,
-    denied,
-    chosen,
-    writtenRulesGiven:
-      selection.omittedRules.length === 0 && selection.deferredRuleIds.length === 0,
-  };
+  const writtenRulesGiven = writtenStep(left);
+  return { session, denied, chosen, writtenRulesGiven };
 }

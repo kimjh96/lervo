@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-24
 Amends: [ADR-0631](0631-write-reverse-adr-header-lines-as-insert-only-freshness-edits.md) (which records a reverse line may name, and that no model is behind it), [ADR-0852](../../store/0852-name-why-owner-discipline-goes-unchecked-and-rebuild-each-check-where-it-is-owned.md) (section 7: what the back-link step may write)
+Amended by: [ADR-1065](1065-compare-decision-records-beside-the-cycles.md) (it runs in passes beside the cycles, without a limit of calls in a cycle; what an author still waits for goes first; a commit asks only about its own decisions)
 Related: [ADR-0716](../freshness/0716-check-living-documents-at-the-commit-and-turn-that-change-what-they-name.md) (checks at the commit and the turn end), [ADR-0787](../../maintenance/admission/0787-assess-owner-turns-outside-the-foreground-share.md) (calls outside the foreground share), [ADR-0880](0880-count-a-missing-back-link-by-the-planners-own-answer.md) (the count of missing back links), [ADR-0687](../../store/0687-keep-lervo-knowledge-in-the-lervo-store-not-the-repository.md) (what the knowledge store owns), `pli_49dd3e6ca09982140b644564`, `pli_d57a3293b9df5b2b097f3f6a`
 
 ## Context
@@ -67,7 +68,7 @@ Requests whose record still stands at its path in the checkout go first, then th
 
 - `packages/repository-knowledge/test/decision-comparison.test.ts`: answers and their quotes, the decision hash, which older records are listed, when a difference stands, what is unknown, the report, and two processes that replace one unusable file.
 - `packages/repository-knowledge/test/decision-comparison-restart.test.ts`: a restart stopped after each of its steps, what an unusable file leaves beside it, and damaged pages behind an intact header, met at the opening, by a read, by a write, and in a transaction.
-- `packages/repository-knowledge-runtime/test/decision-comparison-step.test.ts`: the order of questions and requests, budgets, admission, retries, requests, the inserted line, and the worker cycle.
+- `packages/repository-knowledge-runtime/test/decision-comparison-pass.test.ts`: the order of questions and requests, budgets, admission, retries, requests, and the inserted line.
 - `packages/repository-knowledge-runtime/test/decision-comparison-merged-records.test.ts`: a main checkout on a branch that changed, superseded, or deleted the older record, unsaved edits, an answered pair asked again, remotes of other names, which remote's copy counts, and two drafts that merge one after the other.
 - `apps/cli/test/decision-comparison-checkout.test.ts`: the commit, the `Stop`, the push and the merge, a store another process holds, a store started again, a checkout Git cannot compare, and the command.
 - `packages/repository-knowledge-runtime/test/provider-admission.test.ts`: the admission purpose.

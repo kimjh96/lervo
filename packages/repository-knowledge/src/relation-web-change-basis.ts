@@ -5,7 +5,7 @@ import type { DecisionTaxonomy } from "@lervo/project";
 
 import { canonicalJson, sha256 } from "./integrity.js";
 import { RELATION_WEB_EXTRACTOR_VERSION } from "./relation-web-model.js";
-import { rows, text } from "./relation-web-store-rows.js";
+import { storedBuild, storedMeta, storeMeta } from "./relation-web-store-meta.js";
 
 /** Above this many paths a full build costs about the same, and it needs no basis. */
 export const MAXIMUM_CHANGED_PATHS = 1_000;
@@ -53,25 +53,16 @@ export interface StoredChangeBasis {
   basis: RelationWebChangeBasis;
 }
 
-function metaValue(database: DatabaseSync, key: string): string | null {
-  const [row] = rows(
-    database,
-    "SELECT value FROM meta WHERE key IN (SELECT value FROM json_each(?))",
-    [key],
-  );
-  return row === undefined ? null : text(row, "value");
-}
-
 /**
  * The basis of the stored web, or null when it has none. A release that keeps no basis leaves the
  * old one in place but writes its own time and revision, so both must still be the stored ones.
  */
 export function storedChangeBasis(database: DatabaseSync): StoredChangeBasis | null {
-  const token = metaValue(database, META_KEY);
+  const token = storedMeta(database, META_KEY);
   if (token === null) return null;
   const stored = JSON.parse(token) as StoredBasisRow;
-  return stored.observedRevision === metaValue(database, "observedRevision") &&
-    stored.builtAt === metaValue(database, "builtAt")
+  const build = storedBuild(database);
+  return stored.observedRevision === build.observedRevision && stored.builtAt === build.builtAt
     ? { token, revision: stored.observedRevision, basis: stored.basis }
     : null;
 }
@@ -82,14 +73,13 @@ export function updateStoredBuild(
   build: { observedRevision: string | null; builtAt: string; basis: RelationWebChangeBasis | null },
 ): void {
   const { observedRevision, builtAt, basis } = build;
-  const meta = database.prepare("INSERT OR REPLACE INTO meta(key, value) VALUES (?, ?)");
-  meta.run("observedRevision", observedRevision ?? "");
-  meta.run("builtAt", builtAt);
-  if (basis === null || observedRevision === null)
-    database.prepare("DELETE FROM meta WHERE key = ?").run(META_KEY);
-  else
-    meta.run(
-      META_KEY,
-      JSON.stringify({ builtAt, observedRevision, basis } satisfies StoredBasisRow),
-    );
+  storeMeta(database, "observedRevision", observedRevision ?? "");
+  storeMeta(database, "builtAt", builtAt);
+  storeMeta(
+    database,
+    META_KEY,
+    basis === null || observedRevision === null
+      ? null
+      : JSON.stringify({ builtAt, observedRevision, basis } satisfies StoredBasisRow),
+  );
 }

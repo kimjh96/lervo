@@ -272,6 +272,18 @@ describe("giving older lessons their exact files (ADR-1074)", () => {
     });
   });
 
+  it("reads the repository itself, as older lessons name it, as every file of the change", async () => {
+    const { root, storage } = await gitProject();
+    const whole = [...changed, "package.json"];
+    const commit = await commitFiles(root, whole);
+    const scope = { paths: ["apps/cli/src/", "./"], actions: [] };
+    await write(storage, lesson("sent-back/a/b", commit, { scope }));
+    expect(
+      await backfillLessonFiles({ store: storage, root, checkEvidence: evidence(root), now }),
+    ).toMatchObject({ changed: 1, kept: 0 });
+    expect(await filesHeld(storage)).toEqual({ "sent-back/a/b": whole.toSorted() });
+  });
+
   it("keeps the folders of a lesson whose files Git cannot tell, and counts it", async () => {
     const { root, storage } = await gitProject();
     const commit = await commitFiles(root, changed);

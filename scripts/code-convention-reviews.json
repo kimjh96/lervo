@@ -130,9 +130,16 @@
     },
     {
       "path": "packages/repository-knowledge/src/agent-memory-delivery.ts",
-      "contentHash": "sha256:a33ad9d56ce9679745ad70387554a3f75275cbed079d2b448e8db7d48a620549",
+      "contentHash": "sha256:3b32c47a02964275a788639ffc0b8f5e50b5f79f624cedc270de4a1aade654bc",
       "responsibility": "Pure selection of the agent memory a session receives at each moment",
       "rationale": "Session start, a read or action, a recall, and a handoff choose from the same entries under one contract: what rests or was already given is left out, the same canon note and acknowledgement line go with each text, and one selection shape reports what was loaded and cut. The module reads no store, clock, or anchor; the store read, anchor states, and the canon check live in their own modules. A split by moment would copy the shared text layout and the given-once rule.",
+      "disposition": "cohesive"
+    },
+    {
+      "path": "packages/repository-knowledge/src/agent-memory-entry.ts",
+      "contentHash": "sha256:63c60efbb22d0e057bd562e63071b65d8c78214d0e0c51238689dc8a7bd12b24",
+      "responsibility": "The contract of one agent memory entry: its shape, bounds, problems, and bytes",
+      "rationale": "The type, the limits of each field, the check that names what is wrong, and the reading and writing of the bytes change together whenever a field is added, and one fixture covers them. Subjects, anchors, paths, dormancy, and delivery live in their own modules. Splitting the check from the shape would let a field exist that nothing bounds.",
       "disposition": "cohesive"
     },
     {

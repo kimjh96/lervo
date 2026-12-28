@@ -4,13 +4,12 @@ import { isAbsolute, normalize, resolve, sep } from "node:path";
 import {
   documentsLeftOutAt,
   documentsNamingFile,
+  readGoverningIndex,
   taskCanonOf,
   type GoverningExclusion,
   type GoverningIndex,
   type TaskCanon,
 } from "@lervo/repository-knowledge";
-
-import { readGoverningIndex } from "./turn-governance.js";
 
 const MAXIMUM_NAMED_PATHS = 32;
 const PATH_TOKEN = /\.?[A-Za-z0-9_@-][A-Za-z0-9_.@-]*(?:\/[A-Za-z0-9_.@-]+)*\/?/gu;
@@ -39,11 +38,8 @@ export function repositoryPathsNamedIn(root: string, text: string): string[] {
  * The canon of the target paths, judged from the stored governing index. A missing index still
  * gives the Markdown documents the targets name themselves.
  */
-export async function governingPreference(
-  root: string,
-  targetPaths: readonly string[],
-): Promise<TaskCanon> {
-  return taskCanonOf(await readGoverningIndex(root).catch(() => null), targetPaths);
+export function governingPreference(root: string, targetPaths: readonly string[]): TaskCanon {
+  return taskCanonOf(readGoverningIndex(root, { paths: targetPaths }), targetPaths);
 }
 
 /** A file and the current documents that name it. */
@@ -95,11 +91,11 @@ function targetNaming(
 }
 
 /** What one read of the stored index says of a query's target paths: their canon and its names. */
-export async function targetGovernance(
+export function targetGovernance(
   root: string,
   targetPaths: readonly string[],
-): Promise<{ canon: TaskCanon; naming: TargetNaming }> {
-  const index = await readGoverningIndex(root).catch(() => null);
+): { canon: TaskCanon; naming: TargetNaming } {
+  const index = readGoverningIndex(root, { paths: targetPaths });
   return { canon: taskCanonOf(index, targetPaths), naming: targetNaming(root, index, targetPaths) };
 }
 

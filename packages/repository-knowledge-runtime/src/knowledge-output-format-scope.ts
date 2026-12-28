@@ -7,6 +7,8 @@ import {
   observeToolGeneratedDocuments,
 } from "@lervo/repository-knowledge";
 
+import { readGitObjects } from "./git-object-batch.js";
+
 const execute = promisify(execFile);
 const MAXIMUM_BUFFER = 256 * 1024 * 1024;
 
@@ -16,40 +18,11 @@ export async function readRevisionFiles(
   revision: string,
   paths: readonly string[],
 ): Promise<Map<string, string>> {
-  const files = new Map<string, string>();
-  const requested = paths.filter((path) => !path.includes("\n"));
-  if (requested.length === 0) return files;
-  const output = await new Promise<Buffer>((resolveRead, reject) => {
-    // Git that exits before reading every lookup leaves the batch output short, so a failed write
-    // fails the read. Git's own failure, such as a timeout, still reports as itself.
-    let inputError: Error | null = null;
-    const child = execFile(
-      "git",
-      ["-C", root, "cat-file", "--batch"],
-      { encoding: "buffer", maxBuffer: MAXIMUM_BUFFER, timeout: 120_000 },
-      (error, stdout) => {
-        if (error !== null) reject(error);
-        else if (inputError !== null) reject(inputError);
-        else resolveRead(stdout);
-      },
-    );
-    child.stdin?.on("error", (error) => {
-      inputError = error;
-    });
-    child.stdin?.end(requested.map((path) => `${revision}:${path}\n`).join(""));
-  });
-  let offset = 0;
-  for (const path of requested) {
-    const end = output.indexOf(0x0a, offset);
-    if (end < 0) break;
-    const header = output.subarray(offset, end).toString("utf8").split(" ");
-    offset = end + 1;
-    if (header.length !== 3) continue;
-    const size = Number(header[2]);
-    if (header[1] === "blob") files.set(path, output.subarray(offset, offset + size).toString());
-    offset += size + 1;
-  }
-  return files;
+  const objects = await readGitObjects(
+    root,
+    paths.map((path) => `${revision}:${path}`),
+  );
+  return new Map([...objects].map(([name, content]) => [name.slice(revision.length + 1), content]));
 }
 
 /** Every document format ownership source in `revision`, with its content. */

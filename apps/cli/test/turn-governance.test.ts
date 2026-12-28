@@ -15,10 +15,10 @@ import {
   markTurnGovernanceShown,
   pendingTurnGovernance,
   recordTurnGovernance,
-  writeGoverningIndex,
 } from "../src/turn-governance.js";
 import { readTurnGovernance } from "../src/turn-governance-record.js";
 import { turnGovernanceSummary } from "../src/turn-governance-tally.js";
+import { governingNames, storeGoverningIndex } from "./governing-index-fixture.js";
 
 function webOf(documents: { path: string; content: string; role: string }[]) {
   return buildRelationWeb({
@@ -158,7 +158,7 @@ describe("turn governance", () => {
     await stop({ root, session: "ses_a", turnKey: "evt_zero", at: "2026-11-01T00:00:00.000Z" });
     expect(await readTurnGovernance(root)).toBeNull();
 
-    await writeGoverningIndex(root, index);
+    await storeGoverningIndex(root, governingNames(index));
     // The turn edited the specification itself, so only the decision it never read is missed.
     await stop({
       root,
@@ -237,7 +237,7 @@ describe("turn governance", () => {
 
   it("counts a turn with no query apart, tells it to query, and keeps unknowns unknown", async () => {
     const root = await mkdtemp(join(tmpdir(), "lervo-governance-"));
-    await writeGoverningIndex(root, index);
+    await storeGoverningIndex(root, governingNames(index));
     // No query and nothing selected: canon names the change, but none governs it.
     await stop({
       root,
@@ -295,7 +295,7 @@ describe("turn governance", () => {
 
   it("shows a session only its own check and never lets another session's Stop clear it (pli_a0dcee25)", async () => {
     const root = await mkdtemp(join(tmpdir(), "lervo-governance-"));
-    await writeGoverningIndex(root, index);
+    await storeGoverningIndex(root, governingNames(index));
     await stop({ root, session: "ses_a", turnKey: "evt_a", at: "2026-11-01T01:00:00.000Z" });
     // Another session's Stop that missed nothing leaves the first session's check in place.
     await stop({
@@ -332,7 +332,7 @@ describe("turn governance", () => {
       stop({ root, session, turnKey: `evt_${session}`, at });
     for (let round = 0; round < 8; round += 1) {
       const root = await mkdtemp(join(tmpdir(), "lervo-governance-"));
-      await writeGoverningIndex(root, index);
+      await storeGoverningIndex(root, governingNames(index));
       await Promise.all([
         overlap(root, "ses_a", "2026-11-01T01:00:00.000Z"),
         overlap(root, "ses_b", "2026-11-01T01:00:01.000Z"),
@@ -392,7 +392,7 @@ describe("turn governance", () => {
       missedTurnCount: 0,
     });
 
-    await writeGoverningIndex(root, index);
+    await storeGoverningIndex(root, governingNames(index));
     for (let position = 0; position < 65; position += 1)
       await stop({
         root,
@@ -451,7 +451,7 @@ describe("turn governance", () => {
     ["shape", '{"schemaVersion":4,"turns":[{"turnKey":"evt_kept"}],"pending":[]}'],
   ])("keeps counts that do not read by %s when the next Stop writes", async (reason, text) => {
     const root = await mkdtemp(join(tmpdir(), "lervo-governance-unread-"));
-    await writeGoverningIndex(root, index);
+    await storeGoverningIndex(root, governingNames(index));
     const file = join(root, ".lervo/state/turn-governance.json");
     await writeFile(file, text);
     await stop({ root, session: "ses_a", turnKey: "evt_one", at: "2026-11-01T01:00:00.000Z" });
@@ -467,7 +467,7 @@ describe("turn governance", () => {
 
   it("finds changed code paths no canon names and says where to name them (ADR-0862)", async () => {
     const root = await mkdtemp(join(tmpdir(), "lervo-governance-names-"));
-    await writeGoverningIndex(root, index);
+    await storeGoverningIndex(root, governingNames(index));
     await stop({
       root,
       session: "ses_a",
@@ -499,7 +499,7 @@ describe("turn governance", () => {
 
   it("asks an unshown unnamed path again with the session's next check, until canon names it", async () => {
     const root = await mkdtemp(join(tmpdir(), "lervo-governance-carried-"));
-    await writeGoverningIndex(root, index);
+    await storeGoverningIndex(root, governingNames(index));
     const turn = (turnKey: string, minute: string, changedPaths: string[]) =>
       stop({
         root,
@@ -519,12 +519,13 @@ describe("turn governance", () => {
     // Asking again counts the path in no other turn.
     expect(state!.turns.map((entry) => entry.codePathCount)).toEqual([1, 1]);
 
-    await writeGoverningIndex(root, {
-      ...index,
-      entries: {
-        ...index.entries,
-        "packages/x/src/a.ts": [index.documents.indexOf("docs/specifications/cli.md")],
-      },
+    const names = governingNames(index);
+    await storeGoverningIndex(root, {
+      ...names,
+      "docs/specifications/cli.md": [
+        ...names["docs/specifications/cli.md"]!,
+        "packages/x/src/a.ts",
+      ],
     });
     await turn("evt_third", "02", ["packages/x/src/c.ts"]);
     state = await readTurnGovernance(root);
@@ -540,7 +541,7 @@ describe("turn governance", () => {
 
   it("keeps a session's newer check when an earlier turn is settled after it", async () => {
     const root = await mkdtemp(join(tmpdir(), "lervo-governance-late-"));
-    await writeGoverningIndex(root, index);
+    await storeGoverningIndex(root, governingNames(index));
     await stop({ root, session: "ses_a", turnKey: "evt_new", at: "2026-11-01T01:05:00.000Z" });
     await stop({ root, session: "ses_a", turnKey: "evt_late", at: "2026-11-01T01:00:00.000Z" });
     const state = await readTurnGovernance(root);
@@ -550,7 +551,7 @@ describe("turn governance", () => {
 
   it("counts a name the turn itself wrote into canon before the index sees it (ADR-0862)", async () => {
     const root = await mkdtemp(join(tmpdir(), "lervo-governance-in-turn-"));
-    await writeGoverningIndex(root, index);
+    await storeGoverningIndex(root, governingNames(index));
     const write = async (path: string, content: string) => {
       await mkdir(join(root, path, ".."), { recursive: true });
       await writeFile(join(root, path), content);
@@ -606,7 +607,7 @@ describe("turn governance", () => {
 
   it("takes no name from a document that does not govern and asks none of a generated path (Bora, pli_a512616f)", async () => {
     const root = await mkdtemp(join(tmpdir(), "lervo-governance-not-canon-"));
-    await writeGoverningIndex(root, index);
+    await storeGoverningIndex(root, governingNames(index));
     const write = async (path: string, content: string) => {
       await mkdir(join(root, path, ".."), { recursive: true });
       await writeFile(join(root, path), content);
@@ -664,7 +665,7 @@ describe("turn governance", () => {
 
   it("leaves the code counts unknown when the layout of the checkout cannot be read (ADR-1023)", async () => {
     const root = await mkdtemp(join(tmpdir(), "lervo-governance-layout-unread-"));
-    await writeGoverningIndex(root, index);
+    await storeGoverningIndex(root, governingNames(index));
     const write = async (path: string, content: string) => {
       await mkdir(join(root, path, ".."), { recursive: true });
       await writeFile(join(root, path), content);

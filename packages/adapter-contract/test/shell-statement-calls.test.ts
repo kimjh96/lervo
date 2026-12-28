@@ -38,8 +38,23 @@ describe("shell statement calls (ADR-0743, ADR-0860)", () => {
 
   it("names the directory a `cd` went to for a statement that names nothing there", () => {
     expect(possible("cd /side && :")).toEqual([
-      { kind: "write", paths: ["/side"], possible: true },
+      { kind: "write", paths: ["/side"], possible: true, directories: ["/side"] },
     ]);
+  });
+
+  it("names every directory an unread program ran in besides the call's own (ADR-1067)", () => {
+    const directories = (command: string) =>
+      shellStatementCalls(command, cwd).flatMap((call) =>
+        call.kind === "write" && call.possible === true ? [call.directories] : [],
+      );
+    expect(directories("sh land.sh")).toEqual([undefined]);
+    expect(directories("cd /side && sh land.sh && cd /other && make")).toEqual([
+      ["/side", "/other"],
+    ]);
+    // A subshell's `cd` ends with it, and a read ran no program.
+    expect(directories("(cd /side && sh land.sh); make")).toEqual([["/side"]]);
+    expect(directories("cd /side && ls && cd /repo && make")).toEqual([undefined]);
+    expect(directories("git -C /side status")).toEqual([["/side"]]);
   });
 
   it("makes every other statement one possible write, naming what its words name", () => {
@@ -67,6 +82,7 @@ describe("shell statement calls (ADR-0743, ADR-0860)", () => {
         kind: "write",
         paths: ["/repo/apps/prettier", "/repo/apps/src/a.ts", "/tmp/b.ts"],
         possible: true,
+        directories: ["/repo/apps"],
       },
     ]);
     // An option is no name, but its value after `=` is.

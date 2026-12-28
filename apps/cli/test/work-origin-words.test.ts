@@ -9,7 +9,7 @@ import { readOriginWords, type OriginWords } from "../src/work-origin-words.js";
 import {
   MAXIMUM_ORIGINS_SHOWN,
   originsOf,
-  originWordsText,
+  originWordsBlocks,
 } from "../src/work-origin-words-text.js";
 
 // ADR-0882: a call shows the owner's words its work comes from, read by the message's number from
@@ -58,6 +58,10 @@ describe("which records count as of unknown origin", () => {
 });
 
 describe("the text of the owner's words", () => {
+  const originWordsText = (...input: Parameters<typeof originWordsBlocks>): string =>
+    originWordsBlocks(...input)
+      .map(({ text }) => text)
+      .join("\n\n");
   const read = (turns: { n: number | null; words: string; cut: number }[], left = {}) =>
     ({
       origin: item(1),
@@ -120,7 +124,24 @@ describe("the text of the owner's words", () => {
         ),
       );
     }
-    expect(originWordsText({ shown: [], left: [], unknown: [] }, [])).toBeNull();
+    expect(originWordsText({ shown: [], left: [], unknown: [] }, [])).toBe("");
+  });
+
+  it("marks only a block that holds the owner's words as theirs", () => {
+    const origins = originsOf([
+      recordFrom(item(50), item(1)),
+      recordFrom(item(51), item(2)),
+      recordFrom(item(52)),
+    ]);
+    const blocks = originWordsBlocks(origins, [
+      { origin: item(1), unknown: "owner_words_not_kept", unreadable: 0 },
+      { ...read([{ n: 2, words: "Second.", cut: 0 }]), origin: item(2) },
+    ]);
+    expect(blocks.map(({ words }) => words)).toEqual([
+      undefined,
+      undefined,
+      { origin: item(2), records: [item(51)] },
+    ]);
   });
 
   it("gives each message its own records when several are shown", () => {
@@ -128,7 +149,7 @@ describe("the text of the owner's words", () => {
       originsOf([recordFrom(item(50), item(1)), recordFrom(item(51), item(2))]),
       [read([{ n: 1, words: "First.", cut: 0 }]), read([{ n: 2, words: "Second.", cut: 0 }])],
     );
-    const [first, second] = text!.split("\n\n");
+    const [first, second] = text.split("\n\n");
     expect(first).toContain(`behind ${item(50)}, newest`);
     expect(first).toContain("First.");
     expect(second).toContain(`behind ${item(51)}, newest`);
