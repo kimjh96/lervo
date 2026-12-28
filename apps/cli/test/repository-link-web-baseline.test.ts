@@ -10,7 +10,7 @@ import {
   missingAmendmentBacklinks,
 } from "@lervo/repository-knowledge";
 
-import { linkWebOf, readLinkWebInput } from "../src/link-web-projection.js";
+import { linkWebOf, lookAtLinkWeb, readLinkWebInput } from "../src/link-web-projection.js";
 
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const BASELINE = "apps/cli/test/repository-link-web-baseline.json";
@@ -38,15 +38,21 @@ describe("the repository's link web", () => {
     const baseline = JSON.parse(
       await readFile(resolve(repositoryRoot, BASELINE), "utf8"),
     ) as LinkWebBaseline;
-    const input = await readLinkWebInput(repositoryRoot);
+    const input = await readLinkWebInput(await lookAtLinkWeb(repositoryRoot), new Date());
     const web = linkWebOf(input);
     const relation = buildRelationWeb({
-      documents: input.documents.map((document) => ({ ...document, role: "canonical_documents" })),
-      trackedFiles: input.files,
+      documents: await Promise.all(
+        [...input.readings.documents.keys()].map(async (path) => ({
+          path,
+          content: await readFile(resolve(repositoryRoot, path), "utf8"),
+          role: "canonical_documents",
+        })),
+      ),
+      trackedFiles: input.look.documents.files,
       packages: [],
       commands: [],
       lineage: [],
-      archiveScopes: archiveScopes(input.taxonomy),
+      archiveScopes: archiveScopes(input.look.taxonomy),
       observedRevision: null,
     });
     const missing = missingAmendmentBacklinks(relation.web).map(
