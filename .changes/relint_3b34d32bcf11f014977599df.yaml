@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_3b34d32bcf11f014977599df"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Decision records are compared beside the knowledge cycles, so an undeclared difference from an older record reaches its author sooner, and a commit asks only about its own decisions."
