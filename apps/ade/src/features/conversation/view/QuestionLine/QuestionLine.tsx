@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { FormattedMessage } from "react-intl";
-import { MetaLine, MetaWords, Presence, StatusDot, TextButton } from "@lervo/ui";
+import { Presence, StatusDot, Text, TextButton } from "@lervo/ui";
 
 import { useAgentStore } from "../../../agents";
 import type { ChoiceQuestion, QuestionFate } from "../../model/question-fates";
@@ -31,7 +31,7 @@ function FateWords(props: { question: ChoiceQuestion; fate: QuestionFate }) {
       );
     case "answered":
       return fate.late ? (
-        <MetaWords tone="quiet">
+        <Text tone="tertiary">
           <FormattedMessage
             id="conversation.question.answeredLater"
             values={{
@@ -43,32 +43,32 @@ function FateWords(props: { question: ChoiceQuestion; fate: QuestionFate }) {
               ),
             }}
           />
-        </MetaWords>
+        </Text>
       ) : (
-        <MetaWords tone="quiet">
+        <Text tone="tertiary">
           <FormattedMessage id="conversation.question.answered" />
-        </MetaWords>
+        </Text>
       );
     case "withdrawn":
       return (
-        <MetaWords tone="quiet">
+        <Text tone="tertiary">
           <FormattedMessage
             id="conversation.question.withdrawn"
             values={{ count, name: name ?? <FormattedMessage id="conversation.question.agent" /> }}
           />
-        </MetaWords>
+        </Text>
       );
     case "closed":
       return (
-        <MetaWords tone="quiet">
+        <Text tone="tertiary">
           <FormattedMessage id="conversation.question.unanswered" values={{ count }} />
-        </MetaWords>
+        </Text>
       );
     case "unknown":
       return (
-        <MetaWords tone="quiet">
+        <Text tone="tertiary">
           <FormattedMessage id="conversation.question.asked" values={{ count }} />
-        </MetaWords>
+        </Text>
       );
   }
 }
@@ -84,10 +84,10 @@ export function QuestionLine(props: { question: ChoiceQuestion }) {
     kind: "unknown" as const,
   };
   return (
-    <MetaLine>
+    <Text as="div" type="meta">
       <Presence contentKey={fate.kind} enterOnMount={false}>
         <FateWords question={props.question} fate={fate} />
       </Presence>
-    </MetaLine>
+    </Text>
   );
 }

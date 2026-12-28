@@ -16,6 +16,7 @@ import { ListRow, PaneHeader, startMotionsOnTheirFrame, StatusDot } from "@lervo
 import "../../src/app/global.css";
 import "@lervo/ui/motion.css";
 import frame from "../../src/app/Frame/Frame.module.css";
+import frameBox from "../../src/app/FrameBox/FrameBox.module.css";
 import { MainView } from "../../src/app/MainView/MainView";
 import { useAgentStore } from "../../src/features/agents";
 import { useConversationStore } from "../../src/features/conversation/model/store";
@@ -146,7 +147,7 @@ function render(line: readonly LineAgent[]): void {
     root.render(
       <RawIntlProvider value={intl}>
         <AdaptersProvider value={ADAPTERS}>
-          <div className={frame.frame}>
+          <div className={frameBox.frame}>
             <nav className={frame.sidebar} style={{ paddingBlockStart: "var(--space-48)" }}>
               {CONVERSATIONS.map((title, index) => (
                 <ListRow

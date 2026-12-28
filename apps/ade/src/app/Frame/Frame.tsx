@@ -184,8 +184,8 @@ export function Frame() {
     return () => clearTimeout(timer);
   }, []);
   return (
-    <FrameBox folded={folded}>
-      <nav ref={sidebar} className={styles.sidebar}>
+    <FrameBox>
+      <nav ref={sidebar} className={styles.sidebar} data-folded={folded ? "" : undefined}>
         {/* The macOS window controls sit over this strip, which also moves the window. */}
         <div className={styles.titlebar} data-tauri-drag-region />
         {/* The switcher row comes with the first project and goes with the last, as the

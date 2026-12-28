@@ -18,6 +18,7 @@ import { Button, Popover, PopoverMenu, startMotionsOnTheirFrame, usePopover } fr
 import "../../src/app/global.css";
 import "@lervo/ui/motion.css";
 import frame from "../../src/app/Frame/Frame.module.css";
+import frameBox from "../../src/app/FrameBox/FrameBox.module.css";
 import { useAgentStore } from "../../src/features/agents";
 import type { LineAgent } from "../../src/features/conversation/model/working-line";
 import { useConversationStore } from "../../src/features/conversation/model/store";
@@ -187,7 +188,7 @@ function show(theme: "light" | "dark"): void {
     root.render(
       <RawIntlProvider value={intl}>
         <AdaptersProvider value={ADAPTERS}>
-          <div className={frame.frame}>
+          <div className={frameBox.frame}>
             <Sidebar />
             <main className={frame.content}>
               <div className={pane.pane}>

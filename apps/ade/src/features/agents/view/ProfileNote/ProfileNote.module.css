@@ -1,0 +1,5 @@
+/* A note starts at the edge where the section's heading and the list rows start their labels. */
+.note {
+  padding-inline: var(--space-10);
+  text-wrap: balance;
+}

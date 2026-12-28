@@ -325,7 +325,7 @@ function Launch(props: { launched: boolean }) {
   return (
     <div ref={place}>
       {props.launched ? (
-        <FrameBox folded={false}>
+        <FrameBox>
           <span>{PROJECTS}</span>
         </FrameBox>
       ) : null}

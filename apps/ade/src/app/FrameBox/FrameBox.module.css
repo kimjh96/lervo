@@ -1,0 +1,9 @@
+/* The frame sits on the window's tinted surface (`global.css`); the sidebar and the workspace add
+   their lighter surfaces on top. It fades in once as the launch view leaves, both on one clock over
+   `enter` (ADE motion, "Launch"). */
+.frame {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  height: 100vh;
+  animation: global(lervo-appear) var(--motion-duration-enter) var(--motion-easing-fade);
+}

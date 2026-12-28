@@ -1,13 +1,15 @@
 import type { AgentSummary } from "@lervo/session-host-contract";
 import { FormattedMessage, useIntl } from "react-intl";
-import { Button, Presence, SectionHeading, Select } from "@lervo/ui";
+import { Button, Presence, Select } from "@lervo/ui";
 
 import { useApplicationCommands } from "../../../../ports";
 import { useWorkspaceStore } from "../../../workspaces";
 import { moveAgentRole, ownRole } from "../../model/roles";
 import { openRoleSheet } from "../../model/sheets";
 import { useAgentStore } from "../../model/store";
-import styles from "../AgentProfile/AgentProfile.module.css";
+import { ProfileChoices } from "../ProfileChoices/ProfileChoices";
+import { ProfileNote } from "../ProfileNote/ProfileNote";
+import { ProfileSection } from "../ProfileSection/ProfileSection";
 
 /**
  * The agent's role in its profile (Lervo ADE agents, "The profile"; ADR-0662): a menu that moves
@@ -34,9 +36,8 @@ export function RoleSection(props: {
       run(() => moveAgentRole(commands, projectId, agent, next));
   };
   return (
-    <section className={styles.section}>
-      <SectionHeading label={intl.formatMessage({ id: "agents.profile.role" })} />
-      <div className={styles.model}>
+    <ProfileSection label={intl.formatMessage({ id: "agents.profile.role" })}>
+      <ProfileChoices>
         <Select
           label={intl.formatMessage({ id: "agents.profile.role" })}
           value={agent.roleId}
@@ -52,10 +53,10 @@ export function RoleSection(props: {
             </Button>
           ) : null}
         </Presence>
-      </div>
-      <p className={styles.note}>
+      </ProfileChoices>
+      <ProfileNote>
         <FormattedMessage id="agents.profile.role.note" />
-      </p>
-    </section>
+      </ProfileNote>
+    </ProfileSection>
   );
 }

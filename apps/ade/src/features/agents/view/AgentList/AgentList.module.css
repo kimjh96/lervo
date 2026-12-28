@@ -11,10 +11,6 @@
   pointer-events: none;
 }
 
-.role {
-  color: var(--color-text-tertiary);
-}
-
 .failure {
   margin-block: var(--space-8) 0;
   margin-inline: var(--space-10);

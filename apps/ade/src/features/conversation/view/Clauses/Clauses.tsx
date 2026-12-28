@@ -14,7 +14,7 @@
 import { type Ref, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useIntl } from "react-intl";
 import { motion } from "@lervo/design-tokens";
-import { MetaWords, reducedMotion } from "@lervo/ui";
+import { reducedMotion, Text } from "@lervo/ui";
 import type { LineContent, SentencePart } from "../../model/line-content";
 import {
   type Item,
@@ -238,7 +238,7 @@ function Comma(props: { show: boolean; after?: boolean; hidden?: boolean }) {
       className={styles.comma}
       style={props.hidden === true ? { opacity: 0 } : undefined}
     >
-      <MetaWords tone="quiet">{intl.formatMessage({ id: "conversation.status.comma" })}</MetaWords>
+      <Text tone="tertiary">{intl.formatMessage({ id: "conversation.status.comma" })}</Text>
     </span>
   );
 }

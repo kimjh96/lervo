@@ -8,7 +8,13 @@ export function ViewPresenceDemo() {
       <Button variant="quiet" onClick={() => setView(view === "start" ? "workspace" : "start")}>
         Change the view
       </Button>
-      <div style={{ display: "flex", width: "320px", height: "96px" }}>
+      <div
+        style={{
+          display: "flex",
+          width: "var(--layout-panel-width)",
+          height: "var(--size-demo)",
+        }}
+      >
         <ViewPresence view={view}>
           {view === "start" ? <p>What should Lervo do?</p> : <p>Fix the flaky test</p>}
         </ViewPresence>

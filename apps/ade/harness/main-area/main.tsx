@@ -253,7 +253,7 @@ function render(view: string, content: ReactNode): void {
     root.render(
       <RawIntlProvider value={intl}>
         <AdaptersProvider value={ADAPTERS}>
-          <FrameBox folded={false}>
+          <FrameBox>
             <nav className={frame.sidebar} />
             <main className={frame.content}>
               <ViewPresence view={view}>{content}</ViewPresence>

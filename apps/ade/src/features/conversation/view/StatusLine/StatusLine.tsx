@@ -1,16 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { FormattedMessage, useIntl } from "react-intl";
 import { motion, sizes } from "@lervo/design-tokens";
-import {
-  LineCover,
-  LineDot,
-  MetaLine,
-  MetaWords,
-  Popover,
-  PopoverScroll,
-  Presence,
-  usePopover,
-} from "@lervo/ui";
+import { LineCover, LineDot, Popover, PopoverScroll, Presence, Text, usePopover } from "@lervo/ui";
 
 import type { BackgroundLine } from "../../model/background-line";
 import {
@@ -116,7 +107,7 @@ function Line(props: {
     setOpen((was) => !was);
   };
   return (
-    <MetaLine ref={line} className={styles.line}>
+    <Text as="div" type="meta" ref={line} className={styles.line}>
       {/* The dot comes and goes with the line alone; the announcement says who is on it. */}
       <span className={styles.who}>
         <LineDot tone={tone} />
@@ -163,7 +154,7 @@ function Line(props: {
           <Presence>{background === null ? null : <BackgroundList line={background} />}</Presence>
         </PopoverScroll>
       </Popover>
-    </MetaLine>
+    </Text>
   );
 }
 
@@ -177,9 +168,7 @@ function Sentence(props: { form: readonly SentencePart[] }) {
           {/* motion: Fixed parts */}
           {at === 0 ? null : (
             <span className={styles.comma}>
-              <MetaWords tone="quiet">
-                {intl.formatMessage({ id: "conversation.status.comma" })}
-              </MetaWords>
+              <Text tone="tertiary">{intl.formatMessage({ id: "conversation.status.comma" })}</Text>
             </span>
           )}
           <ClauseWords kind={part.kind}>{part.text}</ClauseWords>
