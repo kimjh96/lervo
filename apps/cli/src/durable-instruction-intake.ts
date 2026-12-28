@@ -41,7 +41,7 @@ import {
 } from "./durable-instruction-enforcement.js";
 import { checkHeldUntilSettled, intakeSameWordsLook } from "./durable-instruction-same-words.js";
 import { intakeScopeReport, placeIntakeRuleScope } from "./durable-instruction-scope.js";
-import { verifiedCurrentWorkstream } from "./workstream-services.js";
+import { recordedCurrentWorkstream } from "./workstream-first-history.js";
 
 export {
   refusedDurableInstruction,
@@ -75,7 +75,7 @@ export async function intakeDurableInstruction(
   let enforcement: Awaited<ReturnType<typeof placeIntakeRuleEnforcement>>;
   let appliesHere: boolean;
   try {
-    const currentWorkstream = await verifiedCurrentWorkstream(storage);
+    const currentWorkstream = await recordedCurrentWorkstream(storage);
     // An agent's request is never the owner's words, so the rule is classified and written from
     // the sentences it quotes, with the reply they answered (pli_63203b82). An agent's report of
     // them ("the owner wants …") was refused as a description, and its rewording carried into the

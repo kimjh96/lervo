@@ -124,6 +124,7 @@ export * from "./document-size-split-settle.js";
 export { brokenRewrites } from "./document-size-split-link-check.js";
 export * from "./document-size-split-links.js";
 export * from "./durable-apply.js";
+export * from "./settled-workstream.js";
 export {
   cutOffUndoSavesText,
   linkIdentity,

@@ -6,8 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   readTerminalHookTimes,
   TERMINAL_HOOK_TIMES_DIRECTORY,
-  terminalHookTimes,
-} from "../src/terminal-hook-times.js";
+} from "../src/terminal-hook-times-file.js";
+import { terminalHookTimes } from "../src/terminal-hook-times.js";
 
 const landed = vi.hoisted(() => ({ writes: 0 }));
 vi.mock("node:fs/promises", async (importOriginal) => {

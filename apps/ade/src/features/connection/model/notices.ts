@@ -5,8 +5,6 @@ import type { AppUpdate, HostUpdate } from "./store";
 
 /** The code a session host that could not be started or reached is shown with. */
 export const START_FAILED_CODE = "session_host_unavailable";
-/** The code a resident core that could not be reached is shown with when no reason is known. */
-export const CORE_FAILED_CODE = "core_unavailable";
 
 /**
  * One notice the sidebar footer can show, most urgent kind first (owner-confirmed mockup,
