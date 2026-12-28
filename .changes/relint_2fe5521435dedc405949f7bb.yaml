@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_2fe5521435dedc405949f7bb"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Record a lesson read with agent memory show as read, so the background check against owner rules asks about it"
