@@ -10,9 +10,9 @@ import {
   readTerminalHookTimes,
   TERMINAL_HOOK_TIME_BOUNDS,
   TERMINAL_HOOK_TIMES_DIRECTORY,
-  terminalHookTimes,
   type TerminalHookTimesRead,
-} from "../src/terminal-hook-times.js";
+} from "../src/terminal-hook-times-file.js";
+import { terminalHookTimes } from "../src/terminal-hook-times.js";
 import type { TerminalHookStages } from "../src/terminal-hook-stage-times.js";
 import { TOOL_HOOK_P95_TARGET_MS } from "../src/performance-targets.js";
 
@@ -50,7 +50,7 @@ const read = (
   untimed = 0,
   split: Partial<Record<"client" | "server" | "wait" | "run", Record<string, number[]>>> = {},
   conditions: TerminalHookTimesRead["conditions"] = {},
-  stages: TerminalHookTimesRead["stages"] = {},
+  stagesBeside: TerminalHookTimesRead["stagesBeside"] = {},
 ) => ({
   files: 1,
   answered,
@@ -59,7 +59,7 @@ const read = (
   wait: split.wait ?? {},
   run: split.run ?? {},
   conditions,
-  stages,
+  stagesBeside,
   untimed,
   unreadable: [],
 });
@@ -103,7 +103,7 @@ describe("a server's hook times", () => {
       wait: {},
       run: {},
       conditions: {},
-      stages: {},
+      stagesBeside: {},
       untimed: 1,
       unreadable: [],
     });
@@ -128,7 +128,7 @@ describe("a server's hook times", () => {
       wait: {},
       run: {},
       conditions: {},
-      stages: {},
+      stagesBeside: {},
       untimed: 1,
       unreadable: [],
     });
@@ -243,7 +243,7 @@ describe("a server's hook times", () => {
       wait: {},
       run: {},
       conditions: {},
-      stages: {},
+      stagesBeside: {},
       untimed: 0,
       unreadable: [],
     });
@@ -328,19 +328,23 @@ describe("a server's hook times", () => {
     steps: { rules: [1, rules, 4_000] },
   });
 
-  it("sums the steps of the runs that came with them per handler and band, over every server's file", async () => {
+  it("sums the steps of the runs that came with them by the hooks beside, handler, and band, over every server's file", async () => {
     const times = await directory();
     const one = terminalHookTimes(times, () => NOON, 16);
     const two = terminalHookTimes(times, () => NOON, 17);
-    one.answered("tool", 180, 40, 90, undefined, stages(90_000, 30_000));
-    one.answered("tool", 400, 40, 300, undefined, stages(300_000, 250_000));
-    two.answered("tool", 420, 40, 310, undefined, stages(310_000, 260_000));
+    const beside = (count: string) => ({ load: "1-2", beside: count });
+    one.answered("tool", 180, 40, 90, beside("0"), stages(90_000, 30_000));
+    one.answered("tool", 400, 40, 300, beside("2"), stages(300_000, 250_000));
+    two.answered("tool", 420, 40, 310, beside("2"), stages(310_000, 260_000));
+    two.answered("tool", 420, 40, 320, undefined, stages(320_000, 1_000));
     two.answered("tool", 90);
     await Promise.all([one.flush(), two.flush()]);
-    expect(await readTerminalHookTimes(times, "2026-12-17")).toMatchObject({
-      stages: {
+    const { stagesBeside, unreadable } = await readTerminalHookTimes(times, "2026-12-17");
+    expect(unreadable).toEqual([]);
+    expect(stagesBeside).toMatchObject({
+      0: { knowledge: { "0-100": { answers: 1, steps: { rules: [1, 30_000, 4_000] } } } },
+      2: {
         knowledge: {
-          "0-100": { answers: 1, steps: { rules: [1, 30_000, 4_000] } },
           "200+": {
             answers: 2,
             runMicroseconds: 610_000,
@@ -350,27 +354,59 @@ describe("a server's hook times", () => {
           },
         },
       },
-      unreadable: [],
+      unknown: { knowledge: { "200+": { answers: 1 } } },
     });
+    expect(Object.keys(stagesBeside)).toEqual(["0", "2", "unknown"]);
   });
 
-  it("names a file whose steps are not sums per handler and band as unreadable", async () => {
+  it("reads the steps of a file from before they were split as beside an unknown number of hooks", async () => {
     const times = await directory();
-    await mkdir(times, { recursive: true });
+    const now = terminalHookTimes(times, () => NOON, 18);
+    now.answered("tool", 420, 40, 310, undefined, stages(310_000, 260_000));
+    await now.flush();
+    const { handler, ...sums } = stages(300_000, 250_000);
     await writeFile(
       resolve(times, "server-1-1.json"),
       JSON.stringify({
         schemaVersion: 1,
         bounds: TERMINAL_HOOK_TIME_BOUNDS,
-        days: { "2026-12-17": { answered: {}, untimed: 0, stages: { knowledge: { "0-100": 3 } } } },
+        days: {
+          "2026-12-17": {
+            answered: { tool: buckets([400, 1]) },
+            untimed: 0,
+            stages: { [handler]: { "200+": { answers: 1, ...sums } } },
+          },
+        },
       }),
     );
-    expect(await readTerminalHookTimes(times, "2026-12-17")).toMatchObject({
-      files: 0,
-      stages: {},
-      unreadable: ["server-1-1.json"],
+    expect((await readTerminalHookTimes(times, "2026-12-17")).stagesBeside).toMatchObject({
+      unknown: { knowledge: { "200+": { answers: 2, runMicroseconds: 610_000 } } },
     });
   });
+
+  it.each([
+    { stages: { knowledge: { "0-100": 3 } } },
+    { stagesBeside: { 1: { knowledge: { "0-100": 3 } } } },
+  ])(
+    "names a file whose steps are not sums per handler and band as unreadable: %j",
+    async (part) => {
+      const times = await directory();
+      await mkdir(times, { recursive: true });
+      await writeFile(
+        resolve(times, "server-1-1.json"),
+        JSON.stringify({
+          schemaVersion: 1,
+          bounds: TERMINAL_HOOK_TIME_BOUNDS,
+          days: { "2026-12-17": { answered: {}, untimed: 0, ...part } },
+        }),
+      );
+      expect(await readTerminalHookTimes(times, "2026-12-17")).toMatchObject({
+        files: 0,
+        stagesBeside: {},
+        unreadable: ["server-1-1.json"],
+      });
+    },
+  );
 
   it("reads a file from before the split as whole times alone", async () => {
     const times = await directory();
@@ -391,7 +427,7 @@ describe("a server's hook times", () => {
       wait: {},
       run: {},
       conditions: {},
-      stages: {},
+      stagesBeside: {},
       untimed: 0,
       unreadable: [],
     });
@@ -535,11 +571,13 @@ describe("a day's report", () => {
         {},
         {},
         {
-          claim: {
-            "200+": {
-              ...sums,
-              namedMicroseconds: 500_000,
-              steps: { write_intent: [2, 480_000, 9_000] },
+          1: {
+            claim: {
+              "200+": {
+                ...sums,
+                namedMicroseconds: 500_000,
+                steps: { write_intent: [2, 480_000, 9_000] },
+              },
             },
           },
         },
@@ -639,7 +677,7 @@ describe("a day's report", () => {
       wait: {},
       run: {},
       conditions: {},
-      stages: {},
+      stagesBeside: {},
       untimed: 0,
       unreadable: ["server-6-6.json"],
     });
