@@ -72,6 +72,13 @@ describe("the details' own chunk (ADE performance, Size)", () => {
     for (const id of Object.keys(details)) expect(start).not.toHaveProperty(id);
   });
 
+  it("leaves the footer's sentences out of the start catalog (pli_2eaeeac4)", async () => {
+    const start = (await import("../src/i18n/generated/en/start.json")).default;
+    const footer = (await import("../src/i18n/generated/en/footer-notices.json")).default;
+    expect(Object.keys(footer)).toContain("connection.notice.connecting");
+    for (const id of Object.keys(footer)) expect(start).not.toHaveProperty(id);
+  });
+
   it("renders a detail at once after the footer loaded the chunk, so its space opens in full", async () => {
     const lazy = await import("../src/features/connection/view/NoticeDetail/LazyNoticeDetail");
     await lazy.loadNoticeDetails();

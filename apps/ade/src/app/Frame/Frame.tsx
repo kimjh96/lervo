@@ -3,7 +3,7 @@ import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef } from "rea
 import { motion } from "@lervo/design-tokens";
 import { moveSpace, Presence, useScrollFocus, ViewPresence } from "@lervo/ui";
 
-import { FooterNotices, useConnectionStore } from "../../features/connection";
+import { FooterNotices, preloadFooterNotices, useConnectionStore } from "../../features/connection";
 import { preloadConversation, WorkspaceConversation } from "../../features/conversation";
 import {
   AgentList,
@@ -161,10 +161,12 @@ export function Frame() {
   const folded = useFirstRun().folded;
   const sidebar = useSidebarFold(folded);
   useClosesFinished();
-  // The workspace's chunks, its conversation and header, the sheets, the hire menu, and the start
-  // screen's welcome, removal notes, and added project's notice load once the start screen has painted.
+  // The sidebar footer's notices, the workspace's chunks, its conversation and header, the sheets, the
+  // hire menu, and the start screen's welcome, removal notes, and added project's notice load once the
+  // start screen has painted.
   useEffect(() => {
     const timer = setTimeout(() => {
+      preloadFooterNotices();
       preloadConversation();
       preloadWorkspaceHeader();
       preloadAgentProfile();
