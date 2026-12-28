@@ -1,7 +1,8 @@
 # ADR-0609: Renew unchanged policy snapshots on the Hub
 
-Status: `accepted`
+Status: `superseded`
 Decision date: 2026-11-22
+Superseded by [ADR-0694](../hosts/0694-retire-the-hub-and-work-on-one-mac.md): it removed Hub policy snapshots.
 Amends: [ADR-0043](../../execution/verification/0043-signed-policy-and-command-bound-approval.md) (snapshot expiry)
 
 ## Context

@@ -8,7 +8,7 @@ Every row here undoes with U1.
 
 ## Documents
 
-ADRs stay as history. 230 of them name the Hub, and none is edited, except where ADR-0694 says so. Evidence under `docs/evidence` and research under `docs/research` also stay.
+ADRs stay as history. 230 of them name the Hub, and the removal edited none, except where ADR-0694 says so. On 2026-12-29, 27 whose whole subject was removed got the status `superseded`, and ADR-0034 and ADR-0151 `partially superseded`, because an `accepted` status told readers that they still hold; ADR-0694 lists them, and their decisions stay as written. Decisions that mix a Hub part with a part Lervo keeps, such as ADR-0201, keep their status. Evidence under `docs/evidence` and research under `docs/research` also stay.
 
 | Path                                                                                                                                                                                                                                                   | Decision                                                                                                                                                                                 |
 | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

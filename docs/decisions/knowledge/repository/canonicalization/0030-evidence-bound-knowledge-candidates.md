@@ -1,7 +1,8 @@
 # ADR-0030: Converged knowledge candidates and local diagnostics
 
-Status: `accepted`
+Status: `superseded`
 Decision date: 2026-08-19
+Superseded by [ADR-0560](../../../foundation/0560-remove-unused-subsystems-to-harden-the-core.md): it removed knowledge candidates.
 
 ## Context
 

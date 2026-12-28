@@ -1,7 +1,8 @@
 # ADR-0162: Reloadable Hub Cryptographic Material and Service Definitions
 
-- Status: accepted
+- Status: `superseded`
 - Decision date: 2026-08-22
+- Superseded by [ADR-0694](../hosts/0694-retire-the-hub-and-work-on-one-mac.md): it removed Hub signing and TLS material.
 
 ## Context
 
