@@ -25,6 +25,9 @@ import type {
  */
 export type LintRelationWeb = "read" | "refresh";
 
+/** Why a web that was just stored is not kept: its store did not give it back. */
+const STORED_WEB_UNREADABLE = "relation_web_unreadable";
+
 /** At most this many paths are listed; the count covers the rest. */
 export const MAXIMUM_LISTED_UNCONNECTED_DOCUMENTS = 8;
 
@@ -63,8 +66,7 @@ async function relationWebOf(
       {
         cache: "relation-web",
         code: "preparation_cache_write_failed",
-        reason:
-          "failure" in refreshed ? refreshed.failure : "the stored web could not be read back",
+        reason: "failure" in refreshed ? refreshed.failure : STORED_WEB_UNREADABLE,
       },
     ],
   };
