@@ -2684,6 +2684,9 @@ describe("restating an owner rule whose cited section diverged (ADR-0809)", () =
         title: "Review every change",
         statement: "Every change gets two reviews.",
         reasonIds: ["later_owner_words_kept"],
+        laterRules: [
+          expect.objectContaining({ ruleId: newer!.ruleId, reason: "contradicts", ruleText: null }),
+        ],
         restates: oldRuleId,
       }),
     ]);
