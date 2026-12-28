@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { readersScroll, standsAtEnd } from "../src/features/conversation/view/live-end";
+import {
+  readersScroll,
+  standsAtEnd,
+} from "../src/features/conversation/view/conversation-list/live-end";
 
 /** The callbacks waiting for the next frame. */
 let frames: FrameRequestCallback[] = [];

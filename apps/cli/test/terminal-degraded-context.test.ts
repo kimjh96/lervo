@@ -6,6 +6,7 @@ import {
 } from "../src/terminal-degraded-context.js";
 import { formatDegradedTerminalContext } from "../src/terminal-compact-format.js";
 import { TERMINAL_HOOK_BUDGET_MS } from "../src/terminal-hook-budget.js";
+import { WORKSTREAM_UNVERIFIED, WorkstreamProblem } from "../src/workstream-problem.js";
 
 const ports = vi.hoisted(() => ({
   policy: vi.fn(),
@@ -23,7 +24,9 @@ vi.mock("@lervo/repository-knowledge", async (original) => ({
   ...(await original<typeof import("@lervo/repository-knowledge")>()),
   loadRepositoryKnowledgePolicy: ports.policy,
 }));
-vi.mock("../src/workstream-services.js", () => ({ verifiedCurrentWorkstream: ports.workstream }));
+vi.mock("../src/workstream-services.js", () => ({
+  inspectCurrentWorkstream: ports.workstream,
+}));
 beforeEach(() => {
   vi.resetAllMocks();
   ports.policy.mockResolvedValue({ publication: { language: "en" } });
@@ -32,9 +35,8 @@ beforeEach(() => {
     context: "Applied owner rule: preserve the full owner clause.",
   });
   ports.workstream.mockResolvedValue({
-    title: "Recorded work",
-    revision: 7,
-    nextActions: ["Do not claim this is fresh"],
+    snapshot: { title: "Recorded work", revision: 7, nextActions: ["Do not claim this is fresh"] },
+    problem: null,
   });
 });
 afterEach(() => vi.useRealTimers());
@@ -72,6 +74,32 @@ describe("independent compact fallback", () => {
     expect(context).not.toContain("publication.language=");
     expect(context).not.toContain("Lervo workstream:");
     expect(context).not.toContain("private detail");
+  });
+
+  it("names a workstream it cannot verify and still counts as complete", async () => {
+    // Such a checkout stays that way until someone repairs it, so waiting for a verified read would
+    // leave it without a cached base for as long.
+    ports.workstream.mockResolvedValue({
+      snapshot: null,
+      problem: new WorkstreamProblem("workstream_projection_unrecorded"),
+    });
+    const { lines, complete } = await prepareTerminalBaseParts(
+      "/repository",
+      performance.now() + 200,
+    );
+    expect(complete).toBe(true);
+    expect(lines.join("\n")).toContain(
+      `workstream_projection_unrecorded: ${WORKSTREAM_UNVERIFIED}`,
+    );
+    expect(lines.join("\n")).not.toContain("Lervo workstream:");
+  });
+
+  it("says that the answer ends with the rules for every reply only when they were read", async () => {
+    const ending = { text: "RULES", version: 12, ruleForms: [], fullRules: [] };
+    const line = async (read: Promise<typeof ending | null>) =>
+      (await prepareTerminalBaseContext("/repository", undefined, undefined, read))[1];
+    expect(await line(Promise.resolve(ending))).toContain("in full, as Lervo knowledge v12 has");
+    expect(await line(Promise.resolve(null))).toBe(DEGRADED_OWNER_RULES_LINE);
   });
 
   it("bounds a hung optional read and retains the other base lines", async () => {

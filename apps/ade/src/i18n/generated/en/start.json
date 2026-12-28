@@ -405,10 +405,109 @@
       "value": "Lervo updated"
     }
   ],
+  "conversation.files.detail": [
+    {
+      "type": 1,
+      "value": "folder"
+    },
+    {
+      "type": 5,
+      "value": "kind",
+      "options": {
+        "none": {
+          "value": []
+        },
+        "other": {
+          "value": [
+            {
+              "type": 0,
+              "value": " · "
+            },
+            {
+              "type": 1,
+              "value": "kind"
+            }
+          ]
+        }
+      }
+    }
+  ],
   "conversation.files.drop": [
     {
       "type": 0,
       "value": "Drop to attach"
+    }
+  ],
+  "conversation.files.folder": [
+    {
+      "type": 0,
+      "value": "Folder"
+    }
+  ],
+  "conversation.files.remove": [
+    {
+      "type": 0,
+      "value": "Remove "
+    },
+    {
+      "type": 1,
+      "value": "name"
+    }
+  ],
+  "conversation.files.size": [
+    {
+      "type": 1,
+      "value": "value"
+    },
+    {
+      "type": 0,
+      "value": " "
+    },
+    {
+      "type": 5,
+      "value": "unit",
+      "options": {
+        "B": {
+          "value": [
+            {
+              "type": 0,
+              "value": "B"
+            }
+          ]
+        },
+        "KB": {
+          "value": [
+            {
+              "type": 0,
+              "value": "KB"
+            }
+          ]
+        },
+        "MB": {
+          "value": [
+            {
+              "type": 0,
+              "value": "MB"
+            }
+          ]
+        },
+        "GB": {
+          "value": [
+            {
+              "type": 0,
+              "value": "GB"
+            }
+          ]
+        },
+        "other": {
+          "value": [
+            {
+              "type": 0,
+              "value": "TB"
+            }
+          ]
+        }
+      }
     }
   ],
   "conversation.images.attached": [

@@ -16,36 +16,68 @@ import {
   type RepositoryRuleSetPorts,
 } from "./terminal-repository-rule-set.js";
 
-/** How long reading the endings may take; the set is one file read on the usual path. */
+/** How long an answer waits for its ending; the set is one file read on the usual path. */
 export const EVERY_REPLY_ENDING_BUDGET_MS = 1500;
+
+/** What a deadline that ended the reading names. */
+const EVERY_REPLY_ENDING_STAGE = "every_reply_rules";
 
 /** An answer's ending and the knowledge version its rules were read at, which its record names. */
 export interface LoadedEveryReplyEnding extends EveryReplyEnding {
   version: number;
 }
 
+/** Which answer's ending to read: `hook` names it where a set not found as built is recorded. */
+interface EveryReplyEndingInput {
+  evidenceRoot: string;
+  executionRoot: string;
+  hook: string;
+  form: EveryReplyEndingForm;
+  now: Date;
+}
+
+/**
+ * The ending of `input`'s answer, or null when no rule is placed in `every_reply`. Rejects when the
+ * set could not be read or built: what is not known is never "no rule placed".
+ */
+export async function readEveryReplyEnding(
+  input: EveryReplyEndingInput,
+  ports?: RepositoryRuleSetPorts,
+): Promise<LoadedEveryReplyEnding | null> {
+  const { set } = await loadRepositoryRuleSet(input, ports);
+  if (set === null) throw new Error("The owner rule set could not be read or built.");
+  const ending = everyReplyEnding(set, input.form);
+  return ending === null ? null : { ...ending, version: set.version };
+}
+
 /**
  * What ends an answer of `hook` in the checkout at `executionRoot`, in `form`, or null
- * when no rule is placed in `every_reply` or the set could not be read in time. Never throws.
+ * when no rule is placed in `every_reply` or the set could not be read in time: by `deadline`, on
+ * the clock of `performance.now()`, or within the ending's own budget. Never throws.
  */
 export function everyReplyEndingFor(
-  input: {
-    evidenceRoot: string;
-    executionRoot: string;
-    hook: string;
-    form: EveryReplyEndingForm;
-    now: Date;
-  },
+  input: EveryReplyEndingInput & { deadline?: number },
   ports?: RepositoryRuleSetPorts,
 ): Promise<LoadedEveryReplyEnding | null> {
   return withinTerminalDeadline(
+    input.deadline ?? performance.now() + EVERY_REPLY_ENDING_BUDGET_MS,
+    EVERY_REPLY_ENDING_STAGE,
+    () => readEveryReplyEnding(input, ports),
+  ).catch(() => null);
+}
+
+/**
+ * The ending `reading` brings, for an answer that is otherwise ready: it waits the ending's own
+ * budget and no longer. A prompt's rules are read from its start until its hook's deadline, so an
+ * answer that comes late, prepared or not, has them even where the read took longer than that.
+ */
+export function everyReplyEndingInTime(
+  reading: Promise<LoadedEveryReplyEnding | null>,
+): Promise<LoadedEveryReplyEnding | null> {
+  return withinTerminalDeadline(
     performance.now() + EVERY_REPLY_ENDING_BUDGET_MS,
-    "every_reply_rules",
-    async () => {
-      const { set } = await loadRepositoryRuleSet(input, ports);
-      const ending = set === null ? null : everyReplyEnding(set, input.form);
-      return ending === null ? null : { ...ending, version: set!.version };
-    },
+    EVERY_REPLY_ENDING_STAGE,
+    () => reading,
   ).catch(() => null);
 }
 

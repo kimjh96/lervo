@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_a9b9a3cba20385e7a483997f"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "The notices about unjudged turns and assignments left open keep their words, which now stand in one place in the code"

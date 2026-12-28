@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { cancelStarted } from "../src/features/conversation/view/started-animations";
+import { cancelStarted } from "../src/features/conversation/view/Clauses/started-animations";
 
 /** An element stand-in: only whether it is still shown matters here. */
 const element = (isConnected = true) => ({ isConnected }) as unknown as Element;

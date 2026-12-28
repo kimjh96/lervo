@@ -6,7 +6,7 @@ import {
   rowLies,
   withRowsToMeasure,
   withRowsTold,
-} from "../src/features/conversation/view/rows-to-mount";
+} from "../src/features/conversation/view/conversation-list/rows-to-mount";
 
 const range = { startIndex: 6, endIndex: 7, overscan: 1, count: 10 };
 const only =

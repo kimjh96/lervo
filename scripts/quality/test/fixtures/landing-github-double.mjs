@@ -1,0 +1,190 @@
+// The GitHub port of a landing (lib/landing-github.mjs) as a small repository in memory: branches
+// hold heads, a landing's run judges what its branch holds, and a merge marks each held pull request
+// merged, as GitHub does.
+import { REQUIRED_CHECK } from "../../lib/ci-main-moved.mjs";
+import { LANDING_BRANCH_PREFIX } from "../../lib/landing-queue.mjs";
+import { CHECK_STATE } from "../../lib/landing-verdict.mjs";
+
+const OTHER_CHECK = "GitGuardian Security Checks";
+// A cancelled run leaves its required check failed, as 51 of 60 real ones did on 2026-12-27; none left
+// it cancelled.
+const CODE_QUALITY_STATE = {
+  success: CHECK_STATE.passed,
+  failure: CHECK_STATE.failed,
+  cancelled: CHECK_STATE.failed,
+};
+
+/**
+ * `fails(heads)` judges a landing that holds `heads`; `conflicts` lists pairs that do not merge, with
+ * `main` as one side where a head conflicts with it. `held` refuses the next merges, one each.
+ * `leaks(heads)` fails the other required check, `starts` says whether GitHub starts runs at all,
+ * `reruns` whether it starts one again, and `refuses` lists heads its merges API answers with 404.
+ * `state.onHold` is an open hold on every landing: a pending check of the required name.
+ */
+export function landingGitHubDouble({
+  fails = () => false,
+  leaks = () => false,
+  conflicts = [],
+  refuses = [],
+  held = 0,
+  starts = true,
+  reruns = true,
+  now = Date.now,
+} = {}) {
+  const pullRequests = new Map();
+  const branches = new Map();
+  const statuses = new Map();
+  const runs = [];
+  const main = [];
+  const state = { pullRequests, branches, statuses, runs, main, held, onHold: false };
+  const clash = (left, right) =>
+    conflicts.some((pair) => pair.includes(left) && pair.includes(right));
+  const isLanding = ({ branch }) => branch.startsWith(LANDING_BRANCH_PREFIX);
+  const mark = (number, values) => Object.assign(pullRequests.get(number), values);
+  /** The verdict a run gives the landing on `branch`, once `finishRuns` lets it end. */
+  const open = () => [...pullRequests.values()].filter((entry) => entry.state === "open");
+
+  const github = {
+    async pullRequest(number) {
+      const entry = pullRequests.get(number);
+      return {
+        ...entry,
+        head: { sha: entry.head },
+        base: { ref: "main" },
+        merged: entry.merged === true,
+      };
+    },
+    async openPullRequests() {
+      return open().map((entry) => ({
+        ...entry,
+        fork: false,
+        status: statuses.get(entry.head) ?? null,
+      }));
+    },
+    async passed(head) {
+      return [...pullRequests.values()].some((entry) => entry.head === head && entry.passed);
+    },
+    async landingStatus(head) {
+      return statuses.get(head) ?? null;
+    },
+    async writeStatus(head, status, description) {
+      statuses.set(head, { state: status, description });
+    },
+    async newestRun(head) {
+      return runs.findLast((run) => run.head === head) ?? null;
+    },
+    async requiredChecks(number) {
+      const { head, branch } = pullRequests.get(number);
+      const run = runs.findLast((entry) => entry.head === head);
+      const at = new Date(0).toISOString();
+      const leaked = leaks(branches.get(branch));
+      const other = leaked ? CHECK_STATE.failed : CHECK_STATE.passed;
+      const quality = CODE_QUALITY_STATE[run?.conclusion];
+      return [
+        { name: OTHER_CHECK, state: other, at },
+        ...(quality ? [{ name: REQUIRED_CHECK, state: quality, at }] : []),
+        ...(state.onHold ? [{ name: REQUIRED_CHECK, state: CHECK_STATE.pending, at }] : []),
+      ];
+    },
+    async rerun(runId) {
+      if (!reruns) return false;
+      const run = runs.find(({ id }) => id === runId);
+      Object.assign(run, {
+        status: "queued",
+        conclusion: null,
+        run_attempt: run.run_attempt + 1,
+        jobFailed: undefined,
+        updated_at: new Date(now()).toISOString(),
+      });
+      return true;
+    },
+    async mainHead() {
+      return `main-${main.length}`;
+    },
+    async createBranch(branch) {
+      branches.set(branch, [...main]);
+    },
+    async deleteBranch(branch) {
+      branches.delete(branch);
+    },
+    async join(branch, head) {
+      const holds = branches.get(branch);
+      if (refuses.includes(head)) return { outcome: "refused", status: 404 };
+      if (holds.includes(head)) return { outcome: "contained" };
+      if (clash(head, "main") || holds.some((other) => clash(other, head)))
+        return { outcome: "conflicts" };
+      holds.push(head);
+      return { outcome: "joined" };
+    },
+    async open({ branch, title, body }) {
+      const number = 1000 + pullRequests.size;
+      const head = `head-of-${branch}`;
+      const openedAt = new Date(now()).toISOString();
+      pullRequests.set(number, {
+        number,
+        branch,
+        title,
+        body,
+        head,
+        state: "open",
+        mergeState: "BLOCKED",
+        created_at: openedAt,
+      });
+      if (!starts) return;
+      runs.push({
+        id: number,
+        head,
+        status: "in_progress",
+        conclusion: null,
+        run_attempt: 1,
+        updated_at: openedAt,
+        html_url: `run/${number}`,
+      });
+    },
+    async close(number, branch) {
+      mark(number, { state: "closed" });
+      branches.delete(branch);
+    },
+    async merge(number) {
+      if (state.held > 0) {
+        state.held -= 1;
+        return false;
+      }
+      const { branch } = pullRequests.get(number);
+      main.splice(0, main.length, ...branches.get(branch));
+      mark(number, { state: "closed", merged: true });
+      for (const entry of open())
+        if (main.includes(entry.head)) mark(entry.number, { state: "closed", merged: true });
+      return true;
+    },
+  };
+
+  return {
+    github,
+    state,
+    /** An open pull request whose head passed, and that asks to land unless `review` is null. */
+    add(number, extra = {}) {
+      pullRequests.set(number, {
+        number,
+        branch: `noel/${number}`,
+        title: `fix: ${number}`,
+        head: `h${number}`,
+        state: "open",
+        draft: false,
+        passed: true,
+        ...extra,
+      });
+    },
+    /** Lets every landing's run end with its verdict. */
+    finishRuns() {
+      for (const run of runs.filter(({ status }) => status !== "completed")) {
+        const entry = [...pullRequests.values()].find(({ head }) => head === run.head);
+        const failed = fails(branches.get(entry.branch) ?? []);
+        Object.assign(run, { status: "completed", conclusion: failed ? "failure" : "success" });
+        const blocked = failed || leaks(branches.get(entry.branch) ?? []);
+        mark(entry.number, { mergeState: blocked ? "BLOCKED" : "CLEAN" });
+      }
+    },
+    landings: () => open().filter(isLanding),
+  };
+}

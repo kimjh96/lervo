@@ -10,8 +10,8 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { lacking } from "../src/features/conversation/model/outgoing-reply";
 import { outboxFor } from "../src/features/conversation/model/outboxes";
 import { useRoomStore } from "../src/features/conversation/model/room-store";
-import type { ConversationPane } from "../src/features/conversation/view/ConversationPane";
-import { WorkspaceConversation } from "../src/features/conversation/view/WorkspaceConversation";
+import type { ConversationPane } from "../src/features/conversation/view/ConversationPane/ConversationPane";
+import { WorkspaceConversation } from "../src/features/conversation/view/WorkspaceConversation/WorkspaceConversation";
 import { startWork } from "../src/features/start/model/start";
 import { useStartStore } from "../src/features/start/model/store";
 import { surfaceOf } from "../src/features/start/model/surface";
@@ -30,7 +30,7 @@ import { storedDrafts } from "./stored-drafts";
 type Pane = Parameters<typeof ConversationPane>[0];
 
 const pane = vi.hoisted(() => ({ props: null as unknown }));
-vi.mock("../src/features/conversation/view/ConversationPane", () => ({
+vi.mock("../src/features/conversation/view/ConversationPane/ConversationPane", () => ({
   ConversationPane: (props: unknown) => {
     pane.props = props;
     return null;
@@ -133,7 +133,7 @@ async function open(): Promise<void> {
   await act(async () =>
     root?.render(
       createElement(AdaptersProvider, {
-        adapters,
+        value: adapters,
         children: createElement(
           IntlProvider,
           { locale: "en", messages: everyMessage },

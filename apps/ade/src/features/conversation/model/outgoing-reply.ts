@@ -3,7 +3,9 @@
 import type { ImageMark } from "@lervo/session-host-contract";
 
 import type { AttachedFile, PreparedImage } from "../../../ports";
+import { attachedFiles } from "./files";
 import type { HeldReply } from "./held-replies";
+import { fileAt } from "./kept-files";
 import type { LentImages } from "./kept-images";
 import { newMessageNumber } from "./reply-sending";
 
@@ -12,6 +14,12 @@ export interface CardContent {
   readonly words: string;
   readonly images: readonly PreparedImage[];
   readonly files: readonly AttachedFile[];
+}
+
+/** A message as the agent receives it, as the card holds it: the paths at its end are files. */
+export function cardOf(message: string, images: readonly PreparedImage[]): CardContent {
+  const { text, paths } = attachedFiles(message);
+  return { words: text, images, files: paths.map((path) => fileAt(path)) };
 }
 
 /** A reply that left the card, until the conversation shows the session's own copy of it. */
@@ -110,7 +118,7 @@ export function outgoing(held: HeldReply): OutgoingReply {
     marks: [],
     unread: false,
     unkept: false,
-    card: { words: held.text, images: [], files: [] },
+    card: cardOf(held.text, []),
     held: true,
     stage: "waiting",
     cause: null,

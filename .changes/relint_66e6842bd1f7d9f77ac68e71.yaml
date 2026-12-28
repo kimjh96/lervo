@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_66e6842bd1f7d9f77ac68e71"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Keep the words of a work change when the same agent sends overlapping lervo work commands, and refuse with work_busy when a change waits too long for its turn."
