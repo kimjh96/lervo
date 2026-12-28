@@ -15,7 +15,11 @@ ADR-0417 made Discord the installed reference product surface: a Lervo-owned cap
 
 That surface now exists. The Lervo ADE hosts the provider CLIs, starts work from an instruction, and since ADR-0637 and ADR-0644 holds projects, hired agents, conversations, mentions, and sub-conversations on the core. The owner works in the ADE, and its conversations do not pass through the Node runtime.
 
-Discord took a large share of the code without serving that work. In `apps/node-runtime`, 47 modules are named for Discord, and another 79 run only because a Discord deployment composes them: the read and repository-work responders, turn ownership, deliberation and discussion runtimes, intent resolution, result publication, and the knowledge-review and source-manifest modules under them. `packages/adapter-discord`, `packages/discord-gateway`, the Discord ingress in `apps/conversation`, and the delivery-reconciliation scripts in `scripts/distribution` exist only for Discord. A Node configuration has no other conversation platform: `discordConversation` and `discordConversations` are its only conversation keys.
+Discord took a large share of the code without serving that work:
+
+- In `apps/node-runtime`, 47 modules are named for Discord, and another 79 run only because a Discord deployment composes them: the read and repository-work responders, turn ownership, deliberation and discussion runtimes, intent resolution, result publication, and the knowledge-review and source-manifest modules under them.
+- `packages/adapter-discord`, `packages/discord-gateway`, the Discord ingress in `apps/conversation`, and the delivery-reconciliation scripts in `scripts/distribution` exist only for Discord.
+- A Node configuration has no other conversation platform: `discordConversation` and `discordConversations` are its only conversation keys.
 
 On 2026-11-29 the owner approved removing the Discord adapter and making the ADE the reference product surface (plan item `pli_cceba8019448c927873bc82d`).
 
@@ -29,15 +33,15 @@ The core stays headless. The ADE renders and collects intent; it owns no reposit
 
 ### Remove Discord and the conversation service only it fed
 
-| Removed                                   | Packages and modules                                                                                                                                                                                                                                          |
-| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| The Discord adapter and gateway           | `packages/adapter-discord`, `packages/discord-gateway`                                                                                                                                                                                                        |
-| The Node-hosted Discord conversation      | Every `apps/node-runtime/src/discord-*` module, `deployment-conversation.ts`, `supervision-discord-request-provenance.ts`, `product-owner-supervision-policy.ts`, the `lervo-node discord-workforce-reconcile` route, and the Discord configuration keys      |
+| Removed | Packages and modules |
+| --- | --- |
+| The Discord adapter and gateway | `packages/adapter-discord`, `packages/discord-gateway` |
+| The Node-hosted Discord conversation | Every `apps/node-runtime/src/discord-*` module, `deployment-conversation.ts`, `supervision-discord-request-provenance.ts`, `product-owner-supervision-policy.ts`, the `lervo-node discord-workforce-reconcile` route, and the Discord configuration keys |
 | The conversation modules only Discord ran | The `conversation-*` and `repository-work-*` modules of `apps/node-runtime` that are unreachable from the Node entrypoints once the Discord deployment is gone, including the conversation knowledge-review modules that only tests reached, with their tests |
-| The conversation application              | `apps/conversation` (`@lervo/conversation-app`). Its operation drain, which work admission and remote commands still use, moves to `apps/node-runtime/src/operation-drain.ts` as `OperationDrain`                                                             |
-| Packages left without an importer         | `packages/conversation-platform`, `packages/conversation-platform-sqlite`                                                                                                                                                                                     |
-| Delivery reconciliation tooling           | `scripts/distribution/reconcile-discord-delivery.mjs`, its libraries, the Discord channel-binding transition, and their tests                                                                                                                                 |
-| The Discord deployment binding in the CLI | `lervo organization bind-runtime`, `bindAgentOrganizationRuntime`, and `apps/cli/src/agent-organization-deployment-binding.ts`. `lervo organization bind-team` binds a team without a Node configuration                                                      |
+| The conversation application | `apps/conversation` (`@lervo/conversation-app`). Its operation drain, which work admission and remote commands still use, moves to `apps/node-runtime/src/operation-drain.ts` as `OperationDrain` |
+| Packages left without an importer | `packages/conversation-platform`, `packages/conversation-platform-sqlite` |
+| Delivery reconciliation tooling | `scripts/distribution/reconcile-discord-delivery.mjs`, its libraries, the Discord channel-binding transition, and their tests |
+| The Discord deployment binding in the CLI | `lervo organization bind-runtime`, `bindAgentOrganizationRuntime`, and `apps/cli/src/agent-organization-deployment-binding.ts`. `lervo organization bind-team` binds a team without a Node configuration |
 
 Kept, with reason:
 
@@ -54,7 +58,7 @@ Two product decisions govern a configuration that still holds `discordConversati
 - **The Node never refuses to start because of these fields.**
 - **`lervo upgrade` never deletes them.** No Lervo path deletes or rewrites a stored configuration or token file.
 
-Leftover Discord keys stay in place with a warning. Neither Lervo nor an operator procedure edits a running Node's configuration. Editing a running Node's configuration breaks the work-admission configuration digest (ADR-0489), and the next `lervo upgrade` fence then fails with `service_upgrade_config_mismatch`. No stopped-Node edit path is built for this decision, and none is planned.
+Leftover Discord keys stay in place with a warning. Neither Lervo nor an operator procedure edits a running Node's configuration: doing so breaks the work-admission configuration digest (ADR-0489), and the next `lervo upgrade` fence then fails with `service_upgrade_config_mismatch`. No stopped-Node edit path is built for this decision, and none is planned.
 
 The configuration parse that the Node and every CLI reader share drops the three keys before the exact-key check and supervision parsing run, and returns the names of the dropped keys. A key whose value is `null` counts as set; three WSL configurations hold `"discordConversation": null`. Because the parse drops the keys, fleet apply, status, service tool directories, and the event-reader inventory accept such a configuration. The parse itself writes nothing, so `lervo upgrade` and fleet commands print no Node warning.
 
@@ -71,7 +75,10 @@ Only the Node start path, a run or `--check-config`, writes the warning, once pe
 
 The field list and the warning live in `apps/node-runtime/src/discord-config-removal.ts`.
 
-Considered and rejected: refusing to start with a dedicated error code. All six running Nodes read their configurations under `~/.local/share/lervo/acceptance-canary/`, outside the registered Node fleet (checked on WSL on 2026-11-29), so a refusal would stop each one at its next restart. A stale configuration must never stop a Node. Deleting the keys during `lervo upgrade` was rejected for the same reason Lervo deletes nothing on its own.
+Considered and rejected:
+
+- Refusing to start with a dedicated error code. All six running Nodes read their configurations under `~/.local/share/lervo/acceptance-canary/`, outside the registered Node fleet (checked on WSL on 2026-11-29), so a refusal would stop each one at its next restart. A stale configuration must never stop a Node.
+- Deleting the keys during `lervo upgrade`, for the same reason Lervo deletes nothing on its own.
 
 ### Stored Discord requests
 
@@ -84,7 +91,15 @@ A supervision whose bound request has `source: "discord"` is held. One live case
 
 ### Manual cleanup after release
 
-Lervo deletes nothing. After the release, an operator cleans up only configurations no running Node reads, by hand: whole-file backups with the same permissions kept for 7 days, the target list with backup paths and hashes sent to the adversarial reviewer before each removal, token files moved to quarantine rather than deleted, a final review before deletion, and the list of bot tokens the owner must revoke. [Discord key cleanup after removal](../../../distribution/node-runtime-distribution/discord-key-cleanup.md) holds the steps.
+Lervo deletes nothing. After the release, an operator cleans up by hand only configurations no running Node reads:
+
+- whole-file backups with the same permissions, kept for 7 days;
+- the target list with backup paths and hashes, sent to the adversarial reviewer before each removal;
+- token files moved to quarantine rather than deleted;
+- a final review before deletion;
+- the list of bot tokens the owner must revoke.
+
+[Discord key cleanup after removal](../../../distribution/node-runtime-distribution/discord-key-cleanup.md) holds the steps.
 
 ## Consequences
 
