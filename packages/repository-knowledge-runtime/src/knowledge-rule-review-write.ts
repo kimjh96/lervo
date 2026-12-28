@@ -104,13 +104,8 @@ export async function writeKnowledgeRuleOverlap(
     { decision: { newer, supersedes, replacedParts }, ruleId: input.olderRuleId, now: input.now },
     async (ledger) => {
       const takenBack = await knowledgeRulesTakenBack(input.root, storage, ledger);
-      const older = [...supersedes, ...replacedParts].find(
-        (entry) => entry.ruleId === input.olderRuleId,
-      );
       const profile = await currentRuleProfile(storage, ledger, newer.ruleId);
       if (
-        older === undefined ||
-        ledger.items.get(older.ruleId)?.contentHash !== older.olderContentHash ||
         ledger.items.get(newer.ruleId)?.contentHash !== newer.contentHash ||
         profile === null ||
         !knowledgeRuleInForce(profile.state)
@@ -128,7 +123,9 @@ export async function writeKnowledgeRuleOverlap(
         mergedRuleIds: ended.mergedRuleIds,
         statedAgain: false,
       });
-      if (![...ended.supersededRuleIds, ...partly.partlyReplacedRuleIds].includes(older.ruleId))
+      if (
+        ![...ended.supersededRuleIds, ...partly.partlyReplacedRuleIds].includes(input.olderRuleId)
+      )
         return null;
       return {
         changes: [

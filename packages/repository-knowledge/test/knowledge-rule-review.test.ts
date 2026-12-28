@@ -114,11 +114,18 @@ describe("the rule survey's contract", () => {
     ["no overlaps", answer({ overlaps: undefined })],
     ["an unknown relation", answer({ overlaps: [{ first: moved, second: kept, relation: "x" }] })],
     ["an impossible date", answer({ endings: [{ ...ending, endsOn: "2026-13-40" }] })],
+    ["a date with a sign", answer({ endings: [{ ...ending, endsOn: "+002026-06-01" }] })],
     ["a date in words", answer({ endings: [{ ...ending, endsOn: "soon" }] })],
     ["a probe of one letter", answer({ endings: [{ ...ending, probes: ["a"] }] })],
+    ["a probe too long", answer({ endings: [{ ...ending, probes: ["a".repeat(121)] }] })],
     ["a probe over two lines", answer({ endings: [{ ...ending, probes: ["abc\ndef"] }] })],
     ["too many probes", answer({ endings: [{ ...ending, probes: Array(5).fill("abc") }] })],
+    ["a quote too long", answer({ endings: [{ ...ending, quote: "a".repeat(601) }] })],
     ["no end", answer({ endings: [{ ...ending, endsWhen: "" }] })],
+    [
+      "too many overlaps",
+      answer({ overlaps: Array(65).fill({ first: moved, second: kept, relation: "repeats" }) }),
+    ],
     ["too many entries", answer({ endings: Array(65).fill(ending) })],
   ])("refuses %s", (_name, value) => {
     expect(() => parseKnowledgeRuleSurveyResponse(value, rules)).toThrow(TypeError);

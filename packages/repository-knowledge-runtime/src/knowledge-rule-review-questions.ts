@@ -7,7 +7,6 @@ import {
   decideKnowledgeRuleEnding,
   decideStandingRulePair,
   generatedRulePath,
-  knowledgeAuthority,
   knowledgeRuleDeliveredText,
   knowledgeRuleEndingInstruction,
   knowledgeRuleEndingRequest,
@@ -74,8 +73,6 @@ export type Answered =
   { status: "deferred" } | { status: "answered"; outcome: string; version: number | null };
 
 export async function reviewedRules(store: KnowledgeStoreStorage): Promise<ReviewedRules | null> {
-  const ledger = readKnowledgeStore(store);
-  if (knowledgeAuthority(ledger, store.manifest.projectId) !== "store") return null;
   const planning = await storeInstructionPlanning(store);
   if (planning === null) return null;
   const texts = new Map(

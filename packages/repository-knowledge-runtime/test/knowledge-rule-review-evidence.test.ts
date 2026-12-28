@@ -1,6 +1,6 @@
 // What the rule review reads from the project: when a rule was stated, and what shows it ended.
 import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, resolve } from "node:path";
 import { promisify } from "node:util";
@@ -13,6 +13,7 @@ import {
   type KnowledgeRuleEndingSource,
 } from "../src/knowledge-rule-ending-evidence.js";
 import { knowledgeRuleStatementTimes } from "../src/knowledge-rule-statement-time.js";
+import { knowledgeRulesTakenBack } from "../src/knowledge-rule-taken-back.js";
 import { ruleId } from "./knowledge-rule-review-fixture.js";
 
 const execute = promisify(execFile);
@@ -118,6 +119,32 @@ describe("when a rule's present text was stated", () => {
     expect(times.get(A)).toEqual({ earliest: at(11), latest: at(11) });
   });
 
+  it.each([
+    ["the first text the store had of it", [[A]]],
+    ["an import wrote over the store's", [[A], [A, B]]],
+  ])("is the former file's when the present text is %s", async (_name, versions) => {
+    await commit(1, "docs: one", { [generatedRulePath(A)]: "# A\n\nOne.\n" });
+    await commit(3, "docs: two", { [generatedRulePath(A)]: "# A\n\nTwo.\n" });
+    const { earliest, latest } = (
+      await knowledgeRuleStatementTimes(root, ledger(...versions), [A])
+    ).get(A)!;
+    expect([earliest, latest].map((time) => new Date(time).toISOString())).toEqual([
+      iso(1),
+      iso(3),
+    ]);
+  });
+
+  it("writes nothing while the project stands on the commit it read", async () => {
+    await commit(1, "docs: one", { [generatedRulePath(A)]: "# A\n\nOne.\n" });
+    const read = () => knowledgeRuleStatementTimes(root, ledger([A, B]), [A]);
+    await read();
+    const kept = resolve(root, ".lervo/state/knowledge/rule-file-times.json");
+    const before = new Date(at(1));
+    await utimes(kept, before, before);
+    await read();
+    expect((await stat(kept)).mtime).toEqual(before);
+  });
+
   it("is unknown when the history is cut short", async () => {
     await commit(1, "docs: one", { [generatedRulePath(A)]: "# A\n\nOne.\n" });
     await commit(3, "docs: two", { [generatedRulePath(A)]: "# A\n\nTwo.\n" });
@@ -133,6 +160,38 @@ describe("when a rule's present text was stated", () => {
     await expect(
       knowledgeRuleStatementTimes(resolve(root, "gone"), ledger([A, B]), [A]),
     ).rejects.toThrow();
+  });
+});
+
+describe("the rules the owner took back", () => {
+  /** A store whose events restored each named rule in that version, after `earlier` other events. */
+  const restored = (earlier: number, versions: Record<string, number>) => {
+    const events = [
+      ...Array.from({ length: earlier }, () => ({ reason: "ended", ruleId: B, version: 9 })),
+      ...Object.entries(versions).map(([rule, version]) => ({
+        reason: "restored",
+        ruleId: rule,
+        version,
+      })),
+    ].map((payload, index) => ({ seq: index + 1, payload }));
+    return {
+      events: {
+        latest: () => events.at(-1),
+        list: ({ afterSeq, limit }: { afterSeq: number; limit: number }) =>
+          events.filter(({ seq }) => seq > afterSeq).slice(0, limit),
+      },
+    } as unknown as Parameters<typeof knowledgeRulesTakenBack>[1];
+  };
+
+  it("are found past the first page of what changed", async () => {
+    const taken = await knowledgeRulesTakenBack(root, restored(700, { [A]: 3 }), ledger([A], [B]));
+    expect(taken).toEqual(new Set([A]));
+  });
+
+  it("leave out one stated again after it was restored", async () => {
+    const stated = ledger([A, B], [A], [A]);
+    const taken = await knowledgeRulesTakenBack(root, restored(0, { [A]: 2, [B]: 2 }), stated);
+    expect(taken).toEqual(new Set([B]));
   });
 });
 
@@ -176,9 +235,19 @@ describe("what shows that something ended", () => {
     expect(facts.map((fact) => fact.kind)).toEqual(["date"]);
   });
 
+  it("counts the files that held it then and now, and says nothing of what no file ever held", async () => {
+    await commit(1, "feat: start", { "a.txt": "a" });
+    await commit(5, "feat: more", { "b.txt": "legacyMode" });
+    const { facts } = await read(2, {}, { probes: ["neverWritten", "legacyMode"] });
+    expect(facts.filter((fact) => fact.kind === "files")).toMatchObject([
+      { probe: "legacyMode", filesBefore: 0, filesNow: 1, examplesNow: ["b.txt"] },
+    ]);
+  });
+
   it("names the work done about it since, newest first, and neither dropped nor older work", async () => {
     await commit(1, "feat: start", { "a.txt": "a" });
     const closed = [
+      ["elsewhere", "done", 8],
       ["old", "done", 1],
       ["day4", "done", 4],
       ["day5", "done", 5],
@@ -191,7 +260,12 @@ describe("what shows that something ended", () => {
       records: new Map(
         closed.map(([itemId, state]) => [
           itemId,
-          { itemId, state, title: `End LEGACYMODE ${itemId}`, doneWhen: "It is gone." },
+          {
+            itemId,
+            state,
+            title: itemId === "elsewhere" ? "Paint a button" : `End LEGACYMODE ${itemId}`,
+            doneWhen: "It is gone.",
+          },
         ]),
       ),
       changedAt: { linkedFrom: () => closed.map(([itemId, , day]) => [itemId, iso(day)]) },

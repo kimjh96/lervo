@@ -9,6 +9,7 @@ import {
   openKnowledgeStoreStorage,
   openProjectStorage,
   type KnowledgeStoreStorage,
+  type ProjectStorage,
 } from "@lervo/project-storage";
 import {
   KNOWLEDGE_RULE_ENDING_TASK,
@@ -39,12 +40,34 @@ export interface ReviewScript {
   ending?: (request: Request) => unknown;
 }
 
+/** What a cycle reads instead of the project's own storage. */
+export interface ReviewStorages {
+  project?: (storage: ProjectStorage) => ProjectStorage;
+  store?: (storage: KnowledgeStoreStorage) => KnowledgeStoreStorage;
+}
+
+/** `target` with one property read another way. */
+export const reading = <T extends object>(target: T, name: keyof T, read: () => unknown): T =>
+  new Proxy(target, {
+    get: (own, key) => {
+      if (key === name) return read();
+      const value: unknown = Reflect.get(own, key);
+      return typeof value === "function" ? value.bind(own) : value;
+    },
+  });
+
 export interface ReviewScene {
   root: string;
   asked: Request[];
   state(rule: string, text: string, at: string): Promise<void>;
+  /** Writes several rules as one version, as an import does. */
+  imported(rules: Record<string, string>, at: string): Promise<void>;
   commit(at: string, subject: string, files: Record<string, string | null>): Promise<void>;
-  cycle(script: ReviewScript, at: string): ReturnType<typeof runKnowledgeRuleReviewCycle>;
+  cycle(
+    script: ReviewScript,
+    at: string,
+    storages?: ReviewStorages,
+  ): ReturnType<typeof runKnowledgeRuleReviewCycle>;
   profile(rule: string): Promise<StoredKnowledgeRuleProfile>;
   store<T>(use: (store: KnowledgeStoreStorage) => Promise<T>): Promise<T>;
 }
@@ -65,28 +88,37 @@ export async function reviewScene(roots: string[], home: string): Promise<Review
       await storage.close();
     }
   };
+  const imported: ReviewScene["imported"] = (rules, at) =>
+    store(async (storage) => {
+      const written = Object.entries(rules).map(([itemId, text]) => {
+        const bytes = new TextEncoder().encode(text);
+        return { itemId, bytes, contentHash: sha256(bytes) };
+      });
+      requests += 1;
+      const outcome = await writeKnowledge(storage, {
+        request: {
+          requestId: `kwr_${sha256(`${JSON.stringify(rules)}${requests}`).slice(7, 31)}`,
+          origin: "owner",
+          baseVersion: readKnowledgeStore(storage).version,
+          afterRequestIds: [],
+          changes: written.map(({ itemId, contentHash }) => ({
+            itemId,
+            kind: "owner_rule",
+            contentHash,
+          })),
+        },
+        contents: new Map(written.map(({ contentHash, bytes }) => [contentHash, bytes])),
+        writer: "local",
+        now: new Date(at),
+      });
+      if (outcome.outcome === "rejected") throw new Error(outcome.failureCode);
+    });
   return {
     root,
     asked,
     store,
-    state: (rule, text, at) =>
-      store(async (storage) => {
-        const bytes = new TextEncoder().encode(text);
-        requests += 1;
-        const written = await writeKnowledge(storage, {
-          request: {
-            requestId: `kwr_${sha256(`${rule}${text}${requests}`).slice(7, 31)}`,
-            origin: "owner",
-            baseVersion: readKnowledgeStore(storage).version,
-            afterRequestIds: [],
-            changes: [{ itemId: rule, kind: "owner_rule", contentHash: sha256(bytes) }],
-          },
-          contents: new Map([[sha256(bytes), bytes]]),
-          writer: "local",
-          now: new Date(at),
-        });
-        if (written.outcome === "rejected") throw new Error(written.failureCode);
-      }),
+    imported,
+    state: (rule, text, at) => imported({ [rule]: text }, at),
     commit: async (at, subject, files) => {
       for (const [path, text] of Object.entries(files))
         await (text === null ? rm(resolve(root, path)) : writeFile(resolve(root, path), text));
@@ -99,7 +131,7 @@ export async function reviewScene(roots: string[], home: string): Promise<Review
       await git("add", "-A", "--", ...Object.keys(files));
       await git("commit", "-q", "-m", subject);
     },
-    cycle: async (script, at) => {
+    cycle: async (script, at, storages = {}) => {
       const storage = await openProjectStorage(root);
       const ask: KnowledgeRuleScopeAsk = async ({ request }): Promise<Answer> => {
         const { task } = request as unknown as { task: string };
@@ -119,13 +151,19 @@ export async function reviewScene(roots: string[], home: string): Promise<Review
       try {
         return await runKnowledgeRuleReviewCycle(
           {
-            storage,
+            storage: storages.project?.(storage) ?? storage,
             provider: "claude",
             signal: new AbortController().signal,
             liveWorkPending: async () => false,
             now: () => new Date(at),
           },
-          { openStore: (each) => openKnowledgeStoreStorage(each, { home }), ask },
+          {
+            openStore: async (each) => {
+              const opened = await openKnowledgeStoreStorage(each, { home });
+              return storages.store?.(opened) ?? opened;
+            },
+            ask,
+          },
         );
       } finally {
         await storage.close();

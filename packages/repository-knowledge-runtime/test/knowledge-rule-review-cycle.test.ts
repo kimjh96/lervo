@@ -13,6 +13,7 @@ import { readKnowledgeStore } from "../src/knowledge-store.js";
 import { readKnowledgeRuleReviewState } from "../src/knowledge-rule-review-state.js";
 import {
   DEFERRED,
+  reading,
   reviewScene,
   ruleId,
   ruleText,
@@ -373,7 +374,57 @@ describe("a rule that asks for something that ends", () => {
   });
 });
 
+describe("what stops the review", () => {
+  const trial = {
+    rule: OLDER,
+    quote: TABS,
+    endsWhen: "The trial is over.",
+    endsOn: "2026-06-04",
+    probes: ["neverWritten"],
+  };
+
+  it("leaves a store this version may not write alone", async () => {
+    await twoRules();
+    const store = <T extends object>(own: T) =>
+      reading(own, "writableEventSchemaVersion" as keyof T, () => 19);
+    expect(await scene.cycle({}, DAY(3), { store })).toEqual({ status: "unavailable" });
+    expect(await scene.cycle({ survey: () => survey() }, DAY(3))).toMatchObject({ calls: 1 });
+  });
+
+  it("fails when the closed work cannot be read, rather than judging without it", async () => {
+    await scene.state(OLDER, ruleText("Tabs", TABS), DAY(1));
+    await scene.cycle({ survey: () => survey([], [trial]) }, DAY(2));
+    const project = <T extends object>(own: T) =>
+      reading(own, "writableEventSchemaVersion" as keyof T, () => {
+        throw new Error("The work records cannot be read.");
+      });
+    await expect(scene.cycle({}, DAY(5), { project })).rejects.toThrow("cannot be read");
+  });
+
+  it("names the survey, or the rule whose ending was asked, that has no answer", async () => {
+    await scene.state(OLDER, ruleText("Tabs", TABS), DAY(1));
+    await expect(scene.cycle({ survey: () => UNANSWERED }, DAY(2))).rejects.toThrow(
+      "survey has no answer",
+    );
+    await scene.cycle({ survey: () => survey([], [trial]) }, DAY(3));
+    await expect(scene.cycle({ ending: () => UNANSWERED }, DAY(5))).rejects.toThrow(
+      `no answer on an ending of ${OLDER}`,
+    );
+  });
+});
+
 describe("the review's record", () => {
+  it("starts over when a list of it is damaged", async () => {
+    await named();
+    const kept = resolve(scene.root, ".lervo/state/knowledge/rule-review.json");
+    await writeFile(kept, JSON.stringify({ schemaVersion: 1, overlaps: {}, endings: [] }));
+    expect(await readKnowledgeRuleReviewState(scene.root)).toEqual({
+      survey: null,
+      overlaps: [],
+      endings: [],
+    });
+  });
+
   it("surveys a rule set once, and a changed one a day later at the earliest", async () => {
     await twoRules();
     await scene.cycle({ survey: () => survey() }, DAY(3));

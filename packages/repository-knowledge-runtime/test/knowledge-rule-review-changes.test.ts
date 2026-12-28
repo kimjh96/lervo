@@ -11,9 +11,15 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { storeInstructionPlanning } from "../src/instruction-store-planning.js";
 import { changeKnowledgeRule } from "../src/knowledge-rule-changes.js";
+import { knowledgeRulePartsNow } from "../src/knowledge-rule-holds-now.js";
 import { readKnowledgeRuleReviewState } from "../src/knowledge-rule-review-state.js";
-import { writeKnowledgeRuleEnding } from "../src/knowledge-rule-review-write.js";
 import {
+  writeKnowledgeRuleEnding,
+  writeKnowledgeRuleOverlap,
+} from "../src/knowledge-rule-review-write.js";
+import { readKnowledgeStore } from "../src/knowledge-store.js";
+import {
+  reading,
   reviewScene,
   ruleId,
   ruleText,
@@ -122,6 +128,58 @@ describe("an ending decided while its rule changes", () => {
     expect(await scene.profile(FIRST)).toMatchObject({ state: "active" });
     expect(await outcomes()).toEqual(["not_applied"]);
   });
+
+  it("marks no part of a rule the owner retired during the check", async () => {
+    await scene.state(FIRST, ruleText("Tabs", TABS, WIDTH), DAY(1));
+    await scene.cycle({ survey: () => survey([], [ending]) }, DAY(2));
+    const retired = async () => {
+      await scene.store((storage) => change(storage, FIRST, "retired"));
+      return { ...ended, remains: [WIDTH] };
+    };
+    expect(await scene.cycle({ ending: retired }, DAY(5))).toMatchObject({ calls: 1, changed: 0 });
+    expect((await scene.profile(FIRST)).endedParts).toBeUndefined();
+    expect(await outcomes()).toEqual(["not_applied"]);
+  });
+
+  it("asks nothing about a rule the owner took back before it", async () => {
+    await surveyed();
+    await takeBack(FIRST);
+    expect(await scene.cycle({}, DAY(5))).toMatchObject({ calls: 0, changed: 0 });
+    expect(await outcomes()).toEqual(["taken_back"]);
+  });
+
+  it("asks nothing about a rule whose statement time an import hides", async () => {
+    await scene.imported(
+      { [FIRST]: ruleText("Tabs", TABS), [SECOND]: ruleText("Width", WIDTH) },
+      DAY(1),
+    );
+    await scene.cycle({ survey: () => survey([], [ending]) }, DAY(2));
+    expect(await scene.cycle({}, DAY(5))).toMatchObject({ calls: 0, changed: 0 });
+    expect(await outcomes()).toEqual(["statement_time_unknown"]);
+  });
+
+  it("changes nothing of a rule without a title, which has no lifecycle", async () => {
+    await scene.state(FIRST, `${TABS}\n`, DAY(1));
+    await scene.cycle({ survey: () => survey([], [ending]) }, DAY(2));
+    expect(await scene.cycle({ ending: () => ended }, DAY(5))).toMatchObject({
+      calls: 1,
+      changed: 0,
+    });
+    expect(await outcomes()).toEqual(["not_applied"]);
+  });
+
+  it("is not asked once an earlier answer of the cycle was stored on a restated rule set", async () => {
+    await surveyed();
+    await scene.state(SECOND, ruleText("Spaces", SPACES), DAY(2, 1));
+    await scene.state(THIRD, ruleText("As it is", EITHER), DAY(2, 2));
+    await scene.cycle({ survey: () => survey([[THIRD, SECOND]], [ending]) }, DAY(3, 3));
+    const restated = async () => {
+      await scene.state(FIRST, ruleText("Tabs", TABS, WIDTH), DAY(5));
+      return reversed(SPACES, EITHER);
+    };
+    expect(await scene.cycle({ pair: restated }, DAY(5))).toMatchObject({ calls: 1, changed: 1 });
+    expect(await scene.profile(FIRST)).toMatchObject({ state: "active" });
+  });
 });
 
 describe("two rules, one of which the owner takes back during the check", () => {
@@ -181,6 +239,37 @@ describe("a rule that had replaced part of another", () => {
     expect(await toldOfFirst()).toBe("");
   });
 
+  it("marks nothing on the older one the owner took back during the check", async () => {
+    await chained();
+    const pair = async (request: unknown) => {
+      if (!aboutFirst(request)) return reversed(SPACES, EITHER);
+      await takeBack(FIRST);
+      return reversed(TABS, EITHER, [WIDTH]);
+    };
+    expect(await scene.cycle({ pair }, DAY(5, 1))).toMatchObject({ calls: 2, changed: 1 });
+    expect(await scene.profile(SECOND)).toMatchObject({ state: "superseded" });
+    expect(await toldOfFirst()).toBe("");
+  });
+
+  it("keeps the part marked, and says once who is unread, when the later rule cannot be read", async () => {
+    await chained();
+    const { text, parts } = await scene.store(async (storage) => {
+      const ledger = readKnowledgeStore(storage);
+      const text = ruleText("Tabs", TABS, WIDTH);
+      const profile = await scene.profile(FIRST);
+      const [part] = profile.replacedParts!;
+      const again = { ...profile, replacedParts: [part!, { ...part!, sentences: [WIDTH] }] };
+      const artifacts = reading(storage.artifacts, "get", () => () => {
+        throw new Error("The object cannot be read.");
+      });
+      const unread = reading(storage, "artifacts", () => artifacts);
+      return { text, parts: await knowledgeRulePartsNow(unread, ledger, again, text) };
+    });
+    expect(text).toContain(TABS);
+    expect(parts.replacedParts.flatMap(({ sentences }) => sentences)).toEqual([TABS, WIDTH]);
+    expect(parts.unreadable).toEqual([SECOND]);
+  });
+
   it("stores nothing while one of the two has no answer", async () => {
     await chained();
     const pair = (request: unknown) =>
@@ -188,6 +277,33 @@ describe("a rule that had replaced part of another", () => {
     await expect(scene.cycle({ pair }, DAY(5, 1))).rejects.toThrow(FIRST);
     expect(await scene.profile(SECOND)).toMatchObject({ state: "active" });
     expect(await scene.profile(FIRST)).toMatchObject({ replacedParts: [{ by: SECOND }] });
+  });
+});
+
+describe("a decision the store refuses", () => {
+  it("fails at once, with the store's reason", async () => {
+    const [older, newer] = [ruleText("Tabs", TABS), ruleText("Spaces", SPACES)];
+    const hash = (text: string) => sha256(new TextEncoder().encode(text));
+    await scene.state(FIRST, older, DAY(1));
+    await scene.state(SECOND, newer, DAY(2));
+    const supersede = {
+      ruleId: FIRST,
+      olderContentHash: hash(older),
+      reason: "newer_statement" as const,
+      evidenceRefs: [hash(older)],
+    };
+    const written = scene.store((storage) =>
+      writeKnowledgeRuleOverlap(storage, {
+        root: scene.root,
+        newer: { ruleId: SECOND, contentHash: hash(newer) },
+        olderRuleId: FIRST,
+        supersedes: [supersede, supersede],
+        replacedParts: [],
+        now: new Date(DAY(5)),
+      }),
+    );
+    await expect(written).rejects.toMatchObject({ code: "knowledge_content_invalid" });
+    expect(await scene.profile(FIRST)).toMatchObject({ state: "active" });
   });
 });
 
@@ -223,13 +339,7 @@ describe("a decision another write gets ahead of", () => {
         },
       });
       const written = await writeKnowledgeRuleEnding(
-        new Proxy(storage, {
-          get: (target, name) => {
-            if (name === "artifacts") return artifacts;
-            const value: unknown = Reflect.get(target, name);
-            return typeof value === "function" ? value.bind(target) : value;
-          },
-        }),
+        reading(storage, "artifacts", () => artifacts),
         {
           root: scene.root,
           ruleId: FIRST,
