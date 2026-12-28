@@ -154,9 +154,13 @@ export async function readAgentMemoryCanonState(root: string): Promise<AgentMemo
 const keyOf = (value: unknown): string =>
   sha256(JSON.stringify(value)).slice("sha256:".length, "sha256:".length + KEY_CHARACTERS);
 
-/** The entry's content; a change to it is checked against every rule again. */
+/**
+ * The entry's content; a change to it is checked against every rule again. What only Lervo writes on
+ * an entry is left out: a hold, the time, and whether the entry rests (ADR-1079) change no word of
+ * it, so an entry that wakes keeps its verdicts.
+ */
 export function agentMemoryCanonKey(stored: CanonStored): string {
-  const { heldAgainstCanon: _held, recordedAt: _at, ...content } = stored.entry;
+  const { heldAgainstCanon: _held, recordedAt: _at, dormant: _rest, ...content } = stored.entry;
   return keyOf(content);
 }
 
