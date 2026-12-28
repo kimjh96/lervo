@@ -47,6 +47,7 @@ export async function readBoundWorkstreamState(
   let previousRevision = 0;
   let firstPredecessorHash: unknown = null;
   let firstRevision = 0;
+  let startsAdopted = false;
   for (const event of snapshots) {
     const revision =
       typeof event.payload.revision === "number" ? event.payload.revision : Number.NaN;
@@ -55,11 +56,19 @@ export async function readBoundWorkstreamState(
       firstRevision = revision;
       firstPredecessorHash = event.payload.previousSnapshotContentHash;
     }
-    const importedGap =
+    const replicatedGap =
       revision > previousRevision + 1 &&
       event.payload.changeKind === "hub_replication_import" &&
       typeof event.payload.previousSnapshotContentHash === "string" &&
       /^sha256:[a-f0-9]{64}$/u.test(event.payload.previousSnapshotContentHash);
+    // A checkout's file, recorded where no history was left, may stand at any revision, but only
+    // as the first event.
+    const adoptedStart =
+      previousRevision === 0 &&
+      event.payload.changeKind === "checkout_projection_import" &&
+      event.payload.previousSnapshotContentHash === null;
+    if (adoptedStart) startsAdopted = true;
+    const importedGap = replicatedGap || adoptedStart;
     if (
       !Number.isSafeInteger(revision) ||
       (revision !== previousRevision + 1 && !importedGap) ||
@@ -71,8 +80,8 @@ export async function readBoundWorkstreamState(
       event.payload.snapshotArtifactId !== `art_${hash.slice(7)}`
     )
       throw new Error("The bound workstream snapshot history is forked or incomplete.");
-    // Hub replication transfers an exact head, not every intervening revision. Verify the
-    // imported checkpoint itself before allowing later local revisions to extend it.
+    // Hub replication and a checkout's file bring one exact head, not every earlier revision.
+    // Verify the imported checkpoint itself before allowing later local revisions to extend it.
     if (importedGap) {
       const imported = await readSupervisionTextArtifact(storage.artifacts, hash);
       if (Buffer.byteLength(imported) > 64 * 1024)
@@ -114,6 +123,7 @@ export async function readBoundWorkstreamState(
     snapshot.revision !== latest.payload.revision ||
     snapshot.status !== latest.payload.status ||
     (firstRevision === 1 &&
+      !startsAdopted &&
       firstPredecessorHash !==
         (snapshot.origin.kind === "successor"
           ? snapshot.origin.predecessorSnapshotContentHash

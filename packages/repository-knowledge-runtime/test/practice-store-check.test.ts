@@ -1,0 +1,124 @@
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { resolve } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { PracticeState } from "../src/practice-state.js";
+import { PRACTICE_ROOT, readPracticeState, writePracticeState } from "../src/practice-store.js";
+import { now, work } from "./practice-fixture.js";
+
+const checked = vi.hoisted(() => ({ texts: [] as string[] }));
+vi.mock("@lervo/repository-knowledge", async (load) => {
+  const actual = await load<typeof import("@lervo/repository-knowledge")>();
+  return {
+    ...actual,
+    sanitizePracticeText: (text: string) => {
+      checked.texts.push(text);
+      return actual.sanitizePracticeText(text);
+    },
+  };
+});
+
+const PRIVATE = "password=fixture-credential";
+const at = now.toISOString();
+/** Compaction keeps evidence only while a live candidate names its work. */
+const candidate = (draft: string | null) =>
+  ({
+    candidateId: `candidate-${draft}`,
+    workDigests: [work.workDigest],
+    evidenceHashes: [],
+    observedAt: at,
+    state: "drafted",
+    draft,
+  }) as unknown as PracticeState["candidates"][number];
+const shape = (digest: string, step = "Bash") => ({
+  workDigest: digest,
+  digest,
+  steps: [step],
+  observedAt: at,
+});
+let root: string;
+let file: string;
+beforeEach(async () => {
+  root = await mkdtemp(resolve(tmpdir(), "lervo-practice-store-"));
+  file = resolve(root, PRACTICE_ROOT, "state.json");
+  checked.texts = [];
+});
+afterEach(async () => {
+  await rm(root, { recursive: true, force: true });
+});
+async function stored(change: (state: PracticeState) => void): Promise<PracticeState> {
+  const state = await readPracticeState(root);
+  change(state);
+  await writePracticeState(root, state, now);
+  checked.texts = [];
+  return readPracticeState(root);
+}
+
+describe("the private-text check of a practice state write", () => {
+  it.each<[string, (state: PracticeState) => void]>([
+    ["works", (state) => state.works.push({ ...work, contextEventId: PRIVATE })],
+    [
+      "evidence",
+      (state) =>
+        state.evidence.push({
+          work,
+          excerpts: [{ path: "a.ts", contentHash: "hash", text: PRIVATE }],
+          evidenceHash: "hash",
+        } as unknown as PracticeState["evidence"][number]),
+    ],
+    ["candidates", (state) => state.candidates.push(candidate(PRIVATE))],
+    [
+      "generated",
+      (state) =>
+        state.generated.push({
+          name: PRIVATE,
+          exposedAt: at,
+        } as unknown as PracticeState["generated"][number]),
+    ],
+    ["shapes", (state) => state.shapes.push(shape("new", PRIVATE))],
+    ["assessed", (state) => state.assessed.push({ workDigest: PRIVATE, at })],
+    [
+      "funnel",
+      (state) => state.funnel.push({ day: "2026-10-31", counts: {}, drops: { token: 1 } }),
+    ],
+  ])("refuses a new private record in %s and keeps the stored file", async (_list, add) => {
+    const state = await stored((value) => value.candidates.push(candidate(null)));
+    const before = await readFile(file, "utf8");
+    add(state);
+    await expect(writePracticeState(root, state, now)).rejects.toThrow("Private practice state.");
+    expect(await readFile(file, "utf8")).toBe(before);
+  });
+
+  it("checks a stored record again once it changed", async () => {
+    const state = await stored((value) => value.shapes.push(shape("first"), shape("second")));
+    state.shapes[0]!.steps.push(PRIVATE);
+    await expect(writePracticeState(root, state, now)).rejects.toThrow("Private practice state.");
+  });
+
+  it("checks a record that only another list holds", async () => {
+    const state = await stored((value) => value.shapes.push(shape("first")));
+    state.assessed.push({ workDigest: "first", at });
+    await writePracticeState(root, state, now);
+    expect(checked.texts).toEqual([JSON.stringify([{ workDigest: "first", at }])]);
+  });
+
+  it("does not check the records the file already holds", async () => {
+    const state = await stored((value) => {
+      for (let index = 0; index < 500; index += 1) value.shapes.push(shape(`old-${index}`));
+    });
+    state.shapes.push(shape("new"));
+    await writePracticeState(root, state, now);
+    expect(checked.texts).toEqual([JSON.stringify([shape("new")])]);
+    expect((await readPracticeState(root)).shapes).toHaveLength(501);
+  });
+
+  it("checks every record when the stored file cannot be read", async () => {
+    const state = await stored((value) => value.shapes.push(shape("first")));
+    await writeFile(file, "{", { mode: 0o600 });
+    await writePracticeState(root, state, now);
+    expect(checked.texts).toEqual([JSON.stringify([shape("first")])]);
+    state.shapes.push(shape("second", PRIVATE));
+    await writeFile(file, "{", { mode: 0o600 });
+    await expect(writePracticeState(root, state, now)).rejects.toThrow("Private practice state.");
+  });
+});

@@ -242,3 +242,82 @@ it("rejects an unexplained gap in a bound workstream", async () => {
     await storage.close();
   }
 });
+
+/** Appends a snapshot of the fixture's goal under another ID, as `changeKind` would record it. */
+async function appendSnapshot(
+  storage: Awaited<ReturnType<typeof openProjectStorage>>,
+  snapshot: NonNullable<Awaited<ReturnType<typeof readCurrentWorkstreamState>>>["snapshot"],
+  change: { changeKind: string; previous: string | null },
+): Promise<string> {
+  const artifact = await storage.artifacts.put(`${canonicalJson(snapshot)}\n`);
+  const identity = artifact.contentHash.slice("sha256:".length, "sha256:".length + 32);
+  storage.events.append({
+    eventId: `evt_${identity}`,
+    projectId: storage.manifest.projectId,
+    runId: `run_${identity}`,
+    sessionId: `ses_${identity}`,
+    type: "workstream.snapshot.recorded",
+    schemaVersion: 1,
+    occurredAt: snapshot.updatedAt,
+    actor: { kind: "system" },
+    policyVersion: artifact.contentHash,
+    payload: {
+      workstreamId: snapshot.workstreamId,
+      revision: snapshot.revision,
+      status: snapshot.status,
+      changeKind: change.changeKind,
+      snapshotArtifactId: `art_${artifact.contentHash.slice(7)}`,
+      snapshotContentHash: artifact.contentHash,
+      previousSnapshotContentHash: change.previous,
+      sourceArtifactId: null,
+      sourceContentHash: null,
+      recordedAt: snapshot.updatedAt,
+    },
+  });
+  return artifact.contentHash;
+}
+
+it("reads a goal whose history starts at a checkout's file, and only starts there", async () => {
+  const fixture = await supervisionFixture(roots);
+  const storage = await openProjectStorage(fixture.root);
+  try {
+    const { snapshot } = (await readCurrentWorkstreamState(fixture.root))!;
+    const adopted = { changeKind: "checkout_projection_import", previous: null };
+    const revisionOf = async (workstreamId: string) =>
+      (await readBoundWorkstreamState(storage, workstreamId))?.snapshot.revision;
+
+    const above = { ...snapshot, workstreamId: `wks_${"d".repeat(24)}`, revision: 8 };
+    const previous = await appendSnapshot(storage, above, adopted);
+    expect(await revisionOf(above.workstreamId)).toBe(8);
+    await appendSnapshot(
+      storage,
+      { ...above, revision: 9 },
+      { changeKind: "agent_update", previous },
+    );
+    expect(await revisionOf(above.workstreamId)).toBe(9);
+
+    // A successor's own first event names its predecessor, which a checkout's file cannot.
+    const successor = {
+      ...snapshot,
+      workstreamId: `wks_${"e".repeat(24)}`,
+      revision: 1,
+      origin: {
+        kind: "successor" as const,
+        predecessorWorkstreamId: snapshot.workstreamId,
+        predecessorSnapshotContentHash: `sha256:${"a".repeat(64)}`,
+        sourceArtifactId: null,
+        sourceContentHash: null,
+        sourcePathDigest: null,
+      },
+    } as typeof snapshot;
+    await appendSnapshot(storage, successor, adopted);
+    expect(await revisionOf(successor.workstreamId)).toBe(1);
+
+    await appendSnapshot(storage, { ...above, revision: 12 }, adopted);
+    await expect(readBoundWorkstreamState(storage, above.workstreamId)).rejects.toThrow(
+      /forked or incomplete/u,
+    );
+  } finally {
+    await storage.close();
+  }
+});

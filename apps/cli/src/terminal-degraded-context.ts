@@ -11,7 +11,7 @@ import {
 import type { LoadedEveryReplyEnding } from "./terminal-every-reply-rules.js";
 import { terminalPublicationInstruction } from "./terminal-publication-instruction.js";
 import { WORKSTREAM_UNVERIFIED } from "./workstream-problem.js";
-import { inspectCurrentWorkstream } from "./workstream-services.js";
+import { inspectRecordedWorkstream } from "./workstream-first-history.js";
 
 /**
  * ADR-0719: a prompt answered without its prepared context never carries part of the owner rules,
@@ -89,7 +89,7 @@ export async function prepareTerminalBaseParts(
     read(async () => {
       const storage = await openProjectStorage(root);
       try {
-        return await inspectCurrentWorkstream(storage, checkoutRoot);
+        return await inspectRecordedWorkstream(storage, checkoutRoot);
       } finally {
         await storage.close();
       }

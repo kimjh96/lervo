@@ -211,7 +211,7 @@ export async function runKnowledgeQuery(args: string[], io: CliIo): Promise<numb
       occurredAt,
     });
     if (recorded.status === "failed")
-      io.stderr(`Lervo could not record this query run (${recorded.code}).\n`);
+      io.stderr(`${recorded.code}: Lervo could not record this query run.\n`);
   };
   try {
     // In a linked worktree the query ranks against the registered repository's projection and

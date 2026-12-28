@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_68a6084cefaaae7978ba412f"
-"package": "@lervo/cli"
-"impact": "minor"
-"summary": "The trial that refused an agent's step once so it could be read against its lessons ended at its early look: 1 of 28 such steps was sent without the break. The hold and the lervo knowledge lesson-comparison command are removed."

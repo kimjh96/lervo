@@ -1,0 +1,79 @@
+# ADR-1050: Give every session the rules its words are judged by, whatever act their scope names
+
+Status: `accepted`
+Decision date: 2026-12-28
+Amends: [ADR-0719](../0719-deliver-every-repository-wide-owner-rule-in-full-from-a-set-built-once.md) (which rules the built set holds), [ADR-0856](0856-bring-an-action-rule-only-at-the-acts-it-governs-and-at-the-hand-over-that-decides-them.md) (a decision made in words alone), [knowledge delivery](../../../../specifications/knowledge/knowledge-store/delivery.md#rules-for-every-action)
+Related: [ADR-0852](../0852-name-why-owner-discipline-goes-unchecked-and-rebuild-each-check-where-it-is-owned.md), [ADR-0886](0886-bring-the-rules-for-editing-at-proven-writes-and-before-the-commit.md), [ADR-0908](0908-check-a-file-against-the-rules-held-when-it-was-written.md), pli_559d6eea87f5887062de9ae6, pli_1c40903628c2a994cca0294b
+
+## Context
+
+[ADR-0852](../0852-name-why-owner-discipline-goes-unchecked-and-rebuild-each-check-where-it-is-owned.md) asks that no confirmed break is of a rule the session did not hold before it. Counted in the installed CLI 0.106.7, 3 of the 19 confirmed breaks of owner rules were of a rule the session had not received, and 1 more is unknown. All 4 were of one rule, `rule_d098c545283181c154148998`, and all 4 were broken in a message.
+
+The cause is that two parts of Lervo disagree about when a rule applies:
+
+- **Delivery** follows the rule's scope. That rule names `assign` and `review`, so it came only at those acts. `knowledgeRuleRepositoryWide` left every rule with a scope out of the set each session receives at its start.
+- **The judgment** follows the rule's enforcement points ([ADR-0743](../0743-give-every-owner-rule-an-enforcement-point.md)). The rule has a `turn_words` point, so the line check at each tool call judged the agent's messages against it, whatever the call did. It also has a `tool_call` point, so `Stop` judged a turn against it only when the turn ran a command or one of its acts selected the rule.
+
+A sentence has no act before it at which the rule could arrive. ADR-0856 knew this and left such a decision to the judgment at `Stop`, which is after the break. On 2026-12-27, 46 of the 69 active rules had a narrower scope, and 6 of the 46 were judged in words. Any of the 6 could be broken the same way.
+
+## Decision
+
+**A rule that is judged in words belongs to every session.** A rule in force whose enforcement profile has a `turn_words` point joins the built set of ADR-0719, whatever its scope names. Each session receives it in full at its start, and it is judged as before. The test is the profile's point, never a list of rules.
+
+- **Its scope still holds an act.** An action or a write that the rule's scope selects is denied with the rule's text until the session has it, as before, for an active rule that is not a reference. After a start that delivered the set, nothing is left to deny.
+- **Its writes are still checked.** The running turn's record keeps checking a write against each rule its scope selects, these rules included.
+- **A set kept by an earlier release is built again.** The kept file's schema version is 2. A hook reads a file of version 1 as `invalid`, builds the set from the store, and writes it. Each project on the host records one `repository_rule_set_missed` entry for that, once per upgrade.
+
+The code is `knowledgeRuleWordsJudged` in `packages/repository-knowledge/src/knowledge-rule-enforcement.ts`, the set in `packages/repository-knowledge/src/knowledge-repository-rule-set.ts`, and the hold in `packages/repository-knowledge/src/knowledge-delivery-candidates.ts`.
+
+### What "outside its scope" means
+
+ADR-0852 also counts deliveries at acts outside a rule's scope. A rule judged in words governs the agent's words, and an agent may write a message at any time. Its delivery at a session's start is therefore within what it governs. The count stays as it was for every other rule: a rule for an action, brought at a call whose only kind is `read`.
+
+## Criteria and denominators
+
+Read from the `lervo` project's records of ADR-0853 and the turn judgments of ADR-0738. Neither window is a full UTC day: 0.106.7 was installed for 13.2 hours, 2026-12-27T07:32:00Z to 20:45:45Z, and the 0.107.0 window is its first 64 minutes, to 21:50:00Z. The two windows are too different in length to compare.
+
+| Measure                                     | 0.106.7                      | 0.107.0, first 64 minutes | Target |
+| ------------------------------------------- | ---------------------------- | ------------------------- | ------ |
+| Confirmed owner rule breaks, rule not held  | 3 of 19; 1 more unknown      | 0 of 1                    | 0      |
+| Breaks found by grading writes made earlier | 8 graded, 5 stand on reading | 0 graded, to 21:28Z       | 0      |
+| Writing turns with a rule recorded missing  | 53 of 186                    | 4 of 21                   | falls  |
+| Rules brought whole outside their scope     | 0 of 4,470                   | 0 of 426                  | 0      |
+
+Limits of these numbers:
+
+- **One break** is one rule in one turn, however many of its sentences or calls broke it. The one break of the 0.107.0 window was found in a call and in a message. The reviewer counted the unknown break of 0.106.7 as received; this record keeps it unknown.
+- **Graded writes.** In 0.106.7, 50 turns gave 771 pairs of a write and a rule that came after it: 8 broken, 702 not, 61 unknown. In 0.107.0, 3 turns gave 50 pairs: 0 broken, 49 not, 1 unknown. Two votes of the same model graded each pair. This record's author read the 8 and kept 5, one of them arguable. Neither proves a break or a lower bound.
+- **Outside scope.** Lervo itself gives each call its kind, so 0 shows that selection follows the classification, not that the classification is right. In 0.106.7 the kind was unknown for 8 of the rules.
+- **Not in the 19.** 14 other breaks of the 0.106.7 window were not of owner rules: 10 of Lervo's requirement to record promises and 4 of agent instructions. Lines found broken in a commit, 186 in 0.106.7 and 12 in 0.107.0, carry no record of whether the rule was held, so that is unknown.
+
+The target of 0 is not met. This decision removes the cause of the first row. The second and third rows have another cause, below.
+
+## What this does not change
+
+**A shell command's first write can still come before the rules for editing.** All 5 graded breaks that stand were writes by a shell command. `apps/cli/src/terminal-shell-writes.ts` selects no rule for a statement Lervo does not model unless the same command commits; the rules come at the next look, up to 10 seconds later, or before the commit. ADR-0886 chose this order knowingly. `pli_6a36215ae7bfe71b7a1c337c` holds this cause, and first counts which turns a remedy would cover and what it would cost a session that only reads.
+
+## Consequences
+
+- A session's start grows by the 6 rules: 2,939 characters beside the 11,915 of the 23 rules with no narrower scope, as counted on 2026-12-27. By that count the set still fits in two of the four parts.
+- The parts' heading says the rules apply to every action. For these 6 the rule's own text says when it applies.
+- A hosted session and Codex receive the same set by the routes ADR-0719 and ADR-0728 give them, so the change reaches them without a provider branch.
+- `Stop` judges one more kind of turn against a rule that has both a `turn_words` and a `tool_call` point: a turn whose only acts are file tool writes outside the rule's scope. The judgment counts the whole set as delivered once a turn acted, and the rule is now in the set. The session holds the rule by then, so the judgment is fair. Two of the 6 rules have both points, `rule_4506ba89347d1c01582d2042` and `rule_d098c545283181c154148998`. A turn with no act is still not judged against such a rule at `Stop`, and a turn that ran a command still is.
+- A new rule judged in words joins the set when its profile is stored. Until then it is delivered by its scope.
+
+## Alternatives not taken
+
+- **Bring the rule before a message.** No provider hook runs before an agent writes a sentence.
+- **Judge a narrower rule's words only after its act.** The rule would then go unchecked in the messages that broke it.
+- **Remove the scope of the 6 rules.** Their scope is right for the acts it names, and the next rule judged in words would have the same gap.
+
+## Verification
+
+- `packages/repository-knowledge/test/knowledge-repository-rule-set.test.ts`: which rules belong to the set.
+- `packages/repository-knowledge/test/knowledge-delivery-selection.test.ts`: the start sends such a rule in full; an act or a write its scope selects is held until the session has it; a read, a dormant rule, and a reference rule hold nothing.
+- `packages/repository-knowledge-runtime/test/repository-rule-set-file.test.ts`: a set of the earlier version is not read as current.
+- `apps/cli/test/turn-judgment-rules.test.ts`: a turn whose only act is a file tool write outside such a rule's scope is judged against it at `Stop`; a turn with no act is not.
+- `apps/cli/test/terminal-turn-rules.test.ts`, `apps/cli/test/written-rules-at-start.test.ts`, `apps/cli/test/terminal-rule-part-hook.test.ts`, and `apps/cli/test/hosted-session-block.test.ts`: the turn's record, the start's parts, and the hosted block.
+- Twelve defects were planted in the changed code. The first tests missed 4 of them, all in which acts hold; with the added tests all 12 fail a test.
+- **Not measured yet:** the installed build. `pli_1c40903628c2a994cca0294b` counts one installed day after the release that carries this change, by the first row of the table above.

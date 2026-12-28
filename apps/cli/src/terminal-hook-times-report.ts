@@ -16,7 +16,7 @@ import {
   TERMINAL_HOOK_TIME_BOUNDS,
   type ConditionBuckets,
   type TerminalHookTimesRead,
-} from "./terminal-hook-times.js";
+} from "./terminal-hook-times-file.js";
 
 /** Fewer answers than this are reported but not judged. */
 const HOOK_TIMES_MINIMUM_SAMPLES = 30;
@@ -82,8 +82,8 @@ export interface HookKindTimes {
   /** Null for a kind without a target, whose conditions are not counted. */
   readonly conditions: HookTimeConditions | null;
   /**
-   * Where the hook's run went, by handler and run time. Null for a kind without a target, whose
-   * steps are not summed, and when no answer came with its steps, so they are unknown.
+   * Where the hook's run went, by handler, run time, and hooks beside. Null for a kind without a
+   * target, whose steps are not summed, and when no answer came with its steps, so they are unknown.
    */
   readonly stages: HookStageTimes | null;
   /**
@@ -221,7 +221,7 @@ export function hookTimesReport(day: string, read: TerminalHookTimesRead): HookT
         wait: partOf(read.wait[kind]),
         run: partOf(read.run[kind]),
         conditions: kind === TOOL_HOOK_KIND ? conditionsOf(kind, buckets, read.conditions) : null,
-        stages: kind === TOOL_HOOK_KIND ? hookStageTimes(read.stages) : null,
+        stages: kind === TOOL_HOOK_KIND ? hookStageTimes(read.stagesBeside) : null,
         target:
           kind === TOOL_HOOK_KIND
             ? { p95AtMostMs: TOOL_HOOK_P95_TARGET_MS, judgment: judged(complete, answered, p95) }

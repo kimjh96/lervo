@@ -1,5 +1,6 @@
 import { createRequire } from "node:module";
 
+import { CommandFailure, CommandUsageError, writeCommandError } from "./command-error-output.js";
 import type { CliIo } from "./types.js";
 
 const require = createRequire(import.meta.url);
@@ -17,15 +18,28 @@ export const versionUsage = "  lervo --version";
 
 export function runVersionCommand(args: string[], io: CliIo): number {
   if (args.length > 0) {
-    io.stderr("--version does not accept additional arguments.\n");
+    writeCommandError(
+      io,
+      new CommandUsageError("--version does not accept additional arguments."),
+      { usage: `Usage:\n${versionUsage}` },
+    );
     return 1;
   }
 
   try {
     io.stdout(`lervo ${readCliPackageVersion()}\n`);
     return 0;
-  } catch {
-    io.stderr("Could not determine the Lervo CLI version. (cli_version_unavailable)\n");
+  } catch (error) {
+    writeCommandError(
+      io,
+      new CommandFailure(
+        "cli_version_unavailable",
+        "Could not determine the Lervo CLI version.",
+        {},
+        { cause: error },
+      ),
+      {},
+    );
     return 1;
   }
 }

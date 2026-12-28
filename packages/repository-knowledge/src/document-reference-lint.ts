@@ -7,7 +7,7 @@ import {
   type DecisionTaxonomy,
 } from "@lervo/project";
 
-import { extractDocumentReferences, type DocumentReference } from "./document-references.js";
+import type { DocumentReference, DocumentReferenceReader } from "./document-references.js";
 import { archiveScopes, historicalDocumentMarker } from "./historical-documents.js";
 import {
   compileKnowledgeIntakeDisposition,
@@ -244,6 +244,7 @@ export async function lintDocumentReferences(input: {
   policy: RepositoryKnowledgePolicy;
   generatedPaths: ReadonlySet<string>;
   taxonomy: DecisionTaxonomy | null;
+  referencesOf: DocumentReferenceReader;
 }): Promise<KnowledgeLintIssue[]> {
   const oracle = repositoryPathOracle(input.root, input.scan);
   const ignored = ignoredReferenceTargets(input);
@@ -255,7 +256,7 @@ export async function lintDocumentReferences(input: {
   const entrypoints = new Set<string>(referenceCheckedEntrypoints);
   for (const source of currentMarkdownDocumentSources(input.scan, input.taxonomy)) {
     if (entrypoints.has(source.path)) {
-      const references = extractDocumentReferences({
+      const references = input.referencesOf({
         path: source.path,
         content: userOwnedProse(source.content!),
       });
@@ -264,7 +265,7 @@ export async function lintDocumentReferences(input: {
       );
       continue;
     }
-    const references = extractDocumentReferences({ path: source.path, content: source.content! });
+    const references = input.referencesOf({ path: source.path, content: source.content! });
     issues.push(...(await markdownLinkIssues({ source, references, oracle, ignored })));
   }
   return bounded(

@@ -124,6 +124,7 @@ export * from "./document-size-split-settle.js";
 export { brokenRewrites } from "./document-size-split-link-check.js";
 export * from "./document-size-split-links.js";
 export * from "./durable-apply.js";
+export * from "./settled-workstream.js";
 export {
   cutOffUndoSavesText,
   linkIdentity,
@@ -348,6 +349,7 @@ export * from "./source-lineage.js";
 export * from "./state-projections.js";
 export * from "./store-reader.js";
 export { ConceptSidecarCache } from "./concept-sidecar-cache.js";
+export { documentDerivations, type DocumentDerivations } from "./document-derivations.js";
 export * from "./structural-projection.js";
 export * from "./terminal-integration.js";
 export * from "./types.js";

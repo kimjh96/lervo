@@ -5,11 +5,13 @@ import {
   readConvergenceOwnerHost,
 } from "@lervo/repository-knowledge-runtime";
 
+import { CommandUsageError, withheldFailure, writeCommandError } from "./command-error-output.js";
 import { convergenceOwnerRemediation } from "./knowledge-convergence-owner-remediation.js";
 import { createKnowledgeConvergenceOwnership } from "./knowledge-convergence-ownership.js";
 import type { CliIo } from "./types.js";
+import { KNOWLEDGE_BACKGROUND_TEXT } from "./knowledge-background-text.js";
 
-const usage = "Usage: lervo knowledge convergence owner <status|release|acknowledge> [--json]\n";
+const usage = "Usage: lervo knowledge convergence owner <status|release|acknowledge> [--json]";
 const ACTIONS = new Set(["status", "release", "acknowledge"]);
 
 /**
@@ -28,7 +30,10 @@ export async function runKnowledgeConvergenceOwnerCommand(
     !ACTIONS.has(action) ||
     args.slice(1).some((arg) => arg !== "--json")
   ) {
-    io.stderr(usage);
+    writeCommandError(io, new CommandUsageError(KNOWLEDGE_BACKGROUND_TEXT.wrongOwnerLine), {
+      json: args.includes("--json"),
+      usage,
+    });
     return 1;
   }
   const indent = args.includes("--json") ? 2 : undefined;
@@ -65,9 +70,14 @@ export async function runKnowledgeConvergenceOwnerCommand(
       await storage.close();
     }
   } catch (error) {
-    const code = (error as { code?: unknown } | null)?.code;
-    io.stderr(
-      `${typeof code === "string" && /^[a-z][a-z0-9_]{0,127}$/u.test(code) ? code : "convergence_owner_command_failed"}\n`,
+    writeCommandError(
+      io,
+      withheldFailure(
+        error,
+        "convergence_owner_command_failed",
+        KNOWLEDGE_BACKGROUND_TEXT.ownerActionUnfinished(action),
+      ),
+      { json: args.includes("--json") },
     );
     return 1;
   }

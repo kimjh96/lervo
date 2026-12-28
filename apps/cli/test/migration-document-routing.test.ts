@@ -1,10 +1,9 @@
-import { access, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { access, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import type { DocumentRouteClassificationRequest } from "@lervo/repository-knowledge";
-import { KnowledgeConvergenceRuntimeError } from "../../../packages/repository-knowledge-runtime/src/failure.js";
-import { pauseKnowledgeProvider } from "../../../packages/repository-knowledge-runtime/src/provider-admission.js";
+import { KnowledgeProviderAvailabilityError } from "@lervo/repository-knowledge-compiler";
 import { runCli } from "../src/main.js";
 import { commitRepository } from "./committed-repository.js";
 import { planCrossCheck } from "./plan-cross-check-fixture.js";
@@ -12,10 +11,9 @@ import { planCrossCheck } from "./plan-cross-check-fixture.js";
 const provider = vi.hoisted(() => ({
   calls: [] as unknown[],
   admitted: true,
-  released: 0,
   fail: false,
-  realAdmissionDirectory: null as string | null,
-  admissionError: null as string | null,
+  outOfQuota: false,
+  admissionDirectory: null as string | null,
   structuralCurrent: false,
   normalizationCalls: 0,
 }));
@@ -69,6 +67,8 @@ vi.mock("@lervo/repository-knowledge-compiler", async (importOriginal) => ({
     }) => {
       provider.calls.push(input);
       if (provider.fail) throw new Error("Provider unavailable");
+      if (provider.outOfQuota)
+        throw new KnowledgeProviderAvailabilityError("quota", "sha256:" + "a".repeat(64), null);
       return {
         usage: { inputTokens: 10, outputTokens: 10, cachedInputTokens: 0, totalTokens: 20 },
         value: {
@@ -86,45 +86,29 @@ vi.mock("@lervo/repository-knowledge-compiler", async (importOriginal) => ({
     },
   }),
 }));
-vi.mock(
-  "../../../packages/repository-knowledge-runtime/src/provider-admission.js",
-  async (importOriginal) => {
-    const actual =
-      await importOriginal<
-        typeof import("../../../packages/repository-knowledge-runtime/src/provider-admission.js")
-      >();
-    return {
-      ...actual,
-      acquireKnowledgeProviderAdmission: async (
-        input: Parameters<typeof actual.acquireKnowledgeProviderAdmission>[0],
-      ) => {
-        if (provider.admissionError !== null)
-          throw new KnowledgeConvergenceRuntimeError(provider.admissionError);
-        return provider.realAdmissionDirectory !== null
-          ? actual.acquireKnowledgeProviderAdmission({
-              ...input,
-              directory: provider.realAdmissionDirectory,
-            })
-          : provider.admitted
-            ? {
-                observationHash: "sha256:" + "a".repeat(64),
-                release: async () => {
-                  provider.released++;
-                },
-              }
-            : null;
-      },
-    };
-  },
-);
+// The host's admission is real, in a directory of each test's own.
+vi.mock("@lervo/repository-knowledge-runtime", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@lervo/repository-knowledge-runtime")>();
+  return {
+    ...actual,
+    classifyForegroundDocumentRoutes: async (
+      input: Parameters<typeof actual.classifyForegroundDocumentRoutes>[0],
+    ) =>
+      provider.admitted
+        ? actual.classifyForegroundDocumentRoutes({
+            ...input,
+            admissionDirectory: provider.admissionDirectory!,
+          })
+        : { recorded: 0, providerAvailable: false },
+  };
+});
 const roots: string[] = [];
 afterEach(async () => {
   provider.calls.length = 0;
   provider.admitted = true;
-  provider.released = 0;
   provider.fail = false;
-  provider.realAdmissionDirectory = null;
-  provider.admissionError = null;
+  provider.outOfQuota = false;
+  provider.admissionDirectory = null;
   provider.structuralCurrent = false;
   provider.normalizationCalls = 0;
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
@@ -132,6 +116,7 @@ afterEach(async () => {
 async function fixture() {
   const root = await mkdtemp(resolve(tmpdir(), "lervo-cli-route-documents-"));
   roots.push(root);
+  provider.admissionDirectory = resolve(root, ".lervo/state/test-provider-admission");
   const messages: string[] = [];
   const errors: string[] = [];
   const io = {
@@ -167,7 +152,6 @@ it("classifies TRACE during migrate --provider and applies its move after an ind
   );
   expect(plan.deferredDocuments).toEqual([]);
   expect(provider.calls).toHaveLength(1);
-  expect(provider.released).toBe(1);
   await expect(access(resolve(root, "TRACE.md"))).resolves.toBeUndefined();
   await expect(access(resolve(root, "docs/operations/TRACE.md"))).rejects.toMatchObject({
     code: "ENOENT",
@@ -240,17 +224,15 @@ it("bounds foreground classification to eight excerpts and leaves the remaining 
 it.each([false, true])(
   "returns provider_unavailable for real paused admission with structuralCurrent=%s",
   async (structuralCurrent) => {
-    const { root, io, messages, errors } = await fixture();
+    const { io, messages, errors } = await fixture();
     provider.structuralCurrent = structuralCurrent;
-    const directory = resolve(root, ".lervo/state/test-provider-admission");
-    await pauseKnowledgeProvider({
-      provider: "codex",
-      reason: "quota",
-      observationHash: "sha256:" + "a".repeat(64),
-      resetAt: null,
-      directory,
-    });
-    provider.realAdmissionDirectory = directory;
+    // The provider says once that its quota is spent, which pauses it for the next command.
+    provider.outOfQuota = true;
+    expect(await runCli(["migrate", "knowledge", "--provider", "codex", "--json"], io)).toBe(0);
+    expect(provider.calls).toHaveLength(1);
+    provider.outOfQuota = false;
+    provider.calls.length = 0;
+    messages.length = 0;
     expect(
       await runCli(["migrate", "knowledge", "--provider", "codex", "--json"], io),
       errors.join(""),
@@ -267,25 +249,12 @@ it.each([false, true])(
   },
 );
 
-it.each(["knowledge_capacity_unavailable", "knowledge_provider_rejected"])(
-  "keeps a plan available for known admission failure %s",
-  async (code) => {
-    const { io, messages } = await fixture();
-    provider.admissionError = code;
-    expect(await runCli(["migrate", "knowledge", "--provider", "codex", "--json"], io)).toBe(0);
-    expect(JSON.parse(messages.join(""))).toMatchObject({
-      coverage: { complete: false },
-      deferredDocuments: [
-        expect.objectContaining({ path: "TRACE.md", resolution: "provider_unavailable" }),
-      ],
-    });
-    expect(provider.calls).toHaveLength(0);
-  },
-);
-
 it("preserves unexpected admission errors instead of reporting provider unavailability", async () => {
-  const { io, errors } = await fixture();
-  provider.admissionError = "knowledge_authority_unavailable";
+  const { root, io, errors } = await fixture();
+  // The host's admission directory is a link, which Lervo does not follow.
+  const elsewhere = resolve(root, ".lervo/state/elsewhere");
+  await mkdir(elsewhere, { recursive: true });
+  await symlink(elsewhere, provider.admissionDirectory!);
   expect(await runCli(["migrate", "knowledge", "--provider", "codex"], io)).toBe(1);
   expect(errors.join("")).toContain("knowledge_authority_unavailable");
   expect(provider.calls).toHaveLength(0);

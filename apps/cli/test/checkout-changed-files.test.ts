@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdtemp, rm, stat, utimes, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
@@ -174,6 +174,26 @@ describe("the files a checkout shows as changed (ADR-0886)", () => {
     await git("merge", "-q", "side").catch(() => undefined);
     await put("a.ts", "both\n");
     await git("commit", "-q", "-a", "-m", "merge");
+    expect(await writtenSince(since)).toEqual(["a.ts"]);
+  });
+
+  it("names a commit behind many later moves of HEAD, and one before a log line it cannot read", async () => {
+    const since = await later();
+    await put("a.ts", "b\n");
+    await git("commit", "-q", "-a", "-m", "second");
+    const log = resolve(root, ".git/logs/HEAD");
+    const lines = await readFile(log, "utf8");
+    const last = lines.trimEnd().split("\n").at(-1)!;
+    await writeFile(log, `${lines}${`${last}\n`.repeat(200)}`);
+    expect(await writtenSince(since)).toEqual(["a.ts"]);
+    // Moves older than `since` fill the end of the log, and one line there has no time.
+    const older = lines.split("\n")[0]!.replace(/> \d+ /u, "> 1 ");
+    await writeFile(log, `${lines}${`${older}\n`.repeat(200)}`);
+    expect(await writtenSince(since)).toEqual([]);
+    await writeFile(log, `${lines}${`${older}\n`.repeat(200)}${older.replace("> 1 ", "> ")}\n`);
+    expect(await writtenSince(since)).toEqual(["a.ts"]);
+    // The last line is still being written, so its move is not known yet.
+    await writeFile(log, `${lines}${`${older}\n`.repeat(200)}${older.slice(0, 20)}`);
     expect(await writtenSince(since)).toEqual(["a.ts"]);
   });
 
