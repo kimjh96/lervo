@@ -112,12 +112,13 @@ export class SessionHostClient implements SessionHost, HostReplacement {
   }
 
   /** Sends a request whose success has no answer, such as `session.attach`. */
-  post(message: Request | (() => Request)): Promise<void> {
+  async post(message: Request | (() => Request)): Promise<string> {
     const requestId = this.requests.nextId();
-    return this.send(() => {
+    await this.send(() => {
       const built = typeof message === "function" ? message() : message;
       return { ...built, requestId } as ClientMessage;
     });
+    return requestId;
   }
 
   /**

@@ -10,11 +10,12 @@
 //
 // Usage: node scripts/capture-window.mjs --theme light|dark --out <directory>
 //          [--scene start]
-//          [--core with-projects|without-projects|with-held-answer|refusing]
+//          [--core with-projects|without-projects|with-held-answer|refusing|with-team]
 //          [--frames 1] [--every-ms 100] [--shell <path>]
 // `--core without-projects` serves a core with no project yet, so the window shows the first run.
 // `--core with-held-answer` ends its conversation with a turn whose answer a hook held.
 // `--core refusing` serves one that refuses each change a person makes and holds failure lines.
+// `--core with-team` serves a team, one of whose agents cannot start, so a reply can mention them.
 // It captures the installed app unless `--shell` names another shell. It writes
 // `<scene>-<theme>-<n>.png` into the directory and prints what it captured as JSON. A capture needs
 // the terminal's Screen Recording permission.
@@ -40,6 +41,7 @@ const CORES = {
   "without-projects": ["without-projects"],
   "with-held-answer": ["with-held-answer"],
   refusing: ["refusing"],
+  "with-team": ["with-team"],
 };
 // The window turns opaque once its page reports a frame, or after 600 ms (`window.rs`).
 const SETTLE_MS = 700;

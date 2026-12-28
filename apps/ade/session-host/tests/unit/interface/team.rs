@@ -1,5 +1,5 @@
 use lervo_session_core::ports::Core;
-use serde_json::{Map, json};
+use serde_json::{Map, Value, json};
 
 use super::Team;
 use crate::commands::{LIST_AGENTS, LIST_WORKSPACES};
@@ -10,7 +10,10 @@ use crate::workspaces::FIRST_PROJECT;
 #[tokio::test]
 async fn only_a_core_with_a_team_offers_and_lists_agents() {
     let project = Map::from_iter([("projectId".to_owned(), json!(FIRST_PROJECT))]);
-    for (team, names) in [(Team::None, vec![]), (Team::Hired, vec!["Mina", "Theo"])] {
+    for (team, names) in [
+        (Team::None, vec![]),
+        (Team::Hired, vec!["Noor", "Mina", "Theo"]),
+    ] {
         let core = InterfaceCore::new(Provider::Present, team, Projects::Two);
         let listed = core.command(LIST_WORKSPACES, Map::new()).await;
         let offered = listed.is_ok_and(|outcome| {
@@ -41,8 +44,25 @@ fn a_team_offers_the_roles_its_agents_hold_and_one_that_nobody_holds() {
             .filter_map(|entry| entry["roleId"].as_str())
             .collect()
     };
-    assert_eq!(ids("agents"), ["designer", "engineer"]);
+    assert_eq!(ids("agents"), ["engineer", "designer", "engineer"]);
     assert_eq!(ids("roles"), ["designer", "engineer", "researcher"]);
     let roles = listed["roles"].as_array().expect("roles");
     assert!(roles.iter().all(|role| role["source"] == "built_in"));
+}
+
+#[tokio::test]
+async fn a_team_leads_every_conversation_and_no_other_core_names_an_agent() {
+    for (team, lead) in [
+        (Team::None, Value::Null),
+        (Team::Hired, json!("agt_interface_noor")),
+    ] {
+        let core = InterfaceCore::new(Provider::Present, team, Projects::Two);
+        let listed = core.command(LIST_WORKSPACES, Map::new()).await;
+        let listed = listed.expect("a list").result;
+        let workspaces = listed["workspaces"].as_array().expect("workspaces");
+        assert!(!workspaces.is_empty());
+        for workspace in workspaces {
+            assert_eq!(workspace["agentId"], lead, "{team:?}");
+        }
+    }
 }
