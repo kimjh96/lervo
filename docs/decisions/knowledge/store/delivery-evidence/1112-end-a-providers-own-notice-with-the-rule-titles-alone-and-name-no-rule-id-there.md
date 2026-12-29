@@ -16,7 +16,7 @@ Two parts of it tell the agent nothing it can use.
 
 ## Decision
 
-1. **A title line is the title alone**, `- <title>`. The heading, the rules, their order, and their place right before the agent's next line stay as ADR-0728, ADR-0822, and ADR-1075 decided. A rule without a title still comes in full. The record of a delivery names each rule by ID, as before.
+1. **A title line is the title alone**, `- <title>`. The heading says once where the rules themselves are: whole in each prompt, and by ID in `lervo knowledge rules`, the way a subagent has. The rules, their order, and their place right before the agent's next line stay as ADR-0728, ADR-0822, and ADR-1075 decided. A rule without a title still comes in full. The record of a delivery names each rule by ID, as before.
 2. **A prompt the provider wrote itself is answered as a tool's result is**, with the titles alone. The prepared context, the agent's memory, and the sections that wait stay out of the answer.
    - **What is told once is not lost.** Those lines are marked as shown only when an answer held them, so they come with the next prompt somebody writes.
    - **The turn's records stay.** The hook still prepares and records the prompt, since a notice can start a turn whose `Stop` needs both. The record names no workstream, document, or memory as shown. The hook therefore takes as long as before.
@@ -37,7 +37,7 @@ The sources are `packages/repository-knowledge/src/knowledge-every-reply-rules.t
 | Titles alone          | 12   | 53 of 53                             | 12 of 12       | the base         |
 | Nothing               | 4    | 0 of 20                              | 0 of 4         |                  |
 
-The tokens are the difference in the last request's input between the two arms' means over runs 2 to 12, divided by the six batches of a run.
+The runs used the earlier heading, without the command. The tokens are the difference in the last request's input between the two arms' means over runs 2 to 12, divided by the six batches of a run.
 
 Runs without titles stayed in English, so the test can tell the two apart. It covers the language rule only, on a short task. Whether agents keep the other rules as well as before is counted on the installed build.
 

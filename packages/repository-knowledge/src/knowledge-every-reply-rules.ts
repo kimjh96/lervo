@@ -14,9 +14,12 @@ export const EVERY_REPLY_RULES_NOTICE_CHARACTERS = 1000;
 /** The heading before the rules that end an answer. */
 export const EVERY_REPLY_RULES_HEADING = "Owner rules for every reply, in full:";
 
-/** The heading before the rules' titles that end a tool answer (ADR-0822). */
+/**
+ * The heading before the rules' titles that end a tool answer (ADR-0822). It names the command that
+ * lists each rule with its ID, the way to the source for a subagent, which no prompt gives them to.
+ */
 export const EVERY_REPLY_RULE_TITLES_HEADING =
-  "Owner rules for every reply, by title; each prompt carries them in full:";
+  "Owner rules for every reply, by title; prompts carry them in full, `lervo knowledge rules` gives their IDs:";
 
 /**
  * How an ending carries the rules (ADR-0822): `full` at a prompt answer, `titles` at a tool
