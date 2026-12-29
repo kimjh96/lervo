@@ -397,19 +397,21 @@ describe("the line check's cursor (ADR-0854)", () => {
     expect(finished).toMatchObject({
       checkedTo: 900,
       unchecked: { stretches: 1, bytes: 40 },
-      retold: 2,
+      retold: { messages: 2, earlierNotCounted: false },
       sendBacks: [{ quote: "Now the diffs." }],
     });
     expect(finished!.checking).toBeUndefined();
-    // A record from before the count holds none, and counts from its next finished check.
+    // A record from before the count keeps saying so once it counts; one that released its stretch
+    // unread has counted nothing and stays unknown.
     const { retold: _none, ...earlier } = record;
-    const counted = finishedLineStretch(
-      earlier,
-      claim,
-      { end: 900, unchecked: 0, retold: 3, judged: null },
-      later(5_000),
-    );
-    expect(counted?.retold).toBe(3);
+    const next = (from: RuleSendBackRecord, retold: number | null) =>
+      finishedLineStretch(from, claim, { end: 0, unchecked: 0, retold, judged: null }, later(1));
+    expect(next(earlier, null)).not.toHaveProperty("retold");
+    const counted = next(earlier, 3)!;
+    expect(counted.retold).toEqual({ messages: 3, earlierNotCounted: true });
+    const again = { ...counted, checking: record.checking! };
+    expect(next(again, 2)!.retold).toEqual({ messages: 5, earlierNotCounted: true });
+    expect(next(again, null)!.retold).toEqual({ messages: 3, earlierNotCounted: true });
     // The next call reads on from there; nothing new is nothing to claim.
     expect(claimedLineStretch(finished, call({ size: 1_000 }))?.claim).toMatchObject({
       start: 900,

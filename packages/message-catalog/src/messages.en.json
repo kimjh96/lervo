@@ -236,8 +236,8 @@
     "description": "Report of rule send-backs: agent messages the provider's transcript holds only in wording of its own, which no judgment is shown."
   },
   "ownerRules.retoldNotCounted": {
-    "defaultMessage": "{count, plural, one {{count} session record does} other {{count} session records do}} not count such messages; how many there were is unknown.",
-    "description": "Report of rule send-backs: session records an earlier version wrote, which hold no count of the messages named in ownerRules.retoldMessages."
+    "defaultMessage": "{count, plural, one {{count} session record is} other {{count} session records are}} older than the count of messages recorded only in the provider''s words; how many came before it is unknown.",
+    "description": "Report of rule send-backs: session records an earlier version began, so the messages named in ownerRules.retoldMessages that came before the count are missing from it."
   },
   "preparation.stoppedUnrecorded": {
     "defaultMessage": "Lervo could not record that a stopped preparation left the {cache} cache unstored with {code}{reason, select, none {} other { ({reason})}}.",

@@ -25,7 +25,7 @@ const record = (
   transcriptPath: "/t.jsonl",
   checkedTo: 20,
   unchecked: { stretches: 1, bytes: 300 },
-  retold: 0,
+  retold: { messages: 0, earlierNotCounted: false },
   sendBacks,
   updatedAt: "2026-12-20T09:02:00.000Z",
   ...fields,
@@ -73,11 +73,15 @@ describe("the send-back report (ADR-0854)", () => {
     const read = (...records: RuleSendBackRecord[]) =>
       sendBackSummary({ records, unreadable: 0 }, since);
     const { retold: _none, ...earlier } = record([]);
-    const summary = read(record([], { retold: 2 }), record([], { retold: 5 }), earlier);
-    expect(summary.retold).toEqual({ messages: 7, sessionsNotCounted: 1 });
+    const summary = read(
+      record([], { retold: { messages: 2, earlierNotCounted: false } }),
+      record([], { retold: { messages: 5, earlierNotCounted: true } }),
+      earlier,
+    );
+    expect(summary.retold).toEqual({ messages: 7, sessionsNotCounted: 2 });
     const text = formatSendBackSummary(summary).join("\n");
     expect(text).toContain("7 messages were recorded only in the provider's words");
-    expect(text).toContain("1 session record does not count such messages");
+    expect(text).toContain("2 session records are older than the count of messages");
     // Every record counts them and none held one: there is nothing to say.
     expect(formatSendBackSummary(read(record([]))).join("\n")).not.toContain("messages");
   });

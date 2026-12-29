@@ -19,7 +19,11 @@ export interface SendBackSummary {
   /** Stretches of words no line check judged: too long for one read, or a judgment unfinished. */
   unchecked: { stretches: number; bytes: number };
   /** Messages no judgment was shown, since the transcript holds them only in the provider's words. */
-  retold: { messages: number; sessionsNotCounted: number };
+  retold: {
+    messages: number;
+    /** Sessions with messages from before the count, whether or not it has begun since. */
+    sessionsNotCounted: number;
+  };
   sendBacks: {
     at: string;
     source: RuleSendBack["source"];
@@ -37,8 +41,8 @@ export function sendBackSummary(read: SendBackRead, since: Date): SendBackSummar
   for (const record of read.records) {
     unchecked.stretches += record.unchecked.stretches;
     unchecked.bytes += record.unchecked.bytes;
-    if (record.retold === undefined) retold.sessionsNotCounted += 1;
-    else retold.messages += record.retold;
+    retold.messages += record.retold?.messages ?? 0;
+    if (record.retold?.earlierNotCounted ?? true) retold.sessionsNotCounted += 1;
     for (const item of record.sendBacks) {
       if (Date.parse(item.foundAt) < since.getTime()) continue;
       const state = sendBackState(item);

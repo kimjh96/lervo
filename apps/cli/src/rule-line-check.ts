@@ -191,7 +191,7 @@ async function finishClaim(
       input.evidenceRoot,
       session,
       claim,
-      { end: claim.start, unchecked: 0, retold: 0, judged: null },
+      { end: claim.start, unchecked: 0, retold: null, judged: null },
       { waitMs: SEND_BACK_LOCK_WAIT_MS, now: ports.now() },
     );
     return "released";
