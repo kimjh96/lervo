@@ -46,6 +46,8 @@ enum Prepares {
     OnceBusy,
     /// This session, with a program that is not there.
     NoProgram,
+    /// This session, whose next run starts once the file `go` is there. `starting` tells of the wait.
+    StartsLate,
 }
 
 /// A core whose first launch of a session starts from settings that are outdated by now. Each
@@ -138,8 +140,19 @@ impl Core for Upgraded {
 
     fn decoder(&self, launch: &Launch) -> Lines {
         let run = ("RUN".to_owned(), "1".to_owned());
+        let first = launch.environment.contains(&run);
+        if !first && self.prepares == Prepares::StartsLate {
+            std::fs::write(self.files.join("starting"), "").unwrap();
+            // The host asks for a decoder as it starts a run, which nothing else in it waits for.
+            let deadline = std::time::Instant::now() + STEP;
+            tokio::task::block_in_place(|| {
+                while !self.files.join("go").exists() && std::time::Instant::now() < deadline {
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+            });
+        }
         Lines {
-            outdated: launch.environment.contains(&run),
+            outdated: first,
             opened: false,
             busy: Arc::clone(&self.busy),
             partial: Vec::new(),
@@ -369,6 +382,16 @@ impl Client {
     async fn attach(&mut self) {
         self.post(json!({"kind": "session.attach", "requestId": "req_attach", "sessionId": SESSION, "afterSequence": 0}))
             .await;
+    }
+
+    /// The owner presses Stop, and this answers what the host says to it.
+    async fn stops(&mut self) -> Value {
+        self.post(json!({"kind": "session.interrupt", "requestId": "req_interrupt", "sessionId": SESSION}))
+            .await;
+        let heard = self
+            .heard(|message| message["requestId"] == "req_interrupt")
+            .await;
+        heard.last().unwrap()["kind"].clone()
     }
 
     async fn says(&mut self, words: &str) {
@@ -638,5 +661,33 @@ async fn stays_ended_when_it_is_stopped_while_the_provider_ends() {
     served.hears("returned:two:session_ended").await;
     assert_eq!(served.renewals(1).await, ["ended"]);
     assert_eq!(served.joins().len(), 2, "nothing starts in its place");
+    served.end().await;
+}
+
+/// No provider runs while one makes way for the next. A Stop pressed then holds as any other does.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn holds_a_stop_pressed_between_the_two_runs() {
+    let directory = tempfile::tempdir().unwrap();
+    let served = Served::start(directory.path(), Prepares::StartsLate).await;
+    served.deliver("one", None);
+    let mut client = Client::connect(&served.layout).await;
+    client.hears_say("run1:one").await;
+    served.deliver("two", Some(SESSION));
+    let starting = directory.path().join("starting");
+    until("the next run starts", async || starting.exists()).await;
+    // Pressed again, it is answered the same.
+    assert_eq!(client.stops().await, "session.interrupted");
+    assert_eq!(client.stops().await, "session.interrupted");
+    std::fs::write(directory.path().join("go"), "").unwrap();
+    served.hears("returned:two:owner_stopped").await;
+    assert_eq!(served.renewals(1).await, ["renewed"]);
+    served.deliver("three", Some(SESSION));
+    served.hears("returned:three:owner_stopped").await;
+    // The owner's next words end it, and the turn that went back runs only when it is given again.
+    client.says("owner").await;
+    assert_eq!(
+        client.hears_say("run2:owner").await,
+        ["run1:one", "run2:owner"]
+    );
     served.end().await;
 }

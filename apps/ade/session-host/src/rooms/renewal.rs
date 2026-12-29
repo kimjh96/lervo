@@ -62,6 +62,14 @@ impl<C: Core> Host<C> {
             Err(outcome) => return outcome,
         };
         let _serial = self.lifecycle.lock().await;
+        self.registry().renewing = messages::identifier(session);
+        let outcome = self.started_again(session, &launch, role).await;
+        self.registry().renewing = None;
+        outcome
+    }
+
+    /// Ends the provider of `session` and starts `launch` in its place, under the lifecycle lock.
+    async fn started_again(&self, session: &str, launch: &Launch, role: Role) -> &'static str {
         let Some(handle) = self.running_session(session) else {
             return outcome::ENDED;
         };
@@ -73,7 +81,7 @@ impl<C: Core> Host<C> {
         };
         // Nobody asked for this start, so its answer reaches nobody; the session's name serves.
         if let Some(request) = messages::identifier(session) {
-            self.start_as(&request, &launch, role, FirstInput::Other)
+            self.start_as(&request, launch, role, FirstInput::Other)
                 .await;
         }
         // Handed over under the lock, so no turn that comes later is given first.

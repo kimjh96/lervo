@@ -13,10 +13,10 @@ use crate::host::Host;
 use crate::images;
 use crate::messages;
 use crate::native::FirstInput;
-use crate::session::{Command, Range, Reply, SessionHandle};
+use crate::session::{Command, Range, Reply};
 use crate::stored_range::{self, StoredRange};
 use crate::subscriber::{Output, Subscriber};
-use lervo_session_core::ports::{ConversationMode, Core, ROOM_JOIN, SentImage};
+use lervo_session_core::ports::{Core, ROOM_JOIN, SentImage};
 use serde_json::Value;
 
 impl<C: Core> Host<C> {
@@ -180,8 +180,13 @@ impl<C: Core> Host<C> {
             ClientMessage::SessionInterruptMessage(interrupt) => {
                 let (session, request) = (&interrupt.session_id, &interrupt.request_id);
                 let answer = Reply::new(output);
-                if let Some(handle) = self.native_session(session) {
+                let (running, renews) = self.registry().native(session);
+                if let Some(handle) = running {
                     self.stop_for_owner(session, &handle, request, answer).await;
+                    return;
+                }
+                if renews {
+                    self.stop_between_runs(session, request, answer).await;
                     return;
                 }
                 let command = Command::Interrupt {
@@ -305,11 +310,6 @@ impl<C: Core> Host<C> {
             reply,
         };
         self.send(&session, command).await;
-    }
-
-    fn native_session(&self, session: &Identifier) -> Option<SessionHandle> {
-        let handle = self.registry().sessions.get(session).cloned();
-        handle.filter(|handle| handle.mode == ConversationMode::Native && handle.is_running())
     }
 
     async fn send(&self, session: &Identifier, command: Command) -> bool {

@@ -5,6 +5,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
+use lervo_session_core::ports::ConversationMode;
 use lervo_session_protocol::Identifier;
 use tokio::sync::Notify;
 
@@ -16,6 +17,9 @@ pub(crate) struct Registry {
     pub(crate) channels: HashMap<u32, Identifier>,
     /// The latest session of each workspace.
     pub(crate) workspaces: HashMap<Identifier, Identifier>,
+    /// The session whose provider makes way for its next run, until that run has what waited. The
+    /// lifecycle starts one provider again at a time.
+    pub(crate) renewing: Option<Identifier>,
     /// Told of each session that joins, for whoever waits while none works.
     pub(crate) joined: Arc<Notify>,
 }
@@ -60,6 +64,16 @@ impl Registry {
         handle
             .is_running()
             .then(|| (session.clone(), handle.clone()))
+    }
+
+    /// The session's handle while its provider runs a native conversation, and whether it makes way
+    /// for its next run, seen at one moment.
+    pub(crate) fn native(&self, session: &Identifier) -> (Option<SessionHandle>, bool) {
+        let handle = self.sessions.get(session).cloned();
+        (
+            handle.filter(|handle| handle.mode == ConversationMode::Native && handle.is_running()),
+            self.renewing.as_ref() == Some(session),
+        )
     }
 
     /// A session of an agent that joined its workspace's conversation. It never becomes the
