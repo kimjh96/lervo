@@ -162,7 +162,11 @@ export async function askPromisesAgain(
   );
   if (waiting.length === 0) return { asked: 0 };
   const brought = await broughtSince(evidenceRoot, waiting);
-  const due = new Set(waiting.flatMap(({ id }) => (brought.get(id) === true ? [id] : [])));
+  const due = new Map(
+    waiting.flatMap(({ id, promise }) =>
+      brought.get(id) === true ? [[id, promise!.through] as const] : [],
+    ),
+  );
   if (due.size === 0) return { asked: 0 };
   const claimed = await updateSendBackRecord(
     evidenceRoot,

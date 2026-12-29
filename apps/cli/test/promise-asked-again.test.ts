@@ -14,6 +14,7 @@ import {
   type WorkAgent,
 } from "@lervo/repository-knowledge";
 import {
+  claimedPromises,
   judgedWords,
   lastWorkChange,
   moveWork,
@@ -21,6 +22,7 @@ import {
   sendBackTurnJudgment,
   sendBackState,
   type OwnerRuleTurnAsk,
+  type RuleSendBackRecord,
   type TurnJudgmentEntry,
 } from "@lervo/repository-knowledge-runtime";
 import { describe, expect, it } from "vitest";
@@ -164,17 +166,19 @@ async function promised(
     hook: async (served: boolean) => {
       let answer = "";
       const say = (text: string) => void (answer += text);
+      const serve = async (text: string | Promise<string>) => say(await text);
       await answerKnowledgeHook(
         {
           event: "PreToolUse",
           providerSessionId: session.providerSessionId,
           toolName: "Bash",
           toolInput: { command: "echo one" },
+          toolUseId: "toolu_1",
           workingDirectory: root,
           transcriptPath: path,
         },
         session.provider,
-        { cwd: root, stdout: say, ...(served ? { answer: say } : {}) },
+        { cwd: root, stdout: say, ...(served ? { answer: (text) => void serve(text) } : {}) },
         now(),
         {},
         20_000,
@@ -280,6 +284,25 @@ describe("a promise sent back for having no record (ADR-1118)", () => {
     await assign("Something else");
     const both = await Promise.all([check(), check()]);
     expect(both.map(({ asked: count }) => count).sort()).toEqual([0, 1]);
+    expect(asked).toHaveLength(1);
+  });
+
+  it("does not ask again with the records a check settled since the look had read", async () => {
+    const { check, assign, asked, item } = await promised();
+    const looked = (await item()).promise!.through;
+    await assign("Something else");
+    await check();
+    const record = {
+      provider: "claude" as const,
+      transcriptPath: null,
+      checkedTo: 0,
+      sendBacks: [await item()],
+    } as unknown as RuleSendBackRecord;
+    const { id, promise } = await item();
+    expect(claimedPromises(record, new Map([[id, looked]]), new Date()).claimed).toEqual([]);
+    expect(
+      claimedPromises(record, new Map([[id, promise!.through]]), new Date()).claimed,
+    ).toHaveLength(1);
     expect(asked).toHaveLength(1);
   });
 

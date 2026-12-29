@@ -67,17 +67,22 @@ export type PromiseAskedAgain =
   /** It gave no answer. The promises are then told, saying that this is unknown. */
   | { status: "unasked"; reason: PromiseUnaskedReason };
 
-/** The undelivered send-backs of `ids` nothing asks about yet, claimed at `now`, and the record. */
+/**
+ * The undelivered send-backs of `due` nothing asks about yet, claimed at `now`, and the record.
+ * `due` maps each to the `through` its records were looked at after. One another check settled
+ * since that look has a later `through`, so it is not asked again with the records that check read.
+ */
 export function claimedPromises(
   record: RuleSendBackRecord,
-  ids: ReadonlySet<string>,
+  due: ReadonlyMap<string, number>,
   now: Date,
 ): { record: RuleSendBackRecord; claimed: (RuleSendBack & { promise: SentBackPromise })[] } {
   const at = now.toISOString();
   const claimed: (RuleSendBack & { promise: SentBackPromise })[] = [];
   const sendBacks = record.sendBacks.map((item) => {
     const { promise } = item;
-    if (!ids.has(item.id) || !awaitsDelivery(item) || promise === undefined) return item;
+    if (promise === undefined || due.get(item.id) !== promise.through) return item;
+    if (!awaitsDelivery(item)) return item;
     if (!promiseTurnsOnRecords(item)) return item;
     const mine = {
       ...item,
