@@ -384,12 +384,15 @@ describe("agent memory delivery (ADR-0693)", () => {
     const asked = { ...given, aboveCharacterLimit: 2000 };
     expect(selectAgentMemoryAtStart({ ...given, conversationId: null }).text).toContain(line);
     const trigger = { kind: "read" as const, paths: ["src/cache.ts"] };
-    expect(selectAgentMemoryForAction({ ...asked, trigger, given: { delivered: {}, before: {} } }).text).toContain(line);
+    expect(
+      selectAgentMemoryForAction({ ...asked, trigger, given: { delivered: {}, before: {} } }).text,
+    ).toContain(line);
     // Another session that got the entry before the mark gets it again, now with the mark.
     const before = { [entry.itemId]: stored(2).contentHash };
-    expect(selectAgentMemoryForAction({ ...asked, trigger, given: { delivered: before, before: {} } }).text).toContain(
-      line,
-    );
+    expect(
+      selectAgentMemoryForAction({ ...asked, trigger, given: { delivered: before, before: {} } })
+        .text,
+    ).toContain(line);
     const unmarked = selectAgentMemoryAtStart({
       ...given,
       entries: [stored(1, { outdatedParts: null })],
