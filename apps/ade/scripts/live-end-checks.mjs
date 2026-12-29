@@ -64,13 +64,14 @@ const followChange = (page, [call, ...args], back) =>
   );
 
 /**
- * Follows the room from the newest row to the message box while `text` is typed into it and then
+ * Follows the room from the newest row to the message box's card while `text` is typed into it and then
  * cleared, so the dock grows and shrinks. Answers the least and the most room any painted frame
  * showed, and how far the message box moved.
  */
 const followDock = async (page, text) => {
   await page.evaluate((rows) => {
-    const field = document.querySelector("textarea");
+    // The card, not its field: the words stand at the card's bottom while its top edge moves.
+    const card = document.querySelector("textarea").closest("form");
     const seen = { rooms: [], tops: [], following: true };
     globalThis.__dockSeen = seen;
     const follow = () => {
@@ -78,11 +79,11 @@ const followDock = async (page, text) => {
       const observer = new IntersectionObserver((entries) => {
         observer.disconnect();
         const box = (target) => entries.find((entry) => entry.target === target).boundingClientRect;
-        seen.rooms.push(box(field).top - box(newest).bottom);
-        seen.tops.push(box(field).top);
+        seen.rooms.push(box(card).top - box(newest).bottom);
+        seen.tops.push(box(card).top);
         if (seen.following) requestAnimationFrame(follow);
       });
-      observer.observe(field);
+      observer.observe(card);
       observer.observe(newest);
     };
     requestAnimationFrame(follow);
