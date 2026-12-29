@@ -29,7 +29,7 @@ import {
 } from "./document-freshness-queued-findings.js";
 import {
   answeredCodeNames,
-  readDocumentFreshnessAssessments,
+  readSettledFreshnessAnswers,
 } from "./document-freshness-assessment-store.js";
 import { filesystemDocumentFreshnessOracle } from "./document-freshness-filesystem-oracle.js";
 import { documentFreshnessPublicationGroup } from "./document-freshness-publication-group.js";
@@ -149,7 +149,7 @@ function observedDocuments(input: {
   scopes: ReturnType<typeof archiveScopes>;
   rolePaths: ReadonlySet<string>;
   removedNames: ReadonlyMap<string, readonly DocumentFreshnessRemovedName[]>;
-  assessments: Awaited<ReturnType<typeof readDocumentFreshnessAssessments>>;
+  assessments: NonNullable<Awaited<ReturnType<typeof readSettledFreshnessAnswers>>>;
 }): ObservedDocument[] {
   const oracle = filesystemDocumentFreshnessOracle(input.root);
   return input.paths.flatMap((path) => {
@@ -184,10 +184,22 @@ function everyQuestionRead(
 ): boolean {
   return (
     queue.answers !== "agent_store_unreadable" &&
+    queue.answers !== "own_answers_unreadable" &&
     queue.answers !== "undecided" &&
     names.status === "read" &&
     names.waitingDocuments === 0
   );
+}
+
+/** ADR-1117: without its own answers the stage asks again what it answered, so the queue says so. */
+async function settledAnswers(root: string, health: DocumentFreshnessQueueHealth) {
+  const assessments = await readSettledFreshnessAnswers(root);
+  return assessments === null
+    ? {
+        assessments: [],
+        suspicionQueue: { ...health, answers: "own_answers_unreadable" as const },
+      }
+    : { assessments, suspicionQueue: health };
 }
 
 export async function observeDocumentFreshnessFindings(input: {
@@ -260,10 +272,10 @@ export async function observeDocumentFreshnessFindings(input: {
     roles: taxonomy?.documentPolicy.roles ?? [],
   });
   const paths = [...sources.keys()].filter((path) => !toolGenerated.has(path)).sort();
-  const assessments =
+  const { assessments, suspicionQueue } =
     queued.size === 0 && codeNames.removed.size === 0
-      ? []
-      : await readDocumentFreshnessAssessments(root);
+      ? { assessments: [], suspicionQueue: reading.health }
+      : await settledAnswers(root, reading.health);
   const documents = observedDocuments({
     ...{ root, scopes, rolePaths },
     paths: paths.slice(0, MAXIMUM_FINDINGS),
@@ -330,13 +342,13 @@ export async function observeDocumentFreshnessFindings(input: {
     status: "observed",
     currentRevision: head,
     queuedSuspicions: queued.size,
-    suspicionQueue: reading.health,
+    suspicionQueue,
     codeNames: codeNames.health,
     findings,
     truncated: Math.max(0, paths.length - MAXIMUM_FINDINGS),
     complete:
       !lintCutFindings(lint) &&
       paths.length <= MAXIMUM_FINDINGS &&
-      everyQuestionRead(reading.health, codeNames.health),
+      everyQuestionRead(suspicionQueue, codeNames.health),
   };
 }

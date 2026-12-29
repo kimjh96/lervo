@@ -266,6 +266,16 @@ export {
   documentFreshnessRecoveryEventId,
 } from "./document-freshness-event-identity.js";
 export * from "./document-freshness-policy.js";
+export {
+  assertNotKnowledgeStoreView,
+  KNOWLEDGE_STORE_VIEW_DIRECTORY,
+  knowledgeStoreViewBaseOf,
+  knowledgeStoreViewLocation,
+  knowledgeStoreViewOf,
+  readKnowledgeStoreViewRegistration,
+  type KnowledgeStoreViewLocation,
+  type KnowledgeStoreViewRegistration,
+} from "./knowledge-store-view-location.js";
 export * from "./document-freshness-change-time.js";
 export {
   documentFreshnessFinding,

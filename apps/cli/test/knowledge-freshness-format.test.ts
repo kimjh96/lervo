@@ -63,7 +63,12 @@ describe("ADR-0716 suspicion queue in freshness status", () => {
     expect(formatDocumentFreshnessStatus(status({ ...queue, answers: "read" }))).toMatch(
       /agents' answers read$/mu,
     );
-    for (const answers of ["agent_store_unreadable", "undecided", "not_kept"] as const)
+    for (const answers of [
+      "agent_store_unreadable",
+      "own_answers_unreadable",
+      "undecided",
+      "not_kept",
+    ] as const)
       expect(formatDocumentFreshnessStatus(status({ ...queue, answers }))).toMatch(
         new RegExp(`agents' answers ${answers} \\(Lervo could not .+; the next cycle .+\\)$`, "mu"),
       );
