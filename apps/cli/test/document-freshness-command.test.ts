@@ -257,6 +257,38 @@ describe("document freshness surfaces without the owner (ADR-0561)", () => {
     );
   });
 
+  it("shows why the reviewer did not accept an answer or a replacement", () => {
+    const unchanged = formatDocumentFreshnessCandidate(
+      candidate({
+        state: "rejected",
+        operation: "no_change_needed",
+        hunks: [],
+        reviewDisagreement: "The limit is 2 now.",
+      }),
+      "",
+    );
+    expect(unchanged).toContain("reviewer disagreed: The limit is 2 now.");
+    const contested = formatDocumentFreshnessCandidate(
+      candidate({
+        crossCheckReview: {
+          ...unavailableReview,
+          outcome: "material_disagreement",
+          unavailableReason: null,
+          verdicts: [
+            { hunkId: "kfh_aaaaaaaaaaaaaaaa", verdict: "disagree", reason: "v4 is not released." },
+            { hunkId: "kfh_bbbbbbbbbbbbbbbb", verdict: "agree", reason: "The source says so." },
+          ],
+        },
+      }),
+      "",
+    );
+    expect(contested).toContain(
+      "reviewer disagreed with kfh_aaaaaaaaaaaaaaaa: v4 is not released.",
+    );
+    expect(contested).not.toContain("kfh_bbbbbbbbbbbbbbbb");
+    expect(formatDocumentFreshnessCandidate(candidate({}), "")).not.toContain("reviewer disagreed");
+  });
+
   it("adds the bounded freshness line to the compact preamble only when present", () => {
     const attention = createOperatingAttentionReport({
       projectId: "prj_freshness_fixture",

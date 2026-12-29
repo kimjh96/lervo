@@ -1,3 +1,4 @@
+import { messageText } from "@lervo/message-catalog";
 import {
   documentFreshnessUndoCommand,
   type DocumentFreshnessCandidateV1,
@@ -202,6 +203,23 @@ function crossCheckSummary(candidate: DocumentFreshnessCandidateV1): string {
   ].join(" · ");
 }
 
+/** What the independent checks did not accept, each in the reviewer's words (ADR-1119). */
+function disagreementLines(candidate: DocumentFreshnessCandidateV1): string[] {
+  return [
+    ...(candidate.reviewDisagreement === undefined
+      ? []
+      : [messageText("freshness.review.disagreed", { reason: candidate.reviewDisagreement })]),
+    ...(candidate.crossCheckReview?.verdicts ?? [])
+      .filter((verdict) => verdict.verdict === "disagree")
+      .map((verdict) =>
+        messageText("freshness.review.hunkDisagreed", {
+          hunk: verdict.hunkId,
+          reason: verdict.reason,
+        }),
+      ),
+  ];
+}
+
 export function formatDocumentFreshnessCandidate(
   candidate: DocumentFreshnessCandidateV1,
   diff: string,
@@ -211,6 +229,7 @@ export function formatDocumentFreshnessCandidate(
     `operation ${candidate.operation} · priority ${candidate.priorityClass} · cross-check ${crossCheckSummary(candidate)}`,
     ...candidate.checks.map((check) => `  check ${check.code}: ${check.status} (${check.detail})`),
     ...(candidate.explanation === null ? [] : [`explanation: ${candidate.explanation}`]),
+    ...disagreementLines(candidate),
     diff,
     candidate.state === "applied" || candidate.state === "partially_applied"
       ? `Undo: ${documentFreshnessUndoCommand(candidate.candidateId)}`

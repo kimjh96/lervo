@@ -379,12 +379,12 @@ describe("freshness request bound", () => {
     async () => {
       const f = await freshnessFixture();
       fixtures.push(f);
-      // 400 changed lines: a diff over the 16 KiB per-path diff bound is never carried whole, so
-      // neither the request nor its pages may carry it (ADR-0790 "Limits").
+      // 2,000 changed lines: a diff over all the evidence bytes is never carried whole, so neither
+      // the request nor its pages may carry it (ADR-1119 "Limits").
       await largeDocument(f, {
         opening: "The flag lives in `src/flag.ts` and equals 1.",
-        changedValues: 400,
-        values: 400,
+        changedValues: 2_000,
+        values: 2_000,
       });
       await f.cycle();
 
