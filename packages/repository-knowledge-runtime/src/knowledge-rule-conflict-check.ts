@@ -16,6 +16,7 @@ import {
   sha256,
   type DurableInstructionCheckedReplacedPart,
   type DurableInstructionCheckedSupersede,
+  type DurableInstructionPlan,
   type KnowledgeRuleConflictDecision,
   type KnowledgeRuleConflictVerdict,
   type KnowledgeRuleForCheck,
@@ -85,6 +86,28 @@ export interface HeldReplacementSubjects {
    */
   endingPaths: readonly string[];
   store: Pick<StoreInstructionPlanning, "readRule" | "partlyReplacedBy" | "partsNote">;
+}
+
+/**
+ * What a plan has its statement judged with. The owner's own words (`restates` absent) bring every
+ * sentence of their rule back, so the rules that replaced some of them are judged too. Words read
+ * again from a stored rule leave those as they are, and what `restates` had replaced passes on.
+ */
+export function heldReplacementSubjects(input: {
+  plan: Pick<DurableInstructionPlan, "targetPath" | "heldReplacementPaths" | "replacedPaths">;
+  store: HeldReplacementSubjects["store"] & Pick<StoreInstructionPlanning, "replacedPartsBy">;
+  restates?: string | undefined;
+}): HeldReplacementSubjects {
+  const { plan, store, restates } = input;
+  const returning =
+    restates === undefined && plan.targetPath !== null
+      ? store.replacedPartsBy(plan.targetPath)
+      : [];
+  return {
+    heldPaths: [...plan.heldReplacementPaths, ...returning],
+    endingPaths: plan.replacedPaths.filter((path) => path !== restates),
+    store,
+  };
 }
 
 /** The first rules to judge: the held ones, then those the ending rules had replaced in part. */

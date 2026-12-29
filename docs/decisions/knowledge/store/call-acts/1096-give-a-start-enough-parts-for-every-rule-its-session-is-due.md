@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-29
 Amends: [ADR-0719](../0719-deliver-every-repository-wide-owner-rule-in-full-from-a-set-built-once.md) (how many part handlers a start has)
+Amended by: [ADR-1099](../delivery-evidence/1099-give-a-hosted-session-the-handlers-its-worktrees-settings-lack.md) (a hosted session brings the parts its worktree's settings lack)
 Related: [ADR-0970](0970-print-the-rules-for-written-files-at-the-start-that-emptied-them.md), [ADR-1078](1078-give-an-emptied-context-the-rules-for-the-acts-its-session-took.md), [ADR-1067](1067-hold-a-program-lervo-does-not-read-until-the-rules-for-written-files-are-whole.md), pli_eb0283a8
 
 ## Context

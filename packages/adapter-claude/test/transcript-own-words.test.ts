@@ -19,6 +19,21 @@ describe("claudeOwnWords", () => {
     ).toEqual(["said", "a.ts", "x", "y"]);
   });
 
+  it("gives what the agent said before a call, which Claude Code hands on as a block of its own", () => {
+    const content = [
+      { type: "thinking", thinking: "", signature: "s" },
+      { type: "thinking", thinking: "I will read a.ts.", signature: "s" },
+      { type: "tool_use", id: "t", name: "Read", input: { file: "a.ts" } },
+    ];
+    expect(claudeOwnWords(line("assistant", content, { thinkingDisplay: "updates" }))).toEqual([
+      "I will read a.ts.",
+      "a.ts",
+    ]);
+    expect(claudeOwnWords(line("assistant", content, { thinkingDisplay: "summarized" }))).toEqual([
+      "a.ts",
+    ]);
+  });
+
   it.each([
     ["a user's words", line("user", 'an "assistant" said')],
     ["a tool's result", line("user", [{ type: "tool_result", content: '"assistant"' }])],

@@ -7,6 +7,13 @@ import type { RoomContext } from "./room-delivery.js";
 import type { WorkArrival, WorkArrivals } from "./work-arrivals.js";
 import type { MessageRead, OwnerMessage } from "./work-room.js";
 
+/**
+ * What a session's transcript shows of a message. `shown`: its agent read it. `answered`: it read it
+ * before it said the last words of the turn asked about, so that turn's answer came after it
+ * (ADR-1085); a message that began the next turn is only shown.
+ */
+export type MessageShown = "absent" | "shown" | "answered";
+
 export interface OwnerMessagePorts {
   /** Absent, messages are kept in memory alone. */
   readonly arrivals?:
@@ -22,8 +29,11 @@ export interface OwnerMessagePorts {
   ): Promise<void>;
   /** The message's record calls nobody by itself. */
   notGiven(context: RoomContext, messageId: string, read: MessageRead): Promise<void>;
-  /** Whether the session's transcript shows the message; null when there is none Lervo can read. */
-  given(arrival: WorkArrival): Promise<boolean | null>;
+  /**
+   * What the session's transcript shows of the message, for the turn that ended with `lastWords`;
+   * null when there is none Lervo can read.
+   */
+  given(arrival: WorkArrival, lastWords: string | null): Promise<MessageShown | null>;
   /** Nobody knows whether its agent got it. */
   unsure(arrival: WorkArrival): void;
   /** Its record could not be written, for `error`; it stays on disk for the next start. */
@@ -57,6 +67,8 @@ export class OwnerMessages {
   private readonly failed = new Set<string>();
   /** The recorded messages of each session, until its transcript shows them. */
   private readonly written = new Map<string, WorkArrival[]>();
+  /** Those read before a pause of the turn that still runs, until that turn ends (ADR-1076). */
+  private readonly readBeforePause = new Map<string, readonly WorkArrival[]>();
   /** The sessions whose turn the app said runs, or may run, once it said so. */
   private runs: ReadonlySet<string> | null = null;
   /** What a core before this one left, which the app said it wrote before it said whose turn runs. */
@@ -176,19 +188,53 @@ export class OwnerMessages {
    * A turn of the session ended: what its transcript shows is with its agent. The rest waits for a
    * later turn's end, or for its process to end, when nobody is given it. Without a transcript Lervo
    * can read, as of a provider that keeps none, the turn's end is all there is to go by, and it
-   * stands for the message, as it did before transcripts were read.
+   * stands for the message, as it did before transcripts were read. Answers the messages the turn,
+   * which ended with `lastWords`, answered; one no transcript shows is not known to be.
    */
-  async turnEnded(sessionId: string): Promise<void> {
-    const read: string[] = [];
-    for (const arrival of this.written.get(sessionId) ?? [])
-      if ((await this.ports.given(arrival).catch(() => null)) !== false) read.push(arrival.itemId);
+  async turnEnded(sessionId: string, lastWords: string | null): Promise<readonly string[]> {
+    const before = this.readBeforePause.get(sessionId) ?? [];
+    this.readBeforePause.delete(sessionId);
+    const answered: string[] = [];
+    for (const arrival of before)
+      if ((await this.shown(arrival, lastWords)) === "answered") answered.push(arrival.itemId);
+    const read = await this.settleRead(sessionId, lastWords);
+    return [...answered, ...read.flatMap((item) => (item.answered ? [item.arrival.itemId] : []))];
+  }
+
+  /**
+   * The turn stopped at a pause and goes on (ADR-1076). What its agent read is with it, so an exit
+   * for the restart loses nothing; whether the turn answered it shows only when the turn ends.
+   */
+  async turnPaused(sessionId: string): Promise<void> {
+    const read = await this.settleRead(sessionId, null);
     if (read.length === 0) return;
+    const before = this.readBeforePause.get(sessionId) ?? [];
+    this.readBeforePause.set(sessionId, [...before, ...read.map(({ arrival }) => arrival)]);
+  }
+
+  private shown(arrival: WorkArrival, lastWords: string | null): Promise<MessageShown | null> {
+    return this.ports.given(arrival, lastWords).catch(() => null);
+  }
+
+  /** Settles the messages the transcript shows as read, and answers them; the rest stay written. */
+  private async settleRead(
+    sessionId: string,
+    lastWords: string | null,
+  ): Promise<readonly { readonly arrival: WorkArrival; readonly answered: boolean }[]> {
+    const read: { arrival: WorkArrival; answered: boolean }[] = [];
+    for (const arrival of this.written.get(sessionId) ?? []) {
+      const shown = await this.shown(arrival, lastWords);
+      if (shown !== "absent") read.push({ arrival, answered: shown === "answered" });
+    }
+    if (read.length === 0) return read;
+    const ids = read.map(({ arrival }) => arrival.itemId);
     const unread = (this.written.get(sessionId) ?? []).filter(
-      (item) => !read.includes(item.itemId),
+      ({ itemId }) => !ids.includes(itemId),
     );
     if (unread.length === 0) this.written.delete(sessionId);
     else this.written.set(sessionId, unread);
-    await this.settled(read);
+    await this.settled(ids);
+    return read;
   }
 
   /** The session's process ended, maybe before it read them. */
@@ -309,11 +355,11 @@ export class OwnerMessages {
   /** No turn of its session runs: what its transcript shows is with its agent, and nothing else is. */
   private async judge(arrival: WorkArrival, context: RoomContext): Promise<void> {
     const { itemId } = arrival;
-    const shown = await this.ports.given(arrival).catch(() => null);
-    if (shown === true) return this.dropped(arrival);
+    const shown = await this.ports.given(arrival, null).catch(() => null);
+    if (shown !== null && shown !== "absent") return this.dropped(arrival);
     // Its turn ended, or its process did, and its transcript does not show it: its agent never read
     // it. A transcript Lervo cannot read says nothing of that.
-    await this.ports.notGiven(context, itemId, shown === false ? "unread" : "unknown");
+    await this.ports.notGiven(context, itemId, shown === "absent" ? "unread" : "unknown");
     await this.ports.arrivals?.unsure(itemId);
     this.ports.unsure(arrival);
   }

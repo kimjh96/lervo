@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_71f63740d20709a17518de92"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Turn-end checks and the index a compaction gets also read what an agent said before its tool calls, which newer Claude Code records apart from its other words."

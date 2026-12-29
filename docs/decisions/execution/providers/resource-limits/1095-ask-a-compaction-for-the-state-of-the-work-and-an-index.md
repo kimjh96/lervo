@@ -48,6 +48,8 @@ Six recorded conversations were compacted again by Claude Code 2.1.358, step aft
 
 Limits:
 
+- A secret without `scheme://` before it can stay in a name when it has the form of a file: `user:password@host/x.git`, `token@host/x.git`, `host:password/x.txt`, or encoded text with a slash and a dot. The names are a private file on this host and come from the session's own transcript, which holds the same text. No list of such forms is kept, because it would never be whole.
+- In text without spaces, a path whose first folder is not in ASCII cannot be told from the words before it, so a phrase such as `읽기/쓰기.Then` counts as a file, and a first folder that mixes scripts loses the part before its ASCII letters.
 - One run for each text, on one provider version.
 - The replay ends each stretch where the real session ended it. It does not show what an agent would do with the shorter summary.
 - The replay gave the names of its own counter. The shipped one was compared with it on six compactions: it kept 96% to 98% of the replay's names, and lacked mostly paths over 160 characters.

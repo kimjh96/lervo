@@ -28,6 +28,7 @@ import {
   rulesSaidLater,
 } from "./instruction-capture-rule-source.js";
 import { generatedRuleIdOf, type StoreInstructionPlanning } from "./instruction-store-planning.js";
+import { SENTENCES_OVER_SINCE, sentencesOverSince } from "./rule-sentences-over.js";
 
 const execute = promisify(execFile);
 const HISTORY_TIMEOUT_MS = 60_000;
@@ -41,7 +42,9 @@ export type RestatementStop =
   /** The owner has since said a rule it would replace, in words later than its own. */
   | "later_owner_words_kept"
   /** The owner has since said a rule that the check of this one never compared it with. */
-  | "later_owner_words_unchecked";
+  | "later_owner_words_unchecked"
+  /** Sentences of the rule, still in force without them, ended or were replaced after its words. */
+  | typeof SENTENCES_OVER_SINCE;
 
 /** ADR-1084: why a restatement stops, with the owner's later rules that stop it. */
 export interface StoppedRestatement {
@@ -55,6 +58,8 @@ const STOP_EXPLANATIONS: Readonly<Record<RestatementStop, string>> = {
   later_owner_words_kept: "the owner stated the rule it was to replace again, in later words",
   later_owner_words_unchecked:
     "the owner stated another rule later, which its check had not compared it with",
+  [SENTENCES_OVER_SINCE]:
+    "some of its sentences ended or were replaced after those words, so it stays in force without them",
 };
 
 const STATE_AGAIN =
@@ -67,6 +72,7 @@ const STOP_REMEDIES: Readonly<Record<RestatementStop, string>> = {
   later_owner_words_kept: STATE_AGAIN,
   later_owner_words_unchecked:
     "correct the rule again once the later rule is in force, so the check compares the two: lervo knowledge instruction intake, naming the rule in corrects",
+  [SENTENCES_OVER_SINCE]: STATE_AGAIN,
 };
 
 /** How the reason ends when the notice has no room to name `count` more of the later rules. */
@@ -174,7 +180,9 @@ async function laterRulesUnchecked(
 
 /**
  * Why the candidate, planned again against the rules as they are now, must not be applied; null
- * when it may. A candidate that restates no rule rests on new words. One whose rule is already in
+ * when it may. A candidate that restates no rule rests on new words, which bring back only what was
+ * over before they were said: a later rule can take more of its rule's place while it waits. One
+ * whose rule is already in
  * force, such as an apply that was cut off before it settled, adds nothing, but may still replace.
  * Later words win here as they do at intake (ADR-0938, decision 5): they can be said while it waits.
  */
@@ -189,8 +197,12 @@ export async function restatementStop(input: {
 }): Promise<StoppedRestatement | null> {
   const { repositoryRoot, candidate, plan, store } = input;
   const { restates } = candidate;
-  if (restates === undefined || plan.targetPath === null) return null;
+  if (plan.targetPath === null) return null;
   const words = await wordsOf(repositoryRoot, candidate);
+  if (restates === undefined)
+    return (await sentencesOverSince(repositoryRoot, store, plan.targetPath, words.saidAt))
+      ? { reasonId: SENTENCES_OVER_SINCE, laterRules: [] }
+      : null;
   const replaces = [...plan.replacedPaths, ...plan.heldReplacementPaths];
   const later = await rulesSaidLater(repositoryRoot, replaces, words.saidAt);
   if (later.length > 0)

@@ -9,6 +9,7 @@ import { type StoreInstructionPlanning } from "./instruction-store-planning.js";
 import {
   checkHeldReplacements,
   heldReplacementPathsToCheck,
+  heldReplacementSubjects,
   type HeldReplacementCheck,
 } from "./knowledge-rule-conflict-check.js";
 
@@ -42,11 +43,7 @@ export async function checkCapturedHeldReplacements(input: {
     typeof operation.content !== "string"
   )
     return null;
-  const subjects = {
-    heldPaths: plan.heldReplacementPaths,
-    endingPaths: plan.replacedPaths.filter((path) => path !== input.restates),
-    store,
-  };
+  const subjects = heldReplacementSubjects({ plan, store, restates: input.restates });
   if (heldReplacementPathsToCheck(subjects).length === 0) return null;
   const asked = capturedRuleAsk(input, {
     keyLabel: "conflict",

@@ -13,6 +13,8 @@ import {
   RULE_TEXT_INVALID,
 } from "@lervo/repository-knowledge";
 import {
+  type PlannedWords,
+  planWordsSaidNow,
   proposedOwnerRule,
   type ProposedOwnerRule,
   readStoreInstructionPlanning,
@@ -28,6 +30,7 @@ import {
 import {
   checkFidelity,
   laterRuleTexts,
+  ownerSaidAt,
   restateAgain,
   ruleText,
   type RefusedRestatement,
@@ -71,6 +74,48 @@ export interface IntakeAttemptContext {
   store: Awaited<ReturnType<typeof readStoreInstructionPlanning>>;
   currentWorkstream: { workstreamId: string; revision: number } | null;
   quoted: boolean;
+}
+
+/** Plans the rule of one attempt: first against the rules as it began, then as they are now. */
+function attemptPlans(
+  { input, projectId, store }: IntakeAttemptContext,
+  resolverResultDigest: string,
+) {
+  const { repositoryRoot, owner } = input;
+  const { corrects } = owner;
+  const plan = (
+    instruction: GroundedDurableInstruction,
+    rules: IntakeAttemptContext["store"],
+    words: PlannedWords,
+  ) =>
+    createDurableInstructionPlan({
+      repositoryRoot,
+      projectId,
+      requestDigest: sha256(input.request),
+      resolverResultDigest,
+      instruction,
+      ...(corrects === undefined ? {} : { restates: corrects.path }),
+      // A rule out of force, or one with sentences that are over, plans as ready when the owner
+      // states it, so it is stored whole again, not current.
+      ...storePlanReaders(rules, words),
+    });
+  return {
+    first: (instruction: GroundedDurableInstruction) =>
+      corrects === undefined
+        ? planWordsSaidNow({
+            repositoryRoot,
+            store,
+            saidAt: async () => ownerSaidAt(owner),
+            plan: (words) => plan(instruction, store, words),
+          })
+        : plan(instruction, store, "said_before"),
+    again: async (instruction: GroundedDurableInstruction) =>
+      plan(
+        instruction,
+        await readStoreInstructionPlanning(repositoryRoot),
+        corrects === undefined ? "said_now" : "said_before",
+      ),
+  };
 }
 
 /**
@@ -140,20 +185,10 @@ export async function groundPlanAndCheck(
       }),
     };
   if (grounding.failed) return await background(instruction.reasonIds);
-  const planned = (next: GroundedDurableInstruction, rules: IntakeAttemptContext["store"]) =>
-    createDurableInstructionPlan({
-      repositoryRoot: input.repositoryRoot,
-      projectId: ctx.projectId,
-      requestDigest: sha256(input.request),
-      resolverResultDigest: grounding.resolverResultDigest,
-      instruction: next,
-      ...(corrects === undefined ? {} : { restates: corrects.path }),
-      // A restated inactive rule plans as ready, so it is stored and reactivated, not current.
-      ...storePlanReaders(rules),
-    });
+  const plans = attemptPlans(ctx, grounding.resolverResultDigest);
   let plan: Awaited<ReturnType<typeof createDurableInstructionPlan>>;
   try {
-    plan = await planned(instruction, store);
+    plan = await plans.first(instruction);
   } catch (error) {
     // Unusable rule text is retried in the background instead of dropping the owner's rule.
     if (!(error instanceof TypeError)) throw error;
@@ -201,8 +236,7 @@ export async function groundPlanAndCheck(
       fidelity,
       laterRules,
       /** Plans the checked rule again, against the rules as they are now. */
-      replan: async (next: GroundedDurableInstruction) =>
-        planned(next, await readStoreInstructionPlanning(input.repositoryRoot)),
+      replan: plans.again,
     };
   const reasonIds = [...plan.reasonIds, fidelity.reasonId, ...(fidelity.checkReasonIds ?? [])];
   const again = restateAgain(quoted && refused === null, fidelity, {
