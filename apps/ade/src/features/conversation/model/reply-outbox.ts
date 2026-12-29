@@ -5,8 +5,11 @@
 import { createStore, type StoreApi } from "zustand/vanilla";
 
 import type { Drafts, PreparedImage } from "../../../ports";
+import { CardRecall, type LeavingNumber } from "./card-recall";
+import { HeldQuestion } from "./held-question";
 import { HeldReplies } from "./held-replies";
 import type { LentImages } from "./kept-images";
+import { NOTHING_SENT, type OutboxState } from "./outbox-state";
 import { newMessageNumber } from "./message-number";
 import {
   cardOf,
@@ -17,37 +20,10 @@ import {
   reachedAll,
   replyKey,
   type ReturnCause,
-  type ReturnedReplies,
   type TakenBack,
   unsettled,
 } from "./outgoing-reply";
-import type { HandingOver, MessageNumbering, ReplyOutcome } from "./reply-sending";
-
-export interface OutboxState {
-  readonly replies: readonly OutgoingReply[];
-  /** The session's copies that stand in a sent reply's row, by item ID, to that row's key. */
-  readonly rows: ReadonlyMap<string, string>;
-  readonly returned: ReturnedReplies | null;
-}
-
-/** Nothing on its way, as a conversation without a reply card shows. */
-export const NOTHING_SENT = createStore<OutboxState>(() => ({
-  replies: [],
-  rows: new Map(),
-  returned: null,
-}));
-
-/** How the open conversation sends a reply and asks after one. */
-export interface Carrier {
-  readonly send: (
-    text: string,
-    images: readonly PreparedImage[],
-    numbering: MessageNumbering | undefined,
-    handing: HandingOver,
-  ) => Promise<void>;
-  /** Undefined until the session host and the core are known to answer it. */
-  readonly check: ((messageId: string) => Promise<ReplyOutcome>) | undefined;
-}
+import type { Carrier, HandingOver, MessageNumbering } from "./reply-sending";
 
 /** A reply as it leaves the card, and where the card stored its images. */
 interface LeavingReply extends Pick<OutgoingReply, "key" | "text" | "marks" | "card"> {
@@ -75,8 +51,6 @@ const CLOCK: OutboxClock = { now: Date.now, after: (run, ms) => void setTimeout(
  * joined agent's comes once the room follows its session.
  */
 const LANDS_WITHIN_MS = 30_000;
-/** The longest a held reply waits for a session host that can be asked after it. */
-const ASKS_WITHIN_MS = 60_000;
 /** The rows the session's copies keep standing in, newest last. */
 const MAX_ROWS = 64;
 
@@ -88,8 +62,9 @@ const MAX_ROWS = 64;
 export class ReplyOutbox {
   readonly store: StoreApi<OutboxState>;
   private carrier: Carrier | undefined;
-  private readonly asking: (() => void)[] = [];
+  private readonly question: HeldQuestion;
   private readonly held: HeldReplies;
+  private readonly card: CardRecall;
   /** Reads the images of the replies held when the app ended; null when they had none. */
   private readonly reading: Promise<unknown> | null;
 
@@ -100,11 +75,23 @@ export class ReplyOutbox {
     private readonly clock: OutboxClock = CLOCK,
   ) {
     this.held = new HeldReplies(drafts, draftKey);
+    this.question = new HeldQuestion(clock.after);
     this.store = createStore<OutboxState>(() => ({
+      ...NOTHING_SENT.getState(),
       replies: this.held.read().map((reply) => outgoing(reply)),
-      rows: new Map(),
-      returned: null,
     }));
+    this.card = new CardRecall(
+      {
+        ...clock,
+        drafts,
+        recall: (recall) => this.set(() => ({ recall })),
+        unsure: () =>
+          this.set(({ returned }) => ({
+            returned: { replies: returned?.replies ?? [], cause: { kind: "unsure" } },
+          })),
+      },
+      draftKey,
+    );
     const withImages = this.store.getState().replies.filter(({ images }) => images > 0);
     this.reading =
       withImages.length === 0 ? null : Promise.all(withImages.map((reply) => this.reread(reply)));
@@ -113,17 +100,41 @@ export class ReplyOutbox {
   /** Takes the open conversation's way to send, each time it changes, and sends what waits. */
   connect(carrier: Carrier): void {
     this.carrier = carrier;
-    if (carrier.check !== undefined) for (const ask of this.asking.splice(0)) ask();
+    this.question.connect(carrier.check);
+    this.card.connect(carrier.look ?? carrier.check);
     this.next();
+  }
+
+  /** The card holds something else than before, or nothing. */
+  cardChanged(): void {
+    this.card.changed();
+  }
+
+  /** Whether the card is to give up what it holds, which `post` then takes. */
+  recalls(): boolean {
+    return this.card.recalls();
   }
 
   /**
    * Takes a reply out of the card. Its words, and where the card stored its images, are stored
-   * before anything is sent, so an app that ends at once still has both.
+   * before anything is sent, so an app that ends at once still has both. What the app before this
+   * one may have sent is asked after first, or is done with when the agent has it.
    */
   post(reply: LeavingReply): void {
-    this.add(reply, { messageId: this.newNumber() });
+    const leaving = this.card.leave();
+    this.add(reply, this.numbered(leaving));
+    if (leaving.recall === "written") {
+      this.change(reply.key, { stage: "sent", landed: true });
+      this.keepNow();
+    }
     this.next();
+  }
+
+  /** What is known of a reply by the number it leaves the card with. */
+  private numbered({ number, kept, recall }: LeavingNumber): Partial<OutgoingReply> {
+    if (number === null || !kept) return { messageId: number?.messageId ?? this.newNumber() };
+    const { messageId, drawnAtMs: sentAtMs } = number;
+    return { messageId, sentAtMs, held: true, goesOn: recall === null };
   }
 
   /**
@@ -154,7 +165,7 @@ export class ReplyOutbox {
   /** Adds a reply behind the others and stores it. */
   private add({ lent, ...reply }: LeavingReply, known: Partial<OutgoingReply>): void {
     const sentAtMs = Math.max(
-      this.clock.now(),
+      known.sentAtMs ?? this.clock.now(),
       ...this.unsent().map((other) => other.sentAtMs + 1),
     );
     this.set((state) => ({
@@ -166,14 +177,15 @@ export class ReplyOutbox {
           images: reply.card.images.length,
           unkept: false,
           messageId: undefined,
-          sentAtMs,
           to: [],
           has: [],
           held: false,
+          goesOn: false,
           stage: "waiting",
           cause: null,
           landed: false,
           ...known,
+          sentAtMs,
         },
       ],
     }));
@@ -230,11 +242,23 @@ export class ReplyOutbox {
     const reply = replies.find((candidate) => candidate.stage === "waiting");
     if (reply === undefined) return;
     this.change(reply.key, { stage: "going" });
-    const outcome = reply.held ? this.ask(reply) : this.give(carrier, reply);
+    const outcome = reply.held ? this.askThenGive(carrier, reply) : this.give(carrier, reply);
     void outcome.then((cause) => {
       this.settle(reply.key, cause);
       this.next();
     });
+  }
+
+  /** Asks after a held reply, and sends one the person sent again when nobody has it. */
+  private async askThenGive(carrier: Carrier, reply: OutgoingReply): Promise<ReturnCause | null> {
+    // Whatever the answer brings back to the card, or sends on, has its images by then.
+    if (this.reading !== null) await this.reading;
+    const cause = await this.question.ask(reply);
+    if (!reply.goesOn || cause?.kind !== "not_sent") return cause;
+    const again = { messageId: this.newNumber(), held: false, goesOn: false };
+    this.change(reply.key, again);
+    this.keepNow();
+    return this.give(this.carrier ?? carrier, { ...reply, ...again });
   }
 
   /** Sends a reply; answers null once the agent has it, or why it comes back. */
@@ -272,28 +296,6 @@ export class ReplyOutbox {
         this.keepNow();
       },
     };
-  }
-
-  /**
-   * Asks what became of a reply the app held when it ended, so it is never sent twice. Its number
-   * reaches the lead alone, so of one that went to others first, a number the session host never saw
-   * says nothing.
-   */
-  private async ask({ messageId, to }: OutgoingReply): Promise<ReturnCause | null> {
-    // Whatever the answer brings back to the card, or sends on, has its images by then.
-    if (this.reading !== null) await this.reading;
-    if (messageId === undefined) return { kind: "unsure" };
-    if (this.carrier?.check === undefined)
-      await new Promise<void>((resolve) => {
-        this.asking.push(resolve);
-        this.clock.after(resolve, ASKS_WITHIN_MS);
-      });
-    const check = this.carrier?.check;
-    const outcome: ReplyOutcome =
-      check === undefined ? "unknown" : await check(messageId).catch(() => "unknown" as const);
-    if (outcome === "written") return null;
-    const unsure = outcome === "unknown" || (outcome === "absent" && to.length > 0);
-    return { kind: unsure ? "unsure" : "not_sent" };
   }
 
   /**
