@@ -4,13 +4,15 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { withAttachedFiles } from "../src/features/conversation/model/message-files";
+import { recordedFiles, recordFiles } from "../src/features/conversation/model/kept-files";
+import { recordedImages, recordImages } from "../src/features/conversation/model/kept-images";
 import { HeldReplies } from "../src/features/conversation/model/held-replies";
 import { Attachments } from "../src/features/conversation/model/attachments";
 import { storedNumber } from "../src/features/conversation/model/card-number";
 import { ReplyOutbox } from "../src/features/conversation/model/reply-outbox";
 import type { Carrier, ReplyOutcome } from "../src/features/conversation/model/reply-sending";
 import type { AttachedFile, Drafts, PreparedImage } from "../src/ports";
-import { type Stored, storageCutAtEachPlace, storedDrafts } from "./stored-drafts";
+import { type Stored, storageCutAtEachPlace, storedDrafts, wordsIn } from "./stored-drafts";
 
 const CARD = "reply:wsp_1";
 const WORDS = "Fix the login.";
@@ -53,10 +55,10 @@ function sessionHost(says: Record<string, ReplyOutcome> = {}) {
 
 /** An app over `drafts` with its reply card, put together as the Composer does. */
 async function app(drafts: Drafts, now = 10_000) {
-  const waits: (() => void)[] = [];
+  const waits: { run: () => void; ms: number }[] = [];
   const outbox = new ReplyOutbox(drafts, CARD, {
     now: () => now,
-    after: (run) => void waits.push(run),
+    after: (run, ms) => void waits.push({ run, ms }),
   });
   const attachments = new Attachments(
     {
@@ -96,7 +98,12 @@ async function app(drafts: Drafts, now = 10_000) {
   await settled();
   return {
     outbox,
-    waits: () => waits.splice(0).forEach((run) => run()),
+    /** Lets the clock pass, by `ms` when only that much of it does. */
+    waits: (ms = Infinity) => {
+      const due = waits.filter((wait) => wait.ms <= ms);
+      waits.splice(0, waits.length, ...waits.filter((wait) => wait.ms > ms));
+      for (const { run } of due) run();
+    },
     type: (text: string) => {
       drafts.write(CARD, text);
       outbox.cardChanged();
@@ -270,6 +277,9 @@ describe("what the card held when the app ended", () => {
       cause: { kind: "unsure" },
       lent: [],
     });
+    const renewed = storedNumber(drafts, CARD);
+    expect(renewed).not.toBeNull();
+    expect(renewed?.messageId).not.toBe(messageId);
     next.send();
     await settled();
     expect(host.given[0]?.messageId).not.toBe(messageId);
@@ -282,8 +292,9 @@ describe("what the card held when the app ended", () => {
     const host = sessionHost();
     const next = await app(storedDrafts(disk));
     await next.open({ ...host.carrier, check: () => known });
+    next.waits(900);
     expect(next.shown().words).toBe(WORDS);
-    next.waits();
+    next.waits(1_000);
     expect(next.shown()).toEqual(EMPTY);
     expect(next.onItsWay()).toEqual([WORDS]);
     expect(next.outbox.store.getState().replies[0]).toMatchObject({ messageId, held: true });
@@ -366,7 +377,160 @@ describe("what the card held when the app ended", () => {
   });
 });
 
+/** The disk of an app that ended with `WORDS`, two images, and a file in the card. */
+async function leftWithAttachments(): Promise<Stored> {
+  const drafts = storedDrafts();
+  const card = await app(drafts);
+  await card.open(sessionHost().carrier);
+  card.type(WORDS);
+  await card.attach([picture("aaaa"), picture("bbbb")], [NOTES]);
+  drafts.save();
+  return drafts.stored;
+}
+
+/** A session host the agent has everything from. */
+const HAS_ALL: Carrier = { ...sessionHost().carrier, check: async () => "written" };
+
+describe("what the card is to give up", () => {
+  it("is over at once when the agent has it: nothing is asked or stored again", async () => {
+    const { disk, messageId } = await leftInCard();
+    const host = sessionHost({ [messageId]: "written" });
+    const drafts = storedDrafts(disk);
+    const next = await app(drafts);
+    await next.open(host.carrier);
+    expect(host.asked).toEqual([messageId]);
+    expect(wordsIn(drafts.stored)).toEqual([]);
+  });
+
+  it("is asked after once while the answer is on its way", async () => {
+    const { disk } = await leftInCard();
+    const next = await app(storedDrafts(disk));
+    const check = vi.fn(() => new Promise<ReplyOutcome>(() => undefined));
+    await next.open({ ...sessionHost().carrier, check });
+    await next.open({ ...sessionHost().carrier, check });
+    expect(check).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["words", (drafts: Drafts) => drafts.write(CARD, `${WORDS} Now.`)],
+    ["files", (drafts: Drafts) => void recordFiles(drafts, CARD, [])],
+    [
+      "images",
+      (drafts: Drafts) =>
+        recordImages(drafts, CARD, [...recordedImages(drafts, CARD), "0 another"]),
+    ],
+  ])("is not what the card holds once its %s are others", async (_, change) => {
+    const drafts = storedDrafts(await leftWithAttachments());
+    const next = await app(drafts);
+    // The card is still preparing something, so it does not leave yet.
+    next.end();
+    await next.open(HAS_ALL);
+    expect(next.outbox.recalls()).toBe(true);
+    change(drafts);
+    expect(next.outbox.recalls()).toBe(false);
+    next.outbox.cardChanged();
+    expect(next.outbox.store.getState().recall).toBeNull();
+  });
+
+  it("is still what the card holds when an image of it could not be brought back", async () => {
+    const drafts = storedDrafts(await leftWithAttachments());
+    const next = await app(drafts);
+    next.end();
+    await next.open(HAS_ALL);
+    recordImages(drafts, CARD, recordedImages(drafts, CARD).slice(1));
+    next.outbox.cardChanged();
+    expect(next.outbox.recalls()).toBe(true);
+  });
+
+  it("is told of no longer once it left", async () => {
+    const { disk } = await leftInCard();
+    const next = await app(storedDrafts(disk));
+    await next.open(HAS_ALL);
+    expect(next.shown()).toEqual(EMPTY);
+    expect(next.outbox.store.getState().recall).toBeNull();
+  });
+
+  it("does not take the place of a reply that came back before it", async () => {
+    const { disk, messageId } = await leftInCard();
+    const drafts = storedDrafts(disk);
+    const before = await app(drafts);
+    const never = { ...sessionHost().carrier, send: () => new Promise<void>(() => undefined) };
+    await before.open({ ...never, check: async () => "absent" });
+    before.type("An earlier reply.");
+    before.send();
+    await settled();
+    before.type(WORDS);
+    drafts.save();
+    const number = storedNumber(drafts, CARD)!.messageId;
+    expect(number).not.toBe(messageId);
+
+    const next = await app(storedDrafts(drafts.stored));
+    let answer: (outcome: ReplyOutcome) => void = () => undefined;
+    const known = new Promise<ReplyOutcome>((resolve) => (answer = resolve));
+    await next.open({
+      ...never,
+      check: async (asked) => (asked === number ? known : "absent"),
+    });
+    answer("unknown");
+    await settled();
+    const back = next.outbox.takeReturned();
+    expect(back?.replies.map(({ text }) => text)).toEqual(["An earlier reply."]);
+    expect(back?.cause).toEqual({ kind: "unsure" });
+  });
+});
+
 describe("the number of a card", () => {
+  it.each([
+    ["words of one length", (drafts: Drafts) => drafts.write(CARD, "Fix the logon.")],
+    ["files", (drafts: Drafts) => void recordFiles(drafts, CARD, [])],
+    ["images", (drafts: Drafts) => recordImages(drafts, CARD, [])],
+  ])("is not that of other %s an older version left there", async (_, change) => {
+    const drafts = storedDrafts(await leftWithAttachments());
+    expect(recordedFiles(drafts, CARD)).toHaveLength(1);
+    expect(storedNumber(drafts, CARD)).not.toBeNull();
+    change(drafts);
+    expect(storedNumber(drafts, CARD)).toBeNull();
+  });
+
+  it("is its own: another conversation's card with the same words has none", async () => {
+    const drafts = storedDrafts((await leftInCard()).disk);
+    drafts.write("reply:wsp_2", WORDS);
+    expect(storedNumber(drafts, "reply:wsp_2")).toBeNull();
+  });
+
+  it("is on the disk with the images as soon as they are", async () => {
+    const { drafts, cuts } = storageCutAtEachPlace();
+    const card = await app(drafts);
+    await card.open(sessionHost().carrier);
+    await card.attach([picture("aaaa")], []);
+    const disk = storageCutAtEachPlace(cuts.at(-1)).drafts;
+    expect(recordedImages(disk, CARD)).toHaveLength(1);
+    expect(storedNumber(disk, CARD)).not.toBeNull();
+  });
+
+  it("is none for a card of blanks, and another one after it", async () => {
+    const drafts = storedDrafts();
+    const card = await app(drafts);
+    await card.open(sessionHost().carrier);
+    card.type(WORDS);
+    const first = storedNumber(drafts, CARD)!.messageId;
+    card.type("  ");
+    expect(storedNumber(drafts, CARD)).toBeNull();
+    card.type(WORDS);
+    expect(storedNumber(drafts, CARD)?.messageId).not.toBe(first);
+  });
+
+  it("goes with the content it left with", async () => {
+    const drafts = storedDrafts();
+    const card = await app(drafts);
+    await card.open(sessionHost().carrier);
+    card.type(WORDS);
+    card.send();
+    // The very same words, before anything else was stored for the card.
+    drafts.write(CARD, WORDS);
+    expect(storedNumber(drafts, CARD)).toBeNull();
+  });
+
   it("is stored with the first save of its words, and forgotten with them", async () => {
     const { drafts, cuts } = storageCutAtEachPlace();
     const card = await app(drafts);

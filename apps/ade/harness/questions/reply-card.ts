@@ -84,7 +84,8 @@ let drafts = storedDrafts();
 let held: { answer: () => void; refuse: (failure: Error) => void }[] | null = null;
 /** The agents a reply goes to, the first of which takes it at once; none when the lead takes it. */
 let mentioned: readonly string[] = [];
-let outcome: ReplyOutcome = "unknown";
+/** What the session host says of a message: it saw none that the driver does not tell of. */
+let outcome: ReplyOutcome = "absent";
 
 let stopped = 0;
 let stoppable = false;
