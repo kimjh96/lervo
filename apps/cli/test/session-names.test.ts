@@ -92,6 +92,45 @@ it("takes a file's name in any script, without the letters of the sentence after
   expect(namesIn("docs/한글.md".normalize("NFD"))).toEqual(["docs/한글.md".normalize("NFD")]);
 });
 
+it("takes a path out of text written without spaces", () => {
+  expect(namesIn("これはdocs/a.mdです 파일은docs/b.md와docs/c.md를 見る./d/e.ts")).toEqual([
+    "docs/a.md",
+    "docs/b.md",
+    "docs/c.md",
+    "./d/e.ts",
+  ]);
+  // What the sentence names before the path counts too.
+  expect(namesIn("#2907과docs/a.md 커밋10faa94c와docs/b.md pli_0123456789ab의docs/c.md")).toEqual([
+    "#2907",
+    "docs/a.md",
+    "10faa94c",
+    "docs/b.md",
+    "pli_01234567",
+    "docs/c.md",
+  ]);
+  expect(namesIn("naïve/a.ts café/b.md docs/naïve.md")).toEqual([
+    "naïve/a.ts",
+    "café/b.md",
+    "docs/naïve.md",
+  ]);
+});
+
+it.each([
+  ["hexadecimal digits", "a1"],
+  ["letters", "Ab9"],
+  ["another script", "가"],
+  ["folders", "a/"],
+  ["extensions", "b."],
+  ["extensions in another script", "가.b"],
+  ["dashes", "-"],
+])("reads a word of 400,000 characters of %s in time by its length", (_what, unit) => {
+  const word = `x${unit.repeat(400_000 / unit.length)}x`;
+  const start = performance.now();
+  expect(namesIn(`${word} docs/a.md`)).toContain("docs/a.md");
+  // Time by the square of the length takes minutes here.
+  expect(performance.now() - start).toBeLessThan(5_000);
+});
+
 it("puts the latest use first and lets the longest unused go", () => {
   expect(withNamesUsed(["a", "b", "c"], ["d", "b", "d"])).toEqual(["d", "b", "a", "c"]);
   const many = Array.from({ length: SESSION_NAMES_KEPT }, (_, at) => `n${at}`);
