@@ -14,7 +14,7 @@ On `0066a05c09`, 11 of the living documents of this repository mention a path th
 ## Decision
 
 1. **A path is a stated name.** A whole code span that is a path from the repository's root counts beside code names, in the same check, the same `removedNames[]`, and the same `code_name_removed` reason. It has at least two plain segments. A position such as `:12` and a closing slash are not part of it. Globs, placeholders, URLs, and absolute, relative, or home paths do not count.
-2. **Gone means that the commit's tree could hold the path and does not.** The whole tree is asked, with links and what the scanner leaves out. It cannot tell what stands below a link or a submodule, and a path that Git ignores is not meant to be in any commit, so neither is called gone, whether or not the checkout has it. Git refuses a whole question when one of its paths is behind a link of the checkout. Such a path is left out alone, and the others keep their answers.
+2. **Gone means that the commit's tree could hold the path and does not.** The whole tree is asked, with links and what the scanner leaves out. It cannot tell what stands below a link or a submodule, and a path that Git ignores is not meant to be in any commit, so neither is called gone, whether or not the checkout has it. Git refuses a whole question when one of its paths is at or behind a link of the checkout, so those paths are left out before it is asked. When it still refuses, the question is halved until the refused path stands alone, and the others keep their answers.
 3. **Removed means that it was there when the line was written.** Blame gives the writing commit, as for code names, and Git is asked for the path in that commit. A path that was not there, such as a build output, a file of another repository, or a plan, is `never`, and nobody is asked. This is ADR-0558's rule at the time of the line.
 4. **The path is its own source.** `heldIn` is the path. One that the scanner leaves out, that the evidence policy bars, or whose name marks a possible secret is not asked about.
 5. **The evidence says where it went.** It names the commit that deleted the path, up to 5 files of it that this commit renamed, with a count of the rest, and the current files of the same name. No file text is sent for it.
@@ -31,6 +31,7 @@ On `0066a05c09`, 11 of the living documents of this repository mention a path th
 
 - 11 more documents are asked about here and 3 in axli. In 6 of the 11 the path is `docs/instructions/generated`, which ADR-0687 emptied. Some of these lines describe the earlier place on purpose, and a verified no-change answer settles them once.
 - The first check of `0066a05c09` without kept state took 37.4 seconds, and 26.0 seconds without paths, once each on a busy host (load above 30). With kept state both took under 0.7 seconds. Dating still stops after 20 seconds per observation and goes on in the next one.
+- Of 600 paths in a new repository, 100 behind a link: Git was asked until each stood alone, which took 17.0 and 16.0 seconds. With links left out first it took 38 and 24 ms, on the same host minutes apart (load about 20).
 
 ## Limits
 
@@ -49,4 +50,5 @@ On `0066a05c09`, 11 of the living documents of this repository mention a path th
 
 - `packages/repository-knowledge/test/document-named-identifiers.test.ts`: which spans are paths.
 - `packages/repository-knowledge/test/document-code-names.test.ts`: files, folders, documents, and links in real Git repositories; paths that were never there, that came back, that the scanner leaves out, that may hold secrets, that stand below a link or a submodule, that Git ignores, and a cut history.
+- `packages/repository-knowledge/test/document-gone-paths.test.ts`: one question however many paths stand at or behind a link, and a path that Git refuses for another reason.
 - `packages/repository-knowledge-runtime/test/freshness-removed-names.test.ts`: the commit, the moved files and their count, possible secrets, and the finding with its bundle.
