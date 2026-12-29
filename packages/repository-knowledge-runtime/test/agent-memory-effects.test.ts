@@ -13,7 +13,7 @@ import {
   resolveProjectPaths,
 } from "@lervo/project";
 import type { ProjectStorage } from "@lervo/project-storage";
-import { sha256, type AgentMemoryEntry } from "@lervo/repository-knowledge";
+import { agentMemoryRemarked, sha256, type AgentMemoryEntry } from "@lervo/repository-knowledge";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { readReachedItems, settleTurnEffects } from "../src/agent-memory-effects.js";
@@ -155,6 +155,17 @@ describe("what followed an entry, and a revert (ADR-0693 decisions 4 and 5)", ()
       entry: feedback,
       checkEvidence: async () => ({ verdict: "verified" }),
     });
+    // Lervo marks both later (ADR-1087); which of them was written first stays as it was.
+    for (const { entry, contentHash } of (await readAgentMemory(storage, agentId)).entries)
+      await recordAgentMemory(storage, {
+        entry: agentMemoryRemarked(
+          entry,
+          { heldAgainstCanon: null },
+          entry.kind === "result" ? "2026-12-01T11:20:00.000Z" : "2026-12-01T11:40:00.000Z",
+        ),
+        checkEvidence: async () => ({ verdict: "verified" }),
+        expectedContentHash: contentHash,
+      });
     const reached = readReachedItems(storage, [turn]).byTurn.get(turn.contextEventId)!;
     expect([...reached]).toEqual([itemId]);
     await settleTurnEffects({ store: storage, turn, read: read(), reached, now });

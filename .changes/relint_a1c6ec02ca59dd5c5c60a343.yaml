@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_a1c6ec02ca59dd5c5c60a343"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Ask about a living document that mentions a file or folder that was there when the line was written and is gone, also when no check saw the removal, and show where its files went."

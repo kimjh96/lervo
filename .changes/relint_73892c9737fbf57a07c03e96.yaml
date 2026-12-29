@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_73892c9737fbf57a07c03e96"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A session's kept names hold the paths written in text without spaces, and a very long word no longer slows their reading."

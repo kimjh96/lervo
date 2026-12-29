@@ -30,6 +30,12 @@ import type { RepositoryUpgradePlan } from "./upgrade-plan.js";
 
 export type { KnowledgeStoreStage, KnowledgeStoreStageOptions };
 
+/** The store has the knowledge, and nothing of the move is left. */
+export const KNOWLEDGE_IN_STORE = "store_authority";
+/** The store has the knowledge, and the moved files wait for a request to remove them. */
+export const KNOWLEDGE_CLEANUP_PENDING = "knowledge_store_cleanup_pending";
+/** The store has the knowledge, and a check of the move against its plan failed. */
+export const KNOWLEDGE_VERIFICATION_FAILED = "knowledge_store_verification_failed";
 /** The forge did not say whether the cleanup pull request exists. */
 const FORGE_UNREADABLE = "knowledge_store_forge_unreadable";
 
@@ -83,7 +89,7 @@ function movedStage(
     return {
       ...base,
       disposition: "lervo_debt",
-      reason: "knowledge_store_verification_failed",
+      reason: KNOWLEDGE_VERIFICATION_FAILED,
       blockers: failed.map((check) => ({ code: `knowledge_store_check_${check.checkId}_failed` })),
     };
   if (typeof cleanup === "object")
@@ -104,10 +110,11 @@ function movedStage(
     return {
       ...base,
       disposition: "current",
-      reason: `knowledge_store_cleanup_${cleanup}`,
+      reason:
+        cleanup === "pending" ? KNOWLEDGE_CLEANUP_PENDING : "knowledge_store_cleanup_proposed",
       blockers: [],
     };
-  return { ...base, disposition: "current", reason: "store_authority", blockers: [] };
+  return { ...base, disposition: "current", reason: KNOWLEDGE_IN_STORE, blockers: [] };
 }
 
 /**

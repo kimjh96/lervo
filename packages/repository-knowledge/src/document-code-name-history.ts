@@ -1,20 +1,25 @@
 /**
- * Whether a name that no source holds now was a name of the sources when its line was written. A
- * document that states a name the sources never held means something else by it, such as another
- * system's field or a design not built yet, and it is not stale for that.
+ * Whether a name that no source holds now was a name of the sources when its line was written, and
+ * whether a path that is gone was there then. A document that states one that never was means
+ * something else by it, such as another system's field, a file that no commit holds, or a design not
+ * built yet, and it is not stale for that.
  */
 
 import { readFile } from "node:fs/promises";
 
-import type { DocumentCodeNameMention } from "./document-named-identifiers.js";
+import {
+  isRepositoryPathName,
+  type DocumentCodeNameMention,
+} from "./document-named-identifiers.js";
 import { residentGit } from "./document-freshness-resident-git.js";
 import { sha256 } from "./integrity.js";
 
 /**
  * `removed`: the sources held the name at `writtenIn`, the commit that wrote `line`; `heldIn` is
- * one that did, and `line` the first such line of the committed document. `never`: they did not for
- * any line. `undated`: no line is known to be `removed`, and Git does not tell which commit wrote
- * one of them, because Lervo's own commit or a shallow clone's first commit stands in its place.
+ * one that did, which for a path is the path itself, and `line` the first such line of the
+ * committed document. `never`: they did not for any line. `undated`: no line is known to be
+ * `removed`, and Git does not tell which commit wrote one of them, because Lervo's own commit or a
+ * shallow clone's first commit stands in its place.
  */
 export type CodeNameVerdict =
   | { verdict: "removed"; line: number; writtenIn: string; heldIn: string }
@@ -77,6 +82,28 @@ async function sourcesHolding(
   return holding;
 }
 
+/** The paths of `asked` that a commit held, each as what held it. */
+async function pathsHeld(
+  root: string,
+  commit: string,
+  asked: readonly string[],
+  isEvidence: (path: string) => boolean,
+): Promise<Map<string, string>> {
+  const paths = asked.filter(isEvidence);
+  if (paths.length === 0) return new Map();
+  const output = await residentGit(
+    root,
+    ["cat-file", "--batch-check=%(objecttype)"],
+    paths.map((path) => `${commit}:${path}\n`).join(""),
+  );
+  const kinds = output.split("\n");
+  return new Map(
+    paths.flatMap((path, at) =>
+      kinds[at] === "blob" || kinds[at] === "tree" ? [[path, path] as const] : [],
+    ),
+  );
+}
+
 export async function shallowRepository(root: string): Promise<boolean> {
   return (await residentGit(root, ["rev-parse", "--is-shallow-repository"])).trim() === "true";
 }
@@ -86,6 +113,23 @@ export async function historyCut(root: string): Promise<string | null> {
   if (!(await shallowRepository(root))) return null;
   const args = ["rev-parse", "--path-format=absolute", "--git-path", "shallow"];
   return sha256(await readFile((await residentGit(root, args)).trimEnd()));
+}
+
+/** What held each of the names at a commit: a source that states it, or the path itself. */
+async function namesHeld(
+  input: {
+    root: string;
+    isSource: (path: string) => boolean;
+    isEvidence: (path: string) => boolean;
+  },
+  commit: string,
+  names: readonly string[],
+): Promise<Map<string, string>> {
+  const words = names.filter((name) => !isRepositoryPathName(name));
+  return new Map([
+    ...(words.length === 0 ? [] : await sourcesHolding(input.root, commit, words, input.isSource)),
+    ...(await pathsHeld(input.root, commit, names.filter(isRepositoryPathName), input.isEvidence)),
+  ]);
 }
 
 /** The verdict on each of a document's mentions, by name, over every line that states it. */
@@ -99,6 +143,8 @@ export async function codeNameVerdicts(input: {
   path: string;
   mentions: readonly DocumentCodeNameMention[];
   isSource: (path: string) => boolean;
+  /** Whether a path, a document's included, may be cited as evidence. */
+  isEvidence: (path: string) => boolean;
 }): Promise<Map<string, CodeNameVerdict>> {
   const { byLine, boundaries } = await writingCommits({
     ...input,
@@ -121,7 +167,7 @@ export async function codeNameVerdicts(input: {
     }
   }
   for (const [commit, names] of byCommit) {
-    const holding = await sourcesHolding(input.root, commit, [...names.keys()], input.isSource);
+    const holding = await namesHeld(input, commit, [...names.keys()]);
     // A fetch may cut the history, or complete it, while it is read: only a commit without parents
     // in a history that was whole before and after is known to be the first.
     const cut =

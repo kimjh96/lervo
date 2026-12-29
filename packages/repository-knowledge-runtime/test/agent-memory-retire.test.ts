@@ -164,7 +164,13 @@ describe("entries at rest on evidence (ADR-0726 decision 4)", () => {
     });
     await git("revert", "--no-edit", "HEAD");
     expect(await scanGonePaths({ store: storage, root, now })).toMatchObject({ woken: 2 });
-    expect((await bySubject(storage)).get("old")!.entry.dormant ?? null).toBeNull();
+    const woken = (await bySubject(storage)).get("old")!.entry;
+    expect(woken.dormant ?? null).toBeNull();
+    // Rested and woken, its words are still as old as they were (ADR-1087).
+    expect(woken).toMatchObject({
+      recordedAt: now.toISOString(),
+      writtenAt: "2026-12-01T10:00:00.000Z",
+    });
   });
 
   it("judges by the branch work lands on, also when nobody pushes it", async () => {
@@ -432,6 +438,7 @@ describe("entries at rest on evidence (ADR-0726 decision 4)", () => {
     expect(await scanUnusedMemory({ store: storage, root, now })).toEqual({ dormant: 1 });
     const after = await bySubject(storage);
     expect(after.get("unused")!.entry.dormant).toMatchObject({ reason: "unused", sessions: 10 });
+    expect(after.get("unused")!.entry.writtenAt).toBe("2026-12-01T10:00:00.000Z");
     expect(after.get("used")!.entry.dormant ?? null).toBeNull();
   });
 

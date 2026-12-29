@@ -1,8 +1,9 @@
-<!-- lervo-release package="@lervo/cli" version="0.111.0" schema="1" -->
+<!-- lervo-release package="@lervo/cli" version="0.111.1" schema="1" -->
 
 ## What's changed
 
-- A compaction of an agent's session is asked for the state of the work and a bounded index of names, so its summary is shorter and facts the work left behind do not pile up.
-- Check each new lesson against the owner rules at a fraction of the cost, and leave a lesson that no session start gives out until one does.
-- Lervo reviews the owner rules in force: it ends a request once the project shows it is done, settles two rules that disagree, and tells the owner how to take either back
-- What an agent says before it uses a tool, such as its answer to a message sent while it worked, shows in the conversation
+- A notice about a stopped rule correction now names whole rules and counts the rest, and a subagent start that could not deliver knowledge says so.
+- A start after a compaction has room for twice as many rules, so fewer calls are held and sent again; the last part says when more are to come.
+- Ask the turn that writes a canonical document, or takes its last link, to link it when no other document does.
+- Open only the asking agent's texts in lervo agent memory show and recall, and keep an item its agent's when recall reads an older text
+- Planning an upgrade or a knowledge migration no longer creates an event store in a repository that has none, also when the owner holds that repository.

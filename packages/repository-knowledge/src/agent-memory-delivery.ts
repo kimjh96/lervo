@@ -20,6 +20,7 @@ import { anchorKey, type Anchor } from "./anchor-check.js";
 import { knowledgeGlobMatch, type KnowledgeDeliveryTrigger } from "./knowledge-delivery-scope.js";
 
 export {
+  agentMemoryOutdatedNote,
   agentMemoryWaitLabel,
   anchorLabel,
   type AgentMemoryAnchorView,

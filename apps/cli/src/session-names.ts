@@ -24,22 +24,37 @@ const DIGITS = 8;
 const RECORD_ID = /^([a-z]{2,10}_)([0-9a-f]{8,64})$/u;
 const HASH = /^(?=.*\d)(?=.*[a-f])[0-9a-f]{8,64}$/u;
 const NUMBERED = /^#\d{2,7}$/u;
-const FILE = /^(?!\/\/).*[^/]\/[^/]*\.[A-Za-z]\w{0,5}$/u;
-/** A whole address: it may hold a password or a token, and its path is no file of the work. */
-const ADDRESS = /[a-z][a-z\d+.-]*:\/\/\S*/giu;
-/** Letters after a name that belong to the sentence, such as a Korean particle after an extension. */
-const SENTENCE_LETTERS = /[^\p{ASCII}]+$/u;
+const EXTENSION = String.raw`\.[A-Za-z]\w{0,5}`;
+/** A letter of a script other than Latin, whose words a sentence may join to a name. */
+const OTHER_LETTER = String.raw`[^\p{ASCII}\p{Script=Latin}\p{M}]`;
+const FILE = new RegExp(String.raw`^(?!\/\/).*[^/]\/[^/]*${EXTENSION}$`, "u");
+/** An address from its mark on: it may hold a password or a token, and its path is no file here. */
+const ADDRESS = /:\/\/\S*/gu;
+/** Where a file's extension meets a letter of another script, the sentence goes on. */
+const EXTENSION_END = new RegExp(`(${EXTENSION})(?=${OTHER_LETTER})`, "gu");
+/** Letters of another script right before a path that starts in ASCII: text written without spaces. */
+const SENTENCE_BEFORE = new RegExp(
+  String.raw`^[^/]*${OTHER_LETTER}\p{M}*(?=[A-Za-z~]|\.{1,2}\/)`,
+  "u",
+);
 
-const bare = (word: string) => word.replace(/^-+|[.-]+$/gu, "");
+/** Each run is tried once, from its start, so that a long word takes time by its length alone. */
+const bare = (word: string) => word.replace(/^-+|(?<![.-])[.-]+$/gu, "");
+const asciiWords = (word: string) => word.split(/[^\p{ASCII}]+/u).map(bare);
+const isFile = (name: string) => name.length <= NAME_CHARACTERS && FILE.test(name);
 
 /** The names in `text`, in order of appearance. */
 export function namesIn(text: string): string[] {
   const names: string[] = [];
-  const words = text.replace(ADDRESS, " ").split(/[^\p{L}\p{M}\p{N}_.@/#~-]+/u);
+  const words = text
+    .replace(ADDRESS, " ")
+    .replace(EXTENSION_END, "$1 ")
+    .split(/[^\p{L}\p{M}\p{N}_.@/#~-]+/u);
   // Only a file's name may hold letters beyond ASCII; any other word ends at them.
   const candidates = words.flatMap((word) => {
-    const file = bare(word.replace(SENTENCE_LETTERS, ""));
-    return FILE.test(file) ? [file] : word.split(/[^\p{ASCII}]+/u).map(bare);
+    const before = SENTENCE_BEFORE.exec(word)?.[0] ?? "";
+    const file = bare(word.slice(before.length));
+    return isFile(file) ? [...asciiWords(before), file] : asciiWords(word);
   });
   for (const name of candidates) {
     if (name.length < 3 || name.length > NAME_CHARACTERS) continue;

@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-11-19
 Amends: [ADR-0569](0569-verify-the-release-matrix-before-merge-and-publish-its-exact-subjects.md) (Code quality, not preparation, starts the pre-merge matrix, and only after it passed), [ADR-0590](0590-reuse-verified-darwin-native-builds-for-identical-inputs.md) (the pull-request preparation routes like the fallback preparation), [ADR-0581](0581-build-darwin-native-files-with-one-pinned-xcode.md) (the pull-request preparation needs `macos-15` only when it builds without a verified build)
+Amended by: [ADR-1098](1098-start-the-release-matrix-beside-the-candidates-verification.md) (preparation starts the matrix beside Code quality again)
 
 ## Context
 

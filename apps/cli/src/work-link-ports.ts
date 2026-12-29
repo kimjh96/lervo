@@ -2,6 +2,7 @@
 import type { TurnReport, WatchedSessions } from "./core-link-turn-push.js";
 import type { RoomContext, RoomDelivery } from "./room-delivery.js";
 import type { WorkArrival, WorkArrivals } from "./work-arrivals.js";
+import type { MessageShown } from "./work-messages.js";
 import type { PartedLook } from "./work-room-look.js";
 import type { LookCause } from "./work-room-resting.js";
 import type { TurnPauses } from "./work-turn-pauses.js";
@@ -71,8 +72,11 @@ export interface WorkLinkPorts {
     TurnPauses,
     "opened" | "outdated" | "heard" | "follow" | "ended" | "wentOn" | "exited"
   >;
-  /** Whether the session's transcript shows the message; null when there is none Lervo can read. */
-  given?(arrival: WorkArrival): Promise<boolean | null>;
+  /**
+   * What the session's transcript shows of the message, for the turn that ended with `lastWords`;
+   * null when there is none Lervo can read.
+   */
+  given?(arrival: WorkArrival, lastWords: string | null): Promise<MessageShown | null>;
 }
 
 /**

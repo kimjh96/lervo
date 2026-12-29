@@ -19,7 +19,7 @@ import { HOOK_NO_ANSWER } from "@lervo/adapter-contract";
 import { terminalTranscriptPosition } from "@lervo/repository-knowledge-runtime";
 
 import { knowledgeVersionLine } from "./knowledge-version-line.js";
-import { rulePartHandlersAt } from "./installed-rule-parts.js";
+import { rulePartHandlersAt } from "./session-running-handlers.js";
 import type { ParsedSessionStartInput } from "./terminal-hook-contract.js";
 import { knowledgeReading } from "./terminal-knowledge-reading.js";
 import {
@@ -220,7 +220,7 @@ export async function answerRulePart(
         providerSessionId: input.providerSessionId,
         now,
       }).catch(() => "failed" as const),
-      rulePartHandlersAt(provider, roots.executionRoot, input.source),
+      rulePartHandlersAt(provider, roots.executionRoot, input.source, input.providerSessionId),
     ]);
     const launch = await readSessionPromptEvidence({
       evidenceRoot: roots.evidenceRoot,

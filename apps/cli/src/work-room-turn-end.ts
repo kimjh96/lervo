@@ -78,6 +78,8 @@ export interface TurnEndInput {
    * called and judges their records as the turn's own.
    */
   readonly told?: readonly WorkToldCall[];
+  /** The owner's messages the turn read and answered; a names part leaves them to the end. */
+  readonly answered?: readonly string[];
 }
 
 /**
@@ -123,6 +125,7 @@ function turnEndMove(ledger: WorkLedger, input: TurnEndInput): WorkMove {
     agent,
     // What the turn was told while it ran (ADR-0700); a names part leaves it to the end.
     told: part === "names" ? [] : (input.told ?? []),
+    answered: part === "names" ? [] : (input.answered ?? []),
     ending,
     changedFiles: input.changedFiles,
     landed: input.landed,
@@ -292,7 +295,12 @@ const changedBy = (saved: WorkMove): string[] =>
 export async function saveTurnEnd(
   ports: TurnEndPorts,
   { root, sessionId, agent, team, turn, provider }: TurnAt,
-  { end, text, said }: Pick<TurnEndInput, "text" | "said"> & { readonly end: WorkTurnEnding },
+  {
+    end,
+    text,
+    said,
+    answered = [],
+  }: Pick<TurnEndInput, "text" | "said" | "answered"> & { readonly end: WorkTurnEnding },
   part: TurnEndPart,
   held: { readonly earlier?: readonly BackedName[]; readonly since: string | null } = {
     since: null,
@@ -369,6 +377,7 @@ export async function saveTurnEnd(
       ...(pushes === null ? {} : { pushed: pushes.heads }),
       ...(provider === undefined ? {} : { provider }),
       told,
+      answered,
     });
   const saved = await steps.time("move", () => ports.move(root, decide));
   // What the turn did not take is called after it, as without the hook.
