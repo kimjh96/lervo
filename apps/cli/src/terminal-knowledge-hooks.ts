@@ -35,6 +35,9 @@ import { answerWithHeavyCheck, contextRoom, heavyCheckHookRewrite } from "./heav
 import { knowledgeReading } from "./terminal-knowledge-reading.js";
 import { outgrownCommandLines } from "./terminal-outgrown-command.js";
 
+import { providerSessionDigest } from "./hosted-session-events.js";
+import { TurnPauseOffers } from "./turn-pause-offers.js";
+import { PAUSE_REASON } from "./work-turn-pauses.js";
 import { callEndings } from "./terminal-batch-ending.js";
 import { endedWithEveryReplyRules } from "./terminal-every-reply-rules.js";
 import { startRuleLineCheck } from "./rule-line-check.js";
@@ -43,6 +46,8 @@ import { startWrittenCheck } from "./written-check.js";
 
 /** How long a knowledge hook may take before it answers with nothing. */
 export const KNOWLEDGE_HOOK_BUDGET_MS = 3000;
+const PAUSE_NOT_TAKEN =
+  "Lervo could not pause this turn to give the session its current settings, so the turn runs on with the earlier ones. The next tool call tries again.";
 /** How long telling an agent that its work changed may add to a tool call. */
 const WORK_CHANGE_BUDGET_MS = 500;
 /**
@@ -53,7 +58,7 @@ const WORK_CHANGE_BUDGET_MS = 500;
 export async function answerKnowledgeHook(
   input: ParsedPreToolUseInput,
   provider: TerminalIntegrationProvider,
-  io: Pick<CliIo, "cwd" | "stdout" | "answer">,
+  io: Pick<CliIo, "cwd" | "stdout" | "answer"> & Partial<Pick<CliIo, "stderr">>,
   now: Date = new Date(),
   environment: NodeJS.ProcessEnv = process.env,
   budgetMs: number = KNOWLEDGE_HOOK_BUDGET_MS,
@@ -67,6 +72,7 @@ export async function answerKnowledgeHook(
     environment,
     now,
     budgetMs,
+    (line) => io.stderr?.(line),
   );
   if (io.answer === undefined) io.stdout(answer);
   else {
@@ -129,6 +135,7 @@ async function knowledgeHookAnswer(
   environment: NodeJS.ProcessEnv,
   now: Date,
   budgetMs: number,
+  tell: (line: string) => void,
 ): Promise<{ answer: string; shown(): Promise<void> }> {
   const only = (text: string) => ({ answer: text, shown: async () => undefined });
   const reading = knowledgeReading(provider);
@@ -258,7 +265,8 @@ async function knowledgeHookAnswer(
     decisions,
     decisionStatus,
   ]);
-  const answerText = answerWithHeavyCheck(reading, input.toolInput, rewrite, context, endingText);
+  const letsRun = answerWithHeavyCheck(reading, input.toolInput, rewrite, context, endingText);
+  const answerText = pausedWhenOffered(letsRun, reading, input, provider, environment, tell);
   return context.length === 0
     ? only(answerText)
     : {
@@ -269,6 +277,32 @@ async function knowledgeHookAnswer(
           await work?.shown();
         },
       };
+}
+
+/**
+ * The answer, made to pause the turn after this call when the core offers that (ADR-1076). Taken
+ * last, once nothing can refuse the call, and never by a subagent's call: its session would go on
+ * without what the subagent was doing.
+ */
+function pausedWhenOffered(
+  answer: string,
+  reading: KnowledgeDeliveryReading,
+  { providerSessionId, subagentId }: ParsedPreToolUseInput,
+  provider: TerminalIntegrationProvider,
+  environment: NodeJS.ProcessEnv,
+  tell: (line: string) => void,
+): string {
+  if (reading.pausingAnswer === undefined || subagentId !== undefined) return answer;
+  try {
+    const digest = providerSessionDigest(provider, providerSessionId);
+    if (!new TurnPauseOffers(environment).take(digest)) return answer;
+  } catch (error) {
+    // The turn runs on as it is, and the pause stays offered to the next call.
+    const reason = (error as NodeJS.ErrnoException).code ?? "unknown";
+    tell(`turn_pause_failed (${reason}): ${PAUSE_NOT_TAKEN}\n`);
+    return answer;
+  }
+  return reading.pausingAnswer(answer, PAUSE_REASON);
 }
 
 /** ADR-0700: the line that tells the session's agent its work changed, within its own budget. */

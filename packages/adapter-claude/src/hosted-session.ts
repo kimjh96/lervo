@@ -118,10 +118,12 @@ export const CLAUDE_READ_ACCESS_ARGUMENTS = [
  * the owner's rules and corrections into its own memory, which every worktree of the repository
  * shares with the owner's terminal sessions, while Lervo captures them (AGENTS.md; Lervo ADE
  * sessions, "Provider memory"). It stays off until the Lervo memory tools reach hosted sessions
- * (S2d). Only hosted processes get it; the owner's own settings are untouched.
+ * (S2d). Only hosted processes get it; the owner's own settings are untouched. The state lines say
+ * when a turn is really over (`hosted-turn-rest.ts`).
  */
 export const CLAUDE_HOSTED_ENVIRONMENT: Readonly<Record<string, string>> = {
   CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1",
+  CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS: "1",
 };
 
 /** Seconds a terminal hook may take, as the project's own terminal hooks allow. */

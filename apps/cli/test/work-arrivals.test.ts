@@ -63,6 +63,8 @@ class Host {
   readonly reports: string[] = [];
   /** The marks of calls no session took, as written: one per record and revision. */
   readonly undelivered: string[] = [];
+  /** The number of the turn that goes on after each hook stop; null, Lervo pauses none. */
+  goesOn: string | null = null;
   /** How the next writes of records go. */
   write: "works" | "fails" | "hangs" | "inactive" | "writes, then the core stops" = "works";
   /** The Mac's clock, which can go back. */
@@ -154,6 +156,15 @@ class Host {
       },
       arrivals: new WorkArrivals(this.path, newItemId, (message) => this.reports.push(message)),
       newItemId,
+      pauses: {
+        opened: () => undefined,
+        outdated: () => undefined,
+        heard: () => undefined,
+        follow: () => undefined,
+        ended: () => this.goesOn,
+        wentOn: () => undefined,
+        exited: () => undefined,
+      },
       given: async ({ text }, lastWords) => {
         this.askedAbout.add(lastWords);
         if (!this.readable) return null;
@@ -774,7 +785,22 @@ describe("a message that joined a turn for other work (ADR-1085)", () => {
     };
     const called = () =>
       pendingWorkCalls(host.ledger, "2026-12-02T12:00:00.000Z").map((call) => call.itemId);
-    return { host, root, ends, called };
+    /** Lervo pauses the turn, its process starts again, and the turn goes on (ADR-1076). */
+    const pauses = async () => {
+      host.goesOn = "pause_1";
+      await link.output(
+        "s1",
+        [{ kind: "status", event: "turn_finished" }],
+        [{ kind: "hook_stopped" }],
+        null,
+      );
+      await link.settled();
+      host.goesOn = null;
+      link.exited("s1");
+      await link.sent("s1", "pause_1", false);
+      await link.settled();
+    };
+    return { host, root, ends, called, pauses };
   }
 
   it("is not given again once that turn answered it, and its wait stands", async () => {
@@ -785,6 +811,25 @@ describe("a message that joined a turn for other work (ADR-1085)", () => {
     expect(host.askedAbout).toContain("Done with both.");
     expect(called()).not.toContain(root);
     expect(await host.kept()).toEqual([]);
+  });
+
+  it("is not given again when a pause of that turn came between it and the answer", async () => {
+    const { host, root, ends, called, pauses } = await joined();
+    host.transcript.add("one");
+    host.answered.add("one");
+    await pauses();
+    expect(await host.kept()).toEqual([]);
+    expect(host.shown).toEqual([]);
+    await ends("Done with both.");
+    expect(called()).not.toContain(root);
+  });
+
+  it("is given after a paused turn that ended without an answer to it", async () => {
+    const { host, root, ends, called, pauses } = await joined();
+    host.transcript.add("one");
+    await pauses();
+    await ends("Done with the work.");
+    expect(called()).toContain(root);
   });
 
   it("is given after that turn when its answer did not come after the message", async () => {

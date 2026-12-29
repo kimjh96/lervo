@@ -67,6 +67,8 @@ export class OwnerMessages {
   private readonly failed = new Set<string>();
   /** The recorded messages of each session, until its transcript shows them. */
   private readonly written = new Map<string, WorkArrival[]>();
+  /** Those read before a pause of the turn that still runs, until that turn ends (ADR-1076). */
+  private readonly readBeforePause = new Map<string, readonly WorkArrival[]>();
   /** The sessions whose turn the app said runs, or may run, once it said so. */
   private runs: ReadonlySet<string> | null = null;
   /** What a core before this one left, which the app said it wrote before it said whose turn runs. */
@@ -190,21 +192,49 @@ export class OwnerMessages {
    * which ended with `lastWords`, answered; one no transcript shows is not known to be.
    */
   async turnEnded(sessionId: string, lastWords: string | null): Promise<readonly string[]> {
-    const read: string[] = [];
+    const before = this.readBeforePause.get(sessionId) ?? [];
+    this.readBeforePause.delete(sessionId);
     const answered: string[] = [];
+    for (const arrival of before)
+      if ((await this.shown(arrival, lastWords)) === "answered") answered.push(arrival.itemId);
+    const read = await this.settleRead(sessionId, lastWords);
+    return [...answered, ...read.flatMap((item) => (item.answered ? [item.arrival.itemId] : []))];
+  }
+
+  /**
+   * The turn stopped at a pause and goes on (ADR-1076). What its agent read is with it, so an exit
+   * for the restart loses nothing; whether the turn answered it shows only when the turn ends.
+   */
+  async turnPaused(sessionId: string): Promise<void> {
+    const read = await this.settleRead(sessionId, null);
+    if (read.length === 0) return;
+    const before = this.readBeforePause.get(sessionId) ?? [];
+    this.readBeforePause.set(sessionId, [...before, ...read.map(({ arrival }) => arrival)]);
+  }
+
+  private shown(arrival: WorkArrival, lastWords: string | null): Promise<MessageShown | null> {
+    return this.ports.given(arrival, lastWords).catch(() => null);
+  }
+
+  /** Settles the messages the transcript shows as read, and answers them; the rest stay written. */
+  private async settleRead(
+    sessionId: string,
+    lastWords: string | null,
+  ): Promise<readonly { readonly arrival: WorkArrival; readonly answered: boolean }[]> {
+    const read: { arrival: WorkArrival; answered: boolean }[] = [];
     for (const arrival of this.written.get(sessionId) ?? []) {
-      const shown = await this.ports.given(arrival, lastWords).catch(() => null);
-      if (shown !== "absent") read.push(arrival.itemId);
-      if (shown === "answered") answered.push(arrival.itemId);
+      const shown = await this.shown(arrival, lastWords);
+      if (shown !== "absent") read.push({ arrival, answered: shown === "answered" });
     }
-    if (read.length === 0) return answered;
+    if (read.length === 0) return read;
+    const ids = read.map(({ arrival }) => arrival.itemId);
     const unread = (this.written.get(sessionId) ?? []).filter(
-      (item) => !read.includes(item.itemId),
+      ({ itemId }) => !ids.includes(itemId),
     );
     if (unread.length === 0) this.written.delete(sessionId);
     else this.written.set(sessionId, unread);
-    await this.settled(read);
-    return answered;
+    await this.settled(ids);
+    return read;
   }
 
   /** The session's process ended, maybe before it read them. */
