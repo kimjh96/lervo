@@ -126,7 +126,7 @@ export async function buildRepositoryRuntime(
     plugins: [
       ...options.plugins,
       whole.plugin,
-      ...(includeCli ? [await cliUsageTextPlugin(repositoryRoot)] : []),
+      ...(includeCli ? [await cliUsageTextPlugin(build, repositoryRoot)] : []),
       declaringModuleImportsPlugin(repositoryRoot),
     ],
     outdir: outputDirectory,
