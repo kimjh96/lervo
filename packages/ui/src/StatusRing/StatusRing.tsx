@@ -1,9 +1,11 @@
 import type { ReactNode } from "react";
 import { useState } from "react";
+import { motion } from "@lervo/design-tokens";
 
 import styles from "./StatusRing.module.css";
+import { type StatusTone, useStrength } from "../motion";
 
-export type RingTone = "working" | "background" | "attention";
+export type RingTone = StatusTone;
 
 /**
  * A thin ring around an agent's mark: blue and breathing while the agent works, blue and still at
@@ -20,11 +22,17 @@ export function StatusRing(props: {
   const [last, setLast] = useState<RingTone>(props.tone ?? "working");
   if (props.tone !== null && props.tone !== last) setLast(props.tone);
   const shown = props.tone !== null && props.label !== null;
+  // A ring that goes fades from the strength it had.
+  const ring = useStrength<HTMLSpanElement>(
+    shown ? props.tone : null,
+    shown ? motion.enterMs : motion.leaveMs,
+    "::after",
+  );
   return (
     <span
+      ref={ring}
       className={styles.ring}
       data-tone={props.tone ?? last}
-      data-shown={shown ? "" : undefined}
       role={shown ? "img" : undefined}
       aria-label={shown ? (props.label ?? undefined) : undefined}
     >

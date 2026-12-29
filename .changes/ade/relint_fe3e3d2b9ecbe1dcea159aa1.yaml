@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_fe3e3d2b9ecbe1dcea159aa1"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "A message still waiting for its agent when the app ends no longer comes back to the reply card while it also goes to the agent: the session host counts it as on its way from its arrival to its answer."

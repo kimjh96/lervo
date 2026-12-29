@@ -1,9 +1,9 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 
 import { useAgentStore } from "../../agents";
 import { mentionJudgments } from "../model/mention-judgments";
-import { namedChanges, roomView } from "../model/room";
+import { type LaneItems, namedChanges, recordedSender, roomView } from "../model/room";
 import { useRoomStore } from "../model/room-store";
 import { emptyWindow } from "../model/window";
 import { useLeadRows, useMemberRows } from "./window-rows";
@@ -22,20 +22,15 @@ export function useTimeline(opening: boolean) {
   const members = opening ? NO_LANES : memberRows;
   const leadAgentId = useRoomStore((store) => store.leadAgentId);
   const listed = useAgentStore(useShallow((store) => store.agents.map((agent) => agent.agentId)));
+  const [named] = useState<LaneItems>(() => new WeakMap());
   const view = useMemo(() => {
-    const view = roomView(lead, leadAgentId, members);
+    const view = roomView(lead, leadAgentId, members, recordedSender, named);
     // Each agent message's mentions as the core judged them; a lead's item has no speaker of its
     // own when no agent joined.
     const senderOf = (itemId: string) => view.speakers.get(itemId) ?? leadAgentId;
     const judgments = mentionJudgments(view.window.items, senderOf);
     return { ...view, judgments };
-  }, [lead, leadAgentId, members]);
+  }, [lead, leadAgentId, members, named]);
   const changes = useMemo(() => namedChanges(view, listed), [view, listed]);
   return useMemo(() => ({ ...view, changes, listed }), [view, changes, listed]);
 }
-
-/** What a row reads of the timeline it stands in. */
-export type RowTimeline = Pick<
-  ReturnType<typeof useTimeline>,
-  "changes" | "speakers" | "judgments"
->;

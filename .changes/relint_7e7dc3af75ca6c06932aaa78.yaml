@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_7e7dc3af75ca6c06932aaa78"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Let the local base branch follow its remote when uncommitted files already hold exactly what the move would write."

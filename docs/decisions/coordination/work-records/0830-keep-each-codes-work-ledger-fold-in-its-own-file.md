@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-18
 Amends: [ADR-0826](0826-keep-the-work-ledger-fold-as-rows-read-by-key.md) (sections 1 and 6)
+Amended by: [ADR-1104](kept-folds/1104-name-the-work-ledgers-fold-by-its-rules.md) (bundles with the same fold rules share one identity and one file)
 Related: [work records: a kept fold](../../../specifications/knowledge/work-records.md), `pli_e601212c`
 
 ## Context

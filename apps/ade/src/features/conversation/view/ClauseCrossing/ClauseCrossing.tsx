@@ -10,13 +10,18 @@ import { ClauseComma } from "../ClauseComma";
 /**
  * The sentence while it changes: each clause in its place, a clause that leaves still there as it
  * closes, every words a place holds over one another at its start edge, and the new clauses
- * measured unseen so each place knows the width it moves to.
+ * measured unseen so each place knows the width it moves to. The words that come stand still where
+ * the room will cut them, and the words that go where it did.
  */
 export function ClauseCrossing({
   phase,
+  cut,
+  shownCut,
   ref,
 }: {
   phase: Extract<Phase, { kind: "crossing" }>;
+  cut: boolean;
+  shownCut: boolean;
   ref: Ref<HTMLSpanElement>;
 }) {
   return (
@@ -34,17 +39,18 @@ export function ClauseCrossing({
           <span data-box="" className={shared.box}>
             {place.layers.map((layer, index) => {
               const key = layerKey(layer.item);
+              const comes = place.target !== null && key === layerKey(place.target);
               return (
                 <span
                   key={key}
                   data-words={key}
                   className={index === 0 ? undefined : styles.over}
                   style={layer.mounts === 0 ? { opacity: 0 } : undefined}
-                  aria-hidden={
-                    place.target !== null && key === layerKey(place.target) ? undefined : true
-                  }
+                  aria-hidden={comes ? undefined : true}
                 >
-                  <ClauseWords kind={layer.item.kind}>{layer.item.text}</ClauseWords>
+                  <ClauseWords kind={layer.item.kind} still={comes ? cut : shownCut}>
+                    {layer.item.text}
+                  </ClauseWords>
                 </span>
               );
             })}
@@ -59,7 +65,9 @@ export function ClauseCrossing({
         {phase.next.map((item, at) => (
           <span key={item.key} data-candidate={item.key} className={shared.candidate}>
             <span data-words="">
-              <ClauseWords kind={item.kind}>{item.text}</ClauseWords>
+              <ClauseWords kind={item.kind} still>
+                {item.text}
+              </ClauseWords>
             </span>
             <ClauseComma show={at < phase.next.length - 1} after />
           </span>

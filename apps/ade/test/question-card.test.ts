@@ -9,6 +9,8 @@ import { QuestionDock } from "../src/features/conversation/view/QuestionDock/Que
 import {
   QuestionAnswers,
   Questions,
+  rowQuestion,
+  RowQuestionProvider,
   type QuestionsView,
 } from "../src/features/conversation/view/questions-context";
 import { ConversationItemView } from "../src/features/conversation/view/ConversationItemView/ConversationItemView";
@@ -55,6 +57,17 @@ async function render(items: readonly ConversationItem[], node: ReactNode): Prom
   // React marks each loaded boundary and each text join with a comment.
   return html.replaceAll(/<!--[^>]*-->/gu, "").replaceAll("&quot;", '"');
 }
+
+/** What the row of `item` shows over `items`. */
+const row = (items: readonly ConversationItem[], item: ConversationItem) =>
+  render(
+    items,
+    createElement(
+      RowQuestionProvider,
+      { value: rowQuestion(viewOf(items), item.itemId) },
+      createElement(ConversationItemView, { item }),
+    ),
+  );
 
 /** The card above the reply card for one waiting question. */
 const card = (choices: Choices) => render([question(choices)], createElement(QuestionDock));
@@ -178,7 +191,7 @@ describe("where the questions were asked, and the answer", () => {
 
   it("keeps one line where the questions wait", async () => {
     const items = [question(asked)];
-    const html = await render(items, createElement(ConversationItemView, { item: items[0]! }));
+    const html = await row(items, items[0]!);
     expect(html).toContain("2 questions · Answer below");
     expect(html).not.toContain("When?");
   });
@@ -199,10 +212,10 @@ describe("where the questions were asked, and the answer", () => {
       text: "Merged.",
     };
     const items = [question(asked, "ses_yuna:i1"), other, answer];
-    const line = await render(items, createElement(ConversationItemView, { item: items[0]! }));
+    const line = await row(items, items[0]!);
     expect(line).toContain("Answered 2 hours later");
     expect(line).toContain("Show answer");
-    const bubble = await render(items, createElement(ConversationItemView, { item: answer }));
+    const bubble = await row(items, answer);
     expect(bubble).toContain("Answers to Agent · asked 2 hours earlier");
     expect(bubble).toMatch(/<dt[^>]*>Release<\/dt><dd[^>]*>After #1163<\/dd>/u);
     expect(bubble).toMatch(/<dt[^>]*>Notes<\/dt><dd[^>]*>CLI, ADE<\/dd>/u);
@@ -219,7 +232,7 @@ describe("where the questions were asked, and the answer", () => {
         text: "Never mind.",
       },
     ];
-    const html = await render(items, createElement(ConversationItemView, { item: items[0]! }));
+    const html = await row(items, items[0]!);
     expect(html).toContain("Agent withdrew the questions");
   });
 });

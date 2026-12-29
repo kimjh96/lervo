@@ -7,22 +7,40 @@ export const PROJECTION_WORKER_FLAG = "--projections";
 
 export type ProjectionRequest =
   { id: number; root: string; movedAt: string } | { id: number; abandoned: true };
+/** An error as it crosses the channel: all that the resident's log line reads of one. */
+export interface ProjectionFailure {
+  name: string;
+  code: string | null;
+  message: string;
+  /** Where it was thrown. */
+  stack: string | null;
+  /** SQLite's result code. */
+  errcode: number | null;
+  /** The signal that ended a process it waited for. */
+  signal: string | null;
+  /** The error behind it, without the one behind that: the line names two at most. */
+  cause: ProjectionFailure | null;
+}
 export type ProjectionAnswer =
   | { id: number; ok: true }
   | { id: number; skipped: true }
-  | { id: number; ok: false; name: string; code: string | null; message: string };
+  | { id: number; ok: false; failure: ProjectionFailure };
 
 /** The channel to the resident: Node's own, when a resident started this process. */
 export type ProjectionChannel = Pick<NodeJS.Process, "on" | "send">;
 
-function failure(id: number, error: unknown): ProjectionAnswer {
-  const { name, message, code } = (error ?? {}) as Partial<NodeJS.ErrnoException>;
+function failure(error: unknown, behind = false): ProjectionFailure {
+  const { name, message, code, stack, errcode, signal, cause } = (error ?? {}) as Partial<
+    NodeJS.ErrnoException & { errcode: unknown; signal: unknown }
+  >;
   return {
-    id,
-    ok: false,
     name: typeof name === "string" ? name : "Error",
     code: typeof code === "string" ? code : null,
     message: typeof message === "string" ? message : "",
+    stack: typeof stack === "string" ? stack : null,
+    errcode: typeof errcode === "number" ? errcode : null,
+    signal: typeof signal === "string" ? signal : null,
+    cause: behind || cause === undefined || cause === null ? null : failure(cause, true),
   };
 }
 
@@ -45,7 +63,7 @@ export async function serveResidentProjections(
       ? { id, skipped: true }
       : await refresh(root, movedAt).then(
           (): ProjectionAnswer => ({ id, ok: true }),
-          (error: unknown) => failure(id, error),
+          (error: unknown): ProjectionAnswer => ({ id, ok: false, failure: failure(error) }),
         );
     // A resident that is gone reads no answer; its end is this process's end.
     channel.send!(result, undefined, undefined, () => undefined);

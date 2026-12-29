@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_493428f82c4705776472d6c0"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "Give every component folder of the interface one index that other folders import."

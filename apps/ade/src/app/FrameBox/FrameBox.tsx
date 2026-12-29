@@ -4,14 +4,14 @@ import { Arriving, useArrivesOnMount } from "@lervo/ui";
 import styles from "./FrameBox.module.css";
 
 /**
- * The window's frame, which fades in once as the launch view leaves (ADE motion, "Launch"). What it
- * shows while it fades in, such as the first conversation placed or an image read then, fades on
- * its clock alone, never again inside it.
+ * The window's frame, whose parts fade in once as the launch view leaves (ADE motion, "Launch"): the
+ * sidebar and the first view's own parts. What they show while they fade in, such as the first
+ * conversation placed or an image read then, fades on their clock alone, never again inside them.
  */
 export function FrameBox(props: { children: ReactNode }) {
-  const { arriving, ended } = useArrivesOnMount();
+  const { arriving, holder } = useArrivesOnMount<HTMLDivElement>();
   return (
-    <div className={styles.frame} onAnimationEnd={ended}>
+    <div ref={holder} className={styles.frame}>
       <Arriving.Provider value={arriving}>{props.children}</Arriving.Provider>
     </div>
   );

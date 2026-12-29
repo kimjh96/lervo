@@ -1,7 +1,10 @@
+import { execFile, type ChildProcess } from "node:child_process";
 import { EventEmitter } from "node:events";
 
+import { residentCycleFailure } from "@lervo/repository-knowledge-runtime";
 import { expect, it } from "vitest";
 
+import { residentProjectionProcess } from "../src/resident-projection-process.js";
 import {
   serveResidentProjections,
   type ProjectionAnswer,
@@ -49,9 +52,15 @@ it("runs one refresh at a time, in order, and answers each when it ended", async
   expect(answers[1]).toEqual({
     id: 2,
     ok: false,
-    name: "TypeError",
-    code: "ENOENT",
-    message: "no file",
+    failure: {
+      name: "TypeError",
+      code: "ENOENT",
+      message: "no file",
+      stack: expect.stringContaining("resident-projection-worker.test"),
+      errcode: null,
+      signal: null,
+      cause: null,
+    },
   });
   expect(refreshed.map(([root]) => root)).toEqual(["/a", "/b", "/d"]);
   ends.get("/d")!();
@@ -60,6 +69,48 @@ it("runs one refresh at a time, in order, and answers each when it ended", async
   expect(answers[2]).toEqual({ id: 3, skipped: true });
   events.emit("disconnect");
   await served;
+});
+
+it("loses nothing of a failure that the resident's log line names", async () => {
+  const stopped = await new Promise<unknown>((resolve) =>
+    execFile("sleep", ["5"], { timeout: 20 }, (error) => resolve(error)),
+  );
+  function failedCall() {
+    return new TypeError("fetch failed", {
+      cause: Object.assign(new Error("no answer"), { code: "ETIMEDOUT", cause: new Error("deep") }),
+    });
+  }
+  for (const [error, detail] of [
+    [stopped, "Error SIGTERM"],
+    [failedCall(), "TypeError in failedCall, caused by Error ETIMEDOUT in failedCall"],
+    ["text", null],
+  ] as const) {
+    expect(residentCycleFailure(error, "/r").detail).toBe(detail);
+    // The two ends of the channel, joined as a process's channel joins them: by JSON alone.
+    const resident = new EventEmitter();
+    const refresher = Object.assign(new EventEmitter(), {
+      send: (message: unknown) =>
+        queueMicrotask(() => resident.emit("message", JSON.parse(JSON.stringify(message)))),
+    });
+    const child = Object.assign(resident, {
+      pid: 1,
+      connected: true,
+      send: (message: unknown) => queueMicrotask(() => refresher.emit("message", message)),
+    });
+    void serveResidentProjections(
+      () => Promise.reject(error),
+      refresher as unknown as ProjectionChannel,
+    );
+    const { refresh } = residentProjectionProcess(
+      () => undefined,
+      () => child as unknown as ChildProcess,
+    );
+    const crossed: unknown = await refresh("/r", new Date(), new AbortController().signal).catch(
+      (failure: unknown) => failure,
+    );
+    // A thrown value that is no error arrives as one without a place.
+    expect(residentCycleFailure(crossed, "/r").detail).toBe(detail ?? "Error");
+  }
 });
 
 it("refuses to run without the resident that starts it", async () => {

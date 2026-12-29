@@ -9,6 +9,7 @@ import {
   type Workspace,
   useWorkspaceStore,
 } from "../../../workspaces";
+import styles from "./OwnTitle.module.css";
 
 export function OwnTitle(props: { workspace: Workspace }) {
   const intl = useIntl();
@@ -19,7 +20,7 @@ export function OwnTitle(props: { workspace: Workspace }) {
   );
   const { workspace } = props;
   const title = workspace.title ?? workspace.branch;
-  if (!renames) return title;
+  if (!renames) return <span className={styles.text}>{title}</span>;
   return (
     <EditableName
       name={title}

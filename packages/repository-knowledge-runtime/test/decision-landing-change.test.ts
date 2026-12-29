@@ -92,9 +92,16 @@ describe("what a branch adds beyond the default branch (ADR-0995)", () => {
     expect(git("merge-base", "--all", "main", "HEAD").split("\n")).toHaveLength(2);
     expect([...(await read()).change.paths]).toContain("src/later.ts");
     // The comparison of new decision records starts at the same commit.
-    expect(await checkoutChangedDocuments(root, "committed")).toEqual([
-      { path: "docs/later.md", blob: git("rev-parse", "HEAD:docs/later.md") },
-    ]);
+    const documents = [{ path: "docs/later.md", blob: git("rev-parse", "HEAD:docs/later.md") }];
+    expect(await checkoutChangedDocuments(root, "committed")).toEqual({ documents, earlier: null });
+    // Of these, what a commit the checkout stood at had, and what it did not have yet.
+    for (const [head, paths] of [
+      ["HEAD", ["docs/later.md"]],
+      ["HEAD~", []],
+    ] as const)
+      expect(
+        await checkoutChangedDocuments(root, "committed", TIMEOUT_MS, git("rev-parse", head)),
+      ).toEqual({ documents, earlier: new Set(paths) });
   });
 
   it("reads a range noted earlier after the checkout moved to another branch", async () => {

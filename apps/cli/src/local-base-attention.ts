@@ -65,7 +65,7 @@ const LOCAL_BASE_INSTRUCTIONS = {
   replay_conflict:
     "One of Lervo's own commits on the base branch no longer applies on its remote copy, so Lervo left the branch where it is. git reset --keep to the remote copy drops Lervo's commits; git reflog keeps them.",
   local_changes:
-    "An uncommitted edit or untracked file in the checkout sits at a path that moving the base branch would change, so Lervo left the branch where it is. Commit, move, or discard it, and the next cycle moves the branch.",
+    "An uncommitted edit or untracked file in the checkout sits at a path that moving the base branch would change, and it differs from what the move would write there, so Lervo left the branch where it is. Commit, move, or discard it, and the next cycle moves the branch.",
   fetch_failed:
     "Fetching the base branch from origin failed, so its remote copy may be stale and Lervo left the branch where it is. Lervo fetches again after the next cycle; check the remote and this host's network or Git credentials if this stays.",
 } as const;

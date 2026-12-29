@@ -1,1 +1,1 @@
-export { ViewPresence } from "./ViewPresence";
+export { ViewPresence, viewParts } from "./ViewPresence";

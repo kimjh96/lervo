@@ -1,7 +1,7 @@
 import type { HireableRole } from "@lervo/session-host-contract";
 
 import type { ApplicationCommands } from "../../../ports";
-import { changeAgent } from "./controller";
+import { changeAgent } from "./agent-changes";
 import { refreshProjectAgents } from "./listing";
 
 /**
