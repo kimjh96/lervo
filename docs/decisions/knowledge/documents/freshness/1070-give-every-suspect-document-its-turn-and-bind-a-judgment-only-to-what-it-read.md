@@ -26,6 +26,8 @@ Between 2026-12-20 and 2026-12-28 the background applied none of the 25 content 
 8. **A linked path that may not be read is named in `unread`.** It is neither read nor bound.
 9. **Reviewed files below the repository's own `.lervo/` are evidence.** The state and data of a checkout, records that the Lervo store holds, and any `.lervo` further down stay barred.
 10. **Missing evidence says why.** Each recovery keeps `gaps[]`, a reason and a path, and `lervo knowledge freshness status` counts the reasons.
+11. **An uncommitted edit only delays a finding.** The evidence is what HEAD holds, so a judged file with an uncommitted edit withholds the request, and after the second attempt the finding rests with `dependency_edited_in_checkout`. When none of the recorded paths is edited any more, the recovery is dropped and the finding is asked again.
+12. **A file whose name says that it may hold secrets is never sent.** The scanner already leaves out names such as `.env`, `server.pem`, and any with `secret`, `credential`, or `token`. The evidence now leaves out the same files, a moved file under both its names. A folder is not judged by its name, only the files in it, and its witness counts the ones left out in `unread`. A document with such a name is not judged at all, because its own text would be sent. An open candidate from an earlier version that stands on such a file is superseded before its review.
 
 The recovery key gains `lervo.document-freshness.evidence-gaps.v1`, so a finding that was given up is tried once more.
 
@@ -35,17 +37,20 @@ The recovery key gains `lervo.document-freshness.evidence-gaps.v1`, so a finding
 
 All fields are additive. None holds document text.
 
-| Reason                                | Meaning                                                                            |
-| ------------------------------------- | ---------------------------------------------------------------------------------- |
-| `changed_path_not_readable`           | A changed path is private, sensitive, or a store record. Its change is never sent. |
-| `too_many_changed_paths`              | More than 256 readable changed files.                                              |
-| `directory_without_verified_revision` | A changed directory has no verified revision to list its changes from.             |
-| `changed_path_unreadable`             | Git did not answer for the path.                                                   |
-| `changed_path_not_file_or_directory`  | Git holds a link or a submodule at the path or below it. It is never read.         |
-| `too_many_dependency_paths`           | Changed, cited, and linked paths together are more than 256.                       |
-| `dependencies_unreadable`             | Git did not answer while the dependencies were bound.                              |
-| `dependency_not_file_or_directory`    | Git holds a link or a submodule at a changed, cited, or linked path.               |
-| `knowledge_policy_unreadable`         | The knowledge policy the judgment is bound to could not be read.                   |
+| Reason                                | Meaning                                                                                         |
+| ------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `document_not_readable`               | The name of the document itself marks a possible secret. Its text is never sent.                |
+| `changed_path_not_readable`           | A changed path is private, a possible secret, or a store record. Its change is never sent.      |
+| `too_many_changed_paths`              | More than 256 readable changed files.                                                           |
+| `directory_without_verified_revision` | A changed directory has no verified revision to list its changes from.                          |
+| `changed_path_unreadable`             | Git did not answer for the path.                                                                |
+| `changed_path_not_file_or_directory`  | Git holds a link or a submodule at the path or below it. It is never read.                      |
+| `too_many_dependency_paths`           | Changed, cited, and linked paths together are more than 256.                                    |
+| `dependencies_unreadable`             | Git did not answer while the dependencies were bound.                                           |
+| `dependency_not_file_or_directory`    | Git holds a link or a submodule at a changed, cited, or linked path.                            |
+| `knowledge_policy_unreadable`         | The knowledge policy the judgment is bound to could not be read.                                |
+| `dependency_edited_in_checkout`       | The checkout holds an uncommitted edit at the path. The finding is asked again once it is gone. |
+| `dependency_moved_on`                 | HEAD, the policy, or a cited file is no longer what was bound.                                  |
 
 ## Alternatives
 
@@ -64,6 +69,9 @@ All fields are additive. None holds document text.
 
 - Of the 142 findings measured below, 17 are still not asked. In `lervo`, 6 are over the request's token bound, 5 are cut although they are under it, 1 with 47 changed files stays incomplete, and 3 changed only store records. In `axli`, 1 is over the bound and 1 has more than 256 dependency paths. `pli_37090591cee800fa4fe2753f` takes up the 14 that are not store records.
 - A changed directory that holds only store records stays unavailable, on purpose.
+- A finding with a changed file that decision 12 bars is not asked, also when the name only sounds like a secret. Of the 142 findings, that is 1: `ade-visual-language.md`, for `packages/design-tokens/tokens.json`. The table under Verification was measured before decision 12.
+- Three living documents of this repository have such a name and are not judged: `organization-runtime-credential-sources.md`, `task-token-usage.md`, and `reader-and-secret-constraints.md`. `axli` has none. Records below `decisions/` keep their exemption in the scanner's list.
+- Decision 12 goes by name. A secret written into a file with an ordinary name is sent.
 - An `unread` path is not bound, so a judgment does not settle the staleness report about that path.
 - An older installed version ignores `references`. It may keep a settled answer although a linked file changed.
 - A linked symbolic link or submodule leaves the finding with `dependency_not_file_or_directory`. None was seen.
@@ -84,5 +92,5 @@ No finding that was ready before is not ready now.
 - `packages/repository-knowledge/test/document-freshness-priority.test.ts`: the order and the turns.
 - `packages/repository-knowledge/test/document-freshness-evidence-path.test.ts`: which paths may be read.
 - `packages/repository-knowledge-runtime/test/freshness-turns.test.ts`: the passed slot, its time limit, the kept share, and the recorded turns.
-- `packages/repository-knowledge-runtime/test/freshness-evidence-gaps.test.ts`: 256 and 257 files, linked files that change, `unread`, each named gap, and a safety document that changes every cycle and does not hold up another.
+- `packages/repository-knowledge-runtime/test/freshness-evidence-gaps.test.ts`: 256 and 257 files, linked files that change, `unread`, each named gap, secret names, uncommitted edits, and a safety document that changes every cycle and does not hold up another.
 - `packages/repository-knowledge-runtime/test/freshness-preparation.test.ts`: with one call a turn, a finding settles although a linked document changes between turns. It does not settle when a changed source does.

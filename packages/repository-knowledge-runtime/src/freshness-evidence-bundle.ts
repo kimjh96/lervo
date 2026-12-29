@@ -2,6 +2,7 @@ import {
   canonicalJson,
   documentFreshnessGenerationInstruction,
   documentFreshnessWritingContract,
+  freshnessEvidenceFileAllowed,
   freshnessReferenceMissing,
   sha256,
   type DocumentFreshnessEvidenceItem,
@@ -165,13 +166,20 @@ function symbolsByTarget(finding: DocumentFreshnessFindingV1): Map<string, strin
 
 /** Whether every changed path, removed name, and listed directory entry kept an evidence item. */
 function bundleCoverage(
+  documentPath: string,
   expanded: Awaited<ReturnType<typeof expandFreshnessPathChanges>>,
   items: readonly DocumentFreshnessEvidenceItem[],
   { paths, names }: NonNullable<FreshnessEvidenceBundleV1["withoutEvidence"]>,
 ): FreshnessEvidenceBundleV1["coverage"] {
+  const gaps: FreshnessEvidenceGap[] = [
+    ...(freshnessEvidenceFileAllowed(documentPath)
+      ? []
+      : [{ reason: "document_not_readable" as const, path: documentPath }]),
+    ...expanded.gaps,
+  ];
   return {
     status:
-      expanded.gaps.length > 0
+      gaps.length > 0
         ? "unavailable"
         : items.length === 0 ||
             paths.length + names.length > 0 ||
@@ -182,7 +190,7 @@ function bundleCoverage(
     omittedCount: expanded.directories.reduce((sum, directory) => sum + directory.omitted, 0),
     nextCursor:
       expanded.directories.find((directory) => directory.nextCursor !== null)?.nextCursor ?? null,
-    ...(expanded.gaps.length === 0 ? {} : { gaps: expanded.gaps }),
+    ...(gaps.length === 0 ? {} : { gaps }),
   };
 }
 
@@ -369,7 +377,7 @@ export async function buildFreshnessEvidenceBundle(input: {
     evidence: items.map((item) => ({ path: item.path, hash: item.hash })),
     evidenceTruncated: truncated,
     directories: expanded.directories,
-    coverage: bundleCoverage(expanded, items, withoutEvidence),
+    coverage: bundleCoverage(finding.documentPath, expanded, items, withoutEvidence),
     writingContract: documentFreshnessWritingContract(),
     instructions: documentFreshnessGenerationInstruction,
     ...(input.regeneration === undefined ? {} : { regeneration: input.regeneration }),
