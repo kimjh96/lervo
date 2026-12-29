@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_e0fae6041c44c8ff5ae22c06"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Keep the private copy of the convergence delegation whole when the process writing it is killed."
