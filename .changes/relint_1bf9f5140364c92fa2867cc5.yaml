@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_1bf9f5140364c92fa2867cc5"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Lervo now judges an agent's lesson again when the code lines or the work it names change, and rests a lesson that is no longer true. Resting keeps the text, and a lesson can be woken."

@@ -4,10 +4,8 @@
 // says it could not, with the failure's code.
 import type { KnowledgeSessionStartSource } from "@lervo/adapter-contract";
 import {
-  installedRuleParts,
   KNOWLEDGE_ACTION_CHARACTERS,
   KNOWLEDGE_SESSION_START_CHARACTERS,
-  providerHookSettingsFiles,
   type TerminalIntegrationProvider,
 } from "@lervo/repository-knowledge";
 
@@ -19,7 +17,7 @@ import {
   readTerminalKnowledgeSession,
 } from "./terminal-knowledge-session.js";
 import { startPromptTurn } from "./terminal-turn-rules-record.js";
-import { settingsText } from "./hosted-terminal-hooks.js";
+import { rulePartHandlersAt } from "./installed-rule-parts.js";
 import {
   answerLimit,
   contextResets,
@@ -39,11 +37,7 @@ async function partHandlersCarry(
   source: KnowledgeSessionStartSource,
 ): Promise<boolean> {
   if (knowledgeReading(provider) === null || source === "resume") return false;
-  const files = providerHookSettingsFiles(provider, executionRoot);
-  const settings = (await Promise.all(files.map(settingsText))).filter(
-    (text): text is string => text !== null,
-  );
-  return installedRuleParts(provider, settings, source) > 0;
+  return (await rulePartHandlersAt(provider, executionRoot, source)) > 0;
 }
 
 /**

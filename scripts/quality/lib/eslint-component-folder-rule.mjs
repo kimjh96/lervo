@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 
 import {
@@ -139,9 +140,10 @@ const COMPONENT_SOURCES = [
  * A component's place in the ADE interface, the catalog, and `@lervo/ui` (ADE convention, "Component folders"):
  * the one component a module declares is in a flat folder of its name, whatever else the folder
  * holds beside it. The rule reads what a module declares, so a helper keeps any name and place. A
- * component made by another call than `COMPONENT_MAKERS` names is not seen.
+ * component made by another call than `COMPONENT_MAKERS` names is not seen. The folder has an
+ * `index.ts`, and other folders import only that. `exists` tells whether a path is there.
  */
-export function componentFolderRule(root = REPOSITORY_ROOT) {
+export function componentFolderRule(root = REPOSITORY_ROOT, exists = existsSync) {
   return {
     meta: {
       type: "problem",
@@ -160,6 +162,10 @@ export function componentFolderRule(root = REPOSITORY_ROOT) {
           '{{file}} is in a subfolder of {{folder}}/; a component folder is flat (ADE convention, "Component folders").',
         foreignStylesheet:
           '{{file}} is not in {{name}}/, the folder of the component it is named for (ADE convention, "Component folders").',
+        missingIndex:
+          '{{name}}/ has no index.ts; add one that exports what other modules use of it (ADE convention, "Component folders").',
+        throughIndex:
+          '{{source}} reaches into the folder of {{name}}; import the folder, through its index.ts (ADE convention, "Component folders").',
       },
       schema: [],
     },
@@ -194,11 +200,23 @@ export function componentFolderRule(root = REPOSITORY_ROOT) {
             const own = file === `${name}.tsx` || file === `${LATE}${name}.tsx`;
             if (folder !== name || !own)
               context.report({ node, messageId: "outsideFolder", data: { name } });
+            else if (!exists(join(dirname(context.filename), "index.ts")))
+              context.report({ node, messageId: "missingIndex", data: { name } });
           }
         },
         ...visitImports((specifier, node) => {
-          if (!specifier.startsWith(".") || !specifier.endsWith(CSS_MODULE)) return;
+          if (!specifier.startsWith(".")) return;
           const target = resolve(dirname(context.filename), specifier);
+          if (!specifier.endsWith(CSS_MODULE)) {
+            const owner = dirname(target);
+            if (PASCAL_CASE.test(basename(owner)) && owner !== dirname(context.filename))
+              context.report({
+                node,
+                messageId: "throughIndex",
+                data: { source: specifier, name: basename(owner) },
+              });
+            return;
+          }
           const name = basename(target, CSS_MODULE);
           if (PASCAL_CASE.test(name) && basename(dirname(target)) !== name)
             context.report({
@@ -212,7 +230,47 @@ export function componentFolderRule(root = REPOSITORY_ROOT) {
   };
 }
 
+/** The pages the ADE's headless checks open. */
+const HARNESS = join("apps", "ade", "harness");
+
+/**
+ * A check's page draws the app's components and never takes their stylesheets: a page that rebuilt a
+ * component's box from its classes kept passing after the component changed, or its class was gone.
+ */
+export function harnessStylesheetRule(root = REPOSITORY_ROOT) {
+  return {
+    meta: {
+      type: "problem",
+      docs: { description: "Keep a component's stylesheet out of the ADE's check pages." },
+      messages: {
+        ownersStylesheet:
+          '{{file}} belongs to a component; draw the component instead of its class (ADE convention, "Component folders").',
+      },
+      schema: [],
+    },
+    create(context) {
+      const harness = join(root, HARNESS) + sep;
+      if (!context.filename.startsWith(harness)) return {};
+      return visitImports((specifier, node) => {
+        if (!specifier.endsWith(CSS_MODULE)) return;
+        const own =
+          specifier.startsWith(".") &&
+          resolve(dirname(context.filename), specifier).startsWith(harness);
+        if (!own)
+          context.report({
+            node,
+            messageId: "ownersStylesheet",
+            data: { file: basename(specifier) },
+          });
+      });
+    },
+  };
+}
+
 export const componentFolderPlugin = {
   meta: { name: "lervo-component-folder" },
-  rules: { "component-folder": componentFolderRule() },
+  rules: {
+    "component-folder": componentFolderRule(),
+    "harness-stylesheet": harnessStylesheetRule(),
+  },
 };

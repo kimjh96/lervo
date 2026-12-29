@@ -16,13 +16,13 @@ import { groupByRepository } from "../../model/decisions";
 import { nestedRows, type NestedRow, revealedRows } from "../../model/nesting";
 import { useWorkspaceStore } from "../../model/store";
 import type { Workspace } from "../../model/types";
-import { NewWork } from "../NewWork/NewWork";
+import { NewWork } from "../NewWork";
 import styles from "./WorkspaceList.module.css";
-import type { RowSigns } from "../WorkspaceRow/WorkspaceRow";
-import { ListsWait } from "../ListsWait/ListsWait";
-import { ListFailures } from "../ListFailures/ListFailures";
-import { WorkspaceRows } from "../WorkspaceRows/WorkspaceRows";
-import { RepositoryHeading } from "../RepositoryHeading/RepositoryHeading";
+import type { RowSigns } from "../WorkspaceRow";
+import { ListsWait } from "../ListsWait";
+import { ListFailures } from "../ListFailures";
+import { WorkspaceRows } from "../WorkspaceRows";
+import { RepositoryHeading } from "../RepositoryHeading";
 
 /**
  * A row's place: pinned or listed. A row that changes its place to another index is another row,

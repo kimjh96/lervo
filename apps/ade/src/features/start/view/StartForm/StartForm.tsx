@@ -27,10 +27,10 @@ import { whenStartLoads } from "../../model/starting";
 import { type StartDraft, useStartStore } from "../../model/store";
 import { useFirstRun } from "../first-run";
 import { useStartAttachments } from "./start-attachments";
-import { StartAlert } from "../StartAlert/StartAlert";
+import { StartAlert } from "../StartAlert";
 import styles from "./StartForm.module.css";
-import { ProviderChoice } from "../ProviderChoice/ProviderChoice";
-import { StartNotes } from "../StartNotes/StartNotes";
+import { ProviderChoice } from "../ProviderChoice";
+import { StartNotes } from "../StartNotes";
 
 export function StartForm() {
   const intl = useIntl();

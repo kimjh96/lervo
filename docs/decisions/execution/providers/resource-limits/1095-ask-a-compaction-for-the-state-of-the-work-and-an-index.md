@@ -1,0 +1,70 @@
+# ADR-1095: Ask a compaction for the state of the work and an index
+
+Status: `accepted`
+Decision date: 2026-12-29
+Amends: [ADR-1073](1073-ask-a-compaction-to-say-each-thing-once.md) (the text of the instruction), [ADR-0726](../../../knowledge/store/0726-let-each-agent-keep-what-it-learned-at-the-moment-it-learned-it.md) (what `PreCompact` keeps and what the next start gives back)
+Related: [ADR-0542](../../grounding/0542-observe-native-skill-use-instead-of-repeating-skill-disclosure.md) (hooks read no transcript), [ADR-0919](../../../knowledge/store/delivery-evidence/0919-answer-a-session-start-with-whole-sections-within-the-providers-limit.md) (sections of a start), pli_3bb534f1
+
+## Context
+
+The provider writes each summary from the one before. Nothing in its instructions, or in ADR-1073's, gives an old item a way out, so a conversation that compacts for days carries everything it ever noted. One summary of the axli project had grown from 14,000 to 119,000 characters.
+
+- **Old facts pile up.** Four long axli conversations since 2026-12-27 carried 586,840 facts (IDs, commits, paths, flags, and numbers) from one summary to the next. 280,259 of them (48%) had not been touched for more than 10 compactions.
+- **They are rarely used again.** The next stretch of work used 23.69% of the facts touched in the last one, 2.35% of those untouched for 6 to 10 compactions, and 0.29% of those untouched for more than 50.
+- **They cost time and context.** By summary length, the median compaction took 40 seconds below 20,000 characters (223 compactions) and 328 seconds from 90,000 characters on (121).
+
+## Decision
+
+**`PreCompact` asks an agent's session for two things: the state of the work as it stands now, and a bounded index of names for the rest. Lervo keeps the names a session used itself, and gives them to the compaction and to the start after it.**
+
+- **Each old item is decided again.** The summary's author goes through the earlier summary item by item: keep it exact, move it to the index, or drop it because a newer one replaced it.
+- **What binds never leaves for its age.** The user's words that still guide the work, open promises and waits, and limits and prohibitions that still hold stay in full. They leave only when they were answered, done, or withdrawn.
+- **The index is bounded.** It holds about 300 names, latest used first, with a few words each. The longest unused go first. This bound, not a cut in characters, is what stops old facts from piling up.
+- **A name is a record ID, a commit, a numbered pull request, or a file with a folder and an extension, in any script.** An address (`scheme://`) is passed over whole, because it may hold a password or a token. A file at the root such as `AGENTS.md`, a file without an extension, and a branch are not counted, because their form does not tell them from other words.
+- **Lervo counts the names.** At each compaction, `lervo terminal checkpoint --names` adds the names the agent wrote since the last one to a private file of the session. No AI reads anything there. The instruction carries the latest ones that fit in the provider's answer, and the author puts those it left out into the index.
+- **The start gives the latest names back.** The author still leaves out some names it has just used. The start after a compaction therefore lists the latest, up to 2,000 characters. It is its own section, given up before the team when a start is too long.
+- **Who gets it stays as in ADR-1073.** Only an agent's session does, only from a provider that declares it, and never at the price of holding a compaction.
+
+What leaves the index is not lost. The transcript keeps every earlier summary, and the provider names its path after each summary.
+
+The text is `COMPACTION_INSTRUCTION` in `apps/cli/src/compaction-instruction.ts`. [Agent memory capture](../../../../specifications/knowledge/knowledge-store/agent-memory-capture.md) defines the state file.
+
+## How it was chosen
+
+Six recorded conversations were compacted again by Claude Code 2.1.358, step after step, each step from the candidate's own last summary. "Facts held" counts the facts the real session went on to use in the next six stretches, could have had only from its summary, and that the candidate's summary holds. Every row covers the same 18 compactions, three for each conversation, and 907 facts. The intervals are a 95% bootstrap over compactions, against the installed text.
+
+| Text                                               | Summary tokens | Seconds | Facts held | Difference (95%)       |
+| -------------------------------------------------- | -------------- | ------- | ---------- | ---------------------- |
+| ADR-1073, installed                                | 30,736         | 246     | 96.1%      |                        |
+| State and index, with Lervo's names                | 20,775         | 177     | 93.4%      | -2.8% (-4.6% to -1.0%) |
+| **The same, and the latest names after the start** | 20,775 + 725   | 177     | 95.7%      | -0.4% (-1.7% to +0.7%) |
+
+- **Growth.** Each conversation was carried on for 7 to 11 compactions, 55 in all. From the first to the last, the mean summary went from 20,575 to 22,218 tokens and the mean time from 175 to 179 seconds. The real ones were at 29,942 tokens and 239 seconds at the end. The facts untouched for more than 15 compactions did not pile up: 199 for each summary at first, 192 at the end. What still grows is the state of open work. One conversation went from 16,098 to 20,102 tokens in 11 compactions, mostly in the notes on the files it was changing. The slope of the replayed summaries is +202 tokens for each compaction (95% -42 to +408), against -2 (-234 to +260) for the real ones over the same stretch, and three of the six grew by about 400 to 500. What happens after hundreds of compactions is unknown.
+- **What binds.** At the start of the replay the six summaries held 360 binding items: 69 of the user's words, 134 promises and waits, and 157 prohibitions. A blind reading of the last replayed summary and the real one found none that only the replayed one had lost.
+- **Blind comparison.** On the last pair of each conversation, the replayed summary lacked 7 major and 60 minor items that the real one held. The real one lacked 9 major and 43 minor.
+- **Finding again.** After 46 of those compactions, 1,992 facts had left a summary. 1,915 of them (96%) stand word for word in the session's transcript. The rest that were looked at are figures and paths of the replay itself.
+
+- **Room at the start.** The names take the place of the last guide sections where a start is already full. In 307 starts of the 10 sessions that get the guide there, the section on giving work to a teammate fits in 19 instead of 253. The start then names the section and where to read it. The 22 sessions that got the guide at launch lose nothing.
+
+Limits:
+
+- One run for each text, on one provider version.
+- The replay ends each stretch where the real session ended it. It does not show what an agent would do with the shorter summary.
+- The replay gave the names of its own counter. The shipped one was compared with it on six compactions: it kept 96% to 98% of the replay's names, and lacked mostly paths over 160 characters.
+- The effect of the names at the start is computed from the replayed summaries, not from new runs.
+- The two binding and comparison readings are a model's judgment. For the same summaries the count of major items moved between 3 and 11.
+
+## Rejected alternatives
+
+- **Drop what is done.** It held 12.8 points fewer of the facts than the real summaries, because IDs and paths of finished work are used again.
+- **Move out what the last stretch did not touch.** It held 4.4 points fewer than the installed text.
+- **Never let a name disappear.** It held the most, 96.7%, but one of the six conversations did not shrink and went on growing, from 87,554 to 95,248 characters.
+- **Cut the summary at a length.** It loses content by position, not by use.
+- **Remove the instruction.** The provider's own text has no way out for old items either.
+
+## Verification
+
+- `apps/cli/test/session-names.test.ts` covers which words are names, their order and bounds, reading on from the last whole line, a shorter or damaged file, retention, and the detached command. `packages/adapter-claude/test/transcript-own-words.test.ts` covers which lines are the agent's own.
+- `apps/cli/test/compaction-instruction.test.ts` covers the decision, the names within the provider's limit, and the empty answers. `apps/cli/test/session-resume.test.ts` covers the names after a compaction and their absence at any other start.
+- **After install**, over the first whole UTC day of the release that holds this, beside the last whole day before it: summary tokens and `durationMs` by how many compactions the session already had, the slope of the tokens by that number, the share of facts used that the summary and the start held together, and the user's words that still bind and stood in the earlier summary but not in the new one, each with its count.
+- **When it is taken back.** If the 95% interval of the difference in that share lies wholly below zero, or the new summaries lose binding words of the user more often than those of the day before, ADR-1073's text returns. A day that cannot be read is unknown, and the next whole day replaces it.

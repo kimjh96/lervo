@@ -1,7 +1,11 @@
 import { promisify } from "node:util";
 
 import { execFile } from "@lervo/bounded-process";
-import { freshnessEvidencePathAllowed, sha256 } from "@lervo/repository-knowledge";
+import {
+  freshnessEvidenceFileAllowed,
+  freshnessEvidencePathAllowed,
+  sha256,
+} from "@lervo/repository-knowledge";
 
 const execute = promisify(execFile);
 const MAXIMUM_OBJECT_BYTES = 4 * 1024 * 1024;
@@ -49,7 +53,7 @@ export async function freshnessBlob(
   revision: string,
   path: string,
 ): Promise<Buffer | null> {
-  if (!freshnessEvidencePathAllowed(path)) return null;
+  if (!freshnessEvidenceFileAllowed(path)) return null;
   try {
     const spec = `${revision}:${path}`;
     // Refuse symlinks and gitlinks even though a symlink is stored as a blob.

@@ -2,7 +2,7 @@ import { CheckIcon, Chip } from "@lervo/ui";
 
 import type { ChoiceQuestion } from "../../model/question-fates";
 import { answerOf, type Draft, EMPTY_PICK } from "../../model/questions";
-import { AgentLine } from "../AgentLine/AgentLine";
+import { AgentLine } from "../AgentLine";
 import type { InlineMark } from "../markdown";
 import styles from "./QuestionSteps.module.css";
 

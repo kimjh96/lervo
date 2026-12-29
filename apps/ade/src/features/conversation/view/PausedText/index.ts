@@ -1,0 +1,1 @@
+export { PausedText } from "./PausedText";

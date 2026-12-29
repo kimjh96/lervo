@@ -2,7 +2,7 @@
 
 import { useViewChunk } from "../../../../chunks";
 import { markdownChunk } from "../parts";
-import { Paragraphs } from "../Paragraphs/Paragraphs";
+import { Paragraphs } from "../Paragraphs";
 
 /**
  * An agent's text as Markdown, as plain paragraphs until the renderer has loaded, and after it

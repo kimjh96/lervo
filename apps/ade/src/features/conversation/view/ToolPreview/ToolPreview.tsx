@@ -3,8 +3,8 @@ import { Fragment } from "react";
 import { WideBlock } from "@lervo/ui";
 
 import styles from "./ToolPreview.module.css";
-import { type ToolHits, SearchHits } from "../SearchHits/SearchHits";
-import { OmittedLines } from "../OmittedLines/OmittedLines";
+import { type ToolHits, SearchHits } from "../SearchHits";
+import { OmittedLines } from "../OmittedLines";
 
 type Preview = NonNullable<ToolDetail["preview"]>;
 

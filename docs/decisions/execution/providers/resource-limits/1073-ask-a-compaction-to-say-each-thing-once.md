@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-28
 Amends: [ADR-0726](../../../knowledge/store/0726-let-each-agent-keep-what-it-learned-at-the-moment-it-learned-it.md) (what `PreCompact` does)
+Amended by: [ADR-1095](1095-ask-a-compaction-for-the-state-of-the-work-and-an-index.md) (the text: the state of the work and an index)
 Related: [ADR-1055](1055-leave-a-hosted-sessions-compaction-window-to-its-provider.md) (when a session compacts), [ADR-0728](../../../knowledge/store/0728-carry-the-owner-rules-for-every-reply-in-the-session-system-prompt.md) and [ADR-0919](../../../knowledge/store/delivery-evidence/0919-answer-a-session-start-with-whole-sections-within-the-providers-limit.md) (what a start gives back), pli_56e6448c
 
 ## Context

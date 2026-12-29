@@ -14,8 +14,8 @@ import {
 } from "@lervo/ui";
 
 import type { Entry } from "./entries";
-import { WideBlockDemo } from "./WideBlockDemo/WideBlockDemo";
-import { WideTableDemo } from "./WideTableDemo/WideTableDemo";
+import { WideBlockDemo } from "./WideBlockDemo";
+import { WideTableDemo } from "./WideTableDemo";
 
 const SHORT_LINES = ["pnpm test", "3 checks passed"];
 const LONG_LINES = [

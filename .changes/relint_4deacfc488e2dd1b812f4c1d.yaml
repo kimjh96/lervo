@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_4deacfc488e2dd1b812f4c1d"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Rebuild the document link answers when their stored basis does not read, and keep the rest of repository health when a folder has the name of a superseded state file"

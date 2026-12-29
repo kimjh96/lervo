@@ -4,7 +4,7 @@ import { FloatingCard, Presence } from "@lervo/ui";
 
 import styles from "./QuestionCard.module.css";
 import { useAskedFocus } from "../question-card-focus";
-import { type QuestionCardProps, QuestionCardBody } from "../QuestionCardBody/QuestionCardBody";
+import { type QuestionCardProps, QuestionCardBody } from "../QuestionCardBody";
 import { useAsker } from "../use-asker";
 
 /**

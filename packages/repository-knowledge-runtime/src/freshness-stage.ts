@@ -12,7 +12,10 @@ import {
 } from "@lervo/repository-knowledge";
 
 import { appendFreshnessEvent, FRESHNESS_EVENT_SCHEMA_VERSION } from "./freshness-events.js";
-import { evidenceRecoveryExhausted } from "./freshness-evidence-recovery.js";
+import {
+  evidenceRecoveryExhausted,
+  standingEvidenceRecovery,
+} from "./freshness-evidence-recovery.js";
 import type { FreshnessGenerationContext } from "./freshness-generation.js";
 import {
   recoverFreshnessCandidates,
@@ -65,6 +68,16 @@ const reviewDueAmong = (
   state: FreshnessCycleState,
   policy: Parameters<typeof freshnessReviewDue>[2],
 ) => candidates.some((candidate) => freshnessReviewDue(candidate, state.budget.tokensUsed, policy));
+
+/** Whether the finding's evidence was given up, so it takes no place in the queue. */
+function evidenceGivenUp(
+  entry: Parameters<typeof freshnessRecoveryKey>[0],
+  state: FreshnessCycleState,
+  policy: Parameters<typeof freshnessRecoveryKey>[1],
+): boolean {
+  const recovery = state.evidenceRecovery?.[freshnessRecoveryKey(entry, policy)];
+  return recovery !== undefined && evidenceRecoveryExhausted(recovery);
+}
 
 /**
  * The ADR-0463 freshness stage of the knowledge resident. It runs only when its fence changed or a
@@ -206,6 +219,8 @@ export async function runDocumentFreshnessCycle(input: {
   candidates = await stageCandidates(root);
   const observation = await observeFreshnessUnlessUpgradeWaits(context, root, now);
   if (observation?.status !== "observed") return { status: "unavailable" };
+  if (state.evidenceRecovery !== undefined)
+    state.evidenceRecovery = await standingEvidenceRecovery(root, state.evidenceRecovery);
   const ownershipOf = await documentFreshnessOwnershipResolver(root);
   const { firstSeen, contents, ordered } = await prioritizeCommittedFindings({
     root,
@@ -216,10 +231,7 @@ export async function runDocumentFreshnessCycle(input: {
     turns: freshnessTurnsSoFar(state, candidates, day),
   });
   const admitted = admitDocumentFreshnessFindings({
-    ordered: ordered.filter((entry) => {
-      const recovery = state.evidenceRecovery?.[freshnessRecoveryKey(entry, policy)];
-      return recovery === undefined || !evidenceRecoveryExhausted(recovery);
-    }),
+    ordered: ordered.filter((entry) => !evidenceGivenUp(entry, state, policy)),
     candidates,
     holds,
     debt: state.debt ?? [],

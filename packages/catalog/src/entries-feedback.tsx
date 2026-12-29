@@ -13,9 +13,9 @@ import {
 } from "@lervo/ui";
 
 import type { Entry } from "./entries";
-import { PresenceDemo } from "./PresenceDemo/PresenceDemo";
-import { RisePresenceDemo } from "./RisePresenceDemo/RisePresenceDemo";
-import { ViewPresenceDemo } from "./ViewPresenceDemo/ViewPresenceDemo";
+import { PresenceDemo } from "./PresenceDemo";
+import { RisePresenceDemo } from "./RisePresenceDemo";
+import { ViewPresenceDemo } from "./ViewPresenceDemo";
 
 export const feedbackEntries: readonly Entry[] = [
   {

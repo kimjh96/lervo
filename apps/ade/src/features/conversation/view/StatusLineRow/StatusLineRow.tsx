@@ -6,13 +6,13 @@ import { LineCover, LineDot, Popover, PopoverScroll, Presence, Text, usePopover 
 import type { BackgroundLine } from "../../model/background-line";
 import { formKey, type LineContent } from "../../model/line-content";
 import type { LineAgent } from "../../model/working-line";
-import { AgentList } from "../AgentList/AgentList";
-import { BackgroundList } from "../BackgroundList/BackgroundList";
-import { Clauses } from "../Clauses/Clauses";
+import { AgentList } from "../AgentList";
+import { BackgroundList } from "../BackgroundList";
+import { Clauses } from "../Clauses";
 import { useFittedStage } from "./fitted-stage";
 import shared from "../status-sentence.module.css";
 import styles from "./StatusLineRow.module.css";
-import { StatusSentence } from "../StatusSentence/StatusSentence";
+import { StatusSentence } from "../StatusSentence";
 
 /** The list hangs above the line, within its edges, so it never runs past the line. */
 const ABOVE = { side: "above", gap: sizes.space["8"], withinOpener: true } as const;

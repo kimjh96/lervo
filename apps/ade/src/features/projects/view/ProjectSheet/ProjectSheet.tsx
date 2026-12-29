@@ -18,7 +18,7 @@ import { addFromSource, clearAddFailure, readLocation } from "../../model/add-fr
 import { closeProjectSheet } from "../../model/controller";
 import { useAddDependencies } from "../../model/hooks";
 import { folderNameFor, linkName, projectSourceOf } from "../../model/sources";
-import { LocationField } from "../LocationField/LocationField";
+import { LocationField } from "../LocationField";
 
 /**
  * The "Clone Repository" and "New Project" windows (Lervo ADE projects, "Adding a project"): a

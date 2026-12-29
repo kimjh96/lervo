@@ -8,12 +8,12 @@ import {
   knowledgeRuleProfileItemId,
   serializeKnowledgeRuleProfile,
   type DurableInstructionCheckedReplacedPart,
-  type DurableInstructionCheckedSupersede,
   type KnowledgeItemKind,
   type KnowledgeStoreLedger,
   type StoredKnowledgeRuleProfile,
 } from "@lervo/repository-knowledge";
 
+import type { CheckedRuleSupersede } from "./knowledge-rule-conflict-check.js";
 import { readKnowledgeRuleProfile } from "./knowledge-rule-changes.js";
 import { KnowledgeStoreError, type KnowledgeVersionEvent } from "./knowledge-store.js";
 
@@ -32,7 +32,7 @@ export interface OwnerRuleReplacement {
    * statement"). Each becomes `superseded` by Lervo with the check's evidence, but only while it
    * still has the text the check judged.
    */
-  checkedSupersedes?: readonly DurableInstructionCheckedSupersede[];
+  checkedSupersedes?: readonly CheckedRuleSupersede[];
   /**
    * Rules the check found the statement replaces only in part. Each stays in force, and its
    * profile names the replaced sentences, under the same condition on its text.
@@ -78,7 +78,7 @@ export function ruleStateEvent(
     version: number;
     fromState: string | null;
     toState: string;
-    reason: "stated" | "newer_statement" | "merged";
+    reason: "stated" | "ended" | CheckedRuleSupersede["reason"];
     supersededBy: string | null;
     /** Lervo's change names its evidence; the owner's statement is its own. */
     checked?: { evidenceRefs: readonly string[] };
@@ -102,9 +102,9 @@ export function ruleStateEvent(
 
 interface Supersede {
   ruleId: string;
-  reason: "newer_statement" | "merged";
+  reason: CheckedRuleSupersede["reason"];
   /** Set for a rule the conflict check judged: its text then and its evidence. */
-  checked?: DurableInstructionCheckedSupersede;
+  checked?: CheckedRuleSupersede;
 }
 
 /** The named rules, then each checked rule the statement does not also name. */

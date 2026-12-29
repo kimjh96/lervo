@@ -32,14 +32,14 @@ export class ClaudeTurnEnds {
     return wait > 0 && wait <= LONGEST_LIMIT_MS;
   }
 
-  /** The turn ended: by the owner's stop, with an error, or as it should. */
-  ended(stopped: boolean, failed: boolean): void {
+  /** The turn ended: by the owner's stop, by a hook, with an error, or as it should. */
+  ended(stopped: boolean, failed: boolean, byHook = false): void {
     const until = this.resetsAtMs === null ? null : new Date(this.resetsAtMs).toISOString();
     const end: HostedTurnEnd = stopped
       ? { kind: "stopped" }
       : this.limited
         ? { kind: "limited", until }
-        : { kind: failed ? "failed" : "normal" };
+        : { kind: failed ? "failed" : byHook ? "hook_stopped" : "normal" };
     this.ends = [...this.ends, end].slice(-ENDS_KEPT);
     this.limited = false;
     this.resetsAtMs = null;

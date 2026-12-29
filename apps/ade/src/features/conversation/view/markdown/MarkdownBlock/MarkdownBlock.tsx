@@ -5,7 +5,7 @@ import { WideBlock } from "@lervo/ui";
 import { inline } from "../inline";
 import shared from "../markdown-blocks.module.css";
 import styles from "./MarkdownBlock.module.css";
-import { CodeBlock } from "../CodeBlock/CodeBlock";
+import { CodeBlock } from "../CodeBlock";
 
 /**
  * One block of a message. A kept block is the same token on every render, so it never renders

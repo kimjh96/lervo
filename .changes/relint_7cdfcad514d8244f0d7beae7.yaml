@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_7cdfcad514d8244f0d7beae7"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Search all of an agent's own memory with agent memory recall, and find a subject path by the words in it"

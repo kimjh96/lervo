@@ -35,7 +35,7 @@ Two places dropped it:
 
 - `saidAt` is `null` when this Mac does not know when the owner said it.
 - The quotes are rule text, never the owner's words. They stay in the private held record (0600) and in the command's output. No event carries them.
-- The effect notice of a stopped correction names the rule IDs in `targets` and in its reason.
+- The effect notice of a stopped correction names the rule IDs in `targets` and in its reason. The reason names whole IDs up to the length of a notice, and then how many more there are.
 - `lervo knowledge instruction capture` prints one line for each later rule, and the attention report names the command that shows it.
 
 ## Options left out

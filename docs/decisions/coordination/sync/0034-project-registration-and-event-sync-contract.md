@@ -1,7 +1,8 @@
 # ADR-0034: Project Registration and Contiguous-Cursor Event Sync
 
-- Status: `accepted`
+- Status: `partially superseded`
 - Decision date: 2026-08-19
+- Partially superseded by [ADR-0694](../hosts/0694-retire-the-hub-and-work-on-one-mac.md) (event sync: registration requests, batches, and cursors). The project identity hash stays, and the Node registry and knowledge records use it.
 
 ## Context
 

@@ -5,7 +5,7 @@
 import { promisify } from "node:util";
 
 import { execFile } from "@lervo/bounded-process";
-import { recordEffectNotice } from "@lervo/project";
+import { EFFECT_NOTICE_REASON_LENGTH, recordEffectNotice } from "@lervo/project";
 import {
   generatedRuleReader,
   listDurableInstructionCandidates,
@@ -68,6 +68,22 @@ const STOP_REMEDIES: Readonly<Record<RestatementStop, string>> = {
   later_owner_words_unchecked:
     "correct the rule again once the later rule is in force, so the check compares the two: lervo knowledge instruction intake, naming the rule in corrects",
 };
+
+/** How the reason ends when the notice has no room to name `count` more of the later rules. */
+const unnamedLaterRules = (count: number): string => (count === 0 ? "" : `, and ${count} more`);
+
+/**
+ * The notice's reason: what stopped the rule, then as many later rules, each with its whole ID, as
+ * the notice's length allows, then how many more there are. No ID is ever cut.
+ */
+function stoppedReason(stop: RestatementStop, ruleId: string, later: readonly string[]): string {
+  const head = `${stop}: rule ${ruleId}, stated again from earlier words, was not put in force because ${STOP_EXPLANATIONS[stop]}`;
+  for (let shown = later.length; shown > 0; shown -= 1) {
+    const reason = `${head}: ${later.slice(0, shown).join(", ")}${unnamedLaterRules(later.length - shown)}`;
+    if (reason.length <= EFFECT_NOTICE_REASON_LENGTH) return reason;
+  }
+  return head;
+}
 
 /** What a candidate that restates a rule keeps of its words, for each apply to compare again. */
 export function restatedWordsOf(
@@ -248,7 +264,7 @@ export async function settleStoppedRestatement(input: {
       ...(restated === undefined ? [] : [restated]),
       ...laterRuleIds.filter((ruleId) => ruleId !== restated),
     ],
-    reason: `${stop}: rule ${candidate.ruleId}, stated again from earlier words, was not put in force because ${STOP_EXPLANATIONS[stop]}${laterRuleIds.length === 0 ? "" : `: ${laterRuleIds.join(", ")}`}`,
+    reason: stoppedReason(stop, candidate.ruleId, laterRuleIds),
     crossCheck: { reviewers: ["the owner rules in force at the apply"], verdict: "agreed" },
     undo: STOP_REMEDIES[stop],
   }).catch(() => undefined);
