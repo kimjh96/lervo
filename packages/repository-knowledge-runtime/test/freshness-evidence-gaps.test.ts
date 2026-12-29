@@ -397,10 +397,11 @@ describe("files whose name says they may hold secrets (ADR-1070)", () => {
   });
 
   it.each([
-    ["a removed code name", false],
-    ["a relation suspicion", true],
-  ])("asks nothing about a document so named that %s raises", async (_cause, suspected) => {
-    const document = "docs/specs/api-token.md";
+    ["a removed code name", false, "docs/specs/api-token.md"],
+    ["a relation suspicion", true, "docs/specs/api-token.md"],
+    ["a removed code name", false, "docs/specs/security.md"],
+    ["a relation suspicion", true, "docs/logs/format.md"],
+  ])("asks nothing when %s (queued: %s) raises %s, and names it", async (_cause, suspected, document) => {
     const kept = "export const keepThis = 1;\n";
     const f = await documented({
       files: {

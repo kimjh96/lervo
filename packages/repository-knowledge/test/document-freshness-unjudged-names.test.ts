@@ -16,7 +16,7 @@ afterEach(() => rm(root, { recursive: true, force: true }));
 
 const git = (...args: string[]) => execFileSync("git", ["-C", root, ...args]);
 
-it("names the committed living documents whose names mark a possible secret", async () => {
+it("names the committed living documents whose text may not be sent for their names", async () => {
   const paths = [
     "docs/roadmap/token-usage.md",
     "docs/api-credentials.md",
@@ -25,6 +25,10 @@ it("names the committed living documents whose names mark a possible secret", as
     "docs/evidence/token-audit.md",
     "private/secret-plan.md",
     "src/token.ts",
+    "docs/specs/security.md",
+    "docs/logs/format.md",
+    ".agents/rules/testing.md",
+    "docs/specs/runtime.md",
   ];
   for (const path of paths) {
     await mkdir(dirname(resolve(root, path)), { recursive: true });
@@ -40,7 +44,13 @@ it("names the committed living documents whose names mark a possible secret", as
   };
   expect(await documentsUnjudgedForTheirNames(root, policy)).toEqual({
     status: "read",
-    paths: ["docs/api-credentials.md", "docs/roadmap/token-usage.md"],
+    paths: [
+      ".agents/rules/testing.md",
+      "docs/api-credentials.md",
+      "docs/logs/format.md",
+      "docs/roadmap/token-usage.md",
+      "docs/specs/security.md",
+    ],
   });
 });
 

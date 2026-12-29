@@ -56,7 +56,7 @@ const UNJUDGED_NAMES_TEXT = {
     `documents not judged for their names: ${names.reasonCode} · Lervo could not list the documents of the current commit, so their number is unknown (${names.detail}) · fix what Git reports, then run lervo knowledge freshness status again`,
   listed: (paths: readonly string[]) => {
     const more = paths.length - UNJUDGED_NAMES_SHOWN;
-    return `documents not judged for their names: ${paths.length} · ${paths.slice(0, UNJUDGED_NAMES_SHOWN).join(", ")}${more > 0 ? `, and ${more} more (--json names them)` : ""} · each name says that the file may hold a secret (secret, credential, or token), so Lervo sends none of its text and never says that it is outdated · rename a document that holds no secret, or check it yourself`;
+    return `documents not judged for their names: ${paths.length} · ${paths.slice(0, UNJUDGED_NAMES_SHOWN).join(", ")}${more > 0 ? `, and ${more} more (--json names them)` : ""} · the name or folder of each marks a possible secret, a private or security note, a log, or a file that an agent tool keeps for itself, so Lervo sends none of its text and never says that it is outdated · rename or move a document that is none of these, and check one whose name must stay yourself`;
   },
 } as const;
 

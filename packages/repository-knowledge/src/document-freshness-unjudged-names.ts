@@ -1,13 +1,13 @@
 /**
- * ADR-1070, decision 12: the documents freshness never judges, because their names mark a possible
- * secret and Lervo sends no text of such a file. They are named, so nobody takes them for current.
+ * ADR-1070, decision 12: the documents freshness never judges, because Lervo sends no text of a
+ * file with such a name or folder. They are named, so nobody takes them for current.
  */
 
 import { trackedBlobs } from "./document-code-name-sources.js";
+import { freshnessEvidenceFileAllowed } from "./document-freshness-evidence-path.js";
 import { documentFreshnessRecord } from "./document-freshness-kind.js";
 import { documentFreshnessPolicy } from "./document-freshness-policy.js";
 import { compileKnowledgeScannerExclusion } from "./knowledge-intake-policy.js";
-import { secretCandidatePath } from "./repository-source-classification.js";
 import type { RepositoryKnowledgePolicy } from "./types.js";
 
 /** Git could not list the commit's files; the detail is what it said. */
@@ -32,7 +32,10 @@ export async function documentsUnjudgedForTheirNames(
       compileKnowledgeScannerExclusion(policy),
     );
     const paths = [...documents.keys()]
-      .filter((path) => secretCandidatePath(path) && !documentFreshnessRecord(path, recordRoots))
+      .filter(
+        (path) =>
+          !freshnessEvidenceFileAllowed(path) && !documentFreshnessRecord(path, recordRoots),
+      )
       .sort();
     return { status: "read", paths };
   } catch (error) {

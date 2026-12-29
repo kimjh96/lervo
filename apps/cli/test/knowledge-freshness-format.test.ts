@@ -178,7 +178,7 @@ describe("ADR-1070 documents that are not judged for their names", () => {
 
   it("names them, says why, and says what makes them judged", () => {
     expect(text(["docs/token-usage.md"])).toMatch(
-      /^documents not judged for their names: 1 · docs\/token-usage\.md · each name .* rename a document that holds no secret, or check it yourself$/mu,
+      /^documents not judged for their names: 1 · docs\/token-usage\.md · the name or folder of each .* rename or move a document that is none of these, and check one whose name must stay yourself$/mu,
     );
   });
 
