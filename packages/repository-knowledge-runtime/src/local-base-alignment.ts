@@ -17,8 +17,6 @@ import { readPrivateJsonFile, writePrivateJsonFile } from "./private-state-file.
 
 /** The reflog entry of every move, so `git reflog <base>` names the old tip as the undo. */
 const REFLOG_ACTION = "lervo: keep the base branch at its remote copy";
-/** Lervo's own Git work never runs the owner's hooks or signing. */
-const QUIET = ["-c", "core.hooksPath=/dev/null", "-c", "commit.gpgSign=false"];
 const REMOTE = "origin";
 /** How long the base branch's fetch may take before the cycle records `fetch_failed`. */
 const FETCH_TIMEOUT_MS = 60_000;
@@ -112,18 +110,18 @@ async function replayOnto(
   const directory = await mkdtemp(resolve(tmpdir(), "lervo-base-alignment-"));
   const worktree = resolve(directory, "tree");
   try {
-    await git(root, [...QUIET, "worktree", "add", "--quiet", "--detach", worktree, remote]);
+    await git(root, ["worktree", "add", "--quiet", "--detach", worktree, remote]);
     for (const commit of commits) {
       const env = { ...KNOWLEDGE_OUTPUT_COMMIT_IDENTITY, GIT_COMMITTER_DATE: commit.committerDate };
       try {
-        await git(worktree, [...QUIET, "cherry-pick", "--allow-empty", commit.sha], { env });
+        await git(worktree, ["cherry-pick", "--allow-empty", commit.sha], { env });
       } catch (error) {
         if (!(error instanceof LocalBaseGitError) || !(await emptyPick(worktree))) {
           await git(worktree, ["cherry-pick", "--abort"]).catch(() => "");
           if (error instanceof LocalBaseGitError && error.exitCode === 1) return null;
           throw error;
         }
-        await git(worktree, [...QUIET, "cherry-pick", "--skip"], { env });
+        await git(worktree, ["cherry-pick", "--skip"], { env });
       }
     }
     return (await git(worktree, ["rev-parse", "HEAD"])).trim();
@@ -195,7 +193,7 @@ async function move(
 ): Promise<LocalBaseAlignment> {
   if (!(await headIs(root, head))) return { status: "pending" };
   const reset = () =>
-    git(root, [...QUIET, "reset", "--keep", "--quiet", target], {
+    git(root, ["reset", "--keep", "--quiet", target], {
       env: { GIT_REFLOG_ACTION: REFLOG_ACTION },
     }).then(
       () => true,

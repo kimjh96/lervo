@@ -15,7 +15,7 @@ import {
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { alignLocalBase } from "../src/local-base-alignment.js";
+import { alignAndRecordLocalBase, alignLocalBase } from "../src/local-base-alignment.js";
 import { moveOverSameContent } from "../src/local-base-same-content.js";
 import { commit, git, removeLocalBaseRepositories, repositories } from "./local-base-fixture.js";
 
@@ -146,6 +146,25 @@ describe("moving the base branch over files that already hold its content (ADR-0
     expect(await alignLocalBase(checkout)).toMatchObject({ status: "moved" });
     const after = await lstat(join(checkout, "a.md"));
     expect([after.ino, after.mtimeMs]).toEqual([before.ino, before.mtimeMs]);
+  });
+
+  it("runs none of the owner's hooks", async () => {
+    const { checkout } = await behind();
+    await writeFile(join(checkout, "a.md"), "new a\n");
+    const ran = join(checkout, ".git", "hooks-ran");
+    for (const hook of ["post-index-change", "reference-transaction", "post-checkout"])
+      await writeFile(
+        join(checkout, ".git", "hooks", hook),
+        `#!/bin/sh\necho ${hook} >> '${ran}'\n`,
+        { mode: 0o755 },
+      );
+    git(checkout, ["update-ref", "refs/heads/probe", "HEAD"]);
+    expect(await readFile(ran, "utf8")).toContain("reference-transaction");
+    await rm(ran);
+    expect(await alignAndRecordLocalBase(checkout, LONG_AGO.toISOString())).not.toHaveProperty(
+      "localBase",
+    );
+    await expect(readFile(ran, "utf8")).rejects.toThrow("ENOENT");
   });
 
   it("keeps an edit at a path the move does not change", async () => {

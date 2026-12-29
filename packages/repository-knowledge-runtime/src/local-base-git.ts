@@ -5,6 +5,8 @@ import { promisify } from "node:util";
 
 const execute = promisify(execFile);
 
+/** Lervo's own Git work never runs the owner's hooks or signing. */
+const QUIET = ["-c", "core.hooksPath=/dev/null", "-c", "commit.gpgSign=false"];
 const GIT_TIMEOUT_MS = 120_000;
 const GIT_OUTPUT_BYTES = 16 * 1024 * 1024;
 
@@ -34,7 +36,7 @@ export async function localBaseGit(
   try {
     // ADR-0602: the limit is an abort signal, not a global timer, so an idle owner's cycle tail
     // arms no timer while Git runs.
-    const running = execute("git", ["-C", root, ...args], {
+    const running = execute("git", ["-C", root, ...QUIET, ...args], {
       maxBuffer: GIT_OUTPUT_BYTES,
       signal: AbortSignal.timeout(limitMs),
       env: { ...process.env, GIT_TERMINAL_PROMPT: "0", ...env },
