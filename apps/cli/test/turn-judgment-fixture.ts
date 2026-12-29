@@ -14,6 +14,7 @@ import {
   sendBackTurnJudgment,
   writeTurnJudgments,
   type OwnerRuleTurnAsk,
+  type TurnPromiseWorkItem,
 } from "@lervo/repository-knowledge-runtime";
 
 import type { OwnerRuleStanding } from "../src/ended-owner-rules.js";

@@ -252,7 +252,7 @@ it("tells a record handed to the agent since, and not one that only moved (ADR-1
   move((ledger) => finishWork(ledger, done), 2);
   expect(brought(storage, juno.agentId, through)).toEqual([]);
   const orin = agent("orin");
-  move((ledger) => handWork(ledger, { itemId: id(3), by: yuna, to: orin, now: at(3) }), 3);
+  move((ledger) => handWork(ledger, { itemId: id(3), by: yuna, to: orin }), 3);
   expect(brought(storage, orin.agentId, through)).toEqual([id(3)]);
 });
 
@@ -294,6 +294,6 @@ it("does not bring a record cancelled since, and brings one finished since (ADR-
     expect(moveWork(storage, decide, { now: at(minutes) }).ok).toBe(true);
   move((ledger) => assignWork(ledger, { ...terms, itemId: id(6), now: at(3) }), 3);
   expect(brought(storage, juno.agentId, through)).toEqual([id(5), id(6)]);
-  move((ledger) => dropWork(ledger, { itemId: id(6), by: yuna, aside: false, now: at(4) }), 4);
+  move((ledger) => dropWork(ledger, { itemId: id(6), by: yuna, aside: false }), 4);
   expect(brought(storage, juno.agentId, through)).toEqual([id(5)]);
 });

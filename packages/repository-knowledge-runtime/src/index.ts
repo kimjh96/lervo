@@ -30,6 +30,7 @@ export {
   WorkRecordsInactiveError,
 } from "./work-record-store.js";
 export {
+  workClosedSince,
   workOpenAtTurnEnd,
   type TurnPromiseWorkItem,
   agentOpenWorkRecords,

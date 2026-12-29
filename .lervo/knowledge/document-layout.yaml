@@ -173,6 +173,10 @@ routes:
     path: coordination/work-records/workspace-folders
     priority: 86
     description: "What becomes of the folders Lervo makes for conversations: what an owner's removal looks at, takes, and leaves, and what is bounded while a folder rests."
+  - id: coordination.work-records.promises
+    path: coordination/work-records/promises
+    priority: 86
+    description: "What becomes of work an agent promises in words: which records cover it, when it is asked again, and when it stops a call."
   - id: coordination.work-records.send-backs
     path: coordination/work-records/send-backs
     priority: 86

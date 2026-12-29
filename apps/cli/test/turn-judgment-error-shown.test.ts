@@ -49,7 +49,7 @@ const thrice = (ruleId: string) => [1, 2, 3].map((hour) => broke(hour, ruleId));
 const sendBacks: SendBackSummary = {
   sessions: 1,
   unreadable: 0,
-  states: { undelivered: 0, pending: 0, kept: 1, broken_again: 0, rule_ended: 0 },
+  states: { undelivered: 0, pending: 0, kept: 1, broken_again: 0, rule_ended: 0, covered: 0 },
   unchecked: { stretches: 0, bytes: 0 },
   retold: { messages: 0, sessionsNotCounted: 0 },
   sendBacks: [
