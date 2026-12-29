@@ -113,7 +113,7 @@ async function thinCrossings(browser, site, scheme) {
     const show = (step) =>
       page.evaluate(([scene, at]) => globalThis.__line.show(scene, at), [CROSSING, step]);
     // The dot breathes on its own, so only the sentence is read.
-    await page.addStyleTag({ content: "[data-tone] { visibility: hidden }" });
+    await page.addStyleTag({ content: "[data-strength] { visibility: hidden }" });
     await show(-1);
     await run(SETTLE_MS);
     const blank = await blankPicture(page);

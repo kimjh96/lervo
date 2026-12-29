@@ -372,8 +372,8 @@ export function scenesOf(paused: RoomPause): Record<string, Scene> {
       watchMs: 560,
     },
     // The dot through every state, each held long enough to settle (owner, 2026-12-07): work, a
-    // wait on the owner, work again, no dot beside a wait for a time, work, and a stopped loop. Each change
-    // lands at a different point of the breath.
+    // wait on the owner, work again, no dot beside a wait for a time, work, and a stopped loop. Each
+    // change lands at a different point of the breath.
     tones: {
       width: 640,
       before: r([at("Yuna", "Thinking")]),

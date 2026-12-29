@@ -1,6 +1,6 @@
 // The status line page's records and the shape of its scenes: who is at work, what they do, what
-// runs or waits after their turns, and what a scene changes over time. `scenes.ts` builds the scenes from them, and
-// `main.tsx` shows the records each scene gives.
+// runs or waits after their turns, and what a scene changes over time. `scenes.ts` builds the scenes
+// from them, and `main.tsx` shows the records each scene gives.
 import type { RoomPause } from "../../src/features/conversation/model/room-pause";
 import type { LineAgent } from "../../src/features/conversation/model/working-line";
 

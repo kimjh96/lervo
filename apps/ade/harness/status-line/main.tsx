@@ -235,7 +235,7 @@ function shownWidth(element: Element, box: DOMRect, place: Element): number {
 
 /** The state dot in this frame: where it is, its own opacity, how visible, and its color. */
 function dotOf(place: Element) {
-  const dot = place.querySelector("[data-tone]");
+  const dot = place.querySelector("[data-strength]");
   if (dot === null) return null;
   const box = dot.getBoundingClientRect();
   const style = getComputedStyle(dot);
