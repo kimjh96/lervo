@@ -1,6 +1,6 @@
 import { CommandUsageError, writeCommandError } from "./command-error-output.js";
 import type { CliIo, CliServices } from "./types.js";
-import { runKnowledgeMigration } from "./knowledge-command.js";
+import { runKnowledgeMigration } from "./knowledge-migration-command.js";
 import { migrateUsage } from "./knowledge-migration-usage.js";
 
 export async function runMigrateCommand(

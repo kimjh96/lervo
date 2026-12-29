@@ -1,101 +1,117 @@
-import { openProjectStorage } from "@lervo/project-storage";
-
-import {
-  agentOrganizationUsage,
-  runAgentOrganizationCommand,
-} from "./agent-organization-command.js";
-import { applicationUsage, runApplicationCommand } from "./application-command.js";
+// Every `lervo` command starts here, so this module loads the code of the command that runs and no
+// other (ADR-1102). An import at the top is loaded by every command; the build refuses a start that
+// grew past its bound.
 import { CommandUsageError, writeCommandError } from "./command-error-output.js";
-import { doctorUsage, runDoctorCommand } from "./doctor-command.js";
-import { capabilityUsage, runCapabilityCommand } from "./capability-command.js";
-import { deliberateUsage, runDeliberateCommand } from "./deliberate-command.js";
-import { inspectDoctorEnvironment } from "./doctor-environment.js";
-import { inspectOperatingAttention } from "./operating-attention-inspection.js";
-import { runInitCommand, initUsage } from "./init-command.js";
-export { ensureStartupHostTerminalRuntime } from "./terminal-runtime.js";
+import type { CliIo, CliServiceOverrides, CommandServices } from "./types.js";
+
 export { runWithCheckoutLervoShared } from "./checkout-lervo-command.js";
-import { executeManagedRun } from "./managed-run.js";
-import {
-  createAssignedManagedDeliberationExecutor,
-  executeManagedDeliberation,
-} from "./managed-deliberation.js";
-import { environmentUsage, runEnvironmentCommand } from "./environment-command.js";
-import { eventContractUsage, runEventContractCommand } from "./event-contract-command.js";
-import { executeEnvironmentQuery } from "./environment-services.js";
-import { migrateUsage } from "./knowledge-migration-usage.js";
-import { runMigrateCommand } from "./migrate-command.js";
-import { knowledgeUsage, runKnowledgeCommand } from "./knowledge-command.js";
-import { roleUsage, runRoleCommand } from "./role-command.js";
-import { researchUsage, runResearchCommand } from "./research-command.js";
-import { projectUsage, runProjectCommand } from "./project-command.js";
-import { repositoryUsage, runRepositoryCommand } from "./repository-command.js";
-import { runManagedCommand, runUsage } from "./run-command.js";
-import { runSearchCommand, searchUsage } from "./search-command.js";
-import { runStateCommand, stateUsage } from "./state-command.js";
-import { runTraceCommand, traceUsage } from "./trace-command.js";
-import { runTerminalCommand, terminalUsage } from "./terminal-command.js";
-import { createTerminalStageObservation } from "./terminal-stage-observation.js";
-import type { CliIo, CliServiceOverrides, CliServices } from "./types.js";
-import { groundProductionRequest } from "./semantic-grounding.js";
-import { crossCheckDurableInstruction } from "./durable-instruction-cross-check.js";
-import { askKnowledgeRuleScope } from "./knowledge-rule-scope-ask.js";
-import { crossCheckPlan } from "./plan-cross-check.js";
-import { runUpgradeCommand, upgradeUsage } from "./upgrade-command.js";
-import { hostUsage, runHostCommand } from "./host-command.js";
-import { runVersionCommand, versionUsage } from "./version-command.js";
-import { planUsage, runPlanCommand } from "./plan-command.js";
-import { runWorkCommand } from "./work-command.js";
-import { workUsage } from "./work-command-arguments.js";
-import { modelUsage, runModelCommand } from "./model-command.js";
-import { runWorkstreamCommand, workstreamUsage } from "./workstream-command.js";
-import { runWorkspaceCommand, workspaceUsage } from "./workspace-command.js";
-import { runWorkforceCommand, workforceUsage } from "./workforce-command.js";
+export { ensureStartupHostTerminalRuntime } from "./terminal-runtime.js";
+export type { CliServiceOverrides } from "./types.js";
 
-/** The complete usage text; the relation web reads its command catalog from it (ADR-0562). */
-export const cliUsage = `Usage:
-${versionUsage}
-${initUsage}
-${upgradeUsage}
-${hostUsage}
-${migrateUsage}
-${knowledgeUsage}
-${applicationUsage}
-${runUsage}
-${researchUsage}
-${deliberateUsage}
-${traceUsage}
-${searchUsage}
-${stateUsage}
-${doctorUsage}
-${capabilityUsage}
-${environmentUsage}
-${eventContractUsage}
-${repositoryUsage}
-${projectUsage}
-${terminalUsage}
-${workstreamUsage}
-${planUsage}
-${workUsage}
-${modelUsage}
-${workspaceUsage}
-${workforceUsage}
-${agentOrganizationUsage}
-${roleUsage}
-`;
+const unknownCommandText = (name: string): string => `Unknown command: ${name}`;
 
-const defaultServices: CliServices = {
-  executeManagedRun,
-  executeManagedDeliberation,
-  executeAssignedManagedDeliberation: createAssignedManagedDeliberationExecutor(),
-  openProjectStorage,
-  inspectDoctorEnvironment,
-  executeEnvironmentQuery,
-  groundProductionRequest,
-  crossCheckDurableInstruction,
-  askKnowledgeRuleScope,
-  crossCheckPlan,
-  createTerminalStageObservation,
-  inspectOperatingAttention,
+type Command = (
+  args: string[],
+  io: CliIo,
+  services: CommandServices & CliServiceOverrides,
+) => Promise<number>;
+
+/** Each service loads its code when a command first calls it. */
+const defaultServices: CommandServices = {
+  executeManagedRun: async (...input) =>
+    (await import("./managed-run.js")).executeManagedRun(...input),
+  executeManagedDeliberation: async (...input) =>
+    (await import("./managed-deliberation.js")).executeManagedDeliberation(...input),
+  executeAssignedManagedDeliberation: async (assignment) =>
+    (await import("./managed-deliberation.js")).createAssignedManagedDeliberationExecutor()(
+      assignment,
+    ),
+  openProjectStorage: async (root) =>
+    (await import("@lervo/project-storage")).openProjectStorage(root),
+  inspectDoctorEnvironment: async (input) =>
+    (await import("./doctor-environment.js")).inspectDoctorEnvironment(input),
+  executeEnvironmentQuery: async (input) =>
+    (await import("./environment-services.js")).executeEnvironmentQuery(input),
+  groundProductionRequest: async (...input) =>
+    (await import("./semantic-grounding.js")).groundProductionRequest(...input),
+  crossCheckDurableInstruction: async (...input) =>
+    (await import("./durable-instruction-cross-check.js")).crossCheckDurableInstruction(...input),
+  askKnowledgeRuleScope: (provider, readSelection) => async (request) =>
+    (await import("./knowledge-rule-scope-ask.js")).askKnowledgeRuleScope(
+      provider,
+      readSelection,
+    )(request),
+  crossCheckPlan: async (...input) =>
+    (await import("./plan-cross-check.js")).crossCheckPlan(...input),
+  inspectOperatingAttention: async (...input) =>
+    (await import("./operating-attention-inspection.js")).inspectOperatingAttention(...input),
+};
+
+const runWorkforce =
+  (namespace: "agent" | "assignment"): Command =>
+  async (args, io) =>
+    (await import("./workforce-command.js")).runWorkforceCommand(namespace, args, io);
+
+/** Every command by its first word. */
+const commands: Readonly<Record<string, Command>> = {
+  "--version": async (args, io) =>
+    (await import("./version-command.js")).runVersionCommand(args, io),
+  "-v": async (args, io) => (await import("./version-command.js")).runVersionCommand(args, io),
+  init: async (args, io) => (await import("./init-command.js")).runInitCommand(args, io),
+  upgrade: async (args, io, services) =>
+    (await import("./upgrade-command.js")).runUpgradeCommand(args, io, services),
+  host: async (args, io) => (await import("./host-command.js")).runHostCommand(args, io),
+  migrate: async (args, io, services) =>
+    (await import("./migrate-command.js")).runMigrateCommand(args, io, services),
+  knowledge: async (args, io, services) =>
+    (await import("./knowledge-command.js")).runKnowledgeCommand(args, io, services),
+  application: async (args, io, services) =>
+    (await import("./application-command.js")).runApplicationCommand(args, io, services),
+  run: async (args, io, services) =>
+    (await import("./run-command.js")).runManagedCommand(args, io, services),
+  deliberate: async (args, io, services) =>
+    (await import("./deliberate-command.js")).runDeliberateCommand(args, io, services),
+  trace: async (args, io, services) =>
+    (await import("./trace-command.js")).runTraceCommand(args, io, services),
+  search: async (args, io) => (await import("./search-command.js")).runSearchCommand(args, io),
+  state: async (args, io, services) =>
+    (await import("./state-command.js")).runStateCommand(args, io, services),
+  doctor: async (args, io, services) =>
+    (await import("./doctor-command.js")).runDoctorCommand(args, io, services),
+  capability: async (args, io, services) =>
+    (await import("./capability-command.js")).runCapabilityCommand(args, io, services),
+  environment: async (args, io, services) =>
+    (await import("./environment-command.js")).runEnvironmentCommand(args, io, services),
+  "event-contract": async (args, io) =>
+    (await import("./event-contract-command.js")).runEventContractCommand(args, io),
+  repository: async (args, io) =>
+    (await import("./repository-command.js")).runRepositoryCommand(args, io),
+  project: async (args, io) => (await import("./project-command.js")).runProjectCommand(args, io),
+  terminal: async (args, io, services) => {
+    const [{ runTerminalCommand }, { createTerminalStageObservation }] = await Promise.all([
+      import("./terminal-command.js"),
+      import("./terminal-stage-observation.js"),
+    ]);
+    return runTerminalCommand(args, io, { createTerminalStageObservation, ...services });
+  },
+  workstream: async (args, io) =>
+    (await import("./workstream-command.js")).runWorkstreamCommand(args, io),
+  plan: async (args, io) => (await import("./plan-command.js")).runPlanCommand(args, io),
+  work: async (args, io) => (await import("./work-command.js")).runWorkCommand(args, io),
+  model: async (args, io) => (await import("./model-command.js")).runModelCommand(args, io),
+  workspace: async (args, io) =>
+    (await import("./workspace-command.js")).runWorkspaceCommand(args, io),
+  // An agent reads its memory at the start of its work, so that needs no other agent command's code.
+  agent: async (args, io, services) =>
+    args[0] === "memory"
+      ? (await import("./agent-memory-actions.js")).runAgentMemoryAction(args.slice(1), io)
+      : runWorkforce("agent")(args, io, services),
+  assignment: runWorkforce("assignment"),
+  organization: async (args, io) =>
+    (await import("./agent-organization-command.js")).runAgentOrganizationCommand(args, io),
+  role: async (args, io) => (await import("./role-command.js")).runRoleCommand(args, io),
+  research: async (args, io) =>
+    (await import("./research-command.js")).runResearchCommand(args, io),
 };
 
 export async function runCli(
@@ -103,62 +119,15 @@ export async function runCli(
   io: CliIo,
   serviceOverrides: CliServiceOverrides = {},
 ): Promise<number> {
-  const services = { ...defaultServices, ...serviceOverrides };
-  const command = args[0];
-  if (command === "--help" || command === "-h" || command === undefined) {
-    io.stdout(cliUsage);
-    return command === undefined ? 1 : 0;
+  const name = args[0];
+  if (name === "--help" || name === "-h" || name === undefined) {
+    io.stdout((await import("./cli-usage.js")).cliUsage);
+    return name === undefined ? 1 : 0;
   }
-  if (command === "--version" || command === "-v") {
-    return runVersionCommand(args.slice(1), io);
+  if (!Object.hasOwn(commands, name)) {
+    const { cliUsage } = await import("./cli-usage.js");
+    writeCommandError(io, new CommandUsageError(unknownCommandText(name)), { usage: cliUsage });
+    return 1;
   }
-  if (command === "init") return runInitCommand(args.slice(1), io);
-  if (command === "upgrade") return runUpgradeCommand(args.slice(1), io, services);
-  if (command === "host") return runHostCommand(args.slice(1), io);
-  if (command === "migrate") return runMigrateCommand(args.slice(1), io, services);
-  if (command === "knowledge") return runKnowledgeCommand(args.slice(1), io, services);
-  if (command === "application") return runApplicationCommand(args.slice(1), io, services);
-  if (command === "run") return runManagedCommand(args.slice(1), io, services);
-  if (command === "deliberate") return runDeliberateCommand(args.slice(1), io, services);
-  if (command === "trace") return runTraceCommand(args.slice(1), io, services);
-  if (command === "search") return runSearchCommand(args.slice(1), io);
-  if (command === "state") return runStateCommand(args.slice(1), io, services);
-  if (command === "doctor") return runDoctorCommand(args.slice(1), io, services);
-  if (command === "capability") return runCapabilityCommand(args.slice(1), io, services);
-  if (command === "environment") return runEnvironmentCommand(args.slice(1), io, services);
-  if (command === "event-contract") return runEventContractCommand(args.slice(1), io);
-  if (command === "repository") return runRepositoryCommand(args.slice(1), io);
-  if (command === "project") return runProjectCommand(args.slice(1), io);
-  if (command === "terminal") return runTerminalCommand(args.slice(1), io, services);
-  if (command === "workstream") return runWorkstreamCommand(args.slice(1), io);
-  if (command === "plan") return runPlanCommand(args.slice(1), io);
-  if (command === "work") return runWorkCommand(args.slice(1), io);
-  if (command === "model") return runModelCommand(args.slice(1), io);
-  if (command === "workspace") return runWorkspaceCommand(args.slice(1), io);
-  if (command === "agent" || command === "assignment")
-    return runWorkforceCommand(command, args.slice(1), io);
-  if (command === "organization") return runAgentOrganizationCommand(args.slice(1), io);
-  if (command === "role") return runRoleCommand(args.slice(1), io);
-  if (command === "research") return runResearchCommand(args.slice(1), io);
-  writeCommandError(io, new CommandUsageError(`Unknown command: ${command}`), { usage: cliUsage });
-  return 1;
+  return commands[name]!(args.slice(1), io, { ...defaultServices, ...serviceOverrides });
 }
-
-export { formatInitPlan } from "./init-command.js";
-export { formatKnowledgeMigrationPlan } from "./knowledge-command.js";
-export { createManagedRunExecutor, executeManagedRun } from "./managed-run.js";
-export {
-  createManagedDeliberationExecutor,
-  executeManagedDeliberation,
-} from "./managed-deliberation.js";
-export { formatDeliberationOutcome } from "./deliberate-command.js";
-export { formatRunOutcome } from "./run-command.js";
-export { formatTracePageReport, formatTraceReport } from "./trace-command.js";
-export { formatDoctorReport } from "./doctor-command.js";
-export { formatEnvironmentObservation } from "./environment-command.js";
-export { runRepositoryCommand } from "./repository-command.js";
-export {
-  DisabledTerminalStageObservation,
-  TerminalStageObservation,
-} from "./terminal-stage-observation.js";
-export type { CliIo, CliServiceOverrides, CliServices } from "./types.js";

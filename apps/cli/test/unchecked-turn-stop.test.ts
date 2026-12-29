@@ -7,6 +7,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { reconcileAtStop } from "../src/conversation-turn-reconciliation.js";
 import { inspectOperatingAttention } from "../src/operating-attention-inspection.js";
+import { runServedTerminalHook } from "../src/terminal-context-served-hook.js";
 import { turnCheckWaitOf, turnCheckWaitsPath } from "../src/turn-check-waits.js";
 import {
   keepUncheckedTurn,
@@ -30,21 +31,18 @@ afterEach(async () => {
   await app.cleanup();
 });
 
-/** The second conversation's `Stop`, with what it wrote to its error output. */
+/** The second conversation's `Stop`, with what it said on its hook's error output. */
 async function stop(stopHookActive: boolean) {
-  const written = vi.spyOn(process.stderr, "write").mockReturnValue(true);
-  try {
-    const reason = await reconcileAtStop({
-      provider: "claude",
-      providerSessionId: app.second.sessionId,
-      workingDirectory: app.second.worktree,
-      stopHookActive,
-      startedAt: performance.now(),
-    });
-    return { reason, errors: written.mock.calls.map(([text]) => String(text)).join("") };
-  } finally {
-    written.mockRestore();
-  }
+  const said: string[] = [];
+  const reason = await reconcileAtStop({
+    provider: "claude",
+    providerSessionId: app.second.sessionId,
+    workingDirectory: app.second.worktree,
+    stopHookActive,
+    startedAt: performance.now(),
+    stderr: (message) => said.push(message),
+  });
+  return { reason, errors: said.join("") };
 }
 
 /** Neither the check nor its wait can work: the registry does not read, a folder is in the way. */
@@ -118,6 +116,41 @@ it("says it in the hook's error output when the repository cannot keep it either
   expect(reason).toBeNull();
   expect(errors).toContain("turn_left_unchecked (repository_registry_invalid)");
   expect(errors).toContain("git status");
+}, 60_000);
+
+it("says it in a served Stop's answer, and nothing of it on the host's log", async () => {
+  await breakBoth();
+  await mkdir(resolve(app.repository, UNCHECKED_TURNS), { recursive: true });
+  const { sessionId, worktree } = app.second;
+  const late = vi.fn();
+  const written = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+  try {
+    const answer = await runServedTerminalHook(
+      {
+        version: 1,
+        kind: "stop",
+        runtime: `sha256:${"a".repeat(64)}`,
+        cwd: worktree,
+        args: ["--provider", "claude", "--contract", "2"],
+        environment: {} as never,
+        elapsed: 1,
+        input: JSON.stringify({
+          hook_event_name: "Stop",
+          session_id: sessionId,
+          stop_hook_active: true,
+        }),
+      },
+      late,
+    );
+    await answer.drain!();
+    expect(answer.stderr).toContain("turn_left_unchecked (repository_registry_invalid)");
+    expect(answer.stderr).toContain(sessionId);
+    const logged = written.mock.calls.map(([text]) => String(text)).join("");
+    expect(logged).not.toContain(sessionId);
+    expect(late).not.toHaveBeenCalled();
+  } finally {
+    written.mockRestore();
+  }
 }, 60_000);
 
 it("keeps one turn per session for seven days and never reads a broken record as none", async () => {

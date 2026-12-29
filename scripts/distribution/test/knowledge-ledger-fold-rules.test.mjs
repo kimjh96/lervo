@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -54,12 +54,19 @@ it.each([
 
 it("gives every built bundle that reads the ledger the rules it was built with", async () => {
   const [define] = Object.values(await knowledgeLedgerFoldRulesDefine(build, repositoryRoot));
-  for (const bundle of [
-    "repository-runtime.js",
-    "repository-runtime-knowledge-gate.js",
-    "terminal-hook.js",
-  ]) {
-    const content = await readFile(resolve(repositoryRoot, "apps/cli/dist", bundle), "utf8");
+  const dist = resolve(repositoryRoot, "apps/cli/dist");
+  const gate = "repository-runtime-knowledge-gate.js";
+  // The runtime is split, so the file that folds the ledger is one of its members (ADR-1102).
+  const runtime = (await readdir(dist)).filter(
+    (name) => /^repository-runtime.*\.js$/u.test(name) && name !== gate,
+  );
+  for (const [bundle, files] of Object.entries({
+    runtime,
+    gate: [gate],
+    terminalHook: ["terminal-hook.js"],
+  })) {
+    const contents = await Promise.all(files.map((name) => readFile(resolve(dist, name), "utf8")));
+    const content = contents.join("\n");
     expect({ bundle, named: content.includes(define) }).toEqual({ bundle, named: true });
     expect(content.includes("__LERVO_KNOWLEDGE_LEDGER_FOLD_RULES__")).toBe(false);
   }

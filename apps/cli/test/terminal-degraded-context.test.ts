@@ -17,7 +17,8 @@ const ports = vi.hoisted(() => ({
 vi.mock("@lervo/repository-context", () => ({
   prepareAppliedInstructionContext: ports.instructions,
 }));
-vi.mock("@lervo/project-storage", () => ({
+vi.mock("@lervo/project-storage", async (original) => ({
+  ...(await original<typeof import("@lervo/project-storage")>()),
   openProjectStorage: async () => ({ close: ports.close }),
 }));
 vi.mock("@lervo/repository-knowledge", async (original) => ({
@@ -128,10 +129,14 @@ describe("independent compact fallback", () => {
     ports.workstream.mockImplementation(() => new Promise(() => undefined));
     const pending = prepareTerminalBaseParts("/repository", performance.now() + 200);
     await vi.advanceTimersByTimeAsync(201);
-    expect((await pending).abandoned).toBe(true);
+    expect(await pending).toMatchObject({
+      abandoned: true,
+      failures: [{ part: "workstream", code: "hook_deadline_exceeded" }],
+    });
     ports.workstream.mockRejectedValue(new Error("unreadable workstream"));
-    expect((await prepareTerminalBaseParts("/repository", performance.now() + 200)).abandoned).toBe(
-      false,
-    );
+    expect(await prepareTerminalBaseParts("/repository", performance.now() + 200)).toMatchObject({
+      abandoned: false,
+      failures: [{ part: "workstream", code: "unexpected_error" }],
+    });
   });
 });

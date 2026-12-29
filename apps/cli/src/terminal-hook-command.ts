@@ -30,7 +30,7 @@ import {
   everyReplyEndingInTime,
   type LoadedEveryReplyEnding,
 } from "./terminal-every-reply-rules.js";
-import { recordRejectedIngress } from "./terminal-rejected-ingress.js";
+import { hookFailureNotRecorded, recordRejectedIngress } from "./terminal-rejected-ingress.js";
 import { recordTerminalStageObservation } from "./terminal-stage-persistence.js";
 import {
   attachTerminalWorkspace,
@@ -199,7 +199,7 @@ async function answerFailedTurnHook(
       ...failure,
       policyVersion: TERMINAL_OBSERVATION_POLICY_VERSION,
     }),
-  ).catch(() => undefined);
+  ).catch((unrecorded: unknown) => io.stderr(hookFailureNotRecorded(failure, unrecorded)));
   // A delivered context stays delivered; a failure after it loses only its records. A
   // `Stop` answered at capture already handed the answer that waits for its judgment.
   if (served.answered) return 0;
@@ -378,7 +378,7 @@ async function executeTerminalHookCommand(
     }
   } catch (error) {
     const failure = terminalHookFailureRecord(error);
-    await recordRejectedIngress(io.cwd, timing, failure, startedAt);
+    await recordRejectedIngress(io.cwd, timing, failure, startedAt, io.stderr);
     // ADR-0635: unreadable input never blocks a prompt or forces a Stop to continue; a claim is
     // refused instead (ADR-0652). The failure is recorded above.
     io.stderr(`Lervo terminal integration failed (${failure.failureReason}).\n`);

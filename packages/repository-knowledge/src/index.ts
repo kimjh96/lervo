@@ -209,6 +209,7 @@ export {
 } from "./instruction-bridge-record.js";
 export * from "./instruction-routes.js";
 export * from "./integrity.js";
+export { runtimeBuildBytes } from "./runtime-build.js";
 export * from "./knowledge-currency.js";
 export {
   compileKnowledgeIntakeDisposition,
@@ -236,6 +237,7 @@ export {
 export * from "./document-freshness-contract.js";
 export * from "./document-freshness-assessment.js";
 export {
+  compileFoundFreshnessEvidence,
   freshnessEvidencePathAllowed,
   freshnessEvidenceFileAllowed,
 } from "./document-freshness-evidence-path.js";

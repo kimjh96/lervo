@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_a1f690c33b0cd0bb3d6bd757"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Say when a failed hook's own failure cannot be recorded, and keep session IDs of a served Stop out of the host's log."

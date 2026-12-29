@@ -3,6 +3,7 @@
 import type { TerminalIntegrationProvider } from "@lervo/repository-knowledge";
 
 import { writeLearnedNoticeCursor } from "./learned-notice-state.js";
+import { codedFailureMessage } from "./terminal-coded-message.js";
 import { markUnlinkedTold } from "./terminal-freshness-turn-end.js";
 import { promptOldMessagesShown } from "./terminal-old-messages.js";
 import type { PreparedTerminalPromptContext } from "./terminal-prompt-context.js";
@@ -23,9 +24,12 @@ const shownParts = {
  * can say it, and after a served answer the host's log, which keeps the names and not the words.
  */
 function promptMarkNotRecorded(part: keyof typeof shownParts, error: unknown): string {
-  const { code, message } =
-    error instanceof Error ? (error as NodeJS.ErrnoException) : { message: String(error) };
-  return `prompt_mark_not_recorded (${part}, ${code ?? "unknown"}): Lervo could not record that this prompt carried ${shownParts[part]}, so a later prompt may carry it again: ${message}\n`;
+  return codedFailureMessage(
+    "prompt_mark_not_recorded",
+    [part],
+    `Lervo could not record that this prompt carried ${shownParts[part]}, so a later prompt may carry it again`,
+    error,
+  );
 }
 
 /** Marks what the delivered context showed, so a later prompt does not show it again. */
