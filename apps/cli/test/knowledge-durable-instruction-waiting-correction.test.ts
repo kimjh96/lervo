@@ -306,7 +306,8 @@ describe.each([
     expect(named.length).toBeLessThan(newer.length);
     expect(notice!.reason).toMatch(new RegExp(`, and ${newer.length - named.length} more$`, "u"));
     // Every rule it starts to name, it names whole.
-    expect(notice!.reason.match(/rule_[a-f0-9]*/gu)!.every((id) => id.length === 29)).toBe(true);
+    for (const id of notice!.reason.match(/rule_[a-f0-9]*/gu)!)
+      expect(notice!.targets).toContain(id);
   });
 
   describe.each([
