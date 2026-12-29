@@ -1,0 +1,36 @@
+/* The askers' tabs, and the shown agent's steps at the far end. */
+.top {
+  display: flex;
+  gap: var(--space-12);
+  align-items: center;
+  justify-content: space-between;
+  margin-block-end: var(--space-8);
+}
+
+.askers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.age {
+  flex: 1;
+  color: var(--color-text-tertiary);
+  font-size: var(--type-meta-size);
+  line-height: var(--type-meta-line-height);
+}
+
+/* "Back" as quiet text, how long the questions have waited, and the action: on the quiet fill, and
+   on the accent only once it sends, as the reply card's send (ADE craft rules, 5 and 6; composer
+   mockup v5). */
+.foot {
+  display: flex;
+  gap: var(--space-6);
+  align-items: center;
+  margin-block-start: var(--space-8);
+}
+
+.failure {
+  margin-block-start: var(--space-8);
+}

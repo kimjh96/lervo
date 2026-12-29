@@ -20,7 +20,7 @@ import {
 import { isCut } from "../scripts/frame-cut.mjs";
 
 /** The stylesheet of the one overlay motion, which may key a blur. */
-const OVERLAY = "packages/ui/src/Overlay/Overlay.module.css";
+const OVERLAY = "packages/ui/src/overlay-motion/overlay-motion.module.css";
 
 /** The indexes of `values`, one a frame, whose change from the frame before is a cut. */
 const cutsOf = (values: readonly number[]) =>

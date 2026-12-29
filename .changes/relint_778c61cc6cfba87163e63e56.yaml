@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_778c61cc6cfba87163e63e56"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "An owner rule held or stopped because of the owner's later words now names the later rule and quotes the texts that conflict."

@@ -18,20 +18,14 @@ import { Composer } from "../Composer/Composer";
 import { Conversation } from "../Conversation/Conversation";
 import { ConversationImagesProvider } from "../ConversationImagesProvider/ConversationImagesProvider";
 import styles from "./ConversationPane.module.css";
-import { linePause } from "../messages";
 import { PaneFailure } from "../PaneFailure/PaneFailure";
 import { QuestionDock } from "../QuestionDock/QuestionDock";
-import { StatusLine } from "../StatusLine/StatusLine";
-import {
-  type AnswerQuestion,
-  QuestionAnswers,
-  useAnswerQuestion,
-  useQuestions,
-} from "../questions-context";
+import { type AnswerQuestion, QuestionAnswers } from "../questions-context";
 import { ToolLinesProvider } from "../ToolLinesProvider/ToolLinesProvider";
 import { WholeMessages } from "../whole-messages";
 import type { Mentionable } from "../../model/mentionables";
 import type { RoomPause } from "../../model/room-pause";
+import { WorkingRow } from "../WorkingRow/WorkingRow";
 
 /**
  * The conversation with its dock: the working line while the agent works, the card of the agents'
@@ -176,38 +170,6 @@ export function ConversationPane(props: {
           </ConversationImagesProvider>
         </ToolLinesProvider>
       </QuestionAnswers>
-    </div>
-  );
-}
-
-/**
- * The status line's row above the reply card. It keeps its row, so the conversation never moves
- * as work starts or ends; away from the live end it fades out and leaves the focus order. While
- * nothing else is on the line, it says the loop the agents stand stopped in.
- */
-function WorkingRow(props: {
-  line: readonly LineAgent[];
-  background: BackgroundLine | null;
-  /** The loop the agents stand stopped in, shown while no work runs. */
-  paused: RoomPause | null;
-  live: boolean;
-}) {
-  const intl = useIntl();
-  // The agents whose questions wait in the card above the reply card are named by its tabs, so the
-  // line leaves them out while the card shows.
-  const { threads, askerOf } = useQuestions();
-  const asking =
-    useAnswerQuestion() === undefined
-      ? []
-      : threads.waiting.map((question) => askerOf(question.itemId) ?? "");
-  const line = props.line.filter((agent) => !(agent.needsYou && asking.includes(agent.agentId)));
-  return (
-    <div className={styles.working} data-working-line="" inert={!props.live}>
-      <StatusLine
-        agents={line}
-        background={props.background}
-        pause={props.paused === null ? null : linePause(intl, props.paused)}
-      />
     </div>
   );
 }

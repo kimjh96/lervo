@@ -465,6 +465,7 @@ export {
   recordKnowledgeResidentHealth,
 } from "./resident-health.js";
 export { probeKnowledgeProviderAvailability } from "./provider-probe.js";
+export { recordKnowledgeProviderAnswer } from "./provider-pause-answer.js";
 export {
   createConvergenceDelegationPlan,
   applyConvergenceDelegationPlan,
@@ -515,6 +516,11 @@ export {
   reopenClosedHeldCapture,
   type ProposedOwnerRule,
 } from "./instruction-capture-held-rule.js";
+export {
+  contradictedLaterRules,
+  laterRulesById,
+  type NamedLaterRule,
+} from "./instruction-capture-later-rule.js";
 export {
   findOwnerTurnByDigest,
   findOwnerTurns,

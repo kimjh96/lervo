@@ -3,9 +3,10 @@ import assert from "node:assert/strict";
 import { describe, it } from "vitest";
 
 import { parseRequest, queueOf, requestDescription } from "../lib/landing-queue.mjs";
-import { requestAndDrive, withdraw } from "../lib/landing-request.mjs";
+import { withdraw } from "../lib/landing-request.mjs";
 import { requeue } from "../lib/landing-requeue.mjs";
 import { landingStep } from "../lib/landing-step.mjs";
+import { requestAndDrive } from "./fixtures/drive-landing.mjs";
 import { landingGitHubDouble } from "./fixtures/landing-github-double.mjs";
 
 const review = `pli_${"c".repeat(24)}`;

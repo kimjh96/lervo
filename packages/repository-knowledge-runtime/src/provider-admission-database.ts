@@ -12,6 +12,9 @@ import {
 } from "./foreground-share-fairness.js";
 import { sqliteRows } from "./sqlite-row.js";
 
+/** The file every reader of the host's admission opens. */
+export const ADMISSION_DATABASE_NAME = "admission.sqlite";
+
 /** The host's one admission authority, shared by every repository's resident. */
 export function admissionDirectory(directory: string | undefined): string {
   return directory ?? resolve(homedir(), ".lervo", "state", "knowledge-provider-admission");
@@ -29,7 +32,7 @@ export async function openAdmissionDatabase(
   const parent = await lstat(directory);
   if (!parent.isDirectory() || parent.isSymbolicLink())
     throw new KnowledgeConvergenceRuntimeError("knowledge_authority_unavailable");
-  const path = resolve(directory, "admission.sqlite");
+  const path = resolve(directory, ADMISSION_DATABASE_NAME);
   try {
     const file = await lstat(path);
     if (!file.isFile() || file.isSymbolicLink())
@@ -59,6 +62,12 @@ export async function openAdmissionDatabase(
     db.exec("ALTER TABLE provider_pauses ADD COLUMN reprobe_attempts INTEGER NOT NULL DEFAULT 0");
   if (!pauseColumns.some((row) => row.name === "last_reprobe_at"))
     db.exec("ALTER TABLE provider_pauses ADD COLUMN last_reprobe_at INTEGER");
+  if (!pauseColumns.some((row) => row.name === "answered_at"))
+    db.exec("ALTER TABLE provider_pauses ADD COLUMN answered_at INTEGER");
+  if (!pauseColumns.some((row) => row.name === "answered_tries"))
+    db.exec("ALTER TABLE provider_pauses ADD COLUMN answered_tries INTEGER NOT NULL DEFAULT 0");
+  if (!pauseColumns.some((row) => row.name === "last_answered_try_at"))
+    db.exec("ALTER TABLE provider_pauses ADD COLUMN last_answered_try_at INTEGER");
   // ADR-0810: the share keeps no grant time, so the table of the 15-minute spacing goes. An older
   // CLI on the host that still writes it creates it again; nothing here reads it.
   db.exec("DROP TABLE IF EXISTS foreground_share");

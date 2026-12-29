@@ -14,10 +14,10 @@ const QUEUE_FIELDS = `number title isDraft isCrossRepository headRefName headRef
 // The most contexts GitHub lists on one page.
 const STATUSES_PER_PAGE = 100;
 
-export function landingGitHub({ api, repository }) {
+export function landingGitHub({ api, repository, git }) {
   const at = (path) => `repos/${repository}/${path}`;
   const post = (path, body) => api(at(path), { method: "POST", body });
-  const branches = landingBranches({ api, repository });
+  const branches = landingBranches({ api, repository, git });
 
   return {
     pullRequest: (number) => api(at(`pulls/${number}`)),
@@ -91,6 +91,8 @@ export function landingGitHub({ api, repository }) {
     async open({ branch, title, body }) {
       return post("pulls", { head: branch, base: MAIN_BRANCH, title, body });
     },
+
+    comment: (number, body) => post(`issues/${number}/comments`, { body }),
 
     /** Closes a landing, deletes its branch, and stops its checks, which decide nothing any more. */
     async close({ number, branch, head }) {

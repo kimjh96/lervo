@@ -821,14 +821,6 @@
     },
     {
       "type": 0,
-      "value": ", run on "
-    },
-    {
-      "type": 1,
-      "value": "place"
-    },
-    {
-      "type": 0,
       "value": ", "
     },
     {
@@ -850,22 +842,10 @@
       "value": "time"
     }
   ],
-  "conversation.origin.ranOn": [
-    {
-      "type": 0,
-      "value": "Ran on"
-    }
-  ],
   "conversation.origin.sent": [
     {
       "type": 0,
       "value": "Sent"
-    }
-  ],
-  "conversation.origin.thisMac": [
-    {
-      "type": 0,
-      "value": "This Mac"
     }
   ],
   "conversation.origin.title": [
@@ -3732,6 +3712,12 @@
       "value": "Planned or applied a repository upgrade"
     }
   ],
+  "lervo.command.work.approved": [
+    {
+      "type": 0,
+      "value": "Checked whether a commit is approved"
+    }
+  ],
   "lervo.command.work.ask": [
     {
       "type": 0,
@@ -3741,7 +3727,7 @@
   "lervo.command.work.assign": [
     {
       "type": 0,
-      "value": "Assigned work"
+      "value": "Assigned work or sent it on"
     }
   ],
   "lervo.command.work.done": [

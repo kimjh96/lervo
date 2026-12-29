@@ -49,12 +49,14 @@ describe("motion of the row's and the header's marks", () => {
   });
 
   it("gives each mark's place its own share of the overlap, so the ring follows the marks that stay", async () => {
-    const css = (
-      await readFile(
-        new URL("../src/features/agents/view/MarkStack/MarkStack.module.css", import.meta.url),
-        "utf8",
-      )
-    ).replace(/\/\*[\s\S]*?\*\//gu, "");
+    const sheet = async (name: string) =>
+      (
+        await readFile(
+          new URL(`../src/features/agents/view/${name}/${name}.module.css`, import.meta.url),
+          "utf8",
+        )
+      ).replace(/\/\*[\s\S]*?\*\//gu, "");
+    const css = `${await sheet("MarkStack")}\n${await sheet("StackedMark")}`;
     const rule = (selector: string) =>
       new RegExp(`(?:^|\\})\\s*${selector}\\s*\\{([^}]*)\\}`, "u").exec(css)?.[1] ?? "";
     // Half of the overlap on each side of every place, and the two outer halves back on the group:
@@ -83,7 +85,7 @@ describe("motion of the row's and the header's marks", () => {
   it("moves the cut by the mask's stops, so a whole mark's mask still has a circle (pli_f78f7541)", async () => {
     const css = (
       await readFile(
-        new URL("../src/features/agents/view/MarkStack/MarkStack.module.css", import.meta.url),
+        new URL("../src/features/agents/view/StackedMark/StackedMark.module.css", import.meta.url),
         "utf8",
       )
     ).replace(/\/\*[\s\S]*?\*\//gu, "");
@@ -106,7 +108,7 @@ describe("motion of the row's and the header's marks", () => {
     // Server rendering reads only the stores' initial state, so the wiring is checked here and the
     // agents a row shows are checked through `rowWorkingAgents` in the agents tests.
     const read = (path: string) => readFile(new URL(path, import.meta.url), "utf8");
-    const list = await read("../src/features/workspaces/view/WorkspaceList/WorkspaceList.tsx");
+    const list = await read("../src/features/workspaces/view/WorkspaceRow/WorkspaceRow.tsx");
     // The signs render folded or not, with the sub-conversations the fold hides.
     expect(list).toContain("props.signs?.(workspace, folded ? props.subs : [])");
     expect(list).not.toContain("folded ? null : props.signs");
@@ -122,9 +124,10 @@ describe("motion of the row's and the header's marks", () => {
 
   it("keeps every conversation row one height, working or not, top-level or under a parent", async () => {
     const source = await readFile(
-      new URL("../src/features/workspaces/view/WorkspaceList/WorkspaceList.tsx", import.meta.url),
+      new URL("../src/features/workspaces/view/WorkspaceRow/WorkspaceRow.tsx", import.meta.url),
       "utf8",
     );
+    expect(source).toContain("props.signs");
     // The marks keep their own place directly in the signs' flex group: wrapped in another place's
     // block layer they sat on a line box, which WebKit made 19.2 px against the label's 18.9 px.
     expect(source).not.toMatch(/<Presence[^>]*>\s*\{[^}]*props\.signs/u);

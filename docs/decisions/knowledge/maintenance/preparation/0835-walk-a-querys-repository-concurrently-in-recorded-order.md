@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-19
 Amends: [ADR-0833](0833-prepare-a-query-from-its-own-terms-and-reusable-sidecars.md)
+Amended by: [ADR-1043](1043-observe-a-reuse-checks-files-on-one-thread-beside-git.md) (the reuse check no longer uses the thread pool)
 Related: [ADR-0825](../admission/0825-abandon-a-repository-observation-for-a-waiting-upgrade.md)
 
 ## Context

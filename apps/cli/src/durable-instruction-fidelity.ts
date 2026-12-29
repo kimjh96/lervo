@@ -4,6 +4,7 @@ import {
   type CitedSectionText,
   type DurableInstructionCrossCheckVerdict,
   type GroundedDurableInstruction,
+  type LaterRuleConflict,
   type ReplacedRuleText,
 } from "@lervo/repository-knowledge";
 import {
@@ -37,7 +38,13 @@ export async function checkFidelity(input: {
   services: Pick<CliServices, "crossCheckDurableInstruction">;
 }): Promise<
   | { fidelity: "cross_checked"; verdict: DurableInstructionCrossCheckVerdict }
-  | { reasonId: string; checkReasonIds?: string[]; statesNoRule?: boolean }
+  | {
+      reasonId: string;
+      checkReasonIds?: string[];
+      /** ADR-1084: the later rules the check named; set only when they are why it refused. */
+      laterConflicts?: readonly LaterRuleConflict[];
+      statesNoRule?: boolean;
+    }
 > {
   const { owner } = input;
   const { corrects } = owner;
@@ -69,7 +76,11 @@ export async function checkFidelity(input: {
     const checkReasonIds = verdict.reasonIds.map((id) => `${CHECK_REASON_PREFIX}${id}`);
     // The owner's later words win, so the rule is held as such, not as a wrong restatement.
     return verdict.reasonIds.includes(LATER_WORDS_CONFLICT)
-      ? { reasonId: "later_owner_words_kept", checkReasonIds }
+      ? {
+          reasonId: "later_owner_words_kept",
+          checkReasonIds,
+          laterConflicts: verdict.laterConflicts ?? [],
+        }
       : {
           reasonId: "cross_check_disagreed",
           checkReasonIds,

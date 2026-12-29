@@ -103,6 +103,7 @@ export const feedbackEntries: readonly Entry[] = [
   },
   {
     module: "WorkingLine",
+    parts: ["SweepingWords"],
     name: "Working line",
     purpose: "What the agent is doing right now, at the end of the conversation.",
     use: ["The open conversation while its agent works, or while the core creates its workspace"],

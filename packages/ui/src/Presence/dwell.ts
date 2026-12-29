@@ -1,7 +1,7 @@
 import { type Dispatch, type SetStateAction, useCallback, useLayoutEffect, useRef } from "react";
 import { motion } from "@lervo/design-tokens";
 
-import { dwelt, type PresenceState } from "./presence-layers";
+import { dwelt, type PresenceState } from "../presence-layers";
 
 /**
  * Times the dwell of the content that shows (ADE motion, "The six motion rules", 2), and lets the

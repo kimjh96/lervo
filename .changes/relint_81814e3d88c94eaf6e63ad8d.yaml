@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_81814e3d88c94eaf6e63ad8d"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "The file of calls offered to a running turn no longer comes back after the turn ends, and a call its notice made larger can always be read."

@@ -1,8 +1,8 @@
 import type { KeyboardEvent, ReactNode } from "react";
 
-import { CheckIcon } from "../icons";
 import { TextField } from "../TextField";
 import styles from "./OptionList.module.css";
+import { ChoiceMark } from "../ChoiceMark";
 
 /** One choice in an option list: its words, an optional line under them, and whether it is chosen. */
 export interface OptionItem {
@@ -104,16 +104,6 @@ export function OptionList(props: {
         </div>
       )}
     </div>
-  );
-}
-
-/** A radio's ring, filled to a dot once chosen, or a checkbox's square, filled with a check. */
-function ChoiceMark(props: { multi: boolean; checked: boolean }) {
-  return (
-    <span className={styles.mark} data-multi={props.multi ? "" : undefined} aria-hidden="true">
-      {/* motion: Hover and press on controls */}
-      {props.multi && props.checked ? <CheckIcon size="sm" /> : null}
-    </span>
   );
 }
 

@@ -7,13 +7,13 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
-  adeReleaseNotesPath,
   adeTaggedVersions,
   applyAdeRelease,
   checkAdeRelease,
   planAdeRelease,
   planAdeTag,
 } from "../lib/ade-release.mjs";
+import { ADE_RELEASE_NOTES } from "../../shared/ade-version-files.mjs";
 import { createReleaseIntent, loadReleaseIntents } from "../lib/release-intent.mjs";
 
 const checkCommand = fileURLToPath(new URL("../commands/check-ade-release.mjs", import.meta.url));
@@ -110,7 +110,7 @@ describe("ADE release preparation (ADR-0615)", () => {
     expect(lock).toContain('name = "lervo-session-host"\nversion = "0.2.0"');
     expect(lock).toContain('name = "lervo-session-core"\nversion = "0.0.0"');
     expect(lock).toContain('name = "serde"\nversion = "1.0.228"');
-    expect(await read(adeReleaseNotesPath)).toBe(
+    expect(await read(ADE_RELEASE_NOTES)).toBe(
       [
         '<!-- lervo-release package="@lervo/ade" version="0.2.0" schema="1" -->',
         "",

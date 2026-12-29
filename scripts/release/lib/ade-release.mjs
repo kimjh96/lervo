@@ -6,6 +6,13 @@ import { access, readFile, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
 
+import {
+  ADE_CARGO_LOCK,
+  ADE_CARGO_WORKSPACE,
+  ADE_PACKAGE,
+  ADE_RELEASE_NOTES,
+  ADE_TAURI_CONFIG,
+} from "../../shared/ade-version-files.mjs";
 import { loadReleaseIntents, ReleaseIntentError } from "./release-intent.mjs";
 import { renderChangeList } from "./release-notes.mjs";
 import { compareVersions, nextCliVersion as nextVersion } from "./release-preparation.mjs";
@@ -33,12 +40,6 @@ export async function remoteAdeTaggedVersions(root) {
   });
   return adeTaggedVersions(result.stdout);
 }
-
-export const adeReleaseNotesPath = ".changes/ade/current-release.md";
-const packagePath = "apps/ade/package.json";
-const tauriConfigPath = "apps/ade/src-tauri/tauri.conf.json";
-const cargoWorkspacePath = "apps/ade/Cargo.toml";
-const cargoLockPath = "apps/ade/Cargo.lock";
 
 const versionPattern = /^\d+\.\d+\.\d+$/u;
 const cliRangePattern = /^>=(\d+\.\d+\.\d+)$/u;
@@ -83,10 +84,10 @@ async function workspaceCrates(root, workspace) {
 
 /** Every place that carries the ADE's version, as found. */
 export async function readAdeVersions(root) {
-  const manifest = JSON.parse(await text(root, packagePath));
-  const tauri = JSON.parse(await text(root, tauriConfigPath));
-  const workspace = await text(root, cargoWorkspacePath);
-  const lock = await text(root, cargoLockPath);
+  const manifest = JSON.parse(await text(root, ADE_PACKAGE));
+  const tauri = JSON.parse(await text(root, ADE_TAURI_CONFIG));
+  const workspace = await text(root, ADE_CARGO_WORKSPACE);
+  const lock = await text(root, ADE_CARGO_LOCK);
   const crates = await workspaceCrates(root, workspace);
   const locked = Object.fromEntries(
     crates
@@ -119,13 +120,13 @@ export async function readAdeVersions(root) {
 export function adeVersionMismatches(versions) {
   const expected = versions.package;
   return [
-    ...(versionPattern.test(expected ?? "") ? [] : [packagePath]),
-    ...(versions.tauri === expected ? [] : [tauriConfigPath]),
-    ...(versions.cargo === expected ? [] : [cargoWorkspacePath]),
+    ...(versionPattern.test(expected ?? "") ? [] : [ADE_PACKAGE]),
+    ...(versions.tauri === expected ? [] : [ADE_TAURI_CONFIG]),
+    ...(versions.cargo === expected ? [] : [ADE_CARGO_WORKSPACE]),
     ...versions.misplaced,
     ...Object.entries(versions.locked)
       .filter(([, version]) => version !== expected)
-      .map(([name]) => `${cargoLockPath} (${name})`),
+      .map(([name]) => `${ADE_CARGO_LOCK} (${name})`),
   ];
 }
 
@@ -163,7 +164,7 @@ export async function planAdeRelease(root, { taggedVersions = remoteAdeTaggedVer
   if (versions.minimumCli === null)
     throw new ReleaseIntentError(
       "ade_minimum_cli_missing",
-      `${packagePath} must name the Lervo CLI it needs as engines.lervo ">=<version>".`,
+      `${ADE_PACKAGE} must name the Lervo CLI it needs as engines.lervo ">=<version>".`,
     );
   const impact = intents.reduce(
     (highest, intent) =>
@@ -192,22 +193,22 @@ export async function planAdeRelease(root, { taggedVersions = remoteAdeTaggedVer
 
 /** Writes the planned version everywhere, replaces the notes, and consumes the intents. */
 export async function applyAdeRelease(root, plan) {
-  const manifest = JSON.parse(await text(root, packagePath));
+  const manifest = JSON.parse(await text(root, ADE_PACKAGE));
   await writeFile(
-    resolve(root, packagePath),
+    resolve(root, ADE_PACKAGE),
     `${JSON.stringify({ ...manifest, version: plan.version }, null, 2)}\n`,
   );
-  const tauri = JSON.parse(await text(root, tauriConfigPath));
+  const tauri = JSON.parse(await text(root, ADE_TAURI_CONFIG));
   await writeFile(
-    resolve(root, tauriConfigPath),
+    resolve(root, ADE_TAURI_CONFIG),
     `${JSON.stringify({ ...tauri, version: plan.version }, null, 2)}\n`,
   );
-  const workspace = await text(root, cargoWorkspacePath);
+  const workspace = await text(root, ADE_CARGO_WORKSPACE);
   await writeFile(
-    resolve(root, cargoWorkspacePath),
+    resolve(root, ADE_CARGO_WORKSPACE),
     workspace.replace(workspaceVersion, `$1${plan.version}$3`),
   );
-  let lock = await text(root, cargoLockPath);
+  let lock = await text(root, ADE_CARGO_LOCK);
   for (const { name, program } of await workspaceCrates(root, workspace)) {
     if (!program) continue;
     lock = lock.replace(
@@ -215,8 +216,8 @@ export async function applyAdeRelease(root, plan) {
       `$1${plan.version}$2`,
     );
   }
-  await writeFile(resolve(root, cargoLockPath), lock);
-  await writeFile(resolve(root, adeReleaseNotesPath), plan.notes);
+  await writeFile(resolve(root, ADE_CARGO_LOCK), lock);
+  await writeFile(resolve(root, ADE_RELEASE_NOTES), plan.notes);
   for (const intent of plan.intents) await rm(resolve(root, intent.path));
 }
 
@@ -230,7 +231,7 @@ export async function checkAdeRelease(root) {
   if (versions.minimumCli === null) diagnostics.push("ade_minimum_cli_missing");
   let notes = null;
   try {
-    notes = await text(root, adeReleaseNotesPath);
+    notes = await text(root, ADE_RELEASE_NOTES);
   } catch (error) {
     if (error?.code !== "ENOENT") throw error;
   }
@@ -256,7 +257,7 @@ export async function planAdeTag(root, tagExists) {
   if (!report.valid) return { tag: null, reason: report.diagnostics[0] };
   if (report.pending > 0) return { tag: null, reason: "ade_release_intent_pending" };
   try {
-    await text(root, adeReleaseNotesPath);
+    await text(root, ADE_RELEASE_NOTES);
   } catch (error) {
     if (error?.code === "ENOENT") return { tag: null, reason: "ade_release_notes_missing" };
     throw error;

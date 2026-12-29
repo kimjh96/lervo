@@ -1,6 +1,6 @@
 // ADR-0551: the link web of a checkout, answered from the rows its relation web store keeps.
-import { rm } from "node:fs/promises";
-import { resolve } from "node:path";
+import { readdir, rm } from "node:fs/promises";
+import { dirname, join, resolve } from "node:path";
 
 import { readLinkFindings, type StoredLinkFindings } from "./link-web-store.js";
 import { readMissingBacklinks, type MissingBacklink } from "./missing-backlink-store.js";
@@ -31,8 +31,16 @@ export interface RepositoryLinkWeb extends StoredLinkFindings {
   recordRootsUnread?: string;
 }
 
-/** What an earlier release answered from instead; nothing reads either file now. */
-const SUPERSEDED_STATE = [".lervo/state/link-web.json", ".lervo/state/governing-index.json"];
+/** The files beside the store that an earlier release answered from; nothing reads either now. */
+const SUPERSEDED_STATE = new Set(["link-web.json", "governing-index.json"]);
+
+/** Removes the superseded files. A folder of that name is not what a release wrote, so it stays. */
+async function removeSupersededState(store: string): Promise<void> {
+  const folder = dirname(store);
+  for (const entry of await readdir(folder, { withFileTypes: true }))
+    if (entry.isFile() && SUPERSEDED_STATE.has(entry.name))
+      await rm(join(folder, entry.name), { force: true });
+}
 
 const readLinkWeb = (store: string): RepositoryLinkWeb | null =>
   readStoredRelationWeb(store, (database) => {
@@ -72,7 +80,7 @@ export async function refreshRepositoryLinkWeb(
   if (wholeLookDue(store, now)) {
     const whole = await refreshRelationWeb(root, { commands: "stored", now });
     if (whole.status !== "current") return { failure: whole.message };
-    for (const path of SUPERSEDED_STATE) await rm(resolve(root, path), { force: true });
+    await removeSupersededState(store);
   } else {
     const part = await refreshRelationWebOfChange(root, {
       now,

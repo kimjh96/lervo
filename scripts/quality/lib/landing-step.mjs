@@ -2,8 +2,9 @@
 // GitHub, so any of them can go on where another stopped. Drivers that read the same queue build the
 // same branch, which only one can create. When two landings open anyway, the lower number stays.
 import { endAlone, settleSetAside } from "./landing-alone.mjs";
+import { LandingGitError } from "./landing-git-merge.mjs";
 import { landingBranch, limitAfterFailure, mainMayBeRed, nextBatch } from "./landing-queue.mjs";
-import { leftQueueDescription } from "./landing-notices.mjs";
+import { headWaitsLine, leftQueueDescription } from "./landing-notices.mjs";
 import { landingBody, landingMembers, landingTitle } from "./landing-pull-request.mjs";
 import { requeue, stillAsked } from "./landing-requeue.mjs";
 import { landingVerdict } from "./landing-verdict.mjs";
@@ -77,32 +78,52 @@ async function advance({ github, landing, requests, readMainRed, now }) {
   return "split";
 }
 
-/** Joins `batch` on `branch`; a head GitHub cannot merge into `main` itself leaves the queue. */
-async function joinBatch({ github, branch, batch }) {
+/** Joins `head`; the outcome is `unanswered` when Git could not say whether it conflicts. */
+async function joinHead({ github, branch, head, message }) {
+  try {
+    return await github.join(branch, head, message);
+  } catch (error) {
+    if (!(error instanceof LandingGitError)) throw error;
+    return { outcome: "unanswered", error };
+  }
+}
+
+/**
+ * Joins `batch` on `branch`; a head that conflicts with `main` itself leaves the queue. A head Git
+ * gave no answer for waits for the next landing, and fails the step when no other head joined.
+ */
+async function joinBatch({ github, branch, batch, log }) {
   const members = [];
   const leftOut = [];
+  const unanswered = [];
   for (const request of batch) {
     const { number, head, title, branch: source } = request;
     const message = `Merge pull request #${number} from ${source}\n\n${title}`;
-    const { outcome, status } = await github.join(branch, head, message);
+    const { outcome, status, error } = await joinHead({ github, branch, head, message });
     if (outcome === "joined") members.push(request);
+    else if (outcome === "unanswered") unanswered.push({ request, error });
     else if (outcome === "refused")
       await github.writeStatus(head, "failure", leftQueueDescription("joinRefused", { status }));
+    else if (outcome === "changed")
+      await github.writeStatus(head, "failure", leftQueueDescription("mergeChanged"));
     else if (outcome === "conflicts" && members.length > 0) leftOut.push(request);
     else if (outcome === "conflicts")
       await github.writeStatus(head, "failure", leftQueueDescription("conflictsWithMain"));
   }
-  return { members, leftOut };
+  if (members.length === 0 && unanswered.length > 0) throw unanswered[0].error;
+  for (const { request, error } of unanswered)
+    log(headWaitsLine({ number: request.number, cause: error.message }));
+  return { members, leftOut: [...leftOut, ...unanswered.map(({ request }) => request)] };
 }
 
-async function openLanding({ github, requests, template, now }) {
+async function openLanding({ github, requests, template, now, log }) {
   const batch = await stillAsked({ github, requests: nextBatch(requests) });
   if (batch.length === 0) return "nothing_to_join";
   const main = await github.mainHead();
   const branch = landingBranch({ batch, main, now: now() });
   if (!(await github.createBranch(branch, main))) return "opening_elsewhere";
   try {
-    const { members, leftOut } = await joinBatch({ github, branch, batch });
+    const { members, leftOut } = await joinBatch({ github, branch, batch, log });
     // Every head is on `main` already, or none merges with it.
     if (members.length === 0) {
       await github.deleteBranch(branch);
@@ -121,7 +142,14 @@ async function openLanding({ github, requests, template, now }) {
 }
 
 /** Takes the one step that `queue`, as just read, needs. Returns the step's name and the landing's number. */
-export async function landingStep({ github, queue, readMainRed, template, now = Date.now }) {
+export async function landingStep({
+  github,
+  queue,
+  readMainRed,
+  template,
+  log = () => {},
+  now = Date.now,
+}) {
   const { requests, landings } = queue;
   const [landing, ...later] = landings;
   for (const duplicate of later) await github.close(duplicate);
@@ -136,5 +164,5 @@ export async function landingStep({ github, queue, readMainRed, template, now = 
   await settleSetAside({ github, setAside: requests.filter(isSetAside), now: now() });
   const ready = requests.filter((request) => !isSetAside(request));
   if (ready.length === 0) return { step: "awaits_main" };
-  return { step: await openLanding({ github, requests: ready, template, now }) };
+  return { step: await openLanding({ github, requests: ready, template, now, log }) };
 }

@@ -11,7 +11,7 @@ import {
   shownLayer,
   want,
   whole,
-} from "../src/Presence/presence-layers";
+} from "../src/presence-layers/presence-layers";
 
 const content = (key: string) => ({ key, node: key });
 /** The layers as `key+` for the shown one and `key-` for a leaving one. */

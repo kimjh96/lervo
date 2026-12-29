@@ -60,6 +60,7 @@ describe("a file an ADE check names", () => {
     expect(await checkFocus(await emptyRoot())).toEqual([
       gone("apps/ade/src/features/workspaces/view/WorkspaceList/WorkspaceList.module.css", "focus"),
       gone("packages/ui/src/PopoverMenu/PopoverMenu.module.css", "focus"),
+      gone("packages/ui/src/InputField/InputField.module.css", "focus"),
       gone("packages/ui/src/InputCard/InputCard.module.css", "focus"),
     ]);
   });
@@ -67,9 +68,9 @@ describe("a file an ADE check names", () => {
   it("fails the elevation check when a stylesheet it names is gone", async () => {
     expect(await checkElevation(await emptyRoot())).toEqual([
       gone("packages/ui/src/glass/glass.module.css", "elevation"),
-      gone("packages/ui/src/ImageViewer/ImageViewer.module.css", "elevation"),
+      gone("packages/ui/src/ShownImage/ShownImage.module.css", "elevation"),
       gone("packages/ui/src/InputCard/InputCard.module.css", "elevation"),
-      gone("packages/ui/src/Overlay/Overlay.module.css", "elevation"),
+      gone("packages/ui/src/overlay-motion/overlay-motion.module.css", "elevation"),
       gone("apps/ade/src/app/launch.css", "elevation"),
     ]);
   });
@@ -77,7 +78,7 @@ describe("a file an ADE check names", () => {
   it("fails the surface check when a stylesheet it names is gone", async () => {
     expect(await checkSurfaces(await emptyRoot())).toEqual([
       gone("apps/ade/src/app/launch.css", "surface"),
-      gone("packages/ui/src/OptionList/OptionList.module.css", "surface"),
+      gone("packages/ui/src/ChoiceMark/ChoiceMark.module.css", "surface"),
     ]);
   });
 

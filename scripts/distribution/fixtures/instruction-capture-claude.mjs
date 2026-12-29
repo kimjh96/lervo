@@ -218,6 +218,9 @@ const response = crossCheck
       ...(entry?.comparisons === undefined ? {} : { comparisons: entry.comparisons }),
       verdict: entry?.crossCheck === "disagree" || laterConflict ? "disagree" : "agree",
       reasonIds: [laterConflict ? "later_owner_words_conflict" : "fixture_cross_check"],
+      laterConflicts: laterConflict
+        ? [{ path: request.laterRules[0].path, laterText: "", ruleText: "" }]
+        : [],
       statesNoRule: false,
     }
   : (entry?.response ?? {
