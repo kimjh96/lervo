@@ -72,7 +72,7 @@ Other loops were made shorter on 2026-12-27 without changing what they decide or
 - An edited publication is judged from its bytes, which `patch-readings` does not hold, so each attempt reads it again.
 - One edited file that the kept scan left out, such as one whose name suggests a secret, leads to a full scan however many ordinary files were edited beside it. The patch looks for such a file, and for every other reason it can know without a read, before it reads any file.
 - A file that turns out not to be text, or that changed after its stat, is found only when it is read. The patch has then spent the reads before it, and the full scan follows.
-- When storing the readings of a stopped patch fails, nothing reports it at once, because the stopped query has no result ([ADR-0838](0838-keep-a-stopped-querys-file-readings-and-extractions.md), item 4). The next query that completes writes its corpus to the same directory and reports a failure that lasts. A failure of only the `patch-readings` cache is not reported, and those files are read again.
+- When storing the readings of a stopped patch fails, those files are read again. The stopped query has no result to name the failure in, so it leaves a record that `lervo application attention` shows ([ADR-0838](0838-keep-a-stopped-querys-file-readings-and-extractions.md), item 4).
 - The patch needs a stored corpus. The first query of a build scans in full, and so does each one after it until a query runs on files that have been still for two seconds.
 - A patch does not update the file-reading and source-unit caches, so the next full scan reads every file edited since the last one.
 - A patch does not observe the revision again when it ends. A commit made while a query runs is found by the next query.
