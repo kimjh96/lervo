@@ -228,7 +228,9 @@ export {
 } from "./knowledge-intake-policy.js";
 export * from "./knowledge-build-state.js";
 export * from "./lint-query.js";
+export { withKeptGitHistory } from "./lint-git-history.js";
 export type { LintPreparationCache } from "./lint-scan.js";
+export { scanConfiguredKeepingFiles } from "./configured-scan-kept-files.js";
 export { PREPARATION_CACHE_DIRECTORY } from "./preparation-cache-file.js";
 export {
   readStoppedPreparationRecords,

@@ -16,6 +16,7 @@ import {
   type RepositoryKnowledgePreparedScanOptions,
   type RepositoryKnowledgeScanOptions,
   type RepositorySource,
+  type RepositorySourceUnitIdentity,
 } from "./types.js";
 
 const HASH = /^sha256:[a-f0-9]{64}$/;
@@ -148,7 +149,7 @@ export function serializableKnowledgeInstructionBootstrapPlan(
 export async function createKnowledgeInstructionBootstrapPlan(input: {
   repositoryRoot: string;
   supplementalSources?: RepositoryKnowledgeScanOptions["supplementalSources"];
-  preparedScan?: RepositoryKnowledgePreparedScanOptions["preparedScan"];
+  preparedScan?: RepositoryKnowledgePreparedScanOptions<RepositorySourceUnitIdentity>["preparedScan"];
 }): Promise<KnowledgeInstructionBootstrapPlan> {
   const root = resolve(input.repositoryRoot);
   const { policy, scan } = await scanCompleteConfiguredRepositoryKnowledge(root, {
