@@ -10,7 +10,10 @@ import {
   knowledgeRuleUnscoped,
 } from "./knowledge-rule-profile.js";
 import type { KnowledgeRuleProfile } from "./knowledge-rule-profile.js";
-import { knowledgeRuleDeliveredToken, replacedPartsNote } from "./knowledge-rule-replaced-parts.js";
+import {
+  knowledgeRuleDeliveredToken,
+  knowledgeRulePartsNote,
+} from "./knowledge-rule-told-parts.js";
 
 /**
  * One rule in full: its text without the frontmatter, the sentences later rules took the place of,
@@ -21,7 +24,7 @@ export function knowledgeRuleBlock(rule: KnowledgeRuleProfile, changed = false):
   const note = changed ? " (changed since this session last received it)" : "";
   const documents = rule.documents ?? [];
   const named = documents.length === 0 ? "" : `\nDocuments it names: ${documents.join(" · ")}`;
-  return `Owner rule ${rule.ruleId}${note}:\n${knowledgeRuleDeliveredText(rule.text)}${replacedPartsNote(rule.replacedParts)}${named}`;
+  return `Owner rule ${rule.ruleId}${note}:\n${knowledgeRuleDeliveredText(rule.text)}${knowledgeRulePartsNote(rule)}${named}`;
 }
 
 /**

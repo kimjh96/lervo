@@ -333,25 +333,6 @@ export async function applyDurableInstructionPlan<T>(input: {
   });
 }
 
-export function durableInstructionCatalogEntry(input: { path: string; content: string }): {
-  path: string;
-  contentHash: string;
-  excerpt: string;
-} {
-  const excerptBytes = Buffer.from(input.content);
-  let excerpt = input.content;
-  if (excerptBytes.byteLength > 2_048) {
-    let end = 2_048;
-    while (end > 0 && ((excerptBytes[end] ?? 0) & 0xc0) === 0x80) end -= 1;
-    excerpt = excerptBytes.subarray(0, end).toString("utf8");
-  }
-  return {
-    path: input.path,
-    contentHash: sha256(input.content),
-    excerpt,
-  };
-}
-
 export function durableInstructionRecordDigest(plan: DurableInstructionPlan): string {
   return sha256(
     canonicalJson({

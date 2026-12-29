@@ -124,8 +124,7 @@ describe("a conversation part whose chunk failed to load (pli_a94c365f)", () => 
     const { PaneFailure } =
       await import("../src/features/conversation/view/PaneFailure/PaneFailure");
     const failed = { code: "session_open_failed", process: null, step: "open" } as const;
-    const pane = (error: typeof failed | null) =>
-      render(createElement(PaneFailure, { error, className: "card" }));
+    const pane = (error: typeof failed | null) => render(createElement(PaneFailure, { error }));
     expect(pane(null)).toContain(partLine);
     expect(pane(failed)).toContain("session_open_failed");
     expect(pane(failed)).not.toContain(partLine);
@@ -135,9 +134,7 @@ describe("a conversation part whose chunk failed to load (pli_a94c365f)", () => 
     const { render } = await partsFailing({ markdown: false, viewer: false });
     const { PaneFailure } =
       await import("../src/features/conversation/view/PaneFailure/PaneFailure");
-    expect(render(createElement(PaneFailure, { error: null, className: "card" }))).not.toContain(
-      "card",
-    );
+    expect(render(createElement(PaneFailure, { error: null }))).not.toContain("card");
   });
 
   it("puts a failed start, then an attachment notice, before a part under the start card", async () => {

@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_5f865258c80e9383148f2418"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "A message the owner sends just as a Claude turn ends stays with its session when Lervo starts that session again."

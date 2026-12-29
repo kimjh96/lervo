@@ -16,7 +16,9 @@ import {
   sha256,
   type DurableInstructionCheckedReplacedPart,
   type DurableInstructionCheckedSupersede,
+  type KnowledgeRuleConflictDecision,
   type KnowledgeRuleConflictVerdict,
+  type KnowledgeRuleForCheck,
   type KnowledgeRuleHeldKeptReason,
 } from "@lervo/repository-knowledge";
 
@@ -40,6 +42,28 @@ export type HeldReplacementCheck =
   /** A call could not run now; the caller keeps the statement queued and checks again. */
   | { status: "deferred" };
 
+/** A rule another one supersedes whole, as a check of the two decided it. */
+export type CheckedRuleSupersede = Omit<DurableInstructionCheckedSupersede, "reason"> & {
+  reason: "newer_statement" | "merged" | "conflict_check";
+};
+
+/** What the checks of one newer rule against older ones decided; `Kept` names why one stays. */
+export type OlderRulesCheck<Kept extends string> =
+  | {
+      status: "checked";
+      supersedes: CheckedRuleSupersede[];
+      replacedParts: DurableInstructionCheckedReplacedPart[];
+      kept: { ruleId: string; reason: Kept | "check_failed" | "rule_absent" }[];
+    }
+  | { status: "deferred" };
+
+/** What a verdict on one pair decides: the older rule's change, or why it stays whole. */
+export type RulePairDecision<Kept extends string> = (pair: {
+  older: KnowledgeRuleForCheck;
+  newer: KnowledgeRuleForCheck;
+  verdict: KnowledgeRuleConflictVerdict;
+}) => KnowledgeRuleConflictDecision | { kind: "kept"; reason: Kept };
+
 function keptReason(verdict: KnowledgeRuleConflictVerdict): HeldReplacementKeptReason {
   if (verdict.relation === "unrelated") return "unrelated";
   if (!verdict.sharedScope) return "scope_not_shared";
@@ -60,7 +84,7 @@ export interface HeldReplacementSubjects {
    * part is judged. A rule the statement says again passes that on, so it is not one of them.
    */
   endingPaths: readonly string[];
-  store: Pick<StoreInstructionPlanning, "readRule" | "partlyReplacedBy">;
+  store: Pick<StoreInstructionPlanning, "readRule" | "partlyReplacedBy" | "partsNote">;
 }
 
 /** The first rules to judge: the held ones, then those the ending rules had replaced in part. */
@@ -85,15 +109,46 @@ export async function checkHeldReplacements(input: {
   subjects: HeldReplacementSubjects;
   ask: KnowledgeRuleScopeAsk;
 }): Promise<HeldReplacementCheck> {
+  const checked = await checkOlderRules<HeldReplacementKeptReason>({
+    ...input,
+    // A statement that is new in this version has no sentence that no longer holds.
+    newer: { ...input.newer, partsNote: "" },
+    decide: ({ older, newer, verdict }) =>
+      decideFromConflictCheck({
+        older,
+        newer: { ...newer, kind: "standing_rule_statement" },
+        verdict,
+      }) ?? { kind: "kept", reason: keptReason(verdict) },
+  });
+  if (checked.status === "deferred") return checked;
+  return {
+    ...checked,
+    // A standing statement supersedes as `newer_statement`, or as `merged` when it repeats.
+    supersedes: checked.supersedes.map((entry) => ({
+      ...entry,
+      reason: entry.reason === "merged" ? "merged" : "newer_statement",
+    })),
+  };
+}
+
+/**
+ * Judges the subjects, one call per pair, and lets `decide` say what each verdict changes. A
+ * statement being stored and the rule review share it: they differ only in what a repeat decides.
+ */
+export async function checkOlderRules<Kept extends string>(input: {
+  newer: { ruleId: string; text: string; partsNote: string };
+  subjects: HeldReplacementSubjects;
+  ask: KnowledgeRuleScopeAsk;
+  decide: RulePairDecision<Kept>;
+}): Promise<OlderRulesCheck<Kept>> {
   const { store, endingPaths } = input.subjects;
   const newer = {
     ruleId: input.newer.ruleId,
     text: knowledgeRuleDeliveredText(input.newer.text),
-    kind: "standing_rule_statement" as const,
   };
-  const supersedes: DurableInstructionCheckedSupersede[] = [];
+  const supersedes: CheckedRuleSupersede[] = [];
   const replacedParts: DurableInstructionCheckedReplacedPart[] = [];
-  const kept: { ruleId: string; reason: HeldReplacementKeptReason }[] = [];
+  const kept: { ruleId: string; reason: Kept | "check_failed" | "rule_absent" }[] = [];
   const queue = heldReplacementPathsToCheck(input.subjects).filter(
     (path) => generatedRuleIdOf(path) !== newer.ruleId,
   );
@@ -121,8 +176,8 @@ export async function checkHeldReplacements(input: {
       stage: "check",
       systemPrompt: knowledgeRuleConflictInstruction,
       request: knowledgeRuleConflictRequest({
-        older: { text: older.text },
-        newer: { text: newer.text },
+        older: { text: `${older.text}${store.partsNote(path)}` },
+        newer: { text: `${newer.text}${input.newer.partsNote}` },
       }),
     });
     if (answer.status === "deferred") return { status: "deferred" };
@@ -140,9 +195,9 @@ export async function checkHeldReplacements(input: {
       kept.push({ ruleId, reason: "check_failed" });
       continue;
     }
-    const decision = decideFromConflictCheck({ older, newer, verdict });
-    if (decision === null) {
-      kept.push({ ruleId, reason: keptReason(verdict) });
+    const decision = input.decide({ older, newer, verdict });
+    if (decision.kind === "kept") {
+      kept.push({ ruleId, reason: decision.reason });
       continue;
     }
     if (decision.kind === "replaced_part") {
@@ -155,15 +210,14 @@ export async function checkHeldReplacements(input: {
       queueReplacedBy(ruleId);
       continue;
     }
-    // A standing statement supersedes as `newer_statement`, or as `merged` when it repeats.
-    const reason = decision.reason === "merged" ? "merged" : "newer_statement";
+    const reason = decision.reason === "merged" ? "merged" : "conflict_check";
     supersedes.push({
       ruleId,
       olderContentHash: sha256(stored),
       reason,
       evidenceRefs: [...decision.evidenceRefs],
     });
-    if (reason === "newer_statement") queueReplacedBy(ruleId);
+    if (reason !== "merged") queueReplacedBy(ruleId);
   }
   return { status: "checked", supersedes, replacedParts, kept };
 }
