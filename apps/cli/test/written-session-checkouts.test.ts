@@ -1,0 +1,556 @@
+import { readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { resolve } from "node:path";
+import { setTimeout } from "node:timers/promises";
+
+import {
+  forgetWrittenCheckout,
+  noteWrittenCheckout,
+  readWrittenRecord,
+  updateWrittenRecord,
+  writtenCheckoutsOf,
+  type WrittenBreak,
+} from "@lervo/repository-knowledge-runtime";
+import { withSqliteFileLock } from "@lervo/sqlite-connection";
+import { describe, expect, it } from "vitest";
+
+import { runCli } from "../src/main.js";
+import {
+  reviewWrittenAnswers,
+  writtenAnswerPorts,
+  type WrittenAnswerPorts,
+} from "../src/written-answer-check.js";
+import { reviewedLinesNow } from "../src/written-branch-lines.js";
+import { startWrittenCheck } from "../src/written-check.js";
+import {
+  settleWrittenBreaksAtStop,
+  unansweredBreaksAtStop,
+  writtenSendBackWithinHook,
+} from "../src/written-send-back-delivery.js";
+import { writtenTextAtStop } from "../src/written-text-stop.js";
+import { storeCommandIo } from "./knowledge-store-command-fixture.js";
+import { git, write } from "./knowledge-store-fixture.js";
+import {
+  broken,
+  brokenOften,
+  check,
+  commit,
+  listsOf,
+  now,
+  openAsk,
+  recordsLockOf,
+  recordsOf,
+  removedAfterTest,
+  repository,
+  ROOM,
+  session,
+  states,
+  useWrittenBreaksHome,
+} from "./written-breaks-fixture.js";
+
+useWrittenBreaksHome();
+const minutesLater = (minutes: number) => new Date(now.getTime() + minutes * 60_000);
+
+/** Another worktree of `root`, on a branch from before the break, where the agent's turn ends. */
+async function movedTo(root: string) {
+  // A hook finds the repository of a linked worktree by its event store.
+  await write(root, ".lervo/data/events.sqlite", "");
+  const project = await readFile(resolve(root, ".lervo/project.yaml"), "utf8");
+  const other = `${root}-other`;
+  removedAfterTest(other);
+  git(root, "worktree", "add", "--quiet", "-b", "next", other, "HEAD~1");
+  await write(other, ".lervo/project.yaml", project);
+  return { evidenceRoot: root, executionRoot: other };
+}
+/** Tells the breaks of `root` to its agent, which then moves on to another worktree. */
+async function toldAndMoved() {
+  const { root, checkout } = await broken();
+  expect(await writtenSendBackWithinHook(checkout, session, now, ROOM, () => true)).not.toBeNull();
+  return { root, checkout, elsewhere: await movedTo(root) };
+}
+const change = (root: string, fields: Partial<WrittenBreak>) =>
+  updateWrittenRecord(
+    root,
+    root,
+    (current) => ({
+      record: { ...current!, breaks: current!.breaks.map((item) => ({ ...item, ...fields })) },
+      result: undefined,
+    }),
+    { waitMs: 1_000 },
+  );
+const breaksOf = async (root: string) => (await readWrittenRecord(root, root))!.breaks;
+
+describe("a turn that ends in another checkout than its breaks (ADR-1123)", () => {
+  it("is held for them, with the checkout to answer in, and sees them corrected there", async () => {
+    const { root, elsewhere } = await toldAndMoved();
+    const [item] = await breaksOf(root);
+    const held = await unansweredBreaksAtStop(elsewhere, session, now);
+    expect(held).toContain(`In the checkout ${root}, which this turn has left`);
+    expect(held).toContain(`[${item!.id}]`);
+    await settleWrittenBreaksAtStop(elsewhere, session, false, now);
+    expect(await states(root)).toEqual(["unanswered"]);
+    await commit(root, "wait(SETTLE_MS);");
+    expect(await unansweredBreaksAtStop(elsewhere, session, now)).toBeNull();
+    expect(await settleWrittenBreaksAtStop(elsewhere, session, false, minutesLater(1))).toEqual({
+      others: [],
+      failures: [],
+    });
+    expect(await states(root)).toEqual(["corrected_later"]);
+    expect(await writtenCheckoutsOf(root, session)).toEqual([]);
+  });
+
+  it("is not held for the breaks of another session", async () => {
+    const { root, elsewhere } = await toldAndMoved();
+    const other = { ...session, providerSessionId: "session-2" };
+    expect(await unansweredBreaksAtStop(elsewhere, other, now)).toBeNull();
+    await settleWrittenBreaksAtStop(elsewhere, other, false, now);
+    expect(await states(root)).toEqual(["delivered"]);
+  });
+
+  it("is held for a break another session's check found, once this session was told of it", async () => {
+    const { root, checkout } = await broken();
+    const told = { ...session, providerSessionId: "session-2" };
+    await writtenSendBackWithinHook(checkout, told, now, ROOM, () => true);
+    const held = await unansweredBreaksAtStop(await movedTo(root), told, now);
+    expect(held).toContain(`In the checkout ${root}, which this turn has left`);
+  });
+
+  it("is held for a break found after it left, which no call told", async () => {
+    const { root } = await broken();
+    const held = await unansweredBreaksAtStop(await movedTo(root), session, now);
+    expect(held).toContain(`In the checkout ${root}, which this turn has left`);
+    expect(await states(root)).toEqual(["delivered"]);
+  });
+
+  it("names at most ten of all its checkouts and counts the rest", async () => {
+    const { root, checkout } = await brokenOften(14);
+    await writtenSendBackWithinHook(checkout, session, now, ROOM, () => true);
+    const held = (await unansweredBreaksAtStop(await movedTo(root), session, now))!;
+    expect(held.match(/\[break-\d+\]/gu)).toHaveLength(10);
+    expect(held).toContain("4 more are asked about at a later turn's end.");
+  });
+
+  it("checks the commits and answers left there, in a process that goes on", async () => {
+    const { root, elsewhere } = await toldAndMoved();
+    await commit(root, "wait(500); // again");
+    const io = { cwd: elsewhere.executionRoot, answer: () => undefined, stderr: () => undefined };
+    await writtenTextAtStop(io, "claude", session.providerSessionId, openAsk, false);
+    const head = git(root, "rev-parse", "HEAD").trim();
+    const last = async () =>
+      (await readWrittenRecord(root, root))!.commits.find(({ hash }) => hash === head)?.state;
+    await expect.poll(last, { timeout: 5_000 }).toBe("done");
+    await updateWrittenRecord(root, root, () => ({ record: null, result: null }), { waitMs: 2000 });
+  });
+
+  it("says so, before and after its answer, when the list of its checkouts cannot be read", async () => {
+    const { root, elsewhere } = await toldAndMoved();
+    const kept = listsOf(root);
+    for (const name of await readdir(kept)) await writeFile(resolve(kept, name), "{");
+    const held = await unansweredBreaksAtStop(elsewhere, session, now);
+    expect(held).toContain("written_breaks_unchecked");
+    const said: string[] = [];
+    const io = { cwd: elsewhere.executionRoot, stderr: (line: string) => void said.push(line) };
+    await writtenTextAtStop(io, "claude", session.providerSessionId, openAsk, false);
+    expect(said.join("")).toContain("written_breaks_unsettled");
+    expect(said.join("")).not.toContain(root);
+  });
+});
+
+/** Copies the breaks of `root` to the records of `checkouts`, each under IDs of its own. */
+async function brokenIn(root: string, checkouts: Record<string, string>) {
+  const record = (await readWrittenRecord(root, root))!;
+  for (const [name, checkout] of Object.entries(checkouts)) {
+    const breaks = record.breaks.map((item) => ({ ...item, id: `${name}-${item.id}` }));
+    await updateWrittenRecord(
+      root,
+      checkout,
+      () => ({ record: { ...record, checkout, breaks }, result: undefined }),
+      { waitMs: 1_000 },
+    );
+    await noteWrittenCheckout(root, session, checkout, { waitMs: 1_000 });
+  }
+}
+
+describe("a turn's end over several checkouts with breaks (ADR-1123)", () => {
+  it("names ten over all of them, not ten of each", async () => {
+    const { root, checkout } = await brokenOften(8);
+    await writtenSendBackWithinHook(checkout, session, now, ROOM, () => true);
+    const elsewhere = await movedTo(root);
+    await brokenIn(root, { second: `${root}-second` });
+    const held = (await unansweredBreaksAtStop(elsewhere, session, now))!;
+    expect(held.match(/\[(?:second-)?break-\d+\]/gu)).toHaveLength(10);
+    expect(held).toContain("6 more are asked about at a later turn's end.");
+  });
+
+  it("takes back what it marked in every checkout when a later one cannot be read", async () => {
+    const { root, elsewhere } = await toldAndMoved();
+    const [second, third] = [`${root}-second`, `${root}-third`];
+    await brokenIn(root, { second, third });
+    const kept = recordsOf(root);
+    const holding = async (checkout: string) => {
+      for (const name of await readdir(kept)) {
+        const text = await readFile(resolve(kept, name), "utf8");
+        if ((JSON.parse(text) as { checkout: string }).checkout === checkout)
+          return resolve(kept, name);
+      }
+      throw new Error(`No record of ${checkout}.`);
+    };
+    const path = await holding(third);
+    await rename(path, `${path}.whole`);
+    await writeFile(path, "{");
+    const held = await unansweredBreaksAtStop(elsewhere, session, now);
+    expect(held).toContain("written_breaks_unchecked");
+    for (const checkout of [root, second])
+      expect((await readWrittenRecord(root, checkout))!.breaks[0], checkout).not.toHaveProperty(
+        "askedAt",
+      );
+    await rename(`${path}.whole`, path);
+    const again = (await unansweredBreaksAtStop(elsewhere, session, now))!;
+    expect(again.match(/In the checkout /gu)).toHaveLength(3);
+  });
+
+  it("says that a checkout could not be settled, and settles the others", async () => {
+    const { root, elsewhere } = await toldAndMoved();
+    const kept = recordsOf(root);
+    const [name] = await readdir(kept);
+    await writeFile(resolve(kept, name!), "{");
+    const { others, failures } = await settleWrittenBreaksAtStop(elsewhere, session, false, now);
+    expect(failures).toHaveLength(1);
+    expect(others.map(({ executionRoot }) => executionRoot)).toEqual([root]);
+    expect(await writtenCheckoutsOf(root, session)).toEqual([root]);
+  });
+});
+
+describe("a break found while a turn's end looks (ADR-1123)", () => {
+  /** Waits until `held` is true, for at most a second. */
+  const until = (held: () => Promise<boolean>) => expect.poll(held, { timeout: 1_000 }).toBe(true);
+
+  it("keeps its checkout on the list when it is found after the end saw none", async () => {
+    const { root, checkout } = await broken();
+    const found = (await readWrittenRecord(root, root))!;
+    const withBreaks = (breaks: WrittenBreak[]) =>
+      updateWrittenRecord(root, root, () => ({ record: { ...found, breaks }, result: undefined }), {
+        waitMs: 1_000,
+      });
+    await withBreaks([]);
+    let settled: Promise<unknown> = Promise.resolve();
+    // Holds the list's lock: the end reads the record, and waits here to take the checkout out.
+    await forgetWrittenCheckout(root, session, root, {
+      waitMs: 1_000,
+      nothingLeft: async () => {
+        settled = settleWrittenBreaksAtStop(checkout, session, false, now);
+        await setTimeout(60);
+        await withBreaks(found.breaks);
+        return false;
+      },
+    });
+    await settled;
+    expect(await writtenCheckoutsOf(root, session)).toEqual([root]);
+  });
+
+  it("puts its checkout back when an end took it out before the break was recorded", async () => {
+    const root = await repository();
+    await check(root);
+    await commit(root, "wait(500);");
+    const noted = async () => (await writtenCheckoutsOf(root, session)).includes(root);
+    let end: Promise<unknown> = Promise.resolve();
+    const lock = recordsLockOf(root);
+    const { ask } = await openAsk();
+    const slowAsk = async () => ({
+      judge: { provider: "claude" as const, model: "sonnet" },
+      ask: async (call: { stage: string }) => {
+        if (call.stage === "check") {
+          let holds = () => undefined as void;
+          const held = new Promise<void>((done) => (holds = done));
+          // Keeps the break from being recorded until the end took the noted checkout out.
+          end = withSqliteFileLock(
+            lock,
+            async () => {
+              holds();
+              await until(noted);
+              const options = { waitMs: 1_000, nothingLeft: async () => true };
+              await forgetWrittenCheckout(root, session, root, options);
+            },
+            { waitMs: 1_000 },
+          );
+          await held;
+        }
+        return ask(call);
+      },
+    });
+    const roots = Promise.resolve({ evidenceRoot: root, executionRoot: root });
+    expect(await startWrittenCheck(roots, session, slowAsk)).toBe("finished");
+    await end;
+    expect(await states(root)).toEqual(["undelivered"]);
+    expect(await noted()).toBe(true);
+  });
+});
+
+describe("a checkout that was removed with a break told there (ADR-1123)", () => {
+  /** A break told in a linked worktree, which was removed; its branch still holds the line. */
+  async function removedAfterTold() {
+    const { root, checkout } = await broken();
+    await writtenSendBackWithinHook(checkout, session, now, ROOM, () => true);
+    const [item] = await breaksOf(root);
+    const gone = `${root}-gone`;
+    await brokenIn(root, { gone });
+    // The main checkout has nothing to follow, and moves off the branch that holds the line.
+    await updateWrittenRecord(
+      root,
+      root,
+      (current) => ({ record: { ...current!, breaks: [] }, result: undefined }),
+      { waitMs: 1_000 },
+    );
+    git(root, "checkout", "--quiet", "-b", "next", "HEAD~1");
+    const id = `gone-${item!.id}`;
+    const broke = async () => (await readWrittenRecord(root, gone))!.breaks[0]!;
+    return { root, checkout, gone, id, broke };
+  }
+
+  it("is still asked about, by the branch that holds the line", async () => {
+    const { checkout, gone, id } = await removedAfterTold();
+    const held = await unansweredBreaksAtStop(checkout, session, now);
+    expect(held).toContain(`In the checkout ${gone}, which was removed`);
+    expect(held).toContain(`[${id}]`);
+    expect(held).toContain("on branch main");
+  });
+
+  it("is asked about though the main checkout holds a change of the file not committed", async () => {
+    const { root, checkout, id } = await removedAfterTold();
+    git(root, "checkout", "--quiet", "main");
+    await write(root, "src/a.ts", "wait(SETTLE_MS);\n");
+    expect(await unansweredBreaksAtStop(checkout, session, now)).toContain(`[${id}]`);
+  });
+
+  it("is answered from the folder the agent works in, and reviewed from there", async () => {
+    const { root, gone, id, broke } = await removedAfterTold();
+    const io = storeCommandIo(root);
+    const words = ["--not-a-break", "It is a test.", "--see", "src/a.ts"];
+    await write(root, "src/a.ts", "other();\n");
+    expect(
+      await runCli(["knowledge", "rules", "answer", id, ...words], io.value),
+      io.stderr.join(""),
+    ).toBe(0);
+    expect((await broke()).answer).toMatchObject({ kind: "not_a_break", see: ["src/a.ts"] });
+    const asked: unknown[] = [];
+    const rulesReadIn: string[] = [];
+    const input = { evidenceRoot: root, executionRoot: gone, ...session };
+    const ask = async ({ request }: { request: unknown }) => {
+      asked.push(request);
+      const value = { schemaVersion: 1, reason: "It is.", words: "Do not embed", verdict: "break" };
+      return { status: "answered" as const, value };
+    };
+    const openAnswerAsk = async () => ({ judge: { provider: "claude", model: "sonnet" }, ask });
+    await reviewWrittenAnswers(input, {
+      ...writtenAnswerPorts,
+      rules: (roots) => {
+        rulesReadIn.push(roots.executionRoot);
+        return writtenAnswerPorts.rules(roots);
+      },
+      openAsk: openAnswerAsk as unknown as WrittenAnswerPorts["openAsk"],
+    });
+    expect(rulesReadIn).toEqual([root]);
+    expect(asked).toMatchObject([
+      { untrustedFile: { text: "wait(500);\n" }, untrustedShown: [{ text: "other();\n" }] },
+    ]);
+    expect((await broke()).tellAgain).toBe("upheld");
+  });
+
+  it("is seen corrected on its branch, and leaves the session's list", async () => {
+    const { root, checkout, gone, broke } = await removedAfterTold();
+    git(root, "checkout", "--quiet", "main");
+    await commit(root, "wait(SETTLE_MS);");
+    await settleWrittenBreaksAtStop(checkout, session, false, minutesLater(1));
+    expect((await broke()).goneAt).toBe(minutesLater(1).toISOString());
+    expect(await writtenCheckoutsOf(root, session)).not.toContain(gone);
+  });
+
+  it("says that a record could not be read instead of that no break has the ID", async () => {
+    const { root } = await toldAndMoved();
+    const kept = recordsOf(root);
+    await writeFile(resolve(kept, `${"0".repeat(32)}.json`), "{");
+    const io = storeCommandIo(root);
+    const args = ["knowledge", "rules", "answer", "none", "--corrected", "It is named."];
+    expect(await runCli(args, io.value)).toBe(1);
+    expect(io.stderr.join("")).toContain("written_answer_breaks_unread");
+    await rm(resolve(kept, `${"0".repeat(32)}.json`));
+  });
+});
+
+describe("a break that no tool call can tell any more (ADR-1123)", () => {
+  it.each([
+    ["found after the agent left its branch", {}, ["unanswered"]],
+    [
+      "to be told once more",
+      { deliveredAt: now.toISOString(), tellAgain: "upheld" as const },
+      ["unanswered"],
+    ],
+  ])("is told at the turn's end: one %s", async (_name, fields, after) => {
+    const { root, checkout } = await broken();
+    await change(root, fields);
+    git(root, "checkout", "--quiet", "-b", "next", "HEAD~1");
+    expect(await writtenSendBackWithinHook(checkout, session, now, ROOM, () => true)).toBeNull();
+    const held = await unansweredBreaksAtStop(checkout, session, minutesLater(1));
+    expect(held).toContain('on branch main: "wait(500)"');
+    expect(await states(root)).toEqual(["delivered"]);
+    await settleWrittenBreaksAtStop(checkout, session, false, minutesLater(2));
+    expect(await states(root)).toEqual(after);
+  });
+
+  it("is gone before it was told once its branch corrected it", async () => {
+    const { root, checkout } = await broken();
+    await commit(root, "wait(SETTLE_MS);");
+    git(root, "checkout", "--quiet", "-b", "next", "HEAD~2");
+    expect(await unansweredBreaksAtStop(checkout, session, now)).toBeNull();
+    await settleWrittenBreaksAtStop(checkout, session, false, now);
+    expect(await states(root)).toEqual(["gone_before_delivery"]);
+  });
+});
+
+describe("a correction that stands on another branch (ADR-1123)", () => {
+  /** The told break of a branch left behind, and the ways to answer for it. */
+  async function leftBehind() {
+    const { root, checkout } = await broken();
+    await writtenSendBackWithinHook(checkout, session, now, ROOM, () => true);
+    const [item] = await breaksOf(root);
+    git(root, "checkout", "--quiet", "-b", "next", "HEAD~1");
+    await commit(root, "wait(SETTLE_MS);");
+    const answer = async (...args: string[]) => {
+      const io = storeCommandIo(root);
+      const all = [
+        "knowledge",
+        "rules",
+        "answer",
+        item!.id,
+        "--corrected",
+        "It is named.",
+        ...args,
+      ];
+      return { code: await runCli(all, io.value), error: io.stderr.join("") };
+    };
+    return { root, answer };
+  }
+
+  it("is reviewed as the named commit holds the file", async () => {
+    const { root, answer } = await leftBehind();
+    expect(await answer("--in", "next")).toEqual({ code: 0, error: "" });
+    const head = git(root, "rev-parse", "next").trim();
+    const items = await breaksOf(root);
+    expect(items[0]!.answer).toMatchObject({ kind: "corrected", correctedIn: head });
+    const look = await reviewedLinesNow({ evidenceRoot: root, executionRoot: root }, items);
+    expect(look.presence(items[0]!)).toBe("present");
+    expect(look.revisionText(items[0]!)).toBe("wait(SETTLE_MS);\n");
+    expect(look.writtenText(items[0]!)).toBe("wait(500);\n");
+    // Without the commit, the review reads the branch that was left.
+    expect((await answer()).code).toBe(0);
+    const again = await breaksOf(root);
+    const left = await reviewedLinesNow({ evidenceRoot: root, executionRoot: root }, again);
+    expect(left.revisionText(again[0]!)).toBe("wait(500);\n");
+  });
+
+  it("is reviewed with an empty file where the named commit has none, never read as corrected", async () => {
+    const { root, answer } = await leftBehind();
+    git(root, "rm", "--quiet", "src/a.ts");
+    git(root, "commit", "--quiet", "-m", "chore: remove");
+    expect((await answer("--in", "HEAD")).code).toBe(0);
+    const items = await breaksOf(root);
+    const look = await reviewedLinesNow({ evidenceRoot: root, executionRoot: root }, items);
+    expect([look.presence(items[0]!), look.revisionText(items[0]!)]).toEqual(["present", ""]);
+  });
+
+  it("waits where Git no longer has the named commit", async () => {
+    const { root, answer } = await leftBehind();
+    await answer("--in", "next");
+    const items = (await breaksOf(root)).map((item) => ({
+      ...item,
+      answer: { ...item.answer!, correctedIn: "f".repeat(40) },
+    }));
+    expect(
+      (await reviewedLinesNow({ evidenceRoot: root, executionRoot: root }, items)).presence(
+        items[0]!,
+      ),
+    ).toBe("not_looked");
+  });
+
+  it("refuses a commit whose history did not change the file after the break", async () => {
+    const { root, answer } = await leftBehind();
+    git(root, "checkout", "--quiet", "-b", "aside", "main~1");
+    await write(root, "src/b.ts", "other();\n");
+    git(root, "add", "src/b.ts");
+    git(root, "commit", "--quiet", "-m", "chore: write another file");
+    expect((await answer("--in", "aside")).error).toContain("written_answer_commit_file_unchanged");
+    git(root, "merge", "--quiet", "next");
+    expect((await answer("--in", "aside")).code).toBe(0);
+  });
+
+  it("refuses a commit whose only change to the file is older than the break", async () => {
+    const { root, answer } = await leftBehind();
+    git(root, "checkout", "--quiet", "-b", "aside", "main~1");
+    await write(root, "src/a.ts", "other();\n");
+    git(root, "add", "src/a.ts");
+    process.env.GIT_COMMITTER_DATE = "2020-01-01T00:00:00Z";
+    try {
+      git(root, "commit", "--quiet", "-m", "chore: write it long ago");
+    } finally {
+      delete process.env.GIT_COMMITTER_DATE;
+    }
+    expect((await answer("--in", "aside")).error).toContain("written_answer_commit_file_unchanged");
+  });
+
+  it("is reviewed knowing whether the line ever stood in the named commit's history", async () => {
+    const { root, answer } = await leftBehind();
+    const historyAt = async (name: string) => {
+      expect(await answer("--in", name)).toEqual({ code: 0, error: "" });
+      const items = await breaksOf(root);
+      const checkout = { evidenceRoot: root, executionRoot: root };
+      return (await reviewedLinesNow(checkout, items)).lineHistory(items[0]!);
+    };
+    expect(await historyAt("next")).toBe("never_stood");
+    // The same line made anew there, and then taken out.
+    await commit(root, "wait(500);");
+    await commit(root, "wait(SOON_MS);");
+    expect(await historyAt("next")).toBe("stood");
+    git(root, "checkout", "--quiet", "-b", "after", "main");
+    await commit(root, "wait(SETTLE_MS);");
+    expect(await historyAt("after")).toBe("stood");
+    // The file was changed since, and the line of the break's own commit still stands there.
+    git(root, "checkout", "--quiet", "-b", "kept", "main");
+    await commit(root, "wait(500);\nother();");
+    expect(await historyAt("kept")).toBe("stood");
+  });
+
+  it("takes HEAD for the commit of the folder the agent answers in", async () => {
+    const { root, elsewhere } = await toldAndMoved();
+    const [item] = await breaksOf(root);
+    const other = elsewhere.executionRoot;
+    await commit(other, "wait(SETTLE_MS);");
+    const io = storeCommandIo(other);
+    const args = [
+      "knowledge",
+      "rules",
+      "answer",
+      item!.id,
+      "--corrected",
+      "Named.",
+      "--in",
+      "HEAD",
+    ];
+    expect(await runCli(args, io.value), io.stderr.join("")).toBe(0);
+    const correctedIn = git(other, "rev-parse", "HEAD").trim();
+    expect((await breaksOf(root))[0]!.answer).toMatchObject({ kind: "corrected", correctedIn });
+  });
+
+  it("refuses a commit that Git has not, the one that wrote the break, and one before it", async () => {
+    const { root, answer } = await leftBehind();
+    expect((await answer("--in", "nowhere")).error).toContain("written_answer_commit_unknown");
+    for (const name of ["main", "main~1"])
+      expect((await answer("--in", name)).error, name).toContain(
+        "written_answer_commit_before_break",
+      );
+    const io = storeCommandIo(root);
+    const [item] = await breaksOf(root);
+    const args = ["knowledge", "rules", "answer", item!.id, "--not-a-break", "No.", "--in", "next"];
+    expect(await runCli(args, io.value)).toBe(1);
+    expect(io.stderr.join("")).toContain("--in goes with --corrected");
+    expect(await states(root)).toEqual(["delivered"]);
+  });
+});
