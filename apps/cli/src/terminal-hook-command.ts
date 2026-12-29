@@ -42,6 +42,7 @@ import { answerWithoutTurn, isTurnlessInput } from "./terminal-turnless-hook.js"
 import type { CliIo, CliServices } from "./types.js";
 import { resolveTerminalRoots } from "./terminal-roots.js";
 import { unverifiedClaimAnswer } from "./write-claims.js";
+import { isProviderNotice } from "./terminal-knowledge-reading.js";
 import { rulePartOf } from "./terminal-rule-part-hook.js";
 import type { OpenTurnJudgmentAsk } from "./turn-judgment-ask.js";
 import { writtenTextAtStop } from "./written-text-stop.js";
@@ -304,7 +305,7 @@ async function executeTerminalHookCommand(
           evidenceRoot: root,
           executionRoot,
           hook: "prompt",
-          form: "full",
+          form: isProviderNotice(provider, input.prompt!) ? "titles" : "full",
           now: new Date(occurredAt),
           deadline: startedAt + TERMINAL_HOOK_BUDGET_MS,
         });

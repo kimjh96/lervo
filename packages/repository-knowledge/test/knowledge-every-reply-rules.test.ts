@@ -36,13 +36,13 @@ describe("the ending of a prompt or tool answer", () => {
 
   it("carries each placed rule by ID and title at a tool answer", () => {
     expect(everyReplyEnding({ rules: [language, narrower] }, "titles")?.text).toBe(
-      `${EVERY_REPLY_RULE_TITLES_HEADING}\n- ${language.ruleId}: Conversation language is Korean`,
+      `${EVERY_REPLY_RULE_TITLES_HEADING}\n- Conversation language is Korean`,
     );
   });
 
   it("carries a rule with no title line in full in either form", () => {
     expect(everyReplyEnding({ rules: [language, untitled] }, "titles")?.text).toBe(
-      `${EVERY_REPLY_RULE_TITLES_HEADING}\n- ${language.ruleId}: Conversation language is Korean\n${untitled.block}`,
+      `${EVERY_REPLY_RULE_TITLES_HEADING}\n- Conversation language is Korean\n${untitled.block}`,
     );
   });
 
