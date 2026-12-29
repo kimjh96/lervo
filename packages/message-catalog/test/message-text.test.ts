@@ -148,6 +148,8 @@ const SHOWN: Readonly<Record<MessageId, MessageValues>> = {
   "ownerRule.profileVersionUnread": { version: 2, ruleId: "r", why: "w" },
   "ownerRule.shown.ended": {},
   "ownerRule.shown.profileUnread": {},
+  "ownerRules.retoldMessages": { count: 7 },
+  "ownerRules.retoldNotCounted": { count: 1 },
   "preparation.stoppedUnrecorded": { cache: "c", code: "e", reason: "w" },
   "preparation.stoppedUnremoved": { record: "r", reason: "w" },
   "workApproved.answer": { answer: "yes", commit: "c" },
