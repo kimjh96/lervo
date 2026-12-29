@@ -31,11 +31,26 @@ class Host {
   afterRead: () => void = () => undefined;
   /** Whether answers wait on the way to the interface, so its reads time out. */
   stalled = false;
+  /** Whether an index keeps what the session said, so it is read also while it does not run. */
+  private kept = false;
   private late: HostMessage[] = [];
   private subscribed = false;
   private sequence = 0;
   private item: ConversationItem | null = null;
   private readonly listeners = new Set<(message: HostMessage) => void>();
+
+  /** The session ends, and with it the attach it had. What it said stays in its index. */
+  end(): void {
+    this.runs = false;
+    this.subscribed = false;
+    this.kept = true;
+  }
+
+  /** Ends the attach of a client that fell behind. */
+  fallBehind(): void {
+    this.subscribed = false;
+    this.tell({ kind: "session.resync_required", sessionId: member.sessionId });
+  }
 
   /** The session starts, and its agent begins a reply. */
   start(): void {
@@ -68,8 +83,9 @@ class Host {
     const { runs, item, sequence } = this;
     this.afterRead();
     if (this.stalled) throw new RequestFailure(TIMED_OUT);
-    if (!runs) throw new RequestFailure(NOT_RUNNING);
+    if (!runs && !this.kept) throw new RequestFailure(NOT_RUNNING);
     return {
+      ...(runs ? {} : { stored: true }),
       kind: "conversation.page",
       requestId: "req_page",
       sessionId: member.sessionId,
@@ -182,6 +198,39 @@ describe("a joined agent whose session starts after its attach was refused", () 
     room.close();
   });
 
+  it("shows the reply of a session that ended after its attach and started again", async () => {
+    const host = new Host();
+    host.start();
+    host.afterAttach = () => {
+      host.afterAttach = () => undefined;
+      host.end();
+    };
+    const room = follow(host);
+    await settle();
+    host.start();
+    reports("working");
+    await settle();
+    host.say(reply(ANSWER, "complete"));
+    expect(shown()).toBe(ANSWER);
+    expect(host.attaches).toBe(2);
+    room.close();
+  });
+
+  it("shows the reply of a session whose attach ended before the shell said it left", async () => {
+    const host = new Host();
+    host.start();
+    host.afterAttach = () => {
+      host.afterAttach = () => undefined;
+      host.fallBehind();
+    };
+    const room = follow(host);
+    await settle();
+    host.say(reply(ANSWER, "complete"));
+    expect(shown()).toBe(ANSWER);
+    expect(host.attaches).toBe(2);
+    room.close();
+  });
+
   it("asks a session host that holds no such session once for each time it is said to run", async () => {
     const host = new Host();
     reports("idle");
@@ -202,6 +251,8 @@ describe("a joined agent whose read timed out before its attach was refused", ()
     host.catchUp();
     await settle();
     expect(host.attaches).toBe(1);
+    // The refusal was heard, so only the room itself still listens.
+    expect(host.listening).toBe(1);
     host.start();
     reports("working");
     await settle();
@@ -247,6 +298,29 @@ describe("a joined agent whose read timed out before its attach was refused", ()
     await settle();
     room.close();
     expect(host.listening).toBe(0);
+  });
+
+  it("listens for no refusal once the lane closed before its attach left", async () => {
+    const host = new Host();
+    host.stalled = true;
+    const room = follow(host);
+    room.close();
+    await settle();
+    expect(host.attaches).toBe(1);
+    expect(host.listening).toBe(0);
+  });
+
+  it("listens for the refusal of the agent's newer session alone once that one replaced it", async () => {
+    const host = new Host();
+    host.stalled = true;
+    const room = follow(host);
+    await settle();
+    room.follow([{ ...member, sessionId: "ses_mina_later" }]);
+    await settle();
+    expect(host.attaches).toBe(2);
+    // The room's own listener, and the one of the attach that has no answer yet.
+    expect(host.listening).toBe(2);
+    room.close();
   });
 
   it("listens for no refusal once a page was read after the attach", async () => {
