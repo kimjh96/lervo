@@ -1,0 +1,7 @@
+.added {
+  color: var(--color-diff-added);
+}
+
+.removed {
+  color: var(--color-diff-removed);
+}

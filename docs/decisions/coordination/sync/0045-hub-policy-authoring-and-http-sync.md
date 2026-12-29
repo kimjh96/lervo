@@ -1,7 +1,8 @@
 # ADR-0045: Hub-owned time/scope for policy authoring and HTTP sync
 
-Status: `accepted`
+Status: `superseded`
 Decision date: 2026-08-19
+Superseded by [ADR-0694](../hosts/0694-retire-the-hub-and-work-on-one-mac.md): it removed the Hub policy authoring.
 
 ## Context
 

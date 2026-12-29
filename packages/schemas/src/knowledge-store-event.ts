@@ -528,6 +528,7 @@ export const knowledgeRuleStateChangedEventPayloadSchema = lervoNeedsEvidence(
         "merged",
         "owner_said",
         "scope_gone",
+        "ended",
         "restored",
       ],
     },

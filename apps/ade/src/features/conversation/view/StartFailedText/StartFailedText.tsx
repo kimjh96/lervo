@@ -1,5 +1,5 @@
 import { FormattedMessage } from "react-intl";
-import { type Notice } from "../StartFailedLine/start-failed";
+import { type Notice } from "../StartFailedLine";
 
 /**
  * The words of an agent's start failure: "error_during_execution: Haru could not start", then the

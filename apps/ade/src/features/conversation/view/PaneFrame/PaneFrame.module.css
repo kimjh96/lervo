@@ -1,0 +1,14 @@
+/* The wait, a failure, and the conversation share one cell. The pane is not positioned: positioned,
+   it became a picture as large as itself, once in the view that leaves and once in the one that
+   comes, each time the views cross (pli_9aee6583; conversation-scroll.md, "What a change of
+   conversation draws"). */
+.pane {
+  display: grid;
+  flex: 1;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  min-height: 0;
+}
+
+.pane > * {
+  grid-area: 1 / 1;
+}

@@ -1,24 +1,10 @@
-import {
-  type KeyboardEvent,
-  type ReactNode,
-  type Ref,
-  type RefObject,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
-import { motion } from "@lervo/design-tokens";
+import { type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
 
 import { glassStyles } from "../glass";
 import { focusFromKeyboard, watchFocusModality } from "../focus";
 import { PaperClipIcon } from "../icons";
 import styles from "./InputCard.module.css";
 import { Presence } from "../Presence";
-import { moveSpace, onItsWay, sizeOf } from "../motion";
-
-/** Ends a decorated field's copy, so a trailing new line keeps its height as in the field. */
-const LAST_LINE = "\n";
 
 /** How an input card lays out its field and its actions. */
 export type InputCardLayout = "stacked" | "line";
@@ -29,8 +15,7 @@ export type InputCardLayout = "stacked" | "line";
  * window, `floating` over content that shows through it blurred, as a floating card with no drawn
  * edge. `layout` puts the actions under the field (`stacked`), or keeps the field on one line with
  * its action at the end of its last line (`line`), growing only as the text wraps or breaks, as the
- * reply card does; a change of layout moves the card's height like a disclosure (ADE motion,
- * "Space"). The card draws the focus ring for its field only when the focus
+ * reply card does. The card draws the focus ring for its field only when the focus
  * came from the keyboard, until the first key (ADE patterns, "Focus is always visible"). While
  * files are dragged over the window, `dropHint` says that the card takes them: the card takes a
  * faint accent tint and the hint takes the place of what waits.
@@ -46,7 +31,7 @@ export function InputCard(props: {
   dropHint?: string | undefined;
   children: ReactNode;
 }) {
-  const card = useLayoutMove(props.layout);
+  const card = useRef<HTMLFormElement>(null);
   const ring = useKeyboardRing(card, props.onFocusWithin);
   const floating = props.surface === "floating";
   return (
@@ -156,167 +141,4 @@ function pressCard(event: MouseEvent) {
   if (target.closest("a, input, textarea, select, [role]") !== null) return;
   event.preventDefault();
   field.focus();
-}
-
-/**
- * Moves the card's height from one layout to the next, opening over `enter` and closing over
- * `leave`, so the conversation above it slides instead of jumping (ADE motion, "Space"). A change
- * in the middle of a move continues from the height on screen; the field's own growth as the
- * person types takes its lines at once, as before.
- */
-function useLayoutMove(layout: InputCardLayout) {
-  const card = useRef<HTMLFormElement>(null);
-  const height = useRef<number | null>(null);
-  const shown = useRef(layout);
-  const animation = useRef<Animation | null>(null);
-  // Runs after the field's own effect has sized it for the new layout.
-  useLayoutEffect(() => {
-    const element = card.current;
-    if (element === null) return;
-    if (shown.current !== layout) {
-      shown.current = layout;
-      const from = onItsWay(animation.current) ? sizeOf(element, "block") : height.current;
-      animation.current?.cancel();
-      const to = sizeOf(element, "block");
-      height.current = to;
-      animation.current =
-        from === null
-          ? null
-          : moveSpace(element, {
-              axis: "block",
-              from,
-              to,
-              duration: to > from ? motion.enterMs : motion.leaveMs,
-              hold: false,
-            });
-      return;
-    }
-    // A running move shows its own height, not the one the card lays out to.
-    if (!onItsWay(animation.current)) height.current = sizeOf(element, "block");
-  });
-  return card;
-}
-
-/**
- * The text field of an input card. Enter submits and Shift+Enter starts a new line, and an input
- * method's composition is respected. With `maxLines`, the field grows with its text up to that
- * many lines and then scrolls. The placeholder is drawn over the empty field, so a change of its
- * words crossfades in place; it shows and hides with the text at once, as native fields do.
- */
-export function InputField(props: {
-  label: string;
-  placeholder: string;
-  value: string;
-  onChange: (value: string) => void;
-  onSubmit: () => void;
-  /** `input` for an instruction, `body` for a reply. */
-  size: "input" | "body";
-  rows: number;
-  maxLines?: number | undefined;
-  disabled?: boolean | undefined;
-  /** Shown and selectable, as words on their way, but not changed. */
-  readOnly?: boolean | undefined;
-  /** Escape outside an input method's composition, such as stopping the agent's turn. */
-  onEscape?: (() => void) | undefined;
-  /**
-   * A key the caller handles before the field, such as one that moves through suggestions; it
-   * answers whether it handled the key.
-   */
-  onKey?: ((event: KeyboardEvent<HTMLTextAreaElement>) => boolean) | undefined;
-  /**
-   * Draws the field's text behind it with parts set apart, such as mentions as pills. The field's
-   * own text turns transparent above it, so only what this draws shows, and the caret and the
-   * selection stay the field's.
-   */
-  decorate?: ((value: string) => ReactNode) | undefined;
-  /** The suggestions the field offers as the person types, for assistive technology. */
-  suggestions?: { id: string; expanded: boolean; activeId: string | undefined } | undefined;
-  ref?: Ref<HTMLTextAreaElement> | undefined;
-}) {
-  const own = useRef<HTMLTextAreaElement | null>(null);
-  const backdrop = useRef<HTMLSpanElement | null>(null);
-  const { maxLines, value, rows } = props;
-  // A new number of rows, as when the reply card opens, sizes the field again.
-  useLayoutEffect(() => {
-    const element = own.current;
-    if (element === null || maxLines === undefined) return;
-    element.style.height = "auto";
-    const style = getComputedStyle(element);
-    const lineHeight = Number.parseFloat(style.lineHeight);
-    // The field's height is its text's: the scroll height less its padding, which holds the card's
-    // padding that moved inside it (`--field-bleed-*`) and the field's own space around its lines.
-    // Counting that padding as text made a one-line field a further 12 px tall.
-    const padding = Number.parseFloat(style.paddingTop) + Number.parseFloat(style.paddingBottom);
-    const natural = element.scrollHeight - (Number.isNaN(padding) ? 0 : padding);
-    const limit = Number.isNaN(lineHeight) ? natural : lineHeight * maxLines;
-    element.style.height = `${Math.min(natural, limit)}px`;
-  }, [maxLines, value, rows]);
-  const keyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (event.nativeEvent.isComposing) return;
-    if (props.onKey?.(event) === true) {
-      event.preventDefault();
-      return;
-    }
-    if (event.key === "Escape" && props.onEscape !== undefined) {
-      event.preventDefault();
-      props.onEscape();
-      return;
-    }
-    if (event.key !== "Enter" || event.shiftKey) return;
-    event.preventDefault();
-    props.onSubmit();
-  };
-  const attach = (element: HTMLTextAreaElement | null) => {
-    own.current = element;
-    const { ref } = props;
-    if (typeof ref === "function") ref(element);
-    else if (ref !== null && ref !== undefined) ref.current = element;
-  };
-  return (
-    <span className={styles.box}>
-      {/* motion: Fixed parts */}
-      {props.decorate === undefined ? null : (
-        <span
-          ref={backdrop}
-          className={styles.backdrop}
-          data-size={props.size}
-          data-read-only={props.readOnly === true ? "" : undefined}
-          aria-hidden="true"
-        >
-          {props.decorate(value)}
-          {LAST_LINE}
-        </span>
-      )}
-      <textarea
-        ref={attach}
-        className={styles.field}
-        data-size={props.size}
-        data-decorated={props.decorate === undefined ? undefined : ""}
-        aria-label={props.label}
-        aria-autocomplete={props.suggestions === undefined ? undefined : "list"}
-        aria-controls={props.suggestions?.expanded === true ? props.suggestions.id : undefined}
-        aria-activedescendant={props.suggestions?.activeId}
-        placeholder={props.placeholder}
-        disabled={props.disabled}
-        readOnly={props.readOnly}
-        rows={props.rows}
-        value={value}
-        onChange={(event) => props.onChange(event.target.value)}
-        onScroll={(event) => {
-          if (backdrop.current !== null) backdrop.current.scrollTop = event.currentTarget.scrollTop;
-        }}
-        onKeyDown={keyDown}
-      />
-      <span
-        className={styles.placeholder}
-        data-size={props.size}
-        aria-hidden="true"
-        hidden={value !== ""}
-      >
-        <Presence dwell={false} as="span" contentKey={props.placeholder}>
-          {props.placeholder}
-        </Presence>
-      </span>
-    </span>
-  );
 }

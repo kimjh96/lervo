@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-28
 Amends: [ADR-0716](0716-check-living-documents-at-the-commit-and-turn-that-change-what-they-name.md) (section 5: a fourth reason for a provider call)
+Amended by: [ADR-1094](detection/1094-ask-about-a-document-that-mentions-a-removed-path.md) (a repository path is a stated name too)
 Related: [ADR-1064](1064-let-an-agents-confirmation-answer-the-background.md) (what answers a queued suspicion), [ADR-0687](../../store/0687-keep-lervo-knowledge-in-the-lervo-store-not-the-repository.md) (the store view's assembled commit)
 
 ## Context
@@ -22,7 +23,7 @@ So absence alone is not evidence. A name may belong to a proposal, another syste
 5. **The finding carries the names.** `removedNames[]` holds each name, its line, the source that held it, and the commit that wrote the line. The evidence adds at most two commits that removed the name, with the removed lines. The provider then corrects the document or answers that it needs no change. The request is ready only when each name has an evidence item of its own. `withoutEvidence` lists the paths and names that have none, because two names of one source share its path.
 6. **An answer holds for the names it saw.** A verified no-change answer records them as `answeredNames` for those document bytes. A name that goes later is asked about, and an edit that leaves a name in place is asked again.
 7. **Cost follows the change.** Unchanged documents keep their mentions and verdicts, and unchanged sources are not read again. An `undated` verdict is kept until the cut of the shallow history moves or the repository's own commit holds other bytes of the document: nothing else can date the line. Dating stops after 20 seconds per observation. The documents left over are counted, keep the stage running, and make the observation incomplete.
-8. **Bytes of files that may hold secrets are not evidence.** A file that the evidence policy bars, or whose name marks it as a possible secret, is neither cited as `heldIn` nor sent in a removal's diff. A removal's files come from Git's own NUL-separated list, and a renamed file must pass under both names. Only then is each one compared, blob against blob. The check reads such files on this host only to see that a name still exists. The general evidence predicate stays as it is: it also decides which referenced files a document depends on, and barring files such as `budget-tokens.ts` there would leave the documents that refer to them unjudged.
+8. **Bytes of files that may hold secrets are not evidence.** A file that the evidence policy bars, or whose name marks it as a possible secret, is neither cited as `heldIn` nor sent in a removal's diff. A removal's files come from Git's own NUL-separated list, and a renamed file must pass under both names. Only then is each one compared, blob against blob. The check reads such files on this host only to see that a name still exists. The predicate for paths stays as it is: it also decides which referenced files a document depends on, and barring files such as `budget-tokens.ts` there would leave the documents that refer to them unjudged. [ADR-1070](1070-give-every-suspect-document-its-turn-and-bind-a-judgment-only-to-what-it-read.md) applies the predicate for files to all evidence.
 
 `packages/repository-knowledge/src/document-named-identifiers.ts` owns which spans are code names, `packages/repository-knowledge/src/document-code-name-sources.ts` which names the sources hold, `packages/repository-knowledge/src/document-code-name-history.ts` the verdicts, `packages/repository-knowledge/src/document-code-name-state.ts` what is kept, and `packages/repository-knowledge/src/document-code-names.ts` the check. `packages/repository-knowledge/src/document-freshness-evidence-path.ts` owns which files may be cited or sent, and `packages/repository-knowledge-runtime/src/freshness-name-removal.ts` reads the removal for the evidence.
 
@@ -57,7 +58,6 @@ Waiting documents and an unavailable check make the observation incomplete, so a
 
 ## Limits
 
-- This covers code names only. A path that a document mentions and the repository no longer holds is a separate finding, not made here.
 - Names under 10 characters, one-word names, names in prose, and names inside a longer span are not checked.
 - A stale line that was reworded after the removal counts as written then, so its name is `never`.
 - A name written before its code existed, as in a design, is `never`, also when that code came and went later.

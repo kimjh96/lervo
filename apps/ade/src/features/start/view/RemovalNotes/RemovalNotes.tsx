@@ -1,7 +1,7 @@
-import { KeptChangesNotice } from "../KeptChangesNotice/KeptChangesNotice";
-import { LeftFoldersNotice } from "../LeftFoldersNotice/LeftFoldersNotice";
-import { UnclosedConversationsNotice } from "../UnclosedConversationsNotice/UnclosedConversationsNotice";
-import { UnreadFoldersNotice } from "../UnreadFoldersNotice/UnreadFoldersNotice";
+import { KeptChangesNotice } from "../KeptChangesNotice";
+import { LeftFoldersNotice } from "../LeftFoldersNotice";
+import { UnclosedConversationsNotice } from "../UnclosedConversationsNotice";
+import { UnreadFoldersNotice } from "../UnreadFoldersNotice";
 
 /**
  * What a removal left, under the start card: the changes it kept, the folders it left, what is not

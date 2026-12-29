@@ -40,3 +40,10 @@ The policy role owns deliberation semantics; the bound agent owns provider-route
 A product policy defines decision responsibilities and required coverage, not Discord identities. The decision owner represents the product outcome. Independent evidence covers affected installed-user, core and knowledge, compatibility, operations, security, and observability concerns; verification remains separate.
 
 Policy-only responsibilities stay internal and are never presented as hired agents or separate personalities. Installed visible-participant acceptance for a recurring policy requires reviewed bindings to the intended hired agents. A convenient provider assignment or a role named only `proposer` or `reviewer` is not a participant binding.
+
+## Decisions
+
+- [ADR-0136: Platform-Neutral Conversation Deliberation Control](../../../../decisions/coordination/deliberation/0136-platform-neutral-conversation-deliberation-control.md)
+- [ADR-0138: Durable Conversation Deliberation Queue](../../../../decisions/coordination/deliberation/0138-durable-conversation-deliberation-queue.md)
+- [ADR-0139: Bind the Conversation Queue to Managed Deliberation](../../../../decisions/coordination/deliberation/0139-conversation-queue-managed-deliberation-binding.md)
+- [ADR-0140: Reconcile Conversation Jobs with Project Sources](../../../../decisions/coordination/conversations/0140-authoritative-conversation-deliberation-reconciliation.md)

@@ -8,7 +8,7 @@ import { join, resolve } from "node:path";
 import { openKnowledgeStoreStorage } from "@lervo/project-storage";
 import {
   knowledgeRuleDeliveredToken,
-  replacedPartsNote,
+  knowledgeRulePartsNote,
   REPOSITORY_RULE_PART_HANDLERS,
 } from "@lervo/repository-knowledge";
 import type * as Runtime from "@lervo/repository-knowledge-runtime";
@@ -82,7 +82,7 @@ describe("a session given a rule that was replaced in part", () => {
       { transcript_path: transcriptPath },
     );
     const delivered = answer.hookSpecificOutput!.additionalContext!;
-    const note = replacedPartsNote(parts).trim();
+    const note = knowledgeRulePartsNote({ replacedParts: parts }).trim();
     expect(delivered).toContain(note);
     await appendFile(
       transcriptPath,

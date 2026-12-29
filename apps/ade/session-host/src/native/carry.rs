@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use super::first_turn::FirstTurn;
 use super::prepare::{Prepared, open_index};
 use super::{ExitReport, FirstInput, IndexPlace, Native, StartError, Surroundings};
-use crate::session::SessionHandle;
+use crate::session::{Delivery, SessionHandle};
 
 /// What the next program needs to go on with a session.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -66,7 +66,11 @@ impl<D: StreamDecoder> Native<D> {
             process: process.hand().await.ok()?,
             decoder,
             in_turn: self.in_turn,
-            waiting: self.waiting.clone(),
+            waiting: self
+                .waiting
+                .iter()
+                .map(|turn| (turn.delivery_id.clone(), turn.text.clone()))
+                .collect(),
             first_turn: self.first_turn.clone(),
             background: self
                 .fanout
@@ -79,7 +83,16 @@ impl<D: StreamDecoder> Native<D> {
 
     /// Puts back what the last program knew, and shows where the session is.
     fn resume(&mut self, carried: Resumed) {
-        self.waiting = carried.waiting;
+        // The stops are numbered anew here, and one that holds still does.
+        let arrived = self.room.turns.arrived();
+        let waiting = carried.waiting.into_iter();
+        self.waiting = waiting
+            .map(|(delivery_id, text)| Delivery {
+                delivery_id,
+                text,
+                arrived,
+            })
+            .collect();
         self.first_turn = carried.first_turn;
         self.known.resume(carried.family_in_utc, carried.family);
         self.fanout.change(SessionEvent::Launched);

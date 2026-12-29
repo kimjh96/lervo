@@ -4,6 +4,7 @@
 import type { HostedDecodedEvent, HostedTurnEnd } from "@lervo/adapter-contract";
 
 import type { TurnReport, TurnWatch, WatchedSessions } from "./core-link-turn-push.js";
+import { providerSessionDigest } from "./hosted-session-events.js";
 import { isMessage, itemOfMessage, messageOfItem } from "./owner-message-ids.js";
 import type { RoomContext, RoomDelivery } from "./room-delivery.js";
 import { answerEnded, followTurn, leaveTurn, takeTurnWords, turnChanges } from "./room-turn.js";
@@ -16,11 +17,12 @@ import { callOf } from "./work-room-deliveries.js";
 import type { PartedLook } from "./work-room-look.js";
 import type { LookCause } from "./work-room-resting.js";
 import { type SessionEnd, WorkSession } from "./work-session.js";
+import { goesOnAfterPause, type SessionOpening, turnAfterPause } from "./work-turn-pauses.js";
 import { UnjudgedEnds } from "./work-session-ends.js";
 
 export type { NoticeShown, WorkLinkPorts, WorkLinkRoom, WorkNotice } from "./work-link-ports.js";
 
-type End = HostedTurnEnd | { readonly kind: "cut_off" };
+type End = Exclude<HostedTurnEnd, { kind: "hook_stopped" }> | { readonly kind: "cut_off" };
 type Session = WorkSession<End>;
 
 type Push = (turns: readonly RoomDelivery[]) => void;
@@ -122,7 +124,7 @@ export class WorkLink {
       contextOf,
       record: (...of) => room.ownerWrote(...of),
       notGiven: (...of) => room.messageNotGiven(...of),
-      given: async (arrival) => ports.given?.(arrival) ?? null,
+      given: async (arrival, lastWords) => ports.given?.(arrival, lastWords) ?? null,
       unsure: ({ sessionId, itemId, text }) =>
         ports.notice(sessionId, "work_message_unsure", {
           text: beginning(text),
@@ -257,10 +259,16 @@ export class WorkLink {
     this.numbered ||= messageId !== undefined;
     // An app that numbers the owner's messages numbers all of them, and nothing else.
     const owners = messageId !== undefined || (owner && !this.numbered);
+    if (deliveryId !== undefined && session.goesOn(deliveryId, this.ports.now())) {
+      this.ports.pauses?.wentOn(sessionId);
+      this.pausesFollow(sessionId);
+      return null;
+    }
     if (!owners && (deliveryId === undefined || callOf(deliveryId) === null)) return null;
     // A stopped turn is over for the owner, though its end is still to come.
     const { busy } = session;
     session.gave(messageId ?? deliveryId ?? null, this.ports.now());
+    this.pausesFollow(sessionId);
     if (owners) {
       const before = this.messages.before();
       const kept = this.messages.keep(
@@ -307,15 +315,17 @@ export class WorkLink {
     }
     const had = session.tasks;
     if (tasks !== null) session.tasks = tasks;
+    this.ports.pauses?.heard(sessionId, { events, background: tasks !== null });
     for (const event of events) followTurn(session.turn, event);
     for (const text of answers) answerEnded(session.turn, text);
     const changes = turnChanges(events);
     if (changes.includes("turn_started")) session.began(this.ports.now());
     // Every end is taken before any is saved: once the answer goes at its bound, the next output
     // may arrive while a save waits, and must not lend its words or its turn to an end (Bora, #1167).
-    const ending = ends.map((end) => this.ended(sessionId, session, end));
+    const ending = ends.map((end) => this.turnEnded(sessionId, session, end));
     // A turn that began behind the last of them runs on, so nothing is given to the session yet.
     if (ends.length > 0 && changes.at(-1) === "turn_started") session.began(this.ports.now());
+    this.pausesFollow(sessionId);
     const due: RoomDelivery[] = [];
     for (const turns of ending) due.push(...(await turns));
     if (ends.length === 0 && had > 0 && session.tasks === 0)
@@ -327,6 +337,74 @@ export class WorkLink {
     return due;
   }
 
+  /**
+   * The provider ended a turn. One that Lervo paused is not over, nor is it by the end of a turn that
+   * came between, such as of the owner's words: the turn that goes on ends it (ADR-1076).
+   */
+  private turnEnded(
+    sessionId: string,
+    session: Session,
+    end: HostedTurnEnd,
+  ): Promise<readonly RoomDelivery[]> {
+    const goesOn = this.ports.pauses?.ended(sessionId) ?? null;
+    if (session.paused !== null) {
+      this.messagesRead(sessionId);
+      return Promise.resolve([]);
+    }
+    if (end.kind === "hook_stopped") {
+      if (goesOn !== null && this.handing) return this.goOn(sessionId, session, goesOn);
+      // A hook of the owner's stopped it, or another process gives this session its turns.
+      return this.ended(sessionId, session, { kind: goesOn === null ? "normal" : "cut_off" });
+    }
+    return this.ended(sessionId, session, end);
+  }
+
+  /** The turn that goes on after a pause; without one, the paused turn was cut off. */
+  private async goOn(
+    sessionId: string,
+    session: Session,
+    id: string,
+  ): Promise<readonly RoomDelivery[]> {
+    session.pause(id);
+    this.messagesRead(sessionId);
+    const context = await this.contextOf(sessionId).catch(() => null);
+    if (context !== null) return this.given([turnAfterPause(id, sessionId, context)]);
+    return this.pauseCutOff(sessionId, session, id);
+  }
+
+  private pauseCutOff(
+    sessionId: string,
+    session: Session,
+    id: string,
+  ): Promise<readonly RoomDelivery[]> {
+    session.goesOnNoMore(id);
+    return this.ended(sessionId, session, { kind: "cut_off" });
+  }
+
+  /** Offers a turn on outdated settings its pause, or withdraws it, as the session stands now. */
+  private pausesFollow(sessionId: string): void {
+    const session = this.sessions.get(sessionId);
+    if (session !== undefined) this.ports.pauses?.follow(sessionId, session);
+  }
+
+  /**
+   * The session host opened the session's decoder. Only a session with an agent is paused, since a
+   * turn that goes on is given to one.
+   */
+  async opened(sessionId: string, provider: string, opening: SessionOpening): Promise<void> {
+    const { pauses } = this.ports;
+    if (pauses === undefined) return;
+    pauses.opened(sessionId, providerSessionDigest(provider, sessionId), opening);
+    if (!opening.outdated) return;
+    if ((await this.contextOf(sessionId).catch(() => null)) === null) return;
+    pauses.outdated(sessionId);
+    this.pausesFollow(sessionId);
+  }
+
+  private messagesRead(sessionId: string): void {
+    void this.inOrder("turn_end", () => this.messages.turnPaused(sessionId)).catch(() => undefined);
+  }
+
   private ended(sessionId: string, session: Session, end: End): Promise<readonly RoomDelivery[]> {
     const ended = {
       end,
@@ -334,10 +412,12 @@ export class WorkLink {
       background: session.tasks > 0,
       startedMs: session.since,
     };
-    void this.inOrder("turn_end", () => this.messages.turnEnded(sessionId)).catch(() => undefined);
+    const answered = this.inOrder("turn_end", () =>
+      this.messages.turnEnded(sessionId, ended.text),
+    ).catch((): readonly string[] => []);
     // The stopped turn says nothing more, but what waited for its last words may start now.
     return session.ended(ended)
-      ? this.judged(sessionId, ended)
+      ? this.judged(sessionId, ended, answered)
       : this.inOrder("due", () => this.dueAfter()).catch(() => []);
   }
 
@@ -347,7 +427,11 @@ export class WorkLink {
    * the end, judged at 03:24:53Z, took the calls that new turn was told for its own (pli_3c0801e7).
    * The step that judges it asks for the look that gives out what is due after it.
    */
-  private judged(sessionId: string, ended: SessionEnd<End>): Promise<readonly RoomDelivery[]> {
+  private judged(
+    sessionId: string,
+    ended: SessionEnd<End>,
+    answered: Promise<readonly string[]> = Promise.resolve([]),
+  ): Promise<readonly RoomDelivery[]> {
     const before = this.messages.before();
     const begun = this.unjudged.taken(sessionId);
     return this.turned(
@@ -355,7 +439,8 @@ export class WorkLink {
       async (context) => {
         // An older app tells of a stop only by how the turn ended.
         if (ended.end.kind === "stopped") await this.messages.later(before, keyOf(context), "stop");
-        return this.room.ended(context, sessionId, ended);
+        // Known by now: its step came before this one.
+        return this.room.ended(context, sessionId, { ...ended, answered: await answered });
       },
       begun,
     );
@@ -397,6 +482,12 @@ export class WorkLink {
     const held = [...this.sessions].find(([, session]) => session.holds(deliveryId))?.[0];
     const sessionId = report.sessionId ?? held ?? null;
     const session = sessionId === null ? undefined : this.sessions.get(sessionId);
+    if (goesOnAfterPause(deliveryId)) {
+      // No record holds it. Not written, it leaves its work without a turn, which is given again.
+      if (outcome !== "written" && session?.holds(deliveryId) === true)
+        await this.pauseCutOff(sessionId!, session, deliveryId);
+      return true;
+    }
     const late = outcome === "written" ? null : (session?.notGiven(deliveryId) ?? null);
     const known = await this.inReports({ ...report, sessionId });
     if (late !== null) await this.judged(sessionId!, late);
@@ -461,6 +552,7 @@ export class WorkLink {
   stop(sessionId: string): Promise<boolean> {
     const session = this.of(sessionId);
     session.stop();
+    this.pausesFollow(sessionId);
     const before = this.messages.before();
     return this.inOrder("stop", () => {
       // Held by its session too, for a conversation that cannot be read.
@@ -491,9 +583,11 @@ export class WorkLink {
   /** The session's process ended; a turn it was in was cut off. */
   exited(sessionId: string): void {
     const session = this.sessions.get(sessionId);
-    this.sessions.delete(sessionId);
+    this.ports.pauses?.exited(sessionId);
     // Its process may have ended before it read them.
     void this.inOrder("exit", () => this.messages.exited(sessionId)).catch(() => undefined);
+    if (session?.startsAgain() === true) return;
+    this.sessions.delete(sessionId);
     if (session?.running !== true) return;
     void this.judged(sessionId, {
       end: { kind: "cut_off" },

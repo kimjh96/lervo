@@ -9,7 +9,7 @@ import type { Root } from "react-dom/client";
 import { type IntlShape, RawIntlProvider } from "react-intl";
 
 import { useWorkspaceStore } from "../../src/features/workspaces/model";
-import { ConversationTitle } from "../../src/features/workspace-header/view/ConversationTitle/ConversationTitle";
+import { ConversationTitle } from "../../src/features/workspace-header/view/ConversationTitle";
 import { type Adapters, AdaptersProvider } from "../../src/ports/context";
 
 /** Adapters that do nothing: the harness renames nothing anywhere. */
@@ -39,11 +39,11 @@ const conversation = (
 const PARENT = conversation("wsp_parent", "Release train");
 const CHILD = conversation("wsp_child", "Fix the arrival count", PARENT.workspaceId);
 
-/** Shows the sub-conversation's header, from a core that renames conversations. */
-export function title(root: Root, intl: IntlShape): void {
+/** Shows the sub-conversation's header, from a core that renames conversations or one that does not. */
+export function title(root: Root, intl: IntlShape, renames: boolean): void {
   useWorkspaceStore.setState({
     workspaces: [PARENT, CHILD],
-    advertisedCommands: ["workspace.rename"],
+    advertisedCommands: renames ? ["workspace.rename"] : [],
   });
   flushSync(() => {
     root.render(

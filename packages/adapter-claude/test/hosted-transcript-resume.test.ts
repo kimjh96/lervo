@@ -292,10 +292,11 @@ describe("a Claude transcript read that resumes after a mark (ADR-0824)", () => 
     const whole = await all(readClaudeTranscript(session, environment));
     const [, ...rest] = fields(whole[0]!.resumeAfter!);
     const resume = (after: string) => resumeClaudeTranscript({ ...session, after }, environment);
-    expect(await resume(markOf([2, ...rest]))).not.toBeNull();
-    // Version 1 carried no check of its calls' lines.
+    expect(await resume(markOf([3, ...rest]))).not.toBeNull();
+    // Version 1 carried no check of its calls' lines, and version 2 stands after dropped words.
     expect(await resume(markOf([1, ...rest]))).toBeNull();
-    expect(await resume(markOf([3, ...rest]))).toBeNull();
+    expect(await resume(markOf([2, ...rest]))).toBeNull();
+    expect(await resume(markOf([4, ...rest]))).toBeNull();
   });
 
   it("takes no mark naming a line longer than the reader holds, without reading it", async () => {
@@ -303,8 +304,8 @@ describe("a Claude transcript read that resumes after a mark (ADR-0824)", () => 
     const whole = await all(readClaudeTranscript(session, environment));
     const [, start, , check] = fields(whole[0]!.resumeAfter!);
     const longest = MAX_LINE_BYTES + 1;
-    const line = (length: number) => markOf([2, start, length, check, []]);
-    const call = (length: number) => markOf([2, start, 10, check, [[0, length, check, "t1"]]]);
+    const line = (length: number) => markOf([3, start, length, check, []]);
+    const call = (length: number) => markOf([3, start, 10, check, [[0, length, check, "t1"]]]);
     for (const mark of [line, call]) {
       expect(decodeMark(mark(longest))).not.toBeNull();
       for (const length of [0, longest + 1, 2 ** 32, 2 ** 40])

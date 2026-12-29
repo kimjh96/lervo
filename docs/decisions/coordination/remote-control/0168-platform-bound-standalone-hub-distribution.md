@@ -1,7 +1,8 @@
 # ADR-0168: Platform-Bound Standalone Lervo Hub Distribution
 
-- Status: accepted
+- Status: `superseded`
 - Decision date: 2026-08-22
+- Superseded by [ADR-0694](../hosts/0694-retire-the-hub-and-work-on-one-mac.md): it removed the Hub distribution.
 
 ## Context
 

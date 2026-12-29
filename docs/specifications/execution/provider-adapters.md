@@ -16,3 +16,9 @@ Native repository-work adapters enforce the configured provider-turn deadline in
 The conversation layer reserves bounded finalization time before that deadline so repository work can refresh its required checkpoint and report incomplete work truthfully.
 
 Process observation follows [ADR-0372](../../decisions/execution/orchestration/0372-observe-managed-provider-process-state-through-adapters.md).
+
+## Decisions
+
+- [ADR-0012: Provider-neutral result artifacts](../../decisions/execution/providers/0012-provider-result-artifacts.md)
+- [ADR-0014: Managed adapter session hardening](../../decisions/execution/providers/0014-managed-adapter-session-hardening.md)
+- [ADR-0157: Claude SDK Command-Lifecycle Input Acknowledgement](../../decisions/execution/providers/0157-claude-sdk-command-lifecycle-input-acknowledgement.md)

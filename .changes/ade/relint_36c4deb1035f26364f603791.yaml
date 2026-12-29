@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_36c4deb1035f26364f603791"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Screen text takes its type and color from one shared component; a message's origin names no host while Lervo runs on one; a refused reply shows its code once."

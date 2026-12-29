@@ -19,7 +19,7 @@ use crate::diagnostics::Diagnostics;
 use crate::images::PREFIX;
 use crate::native::{Ask, FirstInput, Surroundings};
 use crate::rooms::{OWNER_STOPPED, Room, RoomWork};
-use crate::session::{Command, Reply, SessionHandle};
+use crate::session::{Command, Delivery, Reply, SessionHandle};
 use crate::subscriber::{Outgoing, Output};
 use crate::turns::{MessageOutcome, Turns};
 
@@ -248,10 +248,11 @@ async fn asks_the_core_for_no_message_stopped_while_its_images_were_kept() {
 async fn asks_the_core_for_no_turn_stopped_while_it_was_saved() {
     let mut scene = Scene::new();
     let saves = scene.hold_saves();
-    let turn = Command::Deliver {
+    let turn = Command::Deliver(Delivery {
         delivery_id: "dlv_stopped".to_owned(),
         text: "a delivered turn".to_owned(),
-    };
+        arrived: scene.turns.arrived(),
+    });
     assert!(scene.handle.send(turn).await);
     until_saving(&scene.turns, "dlv_stopped").await;
     assert!(scene.turns.stop("ses_1"));

@@ -1,9 +1,10 @@
-import { type ReactNode } from "react";
 import { FormattedMessage, useIntl } from "react-intl";
 import { ArrowRightIcon } from "@lervo/ui";
+
 import { AgentMark, useAgentStore } from "../../../agents";
 import { type BackedWork, shortCommit, shortItem } from "../../model/backed-work";
 import styles from "./WorkCard.module.css";
+import { WithCommit } from "../WithCommit";
 
 /** What the message gave, as the popover names it. */
 const KINDS: Readonly<Record<BackedWork["kind"], { id: string }>> = {
@@ -35,20 +36,6 @@ const STATUSES_FOR_YOU: Readonly<Partial<Record<BackedWork["status"], { id: stri
   open: { id: "conversation.work.status.openYou" },
   waits: { id: "conversation.work.status.waitsYou" },
 };
-
-/** Words with the commit they name after them, in the mono face; the words alone without one. */
-function WithCommit(props: { commit: string | null; children: ReactNode }) {
-  if (props.commit === null) return props.children;
-  return (
-    <FormattedMessage
-      id="conversation.work.withCommit"
-      values={{
-        words: props.children,
-        commit: <code className={styles.commit}>{props.commit}</code>,
-      }}
-    />
-  );
-}
 
 /**
  * The work as the popover shows it: who gave it to whom, what it was, and how it stands now. Work an

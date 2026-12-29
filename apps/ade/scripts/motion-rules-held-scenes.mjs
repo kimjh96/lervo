@@ -55,8 +55,15 @@ export const HELD_SCENES = [
       [80, 4],
     ],
     until: 600,
-    reading: { values: ["lervo", "Saved", "Restarted"] },
-    rests: [["row.y", "room.y"]],
+    // A row opens its space as it arrives, so one that stayed part open ends shorter than its button.
+    reading: {
+      values: ["lervo", "Saved", "Restarted"],
+      elements: { room: "ul", row: "li", button: "li button" },
+    },
+    rests: [
+      ["row.y", "room.y"],
+      ["row.h", "button.h"],
+    ],
     rules: [4],
   },
 ];

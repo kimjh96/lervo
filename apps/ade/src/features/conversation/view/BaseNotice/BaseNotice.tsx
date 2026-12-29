@@ -1,8 +1,8 @@
 import { FormattedMessage } from "react-intl";
 
-import { Notice } from "../Notice/Notice";
+import { Notice } from "../Notice";
 import { baseNoticeMessages } from "../notice-sentences";
-import { UnknownNotice } from "../UnknownNotice/UnknownNotice";
+import { UnknownNotice } from "../UnknownNotice";
 
 /**
  * What the work just started without, told after the fact (Lervo ADE sessions, "The workspace's

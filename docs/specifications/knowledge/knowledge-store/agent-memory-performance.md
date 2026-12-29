@@ -304,6 +304,21 @@ Both read the same version, items, and memory entries, with none unreadable. `st
 
 Importing the CLI's packages, 314 to 415 ms, costs a fresh process far more than this read and is not part of it; it is measured with the released CLI's process costs (pli_97862789).
 
+## One agent's entries in a new process
+
+`lervo agent memory show` and `recall` each start a process that needs one agent's entries. It opened every agent's current texts to find them, so its cost grew with what all agents had written (pli_dd8c5c87). In the installed 0.109.0, `show` took 1.46 to 2.82 s in 5 runs on 2026-12-29, over the target of 1 s. It now opens the asking agent's texts alone ([the kept owners](agent-memory-entries.md#show-and-recall)).
+
+Measured on 2026-12-29 from source, on copies of two of the owner's stores on the owner's Mac, 10 cores, at a load average of 21 to 27. Each agent was read once by each code, the two in alternation, with nothing kept in memory between reads. The times leave out starting the process and reading the ledger. All 40 answers were the same:
+
+| Read, median / max | Store of 5,146 entries, 11 agents | Store of 3,346 entries, 9 agents |
+| ------------------ | --------------------------------- | -------------------------------- |
+| `show`, before     | 1,613 / 2,807 ms                  | 1,097 / 2,295 ms                 |
+| `show`, after      | 176 / 311 ms                      | 186 / 352 ms                     |
+| `recall`, before   | 1,906 / 2,334 ms                  | 1,663 / 2,977 ms                 |
+| `recall`, after    | 297 / 787 ms                      | 265 / 405 ms                     |
+
+The first read after an install has no owners yet and opens every text once: 1,078 and 1,151 ms. The file was 345 and 224 KB. What still grows with the whole store is reading that file and the kept ledger fold, not the texts. The time of the whole installed command after this change is unknown until a release holds it.
+
 ## The Git hook gate
 
 Lervo's Git hooks run `lervo knowledge gate` in a new process at every commit and push, under a 2-second watchdog. Past it, the hook lets the action run and records `failed_open` (pli_6867c925). On a loaded host the gate often ran past it. A profile of that process put about 30% of its time in compiling the CLI, 24% in folding the ledger from its first event, and 23% in loading every event validator. Three changes address the first two and a defect found while measuring them:

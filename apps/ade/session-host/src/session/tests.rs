@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use super::{Command, Fanout, Run, SessionHandle, unserved};
+use super::{Command, Delivery, Fanout, Run, SessionHandle, unserved};
 use crate::subscriber::{Output, Subscriber};
 use lervo_session_core::ports::ConversationMode;
 use lervo_session_protocol::Identifier;
@@ -9,23 +9,26 @@ use tokio::sync::{mpsc, watch};
 #[tokio::test]
 async fn leaves_nothing_queued_unanswered_when_a_session_ends() {
     let (handle, mut commands, _ended) = SessionHandle::new(ConversationMode::Native, 1);
-    let deliver = |delivery: &str| Command::Deliver {
-        delivery_id: delivery.to_owned(),
-        text: "turn".to_owned(),
+    let deliver = |delivery: &str| {
+        Command::Deliver(Delivery {
+            delivery_id: delivery.to_owned(),
+            text: "turn".to_owned(),
+            arrived: 0,
+        })
     };
     assert!(handle.send(deliver("dlv_1")).await);
     assert!(handle.send(Command::Stop).await);
     assert!(handle.send(deliver("dlv_2")).await);
     let left = unserved(&mut commands);
     let [
-        Command::Deliver {
+        Command::Deliver(Delivery {
             delivery_id: first, ..
-        },
+        }),
         Command::Stop,
-        Command::Deliver {
+        Command::Deliver(Delivery {
             delivery_id: second,
             ..
-        },
+        }),
     ] = &left[..]
     else {
         panic!("everything queued, in order");

@@ -6,10 +6,11 @@ import { readEffectNotices } from "@lervo/project";
 import { git, readLervoCommits } from "./learned-notice-commits.js";
 import { withJournalNotices } from "./learned-notice-journal.js";
 import { readLearnedStoreRules } from "./learned-notice-store.js";
-import type {
-  LearnedEffectNotice,
-  LearnedNotice,
-  LearnedNoticeEntry,
+import {
+  MAXIMUM_TITLE_CHARACTERS,
+  type LearnedEffectNotice,
+  type LearnedNotice,
+  type LearnedNoticeEntry,
 } from "./learned-notice-state.js";
 
 const MAXIMUM_ENTRIES = 16;
@@ -120,7 +121,7 @@ async function title(root: string, path: string): Promise<string | null> {
   try {
     const text = (await readFile(resolve(root, path), "utf8")).slice(0, 4096);
     const heading = /^#\s+(.+)$/mu.exec(text)?.[1]?.trim();
-    return heading === undefined ? null : heading.slice(0, 80);
+    return heading === undefined ? null : heading.slice(0, MAXIMUM_TITLE_CHARACTERS);
   } catch {
     return null;
   }

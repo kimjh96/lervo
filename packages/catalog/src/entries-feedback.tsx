@@ -13,9 +13,9 @@ import {
 } from "@lervo/ui";
 
 import type { Entry } from "./entries";
-import { PresenceDemo } from "./PresenceDemo/PresenceDemo";
-import { RisePresenceDemo } from "./RisePresenceDemo/RisePresenceDemo";
-import { ViewPresenceDemo } from "./ViewPresenceDemo/ViewPresenceDemo";
+import { PresenceDemo } from "./PresenceDemo";
+import { RisePresenceDemo } from "./RisePresenceDemo";
+import { ViewPresenceDemo } from "./ViewPresenceDemo";
 
 export const feedbackEntries: readonly Entry[] = [
   {
@@ -103,6 +103,7 @@ export const feedbackEntries: readonly Entry[] = [
   },
   {
     module: "WorkingLine",
+    parts: ["SweepingWords"],
     name: "Working line",
     purpose: "What the agent is doing right now, at the end of the conversation.",
     use: ["The open conversation while its agent works, or while the core creates its workspace"],

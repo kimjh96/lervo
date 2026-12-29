@@ -21,6 +21,7 @@ export {
 } from "./work-ledger-read.js";
 export { readWorkLedgerFoldNote } from "./work-ledger-fold-file.js";
 export { readKnowledgeStoreFoldNote } from "./knowledge-store-fold-file.js";
+export { readAgentMemoryOwnersNote } from "./agent-memory-owners.js";
 export type { KeptFoldNote } from "./kept-fold-file.js";
 export {
   moveWork,
@@ -185,11 +186,13 @@ export {
   importKnowledgeStore,
   type KnowledgeStoreImportResult,
 } from "./knowledge-store-exchange.js";
+export { planWordsSaidNow, SENTENCES_OVER_SINCE } from "./rule-sentences-over.js";
 export {
   generatedRuleIdOf,
   inspectStoreAwareInstructionCatalog,
   readStoreInstructionPlanning,
   storePlanReaders,
+  type PlannedWords,
   type StoreInstructionPlanning,
 } from "./instruction-store-planning.js";
 export { measureKnowledgeStoreUse } from "./knowledge-use.js";
@@ -211,6 +214,7 @@ export {
 export {
   checkHeldReplacements,
   heldReplacementPathsToCheck,
+  heldReplacementSubjects,
   MAXIMUM_RULES_CHECKED,
   type HeldReplacementCheck,
   type HeldReplacementKeptReason,
@@ -465,6 +469,7 @@ export {
   recordKnowledgeResidentHealth,
 } from "./resident-health.js";
 export { probeKnowledgeProviderAvailability } from "./provider-probe.js";
+export { recordKnowledgeProviderAnswer } from "./provider-pause-answer.js";
 export {
   createConvergenceDelegationPlan,
   applyConvergenceDelegationPlan,
@@ -516,6 +521,11 @@ export {
   type ProposedOwnerRule,
 } from "./instruction-capture-held-rule.js";
 export {
+  contradictedLaterRules,
+  laterRulesById,
+  type NamedLaterRule,
+} from "./instruction-capture-later-rule.js";
+export {
   findOwnerTurnByDigest,
   findOwnerTurns,
   MAXIMUM_OWNER_TURN_RECORD_BYTES,
@@ -542,7 +552,11 @@ export {
   type RuleCheckOccasion,
   type RuleSourceCheck,
 } from "./instruction-capture-rule-check.js";
-export { keepRestatedOwnerWords, restatedOwnerWords } from "./instruction-capture-rule-restated.js";
+export {
+  keepRestatedOwnerWords,
+  restatedOwnerWords,
+  saysRuleAnew,
+} from "./instruction-capture-rule-restated.js";
 export {
   settleSameWordsRule,
   type PlannedInstruction,
@@ -875,6 +889,7 @@ export {
 } from "./owner-rule-send-back-counts.js";
 export { ruleSendBackSection } from "./owner-rule-send-back-section.js";
 export {
+  brokenAgainRule,
   correctedRule,
   heldCorrection,
   sentBackRuleIds,

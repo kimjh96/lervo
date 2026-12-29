@@ -30,8 +30,9 @@ import {
 } from "./hosted-tool-detail.js";
 import { ClaudeSessionSignals } from "./hosted-session-signals.js";
 import { ClaudeQuestions } from "./hosted-questions.js";
-import { compacted, imagePlaceholders, peerMessage } from "./hosted-stream-items.js";
+import { compacted, imagePlaceholders, peerMessage, spokenUpdate } from "./hosted-stream-items.js";
 import { blocks, text, type Line } from "./hosted-stream-lines.js";
+import { ClaudeTurnRest } from "./hosted-turn-rest.js";
 import { CLAUDE_HOSTED_USAGE_ACCOUNTING, turnUsage } from "./hosted-usage.js";
 import { asRecord } from "./normalization-utils.js";
 
@@ -39,6 +40,8 @@ import { asRecord } from "./normalization-utils.js";
 const MAX_LINE_CHARACTERS = 16 * 1024 * 1024;
 const MAX_TOOL_NAME_CHARACTERS = 64;
 const MAX_PARAMETER_CHARACTERS = 256;
+/** The `terminal_reason` of a turn a hook ended with `continue: false`. */
+const HOOK_STOPPED = "hook_stopped";
 /** The status that returns a turn to work after the person answered its question. */
 const RESUMED: HostedDecodedEvent = { kind: "status", event: "turn_started" };
 
@@ -57,11 +60,14 @@ function interruptLine(requestId: string): Uint8Array {
  *
  * - Text blocks stream: `content_block_start` starts an agent message, `text_delta` extends it,
  *   and `content_block_stop` completes it.
+ * - What the agent says before a tool call arrives as a `thinking` block ({@link spokenUpdate})
+ *   and becomes a whole agent message from the full assistant line.
  * - A tool call becomes one tool-activity item when its result arrives, succeeded or failed, with
  *   a bounded detail of what it acted on and showed. Paths show relative to the session's working
  *   directory, which the `system` `init` line names.
- * - `result` ends the turn. A turn the user stopped adds the `turn_stopped` notice, and any other
- *   turn that did not succeed adds the `provider_turn_failed` notice.
+ * - `result` ends the turn, once Claude Code says whether another follows (`ClaudeTurnRest`). A
+ *   turn the user stopped adds the `turn_stopped` notice, and any other turn that did not succeed
+ *   adds the `provider_turn_failed` notice.
  *   Its per-model usage since the previous result is kept for `takeUsage`, never shown.
  * - Replayed user messages (`--replay-user-messages`) repeat the person's own, which `send`
  *   already showed; one another session sent becomes that session's message.
@@ -69,8 +75,8 @@ function interruptLine(requestId: string): Uint8Array {
  * - A `compact_boundary` line, where Claude Code compacted the conversation, adds the
  *   `context_compacted` notice. Background work (`takeBackground`), what the turn does between
  *   items (`takeActivity`), the messages that ended an answer (`takeAnswerEnds`), and when it took
- *   up work (`takeUptakes`) are reported outside the conversation. Subagent messages, thinking,
- *   hooks, and other system lines are not part of the conversation.
+ *   up work (`takeUptakes`) are reported outside the conversation. Subagent messages, the
+ *   model's own thinking, hooks, and other system lines are not part of the conversation.
  */
 
 export class ClaudeHostedStreamDecoder
@@ -91,6 +97,9 @@ export class ClaudeHostedStreamDecoder
   private partial = "";
   private dropping = false;
   private inTurn = false;
+  private readonly rest = new ClaudeTurnRest();
+  /** Ends the turn whose `result` came, once Claude Code says what follows it. */
+  private ending: (() => HostedDecodedEvent[]) | null = null;
   /** The index of the text block that is streaming, if any. */
   private streamingBlock: number | null = null;
   /** Whether the current assistant message streamed its text, so the full copy is a repeat. */
@@ -142,6 +151,7 @@ export class ClaudeHostedStreamDecoder
     const line = JSON.stringify({ type: "user", message: { role: "user", content } });
     // A message written while a question waits answers it in prose, and the turn goes on.
     const resumes = this.inTurn && this.questions.waiting();
+    this.rest.given(!this.inTurn);
     this.questions.settleOpen();
     const settled = this.questions.takeReplies();
     const marks = images.map(imageMark);
@@ -193,7 +203,25 @@ export class ClaudeHostedStreamDecoder
     }
     if (line === undefined) return [];
     if (line.parent_tool_use_id !== null && line.parent_tool_use_id !== undefined) return [];
-    this.signals.observe(line);
+    const before = this.follows(line);
+    // A result is of its turn's end, which may wait.
+    if (line.type !== "result") this.signals.observe(line);
+    return [...before, ...this.decoded(line)];
+  }
+
+  /** What a line says of the turn before it, whose end may have waited for it. */
+  private follows(line: Line): HostedDecodedEvent[] {
+    const said = this.rest.observe(line);
+    if (said === null) return [];
+    const ended = this.ending?.() ?? [];
+    if (said === "works") return [...ended, ...this.startTurn()];
+    // Nothing follows, so a stop asked for while an end waited stopped nothing. A turn that Claude
+    // Code took up and that wrote nothing has no result of its own.
+    const stopped = this.stopping();
+    return this.inTurn ? [...ended, ...this.over(null, stopped, false)] : ended;
+  }
+
+  private decoded(line: Line): HostedDecodedEvent[] {
     switch (line.type) {
       case "stream_event":
         return this.streamEvent(asRecord(line.event));
@@ -219,8 +247,10 @@ export class ClaudeHostedStreamDecoder
           : [this.item(asked), { kind: "status", event: "question_asked" }];
       }
       case "system":
-        if (line.subtype === "init")
+        if (line.subtype === "init") {
           this.workingDirectory = text(line.cwd) ?? this.workingDirectory;
+          return this.startTurn();
+        }
         if (line.subtype === "compact_boundary")
           return [this.item(compacted(asRecord(line.compact_metadata)?.trigger))];
         return [];
@@ -272,7 +302,10 @@ export class ClaudeHostedStreamDecoder
     }
   }
 
-  /** The full assistant message. Its text repeats what streamed, unless nothing streamed. */
+  /**
+   * The full assistant message. Its text repeats what streamed, unless nothing streamed; what the
+   * agent said before a tool call never streams, so it shows from here.
+   */
   private assistant(line: Line): HostedDecodedEvent[] {
     const events: HostedDecodedEvent[] = [];
     for (const block of blocks(line)) {
@@ -282,6 +315,8 @@ export class ClaudeHostedStreamDecoder
         if (id !== undefined && name !== undefined)
           this.tools.set(id, { name, input: block.input });
       }
+      const spoken = spokenUpdate(block, line.thinking_display);
+      if (spoken !== undefined) events.push(this.item(spoken));
       const value = text(block.text);
       if (block.type === "text" && !this.streamedText && value)
         events.push(this.item({ kind: "agent_message", text: value }));
@@ -336,10 +371,9 @@ export class ClaudeHostedStreamDecoder
     // Claude Code without `terminal_reason` is taken at the request, so a turn that finished
     // just before it arrived may show as stopped.
     const reason = text(line.terminal_reason);
-    const stopped = reason === undefined ? this.interrupting : reason.startsWith("aborted_");
+    const interrupted = this.stopping();
+    const stopped = reason === undefined ? interrupted : reason.startsWith("aborted_");
     const failed = line.subtype !== "success" || line.is_error === true;
-    this.interrupting = false;
-    this.signals.turnEnds.ended(stopped, failed);
     if (stopped)
       events.push(this.item({ kind: "lervo_notice", code: "turn_stopped", parameters: {} }));
     else if (failed)
@@ -352,12 +386,29 @@ export class ClaudeHostedStreamDecoder
           },
         }),
       );
-    this.inTurn = false;
     this.tools.clear();
     this.questions.forget();
-    this.usage.push(...turnUsage(line, this.lastModel));
-    events.push({ kind: "status", event: "turn_finished" });
+    const end = () => this.over(line, stopped, failed);
+    if (this.rest.ended()) this.ending = end;
+    else events.push(...end());
     return events;
+  }
+
+  /** Whether the user asked to stop the turn that ends now; the next one was not asked to. */
+  private stopping(): boolean {
+    const { interrupting } = this;
+    this.interrupting = false;
+    return interrupting;
+  }
+
+  /** The turn is over, with its `result`, or null when it had none. */
+  private over(line: Line | null, stopped: boolean, failed: boolean): HostedDecodedEvent[] {
+    this.ending = null;
+    if (line !== null) this.signals.observe(line);
+    this.signals.turnEnds.ended(stopped, failed, line?.terminal_reason === HOOK_STOPPED);
+    if (line !== null) this.usage.push(...turnUsage(line, this.lastModel));
+    this.inTurn = false;
+    return [{ kind: "status", event: "turn_finished" }];
   }
 
   /** The person's answers to a question with choices, which show as their message. */
@@ -403,6 +454,7 @@ export class ClaudeHostedStreamDecoder
    */
   resumeTurn(): void {
     this.inTurn = true;
+    this.rest.resumed();
     this.streamedText = true;
   }
 

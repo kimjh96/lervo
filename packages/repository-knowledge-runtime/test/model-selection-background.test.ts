@@ -6,6 +6,7 @@ import {
   admittedBackgroundContext,
   backgroundProviderOptions,
 } from "../src/background-provider.js";
+import { noCapabilityJsonInvocationStrategy } from "../src/no-capability-json-strategy.js";
 import { resolveAdmittedProviderCli } from "../src/provider-cli-admission.js";
 import type { ProviderCliIdentity } from "../src/provider-cli-identity.js";
 
@@ -166,4 +167,31 @@ it("leaves model and effort to the provider when the role is unset, and a pinned
     preferred: "claude",
     executable: "/opt/claude",
   });
+});
+
+it("answers a call that asks for the strong tier with it, unless the owner named a model (ADR-1068)", async () => {
+  admit(identity("claude"));
+  const { strongModel } = noCapabilityJsonInvocationStrategy("claude");
+  expect(strongModel).toEqual(expect.any(String));
+  // The role names a provider and an effort, and no model: the tier fills in the model alone.
+  const unnamed = await admittedBackgroundContext(
+    context({
+      ...selection,
+      roles: { background: [{ provider: "claude", model: null, reasoningEffort: "low" }] },
+    }),
+  );
+  expect(backgroundProviderOptions(unnamed, "strong")).toMatchObject({
+    model: strongModel,
+    reasoningEffort: "low",
+  });
+  expect(backgroundProviderOptions(unnamed)).not.toHaveProperty("model");
+  const named = await admittedBackgroundContext(context(selection));
+  expect(backgroundProviderOptions(named, "strong")).toMatchObject({ model: "claude-test" });
+  // A provider without a strong tier runs its own default, as before.
+  admit(identity("codex"));
+  expect(noCapabilityJsonInvocationStrategy("codex").strongModel).toBeUndefined();
+  const codex = await admittedBackgroundContext(
+    context({ schemaVersion: 1, revision: 0, changedAt: null, roles: {} }),
+  );
+  expect(backgroundProviderOptions(codex, "strong")).not.toHaveProperty("model");
 });

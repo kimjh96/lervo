@@ -1,6 +1,6 @@
 import { recordEffectNotice } from "@lervo/project";
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
-import type { AgentMemoryEntry } from "@lervo/repository-knowledge";
+import { agentMemoryRemarked, type AgentMemoryEntry } from "@lervo/repository-knowledge";
 
 import { AGENT_MEMORY_STATE_BYTES, AGENT_MEMORY_STATE_ROOT } from "./agent-memory-git.js";
 import { textLoads } from "./agent-memory-reached.js";
@@ -148,11 +148,11 @@ export async function scanUnusedMemory(input: {
     if (tracked.acknowledged || tracked.sessions.length < AGENT_MEMORY_UNUSED_SESSIONS) continue;
     try {
       await recordAgentMemory(input.store, {
-        entry: {
-          ...stored.entry,
-          dormant: { reason: "unused", sessions: tracked.sessions.length, at },
-          recordedAt: at,
-        },
+        entry: agentMemoryRemarked(
+          stored.entry,
+          { dormant: { reason: "unused", sessions: tracked.sessions.length, at } },
+          at,
+        ),
         checkEvidence: async () => ({ verdict: "verified" }),
         expectedContentHash: stored.contentHash,
       });

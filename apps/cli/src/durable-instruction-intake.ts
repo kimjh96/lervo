@@ -22,7 +22,7 @@ import {
 import { applyDurableInstructionCandidate } from "./durable-instruction-apply.js";
 import { ownerSaidAt } from "./durable-instruction-fidelity.js";
 import { heldAfterApply } from "./durable-instruction-held-check.js";
-import { settleCurrentRule } from "./durable-instruction-intake-current.js";
+import { ruleStaysAsItIs, settleCurrentRule } from "./durable-instruction-intake-current.js";
 import {
   groundPlanAndCheck,
   type DurableInstructionIntakeInput,
@@ -100,7 +100,7 @@ export async function intakeDurableInstruction(
     if ("refused" in step) throw new Error("A restated owner rule is checked at most twice.");
     const { proposed, fidelity, laterRules } = step;
     const { corrects } = input.owner;
-    if (step.plan.status === "current")
+    if (await ruleStaysAsItIs(input, step.plan, store))
       return await settleCurrentRule(input, {
         ...step,
         verdict: fidelity.verdict,
@@ -252,6 +252,7 @@ async function applyHere(
         ...EMPTY_INTAKE_RESULT,
         status: "not_stored",
         reasonIds: [...stored.reasonIds, ...(applied.reasonId ? [applied.reasonId] : [])],
+        laterRules: applied.laterRules ?? [],
       };
     return {
       ...stored,

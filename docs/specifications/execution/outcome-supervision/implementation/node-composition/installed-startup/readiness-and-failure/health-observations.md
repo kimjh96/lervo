@@ -26,3 +26,7 @@ An idle or busy cycle without a fresh report preserves the preceding health obse
 Health retains only bounded status, failure, and reason codes. Dormancy is a replaceable health projection, not a new durable event. Its required reason is a fixed identifier carrying no workstream or agent ID. Health excludes task prose, prompts, source bodies, credentials, transport addresses, and provider errors.
 
 Failure to persist runtime health resolves the service failure signal, causing Node shutdown with `supervision_runtime_failed`. Ordinary task or effect failure remains available for the existing bounded recovery loop. Transport health does not replace supervision health.
+
+## Decisions
+
+- [ADR-0426: Separate cumulative and per-attempt supervision budgets](../../../../../../../decisions/execution/orchestration/governed-work/resource-accounting/0426-project-goal-budget-attention.md)

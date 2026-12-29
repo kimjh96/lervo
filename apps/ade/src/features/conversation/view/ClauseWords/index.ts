@@ -1,0 +1,1 @@
+export { ClauseWords } from "./ClauseWords";

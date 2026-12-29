@@ -118,18 +118,18 @@ export const CLAUDE_READ_ACCESS_ARGUMENTS = [
  * the owner's rules and corrections into its own memory, which every worktree of the repository
  * shares with the owner's terminal sessions, while Lervo captures them (AGENTS.md; Lervo ADE
  * sessions, "Provider memory"). It stays off until the Lervo memory tools reach hosted sessions
- * (S2d). Only hosted processes get it; the owner's own settings are untouched.
+ * (S2d). Only hosted processes get it; the owner's own settings are untouched. The state lines say
+ * when a turn is really over (`hosted-turn-rest.ts`).
  */
 export const CLAUDE_HOSTED_ENVIRONMENT: Readonly<Record<string, string>> = {
   CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1",
+  CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS: "1",
 };
 
 /** Seconds a terminal hook may take, as the project's own terminal hooks allow. */
 const TERMINAL_HOOK_TIMEOUT_SECONDS = 30;
 /** Seconds a pre-tool claim may hold a tool call: a served answer, then an in-process one. */
 const CLAIM_HOOK_TIMEOUT_SECONDS = 60;
-/** Seconds the every-reply handler may take, as the project's own group allows (ADR-0728). */
-const EVERY_REPLY_HOOK_TIMEOUT_SECONDS = 10;
 
 export { claudeHostedModels } from "./hosted-models.js";
 
@@ -137,8 +137,8 @@ export { claudeHostedModels } from "./hosted-models.js";
  * The session-scoped settings: Lervo's handler for the session's start and end, which prints
  * nothing because Claude Code adds a `SessionStart` handler's output to the model's context. With
  * `terminal`, Lervo's terminal hooks join for the events the project's settings lack, and their
- * output is the Lervo context the model should receive; so does the every-reply group, which ends
- * the answers of the tools the knowledge handler does not send with the rules for every reply.
+ * output is the Lervo context the model should receive; so does each of Lervo's other handlers those
+ * settings lack (ADR-1099).
  * No compaction window is written: Claude Code compacts at the one it recommends for the model, or
  * at the user's own (ADR-1055).
  */
@@ -161,19 +161,12 @@ export function claudeSessionSettings(command: string, terminal?: HostedTerminal
     };
     hooks[event.name] = [...(hooks[event.name] ?? []), handler];
   }
-  const everyReply = terminal?.everyReply;
-  if (everyReply !== undefined)
-    hooks.PreToolUse = [
-      ...(hooks.PreToolUse ?? []),
+  for (const { event, matcher, command: runs, timeoutSeconds } of terminal?.handlers ?? [])
+    hooks[event] = [
+      ...(hooks[event] ?? []),
       {
-        matcher: everyReply.matcher,
-        hooks: [
-          {
-            type: "command",
-            command: everyReply.command,
-            timeout: EVERY_REPLY_HOOK_TIMEOUT_SECONDS,
-          },
-        ],
+        ...(matcher === undefined ? {} : { matcher }),
+        hooks: [{ type: "command", command: runs, timeout: timeoutSeconds }],
       },
     ];
   return `${JSON.stringify({ hooks }, null, 2)}\n`;
@@ -315,7 +308,7 @@ export function createClaudeHostedSessionAdapter(
               ...prompt,
               ...(instruction === null ? [] : [instruction]),
             ],
-        environment: { ...CLAUDE_HOSTED_ENVIRONMENT },
+        environment: { ...CLAUDE_HOSTED_ENVIRONMENT, ...intent.hooks?.terminal?.environment },
         workingDirectory: intent.workingDirectory,
         mode: intent.mode,
         initialInput: native ? instruction : null,

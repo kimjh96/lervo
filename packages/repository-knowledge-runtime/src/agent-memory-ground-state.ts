@@ -1,4 +1,5 @@
 import type { recordEffectNotice } from "@lervo/project";
+import type { AgentMemoryGroundJudgment } from "@lervo/repository-knowledge";
 
 import { AGENT_MEMORY_STATE_BYTES, AGENT_MEMORY_STATE_ROOT } from "./agent-memory-git.js";
 import type { AgentMemoryRetry } from "./agent-memory-retry.js";
@@ -25,8 +26,8 @@ export interface TrackedMemory {
   ground: MemoryGround;
   /** What moved since the entry was last settled; ended work goes before lines. */
   moved: "work" | "lines" | null;
-  /** One judgment on this ground found the entry out of date; a second one decides. */
-  doubted?: true;
+  /** What one judgment on this ground put in doubt; a second one decides (ADR-1087). */
+  doubted?: AgentMemoryGroundJudgment;
   judgedAt?: string;
   failed?: AgentMemoryRetry;
 }
@@ -50,6 +51,29 @@ export interface MemoryGroundState {
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
 
+function isVerdict(value: unknown): boolean {
+  if (!isRecord(value)) return false;
+  const { verdict, words, shown } = value;
+  if (verdict === "keep" || verdict === "unsure" || verdict === "unproven") return true;
+  return (
+    (verdict === "partly"
+      ? typeof words === "string"
+      : verdict === "changed" || verdict === "over") &&
+    isRecord(shown) &&
+    typeof shown.in === "string" &&
+    typeof shown.quote === "string"
+  );
+}
+
+function isDoubt(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    isVerdict(value.verdict) &&
+    Array.isArray(value.soNow) &&
+    value.soNow.every((words) => typeof words === "string")
+  );
+}
+
 function isTracked(value: unknown): value is TrackedMemory {
   if (!isRecord(value) || !isRecord(value.ground)) return false;
   const { ground, failed } = value;
@@ -58,7 +82,7 @@ function isTracked(value: unknown): value is TrackedMemory {
     (value.moved === null || value.moved === "work" || value.moved === "lines") &&
     typeof ground.work === "string" &&
     (ground.lines === null || typeof ground.lines === "string") &&
-    (value.doubted === undefined || value.doubted === true) &&
+    (value.doubted === undefined || isDoubt(value.doubted)) &&
     (value.judgedAt === undefined || typeof value.judgedAt === "string") &&
     (failed === undefined ||
       (isRecord(failed) &&

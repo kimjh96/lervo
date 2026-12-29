@@ -2,6 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-12-24
+Amended by: [ADR-1070](1070-give-every-suspect-document-its-turn-and-bind-a-judgment-only-to-what-it-read.md) (a draft no longer falls with the bytes of a file the document only links)
 Amends: [ADR-0494](../../maintenance/0494-recover-missing-document-evidence-before-requesting-owner-input.md) (what a dependency witness binds)
 Related: [ADR-0463](../0463-refresh-stale-documents-with-evidence-bound-minimal-edits.md), [ADR-0606](../../maintenance/0606-close-the-adr-0598-and-0599-follow-ups.md)
 

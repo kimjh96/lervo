@@ -1,8 +1,9 @@
-// The conversation items Claude Code's stream and transcript share: relayed peer messages,
-// compaction notices, and the placeholders that stand for a message's images.
+// The conversation items Claude Code's stream and transcript share: relayed peer messages, what the
+// agent says before a tool call, compaction notices, and the placeholders that stand for a message's images.
 import type { HostedDecodedContent } from "@lervo/adapter-contract";
 
 import { text, type Line } from "./hosted-stream-lines.js";
+import { spokenWords } from "./spoken-words.js";
 
 /** Where Claude Code appends a notice of its own to a relayed message's body. */
 const RELAY_NOTICE = "\n\n<artifact-content-authored-by-others/>";
@@ -22,6 +23,12 @@ export function peerMessage(origin: Line | undefined): HostedDecodedContent | un
     from: (from === undefined || from.length === 0 ? "another session" : from).slice(0, 128),
     text: (cut === -1 ? body : body.slice(0, cut)).trim(),
   };
+}
+
+/** What the agent said to the person before a tool call, as the message it is. */
+export function spokenUpdate(block: Line, display: unknown): HostedDecodedContent | undefined {
+  const words = spokenWords(block, display);
+  return words === null ? undefined : { kind: "agent_message", text: words };
 }
 
 /** The notice for a compaction: `manual` when the person ran /compact, otherwise `auto`. */

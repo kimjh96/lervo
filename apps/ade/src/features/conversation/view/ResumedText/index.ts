@@ -1,0 +1,1 @@
+export { ResumedText } from "./ResumedText";

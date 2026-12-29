@@ -18,6 +18,12 @@ const px = (token) => Number.parseFloat(token.$value);
  */
 const CUT = px(TOKENS.size.mark.sm) / 2 + px(TOKENS.border.width.strong);
 
+/** The pin at a row's end, and the group of signs that holds its place. */
+const PIN = '[role="img"][aria-label="Pinned"]';
+const SIGNS = {
+  elements: { signs: `span:has(> span > ${PIN}, > span > span > ${PIN})`, pin: PIN },
+};
+
 /** The row scenes, in the shape of `SCENES`. */
 export const ROW_SCENES = [
   {
@@ -25,6 +31,7 @@ export const ROW_SCENES = [
     name: "sidebar-marks",
     events: [[0, 1]],
     until: 400,
+    reading: SIGNS,
     probes: ["signs.w", "pin.x"],
     rules: [4],
   },
@@ -35,6 +42,7 @@ export const ROW_SCENES = [
     start: 1,
     events: [[0, 0]],
     until: 400,
+    reading: SIGNS,
     probes: ["signs.w", "pin.x"],
     rules: [4],
   },
@@ -49,6 +57,7 @@ export const ROW_SCENES = [
       [96, 1],
     ],
     until: 600,
+    reading: SIGNS,
     probes: ["signs.w", "pin.x"],
     rules: [4],
   },

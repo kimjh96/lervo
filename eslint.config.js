@@ -423,12 +423,26 @@ export default defineConfig(
   },
   ...adeLayerRules(),
   {
-    // ADE convention, "Component folders": each component of the interface and the catalog has a
-    // folder of its own. `packages/ui` keeps its own shape rule above.
+    // ADE convention, "Component folders": each component of the interface, the catalog, and
+    // `@lervo/ui` has a folder of its own. The icon set is the one file that draws many, all of one
+    // shape (ADE convention, "Lervo design system packages", "Folders").
     name: "lervo/component-folder",
-    files: ["apps/ade/src/**/*.{ts,tsx}", "packages/catalog/src/**/*.{ts,tsx}"],
+    files: [
+      "apps/ade/src/**/*.{ts,tsx}",
+      "packages/catalog/src/**/*.{ts,tsx}",
+      "packages/ui/src/**/*.{ts,tsx}",
+    ],
+    ignores: ["packages/ui/src/icons/icons.tsx"],
     plugins: { "lervo-component-folder": componentFolderPlugin },
     rules: { "lervo-component-folder/component-folder": "error" },
+  },
+  {
+    // ADE convention, "Component folders": a check's page draws the app's components and never
+    // rebuilds one from its stylesheet.
+    name: "lervo/harness-stylesheet",
+    files: ["apps/ade/harness/**/*.{ts,tsx}"],
+    plugins: { "lervo-component-folder": componentFolderPlugin },
+    rules: { "lervo-component-folder/harness-stylesheet": "error" },
   },
   {
     // ADE design system, "Screens compose; components style": a view takes its controls from
@@ -445,7 +459,7 @@ export default defineConfig(
     name: "lervo/ade-controls-pending",
     files: [
       // The disclosure row (pli_87b5af03).
-      "apps/ade/src/features/conversation/view/ToolLine/ToolLine.tsx",
+      "apps/ade/src/features/conversation/view/ToolSummaryRow/ToolSummaryRow.tsx",
     ],
     rules: { "lervo-design-system/no-raw-control": "off" },
   },

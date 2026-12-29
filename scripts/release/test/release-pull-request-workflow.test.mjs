@@ -178,9 +178,12 @@ describe("CLI release in pull request workflow", () => {
         "u",
       ),
     );
-    // Code quality starts the matrix once it passes on the commit (ADR-0593), so preparation
-    // does not start it next to a run that may still fail.
-    assert.doesNotMatch(await readFile(repo.trace, "utf8"), /workflow run cli-release-matrix/u);
+    // The matrix runs beside Code quality, so a release waits for the longer of the two (ADR-1098).
+    const matrixStart = new RegExp(
+      `workflow run cli-release-matrix\\.yml --ref feature -f expected_sha=${prepared}$`,
+      "mu",
+    );
+    assert.match(await readFile(repo.trace, "utf8"), matrixStart);
 
     await writeFile(repo.trace, "");
     const replay = repo.run({ PR_HEAD_SHA: prepared });
@@ -188,22 +191,23 @@ describe("CLI release in pull request workflow", () => {
     assert.match(await readFile(repo.output, "utf8"), /^disposition=current$/mu);
     assert.equal(repo.remoteHead(), prepared);
     assert.doesNotMatch(await readFile(repo.trace, "utf8"), /release:prepare --apply/u);
-    assert.doesNotMatch(await readFile(repo.trace, "utf8"), /workflow run cli-release-matrix/u);
 
-    // Once Code quality passed on the commit, no new run would start the matrix, so a repeated
-    // preparation starts it and dispatches no second Code quality run.
+    // A repeated preparation starts only what the commit still lacks.
     await writeFile(repo.trace, "");
     const passed = repo.run({ PR_HEAD_SHA: prepared, FIXTURE_CQ_SUCCESS: prepared });
     assert.equal(passed.status, 0, passed.stderr);
     const trace = await readFile(repo.trace, "utf8");
     assert.doesNotMatch(trace, /workflow run code-quality/u);
-    assert.match(
-      trace,
-      new RegExp(
-        `workflow run cli-release-matrix\\.yml --ref feature -f expected_sha=${prepared}$`,
-        "mu",
-      ),
-    );
+    assert.match(trace, matrixStart);
+
+    await writeFile(repo.trace, "");
+    const verified = repo.run({
+      PR_HEAD_SHA: prepared,
+      FIXTURE_CQ_SUCCESS: prepared,
+      FIXTURE_MATRIX_SUCCESS: prepared,
+    });
+    assert.equal(verified.status, 0, verified.stderr);
+    assert.doesNotMatch(await readFile(repo.trace, "utf8"), /workflow run/u);
   });
 
   it("prepares on Linux only with the verified native build restored first", async () => {
@@ -413,6 +417,7 @@ case "$1 $2" in
   'api --method')
     case "$*" in
       *code-quality.yml*) if [ -n "\${FIXTURE_CQ_SUCCESS:-}" ]; then printf 'total 1\\n%s feature\\n' "$FIXTURE_CQ_SUCCESS"; else echo 'total 0'; fi ;;
+      *cli-release-matrix.yml*) if [ -n "\${FIXTURE_MATRIX_SUCCESS:-}" ]; then printf 'total 1\\n%s feature\\n' "$FIXTURE_MATRIX_SUCCESS"; else echo 'total 0'; fi ;;
       *) echo 'total 0' ;;
     esac ;;
   'workflow run') ;;

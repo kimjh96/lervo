@@ -4,10 +4,8 @@
 // says it could not, with the failure's code.
 import type { KnowledgeSessionStartSource } from "@lervo/adapter-contract";
 import {
-  installedRuleParts,
   KNOWLEDGE_ACTION_CHARACTERS,
   KNOWLEDGE_SESSION_START_CHARACTERS,
-  providerHookSettingsFiles,
   type TerminalIntegrationProvider,
 } from "@lervo/repository-knowledge";
 
@@ -19,7 +17,7 @@ import {
   readTerminalKnowledgeSession,
 } from "./terminal-knowledge-session.js";
 import { startPromptTurn } from "./terminal-turn-rules-record.js";
-import { settingsText } from "./hosted-terminal-hooks.js";
+import { rulePartHandlersAt } from "./session-running-handlers.js";
 import {
   answerLimit,
   contextResets,
@@ -37,13 +35,10 @@ async function partHandlersCarry(
   provider: TerminalIntegrationProvider,
   executionRoot: string,
   source: KnowledgeSessionStartSource,
+  providerSessionId: string,
 ): Promise<boolean> {
   if (knowledgeReading(provider) === null || source === "resume") return false;
-  const files = providerHookSettingsFiles(provider, executionRoot);
-  const settings = (await Promise.all(files.map(settingsText))).filter(
-    (text): text is string => text !== null,
-  );
-  return installedRuleParts(provider, settings, source) > 0;
+  return (await rulePartHandlersAt(provider, executionRoot, source, providerSessionId)) > 0;
 }
 
 /**
@@ -80,9 +75,12 @@ export async function sessionStartKnowledge(input: {
     const { subagentId } = input.session;
     const carry =
       subagentId === undefined &&
-      (await partHandlersCarry(input.provider, input.executionRoot, input.session.source).catch(
-        () => false,
-      ));
+      (await partHandlersCarry(
+        input.provider,
+        input.executionRoot,
+        input.session.source,
+        input.session.providerSessionId,
+      ).catch(() => false));
     return deliverTerminalKnowledge({
       evidenceRoot: input.evidenceRoot,
       executionRoot: input.executionRoot,
