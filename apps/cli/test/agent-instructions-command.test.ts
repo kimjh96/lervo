@@ -380,6 +380,18 @@ describe("lervo agent instructions (pli_713c2e93)", () => {
       expect.objectContaining({ kind: "focus", text: words }),
       before[1],
     ]);
+
+    // As JSON too: the event keeps only a hash, so the answer is the old text's only copy.
+    const taken = (await held())[0]!;
+    const asJson = await change(
+      ["replace", "--instruction", taken.instructionId, ...quoted(old), "--json"],
+      ports([old]),
+    );
+    expect(JSON.parse(asJson.text)).toMatchObject({
+      agentId: agent.agentId,
+      instructions: [{ kind: "focus", text: old }, { text: persona }],
+      replaced: { instructionId: taken.instructionId, kind: "focus", text: words },
+    });
   });
 
   it("refuses to replace what the agent does not hold, or by a kind or no text, and asks a person with both texts", async () => {

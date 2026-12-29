@@ -161,14 +161,15 @@ const statesText = ({ values, quotes }: ChangeContext): boolean =>
 const ownerSource = (context: ChangeContext, change: InstructionChangeRequest) =>
   ownersWords(context.root, change, context.quotes, context.provider, context.ports);
 
-function given(context: ChangeContext, after: WorkforceAgent, lines: readonly string[]): number {
+/** `replaced` is the instruction this one took the place of; the answer is its only copy left. */
+function given(context: ChangeContext, after: WorkforceAgent, replaced?: AgentInstruction): number {
   const cost = instructionCost(after.instructions ?? []);
   context.io.stdout(
     context.values.json
-      ? `${JSON.stringify(after, null, 2)}\n`
+      ? `${JSON.stringify(replaced === undefined ? after : { ...after, replaced }, null, 2)}\n`
       : `${[
           `${after.displayName} has the instruction; its sessions get it at their next start or compaction (${cost.bytes} of ${MAXIMUM_AGENT_INSTRUCTION_BYTES} bytes, about ${cost.tokens} tokens).`,
-          ...lines,
+          ...(replaced === undefined ? [] : [replacedText(replaced)]),
         ].join("\n")}\n`,
   );
   return 0;
@@ -218,7 +219,7 @@ async function replace(context: ChangeContext): Promise<number> {
       recordEvent,
     }),
   );
-  return given(context, after, [replacedText(held)]);
+  return given(context, after, held);
 }
 
 async function add(context: ChangeContext): Promise<number> {
@@ -236,7 +237,7 @@ async function add(context: ChangeContext): Promise<number> {
   const after = await mutateWorkforceState(context.root, (recordEvent) =>
     addAgentInstruction({ ...context.common, kind, text, source, recordEvent }),
   );
-  return given(context, after, []);
+  return given(context, after);
 }
 
 const CHANGES = { add, replace, retire } as const;
