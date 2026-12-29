@@ -3,7 +3,8 @@
 // same branch, which only one can create. When two landings open anyway, the lower number stays.
 import { endAlone, settleSetAside } from "./landing-alone.mjs";
 import { LandingGitError } from "./landing-git-merge.mjs";
-import { landingBranch, limitAfterFailure, mainMayBeRed, nextBatch } from "./landing-queue.mjs";
+import { nextBatch } from "./landing-order.mjs";
+import { landingBranch, limitAfterFailure, mainMayBeRed } from "./landing-queue.mjs";
 import { headWaitsLine, leftQueueDescription } from "./landing-notices.mjs";
 import { landingBody, landingMembers, landingTitle } from "./landing-pull-request.mjs";
 import { requeue, stillAsked } from "./landing-requeue.mjs";
@@ -88,11 +89,21 @@ async function joinHead({ github, branch, head, message }) {
   }
 }
 
+/** Asks for the head of `request` again as it stands, so that the heads asked for since go first. */
+const letOthersFirst = (github, { number, head, review, limit, status }) =>
+  requeue({
+    github,
+    head,
+    request: { review, limit },
+    link: status.targetUrl ?? github.pullRequestUrl(number),
+  });
+
 /**
  * Joins `batch` on `branch`; a head that conflicts with `main` itself leaves the queue. A head Git
- * gave no answer for waits for the next landing, and fails the step when no other head joined.
+ * gave no answer for waits for the next landing. When no other head joined, it fails the step, and
+ * the heads outside the batch, if any wait (`othersWait`), go before it.
  */
-async function joinBatch({ github, branch, batch, log }) {
+async function joinBatch({ github, branch, batch, othersWait, log }) {
   const members = [];
   const leftOut = [];
   const unanswered = [];
@@ -110,7 +121,10 @@ async function joinBatch({ github, branch, batch, log }) {
     else if (outcome === "conflicts")
       await github.writeStatus(head, "failure", leftQueueDescription("conflictsWithMain"));
   }
-  if (members.length === 0 && unanswered.length > 0) throw unanswered[0].error;
+  if (members.length === 0 && unanswered.length > 0) {
+    if (othersWait) for (const { request } of unanswered) await letOthersFirst(github, request);
+    throw unanswered[0].error;
+  }
   for (const { request, error } of unanswered)
     log(headWaitsLine({ number: request.number, cause: error.message }));
   return { members, leftOut: [...leftOut, ...unanswered.map(({ request }) => request)] };
@@ -123,7 +137,10 @@ async function openLanding({ github, requests, template, now, log }) {
   const branch = landingBranch({ batch, main, now: now() });
   if (!(await github.createBranch(branch, main))) return "opening_elsewhere";
   try {
-    const { members, leftOut } = await joinBatch({ github, branch, batch, log });
+    const { members, leftOut } = await joinBatch({
+      ...{ github, branch, batch, log },
+      othersWait: batch.length < requests.length,
+    });
     // Every head is on `main` already, or none merges with it.
     if (members.length === 0) {
       await github.deleteBranch(branch);

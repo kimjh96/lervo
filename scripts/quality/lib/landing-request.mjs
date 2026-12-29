@@ -11,7 +11,13 @@ import {
   leftQueueDescription,
   stepLine,
 } from "./landing-notices.mjs";
-import { isWorkRecord, parseRequest, queueOf, requestDescription } from "./landing-queue.mjs";
+import {
+  isWorkRecord,
+  parseRequest,
+  queueOf,
+  requestDescription,
+  urgentDescription,
+} from "./landing-queue.mjs";
 import { landingStep } from "./landing-step.mjs";
 
 // A landing takes about as long as one Code quality run, so a step every two minutes is enough. All
@@ -27,8 +33,9 @@ const FAILED_STEPS_LIMIT = 15;
 const REFUSED_MERGES_LIMIT = 15;
 
 /** Why `head` cannot be asked for, or null. */
-async function refusalOf({ github, number, head, review }) {
+async function refusalOf({ github, number, head, review, urgent }) {
   if (!isWorkRecord(review)) return landingOutcome("reviewMissing");
+  if (urgent !== undefined && !isWorkRecord(urgent)) return landingOutcome("urgentUnnamed");
   const pullRequest = await github.pullRequest(number);
   if (pullRequest.merged) return null;
   if (pullRequest.state !== "open" || pullRequest.base.ref !== MAIN_BRANCH || pullRequest.draft)
@@ -62,13 +69,17 @@ async function settled({ github, queue, number, head, heard, now }) {
 /** The two turns of a request on the queue of `github`; `landing-loop.mjs` calls them. */
 export function landingTurns({ github, template, readMainRed, log, now = Date.now }) {
   return {
-    /** Asks for `head` of pull request `number`, approved in `review`. */
-    async ask({ number, head, review }) {
-      const refused = await refusalOf({ github, number, head, review });
+    /**
+     * Asks for `head` of pull request `number`, approved in `review`. `urgent` names the record that
+     * says why it goes first; the head stays urgent when it is asked for again without it.
+     */
+    async ask({ number, head, review, urgent }) {
+      const refused = await refusalOf({ github, number, head, review, urgent });
       if (refused) return { outcome: refused };
       // Asking again keeps what failed landings gave the head: its limit, or its wait for `main`.
       // It is written even when it changes nothing: only a requester's own word outlives a withdrawal.
       const standing = parseRequest(await github.landingStatus(head));
+      if (urgent) await github.markUrgent(head, urgentDescription(urgent));
       await github.writeStatus(head, "pending", requestDescription({ ...standing, review }));
       const heard = standing?.awaitsMain;
       if (heard !== undefined) {
