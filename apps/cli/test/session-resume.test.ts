@@ -1,8 +1,14 @@
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
 import type { WorkstreamSnapshot } from "@lervo/schemas";
 import { describe, expect, it } from "vitest";
 
-import type { SessionCheckpoint } from "../src/session-checkpoint.js";
+import { type SessionCheckpoint, writeSessionCheckpoint } from "../src/session-checkpoint.js";
+import { writeSessionNames } from "../src/session-names.js";
 import { checkpointToResume, resumeSections, type ResumeInput } from "../src/session-resume.js";
+import { readResumeSections, type ResumeReadInput } from "../src/session-resume-read.js";
 import { RESUME_WORDS } from "../src/session-resume-words.js";
 
 /** The restored state as the start shows it when all of it fits. */
@@ -231,4 +237,73 @@ it("shows under each open work who said what on it, in the conversation's langua
   expect(english).not.toContain("Bound memory by flow.");
   const korean = resumeText({ ...base, language: "ko" })!;
   expect(korean).toContain("  - Bora: 문제를 찾음 (t2): A cap evicts useful entries.");
+});
+
+describe("the names a session used (ADR-1095)", () => {
+  const state = { agentId: "agt_juno", worktree: "/work/juno", workstream: null, work: [] };
+
+  it("gives the latest names there is room for, as their own section", () => {
+    const names = Array.from({ length: 400 }, (_, at) => `docs/file-${at}.md`);
+    const found = resumeSections({
+      ...state,
+      sessionId: "s-now",
+      source: "compact",
+      checkpoints: [],
+      names,
+    })!.find((section) => section.kind === "names")!;
+    const given = found.text.slice(found.text.lastIndexOf(": ") + 2);
+    expect(given.length).toBeLessThanOrEqual(2_000);
+    expect(given.split(", ")).toEqual(names.slice(0, given.split(", ").length));
+    expect(found.text).toContain("latest first");
+  });
+
+  it("reads them only after an agent's compaction, and says why they do not reach up to it", async () => {
+    const root = await mkdtemp(join(tmpdir(), "lervo-resume-names-"));
+    try {
+      const namesDirectory = join(root, "names");
+      const checkpointDirectory = join(root, "checkpoints");
+      const keep = (at: string) =>
+        writeSessionNames(
+          "s-now",
+          { schemaVersion: 1, at, offset: 9, names: ["pli_0123abcd", "docs/a.md"] },
+          namesDirectory,
+        );
+      const names = async (over: Partial<ResumeReadInput> = {}) =>
+        (
+          await readResumeSections({
+            sessionId: "s-now",
+            source: "compact",
+            agent: { agentId: "agt_juno", conversationId: null },
+            root,
+            worktree: root,
+            checkpointDirectory,
+            wordsDirectory: join(root, "words"),
+            namesDirectory,
+            ...over,
+          })
+        )?.find((section) => section.kind === "names")?.text;
+      const compacted = checkpoint({ sessionId: "s-now", trigger: "pre_compact" });
+      await writeSessionCheckpoint(compacted, checkpointDirectory);
+      expect(await names()).toContain("(session_names_not_counted)");
+
+      await keep("2026-12-06T01:00:01.000Z");
+      expect(await names()).toMatch(/pli_0123abcd, docs\/a\.md$/u);
+      expect(await names({ source: "resume" })).toBeUndefined();
+      expect(await names({ agent: null })).toBeUndefined();
+      expect(await names({ sessionId: "s-other" })).toBeUndefined();
+
+      // The helper of this compaction did not start, or failed: the names are the last one's.
+      await keep("2026-12-06T00:59:59.000Z");
+      expect(await names()).toMatch(/pli_0123abcd, docs\/a\.md\n.*\(session_names_behind\)/u);
+
+      await writeFile(join(namesDirectory, "claude-s-now.json"), "{ not json");
+      expect(await names()).toContain("(session_names_unreadable)");
+
+      await writeSessionCheckpoint({ ...compacted, provider: "codex" }, checkpointDirectory);
+      await rm(join(checkpointDirectory, "claude-s-now.json"));
+      expect(await names()).toBeUndefined();
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
 });
