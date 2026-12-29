@@ -415,7 +415,10 @@ describe("what the card held, changed and changed back", () => {
     backAgain(next);
     await next.open(host.carrier);
     expect(host.asked).toEqual([messageId]);
-    expect(next.shown()).toEqual(EMPTY);
+    next.send();
+    await settled();
+    expect(host.given).toEqual([]);
+    expect(next.outbox.takeReturned()).toBeNull();
   });
 
   it.each([
@@ -438,34 +441,8 @@ describe("what the card held, changed and changed back", () => {
     );
   });
 
-  it("gives up when it is the same again after the answer", async () => {
+  it("stays until it is sent, which sends nothing when the agent has it", async () => {
     const { disk } = await leftInCard();
-    const next = await app(storedDrafts(disk));
-    const { answer, check } = later();
-    await next.open({ ...sessionHost().carrier, check });
-    next.type(`${WORDS}x`);
-    answer("written");
-    await settled();
-    expect(next.shown().words).toBe(`${WORDS}x`);
-    next.type(WORDS);
-    expect(next.shown()).toEqual(EMPTY);
-  });
-
-  it("says that nobody knows only once it is the same again", async () => {
-    const { disk } = await leftInCard();
-    const next = await app(storedDrafts(disk));
-    const { answer, check } = later();
-    await next.open({ ...sessionHost().carrier, check });
-    next.type(`${WORDS}x`);
-    answer("unknown");
-    await settled();
-    expect(next.outbox.takeReturned()).toBeNull();
-    next.type(WORDS);
-    expect(next.outbox.takeReturned()?.cause).toEqual({ kind: "unsure" });
-  });
-
-  it("is a message of its own when written anew after the answer", async () => {
-    const { disk, messageId } = await leftInCard();
     const host = sessionHost();
     const next = await app(storedDrafts(disk));
     const { answer, check } = later();
@@ -473,14 +450,75 @@ describe("what the card held, changed and changed back", () => {
     next.type(`${WORDS}x`);
     answer("written");
     await settled();
-    next.type("");
     next.type(WORDS);
     expect(next.shown().words).toBe(WORDS);
     next.send();
     await settled();
-    expect(host.texts()).toEqual([WORDS]);
-    expect(host.given[0]?.messageId).not.toBe(messageId);
+    expect(host.given).toEqual([]);
+    expect(next.onItsWay()).toEqual([]);
+    expect(next.outbox.takeReturned()).toBeNull();
   });
+
+  it("says that nobody knows only when it is sent", async () => {
+    const { disk, messageId } = await leftInCard();
+    const host = sessionHost({ [messageId]: "unknown" });
+    const next = await app(storedDrafts(disk));
+    await next.open({ ...host.carrier, check: undefined });
+    backAgain(next);
+    await next.open(host.carrier);
+    expect(next.outbox.takeReturned()).toBeNull();
+    next.send();
+    await settled();
+    expect(host.given).toEqual([]);
+    expect(next.outbox.takeReturned()?.cause).toEqual({ kind: "unsure" });
+  });
+
+  const NEW = `${WORDS} And the header.`;
+  it.each(
+    (["written", "absent", "returned", "unknown", "slow"] as const).flatMap((outcome) =>
+      ["", `${WORDS}x`, "F"].map((first) => [outcome, first] as const),
+    ),
+  )("keeps new words that begin with it, key by key: %s, after %j", async (outcome, first) => {
+    const { disk } = await leftInCard();
+    const host = sessionHost();
+    const next = await app(storedDrafts(disk));
+    const { answer, check } = later();
+    await next.open({ ...host.carrier, check });
+    next.type(first);
+    if (outcome === "slow") next.waits(1_000);
+    else answer(outcome);
+    await settled();
+    for (let end = 1; end <= NEW.length; end += 1) {
+      next.type(NEW.slice(0, end));
+      expect(next.shown().words).toBe(NEW.slice(0, end));
+    }
+    expect(next.outbox.takeReturned()).toBeNull();
+    next.send();
+    await settled();
+    expect(host.texts()).toEqual([NEW]);
+  });
+
+  it.each([true, false])(
+    "is a message of its own when written anew, answered %s",
+    async (known) => {
+      const { disk, messageId } = await leftInCard();
+      const host = sessionHost();
+      const next = await app(storedDrafts(disk));
+      const { answer, check } = later();
+      await next.open({ ...host.carrier, check });
+      if (known) answer("written");
+      next.type("");
+      await settled();
+      next.type(WORDS);
+      answer("written");
+      await settled();
+      expect(next.shown().words).toBe(WORDS);
+      next.send();
+      await settled();
+      expect(host.texts()).toEqual([WORDS]);
+      expect(host.given[0]?.messageId).not.toBe(messageId);
+    },
+  );
 
   it("does not lend its number to other words that leave instead", async () => {
     const { disk, messageId } = await leftInCard();

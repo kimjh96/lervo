@@ -45,12 +45,17 @@ export class CardRecall {
   /** The number of the card's content, once it has one. */
   private number: CardNumber | null = null;
   /**
-   * The content the app before this one left in the card, until its number is answered for and the
-   * card has acted on the answer. The person may change it and change it back meanwhile.
+   * The content the app before this one left in the card, until the card has acted on what became of
+   * it or was emptied. The person may change it and change it back meanwhile.
    */
   private kept: { readonly number: CardNumber; readonly record: CardRecord } | null = null;
   /** Whether the card held `kept` when it last changed. */
   private holdsKept = false;
+  /**
+   * Whether the person wrote in the card since. New words can begin with the ones it held, so from
+   * then on nothing leaves by itself: `leave` tells whether what it held is sent again.
+   */
+  private touched = false;
   /** What became of `kept`, once that is known. */
   private answer: ReplyOutcome | "pending" | null = null;
   private recall: Recall | null = null;
@@ -101,8 +106,7 @@ export class CardRecall {
 
   /**
    * The card may hold something else now: content that changed is another message, until it is again
-   * what the card held. One emptied after the answer is known is let go of, so the same words
-   * written anew are a message of their own.
+   * what the card held. Once emptied, the same words written anew are a message of their own.
    */
   changed(): void {
     const { key, kept } = this;
@@ -112,9 +116,10 @@ export class CardRecall {
     this.holdsKept = kept !== null && record !== null && isStill(kept.record, record);
     if (kept !== null && this.holdsKept) {
       storeNumber(drafts, key, kept.number);
-      return this.act();
+      return;
     }
-    if (record === null && this.answer !== null) this.kept = null;
+    this.touched = true;
+    if (record === null) this.kept = null;
     this.tell(null);
     if (record === null) this.number = null;
     else if (this.numbers) this.number ??= drawNumber(this.ports.now());
@@ -133,9 +138,10 @@ export class CardRecall {
 
   /** The card's content left with this number, and what the card holds next takes another. */
   leave(): LeavingNumber {
-    const { recall } = this;
     // The card is empty by now, so what it held is known from its last change.
     const kept = this.holdsKept ? this.kept : null;
+    const known = this.touched && this.answer === "written" ? this.answer : this.recall;
+    const recall = kept === null ? null : known;
     const number = kept?.number ?? this.number;
     this.kept = null;
     this.holdsKept = false;
@@ -145,10 +151,10 @@ export class CardRecall {
     return { number, kept: kept !== null, recall };
   }
 
-  /** Does what the answer asks for, while the card holds what it is about. */
+  /** Does what the answer asks for, unless the person wrote in the card since. */
   private act(): void {
     const { kept, answer } = this;
-    if (kept === null || !this.holdsKept || answer === null) return;
+    if (kept === null || this.touched || answer === null) return;
     if (answer === "written" || answer === "pending") return this.tell(answer);
     this.kept = null;
     // One the session host never saw is still free; it knows any other one already.
