@@ -381,6 +381,7 @@ describe("knowledge delivery through terminal hooks (ADR-0687)", () => {
     const root = await repository();
     const prompt = () =>
       promptKnowledge({
+        characterLimit: async () => null,
         evidenceRoot: root,
         executionRoot: root,
         provider: "claude",

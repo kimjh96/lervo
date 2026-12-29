@@ -184,7 +184,7 @@ export function askWrittenBreaks(
 export interface OpenWrittenBreaks {
   /** Told, not seen gone or reworded, and nothing said of them. */
   open: WrittenBreak[];
-  /** Told, and on a commit this checkout does not stand on, so their lines were not looked for. */
+  /** Told, and neither this checkout nor their branch says whether the line still stands. */
   elsewhere: number;
   /** Not told yet, here or elsewhere; a tool call tells them. */
   untold: number;

@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_9382e8c30ea002fe0e48f439"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Keep the answer to a prompt within the length Claude Code shows whole, so the rules for every reply at its end always arrive."

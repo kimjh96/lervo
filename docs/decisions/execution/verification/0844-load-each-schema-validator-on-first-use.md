@@ -4,6 +4,7 @@ Status: `accepted`
 Decision date: 2026-12-19
 Amends: [ADR-0503](0503-compile-schema-validators-at-build-time.md)
 Amended by: [ADR-0857](0857-load-the-terminal-runtimes-validators-from-members-beside-it.md). The terminal hook runtime loads its validators from the same members, kept beside it.
+Amended by: [ADR-1102](../../distribution/runtime-bundle/1102-load-only-the-running-commands-code-from-a-split-runtime.md). The limit of 1,152 files stays, but the split runtime's JavaScript members take far more than 128 of them.
 
 ## Context
 

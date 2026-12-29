@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_6d1073d77556dc10341c5039"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A turn end keeps how it judged each landed commit when the default branch moves, so it no longer merges every open result again with Git after each landing."

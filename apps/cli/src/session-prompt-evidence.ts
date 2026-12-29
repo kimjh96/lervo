@@ -30,6 +30,10 @@ export interface SessionPromptEvidence {
   readonly instructionsDigest: string;
   /** The room guide's digest (ADR-0919); absent when the launch carried none. */
   readonly guideDigest?: string;
+  /** The session the launch started, which names its settings file; absent in an older file. */
+  readonly launchedSessionId?: string;
+  /** The provider process that runs the launch, once a start of the session named it. */
+  readonly process?: string;
   /**
    * Rules whose retirement the session was told in full; later answers name them in one line
    * until the next launch.
@@ -93,6 +97,7 @@ export async function writeSessionPromptEvidence(input: {
     rules: input.rules,
     instructionsDigest: input.instructionsDigest,
     ...(input.guideDigest == null ? {} : { guideDigest: input.guideDigest }),
+    launchedSessionId: input.providerSessionId,
     told: [],
   });
 }
@@ -129,6 +134,10 @@ function evidenceOf(value: unknown, launchId: string): SessionPromptEvidence | n
     rules,
     instructionsDigest: file.instructionsDigest,
     ...(typeof file.guideDigest === "string" ? { guideDigest: file.guideDigest } : {}),
+    ...(typeof file.launchedSessionId === "string"
+      ? { launchedSessionId: file.launchedSessionId }
+      : {}),
+    ...(typeof file.process === "string" ? { process: file.process } : {}),
     told,
   };
 }
@@ -150,6 +159,56 @@ export async function readSessionPromptEvidence(input: {
   );
   return file?.status === "read" ? evidenceOf(file.value, launchId) : null;
 }
+
+/** A session start's hook, and the provider process it runs in. */
+interface LaunchedStart {
+  readonly evidenceRoot: string;
+  readonly provider: string;
+  readonly providerSessionId: string;
+  readonly environment: NodeJS.ProcessEnv;
+  /** The provider process, as the provider's reading names it (`sessionProcess`). */
+  readonly process: string;
+}
+
+/** Notes in the evidence of the session's own launch which provider process runs it. */
+export async function noteLaunchProcess(start: LaunchedStart): Promise<void> {
+  const evidence = await readSessionPromptEvidence(start);
+  if (evidence === null || evidence.process === start.process) return;
+  await writeEvidence(pathOf({ ...start, launchId: evidence.launchId }), {
+    ...evidence,
+    process: start.process,
+  });
+}
+
+/**
+ * Gives the launch's evidence to the session that a clear started in the launch's process. The
+ * provider then names a new session, while its system prompt, its environment, and its settings file
+ * stay the launch's (Claude Code 2.1.358). A provider that an agent starts inherits the launch ID and
+ * can clear too, but its system prompt holds none of the launch's rules: it is another process, so
+ * it gets nothing. The new context was told of no retired rule. Every handler of the start may call
+ * it at once, since each writes the same file whole. A failure to read or write rejects.
+ */
+export async function carryLaunchAcrossClear(start: LaunchedStart): Promise<void> {
+  const launchId = launchIdOf(start.environment);
+  if (launchId === null || (await readSessionPromptEvidence(start)) !== null) return;
+  const directory = resolve(start.evidenceRoot, ...DIRECTORY);
+  const names = await readdir(directory).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") return [];
+    throw error;
+  });
+  const left = names.find((name) => NAME.exec(name)?.[2] === launchId);
+  if (left === undefined) return;
+  const file = await readPrivateJsonFile(resolve(directory, left), MAXIMUM_BYTES);
+  const evidence = file.status === "read" ? evidenceOf(file.value, launchId) : null;
+  if (evidence?.process !== start.process) return;
+  await writeEvidence(pathOf({ ...start, launchId }), { ...evidence, told: [] });
+}
+
+/** What a start says when the launch's evidence could not be kept for it; the cause follows. */
+export const LAUNCH_NOT_KEPT = {
+  code: "launch_evidence_not_kept",
+  text: "Lervo could not keep the launch's record for this session. After a clear it gets every owner rule again, also those its system prompt holds, and the count of rules to come may be wrong until its next launch.",
+} as const;
 
 /** Notes that the session was told in full that these rules no longer apply. */
 export async function recordRetiredRulesTold(

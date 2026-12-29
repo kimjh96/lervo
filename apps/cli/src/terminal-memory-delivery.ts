@@ -250,7 +250,8 @@ export async function deliverPromptMemory(input: {
   providerSessionId: string;
   agentId: string | null;
   prompt: string;
-  characterLimit: number;
+  /** Asked once the memory is read, so the read runs beside what the room depends on. */
+  characterLimit: () => Promise<number>;
   /** The provider transcript, where the observer later checks what reached the model. */
   transcriptPath?: string;
   /**
@@ -268,22 +269,27 @@ export async function deliverPromptMemory(input: {
     const seq = storage.events.latestSeq?.();
     if (seq !== undefined) input.opened?.(seq ?? 0);
     if (!agentMemoryWritable(storage)) return null;
-    const session = await readTerminalKnowledgeSession(
-      input.evidenceRoot,
-      input.provider,
-      input.providerSessionId,
-    );
+    const readSession = () =>
+      readTerminalKnowledgeSession(input.evidenceRoot, input.provider, input.providerSessionId);
     // ADR-0726: the recall runs beside the prompt hook's other work, which the process's clocks
     // would count too, so its delivery records its size and no selection time.
-    const memory = await readSessionMemory({ ...input, storage, delivered: session.delivered });
+    const memory = await readSessionMemory({
+      ...input,
+      storage,
+      delivered: (await readSession()).delivered,
+    });
     const others = (await readAgentMemory(storage, null)).entries.filter(
       (stored) => stored.entry.level === "agent" && stored.entry.agentId !== input.agentId,
     );
+    const characterLimit = await input.characterLimit();
+    // The room is known once the prompt's rules are recorded, which this session file holds too, so
+    // it is read again: writing back what was read before would forget that they were delivered.
+    const session = await readSession();
     const recalled = await memoryForPrompt(memory, others, {
       prompt: input.prompt,
       executionRoot: input.executionRoot,
       delivered: session.delivered,
-      characterLimit: input.characterLimit,
+      characterLimit,
     });
     if (recalled.selectedMemoryIds.length === 0) return null;
     const turnDigest = sha256(

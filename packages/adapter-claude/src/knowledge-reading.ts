@@ -24,6 +24,11 @@ import { claudeLineTime } from "./hosted-transcript-timed-lines.js";
  * longer output is saved to a file and the model sees a 2,000-character preview.
  */
 export const CLAUDE_CONTEXT_CHARACTER_LIMIT = 9000;
+/**
+ * Of 131,586 hook answers in the transcripts of 2026-12-18 to 2026-12-29, the longest shown whole
+ * had 9,998 characters and the shortest moved to a file 10,003.
+ */
+const CLAUDE_WHOLE_ANSWER_CHARACTERS = 9_998;
 const READ_TOOLS = ["Read", "Grep", "Glob"] as const;
 const WRITE_TOOLS = ["Edit", "Write", "MultiEdit", "NotebookEdit"] as const;
 export const CLAUDE_KNOWLEDGE_TOOLS = [...READ_TOOLS, "Bash", ...WRITE_TOOLS].join("|");
@@ -240,11 +245,15 @@ export function claudeAnsweredCalls(transcriptLines: readonly string[]): string[
 /** Claude Code's knowledge reading, for the terminal hook runtime. */
 export const claudeKnowledge: KnowledgeDeliveryReading = {
   contextCharacterLimit: CLAUDE_CONTEXT_CHARACTER_LIMIT,
+  wholeAnswerCharacters: CLAUDE_WHOLE_ANSWER_CHARACTERS,
   knowledgeTools: CLAUDE_KNOWLEDGE_TOOLS,
   // A resume keeps the transcript, so the model still holds what it was given.
   contextResetSources: ["startup", "clear", "compact"],
   // Claude Code 2.1.358 did in a compaction it started itself and in one asked for with `/compact`.
   compactionTakesInstruction: true,
+  // Claude Code 2.1.358 gave the hooks before and after `/clear` the same number, its own process's.
+  sessionProcess: ({ CLAUDE_PID: process }) =>
+    process !== undefined && /^\d{1,10}$/u.test(process) ? process : null,
   toolCalls: claudeKnowledgeToolCalls,
   turnCall: claudeTurnCall,
   // `Read` shows the file's text, or the range it asked for; `Grep` and `Glob` show names, counts,
