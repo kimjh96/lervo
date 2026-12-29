@@ -166,6 +166,8 @@ const SHOWN: Readonly<Record<MessageId, MessageValues>> = {
   "preparation.stoppedUnrecorded": { cache: "c", code: "e", reason: "w" },
   "preparation.stoppedUnremoved": { record: "r", reason: "w" },
   "sentBackLesson.onFolders": { files: 513, limit: 512 },
+  "turn.stoppedUnread": { failure: "e" },
+  "turn.stoppedUnrecorded": { failure: "e" },
   "unlinked.action.unknown": {},
   "unlinked.alone.kept": { path: "a.md" },
   "unlinked.alone.notUnlinked": { path: "a.md" },

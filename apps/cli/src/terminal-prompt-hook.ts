@@ -108,6 +108,7 @@ export async function prepareAndRecordTerminalPrompt({
         storage: observationStorage,
         transcript,
         transcriptAbsent,
+        stderr,
         providerSessionId,
       });
       await writeTerminalActivationReceipt(root, {
