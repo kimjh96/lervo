@@ -1,9 +1,8 @@
-// What a work look already judged of a result commit's landing, kept while the default branch's tips
-// and history stay (pli_552afa3b). A merge's parents, Git's own merge of them, and whether one commit
-// holds another never change for the same commits under the same history; whether the default branch
-// holds a later commit changes only with its tips. So a judgment made while every Git call answered
-// stands until a tip moves or the history changes. On 2026-12-19 every look of ~/Lervo/lervo judged
-// the same open results again, about 0.55 s of landedBy each, though main had not moved.
+// What a work look already judged of a result commit's landing, kept while the repository's history
+// stays (pli_552afa3b, pli_e8dcd090). A merge's parents, Git's own merge of them, and whether one
+// commit holds another never change for the same commits under the same history. So a judgment made
+// while every Git call answered stands until the history changes, wherever the default branch goes.
+// Whether that branch holds a commit does change with its tips, so no judgment here says it.
 import type { DefaultBranchAnswers, RefAnswersAt } from "./work-default-branch-answers.js";
 
 /** How many judgments of each kind one repository keeps at most; past it, the oldest go first. */
@@ -20,7 +19,7 @@ export interface LandedJudgmentsAt<One, Pair> {
 }
 
 interface RootJudgments<One, Pair> {
-  readonly state: string;
+  readonly history: string;
   readonly one: Map<string, One>;
   readonly pairs: Map<string, Pair>;
 }
@@ -34,8 +33,8 @@ export class LandedJudgments<One, Pair> {
   ) {}
 
   /**
-   * Reads the default branch's tips and history, and drops every judgment of the repository when
-   * either changed; null when they cannot be read, and nothing is known or kept.
+   * Reads the default branch's tips and the history, and drops every judgment of the repository
+   * when the history changed; null when they cannot be read, and nothing is known or kept.
    */
   async at(root: string, refs: readonly string[]): Promise<LandedJudgmentsAt<One, Pair> | null> {
     const answers = await this.answers.at(root, refs);
@@ -45,9 +44,9 @@ export class LandedJudgments<One, Pair> {
     }
     const before = this.#byRoot.get(root);
     const kept =
-      before?.state === answers.state
+      before?.history === answers.history
         ? before
-        : { state: answers.state, one: new Map<string, One>(), pairs: new Map<string, Pair>() };
+        : { history: answers.history, one: new Map<string, One>(), pairs: new Map<string, Pair>() };
     this.#byRoot.set(root, kept);
     const pairKey = (commit: string, other: string) => `${commit} ${other}`;
     const bound = this.bound;
