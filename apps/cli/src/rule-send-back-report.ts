@@ -2,6 +2,7 @@
 // shows it beside the turn judgments: each break sent back, with its rule and words, whether a
 // tool call delivered it, and what the session's next judged words did; and the words no line
 // check read, counted instead of passed.
+import { messageText } from "@lervo/message-catalog";
 import {
   sendBackState,
   type RuleSendBack,
@@ -90,12 +91,10 @@ export function formatSendBackSummary(summary: SendBackSummary | null): string[]
       `  ${unchecked.stretches} stretches (${unchecked.bytes} bytes) of words were not judged at a tool call: too long for one read, or the judgment did not finish. Their turns' Stop judges them.`,
     );
   if (retold.messages > 0)
-    lines.push(
-      `  ${retold.messages} messages were recorded only in the provider's words, so nothing judged them, at a tool call or at Stop.`,
-    );
+    lines.push(`  ${messageText("ownerRules.retoldMessages", { count: retold.messages })}`);
   if (retold.sessionsNotCounted > 0)
     lines.push(
-      `  ${retold.sessionsNotCounted} session records do not count such messages; how many they hold is unknown.`,
+      `  ${messageText("ownerRules.retoldNotCounted", { count: retold.sessionsNotCounted })}`,
     );
   for (const item of summary.sendBacks)
     lines.push(

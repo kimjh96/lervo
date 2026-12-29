@@ -67,8 +67,8 @@ export interface RuleSendBackRecord {
   unchecked: { stretches: number; bytes: number };
   /**
    * Messages of the agent the transcript holds only in the provider's words, which neither a line
-   * check nor a `Stop` judges. Absent until a check of a Lervo that counts them finishes: unknown,
-   * not zero.
+   * check nor a `Stop` judges. Absent in a record from before this count, until its next
+   * finished check: unknown, not zero.
    */
   retold?: number;
   sendBacks: RuleSendBack[];

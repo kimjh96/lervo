@@ -231,6 +231,14 @@
     "defaultMessage": "rule_profile_unread: Lervo could not read where this rule applies, whether it is still in force, or what it replaced; check: lervo knowledge rules",
     "description": "Under a shown owner rule whose own record of scope, state and relations could not be read."
   },
+  "ownerRules.retoldMessages": {
+    "defaultMessage": "{count, plural, one {{count} message was} other {{count} messages were}} recorded only in the provider''s words, so nothing judged {count, plural, one {it} other {them}}, at a tool call or at Stop.",
+    "description": "Report of rule send-backs: agent messages the provider's transcript holds only in wording of its own, which no judgment is shown."
+  },
+  "ownerRules.retoldNotCounted": {
+    "defaultMessage": "{count, plural, one {{count} session record does} other {{count} session records do}} not count such messages; how many there were is unknown.",
+    "description": "Report of rule send-backs: session records an earlier version wrote, which hold no count of the messages named in ownerRules.retoldMessages."
+  },
   "preparation.stoppedUnrecorded": {
     "defaultMessage": "Lervo could not record that a stopped preparation left the {cache} cache unstored with {code}{reason, select, none {} other { ({reason})}}.",
     "description": "Process warning. A stopped knowledge query or lint could not store a cache, and the record of that could not be written either. cache and code are fixed names; reason is the system's error code, or none when there is none."

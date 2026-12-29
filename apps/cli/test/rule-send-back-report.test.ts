@@ -77,7 +77,7 @@ describe("the send-back report (ADR-0854)", () => {
     expect(summary.retold).toEqual({ messages: 7, sessionsNotCounted: 1 });
     const text = formatSendBackSummary(summary).join("\n");
     expect(text).toContain("7 messages were recorded only in the provider's words");
-    expect(text).toContain("1 session records do not count such messages");
+    expect(text).toContain("1 session record does not count such messages");
     // Every record counts them and none held one: there is nothing to say.
     expect(formatSendBackSummary(read(record([]))).join("\n")).not.toContain("messages");
   });

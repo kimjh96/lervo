@@ -71,7 +71,7 @@ A `Stop` reads the record before it holds. A violation a send-back already carri
 
 ### The report
 
-`lervo knowledge rules violations --since <time>` adds, from the records changed since then: counts per state (`undelivered`, `pending`, `kept`, `broken_again`), each send-back with its source, rule, and quote, unreadable records as unknown, the `unchecked` stretches and bytes, and the `retold` messages. A record a Lervo without that count wrote has none until its next finished check, and the report names how many such records there are as unknown. With `--agent` it says the records are per session and lists none. ADR-0945 adds them to the attention report and the daily report.
+`lervo knowledge rules violations --since <time>` adds, from the records changed since then: counts per state (`undelivered`, `pending`, `kept`, `broken_again`), each send-back with its source, rule, and quote, unreadable records as unknown, the `unchecked` stretches and bytes, and the `retold` messages. A record from before this count has none until its next finished check, and the report names how many such records there are as unknown. With `--agent` it says the records are per session and lists none. ADR-0945 adds them to the attention report and the daily report.
 
 ## Rejected alternatives
 
