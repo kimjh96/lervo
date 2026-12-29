@@ -180,4 +180,33 @@ describe("the handlers a session brings", () => {
     await start("child", "startup", 1);
     expect(await partsAt(root, "startup", "child")).toBe(4);
   });
+
+  it("says once, with its code, that a clear could not take the launch's evidence along", async () => {
+    const root = await everyReplyCheckout(roots, [ruleId]);
+    const { evidenceRoot } = await resolveTerminalRoots(root);
+    // A file where the evidence directory belongs: it cannot be listed, which is not "none there".
+    const directory = join(evidenceRoot, ".lervo/state/terminal-integration/session-prompt");
+    await mkdir(dirname(directory), { recursive: true });
+    await writeFile(directory, "");
+    vi.stubEnv(LAUNCH_ID_VARIABLE, `lch_${"a".repeat(24)}`);
+    const told: string[] = [];
+    const answers: string[] = [];
+    for (const part of [null, 1])
+      await answerAnySessionStart(
+        part,
+        {
+          cwd: root,
+          stdin: async () => "",
+          stdout: (message) => answers.push(message),
+          stderr: (message) => told.push(message),
+        },
+        "claude",
+        { event: "SessionStart", providerSessionId: "s-2", source: "clear" },
+        performance.now(),
+      );
+    expect(
+      told.filter((line) => line.startsWith("launch_evidence_not_carried (ENOTDIR)")),
+    ).toHaveLength(1);
+    expect(answers).toHaveLength(2);
+  });
 });

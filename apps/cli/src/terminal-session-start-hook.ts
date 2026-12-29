@@ -10,7 +10,11 @@ import { inspectEventWriterCoordinate } from "@lervo/project";
 import type { TerminalIntegrationProvider } from "@lervo/repository-knowledge";
 
 import { roomSections, type LaunchCarried } from "./room-context.js";
-import { carryLaunchAcrossClear, readSessionPromptEvidence } from "./session-prompt-evidence.js";
+import {
+  carryLaunchAcrossClear,
+  LAUNCH_NOT_CARRIED,
+  readSessionPromptEvidence,
+} from "./session-prompt-evidence.js";
 import { memorySessionAgent } from "./memory-session-agent.js";
 import type { SessionAgent } from "./session-agent.js";
 import { forgetBatchHook } from "./terminal-batch-ending.js";
@@ -299,7 +303,6 @@ export async function answerAnySessionStart(
   startedAt: number,
 ): Promise<number> {
   if (!startsSubagent(input) && input.source === "clear")
-    // Without it the start's handlers send again what the system prompt holds, as ADR-0719 says.
     await resolveTerminalRoots(io.cwd)
       .then(({ evidenceRoot }) =>
         carryLaunchAcrossClear({
@@ -309,7 +312,11 @@ export async function answerAnySessionStart(
           environment: process.env,
         }),
       )
-      .catch(() => undefined);
+      .catch((error: NodeJS.ErrnoException) => {
+        // The rules still come, as ADR-0719 says. Every handler of the start meets it; one tells it.
+        const { code, text } = LAUNCH_NOT_CARRIED;
+        if (rulePart === null) io.stderr(`${code} (${error.code ?? "unknown"}): ${text}\n`);
+      });
   if (startsSubagent(input)) {
     if (rulePart === null) await answerSubagentStart(io, provider, input, startedAt);
     else io.stdout(HOOK_NO_ANSWER);

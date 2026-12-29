@@ -162,7 +162,8 @@ export async function readSessionPromptEvidence(input: {
  * then names a new session, while its system prompt, its environment, and its settings file stay the
  * launch's (Claude Code 2.1.358). Only a clear may call this: a process that an agent starts inherits
  * the launch ID too, but starts a session of its own. The new context was told of no retired rule.
- * Every handler of the start may call it at once, since each writes the same file whole.
+ * Every handler of the start may call it at once, since each writes the same file whole. A launch that
+ * left no evidence gives none; a failure to read or write it rejects.
  */
 export async function carryLaunchAcrossClear(input: {
   evidenceRoot: string;
@@ -173,7 +174,10 @@ export async function carryLaunchAcrossClear(input: {
   const launchId = launchIdOf(input.environment);
   if (launchId === null || (await readSessionPromptEvidence(input)) !== null) return;
   const directory = resolve(input.evidenceRoot, ...DIRECTORY);
-  const names = await readdir(directory).catch(() => [] as string[]);
+  const names = await readdir(directory).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") return [];
+    throw error;
+  });
   const left = names.find((name) => NAME.exec(name)?.[2] === launchId);
   if (left === undefined) return;
   const file = await readPrivateJsonFile(resolve(directory, left), MAXIMUM_BYTES);
@@ -181,6 +185,12 @@ export async function carryLaunchAcrossClear(input: {
   if (evidence !== null)
     await writeEvidence(pathOf({ ...input, launchId }), { ...evidence, told: [] });
 }
+
+/** What a start after a clear says when the launch's evidence could not follow; its cause follows. */
+export const LAUNCH_NOT_CARRIED = {
+  code: "launch_evidence_not_carried",
+  text: "Lervo could not carry the launch's record across the clear. This session gets every owner rule again, also those its system prompt holds, and the count of rules to come may be wrong until its next launch.",
+} as const;
 
 /** Notes that the session was told in full that these rules no longer apply. */
 export async function recordRetiredRulesTold(
