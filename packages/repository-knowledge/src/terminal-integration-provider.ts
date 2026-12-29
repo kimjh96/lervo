@@ -58,12 +58,28 @@ export function codexHooksDisabled(content: string): boolean {
   return false;
 }
 
-export function lervoTerminalProvider(command: string): TerminalIntegrationProvider | null {
-  if (!(/\blervo\s+terminal\s+hook\b/u.test(command) || command.includes(RUNTIME_PATH)))
-    return null;
+function lervoTerminalProvider(command: string): TerminalIntegrationProvider | null {
+  if (!(CLI_TERMINAL_HOOK.test(command) || command.includes(RUNTIME_PATH))) return null;
   if (/--provider\s+codex\b/u.test(command)) return "codex";
   if (/--provider\s+claude\b/u.test(command)) return "claude";
   return null;
+}
+
+/** The CLI's own terminal hook in a command, which needs no launcher in the repository. */
+const CLI_TERMINAL_HOOK = /\blervo\s+terminal\s+hook\b/u;
+
+/**
+ * Whether `command` runs Lervo's terminal hook for `provider`: through the CLI, or through the
+ * repository's launcher while `launcher` says that it is present.
+ */
+export function runsTerminalHook(
+  command: string,
+  provider: TerminalIntegrationProvider,
+  launcher: boolean,
+): boolean {
+  return (
+    lervoTerminalProvider(command) === provider && (launcher || CLI_TERMINAL_HOOK.test(command))
+  );
 }
 
 /** A target Lervo leaves as it is, with the reason as its blocker. */
@@ -142,7 +158,7 @@ export function mergeTarget(
               handler.commandWindows === terminalHookWindowsCommand(provider));
         } else if (
           commandProvider !== null ||
-          /\blervo\s+terminal\s+hook\b/u.test(handler.command) ||
+          CLI_TERMINAL_HOOK.test(handler.command) ||
           handler.command.includes(RUNTIME_PATH)
         ) {
           return blockedTarget(provider, existing, "conflicting_lervo_hook");
@@ -214,6 +230,9 @@ export function mergeTarget(
     content: output,
   };
 }
+
+/** The event whose handlers a matcher limits to session sources. */
+export const SESSION_START_EVENT = "SessionStart";
 
 /** The sources a Claude `SessionStart` answers; a matcher may limit a handler to some of them. */
 export const SESSION_START_SOURCES = ["startup", "resume", "clear", "compact"] as const;
@@ -308,20 +327,19 @@ export function missingTerminalHookEvents(
     // A part handler carries rules only; the base block still needs its own handler.
     const lervo = handler.commands.some(
       (command) =>
-        lervoTerminalProvider(command) === provider &&
-        rulePartOfCommand(command) === null &&
-        (launcher || /\blervo\s+terminal\s+hook\b/u.test(command)),
+        runsTerminalHook(command, provider, launcher) && rulePartOfCommand(command) === null,
     );
     if (!lervo) continue;
     const sources = covered.get(handler.event) ?? new Set<string>();
-    const selected = handler.event === "SessionStart" ? selectedSources(handler.matcher) : ["all"];
+    const selected =
+      handler.event === SESSION_START_EVENT ? selectedSources(handler.matcher) : ["all"];
     for (const source of selected) sources.add(source);
     covered.set(handler.event, sources);
   }
   const missing: { name: string; matcher?: string }[] = [];
   for (const event of terminalIntegrationEvents(provider)) {
     const sources = covered.get(event);
-    if (event !== "SessionStart") {
+    if (event !== SESSION_START_EVENT) {
       if (sources === undefined) missing.push({ name: event });
       continue;
     }
@@ -350,7 +368,7 @@ export function installedRuleParts(
 ): number {
   const parts = new Set<number>();
   for (const handler of settings.flatMap(settingsHandlers)) {
-    if (handler.event !== "SessionStart" || !selectedSources(handler.matcher).includes(source))
+    if (handler.event !== SESSION_START_EVENT || !selectedSources(handler.matcher).includes(source))
       continue;
     for (const command of handler.commands) {
       const part = lervoTerminalProvider(command) === provider ? rulePartOfCommand(command) : null;

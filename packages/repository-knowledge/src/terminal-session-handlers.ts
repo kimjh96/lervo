@@ -4,9 +4,10 @@
 // The full set is read from what this release's installer writes, so a handler added to the installer
 // reaches such a session without a second list.
 import {
-  lervoTerminalProvider,
   mergeTarget,
+  runsTerminalHook,
   selectedSources,
+  SESSION_START_EVENT,
   SESSION_START_SOURCES,
   settingsHandlers,
   terminalHookCommand,
@@ -47,7 +48,7 @@ function handlerOption(command: string): string | null {
 
 /** The sources of `event` a matcher selects; an event without sources has one, itself. */
 const sourcesOf = (event: string, matcher: unknown): readonly string[] =>
-  event === "SessionStart" ? selectedSources(matcher) : [event];
+  event === SESSION_START_EVENT ? selectedSources(matcher) : [event];
 
 /**
  * The sources of `event` for which `settings` run the handler `option`, whatever its other matcher. A
@@ -62,9 +63,7 @@ function coveredSources(
   option: string,
 ): ReadonlySet<string> {
   const runs = (command: string) =>
-    lervoTerminalProvider(command) === provider &&
-    handlerOption(command) === option &&
-    (launcher || /\blervo\s+terminal\s+hook\b/u.test(command));
+    runsTerminalHook(command, provider, launcher) && handlerOption(command) === option;
   return new Set(
     settings
       .flatMap(settingsHandlers)
@@ -131,7 +130,7 @@ export function missingTerminalHandlers(
     if (left.length === 0) return [];
     const { matcher: _whole, ...rest } = handler;
     const matcher =
-      handler.event === "SessionStart" && left.length < SESSION_START_SOURCES.length
+      handler.event === SESSION_START_EVENT && left.length < SESSION_START_SOURCES.length
         ? left.join("|")
         : handler.matcher;
     return [

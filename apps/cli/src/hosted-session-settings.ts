@@ -15,6 +15,8 @@ import { defaultRepositoryRegistryPath } from "@lervo/repository-registry";
 
 const PROMPT_SUFFIX = ".prompt.md";
 const SETTINGS_SUFFIX = ".json";
+/** A session ID that can name a file: one path segment, never a path of its own. */
+const FILE_NAMING_SESSION_ID = /^[\w-]{1,128}$/u;
 
 /** The directory of the host's settings files, next to the repository registry. */
 export function hostedSessionSettingsDirectory(
@@ -74,7 +76,7 @@ async function readSettings(path: string): Promise<string | null> {
 
 /** The path of a session's settings file, or null for an ID that names no file of its own. */
 function sessionSettingsPath(sessionId: string, environment: NodeJS.ProcessEnv): string | null {
-  return /^[\w-]{1,128}$/u.test(sessionId)
+  return FILE_NAMING_SESSION_ID.test(sessionId)
     ? resolve(hostedSessionSettingsDirectory(environment), `${sessionId}${SETTINGS_SUFFIX}`)
     : null;
 }

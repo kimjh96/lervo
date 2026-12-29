@@ -6,6 +6,9 @@ import { isAbsolute } from "node:path";
 /** The longest hook command an intent may carry. */
 export const MAX_HOOK_COMMAND_CHARACTERS = 1024;
 
+/** How a provider names a hook event, such as `PostToolBatch`. */
+const HOOK_EVENT_NAME = /^[A-Z][A-Za-z]{0,63}$/u;
+
 /** The provider events a hosted session's terminal hooks may answer. */
 export const HOSTED_TERMINAL_HOOK_EVENTS = [
   "SessionStart",
@@ -86,7 +89,7 @@ export function hostedSessionHooksProblem(hooks: HostedSessionHooks): string | n
   for (const handler of handlers) {
     if (!validCommand(handler.command))
       return "A hook handler's command must be one line of 1 to 1,024 characters.";
-    if (!/^[A-Z][A-Za-z]{0,63}$/u.test(handler.event)) return "A hook handler names one event.";
+    if (!HOOK_EVENT_NAME.test(handler.event)) return "A hook handler names one event.";
     if (handler.matcher !== undefined && !toolMatcher(handler.matcher))
       return "A hook handler takes a matcher of one to eight names.";
     if (!Number.isInteger(handler.timeoutSeconds) || handler.timeoutSeconds < 1)
