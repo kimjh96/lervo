@@ -1,5 +1,6 @@
-// Naming every command's usage loads every command, so only what shows or reads the whole text
-// imports this module (ADR-1102).
+// Naming every command's usage loads every command. The runtime build therefore puts the finished
+// text in this module's place (`cli-usage-text.mjs`, ADR-1102), so no value here may depend on the
+// host or the time it is read.
 import { versionUsage } from "./version-command.js";
 import { initUsage } from "./init-command.js";
 import { upgradeUsage } from "./upgrade-command.js";
