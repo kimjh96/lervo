@@ -318,9 +318,21 @@ describe("the prompt hook's answer within the provider's limit", () => {
     const before = await deliveries(root);
     const rules = ending(10);
     const notice = `<task-notification>\n<summary>${prompt}</summary>\n</task-notification>`;
+    // What the preparation found is not in the answer, so the turn's record must not name it.
+    const found = {
+      workstream: { workstreamId: "wst_1", revision: 3, title: "The plan" },
+      selectedPointers: [{ path: "docs/a.md", contentHash: `sha256:${"a".repeat(64)}` }],
+      selection: { disposition: "selected", selectedCount: 1 },
+    };
+    preparing.mockImplementationOnce(async (input) => Object.assign(await prepare(input), found));
     const told = await answer(root, session!, Promise.resolve(rules), notice);
     expect(told.additionalContext).toBe(rules.text);
-    expect(told).toMatchObject({ workstream: null, selectedPointers: [], everyReply: rules });
+    expect(told).toMatchObject({
+      workstream: null,
+      selectedPointers: [],
+      selection: { disposition: "no_candidates", selectedCount: 0 },
+      everyReply: rules,
+    });
     expect(told.oldMessages).toBeUndefined();
     // The turn it opens still knows where its deliveries start.
     expect(told.knowledgeSeqAtPrompt).toBeTypeOf("number");
