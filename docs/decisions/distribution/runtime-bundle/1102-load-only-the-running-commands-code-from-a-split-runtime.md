@@ -4,6 +4,8 @@ Status: `accepted`
 Decision date: 2026-12-29
 Amends: [ADR-0087](../0087-single-bundle-cli-deployment-unit.md) (the shared runtime is many files, and a command loads its own)
 Amends: [ADR-0844](../../execution/verification/0844-load-each-schema-validator-on-first-use.md) (the limit of 1,152 files is no longer 1,024 schemas plus 128 other members)
+Amends: [ADR-0167](../0167-platform-bound-standalone-node-distribution.md) (private runtime code is in the split shared runtime too, not in `dist/bin.js` alone)
+Amends: [ADR-0485](../../knowledge/semantics/0485-reevaluate-settled-semantic-candidates-once-per-evaluation-contract.md) (an installed runtime's digest covers `repository-runtime.json`, which names every part, not one file)
 Related: [ADR-0665](../0665-keep-two-host-cli-installs-and-one-previous-node-runtime.md)
 
 ## Context
