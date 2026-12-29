@@ -1,19 +1,10 @@
-import {
-  type ReactNode,
-  type RefObject,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
-import { motion } from "@lervo/design-tokens";
+import { type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
 
 import { glassStyles } from "../glass";
 import { focusFromKeyboard, watchFocusModality } from "../focus";
 import { PaperClipIcon } from "../icons";
 import styles from "./InputCard.module.css";
 import { Presence } from "../Presence";
-import { moveSpace, onItsWay, sizeOf } from "../motion";
 
 /** How an input card lays out its field and its actions. */
 export type InputCardLayout = "stacked" | "line";
@@ -24,8 +15,7 @@ export type InputCardLayout = "stacked" | "line";
  * window, `floating` over content that shows through it blurred, as a floating card with no drawn
  * edge. `layout` puts the actions under the field (`stacked`), or keeps the field on one line with
  * its action at the end of its last line (`line`), growing only as the text wraps or breaks, as the
- * reply card does; a change of layout moves the card's height like a disclosure (ADE motion,
- * "Space"). The card draws the focus ring for its field only when the focus
+ * reply card does. The card draws the focus ring for its field only when the focus
  * came from the keyboard, until the first key (ADE patterns, "Focus is always visible"). While
  * files are dragged over the window, `dropHint` says that the card takes them: the card takes a
  * faint accent tint and the hint takes the place of what waits.
@@ -41,7 +31,7 @@ export function InputCard(props: {
   dropHint?: string | undefined;
   children: ReactNode;
 }) {
-  const card = useLayoutMove(props.layout);
+  const card = useRef<HTMLFormElement>(null);
   const ring = useKeyboardRing(card, props.onFocusWithin);
   const floating = props.surface === "floating";
   return (
@@ -151,43 +141,4 @@ function pressCard(event: MouseEvent) {
   if (target.closest("a, input, textarea, select, [role]") !== null) return;
   event.preventDefault();
   field.focus();
-}
-
-/**
- * Moves the card's height from one layout to the next, opening over `enter` and closing over
- * `leave`, so the conversation above it slides instead of jumping (ADE motion, "Space"). A change
- * in the middle of a move continues from the height on screen; the field's own growth as the
- * person types takes its lines at once, as before.
- */
-function useLayoutMove(layout: InputCardLayout) {
-  const card = useRef<HTMLFormElement>(null);
-  const height = useRef<number | null>(null);
-  const shown = useRef(layout);
-  const animation = useRef<Animation | null>(null);
-  // Runs after the field's own effect has sized it for the new layout.
-  useLayoutEffect(() => {
-    const element = card.current;
-    if (element === null) return;
-    if (shown.current !== layout) {
-      shown.current = layout;
-      const from = onItsWay(animation.current) ? sizeOf(element, "block") : height.current;
-      animation.current?.cancel();
-      const to = sizeOf(element, "block");
-      height.current = to;
-      animation.current =
-        from === null
-          ? null
-          : moveSpace(element, {
-              axis: "block",
-              from,
-              to,
-              duration: to > from ? motion.enterMs : motion.leaveMs,
-              hold: false,
-            });
-      return;
-    }
-    // A running move shows its own height, not the one the card lays out to.
-    if (!onItsWay(animation.current)) height.current = sizeOf(element, "block");
-  });
-  return card;
 }

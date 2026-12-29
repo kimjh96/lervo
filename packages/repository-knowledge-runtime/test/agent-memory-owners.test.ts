@@ -76,13 +76,16 @@ function entry(agent: string, subject: string): AgentMemoryEntry {
   };
 }
 
-async function publish(storage: KnowledgeStoreStorage, entries: AgentMemoryEntry[]) {
+async function publish(
+  storage: KnowledgeStoreStorage,
+  entries: AgentMemoryEntry[],
+  itemIdOf = (of: AgentMemoryEntry) => agentMemoryItemId(of.agentId, of.subject),
+) {
   const contents = new Map<string, Uint8Array>();
   const changes = entries.map((of) => {
     const bytes = serializeAgentMemoryEntry(of);
     contents.set(sha256(bytes), bytes);
-    const itemId = agentMemoryItemId(of.agentId, of.subject);
-    return { itemId, kind: "agent_memory" as const, contentHash: sha256(bytes) };
+    return { itemId: itemIdOf(of), kind: "agent_memory" as const, contentHash: sha256(bytes) };
   });
   const baseVersion = readKnowledgeStore(storage).version;
   const requestId = `kwr_${sha256(`write ${baseVersion}`).slice(7, 31)}`;
@@ -155,12 +158,15 @@ it("reads every text again when the owners' file is gone or damaged", async () =
   await readInNewProcess(storage, agentId);
   const path = ownersFile(storage.directory);
   const whole = readFileSync(path, "utf8");
+  const mineId = agentMemoryItemId(agentId, mine[0]!);
   for (const damage of [
     () => rmSync(path),
     () => writeFileSync(path, whole.slice(0, -20)),
-    () => writeFileSync(path, whole.replace(other, "someone")),
+    // Well formed, but it gives the agent's own entry to another agent.
+    () => writeFileSync(path, whole.replace(`"${mineId}","${agentId}"`, `"${mineId}","${other}"`)),
   ]) {
     damage();
+    expect(existsSync(path) && readFileSync(path, "utf8")).not.toBe(whole);
     expect(await readInNewProcess(storage, agentId)).toEqual({
       subjects: mine,
       unreadable: [],
@@ -200,4 +206,52 @@ it("answers and notes why when the owners cannot be kept, until they are", async
   expect((await readInNewProcess(storage, agentId)).subjects).toEqual(mine);
   expect(existsSync(ownersFile(storage.directory))).toBe(true);
   expect(existsSync(note(storage.directory))).toBe(false);
+});
+
+it("reads each agent and every agent in turn in one process", async () => {
+  const storage = await filled();
+  vi.resetModules();
+  const { readAgentMemory } = await import("../src/agent-memory-read.js");
+  const count = async (agent: string | null) =>
+    (await readAgentMemory(storage, agent)).entries.length;
+  const all = mine.length + theirs.length;
+  expect(await count(null)).toBe(all);
+  expect(existsSync(ownersFile(storage.directory))).toBe(false);
+  // A read of one agent keeps the owners also when the texts are remembered from the read of all.
+  expect(await count(agentId)).toBe(mine.length);
+  expect(existsSync(ownersFile(storage.directory))).toBe(true);
+  await publish(storage, [entry(agentId, "mine/new"), entry(other, "theirs/new")]);
+  // What one agent's read opened is not taken for the read of all.
+  expect(await count(agentId)).toBe(mine.length + 1);
+  expect(await count(other)).toBe(theirs.length + 1);
+  expect(await count(null)).toBe(all + 2);
+});
+
+it("keeps no owner for an item whose ID is not its agent's and subject's", async () => {
+  const storage = await filled();
+  // A risen lesson's ID names its level and role, so another agent's text may replace it.
+  const itemId = `memory_${"f".repeat(24)}`;
+  await publish(storage, [entry(agentId, "mine/risen")], () => itemId);
+  await readInNewProcess(storage, agentId);
+  const kept = readFileSync(ownersFile(storage.directory), "utf8");
+  expect(kept).toContain(agentMemoryItemId(agentId, mine[0]!));
+  expect(kept).not.toContain(itemId);
+  await publish(storage, [entry(other, "theirs/risen")], () => itemId);
+  expect((await readInNewProcess(storage, other)).subjects).toContain("theirs/risen");
+  expect((await readInNewProcess(storage, agentId)).subjects).toEqual(mine);
+});
+
+it("drops the owners of items the store never held, as after a restore", async () => {
+  const before = await filled();
+  await readInNewProcess(before, agentId);
+  const restored = { ...(await store()), directory: before.directory };
+  const subjects = Array.from({ length: UNKEPT_OWNERS_LIMIT }, (_, count) => `restored/${count}`);
+  await publish(
+    restored,
+    subjects.map((subject) => entry(agentId, subject)),
+  );
+  expect((await readInNewProcess(restored, agentId)).subjects).toEqual([...subjects].sort());
+  const kept = readFileSync(ownersFile(before.directory), "utf8");
+  expect(kept).toContain(agentMemoryItemId(agentId, subjects[0]!));
+  expect(kept).not.toContain(agentMemoryItemId(agentId, mine[0]!));
 });
