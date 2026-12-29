@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_9a5c6091502dab2487a4bded"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "The checks at the end of a turn also read what an agent said before its tool calls, which newer Claude Code records apart from its other words."
