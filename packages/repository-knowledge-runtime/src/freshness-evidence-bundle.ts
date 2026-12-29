@@ -15,6 +15,12 @@ import {
 import { changedPathText } from "./freshness-changed-path-text.js";
 import type { FreshnessEvidenceGap } from "./freshness-evidence-gap.js";
 import {
+  evidenceByteBound,
+  evidenceNeeds,
+  EVIDENCE_BYTES_PER_PATH,
+  freshnessEvidenceShare,
+} from "./freshness-evidence-share.js";
+import {
   expandFreshnessPathChanges,
   type FreshnessDirectoryWitness,
 } from "./freshness-directory-evidence.js";
@@ -28,16 +34,6 @@ import {
   freshnessBasenameReplacements,
   freshnessSymbolReplacements,
 } from "./freshness-replacement-search.js";
-
-/** The evidence bytes one bundle always has room for. */
-const MINIMUM_TOTAL_EVIDENCE_BYTES = 64 * 1024;
-/**
- * ADR-1070: what each changed path and removed name adds room for once 16 of them share the
- * minimum, so a path among many keeps the evidence it would have among 16 and pages carry the rest.
- */
-const EVIDENCE_BYTES_PER_PATH = 4 * 1024;
-const evidenceByteBound = (items: number) =>
-  Math.max(MINIMUM_TOTAL_EVIDENCE_BYTES, items * EVIDENCE_BYTES_PER_PATH);
 
 /**
  * The provider's only input (ADR-0463): the stale document, bounded evidence for every changed or
@@ -180,8 +176,9 @@ function bundleCoverage(
 /**
  * Builds the bundle from committed bytes at the finding's revisions. The returned evidence items
  * carry the text factual tokens are matched against; the bundle itself goes to CAS before the call.
- * Each changed path gets an equal share of the evidence bytes still free when it is read, so every
- * path keeps an item: a diff over its share falls back to excerpts, cut to the share. A document
+ * A changed path's diff is whole while all of them fit the evidence bytes together. When they do
+ * not, the largest fall back to excerpts, cut to one level, so every path keeps an item (ADR-1119).
+ * A document
  * over `maximumDocumentBytes` is windowed to the sections of the lines its finding names.
  */
 export async function buildFreshnessEvidenceBundle(input: {
@@ -190,7 +187,7 @@ export async function buildFreshnessEvidenceBundle(input: {
   content: Buffer;
   cursor?: string;
   regeneration?: FreshnessRegenerationEvidence;
-  /** Defaults to 64 KiB, and more for more than 16 changed paths and removed names. */
+  /** Defaults to 80 KiB, and more for more than 20 changed paths and removed names. */
   maximumEvidenceBytes?: number;
   /** Defaults to no bound: the whole document. */
   maximumDocumentBytes?: number;
@@ -204,13 +201,14 @@ export async function buildFreshnessEvidenceBundle(input: {
   let evidenceBytes = 0;
   let truncated = expanded.directories.some((item) => item.omitted > 0) || expanded.gaps.length > 0;
   const statedNames = finding.removedNames ?? [];
-  let pathsLeft = expanded.changes.length + statedNames.length;
-  const maximumEvidenceBytes = input.maximumEvidenceBytes ?? evidenceByteBound(pathsLeft);
-  /** The bytes one item may take now while every path not yet read keeps an equal share. */
-  const share = (competing = pathsLeft) =>
-    Math.floor((maximumEvidenceBytes - evidenceBytes) / Math.max(1, competing));
+  const maximumEvidenceBytes =
+    input.maximumEvidenceBytes ?? evidenceByteBound(expanded.changes.length + statedNames.length);
+  const { wholeDiffs, needs } = await evidenceNeeds(root, finding, expanded.changes);
+  /** The bytes one item may take now while every item not yet read keeps what it needs. */
+  const share = (need: number) =>
+    freshnessEvidenceShare(need, needs, maximumEvidenceBytes - evidenceBytes);
   const evidence = new Map<string, DocumentFreshnessEvidenceItem>();
-  const addEvidence = (path: string, hash: string, text: string, maximumBytes = share()) => {
+  const addEvidence = (path: string, hash: string, text: string, maximumBytes: number) => {
     const bytes = Buffer.byteLength(text);
     if (bytes > maximumBytes) {
       truncated = true;
@@ -231,8 +229,7 @@ export async function buildFreshnessEvidenceBundle(input: {
   const replacementPaths = new Set<string>();
   const targetSymbols = symbolsByTarget(finding);
   for (const change of expanded.changes) {
-    const pathShare = share();
-    pathsLeft -= 1;
+    const pathShare = share(needs.shift()!);
     const current = change.renamedTo ?? change.path;
     const currentBytes = change.disposition === "deleted" ? null : await blob(current);
     if (
@@ -240,9 +237,8 @@ export async function buildFreshnessEvidenceBundle(input: {
       change.disposition === "renamed" ||
       change.disposition === "added"
     ) {
-      const text = await changedPathText({
-        root,
-        finding,
+      const text = changedPathText({
+        whole: wholeDiffs.get(change) ?? null,
         change,
         currentBytes,
         symbols: targetSymbols.get(change.path) ?? [],
@@ -276,7 +272,7 @@ export async function buildFreshnessEvidenceBundle(input: {
       change.path,
       hash,
       `${change.path} no longer exists at ${finding.currentRevision}${deletedIn === "" ? "" : `; deleted in ${deletedIn}`}.`,
-      Math.max(pathShare, share()),
+      Math.max(pathShare, share(EVIDENCE_BYTES_PER_PATH)),
     );
     const replacements: FreshnessEvidenceBundleV1["deletedPaths"][number]["replacements"] = [];
     const symbols = targetSymbols.get(change.path) ?? [];
@@ -288,8 +284,8 @@ export async function buildFreshnessEvidenceBundle(input: {
       if (bytes === null) return;
       const hash = sha256(bytes);
       const excerpt = freshnessExcerpt(bytes.toString("utf8"), symbols).join("\n");
-      // A replacement competes with the paths not yet read for the free evidence bytes.
-      if (addEvidence(path, hash, `${path}\n${excerpt}`, share(pathsLeft + 1))) {
+      // A replacement takes nothing that the paths not yet read need.
+      if (addEvidence(path, hash, `${path}\n${excerpt}`, share(EVIDENCE_BYTES_PER_PATH))) {
         replacements.push({ path, hash, reason, excerpt });
         replacementPaths.add(path);
       }
@@ -315,16 +311,16 @@ export async function buildFreshnessEvidenceBundle(input: {
   };
   const removedNames: FreshnessNameRemoval[] = [];
   for (const stated of statedNames) {
+    const nameShare = share(needs.shift()!);
     const removal = await freshnessNameRemoval(
       root,
       finding.currentRevision,
       stated,
-      share(),
+      nameShare,
       isFound,
     );
-    pathsLeft -= 1;
     if (removal.truncated) truncated = true;
-    if (!addEvidence(stated.heldIn, removal.hash, removal.text, share(pathsLeft + 1)))
+    if (!addEvidence(stated.heldIn, removal.hash, removal.text, nameShare))
       withoutEvidence.names.push(stated.name);
     removedNames.push(removal.entry);
   }
@@ -333,7 +329,7 @@ export async function buildFreshnessEvidenceBundle(input: {
     finding,
     replacementPaths,
     isFound,
-    addEvidence,
+    (path, hash, text) => addEvidence(path, hash, text, maximumEvidenceBytes - evidenceBytes),
   );
   const items = [...evidence.values()].sort((left, right) =>
     left.path === right.path

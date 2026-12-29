@@ -18,8 +18,8 @@ const DOCUMENT = "docs/specs/overview.md";
 const LINKED = "docs/specs/linked.md";
 const REASON = "The linked document now says the limit is 2, and the document does not.";
 /** The changed line sits far below the first lines, which an excerpt from the top never shows. */
-const linked = (limit: number) =>
-  `# Linked\n${Array.from({ length: 40 }, (_, line) => `\nParagraph ${line}.\n`).join("")}\nThe limit is ${limit}.\n`;
+const linked = (limit: number, paragraphs = 40) =>
+  `# Linked\n${Array.from({ length: paragraphs }, (_, line) => `\nParagraph ${line}.\n`).join("")}\nThe limit is ${limit}.\n`;
 
 /** A summary document asked about because a summary document it links changed. */
 async function askedAboutItsLink(reviews: Array<"agree" | "disagree">) {
@@ -78,6 +78,31 @@ describe("what a question about a document carries (ADR-1119)", () => {
     // The reason is prose about a document, so it stays out of the events.
     expect(JSON.stringify(f.events.list({ limit: 1_000 }))).not.toContain(REASON);
   });
+
+  it.each(["linked_summary_changed", "path_changed"] as const)(
+    "asks about a %s whose diff is far over one request, a piece on each page, and settles it",
+    async (reason) => {
+      const f = await freshnessFixture(5);
+      fixtures.push(f);
+      const long = (limit: number) =>
+        linked(limit, 280).replaceAll("Paragraph", `In release ${limit} this long paragraph says`);
+      await f.write(LINKED, long(1));
+      await f.write(DOCUMENT, "# Overview\n\nSee [the limits](linked.md).\n");
+      await f.commit("add the documents");
+      await f.write(LINKED, long(2));
+      await f.commit("rewrite the linked document");
+      await f.queueSuspicion(DOCUMENT, LINKED, null, 3, reason);
+      await f.plan({ [DOCUMENT]: { operation: "no_change_needed" } });
+      for (let cycle = 0; cycle < 4; cycle += 1) await f.cycle();
+      const pages = await callsOf(f, "document_freshness_candidate");
+      expect(pages.length).toBeGreaterThan(1);
+      expect(pages.map((call) => call.diffs![0]!.diffPart)).toEqual(
+        pages.map((_, index) => ({ number: index + 1, count: pages.length })),
+      );
+      const [candidate] = await listFreshnessCandidates(f.root);
+      expect(candidate).toMatchObject({ state: "verified", operation: "no_change_needed" });
+    },
+  );
 
   it("keeps no disagreement for an answer the review accepted", async () => {
     const f = await askedAboutItsLink(["agree"]);

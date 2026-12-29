@@ -1,0 +1,70 @@
+// How the evidence bytes of one bundle are shared among what still has to be read (ADR-1119): an
+// item takes what it needs while the needs of the others stay covered, and only when they do not
+// fit together is the largest cut first, to one level for all.
+
+import type { DocumentFreshnessFindingV1 } from "@lervo/repository-knowledge";
+
+import { changedPathDiff, changedPathDiffBytes } from "./freshness-changed-path-text.js";
+
+/** The evidence bytes one bundle always has room for. */
+const MINIMUM_TOTAL_EVIDENCE_BYTES = 80 * 1024;
+/** What the changed paths and removed names leave of it for the excerpts of related documents. */
+const RELATED_DOCUMENT_BYTES = 12 * 1024;
+/**
+ * ADR-1070: what each changed path and removed name adds room for once many of them share the
+ * minimum, so a path among many keeps some evidence and pages carry the rest. It is also what a
+ * path without a diff is counted to need until it is read.
+ */
+export const EVIDENCE_BYTES_PER_PATH = 4 * 1024;
+/** The evidence bytes of a bundle over `items` changed paths and removed names. */
+export const evidenceByteBound = (items: number) =>
+  Math.max(MINIMUM_TOTAL_EVIDENCE_BYTES, items * EVIDENCE_BYTES_PER_PATH);
+
+/** The most one of `needs` may take so that all of them, each cut to it, fit `bytes`. */
+function evenLevel(needs: readonly number[], bytes: number): number {
+  let left = bytes;
+  for (const [index, need] of [...needs].sort((first, second) => first - second).entries()) {
+    const level = left / (needs.length - index);
+    if (need > level) return level;
+    left -= need;
+  }
+  return Number.POSITIVE_INFINITY;
+}
+
+/** The bytes the item that needs `need` may take of `bytes` with `others` still to be read. */
+export function freshnessEvidenceShare(
+  need: number,
+  others: readonly number[],
+  bytes: number,
+): number {
+  const level = evenLevel([need, ...others], bytes);
+  const kept = others.reduce((sum, other) => sum + Math.min(other, level), 0);
+  return Math.max(0, Math.floor(bytes - kept));
+}
+
+type ChangedPath = DocumentFreshnessFindingV1["connectedPathChanges"][number];
+
+/**
+ * The whole diff of every change that has one, and the evidence bytes that each change, then each
+ * removed name, and last the related documents need, before any is read.
+ */
+export async function evidenceNeeds(
+  root: string,
+  finding: DocumentFreshnessFindingV1,
+  changes: readonly ChangedPath[],
+): Promise<{ wholeDiffs: Map<ChangedPath, string>; needs: number[] }> {
+  const wholeDiffs = new Map<ChangedPath, string>();
+  const needs: number[] = [];
+  for (const change of changes) {
+    const diff =
+      change.disposition === "deleted" ? null : await changedPathDiff(root, finding, change);
+    if (diff !== null) wholeDiffs.set(change, diff);
+    needs.push(
+      (diff === null ? EVIDENCE_BYTES_PER_PATH : changedPathDiffBytes(change, diff)) +
+        // What replaced a moved path is read beside its diff.
+        (change.disposition === "renamed" ? EVIDENCE_BYTES_PER_PATH : 0),
+    );
+  }
+  needs.push(...(finding.removedNames ?? []).map(() => EVIDENCE_BYTES_PER_PATH));
+  return { wholeDiffs, needs: [...needs, RELATED_DOCUMENT_BYTES] };
+}
