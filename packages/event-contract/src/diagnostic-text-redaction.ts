@@ -17,15 +17,20 @@ const OPAQUE_RUN = /[A-Za-z0-9+/_-]{40,}={0,2}/gu;
  */
 const WORD = /^(?:[A-Z]?[a-z]+(?:[A-Z][a-z]+)*\d{0,2}|[A-Z]+|\d{1,8})$/u;
 const LONGEST_WORD = 32;
+/** Every path and name has one; groups of digits or of capitals, as a recovery key has, do not. */
+const LOWER_CASE_WORD = /[a-z]{3}/u;
 const GIT_OBJECT_OR_DIGEST = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/u;
 /** Diagnostic text must not carry terminal controls. */
 const CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f]/gu;
 
 /** Whether a long run is words joined by `/`, `_`, or `-`, as a repository path or a rule's name is. */
 function madeOfWords(run: string): boolean {
-  return run
-    .split(/[/_-]/u)
-    .every((part) => part === "" || (part.length <= LONGEST_WORD && WORD.test(part)));
+  return (
+    LOWER_CASE_WORD.test(run) &&
+    run
+      .split(/[/_-]/u)
+      .every((part) => part === "" || (part.length <= LONGEST_WORD && WORD.test(part)))
+  );
 }
 
 /**

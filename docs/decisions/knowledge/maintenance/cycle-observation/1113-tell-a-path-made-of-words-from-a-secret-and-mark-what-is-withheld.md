@@ -24,14 +24,14 @@ How many planned items were dropped is unknown, because nothing recorded it. Of 
 
 ## Decision
 
-1. **A run made of words is not a secret.** A run is split at `/`, `_`, and `-`. It stays when every part is a word of at most 32 characters: letters in one case with a capital only where a word starts, and at most two digits after it, or a number of at most eight digits. `packages/event-contract/src/diagnostic-text-redaction.ts` owns this, for every caller.
+1. **A run made of words is not a secret.** A run is split at `/`, `_`, and `-`. It stays when every part is a word of at most 32 characters: letters in one case with a capital only where a word starts, and at most two digits after it, or a number of at most eight digits. At least one part must hold three lower-case letters in a row, which every path has, so a recovery key of digit or capital groups is still redacted. `packages/event-contract/src/diagnostic-text-redaction.ts` owns this, for every caller.
 2. **All other tests stay**: private-key blocks, credentials in a URL, authorization schemes, values named by a sensitive key, known token forms, and the removal of lines with a home folder.
 3. **Planned work is kept with a mark.** A credential in a title becomes `[redacted:token]` or its like, and a home folder `[redacted:home]`. When private text would still be left, the title is `[redacted:title]`. The item stays on the ledger, so a person can see that something was withheld.
 
 ## Measurement
 
 - Of the 14,403 tracked paths that were taken for secrets, 13,798 (96%) now stay. Nearly all of the other 605 hold a generated ID or a digest.
-- Of 300,000 random strings of each kind, those let through were: 0 of 40 base64 characters, 1 of 43 base64url characters, 0 of 40 letters, and 0 of 40 lower-case letters and digits.
+- Of 300,000 random strings of each kind, those let through were: 0 of 40 base64 characters, 1 of 43 base64url characters, 0 of 40 letters, and 0 of 40 lower-case letters and digits. Of 100,000 keys of each of three shapes, eight groups of six digits, six of eight digits, and eight of five capitals, none is let through; before the lower-case rule all were.
 
 Script: `~/.lervo/audits/juno/pli_ee139e87/shape.py`.
 
@@ -43,7 +43,7 @@ Script: `~/.lervo/audits/juno/pli_ee139e87/shape.py`.
 
 ## Consequences
 
-- A passphrase of 40 characters or more made of plain words is no longer redacted where nothing names it a secret. After `password=`, `token:`, or their like it still is.
+- A passphrase of 40 characters or more made of plain words is no longer redacted where nothing names it a secret. After `password=`, `token:`, or their like it still is. The same holds for a key of ten groups of four lower-case letters, and for a random run of at most 32 letters in one case that follows a path (Orin, 4,000 of 4,000 each); 26 of 4,000 runs of 24 letters in both cases passed there.
 - A path that ends in a generated ID, such as a rule's own file, is still redacted.
 - Two items whose titles are withheld whole, under one parent, count as the same work.
 
