@@ -1,23 +1,17 @@
 import type { ConversationItem } from "@lervo/session-host-contract";
 import { memo, type ReactNode } from "react";
 import { FormattedMessage } from "react-intl";
+import { shallow } from "zustand/shallow";
 import { Presence } from "@lervo/ui";
 
 import { ArrivingRow } from "../ArrivingRow";
 import styles from "../Conversation/Conversation.module.css";
 import type { RowMarks } from "../conversation-list";
 import type { RowLies } from "../conversation-list";
-import type { RowTimeline } from "../timeline";
 import { RowItem } from "../RowItem";
+import { type RowReads, sameReads } from "../row-reads";
 
-/**
- * One row of the conversation: its item, the mark of a reply that waits, and the Lervo notice under
- * the first message.
- *
- * It is drawn again only when something it is given changes. Each step of a scroll renders the list,
- * and drew every mounted row again in the frame that mounts the next ones (pli_4077827d).
- */
-export const ConversationRow = memo(function ConversationRow(props: {
+interface RowProps {
   item: ConversationItem;
   /** The row's index in the virtual list. */
   at: number;
@@ -29,13 +23,30 @@ export const ConversationRow = memo(function ConversationRow(props: {
   arrived: boolean;
   /** Whether the view stands at the live end, which it keeps as an arriving row opens. */
   live: boolean;
-  room: RowTimeline;
-  over: ReadonlySet<string>;
+  reads: RowReads;
   history: string;
   queued: boolean;
   leads: boolean;
   lead: ReactNode;
-}) {
+}
+
+/** Whether a row is given the same as before. Its marks and what it reads are compared by value. */
+function sameRow(before: RowProps, after: RowProps): boolean {
+  const { marks: marked, reads: read, ...was } = before;
+  const { marks, reads, ...now } = after;
+  return shallow(was, now) && shallow(marked, marks) && sameReads(read, reads);
+}
+
+/**
+ * One row of the conversation: its item, the mark of a reply that waits, and the Lervo notice under
+ * the first message.
+ *
+ * It is drawn again only when something it is given changes. Each step of a scroll renders the list,
+ * and drew every mounted row again in the frame that mounts the next ones (pli_4077827d). Each item
+ * that arrived did too, since the timeline and the marks are worked out again for it, and the web
+ * view kept what those renders left behind (pli_a13603ae).
+ */
+export const ConversationRow = memo(function ConversationRow(props: RowProps) {
   return (
     <ArrivingRow
       measure={props.measure}
@@ -48,7 +59,7 @@ export const ConversationRow = memo(function ConversationRow(props: {
       arrived={props.arrived}
       opens={props.live && props.lies === "flow"}
     >
-      <RowItem item={props.item} over={props.over} room={props.room} history={props.history} />
+      <RowItem item={props.item} reads={props.reads} history={props.history} />
       <Presence className={styles.queued} enterOnMount={false}>
         {props.queued ? <FormattedMessage id="conversation.queued" /> : null}
       </Presence>
@@ -60,4 +71,4 @@ export const ConversationRow = memo(function ConversationRow(props: {
       ) : null}
     </ArrivingRow>
   );
-});
+}, sameRow);

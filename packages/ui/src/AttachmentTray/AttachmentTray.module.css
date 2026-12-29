@@ -37,30 +37,37 @@
 
 /* A thumbnail still being prepared is drawn faint by `ImageButton`, and the working line's sweep
    passes over it (ADE motion, "Waiting"). Once it is ready, the sweep fades out over leave. */
-.tile::after {
+.sweep {
   position: absolute;
   inset: 0;
+  overflow: hidden;
   border-radius: var(--radius-md);
-  background: linear-gradient(
-      100deg,
-      transparent 30%,
-      color-mix(
-          in srgb,
-          var(--color-text-primary) calc(var(--opacity-tint-shimmer) * 100%),
-          transparent
-        )
-        50%,
-      transparent 70%
-    )
-    0 0 / 300% 100%;
   opacity: 0;
   transition: opacity var(--motion-duration-leave) var(--motion-easing-fade);
-  content: "";
   pointer-events: none;
 }
 
-.tile[data-preparing]::after {
+.sweep::after {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    to right,
+    transparent,
+    color-mix(
+      in srgb,
+      var(--color-text-primary) calc(var(--opacity-tint-shimmer) * 100%),
+      transparent
+    ),
+    transparent
+  );
+  content: "";
+}
+
+.tile[data-preparing] .sweep {
   opacity: 1;
+}
+
+.tile[data-preparing] .sweep::after {
   animation: global(lervo-sweep) var(--motion-duration-shimmer) var(--motion-easing-shimmer)
     infinite;
 }
@@ -99,7 +106,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .tile[data-preparing]::after {
+  .tile[data-preparing] .sweep::after {
     animation: none;
   }
 }

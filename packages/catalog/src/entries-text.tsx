@@ -219,6 +219,16 @@ export const textEntries: readonly Entry[] = [
           </TextButton>
         ),
       },
+      {
+        name: "Quiet, longer than its line",
+        render: () => (
+          <div style={{ width: "var(--layout-menu-width)" }}>
+            <TextButton tone="quiet" shortens onClick={() => undefined}>
+              Ship the motion catalog with every place that opens and closes
+            </TextButton>
+          </div>
+        ),
+      },
     ],
   },
   {

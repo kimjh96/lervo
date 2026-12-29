@@ -19,7 +19,7 @@ const LEFT_BEHIND_MS = 24 * 60 * 60 * 1000;
 const WRITTEN = new RegExp(`^${UUID_PATTERN}\\.tmp$`, "u");
 
 /**
- * Puts `text` in the place of one private file, whole or not at all: 0600, in 0700 directories
+ * Puts `content` in the place of one private file, whole or not at all: 0600, in 0700 directories
  * under the repository root. A symbolic link or other non-directory on the path fails instead of
  * being followed.
  */
@@ -27,12 +27,12 @@ export async function replacePrivateFile(
   root: string,
   directory: string,
   name: string,
-  text: string,
+  content: string | Uint8Array,
 ): Promise<void> {
   await ensurePrivateDirectories(root, [directory, WRITING_ROOT]);
   const temporary = resolve(root, WRITING_ROOT, `${randomUUID()}.tmp`);
   try {
-    await writeFile(temporary, text, { mode: 0o600, flag: "wx" });
+    await writeFile(temporary, content, { mode: 0o600, flag: "wx" });
     await chmod(temporary, 0o600);
     await rename(temporary, resolve(root, directory, name));
   } catch (error) {

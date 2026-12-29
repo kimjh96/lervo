@@ -1,7 +1,7 @@
 import { Presence, Text } from "@lervo/ui";
 
 import type { ChoiceQuestion } from "../../model/question-fates";
-import { useQuestions } from "../questions-context";
+import { useRowQuestion } from "../questions-context";
 import { FateWords } from "../FateWords";
 
 /**
@@ -11,9 +11,7 @@ import { FateWords } from "../FateWords";
  * became of them. A change crossfades in place.
  */
 export function QuestionLine(props: { question: ChoiceQuestion }) {
-  const fate = useQuestions().threads.fates.get(props.question.itemId) ?? {
-    kind: "unknown" as const,
-  };
+  const fate = useRowQuestion()?.fate ?? { kind: "unknown" as const };
   return (
     <Text as="div" type="meta">
       <Presence contentKey={fate.kind} enterOnMount={false}>
