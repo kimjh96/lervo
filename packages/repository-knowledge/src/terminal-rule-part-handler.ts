@@ -20,12 +20,15 @@ export function isRulePartCommand(command: unknown): boolean {
   );
 }
 
+/** The option that makes a session-start handler carry part `part`. */
+export const rulePartOption = (part: number) => `--rule-part ${part}`;
+
 function expectedGroup(command: string) {
   return {
     matcher: RULE_PART_SOURCES,
     hooks: Array.from({ length: REPOSITORY_RULE_PART_HANDLERS }, (_, index) => ({
       type: "command",
-      command: `${command} --rule-part ${index + 1}`,
+      command: `${command} ${rulePartOption(index + 1)}`,
       timeout: RULE_PART_TIMEOUT_SECONDS,
     })),
   };

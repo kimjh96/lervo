@@ -257,27 +257,40 @@ function hookViolations(
       violations.push(`${where}: the settings file does not run the hook command`);
     if (!launch.arguments.includes(hooks.settingsPath))
       violations.push(`${where}: the launch does not pass the settings file`);
-    // Terminal hooks: a handler for every listed event, with its matcher, and the every-reply
-    // group, or none at all.
+    // Terminal hooks: a handler for every listed event, with its matcher, and every other handler,
+    // with their environment, or none at all.
     const terminal = {
       command: "lervo terminal",
       events: [
         { name: "SessionStart" as const, matcher: "resume|compact" },
         { name: "Stop" as const },
       ],
-      everyReply: { command: "lervo terminal --every-reply", matcher: "Agent|WebFetch" },
+      handlers: [
+        {
+          event: "PreToolUse",
+          matcher: "Agent|WebFetch",
+          command: "lervo terminal --every-reply",
+          timeoutSeconds: 10,
+        },
+        { event: "PostToolBatch", command: "lervo terminal --batch", timeoutSeconds: 10 },
+      ],
+      environment: { LERVO_HOOK_CHECK: "1" },
     };
-    const content =
-      adapter.prepareLaunch({ ...intent, mode, hooks: { ...hooks, terminal } }).settingsFile
-        ?.content ?? "";
+    const hooked = adapter.prepareLaunch({ ...intent, mode, hooks: { ...hooks, terminal } });
+    const content = hooked.settingsFile?.content ?? "";
     const answered = [
       ...terminal.events.map(
         (event) =>
           content.includes(JSON.stringify(event.name)) &&
           ("matcher" in event ? content.includes(JSON.stringify(event.matcher)) : true),
       ),
-      content.includes(JSON.stringify(terminal.everyReply.command)) &&
-        content.includes(JSON.stringify(terminal.everyReply.matcher)),
+      ...terminal.handlers.map(
+        (handler) =>
+          content.includes(JSON.stringify(handler.event)) &&
+          content.includes(JSON.stringify(handler.command)) &&
+          ("matcher" in handler ? content.includes(JSON.stringify(handler.matcher)) : true),
+      ),
+      hooked.environment.LERVO_HOOK_CHECK === "1",
     ];
     if (content.includes(JSON.stringify(terminal.command)) && answered.includes(false))
       violations.push(`${where}: the settings file answers only some terminal hook events`);

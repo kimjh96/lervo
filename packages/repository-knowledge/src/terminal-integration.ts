@@ -66,11 +66,21 @@ export { KNOWLEDGE_HOOK_TOOLS } from "./terminal-knowledge-handler.js";
 export {
   BATCH_HOOK_VARIABLE,
   EVERY_REPLY_HOOK_TOOLS,
-  everyReplyHandlerCovered,
   isEveryReplyCommand,
   mergeEveryReplyHandler,
 } from "./terminal-every-reply-handler.js";
-export { isRulePartCommand, RULE_PART_SOURCES } from "./terminal-rule-part-handler.js";
+export {
+  type AddedTerminalHandler,
+  BATCH_END_EVENT,
+  missingTerminalHandlers,
+  SESSION_HANDLER_VARIABLE,
+  terminalHandlerCovered,
+} from "./terminal-session-handlers.js";
+export {
+  isRulePartCommand,
+  RULE_PART_SOURCES,
+  rulePartOption,
+} from "./terminal-rule-part-handler.js";
 
 export function serializableTerminalIntegrationPlan(plan: TerminalIntegrationPlan): Omit<
   TerminalIntegrationPlan,

@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-28
 Amends: [ADR-0822](../0822-end-tool-answers-with-the-every-reply-rules-by-title.md) (where the titles go for calls made together), [ADR-0853](../0853-record-what-each-rule-delivery-carried-and-for-which-call.md) (what a call's record names)
+Amended by: [ADR-1099](1099-give-a-hosted-session-the-handlers-its-worktrees-settings-lack.md) (a hosted session brings the batch handler its worktree's settings lack)
 Related: [ADR-0728](../0728-carry-the-owner-rules-for-every-reply-in-the-session-system-prompt.md) (why the rules sit right before the next line), [ADR-1046](1046-end-every-prompt-answer-with-the-owner-rules-for-every-reply.md) (prompt answers, unchanged), pli_e80f12af
 
 ## Context

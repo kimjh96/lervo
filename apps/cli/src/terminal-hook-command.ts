@@ -42,6 +42,7 @@ import { answerWithoutTurn, isTurnlessInput } from "./terminal-turnless-hook.js"
 import type { CliIo, CliServices } from "./types.js";
 import { resolveTerminalRoots } from "./terminal-roots.js";
 import { unverifiedClaimAnswer } from "./write-claims.js";
+import { type RunningHandler, worktreeAnswersInstead } from "./session-running-handlers.js";
 import { rulePartOf } from "./terminal-rule-part-hook.js";
 import type { OpenTurnJudgmentAsk } from "./turn-judgment-ask.js";
 import { writtenTextAtStop } from "./written-text-stop.js";
@@ -113,6 +114,18 @@ async function parseTerminalHookArguments(
     input,
   };
 }
+
+/** Which of Lervo's handlers the provider runs, and for what. */
+const runningHandler = ({
+  input,
+  handler,
+  rulePart,
+}: Awaited<ReturnType<typeof parseTerminalHookArguments>>): RunningHandler => ({
+  event: input.event,
+  ...(input.event === "SessionStart" ? { source: input.source } : {}),
+  handler,
+  rulePart,
+});
 
 const promptAnswer = (additionalContext: string) =>
   `${JSON.stringify({ hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext } })}\n`;
@@ -249,6 +262,10 @@ async function executeTerminalHookCommand(
       parseTerminalHookArguments(args, io),
     );
     const { provider, contractId, input } = ingress;
+    if (await worktreeAnswersInstead(provider, runningHandler(ingress))) {
+      io.stdout(HOOK_NO_ANSWER);
+      return 0;
+    }
     if (isTurnlessInput(input))
       return answerWithoutTurn({ ...ingress, input }, io, observation, startedAt, services);
     // ADR-0726 decision 0: every Stop leaves where the session stands, held turn or not.

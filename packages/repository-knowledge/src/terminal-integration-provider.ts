@@ -58,7 +58,7 @@ export function codexHooksDisabled(content: string): boolean {
   return false;
 }
 
-function lervoTerminalProvider(command: string): TerminalIntegrationProvider | null {
+export function lervoTerminalProvider(command: string): TerminalIntegrationProvider | null {
   if (!(/\blervo\s+terminal\s+hook\b/u.test(command) || command.includes(RUNTIME_PATH)))
     return null;
   if (/--provider\s+codex\b/u.test(command)) return "codex";
@@ -216,7 +216,7 @@ export function mergeTarget(
 }
 
 /** The sources a Claude `SessionStart` answers; a matcher may limit a handler to some of them. */
-const SESSION_START_SOURCES = ["startup", "resume", "clear", "compact"] as const;
+export const SESSION_START_SOURCES = ["startup", "resume", "clear", "compact"] as const;
 
 /**
  * Every settings file a provider merges into a session in `worktree`, from managed policy to the
@@ -255,7 +255,7 @@ export function providerHookSettingsFiles(
  * the matcher is a regular expression tested against each source, as the provider tests it. A
  * matcher that is no valid expression counts as selecting every source, so Lervo never runs twice.
  */
-function selectedSources(matcher: unknown): readonly string[] {
+export function selectedSources(matcher: unknown): readonly string[] {
   if (typeof matcher !== "string" || matcher.trim() === "" || matcher.trim() === "*")
     return SESSION_START_SOURCES;
   try {
@@ -270,7 +270,7 @@ function selectedSources(matcher: unknown): readonly string[] {
  * Each hook handler in a provider settings file, as `{ event, matcher, command }`. A file that
  * does not parse, comments and trailing commas allowed, has none: the provider ignores it.
  */
-function settingsHandlers(
+export function settingsHandlers(
   content: string,
 ): { event: string; matcher: unknown; commands: string[] }[] {
   const errors: ParseError[] = [];

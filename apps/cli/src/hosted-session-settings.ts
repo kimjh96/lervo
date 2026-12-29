@@ -72,6 +72,22 @@ async function readSettings(path: string): Promise<string | null> {
   }
 }
 
+/** The path of a session's settings file, or null for an ID that names no file of its own. */
+function sessionSettingsPath(sessionId: string, environment: NodeJS.ProcessEnv): string | null {
+  return /^[\w-]{1,128}$/u.test(sessionId)
+    ? resolve(hostedSessionSettingsDirectory(environment), `${sessionId}${SETTINGS_SUFFIX}`)
+    : null;
+}
+
+/** What Lervo wrote for the session at its launch; null for one that Lervo did not launch. */
+export async function hostedSessionSettingsText(
+  sessionId: string,
+  environment: NodeJS.ProcessEnv = process.env,
+): Promise<string | null> {
+  const path = sessionSettingsPath(sessionId, environment);
+  return path === null ? null : readSettings(path);
+}
+
 /**
  * Writes a launch's settings file, unless the session `runs` on settings no launch writes any more:
  * the file is all that says so (`hostedSettingsOutdated`), and a launch that only names a running
@@ -100,11 +116,7 @@ export async function hostedSettingsOutdated(
   environment: NodeJS.ProcessEnv = process.env,
 ): Promise<boolean> {
   if (!readsSettings(adapter)) return false;
-  const path = resolve(
-    hostedSessionSettingsDirectory(environment),
-    `${sessionId}${SETTINGS_SUFFIX}`,
-  );
-  const started = await readSettings(path);
+  const started = await hostedSessionSettingsText(sessionId, environment);
   return started !== null && adapter.settingsOutdated(started);
 }
 
