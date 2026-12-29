@@ -1668,9 +1668,9 @@ apps/ade/src/i18n/generated/
 /docs/roadmap/open-collaboration-platform/strengths-matrix/paperclip-audit.md
 # sha256:d720bfc15e6e45cb85833ef0b42e9778fc99f074ace969d9ca51a35cf9550014
 /docs/roadmap/open-collaboration-platform/strengths-matrix/rejected-behaviours.md
-# sha256:e7fceb9912d4affd3c865db52de79ad53a700727d274a97cde87ac50969191db
+# sha256:2342d8f5f0adb24fcb6174af1aa0f6ff6f0f9ebaeca90f7b07ff0d754b91ccc1
 /docs/roadmap/operations/organization-deployment-policy.md
-# sha256:15f25c192098926de122322558232ce044a611147c881c6361f2db097098d20f
+# sha256:c8b43b915fd12b6f6d755468a79d3eedeffdda4f8f290b24e97932e43e19c770
 /docs/roadmap/operations/organization-node-fleet-rollout.md
 # sha256:58b8ae0a8c497bbd0a0c0a30dbaeadc2ab66f904cfb190148c834d34b29bd4fd
 /docs/roadmap/operations/state-retention.md
@@ -1758,7 +1758,7 @@ apps/ade/src/i18n/generated/
 /docs/roadmap/product-outcome-convergence/execution/runtime-liveness.md
 # sha256:b0d2506036cfbc7748759630e82501c473c346a0b0c24d201bc57a4b65bc8ce1
 /docs/roadmap/product-outcome-convergence/execution/worker-contracts.md
-# sha256:ae007ddaa1eeec3fdb2e9d59cfa254ae5f92f833f00f337cda7c49c726c2323d
+# sha256:5b043c8599605429058342e80e2b5a3bd9a3eb6fa64ce70c514139f94b22b121
 /docs/roadmap/product-outcome-convergence/foundation.md
 # sha256:314b9a97c8784fe7f54951fff1fa07e1546802e3de7b5916654eda68ec4e3021
 /docs/roadmap/product-outcome-convergence/foundation/terminal-hook-latency.md
@@ -2018,12 +2018,10 @@ apps/ade/src/i18n/generated/
 /docs/specifications/execution/capabilities/evidence-and-privacy.md
 # sha256:428306f9f192618aff7644333bebb46fcbb5fd1c512760b90c8c73d49d904cec
 /docs/specifications/execution/capabilities/hub-distribution.md
-# sha256:984b921a5e72f5ee25cd143629640d24e09c18f0db3e144b5888fa0581b1694a
+# sha256:0c341803202900ae13162f34e9d1184f9be0d09baa897dc3e444bb50a091f409
 /docs/specifications/execution/capabilities/local-package-contract.md
 # sha256:6ff253c92781763d25951a0c2823f3e0fb135e9f14bfa4dce486a7c7e76f92b5
 /docs/specifications/execution/capabilities/local-package-contract/discovery-and-selection.md
-# sha256:3764ed81454ca57e3d1a3e8a4529571b301ad1cde4e2bb63ddee7c10d578dde0
-/docs/specifications/execution/capabilities/local-package-contract/reader-and-secret-constraints.md
 # sha256:73c5e33791e128f7f29fbbf5d60df62e5895a25ce26f10b33fc652bf142469d8
 /docs/specifications/execution/capabilities/repository-migration.md
 # sha256:8915c34a70be3efbaab25a0af8c975def4ae20ce843d37b89a2a1093c965557a

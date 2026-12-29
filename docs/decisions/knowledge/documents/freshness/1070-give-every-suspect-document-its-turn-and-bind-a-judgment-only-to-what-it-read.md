@@ -70,7 +70,7 @@ All fields are additive. None holds document text.
 - Of the 142 findings measured below, 17 are still not asked. In `lervo`, 6 are over the request's token bound, 5 are cut although they are under it, 1 with 47 changed files stays incomplete, and 3 changed only store records. In `axli`, 1 is over the bound and 1 has more than 256 dependency paths. `pli_37090591cee800fa4fe2753f` takes up the 14 that are not store records.
 - A changed directory that holds only store records stays unavailable, on purpose.
 - A finding with a changed file that decision 12 bars is not asked, also when the name only sounds like a secret. Of the 142 findings, that is 1: `ade-visual-language.md`, for `packages/design-tokens/tokens.json`. The table under Verification was measured before decision 12.
-- Three living documents of this repository have such a name and are not judged: `organization-runtime-credential-sources.md`, `task-token-usage.md`, and `reader-and-secret-constraints.md`. `axli` has none. Records below `decisions/` keep their exemption in the scanner's list.
+- A document with such a name is not judged. `lervo knowledge freshness status` names those documents and says that a document without a secret can be renamed. This repository had three on 2026-12-29 and renamed them, because they held no secret; `axli` had none. Records below `decisions/` keep their exemption in the scanner's list.
 - Decision 12 goes by name. A secret written into a file with an ordinary name is sent.
 - An `unread` path is not bound, so a judgment does not settle the staleness report about that path.
 - An older installed version ignores `references`. It may keep a settled answer although a linked file changed.

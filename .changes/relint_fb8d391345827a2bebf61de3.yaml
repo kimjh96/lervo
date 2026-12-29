@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_fb8d391345827a2bebf61de3"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Name the documents that freshness never judges because their names mark a possible secret"
