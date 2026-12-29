@@ -47,12 +47,17 @@ export function freshnessAssessmentReviewPrompt(page: FreshnessEvidenceBundleV1)
   return page.page === undefined ? PROMPT : `${PROMPT} ${PAGE_PROMPT}`;
 }
 
-/** The reviewer's agreement, or null for an answer that breaks the response schema. */
+/** The reviewer's verdict and its reason, which a disagreement hands to the next question. */
+export interface FreshnessAssessmentVerdict {
+  agrees: boolean;
+  explanation: string;
+}
+
 /**
  * ADR-0604: a malformed answer is a contract violation, never a disagreement: it throws, and the
  * review is asked again. Only a well-formed `agrees: false` disagrees.
  */
-export function parseFreshnessAssessmentReview(value: unknown): { agrees: boolean } {
+export function parseFreshnessAssessmentReview(value: unknown): FreshnessAssessmentVerdict {
   const answer = value as { agrees?: unknown; explanation?: unknown } | null;
   if (
     answer === null ||
@@ -63,11 +68,11 @@ export function parseFreshnessAssessmentReview(value: unknown): { agrees: boolea
     answer.explanation.length > 1024
   )
     throw new ReviewAnswerInvalidError("the freshness assessment review answer is malformed");
-  return { agrees: answer.agrees };
+  return { agrees: answer.agrees, explanation: answer.explanation };
 }
 
 /** The review's verdict, or null when its answer is malformed and must be asked for again. */
-function wellFormedReview(value: unknown): { agrees: boolean } | null {
+function wellFormedReview(value: unknown): FreshnessAssessmentVerdict | null {
   try {
     return parseFreshnessAssessmentReview(value);
   } catch (error) {

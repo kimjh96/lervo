@@ -128,6 +128,15 @@ async function rejectFreshnessCandidate(
   return next;
 }
 
+/**
+ * ADR-1119: what the independent review is asked about. An earlier reviewer's reasons are evidence
+ * for the new answer only: this review judges the document from the same evidence by itself.
+ */
+function reviewedEvidence(page: FreshnessEvidenceBundleV1): FreshnessEvidenceBundleV1 {
+  const { regeneration: _earlier, ...evidence } = page;
+  return evidence;
+}
+
 /** The assessment already recorded for the candidate's exact document and dependency bytes. */
 async function recordedAssessment(root: string, candidate: DocumentFreshnessCandidateV1) {
   return (await readDocumentFreshnessAssessments(root)).find(
@@ -251,7 +260,7 @@ export async function reviewPendingFreshnessAssessment(
   const progress = freshnessReviewProgress(context, candidate, recordSpend);
   const reviewed = await reviewOverPages({
     context,
-    pages,
+    pages: pages.map(reviewedEvidence),
     generationId,
     spent: candidate.tokensObserved,
     budget,
@@ -312,7 +321,11 @@ export async function reviewPendingFreshnessAssessment(
   else
     next = await rejectFreshnessCandidate(
       context,
-      { ...candidate, tokensObserved: candidate.tokensObserved + observed },
+      {
+        ...candidate,
+        tokensObserved: candidate.tokensObserved + observed,
+        ...(answer!.agrees ? {} : { reviewDisagreement: answer!.explanation }),
+      },
       current ? "rejected" : "superseded",
       // An agreement that came in over budget is unavailable, never a disagreement.
       {

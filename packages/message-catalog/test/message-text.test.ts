@@ -49,6 +49,8 @@ const SHOWN: Readonly<Record<MessageId, MessageValues>> = {
   "attention.terminalIntegration.staleNext": { command: "c" },
   "context.outdatedWorktreeHooks": { count: 2, command: "c" },
   "context.outdatedWorktreeHooksPointer": { count: 2 },
+  "freshness.review.disagreed": { reason: "The limit is 2 now." },
+  "freshness.review.hunkDisagreed": { hunk: "kfh_1", reason: "v4 is not released." },
   "health.find": {
     turns: "counted",
     selectedTurns: 1,
