@@ -137,3 +137,17 @@ it("gives a rejected workset its own bounded retry when the carried retry judged
   const spent = await review({ path: SOURCE, contentHash: source.contentHash });
   expect(spent.input.stageData.canonicalReviewRetry ?? null).toBeNull();
 });
+
+it("tells an assessment how many old changes have no known outcome, and names no event", async () => {
+  const { context, state } = await obligation();
+  state.baseline.historicalEvents = ["missing", "missing", null].map((failureCode, index) => ({
+    eventId: `evt_old_${index}`,
+    eventHash: sha256(`old ${index}`),
+    failureCode,
+  }));
+  await assessCanonicalBaseline(context, state, () => {});
+  const [request] = assessmentCalls();
+  const sent = request!.untrustedSourceData as { historicalGaps: unknown };
+  expect(sent.historicalGaps).toEqual({ count: 3, byReason: { missing: 2, unknown: 1 } });
+  expect(JSON.stringify(sent)).not.toContain("evt_old_");
+});
