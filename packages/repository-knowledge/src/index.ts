@@ -376,6 +376,7 @@ export {
   readUnlinkedBacklog,
   UNLINKED_BACKLOG_PATH,
   UNLINKED_ROUTES,
+  UnlinkedBacklogUnreadableError,
   unlinkedUnreadCode,
   updateUnlinkedBacklog,
   type UnlinkedBacklog,

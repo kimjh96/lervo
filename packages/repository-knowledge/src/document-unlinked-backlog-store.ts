@@ -15,6 +15,18 @@ export const UNLINKED_BACKLOG_PATH = `${DOCUMENT_FRESHNESS_SUSPICION_ROOT}/unlin
 export const UNLINKED_ROUTES = ["record", "turn_end"] as const;
 export type UnlinkedRoute = (typeof UNLINKED_ROUTES)[number];
 
+/** Why a document stands alone. */
+export interface AloneReason {
+  reason: string;
+  at: string;
+  /**
+   * The documents that linked it in the main checkout when the reason was given, as they do while a
+   * branch that took their link has not landed. Null when none did, or once the main checkout showed
+   * it unlinked: from then on any link ends the reason.
+   */
+  linkedBy: string[] | null;
+}
+
 /** The documents an open record asks about. */
 export interface UnlinkedBatch {
   itemId: string;
@@ -23,8 +35,8 @@ export interface UnlinkedBatch {
 
 export interface UnlinkedBacklog {
   schemaVersion: 1;
-  /** Why each document stands alone; one with a reason is not asked about. */
-  alone: Record<string, { reason: string; at: string }>;
+  /** A document with a reason is not asked about. */
+  alone: Record<string, AloneReason>;
   /** When each document was last asked about. */
   asked: Record<string, string>;
   /** Null until the resident first chose one. */
@@ -64,21 +76,24 @@ const object = (value: unknown): value is Record<string, unknown> =>
 const time = (value: unknown): value is string =>
   typeof value === "string" && Number.isFinite(Date.parse(value));
 
+const texts = (value: unknown): value is string[] =>
+  Array.isArray(value) && value.every((entry) => typeof entry === "string");
+
 function validBacklog(value: unknown): value is UnlinkedBacklog {
   if (!object(value) || value.schemaVersion !== 1 || !object(value.alone) || !object(value.asked))
     return false;
   const { alone, asked, route, batch, askedAt, failure } = value;
   return (
     Object.values(alone).every(
-      (entry) => object(entry) && typeof entry.reason === "string" && time(entry.at),
+      (entry) =>
+        object(entry) &&
+        typeof entry.reason === "string" &&
+        time(entry.at) &&
+        (entry.linkedBy === null || texts(entry.linkedBy)),
     ) &&
     Object.values(asked).every(time) &&
     (route === null || UNLINKED_ROUTES.some((known) => known === route)) &&
-    (batch === null ||
-      (object(batch) &&
-        typeof batch.itemId === "string" &&
-        Array.isArray(batch.paths) &&
-        batch.paths.every((path) => typeof path === "string"))) &&
+    (batch === null || (object(batch) && typeof batch.itemId === "string" && texts(batch.paths))) &&
     (askedAt === null || time(askedAt)) &&
     (failure === null || (object(failure) && typeof failure.code === "string" && time(failure.at)))
   );

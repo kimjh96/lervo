@@ -8,10 +8,11 @@ import {
   UnlinkedBacklogUnreadableError,
   unlinkedUnreadCode,
   updateUnlinkedBacklog,
+  type AloneReason,
   type UnlinkedBacklog,
   type UnlinkedRoute,
 } from "./document-unlinked-backlog-store.js";
-import { everyUnlinked, linkedAmong } from "./link-web-store.js";
+import { everyUnlinked, linkersAmong } from "./link-web-store.js";
 import { readStoredRelationWeb } from "./relation-web-store-schema.js";
 import { RELATION_WEB_STATE_PATH } from "./relation-web-store.js";
 
@@ -20,8 +21,8 @@ export const UNLINKED_RECORD_BATCH = 8;
 export const UNLINKED_TURN_END_BATCH = 4;
 /** The least time between two questions of one project, by either route. */
 export const UNLINKED_ASK_INTERVAL_MILLISECONDS = 24 * 60 * 60_000;
-/** How long a reason stays for a document the main checkout does not hold, such as a branch's. */
-const REASON_WITHOUT_DOCUMENT_MILLISECONDS = 30 * 24 * 60 * 60_000;
+/** How long a reason that a branch gave waits for the main checkout to show what the branch did. */
+const REASON_WITHOUT_LANDING_MILLISECONDS = 30 * 24 * 60 * 60_000;
 export const MAXIMUM_ALONE_REASON_LENGTH = 240;
 
 /** Every unlinked document of the checkout, by its stored web. No web is no answer, so it throws. */
@@ -71,10 +72,20 @@ export function withAsked(
   };
 }
 
+/** The documents that link each of `paths` in the checkout at `root`, by its stored web. */
+function linkersOf(root: string, paths: readonly string[]): Map<string, string[]> {
+  const found = readStoredRelationWeb(resolve(root, RELATION_WEB_STATE_PATH), (database) =>
+    linkersAmong(database, paths),
+  );
+  if (found === null) throw new Error("The stored relation web could not be read.");
+  return found;
+}
+
 /**
- * The state without what no longer counts, by the web of the checkout at `root`: when a document was
- * asked about, once it is not unlinked, and why it stood alone, once something links it. A reason for
- * a document this checkout does not hold may come from a branch, so it stays for 30 days.
+ * The state without what no longer counts, by the web of the main checkout at `root`: when a document
+ * was asked about, once it is not unlinked, and why it stood alone, once another document links it
+ * than those that did when the reason was given. A reason that a branch gave, for a document the main
+ * checkout does not hold or still links, waits 30 days for the branch to land.
  */
 export function withoutSettled(
   root: string,
@@ -84,33 +95,46 @@ export function withoutSettled(
 ): UnlinkedBacklog {
   const still = new Set(unlinked);
   const reasons = Object.entries(backlog.alone);
-  const linked = readStoredRelationWeb(resolve(root, RELATION_WEB_STATE_PATH), (database) =>
-    linkedAmong(database, Object.keys(backlog.alone)),
-  );
-  if (linked === null) throw new Error("The stored relation web could not be read.");
-  const settled = new Set(linked);
-  const alone = reasons.filter(
-    ([path, { at }]) =>
-      still.has(path) ||
-      (!settled.has(path) && now.getTime() - Date.parse(at) < REASON_WITHOUT_DOCUMENT_MILLISECONDS),
-  );
+  const linkers = linkersOf(root, Object.keys(backlog.alone));
+  const standing = ([path, entry]: [string, AloneReason]): [string, AloneReason][] => {
+    if (still.has(path))
+      return [[path, entry.linkedBy === null ? entry : { ...entry, linkedBy: null }]];
+    const by = linkers.get(path);
+    const { linkedBy } = entry;
+    if (
+      by !== undefined &&
+      (linkedBy === null || by.some((document) => !linkedBy.includes(document)))
+    )
+      return [];
+    return now.getTime() - Date.parse(entry.at) < REASON_WITHOUT_LANDING_MILLISECONDS
+      ? [[path, entry]]
+      : [];
+  };
+  const alone = reasons.flatMap(standing);
   const asked = Object.entries(backlog.asked).filter(([path]) => still.has(path));
-  if (alone.length === reasons.length && asked.length === Object.keys(backlog.asked).length)
+  if (
+    alone.length === reasons.length &&
+    alone.every(([, entry], index) => entry === reasons[index]![1]) &&
+    asked.length === Object.keys(backlog.asked).length
+  )
     return backlog;
   return { ...backlog, alone: Object.fromEntries(alone), asked: Object.fromEntries(asked) };
 }
 
-/** Keeps why the document at `path` stands alone. */
+/** Keeps why the document at `path` stands alone, in the state of the main checkout at `root`. */
 export const keepDocumentAlone = (
   root: string,
   path: string,
   reason: string,
   now: Date,
 ): Promise<UnlinkedBacklog> =>
-  updateUnlinkedBacklog(root, (backlog) => ({
-    ...backlog,
-    alone: { ...backlog.alone, [path]: { reason, at: now.toISOString() } },
-  }));
+  updateUnlinkedBacklog(root, (backlog) => {
+    const linkedBy = linkersOf(root, [path]).get(path) ?? null;
+    return {
+      ...backlog,
+      alone: { ...backlog.alone, [path]: { reason, at: now.toISOString(), linkedBy } },
+    };
+  });
 
 /**
  * Takes the documents a turn end asks about, and marks them asked so that no other turn asks today.

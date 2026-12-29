@@ -22,15 +22,14 @@ import type { CliIo } from "./types.js";
 const usage = `  lervo knowledge unlinked [--root <path>] [--json]
   lervo knowledge unlinked alone <path> --reason <text> [--root <path>] [--json]`;
 
-/** The unlinked documents of the checkout as its files are now. */
-async function unlinkedNow(root: string, now: Date): Promise<string[]> {
+/** Brings the stored web of the checkout to its files as they are now. */
+async function refreshWeb(root: string, now: Date): Promise<void> {
   const web = await refreshRepositoryLinkWeb(root, now);
   if ("failure" in web)
     throw new CommandFailure(
       "relation_web_stale",
       messageText("unlinked.webUnread", { failure: web.failure }),
     );
-  return everyUnlinkedDocument(root);
 }
 
 async function readableBacklog(evidenceRoot: string): Promise<UnlinkedBacklog> {
@@ -119,7 +118,8 @@ export async function runKnowledgeUnlinked(
     const kept = action === "alone" ? aloneArguments(names, values.reason) : null;
     const root = resolve(io.cwd, values.root ?? ".");
     const { evidenceRoot, executionRoot } = await resolveTerminalRoots(root);
-    const unlinked = await unlinkedNow(executionRoot, now);
+    await refreshWeb(executionRoot, now);
+    const unlinked = everyUnlinkedDocument(executionRoot);
     if (kept === null) {
       const listed = listing(await readableBacklog(evidenceRoot), unlinked);
       io.stdout(
@@ -135,6 +135,8 @@ export async function runKnowledgeUnlinked(
         "document_not_unlinked",
         messageText("unlinked.alone.notUnlinked", { path }),
       );
+    // What links it in the main checkout now is what this checkout may have taken.
+    if (evidenceRoot !== executionRoot) await refreshWeb(evidenceRoot, now);
     await keepDocumentAlone(evidenceRoot, path, kept.reason, now);
     io.stdout(
       json

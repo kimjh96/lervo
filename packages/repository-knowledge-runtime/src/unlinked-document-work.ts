@@ -11,6 +11,7 @@ import {
   readUnlinkedBacklog,
   UNLINKED_ASK_INTERVAL_MILLISECONDS,
   UNLINKED_RECORD_BATCH,
+  UnlinkedBacklogUnreadableError,
   unlinkedAskDue,
   updateUnlinkedBacklog,
   withAsked,
@@ -62,7 +63,9 @@ export async function moveUnlinkedDocumentWork(input: {
   const { root, now } = input;
   try {
     const unlinked = everyUnlinkedDocument(root);
-    const { backlog } = await readUnlinkedBacklog(root);
+    const { backlog, unreadable } = await readUnlinkedBacklog(root);
+    // A damaged state is lost, but this one may be whole: by it a record may be open or just asked.
+    if (unreadable === "read_failed") throw new UnlinkedBacklogUnreadableError(unreadable);
     const next = await decided(input, unlinked, withoutSettled(root, backlog, unlinked, now));
     const { asked, askedAt, batch, route } = next;
     await updateUnlinkedBacklog(root, (current) => {

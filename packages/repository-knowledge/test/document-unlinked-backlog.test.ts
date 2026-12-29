@@ -176,10 +176,57 @@ describe("ADR-1108 documents unlinked before anybody was asked", () => {
     expect(Object.keys((await settledAt(after(31 * 24 * 60 * 60_000))).alone)).toEqual([second]);
   });
 
+  it("keeps a reason that a branch gave while the main checkout still has the link it took", async () => {
+    const [document] = old(1) as [string];
+    const { root, write, look } = await repository([document]);
+    const link = (...names: string[]) =>
+      write(README, `# Docs\n\n${names.map((name) => `[Doc](${name})`).join(" ")}\n`);
+    const settle = async (now: Date) => {
+      await look(now);
+      return updateUnlinkedBacklog(root, (backlog) =>
+        withoutSettled(root, backlog, everyUnlinkedDocument(root), now),
+      );
+    };
+    await link("guide.md", "old-0.md");
+    await look(after(1));
+    await keepDocumentAlone(root, document, "Why", after(1));
+    expect((await settle(after(2))).alone[document]?.linkedBy).toEqual([README]);
+    // The branch landed. From now on the same document's link is a new one.
+    await link("guide.md");
+    const landed = await settle(after(3));
+    expect(landed.alone[document]).toMatchObject({ linkedBy: null });
+    // Nothing changed since, so the same state comes back and none is written.
+    expect(withoutSettled(root, landed, everyUnlinkedDocument(root), after(3))).toBe(landed);
+    await link("guide.md", "old-0.md");
+    expect((await settle(after(4))).alone).toEqual({});
+  });
+
+  it("ends a reason that a branch gave when another document links it, or after 30 days", async () => {
+    const [document] = old(1) as [string];
+    const { root, write, look } = await repository([document]);
+    await write(README, "# Docs\n\n[Guide](guide.md) [Doc](old-0.md)\n");
+    await look(after(1));
+    await keepDocumentAlone(root, document, "Why", START);
+    const settledAt = async (now: Date) =>
+      Object.keys(
+        withoutSettled(root, await backlogOf(root), everyUnlinkedDocument(root), now).alone,
+      );
+    const days = (count: number) => after(count * 24 * 60 * 60_000);
+    expect(await settledAt(days(29))).toEqual([document]);
+    expect(await settledAt(days(30))).toEqual([]);
+    // Its own link to itself is no other document's.
+    await write(document, "# Old\n\n[Here](old-0.md)\n");
+    await look(after(2));
+    expect(await settledAt(after(2))).toEqual([document]);
+    await write(GUIDE, "# Guide\n\n[Doc](old-0.md)\n");
+    await look(after(3));
+    expect(await settledAt(after(3))).toEqual([]);
+  });
+
   it("chooses by the oldest question and says when one is due", () => {
     const empty = {
       schemaVersion: 1 as const,
-      alone: { c: { reason: "Why", at: START.toISOString() } },
+      alone: { c: { reason: "Why", at: START.toISOString(), linkedBy: null } },
       asked: { a: after(5).toISOString(), b: START.toISOString() },
       route: null,
       batch: null,

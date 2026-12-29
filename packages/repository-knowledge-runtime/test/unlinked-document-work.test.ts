@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, resolve } from "node:path";
 
@@ -246,6 +246,26 @@ describe("ADR-1108 a record for the documents nothing links", () => {
     await look(1);
     expect(records()[0]).toMatchObject({ state: "open" });
     expect((await state()).batch).toEqual({ itemId: records()[0]!.itemId, paths: old(1) });
+  });
+
+  it("changes no record while the state cannot be read, and goes on where it was", async () => {
+    const paths = old(UNLINKED_RECORD_BATCH + 2);
+    const { root, at, look, records, state } = await backlog(paths.length);
+    await look(0);
+    for (const path of (await state()).batch!.paths)
+      await keepDocumentAlone(root, path, "Why", at(1));
+    await look(2);
+    const before = await state();
+    const file = resolve(root, UNLINKED_BACKLOG_PATH);
+    await chmod(file, 0o000);
+    await expect(look(3)).rejects.toMatchObject({ code: "unlinked_backlog_unreadable" });
+    await chmod(file, 0o600);
+    expect(records().map(({ state: recordState }) => recordState)).toEqual(["done"]);
+    expect(await state()).toEqual(before);
+    await look(DAY);
+    expect((await state()).batch?.itemId).toBe(
+      records().find(({ state: recordState }) => recordState === "open")!.itemId,
+    );
   });
 
   it("keeps why a look failed until one finishes, and reports it", async () => {

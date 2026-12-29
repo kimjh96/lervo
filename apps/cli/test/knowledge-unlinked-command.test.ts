@@ -6,6 +6,7 @@ import { dirname, join, resolve } from "node:path";
 import { applyInitPlan, createInitPlan } from "@lervo/project";
 import {
   MAXIMUM_ALONE_REASON_LENGTH,
+  readUnlinkedBacklog,
   UNLINKED_BACKLOG_PATH,
   updateUnlinkedBacklog,
 } from "@lervo/repository-knowledge";
@@ -44,7 +45,7 @@ async function repository() {
     } as Parameters<typeof runKnowledgeUnlinked>[1]);
     return { code, out: out.join(""), err: err.join("") };
   };
-  return { root, write, command };
+  return { root, git, write, command };
 }
 
 describe("lervo knowledge unlinked (ADR-1108)", () => {
@@ -68,6 +69,29 @@ describe("lervo knowledge unlinked (ADR-1108)", () => {
     // A link the agent just wrote counts before anything is committed.
     await write("docs/specifications/README.md", "# Docs\n\n[First](first.md)\n");
     expect(JSON.parse((await command("--json")).out)).toMatchObject({ batch: [], waiting: [] });
+  });
+
+  it("keeps a branch's reason with what links the document in the main checkout now", async () => {
+    const { root, git, write } = await repository();
+    await write("docs/specifications/README.md", "# Docs\n\n[First](first.md)\n");
+    git("add", "-A");
+    git("-c", "user.name=T", "-c", "user.email=t@example.invalid", "commit", "-qm", "linked");
+    // A checkout that keeps an event store is where its worktrees keep their state.
+    await write(".lervo/data/events.sqlite", "");
+    const branch = `${root}-branch`;
+    roots.push(branch);
+    git("worktree", "add", "-q", "-b", "branch", branch);
+    await writeFile(resolve(branch, "docs/specifications/README.md"), "# Docs\n");
+    const code = await runKnowledgeUnlinked(["alone", FIRST, "--reason", "Why"], {
+      cwd: branch,
+      stdout: () => undefined,
+      stderr: () => undefined,
+    } as unknown as Parameters<typeof runKnowledgeUnlinked>[1]);
+    expect(code).toBe(0);
+    expect((await readUnlinkedBacklog(root)).backlog.alone[FIRST]).toMatchObject({
+      reason: "Why",
+      linkedBy: ["docs/specifications/README.md"],
+    });
   });
 
   it("keeps no reason for a document that is linked or not there", async () => {
