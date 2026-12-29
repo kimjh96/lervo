@@ -270,8 +270,6 @@ apps/ade/src/i18n/generated/
 /docs/decisions/distribution/0058-deterministic-bm25f-search-candidate.md
 # sha256:5744c3cfe1086935016c4f3179c0d5a1c3eb327703020397d290ee86aa0f6335
 /docs/decisions/distribution/0085-installed-cli-smoke-boundary.md
-# sha256:b99b2eebe0a306d4911ca80f1c759e5f3b5aff511482668308a54926f05b3f73
-/docs/decisions/distribution/0087-single-bundle-cli-deployment-unit.md
 # sha256:e268bf2cd81ca69a1f314160e2be222cf4240eb3dffc5fd13922d9d9a1ff1fb4
 /docs/decisions/distribution/0088-packed-cli-consumer-installation.md
 # sha256:8ed3ebca4e1900c289719e2c2c365cfcfea8373e4ed1a9667d699c678d62d636
@@ -1024,8 +1022,6 @@ apps/ade/src/i18n/generated/
 /docs/decisions/search/rollout/0071-search-rollout-operational-doctor.md
 # sha256:575f96ce8790a15c33b35cac28d67e367fe8bc1202679466e89ee44bb8a2857a
 /docs/distribution/cli-bundle-construction.md
-# sha256:84b9105ef8f4bd026f45d16282431f2751132898facc865af89683a96c56a46c
-/docs/distribution/knowledge-cli-command-surface.md
 # sha256:063136b2887076f0fce179f3de165ee8b73b67b912741c55f71072f7dec113d1
 /docs/distribution/node-runtime-distribution.md
 # sha256:c888808b3f1aaab37eda36bde289c11bcbfa84c2ee3007e0f4d1accd535ea499

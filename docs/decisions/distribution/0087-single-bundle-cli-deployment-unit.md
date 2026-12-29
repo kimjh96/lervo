@@ -2,7 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-08-20
-Amended by: [ADR-0502](0502-bind-native-sync-assets-to-standalone-runtime-distributions.md) (published file set)
+Amended by: [ADR-0502](0502-bind-native-sync-assets-to-standalone-runtime-distributions.md) (published file set), [ADR-1102](runtime-bundle/1102-load-only-the-running-commands-code-from-a-split-runtime.md) (the shared runtime is split, and a command loads its own code)
 
 ## Context
 
