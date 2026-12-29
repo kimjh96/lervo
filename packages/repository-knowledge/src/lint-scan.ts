@@ -1,6 +1,6 @@
 import { documentReferenceReader, type DocumentDerivations } from "./document-derivations.js";
 import { heldTextFactsReader, type DocumentTextFactsReader } from "./document-text-facts.js";
-import { PreparationCacheStore } from "./preparation-cache-shards.js";
+import type { PreparationCacheStore } from "./preparation-cache-shards.js";
 import { recordedGeneratedKnowledgePaths } from "./recorded-generations.js";
 import { scanKeepingFileCaches } from "./scan-kept-files.js";
 import { RepositoryScanObservations } from "./scan-observations.js";
@@ -24,7 +24,8 @@ export type LintPreparationCache = "reuse" | "disabled";
 export async function scanForLint(
   input: RepositoryKnowledgeScanInput,
   options: {
-    preparationCache: LintPreparationCache;
+    /** Where the kept readings are; without it every file is read. */
+    store: PreparationCacheStore | undefined;
     derivations: DocumentDerivations | undefined;
   },
 ): Promise<{
@@ -32,13 +33,13 @@ export async function scanForLint(
   factsOf: DocumentTextFactsReader;
   unstoredPreparationCaches: UnstoredPreparationCache[];
 }> {
-  if (options.preparationCache === "disabled")
+  const { store } = options;
+  if (store === undefined)
     return {
       scan: await scanRepositoryKnowledge(input),
       factsOf: heldTextFactsReader(documentReferenceReader(options.derivations)),
       unstoredPreparationCaches: [],
     };
-  const store = new PreparationCacheStore(input.repositoryRoot, Date.now);
   const kept = new StoredDocumentFacts(await store.read("document-facts"));
   const { scan, unstoredScanCaches } = await scanKeepingFileCaches(
     input,

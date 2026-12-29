@@ -24,6 +24,7 @@ const evidence: OwnerRuleTurnEvidence = {
   actions: ["read a.ts"],
   actionsCut: [],
   actionsNotShown: 0,
+  messagesRetold: 0,
   earlierTurnNotRead: false,
   records: [],
   openWork: [{ itemId: "pli_1", title: "Ship it", doneWhen: "Merged", state: "yours" }],

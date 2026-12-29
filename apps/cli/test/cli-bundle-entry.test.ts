@@ -1,7 +1,8 @@
 import { execFile } from "node:child_process";
-import { cp, mkdtemp, rm } from "node:fs/promises";
+import { cp, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 
 import { afterEach, expect, it } from "vitest";
@@ -30,9 +31,7 @@ it("the built CLI entry finds every name it imports from the runtime and runs a 
   expect(stdout).toMatch(/^lervo \S+\n$/);
 });
 
-// ADR-1102: each command's code is a file of its own. The usage text names every command, so this
-// loads them all; a file the split left out, or loaded before what it needs, fails here.
-it("the built CLI loads every command's code", async () => {
+it("the built CLI prints the usage text its sources give", async () => {
   const root = await mkdtemp(join(tmpdir(), "lervo-cli-bundle-usage-"));
   roots.push(root);
   const { stdout, stderr } = await run(process.execPath, [bundledEntry, "--help"], {
@@ -41,6 +40,30 @@ it("the built CLI loads every command's code", async () => {
   });
   expect(stderr).toBe("");
   expect(stdout).toBe(cliUsage);
+});
+
+// ADR-1102: each command's code is a file of its own, loaded when the command runs. A file the
+// split left out, or one that runs before what it needs, fails here.
+it("the built CLI's own files all load", async () => {
+  const { outputs } = JSON.parse(
+    await readFile(join(dirname(bundledEntry), "bin.metafile.json"), "utf8"),
+  ) as { outputs: Record<string, { entryPoint?: string }> };
+  const files = Object.entries(outputs).flatMap(([path, { entryPoint }]) =>
+    entryPoint?.startsWith("apps/cli/src/") &&
+    /^repository-runtime-(?!knowledge-gate\.js$).*\.js$/u.test(basename(path))
+      ? [pathToFileURL(join(dirname(bundledEntry), basename(path))).href]
+      : [],
+  );
+  expect(files.length).toBeGreaterThan(50);
+  const root = await mkdtemp(join(tmpdir(), "lervo-cli-bundle-files-"));
+  roots.push(root);
+  const script = `for (const file of ${JSON.stringify(files)}) await import(file);`;
+  const { stdout, stderr } = await run(
+    process.execPath,
+    ["--input-type=module", "--eval", script],
+    { cwd: root, env: { ...process.env, HOME: root, [STARTUP_EFFECTS_VARIABLE]: "skip" } },
+  );
+  expect({ stdout, stderr }).toEqual({ stdout: "", stderr: "" });
 });
 
 // pli_a46381fb: a Git hook waits two seconds for the gate. A copy of the built CLI without the

@@ -6,9 +6,11 @@ import { deserialize, serialize } from "node:v8";
 
 import { sha256 } from "./integrity.js";
 import { readSafePublication } from "./repository-publication-files.js";
-import type { PreparationCacheName, UnstoredPreparationCache } from "./types.js";
+import type { PreparationCacheName, UnwrittenPreparationCache } from "./types.js";
 
 const directoryParts = [".lervo", "state", "knowledge", "indexes", "query-preparation"];
+/** Where every cache is, as a path in the repository. */
+export const PREPARATION_CACHE_DIRECTORY = directoryParts.join("/");
 /** The storage backstop for one projection: its manifest and all of its shards together. */
 export const MAXIMUM_PREPARATION_CACHE_BYTES = 128 * 1024 * 1024;
 type CacheName = PreparationCacheName;
@@ -17,7 +19,7 @@ const RUNTIME = `${process.versions.node}/${process.versions.unicode}/${process.
 export const PREPARATION_FILE_HEADER_BYTES = 72;
 
 export function preparationCachePath(name: CacheName): string {
-  return `${directoryParts.join("/")}/${name}.cache`;
+  return `${PREPARATION_CACHE_DIRECTORY}/${name}.cache`;
 }
 
 function shardDirectoryParts(name: CacheName): string[] {
@@ -83,7 +85,14 @@ export async function readPreparationShard(
   return read?.digest === digest ? read.value : null;
 }
 
-async function cacheDirectory(root: string, parts: readonly string[]): Promise<string | null> {
+/**
+ * A folder under the repository, created where it is missing. Null when a part of its path is a link
+ * or not a folder; any other failure is thrown.
+ */
+export async function cacheDirectory(
+  root: string,
+  parts: readonly string[],
+): Promise<string | null> {
   let path = resolve(root);
   const rootStats = await lstat(path);
   if (!rootStats.isDirectory() || rootStats.isSymbolicLink()) return null;
@@ -114,13 +123,13 @@ async function writePreparationFiles(
   name: CacheName,
   parts: readonly string[],
   files: readonly { fileName: string; payload: PreparationPayload }[],
-): Promise<UnstoredPreparationCache | null> {
+): Promise<UnwrittenPreparationCache | null> {
   try {
     const directory = await cacheDirectory(root, parts);
     if (directory === null) return { cache: name, code: "preparation_cache_directory_unsafe" };
     await sweepAbandonedTemporaries(directory, name);
     for (const { fileName, payload } of files)
-      await replacePreparationFile(directory, name, fileName, payload);
+      await replaceCacheFile(directory, name, fileName, [`${payload.digest}\n`, payload.bytes]);
     return null;
   } catch (error) {
     // Persistence is optional: the fresh computation and its failure meanings stay intact.
@@ -132,11 +141,12 @@ async function writePreparationFiles(
   }
 }
 
-async function replacePreparationFile(
+/** Writes one file of a cache's writer whole or not at all: a temporary file takes its place. */
+export async function replaceCacheFile(
   directory: string,
   name: CacheName,
   fileName: string,
-  payload: PreparationPayload,
+  content: readonly (string | Buffer)[],
 ): Promise<void> {
   const temporary = resolve(directory, `.${name}-${process.pid}-${randomUUID()}.tmp`);
   try {
@@ -146,8 +156,7 @@ async function replacePreparationFile(
       0o600,
     );
     try {
-      await handle.writeFile(`${payload.digest}\n`);
-      await handle.writeFile(payload.bytes);
+      for (const part of content) await handle.writeFile(part);
     } finally {
       await handle.close();
     }
@@ -162,7 +171,7 @@ export async function writePreparationCache(
   root: string,
   name: CacheName,
   value: unknown,
-): Promise<UnstoredPreparationCache | null> {
+): Promise<UnwrittenPreparationCache | null> {
   let payload: PreparationPayload;
   try {
     payload = preparationPayload(value);
@@ -189,7 +198,7 @@ export async function writePreparationManifest(
   root: string,
   name: CacheName,
   payload: PreparationPayload,
-): Promise<UnstoredPreparationCache | null> {
+): Promise<UnwrittenPreparationCache | null> {
   return writePreparationFiles(root, name, directoryParts, [
     { fileName: `${name}.cache`, payload },
   ]);
@@ -200,7 +209,7 @@ export async function writePreparationShards(
   root: string,
   name: CacheName,
   payloads: readonly PreparationPayload[],
-): Promise<UnstoredPreparationCache | null> {
+): Promise<UnwrittenPreparationCache | null> {
   return writePreparationFiles(
     root,
     name,
@@ -285,7 +294,7 @@ export async function sweepRetiredPreparationCaches(root: string): Promise<void>
  * swept every temporary file unconditionally and never reported their writes; no writer creates
  * them any more, so they are swept as abandoned.
  */
-async function sweepAbandonedTemporaries(directory: string, name: CacheName): Promise<void> {
+export async function sweepAbandonedTemporaries(directory: string, name: CacheName): Promise<void> {
   const temporaryName = new RegExp(`^\\.${name}-(?:(\\d+)-)?[a-f0-9-]{36}\\.tmp$`, "u");
   for (const entry of await readdir(directory, { withFileTypes: true })) {
     const match = entry.isFile() ? temporaryName.exec(entry.name) : null;

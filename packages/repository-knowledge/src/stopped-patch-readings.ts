@@ -108,8 +108,7 @@ export class StoppedPatchReadings {
   /**
    * Stores the readings once the preparation was stopped; writes nothing when this patch finished
    * no file that was not stored already. A stopped preparation has no result to report a failed
-   * write in (ADR-0838, item 4). The next one that completes writes its corpus to the same
-   * directory and reports a failure that lasts; until then the files are only read again.
+   * write in, so the cache store remembers it and the preparation records it (ADR-0838, item 4).
    */
   async keep(): Promise<void> {
     if (!this.learned) return;
@@ -127,10 +126,14 @@ export class StoppedPatchReadings {
     ]);
   }
 
-  /** Removes what stopped patches left, once a stored corpus holds those files itself. */
+  /**
+   * Removes what stopped patches left, once a stored corpus holds those files itself. A cache that
+   * is not there or does not read is written too: that is how this preparation learns, and names in
+   * its result, that a stopped patch could leave nothing there (ADR-0838, item 4).
+   */
   async empty(): Promise<UnstoredPreparationCache[]> {
     const stored = await this.cache.read("patch-readings");
-    if (stored === null || stored.entries.length === 0) return [];
+    if (stored?.entries.length === 0) return [];
     return this.cache.write([["patch-readings", { header: this.header(), entries: [] }]]);
   }
 }

@@ -121,6 +121,8 @@ export async function promptKnowledge(input: {
   transcriptPath?: string;
   /** Told the store's newest sequence before a delivery of this prompt records anything. */
   opened?: (knowledgeSeq: number) => void;
+  /** The characters this knowledge may take in the answer, or null for no such bound. */
+  characterLimit: () => Promise<number | null>;
   deadline: number;
   now: Date;
 }): Promise<string | null> {
@@ -136,12 +138,14 @@ export async function promptKnowledge(input: {
       await startPromptTurn({ ...input, current, reset });
       return null;
     }
+    const room = await input.characterLimit();
     return deliverTerminalKnowledge({
       evidenceRoot: input.evidenceRoot,
       executionRoot: input.executionRoot,
       provider: input.provider,
       providerSessionId: input.providerSessionId,
       calls: [{ kind: "prompt" }],
+      ...(room === null ? {} : { textCharacterLimit: room }),
       characterLimit: KNOWLEDGE_ACTION_CHARACTERS,
       repositoryWideCharacterLimit: repositoryWideAnswerCharacters(answerLimit(input.provider)),
       answerCharacterLimit: answerLimit(input.provider),
