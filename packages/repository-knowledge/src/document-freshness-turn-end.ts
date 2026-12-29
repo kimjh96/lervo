@@ -2,7 +2,6 @@ import { documentFreshnessCurrentHash } from "./document-freshness-unresolved.js
 import {
   documentFreshnessUncheckedNotice,
   documentUnlinkedBacklogNotice,
-  documentUnlinkedBacklogUnaskedNotice,
 } from "./document-freshness-notice.js";
 import {
   MAXIMUM_SUSPECT_DOCUMENTS,
@@ -45,6 +44,8 @@ export type DocumentFreshnessTurnEnd =
       /** Documents the turn moved into or out of the summary set, or null. */
       summaryNotice: string | null;
       suspicionSetId: string | null;
+      /** Why the turn could not be asked about older unlinked documents (ADR-1108), or null. */
+      backlogFailure: string | null;
     }
   | {
       status: "unchecked";
@@ -128,6 +129,7 @@ export async function checkDocumentFreshnessAtTurnEnd(
       blockReason,
       summaryNotice: summary,
       suspicionSetId: null,
+      backlogFailure: null,
     };
   const occurredAt = input.now.toISOString();
   const set: DocumentFreshnessSuspicionSetV1 = {
@@ -178,34 +180,33 @@ export async function checkDocumentFreshnessAtTurnEnd(
     turnStartedAt: input.turnStartedAt,
     now: input.now,
   });
-  const backlog = await askAboutBacklog(input, unlinked, blockReason !== null);
+  const backlog = await askAboutBacklog(input, unlinked);
   return {
     status: "checked",
     suspicions,
-    blockReason: [blockReason, backlog].filter(Boolean).join("\n") || null,
+    blockReason: [blockReason, backlog.notice].filter(Boolean).join("\n") || null,
     summaryNotice: summary,
     suspicionSetId: set.suspicionSetId,
+    backlogFailure: backlog.failure,
   };
 }
 
 /**
- * ADR-1108: what the turn is asked about documents that were unlinked before it, or null. It comes
- * after the turn's own findings are recorded, so a failure here costs none of them. A failure is
- * said in a block the turn gets anyway; it holds no turn by itself, and nothing was marked as asked.
+ * ADR-1108: what the turn is asked about documents that were unlinked before it, if anything. It
+ * comes after the turn's own findings are recorded, so a failure here costs none of them: nothing was
+ * marked as asked, and the caller says what failed.
  */
 async function askAboutBacklog(
   input: TurnEndInput,
   named: readonly string[],
-  blocks: boolean,
-): Promise<string | null> {
+): Promise<{ notice: string | null; failure: string | null }> {
   try {
     stopPastDeadline(input.deadlineAt);
     const { root, stateRoot = root, now } = input;
-    return documentUnlinkedBacklogNotice(
-      await takeUnlinkedForTurnEnd({ root, stateRoot, named, now }),
-    );
+    const taken = await takeUnlinkedForTurnEnd({ root, stateRoot, named, now });
+    return { notice: documentUnlinkedBacklogNotice(taken), failure: null };
   } catch (error) {
-    return blocks ? documentUnlinkedBacklogUnaskedNotice(failureOf(error)) : null;
+    return { notice: null, failure: failureOf(error) };
   }
 }
 

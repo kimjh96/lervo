@@ -17,7 +17,8 @@ import {
   documentFreshnessSuspicionsFor,
   type DocumentFreshnessSuspicion,
 } from "./document-freshness-suspicion.js";
-import { readUnlinkedBacklog, withoutReason } from "./document-unlinked-backlog.js";
+import { withoutReason } from "./document-unlinked-backlog.js";
+import { readUnlinkedBacklog } from "./document-unlinked-backlog-store.js";
 import {
   documentsLeftUnlinked,
   documentsUnlinkedBefore,

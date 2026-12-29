@@ -3,6 +3,7 @@
 import { relative, resolve, sep } from "node:path";
 import { parseArgs } from "node:util";
 
+import { messageText } from "@lervo/message-catalog";
 import {
   everyUnlinkedDocument,
   keepDocumentAlone,
@@ -26,7 +27,7 @@ async function unlinkedNow(root: string, now: Date): Promise<string[]> {
   if ("failure" in web)
     throw new CommandFailure(
       "relation_web_stale",
-      `Lervo could not look at this checkout's links (${web.failure}).`,
+      messageText("unlinked.webUnread", { failure: web.failure }),
     );
   return everyUnlinkedDocument(root);
 }
@@ -36,7 +37,7 @@ async function readableBacklog(evidenceRoot: string): Promise<UnlinkedBacklog> {
   if (unreadable !== null)
     throw new CommandFailure(
       "unlinked_backlog_unreadable",
-      `Lervo could not read which documents were asked about or stand alone (${unreadable}).`,
+      messageText("unlinked.stateUnread", { reason: unreadable }),
     );
   return backlog;
 }
@@ -62,20 +63,25 @@ function listing(backlog: UnlinkedBacklog, unlinked: readonly string[]): Listing
   };
 }
 
+const documentLine = (path: string, reason: string | null): string =>
+  messageText("unlinked.list.document", {
+    path,
+    ...(reason === null ? { given: "none" } : { given: "reason", reason }),
+  });
+
 function listingText({ itemId, batch, waiting, alone }: Listing): string {
+  const open = batch.length + waiting.length;
   const lines = [
-    `No other document links ${batch.length + waiting.length + alone.length} canonical documents in this checkout.`,
-    ...(itemId === null ? [] : [`Asked by ${itemId}: ${batch.length} still open.`]),
-    ...batch.map((path) => `  ${path}`),
-    `Not in an open record: ${waiting.length}.`,
-    ...waiting.map((path) => `  ${path}`),
-    `Alone for a stated reason: ${alone.length}.`,
-    ...alone.map(({ path, reason }) => `  ${path}: ${reason}`),
-    ...(batch.length + waiting.length === 0
+    messageText("unlinked.list.total", { total: open + alone.length }),
+    ...(itemId === null
       ? []
-      : [
-          "Link each from the document its reader starts at, retire it, or keep why it stands alone: lervo knowledge unlinked alone <path> --reason <text>",
-        ]),
+      : [messageText("unlinked.list.asked", { itemId, open: batch.length })]),
+    ...batch.map((path) => documentLine(path, null)),
+    messageText("unlinked.list.waiting", { waiting: waiting.length }),
+    ...waiting.map((path) => documentLine(path, null)),
+    messageText("unlinked.list.alone", { alone: alone.length }),
+    ...alone.map(({ path, reason }) => documentLine(path, reason)),
+    ...(open === 0 ? [] : [messageText("unlinked.waysOut")]),
   ];
   return `${lines.join("\n")}\n`;
 }
@@ -84,10 +90,10 @@ function aloneArguments(names: readonly string[], given: string | undefined) {
   const reason = given?.trim().replace(/\s+/gu, " ") ?? "";
   const [name] = names;
   if (name === undefined || names.length !== 1 || reason === "")
-    throw new CommandUsageError("knowledge unlinked alone takes one document and --reason.");
+    throw new CommandUsageError(messageText("unlinked.alone.usage"));
   if (reason.length > MAXIMUM_ALONE_REASON_LENGTH)
     throw new CommandUsageError(
-      `--reason takes at most ${MAXIMUM_ALONE_REASON_LENGTH} characters.`,
+      messageText("unlinked.alone.reasonTooLong", { limit: MAXIMUM_ALONE_REASON_LENGTH }),
     );
   return { name, reason };
 }
@@ -111,7 +117,7 @@ export async function runKnowledgeUnlinked(
     });
     const [action, ...names] = positionals;
     if (action === undefined ? values.reason !== undefined : action !== "alone")
-      throw new CommandUsageError("knowledge unlinked takes no action, or alone with --reason.");
+      throw new CommandUsageError(messageText("unlinked.action.unknown"));
     const kept = action === "alone" ? aloneArguments(names, values.reason) : null;
     const root = resolve(io.cwd, values.root ?? ".");
     const { evidenceRoot, executionRoot } = await resolveTerminalRoots(root);
@@ -129,13 +135,13 @@ export async function runKnowledgeUnlinked(
     if (!unlinked.includes(path))
       throw new CommandFailure(
         "document_not_unlinked",
-        `${path} is no canonical document of this checkout that no other document links; nothing was kept.`,
+        messageText("unlinked.alone.notUnlinked", { path }),
       );
     await keepDocumentAlone(evidenceRoot, path, kept.reason, now);
     io.stdout(
       json
         ? `${JSON.stringify({ schemaVersion: 1, path, reason: kept.reason })}\n`
-        : `Kept why ${path} stands alone; Lervo does not ask about it again until a document links it.\n`,
+        : `${messageText("unlinked.alone.kept", { path })}\n`,
     );
     return 0;
   } catch (error) {

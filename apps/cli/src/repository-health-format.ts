@@ -293,11 +293,9 @@ export function formatRepositoryHealth(
   }
   if (m.brokenLinks.status === "gap" && m.brokenLinks.value !== null) {
     const v = m.brokenLinks.value;
-    const backlinks = v.missingBacklinkCount
-      ? `, ${v.missingBacklinkCount} amendments not linked back`
-      : "";
-    if (v.count > 0 || backlinks !== "")
-      lines.push(`Lervo health: ${v.count} broken links${backlinks}; freshness cycle.`);
+    const backlinks = v.missingBacklinkCount ?? 0;
+    if (v.count > 0 || backlinks > 0)
+      lines.push(messageText("health.brokenLinks", { broken: v.count, backlinks }));
     const unlinked = unlinkedLine(v.orphanCount ?? 0, v.unlinked ?? null);
     if (unlinked !== null) lines.push(unlinked);
   }

@@ -25,7 +25,7 @@ ADR-1088 asks the turn that leaves a document unlinked. A document that was unli
 
 The answers of ADR-1088 stay the same three, chosen for each document, and Lervo still writes no link.
 
-`packages/repository-knowledge/src/document-unlinked-backlog.ts` owns the state and the choice of a batch, `packages/repository-knowledge-runtime/src/unlinked-document-work.ts` the record, and `apps/cli/src/repository-health-unlinked.ts` the line.
+`packages/repository-knowledge/src/document-unlinked-backlog.ts` owns the choice of a batch, `packages/repository-knowledge/src/document-unlinked-backlog-store.ts` its state, `packages/repository-knowledge-runtime/src/unlinked-document-work.ts` the record, and `apps/cli/src/repository-health-unlinked.ts` the line.
 
 ## Rejected
 
@@ -40,7 +40,7 @@ The answers of ADR-1088 stay the same three, chosen for each document, and Lervo
 - The resident of the host chooses the route. While none runs, no record opens and the route stays what it was; a project that no resident ever looked at shows "nobody is asked yet".
 - A turn end asks only about documents that are unlinked both in the main checkout and in its own.
 - The names of a turn end are marked as asked before the block is sent. When the hook is cut off in between, they wait for their next round.
-- When a turn end cannot look, the turn is not held for that. A block it gets for another reason says `unlinked_backlog_not_asked`; otherwise only the health line shows that the state cannot be read.
+- When a turn end cannot look, the turn is not held for that. Its hook says `unlinked_backlog_not_asked` with the failure on its error output, and health shows a state that cannot be read.
 - A reason lives in this host's private state. A second host, or a lost state, asks again.
 - Whether agents link, retire, or explain what they are asked about is unknown until the installed product has run it.
 
@@ -57,4 +57,4 @@ The answers of ADR-1088 stay the same three, chosen for each document, and Lervo
 
 - `packages/repository-knowledge/test/document-unlinked-backlog.test.ts` covers the turn end: the bound, the day between two questions, the order, the three routes, a kept reason, and a damaged state.
 - `packages/repository-knowledge-runtime/test/unlinked-document-work.test.ts` covers the record: opening, closing by links and reasons, the next batch, a result that did not settle it, a project without a delegate, older readers, a worker that is gone, a lost state, and a look that fails.
-- `apps/cli/test/knowledge-unlinked-command.test.ts` covers the command, and `apps/cli/test/repository-health-projection.test.ts` the line.
+- `apps/cli/test/knowledge-unlinked-command.test.ts` covers the command, `apps/cli/test/repository-health-projection.test.ts` the line, and `apps/cli/test/terminal-freshness-turn-end.test.ts` what the hook says when the look fails.

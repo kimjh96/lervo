@@ -1,21 +1,19 @@
 // ADR-1108: the documents that were unlinked before anybody was asked about them. The resident says
-// where the question goes, a record or a turn end, and this state says what was asked, which
-// documents stand alone for a stated reason, and which batch is out.
+// where the question goes, a record or a turn end; this module decides which documents are asked
+// about, and when.
 import { resolve } from "node:path";
 
 import {
-  DOCUMENT_FRESHNESS_SUSPICION_ROOT,
-  keepDamagedSuspicionFile,
-  readSuspicionFile,
-  withSuspicionStoreLock,
-  writeSuspicionFile,
-  type SuspicionFileUnreadable,
-} from "./document-freshness-suspicion-files.js";
+  readUnlinkedBacklog,
+  UnlinkedBacklogUnreadableError,
+  updateUnlinkedBacklog,
+  type UnlinkedBacklog,
+  type UnlinkedRoute,
+} from "./document-unlinked-backlog-store.js";
 import { everyUnlinked, linkedAmong } from "./link-web-store.js";
 import { readStoredRelationWeb } from "./relation-web-store-schema.js";
 import { RELATION_WEB_STATE_PATH } from "./relation-web-store.js";
 
-export const UNLINKED_BACKLOG_PATH = `${DOCUMENT_FRESHNESS_SUSPICION_ROOT}/unlinked.json`;
 /** One batch costs an agent a bounded read; a record is a turn of its own, a turn end is not. */
 export const UNLINKED_RECORD_BATCH = 8;
 export const UNLINKED_TURN_END_BATCH = 4;
@@ -24,98 +22,6 @@ export const UNLINKED_ASK_INTERVAL_MILLISECONDS = 24 * 60 * 60_000;
 /** How long a reason stays for a document the main checkout does not hold, such as a branch's. */
 const REASON_WITHOUT_DOCUMENT_MILLISECONDS = 30 * 24 * 60 * 60_000;
 export const MAXIMUM_ALONE_REASON_LENGTH = 240;
-
-/** Who is asked: the owner's delegate by a record, or the next turn that changes a file here. */
-export type UnlinkedRoute = "record" | "turn_end";
-
-/** The documents an open record asks about. */
-export interface UnlinkedBatch {
-  itemId: string;
-  paths: string[];
-}
-
-export interface UnlinkedBacklog {
-  schemaVersion: 1;
-  /** Why each document stands alone; one with a reason is not asked about. */
-  alone: Record<string, { reason: string; at: string }>;
-  /** When each document was last asked about. */
-  asked: Record<string, string>;
-  /** Null until the resident first chose one. */
-  route: UnlinkedRoute | null;
-  batch: UnlinkedBatch | null;
-  askedAt: string | null;
-  /** Why the resident's last look could not finish; null once one did. */
-  failure: { code: string; at: string } | null;
-}
-
-const EMPTY: UnlinkedBacklog = {
-  schemaVersion: 1,
-  alone: {},
-  asked: {},
-  route: null,
-  batch: null,
-  askedAt: null,
-  failure: null,
-};
-
-const object = (value: unknown): value is Record<string, unknown> =>
-  value !== null && typeof value === "object" && !Array.isArray(value);
-const time = (value: unknown): value is string =>
-  typeof value === "string" && Number.isFinite(Date.parse(value));
-
-function validBacklog(value: unknown): value is UnlinkedBacklog {
-  if (!object(value) || value.schemaVersion !== 1 || !object(value.alone) || !object(value.asked))
-    return false;
-  const { alone, asked, route, batch, askedAt, failure } = value;
-  return (
-    Object.values(alone).every(
-      (entry) => object(entry) && typeof entry.reason === "string" && time(entry.at),
-    ) &&
-    Object.values(asked).every(time) &&
-    (route === null || route === "record" || route === "turn_end") &&
-    (batch === null ||
-      (object(batch) &&
-        typeof batch.itemId === "string" &&
-        Array.isArray(batch.paths) &&
-        batch.paths.every((path) => typeof path === "string"))) &&
-    (askedAt === null || time(askedAt)) &&
-    (failure === null || (object(failure) && typeof failure.code === "string" && time(failure.at)))
-  );
-}
-
-/** The state, empty before the first look. `unreadable` names a file that gave none. */
-export async function readUnlinkedBacklog(
-  root: string,
-): Promise<{ backlog: UnlinkedBacklog; unreadable: SuspicionFileUnreadable | null }> {
-  const read = await readSuspicionFile(root, UNLINKED_BACKLOG_PATH);
-  if (read.status === "absent") return { backlog: EMPTY, unreadable: null };
-  if (read.status === "unreadable") return { backlog: EMPTY, unreadable: read.reason };
-  return validBacklog(read.value)
-    ? { backlog: read.value, unreadable: null }
-    : { backlog: EMPTY, unreadable: "content_invalid" };
-}
-
-/**
- * Replaces the state with `update(current)` under the store's lock and returns it. A file that could
- * not be read now may be whole, so the update fails; a damaged one is kept beside the new one.
- */
-export async function updateUnlinkedBacklog(
-  root: string,
-  update: (backlog: UnlinkedBacklog) => UnlinkedBacklog,
-): Promise<UnlinkedBacklog> {
-  return withSuspicionStoreLock(root, async () => {
-    const { backlog, unreadable } = await readUnlinkedBacklog(root);
-    if (unreadable === "read_failed")
-      throw Object.assign(new Error("The unlinked documents' state could not be read."), {
-        code: "unlinked_backlog_unreadable",
-      });
-    const next = update(backlog);
-    if (next === backlog) return backlog;
-    if (unreadable !== null) await keepDamagedSuspicionFile(root, UNLINKED_BACKLOG_PATH);
-    await writeSuspicionFile(root, UNLINKED_BACKLOG_PATH, next);
-    return next;
-  });
-}
 
 /** Every unlinked document of the checkout, by its stored web. No web is no answer, so it throws. */
 export function everyUnlinkedDocument(root: string): string[] {
@@ -209,7 +115,8 @@ export const keepDocumentAlone = (
  * Takes the documents a turn end asks about, and marks them asked so that no other turn asks today.
  * None when the project's question goes to a record, one went out within a day, or the turn's own
  * notice already names them. A document counts when it is unlinked both in the main checkout, at
- * `stateRoot`, and at `root`, where the turn worked: a branch may be behind a link that landed.
+ * `stateRoot`, and at `root`, where the turn worked: a branch may be behind a link that landed. A
+ * state or a web that cannot be read throws, and marks nothing as asked.
  */
 export async function takeUnlinkedForTurnEnd(input: {
   root: string;
@@ -221,7 +128,9 @@ export async function takeUnlinkedForTurnEnd(input: {
   const may = (backlog: UnlinkedBacklog) =>
     backlog.route === "turn_end" && unlinkedAskDue(backlog, input.now);
   // Most turn ends stop here, without the lock.
-  if (!may((await readUnlinkedBacklog(input.stateRoot)).backlog)) return [];
+  const { backlog: before, unreadable } = await readUnlinkedBacklog(input.stateRoot);
+  if (unreadable !== null) throw new UnlinkedBacklogUnreadableError(unreadable);
+  if (!may(before)) return [];
   let taken: string[] = [];
   await updateUnlinkedBacklog(input.stateRoot, (backlog) => {
     if (!may(backlog)) return backlog;

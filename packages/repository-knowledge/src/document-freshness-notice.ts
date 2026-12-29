@@ -1,3 +1,5 @@
+import { messageText } from "@lervo/message-catalog";
+
 import {
   documentFreshnessSuspicionActionable,
   type DocumentFreshnessSuspicion,
@@ -86,9 +88,6 @@ export function documentFreshnessNotice(
   return lines.join("\n");
 }
 
-const UNLINKED_WAYS_OUT =
-  "Link each from the document its reader starts at, retire it, or keep why it stands alone: lervo knowledge unlinked alone <path> --reason <text>.";
-
 /** Splits documents into those a notice of unlinked ones lists by name and those it only counts. */
 export const splitByUnlinkedNotice = <T>(
   documents: readonly T[],
@@ -102,7 +101,7 @@ function unlinkedNotice(paths: readonly string[], lead: (count: string) => strin
   if (paths.length === 0) return null;
   const { listed, counted } = splitByUnlinkedNotice(paths);
   return [
-    `Lervo: ${lead(`${paths.length} document${paths.length === 1 ? "" : "s"}`)}. ${UNLINKED_WAYS_OUT}`,
+    `Lervo: ${lead(`${paths.length} document${paths.length === 1 ? "" : "s"}`)}. ${messageText("unlinked.waysOut")}.`,
     ...listed.map((path) => `  ${path}`),
     ...(counted.length > 0 ? [`  and ${counted.length} more`] : []),
   ].join("\n");
@@ -117,15 +116,7 @@ export const documentUnlinkedNotice = (paths: readonly string[]): string | null 
 
 /** ADR-1108: the notice about documents that were unlinked before the turn; null when none is asked. */
 export const documentUnlinkedBacklogNotice = (paths: readonly string[]): string | null =>
-  unlinkedNotice(
-    paths,
-    (count) =>
-      `no other document links ${count} from before this turn, and nobody else is asked today`,
-  );
-
-/** ADR-1108: the question about older unlinked documents could not be made; the next turn may. */
-export const documentUnlinkedBacklogUnaskedNotice = (failure: string): string =>
-  `Lervo: unlinked_backlog_not_asked: Lervo could not look for documents that were unlinked before this turn (${failure}). A later turn is asked.`;
+  unlinkedNotice(paths, (count) => messageText("unlinked.turnEnd.lead", { count }));
 
 /**
  * ADR-1088: the notice of the session's next turn; null when its last one left none to tell. A

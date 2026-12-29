@@ -16,17 +16,20 @@ import {
   everyUnlinkedDocument,
   keepDocumentAlone,
   nextUnlinked,
-  readUnlinkedBacklog,
+  takeUnlinkedForTurnEnd,
   UNLINKED_ASK_INTERVAL_MILLISECONDS,
-  UNLINKED_BACKLOG_PATH,
   UNLINKED_TURN_END_BATCH,
   unlinkedAskDue,
   unlinkedStanding,
-  updateUnlinkedBacklog,
   withAsked,
   withoutSettled,
-  type UnlinkedRoute,
 } from "../src/document-unlinked-backlog.js";
+import {
+  readUnlinkedBacklog,
+  UNLINKED_BACKLOG_PATH,
+  updateUnlinkedBacklog,
+  type UnlinkedRoute,
+} from "../src/document-unlinked-backlog-store.js";
 import { refreshRelationWeb } from "../src/relation-web-refresh.js";
 
 const roots: string[] = [];
@@ -64,7 +67,7 @@ async function repository(alone: readonly string[], route: UnlinkedRoute | null 
   await look(START);
   if (route !== null) await updateUnlinkedBacklog(root, (backlog) => ({ ...backlog, route }));
   /** The first `Stop` of a turn that wrote `authoredPaths`. */
-  const stop = async (authoredPaths: string[], now: Date) => {
+  const end = async (authoredPaths: string[], now: Date) => {
     const head = git("rev-parse", "HEAD");
     const ended = await checkDocumentFreshnessAtTurnEnd({
       root,
@@ -84,9 +87,14 @@ async function repository(alone: readonly string[], route: UnlinkedRoute | null 
       record: true,
     });
     if (ended.status !== "checked") throw new Error(ended.notice);
-    return ended.blockReason;
+    return ended;
   };
-  return { root, write, look, stop };
+  const stop = async (authoredPaths: string[], now: Date) => {
+    const { blockReason, backlogFailure } = await end(authoredPaths, now);
+    expect(backlogFailure).toBeNull();
+    return blockReason;
+  };
+  return { root, write, look, end, stop };
 }
 
 const backlogOf = async (root: string) => (await readUnlinkedBacklog(root)).backlog;
@@ -106,6 +114,21 @@ describe("ADR-1108 documents unlinked before anybody was asked", () => {
         ...paths.slice(0, UNLINKED_TURN_END_BATCH - 2),
       ]),
     );
+  });
+
+  it("asks about none that the main checkout links, though the turn's own checkout does not yet", async () => {
+    const [first, second] = old(2) as [string, string];
+    const main = await repository([first, second]);
+    const branch = await repository([first, second]);
+    await main.write(README, "# Docs\n\n[Guide](guide.md) [First](old-0.md)\n");
+    await main.look(after(1));
+    const input = { root: branch.root, stateRoot: main.root, named: [], now: after(2) };
+    expect(await takeUnlinkedForTurnEnd(input)).toEqual([second]);
+    // Nor about one that the turn's checkout links and the main one does not yet.
+    await updateUnlinkedBacklog(main.root, (backlog) => ({ ...backlog, askedAt: null }));
+    await branch.write(README, "# Docs\n\n[Guide](guide.md) [Second](old-1.md)\n");
+    await branch.look(after(3));
+    expect(await takeUnlinkedForTurnEnd(input)).toEqual([]);
   });
 
   it.each([["record" as const], [null]])("asks no turn while the route is %s", async (route) => {
@@ -171,11 +194,15 @@ describe("ADR-1108 documents unlinked before anybody was asked", () => {
     expect(unlinkedAskDue(ahead, after(2))).toBe(false);
   });
 
-  it("reads a damaged state as unknown, asks nobody by it, and keeps the file at the next write", async () => {
-    const { root, stop, write } = await repository(old(1));
+  it("says that a damaged state asked nobody, holds no turn for it, and keeps the file at the next write", async () => {
+    const { root, end, write } = await repository(old(1));
     await write(UNLINKED_BACKLOG_PATH, '{"schemaVersion":1,"alone":[]}');
     expect(await unlinkedStanding(root)).toEqual({ unknown: "unlinked_backlog_content_invalid" });
-    expect(await stop([GUIDE], START)).toBeNull();
+    expect(await end([GUIDE], START)).toMatchObject({
+      status: "checked",
+      blockReason: null,
+      backlogFailure: expect.stringContaining("content_invalid") as string,
+    });
     await keepDocumentAlone(root, "docs/specifications/old-0.md", "Why", START);
     expect(Object.keys((await backlogOf(root)).alone)).toHaveLength(1);
     expect(await readdir(resolve(root, DOCUMENT_FRESHNESS_SUSPICION_ROOT))).toContainEqual(

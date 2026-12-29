@@ -1,4 +1,5 @@
 import type { RepositoryHealthProjectionV1 } from "@lervo/application-contract";
+import { UNLINKED_ROUTES } from "@lervo/repository-knowledge";
 
 import { validOutdatedWorktreeHooks } from "./linked-worktree-hook-line.js";
 
@@ -24,7 +25,7 @@ const validUnlinked = (value: unknown): boolean =>
   object(value) &&
   (text(value.unknown) ||
     (count(value.aloneCount) &&
-      [null, "record", "turn_end"].includes(value.route as string | null) &&
+      nullable(value.route, (v) => UNLINKED_ROUTES.some((route) => route === v)) &&
       nullable(value.batch, (v) => object(v) && text(v.itemId) && count(v.count)) &&
       nullable(value.failure, text)));
 

@@ -23,6 +23,7 @@ import {
   UNLINKED_ASK_INTERVAL_MILLISECONDS,
   UNLINKED_BACKLOG_PATH,
   UNLINKED_RECORD_BATCH,
+  updateUnlinkedBacklog,
   type WorkAgent,
 } from "@lervo/repository-knowledge";
 import { afterEach, describe, expect, it } from "vitest";
@@ -170,6 +171,21 @@ describe("ADR-1108 a record for the documents nothing links", () => {
     expect(records()).toHaveLength(2);
   });
 
+  it("opens no record when every document is linked, and looks for nobody while none is due", async () => {
+    const { storage, root, at, link, look, records, state } = await backlog(1);
+    await link(old(1));
+    await look(0);
+    expect(records()).toEqual([]);
+    expect(await state()).toMatchObject({ route: "record", askedAt: null });
+    let asked = 0;
+    const handler = () => {
+      asked += 1;
+      return Promise.resolve(delegate);
+    };
+    await moveUnlinkedDocumentWork({ storage, root, handler, now: at(1) });
+    expect(asked).toBe(0);
+  });
+
   it("gives a result a day to land, then sends it back", async () => {
     const { finish, look, records } = await backlog(1);
     await look(0);
@@ -219,6 +235,16 @@ describe("ADR-1108 a record for the documents nothing links", () => {
     await rm(resolve(root, UNLINKED_BACKLOG_PATH));
     await look(1);
     expect(records()).toHaveLength(1);
+    expect((await state()).batch).toEqual({ itemId: records()[0]!.itemId, paths: old(1) });
+  });
+
+  it("takes no batch of another record for the open one's", async () => {
+    const { root, look, records, state } = await backlog(1);
+    await look(0);
+    const batch = { itemId: `pli_${"f".repeat(24)}`, paths: ["docs/gone.md"] };
+    await updateUnlinkedBacklog(root, (current) => ({ ...current, batch }));
+    await look(1);
+    expect(records()[0]).toMatchObject({ state: "open" });
     expect((await state()).batch).toEqual({ itemId: records()[0]!.itemId, paths: old(1) });
   });
 
