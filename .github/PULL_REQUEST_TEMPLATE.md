@@ -22,8 +22,9 @@
 List exact commands and results. Do not claim unobserved checks.
 For changed source, run "node scripts/quality/untried-parts.mjs" and give the parts tried, left, and
 not tried, with the reason for each part left.
-For each changed sentence that says never, always, only, or every, or that gives a number, name the
-case that would make it false and how you looked for it.
+For each changed sentence that states without an exception what happens, what does not happen, or
+what stays the same, or that gives a number, name the case that would make it false and how you
+looked for it.
 -->
 
 ## ADE review

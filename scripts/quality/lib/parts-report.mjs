@@ -22,7 +22,7 @@ export function partsReport({ results, files, notInGit, ms }) {
   const incomplete = files.flatMap(({ file, parts, leftOut }) => {
     const result = reached.get(file);
     const missed = parts.length - (result?.tried.length ?? 0);
-    const why = result === undefined ? "not reached" : (result.reason ?? "the time was over");
+    const why = result === undefined ? "not reached" : result.reason;
     return [
       ...(missed === 0 ? [] : [`  ${file}: ${missed} of ${parts.length} not tried, ${why}`]),
       ...(leftOut === 0 ? [] : [`  ${file}: ${leftOut} more test files name it and did not run`]),

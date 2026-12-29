@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { withoutPart } from "./changed-parts.mjs";
 
 const CHILD = fileURLToPath(new URL("parts-trial-child.mjs", import.meta.url));
+const TIME_OVER = "the time was over";
 const START_MS = 5 * 60_000;
 const SHORTEST_RUN_LIMIT_MS = 60_000;
 /** A run this many times longer than the unchanged one is taken not to end. */
@@ -168,7 +169,7 @@ export async function tryParts({
 async function tryFile(child, file, { until, unchanged, shortestRunLimitMs }) {
   const result = { ...file, tried: [], setAside: [], reason: null };
   if (file.tests.length === 0) return { ...result, reason: "no test names it" };
-  if (performance.now() >= until) return { ...result, reason: "the time was over" };
+  if (performance.now() >= until) return { ...result, reason: TIME_OVER };
   let base;
   try {
     base = await runUnchanged(child, file);
@@ -181,7 +182,7 @@ async function tryFile(child, file, { until, unchanged, shortestRunLimitMs }) {
   const against = { ...file, tests: base.tests };
   const limitMs = Math.max(shortestRunLimitMs, base.ms * RUN_LIMIT_FACTOR);
   for (const part of spread(file.parts)) {
-    if (performance.now() >= until) break;
+    if (performance.now() >= until) return { ...result, reason: TIME_OVER };
     result.tried.push({ part, ...(await tryPart(child, against, part, limitMs)) });
     if (await unchanged()) continue;
     return { ...result, stopped: true, reason: `the checkout changed at ${part.line} ${part.how}` };

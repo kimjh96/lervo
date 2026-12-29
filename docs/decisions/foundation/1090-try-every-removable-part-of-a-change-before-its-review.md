@@ -21,9 +21,9 @@ Both readings have one reader each, and the 24 come from 14 reviews. They show w
 3. **The parts come from the syntax tree, by kind of edit.** A statement, a call, an argument, one side of a condition, one arm of a choice, or an element is left out. There is no list of files, names, or known mistakes.
 4. **Nothing in the checkout is written.** One kept Vitest process loads the changed text in place of the file's. The run stops when the checkout changes under it.
 5. **Every part ends in one stated outcome.** A test noticed it, no test did, the tests did not end, or the run gave no answer. Parts not tried and tests not run are counted with their reason, never as noticed.
-6. **It is bounded.** It takes 20 minutes at most unless `--minutes` says otherwise, runs at a low priority with two workers, and shares the time among the files by their parts. A run that takes five times as long as the unchanged one, and at least a minute, is ended.
+6. **It is bounded.** It takes 20 minutes at most unless `--minutes` says otherwise, runs at a low priority with two workers at most, and shares the time among the files by their parts. A run that takes five times as long as the unchanged one, and at least a minute, is ended.
 7. **The pull request says what came of it.** Verification gives the parts tried, left, and not tried, and the reason for each part left.
-8. **A claim is checked by looking for the case that breaks it.** For each changed sentence that says never, always, only, or every, or that gives a number, Verification names the case that would make it false and how the author looked for it. This is a question to the author. No program can list these cases.
+8. **A claim is checked by looking for the case that breaks it.** For each changed sentence that states without an exception what happens, what does not happen, or what stays the same, or that gives a number, Verification names the case that would make it false and how the author looked for it. The meaning of the sentence decides, not its words: "an entry with the same two values was not written, replaced or moved" is such a claim, although it holds no "never" or "every". Its author had tested that very sentence and missed the replaced parent folder. This is a question to the author. No program can list these cases.
 
 ## What it does not see
 
@@ -53,6 +53,8 @@ All figures are from a developer Mac that ran other work (load average 9 to 28),
 - The two parts left in the first row were one real gap, which now has a test.
 - Of the 11 in the second row, 8 had no test: a removed file and a new one, an entry older than the branch, the room the shown lines share, and an entry that names other words than before. The 4 of the third row are two that mean the same without the part and two that only read more files for the same answer.
 - The last 60 merged pull requests had 125 parts at the median, 1,063 at the third quartile, and 6,122 at most. At 4 to 6 seconds a part, a median change fits in 20 minutes and a large one does not. The report then says how many were not tried.
+
+How much more an author writes to answer decision 8 is not measured.
 
 Whether this lowers the share of repeated mistakes is unknown. The same judge measures it again after the change is on main and in use, for faults and for claims apart.
 

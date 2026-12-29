@@ -125,6 +125,15 @@ describe("the trial of a file's parts", () => {
     expect(results[0].tried).toHaveLength(1);
   });
 
+  it("says the time was over when it ends within a file, and keeps what it tried", async () => {
+    const [result] = await trial(answering([]), {
+      limitMs: 200,
+      unchanged: () => new Promise((done) => setTimeout(done, 250, true)),
+    });
+    expect(result).toMatchObject({ reason: "the time was over" });
+    expect(result.tried).toHaveLength(1);
+  });
+
   it("begins with parts from all over the file", () => {
     expect(spread([0, 1, 2, 3, 4, 5, 6, 7])).toEqual([0, 4, 2, 6, 1, 5, 3, 7]);
   });
@@ -168,7 +177,7 @@ describe("the report", () => {
     ];
     const other = { ...file, file: "b.ts", leftOut: 3 };
     const report = partsReport({
-      results: [{ ...file, tried, setAside: ["d.test.ts"], reason: null }],
+      results: [{ ...file, tried, setAside: ["d.test.ts"], reason: "the time was over" }],
       files: [file, other],
       notInGit: ["c.ts"],
       ms: 90_000,

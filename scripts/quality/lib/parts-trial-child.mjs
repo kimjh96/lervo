@@ -7,6 +7,8 @@ import { relative, resolve } from "node:path";
 import { createVitest } from "vitest/node";
 
 const NICENESS = 10;
+/** Few workers, so the trial leaves the computer to whoever works on it. */
+const WORKERS = { minWorkers: 1, maxWorkers: 2 };
 const root = process.cwd();
 let shown = null;
 let loaded = false;
@@ -25,7 +27,7 @@ const showChangedText = {
 setPriority(NICENESS);
 const vitest = await createVitest(
   "test",
-  { root, watch: false, reporters: [{}], silent: true, bail: 1, maxWorkers: 2, minWorkers: 1 },
+  { root, watch: false, reporters: [{}], silent: true, bail: 1, ...WORKERS },
   { plugins: [showChangedText] },
 );
 await vitest.init();
