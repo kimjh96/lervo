@@ -53,16 +53,12 @@ export interface TerminalSessionStart {
  *
  * The base and the knowledge fail apart. Knowledge is recorded as delivered before the answer is
  * printed, so nothing that happens to the base may take it out of the answer, and the start ends
- * only when both have. Every part is whole; the start's answer fits them within the provider's
+ * only when both have. The caller has removed the epoch before this one. Every part is whole; the start's answer fits them within the provider's
  * limit (ADR-0919).
  */
 export async function prepareTerminalSessionStart(
   input: SessionStartRequest,
 ): Promise<TerminalSessionStart> {
-  // The old epoch goes first: a start that fails later must leave full delivery.
-  await withinTerminalDeadline(input.deadline, "session_start", () =>
-    removeTerminalContextEpoch(input.root, input.provider, input.session.providerSessionId),
-  ).catch(() => undefined);
   const [block, knowledge] = await Promise.all([
     withinTerminalDeadline(input.deadline, "session_start", (abandoned) =>
       startEpoch(input, abandoned),
