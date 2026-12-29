@@ -24,6 +24,8 @@ export function residentFullCycle(
     activity: ResidentActivity;
     health: Pick<ReturnType<typeof residentHealthWriter>, "report" | "state">;
     verdict: () => ConvergenceOwnerVerdict | null;
+    /** Keeps the resident's other holders of the worker lock out while the cycle does its work. */
+    alone: <T>(work: () => Promise<T>) => Promise<T>;
   },
 ) {
   const { activity, health } = resident;
@@ -59,20 +61,22 @@ export function residentFullCycle(
         return await recordingFullCycleSteps(
           admission,
           () =>
-            runAutonomousKnowledgeWorker({
-              ...input,
-              maximumProviderCallsPerTurn: 1,
-              maximumConvergenceCallsPerTurn: CONVERGENCE_CALLS_PER_TURN,
-              maximumFreshnessPreparationCallsPerTurn: FRESHNESS_PREPARATION_CALLS_PER_TURN,
-              shouldYield: () => admission.contended(),
-              yieldToUpgrade: hold.mustAbandon,
-              abandonCall: hold.mustAbandonCall,
-              mustYield: hold.mustYield,
-              yieldReason: hold.yieldReason,
-              onBoundary: step.moved,
-              signal,
-              ...(observed === null ? {} : { owner: async () => observed }),
-            }),
+            resident.alone(() =>
+              runAutonomousKnowledgeWorker({
+                ...input,
+                maximumProviderCallsPerTurn: 1,
+                maximumConvergenceCallsPerTurn: CONVERGENCE_CALLS_PER_TURN,
+                maximumFreshnessPreparationCallsPerTurn: FRESHNESS_PREPARATION_CALLS_PER_TURN,
+                shouldYield: () => admission.contended(),
+                yieldToUpgrade: hold.mustAbandon,
+                abandonCall: hold.mustAbandonCall,
+                mustYield: hold.mustYield,
+                yieldReason: hold.yieldReason,
+                onBoundary: step.moved,
+                signal,
+                ...(observed === null ? {} : { owner: async () => observed }),
+              }),
+            ),
           { now: Date.now },
         );
       } finally {

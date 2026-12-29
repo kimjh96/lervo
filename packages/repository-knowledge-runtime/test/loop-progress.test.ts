@@ -295,6 +295,59 @@ it("stands still with a continuity turn that is stuck outside a cycle", async ()
   }
 });
 
+it("works alone: the continuity turn in flight ends first, and one asked for meanwhile comes after", async () => {
+  const order: string[] = [];
+  let admit!: () => void;
+  vi.mocked(acquireFullCycleAdmission).mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        admit = () =>
+          resolve({ release: async () => undefined } as Awaited<
+            ReturnType<typeof acquireFullCycleAdmission>
+          >);
+      }),
+  );
+  let finish!: () => void;
+  vi.mocked(runAutonomousKnowledgeWorker).mockImplementationOnce(() => {
+    order.push("cycle");
+    return new Promise((resolve) => (finish = () => resolve(done)));
+  });
+  let release!: () => void;
+  const turn = vi.fn(async () => {
+    order.push("turn");
+    if (turn.mock.calls.length === 2) await new Promise<void>((resolve) => (release = resolve));
+    return { status: "reconciled", state: { nextReconcileAt: null } };
+  });
+  const { stop } = resident({
+    inputPaths: () => ["/fixture/policy.json"],
+    turn,
+  } as unknown as ConvergenceContinuity);
+  const inputChanged = () => {
+    for (const watch of watches) if (watch.paths.includes("/fixture/policy.json")) watch.notify();
+  };
+  try {
+    await vi.advanceTimersByTimeAsync(0);
+    // The cycle waits for its slot, and an input changes just before it is admitted.
+    inputChanged();
+    await vi.advanceTimersByTimeAsync(0);
+    admit();
+    await vi.advanceTimersByTimeAsync(MINUTE);
+    expect(order).toEqual(["turn", "turn"]);
+    release();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(order).toEqual(["turn", "turn", "cycle"]);
+    inputChanged();
+    await vi.advanceTimersByTimeAsync(MINUTE);
+    expect(order).toEqual(["turn", "turn", "cycle"]);
+    finish();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(order).toEqual(["turn", "turn", "cycle", "turn"]);
+  } finally {
+    finish();
+    await stop();
+  }
+});
+
 // ADR-0960: the slot's reader learns the step from the holder itself.
 it("records the step its admitted cycle is in while the cycle runs", async () => {
   const recordStep = vi.fn(async () => undefined);

@@ -365,8 +365,8 @@ describe("the next cycle after one that gave way (ADR-1048)", () => {
   it.each([
     { status: "busy", reason: "knowledge_cycle_yielded_to_upgrade" },
     { status: "busy", reason: "knowledge_cycle_yielded_to_waiting_repository" },
-    // A live lock names no reason.
-    { status: "busy" },
+    { status: "busy", reason: "knowledge_worker_lock_held" },
+    { status: "busy", reason: "knowledge_materialization_busy" },
   ])("comes after the base delay, or at an earlier due time: %o", async (result) => {
     expect(await nextAt(result)).toBe(NOW + BASE);
     // Work that was already due when the cycle began is what it left.

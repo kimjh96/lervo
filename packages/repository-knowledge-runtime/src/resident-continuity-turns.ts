@@ -23,33 +23,38 @@ export function continuityTurnDueAt(
  * ADR-0470 continuity turns for one resident, one at a time. ADR-0602: each turn reports
  * continuity's own next reconciliation as the resident's deadline (continuityTurnDueAt). A forced
  * turn asked for while one runs runs again after it, so a Hub change is never folded into a turn
- * that read the Hub before it. A turn that met a busy worker lock while this resident's own cycle
- * runs sets no deadline and runs again when that cycle ends (`afterCycle`); one that met another
- * process's lock looks again with backoff from the retry bound. A held repository (ADR-0561)
- * runs no turn.
+ * that read the Hub before it. A cycle and a turn take the same worker lock, so while the cycle
+ * does its work (`whileCycleWorks`) no turn runs: one asked for meanwhile runs when the cycle ends
+ * (`afterCycle`), and one already running ends first. A turn that met another process's lock looks
+ * again with backoff from the retry bound. A held repository (ADR-0561) runs no turn.
  */
 export function residentContinuityTurns(input: {
   continuity: ConvergenceContinuity | undefined;
   signal: AbortSignal;
   held: () => Promise<boolean>;
-  /** Whether this resident's own full cycle is running, so a busy lock is its own. */
-  cycleRunning?: () => boolean;
   /** A turn also runs outside a cycle, so it counts as a step of its own. */
   progress?: ResidentProgress;
   onDue: (at: number | null) => void;
   onFailure: (error: unknown) => void;
 }): {
   run(options?: { force?: boolean }): Promise<void>;
+  /** Runs a cycle's work once the turn in flight has ended, and keeps new turns for after it. */
+  whileCycleWorks<T>(work: () => Promise<T>): Promise<T>;
   afterCycle(): void;
   settled(): Promise<void>;
 } {
   let running: Promise<void> | null = null;
   let forceAgain = false;
+  let cycleWorks = false;
   let afterCycle: { force: boolean } | null = null;
   let busyStreak = 0;
   const run = (options: { force?: boolean } = {}): Promise<void> => {
     const continuity = input.continuity;
     if (continuity === undefined || input.signal.aborted) return Promise.resolve();
+    if (cycleWorks) {
+      afterCycle = { force: options.force === true || afterCycle?.force === true };
+      return Promise.resolve();
+    }
     if (running !== null) {
       if (options.force === true) forceAgain = true;
       return running;
@@ -66,9 +71,6 @@ export function residentContinuityTurns(input: {
         if (outcome.status !== "busy") {
           busyStreak = 0;
           input.onDue(continuityTurnDueAt(outcome.state, Date.now()));
-        } else if (input.cycleRunning?.() === true) {
-          afterCycle = { force: options.force === true || afterCycle?.force === true };
-          input.onDue(null);
         } else {
           busyStreak = Math.min(busyStreak + 1, 16);
           input.onDue(
@@ -94,16 +96,26 @@ export function residentContinuityTurns(input: {
       });
     return running;
   };
+  const settled = async () => {
+    while (running !== null) await running;
+  };
   return {
     run,
+    whileCycleWorks: async (work) => {
+      cycleWorks = true;
+      try {
+        await settled();
+        return await work();
+      } finally {
+        cycleWorks = false;
+      }
+    },
     afterCycle: () => {
       if (afterCycle === null) return;
       const options = afterCycle;
       afterCycle = null;
       void run(options);
     },
-    settled: async () => {
-      while (running !== null) await running;
-    },
+    settled,
   };
 }
