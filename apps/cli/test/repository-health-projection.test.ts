@@ -670,7 +670,7 @@ describe("health projection from recorded sources", () => {
         orphanCount,
         truncatedCount: 0,
       };
-      input.unlinked = unlinked;
+      if (unlinked !== undefined) input.unlinked = unlinked;
       const projection = projectRepositoryHealth(input);
       expect(validHealthProjection(JSON.parse(JSON.stringify(projection)))).toBe(true);
       return projection;
