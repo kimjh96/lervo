@@ -299,11 +299,11 @@ describe("the comparison store (ADR-0930)", () => {
       blob,
       requestedAt: AT,
     });
-    // A commit that could not list the records asked about one again; both were lost.
+    // A commit that could not list the records asked about one of them first.
     store.request(entry("/checkout", NEWER, "newer"));
     expect(store.lostRequests("/checkout")).toBeNull();
     const entries = [entry("/checkout", NEWER), entry("/checkout", OLDER)];
-    expect(store.restore("/checkout", entries)).toBe(2);
+    expect(store.restore("/checkout", entries, new Set([NEWER]))).toBe(1);
     expect(
       store
         .requests("/checkout")
@@ -311,13 +311,18 @@ describe("the comparison store (ADR-0930)", () => {
         .sort(),
     ).toEqual(["b1", "newer"]);
     store.settleRequest(entry("/checkout", OLDER));
-    expect(store.restore("/checkout", entries)).toBe(2);
+    expect(store.restore("/checkout", entries, new Set([NEWER]))).toBe(1);
     expect(store.requests("/checkout")).toHaveLength(1);
     expect([store.tellRestart("/checkout", AT), store.tellRestart("/checkout", AT)]).toEqual([
       true,
       false,
     ]);
     expect(store.restore("/other", [])).toBe(0);
+    expect(store.restore("/third", [entry("/third", NEWER), entry("/third", OLDER)])).toBe(2);
+    expect(store.unlistedHead("/checkout")).toBeNull();
+    store.noteUnlisted("/checkout", "c1");
+    store.noteUnlisted("/checkout", "c2");
+    expect([store.unlistedHead("/checkout"), store.unlistedHead("/other")]).toEqual(["c1", null]);
     expect(store.tellRestart("/other", AT)).toBe(false);
   });
 

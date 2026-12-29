@@ -35,6 +35,10 @@ export type {
   MergedDocumentText,
 } from "./decision-comparison-rows.js";
 
+/** Made with its first row, so that a store another version of Lervo created takes one too. */
+const UNLISTED_TABLE =
+  "CREATE TABLE IF NOT EXISTS unlisted(checkout TEXT PRIMARY KEY, head TEXT NOT NULL)";
+
 export class DecisionComparisonStore {
   private open = true;
 
@@ -208,12 +212,15 @@ export class DecisionComparisonStore {
   }
 
   /**
-   * Asks again for the records a checkout holds, once after a restart, and returns how many they
-   * are: what the store knew about each is lost. A request made since the restart stays as it is.
-   * It counts too, because only a commit that could not list these records asks before this, and
-   * its record may be an edit of one that was asked about before.
+   * Asks again for the records a checkout holds, once after a restart, and returns how many of them
+   * the restart lost: all but `firstAsked`, the paths no commit had asked about before it. A request
+   * made since the restart stays as it is.
    */
-  restore(checkout: string, entries: readonly DecisionComparisonRequest[]): number {
+  restore(
+    checkout: string,
+    entries: readonly DecisionComparisonRequest[],
+    firstAsked: ReadonlySet<string> = new Set(),
+  ): number {
     return this.transaction(() => {
       const before = this.lostRequests(checkout);
       if (before !== null) return before;
@@ -221,9 +228,32 @@ export class DecisionComparisonStore {
         "INSERT INTO request VALUES (?, ?, ?, ?) ON CONFLICT(checkout, path) DO NOTHING";
       for (const { path, blob, requestedAt } of entries)
         this.run(insert, checkout, path, blob, requestedAt);
-      this.run("INSERT INTO restored VALUES (?, ?, NULL)", checkout, entries.length);
-      return entries.length;
+      const lost = entries.filter(({ path }) => !firstAsked.has(path)).length;
+      this.run("INSERT INTO restored VALUES (?, ?, NULL)", checkout, lost);
+      return lost;
     });
+  }
+
+  /**
+   * Notes where a checkout stood when, after a restart, a commit asked about its own records without
+   * knowing the earlier ones. The first such commit stays: what it had not reached was never lost.
+   */
+  noteUnlisted(checkout: string, head: string): void {
+    this.transaction(() => {
+      this.run(UNLISTED_TABLE);
+      this.run(
+        "INSERT INTO unlisted VALUES (?, ?) ON CONFLICT(checkout) DO NOTHING",
+        checkout,
+        head,
+      );
+    });
+  }
+
+  /** The commit `noteUnlisted` kept for a checkout; null when every commit listed its records. */
+  unlistedHead(checkout: string): string | null {
+    if (this.all("SELECT 1 FROM sqlite_schema WHERE name = 'unlisted'").length === 0) return null;
+    const [row] = this.all("SELECT head FROM unlisted WHERE checkout = ?", checkout);
+    return row === undefined ? null : optionalText(row, "head");
   }
 
   /** How many requests of a checkout the restart lost; null while they are not restored. */
