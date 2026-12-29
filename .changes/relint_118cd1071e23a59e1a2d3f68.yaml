@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_118cd1071e23a59e1a2d3f68"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "A compaction of an agent's session is asked for the state of the work and a bounded index of names, so its summary is shorter and facts the work left behind do not pile up."
