@@ -248,7 +248,7 @@
     "description": "Report of rule send-backs: why one promise found without a work record denied no tool call. It stands in parentheses after the quoted promise."
   },
   "ownerRules.promiseMayBeCovered": {
-    "defaultMessage": "Lervo could not check whether a record opened since covers this promise ({code}); if one does, nothing here applies.",
+    "defaultMessage": "{code}: Lervo could not check whether a record opened since covers this promise; if one does, nothing here applies.",
     "description": "In the text of a denied tool call, after the requirement it names. code is a fixed name of why the check did not finish."
   },
   "ownerRules.promisesCovered": {
@@ -262,6 +262,10 @@
   "ownerRules.retoldNotCounted": {
     "defaultMessage": "{count, plural, one {{count} session record is} other {{count} session records are}} older than the count of messages recorded only in the provider''s words; how many came before it is unknown.",
     "description": "Report of rule send-backs: session records an earlier version began, so the messages named in ownerRules.retoldMessages that came before the count are missing from it."
+  },
+  "ownerRules.sendBacks": {
+    "defaultMessage": "Rule send-backs (ADR-0854): {total} in {sessions} sessions: {kept} kept after, {brokenAgain} broken again after, {pending} delivered with no judged words since, {undelivered} not delivered: no tool call since, {ruleEnded} not delivered: their rule has ended, {covered}.",
+    "description": "First line of the report of rule send-backs: how many there were, then how each ended. covered is the text of ownerRules.promisesCovered."
   },
   "preparation.stoppedUnrecorded": {
     "defaultMessage": "Lervo could not record that a stopped preparation left the {cache} cache unstored with {code}{reason, select, none {} other { ({reason})}}.",

@@ -39,6 +39,8 @@ useSessionFixture();
 
 /** What a denial says of a promise no check read the records of now for, with the reason. */
 const unknown = (code: string) => messageText("ownerRules.promiseMayBeCovered", { code });
+/** The part of that text no reason changes. */
+const unknownForAnyReason = unknown("");
 
 const session = { provider: "claude" as const, providerSessionId: "session-1" };
 const ENDED = "2026-12-29T14:38:53.000Z";
@@ -167,7 +169,7 @@ describe("a promise sent back for having no record (ADR-1118)", () => {
     expect(await check()).toEqual({ asked: 0 });
     const denial = await call();
     expect(denial).toContain(RECOUNT);
-    expect(denial).not.toContain("could not check whether a record");
+    expect(denial).not.toContain(unknownForAnyReason);
     expect(asked).toEqual([]);
     expect(sendBackState(await item())).toBe("pending");
     expect(await call()).toBeNull();
@@ -215,7 +217,7 @@ describe("a promise sent back for having no record (ADR-1118)", () => {
     expect(await check()).toEqual({ asked: 1 });
     const denial = await call();
     expect(denial).toContain(RECOUNT);
-    expect(denial).not.toContain("could not check whether a record");
+    expect(denial).not.toContain(unknownForAnyReason);
   });
 
   it("still tells the promise of a message whose other promise got its record", async () => {

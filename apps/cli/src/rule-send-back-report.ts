@@ -92,7 +92,16 @@ export function formatSendBackSummary(summary: SendBackSummary | null): string[]
   const { states, unchecked, retold } = summary;
   const total = Object.values(states).reduce((sum, count) => sum + count, 0);
   const lines = [
-    `Rule send-backs (ADR-0854): ${total} in ${summary.sessions} sessions: ${states.kept} kept after, ${states.broken_again} broken again after, ${states.pending} delivered with no judged words since, ${states.undelivered} not delivered: no tool call since, ${states.rule_ended} not delivered: their rule has ended, ${messageText("ownerRules.promisesCovered", { count: states.covered })}.`,
+    messageText("ownerRules.sendBacks", {
+      total,
+      sessions: summary.sessions,
+      kept: states.kept,
+      brokenAgain: states.broken_again,
+      pending: states.pending,
+      undelivered: states.undelivered,
+      ruleEnded: states.rule_ended,
+      covered: messageText("ownerRules.promisesCovered", { count: states.covered }),
+    }),
   ];
   if (summary.unreadable > 0)
     lines.push(
