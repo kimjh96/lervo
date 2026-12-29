@@ -115,6 +115,13 @@ export * from "./document-normalization.js";
 export { DocumentNormalizationAnswerRefusedError } from "./document-normalization-answer-refusal.js";
 export { markDocumentNormalizationCallRefused } from "./document-normalization-split-retry.js";
 export * from "./document-normalization-record-source.js";
+export {
+  documentNormalizationSplit,
+  partsOfUndoneSplits,
+  splitHeldBy,
+  splitPartNames,
+  type DocumentNormalizationSplit,
+} from "./document-normalization-split.js";
 export * from "./document-format-ownership.js";
 export { documentNormalizationRecordsForSources } from "./document-normalization-record-retirement.js";
 export type { DocumentToolOwnershipEvidence } from "./document-tool-ownership.js";
