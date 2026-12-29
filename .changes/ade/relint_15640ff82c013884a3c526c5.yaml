@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_15640ff82c013884a3c526c5"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "A joined agent whose session starts just after it joined shows its reply as it grows: an attach the session host refused no longer counts as one that holds."
