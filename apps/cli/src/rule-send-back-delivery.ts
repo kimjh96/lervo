@@ -43,6 +43,8 @@ export interface SendBackDeliveryInput extends SendBackSession {
   evidenceRoot: string;
   transcriptPath: string;
   now: Date;
+  /** Whether this call, once answered, starts the check a promise may wait for (ADR-1118). */
+  asksPromises: boolean;
 }
 
 /**
@@ -79,7 +81,10 @@ async function deliver(
   const [stats, standing, promise] = await Promise.all([
     lstat(input.transcriptPath).catch(() => null),
     ownerRuleStandings(input.evidenceRoot, ruleIds, standingReadsWithin(RULE_STANDING_WAIT_MS)),
-    promiseStandings(input.evidenceRoot, waiters, input.now, RULE_STANDING_WAIT_MS),
+    promiseStandings(input.evidenceRoot, waiters, input.now, {
+      withinMs: RULE_STANDING_WAIT_MS,
+      canAsk: input.asksPromises,
+    }),
   ]);
   if (!stats?.isFile() || !waiting()) return null;
   const taken = await updateSendBackRecord(

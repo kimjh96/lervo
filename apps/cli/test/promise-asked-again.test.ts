@@ -31,6 +31,8 @@ import {
   type PromiseCheckPorts,
 } from "../src/promise-asked-again.js";
 import { sendBackWithinHook } from "../src/rule-send-back-delivery.js";
+import { answerKnowledgeHook } from "../src/terminal-knowledge-hooks.js";
+import { parkedTerminalWorkSettled } from "../src/terminal-parked-work.js";
 import { defaultTurnJudgmentStopPorts } from "../src/turn-judgment-ports.js";
 import { repository, useSessionFixture } from "./agent-session-fixture.js";
 import { assistant } from "./turn-judgment-fixture.js";
@@ -42,7 +44,7 @@ const unknown = (code: string) => messageText("ownerRules.promiseMayBeCovered", 
 /** The part of that text no reason changes. */
 const unknownForAnyReason = unknown("");
 
-const session = { provider: "claude" as const, providerSessionId: "session-1" };
+const CLAUDE = { provider: "claude" as const, providerSessionId: "session-1" };
 const ENDED = "2026-12-29T14:38:53.000Z";
 const RECOUNT = "다음 설치 직후에는 Haru가 같은 방법으로 다시 세요.";
 const REPORT = "결과는 내일 아침에 알려 드릴게요.";
@@ -55,7 +57,10 @@ const agent = (agentId: string, workspaceId = "wsp_here"): WorkAgent => ({
 const [yuna, haru, orin] = [agent("agt_yuna"), agent("agt_haru"), agent("agt_orin")];
 
 /** Yuna's turn that promised `quotes`, judged with the records the store holds now. */
-async function promised(quotes: string[] = [RECOUNT]) {
+async function promised(
+  quotes: string[] = [RECOUNT],
+  session: { provider: "claude" | "codex"; providerSessionId: string } = CLAUDE,
+) {
   const { root } = await repository(22);
   const store = async <T>(use: (storage: ProjectStorage) => T): Promise<T> => {
     const storage = await openProjectStorage(root);
@@ -111,7 +116,7 @@ async function promised(quotes: string[] = [RECOUNT]) {
     words: true,
     now: new Date(ENDED),
   })!;
-  const entry = { provider: "claude", session: { id: session.providerSessionId } };
+  const entry = { provider: session.provider, session: { id: session.providerSessionId } };
   expect(await sendBackTurnJudgment(root, entry as TurnJudgmentEntry, found)).toBe("written");
   let clock = Date.parse(ENDED) + 15 * 60_000;
   const now = () => new Date(clock);
@@ -141,9 +146,9 @@ async function promised(quotes: string[] = [RECOUNT]) {
     store,
     asked,
     /** The denial of the session's next tool call, or null when the call runs. */
-    call: () =>
+    call: (asksPromises = true) =>
       sendBackWithinHook(
-        { ...session, evidenceRoot: root, transcriptPath: path, now: now() },
+        { ...session, evidenceRoot: root, transcriptPath: path, now: now(), asksPromises },
         () => true,
       ),
     check: (ask?: OwnerRuleTurnAsk) =>
@@ -155,6 +160,29 @@ async function promised(quotes: string[] = [RECOUNT]) {
         { ...session, reading: claudeKnowledge },
         { ...ports(), openAsk },
       ),
+    /** One tool call through the hook, `served` as the context server answers it, with its checks. */
+    hook: async (served: boolean) => {
+      let answer = "";
+      const say = (text: string) => void (answer += text);
+      await answerKnowledgeHook(
+        {
+          event: "PreToolUse",
+          providerSessionId: session.providerSessionId,
+          toolName: "Bash",
+          toolInput: { command: "echo one" },
+          workingDirectory: root,
+          transcriptPath: path,
+        },
+        session.provider,
+        { cwd: root, stdout: say, ...(served ? { answer: say } : {}) },
+        now(),
+        {},
+        20_000,
+        ports().openAsk,
+      );
+      await parkedTerminalWorkSettled();
+      return answer;
+    },
     item: async () => (await readSendBackRecord(root, session))!.sendBacks[0]!,
     pass: (ms: number) => (clock += ms),
     now,
@@ -218,6 +246,41 @@ describe("a promise sent back for having no record (ADR-1118)", () => {
     const denial = await call();
     expect(denial).toContain(RECOUNT);
     expect(denial).not.toContain(unknownForAnyReason);
+  });
+
+  it("denies a call that can start no check at once, saying the records of now are unknown", async () => {
+    const { call, assign, asked } = await promised();
+    await assign("Something else");
+    expect(await call(false)).toContain(unknown("check_unavailable"));
+    expect(asked).toEqual([]);
+  });
+
+  it("denies such a call as judged when no record was brought", async () => {
+    const { call } = await promised();
+    const denial = await call(false);
+    expect(denial).toContain(RECOUNT);
+    expect(denial).not.toContain(unknownForAnyReason);
+  });
+
+  it("asks at most three times when a record is brought before every call", async () => {
+    const { call, check, assign, asked } = await promised();
+    for (const title of ["One", "Two", "Three"]) {
+      await assign(title);
+      expect(await call()).toBeNull();
+      expect(await check()).toEqual({ asked: 1 });
+    }
+    expect(asked.map(({ titles }) => titles)).toEqual([["One"], ["Two"], ["Three"]]);
+    await assign("Four");
+    expect(await check()).toEqual({ asked: 0 });
+    expect(await call()).toContain(unknown("checks_spent"));
+  });
+
+  it("asks once when two calls start the check together", async () => {
+    const { check, assign, asked } = await promised();
+    await assign("Something else");
+    const both = await Promise.all([check(), check()]);
+    expect(both.map(({ asked: count }) => count).sort()).toEqual([0, 1]);
+    expect(asked).toHaveLength(1);
   });
 
   it("still tells the promise of a message whose other promise got its record", async () => {
@@ -292,6 +355,30 @@ describe("a promise sent back for having no record (ADR-1118)", () => {
     expect(asked).toEqual([]);
     pass(121_000);
     expect(await call()).toContain(unknown("check_unfinished"));
+  });
+});
+
+describe("a promise at a tool call's hook (ADR-1118)", () => {
+  it("lets a call the context server answers run, and asks the promise after it", async () => {
+    const turn = await promised();
+    await turn.assign("Something else");
+    expect(await turn.hook(true)).not.toContain(RECOUNT);
+    expect(await turn.hook(true)).toContain(RECOUNT);
+    expect(turn.asked).toEqual([{ quote: RECOUNT, titles: ["Something else"] }]);
+  });
+
+  it("denies a call the hook answers itself, which starts no check", async () => {
+    const turn = await promised();
+    await turn.assign("Something else");
+    expect(await turn.hook(false)).toContain(unknown("check_unavailable"));
+    expect(turn.asked).toEqual([]);
+  });
+
+  it("denies a call of a provider whose messages Lervo does not read", async () => {
+    const turn = await promised([RECOUNT], { provider: "codex", providerSessionId: "session-1" });
+    await turn.assign("Something else");
+    expect(await turn.hook(true)).toContain(unknown("check_unavailable"));
+    expect(turn.asked).toEqual([]);
   });
 });
 

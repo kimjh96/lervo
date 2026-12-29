@@ -66,6 +66,8 @@ export async function answerKnowledgeHook(
   /** Opens the provider calls of a served call's line check (ADR-0854); absent, none is made. */
   openAsk?: OpenTurnJudgmentAsk,
 ): Promise<void> {
+  // Taken before the answer, so a call lets a promise wait for its check only when it starts one.
+  const checks = checksOfCall(input, provider, io.answer === undefined ? undefined : openAsk);
   const { answer, shown } = await knowledgeHookAnswer(
     input,
     provider,
@@ -74,6 +76,7 @@ export async function answerKnowledgeHook(
     now,
     budgetMs,
     (line) => io.stderr?.(line),
+    checks?.words !== undefined,
   );
   if (io.answer === undefined) io.stdout(answer);
   else {
@@ -81,27 +84,46 @@ export async function answerKnowledgeHook(
     // ADR-0854: a served call's line check starts once the call is answered; the hook never waits
     // for its judgment, which the context server keeps parked. The check of what the checkout's new
     // commits wrote starts the same way (ADR-0968).
-    if (openAsk !== undefined) checksAfterAnswer(input, provider, io.cwd, openAsk);
+    if (checks !== null) startChecks(checks, input, provider, io.cwd);
   }
   await shown();
 }
 
+/** The checks a call starts once it is answered. */
+interface ChecksOfCall {
+  openAsk: OpenTurnJudgmentAsk;
+  /** What the checks of the session's words read; absent when the provider or the call shows none. */
+  words?: { reading: KnowledgeDeliveryReading; transcriptPath: string };
+}
+
+/** Null for a call that starts none: one no server answers, or not the session agent's own. */
+function checksOfCall(
+  { transcriptPath, subagentId }: ParsedPreToolUseInput,
+  provider: TerminalIntegrationProvider,
+  openAsk: OpenTurnJudgmentAsk | undefined,
+): ChecksOfCall | null {
+  if (openAsk === undefined || subagentId !== undefined) return null;
+  const reading = knowledgeReading(provider);
+  return reading?.turnMessages === undefined || transcriptPath === undefined
+    ? { openAsk }
+    : { openAsk, words: { reading, transcriptPath } };
+}
+
 /**
- * Starts the line check of the session's new words, the check of its promises whose agent has a new
- * record, and the check of the checkout's new commits, when the call is the session agent's own.
+ * Starts the check of the checkout's new commits, and of the session's words: the line check of the
+ * new ones, and the check of its promises whose agent has a new record.
  */
-function checksAfterAnswer(
+function startChecks(
+  { openAsk, words }: ChecksOfCall,
   input: ParsedPreToolUseInput,
   provider: TerminalIntegrationProvider,
   cwd: string,
-  openAsk: OpenTurnJudgmentAsk,
 ): void {
-  const reading = knowledgeReading(provider);
-  const { transcriptPath, subagentId, providerSessionId } = input;
-  if (subagentId !== undefined) return;
+  const { providerSessionId } = input;
   const roots = resolveTerminalRoots(input.workingDirectory ?? cwd);
   void startWrittenCheck(roots, { provider, providerSessionId }, openAsk);
-  if (reading?.turnMessages === undefined || transcriptPath === undefined) return;
+  if (words === undefined) return;
+  const { reading, transcriptPath } = words;
   const ports = { openAsk, now: () => new Date(), clock: () => performance.now() };
   void startPromiseCheck(roots, { provider, providerSessionId, reading }, ports);
   void startRuleLineCheck(roots, { provider, providerSessionId, transcriptPath, reading }, ports);
@@ -135,6 +157,7 @@ async function knowledgeHookAnswer(
   now: Date,
   budgetMs: number,
   tell: (line: string) => void,
+  asksPromises: boolean,
 ): Promise<{ answer: string; shown(): Promise<void> }> {
   const only = (text: string) => ({ answer: text, shown: async () => undefined });
   const reading = knowledgeReading(provider);
@@ -174,6 +197,7 @@ async function knowledgeHookAnswer(
     reading,
     ending,
     recordedEnding,
+    asksPromises,
     call: { calls, classified, namedPaths, home },
   });
   // ADR-0974: after the delivery, so what it asks about was given; a refused call's next step is
@@ -215,17 +239,11 @@ async function knowledgeHookAnswer(
       now,
     }),
   );
-  const [freshness, decisions, decisionStatus] = await Promise.all([
-    withProcessCostScope("freshness", () =>
-      freshnessContextBeforeCommit({ workingDirectory, calls, now }),
-    ),
-    withProcessCostScope("decision_context", () =>
-      decisionContextBeforeAction({ workingDirectory, calls, now }),
-    ),
-    withProcessCostScope("decision_status", () =>
-      decisionStatusBeforeAction({ workingDirectory, calls, now }),
-    ),
-  ]);
+  const [freshness, decisions, decisionStatus] = await documentContexts({
+    workingDirectory,
+    calls,
+    now,
+  });
   const present = (texts: readonly (string | null | undefined)[]) =>
     texts.filter((text): text is string => typeof text === "string" && text !== "");
   // An unfinished check delivers no knowledge, so what it could not record takes that place.
@@ -276,6 +294,19 @@ async function knowledgeHookAnswer(
           await work?.shown();
         },
       };
+}
+
+/** What the call is told of the documents and decisions its commit or its writes touch. */
+function documentContexts(call: {
+  workingDirectory: string;
+  calls: TerminalKnowledgeCall[];
+  now: Date;
+}) {
+  return Promise.all([
+    withProcessCostScope("freshness", () => freshnessContextBeforeCommit(call)),
+    withProcessCostScope("decision_context", () => decisionContextBeforeAction(call)),
+    withProcessCostScope("decision_status", () => decisionStatusBeforeAction(call)),
+  ]);
 }
 
 /**

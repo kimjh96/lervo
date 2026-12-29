@@ -13,19 +13,38 @@ import {
 } from "./owner-rule-send-back-record.js";
 
 /**
+ * How often one send-back's promises are asked again. Each check lets one more call run, so an agent
+ * brought a record between every two calls would otherwise never be told.
+ */
+export const PROMISE_CHECKS = 3;
+
+/**
  * How a send-back's promises stand against the records now. `as_judged`: nothing was brought since,
  * or it is no promise, so what was found still holds. `ask`: a record was brought since and no check
- * has read it. `asking`: that check runs. `unknown`: it did not finish (`check_unfinished` when it
- * never came back), or whether there is such a record could not be read (`work_unreadable`).
+ * has read it. `asking`: that check runs. `unknown`: whether a record covers them is not known.
+ * Its reason is why a check gave no answer, or one of these: `check_unfinished`, it never came back;
+ * `work_unreadable`, whether there is such a record could not be read; `checks_spent`, there is one
+ * after the last of {@link PROMISE_CHECKS}; `check_unavailable`, this call can start no check.
  */
 export type PromiseStanding =
   | { status: "as_judged" | "ask" | "asking" }
-  | { status: "unknown"; reason: PromiseUnaskedReason | "check_unfinished" };
+  | {
+      status: "unknown";
+      reason: PromiseUnaskedReason | "check_unfinished" | "checks_spent" | "check_unavailable";
+    };
 
-/** `brought`: whether its agent has a record it did not have then; null when that is not known. */
+/** Whether what `item` promises turns on the records brought since: no check has it or ended it. */
+export function promiseTurnsOnRecords({ promise }: Pick<RuleSendBack, "promise">): boolean {
+  return promise !== undefined && promise.asking === undefined && promise.unasked === undefined;
+}
+
+/**
+ * `brought`: whether its agent has a record it did not have then; null when that is not known.
+ * `canAsk`: whether the caller can start a check, without which nothing may wait for one.
+ */
 export function promiseStanding(
   item: Pick<RuleSendBack, "promise">,
-  brought: boolean | null,
+  { brought, canAsk }: { brought: boolean | null; canAsk: boolean },
   now: Date,
 ): PromiseStanding {
   const { promise } = item;
@@ -36,7 +55,9 @@ export function promiseStanding(
       ? { status: "asking" }
       : { status: "unknown", reason: "check_unfinished" };
   if (brought === null) return { status: "unknown", reason: "work_unreadable" };
-  return { status: brought ? "ask" : "as_judged" };
+  if (!brought) return { status: "as_judged" };
+  if ((promise.checks ?? 0) >= PROMISE_CHECKS) return { status: "unknown", reason: "checks_spent" };
+  return canAsk ? { status: "ask" } : { status: "unknown", reason: "check_unavailable" };
 }
 
 /** What a check with the records brought since came to. */
@@ -57,8 +78,11 @@ export function claimedPromises(
   const sendBacks = record.sendBacks.map((item) => {
     const { promise } = item;
     if (!ids.has(item.id) || !awaitsDelivery(item) || promise === undefined) return item;
-    if (promise.asking !== undefined || promise.unasked !== undefined) return item;
-    const mine = { ...item, promise: { ...promise, asking: at } };
+    if (!promiseTurnsOnRecords(item)) return item;
+    const mine = {
+      ...item,
+      promise: { ...promise, checks: (promise.checks ?? 0) + 1, asking: at },
+    };
     claimed.push(mine);
     return mine;
   });

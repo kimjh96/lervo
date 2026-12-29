@@ -11,6 +11,7 @@ import {
   claimedPromises,
   lastWorkChange,
   promiseStanding,
+  promiseTurnsOnRecords,
   readSendBackRecord,
   readTurnTranscriptOutcome,
   recordedJudgmentAsk,
@@ -58,15 +59,16 @@ async function broughtSince(
  * How the promises of `items` stand now, for a hook that waits at most `withinMs`: past that, or
  * when the work changes do not read, it is unknown. A send-back recorded after `items` was read was
  * not looked at, so it waits for the next call. Nothing is read when none promises something.
+ * `canAsk` is whether this call starts the check of a promise it lets wait.
  */
 export async function promiseStandings(
   root: string,
   items: readonly RuleSendBack[],
   now: Date,
-  withinMs: number,
+  { withinMs, canAsk }: { withinMs: number; canAsk: boolean },
 ): Promise<(item: RuleSendBack) => PromiseStanding> {
   // A promise already being asked, or whose check gave no answer, needs no read.
-  const due = items.filter((item) => promiseStanding(item, true, now).status === "ask");
+  const due = items.filter(promiseTurnsOnRecords);
   const looked = new Set(items.map(({ id }) => id));
   const brought =
     due.length === 0
@@ -77,7 +79,7 @@ export async function promiseStandings(
   return (item) =>
     item.promise !== undefined && !looked.has(item.id)
       ? { status: "asking" }
-      : promiseStanding(item, brought?.get(item.id) ?? null, now);
+      : promiseStanding(item, { brought: brought?.get(item.id) ?? null, canAsk }, now);
 }
 
 export interface PromiseCheckInput extends SendBackSession {
@@ -154,7 +156,9 @@ export async function askPromisesAgain(
   const { evidenceRoot, provider, providerSessionId } = input;
   const session = { provider, providerSessionId };
   const waiting = ((await readSendBackRecord(evidenceRoot, session))?.sendBacks ?? []).filter(
-    (item) => awaitsDelivery(item) && promiseStanding(item, true, ports.now()).status === "ask",
+    (item) =>
+      awaitsDelivery(item) &&
+      promiseStanding(item, { brought: true, canAsk: true }, ports.now()).status === "ask",
   );
   if (waiting.length === 0) return { asked: 0 };
   const brought = await broughtSince(evidenceRoot, waiting);

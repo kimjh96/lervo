@@ -41,6 +41,7 @@ export {
 export {
   claimedPromises,
   promiseStanding,
+  promiseTurnsOnRecords,
   withPromiseAskedAgain,
   type PromiseAskedAgain,
   type PromiseStanding,
@@ -341,6 +342,7 @@ export {
 export {
   awaitsDelivery,
   type PromiseWork,
+  type SentBackPromise,
   sendBackCarries,
   takeUndelivered,
   type JudgedWords,

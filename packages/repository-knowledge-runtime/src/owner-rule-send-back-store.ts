@@ -55,6 +55,7 @@ const isPromise = (value: unknown): boolean =>
   value.quotes.length > 0 &&
   value.quotes.every((quote) => typeof quote === "string") &&
   isTime(value.asking) &&
+  (value.checks === undefined || Number.isSafeInteger(value.checks)) &&
   (value.unasked === undefined || UNASKED.has(value.unasked));
 
 function sendBackOf(value: unknown): RuleSendBack | null {

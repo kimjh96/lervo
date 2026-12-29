@@ -26,10 +26,12 @@ Cause: the check of a promise reads part of the agent's records, as they were at
 
 - **What a send-back of a promise keeps.** Beside the quote: whose records were read (`agentId`), when the turn ended (`endedAt`), the last work change the records held (`through`), and every promise the check confirmed (`quotes`). It holds no title and no text of a record.
 - **When it is asked again.** A tool call with such a send-back waiting reads the work changes after `through`. If the agent was brought a record since, one opened, handed over, or asked about in new words and not cancelled, the call runs. After its answer, a parked check (`promise_check`) asks each promise again.
+- **Only a call that starts the check lets a promise wait.** The check starts after an answer of the context server, for a provider whose messages Lervo reads. A call the hook answers itself, or one of another provider, starts none, so it is denied at once and its text says that the records of now are unknown. One value, taken before the answer, decides both.
+- **At most three times.** Each check lets one more call run, so an agent brought a record between every two calls would never be told. After the third check, a record brought since denies the call as unknown.
 - **What it is asked with.** The records brought since, alone. A check already found that none of the others covers the promise, so the cost follows what changed.
 - **What the answer does.** When every promise is covered, the send-back is marked `coveredAt` and denies nothing. When one is not, the next call is denied and quotes only the promises left.
 - **A promise with no new record waits for nothing.** The next call is denied, as before, with no further check.
-- **What is not known is said.** When the check gives no answer, when its claim is older than 120 seconds, or when the changes do not read within 200 ms, the call is denied. Its text says that Lervo could not check whether a record opened since covers the promise, and names why: `work_unreadable`, `transcript_unreadable`, `message_not_shown`, `check_unanswered`, `check_failed` for an error after the check took the promise, or `check_unfinished` for one that never came back. The send-back keeps the reason as `unasked`.
+- **What is not known is said.** When the check gives no answer, when its claim is older than 120 seconds, or when the changes do not read within 200 ms, the call is denied. Its text says that Lervo could not check whether a record opened since covers the promise, and names why: `work_unreadable`, `transcript_unreadable`, `message_not_shown`, `check_unanswered`, `check_failed` for an error after the check took the promise, `check_unfinished` for one that never came back, `check_unavailable` for a call that can start none, or `checks_spent` after the third. The send-back keeps the reason of a check that ended without an answer as `unasked`.
 - **A promise's send-back takes no later promise.** ADR-0854 adds a break found before delivery to a waiting one of the same rule. For promises this would drop the later one when a record covers the earlier, so each is kept.
 - **It is its own count.** `covered` stands beside `undelivered` and `ruleEnded`, outside `sentBack`. The turn judgment keeps the violation, since it was right about the moment the turn ended.
 
@@ -56,7 +58,7 @@ The replay asked the real check of this build, on `haiku`, about the 64 promises
 
 ## Side effects
 
-- **A real break can be told one call later.** When unrelated records were brought since, the denial waits for one check, 4.5 seconds at the median and 9.3 at most in the replay, and for the call after it.
+- **A real break can be told later.** When unrelated records were brought since, the denial waits for one check, 4.5 seconds at the median and 9.3 at most in the replay, and for the call after it. When more are brought after each check, it waits for up to three.
 - **A check costs more tokens in a project with many records.** Over the 38 promises it read 43,000 tokens instead of 29,000 on average. Judgments cost no more, and the resident's cost less.
 - **The judgment can name a promise that another conversation's record covers.** The check then settles it with one more call.
 
@@ -65,9 +67,10 @@ The replay asked the real check of this build, on `haiku`, about the 64 promises
 - **A changed record is not a new one.** A record whose done-when was rewritten since, with no words to the agent, does not cause another check.
 - **The check can be wrong.** The replay shows answers that differ between runs of the same request. Which model checks is work of its own (pli_629b6186).
 - **The turn's record keeps the violation.** `lervo knowledge rules violations` and the prompt's line on the last day still count it.
-- **An older CLI** reads the new fields as unknown and denies a call for a promise already covered.
+- **An older CLI** keeps the new fields, and denies a call for a promise already covered. It skips a `promise_check` in the record of judgment calls, so its cost lines leave that check out.
+- **A covered promise is denied where no check can start.** How many calls the hook answers itself is not measured. All 239 send-backs of promises kept in `lervo` and `axli` are of Claude, whose messages Lervo reads.
 
 ## Verification
 
-- **Tests.** With the real event store, send-back record, transcript, and delivery (`apps/cli/test/promise-asked-again.test.ts`): no new record denies at once and asks nothing; a covering record denies nothing, also when it is already finished; an unrelated one denies after the check; of two promises only the uncovered one is told; no answer and an old claim are told as unknown. The judgment's request holds no record of another conversation and the check's does, at the `Stop` and in the resident. A cancelled record brings nothing. 22 faults put into the code one at a time each fail at least one test.
+- **Tests.** With the real event store, send-back record, transcript, and delivery (`apps/cli/test/promise-asked-again.test.ts`): no new record denies at once and asks nothing; a covering record denies nothing, also when it is already finished; an unrelated one denies after the check; of two promises only the uncovered one is told; no answer and an old claim are told as unknown. The judgment's request holds no record of another conversation and the check's does, at the `Stop` and in the resident. A cancelled record brings nothing. Through the tool call's hook, a call the server answers waits and starts the check, and a call the hook answers itself and one of Codex are denied at once. A fourth check never starts, and two calls together start one. 29 faults put into the code one at a time each failed at least one test.
 - **After install.** On one installed day, the promises denied and those marked `covered`, each read by hand, with the tokens of `promise_check` and the time from finding to denial.

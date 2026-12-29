@@ -51,6 +51,8 @@ export type PromiseUnaskedReason = (typeof PROMISE_UNASKED_REASONS)[number];
 export interface SentBackPromise extends PromiseWork {
   /** Every promise of the message the last check found no record for; `quote` is the first. */
   quotes: string[];
+  /** How many checks took them so far; absent for none. */
+  checks?: number;
   /** When a check with the records opened since began; absent when none runs. */
   asking?: string;
   /** Why that check gave no answer, so whether a record covers them now is unknown. */
