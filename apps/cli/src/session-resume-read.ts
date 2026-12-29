@@ -20,6 +20,7 @@ import {
 } from "./session-resume.js";
 import type { SessionAgent } from "./session-agent.js";
 import type { StartSection } from "./session-start-sections.js";
+import { knowledgeReading } from "./terminal-knowledge-reading.js";
 import { terminalWorkContext } from "./terminal-work-context.js";
 import { recordedCurrentWorkstream } from "./workstream-first-history.js";
 import { readWorkWords, workWordsDirectory } from "./work-words-store.js";
@@ -73,8 +74,9 @@ async function namesUpTo(
   compacted: SessionCheckpoint,
   directory: string,
 ): Promise<Required<Pick<ResumeInput, "names" | "namesMissed">>> {
-  // Only a Claude transcript is decoded, so no other provider's session has names to miss.
-  if (compacted.provider !== "claude") return { names: [], namesMissed: null };
+  // Names are counted for a compaction that takes the instruction, so no other has any to miss.
+  if (knowledgeReading(compacted.provider)?.compactionTakesInstruction !== true)
+    return { names: [], namesMissed: null };
   const found = await readSessionNames(compacted.sessionId, directory);
   if (found.status !== "read")
     return {

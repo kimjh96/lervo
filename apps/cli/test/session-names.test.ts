@@ -66,6 +66,32 @@ it("takes records, commits, pull requests, and files, and no other word", () => 
   ]);
 });
 
+it.each([
+  ["a token", "git push https://user:ghp_0123456789abcdef@example.com/org/repo.git docs/a.md"],
+  ["a token alone", "https://ghp_0123456789abcdef@example.com/org/repo.git, docs/a.md"],
+  ["a password", "postgres://admin:S3cret/Pass@db.example.com/app.sql docs/a.md"],
+  ["a signature", "https://example.com/a/b.png?sig=0123456789abcdef0123 docs/a.md"],
+])("takes nothing from an address that holds %s", (_what, text) => {
+  expect(namesIn(text)).toEqual(["docs/a.md"]);
+});
+
+it("takes a file's name in any script, without the letters of the sentence after it", () => {
+  expect(
+    namesIn(
+      "docs/한글.md를 packages/세나/문서.md, docs/設計.md docs/a.md와 #2903을 커밋1c993d8366aa이",
+    ),
+  ).toEqual([
+    "docs/한글.md",
+    "packages/세나/문서.md",
+    "docs/設計.md",
+    "docs/a.md",
+    "#2903",
+    "1c993d83",
+  ]);
+  // macOS gives a file's name with its letters taken apart.
+  expect(namesIn("docs/한글.md".normalize("NFD"))).toEqual(["docs/한글.md".normalize("NFD")]);
+});
+
 it("puts the latest use first and lets the longest unused go", () => {
   expect(withNamesUsed(["a", "b", "c"], ["d", "b", "d"])).toEqual(["d", "b", "a", "c"]);
   const many = Array.from({ length: SESSION_NAMES_KEPT }, (_, at) => `n${at}`);

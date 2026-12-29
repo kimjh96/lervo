@@ -25,12 +25,23 @@ const RECORD_ID = /^([a-z]{2,10}_)([0-9a-f]{8,64})$/u;
 const HASH = /^(?=.*\d)(?=.*[a-f])[0-9a-f]{8,64}$/u;
 const NUMBERED = /^#\d{2,7}$/u;
 const FILE = /^(?!\/\/).*[^/]\/[^/]*\.[A-Za-z]\w{0,5}$/u;
+/** A whole address: it may hold a password or a token, and its path is no file of the work. */
+const ADDRESS = /[a-z][a-z\d+.-]*:\/\/\S*/giu;
+/** Letters after a name that belong to the sentence, such as a Korean particle after an extension. */
+const SENTENCE_LETTERS = /[^\p{ASCII}]+$/u;
+
+const bare = (word: string) => word.replace(/^-+|[.-]+$/gu, "");
 
 /** The names in `text`, in order of appearance. */
 export function namesIn(text: string): string[] {
   const names: string[] = [];
-  for (const word of text.split(/[^\w.@/#~-]+/u)) {
-    const name = word.replace(/^-+|[.-]+$/gu, "");
+  const words = text.replace(ADDRESS, " ").split(/[^\p{L}\p{M}\p{N}_.@/#~-]+/u);
+  // Only a file's name may hold letters beyond ASCII; any other word ends at them.
+  const candidates = words.flatMap((word) => {
+    const file = bare(word.replace(SENTENCE_LETTERS, ""));
+    return FILE.test(file) ? [file] : word.split(/[^\p{ASCII}]+/u).map(bare);
+  });
+  for (const name of candidates) {
     if (name.length < 3 || name.length > NAME_CHARACTERS) continue;
     const record = RECORD_ID.exec(name);
     if (record !== null) names.push(`${record[1]!}${record[2]!.slice(0, DIGITS)}`);
