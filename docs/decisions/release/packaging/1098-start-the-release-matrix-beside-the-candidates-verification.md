@@ -19,12 +19,13 @@ Both have changed. The repository is public, so GitHub does not bill standard ru
 
 1. **Preparation starts both runs.** `release_verification_dispatch` dispatches Code quality and `cli-release-matrix.yml` for the exact prepared commit, each through `release_dispatch_once`. This covers the feature pull request and `lervo/release-cli`.
 2. **No check changes.** The matrix has the same jobs on the same three systems. `wait-release.sh pr` still needs both runs of the exact head to pass before anything is tagged, and a tag still publishes only subjects that a passed matrix kept.
-3. **Code quality's `release-matrix` job stays.** It starts nothing while a matrix of the commit is queued, running, or passed. It covers a commit whose preparation ended between the two dispatches. When the matrix failed first, it starts one more; the failed one has ended the wait by then. Removing the job would change `code-quality.yml`, which holds every open pull request, and would make no release faster.
+3. **Code quality's `release-matrix` job stays.** It starts nothing while a matrix of the commit is queued, running, or passed. It covers a commit whose preparation ended between the two dispatches. When the matrix failed first, it starts one more, and a wait that was already running has ended with the failure. Removing the job would change `code-quality.yml`, which holds every open pull request, and would make no release faster.
 
 ## Consequences
 
 - **A release waits for the longer of the two runs, not for their sum.** With the times above that is a median of about 17 minutes less when runners are free. A crowded queue can take part of it back.
 - **A candidate that fails or is replaced also runs its matrix.** That was 6 of 68 candidates. The matrix takes one Linux, one macOS, and one Windows runner at the same time, plus two short jobs before them, out of the 20 the account has.
+- **A first failure of the matrix can go unseen.** When it fails before Code quality passes, the matrix that Code quality's job starts can pass, and a wait that begins after that reads only the pass. Before this decision nothing started a second matrix by itself. The failed run stays in GitHub's list of runs.
 - **If the repository becomes private again,** the cost in ADR-0593 returns, and so does its reason. Revert this change then.
 - **Rollback.** Revert the change. Code quality's job starts the matrix after a pass, as before.
 
