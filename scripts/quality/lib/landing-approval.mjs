@@ -7,6 +7,9 @@ import {
   landingOutcome,
 } from "./landing-notices.mjs";
 
+/** How long the CLI may take to answer; past it, there is no answer. */
+export const APPROVAL_TIMEOUT_MS = 30_000;
+
 const messageOf = (error) => (error instanceof Error ? error.message : String(error));
 
 /** The JSON object `text` holds, or null. */
@@ -39,7 +42,11 @@ export function approvalReader(run) {
       return { unread: failureOf(error) };
     }
     const answer = objectIn(output);
-    if (answer?.commit !== head || typeof answer.approved !== "boolean")
+    if (
+      answer?.commit !== head ||
+      typeof answer.approved !== "boolean" ||
+      !Array.isArray(answer.approvals)
+    )
       return { unread: APPROVAL_ANSWER_INCOMPLETE };
     const unknown = [
       ...(answer.makers?.length ? [] : ["maker"]),

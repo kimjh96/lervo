@@ -10,7 +10,7 @@ import { parseArgs } from "node:util";
 
 import { githubApi, retryTransient } from "./ci-github-rest.mjs";
 import { isRevision } from "./ci-main-moved.mjs";
-import { approvalReader } from "./landing-approval.mjs";
+import { APPROVAL_TIMEOUT_MS, approvalReader } from "./landing-approval.mjs";
 import { landingGitHub } from "./landing-github.mjs";
 import { landingOutcome } from "./landing-notices.mjs";
 import { PULL_REQUEST_TEMPLATE } from "./landing-pull-request.mjs";
@@ -50,7 +50,8 @@ export function landingCommand(args) {
  */
 export function landingDriver({ checkout, log }) {
   const git = gitPort(checkout);
-  const run = (program, args) => execFileSync(program, args, { cwd: checkout, encoding: "utf8" });
+  const run = (program, args, options) =>
+    execFileSync(program, args, { cwd: checkout, encoding: "utf8", ...options });
   const gh = (...args) => run("gh", args).trim();
   const repository = gh("repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner");
   const github = landingGitHub({
@@ -60,7 +61,7 @@ export function landingDriver({ checkout, log }) {
   });
   const turns = landingTurns({
     github,
-    readApproval: approvalReader((args) => run("lervo", args)),
+    readApproval: approvalReader((args) => run("lervo", args, { timeout: APPROVAL_TIMEOUT_MS })),
     template: readFileSync(TEMPLATE, "utf8"),
     readMainRed: () => readMainRed(git),
     log,

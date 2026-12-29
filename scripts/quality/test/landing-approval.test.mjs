@@ -91,6 +91,7 @@ describe("whether a head that asks to land is approved (ADR-1047)", () => {
       "does not name this commit",
     ],
     ["an answer without a verdict", () => answer({ approved: undefined }), "does not name"],
+    ["an approval without its records", () => answer({ approvals: undefined }), "does not name"],
   ])("never takes %s for an answer", (_, run, cause) => {
     const { code, exitCode, text } = refusal(run);
     assert.deepEqual([code, exitCode], ["landing_approval_unread", 2]);
