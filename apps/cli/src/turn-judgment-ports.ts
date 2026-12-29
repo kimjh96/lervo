@@ -75,7 +75,12 @@ export interface TurnJudgmentStopPorts {
     ruleIds: readonly string[],
     withinMs: number,
   ): Promise<(ruleId: string) => OwnerRuleStanding>;
-  transcript(path: string, start: number, end?: number): Promise<TurnTranscript | null>;
+  transcript(
+    reading: Pick<KnowledgeDeliveryReading, "turnMessages">,
+    path: string,
+    start: number,
+    end?: number,
+  ): Promise<TurnTranscript | null>;
   /** The transcript's size now, which is where the turn a `Stop` ends stops; null when unknown. */
   transcriptEnd(path: string): Promise<number | null>;
   /**

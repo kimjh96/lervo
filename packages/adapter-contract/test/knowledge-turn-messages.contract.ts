@@ -51,6 +51,17 @@ export function describeKnowledgeTurnMessagesContract(
       expect(reading.lineTime!("")).toBeNull();
     });
 
+    it("gives the same entries without the lines that give nothing when read alone", () => {
+      const kept = transcript.lines.filter((line) => reading.turnMessages!([line]).length > 0);
+      expect(kept.length).toBeLessThan(transcript.lines.length);
+      expect(reading.turnMessages!(kept)).toEqual(
+        reading.turnMessages!(transcript.lines).map((entry) => ({
+          ...entry,
+          line: kept.indexOf(transcript.lines[entry.line]!),
+        })),
+      );
+    });
+
     it("reads nothing from lines that do not parse, and nothing from no lines", () => {
       expect(reading.turnMessages!(["{not json", ""])).toEqual([]);
       expect(reading.turnMessages!([])).toEqual([]);

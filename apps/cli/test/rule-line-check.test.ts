@@ -220,6 +220,36 @@ describe("a tool call's line check of owner rules (ADR-0854)", () => {
     ]);
   });
 
+  it("leaves a send-back pending when the words right after its delivery were too far back to read", async () => {
+    const { root, path } = await transcript([prompt("p1"), assistant("m1", "Now the diffs.")]);
+    await checkRuleLine(input(root, path), ports().ports);
+    const deliveredOffset = (await stat(path)).size;
+    await updateSendBackRecord(
+      root,
+      session,
+      (current) => ({
+        record: {
+          ...current!,
+          sendBacks: current!.sendBacks.map((item) => ({
+            ...item,
+            deliveredAt: now.toISOString(),
+            deliveredOffset,
+          })),
+        },
+        result: undefined,
+      }),
+      { waitMs: 200 },
+    );
+    const output = JSON.stringify({ type: "user", toolUseResult: "x".repeat(LINE_CHECK_BYTES) });
+    const later = [assistant("m2", "Broken again."), output, assistant("m3", "이제 봐요.")];
+    await appendFile(path, later.map((line) => `${line}\n`).join(""));
+    expect(await checkRuleLine(input(root, path), ports().ports)).toBe("finished");
+    const record = await readSendBackRecord(root, session);
+    expect(record).toMatchObject({ checkedTo: (await stat(path)).size });
+    expect(record!.unchecked.bytes).toBeGreaterThan(LINE_CHECK_BYTES);
+    expect(record!.sendBacks.map((item) => item.outcome)).toEqual(["pending"]);
+  });
+
   it("makes no call for words with no message of the agent, and moves on past them", async () => {
     const { root, path } = await transcript([prompt("p1"), toolUse]);
     const fake = ports();

@@ -75,15 +75,18 @@ async function transcript(lines: string[]) {
         .join(""),
     ),
   );
+  const size = Buffer.byteLength(lines.map((line) => `${line}\n`).join(""));
   return {
     starts,
     path,
+    size,
     /** The records found in the lines from `from` up to `to`, of a stretch that starts at `start`. */
     written: (from: number, to: number, ledger: ReturnType<typeof ledgerOf>, start = from) =>
       turnWrittenRecords({
         reading,
         path,
         from: starts[start]!,
+        end: starts[to] ?? size,
         lines: lines.slice(from, to),
         starts: starts.slice(from, to),
         read: async (span) => workRecordsWritten(ledger, yuna, span),
@@ -186,6 +189,31 @@ describe("the work records an agent wrote in a stretch (ADR-0877)", () => {
     ]);
   });
 
+  it("made after the last line read, before the stretch ends, are the stretch's too", async () => {
+    const { starts, path, size } = await transcript([
+      "T:1 prompt",
+      "T:2 call",
+      "T:4 result",
+      "T:6 result",
+      "untimed",
+    ]);
+    const ledger = ledgerOf(assigned(3), assigned(5), assigned(7));
+    // Only the agent's call was kept of the stretch; the tool output after it says how far it goes.
+    const found = await turnWrittenRecords({
+      reading,
+      path,
+      from: starts[1]!,
+      end: size,
+      lines: ["T:2 call"],
+      starts: [starts[1]!],
+      read: async (span) => workRecordsWritten(ledger, yuna, span),
+    });
+    expect(found).toEqual([
+      { title: "work 3", doneWhen: "done 3", at: starts[1] },
+      { title: "work 5", doneWhen: "done 5", at: starts[1] },
+    ]);
+  });
+
   it("are unknown, never none, when the lines before the stretch cannot be read", async () => {
     const { written, path } = await transcript(["T:1 prompt", "T:9 말"]);
     const ledger = ledgerOf(assigned(5));
@@ -195,11 +223,13 @@ describe("the work records an agent wrote in a stretch (ADR-0877)", () => {
   });
 
   it("are none, without a read of the store, when no line says its time", async () => {
-    const { starts } = await transcript(["untimed"]);
+    // A line before the stretch says its time, which is not the stretch's.
+    const { starts, path, size } = await transcript(["T:1 말", "untimed"]);
     const read = async () => {
       throw new Error("read");
     };
-    const stretch = { path: "/nowhere", from: 0, lines: ["untimed"], starts, read };
+    const from = starts[1]!;
+    const stretch = { path, from, end: size, lines: ["untimed"], starts: [from], read };
     expect(await turnWrittenRecords({ ...stretch, reading })).toEqual([]);
     expect(
       await turnWrittenRecords({
