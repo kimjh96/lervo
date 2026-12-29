@@ -92,6 +92,11 @@ const LEAST_SCROLL_PX = 1;
  * Without either they leave the end with their next scroll, or once those frames have passed. Any
  * other scroll up is theirs from its first pixel.
  *
+ * But no one goes up by turning down. As a wheel turned down anew at the end, the installed app's
+ * page read a place 7 px, and once 49 px, above it for one frame, and "Jump to latest" came and went
+ * (pli_97a43161). So for `FRAMES_TOLD` after a wheel or a key that turns down, a reader who had not
+ * scrolled up stands where the list put them, whatever place above that is told.
+ *
  * The list also takes the view off the end itself. As rows above are measured, it corrects the
  * scroll by what each became, and the browser cuts off the part of a correction that goes past the
  * end, so the ones that go up are left over. A full window of tool lines that arrived 20 ms apart
@@ -127,6 +132,8 @@ export function readersScroll(): ReadersScroll {
   let raised = 0;
   /** Whether a wheel turned the list up that no scroll has shown yet. */
   let turned = false;
+  /** What last turned down, for as long as a place told can be from its scroll. */
+  let down: object | null = null;
   /** Where it stood before, each until no thread can tell it any more. */
   let left: readonly { place: number }[] = [];
   /**
@@ -155,7 +162,9 @@ export function readersScroll(): ReadersScroll {
   /** The place told, read past one from before the list last moved the view. */
   const arrivedAt = (element: HTMLElement) => {
     const told = element.scrollTop;
-    return leftAt(told) === undefined ? told : standing(element);
+    const goesDown = down !== null && !known.up;
+    const stands = leftAt(told) !== undefined || (goesDown && told < standing(element));
+    return stands ? standing(element) : told;
   };
   const liesUp = (element: HTMLElement, place: number) =>
     standing(element) - place >= LEAST_SCROLL_PX;
@@ -176,6 +185,15 @@ export function readersScroll(): ReadersScroll {
   };
   const showsUp = (element: HTMLElement) => liesUp(element, placeOf(element));
   const wentUp = (element: HTMLElement) => turned || showsUp(element);
+  const turnsDown = (element: HTMLElement) => {
+    // A scroll up before it may not have been heard yet.
+    knows(element);
+    const each = {};
+    down = each;
+    afterFrames(FRAMES_TOLD, () => {
+      if (down === each) down = null;
+    });
+  };
   return {
     writes: (write) => (offset, options, list) => {
       const element = list.scrollElement;
@@ -205,8 +223,12 @@ export function readersScroll(): ReadersScroll {
       if (showsUp(element)) turned = false;
     },
     turns: (element, { deltaX, deltaY }, scrollsList) => {
-      if (deltaY > 0 && turned && scrollsList()) turned = false;
+      if (deltaY > 0) {
+        if (turned && scrollsList()) turned = false;
+        turnsDown(element);
+      }
       if (deltaY >= 0) return;
+      down = null;
       if (element.scrollTop <= 0 || (left.length === 0 && wentUp(element))) return;
       if (!scrollsList()) return;
       left = [];

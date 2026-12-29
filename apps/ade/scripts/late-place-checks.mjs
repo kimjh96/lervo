@@ -27,6 +27,10 @@ const CODE_ROOMS = {
  * following.
  */
 const FRAMES_AT_REST = 3;
+/** How many wheels turn down, one a frame, and at which of them a place above is told. */
+const WHEELS_DOWN = { count: 30, toldAt: 6 };
+/** How far above the end that place was in the two the installed app recorded, in px. */
+const TOLD_ABOVE = [7, 49];
 /** How far up the reader scrolls on each frame, in px, and on how many. */
 const SCROLLED_UP = { step: 1, frames: 40 };
 
@@ -130,6 +134,41 @@ const wheelUpToWhereItWas = (page) =>
     return { moved, grew: log.scrollHeight - length, took: log.scrollTop - before };
   });
 
+/**
+ * Turns the wheel down at the live end, once a frame, and tells the page a place `up` px above it
+ * for one frame on the way, as the installed app's WebKit did when a wheel turned down anew
+ * (pli_97a43161). Answers in how many frames "Jump to latest" was drawn, and whether the list still
+ * follows its end.
+ */
+const wheelDownPastPlaceAbove = (page, up) =>
+  page.evaluate(
+    async ([by, wheels, toldAt]) => {
+      const log = document.querySelector('[role="log"]');
+      const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+      const { get, set } = Object.getOwnPropertyDescriptor(Element.prototype, "scrollTop");
+      let above = 0;
+      Object.defineProperty(log, "scrollTop", {
+        configurable: true,
+        get: () => get.call(log) - above,
+        set: (top) => {
+          set.call(log, top);
+        },
+      });
+      let jumps = 0;
+      for (let turned = 0; turned < wheels; turned += 1) {
+        log.dispatchEvent(new WheelEvent("wheel", { deltaY: 40, bubbles: true }));
+        if (turned === toldAt || turned === toldAt + 1) {
+          above = turned === toldAt ? by : 0;
+          log.dispatchEvent(new Event("scroll"));
+        }
+        await frame();
+        if (document.querySelector('main [data-arrival="rise"] button') !== null) jumps += 1;
+      }
+      return { jumps, follows: log.dataset.live !== undefined };
+    },
+    [up, WHEELS_DOWN.count, WHEELS_DOWN.toldAt],
+  );
+
 /** Puts `code` at `back`, unless that is null, and answers where it stands once it is at rest. */
 const restsAt = (code, back) =>
   code.evaluate(
@@ -199,6 +238,15 @@ export const latePlaceChecks = (theme, open) => [
       assert.equal(took, 0, `${theme}: the reply took the reader ${took} px down`);
     },
   ],
+  ...TOLD_ABOVE.map((up) => [
+    `a wheel down at the live end never shows the jump though a place ${up} px up is told, in ${theme}`,
+    async (page) => {
+      await open(page);
+      const { jumps, follows } = await wheelDownPastPlaceAbove(page, up);
+      assert.equal(jumps, 0, `${theme}: "Jump to latest" was drawn in ${jumps} frames`);
+      assert.ok(follows, `${theme}: the view left its live end`);
+    },
+  ]),
   ...Object.entries(CHANGES).flatMap(([what, change]) => [
     [
       `the view keeps its live end under ${what} while the page tells old places, in ${theme}`,
