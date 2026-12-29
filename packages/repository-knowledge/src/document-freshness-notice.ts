@@ -121,6 +121,10 @@ export const documentStillUnlinkedNotice = (
     (count) => `when it last looked, no other document linked ${count} of your last turn`,
   );
 
+/** ADR-0716 section 6: what the last turn left open could not be read, so it is unknown, not none. */
+export const documentFreshnessTurnDeltaUnreadNotice = (failure: string): string =>
+  `Lervo: freshness_turn_delta_unread: Lervo could not read which documents your last turn left open (${failure}). The next prompt reads them again.`;
+
 /** ADR-1088: a second look that failed and could not be recorded as unchecked either. */
 export const documentUnlinkedUnrecordedNotice = (failure: string): string =>
   `unlinked_look_not_recorded: Lervo could not look for unlinked documents at the end of this turn, nor record that: ${failure}`;

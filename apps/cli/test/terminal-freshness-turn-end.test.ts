@@ -338,6 +338,27 @@ describe("ADR-1088 unlinked documents at Stop", () => {
     ]);
   });
 
+  it("says so when it cannot find the repository, and ends the turn", async () => {
+    const directory = await mkdtemp(resolve(tmpdir(), "lervo-no-repository-"));
+    roots.push(directory);
+    expect(await secondStop(directory)).toContain("unlinked_look_not_recorded: Lervo could not");
+  });
+
+  it("tells the next turn that what the last one left open cannot be read", async () => {
+    const { repo, stop } = await start();
+    await repo.write("docs/specs/new.md", "# New\n");
+    await stop();
+    const sets = resolve(repo.root, ".lervo/state/knowledge/freshness-suspicions/sets.json");
+    await rm(sets);
+    await mkdir(sets);
+    const input = { root: repo.root, executionRoot: repo.root, providerSessionId: "session-1" };
+    const { lines, unlinked } = await freshnessTurnDelta({ ...input, now: new Date() });
+    expect(lines).toEqual([
+      expect.stringContaining("freshness_turn_delta_unread: Lervo could not"),
+    ]);
+    expect(unlinked).toBeNull();
+  });
+
   it("says so when it can neither look nor record that, and ends the turn", async () => {
     const { repo } = await start();
     const database = resolve(repo.root, ".lervo/data/events.sqlite");

@@ -6,6 +6,7 @@ import {
   checkDocumentFreshnessAtTurnEnd,
   documentFreshnessCheckoutDigest,
   documentFreshnessTurnDelta,
+  documentFreshnessTurnDeltaUnreadNotice,
   documentFreshnessSuspicionActionable,
   documentFreshnessUncheckedNotice,
   recordDocumentFreshnessUncheckedChange,
@@ -354,8 +355,8 @@ export async function freshnessConfirmationTurn(input: {
 
 /**
  * ADR-0716 section 6: the next turn's delta lines for documents the session's earlier turn left
- * suspect and the summary-set change it reported; none when they cannot be read, since the queue
- * takes the suspicions after their grace anyway. The documents it left unlinked come apart, for
+ * suspect and the summary-set change it reported, or one line that says they cannot be read; the
+ * queue takes the suspicions after their grace either way. The documents it left unlinked come apart, for
  * {@link markUnlinkedTold} once their line is delivered.
  */
 export async function freshnessTurnDelta(input: {
@@ -370,7 +371,14 @@ export async function freshnessTurnDelta(input: {
     checkoutRoot: checkoutRootOf(input.executionRoot),
     sessionDigest: sha256(input.providerSessionId),
     now: input.now,
-  }).catch(() => ({ lines: [], unlinked: null }));
+  }).catch((error: unknown) => ({
+    lines: [
+      documentFreshnessTurnDeltaUnreadNotice(
+        error instanceof Error ? error.message : String(error),
+      ),
+    ],
+    unlinked: null,
+  }));
 }
 
 /** Keeps a delivered line of unlinked documents from the session's later prompts. */

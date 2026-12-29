@@ -73,10 +73,15 @@ export interface DocumentFreshnessSuspicionSetV1 {
    */
   summaryNotice?: string;
   /**
-   * Additive (turn end, ADR-1088): the canonical documents the turn end named because no other
-   * document links them. One leaves the list when a later look in this checkout finds it linked.
+   * Additive (turn end, ADR-1088): the canonical documents a turn was told that no other document
+   * links. One leaves the list when a later look in this checkout finds it linked.
    */
   unlinkedDocuments?: string[];
+  /**
+   * Additive (turn end, ADR-1088): those only the second `Stop` found, which no turn was told of
+   * yet. Once the session's next turn is told, they join `unlinkedDocuments`.
+   */
+  unlinkedUntoldDocuments?: string[];
   /** Additive (turn end, ADR-1088): when the session's next turn was told of them. */
   unlinkedToldAt?: string;
 }

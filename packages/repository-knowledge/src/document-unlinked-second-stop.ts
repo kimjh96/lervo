@@ -18,7 +18,7 @@ import {
 } from "./document-freshness-suspicion-store.js";
 import { recordDocumentFreshnessUncheckedChange } from "./document-freshness-unchecked-store.js";
 import { newestTurnEnd } from "./document-freshness-unresolved.js";
-import { keptUnlinkedDocuments, withoutLinkedDocuments } from "./document-unlinked-turn-end.js";
+import { keptUntoldDocuments, withoutLinkedDocuments } from "./document-unlinked-turn-end.js";
 import { stopPastDeadline, WorkDeadlineExceededError } from "./work-deadline.js";
 
 type SecondStop = Omit<TurnEndInput, "record" | "workId">;
@@ -26,7 +26,7 @@ type SecondStop = Omit<TurnEndInput, "record" | "workId">;
 /**
  * Adds what the turn left unlinked since its first `Stop` to what that one named in the checkout,
  * and takes out what is linked now. It names nothing to the turn, which ends: the session's next
- * turn is told. A look that fails is recorded as unchecked, never as a turn that left nothing.
+ * turn is told, and until one is, the documents stay ones that nobody was asked about. A look that fails is recorded as unchecked, never as a turn that left nothing.
  */
 export async function recordUnlinkedAtSecondStop(input: SecondStop): Promise<void> {
   const stateRoot = input.stateRoot ?? input.root;
@@ -92,7 +92,12 @@ function withNames(
   if (own !== undefined)
     return sets.map((set) =>
       set === own
-        ? { ...set, ...keptUnlinkedDocuments([...(set.unlinkedDocuments ?? []), ...unlinked]) }
+        ? {
+            ...set,
+            ...keptUntoldDocuments([
+              ...new Set([...(set.unlinkedUntoldDocuments ?? []), ...unlinked]),
+            ]),
+          }
         : set,
     );
   // The first `Stop` found no change here. The sets of one turn end share their time, by which the
@@ -120,7 +125,7 @@ function withNames(
       truncatedCount: 0,
       sessionDigest: input.sessionDigest,
       checkoutDigest,
-      ...keptUnlinkedDocuments(unlinked),
+      ...keptUntoldDocuments(unlinked),
     },
   ];
 }

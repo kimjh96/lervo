@@ -11,13 +11,19 @@ import {
 } from "./document-freshness-suspicion-queue.js";
 import {
   readDocumentFreshnessSuspicionSets,
+  readDocumentFreshnessSuspicionStore,
   updateDocumentFreshnessSuspicionSets,
 } from "./document-freshness-suspicion-store.js";
 import {
   documentFreshnessSuspicionActionable,
   type DocumentFreshnessSuspicionEvidence,
 } from "./document-freshness-suspicion.js";
-import { linkedSinceNamed, withoutLinked } from "./document-unlinked-turn-end.js";
+import {
+  documentsNamedUnlinked,
+  linkedSinceNamed,
+  withoutLinked,
+  withUnlinkedTold,
+} from "./document-unlinked-turn-end.js";
 import { sha256 } from "./integrity.js";
 
 /**
@@ -204,7 +210,7 @@ async function unlinkedLine(
   const left = newestTurnEnd(sets, input.sessionDigest).filter(
     (set) =>
       set.unlinkedToldAt === undefined &&
-      (set.unlinkedDocuments ?? []).length > 0 &&
+      documentsNamedUnlinked(set).length > 0 &&
       input.now.getTime() - Date.parse(set.occurredAt) <
         DOCUMENT_FRESHNESS_UNRESOLVED_GRACE_MILLISECONDS,
   );
@@ -214,7 +220,7 @@ async function unlinkedLine(
   const documents = found.flatMap((set) => {
     const root = rootOf(set);
     const elsewhere = root === input.root ? null : root;
-    return (set.unlinkedDocuments ?? []).map((path) => ({ path, elsewhere }));
+    return documentsNamedUnlinked(set).map((path) => ({ path, elsewhere }));
   });
   const line = documentStillUnlinkedNotice(documents);
   return line === null
@@ -230,9 +236,7 @@ export async function markDocumentUnlinkedTold(
 ): Promise<void> {
   const told = new Set(suspicionSetIds);
   await updateDocumentFreshnessSuspicionSets(stateRoot, now, (sets) =>
-    sets.map((set) =>
-      told.has(set.suspicionSetId) ? { ...set, unlinkedToldAt: now.toISOString() } : set,
-    ),
+    sets.map((set) => (told.has(set.suspicionSetId) ? withUnlinkedTold(set, now) : set)),
   );
 }
 
@@ -242,7 +246,8 @@ export async function markDocumentUnlinkedTold(
  * document has not changed since, such as "README.md is still suspect (links
  * docs/architecture/system.md)"; once the queue takes an entry, it is the freshness stage's, and
  * its line drops. A summary-set change the turn end reported without blocking comes first. The
- * documents the turn left unlinked come apart, because their line is told once.
+ * documents the turn left unlinked come apart, because their line is told once. A store that cannot
+ * be read throws, so that what it holds is unknown and not none.
  */
 export async function documentFreshnessTurnDelta(input: {
   stateRoot: string;
@@ -251,7 +256,8 @@ export async function documentFreshnessTurnDelta(input: {
   sessionDigest: string;
   now: Date;
 }): Promise<{ lines: string[]; unlinked: DocumentUnlinkedLine | null }> {
-  const sets = await readDocumentFreshnessSuspicionSets(input.stateRoot);
+  const { sets, unreadable } = await readDocumentFreshnessSuspicionStore(input.stateRoot);
+  if (unreadable !== null) throw new Error(`the suspicion sets cannot be read: ${unreadable}`);
   const sessionSets = sets.filter(
     (set) => set.enforcementPoint === "turn_end" && set.sessionDigest === input.sessionDigest,
   );

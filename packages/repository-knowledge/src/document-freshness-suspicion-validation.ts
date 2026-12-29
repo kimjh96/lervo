@@ -112,10 +112,13 @@ export function validDocumentFreshnessSuspicionSet(
         ))) &&
     (set.summaryNotice === undefined ||
       (typeof set.summaryNotice === "string" && set.summaryNotice.length <= 4096)) &&
-    (set.unlinkedDocuments === undefined ||
-      (Array.isArray(set.unlinkedDocuments) &&
-        set.unlinkedDocuments.length <= MAXIMUM_SUSPECT_DOCUMENTS &&
-        set.unlinkedDocuments.every(relativePath))) &&
+    [set.unlinkedDocuments, set.unlinkedUntoldDocuments].every(
+      (paths) =>
+        paths === undefined ||
+        (Array.isArray(paths) &&
+          paths.length <= MAXIMUM_SUSPECT_DOCUMENTS &&
+          paths.every(relativePath)),
+    ) &&
     (set.unlinkedToldAt === undefined || validDocumentFreshnessTime(set.unlinkedToldAt))
   );
 }

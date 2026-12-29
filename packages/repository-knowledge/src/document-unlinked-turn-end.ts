@@ -71,26 +71,41 @@ export async function documentsLeftUnlinked(
   return unlinkedDocuments(root, [...new Set([...written, ...linkedBefore, ...storedBefore])]);
 }
 
-/** The documents earlier turn ends in this checkout named as unlinked and none has seen linked. */
-export function documentsToldUnlinked(
+/** Every document `set` holds as unlinked, whether a turn was told of it or not. */
+export const documentsNamedUnlinked = (set: DocumentFreshnessSuspicionSetV1): string[] => [
+  ...(set.unlinkedDocuments ?? []),
+  ...(set.unlinkedUntoldDocuments ?? []),
+];
+
+/**
+ * The documents earlier turn ends in this checkout named as unlinked and none has seen linked, and
+ * those of them a turn was told of. Only the told ones are not asked about again.
+ */
+export function documentsUnlinkedBefore(
   sets: readonly DocumentFreshnessSuspicionSetV1[],
   checkoutDigest: string,
-): Set<string> {
-  return new Set(
-    sets.flatMap((set) =>
-      set.checkoutDigest === checkoutDigest ? (set.unlinkedDocuments ?? []) : [],
-    ),
-  );
+): { named: Set<string>; told: Set<string> } {
+  const here = sets.filter((set) => set.checkoutDigest === checkoutDigest);
+  return {
+    named: new Set(here.flatMap(documentsNamedUnlinked)),
+    told: new Set(here.flatMap((set) => set.unlinkedDocuments ?? [])),
+  };
 }
 
 /** `set` without the documents of `linked` among those it named. */
 export const withoutLinked = (
   set: DocumentFreshnessSuspicionSetV1,
   linked: ReadonlySet<string>,
-): DocumentFreshnessSuspicionSetV1 =>
-  set.unlinkedDocuments?.some((path) => linked.has(path))
-    ? { ...set, unlinkedDocuments: set.unlinkedDocuments.filter((path) => !linked.has(path)) }
-    : set;
+): DocumentFreshnessSuspicionSetV1 => {
+  if (!documentsNamedUnlinked(set).some((path) => linked.has(path))) return set;
+  const { unlinkedDocuments = [], unlinkedUntoldDocuments = [], ...rest } = set;
+  const still = (paths: readonly string[]) => paths.filter((path) => !linked.has(path));
+  return {
+    ...rest,
+    ...keptUnlinkedDocuments(still(unlinkedDocuments)),
+    ...keptUntoldDocuments(still(unlinkedUntoldDocuments)),
+  };
+};
 
 /** Takes the documents something links now, or that are gone, out of this checkout's sets. */
 export function withoutLinkedDocuments(
@@ -112,7 +127,7 @@ export async function linkedSinceNamed(
   set: DocumentFreshnessSuspicionSetV1,
   input: { now: Date; deadlineAt: number | undefined },
 ): Promise<Set<string>> {
-  const named = set.unlinkedDocuments ?? [];
+  const named = documentsNamedUnlinked(set);
   if (named.length === 0) return new Set();
   try {
     const change = { changedPaths: [], deletedPaths: [] };
@@ -125,6 +140,20 @@ export async function linkedSinceNamed(
   }
 }
 
-/** What a set keeps of the documents its turn end named. */
+/** `set` once a turn was told of every document it holds. */
+export const withUnlinkedTold = (
+  { unlinkedUntoldDocuments = [], ...set }: DocumentFreshnessSuspicionSetV1,
+  now: Date,
+): DocumentFreshnessSuspicionSetV1 => ({
+  ...set,
+  ...keptUnlinkedDocuments([...(set.unlinkedDocuments ?? []), ...unlinkedUntoldDocuments]),
+  unlinkedToldAt: now.toISOString(),
+});
+
+/** What a set keeps of the documents a turn was told of. */
 export const keptUnlinkedDocuments = (paths: readonly string[]) =>
   paths.length === 0 ? {} : { unlinkedDocuments: paths.slice(0, MAXIMUM_SUSPECT_DOCUMENTS) };
+
+/** What a set keeps of the documents no turn was told of yet. */
+export const keptUntoldDocuments = (paths: readonly string[]) =>
+  paths.length === 0 ? {} : { unlinkedUntoldDocuments: paths.slice(0, MAXIMUM_SUSPECT_DOCUMENTS) };

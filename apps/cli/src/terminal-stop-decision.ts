@@ -256,10 +256,7 @@ async function unlinkedAtReenteredStop(
   const { providerSessionId } = input;
   const coordinates = unmanagedTerminalCoordinates(provider, input);
   const terminalSessionDigest = coordinates.providerSessionDigest;
-  // Outside a repository there is neither a document to look at nor a place to record that.
-  const roots = await resolveTerminalRoots(workingDirectory).catch(() => null);
-  if (roots === null) return;
-  const { evidenceRoot } = roots;
+  const { evidenceRoot } = await resolveTerminalRoots(workingDirectory);
   let turn: Awaited<ReturnType<typeof preparedTerminalTurnExpectation>>;
   try {
     turn = await preparedTerminalTurnExpectation(

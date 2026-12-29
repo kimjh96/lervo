@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdir, mkdtemp, rm, unlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 
@@ -7,6 +7,7 @@ import { applyInitPlan, createInitPlan } from "@lervo/project";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { readDocumentFreshnessUncheckedChanges } from "../src/document-freshness-unchecked-store.js";
+import { DOCUMENT_FRESHNESS_SUSPICION_ROOT } from "../src/document-freshness-suspicion-files.js";
 import { readDocumentFreshnessSuspicionSets } from "../src/document-freshness-suspicion-store.js";
 import { checkDocumentFreshnessAtTurnEnd } from "../src/document-freshness-turn-end.js";
 import {
@@ -56,6 +57,7 @@ async function repository(files: Record<string, string>) {
   let turn = 0;
   await refreshRelationWeb(root, { commands: [], now: minute(turn) });
   const session = { stateRoot: root, root, sessionDigest: "sha256:session" };
+  const asSession = (name: string) => (session.sessionDigest = `sha256:${name}`);
   /** What a `Stop` knows of a turn that wrote `authoredPaths`. */
   const ending = (authoredPaths: string[], checkoutDigest: string) => ({
     ...session,
@@ -89,7 +91,7 @@ async function repository(files: Record<string, string>) {
   };
   const nextTurn = async (now = minute(turn)) =>
     (await documentFreshnessTurnDelta({ ...session, now })).unlinked;
-  return { root, write, commit, stop, stopAgain, nextTurn };
+  return { root, write, commit, stop, stopAgain, nextTurn, asSession };
 }
 
 describe("ADR-1088 unlinked documents at the turn end", () => {
@@ -288,12 +290,95 @@ describe("ADR-1088 unlinked documents at the turn end", () => {
       "  docs/specifications/kept.md",
       "  docs/specifications/hub.md",
     ]);
-    const sets = await readDocumentFreshnessSuspicionSets(repo.root);
-    expect(sets).toHaveLength(1);
-    // Named in this checkout, so the next turn that writes it is not held for it again.
+    expect(await readDocumentFreshnessSuspicionSets(repo.root)).toHaveLength(1);
+    // Told in this checkout, so the next turn that writes it is not held for it again.
+    await markDocumentUnlinkedTold(repo.root, told!.suspicionSetIds, minute(2));
     await repo.write("docs/specifications/hub.md", "# Hub\n\n[New](new.md) More.\n");
     expect(await repo.stop(["docs/specifications/hub.md"])).toBeNull();
   });
+
+  describe("of a document only the second Stop found", () => {
+    const hub = "docs/specifications/hub.md";
+    const asked = documentUnlinkedNotice([hub]);
+    async function found(first: string) {
+      const repo = await repository(LINKED);
+      await repo.write(first, "# First\n\nMore.\n");
+      await repo.stop([first]);
+      await repo.write(hub, "# Hub\n\n[New](new.md) [Guide](guide.md)\n");
+      await repo.stopAgain([first, hub]);
+      await repo.stopAgain([first, hub]);
+      const edit = () => repo.write(hub, "# Hub\n\n[New](new.md) [Guide](guide.md) More.\n");
+      return { ...repo, edit };
+    }
+
+    it.each([
+      ["the first one asked", "docs/specifications/new.md"],
+      ["the first one had nothing to ask", "docs/specifications/guide.md"],
+    ])("asks another session that writes it before anyone was told, when %s", async (_, first) => {
+      const repo = await found(first);
+      repo.commit();
+      repo.asSession("other");
+      expect(await repo.nextTurn()).toBeNull();
+      await repo.edit();
+      expect(await repo.stop([hub])).toBe(asked);
+      expect(await repo.stop([hub])).toBeNull();
+    });
+
+    it("asks the session's next turn when it comes too late to be told", async () => {
+      const repo = await found("docs/specifications/new.md");
+      expect(await repo.nextTurn(minute(25 * 60))).toBeNull();
+      await repo.edit();
+      expect(await repo.stop([hub])).toBe(asked);
+    });
+
+    it("asks when a newer turn end took the place of the one to tell", async () => {
+      const repo = await found("docs/specifications/new.md");
+      await repo.write("docs/specifications/guide.md", "# Guide\n\nMore.\n");
+      expect(await repo.stop(["docs/specifications/guide.md"])).toBeNull();
+      expect(await repo.nextTurn()).toBeNull();
+      await repo.edit();
+      expect(await repo.stop([hub])).toBe(asked);
+    });
+
+    it("tells of it once, and not at all when it was linked meanwhile", async () => {
+      const repo = await found("docs/specifications/new.md");
+      expect((await repo.nextTurn())?.line.match(/hub\.md/gu)).toHaveLength(1);
+      const readme = "docs/specifications/README.md";
+      await repo.write(readme, "# Docs\n\n[Guide](guide.md) [Hub](hub.md)\n");
+      await repo.stopAgain(["docs/specifications/new.md", hub, readme]);
+      expect(await repo.nextTurn()).toBeNull();
+    });
+  });
+
+  it("does not tell of one another session linked, and still tells of the others", async () => {
+    const repo = await repository(LINKED);
+    const [guide, readme] = ["docs/specifications/guide.md", "docs/specifications/README.md"];
+    await repo.write(guide, "# Guide\n\nMore.\n");
+    await repo.stop([guide]);
+    for (const path of ONE_AND_TWO) await repo.write(path, "# New\n");
+    await repo.stopAgain([guide, ...ONE_AND_TWO]);
+    repo.asSession("other");
+    await repo.write(readme, "# Docs\n\n[Guide](guide.md) [One](one.md)\n");
+    expect(await repo.stop([readme])).toBeNull();
+    repo.asSession("session");
+    expect((await repo.nextTurn())?.line.split("\n").slice(1)).toEqual([
+      "  docs/specifications/two.md",
+    ]);
+  });
+
+  it.each(["unlinkedDocuments", "unlinkedUntoldDocuments"])(
+    "reads no set whose %s names a path outside the repository",
+    async (field) => {
+      const repo = await repository(LINKED);
+      await repo.write("docs/specifications/new.md", "# New\n");
+      await repo.stop(["docs/specifications/new.md"]);
+      const path = resolve(repo.root, DOCUMENT_FRESHNESS_SUSPICION_ROOT, "sets.json");
+      const stored = JSON.parse(await readFile(path, "utf8")) as { sets: object[] };
+      const sets = stored.sets.map((set) => ({ ...set, [field]: ["../outside.md"] }));
+      await writeFile(path, JSON.stringify({ ...stored, sets }));
+      expect(await readDocumentFreshnessSuspicionSets(repo.root)).toEqual([]);
+    },
+  );
 
   it("tells of both checkouts when only the second Stop finds a change in one", async () => {
     const repo = await repository(LINKED);

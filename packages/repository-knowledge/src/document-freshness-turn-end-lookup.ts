@@ -19,7 +19,7 @@ import {
 } from "./document-freshness-suspicion.js";
 import {
   documentsLeftUnlinked,
-  documentsToldUnlinked,
+  documentsUnlinkedBefore,
   linksStoredBefore,
   unlinkedDocuments,
 } from "./document-unlinked-turn-end.js";
@@ -157,8 +157,8 @@ export type TurnEndLookup =
     };
 
 /**
- * What the turn end has to say of unlinked documents. One an earlier turn end in this checkout named
- * is not named again until it was linked in between.
+ * What the turn end has to say of unlinked documents. One an earlier turn in this checkout was told
+ * of is not named again until it was linked in between.
  */
 export async function lookUpUnlinked(
   input: Pick<TurnEndInput, "root" | "change" | "checkoutDigest">,
@@ -166,8 +166,8 @@ export async function lookUpUnlinked(
   sets: readonly DocumentFreshnessSuspicionSetV1[],
 ): Promise<{ unlinked: string[]; linkedSince: Set<string> }> {
   const { root } = input;
-  const told = documentsToldUnlinked(sets, input.checkoutDigest);
-  const still = new Set(unlinkedDocuments(root, [...told]));
+  const { named, told } = documentsUnlinkedBefore(sets, input.checkoutDigest);
+  const still = new Set(unlinkedDocuments(root, [...named]));
   const git = gitDocumentLifecyclePort(root);
   const left = await documentsLeftUnlinked(
     root,
@@ -177,8 +177,8 @@ export async function lookUpUnlinked(
     linkedBefore,
   );
   return {
-    unlinked: left.filter((path) => !still.has(path)),
-    linkedSince: new Set([...told].filter((path) => !still.has(path))),
+    unlinked: left.filter((path) => !told.has(path)),
+    linkedSince: new Set([...named].filter((path) => !still.has(path))),
   };
 }
 

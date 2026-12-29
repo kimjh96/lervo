@@ -42,9 +42,10 @@ At a managed session's `Stop`, Lervo refreshes the web and looks up suspicions f
 The turn end also looks for documents nothing leads to ([ADR-1088](../../../decisions/knowledge/documents/links/1088-ask-the-turn-that-leaves-a-document-unlinked-to-link-it.md)). It takes the Markdown files the turn wrote and the documents that a file it changed or deleted linked before, by the commit the turn started from or by the stored web, which also holds links nobody committed. It names each that is current and canonical, is no root document and no folder's `README` or `index`, and has no link from another current document. `packages/repository-knowledge/src/document-unlinked-turn-end.ts` owns the question.
 
 - They join the block of the first `Stop`, at most eight listed and the rest counted. The agent links each, retires it, or leaves it and says why it stands alone. `confirm` and the declaration do not take part.
-- The set keeps the names in `unlinkedDocuments`. A turn end in the same checkout does not name one again until it was linked in between.
+- The set keeps the names a turn was told of in `unlinkedDocuments`. A turn end in the same checkout does not name one again until it was linked in between.
+- The names only the second `Stop` found stand in `unlinkedUntoldDocuments` until the next turn is told. Until then a turn that writes such a document is asked about it.
 - The second `Stop` looks at the whole turn again: it drops what the turn linked and adds what it wrote after the first `Stop`. It holds nothing. A look that fails is recorded as unchecked.
-- The session's next turn is told once. The prompt that delivers the line marks the set with `unlinkedToldAt`. A checkout that is gone is left out, and another checkout is named beside each path.
+- The session's next turn is told once. The prompt that delivers the line marks the set with `unlinkedToldAt`. A prompt that cannot read the sets says `freshness_turn_delta_unread`. A checkout that is gone is left out, and another checkout is named beside each path.
 - A document that was unlinked before gets the question from the first managed turn that writes it. Until then only the count of [repository health](../../execution/operating-attention/repository-health.md) shows it.
 
 ## Resident check
