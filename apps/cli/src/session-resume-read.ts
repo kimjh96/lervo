@@ -6,7 +6,12 @@ import { openProjectStorage } from "@lervo/project-storage";
 import { openRecords, loadRepositoryKnowledgePolicy } from "@lervo/repository-knowledge";
 import { readWorkLedger } from "@lervo/repository-knowledge-runtime";
 
-import { readSessionCheckpoints, sessionCheckpointDirectory } from "./session-checkpoint.js";
+import {
+  readSessionCheckpoints,
+  type SessionCheckpoint,
+  sessionCheckpointDirectory,
+} from "./session-checkpoint.js";
+import { readSessionNames, sessionNamesDirectory } from "./session-names.js";
 import {
   resumeSections,
   type ResumeInput,
@@ -29,6 +34,7 @@ export interface ResumeReadInput {
   readonly worktree: string;
   readonly checkpointDirectory?: string;
   readonly wordsDirectory?: string;
+  readonly namesDirectory?: string;
 }
 
 /** The words exchanged on each piece of work the lines name, with the team's names for senders. */
@@ -57,6 +63,27 @@ async function exchangesOf(
       );
   }
   return found;
+}
+
+/**
+ * The names the session used, and why they do not reach up to the compaction its checkpoint was
+ * taken at: the helper that counts them did not start, or could not read or write.
+ */
+async function namesUpTo(
+  compacted: SessionCheckpoint,
+  directory: string,
+): Promise<Required<Pick<ResumeInput, "names" | "namesMissed">>> {
+  // Only a Claude transcript is decoded, so no other provider's session has names to miss.
+  if (compacted.provider !== "claude") return { names: [], namesMissed: null };
+  const found = await readSessionNames(compacted.sessionId, directory);
+  if (found.status !== "read")
+    return {
+      names: [],
+      namesMissed:
+        found.status === "absent" ? "session_names_not_counted" : "session_names_unreadable",
+    };
+  const behind = Date.parse(found.kept.at) < Date.parse(compacted.at);
+  return { names: found.kept.names, namesMissed: behind ? "session_names_behind" : null };
 }
 
 /** When the agent's open work records last changed. */
@@ -116,8 +143,20 @@ export async function readResumeSections(input: ResumeReadInput): Promise<StartS
     work,
     input.wordsDirectory ?? workWordsDirectory(),
   ).catch(() => new Map<string, ShownExchange[]>());
+  // Only an agent's compaction is asked for its summary (ADR-1095), and only it leaves names out.
+  const compacted =
+    input.source === "compact" && input.agent !== null
+      ? checkpoints.find(
+          (found) => found.sessionId === input.sessionId && found.trigger === "pre_compact",
+        )
+      : undefined;
+  const names =
+    compacted === undefined
+      ? null
+      : await namesUpTo(compacted, input.namesDirectory ?? sessionNamesDirectory());
   return resumeSections({
     sessionId: input.sessionId,
+    ...names,
     exchanges,
     ...(language === undefined ? {} : { language }),
     ...(input.source === undefined ? {} : { source: input.source }),
