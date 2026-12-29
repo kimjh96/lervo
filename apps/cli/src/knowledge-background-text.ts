@@ -16,9 +16,11 @@ export const KNOWLEDGE_BACKGROUND_TEXT = {
   probeProviderUnnamed: "Select codex or claude for the explicit native probe.",
   providerUnprobed: "Lervo could not probe the provider.",
   refreshWithoutCommand: "This resident did not start as the lervo command.",
-  refreshUnstarted: (reason: string) =>
-    `Lervo could not start the process that refreshes health: ${reason}.`,
-  refreshProcessEnded: (reason: string) => `The process that refreshes health ended: ${reason}.`,
+  refreshUnstarted: (systemCode: string | undefined) =>
+    `Lervo could not start the process that refreshes health: ${systemCode ?? "unknown"}.`,
+  /** Node gives a process that ended either its exit code or the signal that ended it. */
+  refreshProcessEnded: (exitCode: number | null, signal: string | null) =>
+    `The process that refreshes health ended: ${signal ?? `exit ${exitCode ?? "unknown"}`}.`,
   refreshStopped: "The resident stopped before its health refresh ended.",
   projectionsWithoutResident:
     "Knowledge worker --projections serves the resident that starts it, and no resident did.",

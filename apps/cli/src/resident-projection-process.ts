@@ -40,14 +40,13 @@ const stoppedRefresh = () =>
 const unstartedProcess = (cause: NodeJS.ErrnoException) =>
   new HealthRefreshProcessError(
     "health_refresh_process_unstarted",
-    TEXT.refreshUnstarted(cause.code ?? "unknown"),
+    TEXT.refreshUnstarted(cause.code),
     { cause },
   );
-/** Node gives a process that ended either its exit code or the signal that ended it. */
 const endedProcess = (code: number | null, signal: string | null) =>
   new HealthRefreshProcessError(
     "health_refresh_process_ended",
-    TEXT.refreshProcessEnded(signal ?? `exit ${code ?? "unknown"}`),
+    TEXT.refreshProcessEnded(code, signal),
   );
 
 /** A process of this CLI, at the scheduling its resident has, whose errors reach the same log. */
