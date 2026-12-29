@@ -1,7 +1,7 @@
 // One kept Vitest that runs one test file with one part of the file taken out (ADR-1090). The
 // changed text replaces the file's while Vitest loads it, so no file is written for a part.
 // Its parent, `parts-trial.mjs`, asks over IPC and ends it when a run does not come back.
-import { setPriority } from "node:os";
+import { getPriority, setPriority } from "node:os";
 import { resolve } from "node:path";
 
 import { createVitest } from "vitest/node";
@@ -23,7 +23,8 @@ const showChangedText = {
   },
 };
 
-setPriority(NICENESS);
+// The system refuses to take niceness away, so more of it, given by whoever started the trial, stays.
+if (getPriority() < NICENESS) setPriority(NICENESS);
 const vitest = await createVitest(
   "test",
   { root, watch: false, reporters: [{}], silent: true, bail: 1 },

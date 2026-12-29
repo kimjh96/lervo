@@ -399,6 +399,18 @@ describe("the kept test process", () => {
     if (root !== undefined) await rm(root, { recursive: true, force: true });
   });
 
+  it("starts under a trial that already yields more than it would", async () => {
+    root = await mkdtemp(join(tmpdir(), "lervo-parts-"));
+    const child = openTrialChild(root, (program, args) =>
+      asItIs("/usr/bin/nice", ["-n", "19", program, ...args]),
+    );
+    try {
+      expect(await child.ready()).toEqual({ ready: true });
+    } finally {
+      child.close();
+    }
+  });
+
   it("says why its process gave no answer", async () => {
     root = await mkdtemp(join(tmpdir(), "lervo-parts-"));
     const reasonOf = async (at) => {
