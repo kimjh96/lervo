@@ -260,10 +260,10 @@ async function zoomSelfCheck(page) {
       cut: true,
     },
     { name: "block-that-scrolls", html: box("", scrolls(400)), cut: false },
-    { name: "clip-on-a-block-that-scrolls", html: box("", scrolls(500)), cut: true },
+    { name: "clip-on-a-block-that-scrolls", html: box("width:200px", scrolls(300)), cut: true },
     {
       name: "clip-past-the-box-of-a-block-that-scrolls",
-      html: box("", `<div style="width:500px;overflow:clip">${scrolls(500)}</div>`),
+      html: box("width:200px", `<div style="width:300px;overflow:clip">${scrolls(300)}</div>`),
       cut: true,
     },
   ];
