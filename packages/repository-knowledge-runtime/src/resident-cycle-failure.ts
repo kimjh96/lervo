@@ -5,6 +5,7 @@ const TYPED_FAILURES = new Set([
   "RepositoryKnowledgeError",
   "KnowledgeConvergenceRuntimeError",
   "RepositorySnapshotError",
+  "HealthRefreshProcessError",
 ]);
 
 /** ADR-0465: only Lervo-authored messages may enter owner-only local diagnostics. */

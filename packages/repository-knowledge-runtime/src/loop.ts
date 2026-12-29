@@ -123,11 +123,7 @@ export function startAutonomousKnowledgeWorker(
   });
   const reconcileContinuity = () => continuityTurns.run();
   // One refresh at a time; the cycle's own refresh and this cadence share the same single flight.
-  const projection = coalescedRefresh(
-    input.refreshHealth === undefined ? undefined : () => input.refreshHealth!(progress.movedAt()),
-    signal,
-    input.onFailure,
-  );
+  const projection = coalescedRefresh(input.refreshHealth, progress, signal, input.onFailure);
   let held = false;
   const refresher = residentProjectionRefresher({
     repositoryRoot: root,

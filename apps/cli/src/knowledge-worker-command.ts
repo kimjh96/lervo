@@ -33,6 +33,7 @@ import {
   stampedTextLine,
   type ResidentLogStamp,
 } from "./resident-log-stamp.js";
+import type { ResidentProjectionProcess } from "./resident-projection-process.js";
 import { readCliPackageVersion } from "./version-command.js";
 import { KNOWLEDGE_BACKGROUND_TEXT } from "./knowledge-background-text.js";
 
@@ -115,11 +116,12 @@ export async function runKnowledgeWorkerCommand(
   args: readonly string[],
   io: { cwd: string; stdout(message: string): void; stderr(message: string): void },
   /**
-   * The full CLI refreshes the core health projection each watch cycle. One-shot cycles
+   * The full CLI refreshes the core health projection each watch cycle, in a process of its own
+   * (pli_6f743315) that this command ends. One-shot cycles
    * leave that projection to their resident. No worker implementation enters the hook bundle.
    */
   options: {
-    refreshHealth?: (root: string, movedAt: Date) => Promise<void>;
+    projections?: ResidentProjectionProcess;
     /** Who and when each watch line names; the process's own time, pid and CLI version by default. */
     stamp?: () => ResidentLogStamp;
     /** The host's load averages each failure line reads; `os.loadavg` by default. */
@@ -162,11 +164,11 @@ export async function runKnowledgeWorkerCommand(
             now: () => new Date(),
           }),
         keepLocalBase: localBaseKeeper(storage.paths.repositoryRoot),
-        ...(options.refreshHealth === undefined
+        ...(options.projections === undefined
           ? {}
           : {
-              refreshHealth: (movedAt) =>
-                options.refreshHealth!(storage.paths.repositoryRoot, movedAt),
+              refreshHealth: (movedAt, ended) =>
+                options.projections!.refresh(storage.paths.repositoryRoot, movedAt, ended),
             }),
         onCycle: (result) => io.stdout(`${JSON.stringify({ ...stamp(), result })}\n`),
         onMemoryCheck: (result) =>
@@ -211,6 +213,7 @@ export async function runKnowledgeWorkerCommand(
         await asCliResident("knowledge_worker", untilTerminated);
       } finally {
         await stop();
+        options.projections?.stop();
         await storage.close();
       }
       return 0;

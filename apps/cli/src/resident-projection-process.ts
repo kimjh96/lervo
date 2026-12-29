@@ -1,0 +1,134 @@
+// The resident's side of the projection process (pli_6f743315): the refresh runs in a process of
+// its own, because a refresh that shares the residents' event loop waits for every step of every
+// repository's cycle between two of its own reads.
+import { spawn, type ChildProcess } from "node:child_process";
+
+import { KNOWLEDGE_BACKGROUND_TEXT as TEXT } from "./knowledge-background-text.js";
+import { PROJECTION_WORKER_FLAG } from "./resident-projection-worker.js";
+import type { ProjectionAnswer, ProjectionRequest } from "./resident-projection-worker.js";
+
+/** Refreshes one repository's projections; `signal` ends the wait, not a refresh under way. */
+export type RefreshProjections = (
+  root: string,
+  movedAt: Date,
+  signal: AbortSignal,
+) => Promise<void>;
+
+export interface ResidentProjectionProcess {
+  refresh: RefreshProjections;
+  /** Ends the process; a refresh still waited for fails with `health_refresh_stopped`. */
+  stop(): void;
+}
+
+/** Why a refresh got no answer. Its message is Lervo's own, so the resident's log line shows it. */
+class HealthRefreshProcessError extends Error {
+  constructor(
+    readonly code:
+      | "health_refresh_stopped"
+      | "health_refresh_entry_unknown"
+      | "health_refresh_process_unstarted"
+      | "health_refresh_process_ended",
+    message: string,
+    options?: ErrorOptions,
+  ) {
+    super(message, options);
+    this.name = "HealthRefreshProcessError";
+  }
+}
+const stoppedRefresh = () =>
+  new HealthRefreshProcessError("health_refresh_stopped", TEXT.refreshStopped);
+const unstartedProcess = (cause: NodeJS.ErrnoException) =>
+  new HealthRefreshProcessError(
+    "health_refresh_process_unstarted",
+    TEXT.refreshUnstarted(cause.code ?? "unknown"),
+    { cause },
+  );
+/** Node gives a process that ended either its exit code or the signal that ended it. */
+const endedProcess = (code: number | null, signal: string | null) =>
+  new HealthRefreshProcessError(
+    "health_refresh_process_ended",
+    TEXT.refreshProcessEnded(signal ?? `exit ${code ?? "unknown"}`),
+  );
+
+/** A process of this CLI, at the scheduling its resident has, whose errors reach the same log. */
+function startProjectionWorker(): ChildProcess {
+  const entry = process.env.LERVO_CLI_ENTRY;
+  if (entry === undefined)
+    throw new HealthRefreshProcessError("health_refresh_entry_unknown", TEXT.refreshWithoutCommand);
+  return spawn(process.execPath, [entry, "knowledge", "worker", PROJECTION_WORKER_FLAG], {
+    stdio: ["ignore", "ignore", "inherit", "ipc"],
+  });
+}
+
+/** The failure as the resident's log line reads it: the name, the code, and the message. */
+function failureOf(answer: Extract<ProjectionAnswer, { ok: false }>): Error {
+  const error = new Error(answer.message);
+  error.name = answer.name;
+  return answer.code === null ? error : Object.assign(error, { code: answer.code });
+}
+
+/**
+ * One process for all repositories of this resident, started by the first refresh and again by the
+ * next one after it ended. It serves the refreshes in the order they were asked for.
+ */
+export function residentProjectionProcess(
+  start: () => ChildProcess = startProjectionWorker,
+): ResidentProjectionProcess {
+  const waiting = new Map<number, (failure: Error | null) => void>();
+  let worker: ChildProcess | null = null;
+  let lastId = 0;
+  let stopped = false;
+
+  /** The process takes no more requests; each refresh waiting on it fails with `failure`. */
+  const lose = (which: ChildProcess, failure: Error) => {
+    if (worker !== which) return;
+    worker = null;
+    for (const settle of [...waiting.values()]) settle(failure);
+  };
+  const running = (): ChildProcess => {
+    if (worker !== null) return worker;
+    const started = start();
+    worker = started;
+    started.on("message", (message) => {
+      const answer = message as ProjectionAnswer;
+      waiting.get(answer.id)?.(answer.ok ? null : failureOf(answer));
+    });
+    // Node gives a process it could not start no pid. Any other error leaves it running, and its
+    // end is told by its exit alone, which says why; a closed channel comes before that exit.
+    started.on("error", (error) => {
+      if (started.pid === undefined) lose(started, unstartedProcess(error));
+    });
+    started.once("exit", (code, signal) => lose(started, endedProcess(code, signal)));
+    return started;
+  };
+
+  return {
+    refresh: (root, movedAt, signal) =>
+      new Promise((resolve, reject) => {
+        if (stopped || signal.aborted) return reject(stoppedRefresh());
+        const target = running();
+        const id = (lastId += 1);
+        // A request that finds the channel closed is one the process's exit answers.
+        const send = (request: ProjectionRequest) => target.send(request, () => undefined);
+        const abandon = () => {
+          waiting.get(id)?.(stoppedRefresh());
+          if (target.connected) send({ id, abandoned: true });
+        };
+        waiting.set(id, (failure) => {
+          waiting.delete(id);
+          signal.removeEventListener("abort", abandon);
+          if (failure === null) resolve();
+          else reject(failure);
+        });
+        signal.addEventListener("abort", abandon, { once: true });
+        send({ id, root, movedAt: movedAt.toISOString() });
+      }),
+    stop: () => {
+      stopped = true;
+      const last = worker;
+      if (last === null) return;
+      last.kill();
+      lose(last, stoppedRefresh());
+    },
+  };
+}

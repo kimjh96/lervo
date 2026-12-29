@@ -6,7 +6,8 @@ import type { ResidentFailureSubject } from "./loop-options.js";
  * resolves to whether the last run succeeded, so a caller records only a refresh that happened.
  */
 export function coalescedRefresh(
-  refreshHealth: (() => Promise<void>) | undefined,
+  refreshHealth: ((movedAt: Date, ended: AbortSignal) => Promise<void>) | undefined,
+  progress: { movedAt(): Date },
   signal: AbortSignal,
   onFailure: (error: unknown, subject: ResidentFailureSubject) => void,
 ): { refresh(): Promise<boolean>; running(): Promise<boolean> | null } {
@@ -23,10 +24,10 @@ export function coalescedRefresh(
       try {
         do {
           again = false;
-          succeeded = await refreshHealth().then(
+          succeeded = await refreshHealth(progress.movedAt(), signal).then(
             () => true,
             (error: unknown) => {
-              onFailure(error, "health_refresh");
+              if (!signal.aborted) onFailure(error, "health_refresh");
               return false;
             },
           );

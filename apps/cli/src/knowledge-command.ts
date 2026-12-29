@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import type { LintPreparationCache } from "@lervo/repository-knowledge";
 
 import { CommandUsageError, writeCommandError } from "./command-error-output.js";
+import { PROJECTION_WORKER_FLAG } from "./resident-projection-worker.js";
 import type { CliIo, CliServices } from "./types.js";
 
 /**
@@ -112,6 +113,8 @@ export async function runKnowledgeCommand(
       args.slice(1),
       io,
     );
+  if (subcommand === "worker" && args.includes(PROJECTION_WORKER_FLAG))
+    return (await import("./resident-projection-command.js")).runResidentProjectionWorker(io);
   if (subcommand === "worker")
     return args.includes("--host")
       ? (await import("./knowledge-host-resident-command.js")).runHostKnowledgeResidentsCommand(
@@ -122,10 +125,9 @@ export async function runKnowledgeCommand(
           args.slice(1),
           io,
           {
-            refreshHealth: async (...input) =>
-              (await import("./resident-projection-prefetch.js")).prefetchResidentProjections(
-                ...input,
-              ),
+            projections: (
+              await import("./resident-projection-process.js")
+            ).residentProjectionProcess(),
           },
         );
   if (subcommand === "refresh")

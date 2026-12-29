@@ -12,6 +12,7 @@ import {
 import { knowledgeWorkerFailureLine } from "./knowledge-worker-failure.js";
 import { untilTerminated } from "./process-termination.js";
 import { residentLogConditions } from "./resident-log-conditions.js";
+import { residentProjectionProcess } from "./resident-projection-process.js";
 import { knowledgeHostLogPath } from "./knowledge-host-service.js";
 import {
   residentLogStamper,
@@ -89,8 +90,10 @@ export async function runHostKnowledgeResidentsCommand(
   const activity = residentActivity();
   const conditions = () =>
     residentLogConditions({ readLoad: options.readLoad ?? loadavg, readCycles: activity.read });
+  const projections = residentProjectionProcess();
   const stop = startHostKnowledgeResidents({
     activity,
+    refreshProjections: projections.refresh,
     provider: fallback,
     launch,
     onCycle: (root, result, cost) =>
@@ -139,6 +142,7 @@ export async function runHostKnowledgeResidentsCommand(
   } finally {
     stopLogBound();
     await stop();
+    projections.stop();
   }
   return 0;
 }

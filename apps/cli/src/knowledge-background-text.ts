@@ -15,5 +15,12 @@ export const KNOWLEDGE_BACKGROUND_TEXT = {
   hostConfigurationUnread: "Lervo could not read the configuration that --config names.",
   probeProviderUnnamed: "Select codex or claude for the explicit native probe.",
   providerUnprobed: "Lervo could not probe the provider.",
+  refreshWithoutCommand: "This resident did not start as the lervo command.",
+  refreshUnstarted: (reason: string) =>
+    `Lervo could not start the process that refreshes health: ${reason}.`,
+  refreshProcessEnded: (reason: string) => `The process that refreshes health ended: ${reason}.`,
+  refreshStopped: "The resident stopped before its health refresh ended.",
+  projectionsWithoutResident:
+    "Knowledge worker --projections serves the resident that starts it, and no resident did.",
   wrongWorkerLine: "Knowledge worker requires --once or --watch, and --provider claude or codex.",
 } as const;
