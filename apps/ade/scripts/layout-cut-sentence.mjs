@@ -7,7 +7,8 @@ import assert from "node:assert/strict";
 /**
  * Whether every word of the sentence sits in a box that ends what overflows it in an ellipsis:
  * the nearest box around each text that lays out as a block clips it and draws "…". A fading layer
- * that lays out as its own inline box would cut the words mid-word instead.
+ * that lays out as its own inline box would cut the words mid-word instead. Whether the words
+ * overflow is the line's own rule, `fitsIn`: a part of a pixel past the room is no cut.
  */
 const sentenceEllipsis = (page, ROW) =>
   page.evaluate((selector) => {
@@ -26,7 +27,9 @@ const sentenceEllipsis = (page, ROW) =>
       const style = getComputedStyle(box);
       if (style.textOverflow !== "ellipsis" || style.overflowX !== "hidden") ellipsis = false;
     }
-    return { overflows: sentence.scrollWidth > sentence.clientWidth, ellipsis };
+    const room = sentence.getBoundingClientRect();
+    const end = sentence.lastElementChild.getBoundingClientRect().right;
+    return { overflows: !globalThis.__layout.fitsIn(end - room.left, room.width), ellipsis };
   }, ROW);
 
 /** The picture of the row's room, which holds the sentence and not the breathing dot. */
@@ -131,7 +134,8 @@ export function cutSentenceChecks({ resize, show, words, settle, ROW, SETTLE_MS 
   /**
    * The browser draws an ellipsis in the color of the box that cuts, not of the words it cuts, so it
    * stood darker than quiet words (Mira, 2026-12-29). A sentence can hold the owner's turn beside
-   * work, so the color is that of the clause at the room's end.
+   * work, so the color is that of the clause at the room's end, by the line's own rule: words a part
+   * of a pixel past the room still sweep, and a check that called them cut failed on CI's fonts.
    */
   checks["the ellipsis has the color of the words it cuts"] = async (page) => {
     const seen = new Set();
@@ -145,17 +149,26 @@ export function cutSentenceChecks({ resize, show, words, settle, ROW, SETTLE_MS 
           const sentence = [...document.querySelectorAll(`${selector} [class*="sentence"]`)].find(
             (part) => part.closest('[aria-hidden="true"]') === null,
           );
-          const end = sentence.getBoundingClientRect().right;
+          const room = sentence.getBoundingClientRect();
+          const past = (part) => part.getBoundingClientRect().right - room.right;
           const clause = [...sentence.children].find(
-            (part) => part.getBoundingClientRect().right > end,
+            (part) => !globalThis.__layout.fitsIn(room.width + past(part), room.width),
           );
           if (clause === undefined) return null;
           const cut = clause.querySelector("[data-words]").firstElementChild;
-          return { ellipsis: getComputedStyle(sentence).color, words: getComputedStyle(cut).color };
+          return {
+            ellipsis: getComputedStyle(sentence).color,
+            words: getComputedStyle(cut).color,
+            past: past(clause).toFixed(2),
+          };
         }, ROW);
         if (colors === null) continue;
         seen.add(colors.words);
-        assert.equal(colors.ellipsis, colors.words, `${waiting} waiting, at ${width} px`);
+        assert.equal(
+          colors.ellipsis,
+          colors.words,
+          `${waiting} waiting, at ${width} px, cut ${colors.past} px past the room`,
+        );
       }
     assert.equal(seen.size, 2, "both quiet words and the owner's turn were cut");
   };

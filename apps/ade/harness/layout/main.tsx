@@ -21,6 +21,7 @@ import { startMotionsOnTheirFrame } from "@lervo/ui";
 import "../../src/app/global.css";
 import "@lervo/ui/motion.css";
 import { useAgentStore } from "../../src/features/agents";
+import { fitsIn } from "../../src/features/conversation/model/line-fit";
 import type { LineAgent } from "../../src/features/conversation/model/working-line";
 import { StatusLine } from "../../src/features/conversation/view/StatusLine";
 import { ToolLine } from "../../src/features/conversation/view/ToolLine";
@@ -275,6 +276,8 @@ function notice(): void {
   globalThis as {
     __layout?: {
       show: typeof show;
+      /** The line's own rule for words a room cuts, so no check has another. */
+      fitsIn: typeof fitsIn;
       unsure: typeof unsure;
       tools: typeof tools;
       notice: typeof notice;
@@ -311,6 +314,7 @@ function notice(): void {
   }
 ).__layout = {
   show,
+  fitsIn,
   unsure,
   tools,
   notice,
