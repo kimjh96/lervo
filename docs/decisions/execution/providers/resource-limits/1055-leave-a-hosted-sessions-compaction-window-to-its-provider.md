@@ -15,7 +15,7 @@ Both facts have changed.
 - **Claude Code now has a window of its own.** With no window set, Claude Code 2.1.358 uses 400k for a model with a 1M window. `claude -p "/context"` showed a 200k window with `autoCompactWindow: 200000` in its `--settings` file and a 400k window without it. Both keep a 33k buffer, so a compaction starts near 167k and near 367k.
 - **A session starts larger.** The median first call after a compaction carried 66k tokens on 2026-12-26 and 87k on 2026-12-27. On the second day, half of the room below the trigger was gone before any work began.
 
-The transcripts of the hosted sessions on the owner's Mac give these measures. A call's context is `input_tokens + cache_read_input_tokens + cache_creation_input_tokens`. The time a compaction takes is Claude Code's own `durationMs`.
+The transcripts of the hosted sessions of the `lervo` project on the owner's Mac give these measures. The other projects are not in the table; `axli`, the largest, had 919 compactions in 11,218 calls on 2026-12-26 and 1,344 in 13,710 on 2026-12-27. A call's context is `input_tokens + cache_read_input_tokens + cache_creation_input_tokens`. The time a compaction takes is Claude Code's own `durationMs`.
 
 | Measure                                  | 2026-12-26 (24 h)  | 2026-12-27 (to 23:20Z) |
 | ---------------------------------------- | ------------------ | ---------------------- |
@@ -56,13 +56,27 @@ Compactions fall by about two thirds, and the time agents spend in them should f
 ## Verification
 
 - **Before merge.** An adapter test holds the session settings to hooks alone, for a new session and for a resume. The `/context` comparison above ran on the installed Claude Code with two settings files that differ only in the window.
-- **After install.** The trigger of real compactions, compactions an hour, context per call, and total context, for one installed day beside the two days above, with sessions and calls counted.
-- **Rules.** Confirmed breaks whose rule the agent held, for the same day, because one delivery now serves a longer context.
+- **After install.** Measured the same way for the `lervo` project, once over the 24 hours after CLI 0.108.1 was installed and once over the end of that day, when every session had the new window:
+
+| Measure                                  | 2026-12-28T10:05Z to 12-29T10:05Z | 2026-12-29T03:20Z to 10:05Z |
+| ---------------------------------------- | --------------------------------- | --------------------------- |
+| Sessions, calls                          | 31, 9,656                         | 24, 3,013                   |
+| Compactions                              | 285 (11.9 an hour)                | 64 (9.5 an hour)            |
+| Calls per compaction                     | 33.9                              | 47.1                        |
+| Context when a compaction starts, median | 364k                              | 368k (359k to 379k)         |
+| First call after a compaction, median    | 85k                               | 88k                         |
+| Context per call, mean                   | 216k                              | 236k                        |
+| Total context                            | 2,088M                            | 710M                        |
+| Time in compactions, all agents          | 9.2 h                             | 1.8 h                       |
+
+In the 24 hours, 124 of the 285 compactions started below 200k. The last was at 2026-12-29T03:20Z, and none started between 200k and 330k. They came from sessions that still ran with the old window: 4 of the 16 sessions that compacted changed once to the new one, and none changed back. That is what [ADR-1076](1076-start-a-running-sessions-provider-again-when-its-settings-are-outdated.md) has since repaired. In `axli`, 652 of 767 were such, the last at 03:02Z. The second column is therefore the one that describes this decision. A call there carries 1.9 times the context of 2026-12-27, a little more than the replay said, and a compaction comes after 47 calls instead of 12.5.
+
+- **Rules.** At the end of each turn Lervo records the rules the turn's work needed and the ones it did not hold. A needed rule was missing in 91 of 409 turns on 2026-12-27, and in 39 of 578 in the 24 hours. A turn held 18.3 needed rules on average, up from 15.7, and a delivery carried 1.6 lessons, as before. Other changes to delivery were installed in the same days, so this is not an effect of the window. Whether agents break a rule they hold more often in a longer context is not measured.
 
 ## Consequences
 
 - The window follows Claude Code's updates. When Anthropic retunes it, hosted sessions follow without a Lervo release, and the numbers above stop describing them.
 - The settings file is written at a launch. A session takes the new window when its provider starts again, as it does for a rested agent's next turn. Sessions that never rested kept the old window, so since [ADR-1076](1076-start-a-running-sessions-provider-again-when-its-settings-are-outdated.md) their provider starts again before their next turn.
 - The user's own `autoCompactWindow` now reaches hosted sessions. Before, the session settings hid it.
-- A session on a Claude Code that compacts only near 1M carries far more context per call. That was the state ADR-0740 repaired, and the remedy is now to update Claude Code.
-- Claude Code can also compact a conversation that sits idle, by its documentation from 200k tokens on. A hosted session never reached that size before. How often it happens in hosted sessions is unknown until the installed day is counted, where it shows as a compaction that starts well below 367k.
+- The recommended window comes from Anthropic's servers after a start. In a trial without a saved one, a new process had 1M at 3.6 seconds and 400k from 6.5 seconds. What a session does that never receives it is not tested; it could compact only near 1M, as could one on a Claude Code before 2.1.334. That was the state ADR-0740 repaired.
+- Claude Code can also compact a conversation that sits idle. Its documentation names the interactive terminal, VS Code, and the desktop app, and not the `--print` stream that Lervo runs. In the installed day no compaction started between 200k and 330k, so none was seen in hosted sessions.
