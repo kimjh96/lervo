@@ -31,21 +31,53 @@ vi.mock("node:fs", async (importOriginal) => {
   };
 });
 
+/** The release of a lock this call took, or null for one it found held. */
+async function acquire(root: string): Promise<(() => Promise<void>) | null> {
+  const lock = await acquireKnowledgeWorkerLock(root, "knowledge_cycle");
+  return "release" in lock ? lock.release : null;
+}
+
+it("tells whoever finds it held which process holds it and for what work", async () => {
+  const root = await mkdtemp(resolve(tmpdir(), "lervo-worker-lock-"));
+  try {
+    const held = await acquireKnowledgeWorkerLock(root, "continuity");
+    expect(await acquireKnowledgeWorkerLock(root, "knowledge_cycle")).toEqual({
+      heldBy: { pid: process.pid, work: "continuity" },
+    });
+    await (held as { release: () => Promise<void> }).release();
+    const path = resolve(root, ".lervo/state/knowledge-worker.lock");
+    // An older version names no work, a later one may name work this one does not know, and an
+    // empty lock names nobody yet.
+    for (const [content, pid] of [
+      [`${process.pid}\ntoken\n`, process.pid],
+      [`${process.pid}\ntoken\nwork of a later version\n`, process.pid],
+      ["", null],
+    ] as const) {
+      await writeFile(path, content);
+      expect(await acquireKnowledgeWorkerLock(root, "knowledge_cycle")).toEqual({
+        heldBy: { pid, work: null },
+      });
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 it("admits one owner and releases only its exact token across replacement and repeated release", async () => {
   const root = await mkdtemp(resolve(tmpdir(), "lervo-worker-lock-"));
   try {
-    const first = await acquireKnowledgeWorkerLock(root);
+    const first = await acquire(root);
     expect(first).not.toBeNull();
-    expect(await acquireKnowledgeWorkerLock(root)).toBeNull();
+    expect(await acquire(root)).toBeNull();
     const path = resolve(root, ".lervo/state/knowledge-worker.lock");
     const replacement = `${process.pid}\nreplacement-token\n`;
     await writeFile(path, replacement);
     await first!();
     await first!();
     expect(await readFile(path, "utf8")).toBe(replacement);
-    expect(await acquireKnowledgeWorkerLock(root)).toBeNull();
+    expect(await acquire(root)).toBeNull();
     await rm(path);
-    const next = await acquireKnowledgeWorkerLock(root);
+    const next = await acquire(root);
     expect(next).not.toBeNull();
     await next!();
   } finally {
@@ -59,12 +91,9 @@ it("reclaims a dead legacy owner under serialization but preserves a live legacy
     await mkdir(resolve(root, ".lervo/state"), { recursive: true });
     const path = resolve(root, ".lervo/state/knowledge-worker.lock");
     await writeFile(path, `${process.pid}\n`);
-    expect(await acquireKnowledgeWorkerLock(root)).toBeNull();
+    expect(await acquire(root)).toBeNull();
     await writeFile(path, "2147483647\n");
-    const attempts = await Promise.all([
-      acquireKnowledgeWorkerLock(root),
-      acquireKnowledgeWorkerLock(root),
-    ]);
+    const attempts = await Promise.all([acquire(root), acquire(root)]);
     expect(attempts.filter(Boolean)).toHaveLength(1);
     await attempts.find(Boolean)!();
   } finally {
@@ -91,16 +120,16 @@ it("makes the lock, whole and on a disk without hard links, while no other worke
     }
   };
   try {
-    const release = await acquireKnowledgeWorkerLock(root);
+    const release = await acquire(root);
     expect(seen).toEqual(["database is locked"]);
     expect((await readdir(state)).sort()).toEqual([
       "knowledge-worker-lock.sqlite",
       "knowledge-worker.lock",
     ]);
     expect(await readFile(resolve(state, "knowledge-worker.lock"), "utf8")).toMatch(
-      new RegExp(`^${process.pid}\\n[0-9a-f-]{36}\\n$`, "u"),
+      new RegExp(`^${process.pid}\\n[0-9a-f-]{36}\\nknowledge_cycle\\n$`, "u"),
     );
-    expect(await acquireKnowledgeWorkerLock(root)).toBeNull();
+    expect(await acquire(root)).toBeNull();
     await release!();
   } finally {
     disk.appears = () => {};
@@ -128,10 +157,7 @@ describe("a lock that names no owner", () => {
 
   it("takes back an empty lock whose maker died before it wrote its name", async () => {
     await leave("", 60);
-    const attempts = await Promise.all([
-      acquireKnowledgeWorkerLock(root),
-      acquireKnowledgeWorkerLock(root),
-    ]);
+    const attempts = await Promise.all([acquire(root), acquire(root)]);
     expect(attempts.filter(Boolean)).toHaveLength(1);
     expect(await readFile(path, "utf8")).toMatch(new RegExp(`^${process.pid}\\n`, "u"));
     await attempts.find(Boolean)!();
@@ -140,25 +166,25 @@ describe("a lock that names no owner", () => {
 
   it("leaves an empty lock alone while its maker may still write", async () => {
     await leave("", 0);
-    expect(await acquireKnowledgeWorkerLock(root)).toBeNull();
+    expect(await acquire(root)).toBeNull();
     expect(await readFile(path, "utf8")).toBe("");
   });
 
   it("refuses other content, and keeps a live owner's lock however old it is", async () => {
     await leave("not a process\n", 60);
-    await expect(acquireKnowledgeWorkerLock(root)).rejects.toThrow("owner is invalid");
+    await expect(acquire(root)).rejects.toThrow("owner is invalid");
     expect(await readFile(path, "utf8")).toBe("not a process\n");
     await leave(`${process.pid}\n`, 86_400);
-    expect(await acquireKnowledgeWorkerLock(root)).toBeNull();
+    expect(await acquire(root)).toBeNull();
   });
 
   it("never shows a lock without its owner, and the next turn takes it", async () => {
     disk.dies = true;
-    await expect(acquireKnowledgeWorkerLock(root)).rejects.toThrow("died before the write");
+    await expect(acquire(root)).rejects.toThrow("died before the write");
     expect(await readdir(resolve(root, ".lervo/state"))).toEqual(["knowledge-worker-lock.sqlite"]);
     disk.dies = false;
     await writeFile(`${path}.draft`, "a longer draft that a killed worker left behind\n");
-    const release = await acquireKnowledgeWorkerLock(root);
+    const release = await acquire(root);
     expect(release).not.toBeNull();
     await release!();
   });

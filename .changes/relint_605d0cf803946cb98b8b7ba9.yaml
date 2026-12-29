@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_605d0cf803946cb98b8b7ba9"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Let a knowledge cycle that got its turn work: the resident's own continuity check no longer takes the repository's lock from it, and a cycle kept out says by what."

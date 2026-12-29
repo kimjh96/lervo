@@ -127,7 +127,7 @@ export class ConvergenceContinuity {
       !(dueAt !== null && (!Number.isFinite(dueAt) || dueAt <= this.now()))
     )
       return { status: "current", state: previous };
-    const locked = await withRepositoryKnowledgeWorkerLock(this.root, () =>
+    const locked = await withRepositoryKnowledgeWorkerLock(this.root, "continuity", () =>
       this.reconcileLocked(previous, retired),
     );
     return locked.status === "busy"

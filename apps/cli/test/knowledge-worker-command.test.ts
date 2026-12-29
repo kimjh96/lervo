@@ -120,7 +120,7 @@ it("yields to a live worker and reclaims a lock left by an exited one", async ()
         openStorage: repo.openStorage as never,
         host,
       }),
-    ).toEqual({ status: "busy" });
+    ).toEqual({ status: "busy", heldBy: { pid: process.pid, work: null } });
     await writeFile(lock, "2147483646\n");
     expect(
       await runKnowledgeWorker({

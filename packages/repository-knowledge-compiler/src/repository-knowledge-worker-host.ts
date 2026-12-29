@@ -4,7 +4,11 @@ import {
   assertCanonicalReviewContextCurrent,
   type SemanticReviewContextDocument,
 } from "@lervo/repository-context";
-import { acquireKnowledgeWorkerLock } from "./knowledge-worker-lock.js";
+import {
+  acquireKnowledgeWorkerLock,
+  type KnowledgeWorkerLockHolder,
+  type KnowledgeWorkerLockWork,
+} from "./knowledge-worker-lock.js";
 
 import {
   inspectRepositoryKnowledgeCurrency,
@@ -124,10 +128,11 @@ export async function runRepositoryKnowledgeWorker(input: {
   host?: RepositoryKnowledgeWorkerHost;
   maximumJobs?: number;
 }): Promise<
-  { status: "processed"; outcomes: RepositoryKnowledgeJobOutcome[] } | { status: "busy" }
+  | { status: "processed"; outcomes: RepositoryKnowledgeJobOutcome[] }
+  | { status: "busy"; heldBy: KnowledgeWorkerLockHolder }
 > {
-  const release = await acquireKnowledgeWorkerLock(input.repositoryRoot);
-  if (release === null) return { status: "busy" };
+  const lock = await acquireKnowledgeWorkerLock(input.repositoryRoot, "change_review");
+  if ("heldBy" in lock) return { status: "busy", heldBy: lock.heldBy };
   try {
     await requeueStalledRepositoryKnowledgeJobs({
       repositoryRoot: input.repositoryRoot,
@@ -149,20 +154,23 @@ export async function runRepositoryKnowledgeWorker(input: {
     });
     return { status: "processed", outcomes };
   } finally {
-    await release();
+    await lock.release();
   }
 }
 
 /** CLI and resident convergence owners share the legacy worker's exclusive repository ownership. */
 export async function withRepositoryKnowledgeWorkerLock<T>(
   root: string,
+  work: KnowledgeWorkerLockWork,
   run: () => Promise<T>,
-): Promise<{ status: "processed"; result: T } | { status: "busy" }> {
-  const release = await acquireKnowledgeWorkerLock(root);
-  if (release === null) return { status: "busy" };
+): Promise<
+  { status: "processed"; result: T } | { status: "busy"; heldBy: KnowledgeWorkerLockHolder }
+> {
+  const lock = await acquireKnowledgeWorkerLock(root, work);
+  if ("heldBy" in lock) return { status: "busy", heldBy: lock.heldBy };
   try {
     return { status: "processed", result: await run() };
   } finally {
-    await release();
+    await lock.release();
   }
 }
