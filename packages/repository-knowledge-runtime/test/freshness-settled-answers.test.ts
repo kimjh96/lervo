@@ -8,6 +8,7 @@ import {
   knowledgeStoreViewOf,
   observeDocumentFreshnessFindings,
   readDocumentFreshnessAssessments,
+  readKnowledgeStoreViewRegistration,
   sha256,
   storeDocumentFreshnessAssessment,
 } from "@lervo/repository-knowledge";
@@ -90,6 +91,56 @@ describe("answers the stage settled in a view (ADR-1117)", () => {
     expect((await observed(f)).findings).toHaveLength(1);
   });
 
+  it("closes only the question it answered, not one raised while the answer waited", async () => {
+    const f = await freshnessFixture(5);
+    fixtures.push(f);
+    for (const name of ["a", "b"]) await f.write(`src/${name}.ts`, "export const limit = 1;\n");
+    await f.write(document("one"), "# One\n\nSee `src/a.ts`.\n\nAlso `src/b.ts`.\n");
+    await f.commit("add the document");
+    const change = async (name: string, line: number) => {
+      await f.write(`src/${name}.ts`, "export const limit = 2;\n");
+      await f.commit(`change ${name}`);
+      // Questions of one millisecond have no order.
+      await new Promise((passed) => setTimeout(passed, 5));
+      await f.queueSuspicion(document("one"), `src/${name}.ts`, null, line);
+    };
+    await change("a", 3);
+    await f.plan({ [document("one")]: { operation: "no_change_needed" } });
+    await f.cycle(new Date(testNow()), "apply", 1);
+    expect(await readDocumentFreshnessAssessments(f.root)).toEqual([]);
+    await change("b", 5);
+    await settle(f, 2);
+    const asked = (await f.providerCalls()).flatMap((call) => call.paths ?? []);
+    expect(asked).toEqual(expect.arrayContaining(["src/a.ts", "src/b.ts"]));
+    const [answer] = await readDocumentFreshnessAssessments(f.root);
+    expect(answer!.assessment.dependency.question).toMatchObject({
+      reasons: [{ reason: "path_changed", target: "path:src/b.ts", via: null }],
+    });
+    expect(await observed(f)).toMatchObject({ findings: [], complete: true });
+  });
+
+  it("says that it could not read one receipt, and takes a lost one for no answer", async () => {
+    const f = await questioned(["one"]);
+    await settle(f, 1);
+    const [one] = await readDocumentFreshnessAssessments(f.root);
+    const { checkoutRoot } = (await knowledgeStoreViewOf(f.root))!;
+    const hash = one!.receiptHash.slice("sha256:".length);
+    const receipt = resolve(
+      resolveProjectPaths(checkoutRoot).cas,
+      "sha256",
+      hash.slice(0, 2),
+      hash.slice(2),
+    );
+    const bytes = await readFile(receipt);
+    await chmod(receipt, 0o000);
+    expect(await observed(f)).toMatchObject(UNREAD);
+    await chmod(receipt, 0o600);
+    await rm(receipt);
+    expect(await observed(f)).toMatchObject({ complete: true, findings: [{}] });
+    await writeFile(receipt, bytes);
+    expect(await observed(f)).toMatchObject({ complete: true, findings: [] });
+  });
+
   it("says that it could not read its answers, and keeps them beside a new one", async () => {
     const f = await questioned(["one"]);
     await settle(f, 1);
@@ -120,14 +171,17 @@ describe("answers the stage settled in a view (ADR-1117)", () => {
   it("takes a view whose registration is damaged for no ordinary root", async () => {
     const f = await questioned(["one"]);
     await settle(f, 1);
-    const { registrationPath } = (await knowledgeStoreViewOf(f.root))!;
-    const registration = await readFile(registrationPath, "utf8");
-    await writeFile(registrationPath, registration.slice(0, 20));
-    await expect(knowledgeStoreViewOf(f.root)).rejects.toMatchObject({
-      code: "knowledge_store_view_registration_unreadable",
-    });
+    const view = (await knowledgeStoreViewOf(f.root))!;
+    const registration = await readFile(view.registrationPath, "utf8");
+    for (const damaged of ["", registration.slice(0, 20), "null", "5", "{}"]) {
+      await writeFile(view.registrationPath, damaged);
+      expect(await readKnowledgeStoreViewRegistration(view)).toBeNull();
+      await expect(knowledgeStoreViewOf(f.root)).rejects.toMatchObject({
+        code: "knowledge_store_view_registration_unreadable",
+      });
+    }
     expect(await observed(f)).toMatchObject(UNREAD);
-    await writeFile(registrationPath, registration);
+    await writeFile(view.registrationPath, registration);
     expect(await observed(f)).toMatchObject({ findings: [], complete: true });
   });
 });

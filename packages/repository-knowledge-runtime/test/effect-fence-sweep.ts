@@ -44,7 +44,7 @@ export async function sweepSourceFences(input: {
 }) {
   const { f } = input;
   const mutated = resolve(f.root, input.mutatedPath);
-  const state = () => durableEffectState(f.root, input.mutatedPath);
+  const state = () => durableEffectState(f, input.mutatedPath);
   const run =
     input.run ??
     ((observation: ConvergenceSourceObservation) =>

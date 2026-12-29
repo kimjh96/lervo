@@ -54,6 +54,7 @@ function finding(overrides: Partial<Parameters<typeof documentFreshnessFinding>[
     currentRevision: "b".repeat(40),
     suspicion: {
       baseRevision: "c".repeat(40),
+      raisedAt: "2026-12-01T00:00:00.000Z",
       reasons: [{ reason: "path_changed", target: "path:v2/engine.py", line: 3, via: null }],
     },
     sources: ["document_suspect"],

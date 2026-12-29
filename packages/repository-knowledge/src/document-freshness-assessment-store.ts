@@ -5,8 +5,11 @@ import { canonicalJson, sha256 } from "./integrity.js";
 import {
   MAXIMUM_FRESHNESS_DEPENDENCY_PATHS,
   type DocumentFreshnessAssessmentV1,
+  type DocumentFreshnessQuestion,
 } from "./document-freshness-assessment.js";
 import { documentFreshnessAssessmentEventId } from "./document-freshness-event-identity.js";
+import { MAXIMUM_SUSPICION_REASONS } from "./document-freshness-suspicion-queue.js";
+import { isUnverifiableEvidence } from "./evidence-read-errors.js";
 import { knowledgeStoreViewOf } from "./knowledge-store-view-location.js";
 import { openReadOnlyProjectStorage } from "@lervo/project-storage";
 
@@ -21,6 +24,17 @@ const relativePath = (path: unknown): path is string =>
   !path.includes("\\") &&
   !path.includes("\0") &&
   !path.split("/").some((part) => part === ".." || part === "." || part === "");
+const question = (value: DocumentFreshnessQuestion | null): boolean =>
+  typeof value?.raisedAt === "string" &&
+  Number.isFinite(Date.parse(value.raisedAt)) &&
+  Array.isArray(value.reasons) &&
+  value.reasons.length <= MAXIMUM_SUSPICION_REASONS &&
+  value.reasons.every(
+    (item) =>
+      typeof item?.reason === "string" &&
+      typeof item.target === "string" &&
+      (item.via === null || typeof item.via === "string"),
+  );
 interface Record {
   receiptHash: string;
   assessment: DocumentFreshnessAssessmentV1;
@@ -78,6 +92,7 @@ async function keptRecords(root: string): Promise<Record[] | null> {
       (a.dependency.unread === undefined ||
         (Array.isArray(a.dependency.unread) &&
           a.dependency.unread.every((path) => typeof path === "string"))) &&
+      (a.dependency.question === undefined || question(a.dependency.question)) &&
       Array.isArray(a.dependency.evidence) &&
       a.dependency.evidence.length <= 256 &&
       a.dependency.evidence.every((item) => relativePath(item.path) && HASH.test(item.hash)) &&
@@ -86,7 +101,7 @@ async function keptRecords(root: string): Promise<Record[] | null> {
   });
 }
 
-/** The kept records their recorded event and receipt prove. It rejects when neither can be read. */
+/** The kept records their recorded event and receipt prove. It rejects when either cannot be read. */
 async function provenRecords(root: string, records: readonly Record[]): Promise<Record[]> {
   if (records.length === 0) return [];
   // A view holds files only: the history of what ran in it is its checkout's.
@@ -105,7 +120,11 @@ async function provenRecords(root: string, records: readonly Record[]): Promise<
         continue;
       const bytes = await storage.artifacts
         .get(`lervo-cas://sha256/${record.receiptHash.slice(7)}`)
-        .catch(() => null);
+        .catch((error: unknown) => {
+          // A receipt that is gone or altered proves nothing; one that was not read is unknown.
+          if (isUnverifiableEvidence(error)) return null;
+          throw error;
+        });
       if (
         bytes !== null &&
         sha256(bytes) === record.receiptHash &&

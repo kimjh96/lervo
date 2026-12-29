@@ -65,9 +65,9 @@ const sweep = (f: Fixture, run: (observation: ConvergenceSourceObservation) => P
 
 it("observes artifacts in the content store", async () => {
   const { f } = await boundState();
-  const before = durableEffectState(f.root, "README.md");
+  const before = durableEffectState(f, "README.md");
   await f.artifacts.put(canonicalJson({ kind: "convergence_asset_settlement", assets: [] }));
-  expect(durableStateChanges(before, durableEffectState(f.root, "README.md"))).toEqual([
+  expect(durableStateChanges(before, durableEffectState(f, "README.md"))).toEqual([
     expect.stringMatching(/^artifacts: \+\["convergence_asset_settlement:/u),
   ]);
 });

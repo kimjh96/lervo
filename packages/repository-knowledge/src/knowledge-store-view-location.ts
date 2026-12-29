@@ -69,9 +69,10 @@ async function registeredView(
 ): Promise<KnowledgeStoreViewRegistration | null> {
   let value: KnowledgeStoreViewRegistration;
   try {
-    value = JSON.parse(
-      await readFile(location.registrationPath, "utf8"),
-    ) as KnowledgeStoreViewRegistration;
+    const read: unknown = JSON.parse(await readFile(location.registrationPath, "utf8"));
+    if (typeof (read as { schemaVersion?: unknown } | null)?.schemaVersion !== "number")
+      throw new Error("It names no schema version.");
+    value = read as KnowledgeStoreViewRegistration;
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
     throw new KnowledgeStoreViewRegistrationError(location.registrationPath, { cause: error });
