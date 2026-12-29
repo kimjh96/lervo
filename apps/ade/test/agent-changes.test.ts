@@ -11,7 +11,7 @@ import {
   renameAgent,
   setAgentModel,
   setAgentStatus,
-} from "../src/features/agents/model/controller";
+} from "../src/features/agents/model/agent-changes";
 import { useAgentStore } from "../src/features/agents/model/store";
 import { type ApplicationCommands, failureCode, RequestFailure } from "../src/ports";
 

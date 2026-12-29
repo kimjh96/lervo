@@ -23,12 +23,8 @@ import { readOf, readWorkLedger, type WorkLedgerRead } from "./work-ledger-read.
  * the second sees what the first did. How the ledger is read is work-ledger-read's; it is named here
  * too for the callers that read it from here.
  */
-export {
-  readWorkLedger,
-  readWorkLedgerWithin,
-  WORK_LEDGER_EVENT_TYPES,
-  WorkLedgerRead,
-} from "./work-ledger-read.js";
+export { readWorkLedger, readWorkLedgerWithin, WorkLedgerRead } from "./work-ledger-read.js";
+export { WORK_LEDGER_EVENT_TYPES } from "./work-ledger-fold-events.js";
 
 /**
  * The oldest event schema whose every reader knows the Lervo party. Lervo party readers shipped in

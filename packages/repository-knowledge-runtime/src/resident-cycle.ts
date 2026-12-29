@@ -207,7 +207,7 @@ export function residentNextCycleAt(input: {
   const reconcileAt = residentReconcileAt({
     now,
     earliestAvailableAt: cycle.earliestAvailableAt,
-    // Projection refresh runs in between, so a due time can pass meanwhile.
+    // The cycle's own ending runs in between, so a due time can pass meanwhile.
     observedAt: cycle.observedAt,
   });
   const undone = cycle.outcome.kind === "completed" && leftWorkUndone(cycle.outcome.result);

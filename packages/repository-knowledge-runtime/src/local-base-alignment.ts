@@ -4,59 +4,24 @@
 // a commit of the owner's.
 // ADR-0708 retired knowledge publication, so the move no longer reads publication state: the base
 // branch and its remote copy come from the checkout, and the record is a private file of its own.
-import { execFile } from "node:child_process";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
-import { promisify } from "node:util";
 
 import { baseBranchCommits, type LervoBaseCommit } from "./base-branch-commits.js";
 import { repositoryBaseBranch } from "./checkout-base-branch.js";
 import { KNOWLEDGE_OUTPUT_COMMIT_IDENTITY } from "./knowledge-output-commit.js";
+import { LocalBaseGitError, localBaseGit as git } from "./local-base-git.js";
+import { moveOverSameContent } from "./local-base-same-content.js";
 import { readPrivateJsonFile, writePrivateJsonFile } from "./private-state-file.js";
-
-const execute = promisify(execFile);
 
 /** The reflog entry of every move, so `git reflog <base>` names the old tip as the undo. */
 const REFLOG_ACTION = "lervo: keep the base branch at its remote copy";
-/** Lervo's own Git work never runs the owner's hooks or signing. */
-const QUIET = ["-c", "core.hooksPath=/dev/null", "-c", "commit.gpgSign=false"];
 const REMOTE = "origin";
 /** How long the base branch's fetch may take before the cycle records `fetch_failed`. */
 const FETCH_TIMEOUT_MS = 60_000;
 
 export const LOCAL_BASE_RECORD_PATH = ".lervo/state/knowledge/local-base.json";
-
-export class LocalBaseGitError extends Error {
-  constructor(
-    readonly exitCode: number | null,
-    options?: ErrorOptions,
-  ) {
-    super("Keeping the base branch at its remote copy failed in Git.", options);
-    this.name = "LocalBaseGitError";
-  }
-}
-
-async function git(
-  root: string,
-  args: string[],
-  env?: NodeJS.ProcessEnv,
-  timeout = 120_000,
-): Promise<string> {
-  try {
-    // ADR-0602: the limit is an abort signal, not a global timer, so an idle owner's cycle tail
-    // arms no timer while Git runs.
-    const { stdout } = await execute("git", ["-C", root, ...args], {
-      maxBuffer: 16 * 1024 * 1024,
-      signal: AbortSignal.timeout(timeout),
-      env: { ...process.env, GIT_TERMINAL_PROMPT: "0", ...env },
-    });
-    return stdout;
-  } catch (error) {
-    const code = (error as { code?: unknown }).code;
-    throw new LocalBaseGitError(typeof code === "number" ? code : null, { cause: error });
-  }
-}
 
 /** Why the base branch stays where it is. */
 export type LocalBaseHoldReason =
@@ -145,18 +110,18 @@ async function replayOnto(
   const directory = await mkdtemp(resolve(tmpdir(), "lervo-base-alignment-"));
   const worktree = resolve(directory, "tree");
   try {
-    await git(root, [...QUIET, "worktree", "add", "--quiet", "--detach", worktree, remote]);
+    await git(root, ["worktree", "add", "--quiet", "--detach", worktree, remote]);
     for (const commit of commits) {
       const env = { ...KNOWLEDGE_OUTPUT_COMMIT_IDENTITY, GIT_COMMITTER_DATE: commit.committerDate };
       try {
-        await git(worktree, [...QUIET, "cherry-pick", "--allow-empty", commit.sha], env);
+        await git(worktree, ["cherry-pick", "--allow-empty", commit.sha], { env });
       } catch (error) {
         if (!(error instanceof LocalBaseGitError) || !(await emptyPick(worktree))) {
           await git(worktree, ["cherry-pick", "--abort"]).catch(() => "");
           if (error instanceof LocalBaseGitError && error.exitCode === 1) return null;
           throw error;
         }
-        await git(worktree, [...QUIET, "cherry-pick", "--skip"], env);
+        await git(worktree, ["cherry-pick", "--skip"], { env });
       }
     }
     return (await git(worktree, ["rev-parse", "HEAD"])).trim();
@@ -210,9 +175,13 @@ export async function alignLocalBase(root: string): Promise<LocalBaseAlignment> 
   return move(root, head, target, replay.length, true);
 }
 
+const headIs = async (root: string, head: string) =>
+  (await git(root, ["rev-parse", "HEAD"])).trim() === head;
+
 /**
  * Moves the checked-out branch from `head` to `target` by `reset --keep`, which refuses instead of
- * touching an uncommitted edit or an untracked file at a path the move changes. A commit that
+ * touching an uncommitted edit or an untracked file at a path the move changes. A file that already
+ * holds what the move would write there does not stop it (ADR-0610). A commit that
  * landed since `head` was read is not part of `target`, so the move waits for the next cycle.
  */
 async function move(
@@ -222,16 +191,19 @@ async function move(
   replayed: number,
   rewritten: boolean,
 ): Promise<LocalBaseAlignment> {
-  if ((await git(root, ["rev-parse", "HEAD"])).trim() !== head) return { status: "pending" };
-  const moved = await git(root, [...QUIET, "reset", "--keep", "--quiet", target], {
-    GIT_REFLOG_ACTION: REFLOG_ACTION,
-  }).then(
-    () => true,
-    () => false,
-  );
-  return moved
-    ? { status: "moved", from: head, to: target, replayed, rewritten }
-    : { status: "held", reason: "local_changes", head };
+  if (!(await headIs(root, head))) return { status: "pending" };
+  const reset = () =>
+    git(root, ["reset", "--keep", "--quiet", target], {
+      env: { GIT_REFLOG_ACTION: REFLOG_ACTION },
+    }).then(
+      () => true,
+      () => false,
+    );
+  if ((await reset()) || (await moveOverSameContent(root, head, target, reset)))
+    return { status: "moved", from: head, to: target, replayed, rewritten };
+  return (await headIs(root, head))
+    ? { status: "held", reason: "local_changes", head }
+    : { status: "pending" };
 }
 
 /**
@@ -337,8 +309,7 @@ export async function fetchLocalBaseRemote(
       REMOTE,
       `+refs/heads/${base}:refs/remotes/${REMOTE}/${base}`,
     ],
-    undefined,
-    FETCH_TIMEOUT_MS,
+    { limitMs: FETCH_TIMEOUT_MS },
   ).then(
     () => "fetched" as const,
     () => "failed" as const,

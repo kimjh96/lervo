@@ -114,7 +114,7 @@ export function Frame() {
         </div>
       </Sidebar>
       <MainColumn>
-        <ViewPresence view={surface.key}>
+        <ViewPresence view={surface.key} firstArrives>
           <MainArea surface={surface} />
         </ViewPresence>
       </MainColumn>

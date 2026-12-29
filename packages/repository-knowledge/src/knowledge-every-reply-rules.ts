@@ -1,6 +1,7 @@
 // ADR-0728 and ADR-0729: the owner rules placed in `every_reply` end each prompt answer and each
 // pre-tool answer, after all other Lervo context, so they sit just before the agent's next line.
-// ADR-0822: a prompt answer carries them in full and a tool answer by title. This module holds the
+// ADR-0822: a prompt answer carries them in full and a tool answer by title; ADR-1112: a title comes
+// without its rule's ID, and a provider's own notice is answered as a tool is. This module holds the
 // provider-neutral parts: which rules of a built set they are, the text that ends an answer, and
 // the measures the attention report reads. Nothing here cuts a rule for size.
 import type { KnowledgeCarriedRule } from "./knowledge-delivery-selection.js";
@@ -13,13 +14,17 @@ export const EVERY_REPLY_RULES_NOTICE_CHARACTERS = 1000;
 /** The heading before the rules that end an answer. */
 export const EVERY_REPLY_RULES_HEADING = "Owner rules for every reply, in full:";
 
-/** The heading before the rules' titles that end a tool answer (ADR-0822). */
+/**
+ * The heading before the rules' titles that end a tool answer (ADR-0822). It names the command that
+ * lists each rule with its ID, the way to the source for a subagent, which no prompt gives them to.
+ */
 export const EVERY_REPLY_RULE_TITLES_HEADING =
-  "Owner rules for every reply, by title; each prompt carries them in full:";
+  "Owner rules for every reply, by title; prompts carry them in full, `lervo knowledge rules` gives their IDs:";
 
 /**
  * How an ending carries the rules (ADR-0822): `full` at a prompt answer, `titles` at a tool
- * answer, where the same rules already came in full with the prompt and in the session's set.
+ * answer, where the same rules already came in full, each with its ID, with the prompt and in the
+ * session's set. An ID costs about as many tokens as its title and says nothing there (ADR-1112).
  */
 export type EveryReplyEndingForm = "full" | "titles";
 
@@ -57,7 +62,7 @@ export function everyReplyEnding(
   const fullRules: EveryReplyEnding["fullRules"] = [];
   for (const { ruleId, contentHash, block } of rules) {
     const title = knowledgeRuleTitle(block);
-    lines.push(title === null ? block : `- ${ruleId}: ${title}`);
+    lines.push(title === null ? block : `- ${title}`);
     ruleForms.push({ ruleId, form: title === null ? "full" : "title" });
     if (title === null) fullRules.push({ ruleId, contentHash });
   }

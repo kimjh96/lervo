@@ -33,7 +33,7 @@ export function startResidentMemoryGround(
   const { signal } = wiring;
   return residentPasses({
     ...wiring,
-    onFailure: worker.onFailure,
+    onFailure: (error) => worker.onFailure(error, "memory_ground"),
     stopped: () => signal.aborted,
     async pass() {
       const result = await runResidentMemoryPass(

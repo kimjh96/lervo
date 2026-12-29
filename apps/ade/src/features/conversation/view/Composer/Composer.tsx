@@ -6,7 +6,7 @@ import { AttachmentTray, Button, InputCard, InputField } from "@lervo/ui";
 import { failureCode, failureDetails, useFiles } from "../../../../ports";
 import { MentionText, useAgentStore } from "../../../agents";
 import styles from "./Composer.module.css";
-import { withAttachedFiles } from "../../model/files";
+import { withAttachedFiles } from "../../model/message-files";
 import { useAttachments, viewable } from "../attachments";
 import { useOpenImages } from "../ImageOpener";
 import { useDraft } from "./draft";

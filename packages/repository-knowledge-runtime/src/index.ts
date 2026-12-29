@@ -15,10 +15,10 @@ export {
   keepWorkLedgerFold,
   readWorkLedger,
   readWorkLedgerWithin,
-  WORK_LEDGER_EVENT_TYPES,
   WorkLedgerRead,
   type WorkLedgerKeep,
 } from "./work-ledger-read.js";
+export { WORK_LEDGER_EVENT_TYPES } from "./work-ledger-fold-events.js";
 export { readWorkLedgerFoldNote } from "./work-ledger-fold-file.js";
 export { readKnowledgeStoreFoldNote } from "./knowledge-store-fold-file.js";
 export { readAgentMemoryRowsNote } from "./agent-memory-rows-database.js";
@@ -451,6 +451,7 @@ export { startAutonomousKnowledgeWorker } from "./loop.js";
 export type {
   AutonomousKnowledgeWorkerInput,
   AutonomousKnowledgeWorkerResult,
+  ResidentFailureReport,
   ResidentFailureSubject,
 } from "./loop-options.js";
 export type { DecisionComparisonPassResult } from "./decision-comparison-pass.js";

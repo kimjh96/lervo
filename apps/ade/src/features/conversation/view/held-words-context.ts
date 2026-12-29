@@ -1,21 +1,15 @@
 import type { ConversationItem } from "@lervo/session-host-contract";
 import { createContext, useContext, useState } from "react";
 
-import { type HeldWords, heldWords, NONE_HELD, shownPlain } from "../model/held-words";
+import { type HeldWord, type HeldWords, heldWords, shownPlain } from "../model/held-words";
 
-const HeldContext = createContext<HeldWords>(NONE_HELD);
+const HeldContext = createContext<HeldWord | undefined>(undefined);
 
-/** Gives the rows the words that fold under a held answer. */
-export const HeldWordsProvider = HeldContext.Provider;
+/** Gives a row's message the line it folds behind, if any. */
+export const HeldWordProvider = HeldContext.Provider;
 
-/** The line `itemId` folds behind, and how many messages that line holds; undefined when it shows. */
-export function useHeldWord(
-  itemId: string,
-): { readonly line: string; readonly count: number } | undefined {
-  const held = useContext(HeldContext);
-  const line = held.lineOf.get(itemId);
-  return line === undefined ? undefined : { line, count: held.lines.get(line) ?? 1 };
-}
+/** The line the row's message folds behind; undefined when it shows. */
+export const useHeldWord = (): HeldWord | undefined => useContext(HeldContext);
 
 /** No message was shown yet. */
 const NONE_PLAIN: ReadonlySet<string> = new Set();

@@ -1,7 +1,7 @@
 // The stylesheet check for the ADE motion principles: durations and easings come from the motion
 // tokens, only opacity, transform, and control colors move, keyframes animate only opacity,
-// transform, the working line's background position, and backdrop blurs, and no element with a
-// backdrop blur fades in, and glass opens only as its closing played backwards (ADE motion,
+// transform, and backdrop blurs, no opacity is made of a number WebKit animates on the main thread,
+// no element with a backdrop blur fades in, and glass opens only as its closing played backwards (ADE motion,
 // "Verification"; ADE craft rules, 19). It also reads the components, so glass drawn inside a view
 // carries the mark the view's crossing keeps whole.
 import { readFile } from "node:fs/promises";
@@ -11,11 +11,7 @@ import { interfaceFiles } from "./interface-sources.mjs";
 import { interfaceModules, openingTags, rulesOf, stylesheetsOf } from "./jsx-controls.mjs";
 import { KEYFRAMES } from "./motion-fades.mjs";
 import { glassMotionViolations } from "./motion-glass.mjs";
-import {
-  mainThreadOpacityViolations,
-  opacityParts,
-  unlayeredBreathViolations,
-} from "./motion-registered-opacity.mjs";
+import { mainThreadOpacityViolations, opacityParts } from "./motion-registered-opacity.mjs";
 import {
   SHARED_MOTION,
   sharedKeyframeCopies,
@@ -26,11 +22,11 @@ import { glassWearers } from "./shared-glass.mjs";
 import { readSheet } from "./stylesheet-read.mjs";
 
 const MOVING = new Set(["opacity", "transform", "background-color", "border-color", "color"]);
-// The working line's highlight moves across its text with `background-position`; it repaints
-// only that line while an agent works (ADE motion, "Working status"). An overlay's blur eases in
-// and out with `backdrop-filter`: WebKit draws no backdrop blur while an element's opacity animates
+// A loop runs on the compositor: one that repaints makes a rendering update of every frame, and a
+// page's garbage stays in memory while it runs (ADE motion, "Performance"). An overlay's blur eases
+// in and out with `backdrop-filter`: WebKit draws no backdrop blur while an element's opacity animates
 // and switches it on at the end, so a fading blur would snap (ADE motion, "Overlays").
-const KEYFRAMED = new Set(["opacity", "transform", "background-position", "backdrop-filter"]);
+const KEYFRAMED = new Set(["opacity", "transform", "backdrop-filter"]);
 // A glass surface that closes leaves by its tint, its blur's radius, and its shadow, never by its own
 // opacity (ADE motion, principle 13): a keyframe that animates the blur may also animate these.
 const GLASS_CLOSING = new Set(["background-color", "box-shadow"]);
@@ -118,7 +114,7 @@ export function motionViolations(css, file, parts = new Set(), worn = new Set())
       );
     for (const declaration of body.matchAll(/([a-z-]+)\s*:/gu)) {
       const animated = declaration[1];
-      if (KEYFRAMED.has(animated) || parts.has(animated)) continue;
+      if (KEYFRAMED.has(animated)) continue;
       if (glass && GLASS_CLOSING.has(animated)) continue;
       if (file === SHARED_MOTION && APART.get(name) === animated) continue;
       violations.push(`${file}: @keyframes ${name} animates ${animated}`);
@@ -172,7 +168,6 @@ export async function checkMotion(root) {
     violations.push(
       ...motionViolations(source, relative(root, path), parts, wearers.get(path)),
       ...mainThreadOpacityViolations(source, relative(root, path), parts),
-      ...unlayeredBreathViolations(source, relative(root, path)),
       ...sharedKeyframeCopies(source, relative(root, path), shared),
     );
   for (const [path, source] of sources)

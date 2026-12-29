@@ -242,6 +242,13 @@ export function claudeAnsweredCalls(transcriptLines: readonly string[]): string[
   });
 }
 
+/**
+ * How Claude Code 2.1.358 writes the prompt that tells of an ended background task; its
+ * `UserPromptSubmit` hook gets these blocks and nothing around them.
+ */
+const TASK_NOTICES =
+  /^\s*(?:<task-notification>(?:(?!<\/?task-notification>)[\s\S])*<\/task-notification>\s*)+$/u;
+
 /** Claude Code's knowledge reading, for the terminal hook runtime. */
 export const claudeKnowledge: KnowledgeDeliveryReading = {
   contextCharacterLimit: CLAUDE_CONTEXT_CHARACTER_LIMIT,
@@ -251,6 +258,7 @@ export const claudeKnowledge: KnowledgeDeliveryReading = {
   contextResetSources: ["startup", "clear", "compact"],
   // Claude Code 2.1.358 did in a compaction it started itself and in one asked for with `/compact`.
   compactionTakesInstruction: true,
+  providerNotice: (prompt) => TASK_NOTICES.test(prompt),
   // Claude Code 2.1.358 gave the hooks before and after `/clear` the same number, its own process's.
   sessionProcess: ({ CLAUDE_PID: process }) =>
     process !== undefined && /^\d{1,10}$/u.test(process) ? process : null,

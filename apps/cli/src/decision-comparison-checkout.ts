@@ -116,6 +116,8 @@ export async function requestDecisionComparisons(input: {
   now: Date;
   /** An instant on the `performance.now()` clock the caller stops at. */
   until?: number | undefined;
+  /** How long it may take; by default what a hook may spend. */
+  limitMs?: number;
   /** Lists the commit's paths; the commit gate passes the list it already reads. */
   listPaths?: (
     executionRoot: string,
@@ -129,7 +131,7 @@ export async function requestDecisionComparisons(input: {
   const { evidenceRoot, executionRoot } = roots;
   const deadline = Math.min(
     input.until ?? Number.POSITIVE_INFINITY,
-    performance.now() + DECISION_REQUEST_MS,
+    performance.now() + (input.limitMs ?? DECISION_REQUEST_MS),
   );
   const left = () => Math.max(1, Math.floor(deadline - performance.now()));
   try {
@@ -152,13 +154,16 @@ export async function requestDecisionComparisons(input: {
       try {
         // First what earlier commits asked for: once this commit's own records are requested, the
         // store cannot tell that a restart had lost the answers to them.
-        await restoreDecisionRequests({
+        const earlier = await restoreDecisionRequests({
           store,
           checkout: executionRoot,
           upTo: "committed",
           now: input.now,
           timeoutMs: Math.ceil(left() * EARLY_STEP_TIME_SHARE),
         });
+        // The step that lists them later has to tell them from what this commit asks first.
+        if (earlier === "unlisted")
+          store.noteUnlisted(executionRoot, await headCommit(executionRoot, left()));
         const requestedAt = input.now.toISOString();
         for (const [path, blob] of blobs)
           store.request({ checkout: executionRoot, path, blob, requestedAt });
@@ -170,6 +175,11 @@ export async function requestDecisionComparisons(input: {
   } catch {
     return "Lervo could not ask for the comparison of this commit's decision records with older ones [decision_comparison_not_requested]; they are compared after the merge.";
   }
+}
+
+async function headCommit(root: string, timeout: number): Promise<string> {
+  const args = ["rev-parse", "--verify", "HEAD^{commit}"];
+  return (await run("git", args, { cwd: root, timeout })).stdout.trim();
 }
 
 /** `unlisted`: after a restart Git could not say which records the checkout added or changed. */
@@ -191,7 +201,12 @@ export async function restoreDecisionRequests(input: {
   if (store.restartedAt() === null || store.lostRequests(checkout) !== null) return "known";
   let changed: Awaited<ReturnType<typeof checkoutChangedDocuments>>;
   try {
-    changed = await checkoutChangedDocuments(checkout, upTo, input.timeoutMs);
+    changed = await checkoutChangedDocuments(
+      checkout,
+      upTo,
+      input.timeoutMs,
+      store.unlistedHead(checkout),
+    );
   } catch {
     // What the store holds by now can still be shown, and the next read tries again.
     return "unlisted";
@@ -199,14 +214,21 @@ export async function restoreDecisionRequests(input: {
   const decisions = new Set(
     decisionPaths(
       checkout,
-      changed.map(({ path }) => path),
+      changed.documents.map(({ path }) => path),
     ),
   );
   const requestedAt = now.toISOString();
-  const entries = changed
+  const entries = changed.documents
     .filter(({ path }) => decisions.has(path))
     .map(({ path, blob }) => ({ checkout, path, blob, requestedAt }));
-  store.restore(checkout, entries);
+  const { earlier } = changed;
+  // Only a commit that could not list the earlier records asks before this. What it, or one after
+  // it, was first to ask about was not lost.
+  const firstAsked =
+    earlier === null
+      ? []
+      : store.requests(checkout).flatMap(({ path }) => (earlier.has(path) ? [] : [path]));
+  store.restore(checkout, entries, new Set(firstAsked));
   return "known";
 }
 
@@ -266,9 +288,11 @@ function stateText(texts: readonly (string | null)[], restartedAt: string | null
 export async function decisionDifferencesAtStop(input: {
   workingDirectory: string;
   now: Date;
+  /** How long it may take; by default what a hook may spend. */
+  limitMs?: number;
 }): Promise<string | null> {
   const toldAt = input.now.toISOString();
-  const deadline = performance.now() + DECISION_READ_MS;
+  const deadline = performance.now() + (input.limitMs ?? DECISION_READ_MS);
   return withinTerminalDeadline(deadline, "decision_comparison", () =>
     readCheckout(input, deadline, (found) => {
       const { store } = found;
@@ -304,8 +328,12 @@ function decisionUnreadableText(error: unknown): string {
 }
 
 /** Every difference that still stands in the checkout, and the decisions whose state is unknown. */
-function decisionStateText(workingDirectory: string, now: Date): Promise<string | null> {
-  const deadline = performance.now() + DECISION_READ_MS;
+function decisionStateText(
+  workingDirectory: string,
+  now: Date,
+  limitMs = DECISION_READ_MS,
+): Promise<string | null> {
+  const deadline = performance.now() + limitMs;
   return withinTerminalDeadline(deadline, "decision_comparison", () =>
     readCheckout(
       { workingDirectory, now },
@@ -332,6 +360,8 @@ export async function decisionContextBeforeAction(input: {
   workingDirectory: string;
   calls: readonly TerminalKnowledgeCall[];
   now: Date;
+  /** How long each action's words may take; by default what a hook may spend. */
+  limitMs?: number;
 }): Promise<string | null> {
   const texts = new Set<string>();
   for (const call of input.calls) {
@@ -339,12 +369,13 @@ export async function decisionContextBeforeAction(input: {
     const workingDirectory = resolve(input.workingDirectory, call.directory ?? ".");
     let text: string | null = null;
     if (call.action === "push" || call.action === "merge")
-      text = await decisionStateText(workingDirectory, input.now);
+      text = await decisionStateText(workingDirectory, input.now, input.limitMs);
     else if (call.action === "commit" && !(await lervoCommitHookInstalled(workingDirectory)))
       text = await requestDecisionComparisons({
         workingDirectory,
         scope: "working_tree",
         now: input.now,
+        ...(input.limitMs === undefined ? {} : { limitMs: input.limitMs }),
       });
     if (text !== null) texts.add(text);
   }

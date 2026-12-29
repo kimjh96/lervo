@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_fc56fc79c23a065d1df4921e"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "Add capture scenes for a reply on its way, agents that join with a reply and its pictures, and what a page restart brings back into the card."
