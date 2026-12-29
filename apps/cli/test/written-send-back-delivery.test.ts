@@ -221,6 +221,37 @@ describe("a tool call that delivers a break in a committed file (ADR-0968)", () 
     expect(await states(root)).toEqual(["gone_before_delivery"]);
   });
 
+  it("keeps a break untold while its branch is moved off the commit, and asks Git once", async () => {
+    const { root, checkout } = await broken();
+    const told = () => writtenSendBackWithinHook(checkout, now, ROOM, () => true);
+    const kept = async () => (await readWrittenRecord(root, root))!.outside;
+    const made = git(root, "rev-parse", "HEAD").trim();
+    git(root, "reset", "--quiet", "--hard", "HEAD~1");
+    const base = git(root, "rev-parse", "HEAD").trim();
+    expect(await told()).toBeNull();
+    expect(await states(root)).toEqual(["undelivered"]);
+    expect(await kept()).toEqual({ head: base, commits: [made] });
+    // Git cannot answer now, so what follows comes from the record.
+    const config = resolve(root, ".git/config");
+    const working = await readFile(config, "utf8");
+    await writeFile(config, "[");
+    expect([await told(), await states(root)]).toEqual([null, ["undelivered"]]);
+    await writeFile(config, working);
+    git(root, "reset", "--quiet", "--hard", made);
+    expect(await told()).toContain('"wait(500)"');
+    git(root, "reset", "--quiet", "--hard", base);
+    await settleWrittenBreaksAtStop(checkout, false, now);
+    expect(await states(root)).toEqual(["unseen"]);
+  });
+
+  it("reads a break as corrected before it was told once an amend took its line out", async () => {
+    const { root, checkout } = await broken();
+    await write(root, "src/a.ts", "wait(SETTLE_MS);\n");
+    git(root, "commit", "--quiet", "--all", "--amend", "--no-edit");
+    expect(await writtenSendBackWithinHook(checkout, now, ROOM, () => true)).toBeNull();
+    expect(await states(root)).toEqual(["gone_before_delivery"]);
+  });
+
   it("keeps a break with the branch its commit was made on, wherever the check ran", async () => {
     const root = await repository();
     const checkout = { evidenceRoot: root, executionRoot: root };

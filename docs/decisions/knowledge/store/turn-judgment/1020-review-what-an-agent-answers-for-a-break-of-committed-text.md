@@ -93,7 +93,9 @@ All 25 `unseen` breaks were already corrected on the branch their commit was mad
 So a told break is now looked for on its own branch (`apps/cli/src/written-branch-lines.ts`):
 
 - Where the checkout stands on the commit, the checkout still answers, with its uncommitted edits.
-- Elsewhere the tip of the commit's branch answers, read from Git without a checkout. A line gone there is corrected. A line still there is asked about at the turn's end, and the words name the branch.
+- Elsewhere the tip of the commit's branch answers, read from Git without a checkout. A line still there is asked about at the turn's end, and the words name the branch.
+- A line missing there is corrected only where the branch still carries the commit's work: its tip contains the commit, or its reflog leads from the commit to the tip through nothing but commits, amends, merges, picks, and rebases (`apps/cli/src/written-carried-commits.ts`). A branch that was reset, or made anew under the same name, lacks the line without anybody correcting it, so the break stays unknown. So does work rebuilt after a soft reset.
+- A path that holds a link, or a file or folder Git cannot read, is unknown too (`apps/cli/src/written-branch-removal.ts`). A file that was renamed or deleted reads as corrected, as it does in the checkout.
 - A branch that is gone, a commit made on no branch, or a Git that does not answer within 400 ms leaves the break unknown.
 - A review of `--not-a-break` may also read the commit itself once no branch is left. Whether the text broke the rule can be judged from it. Whether a line was corrected cannot, so `--corrected` stays waiting there.
 - A break is still told only in a checkout that stands on its commit, so a tool call reads nothing more than before.
@@ -107,6 +109,8 @@ A turn's end, measured from source on 2026-12-28 at a load of about 17, with 256
 | 64 breaks, on another branch | 38.6–55.7 / 74–138 ms    | 83.6–115.1 / 184–274 ms |
 
 In the last scene nothing was asked before (0 of 60) and every end asked after it (60 of 60). That work is new: it reads the files from Git and the rules' state.
+
+Asking whether the branch carries the commit starts two to four more Git commands for each branch with a missing line. For one branch, 302 of 322 recorded turn ends, the median rose from 70.4–78.7 to 123.0–190.5 ms at a load of about 40, over 12,472 commits.
 
 ## Rejected alternatives
 

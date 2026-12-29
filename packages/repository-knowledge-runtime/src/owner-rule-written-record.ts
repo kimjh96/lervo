@@ -129,8 +129,9 @@ export function withUnlistedCommits(record: WrittenRecord, now: Date): WrittenRe
 }
 
 /**
- * The record with what Git said of HEAD, for the commits its breaks name. What a commit contains never
- * changes, so an answer at the same HEAD adds to the kept one, and one at another HEAD replaces it.
+ * The record with what Git said of HEAD, for the commits its breaks name: each is one HEAD does not
+ * contain, asked of a line that is not there. What a commit contains never changes, so an answer at
+ * the same HEAD adds to the kept one, and one at another HEAD replaces it.
  */
 export function withOutsideHead(record: WrittenRecord, said: OutsideHead | null): WrittenRecord {
   if (said === null || said.commits.length === 0) return record;

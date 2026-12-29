@@ -59,12 +59,14 @@ async function takenOutAt<Line extends MissingLine>(
 ): Promise<Line[]> {
   const [first] = missing;
   const paths = missing.map(({ path }) => path);
-  const entries = await entriesAt(root, first.tip, paths, deadlineAt);
-  const read = missing.filter(({ path, object }) => readWhole(entries.get(path), object));
-  if (read.length === 0) return [];
-  const commits = [...new Set(read.map(({ commit }) => commit))];
-  const lost = await uncarriedCommits(root, first, commits, deadlineAt);
-  return read.filter(({ commit }) => !lost.has(commit));
+  const commits = [...new Set(missing.map(({ commit }) => commit))];
+  const [entries, lost] = await Promise.all([
+    entriesAt(root, first.tip, paths, deadlineAt),
+    uncarriedCommits(root, first, commits, deadlineAt),
+  ]);
+  return missing.filter(
+    ({ path, object, commit }) => readWhole(entries.get(path), object) && !lost.has(commit),
+  );
 }
 
 /**
