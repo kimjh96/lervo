@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { sha256 } from "@lervo/repository-knowledge";
 import { describe, expect, it } from "vitest";
 
+import { CONVERGENCE_DELEGATION_PATH } from "../src/delegation-contract.js";
 import {
   documentProposalItemId,
   encodeDocumentProposal,
@@ -305,7 +306,7 @@ describe("the parts of a split in the knowledge store view", () => {
     const root = await moved();
     await split(root);
     await commitGuide(root, OWN);
-    const path = join(root, ".lervo/knowledge/convergence-delegation.json");
+    const path = join(root, CONVERGENCE_DELEGATION_PATH);
     const delegation = await readFile(path);
     await writeFile(path, "{");
     expect(await partsIn((await sync(root)).viewRoot)).toEqual(Object.keys(PARTS));
