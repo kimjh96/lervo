@@ -4,7 +4,7 @@
 // fill. Bora found both on #1572: the press rule of the name also matched the field, which wears
 // the name's class, and painted its pressed step over the field. A field that Return or Escape ends
 // gives the focus back to the name, so the keyboard keeps its place (ADE patterns, "Focus").
-/* global document, getComputedStyle -- handed to the page */
+/* global document, getComputedStyle, NodeFilter -- handed to the page */
 import assert from "node:assert/strict";
 
 /** Longer than the parent's entrance. */
@@ -33,8 +33,32 @@ async function endFieldWith(page, key) {
   return page.evaluate((title) => document.activeElement === document.querySelector(title), TITLE);
 }
 
+/** The colors of the conversation's own title, the last words in the header, and of the chevron. */
+async function colorsWhenItRenames(page, renames) {
+  await page.evaluate((value) => globalThis.__layout.title(value), renames);
+  await page.waitForTimeout(SETTLED_MS);
+  assert.equal(await page.locator(TITLE).count(), renames ? 1 : 0, "the title's button is wrong");
+  return page.evaluate((mark) => {
+    const heading = document.querySelector("h1");
+    const words = document.createTreeWalker(heading, NodeFilter.SHOW_TEXT);
+    while (words.nextNode());
+    return {
+      title: words.currentNode.textContent,
+      own: getComputedStyle(words.currentNode.parentElement).color,
+      chevron: getComputedStyle(document.querySelector(mark)).color,
+    };
+  }, CHEVRON);
+}
+
 /** The checks; each opens the layout page itself. */
 export const titleChecks = {
+  "a conversation's own title keeps its color when the core does not rename": async (page) => {
+    const renamed = await colorsWhenItRenames(page, true);
+    const plain = await colorsWhenItRenames(page, false);
+    assert.equal(plain.title, renamed.title, "the header's last words are not the own title");
+    assert.equal(plain.own, renamed.own, "the own title took the parent's quiet color");
+    assert.notEqual(plain.chevron, plain.own, "the parent's chevron is not quieter than the title");
+  },
   "a sub-conversation's title fill stops at the parent's chevron": async (page) => {
     await page.evaluate(() => globalThis.__layout.title());
     await page.waitForTimeout(SETTLED_MS);

@@ -4,7 +4,10 @@ import { RuleTester } from "eslint";
 import tseslint from "typescript-eslint";
 import { afterAll, describe, it } from "vitest";
 
-import { componentFolderRule } from "../lib/eslint-component-folder-rule.mjs";
+import {
+  componentFolderRule,
+  harnessStylesheetRule,
+} from "../lib/eslint-component-folder-rule.mjs";
 
 RuleTester.afterAll = afterAll;
 RuleTester.describe = describe;
@@ -191,4 +194,29 @@ ruleTester.run("component-folder", componentFolderRule(root), {
       errors: [{ messageId: "foreignStylesheet" }],
     },
   ],
+});
+
+const page = (path) => at(`apps/ade/harness/${path}`);
+const sheet = "src/features/a/view/Row/Row.module.css";
+ruleTester.run("harness-stylesheet", harnessStylesheetRule(root), {
+  valid: [
+    { code: 'import styles from "./page.module.css";', filename: page("rows/main.tsx") },
+    { code: 'import "../../src/app/global.css";', filename: page("rows/main.tsx") },
+    {
+      code: 'import { Row } from "../../src/features/a/view/Row/Row";',
+      filename: page("rows/main.tsx"),
+    },
+    // The app's own files answer to `component-folder`.
+    { code: 'import styles from "./Row.module.css";', filename: view("Row/Row.tsx") },
+  ],
+  invalid: [
+    `import row from "../../${sheet}";`,
+    `export { default } from "../../${sheet}";`,
+    `const row = import("../../${sheet}");`,
+    'import card from "@lervo/ui/src/Card/Card.module.css";',
+  ].map((code) => ({
+    code,
+    filename: page("rows/main.tsx"),
+    errors: [{ messageId: "ownersStylesheet" }],
+  })),
 });
