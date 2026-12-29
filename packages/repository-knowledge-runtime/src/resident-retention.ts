@@ -259,7 +259,7 @@ export function startResidentRetention(
     recordWait: (cause, now, detail) =>
       recordRetentionWait(input.storage.paths.knowledgeState, cause, now, detail),
     stopped: () => wiring.signal.aborted,
-    onFailure: input.onFailure,
+    onFailure: (error) => input.onFailure(error, "retention"),
   });
   // ADR-0660: a restarted resident whose fence is unchanged skips its full cycle, so its first
   // retention slice is armed here, never left to a full cycle that may not come for a day.

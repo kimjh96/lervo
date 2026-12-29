@@ -25,7 +25,6 @@ import {
   type HostKnowledgeResidentLock,
   type HostResidentRepository,
   type ResidentActivity,
-  type ResidentFailureSubject,
 } from "@lervo/repository-knowledge-runtime";
 
 import {
@@ -40,6 +39,7 @@ import {
   hostResidentCandidates,
   type ResidentProvider,
 } from "./knowledge-host-resident-candidates.js";
+import type { HostResidentFailureSubject } from "./knowledge-worker-failure.js";
 import type { RefreshProjections } from "./resident-projection-process.js";
 import { hostResidentStatusWriter } from "./knowledge-host-status-writer.js";
 import { watchStandbyHolder } from "./knowledge-host-standby-watch.js";
@@ -133,7 +133,7 @@ interface HostKnowledgeResidentsInput {
   onDecisionComparison?: (root: string, result: DecisionComparisonPassResult) => void;
   /** A pass of the judgment of memory whose ground moved, beside the cycles (ADR-1071). */
   onMemoryGround?: (root: string, result: AgentMemoryGroundResult) => void;
-  onFailure: (root: string, error: unknown, subject?: ResidentFailureSubject) => void;
+  onFailure: (root: string, error: unknown, subject: HostResidentFailureSubject) => void;
   /** Refreshes one repository's projections off this event loop; absent refreshes none. */
   refreshProjections?: RefreshProjections;
   /** Counts the cycles of every repository this process serves. */
@@ -182,7 +182,7 @@ export function startHostKnowledgeResidents(
     startedAt,
     launch: input.launch ?? "manual",
     now,
-    onFailure: (error) => input.onFailure("", error),
+    onFailure: (error) => input.onFailure("", error, "host_scan"),
   });
   const presenceToken = status.presenceToken;
   const writeStatus = () =>
@@ -249,7 +249,7 @@ export function startHostKnowledgeResidents(
     }
     await (
       input.materializeRuntime ?? (() => ensureHostTerminalRuntime({ authority: "repair" }))
-    )().catch((error: unknown) => input.onFailure("", error));
+    )().catch((error: unknown) => input.onFailure("", error, "host_scan"));
     const candidates = await hostResidentCandidates(input.provider);
     for (const root of new Set([...residents.keys(), ...held.keys()]))
       if (!candidates.wanted.has(root)) await release(root);
@@ -296,7 +296,9 @@ export function startHostKnowledgeResidents(
     const wanted = new Set(paths);
     if (wanted.size === watched.size && [...wanted].every((path) => watched.has(path))) return;
     const added = [...wanted].filter((path) => !watched.has(path));
-    const armed = watchFiles([...wanted], rescan, (error) => input.onFailure("", error));
+    const armed = watchFiles([...wanted], rescan, (error) =>
+      input.onFailure("", error, "host_scan"),
+    );
     inputs?.stop();
     inputs = armed;
     watched = wanted;
@@ -325,7 +327,7 @@ export function startHostKnowledgeResidents(
         holderPresence: lock.holderPresence,
         provider: input.provider,
         onExit: rescan,
-        onFailure: (error) => input.onFailure("", error),
+        onFailure: (error) => input.onFailure("", error, "host_scan"),
       });
       return;
     }
@@ -351,7 +353,7 @@ export function startHostKnowledgeResidents(
         scanStartedAt = Date.now() - 1_000;
         return scan();
       })
-      .catch((error: unknown) => input.onFailure("", error))
+      .catch((error: unknown) => input.onFailure("", error, "host_scan"))
       .finally(() => {
         if (stopped) return;
         watchInputs();

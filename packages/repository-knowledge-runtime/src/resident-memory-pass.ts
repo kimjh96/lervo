@@ -1,10 +1,12 @@
 import { openKnowledgeStoreStorage, type KnowledgeStoreStorage } from "@lervo/project-storage";
 
 import { runAgentMemoryStep, type AgentMemoryStep } from "./agent-memory-step-failures.js";
+import { ResidentStepError } from "./failure.js";
 import { foregroundWorkPending } from "./foreground-admission.js";
 import type { InstructionCaptureContext } from "./instruction-capture-assessment.js";
 import { agentMemoryWritable } from "./knowledge-store-writability.js";
 import type { AutonomousKnowledgeWorkerInput } from "./loop-options.js";
+import { residentFailureCause } from "./resident-failure-cause.js";
 
 /**
  * One pass of a judgment of agents' memory that runs beside full cycles (ADR-0973, ADR-1071): it
@@ -14,7 +16,7 @@ import type { AutonomousKnowledgeWorkerInput } from "./loop-options.js";
 export async function runResidentMemoryPass<Result>(
   worker: AutonomousKnowledgeWorkerInput,
   signal: AbortSignal,
-  step: AgentMemoryStep,
+  step: Extract<AgentMemoryStep, "canon" | "ground">,
   judge: (context: InstructionCaptureContext, store: KnowledgeStoreStorage) => Promise<Result>,
 ): Promise<Result | null> {
   const root = worker.storage.paths.repositoryRoot;
@@ -52,7 +54,14 @@ export async function runResidentMemoryPass<Result>(
         failure = { error };
         throw error;
       }),
-    unkept: (kept, why) => worker.onFailure(new Error(`agent_memory_step_unkept: ${kept}: ${why}`)),
+    unkept: (kept, _why, error) =>
+      worker.onFailure(
+        new ResidentStepError(
+          "agent_memory_step_unkept",
+          `Lervo could not keep the outcome of the memory step ${kept}: ${residentFailureCause(error) ?? "unknown"}.`,
+        ),
+        `memory_${step}`,
+      ),
   });
   if (failure !== null) throw (failure as { error: unknown }).error;
   return result ?? null;

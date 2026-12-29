@@ -29,6 +29,7 @@ import { residentDeadlines } from "./resident-deadlines.js";
 import { residentHealthWriter } from "./resident-health-writer.js";
 import { wireResidentWakes } from "./resident-wakes.js";
 import { residentCycleTrigger } from "./resident-cycle-trigger.js";
+import { ResidentStepError } from "./failure.js";
 import type { AutonomousKnowledgeWorkerInput } from "./loop-options.js";
 import type { ConvergenceOwnerVerdict } from "./convergence-owner-verdict.js";
 import { residentOwnershipWakes } from "./resident-ownership-wakes.js";
@@ -79,7 +80,7 @@ export function startAutonomousKnowledgeWorker(
     repositoryRoot: root,
     workerId: input.workerId,
     signal,
-    onFailure: input.onFailure,
+    onFailure: (error) => input.onFailure(error, "resident_state"),
   });
   const progress = residentProgress(Date.now);
   const deadlines = residentDeadlines(
@@ -90,7 +91,7 @@ export function startAutonomousKnowledgeWorker(
       projection: () => projection.offer({ ageOnly: trigger.running() !== null }),
       ...besideCyclesDeadlines(() => beside),
     },
-    (name) => input.onFailure(new Error(`The resident's ${name} deadline came back in the past.`)),
+    (name) => input.onFailure(refusedDeadline(name), "schedule"),
   );
   // The observation in flight, so a fence event its own write caused compares with its verdict.
   let observing: Promise<unknown> = Promise.resolve();
@@ -119,7 +120,7 @@ export function startAutonomousKnowledgeWorker(
     cycleRunning: () => trigger.running() !== null,
     progress,
     onDue: (at) => deadlines.set("continuity", at),
-    onFailure: input.onFailure,
+    onFailure: (error) => input.onFailure(error, "continuity"),
   });
   const reconcileContinuity = () => continuityTurns.run();
   let held = false;
@@ -168,7 +169,7 @@ export function startAutonomousKnowledgeWorker(
     health.report(cycleHealth.state, cycleHealth.reason);
     if (cycle.outcome.kind === "completed") input.onCycle?.(cycle.outcome.result, cost);
     else if (cycle.outcome.kind === "failed" && !signal.aborted)
-      input.onFailure(cycle.outcome.error);
+      input.onFailure(cycle.outcome.error, "convergence");
     await keepOwnerLocalBase(input, verdict, signal, repositoryHeld);
     step.moved();
     await health.settled();
@@ -201,7 +202,7 @@ export function startAutonomousKnowledgeWorker(
       failureStreak = 0;
     } catch (error) {
       step.moved();
-      if (!signal.aborted) input.onFailure(error);
+      if (!signal.aborted) input.onFailure(error, "convergence");
       health.report("attention", "knowledge_resident_cycle_failed");
       failureStreak = Math.min(failureStreak + 1, 64);
       at = nextAfterFailures(failureStreak, { base, ceiling });
@@ -251,12 +252,15 @@ export function startAutonomousKnowledgeWorker(
         return;
       }
       if (held)
-        repositoryHeld().then((still) => {
-          if (!still && held && !signal.aborted) {
-            held = false;
-            trigger.schedule();
-          }
-        }, input.onFailure);
+        repositoryHeld().then(
+          (still) => {
+            if (!still && held && !signal.aborted) {
+              held = false;
+              trigger.schedule();
+            }
+          },
+          (error) => input.onFailure(error, "repository_hold"),
+        );
     },
     // An owner fence another process rewrote, or an admission record that stopped waiting.
     ...residentOwnershipWakes({
@@ -266,7 +270,7 @@ export function startAutonomousKnowledgeWorker(
       verdict: () => verdict,
       observing: () => observing,
       observeOwnership,
-      onFailure: input.onFailure,
+      onFailure: (error) => input.onFailure(error, "ownership"),
     }),
     onDecisionStore: () => beside.decisionStoreChanged(),
     // ADR-0602: a host policy, owner-host or provider pause change reconciles at once.
@@ -289,6 +293,13 @@ export function startAutonomousKnowledgeWorker(
     await health.stop();
   };
 }
+
+/** The timer refused a deadline that would have fired at once, again and again (ADR-0602). */
+const refusedDeadline = (name: string) =>
+  new ResidentStepError(
+    "resident_deadline_in_past",
+    `The resident's ${name} deadline came back in the past.`,
+  );
 
 /**
  * ADR-0595: a cycle that keeps failing backs off like an idle one instead of retrying at the base
@@ -315,5 +326,5 @@ async function keepOwnerLocalBase(
 ): Promise<void> {
   if (input.keepLocalBase === undefined || verdict?.role !== "owner" || signal.aborted) return;
   if (await held()) return;
-  await input.keepLocalBase().catch(input.onFailure);
+  await input.keepLocalBase().catch((error) => input.onFailure(error, "local_base"));
 }

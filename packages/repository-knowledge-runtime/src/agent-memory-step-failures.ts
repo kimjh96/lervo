@@ -44,8 +44,8 @@ const CODE_LENGTH = 200;
 const reasonOf = (error: unknown): string =>
   error instanceof Error ? error.message || error.name : String(error);
 
-/** Told of a step whose outcome its record could not keep, and why. */
-export type AgentMemoryStepUnkept = (step: AgentMemoryStep, why: string) => void;
+/** Told of a step whose outcome its record could not keep, why, and the error that says so. */
+export type AgentMemoryStepUnkept = (step: AgentMemoryStep, why: string, error: unknown) => void;
 
 const isStep = (value: string): value is AgentMemoryStep =>
   (AGENT_MEMORY_STEPS as readonly string[]).includes(value);
@@ -145,6 +145,7 @@ export async function runAgentMemoryStep<T>(input: {
     input.unkept(
       input.step,
       `${reasonOf(error).slice(0, CODE_LENGTH)} (step ${code?.slice(0, CODE_LENGTH) ?? "succeeded"})`,
+      error,
     );
   }
   return value;

@@ -446,6 +446,7 @@ export { startAutonomousKnowledgeWorker } from "./loop.js";
 export type {
   AutonomousKnowledgeWorkerInput,
   AutonomousKnowledgeWorkerResult,
+  ResidentFailureReport,
   ResidentFailureSubject,
 } from "./loop-options.js";
 export type { DecisionComparisonPassResult } from "./decision-comparison-pass.js";
