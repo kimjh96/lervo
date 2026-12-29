@@ -190,6 +190,7 @@ export {
   planWordsSaidNow,
   RESTATES_INACTIVE_RULE,
   SENTENCES_OVER_SINCE,
+  wakeRuleAsItStands,
 } from "./rule-sentences-over.js";
 export {
   generatedRuleIdOf,
