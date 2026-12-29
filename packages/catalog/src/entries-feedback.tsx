@@ -1,6 +1,7 @@
 // The catalog's entries for how the interface shows status, waiting, and change.
 import {
   DisclosureCaret,
+  FailureLine,
   FoldMark,
   LineDot,
   Mark,
@@ -12,9 +13,9 @@ import {
 } from "@lervo/ui";
 
 import type { Entry } from "./entries";
-import { PresenceDemo } from "./PresenceDemo/PresenceDemo";
-import { RisePresenceDemo } from "./RisePresenceDemo/RisePresenceDemo";
-import { ViewPresenceDemo } from "./ViewPresenceDemo/ViewPresenceDemo";
+import { PresenceDemo } from "./PresenceDemo";
+import { RisePresenceDemo } from "./RisePresenceDemo";
+import { ViewPresenceDemo } from "./ViewPresenceDemo";
 
 export const feedbackEntries: readonly Entry[] = [
   {
@@ -75,7 +76,34 @@ export const feedbackEntries: readonly Entry[] = [
     ],
   },
   {
+    module: "FailureLine",
+    name: "Failure line",
+    purpose:
+      "A failure in a list that opens where it can be put right, with its code and the count of others behind it. Only the dot has the failure color.",
+    use: ["What failed while the person looked at another view, in the sidebar's rows"],
+    avoid: ["A failure beside what failed: use Inline alert", "A failure with nothing to open"],
+    variants: [
+      {
+        name: "One",
+        render: () => (
+          <FailureLine onClick={() => undefined}>
+            application_timeout: Lervo could not start the work.
+          </FailureLine>
+        ),
+      },
+      {
+        name: "With more behind it",
+        render: () => (
+          <FailureLine onClick={() => undefined} more={{ text: "+2", label: "2 more" }}>
+            application_timeout: Lervo could not start the work in website.
+          </FailureLine>
+        ),
+      },
+    ],
+  },
+  {
     module: "WorkingLine",
+    parts: ["SweepingWords"],
     name: "Working line",
     purpose: "What the agent is doing right now, at the end of the conversation.",
     use: ["The open conversation while its agent works, or while the core creates its workspace"],

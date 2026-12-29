@@ -9,12 +9,13 @@
 //! `session.claimed`.
 
 use lervo_session_core::ports::{
-    CLAIMED_SESSIONS, ConversationMode, Failure, FailureCode, Launch, RUNNING_SESSIONS,
+    CLAIMED_SESSIONS, ConversationMode, Failure, FailureCode, Launch, RENEWS_SESSION,
+    RUNNING_SESSIONS,
 };
 use serde_json::{Map, Value, json};
 
 use crate::link::{LinkError, Route};
-use crate::names::{ROOM_RUNNING, SESSION_CLAIMED, SESSION_CONTINUES};
+use crate::names::{ROOM_RUNNING, SESSION_CLAIMED, SESSION_CONTINUES, SESSION_RENEWS};
 use crate::{COMMAND_DEADLINE, CoreLink, failures, outcome};
 
 /// `core.open`'s and `room.join`'s argument that says this host carries the conversation.
@@ -24,13 +25,17 @@ impl CoreLink {
     /// `room.join`'s arguments for the process that advertised it, whose commands the record
     /// describes when the join is built: the running sessions only for one that reads
     /// `room.running`, the sessions other hosts claim only for one that reads `session.claimed`,
-    /// and `carriesContinues` only for one that reads `session.continues`.
+    /// the session to renew only for one that reads `session.renews`, and `carriesContinues` only for one that
+    /// reads `session.continues`.
     pub(crate) fn joining(&self, arguments: &mut Map<String, Value>) {
         if self.advertiser_of(ROOM_RUNNING).is_none() {
             arguments.remove(RUNNING_SESSIONS);
         }
         if self.advertiser_of(SESSION_CLAIMED).is_none() {
             arguments.remove(CLAIMED_SESSIONS);
+        }
+        if self.advertiser_of(SESSION_RENEWS).is_none() {
+            arguments.remove(RENEWS_SESSION);
         }
         if self.advertiser_of(SESSION_CONTINUES).is_some() {
             arguments.insert(CARRIES_CONTINUES.to_owned(), Value::Bool(true));

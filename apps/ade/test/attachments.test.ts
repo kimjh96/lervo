@@ -8,17 +8,18 @@ import { AttachmentTray } from "@lervo/ui";
 import { hostKnows } from "../src/features/connection/model/update";
 import {
   type AttachmentNotice,
+  draftUnkept,
+} from "../src/features/conversation/model/attachment-notice";
+import {
   type AttachmentPorts,
   Attachments,
   type Waiting,
 } from "../src/features/conversation/model/attachments";
+import { fileAt, recordFiles } from "../src/features/conversation/model/kept-files";
+import { forgetImages, recordImages } from "../src/features/conversation/model/kept-images";
 import { MAX_ATTACHED_FILES } from "../src/features/conversation/model/files";
-import { Adding, noticeWords } from "../src/features/conversation/view/Composer/attaching";
-import {
-  trayOf,
-  useAttachments,
-  viewable,
-} from "../src/features/conversation/view/Composer/attachments";
+import { Adding, noticeWords } from "../src/features/conversation/view/attaching";
+import { trayOf, useAttachments, viewable } from "../src/features/conversation/view/attachments";
 import {
   type AttachedFile,
   type Adapters,
@@ -27,8 +28,9 @@ import {
   ImageFailure,
   type PreparedImage,
 } from "../src/ports";
+import { attachingChunk } from "../src/features/conversation/view/parts";
 import { everyMessage } from "./every-message";
-import { storedDrafts } from "./stored-drafts";
+import { storageCutAtEachPlace, storedDrafts } from "./stored-drafts";
 
 const prepared: PreparedImage = { mediaType: "image/png", data: "AAAA", width: 2, height: 1 };
 const file = (path: string, more: Partial<AttachedFile> = {}): AttachedFile => ({
@@ -89,7 +91,7 @@ describe("what waits in an input card", () => {
     await settle();
     expect(card.held("reply:1").images[0]?.image).toEqual(prepared);
     expect(released).toEqual(["blob:1"]);
-    expect(card.take("reply:1")).toEqual({ images: [prepared], files: [] });
+    expect(card.take("reply:1")).toMatchObject({ images: [prepared], files: [] });
     expect(card.held("reply:1")).toEqual({ images: [], files: [] });
   });
 
@@ -344,30 +346,55 @@ describe("images that wait in a card", () => {
     expect(placesOf(drafts.stored, "a")).toHaveLength(1);
   });
 
+  it("are stored by the card they came back to when the Mac refused them before", async () => {
+    const drafts = storedDrafts();
+    const { fake } = ports({ drafts });
+    const card = new Attachments(fake, { key: "reply:1" });
+    card.follow("reply:1");
+    const place = "reply:1\u0000images\u0000refused";
+    card.restore("reply:1", { images: [picture("a")], files: [] }, [
+      { kept: [`0 ${place}`], stored: Promise.resolve(false), unread: false },
+    ]);
+    await settle();
+    expect(placesOf(drafts.stored, "a")).toEqual([place]);
+    expect(card.store.getState().notice).toBeNull();
+  });
+
   it("do not come back once sent or removed", async () => {
     for (const leave of [
-      (card: Attachments) => void card.take("reply:1"),
+      // Whoever took them forgets them once the agent has them.
+      (card: Attachments, { drafts }: AttachmentPorts) =>
+        forgetImages(drafts, card.take("reply:1").lent.kept),
       (card: Attachments) => card.remove("reply:1", "image-1"),
     ]) {
-      const { card, stored } = await holding("a");
-      leave(card);
+      const { card, fake, stored } = await holding("a");
+      leave(card, fake);
       await settle();
       expect(again(stored).held("reply:1").images).toEqual([]);
       expect(stored.images.size).toBe(0);
     }
   });
 
-  it("are forgotten only after whoever took them had its turn to store them", async () => {
+  it("stay stored where they are for whoever took them, and the card names them no more", async () => {
     const { card, stored } = await holding("a");
-    card.take("reply:1");
-    expect(stored.images.size).toBe(1);
+    const [place] = stored.images.keys();
+    expect(card.take("reply:1").lent.kept).toEqual([`0 ${place}`]);
+    card.paste("reply:1", [png()], true);
     await settle();
-    expect(stored.images.size).toBe(0);
+    await settle();
+    expect(placesOf(stored, "a")).toEqual([place]);
+    expect(again(stored).held("reply:1").images).toHaveLength(1);
   });
 
   describe("after a reply brought some back", () => {
     const place = "reply:1\u0000sending\u00001";
-    const lent = (images: number, unread = false) => [{ place, images, unread }];
+    const lent = (images: number, unread = false) => [
+      {
+        kept: Array.from({ length: images }, (_, index) => `${index} ${place}`),
+        stored: Promise.resolve(true),
+        unread,
+      },
+    ];
     /** Drafts that cannot read what is stored at `unreadable`. */
     const without = (
       stored: ReturnType<typeof storedDrafts>["stored"],
@@ -397,14 +424,16 @@ describe("images that wait in a card", () => {
     };
 
     it("stay where the reply stored them, until none of them is the card's", async () => {
-      const { card: first, stored } = await holding("mine");
+      const { card: first, fake, stored } = await holding("mine");
       stored.images.set(place, [picture("reply")]);
       first.restore("reply:1", { images: [picture("reply")], files: [] }, lent(1));
       await settle();
       expect(placesOf(stored, "reply")).toEqual([place]);
       expect(await nextStart(stored)).toEqual(["reply", "mine"]);
-      first.take("reply:1");
+      const taken = first.take("reply:1");
       await settle();
+      expect(await nextStart(stored)).toEqual([]);
+      forgetImages(fake.drafts, taken.lent.kept);
       expect(stored.images.size).toBe(0);
     });
 
@@ -675,7 +704,7 @@ describe("files that wait in a card", () => {
     expect(notice()).toBe("draft_files_gone");
     const { files } = card.held("reply:1");
     expect(said("draft_files_gone", files)).toMatch(
-      /^Lervo could not find a\.ts \(draft_files_gone\)\. It /u,
+      /^draft_files_gone: Lervo could not find a\.ts\. It /u,
     );
     card.remove("reply:1", `file-${files[0]?.id}`);
     expect(notice()).toBeNull();
@@ -687,7 +716,7 @@ describe("files that wait in a card", () => {
     const { stored } = await dropped("reply:1", "/w/a.ts", "/w/b.ts", "/w/c.ts");
     const { card } = await start(stored, mac("/w/a.ts", "/w/c.ts"));
     expect(said("draft_files_gone", card.held("reply:1").files)).toMatch(
-      /^Lervo could not find a\.ts and c\.ts \(draft_files_gone\)\. They /u,
+      /^draft_files_gone: Lervo could not find a\.ts and c\.ts\. They /u,
     );
   });
 
@@ -779,7 +808,8 @@ describe("files that wait in a card", () => {
 
   it("are kept when a reply whose images could not be read gives them back", async () => {
     const { card, stored } = await dropped("reply:1", "/w/later.ts");
-    const lent = [{ place: "reply:1\u0000sent", images: 1, unread: true }];
+    const kept = ["0 reply:1\u0000sent"];
+    const lent = [{ kept, stored: Promise.resolve(true), unread: true }];
     card.restore("reply:1", { images: [], files: [file("/w/first.ts")] }, lent);
     await settle();
     expect((await start(stored)).first.map(({ path }) => path)).toEqual([
@@ -849,4 +879,45 @@ describe("an image in the tray that cannot be opened yet", () => {
       expect(shown).not.toContain("Remove");
     }
   });
+});
+
+it("says that a draft is not saved whichever part of it the storage refused", () => {
+  const parts: Record<string, (drafts: Drafts) => void> = {
+    words: (drafts) => drafts.write("card", "Fix the login"),
+    images: (drafts) => recordImages(drafts, "card", ["0 card-1"]),
+    files: (drafts) => void recordFiles(drafts, "card", [fileAt("/Users/me/notes.md")]),
+  };
+  for (const [part, write] of Object.entries(parts)) {
+    const { drafts } = storageCutAtEachPlace(undefined, 0);
+    expect(draftUnkept(drafts, "card"), part).toBe(false);
+    write(drafts);
+    drafts.save();
+    expect(draftUnkept(drafts, "card"), part).toBe(true);
+    expect(draftUnkept(drafts, "other"), part).toBe(false);
+  }
+});
+
+it("says under the card that its draft is not saved, only while the storage refuses it", async () => {
+  await attachingChunk.load();
+  const intl = createIntl({ locale: "en", messages: everyMessage });
+  function Line() {
+    const { notice } = useAttachments({ acceptsImages: true, resetKey: "card" });
+    return createElement("p", null, notice(intl)?.values.code ?? "");
+  }
+  const under = (drafts: Drafts) => {
+    const { images, files } = ports({}).fake;
+    const adapters = { images, files, drafts } as unknown as Adapters;
+    return renderToStaticMarkup(
+      createElement(AdaptersProvider, { value: adapters, children: createElement(Line) }),
+    );
+  };
+  for (const [room, code] of [
+    [0, "draft_unkept"],
+    [Infinity, ""],
+  ] as const) {
+    const { drafts } = storageCutAtEachPlace(undefined, room);
+    drafts.write("card", "Fix the login");
+    drafts.save();
+    expect(under(drafts), `${room} characters of room`).toBe(`<p>${code}</p>`);
+  }
 });

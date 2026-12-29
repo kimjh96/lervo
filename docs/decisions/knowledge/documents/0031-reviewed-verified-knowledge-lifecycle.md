@@ -1,7 +1,8 @@
 # ADR-0031: Human-reviewed knowledge promotion and path-based staleness
 
-Status: `accepted`
+Status: `superseded`
 Decision date: 2026-08-19
+Superseded by [ADR-0560](../../foundation/0560-remove-unused-subsystems-to-harden-the-core.md): it removed candidate promotion.
 
 ## Context
 

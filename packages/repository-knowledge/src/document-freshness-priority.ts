@@ -41,7 +41,7 @@ export function documentFreshnessSafetyLine(line: string, patterns: readonly str
 
 /**
  * Lines a reason touches: lines whose references are unresolved or point at, or into, a changed
- * connected path. The whole document counts only for `superseded_by`.
+ * connected path, and lines that state a removed code name. The whole document counts only for `superseded_by`.
  */
 export function documentFreshnessTouchedLines(
   finding: DocumentFreshnessFindingV1,
@@ -50,7 +50,7 @@ export function documentFreshnessTouchedLines(
   const lines = content.split(/\r?\n/u);
   if (finding.reasons.includes("superseded_by")) return lines;
   const changed = finding.connectedPathChanges.map((change) => change.path);
-  const touched = new Set<number>();
+  const touched = new Set<number>((finding.removedNames ?? []).map((item) => item.line));
   for (const reference of finding.references) {
     const affected =
       freshnessReferenceMissing(reference) ||
@@ -81,12 +81,34 @@ export interface PrioritizedDocumentFreshnessFinding {
   priorityClass: DocumentFreshnessPriorityClass;
 }
 
-/** Class, then oldest detection, then more changed connected paths, then path. */
+/** Who was served when (ADR-1070). */
+export interface DocumentFreshnessTurns {
+  /** The last turn of each document, by path. */
+  lastTurn: Readonly<Record<string, string>>;
+  /** Digests of findings whose work began and is not finished. */
+  continuing: ReadonlySet<string>;
+  /** The UTC day, as `YYYY-MM-DD`. */
+  day: string;
+}
+
+/**
+ * Begun work first, once a day; then documents that had no turn, then the oldest turn. Among
+ * equals: class, then oldest detection, then more changed connected paths, then path. A document
+ * whose sources change every day therefore never keeps the others waiting (ADR-1070).
+ */
 export function orderDocumentFreshnessFindings(
   findings: readonly PrioritizedDocumentFreshnessFinding[],
+  turns: DocumentFreshnessTurns,
 ): PrioritizedDocumentFreshnessFinding[] {
+  const lastTurn = ({ finding }: PrioritizedDocumentFreshnessFinding) =>
+    turns.lastTurn[finding.documentPath] ?? "";
+  const continues = (entry: PrioritizedDocumentFreshnessFinding) =>
+    turns.continuing.has(entry.finding.findingDigest) &&
+    lastTurn(entry).slice(0, turns.day.length) < turns.day;
   return [...findings].sort(
     (left, right) =>
+      Number(continues(right)) - Number(continues(left)) ||
+      compare(lastTurn(left), lastTurn(right)) ||
       classRank[left.priorityClass] - classRank[right.priorityClass] ||
       compare(left.finding.detectedAt, right.finding.detectedAt) ||
       right.finding.connectedPathChanges.length - left.finding.connectedPathChanges.length ||
@@ -96,6 +118,8 @@ export function orderDocumentFreshnessFindings(
 
 export interface DocumentFreshnessAdmission {
   admitted: PrioritizedDocumentFreshnessFinding[];
+  /** Findings only the per-cycle count left out, in order; one takes a slot that asked nothing. */
+  standby: PrioritizedDocumentFreshnessFinding[];
   /** Findings beyond the daily token budget or the per-cycle count. */
   skippedForBudget: number;
   /** The part of `skippedForBudget` only the per-cycle count deferred; the next cycle continues. */
@@ -144,6 +168,7 @@ export function admitDocumentFreshnessFindings(input: {
 }): DocumentFreshnessAdmission {
   const result: DocumentFreshnessAdmission = {
     admitted: [],
+    standby: [],
     skippedForBudget: 0,
     skippedForCycleLimit: 0,
     skippedForHold: 0,
@@ -194,6 +219,7 @@ export function admitDocumentFreshnessFindings(input: {
     if (result.admitted.length >= input.policy.maximumCandidatesPerCycle) {
       result.skippedForBudget += 1;
       result.skippedForCycleLimit += 1;
+      result.standby.push(entry);
       continue;
     }
     result.admitted.push(entry);

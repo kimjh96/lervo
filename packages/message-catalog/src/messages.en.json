@@ -4,24 +4,24 @@
     "description": "Next step of a knowledge candidate that waits for Lervo's own background reviewer."
   },
   "attention.linkedWorktreeHooks.instruction": {
-    "defaultMessage": "{listing, select, unlisted {Lervo could not list the linked worktrees of this repository, so whether one holds an old hook is unknown.} other {{outdated, plural, =0 {} one {One linked worktree holds a self-contained hook from an older version of Lervo. It runs its own old code, so its sessions can miss the owner''s rules. } other {{outdated} linked worktrees hold a self-contained hook from an older version of Lervo. They run their own old code, so their sessions can miss the owner''s rules. }}{unreadable, plural, =0 {} one {Lervo could not read the hook of one linked worktree. } other {Lervo could not read the hooks of {unreadable} linked worktrees. }}Lervo changes none of these worktrees on its own; each entry names its path, and its command when there is one.}}",
-    "description": "Explains the attention item about linked Git worktrees with an old hook. listing is unlisted when Git could not list the worktrees; outdated and unreadable are counts."
+    "defaultMessage": "{listing, select, unlisted {Lervo could not list the linked worktrees of this repository, so whether the hooks of one need a repair is unknown.} other {{interrupted, plural, =0 {} one {A write of Lervo was cut off in one linked worktree, and its hooks are stale or blocked, so its sessions can miss the owner''s rules. } other {A write of Lervo was cut off in {interrupted} linked worktrees, and their hooks are stale or blocked, so their sessions can miss the owner''s rules. }}{outdated, plural, =0 {} one {One linked worktree holds a self-contained hook from an older version of Lervo. It runs its own old code, so its sessions can miss the owner''s rules. } other {{outdated} linked worktrees hold a self-contained hook from an older version of Lervo. They run their own old code, so their sessions can miss the owner''s rules. }}{unreadable, plural, =0 {} one {Lervo could not read the hooks of one linked worktree, or whether a write was cut off there. } other {Lervo could not read the hooks of {unreadable} linked worktrees, or whether a write was cut off there. }}Lervo changes none of these worktrees on its own; each entry names its path, and its command when there is one.}}",
+    "description": "Explains the attention item about linked Git worktrees whose hooks need a repair. listing is unlisted when Git could not list the worktrees; interrupted, outdated and unreadable are counts."
   },
-  "attention.linkedWorktreeHooks.outdatedNext": {
+  "attention.linkedWorktreeHooks.repairNext": {
     "defaultMessage": "Run {command} and commit the files it changes in that worktree{more, plural, =0 {} one {; one more worktree is listed with its own command} other {; {more} more are counted, and each listed one has its own command}}",
-    "description": "Next step for an agent when a linked worktree holds an old hook. {command} is a shell command for the first worktree; more counts the other ones."
+    "description": "Next step for an agent when a linked worktree holds an old hook or hooks a cut-off write left. {command} is a shell command for the first worktree; more counts the other ones."
   },
   "attention.linkedWorktreeHooks.summary": {
-    "defaultMessage": "{listing, select, unlisted {the linked worktrees could not be listed} other {{outdated} with an old hook · {unreadable} not readable · {paths}}}",
-    "description": "One-line summary of the linked worktrees with an old hook. paths lists absolute paths."
+    "defaultMessage": "{listing, select, unlisted {the linked worktrees could not be listed} other {{interrupted} cut off with stale or blocked hooks · {outdated} with an old hook · {unreadable} not readable · {paths}}}",
+    "description": "One-line summary of the linked worktrees whose hooks need a repair. paths lists absolute paths."
   },
   "attention.linkedWorktreeHooks.unlistedNext": {
     "defaultMessage": "Run git worktree list in this repository and repair what it reports",
     "description": "Next step when Git could not list the linked worktrees."
   },
   "attention.linkedWorktreeHooks.unreadableNext": {
-    "defaultMessage": "Look at .lervo/generated/terminal-hooks/runtime-v2.mjs in {path}; it is not a file Lervo can read",
-    "description": "Next step when something that is not a readable file stands where a linked worktree keeps its hook. {path} is the worktree."
+    "defaultMessage": "In {path}, look at .lervo/generated/terminal-hooks/runtime-v2.mjs, .codex/hooks.json, .claude/settings.json, and .lervo/state/knowledge/materialization-transaction; Lervo could not read one of them",
+    "description": "Next step when Lervo cannot read the hooks of a linked worktree or the marker of a cut-off write there. {path} is the worktree."
   },
   "attention.ownerTurnStep.instruction": {
     "defaultMessage": "The owner-turn step {step} failed {failures, plural, one {once} other {{failures} times}} since {firstAt}, last with {code}. The steps after it still ran, and it runs again {step, select, placement_mark {when the next owner rule is applied without a scope} other {in the knowledge resident's next cycle}}; a step that keeps failing is a defect of its module, unless its code names a cause outside it.",
@@ -48,11 +48,11 @@
     "description": "Next step for the agent working in a checkout whose hooks are out of date. {command} is a shell command."
   },
   "context.outdatedWorktreeHooks": {
-    "defaultMessage": "{count, plural, one {A linked worktree of this repository holds} other {{count} linked worktrees of this repository hold}} a hook from an older version of Lervo that can leave out the owner''s rules. Run `{command}` and commit the files it changes{count, plural, one {.} other {; `lervo application attention --json` names the others.}}",
-    "description": "One line in an agent session's context about linked Git worktrees with an old hook. {command} updates the first one."
+    "defaultMessage": "{count, plural, one {A linked worktree of this repository holds} other {{count} linked worktrees of this repository hold}} hooks that are old or half changed and can leave out the owner''s rules. Run `{command}` and commit the files it changes{count, plural, one {.} other {; `lervo application attention --json` names the others.}}",
+    "description": "One line in an agent session's context about linked Git worktrees with an old hook or hooks a cut-off write left. {command} updates the first one."
   },
   "context.outdatedWorktreeHooksPointer": {
-    "defaultMessage": "{count, plural, one {A linked worktree of this repository holds} other {{count} linked worktrees of this repository hold}} a hook from an older version of Lervo that can leave out the owner''s rules. `lervo application attention --json` names each path and its command.",
+    "defaultMessage": "{count, plural, one {A linked worktree of this repository holds} other {{count} linked worktrees of this repository hold}} hooks that are old or half changed and can leave out the owner''s rules. `lervo application attention --json` names each path and its command.",
     "description": "The same line when no single command fits it."
   },
   "health.find": {
@@ -70,6 +70,14 @@
   "hookTimes.load.heading": {
     "defaultMessage": "by the host's load per core as the answer left:",
     "description": "Heading in the hook time report over times grouped by the computer's load."
+  },
+  "hookTimes.stages.beside.band": {
+    "defaultMessage": "{handler}, {beside} beside: {answered} answered; mean run {run} ms, process CPU {cpu}, in no named step {unnamed}",
+    "description": "One line of the hook time report for one handler's runs with this many other hooks beside them. handler and beside are names, such as knowledge and 1 or unknown. run, cpu and unnamed are mean milliseconds; the longest steps follow after a semicolon."
+  },
+  "hookTimes.stages.beside.heading": {
+    "defaultMessage": "the same answers' steps by handler and the most other hooks held at one moment beside them:",
+    "description": "Heading in the hook time report over the mean time of each step, grouped by how many other hooks ran at once."
   },
   "knowledgeCycleSlot.summary": {
     "defaultMessage": "{holder, select, named {{repository}} unreadable {a repository Lervo could not name ({unreadable})} other {a repository this host does not name}} holds it since {heldSince}{bound, select, past {, past its bound} other {}} · {step, select, known {{stepName} since {stepSince}} sinceUnknown {{stepName} since unknown} other {step unknown}} · {waiting} waiting since {waitingSince}",
@@ -146,5 +154,73 @@
   "landedReview.withoutApproved.title": {
     "defaultMessage": "Review {shortHead}, which landed for {itemId} without the commit you approved",
     "description": "Title of the review when the approved commit is not in the landed history."
+  },
+  "ownerRule.intake.partlyReplaced": {
+    "defaultMessage": "replaced in part, still in force: {paths}; see the sentences with lervo knowledge rules show <rule-id>",
+    "description": "Line after an owner rule was stored, naming the older rules it replaced only some sentences of."
+  },
+  "ownerRule.intake.returned": {
+    "defaultMessage": "holds again: {sentences} in {ruleId}, since the rule that had replaced it, {by}, ended; read it with lervo knowledge rules show {ruleId}",
+    "description": "Line after an owner rule was stored that ended another one: sentences of a still older rule that the ended rule had taken the place of and that are in force again."
+  },
+  "ownerRule.learned.changeUnread": {
+    "defaultMessage": "changed what is recorded of owner rule {ruleId} (rule_profile_unread: Lervo could not read what changed; check: lervo knowledge rules show {ruleId})",
+    "description": "One owner rule in the notice of what Lervo learned: a version changed the record kept beside the rule's text, and that record, or the one before it, could not be read."
+  },
+  "ownerRule.learned.reviewed": {
+    "defaultMessage": "{outcome, select, ended {ended owner rule {ruleId}, since what it asks for is over} replaced {replaced owner rule {ruleId} with {by}} part_ended {ended part of owner rule {ruleId}, the rest still in force} other {replaced part of owner rule {ruleId} with {by}, the rest still in force}}{returnedCount, plural, =0 {} other { (sentences of {returned} hold again)}}{profile, select, unread { (rule_profile_unread: Lervo could not read which older sentences hold again; check: lervo knowledge rules show {by})} other {}} (undo: lervo knowledge rules restore {ruleId})",
+    "description": "One owner rule in the notice of what Lervo learned: what Lervo's own review of the rules in force found of it, the later rule when one took its place, the older rules with sentences that hold again because of it, and how to undo it."
+  },
+  "ownerRule.learned.stored": {
+    "defaultMessage": "stored owner rule {titled, select, yes {\"{title}\" ({path})} other {{path}}}{text, select, unread { (rule_text_unread: Lervo could not read its text; check: lervo knowledge rules)} other {}}{replacedCount, plural, =0 {} other { (replaced {replaced})}}{partlyCount, plural, =0 {} other { (replaced part of {partly}, still in force)}}{returnedCount, plural, =0 {} other { (sentences of {returned} hold again)}}{profile, select, unread { (rule_profile_unread: Lervo could not read what it kept or replaced in part; check: lervo knowledge rules)} other {}}{keptCount, plural, =0 {} other { (kept {kept}, not named as replaced; retire one with lervo knowledge instruction retire <rule-id>)}}",
+    "description": "One owner rule in the notice of what Lervo learned: its title and path, whether its text could be read, the rules it replaced whole or in part, the older rules with sentences that hold again, whether the record of what it changed could be read, and the rules it kept with why."
+  },
+  "ownerRule.related.partEnded": {
+    "defaultMessage": "Ended in part ({endsWhen}): {sentences}; take it back with `lervo knowledge rules restore {ruleId}`",
+    "description": "Under a shown owner rule: the condition in the rule's own words that is now met, the quoted sentences that ended with it, and how to undo it."
+  },
+  "ownerRule.related.partlyReplacedBy": {
+    "defaultMessage": "Replaced in part by {by}, only where the two differ: {sentences}; take it back with `lervo knowledge rules restore {ruleId}`",
+    "description": "Under a shown owner rule: the later rule, the quoted sentences it took the place of, and how to undo it."
+  },
+  "ownerRule.related.partlyReplaces": {
+    "defaultMessage": "Replaces part of: {rules}",
+    "description": "Under a shown owner rule: the older rules in force that it replaces some sentences of."
+  },
+  "ownerRule.related.returned": {
+    "defaultMessage": "Held again when stated: {sentences} in {ruleId}, since the rule that had replaced it, {by}, ended",
+    "description": "Under a shown owner rule: sentences of an older rule that came back into force when this rule was stated and ended the rule that had taken their place."
+  },
+  "ownerRule.related.unreadable": {
+    "defaultMessage": "rule_relation_unread: Lervo could not read {rules}, so how they stand to this rule is unknown; read one with `lervo knowledge rules show <rule-id>`",
+    "description": "Under a shown owner rule: the related rules that could not be read."
+  },
+  "ownerRule.shown.ended": {
+    "defaultMessage": "what it asks for has ended",
+    "description": "Why a shown owner rule is no longer in force: its own condition for ending is met. It follows \"Not in force: \" and precedes a period."
+  },
+  "ownerRule.shown.profileUnread": {
+    "defaultMessage": "rule_profile_unread: Lervo could not read where this rule applies, whether it is still in force, or what it replaced; check: lervo knowledge rules",
+    "description": "Under a shown owner rule whose own record of scope, state and relations could not be read."
+  },
+  "workApproved.answer": {
+    "defaultMessage": "{answer, select, yes {{commit} is approved.} problem {{commit} is not approved: a reviewer's problem stands.} other {{commit} is not approved: no standing approval names it.}}",
+    "description": "First line of `lervo work approved`. commit is a full commit ID. answer is yes, problem when a reviewer's problem stands, or none when no approval names the commit."
+  },
+  "workApproved.commitUnknown": {
+    "defaultMessage": "{commit} is not a commit of this repository.",
+    "description": "Refusal of `lervo work approved` when Git knows no commit by the name given."
+  },
+  "workApproved.makers": {
+    "defaultMessage": "  {known, select, yes {Made by {makers}} other {Made by: unknown. No record says who made it, so an approval by its maker would not be told apart}}",
+    "description": "Line of `lervo work approved` on who made the commit, whose own approval never counts. makers is a list of agent IDs."
+  },
+  "workApproved.noWork": {
+    "defaultMessage": "  Work: unknown. No record names the work that brought it, so a problem about an earlier commit of that work is not seen",
+    "description": "Line of `lervo work approved` when no work record is known to have brought the commit."
+  },
+  "workApproved.verdict": {
+    "defaultMessage": "  {kind, select, approval {Approved} other {Problem}} by {reviewer} in {itemId} at {at}{named, select, yes { on {commit}} other { on no named commit}}",
+    "description": "One line of `lervo work approved` for each verdict that decides the answer. itemId is the work record it was said on, at is a timestamp, and commit is the full commit ID the verdict named, when it named one."
   }
 }

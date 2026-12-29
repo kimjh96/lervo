@@ -4,7 +4,7 @@
 // work replayed with their own timing. `main.tsx` shows them on the virtual clock.
 import { motion } from "@lervo/design-tokens";
 
-import type { LinePause } from "../../src/features/conversation/model/line-content";
+import type { RoomPause } from "../../src/features/conversation/model/room-pause";
 import replayPair from "./replay-pair.json";
 import replaySolo from "./replay-solo.json";
 import replayTeam from "./replay-team.json";
@@ -216,7 +216,7 @@ const TONES: Record<string, Scene> = {
 };
 
 /** Every scene, with the pause the line shows when agents stopped in a loop. */
-export function scenesOf(paused: LinePause): Record<string, Scene> {
+export function scenesOf(paused: RoomPause): Record<string, Scene> {
   const SCENES: Record<string, Scene> = {
     start: { width: 640, before: none, steps: [[0, r([at("Yuna", "Thinking")])]], watchMs: 480 },
     change: {

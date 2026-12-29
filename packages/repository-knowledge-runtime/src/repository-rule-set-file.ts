@@ -8,6 +8,7 @@ import { join } from "node:path";
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
   buildRepositoryRuleSet,
+  REPOSITORY_RULE_SET_SCHEMA_VERSION,
   type RepositoryRuleSet,
   type RepositoryRuleSetRule,
 } from "@lervo/repository-knowledge";
@@ -64,7 +65,7 @@ function ruleOf(value: unknown): RepositoryRuleSetRule | null {
 function setOf(value: unknown): RepositoryRuleSetFile | null {
   const file = value as Record<string, unknown> | null;
   if (
-    file?.schemaVersion !== 1 ||
+    file?.schemaVersion !== REPOSITORY_RULE_SET_SCHEMA_VERSION ||
     (file.authority !== "store" && file.authority !== "repository") ||
     typeof file.emptyHost !== "boolean" ||
     !Number.isSafeInteger(file.version) ||
@@ -80,7 +81,7 @@ function setOf(value: unknown): RepositoryRuleSetFile | null {
   const rules = file.rules.map(ruleOf);
   if (rules.some((rule) => rule === null)) return null;
   return {
-    schemaVersion: 1,
+    schemaVersion: REPOSITORY_RULE_SET_SCHEMA_VERSION,
     authority: file.authority,
     emptyHost: file.emptyHost,
     version: file.version as number,

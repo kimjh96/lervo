@@ -37,11 +37,10 @@ import { appendFileSync } from "node:fs";
 import {
   MAIN_BRANCH,
   affectedPullRequests,
-  changedPaths,
-  comparedPaths,
   everyPullRequestReason,
   isRevision,
 } from "./lib/ci-main-moved.mjs";
+import { readComparison } from "./lib/ci-compared-paths.mjs";
 import {
   BudgetSpentError,
   allPages,
@@ -49,6 +48,7 @@ import {
   readCoreBudget,
   retryTransient,
 } from "./lib/ci-github-rest.mjs";
+import { adeReleasePaths } from "./lib/ci-main-moved-ade-release.mjs";
 import { holdBaseChanges } from "./lib/ci-main-moved-base-changes.mjs";
 import { holdOne, lazySettleSince } from "./lib/ci-main-moved-hold-one.mjs";
 import { settle } from "./lib/ci-main-moved-settle.mjs";
@@ -62,17 +62,18 @@ import { GITHUB_API_RELEASE_RESERVE, spendableGitHubApi } from "./lib/github-api
 export { settle, sweep };
 
 /**
- * The paths the pull request at `head` changes against `main`, or null when GitHub may not list
- * them all or a read fails, and the merge base they are compared with. A pull request's own file
- * list compares with the base GitHub recorded for it, so after a merge of `main` into the branch it
- * also names files only `main` changed.
+ * The paths the pull request at `head` changes against `main`, or null when they cannot all be
+ * read, and the merge base they are compared with. A pull request's own file list compares with the
+ * base GitHub recorded for it, so after a merge of `main` into the branch it also names files only
+ * `main` changed.
  */
-async function pullRequestFiles(api, repository, main, head) {
+async function pullRequestFiles({ api, repository, main, pullRequest: { number, head }, log }) {
   try {
-    const comparison = await api(`repos/${repository}/compare/${main}...${head}`);
-    return { files: comparedPaths(comparison), mergeBase: comparison?.merge_base_commit?.sha };
+    const { files, mergeBase } = await readComparison({ api, repository, base: main, head });
+    return { files, mergeBase };
   } catch (error) {
     if (error instanceof BudgetSpentError) throw error;
+    log(`What #${number} changes could not be read (${error.message}); holding it`);
     return { files: null };
   }
 }
@@ -124,7 +125,9 @@ export async function hold({ api, repository, before, after, runUrl, sleep, log 
   let changed = null;
   if (isRevision(before) && !/^0+$/u.test(before)) {
     try {
-      changed = changedPaths(await api(`repos/${repository}/compare/${before}...${after}`));
+      const push = await readComparison({ api, repository, base: before, head: after });
+      if (push.status !== "ahead") throw new Error(`push_not_ahead: ${push.status}`);
+      changed = push.files;
     } catch (error) {
       if (error instanceof BudgetSpentError) throw error;
       log(`What ${before}...${after} changed could not be read (${error.message}); holding all`);
@@ -138,17 +141,26 @@ export async function hold({ api, repository, before, after, runUrl, sleep, log 
   const listed = await changedListEntries({ api, repository, before, after, changed, log });
   // A shared input or unknown change holds every pull request, so their files are not read.
   const needFiles = everyPullRequestReason({ changed, listed }) === null;
+  const released = needFiles
+    ? await adeReleasePaths({ api, repository, before, after, changed, log })
+    : [];
   const pullRequests = [];
   for (const listedPullRequest of open.map(openPullRequest)) {
     const compared = needFiles
-      ? await pullRequestFiles(api, repository, after, listedPullRequest.head)
+      ? await pullRequestFiles({
+          api,
+          repository,
+          main: after,
+          pullRequest: listedPullRequest,
+          log,
+        })
       : { files: [] };
     const pullRequest = { ...listedPullRequest, ...compared };
     const entries = await pullRequestListEntries({ api, repository, listed, pullRequest, log });
     pullRequests.push({ ...pullRequest, entries });
   }
-  const affected = affectedPullRequests({ changed, listed, pullRequests }).filter((pullRequest) =>
-    isRevision(pullRequest.head),
+  const affected = affectedPullRequests({ changed, listed, released, pullRequests }).filter(
+    (pullRequest) => isRevision(pullRequest.head),
   );
   log(`${open.length} open pull requests; ${affected.length} affected by ${after}`);
   const settleSince = lazySettleSince(api, repository, log);

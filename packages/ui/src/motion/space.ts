@@ -261,12 +261,24 @@ export function resizeMove(
   return { axis: "block", from, to, duration: motion.leaveMs, hold: false };
 }
 
+/** The height an element lays out at without its running move. */
+function heightWithout(element: Element, move: Animation): number {
+  const effect = move.effect as KeyframeEffect;
+  const frames = effect.getKeyframes();
+  effect.setKeyframes([]);
+  const height = sizeOf(element, "block");
+  effect.setKeyframes(frames as unknown as Keyframe[]);
+  return height;
+}
+
 /**
  * Moves an element's height when its own content changes it in place, like a disclosure, instead
  * of letting it jump (owner rule: space that comes or goes collapses and expands like a disclosure).
  * That includes a change in the middle of another motion, such as a count whose place opens and
  * pushes an action to a second row. A change in the middle of a move continues from the height on
- * screen. A change that comes with a new width, such as the window narrowing, takes effect at once,
+ * screen, and a render that leaves the height the move goes to leaves the move alone: begun again at
+ * each letter typed, a reply's new line took up to 1.4 s to get its space (Orin, pli_a9279f20). A
+ * change that comes with a new width, such as the window narrowing, takes effect at once,
  * and nothing moves under reduced motion (`moveSpace`). Returns the ref for the element.
  */
 export function useResizeSpace<T extends HTMLElement>(): RefObject<T | null> {
@@ -275,8 +287,11 @@ export function useResizeSpace<T extends HTMLElement>(): RefObject<T | null> {
   const animation = useRef<Animation | null>(null);
   // Moves from the last height to the one laid out now; `widened` takes it at once instead.
   const follow = useCallback((node: T, widened: boolean) => {
-    const running = onItsWay(animation.current);
-    const from = running ? sizeOf(node, "block") : (last.current?.height ?? null);
+    const running = onItsWay(animation.current) ? animation.current : null;
+    const goesTo = last.current?.height ?? null;
+    if (running !== null && !widened && resizeMove(goesTo, heightWithout(node, running)) === null)
+      return;
+    const from = running === null ? goesTo : sizeOf(node, "block");
     animation.current?.cancel();
     const to = sizeOf(node, "block");
     last.current = { width: sizeOf(node, "inline"), height: to };

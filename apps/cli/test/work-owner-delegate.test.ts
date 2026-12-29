@@ -605,7 +605,7 @@ describe("the work room calls the owner's delegate (ADR-0768)", () => {
     const at = await room();
     const itemId = await at.stoppedAtTop();
     const ledger = await at.ledger();
-    const text = workCallText({
+    const { text } = workCallText({
       ledger,
       record: ledger.records.get(itemId)!,
       shown: [],

@@ -1,6 +1,6 @@
 {
   "agents.failed": {
-    "defaultMessage": "Lervo could not list or hire the agents ({code}).",
+    "defaultMessage": "{code}: Lervo could not list or hire the agents.",
     "description": "One line under the agents when listing or hiring failed; code is the stable failure code."
   },
   "agents.hire": {
@@ -68,11 +68,11 @@
     "description": "An effort level, between high and max."
   },
   "agents.profile.failed": {
-    "defaultMessage": "Lervo could not change the agent ({code}).",
-    "description": "A rename or a model change failed; {code} is the protocol code."
+    "defaultMessage": "{code}: Lervo could not change the agent.",
+    "description": "A rename or a model change failed; {code} is the code."
   },
   "agents.profile.failed.autoTier": {
-    "defaultMessage": "Auto effort runs only on the role's model. Choose that model first ({code}).",
+    "defaultMessage": "{code}: Lervo could not choose Auto effort, because it runs only on the role's model. Choose that model first.",
     "description": "Choosing Auto effort failed because the agent runs on another model than its role's; {code} is the core's code."
   },
   "agents.profile.image.choose": {
@@ -204,7 +204,7 @@
     "description": "Sidebar footer notice, beside Try again: restarting the application or the session host failed. When it doesn't fit beside +N and Try again, Try again moves to a second row; never an ellipsis."
   },
   "connection.notice.restartFailed.detail": {
-    "defaultMessage": "Nothing stopped ({code}).",
+    "defaultMessage": "{code}: Nothing stopped.",
     "description": "The opened detail under \"Restart failed\": the running application and session host kept running; code names why."
   },
   "connection.notice.restarted": {
@@ -224,11 +224,11 @@
     "description": "Sidebar footer notice, beside Try again: the shell could not start or reach the session host. When it doesn't fit beside +N and Try again, Try again moves to a second row; never an ellipsis."
   },
   "connection.notice.startFailed.core": {
-    "defaultMessage": "Waiting work cannot start until Lervo starts ({code}).",
+    "defaultMessage": "{code}: Waiting work cannot start until Lervo starts.",
     "description": "The opened detail under \"Lervo could not start\" when the app runs and Lervo's core could not be started; code names why, such as core_program_not_found."
   },
   "connection.notice.startFailed.detail": {
-    "defaultMessage": "The session host did not start ({code}).",
+    "defaultMessage": "{code}: Lervo could not start the session host.",
     "description": "The opened detail under \"Lervo could not start\"; code names why."
   },
   "connection.notice.updated": {
@@ -308,7 +308,7 @@
     "description": "In the line under an attached folder, in place of a file's size."
   },
   "conversation.files.gone": {
-    "defaultMessage": "Lervo could not find {names} ({code}). {count, plural, one {It may have been moved or deleted. Remove it, or attach it again from its new place.} other {They may have been moved or deleted. Remove them, or attach them again from their new places.}}",
+    "defaultMessage": "{code}: Lervo could not find {names}. {count, plural, one {It may have been moved or deleted. Remove it, or attach it again from its new place.} other {They may have been moved or deleted. Remove them, or attach them again from their new places.}}",
     "description": "Under a message's card when it opens again, such as after the app ended, and at least one attached file is no longer at its path. It stays in the card. {names} is the files' names as a list, {count} how many, and {code} the code."
   },
   "conversation.files.missing": {
@@ -328,7 +328,7 @@
     "description": "Under the card when more files were pasted or dropped than one message carries; {files} is the limit."
   },
   "conversation.files.unchecked": {
-    "defaultMessage": "Lervo could not check your attached files ({code}). They stay attached, but may have been moved or deleted.",
+    "defaultMessage": "{code}: Lervo could not check your attached files. They stay attached, but may have been moved or deleted.",
     "description": "Under a message's card when it opens again, such as after the app ended, and Lervo got no answer about the files attached to it. {code} is the code."
   },
   "conversation.images.alt": {
@@ -340,11 +340,15 @@
     "description": "The accessible name of a pasted image waiting above a card: its place and the size it goes at. It opens the image at full size."
   },
   "conversation.images.lost": {
-    "defaultMessage": "Lervo could not keep every image you added. Add the missing ones again ({code}).",
+    "defaultMessage": "{code}: Lervo could not keep every image you added. Add the missing ones again.",
     "description": "Under a message's card when it opens again, such as after the app ended, and fewer images came back than waited there. {code} is the code."
   },
+  "conversation.draft.notSaved": {
+    "defaultMessage": "{code}: Lervo could not save this draft, so it is lost if Lervo closes. Send it, or clear another draft to make room.",
+    "description": "Under a message's card or the start card while the app's storage has no room for what the card holds. It stays in the card and can be sent. {code} is the code."
+  },
   "conversation.images.keptUnreadable": {
-    "defaultMessage": "Lervo could not read the images that waited here. Restart Lervo to try once more, or add them again ({code}).",
+    "defaultMessage": "{code}: Lervo could not read the images that waited here. Restart Lervo to try once more, or add them again.",
     "description": "Under a message's card when it opens again, such as after the app ended, and the images kept for it could not be read. They stay kept until the person changes the card's images. {code} is the code."
   },
   "conversation.images.missing": {
@@ -376,7 +380,7 @@
     "description": "Under the reply card when more images were pasted than one reply carries; {count} is the limit."
   },
   "conversation.images.notSaved": {
-    "defaultMessage": "Lervo could not save these images. They still go with your message, but not if Lervo closes first ({code}).",
+    "defaultMessage": "{code}: Lervo could not save these images. They still go with your message, but not if Lervo closes first.",
     "description": "Under a message's card that holds images when the Mac refused to store them, for example because its disk is full. Sending works; the images are lost when the app ends before that. {code} is the code."
   },
   "conversation.images.unread": {
@@ -516,7 +520,7 @@
     "description": "How a backed mention's question stands now: it was answered."
   },
   "conversation.work.unreadable": {
-    "defaultMessage": "Lervo could not open this work ({code}).",
+    "defaultMessage": "{code}: Lervo could not open this work.",
     "description": "A backed mention's popover when its work record cannot be read; {code} names why."
   },
   "conversation.mention.joins": {
@@ -568,24 +572,16 @@
     "description": "The label of the conversation a message came from, in the popover of its origin marker."
   },
   "conversation.origin.label": {
-    "defaultMessage": "{relation, select, sub {From the sub-conversation {title}} parent {From the parent conversation {title}} other {From {title}}}, run on {place}, {when}",
-    "description": "The accessible name of a speaker line's origin marker: where the message came from, where it ran, and when it was sent, such as From the sub-conversation Long waits, run on This Mac, Today, 14:02."
+    "defaultMessage": "{relation, select, sub {From the sub-conversation {title}} parent {From the parent conversation {title}} other {From {title}}}, {when}",
+    "description": "The accessible name of a speaker line's origin marker: where the message came from and when it was sent, such as From the sub-conversation Long waits, Today, 14:02."
   },
   "conversation.origin.onDay": {
     "defaultMessage": "{date}, {time}",
     "description": "When a message from elsewhere was sent, on a day before today, such as Dec 5, 14:02."
   },
-  "conversation.origin.ranOn": {
-    "defaultMessage": "Ran on",
-    "description": "The label of where a message from elsewhere ran, in its origin marker's popover."
-  },
   "conversation.origin.sent": {
     "defaultMessage": "Sent",
     "description": "The label of when a message from elsewhere was sent, in its origin marker's popover."
-  },
-  "conversation.origin.thisMac": {
-    "defaultMessage": "This Mac",
-    "description": "Where a message from elsewhere ran, when it ran on this computer."
   },
   "conversation.origin.title": {
     "defaultMessage": "Where this message came from",
@@ -640,8 +636,8 @@
     "description": "The person chose an answer after the agent's question had closed."
   },
   "conversation.question.failed": {
-    "defaultMessage": "The answer did not reach the agent ({code}).",
-    "description": "An answer to an agent's question failed; {code} is the protocol code."
+    "defaultMessage": "{code}: Lervo could not deliver the answer to the agent.",
+    "description": "An answer to an agent's question failed; {code} is the code."
   },
   "conversation.question.next": {
     "defaultMessage": "Next",
@@ -727,7 +723,6 @@
     "defaultMessage": "{count, plural, one {Lervo could not confirm that {agents} has your message.} other {Lervo could not confirm that {agents} have your message.}} {images, plural, one {Lervo could not bring back its image, so trying again sends only the words.} other {Lervo could not bring back its # images, so trying again sends only the words.}}",
     "description": "In place of \"Lervo could not confirm that {agents} has your message\" when the app ended since the reply was sent, so its images did not come back. {agents} is the agents' names as a list, {count} is how many agents, and {images} is how many images. It opens to the code. Try again and Dismiss stand beside it."
   },
-
   "conversation.reply.partly.retry": {
     "defaultMessage": "Try again",
     "description": "Beside \"Lervo could not confirm that every agent you mentioned has your message\": sends the message to the agents not known to have it, never to one that has it."
@@ -849,7 +844,7 @@
     "description": "A file read the provider skipped because the file had not changed since it last read it, at the end of its line."
   },
   "conversation.earlierFailed": {
-    "defaultMessage": "Lervo could not read the earlier messages ({code}).",
+    "defaultMessage": "{code}: Lervo could not read the earlier messages.",
     "description": "Where the conversation's list ends, above its first message, when the page before it could not be read; {code} is the session host's code, such as request_timeout."
   },
   "conversation.earlierRetry": {
@@ -857,15 +852,15 @@
     "description": "Beside \"Lervo could not read the earlier messages\": reads that page again. It shows only when the read got no answer, so reading it again can succeed."
   },
   "conversation.latestFailed": {
-    "defaultMessage": "Lervo could not show the latest messages ({code}).",
+    "defaultMessage": "{code}: Lervo could not show the latest messages.",
     "description": "Above the \"Jump to latest\" button, when the jump could not read the conversation's newest page; {code} is the session host's code, such as request_timeout. Pressing the jump again reads that page again."
   },
   "conversation.heldElsewhere": {
-    "defaultMessage": "{step, select, reconnect {Lervo could not reconnect this conversation} resume {Lervo could not resume this conversation} other {Lervo could not open this conversation}} ({code}). {process, select, none {Another Lervo app or session host runs it. Stop it there, then open it here again.} other {Process {process} runs it, in another Lervo app, session host, or terminal. Stop it there, then open it here again.}}",
+    "defaultMessage": "{code}: {step, select, reconnect {Lervo could not reconnect this conversation} resume {Lervo could not resume this conversation} other {Lervo could not open this conversation}}. {process, select, none {Another Lervo app or session host runs it. Stop it there, then open it here again.} other {Process {process} runs it, in another Lervo app, session host, or terminal. Stop it there, then open it here again.}}",
     "description": "A second session host refused to resume a session another process runs; {code} is session_held_elsewhere, and process is the holding process's ID, or none when a claim refused it. step is reconnect when rows its live session sent show, resume when only the rows its index saved show, and open when none show."
   },
   "conversation.unavailable": {
-    "defaultMessage": "{step, select, reconnect {Lervo could not reconnect this conversation ({code}). Messages since it was last connected may not show.} resume {Lervo could not resume this conversation ({code}). It shows the messages saved before it stopped.} other {Lervo could not open this conversation ({code}).}}",
+    "defaultMessage": "{code}: {step, select, reconnect {Lervo could not reconnect this conversation. Messages since it was last connected may not show.} resume {Lervo could not resume this conversation. It shows the messages saved before it stopped.} other {Lervo could not open this conversation.}}",
     "description": "The session could not attach or start; the code names why. step is reconnect when rows its live session sent show, so newer messages may be missing; resume when the session does not run and only the rows its index saved before it stopped show; open when none show."
   },
   "conversation.working.agent": {
@@ -969,8 +964,8 @@
     "description": "What Lervo did when the agent ran `lervo agent list`, as a quiet line in the conversation."
   },
   "lervo.command.agent.mandate.host": {
-    "defaultMessage": "Set the host of an agent's mandate",
-    "description": "What Lervo did when the agent ran `lervo agent mandate host`, as a quiet line in the conversation."
+    "defaultMessage": "Checked this computer's identity for mandates",
+    "description": "What Lervo did when the agent ran `lervo agent mandate host`, as a quiet line in the conversation. The command can succeed without a change, so a translation claims none."
   },
   "lervo.command.agent.mandate.inspect": {
     "defaultMessage": "Inspected an agent's mandate",
@@ -985,32 +980,32 @@
     "description": "What Lervo did when the agent ran `lervo agent mandate plan`, as a quiet line in the conversation."
   },
   "lervo.command.agent.mandate.resolve_preflight": {
-    "defaultMessage": "Checked an agent's mandate before resolving it",
-    "description": "What Lervo did when the agent ran `lervo agent mandate resolve-preflight`, as a quiet line in the conversation."
+    "defaultMessage": "Checked or resolved an agent's mandate preflight",
+    "description": "What Lervo did when the agent ran `lervo agent mandate resolve-preflight`, as a quiet line in the conversation. The command can succeed without a change, so a translation keeps both halves."
   },
   "lervo.command.agent.mandate.revoke": {
     "defaultMessage": "Revoked an agent's mandate",
     "description": "What Lervo did when the agent ran `lervo agent mandate revoke`, as a quiet line in the conversation."
   },
   "lervo.command.agent.mandate.scope": {
-    "defaultMessage": "Set the scope of an agent's mandate",
-    "description": "What Lervo did when the agent ran `lervo agent mandate scope`, as a quiet line in the conversation."
+    "defaultMessage": "Checked which work a mandate would cover",
+    "description": "What Lervo did when the agent ran `lervo agent mandate scope`, as a quiet line in the conversation. The command can succeed without a change, so a translation claims none."
   },
   "lervo.command.agent.mark": {
-    "defaultMessage": "Changed an agent's image",
-    "description": "What Lervo did when the agent ran `lervo agent mark`, as a quiet line in the conversation."
+    "defaultMessage": "Set or cleared an agent's image",
+    "description": "What Lervo did when the agent ran `lervo agent mark`, as a quiet line in the conversation. The sentence names each way the command can succeed, so a translation keeps every part."
   },
   "lervo.command.agent.memory.promote": {
     "defaultMessage": "Queued an agent's memory to become an owner rule",
     "description": "What Lervo did when someone ran `lervo agent memory promote`, as a quiet line in the conversation."
   },
   "lervo.command.agent.memory.recall": {
-    "defaultMessage": "Recalled from an agent's memory",
-    "description": "What Lervo did when the agent ran `lervo agent memory recall`, as a quiet line in the conversation."
+    "defaultMessage": "Searched an agent's memory",
+    "description": "What Lervo did when the agent ran `lervo agent memory recall`, as a quiet line in the conversation. The sentence holds for every way the command can succeed, so a translation claims no more."
   },
   "lervo.command.agent.memory.record": {
-    "defaultMessage": "Recorded to an agent's memory",
-    "description": "What Lervo did when the agent ran `lervo agent memory record`, as a quiet line in the conversation."
+    "defaultMessage": "Kept an entry in an agent's memory",
+    "description": "What Lervo did when the agent ran `lervo agent memory record`, as a quiet line in the conversation. The command can succeed without a change, so a translation claims none."
   },
   "lervo.command.agent.memory.report": {
     "defaultMessage": "Measured whether agents' memory works",
@@ -1029,8 +1024,8 @@
     "description": "What Lervo did when the agent ran `lervo agent memory usage`, as a quiet line in the conversation."
   },
   "lervo.command.agent.model": {
-    "defaultMessage": "Changed an agent's model",
-    "description": "What Lervo did when the agent ran `lervo agent model`, as a quiet line in the conversation."
+    "defaultMessage": "Set an agent's model",
+    "description": "What Lervo did when the agent ran `lervo agent model`, as a quiet line in the conversation. The command can succeed without a change, so a translation claims none."
   },
   "lervo.command.agent.rename": {
     "defaultMessage": "Renamed an agent",
@@ -1041,32 +1036,32 @@
     "description": "What Lervo did when the agent ran `lervo agent role`, as a quiet line in the conversation."
   },
   "lervo.command.agent.status": {
-    "defaultMessage": "Checked the agents' status",
-    "description": "What Lervo did when the agent ran `lervo agent status`, as a quiet line in the conversation."
+    "defaultMessage": "Set an agent's status",
+    "description": "What Lervo did when the agent ran `lervo agent status`, as a quiet line in the conversation. The sentence holds for every way the command can succeed, so a translation claims no more."
   },
   "lervo.command.application.attention": {
     "defaultMessage": "Checked what needs attention",
     "description": "What Lervo did when the agent ran `lervo application attention`, as a quiet line in the conversation."
   },
   "lervo.command.application.serve": {
-    "defaultMessage": "Started the app",
-    "description": "What Lervo did when the agent ran `lervo application serve`, as a quiet line in the conversation."
+    "defaultMessage": "Ran the service the app talks to",
+    "description": "What Lervo did when the agent ran `lervo application serve`, as a quiet line in the conversation. The sentence holds for every way the command can succeed, so a translation claims no more."
   },
   "lervo.command.assignment.acknowledge": {
     "defaultMessage": "Acknowledged an assignment",
     "description": "What Lervo did when the agent ran `lervo assignment acknowledge`, as a quiet line in the conversation."
   },
   "lervo.command.assignment.cancel": {
-    "defaultMessage": "Canceled an assignment",
-    "description": "What Lervo did when the agent ran `lervo assignment cancel`, as a quiet line in the conversation."
+    "defaultMessage": "Planned or applied an assignment's cancellation",
+    "description": "What Lervo did when the agent ran `lervo assignment cancel`, as a quiet line in the conversation. The command can succeed without a change, so a translation keeps both halves."
   },
   "lervo.command.assignment.claim": {
     "defaultMessage": "Claimed an assignment",
     "description": "What Lervo did when the agent ran `lervo assignment claim`, as a quiet line in the conversation."
   },
   "lervo.command.assignment.complete": {
-    "defaultMessage": "Completed an assignment",
-    "description": "What Lervo did when the agent ran `lervo assignment complete`, as a quiet line in the conversation."
+    "defaultMessage": "Finished an assignment as completed or failed",
+    "description": "What Lervo did when the agent ran `lervo assignment complete`, as a quiet line in the conversation. The sentence names each way the command can succeed, so a translation keeps every part."
   },
   "lervo.command.assignment.create": {
     "defaultMessage": "Created an assignment",
@@ -1085,20 +1080,20 @@
     "description": "What Lervo did when the agent ran `lervo assignment renew`, as a quiet line in the conversation."
   },
   "lervo.command.capability.authorize_skill": {
-    "defaultMessage": "Authorized a skill",
-    "description": "What Lervo did when the agent ran `lervo capability authorize-skill`, as a quiet line in the conversation."
+    "defaultMessage": "Planned or applied a skill's authorization",
+    "description": "What Lervo did when the agent ran `lervo capability authorize-skill`, as a quiet line in the conversation. The command can succeed without a change, so a translation keeps both halves."
   },
   "lervo.command.capability.install": {
-    "defaultMessage": "Installed a capability",
-    "description": "What Lervo did when the agent ran `lervo capability install`, as a quiet line in the conversation."
+    "defaultMessage": "Planned or applied a capability's install",
+    "description": "What Lervo did when the agent ran `lervo capability install`, as a quiet line in the conversation. The command can succeed without a change, so a translation keeps both halves."
   },
   "lervo.command.capability.list": {
     "defaultMessage": "Listed the capabilities",
     "description": "What Lervo did when the agent ran `lervo capability list`, as a quiet line in the conversation."
   },
   "lervo.command.capability.migrate": {
-    "defaultMessage": "Migrated the capabilities",
-    "description": "What Lervo did when the agent ran `lervo capability migrate`, as a quiet line in the conversation."
+    "defaultMessage": "Planned or applied a migration of the capabilities",
+    "description": "What Lervo did when the agent ran `lervo capability migrate`, as a quiet line in the conversation. The command can succeed without a change, so a translation keeps both halves."
   },
   "lervo.command.capability.resolve": {
     "defaultMessage": "Resolved a capability",
@@ -1109,8 +1104,8 @@
     "description": "What Lervo did when the agent ran `lervo capability validate`, as a quiet line in the conversation."
   },
   "lervo.command.deliberate": {
-    "defaultMessage": "Started a deliberation",
-    "description": "What Lervo did when the agent ran `lervo deliberate`, as a quiet line in the conversation."
+    "defaultMessage": "Ran a deliberation",
+    "description": "What Lervo did when the agent ran `lervo deliberate`, as a quiet line in the conversation. The sentence holds for every way the command can succeed, so a translation claims no more."
   },
   "lervo.command.deliberate.artifact": {
     "defaultMessage": "Read a deliberation's result",
@@ -1125,52 +1120,52 @@
     "description": "What Lervo did when the agent ran `lervo doctor`, as a quiet line in the conversation."
   },
   "lervo.command.environment.query": {
-    "defaultMessage": "Checked a connection target",
-    "description": "What Lervo did when the agent ran `lervo environment query`, as a quiet line in the conversation."
+    "defaultMessage": "Checked a connection target or source",
+    "description": "What Lervo did when the agent ran `lervo environment query`, as a quiet line in the conversation. The sentence names each way the command can succeed, so a translation keeps every part."
   },
   "lervo.command.environment.resolve": {
     "defaultMessage": "Resolved a connection target",
     "description": "What Lervo did when the agent ran `lervo environment resolve`, as a quiet line in the conversation."
   },
   "lervo.command.event_contract.activate": {
-    "defaultMessage": "Activated an event schema",
-    "description": "What Lervo did when the agent ran `lervo event-contract activate`, as a quiet line in the conversation."
+    "defaultMessage": "Planned or applied an event schema's activation",
+    "description": "What Lervo did when the agent ran `lervo event-contract activate`, as a quiet line in the conversation. The command can succeed without a change, so a translation keeps both halves."
   },
   "lervo.command.event_contract.evidence": {
     "defaultMessage": "Gathered event schema evidence",
     "description": "What Lervo did when the agent ran `lervo event-contract evidence`, as a quiet line in the conversation."
   },
   "lervo.command.event_contract.recover": {
-    "defaultMessage": "Recovered the event schema",
-    "description": "What Lervo did when the agent ran `lervo event-contract recover`, as a quiet line in the conversation."
+    "defaultMessage": "Checked or recovered the event schema",
+    "description": "What Lervo did when the agent ran `lervo event-contract recover`, as a quiet line in the conversation. The command can succeed without a change, so a translation keeps both halves."
   },
   "lervo.command.event_contract.rollback": {
-    "defaultMessage": "Rolled back the event schema",
-    "description": "What Lervo did when the agent ran `lervo event-contract rollback`, as a quiet line in the conversation."
+    "defaultMessage": "Planned or applied a rollback of the event schema",
+    "description": "What Lervo did when the agent ran `lervo event-contract rollback`, as a quiet line in the conversation. The command can succeed without a change, so a translation keeps both halves."
   },
   "lervo.command.event_contract.status": {
     "defaultMessage": "Checked the event schema",
     "description": "What Lervo did when the agent ran `lervo event-contract status`, as a quiet line in the conversation."
   },
   "lervo.command.host.check_slots.acquire": {
-    "defaultMessage": "Waited for a check slot on this computer",
-    "description": "What Lervo did when the agent ran `lervo host check-slots acquire`, as a quiet line in the conversation."
+    "defaultMessage": "Asked for a check slot on this computer",
+    "description": "What Lervo did when the agent ran `lervo host check-slots acquire`, as a quiet line in the conversation. The sentence holds for every way the command can succeed, so a translation claims no more."
   },
   "lervo.command.host.check_slots.cap": {
-    "defaultMessage": "Set the check slot limit on this computer",
-    "description": "What Lervo did when the agent ran `lervo host check-slots cap`, as a quiet line in the conversation."
+    "defaultMessage": "Set or cleared the check slot limit on this computer",
+    "description": "What Lervo did when the agent ran `lervo host check-slots cap`, as a quiet line in the conversation. The sentence names each way the command can succeed, so a translation keeps every part."
   },
   "lervo.command.host.check_slots.status": {
     "defaultMessage": "Checked the check slots on this computer",
     "description": "What Lervo did when the agent ran `lervo host check-slots status`, as a quiet line in the conversation."
   },
   "lervo.command.host.upgrade": {
-    "defaultMessage": "Upgraded the install on this Mac",
-    "description": "What Lervo did when the agent ran `lervo host upgrade`, as a quiet line in the conversation."
+    "defaultMessage": "Checked or managed upgrades of the install on this Mac",
+    "description": "What Lervo did when the agent ran `lervo host upgrade`, as a quiet line in the conversation. The command can succeed without a change, so a translation keeps both halves."
   },
   "lervo.command.init": {
-    "defaultMessage": "Set up the repository",
-    "description": "What Lervo did when the agent ran `lervo init`, as a quiet line in the conversation."
+    "defaultMessage": "Checked or set up the repository",
+    "description": "What Lervo did when the agent ran `lervo init`, as a quiet line in the conversation. The command can succeed without a change, so a translation keeps both halves."
   },
   "lervo.command.knowledge.canonicalization.reopen": {
     "defaultMessage": "Reopened a knowledge canonicalization",
@@ -1185,12 +1180,12 @@
     "description": "What Lervo did when the agent ran `lervo knowledge convergence`, as a quiet line in the conversation."
   },
   "lervo.command.knowledge.convergence.delegation": {
-    "defaultMessage": "Changed who keeps the knowledge up to date",
-    "description": "What Lervo did when the agent ran `lervo knowledge convergence delegation`, as a quiet line in the conversation."
+    "defaultMessage": "Checked or changed who keeps the knowledge up to date",
+    "description": "What Lervo did when the agent ran `lervo knowledge convergence delegation`, as a quiet line in the conversation. The command can succeed without a change, so a translation keeps both halves."
   },
   "lervo.command.knowledge.convergence.owner": {
-    "defaultMessage": "Changed which computer keeps the knowledge up to date",
-    "description": "What Lervo did when the agent ran `lervo knowledge convergence owner`, as a quiet line in the conversation."
+    "defaultMessage": "Checked or changed which computer keeps the knowledge up to date",
+    "description": "What Lervo did when the agent ran `lervo knowledge convergence owner`, as a quiet line in the conversation. The command can succeed without a change, so a translation keeps both halves."
   },
   "lervo.command.knowledge.convergence.provider_probe": {
     "defaultMessage": "Tested the provider for knowledge upkeep",
@@ -1205,8 +1200,8 @@
     "description": "What Lervo did when the agent ran `lervo knowledge decisions keep`, as a quiet line in the conversation."
   },
   "lervo.command.knowledge.duties": {
-    "defaultMessage": "Went through what a rule or lesson asks",
-    "description": "What Lervo did when the agent ran `lervo knowledge duties`, which keeps what the agent wrote about each duty of one owner rule or lesson, or starts, stops, or reports the trial that asks for it, as a quiet line in the conversation."
+    "defaultMessage": "Worked on what a rule or lesson asks",
+    "description": "What Lervo did when the agent ran `lervo knowledge duties`, which keeps what the agent wrote about each duty of one owner rule or lesson, or starts, stops, or reports the trial that asks for it, as a quiet line in the conversation. The sentence holds for every way the command can succeed, so a translation claims no more."
   },
   "lervo.command.knowledge.freshness.acknowledge": {
     "defaultMessage": "Acknowledged a freshness review",
@@ -1221,8 +1216,8 @@
     "description": "What Lervo did when the agent ran `lervo knowledge freshness revert`, as a quiet line in the conversation."
   },
   "lervo.command.knowledge.freshness.review": {
-    "defaultMessage": "Reviewed document freshness",
-    "description": "What Lervo did when the agent ran `lervo knowledge freshness review`, as a quiet line in the conversation."
+    "defaultMessage": "Read the document freshness reviews",
+    "description": "What Lervo did when the agent ran `lervo knowledge freshness review`, as a quiet line in the conversation. The sentence holds for every way the command can succeed, so a translation claims no more."
   },
   "lervo.command.knowledge.freshness.status": {
     "defaultMessage": "Checked document freshness",
@@ -1233,16 +1228,16 @@
     "description": "What Lervo did when the agent ran `lervo knowledge freshness suspects`, as a quiet line in the conversation."
   },
   "lervo.command.knowledge.instruction.bridge": {
-    "defaultMessage": "Connected the instruction files",
-    "description": "What Lervo did when the agent ran `lervo knowledge instruction bridge`, as a quiet line in the conversation."
+    "defaultMessage": "Checked or connected the instruction files",
+    "description": "What Lervo did when the agent ran `lervo knowledge instruction bridge`, as a quiet line in the conversation. The command can succeed without a change, so a translation keeps both halves."
   },
   "lervo.command.knowledge.instruction.capture": {
-    "defaultMessage": "Captured rules from the conversation",
-    "description": "What Lervo did when the agent ran `lervo knowledge instruction capture`, as a quiet line in the conversation."
+    "defaultMessage": "Read or settled the rules captured from the conversation",
+    "description": "What Lervo did when the agent ran `lervo knowledge instruction capture`, as a quiet line in the conversation. The command can succeed without a change, so a translation keeps both halves."
   },
   "lervo.command.knowledge.instruction.intake": {
-    "defaultMessage": "Recorded a rule",
-    "description": "What Lervo did when the agent ran `lervo knowledge instruction intake`, as a quiet line in the conversation."
+    "defaultMessage": "Submitted a rule",
+    "description": "What Lervo did when the agent ran `lervo knowledge instruction intake`, as a quiet line in the conversation. The command can succeed without a change, so a translation claims none."
   },
   "lervo.command.knowledge.instruction.retire": {
     "defaultMessage": "Retired a rule",
@@ -1253,28 +1248,28 @@
     "description": "What Lervo did when the agent ran `lervo knowledge instruction status`, as a quiet line in the conversation."
   },
   "lervo.command.knowledge.instruction.withdraw": {
-    "defaultMessage": "Withdrew an owner rule candidate",
-    "description": "What Lervo did when the agent ran `lervo knowledge instruction withdraw`, as a quiet line in the conversation."
+    "defaultMessage": "Withdrew or restored an owner rule candidate",
+    "description": "What Lervo did when the agent ran `lervo knowledge instruction withdraw`, as a quiet line in the conversation. The sentence names each way the command can succeed, so a translation keeps every part."
   },
   "lervo.command.knowledge.lint": {
     "defaultMessage": "Checked the repository's knowledge",
     "description": "What Lervo did when the agent ran `lervo knowledge lint`, as a quiet line in the conversation."
   },
   "lervo.command.knowledge.materialize": {
-    "defaultMessage": "Wrote out the knowledge files",
-    "description": "What Lervo did when the agent ran `lervo knowledge materialize`, as a quiet line in the conversation."
+    "defaultMessage": "Checked or recovered an interrupted knowledge write",
+    "description": "What Lervo did when the agent ran `lervo knowledge materialize`, as a quiet line in the conversation. The command can succeed without a change, so a translation keeps both halves."
   },
   "lervo.command.knowledge.normalize": {
-    "defaultMessage": "Normalized the documents",
-    "description": "What Lervo did when the agent ran `lervo knowledge normalize`, as a quiet line in the conversation."
+    "defaultMessage": "Planned or applied document normalization",
+    "description": "What Lervo did when the agent ran `lervo knowledge normalize`, as a quiet line in the conversation. The command can succeed without a change, so a translation keeps both halves."
   },
   "lervo.command.knowledge.ack": {
     "defaultMessage": "Acknowledged the owner's rules",
     "description": "What Lervo did when the agent ran `lervo knowledge ack`, as a quiet line in the conversation."
   },
   "lervo.command.knowledge.gate": {
-    "defaultMessage": "Checked the owner's rules before a commit or push",
-    "description": "What Lervo did when its Git hook ran `lervo knowledge gate` before a commit or push, as a quiet line in the conversation."
+    "defaultMessage": "Ran the owner rule check before a commit or push",
+    "description": "What Lervo did when its Git hook ran `lervo knowledge gate` before a commit or push, as a quiet line in the conversation. The sentence holds for every way the command can succeed, so a translation claims no more."
   },
   "lervo.command.knowledge.proposal": {
     "defaultMessage": "Worked on a stored document proposal",
@@ -1285,20 +1280,28 @@
     "description": "What Lervo did when the agent ran `lervo knowledge query`, as a quiet line in the conversation. {subject} is the call's first quoted argument; {hasSubject} is yes when it has one."
   },
   "lervo.command.knowledge.refresh": {
-    "defaultMessage": "Refreshed the knowledge",
-    "description": "What Lervo did when the agent ran `lervo knowledge refresh`, as a quiet line in the conversation."
+    "defaultMessage": "Planned or applied a knowledge refresh",
+    "description": "What Lervo did when the agent ran `lervo knowledge refresh`, as a quiet line in the conversation. The command can succeed without a change, so a translation keeps both halves."
   },
   "lervo.command.knowledge.revert": {
     "defaultMessage": "Reverted a knowledge change",
     "description": "What Lervo did when the agent ran `lervo knowledge revert`, as a quiet line in the conversation."
   },
   "lervo.command.knowledge.rules": {
-    "defaultMessage": "Read the owner's rules",
-    "description": "What Lervo did when the agent ran `lervo knowledge rules`, as a quiet line in the conversation."
+    "defaultMessage": "Read or restored the owner's rules",
+    "description": "What Lervo did when the agent ran `lervo knowledge rules`, as a quiet line in the conversation. The command can succeed without a change, so a translation keeps both halves."
   },
   "lervo.command.knowledge.rules.answer": {
     "defaultMessage": "Answered for an owner rule break",
     "description": "What Lervo did when the agent ran `lervo knowledge rules answer`, recording what the agent says of a break found in text it committed: that it is no break, that it is corrected, or that an open work record will correct it. A quiet line in the conversation."
+  },
+  "lervo.command.knowledge.rules.breaks": {
+    "defaultMessage": "Read the owner rule breaks without an answer",
+    "description": "What Lervo did when the agent ran `lervo knowledge rules breaks`, listing the breaks found in text this checkout committed that the agent was told of and has neither corrected nor answered. A quiet line in the conversation."
+  },
+  "lervo.command.knowledge.rules.derive": {
+    "defaultMessage": "Checked or decided when an owner rule is shown",
+    "description": "What Lervo did when the agent ran `lervo knowledge rules derive`, deciding again which work an owner rule is shown before, as a quiet line in the conversation. The command can succeed without a change, so a translation keeps both halves."
   },
   "lervo.command.knowledge.rules.enforcement": {
     "defaultMessage": "Read or set how the owner's rules are enforced",
@@ -1333,8 +1336,8 @@
     "description": "What Lervo did when the agent ran `lervo knowledge store plan`, as a quiet line in the conversation."
   },
   "lervo.command.knowledge.store.restore": {
-    "defaultMessage": "Restored the repository's knowledge from the store",
-    "description": "What Lervo did when the agent ran `lervo knowledge store restore`, as a quiet line in the conversation."
+    "defaultMessage": "Worked on restoring the repository's knowledge from the store",
+    "description": "What Lervo did when the agent ran `lervo knowledge store restore`, as a quiet line in the conversation. The sentence holds for every way the command can succeed, so a translation claims no more."
   },
   "lervo.command.knowledge.store.status": {
     "defaultMessage": "Checked where the repository's knowledge is",
@@ -1345,20 +1348,20 @@
     "description": "What Lervo did when the agent ran `lervo knowledge store verify`, as a quiet line in the conversation."
   },
   "lervo.command.knowledge.structure.delete": {
-    "defaultMessage": "Deleted a document",
-    "description": "What Lervo did when the agent ran `lervo knowledge structure delete`, as a quiet line in the conversation."
+    "defaultMessage": "Planned or applied a document's deletion",
+    "description": "What Lervo did when the agent ran `lervo knowledge structure delete`, as a quiet line in the conversation. The command can succeed without a change, so a translation keeps both halves."
   },
   "lervo.command.knowledge.structure.merge": {
-    "defaultMessage": "Merged documents",
-    "description": "What Lervo did when the agent ran `lervo knowledge structure merge`, as a quiet line in the conversation."
+    "defaultMessage": "Planned or applied a merge of documents",
+    "description": "What Lervo did when the agent ran `lervo knowledge structure merge`, as a quiet line in the conversation. The command can succeed without a change, so a translation keeps both halves."
   },
   "lervo.command.knowledge.structure.move": {
-    "defaultMessage": "Moved a document",
-    "description": "What Lervo did when the agent ran `lervo knowledge structure move`, as a quiet line in the conversation."
+    "defaultMessage": "Planned or applied a document's move",
+    "description": "What Lervo did when the agent ran `lervo knowledge structure move`, as a quiet line in the conversation. The command can succeed without a change, so a translation keeps both halves."
   },
   "lervo.command.knowledge.structure.split": {
-    "defaultMessage": "Split a document",
-    "description": "What Lervo did when the agent ran `lervo knowledge structure split`, as a quiet line in the conversation."
+    "defaultMessage": "Planned or applied a document's split",
+    "description": "What Lervo did when the agent ran `lervo knowledge structure split`, as a quiet line in the conversation. The command can succeed without a change, so a translation keeps both halves."
   },
   "lervo.command.knowledge.web.stats": {
     "defaultMessage": "Measured the relation web",
@@ -1373,8 +1376,8 @@
     "description": "What Lervo did when the agent ran `lervo knowledge worker`, as a quiet line in the conversation."
   },
   "lervo.command.migrate.knowledge": {
-    "defaultMessage": "Migrated the repository's knowledge",
-    "description": "What Lervo did when the agent ran `lervo migrate knowledge`, as a quiet line in the conversation."
+    "defaultMessage": "Planned or applied a migration of the repository's knowledge",
+    "description": "What Lervo did when the agent ran `lervo migrate knowledge`, as a quiet line in the conversation. The command can succeed without a change, so a translation keeps both halves."
   },
   "lervo.command.model.set": {
     "defaultMessage": "Set the model",
@@ -1429,12 +1432,12 @@
     "description": "What Lervo did when the agent ran `lervo plan supersede`, as a quiet line in the conversation."
   },
   "lervo.command.project.add": {
-    "defaultMessage": "Added a project",
-    "description": "What Lervo did when the agent ran `lervo project add`, as a quiet line in the conversation."
+    "defaultMessage": "Checked or added a project",
+    "description": "What Lervo did when the agent ran `lervo project add`, as a quiet line in the conversation. The command can succeed without a change, so a translation keeps both halves."
   },
   "lervo.command.project.location": {
-    "defaultMessage": "Checked where new projects go",
-    "description": "What Lervo did when the agent ran `lervo project location`, as a quiet line in the conversation."
+    "defaultMessage": "Checked or set where new projects go",
+    "description": "What Lervo did when the agent ran `lervo project location`, as a quiet line in the conversation. The command can succeed without a change, so a translation keeps both halves."
   },
   "lervo.command.project.mark.clear": {
     "defaultMessage": "Cleared the project's logo",
@@ -1477,8 +1480,8 @@
     "description": "What Lervo did when the agent ran `lervo repository node move-history plan`, as a quiet line in the conversation."
   },
   "lervo.command.repository.node.move_history.restore": {
-    "defaultMessage": "Restored a checkout after a history move",
-    "description": "What Lervo did when the agent ran `lervo repository node move-history restore`, as a quiet line in the conversation."
+    "defaultMessage": "Checked or restored a checkout after a history move",
+    "description": "What Lervo did when the agent ran `lervo repository node move-history restore`, as a quiet line in the conversation. The command can succeed without a change, so a translation keeps both halves."
   },
   "lervo.command.repository.node.plan": {
     "defaultMessage": "Planned a repository node change",
@@ -1489,12 +1492,12 @@
     "description": "What Lervo did when the agent ran `lervo repository node status`, as a quiet line in the conversation."
   },
   "lervo.command.repository.register": {
-    "defaultMessage": "Registered the repository",
-    "description": "What Lervo did when the agent ran `lervo repository register`, as a quiet line in the conversation."
+    "defaultMessage": "Checked or registered the repository",
+    "description": "What Lervo did when the agent ran `lervo repository register`, as a quiet line in the conversation. The command can succeed without a change, so a translation keeps both halves."
   },
   "lervo.command.repository.release": {
-    "defaultMessage": "Released a hold on the repository",
-    "description": "What Lervo did when the agent ran `lervo repository release`, as a quiet line in the conversation."
+    "defaultMessage": "Checked or released a hold on the repository",
+    "description": "What Lervo did when the agent ran `lervo repository release`, as a quiet line in the conversation. The command can succeed without a change, so a translation keeps both halves."
   },
   "lervo.command.repository.resolve": {
     "defaultMessage": "Resolved the repository",
@@ -1517,8 +1520,8 @@
     "description": "What Lervo did when the agent ran `lervo role show`, as a quiet line in the conversation."
   },
   "lervo.command.role.validate": {
-    "defaultMessage": "Validated a role",
-    "description": "What Lervo did when the agent ran `lervo role validate`, as a quiet line in the conversation."
+    "defaultMessage": "Validated one role or every role",
+    "description": "What Lervo did when the agent ran `lervo role validate`, as a quiet line in the conversation. The sentence names each way the command can succeed, so a translation keeps every part."
   },
   "lervo.command.run": {
     "defaultMessage": "{hasSubject, select, yes {Ran a managed task: “{subject}”} other {Ran a managed task}}",
@@ -1545,16 +1548,16 @@
     "description": "What Lervo did when the agent ran `lervo state cas-retention`, as a quiet line in the conversation."
   },
   "lervo.command.state.prune": {
-    "defaultMessage": "Pruned the state",
-    "description": "What Lervo did when the agent ran `lervo state prune`, as a quiet line in the conversation."
+    "defaultMessage": "Planned, applied, or recovered a state cleanup",
+    "description": "What Lervo did when the agent ran `lervo state prune`, as a quiet line in the conversation. The sentence names each way the command can succeed, so a translation keeps every part."
   },
   "lervo.command.state.reset": {
-    "defaultMessage": "Reset the state",
-    "description": "What Lervo did when the agent ran `lervo state reset`, as a quiet line in the conversation."
+    "defaultMessage": "Planned or applied a state reset",
+    "description": "What Lervo did when the agent ran `lervo state reset`, as a quiet line in the conversation. The command can succeed without a change, so a translation keeps both halves."
   },
   "lervo.command.state.restore": {
-    "defaultMessage": "Restored the state",
-    "description": "What Lervo did when the agent ran `lervo state restore`, as a quiet line in the conversation."
+    "defaultMessage": "Restored a backup",
+    "description": "What Lervo did when the agent ran `lervo state restore`, as a quiet line in the conversation. The sentence holds for every way the command can succeed, so a translation claims no more."
   },
   "lervo.command.state.status": {
     "defaultMessage": "Checked the state",
@@ -1569,8 +1572,8 @@
     "description": "What Lervo did when the agent ran `lervo terminal coverage`, as a quiet line in the conversation."
   },
   "lervo.command.terminal.checkpoint": {
-    "defaultMessage": "Saved where the session left off",
-    "description": "What Lervo did when `lervo terminal checkpoint` ran: it completed the session's checkpoint from its transcript, so a compacted or new session resumes the step it was on. Usually started by a hook, not the agent."
+    "defaultMessage": "Checked or saved where the session left off",
+    "description": "What Lervo did when `lervo terminal checkpoint` ran: it completed the session's checkpoint from its transcript, so a compacted or new session resumes the step it was on. Usually started by a hook, not the agent. The command can succeed without a change, so a translation keeps both halves."
   },
   "lervo.command.terminal.declare": {
     "defaultMessage": "Declared the turn",
@@ -1589,28 +1592,32 @@
     "description": "What Lervo did when the agent ran `lervo terminal status`, as a quiet line in the conversation."
   },
   "lervo.command.trace": {
-    "defaultMessage": "Traced a run",
-    "description": "What Lervo did when the agent ran `lervo trace`, as a quiet line in the conversation."
+    "defaultMessage": "Read trace records",
+    "description": "What Lervo did when the agent ran `lervo trace`, as a quiet line in the conversation. The sentence holds for every way the command can succeed, so a translation claims no more."
   },
   "lervo.command.upgrade": {
-    "defaultMessage": "Upgraded the repository",
-    "description": "What Lervo did when the agent ran `lervo upgrade`, as a quiet line in the conversation."
+    "defaultMessage": "Planned or applied a repository upgrade",
+    "description": "What Lervo did when the agent ran `lervo upgrade`, as a quiet line in the conversation. The command can succeed without a change, so a translation keeps both halves."
+  },
+  "lervo.command.work.approved": {
+    "defaultMessage": "Checked whether a commit is approved",
+    "description": "What Lervo did when the agent ran `lervo work approved`: it read the work records for a reviewer's approval of one commit and changed nothing. A quiet line in the conversation."
   },
   "lervo.command.work.ask": {
     "defaultMessage": "Asked about its work",
     "description": "What Lervo did when the agent ran `lervo work ask`, as a quiet line in the conversation."
   },
   "lervo.command.work.assign": {
-    "defaultMessage": "Assigned work",
-    "description": "What Lervo did when the agent ran `lervo work assign`, as a quiet line in the conversation."
+    "defaultMessage": "Assigned work or sent it on",
+    "description": "What Lervo did when the agent ran `lervo work assign`, as a quiet line in the conversation. The sentence names each way the command can succeed, so a translation keeps every part."
   },
   "lervo.command.work.done": {
-    "defaultMessage": "Gave the result of its work",
-    "description": "What Lervo did when the agent ran `lervo work done`, as a quiet line in the conversation."
+    "defaultMessage": "Gave or accepted a work result",
+    "description": "What Lervo did when the agent ran `lervo work done`, as a quiet line in the conversation. The sentence names each way the command can succeed, so a translation keeps every part."
   },
   "lervo.command.work.drop": {
-    "defaultMessage": "Dropped work",
-    "description": "What Lervo did when the agent ran `lervo work drop`, as a quiet line in the conversation."
+    "defaultMessage": "Dropped work or set it aside",
+    "description": "What Lervo did when the agent ran `lervo work drop`, as a quiet line in the conversation. The sentence names each way the command can succeed, so a translation keeps every part."
   },
   "lervo.command.work.installed": {
     "defaultMessage": "Ran the installed CLI",
@@ -1621,12 +1628,12 @@
     "description": "What Lervo did when the agent ran `lervo work list`, as a quiet line in the conversation."
   },
   "lervo.command.work.next": {
-    "defaultMessage": "Named its next steps",
-    "description": "What Lervo did when the agent ran `lervo work next`, naming the work records behind its next steps, as a quiet line in the conversation."
+    "defaultMessage": "Named its next steps, or none",
+    "description": "What Lervo did when the agent ran `lervo work next`, naming the work records behind its next steps, as a quiet line in the conversation. The sentence names each way the command can succeed, so a translation keeps every part."
   },
   "lervo.command.work.return": {
-    "defaultMessage": "Gave work back",
-    "description": "What Lervo did when the agent ran `lervo work return`, as a quiet line in the conversation."
+    "defaultMessage": "Sent work back or on, or answered a question",
+    "description": "What Lervo did when the agent ran `lervo work return`, as a quiet line in the conversation. The sentence names each way the command can succeed, so a translation keeps every part."
   },
   "lervo.command.work.tested": {
     "defaultMessage": "Ran tests for its work",
@@ -1637,8 +1644,8 @@
     "description": "What Lervo did when the agent ran `lervo work wait`: Lervo holds a wait that outlives the agent's session, a program it runs apart from the session or a time, and starts the agent's next turn when it ends (ADR-0730). A quiet line in the conversation."
   },
   "lervo.command.workspace.cleanup": {
-    "defaultMessage": "Cleaned up workspaces",
-    "description": "What Lervo did when the agent ran `lervo workspace cleanup`, as a quiet line in the conversation."
+    "defaultMessage": "Planned or applied a workspace's cleanup",
+    "description": "What Lervo did when the agent ran `lervo workspace cleanup`, as a quiet line in the conversation. The command can succeed without a change, so a translation keeps both halves."
   },
   "lervo.command.workspace.hook": {
     "defaultMessage": "Ran a workspace hook",
@@ -1653,8 +1660,8 @@
     "description": "What Lervo did when the agent ran `lervo workspace open`, as a quiet line in the conversation."
   },
   "lervo.command.workspace.recover": {
-    "defaultMessage": "Recovered a workspace",
-    "description": "What Lervo did when the agent ran `lervo workspace recover`, as a quiet line in the conversation."
+    "defaultMessage": "Settled a workspace's interrupted cleanup",
+    "description": "What Lervo did when the agent ran `lervo workspace recover`, as a quiet line in the conversation. The sentence holds for every way the command can succeed, so a translation claims no more."
   },
   "lervo.command.workspace.restore": {
     "defaultMessage": "Restored a removed workspace",
@@ -1665,35 +1672,35 @@
     "description": "What Lervo did when the agent ran `lervo workspace retire`, as a quiet line in the conversation."
   },
   "lervo.command.workspace.retire_unstarted": {
-    "defaultMessage": "Retired unstarted workspaces",
-    "description": "What Lervo did when the agent ran `lervo workspace retire-unstarted`, as a quiet line in the conversation."
+    "defaultMessage": "Checked or retired unstarted workspaces",
+    "description": "What Lervo did when the agent ran `lervo workspace retire-unstarted`, as a quiet line in the conversation. The command can succeed without a change, so a translation keeps both halves."
   },
   "lervo.command.workspace.start": {
     "defaultMessage": "Started a workspace",
     "description": "What Lervo did when the agent ran `lervo workspace start`, as a quiet line in the conversation."
   },
   "lervo.command.workspace.sweep_acknowledge": {
-    "defaultMessage": "Marked removed conversations seen",
-    "description": "What Lervo did when the agent ran `lervo workspace sweep acknowledge`, which marks the conversations Lervo removed as seen, as a quiet line in the conversation."
+    "defaultMessage": "Checked or acknowledged removed conversations",
+    "description": "What Lervo did when the agent ran `lervo workspace sweep acknowledge`, which marks the conversations Lervo removed as seen, as a quiet line in the conversation. The command can succeed without a change, so a translation keeps both halves."
   },
   "lervo.command.workstream.current": {
     "defaultMessage": "Read the workstream",
     "description": "What Lervo did when the agent ran `lervo workstream current`, as a quiet line in the conversation."
   },
   "lervo.command.workstream.start": {
-    "defaultMessage": "Started the workstream",
-    "description": "What Lervo did when the agent ran `lervo workstream start`, as a quiet line in the conversation."
+    "defaultMessage": "Planned or applied the workstream's start",
+    "description": "What Lervo did when the agent ran `lervo workstream start`, as a quiet line in the conversation. The command can succeed without a change, so a translation keeps both halves."
   },
   "lervo.command.workstream.update": {
-    "defaultMessage": "Updated the workstream",
-    "description": "What Lervo did when the agent ran `lervo workstream update`, as a quiet line in the conversation."
+    "defaultMessage": "Planned or applied a workstream update",
+    "description": "What Lervo did when the agent ran `lervo workstream update`, as a quiet line in the conversation. The command can succeed without a change, so a translation keeps both halves."
   },
   "notice.command_outgrew_memory": {
-    "defaultMessage": "Lervo ended a command that took too much memory ({code}). {program} and what it started held {held} GB, and one command may take {limit} GB on this computer. Lervo stopped nothing else.",
+    "defaultMessage": "{code}: Lervo ended a command that took too much memory. {program} and what it started held {held} GB, and one command may take {limit} GB on this computer. Lervo stopped nothing else.",
     "description": "A Lervo notice beside a command's failed line: the command took more than half of the computer's memory, so Lervo ended it and everything it had started. {program} is the file name of its largest program, such as python3; {held} and {limit} are sizes with one decimal; {code} is the fixed code."
   },
   "notice.command_outgrew_memory.left": {
-    "defaultMessage": "Lervo ended a command that took too much memory, but some of it may still run ({code}). {program} and what it started held {held} GB, and one command may take {limit} GB on this computer. If the computer stays slow, quit {program} in Activity Monitor.",
+    "defaultMessage": "{code}: Lervo ended a command that took too much memory, but some of it may still run. {program} and what it started held {held} GB, and one command may take {limit} GB on this computer. If the computer stays slow, quit {program} in Activity Monitor.",
     "description": "The same as notice.command_outgrew_memory, when some of the command's programs were still there after Lervo killed them. Activity Monitor is the macOS app of that name."
   },
   "notice.conversation_item_invalid": {
@@ -1717,7 +1724,7 @@
     "description": "The first message of a conversation reached no agent: the person pressed Stop, or the core gave no answer. The message shows above this line."
   },
   "notice.owner_words_unsaved": {
-    "defaultMessage": "Your message went to the agent, but Lervo could not keep it to learn your rules from ({code}). If it sets a rule, say that rule again.",
+    "defaultMessage": "{code}: Your message went to the agent, but Lervo could not keep it to learn your rules from. If it sets a rule, say that rule again.",
     "description": "The agent got the person's message, and the core could not keep its words for the person's rules. {code} is the core's fixed code for why, such as ENOSPC."
   },
   "notice.owner_words_unsaved.uncoded": {
@@ -1725,16 +1732,16 @@
     "description": "The same as notice.owner_words_unsaved, from a core whose failure carried no code, or a core from before the code was sent."
   },
   "notice.provider_turn_failed": {
-    "defaultMessage": "The agent's turn ended without finishing ({subtype}).",
-    "description": "Claude Code's result did not succeed."
+    "defaultMessage": "{subtype, select, success {provider_turn_failed} unknown {provider_turn_failed} other {{subtype}}}: The agent's turn ended without finishing.",
+    "description": "Claude Code's result did not succeed; {subtype} is its reason, such as error_max_turns. Claude Code can end a failed turn, such as one at a usage limit, with the subtype success, and Lervo writes unknown when there is none. Neither names a failure, so the notice's own code, provider_turn_failed, leads instead."
   },
   "notice.start.coordination_unavailable": {
-    "defaultMessage": "This work writes without claiming its paths, because Lervo could not set up its coordination ({code}).",
+    "defaultMessage": "{code}: This work writes without claiming its paths, because Lervo could not set up its coordination.",
     "description": "A Lervo notice at the top of new work when the core could not create the conversation's assignment or workspace record, so other conversations are not kept from its paths; {code} is the failed step's code."
   },
   "notice.start.hire_failed": {
-    "defaultMessage": "This work started without a Product Owner, because Lervo could not hire one ({code}).",
-    "description": "A Lervo notice at the top of new work when the Product Owner the start card proposed could not be hired; {code} is the protocol code."
+    "defaultMessage": "{code}: This work started without a Product Owner, because Lervo could not hire one.",
+    "description": "A Lervo notice at the top of new work when the Product Owner the start card proposed could not be hired; {code} is the code."
   },
   "notice.stop_unkept": {
     "defaultMessage": "Lervo could not save your stop. If Lervo restarts, this agent may start again.",
@@ -1769,7 +1776,7 @@
     "description": "The opened detail under a notice the interface does not know; code is the notice's protocol code, in the mono face."
   },
   "notice.work_call_unrecorded": {
-    "defaultMessage": "The agent started its work, but Lervo could not record that ({code}). If the same work starts again, press Stop.",
+    "defaultMessage": "{code}: The agent started its work, but Lervo could not record that. If the same work starts again, press Stop.",
     "description": "The core started an agent's turn and could not record it. {code} is the core's fixed code for why, such as event_writer_coordinate_invalid."
   },
   "notice.work_call_unrecorded.uncoded": {
@@ -1785,7 +1792,7 @@
     "description": "The project's event history is not upgraded yet, and Lervo has not tried; it tries when the core next starts."
   },
   "notice.work_message_unrecorded": {
-    "defaultMessage": "Lervo could not record your message yet ({code}) and tries again when it next starts. If waiting work does not continue, send another message.",
+    "defaultMessage": "{code}: Lervo could not record your message yet and tries again when it next starts. If waiting work does not continue, send another message.",
     "description": "The owner's message reached the agent and the core could not make a work record of it. {code} is the core's fixed code for why, such as event_writer_coordinate_invalid."
   },
   "notice.work_message_unrecorded.uncoded": {
@@ -1801,7 +1808,7 @@
     "description": "The opened line of a message nobody knows the agent got, when reading its whole text failed; pressing it tries again."
   },
   "notice.work_stop_unsaved": {
-    "defaultMessage": "Lervo could not save your stop yet ({code}) and tries again when it reconnects. No new work starts for this agent until you send a message.",
+    "defaultMessage": "{code}: Lervo could not save your stop yet and tries again when it reconnects. No new work starts for this agent until you send a message.",
     "description": "The core holds the stopped agent and could not save the stop. The app tells the next core again. {code} is the core's fixed code for why, such as event_writer_coordinate_invalid."
   },
   "notice.work_stop_unsaved.uncoded": {
@@ -1813,7 +1820,7 @@
     "description": "The core took longer than its bound to record what an agent's turn end does to the work records, so its answer went without them. The end is still recorded in order, and its names and next steps follow then; an end that cannot be recorded shows notice.work_turn_unrecorded. Shown once per stretch of late ends in a conversation."
   },
   "notice.work_turn_unrecorded": {
-    "defaultMessage": "Lervo could not record that this turn ended ({code}), so work that waits for it may not start. If nothing starts, write to the agent.",
+    "defaultMessage": "{code}: Lervo could not record that this turn ended, so work that waits for it may not start. If nothing starts, write to the agent.",
     "description": "The core could not record what an agent's turn end does to the work records; {code} is the core's fixed code for why, such as event_writer_coordinate_invalid."
   },
   "notice.work_turn_unrecorded.uncoded": {
@@ -1833,7 +1840,7 @@
     "description": "The same as notice.work_waits_for_memory, when macOS says that the computer is critically short of memory. Turns that already run go on."
   },
   "notice.work_waits_for_memory.level_unread": {
-    "defaultMessage": "Lervo could not read how much memory this Mac has left ({reason}), so turns start one at a time. This agent's next turn starts by itself.",
+    "defaultMessage": "{reason}: Lervo could not read how much memory this Mac has left, so turns start one at a time. This agent's next turn starts by itself.",
     "description": "The same as notice.work_waits_for_memory, when Lervo could not read how short of memory the computer is. {reason} is the fixed code, level_unread."
   },
   "notice.workspace_base.base_unresolved": {
@@ -1881,8 +1888,8 @@
     "description": "Accessible name of the switcher row; {name} is the selected project's name."
   },
   "projects.failed": {
-    "defaultMessage": "The project could not change ({code}).",
-    "description": "A project change failed; {code} is the protocol code."
+    "defaultMessage": "{code}: Lervo could not change the project.",
+    "description": "A project change failed; {code} is the code."
   },
   "projects.label": {
     "defaultMessage": "Projects",
@@ -1961,8 +1968,8 @@
     "description": "Title of the window that clones a repository as a project."
   },
   "projects.sheet.failed": {
-    "defaultMessage": "Lervo could not add the project ({code}).",
-    "description": "Adding a project failed; {code} is the protocol code."
+    "defaultMessage": "{code}: Lervo could not add the project.",
+    "description": "Adding a project failed; {code} is the code."
   },
   "projects.sheet.location": {
     "defaultMessage": "Location",
@@ -2005,7 +2012,7 @@
     "description": "A room line for the conversation's lead: Lervo's Stop gate let the agent's turn end after refusing it three times, while the agent still held work it could do now. {items} lists the commitments' memory item IDs."
   },
   "room.commitmentGateUnchecked": {
-    "defaultMessage": "{agent}'s turn ended without Lervo checking its commitments ({reason})",
+    "defaultMessage": "{reason}: {agent}'s turn ended without Lervo checking its commitments",
     "description": "A room line for the conversation's lead: Lervo's Stop gate could not read the agent's commitments, so the turn ended unverified. {reason} is a code such as store_unreadable."
   },
   "room.claimDeferred": {
@@ -2013,7 +2020,7 @@
     "description": "A room line, once per turn, when Lervo could not decide a write's claim in time and let it go ahead; {code} is the reason's code."
   },
   "room.claimRefused": {
-    "defaultMessage": "{agent} was stopped at <code>{path}</code> ({reason})",
+    "defaultMessage": "{reason}: {agent} was stopped at <code>{path}</code>",
     "description": "A room line after a tool call Lervo stopped for a reason no agent holds, such as a path outside the lead's responsibility; {reason} is the core's code."
   },
   "room.claimUnresolved": {
@@ -2021,7 +2028,7 @@
     "description": "A room line at a turn's end for a path the turn changed that another conversation holds; the title opens that conversation."
   },
   "room.claimUnresolvedCode": {
-    "defaultMessage": "<code>{path}</code> stays unresolved ({reason})",
+    "defaultMessage": "{reason}: <code>{path}</code> stays unresolved",
     "description": "A room line at a turn's end for a path the turn changed that Lervo could not claim for a reason no agent holds; {reason} is the core's code."
   },
   "room.claimUnresolvedHeld": {
@@ -2041,7 +2048,7 @@
     "description": "A room line after a tool call Lervo stopped because it could not check the path's claim in time (claim_unverified); nothing was written, and the agent can retry."
   },
   "room.deliveryFailed": {
-    "defaultMessage": "Lervo could not deliver a mention ({code}).",
+    "defaultMessage": "{code}: Lervo could not deliver a mention.",
     "description": "A room line: a mention could not reach the mentioned agent; {code} is the core's code."
   },
   "room.exchangeHeld": {
@@ -2077,40 +2084,72 @@
     "description": "A room line: agents mentioned each other in a loop, so Lervo stopped the loop's messages and held them. {reason} is loop (turns without a commit, push, pull request, commitment, or plan change) or depth (a mention chain too long); {agents} names the looping agents; {waiting} counts the messages held; {decider} got the loop's summary and decides whether it resumes. The other branch is a core that sends only {turns}."
   },
   "room.rejoinFailed": {
-    "defaultMessage": "Lervo could not reopen an agent's session here ({code}).",
-    "description": "A room line: a joined agent's session could not be resumed when the conversation opened; {code} is the protocol code."
+    "defaultMessage": "{code}: Lervo could not reopen an agent's session here.",
+    "description": "A room line: a joined agent's session could not be resumed when the conversation opened; {code} is the code."
   },
   "room.workHeld": {
     "defaultMessage": "{reason, select, loop {Work for <link>{title}</link> is held because these conversations keep answering each other. It goes out by itself, not before {time}.} other {Work for <link>{title}</link> is held because {agent} sent a lot this hour. It goes out by itself, not before {time}.}}",
     "description": "A room line: an agent sent work to another conversation and Lervo holds it. Nothing is lost. {reason} is loop (two conversations of one agent keep answering each other) or hour (the hourly limit); {time} is the earliest time it goes out; the title opens the other conversation."
   },
   "start.error.application_unavailable": {
-    "defaultMessage": "Lervo is not reachable on this computer.",
-    "description": "The resident Lervo process is not running."
+    "defaultMessage": "{code}: Lervo could not start the work, because it is not running on this computer.",
+    "description": "The resident Lervo process is not running. {code} is the code."
   },
   "start.error.conversation_mode_unsupported": {
-    "defaultMessage": "This agent cannot run here yet.",
-    "description": "The core refused the conversation mode for the chosen agent."
+    "defaultMessage": "{code}: Lervo could not start the work, because this agent cannot run here yet.",
+    "description": "The core refused the conversation mode for the chosen agent. {code} is the code."
   },
   "start.error.join_images_unsupported": {
-    "defaultMessage": "Lervo could not send the images to the agents you mention. Restart Lervo to send them, or start without them ({code}).",
+    "defaultMessage": "{code}: Lervo could not send the images to the agents you mention. Restart Lervo to send them, or start without them.",
     "description": "New work with images mentions an agent with @ while an older Lervo session host still runs. Nothing started; the instruction and its images are back in the card. {code} is the code."
   },
   "start.error.other": {
-    "defaultMessage": "Lervo could not start the work ({code}).",
-    "description": "A start failure without its own message; {code} is the protocol code."
+    "defaultMessage": "{code}: Lervo could not start the work.",
+    "description": "A start failure without its own message; {code} is the code."
   },
   "start.error.provider_cli_unavailable": {
-    "defaultMessage": "The agent's CLI was not found on this computer.",
-    "description": "The provider CLI is missing."
+    "defaultMessage": "{code}: Lervo could not start the work, because the agent's CLI was not found on this computer. Install the CLI, then start the work again.",
+    "description": "The provider CLI is missing. {code} is the code."
   },
   "start.error.session_host_unavailable": {
-    "defaultMessage": "Lervo is not connected to this computer.",
-    "description": "The interface is not connected to the session host."
+    "defaultMessage": "{code}: Lervo could not start the work, because it is not connected to this computer.",
+    "description": "The interface is not connected to the session host. {code} is the code."
+  },
+  "start.error.start_interrupted": {
+    "defaultMessage": "{code}: Lervo closed while it was starting this work, so the work may already exist. Look for it in the sidebar before you start it again.",
+    "description": "Under the start card, after Lervo ended before the core answered. The instruction, its images and its files are back in the card. {code} is the code."
+  },
+  "start.error.unconfirmed": {
+    "defaultMessage": "{code}: Lervo could not confirm the work started, so it may already exist. Look for it in the sidebar before you start it again.",
+    "description": "Under the start card, after a start that got no answer. The instruction, its images and its files are back in the card. {code} is the code."
   },
   "start.error.workspace_start_failed": {
-    "defaultMessage": "Lervo could not create the workspace{stage, select, none {} other { at the {stage} stage}}.",
-    "description": "The core could not create the workspace; {stage} is the core stage that failed, or none."
+    "defaultMessage": "{code}: Lervo could not create the workspace{stage, select, none {} other { at the {stage} stage}}.",
+    "description": "The core could not create the workspace; {stage} is the core stage that failed, or none. {code} is the code."
+  },
+  "start.failedAway": {
+    "defaultMessage": "{code}: Lervo could not start the work.",
+    "description": "In the sidebar under New work, after a start failed while the person looked at another view. Pressing it opens the start card with the instruction. {code} is the code."
+  },
+  "start.failedAway.elsewhere": {
+    "defaultMessage": "{code}: Lervo could not start the work in {project}.",
+    "description": "The same line when the start was in a project other than the selected one. {project} is that project's name; {code} is the code."
+  },
+  "start.failedAway.more": {
+    "defaultMessage": "+{count}",
+    "description": "How many other starts failed unseen, after the newest one's sentence."
+  },
+  "start.failedAway.moreLabel": {
+    "defaultMessage": "{count} more",
+    "description": "The accessible name of the +N count after a start that failed unseen."
+  },
+  "start.failedAway.unconfirmed": {
+    "defaultMessage": "{code}: Lervo could not confirm the work started.",
+    "description": "In the sidebar in place of start.failedAway when no answer came, so the work may exist. {code} is the code."
+  },
+  "start.failedAway.unconfirmed.elsewhere": {
+    "defaultMessage": "{code}: Lervo could not confirm the work started in {project}.",
+    "description": "The same line when the start was in a project other than the selected one. {project} is that project's name; {code} is the code."
   },
   "start.firstRun.adding": {
     "defaultMessage": "Adding the folder",
@@ -2129,8 +2168,8 @@
     "description": "Shown under the first run's cards while files are dragged over the window."
   },
   "start.firstRun.failed": {
-    "defaultMessage": "Lervo could not add the project ({code}).",
-    "description": "Adding the first project failed; {code} is the protocol code."
+    "defaultMessage": "{code}: Lervo could not add the project.",
+    "description": "Adding the first project failed; {code} is the code."
   },
   "start.firstRun.folder.detail": {
     "defaultMessage": "A project already on this Mac",
@@ -2173,11 +2212,11 @@
     "description": "An agent in the agent chooser whose CLI is not installed. {name} is the agent's product name."
   },
   "start.provider.older": {
-    "defaultMessage": "The installed Lervo starts its default agent. Update Lervo to choose the agent here.",
-    "description": "Under the start screen, when the installed Lervo is older than the app and offers no agent list."
+    "defaultMessage": "The installed version of Lervo starts its default agent. Update Lervo to choose the agent here.",
+    "description": "Under the start screen, when the installed version of Lervo is older than the app and offers no agent list."
   },
   "start.addedHooks.blocked": {
-    "defaultMessage": "Lervo could not merge {path} ({code}).",
+    "defaultMessage": "{code}: Lervo could not merge {path}.",
     "description": "Under the provider files Lervo could not merge, one line for each: {path} is the file's path in the project, {code} the core's code for why."
   },
   "start.addedHooks.copied": {
@@ -2185,7 +2224,7 @@
     "description": "The copy button's words once the command is on the clipboard."
   },
   "start.addedHooks.copyFailed": {
-    "defaultMessage": "Lervo could not copy the command ({code}). Try again.",
+    "defaultMessage": "{code}: Lervo could not copy the command. Try again.",
     "description": "Beside a copy button of the added hooks notice when the clipboard refused the command."
   },
   "start.addedHooks.copyAdd": {
@@ -2233,7 +2272,7 @@
     "description": "What to do when the hooks could not be added; the button above copies the command."
   },
   "start.addedHooks.notInstalled": {
-    "defaultMessage": "Lervo could not add its hooks to {name} ({code}). Until it does, sessions you start in a terminal there do not get your rules.",
+    "defaultMessage": "{code}: Lervo could not add its hooks to {name}. Until it does, sessions you start in a terminal there do not get your rules.",
     "description": "Under the start card after a project was added but its provider hooks were not; code is the core's reason, such as provider_configuration_blocked."
   },
   "start.addedHooks.undo": {
@@ -2245,19 +2284,19 @@
     "description": "Beside Undo, when a new project's first commit already holds the hook files."
   },
   "start.addedHooks.undoConflict": {
-    "defaultMessage": "Lervo could not undo its hooks ({code}). The files are no longer as Lervo left them, so it changed nothing.",
+    "defaultMessage": "{code}: Lervo could not undo its hooks. The files are no longer as Lervo left them, so it changed nothing.",
     "description": "Replaces the sentence when the provider files changed since Lervo wrote them; code is restore_conflict. Only Dismiss stays beside it."
   },
   "start.addedHooks.undoFailed": {
-    "defaultMessage": "Lervo could not undo its hooks ({code}). Try again.",
+    "defaultMessage": "{code}: Lervo could not undo its hooks. Try again.",
     "description": "Replaces the sentence after an undo that trying again can fix; Undo stays beside it."
   },
   "start.addedHooks.undoFinished": {
-    "defaultMessage": "Lervo already undid these hooks ({code}), so it changed nothing now.",
+    "defaultMessage": "{code}: Lervo already undid these hooks, so it changed nothing now.",
     "description": "Replaces the sentence when an earlier undo had already finished; code is backup_already_restored. Only Dismiss stays beside it."
   },
   "start.addedHooks.undoImpossible": {
-    "defaultMessage": "Lervo could not undo its hooks ({code}). The backup of the files cannot be used.",
+    "defaultMessage": "{code}: Lervo could not undo its hooks. The backup of the files cannot be used.",
     "description": "Replaces the sentence when the backup is gone or damaged; only Dismiss stays beside it."
   },
   "start.addedHooks.undoing": {
@@ -2269,7 +2308,7 @@
     "description": "Replaces the sentence once the provider files are back as they were."
   },
   "start.addedHooks.unfinished": {
-    "defaultMessage": "Lervo could not finish one step after adding the hooks ({code}): {detail}",
+    "defaultMessage": "{code}: Lervo could not finish one step after adding the hooks: {detail}",
     "description": "Under the changed files when a step after the write failed though the hooks are in place; detail is the core's sentence."
   },
   "start.keptChanges": {
@@ -2285,7 +2324,7 @@
     "description": "Copies the Git command that brings removed changes back."
   },
   "start.keptChanges.failed": {
-    "defaultMessage": "Lervo could not restore the changes ({code}). Try again.",
+    "defaultMessage": "{code}: Lervo could not restore the changes. Try again.",
     "description": "Replaces the kept changes' sentence after the core refused a restore that trying again can fix; code is the core's or the transport's, such as git_failed. Restore stays beside it."
   },
   "start.keptChanges.maybe": {
@@ -2297,11 +2336,11 @@
     "description": "Replaces the uncertain kept sentence when Restore found no kept copy of the workspace removed while Lervo was busy; only Dismiss stays beside it."
   },
   "start.keptChanges.missing": {
-    "defaultMessage": "Lervo no longer has these changes ({code}).",
+    "defaultMessage": "{code}: Lervo no longer has these changes.",
     "description": "Replaces the kept changes' sentence when the core no longer holds the kept copy; code is retired_changes_missing. Only Dismiss stays beside it."
   },
   "start.keptChanges.notRetired": {
-    "defaultMessage": "This workspace still exists, so there is nothing to restore ({code}).",
+    "defaultMessage": "{code}: This workspace still exists, so there is nothing to restore.",
     "description": "Replaces the kept changes' sentence when the core found the workspace's worktree still in place; code is workspace_not_retired. Only Dismiss stays beside it."
   },
   "start.keptChanges.restore": {
@@ -2324,8 +2363,12 @@
     "defaultMessage": "Dismiss",
     "description": "Closes the note that names the folders Lervo left, or the one that says they are not known."
   },
+  "start.unclosedConversations": {
+    "defaultMessage": "{count, plural, one {Lervo could not close the finished conversation \"{title}\" ({code}). It stays open, and Lervo tries again when it next starts.} other {Lervo could not close # finished conversations ({code}). They stay open, and Lervo tries again when it next starts.}}",
+    "description": "Under the start card when Lervo could not close conversations whose work is done, which it does by itself; title is the conversation's own name, shown when there is one, and code is why, such as view_unavailable or application_timeout."
+  },
   "start.unreadFolders": {
-    "defaultMessage": "Lervo could not check whether a removal left folders on disk ({code}).",
+    "defaultMessage": "{code}: Lervo could not check whether a removal left folders on disk.",
     "description": "Under the start card after a removal that failed or whose answer was lost, when reading the folders it left failed too; code is the core's or the transport's, such as application_timeout."
   },
   "start.unreadFolders.again": {
@@ -2337,11 +2380,11 @@
     "description": "While Lervo reads which folders a removal left."
   },
   "start.unreadFolders.workspace_members_unknown": {
-    "defaultMessage": "A removal may have left agents' folders on disk, but Lervo may no longer have the records that name them. To look for them, run git worktree list in the project. ({code})",
+    "defaultMessage": "{code}: A removal may have left agents' folders on disk, but Lervo may no longer have the records that name them. To look for them, run git worktree list in the project.",
     "description": "Under the start card when the record of an agent's folder in the removed conversation is, or may be, gone, so whether that folder was left is unknown and asking again cannot tell. git worktree list is a command and stays as it is; code is workspace_members_unknown."
   },
   "start.unreadFolders.worktrees_unreadable": {
-    "defaultMessage": "A removal may have left folders on disk, but Lervo could not read them. Make sure the project's disk is connected and readable, then check again. ({code})",
+    "defaultMessage": "{code}: A removal may have left folders on disk, but Lervo could not read them. Make sure the project's disk is connected and readable, then check again.",
     "description": "Under the start card when Git or a folder could not be read, so which folders a removal left is unknown; Check again stands beside it. code is worktrees_unreadable."
   },
   "start.question": {
@@ -2369,60 +2412,60 @@
     "description": "Answers the remove question: stops the session and removes the workspace."
   },
   "workspace.retire.failed.application_timeout": {
-    "defaultMessage": "Lervo is busy and did not answer in time, so the workspace is still here. Try again in a moment.",
-    "description": "Removing failed because the resident Lervo process did not answer within its deadline, as on a loaded Mac; the workspace is still listed, so nothing was removed."
+    "defaultMessage": "{code}: Lervo is busy and did not answer in time, so the workspace is still here. Try again in a moment.",
+    "description": "Removing failed because the resident Lervo process did not answer within its deadline, as on a loaded Mac; the workspace is still listed, so nothing was removed. {code} is the code."
   },
   "workspace.retire.failed.application_unavailable": {
-    "defaultMessage": "Lervo could not be reached, so the workspace is still here. Try again once Lervo is back.",
-    "description": "Removing failed because the resident Lervo process could not be reached, as while it restarts; the workspace is still listed."
+    "defaultMessage": "{code}: Lervo could not be reached, so the workspace is still here. Try again once Lervo is back.",
+    "description": "Removing failed because the resident Lervo process could not be reached, as while it restarts; the workspace is still listed. {code} is the code."
   },
   "workspace.retire.failed.other": {
-    "defaultMessage": "The workspace could not be removed ({code}).",
-    "description": "Removing failed for a reason without its own text; code names it."
+    "defaultMessage": "{code}: Lervo could not remove the workspace.",
+    "description": "Removing failed for a reason without its own text; {code} names it."
   },
   "workspace.retire.failed.session_stop_timeout": {
-    "defaultMessage": "The session did not stop in time. Try again.",
-    "description": "Removing stopped the session, but it did not end within 15 seconds."
+    "defaultMessage": "{code}: The session did not stop in time. Try again.",
+    "description": "Removing stopped the session, but it did not end within 15 seconds. {code} is the code."
   },
   "workspace.retire.failed.workspace_changes_not_kept": {
-    "defaultMessage": "Lervo could not keep a copy of the changes, so it removed nothing.",
-    "description": "Removing with changes refused because the copy of the changes could not be made."
+    "defaultMessage": "{code}: Lervo could not keep a copy of the changes, so it removed nothing.",
+    "description": "Removing with changes refused because the copy of the changes could not be made. {code} is the code."
   },
   "workspace.retire.failed.workspace_nested_repository": {
-    "defaultMessage": "A nested repository or submodule here has work Lervo cannot keep. Commit and push it, or remove it, first.",
-    "description": "Removing with changes refused because a nested repository or submodule holds commits or changes a copy cannot hold."
+    "defaultMessage": "{code}: A nested repository or submodule here has work Lervo cannot keep. Commit and push it, or remove it, first.",
+    "description": "Removing with changes refused because a nested repository or submodule holds commits or changes a copy cannot hold. {code} is the code."
   },
   "workspace.retire.failed.workspace_has_changes": {
-    "defaultMessage": "This workspace has uncommitted changes.",
-    "description": "Removing refused because the workspace holds uncommitted changes or new files."
+    "defaultMessage": "{code}: This workspace has uncommitted changes.",
+    "description": "Removing refused because the workspace holds uncommitted changes or new files. {code} is the code."
   },
   "workspace.retire.failed.workspace_holds_only_copy": {
-    "defaultMessage": "Lervo could not keep everything here, such as a repository in an ignored folder. Move it out first. (workspace_holds_only_copy)",
-    "description": "Removing refused because the workspace holds something Lervo cannot keep a copy of: another repository in a folder Git ignores, an unfinished rebase or merge, or hidden changes. The code in parentheses stays as it is."
+    "defaultMessage": "{code}: Lervo could not keep everything here, such as a repository in an ignored folder. Move it out first.",
+    "description": "Removing refused because the workspace holds something Lervo cannot keep a copy of: another repository in a folder Git ignores, an unfinished rebase or merge, or hidden changes. {code} is the code."
   },
   "workspace.retire.failed.workspace_integration_pending": {
-    "defaultMessage": "A change from this workspace is waiting to be integrated. Remove it after it integrates.",
-    "description": "Removing refused because a sealed change from the workspace's conversation still waits for integration; nothing changed."
+    "defaultMessage": "{code}: A change from this workspace is waiting to be integrated. Remove it after it integrates.",
+    "description": "Removing refused because a sealed change from the workspace's conversation still waits for integration; nothing changed. {code} is the code."
   },
   "workspace.retire.failed.workspace_in_use": {
-    "defaultMessage": "A process still runs in this workspace. Stop it and try again.",
-    "description": "Removing refused because a process works in the workspace's folder."
+    "defaultMessage": "{code}: A process still runs in this workspace. Stop it and try again.",
+    "description": "Removing refused because a process works in the workspace's folder. {code} is the code."
   },
   "workspace.retire.failed.work_not_handed_on": {
-    "defaultMessage": "Lervo removed this workspace but could not hand its work on. Remove it again to retry. (work_not_handed_on)",
-    "description": "The workspace's folder is gone, but passing the conversation's open work to where it goes next failed. Removing it again tries that once more. The code in parentheses stays as it is."
+    "defaultMessage": "{code}: Lervo removed this workspace but could not hand its work on. Remove it again to retry.",
+    "description": "The workspace's folder is gone, but passing the conversation's open work to where it goes next failed. Removing it again tries that once more. {code} is the code."
   },
   "workspace.retire.failed.workspace_partly_removed": {
-    "defaultMessage": "Lervo removed some of this workspace's folders and could not remove the rest. Try again. (workspace_partly_removed)",
-    "description": "Removing a workspace whose agents have folders of their own stopped after at least one folder was removed. Trying again removes the rest or names what stops it. The code in parentheses stays as it is."
+    "defaultMessage": "{code}: Lervo removed some of this workspace's folders and could not remove the rest. Try again.",
+    "description": "Removing a workspace whose agents have folders of their own stopped after at least one folder was removed. Trying again removes the rest or names what stops it. {code} is the code."
   },
   "workspace.retire.failed.worktrees_unreadable": {
-    "defaultMessage": "Lervo could not read this workspace's folders, so it removed nothing. Make sure the project's disk is connected and readable, then try again. (worktrees_unreadable)",
-    "description": "Removing refused before anything was removed because Git or one of the workspace's folders could not be read. The code in parentheses stays as it is."
+    "defaultMessage": "{code}: Lervo could not read this workspace's folders, so it removed nothing. Make sure the project's disk is connected and readable, then try again.",
+    "description": "Removing refused before anything was removed because Git or one of the workspace's folders could not be read. {code} is the code."
   },
   "workspace.retire.failed.workspace_worktree_unresolved": {
-    "defaultMessage": "This workspace's folder was moved or switched to another branch. Remove that folder, then try again.",
-    "description": "Removing refused because the conversation's checkout is still on disk or registered with Git but is no longer its worktree; nothing was released."
+    "defaultMessage": "{code}: This workspace's folder was moved or switched to another branch. Remove that folder, then try again.",
+    "description": "Removing refused because the conversation's checkout is still on disk or registered with Git but is no longer its worktree; nothing was released. {code} is the code."
   },
   "workspace.retire.question": {
     "defaultMessage": "Remove this workspace?",
@@ -2473,11 +2516,11 @@
     "description": "In the sidebar where the projects and conversations will appear, once the session host is connected, while the core has not yet sent the first lists and none are kept from the last launch."
   },
   "workspaces.unavailable": {
-    "defaultMessage": "Lervo could not load the workspaces ({code}). It tries again on the next connection.",
-    "description": "The workspace list could not reload; {code} is the protocol code."
+    "defaultMessage": "{code}: Lervo could not load the workspaces. It tries again on the next connection.",
+    "description": "The workspace list could not reload; {code} is the code."
   },
   "workspaces.changeFailed": {
-    "defaultMessage": "Lervo could not change the conversation ({code}).",
+    "defaultMessage": "{code}: Lervo could not change the conversation.",
     "description": "One line in the sidebar when renaming or pinning a conversation failed; code is the stable failure code."
   },
   "workspaces.menu.pin": {
@@ -2573,7 +2616,7 @@
     "description": "What Lervo is doing while the hire sheet waits for the core."
   },
   "agents.sheet.failed": {
-    "defaultMessage": "Lervo could not hire the agent ({code}).",
+    "defaultMessage": "{code}: Lervo could not hire the agent.",
     "description": "One line in the hire sheet when adding the role or hiring failed; code is the stable failure code."
   },
   "agents.sheet.role.edit": {
@@ -2605,7 +2648,7 @@
     "description": "What Lervo is doing while a role's removal waits for the core."
   },
   "agents.sheet.role.failed": {
-    "defaultMessage": "Lervo could not change the role ({code}).{code, select, role_in_use { Move its agents to another role first.} role_extended { Another role starts from it; change that role first.} role_name_conflict { Another role has that name.} other {}}",
+    "defaultMessage": "{code}: Lervo could not change the role.{code, select, role_in_use { Move its agents to another role first.} role_extended { Another role starts from it; change that role first.} role_name_conflict { Another role has that name.} other {}}",
     "description": "One line in the role sheet when a change or removal failed; code is the stable failure code, and a known code adds its next step."
   },
   "agents.profile.role": {
@@ -2625,8 +2668,8 @@
     "description": "What Lervo did when the agent ran `lervo role add`, as a quiet line in the conversation."
   },
   "lervo.command.role.edit": {
-    "defaultMessage": "Changed a role",
-    "description": "What Lervo did when the agent ran `lervo role edit`, as a quiet line in the conversation."
+    "defaultMessage": "Checked or changed a role",
+    "description": "What Lervo did when the agent ran `lervo role edit`, as a quiet line in the conversation. The command can succeed without a change, so a translation keeps both halves."
   },
   "lervo.command.role.remove": {
     "defaultMessage": "Removed a role",
@@ -2661,11 +2704,11 @@
     "description": "Stands in for the title of a conversation that is no longer listed, in a quiet line that names it."
   },
   "room.startFailed": {
-    "defaultMessage": "{agent} could not start ({code}).",
+    "defaultMessage": "{code}: {agent} could not start.",
     "description": "A room line: the mentioned agent's session ended its first turn as failed before any turn succeeded; {code} is the provider's reason, such as error_during_execution."
   },
   "room.startFailedAgain": {
-    "defaultMessage": "{agent} could not start again ({code}, {attempts} times in a row).",
+    "defaultMessage": "{code}: {agent} could not start, {attempts} times in a row.",
     "description": "A room line: the mentioned agent's session failed at start again; {attempts} counts its start failures in a row, at least 2."
   },
   "conversation.status.clause": {
@@ -2713,7 +2756,7 @@
     "description": "The accessible name of the status line above the reply card when pressing it opens the list of everyone on it: {sentence} is what the line says."
   },
   "chunk.failed": {
-    "defaultMessage": "Lervo could not load this part of the window ({code}).",
+    "defaultMessage": "{code}: Lervo could not load this part of the window.",
     "description": "Where a part of the window that loads after the start screen opens, such as a conversation, a workspace's header, an agent's profile, a sheet, or a notice's details, when its code could not be loaded, and once in a conversation or on the start screen when a conversation's formatting or image viewer could not; {code} is view_unavailable."
   },
   "chunk.restart": {
@@ -2721,11 +2764,11 @@
     "description": "Beside \"Lervo could not load this part of the window\": relaunches the window, whose new process loads the part; importing it again in the same page failed in headless WebKit. The session host and its agents keep running, and unsent text is kept."
   },
   "chunk.restartFailed": {
-    "defaultMessage": "Lervo could not restart ({code}).",
+    "defaultMessage": "{code}: Lervo could not restart.",
     "description": "Replaces \"Lervo could not load this part of the window\" when Restart left the window running; {code} is app_restart_failed. Restart stays beside it."
   },
   "projects.addFailed": {
-    "defaultMessage": "Lervo could not add the project ({code}).",
+    "defaultMessage": "{code}: Lervo could not add the project.",
     "description": "One line under the project switcher when adding a project it started failed, or its Clone Repository or New Project window could not load; {code} is the stable failure code."
   },
   "connection.notice.attention.git_index_lock_stale": {
@@ -2785,63 +2828,63 @@
     "description": "Sidebar footer notice, with a caret: a problem only a person can solve that this version of the application has no sentence for. When it doesn't fit beside +N and the caret, it wraps onto a second line; never an ellipsis."
   },
   "connection.notice.attention.git_index_lock_stale.detail": {
-    "defaultMessage": "Lervo sees no program using the lock, but one it cannot see may. Close every editor, container, and computer that uses this repository, then delete <mono>{path}</mono> ({code}).",
+    "defaultMessage": "{code}: Lervo sees no program using the lock, but one it cannot see may. Close every editor, container, and computer that uses this repository, then delete <mono>{path}</mono>.",
     "description": "The opened detail of a sidebar footer notice: the next step. path is the lock file. <mono> wraps a path, a program, or a command in the mono face; code names the problem."
   },
   "connection.notice.attention.knowledge_save_kept.detail": {
-    "defaultMessage": "<mono>{name}</mono> was saved twice while Lervo was writing it, and the newer save is in place. Compare it with <mono>{path}</mono>, keep what you need, then delete the older file ({code}).",
+    "defaultMessage": "{code}: <mono>{name}</mono> was saved twice while Lervo was writing it, and the newer save is in place. Compare it with <mono>{path}</mono>, keep what you need, then delete the older file.",
     "description": "The opened detail of a sidebar footer notice: the next step. name is the file that was saved twice; path is the file that holds the older save. <mono> wraps a path, a program, or a command in the mono face; code names the problem."
   },
   "connection.notice.attention.agent_memory_unattributed.detail": {
-    "defaultMessage": "If your account cannot open <mono>{path}</mono>, make it readable. If it is damaged, start a conversation: Lervo keeps the damaged file and goes on from what still reads ({code}).",
+    "defaultMessage": "{code}: If your account cannot open <mono>{path}</mono>, make it readable. If it is damaged, start a conversation: Lervo keeps the damaged file and goes on from what still reads.",
     "description": "The opened detail of a sidebar footer notice: the next step. path is the file of launch records; its permissions or its content may be why it does not read. <mono> wraps a path, a program, or a command in the mono face; code names the problem."
   },
   "connection.notice.attention.launch_records_set_aside.detail": {
-    "defaultMessage": "Make <mono>{path}</mono> readable for your account ({code}).",
+    "defaultMessage": "{code}: Make <mono>{path}</mono> readable for your account.",
     "description": "The opened detail of a sidebar footer notice: the next step. path is the folder. <mono> wraps a path, a program, or a command in the mono face; code names the problem."
   },
   "connection.notice.attention.workspace_worktree_foreign.detail": {
-    "defaultMessage": "Git does not list <mono>{path}</mono> as a worktree. Save what it holds, then move it away ({code}).",
+    "defaultMessage": "{code}: Git does not list <mono>{path}</mono> as a worktree. Save what it holds, then move it away.",
     "description": "The opened detail of a sidebar footer notice: the next step. path is the workspace's folder. <mono> wraps a path, a program, or a command in the mono face; code names the problem."
   },
   "connection.notice.attention.cli_resident_stale.detail": {
-    "defaultMessage": "Run <mono>{command}</mono> to restart <mono>{name}</mono> ({code}).",
+    "defaultMessage": "{code}: Run <mono>{command}</mono> to restart <mono>{name}</mono>.",
     "description": "The opened detail of a sidebar footer notice: the next step. command restarts the background program; name is the program. <mono> wraps a path, a program, or a command in the mono face; code names the problem."
   },
   "connection.notice.attention.cli_resident_stale.terminal.detail": {
-    "defaultMessage": "Stop <mono>{name}</mono> with Ctrl-C in its terminal, then run <mono>{command}</mono> again ({code}).",
+    "defaultMessage": "{code}: Stop <mono>{name}</mono> with Ctrl-C in its terminal, then run <mono>{command}</mono> again.",
     "description": "The opened detail of a sidebar footer notice: the next step. The program runs in a terminal the person opened; name is the program and command starts it. <mono> wraps a path, a program, or a command in the mono face; code names the problem."
   },
   "connection.notice.attention.session_block_unsupported.detail": {
-    "defaultMessage": "<mono>{name}</mono> starts without Lervo's rules. Update it ({code}).",
+    "defaultMessage": "{code}: <mono>{name}</mono> starts without Lervo's rules. Update it.",
     "description": "The opened detail of a sidebar footer notice: the next step. name is the provider's program and its version. <mono> wraps a path, a program, or a command in the mono face; code names the problem."
   },
   "connection.notice.attention.repair.detail": {
-    "defaultMessage": "Repair <mono>{path}</mono> or move it aside ({code}).",
+    "defaultMessage": "{code}: Repair <mono>{path}</mono> or move it aside.",
     "description": "The opened detail of a sidebar footer notice: the next step. Under a record that does not read; path is its file. Lervo starts a new one when it is gone. <mono> wraps a path, a program, or a command in the mono face; code names the problem."
   },
   "connection.notice.attention.turn_judgments_unreadable.newer.detail": {
-    "defaultMessage": "A newer Lervo may have written <mono>{path}</mono>. Run <mono>{command}</mono> to update this one. If this stays, repair the file; do not move it aside ({code}).",
+    "defaultMessage": "{code}: A newer version of Lervo may have written <mono>{path}</mono>. Run <mono>{command}</mono> to update this one. If this stays, repair the file; do not move it aside.",
     "description": "The opened detail of a sidebar footer notice: the next step. path is the record, which a newer Lervo wrote or which is damaged; moving it aside would drop what a newer one wrote. command upgrades Lervo on this computer. <mono> wraps a path, a program, or a command in the mono face; code names the problem."
   },
   "connection.notice.attention.conversation_cleanup_degraded.detail": {
-    "defaultMessage": "Move <mono>{path}</mono> aside, but keep it: it can bring closed conversations back ({code}).",
+    "defaultMessage": "{code}: Move <mono>{path}</mono> aside, but keep it: it can bring closed conversations back.",
     "description": "The opened detail of a sidebar footer notice: the next step. path is the record's file. <mono> wraps a path, a program, or a command in the mono face; code names the problem."
   },
   "connection.notice.attention.work_records_unavailable.detail": {
-    "defaultMessage": "Agents start no work in <mono>{path}</mono>. Ask an agent to look at it ({code}).",
+    "defaultMessage": "{code}: Agents start no work in <mono>{path}</mono>. Ask an agent to look at it.",
     "description": "The opened detail of a sidebar footer notice: the next step. path is the repository. <mono> wraps a path, a program, or a command in the mono face; code names the problem."
   },
   "connection.notice.attention.work_ledger_fold_unkept.detail": {
-    "defaultMessage": "Let Lervo write the <mono>work-ledger</mono> folder in its data folder ({code}).",
+    "defaultMessage": "{code}: Let Lervo write the <mono>work-ledger</mono> folder in its data folder.",
     "description": "The opened detail of a sidebar footer notice: the next step. The folder's permissions refused Lervo. <mono> wraps a path, a program, or a command in the mono face; code names the problem."
   },
   "connection.notice.attention.knowledge_convergence_owner.detail": {
-    "defaultMessage": "Lervo saves no knowledge until you delete <mono>{path}</mono> ({code}).",
+    "defaultMessage": "{code}: Lervo saves no knowledge until you delete <mono>{path}</mono>.",
     "description": "The opened detail of a sidebar footer notice: the next step. path is the hand-written file. <mono> wraps a path, a program, or a command in the mono face; code names the problem."
   },
   "connection.notice.attention.other.detail": {
-    "defaultMessage": "Run <mono>lervo application attention</mono> to see what to do ({code}).",
+    "defaultMessage": "{code}: Run <mono>lervo application attention</mono> to see what to do.",
     "description": "The opened detail of a sidebar footer notice: the next step. Under \"Lervo needs you\". <mono> wraps a path, a program, or a command in the mono face; code names the problem."
   },
   "connection.notice.attentionUnread": {
@@ -2849,7 +2892,7 @@
     "description": "Sidebar footer notice, with a caret: whether something needs the person is not known, because one or more checks failed. It wraps onto a second line when it doesn't fit; never an ellipsis."
   },
   "connection.notice.attentionUnread.detail": {
-    "defaultMessage": "Whether something needs you is not known. Lervo checks again on its own ({codes}).",
+    "defaultMessage": "{codes}: Whether something needs you is not known. Lervo checks again on its own.",
     "description": "The opened detail under \"Lervo could not check for problems\"; codes is the list of the checks that failed."
   }
 }

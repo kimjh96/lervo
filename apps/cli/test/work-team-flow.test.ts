@@ -130,7 +130,7 @@ async function team() {
     run: async (agentId: string, ...args: string[]) => {
       const session = io(root);
       const code = await runWorkCommand(
-        [...withOrigin(withLearned(args)), "--json"],
+        [...(await withOrigin(withLearned(args), root, caller(agentId))), "--json"],
         session.value,
         caller(agentId),
       );

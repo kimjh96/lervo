@@ -13,11 +13,10 @@ use lervo_session_stream::family::Ended;
 
 use super::{Native, Outcome};
 use crate::clock::now_ms;
-use crate::rooms::{OWNER_STOPPED, RoomWork};
+use crate::rooms::{OWNER_STOPPED, RoomWork, SESSION_ENDED};
 use crate::turns::Phase;
 
 /// Why a turn reached no provider, as the core hears it (core-link protocol, `delivery.returned`).
-const SESSION_ENDED: &str = "session_ended";
 const TURN_REFUSED: &str = "turn_refused";
 const TURN_NOT_SAVED: &str = "turn_not_saved";
 /// The notices of a provider that was ended: with nothing else, with what it started, and with some
@@ -70,6 +69,9 @@ impl<D: StreamDecoder> Native<D> {
     pub(super) async fn deliver_waiting(&mut self, process: &mut StreamProcess) {
         self.return_stopped();
         while !self.in_turn && !self.outage.silent {
+            if self.waiting.is_empty() || self.waits_to_renew() {
+                return;
+            }
             let Some((delivery_id, text)) = self.waiting.pop_front() else {
                 return;
             };
@@ -93,6 +95,9 @@ impl<D: StreamDecoder> Native<D> {
             self.notice(TURN_ENDED);
         }
         self.in_turn = runs;
+        if ended {
+            self.renewal.turn_ended();
+        }
         self.room.turns.runs(self.fanout.session().as_str(), runs);
         if ended {
             self.decoder.turn_ended();

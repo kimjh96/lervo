@@ -9,6 +9,7 @@ on:
 
 permissions:
   contents: read
+  pull-requests: read
 
 # A push to main checks its own commit and is never cancelled (ADR-0712).
 concurrency:
@@ -48,11 +49,20 @@ jobs:
         env:
           PULL_REQUEST_TITLE: ${{ github.event.pull_request.title }}
         run: printf '%s\n' "$PULL_REQUEST_TITLE" | pnpm commit:lint --verbose
-      - name: Validate pull request commits
-        # Runs after a failed title check too, so one run reports both.
+      - name: Find the pull request's base as it is now
+        id: base
         if: ${{ !cancelled() && github.event_name == 'pull_request' }}
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          # The event keeps the base commit of the last push, so a merged parent's changes would
+          # count as this pull request's (ADR-0828).
+          PULL_REQUEST: ${{ github.event.pull_request.number }}
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/quality/ci-current-merge.mjs base
+      - name: Validate pull request commits
+        # Runs after a failed title check too, so one run reports both; an unread base already failed.
+        if: ${{ !cancelled() && steps.base.outcome == 'success' }}
+        env:
+          BASE_SHA: ${{ steps.base.outputs.base }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: pnpm commit:lint --from "$BASE_SHA" --to "$HEAD_SHA" --verbose
       - name: Validate pushed commits
@@ -66,3 +76,16 @@ jobs:
           else
             pnpm commit:lint --last --verbose
           fi
+      # Code quality runs these for the pushes it starts on; a push that a newer one overtakes there
+      # gets them here, so no push goes without its release intent checks (ADR-1044). Each step runs
+      # after an earlier failure too, so one run reports every one.
+      - name: Check direct-main release completion
+        if: ${{ !cancelled() && github.event_name == 'push' }}
+        env:
+          BASE_SHA: ${{ github.event.before }}
+        run: pnpm release:completion:check --base "$BASE_SHA"
+      - name: Check direct-main ADE release intent
+        if: ${{ !cancelled() && github.event_name == 'push' }}
+        env:
+          BASE_SHA: ${{ github.event.before }}
+        run: pnpm release:ade:intent:check --base "$BASE_SHA"

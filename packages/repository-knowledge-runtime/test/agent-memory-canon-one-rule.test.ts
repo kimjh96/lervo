@@ -19,6 +19,10 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { checkAgentMemoryAgainstCanon } from "../src/agent-memory-canon.js";
+import {
+  agentMemoryCanonUnchecked,
+  readAgentMemoryCanonState,
+} from "../src/agent-memory-canon-state.js";
 import { AGENT_MEMORY_STATE_ROOT } from "../src/agent-memory-git.js";
 import { readAgentMemory, recordAgentMemory } from "../src/agent-memory-store.js";
 import { runGovernedCaptureCall } from "../src/instruction-capture-assessment.js";
@@ -34,7 +38,8 @@ const governed = vi.mocked(runGovernedCaptureCall);
 interface Sent {
   untrustedEntry?: { subject: string };
   untrustedEntries?: { entry: number; subject: string }[];
-  rules: { ruleId: string }[];
+  /** Only the form for several entries carries its rule here; the other shares its rules. */
+  rules?: { ruleId: string }[];
 }
 interface Asked {
   captureId: string;
@@ -58,6 +63,10 @@ const opened: { close(): unknown }[] = [];
 let clock = Date.parse(start);
 let stop = new AbortController();
 
+/** The rules stand after one line of words. */
+const sharedRules = (sharedContext: string) =>
+  JSON.parse(sharedContext.slice(sharedContext.indexOf("\n") + 1)) as { ruleId: string }[];
+
 const agreed = (call: Asked) =>
   call.subjects.map((_, index) => ({
     entry: index + 1,
@@ -80,7 +89,7 @@ beforeEach(() => {
       subjects: several?.map((entry) => entry.subject) ?? [single!.subject],
       numbers: several?.map((entry) => entry.entry) ?? [],
       oneRule: several !== undefined,
-      rules: request.rules.map((rule) => rule.ruleId),
+      rules: (request.rules ?? sharedRules(input.sharedContext!)).map((rule) => rule.ruleId),
     };
     asked.push(call);
     const given = answers.shift()?.(call);
@@ -232,20 +241,6 @@ describe("a changed owner rule asked about several entries at once (ADR-0996)", 
     },
   );
 
-  it("holds only the entry the answer names, by the rule asked", async () => {
-    const storage = await settled(3);
-    await writeRule(storage, second, "Keep paragraphs short.");
-    answers.push((call) =>
-      listed(
-        agreed(call).map((verdict) =>
-          verdict.entry === 2 ? { ...verdict, verdict: "contradicts", ruleIds: [second] } : verdict,
-        ),
-      ),
-    );
-    expect(await check(storage)).toMatchObject({ calls: 1, checked: 3, held: 1, due: 0 });
-    expect(await heldEntries(storage)).toEqual([[asked[0]!.subjects[1], [second]]]);
-  });
-
   it("leaves an entry the answer passes over unsettled, and asks it alone later", async () => {
     const storage = await settled(3);
     await writeRule(storage, second, "Keep paragraphs short.");
@@ -343,7 +338,12 @@ describe("a changed owner rule asked about several entries at once (ADR-0996)", 
     answers.length = 5;
     answers.push(() => "deferred");
     expect(await check(storage)).toMatchObject({ checked: ENTRIES, failed: 1, due: 0 });
-    expect(asked[0]).toMatchObject({ subjects: [left.entry.subject], oneRule: true });
+    // One entry and one rule go in the words for one entry, whose contradiction needs no second call.
+    expect(asked[0]).toMatchObject({
+      subjects: [left.entry.subject],
+      rules: [second],
+      oneRule: false,
+    });
     expect(carried()).toEqual([1, ENTRIES]);
   });
 
@@ -426,6 +426,160 @@ describe("a changed owner rule asked about several entries at once (ADR-0996)", 
     expect(await check(storage)).toMatchObject({ failed: 0, checked: 0, due: 3, ended: "stopped" });
     stop = new AbortController();
     expect(await check(storage)).toMatchObject({ calls: 1, checked: 3 });
+  });
+});
+
+describe("a contradiction from a call about several entries (ADR-1062)", () => {
+  const contradicts = (ruleId: string) => () => ({
+    schemaVersion: 1,
+    verdict: "contradicts",
+    ruleIds: [ruleId],
+  });
+  /** An answer about several entries that names the one at `at` as contradicted. */
+  const names = (at: number, ruleId: string) => (call: Asked) =>
+    listed(
+      agreed(call).map((verdict) =>
+        verdict.entry === at + 1
+          ? { ...verdict, verdict: "contradicts", ruleIds: [ruleId] }
+          : verdict,
+      ),
+    );
+  const statePath = (storage: ProjectStorage) =>
+    resolve(storage.paths.repositoryRoot, AGENT_MEMORY_STATE_ROOT, "canon-checks.json");
+  const unchecked = async (storage: ProjectStorage) => {
+    const { entries } = await readAgentMemory(storage, agentId);
+    const { rules } = await readAgentMemoryCanonState(storage.paths.repositoryRoot);
+    const { repositoryRoot } = storage.paths;
+    const marks = await agentMemoryCanonUnchecked(repositoryRoot, entries, rules!.digest);
+    return entries.flatMap(({ itemId, entry }) =>
+      marks.has(itemId) ? [[entry.subject, marks.get(itemId)]] : [],
+    );
+  };
+  /** Three settled entries, one of which a shared call names; then what `next` answers. */
+  async function suspected(...next: ((call: Asked) => unknown)[]) {
+    const storage = await settled(3);
+    await writeRule(storage, second, "Keep paragraphs short.");
+    answers.push(names(1, second), ...next);
+    const result = await check(storage);
+    return { storage, result, subject: asked[0]!.subjects[1]! };
+  }
+
+  /** Holds one entry, then takes from the record what a build before this one did not keep. */
+  async function heldByEarlierBuild(rules: readonly string[] = [second]) {
+    const storage = await settled(1);
+    for (const id of rules) await writeRule(storage, id, "Keep paragraphs short.");
+    answers.push(() => ({ schemaVersion: 1, verdict: "contradicts", ruleIds: rules }));
+    await check(storage);
+    const [subject] = asked[0]!.subjects as [string];
+    const kept = JSON.parse(await readFile(statePath(storage), "utf8")) as {
+      judged: Record<string, { confirmed?: true }>;
+    };
+    for (const judged of Object.values(kept.judged)) delete judged.confirmed;
+    await writeFile(statePath(storage), JSON.stringify(kept));
+    asked.length = 0;
+    return { storage, subject };
+  }
+
+  it("holds the entry once a question about it alone says the same", async () => {
+    const { storage, result, subject } = await suspected(contradicts(second));
+    expect(result).toMatchObject({ calls: 2, oneRuleCalls: 1, checked: 3, held: 1, due: 0 });
+    expect(result).toMatchObject({ suspected: 1, confirmed: 1, cleared: 0 });
+    expect(asked[1]).toMatchObject({ subjects: [subject], rules: [second], oneRule: false });
+    expect(await heldEntries(storage)).toEqual([[subject, [second]]]);
+    expect(await check(storage)).toMatchObject({ calls: 0, checked: 0 });
+  });
+
+  it("holds nothing when that question disagrees, and asks no more", async () => {
+    const { storage, result } = await suspected();
+    expect(result).toMatchObject({ calls: 2, checked: 3, held: 0, released: 0, due: 0 });
+    expect(result).toMatchObject({ suspected: 1, confirmed: 0, cleared: 1 });
+    expect(await heldEntries(storage)).toEqual([]);
+    expect(await unchecked(storage)).toEqual([]);
+    // The answer leaves no suspicion in the record.
+    const { judged } = await readAgentMemoryCanonState(storage.paths.repositoryRoot);
+    expect(Object.values(judged).filter(({ against }) => against !== undefined)).toEqual([]);
+    expect(await check(storage)).toMatchObject({ calls: 0, checked: 0 });
+  });
+
+  it("keeps the suspicion across passes, and shows the entry unchecked and not held", async () => {
+    const { storage, result, subject } = await suspected(() => "deferred");
+    expect(result).toMatchObject({ checked: 2, held: 0, suspected: 1, due: 1, ended: "deferred" });
+    expect(await heldEntries(storage)).toEqual([]);
+    expect(await unchecked(storage)).toEqual([[subject, "not_checked_yet"]]);
+    asked.length = 0;
+    // A newer entry would go first; the suspicion goes before it.
+    await record(storage, ["merge/new"]);
+    answers.push(contradicts(second));
+    expect(await check(storage)).toMatchObject({ calls: 2, suspected: 0, confirmed: 1, held: 1 });
+    expect(asked.map((call) => call.subjects)).toEqual([[subject], ["merge/new"]]);
+    expect(await heldEntries(storage)).toEqual([[subject, [second]]]);
+  });
+
+  it("puts off only the entry whose question gets no answer, and asks that question again", async () => {
+    const { storage, result, subject } = await suspected(() => "failed");
+    expect(result).toMatchObject({ calls: 2, checked: 2, failed: 1, unanswered: 1, due: 0 });
+    expect(result).toMatchObject({ confirmed: 0, cleared: 0, ended: "none_due" });
+    expect(await unchecked(storage)).toEqual([[subject, "check_failed"]]);
+    expect(await check(storage)).toMatchObject({ calls: 0 });
+    asked.length = 0;
+    clock += DAY;
+    expect(await check(storage)).toMatchObject({ calls: 1, cleared: 1, checked: 1 });
+    expect(asked[0]).toMatchObject({ subjects: [subject], rules: [second] });
+  });
+
+  it("goes on to the rules left once a suspicion is cleared", async () => {
+    const storage = await settled(3);
+    for (const id of [second, third]) await writeRule(storage, id, LONG);
+    answers.push(names(0, second));
+    expect(await check(storage)).toMatchObject({ checked: 3, cleared: 1, held: 0, due: 0 });
+    const [shared] = asked as [Asked];
+    expect(asked.map((call) => [call.rules, call.subjects.length])).toEqual([
+      [[second], 3],
+      [[second], 1],
+      [[third], 3],
+    ]);
+    expect(asked[1]!.subjects).toEqual([shared.subjects[0]]);
+  });
+
+  it("asks about each of two suspected rules by itself", async () => {
+    const { storage, subject } = await heldByEarlierBuild([second, third]);
+    answers.push(() => undefined, contradicts(third));
+    expect(await check(storage)).toMatchObject({ calls: 2, cleared: 1, confirmed: 1, held: 1 });
+    expect(asked.map((call) => call.rules)).toEqual([[second], [third]]);
+    expect(await heldEntries(storage)).toEqual([[subject, [third]]]);
+  });
+
+  it("drops a suspicion of words the rule no longer has", async () => {
+    const { storage } = await suspected(() => "deferred");
+    asked.length = 0;
+    await writeRule(storage, second, "Keep every paragraph short.");
+    expect(await check(storage)).toMatchObject({ calls: 1, oneRuleCalls: 1, confirmed: 0 });
+    expect(await readFile(statePath(storage), "utf8")).not.toContain("against");
+  });
+
+  it("asks once about a hold an earlier build wrote, and releases it when the answer disagrees", async () => {
+    const { storage, subject } = await heldByEarlierBuild();
+    expect(await check(storage)).toMatchObject({ calls: 1, cleared: 1, released: 1, checked: 1 });
+    expect(asked[0]).toMatchObject({ subjects: [subject], rules: [second], oneRule: false });
+    expect(await heldEntries(storage)).toEqual([]);
+    expect(await check(storage)).toMatchObject({ calls: 0, checked: 0 });
+  });
+
+  it("keeps such a hold, without a new version, when the answer agrees or does not come", async () => {
+    const { storage, subject } = await heldByEarlierBuild();
+    const version = async () =>
+      (await readAgentMemory(storage, agentId)).entries.find(
+        ({ entry }) => entry.subject === subject,
+      );
+    const before = await version();
+    answers.push(() => "failed");
+    expect(await check(storage)).toMatchObject({ calls: 1, failed: 1, released: 0 });
+    expect(await version()).toEqual(before);
+    clock += DAY;
+    answers.push(contradicts(second));
+    expect(await check(storage)).toMatchObject({ calls: 1, confirmed: 1, checked: 1, held: 0 });
+    expect(await version()).toEqual(before);
+    expect(await check(storage)).toMatchObject({ calls: 0, checked: 0 });
   });
 });
 

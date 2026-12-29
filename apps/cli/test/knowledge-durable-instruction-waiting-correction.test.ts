@@ -42,7 +42,10 @@ import {
 // can wait to be applied while the rules change, and what it gives may be a rule that was ended.
 
 /** Makes intake's own apply fail, as an unavailable store does, so its candidate waits. */
-const gate = vi.hoisted(() => ({ fail: false, rulesChangeLate: false }));
+const gate = vi.hoisted(() => ({
+  fail: false,
+  beforeWrite: null as (() => Promise<void>) | null,
+}));
 vi.mock("../src/durable-instruction-apply.js", async (original) => {
   const module = await original<typeof import("../src/durable-instruction-apply.js")>();
   return {
@@ -56,26 +59,31 @@ vi.mock("../src/durable-instruction-apply.js", async (original) => {
   };
 });
 
-/** Makes the plan's own check pass, as it does when the rules change just before the write. */
-vi.mock(
-  "../../../packages/repository-knowledge-runtime/src/durable-instruction-restatement-stop.js",
-  async (original) => {
-    const module =
-      await original<
-        typeof import("../../../packages/repository-knowledge-runtime/src/durable-instruction-restatement-stop.js")
-      >();
-    return {
-      ...module,
-      restatementStop: async (input: Parameters<typeof module.restatementStop>[0]) =>
-        gate.rulesChangeLate ? null : module.restatementStop(input),
-    };
-  },
-);
+/** Runs `beforeWrite` once, after an apply planned and just before the store takes its write. */
+vi.mock("@lervo/project-storage", async (original) => {
+  const module = await original<typeof import("@lervo/project-storage")>();
+  return {
+    ...module,
+    openKnowledgeStoreStorage: async (
+      ...input: Parameters<typeof module.openKnowledgeStoreStorage>
+    ) => {
+      const storage = await module.openKnowledgeStoreStorage(...input);
+      const put = storage.artifacts.put.bind(storage.artifacts);
+      storage.artifacts.put = async (...content) => {
+        const { beforeWrite } = gate;
+        gate.beforeWrite = null;
+        await beforeWrite?.();
+        return put(...content);
+      };
+      return storage;
+    },
+  };
+});
 
 correctionScene();
 beforeEach(() => {
   gate.fail = false;
-  gate.rulesChangeLate = false;
+  gate.beforeWrite = null;
 });
 
 const SECOND = instruction("Every decision is the agent's", "The agent decides everything.");
@@ -227,7 +235,7 @@ describe.each([
     expect(await inForce(root, corrected)).toBe(false);
     expect(await listDurableInstructionCandidates(root)).toEqual([]);
     expect((await stoppedNotices(root)).map((notice) => notice.reason)).toEqual([
-      expect.stringContaining("later_owner_words_kept"),
+      expect.stringMatching(new RegExp(`^later_owner_words_kept: .*: ${narrow}$`, "u")),
     ]);
   });
 
@@ -243,7 +251,7 @@ describe.each([
     expect(await inForce(root, corrected)).toBe(false);
     expect(await listDurableInstructionCandidates(root)).toEqual([]);
     expect((await stoppedNotices(root)).map((notice) => notice.reason)).toEqual([
-      expect.stringContaining("later_owner_words_kept"),
+      expect.stringMatching(new RegExp(`^later_owner_words_kept: .*: ${narrow}$`, "u")),
     ]);
   });
 
@@ -260,7 +268,11 @@ describe.each([
     expect(await inForce(root, corrected)).toBe(false);
     expect(await stoppedNotices(root)).toEqual([
       expect.objectContaining({
-        reason: expect.stringContaining("later_owner_words_unchecked"),
+        // ADR-1084: the notice names the later rule.
+        reason: expect.stringMatching(
+          new RegExp(`^later_owner_words_unchecked: .*: ${newer}$`, "u"),
+        ),
+        targets: expect.arrayContaining([newer]),
         undo: expect.stringContaining("correct the rule again"),
       }),
     ]);
@@ -271,6 +283,31 @@ describe.each([
       laterRules: [expect.objectContaining({ path: pathOf(newer) })],
     });
     expect(again.result, again.stderr).toMatchObject({ status: "applied", ruleId: corrected });
+  });
+
+  it("names whole rules in the notice and counts the ones it has no room for", async () => {
+    const root = await repository();
+    const narrow = await storedRule(root, WORDS, NARROW, LONG_AGO);
+    await waitingCorrection(root, narrow);
+    const newer: string[] = [];
+    for (let topic = 0; topic < 8; topic += 1)
+      newer.push(
+        await storedRule(
+          root,
+          `Topic ${topic} needs note ${topic}.`,
+          instruction(`Topic ${topic} notes`, `Write note ${topic} for topic ${topic}.`),
+          new Date(LATER.getTime() + topic * 60_000),
+        ),
+      );
+    await applyWaiting(root);
+    const [notice] = await stoppedNotices(root);
+    const named = newer.filter((ruleId) => notice!.reason.includes(ruleId));
+    expect(named.length).toBeGreaterThan(0);
+    expect(named.length).toBeLessThan(newer.length);
+    expect(notice!.reason).toMatch(new RegExp(`, and ${newer.length - named.length} more$`, "u"));
+    // Every rule it starts to name, it names whole.
+    for (const id of notice!.reason.match(/rule_[a-f0-9]*/gu)!)
+      expect(notice!.targets).toContain(id);
   });
 
   describe.each([
@@ -385,12 +422,13 @@ describe.each([
   it("does not store a correction when the owner states a rule during its check", async () => {
     const root = await repository();
     const narrow = await storedRule(root, WORDS, NARROW, LONG_AGO);
+    let newer = "";
     const late = await intake(
       root,
       { request: REQUEST, ownerWords: [FIRST_SENTENCE], corrects: narrow },
       CORRECTED,
       async () => {
-        await storedRule(root, NEWER_WORDS, NEWER, LATER);
+        newer = await storedRule(root, NEWER_WORDS, NEWER, LATER);
         return { verdict: "agree", reasonIds: [] };
       },
     );
@@ -398,6 +436,7 @@ describe.each([
       status: "not_stored",
       ruleId: null,
       reasonIds: expect.arrayContaining(["later_owner_words_unchecked"]),
+      laterRules: [expect.objectContaining({ ruleId: newer, reason: "not_compared" })],
     });
     expect(correctionNextSteps(late.result!.reasonIds)).toContain("Submit the correction again");
     expect(await inForce(root, narrow)).toBe(true);
@@ -536,15 +575,15 @@ describe("in the knowledge store (ADR-0938)", () => {
     const root = await storeRepository();
     const narrow = await storedRule(root, WORDS, NARROW, LONG_AGO);
     const corrected = await waitingCorrection(root, narrow);
-    await retire(root, narrow);
 
-    gate.rulesChangeLate = true;
+    gate.beforeWrite = () => retire(root, narrow);
     expect(await applyWaiting(root)).toMatchObject({ applied: 0, deferred: 1 });
+    expect(gate.beforeWrite).toBeNull();
+    expect(await inForce(root, narrow)).toBe(false);
     expect(await inForce(root, corrected)).toBe(false);
     expect(await listDurableInstructionCandidates(root)).toHaveLength(1);
 
     // The next cycle plans it on the rules as they are, and settles it.
-    gate.rulesChangeLate = false;
     vi.setSystemTime(Date.now() + 24 * 60 * 60_000);
     expect(await applyWaiting(root)).toMatchObject({ applied: 0, deferred: 0 });
     expect(await inForce(root, corrected)).toBe(false);

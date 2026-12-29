@@ -1,0 +1,4 @@
+/* `useItemSpace` fades an agent that joins or leaves with its space. */
+.agent[data-leaving] {
+  pointer-events: none;
+}

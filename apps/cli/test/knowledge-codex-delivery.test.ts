@@ -6,7 +6,11 @@ import { KNOWLEDGE_HOOK_TOOLS } from "@lervo/repository-knowledge";
 import { describe, expect, it } from "vitest";
 
 import { promptKnowledge } from "../src/terminal-session-knowledge.js";
-import { readTerminalKnowledgeSession } from "../src/terminal-knowledge-session.js";
+import {
+  EMPTY_TERMINAL_KNOWLEDGE_SESSION,
+  readTerminalKnowledgeSession,
+  writeTerminalKnowledgeSession,
+} from "../src/terminal-knowledge-session.js";
 import { runTerminalHookCommand } from "../src/terminal-hook-command.js";
 import { DisabledTerminalStageObservation } from "../src/terminal-stage-observation.js";
 import { io, repository } from "./knowledge-delivery-fixture.js";
@@ -65,6 +69,31 @@ describe("Codex knowledge delivery (ADR-0687)", () => {
     expect(
       (await readTerminalKnowledgeSession(root, "codex", thread)).preToolHookObservedAt,
     ).toBeNull();
+  });
+
+  it("remembers no earlier turn's files, whose rules every prompt would bring again (ADR-1054)", async () => {
+    const root = await repository();
+    await writeTerminalKnowledgeSession(root, "codex", thread, {
+      ...EMPTY_TERMINAL_KNOWLEDGE_SESSION,
+      preToolHookObservedAt: new Date().toISOString(),
+      writtenPaths: ["apps/a.ts"],
+    });
+    await prompt(root);
+    const next = await readTerminalKnowledgeSession(root, "codex", thread);
+    expect(next.writtenPaths).toBeUndefined();
+    expect(next.lastWrittenPaths).toBeUndefined();
+    expect(next.writtenRulesDue).toBeUndefined();
+  });
+
+  it("remembers no earlier turn's actions, whose rules every prompt would bring again (ADR-1078)", async () => {
+    const root = await repository();
+    await codexTool(root, "git commit -m x");
+    expect((await readTerminalKnowledgeSession(root, "codex", thread)).actionsTaken).toEqual([
+      "commit",
+    ]);
+    await prompt(root);
+    const next = await readTerminalKnowledgeSession(root, "codex", thread);
+    expect(next.actionsTaken).toBeUndefined();
   });
 
   it("moves to the pre-tool hook once it runs, which denies a commit whose rules are unseen", async () => {

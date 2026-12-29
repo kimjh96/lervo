@@ -3,13 +3,13 @@ import { FormattedMessage, type MessageDescriptor, useIntl } from "react-intl";
 import { Button, Presence, TrashIcon, Waiting } from "@lervo/ui";
 
 import {
-  RequestFailure,
+  failureCode,
   useApplicationCommands,
   useListCache,
   useSessionHost,
 } from "../../../../ports";
 import { type RetireStep, retireWorkspace } from "../../../workspaces";
-import { type Refusal, RemovalRefusal } from "../RemovalRefusal/RemovalRefusal";
+import { type Refusal, RemovalRefusal } from "../RemovalRefusal";
 import styles from "./WorkspaceControls.module.css";
 
 type Step =
@@ -25,13 +25,6 @@ const stepMessages: Readonly<Record<RetireStep, MessageDescriptor>> = {
   removing: { id: "workspace.retire.removing" },
 };
 
-/** The core's code for a refusal the session host passed on, or the session host's own code. */
-function codeOf(failure: unknown): string {
-  if (!(failure instanceof RequestFailure)) return "session_host_unavailable";
-  const core = failure.parameters.coreCode;
-  return typeof core === "string" ? core : failure.code;
-}
-
 /**
  * The refusal, and whether the focus goes with `question`: the pressed Remove holds it until the
  * question has faded out, and nothing does after that.
@@ -40,7 +33,7 @@ function refusalOf(failure: unknown, question: HTMLElement | null): Refusal {
   const focused = document.activeElement;
   const focusLost =
     focused === null || focused === document.body || question?.contains(focused) === true;
-  return { code: codeOf(failure), focusLost };
+  return { code: failureCode(failure), focusLost };
 }
 
 /**

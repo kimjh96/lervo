@@ -2,6 +2,7 @@
 // reverts and deleted paths put entries to rest only on what the base branch holds.
 import { execFile } from "@lervo/bounded-process";
 
+import { baseBranchRef, repositoryBaseBranch } from "./checkout-base-branch.js";
 import { MAXIMUM_PER_ITEM_RECORD_BYTES } from "./instruction-capture-private-file.js";
 
 export const AGENT_MEMORY_STATE_ROOT = ".lervo/state/knowledge/agent-memory";
@@ -27,11 +28,12 @@ export function git(
   });
 }
 
-/** The base branch: the one `origin/HEAD` names, else a local `main`; null when neither exists. */
+/**
+ * Where the work of this repository lands, read as every other step reads it: the default branch's
+ * copy on `origin`, unless the local branch holds commits that copy lacks. Null when neither
+ * exists. A repository whose owner lands without pushing is otherwise judged by an old commit.
+ */
 export async function baseRef(root: string): Promise<string | null> {
-  const remote = await git(root, ["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"]);
-  if (remote.ok && remote.out.trim() !== "") return remote.out.trim();
-  return (await git(root, ["rev-parse", "--verify", "--quiet", "refs/heads/main"])).ok
-    ? "refs/heads/main"
-    : null;
+  const branch = await repositoryBaseBranch(root);
+  return branch === null ? null : ((await baseBranchRef(root, branch))?.ref ?? null);
 }

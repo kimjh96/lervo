@@ -1,12 +1,16 @@
 // The documents of one checkout as the relation web takes them: read again when their file was
 // written since the stored web, and kept from it otherwise.
+import type { BigIntStats } from "node:fs";
 import { lstat, readFile, stat } from "node:fs/promises";
 import { resolve } from "node:path";
 
 import type { DecisionTaxonomy } from "@lervo/project";
 
 import { fileStamp, fileStampRacy } from "./file-stamp.js";
+import { documentLinksOf } from "./document-link-web.js";
 import { LERVO_ROOT } from "./knowledge-store-migration-inventory.js";
+import type { StoredDocumentLinks, StoredLinksByPath } from "./link-web-store.js";
+import { relationContentHash } from "./relation-web-extraction.js";
 import { RELATION_WEB_EXTRACTOR_VERSION, type RelationDocument } from "./relation-web-model.js";
 import type { RelationDocumentFile } from "./relation-web-store-files.js";
 import type { RelationDocumentInput } from "./relation-web.js";
@@ -42,29 +46,69 @@ async function documentStat(file: string, onLink: () => void) {
 export interface StoredRelationDocuments {
   documents: ReadonlyMap<string, RelationDocument>;
   files: ReadonlyMap<string, RelationDocumentFile>;
+  links: StoredLinksByPath;
 }
 
 /**
  * The stored document of a file that was not written since. A release that keeps no files may have
- * stored the document last, so both must name the same bytes. Another extractor version has to see
+ * stored the document last, so both must name the same bytes, and so must its links. Another extractor version has to see
  * the text again.
  */
 function keptDocument(path: string, stamp: string, stored: StoredRelationDocuments) {
   const file = stored.files.get(path);
   const extraction = stored.documents.get(path);
+  const links = stored.links.get(path);
   return file?.stamp === stamp &&
     extraction?.contentHash === file.contentHash &&
-    extraction.extractorVersion === RELATION_WEB_EXTRACTOR_VERSION
-    ? { extraction, markedHistorical: file.markedHistorical }
+    extraction.extractorVersion === RELATION_WEB_EXTRACTOR_VERSION &&
+    links?.contentHash === file.contentHash
+    ? { extraction, markedHistorical: file.markedHistorical, links }
     : null;
 }
 
+/** The documents of one checkout by their files' stats, before any text is read. */
+interface DocumentFileStats {
+  /** Every listed document, also one that no file is at now. */
+  paths: readonly string[];
+  /** Those a file of a readable size is at, in the order listed. */
+  found: readonly { path: string; info: BigIntStats }[];
+  /** The listed paths that are symbolic links. */
+  links: ReadonlySet<string>;
+}
+
+async function statDocumentFiles(
+  root: string,
+  files: readonly string[],
+): Promise<DocumentFileStats> {
+  const links = new Set<string>();
+  const paths = files.filter(relationWebReadsDocument);
+  const stats = await Promise.all(
+    paths.map(async (path) => {
+      const info = await documentStat(resolve(root, path), () => links.add(path));
+      return info !== null && info.isFile() && info.size <= MAXIMUM_DOCUMENT_BYTES
+        ? { path, info }
+        : null;
+    }),
+  );
+  return { paths, found: stats.filter((item) => item !== null), links };
+}
+
+export interface RelationDocumentReadings {
+  documents: RelationDocumentInput[];
+  /** The Markdown links of each document. */
+  links: Map<string, StoredDocumentLinks>;
+  /** The stamps that vouch for what was read. */
+  stamps: Map<string, string>;
+  /** The paths whose rows can be wrong while Git sees no difference. */
+  recheck: string[];
+}
+
 /**
- * Every document of `files`, and the stamps that vouch for what was read. A file gets none when it
- * changed too recently for a stamp to prove anything (`fileStampRacy`), or while it was read.
- * `beganAt` is a time no later than the stats; null vouches for nothing. `recheck` are the paths
- * whose rows can be wrong while Git sees no difference: those without a stamp, also when no file
- * was there to read, and symbolic links.
+ * The documents of `files` as a build of the relation web takes them, reading only those that
+ * `stored` does not answer for at their stamp. A file gets no stamp when it changed too recently
+ * for one to prove anything (`fileStampRacy`), or since its stat until it was read. `beganAt` is a
+ * time no later than this call; null vouches for nothing. `recheck` are the documents without a
+ * stamp, also when no file was there to read, and symbolic links.
  */
 export async function readRelationDocuments(input: {
   root: string;
@@ -72,35 +116,37 @@ export async function readRelationDocuments(input: {
   taxonomy: DecisionTaxonomy;
   stored: StoredRelationDocuments;
   beganAt: Date | null;
-}): Promise<{
-  documents: RelationDocumentInput[];
-  stamps: Map<string, string>;
-  recheck: string[];
-}> {
-  const { root, stored, beganAt } = input;
+}): Promise<RelationDocumentReadings> {
+  const { root, taxonomy, beganAt } = input;
+  const stats = await statDocumentFiles(root, input.files);
   const stamps = new Map<string, string>();
-  const links = new Set<string>();
-  const paths = input.files.filter(relationWebReadsDocument);
-  const documents = await Promise.all(
-    paths.map(async (path) => {
+  const read = await Promise.all(
+    stats.found.map(async ({ path, info }) => {
+      const role = repositoryScanPriority(path, taxonomy);
       const file = resolve(root, path);
-      const info = await documentStat(file, () => links.add(path));
-      if (info === null || !info.isFile() || info.size > MAXIMUM_DOCUMENT_BYTES) return null;
-      const role = repositoryScanPriority(path, input.taxonomy);
       const stamp = fileStamp(info);
-      const kept = keptDocument(path, stamp, stored);
+      const kept = keptDocument(path, stamp, input.stored);
       if (kept !== null) {
         stamps.set(path, stamp);
-        return { path, role, kept };
+        const { links, ...document } = kept;
+        return { document: { path, role, kept: document }, links };
       }
       const content = await readFile(file, "utf8");
       if (beganAt !== null && !fileStampRacy(info, beganAt.getTime())) {
         const after = await documentStat(file, () => {});
         if (after !== null && fileStamp(after) === stamp) stamps.set(path, stamp);
       }
-      return { path, role, content };
+      const links = {
+        contentHash: relationContentHash(content),
+        links: documentLinksOf({ path, content }),
+      };
+      return { document: { path, role, content }, links };
     }),
   );
-  const recheck = paths.filter((path) => links.has(path) || !stamps.has(path));
-  return { documents: documents.filter((item) => item !== null), stamps, recheck };
+  return {
+    documents: read.map(({ document }) => document),
+    links: new Map(read.map(({ document, links }) => [document.path, links])),
+    stamps,
+    recheck: stats.paths.filter((path) => stats.links.has(path) || !stamps.has(path)),
+  };
 }

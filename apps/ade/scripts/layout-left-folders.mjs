@@ -15,6 +15,9 @@ const DISMISS = MESSAGES["start.leftFolders.dismiss"].defaultMessage;
 const WIDTHS = [420, 1000];
 /** Longer than any motion under reduced motion, so what is read has come to rest. */
 const SETTLED_MS = 300;
+/** How a close fails that the core never answered, and the longest the note about it may take. */
+const UNANSWERED = "request_timeout";
+const CLOSE_FAILS_WITHIN_MS = 5000;
 
 const ONE = ["/Users/lervo/worktrees/web/fix-the-build"];
 const MANY = [
@@ -118,4 +121,33 @@ export const leftFoldersChecks = {
     await page.getByRole("button", { name: DISMISS, exact: true }).click();
     await goneOnceSettled(page, '[role="status"]', "it was dismissed");
   },
+  "finished conversations Lervo could not close are said to stay open, with the code, whole":
+    async (page) => {
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      const long = "Rename the settings page and every link that points at it, on all platforms";
+      for (const width of WIDTHS) {
+        await page.setViewportSize({ width, height: 700 });
+        for (const [titles, says] of [
+          [["Fix the build"], 'the finished conversation "Fix the build"'],
+          [[long], `the finished conversation "${long}"`],
+          [[null], 'the finished conversation "lervo/fix-the-build-1a2b3c"'],
+          [["Fix the build", long], "2 finished conversations"],
+        ]) {
+          await page.evaluate(
+            ([titles, code]) => globalThis.__layout.unclosed(titles, code),
+            [titles, UNANSWERED],
+          );
+          const sentence = `Lervo could not close ${says} (${UNANSWERED}).`;
+          await page.getByText(sentence).waitFor({ timeout: CLOSE_FAILS_WITHIN_MS });
+          await page.waitForTimeout(SETTLED_MS);
+          const seen = await note(page);
+          const where = `${says} at ${String(width)} px`;
+          assert.ok(seen.sentence.startsWith(sentence), seen.sentence);
+          assert.equal(seen.cut, false, `${where}: the sentence is cut`);
+          assert.equal(seen.outside, 0, `${where}: a button stands outside the note`);
+        }
+      }
+      await page.getByRole("button", { name: DISMISS, exact: true }).click();
+      await goneOnceSettled(page, '[role="status"]', "it was dismissed");
+    },
 };

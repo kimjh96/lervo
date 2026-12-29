@@ -1,4 +1,4 @@
-import { type ReactNode, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { FormattedMessage, useIntl } from "react-intl";
 import {
   Kbd,
@@ -9,7 +9,6 @@ import {
   StatusDot,
   useArrivals,
   useDepartingInPlace,
-  useItemSpace,
 } from "@lervo/ui";
 
 import { commandModifier } from "../../../../platform/keyboard";
@@ -19,9 +18,10 @@ import { otherProjects, projectName, projectsNeedingYou } from "../../model/deci
 import { useProjectStore } from "../../model/store";
 import { type ProjectMenuContext, showProjectMenu } from "../project-menu";
 import { useAddProject } from "../add-project";
-import { ProjectMark } from "../ProjectMark/ProjectMark";
-import { RenameField } from "../RenameField/RenameField";
+import { ProjectMark } from "../ProjectMark";
+import { RenameField } from "../RenameField";
 import styles from "../ProjectSwitcher/ProjectSwitcher.module.css";
+import { ProjectRow } from "../ProjectRow";
 
 /**
  * The list the switcher shows below its row: every other project with its mark, a dot when its
@@ -142,13 +142,3 @@ export function ProjectList(props: { context: ProjectMenuContext; current: Repos
 }
 
 const entryKey = (entry: { project: Repository }) => entry.project.projectId;
-
-/** A project's row in the open list, which opens and closes its space as it comes and goes. */
-function ProjectRow(props: { arrived: boolean; leaving: boolean; children: ReactNode }) {
-  const space = useItemSpace<HTMLLIElement>(props.arrived, props.leaving);
-  return (
-    <li ref={space} aria-hidden={props.leaving ? true : undefined} inert={props.leaving}>
-      {props.children}
-    </li>
-  );
-}

@@ -42,7 +42,8 @@ import { terminalContextStats } from "./terminal-context-stats.js";
 import { TOOL_HOOK_KIND } from "./performance-targets.js";
 import { terminalHookConditions } from "./terminal-hook-conditions.js";
 import type { TerminalHookStages } from "./terminal-hook-stage-times.js";
-import { TERMINAL_HOOK_TIMES_DIRECTORY, terminalHookTimes } from "./terminal-hook-times.js";
+import { TERMINAL_HOOK_TIMES_DIRECTORY } from "./terminal-hook-times-file.js";
+import { terminalHookTimes } from "./terminal-hook-times.js";
 import { terminalContextWarmth, type TerminalContextWarmth } from "./terminal-context-warmth.js";
 import { keepTerminalCachedBase } from "./terminal-cached-base.js";
 
@@ -96,8 +97,7 @@ function servedRun(
 ): (request: TerminalContextRequest) => Promise<TerminalContextAnswer> {
   return async (request) => {
     // A tool call's hook is no prompt to come: it neither warms a checkout nor keeps its base.
-    if (request.kind === "tool" || request.kind === "tool_end" || request.kind === "tool_failure")
-      return runServedTerminalHook(request);
+    if (request.kind !== "prompt" && request.kind !== "stop") return runServedTerminalHook(request);
     warmth?.served(request.cwd);
     const answer = await runServedTerminalHook(request);
     if (request.kind !== "prompt") return answer;

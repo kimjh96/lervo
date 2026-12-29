@@ -5,7 +5,11 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 import { knowledgeStoreDirectoryOf, openKnowledgeStoreStorage } from "@lervo/project-storage";
-import { withPolicyKnowledgeAuthority } from "@lervo/repository-knowledge";
+import {
+  REPOSITORY_RULE_PART_HANDLERS,
+  REPOSITORY_RULE_SET_SCHEMA_VERSION,
+  withPolicyKnowledgeAuthority,
+} from "@lervo/repository-knowledge";
 import {
   applyKnowledgeStoreMigration,
   planKnowledgeStoreMigration,
@@ -91,7 +95,7 @@ async function part(root: string, index: number): Promise<string | null> {
 
 function set(rules: number): RepositoryRuleSetFile {
   return {
-    schemaVersion: 1,
+    schemaVersion: REPOSITORY_RULE_SET_SCHEMA_VERSION,
     authority: "store",
     emptyHost: false,
     version: 9,
@@ -107,6 +111,8 @@ function set(rules: number): RepositoryRuleSetFile {
     })),
   };
 }
+
+const everyPart = Array.from({ length: REPOSITORY_RULE_PART_HANDLERS }, (_, index) => index + 1);
 
 describe("rule part handlers (ADR-0719)", () => {
   it("delivers the store's rules in full from a session start, and builds the set once", async () => {
@@ -204,7 +210,7 @@ describe("rule part handlers (ADR-0719)", () => {
       "unchecked",
     );
     // Every rule comes, across whole parts, and the first part says the set was unchecked.
-    const parts = [1, 2, 3, 4].map((index) => repositoryRulePart(loaded, index, 9000).text);
+    const parts = everyPart.map((index) => repositoryRulePart(loaded, index, 9000).text);
     const carried = parts.filter((text) => text !== null).join("\n\n");
     for (const rule of built.rules) expect(carried).toContain(rule.block);
     expect(parts[0]).toContain("Lervo could not check these rules against its store");
@@ -247,7 +253,7 @@ describe("rule part handlers (ADR-0719)", () => {
       block: `Owner rule ${built.rules[1]!.ruleId}:\n${"q".repeat(12_000)}`,
     };
     const loaded = { set: built, miss: null };
-    const parts = [1, 2, 3, 4].map((index) => repositoryRulePart(loaded, index, 9000));
+    const parts = everyPart.map((index) => repositoryRulePart(loaded, index, 9000));
     for (const { text } of parts) if (text !== null) expect(text.length).toBeLessThanOrEqual(9000);
     expect(parts[0]!.text).toContain(`too long for one hook answer`);
     expect(parts[0]!.text).toContain(built.rules[1]!.ruleId);
@@ -260,10 +266,10 @@ describe("rule part handlers (ADR-0719)", () => {
   });
 
   it("says when the set needs more parts than the start has handlers", () => {
-    const loaded = { set: set(30), miss: null };
-    const fourth = repositoryRulePart(loaded, 4, 9000).text;
-    expect(fourth).toMatch(
-      /\d+ more parts? of these rules come in full with your first tool call/u,
+    const loaded = { set: set(6 * REPOSITORY_RULE_PART_HANDLERS), miss: null };
+    const last = repositoryRulePart(loaded, REPOSITORY_RULE_PART_HANDLERS, 9000).text;
+    expect(last).toMatch(
+      /\d+ more parts? of these rules come in full with your next tool calls, or before the act they cover/u,
     );
   });
 });

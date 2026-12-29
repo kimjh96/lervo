@@ -1,3 +1,7 @@
+import type {
+  KnowledgeConsequentialAction,
+  KnowledgeDeliveryTrigger,
+} from "./knowledge-delivery-scope.js";
 import type { KnowledgeRuleProfile } from "./knowledge-rule-profile.js";
 
 // The lines a knowledge delivery puts around the rules it carries: what it names, counts, and
@@ -40,16 +44,46 @@ const NAMED_WRITTEN_PATHS = 3;
 /**
  * Says why rules for editing arrive after the files were written, and what to do (ADR-0886).
  * `unseen` says that other files may have been written, since the look for them failed (ADR-0908).
+ * Files only an earlier turn wrote were checked in it, so their rules are for the next edit alone.
+ * `held` says why the call did not run, and to repeat it.
  */
-export function writtenFilesLine(paths: readonly string[], unseen: boolean): string {
+export function writtenFilesLine(
+  written: Omit<Extract<KnowledgeDeliveryTrigger, { kind: "written" }>, "kind">,
+): string {
+  const cover = writtenFilesCover(written);
+  return written.held === true ? `${cover} ${WRITTEN_HELD_LINE}` : cover;
+}
+
+const WRITTEN_HELD_LINE =
+  "This call did not run: it runs a program Lervo does not read, which may commit those files. Repeat it once you have checked them.";
+
+function writtenFilesCover(
+  written: Omit<Extract<KnowledgeDeliveryTrigger, { kind: "written" }>, "kind">,
+): string {
+  const { paths, unseen, earlierTurn } = written;
   if (paths.length === 0)
     return "Lervo could not see which files your earlier commands wrote. If they edited any, check those files against these rules and correct what breaks one.";
   const rest = paths.length - NAMED_WRITTEN_PATHS;
   const named = paths.slice(0, NAMED_WRITTEN_PATHS).join(", ");
-  const cover = `These rules cover files an earlier command wrote (${named}${rest > 0 ? `, +${rest} more` : ""}).`;
-  return unseen
+  const files = `${named}${rest > 0 ? `, +${rest} more` : ""}`;
+  if (earlierTurn === true)
+    return `These rules cover files an earlier turn of this session wrote (${files}). Follow them when you edit again.`;
+  const cover = `These rules cover files an earlier command wrote (${files}).`;
+  return unseen === true
     ? `${cover} Lervo could not see whether your earlier commands wrote others. Check those files, and any others they edited, against these rules and correct what breaks one.`
     : `${cover} Check those files against them and correct what breaks one.`;
+}
+
+/** Says why a start brings rules for actions before the next one, and when to follow them. */
+export function takenActionsLine(actions: readonly KnowledgeConsequentialAction[]): string {
+  const taken = actions.map((action) => action.replaceAll("_", " ")).join(", ");
+  return `These rules cover acts this session has taken or tried (${taken}). Follow them at your next such act.`;
+}
+
+/** Says how many parts of a start's rules no part handler was left to print. */
+export function partsToComeLine(count: number): string {
+  const parts = count === 1 ? "part" : "parts";
+  return `${count} more ${parts} of these rules come in full with your next tool calls, or before the act they cover.`;
 }
 
 /** Says how many more rules for written files are still to come, without holding the call. */

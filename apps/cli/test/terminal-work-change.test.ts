@@ -28,6 +28,7 @@ import { providerSessionDigest } from "../src/hosted-session-events.js";
 import { withPrivateFileLock } from "../src/private-file-lock.js";
 import { watchAbandonedTerminalWork } from "../src/terminal-abandoned-work.js";
 import { answerKnowledgeHook } from "../src/terminal-knowledge-hooks.js";
+import { OutgrownCommands } from "../src/outgrown-commands.js";
 import { answerLimit } from "../src/terminal-knowledge-reading.js";
 import { keepAnswerWords } from "../src/work-answer-words.js";
 import { workChangeBeforeTool, workChangeOf } from "../src/terminal-work-change.js";
@@ -306,7 +307,9 @@ describe("the pre-tool hook's line of changed work", () => {
   /** The core offers the call for it to Haru's running turn. */
   async function offerSide(): Promise<WorkOffers> {
     const offers = new WorkOffers();
-    expect(await offers.offer(session, { ...sideCall, text: CALL, offeredAt: now })).toBe(true);
+    expect(await offers.offer(session, { ...sideCall, text: CALL, offeredAt: now })).toBe(
+      "offered",
+    );
     return offers;
   }
 
@@ -524,8 +527,10 @@ describe("the pre-tool hook's line of changed work", () => {
     const offers = new WorkOffers();
     const long = { ...sideCall, itemId: other, shown: [] };
     const LONG = `${"가".repeat(answerLimit("claude") + 1)}END-OF-CALL`;
-    expect(await offers.offer(session, { ...long, text: LONG, offeredAt: now })).toBe(true);
-    expect(await offers.offer(session, { ...sideCall, text: CALL, offeredAt: now })).toBe(true);
+    expect(await offers.offer(session, { ...long, text: LONG, offeredAt: now })).toBe("offered");
+    expect(await offers.offer(session, { ...sideCall, text: CALL, offeredAt: now })).toBe(
+      "offered",
+    );
     const told = JSON.parse(await toolCall()).hookSpecificOutput.additionalContext as string;
     expect(told.length).toBeLessThanOrEqual(answerLimit("claude"));
     expect(told).not.toContain("END-OF-CALL");
@@ -533,6 +538,125 @@ describe("the pre-tool hook's line of changed work", () => {
     expect(await offers.told(session)).toEqual([{ ...sideCall, toldAt: now }]);
     expect((await offers.of(session)).has(long)).toBe(true);
     expect(await toolCall()).not.toContain("END-OF-CALL");
+  });
+
+  /** A call from Nari with the owner's words of `origin`, as the core offers it. */
+  function longCall(itemId: string, origin: string, said: string, words: string) {
+    const parts = [`[Lervo room] From Nari:\n${said}`, words, "[Lervo room] Results:\n- one"];
+    const from = parts[0]!.length + 2;
+    return {
+      ...{ itemId, revision: 3, shown: [], offeredAt: now, text: parts.join("\n\n") },
+      ownerWords: [{ origin, records: [itemId], from, to: from + words.length }],
+      brief: `[Lervo room] In brief. Read it with \`lervo work list ${itemId}\`.`,
+    };
+  }
+  const contextOf = (answer: string): string =>
+    answer === "" ? "" : JSON.parse(answer).hookSpecificOutput.additionalContext;
+
+  // pli_c4d9db32: 24 of 24 calls over the limit stayed silent until the turn ended.
+  it("tells a call the owner's words make too long at the next tool call, without them", async () => {
+    const { checkout, toolCall } = await haruRunning();
+    await toolCall();
+    await answerSide(checkout);
+    await toolCall();
+    const offers = new WorkOffers();
+    const long = longCall(side, root, "It is approved.", "말".repeat(answerLimit("claude")));
+    await offers.offer(session, long);
+    const told = contextOf(await toolCall());
+    expect(told).toContain("From Nari:\nIt is approved.\n\n[Lervo room] The owner's words behind");
+    expect(told).toContain(
+      "they do not fit beside this tool call. Read them with `lervo work list",
+    );
+    expect(told).toContain("[Lervo room] Results:\n- one");
+    expect(told).not.toContain("말말");
+    expect(told.length).toBeLessThanOrEqual(answerLimit("claude"));
+    expect(await offers.told(session)).toEqual([
+      { itemId: side, revision: 3, shown: [], toldAt: now },
+    ]);
+    expect(await offers.readWhole(session, side, now)).toBe(long.text);
+  });
+
+  it("gives notice of a call whose own message is too long, and counts it as told once it is read", async () => {
+    const { checkout, toolCall } = await haruRunning();
+    await toolCall();
+    await answerSide(checkout);
+    await toolCall();
+    const offers = new WorkOffers();
+    const long = longCall(side, root, "승인".repeat(answerLimit("claude")), "Go on.");
+    await offers.offer(session, long);
+    expect(contextOf(await toolCall())).toContain(long.brief);
+    expect(await toolCall()).not.toContain("In brief.");
+    expect(await offers.told(session)).toEqual([]);
+    expect(await offers.readWhole(session, side, now)).toBe(long.text);
+    expect((await offers.told(session)).map(({ itemId }) => itemId)).toEqual([side]);
+  });
+
+  // Nari on #2823: about one answer in ten has little room, and the next one can tell the call.
+  it("waits a minute for an answer with room before it gives notice of a call one could tell", async () => {
+    const { checkout, toolCall } = await haruRunning();
+    await toolCall();
+    await answerSide(checkout);
+    await toolCall();
+    const offers = new WorkOffers();
+    const call = longCall(side, root, "It is approved. ".repeat(60), "Go on.");
+    await offers.offer(session, call);
+    const crowded = (at: string) =>
+      workChangeBeforeTool({
+        evidenceRoot: checkout,
+        provider: "claude",
+        providerSessionId: SESSION,
+        agent: { agentId: haru.agentId, conversationId: room },
+        now: new Date(at),
+        room: 400,
+        emptyRoom: answerLimit("claude"),
+      });
+    expect(await crowded("2026-12-03T04:00:59.000Z")).toBeNull();
+    const late = await crowded("2026-12-03T04:01:00.000Z");
+    expect(late?.text).toContain(call.brief);
+    await late!.withheld();
+    expect(contextOf(await toolCall())).toContain(call.text);
+  });
+
+  // Nari on #2823 (pli_d0fcca34): the wait lives on the empty room the hook itself passes on.
+  it("waits in the hook too, when only this answer's other lines leave a call no room", async () => {
+    const { checkout, toolCall } = await haruRunning();
+    await toolCall();
+    await answerSide(checkout);
+    await toolCall();
+    const call = longCall(side, root, "a".repeat(answerLimit("claude") - 1_500), "Go on.");
+    await new WorkOffers().offer(session, call);
+    const PROGRAM = "p".repeat(2_000);
+    await new OutgrownCommands().keep(session, {
+      ...{ program: PROGRAM, bytes: 2, limitBytes: 1, ended: true, reportedAt: now },
+    });
+    const crowded = contextOf(await toolCall());
+    expect(crowded).toContain(PROGRAM);
+    expect(crowded).not.toContain(call.brief);
+    const next = contextOf(await toolCall());
+    expect(next).not.toContain(PROGRAM);
+    expect(next).toContain(call.text);
+  });
+
+  it("shows a turn the owner's words of one message once, in one answer and in a later one", async () => {
+    const { checkout, toolCall } = await haruRunning();
+    await toolCall();
+    const third = "pli_000000000000000000000005";
+    for (const itemId of [side, other, third]) await answerSide(checkout, itemId, itemId);
+    await toolCall();
+    const offers = new WorkOffers();
+    const WORDS = "The owner said this.";
+    await offers.offer(session, longCall(side, root, "First.", WORDS));
+    await offers.offer(session, longCall(other, root, "Second.", WORDS));
+    const both = contextOf(await toolCall());
+    expect(both).toContain("First.");
+    expect(both).toContain("Second.");
+    expect(both.split(WORDS)).toHaveLength(2);
+    await offers.offer(session, longCall(third, root, "Third.", WORDS));
+    const later = contextOf(await toolCall());
+    expect(later).toContain("Third.");
+    expect(later).not.toContain(WORDS);
+    expect(later).toContain("this turn was shown them before. Read them with `lervo work list");
+    expect(await offers.told(session)).toHaveLength(3);
   });
 
   it("keeps a taken call as told only once the answer that tells it is out", async () => {

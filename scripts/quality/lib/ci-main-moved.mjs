@@ -10,33 +10,12 @@ export const REQUIRED_CHECK = "CI verification (lervo-ci-v1)";
 export const MAIN_BRANCH = "main";
 /** The output title that marks a check run as a hold this workflow opened. */
 export const MAIN_MOVED_HOLD_TITLE = "Verification on current main";
-/** GitHub's compare lists at most 300 files; a list that long may be cut off. */
-export const COMPARE_FILE_LIMIT = 300;
 
 const revisionPattern = /^[a-f0-9]{40}$/u;
 
 /** Whether `value` is a full commit id. */
 export function isRevision(value) {
   return revisionPattern.test(value ?? "");
-}
-
-/**
- * The paths the head of GitHub's compare changes against the merge base, or null when they are
- * unknown: no list, or as many files as GitHub shows at most. A renamed file counts under both
- * names. A `diverged` comparison still lists only the head's side.
- */
-export function comparedPaths(comparison) {
-  const files = comparison?.files;
-  if (!Array.isArray(files) || files.length >= COMPARE_FILE_LIMIT) return null;
-  return files.flatMap((file) => [file.filename, file.previous_filename].filter(Boolean));
-}
-
-/**
- * The paths a push to `main` changed, from GitHub's compare of the push's `before` and `after`, or
- * null when they are unknown, as in a comparison that is not `ahead`.
- */
-export function changedPaths(comparison) {
-  return comparison?.status === "ahead" ? comparedPaths(comparison) : null;
 }
 
 /**
@@ -54,12 +33,13 @@ export function everyPullRequestReason({ changed, listed = new Map() }) {
  * verified on: every one for the reasons of `everyPullRequestReason`, each whose own paths are
  * unknown (`files` null), and otherwise each the push reaches by `mainReach`: a path both changed, a
  * path whose list entry the push changed, or an ADE input on both sides. #1421 failed that last way
- * after #1464 and #1541 (ADR-0800).
+ * after #1464 and #1541 (ADR-0800). The paths in `released` are an ADE release and nothing else, so
+ * they select only a pull request that changed one of them too (ADR-1086).
  */
-export function affectedPullRequests({ changed, listed = new Map(), pullRequests }) {
+export function affectedPullRequests({ changed, listed = new Map(), released = [], pullRequests }) {
   const reason = everyPullRequestReason({ changed, listed });
   if (reason) return pullRequests.map((pullRequest) => ({ ...pullRequest, reason }));
-  const reachOf = mainReach({ changed, listed });
+  const reachOf = mainReach({ changed, listed, released });
   return pullRequests.flatMap((pullRequest) => {
     if (pullRequest.files === null) return [{ ...pullRequest, reason: "files_unknown" }];
     const reach = reachOf(pullRequest);

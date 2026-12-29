@@ -10,11 +10,13 @@ import {
   loadProjectManifest,
   resolveProjectPaths,
 } from "@lervo/project";
-import type { ProjectStorage } from "@lervo/project-storage";
+import { openKnowledgeStoreStorage, type ProjectStorage } from "@lervo/project-storage";
 import {
   parseAgentMemoryCanonResponse,
+  PROVIDER_JSON_SHARED_CONTEXT_CHARACTERS,
   selectAgentMemoryAtStart,
   selectAgentMemoryForAction,
+  sha256,
   type AgentMemoryEntry,
 } from "@lervo/repository-knowledge";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -25,7 +27,10 @@ import {
 } from "../src/agent-memory-canon-state.js";
 import { checkAgentMemoryAgainstCanon } from "../src/agent-memory-canon.js";
 import { readAgentMemory, recordAgentMemory } from "../src/agent-memory-store.js";
+import { writeOwnerKnowledgeRule } from "../src/index.js";
 import { runGovernedCaptureCall } from "../src/instruction-capture-assessment.js";
+import { activateEventWriter } from "./knowledge-store-checkout-fixture.js";
+import { migrateRulesToStore } from "./rule-store-fixture.js";
 
 vi.mock("../src/instruction-capture-assessment.js", async (original) => ({
   ...(await original<typeof import("../src/instruction-capture-assessment.js")>()),
@@ -107,11 +112,16 @@ interface Sent {
   untrustedEntry: { kind: string; subject: string };
   rules: { ruleId: string; text: string }[];
 }
+/** The rules a call carries, which stand in its shared context after one line of words. */
+const sharedRules = (sharedContext: string | undefined) =>
+  JSON.parse(sharedContext!.slice(sharedContext!.indexOf("\n") + 1)) as Sent["rules"];
+
 /** What call `index` asked. */
 async function sent(index: number): Promise<Sent> {
   const input = governed.mock.calls[index]?.[0];
   if (input === undefined) throw new Error(`no call ${index}`);
-  return (await input.request()) as unknown as Sent;
+  const request = (await input.request()) as unknown as Omit<Sent, "rules">;
+  return { ...request, rules: sharedRules(input.sharedContext) };
 }
 
 const subject = async (index: number) => (await sent(index)).untrustedEntry.subject;
@@ -343,17 +353,30 @@ describe("agent memory against canon, when a check cannot settle (ADR-0693)", ()
     expect(calls).toHaveLength(2);
     // Each part is its own call with its own rules, and no rule is sent twice.
     expect(new Set(calls.map((input) => input.call.captureId)).size).toBe(2);
-    const sent = await Promise.all(
-      calls.map(async (input) =>
-        ((await input.request()) as unknown as { rules: { ruleId: string }[] }).rules.map(
-          (rule) => rule.ruleId,
-        ),
-      ),
-    );
-    expect(sent).toEqual([[ruleId], [second]]);
+    const parts = calls.map((input) => sharedRules(input.sharedContext).map((rule) => rule.ruleId));
+    expect(parts).toEqual([[ruleId], [second]]);
     expect(
       (await readAgentMemory(storage, agentId)).entries[0]?.entry.heldAgainstCanon,
     ).toMatchObject({ ruleIds: [second] });
+  });
+
+  it("cuts many short rules by the length a call sends, so none is refused (ADR-1092)", async () => {
+    const storage = await project();
+    const ids = Array.from({ length: 180 }, (_, at) => `rule_${String(at).padStart(24, "0")}`);
+    for (const id of ids)
+      await writeFile(
+        resolve(storage.paths.repositoryRoot, `docs/instructions/generated/${id}.md`),
+        `# Never do ${id}\n\n${'Say "no".\n'.repeat(8)}\n`,
+      );
+    await recordAgentMemory(storage, { entry: decision, checkEvidence: verified });
+    answer(one("consistent", []));
+    expect(await check(storage)).toMatchObject({ checked: 1, failed: 0 });
+    const shared = governed.mock.calls.map(([input]) => input.sharedContext!);
+    expect(shared.length).toBeGreaterThan(1);
+    for (const text of shared)
+      expect(text.length).toBeLessThanOrEqual(PROVIDER_JSON_SHARED_CONTEXT_CHARACTERS);
+    const asked = shared.flatMap((text) => sharedRules(text).map((rule) => rule.ruleId));
+    expect(asked.sort()).toEqual([...ids, ruleId].sort());
   });
 
   it("settles a rule set past the cap as consistent when every part says so (ADR-0852)", async () => {
@@ -545,6 +568,41 @@ describe("what the check against canon asks (ADR-0693)", () => {
     expect([...(await unsettled(storage)).values()]).toEqual([]);
   });
 
+  it("asks with the sentences a later rule replaced, so no entry is held for one of them", async () => {
+    const storage = await project();
+    const home = resolve(storage.paths.repositoryRoot, "user-state");
+    const text = "# Squash-merge pull requests\n\nAlways squash-merge. Name the reviewer.\n";
+    await activateEventWriter(storage.paths.repositoryRoot);
+    await migrateRulesToStore(storage.paths.repositoryRoot, new Map([[ruleId, text]]), home);
+    const store = await openKnowledgeStoreStorage(storage.paths.repositoryRoot, { home });
+    opened.push(store);
+    const later = `rule_${"2".repeat(24)}`;
+    await writeOwnerKnowledgeRule(store, {
+      statementId: "kinstruction_later",
+      ruleId: later,
+      text: "# Merge commits\n\nMerge with a merge commit.\n",
+      supersedes: [],
+      checkedReplacedParts: [
+        {
+          ruleId,
+          olderContentHash: sha256(text),
+          sentences: ["Always squash-merge."],
+          checkRef: sha256("a check"),
+        },
+      ],
+    });
+    await recordAgentMemory(store, {
+      entry: decision,
+      checkEvidence: async () => ({ verdict: "verified" }),
+    });
+    answer(one("consistent", []));
+    await checkAgentMemoryAgainstCanon(context(storage), store, async () => undefined);
+    const older = (await sent(0)).rules.find((entry) => entry.ruleId === ruleId);
+    expect(older!.text.startsWith(text)).toBe(true);
+    expect(older!.text.slice(text.length)).toContain(later);
+    expect(older!.text.slice(text.length)).toContain("Always squash-merge.");
+  });
+
   it("releases an entry without a call once the rule that held it is gone", async () => {
     const storage = await project();
     await record(storage, {});
@@ -690,23 +748,13 @@ describe("what the check against canon asks (ADR-0693)", () => {
     expect([...(await unsettled(storage)).values()]).toEqual([]);
   }, 60_000);
 
-  it("asks the newest entry first, and a dormant one last", async () => {
+  it("asks the newest entry first", async () => {
     const storage = await project();
-    const at = (hour: number) => `2026-12-01T0${hour}:00:00.000Z`;
-    await record(storage, {
-      subject: "merge/asleep",
-      recordedAt: at(9),
-      dormant: { reason: "unused", sessions: 5, at: at(9) },
-    });
-    await record(storage, { subject: "merge/older", recordedAt: at(7) });
-    await record(storage, { subject: "merge/newer", recordedAt: at(8) });
+    await record(storage, { subject: "merge/older", recordedAt: "2026-12-01T07:00:00.000Z" });
+    await record(storage, { subject: "merge/newer", recordedAt: "2026-12-01T08:00:00.000Z" });
     judge(() => []);
     await check(storage);
-    expect(await Promise.all([0, 1, 2].map(subject))).toEqual([
-      "merge/newer",
-      "merge/older",
-      "merge/asleep",
-    ]);
+    expect(await Promise.all([0, 1].map(subject))).toEqual(["merge/newer", "merge/older"]);
   });
 
   it("marks nothing unchecked when no owner rule is in force", async () => {
@@ -757,6 +805,7 @@ describe("the record of checks against canon", () => {
       { judged: { a: { with: "missing" } } },
       { judged: { a: null } },
       { judged: { a: { with: "s", against: [1] } } },
+      { judged: { a: { with: "s", against: ["r"], confirmed: "yes" } } },
       { sets: { s: "r" } },
       { failed: { a: { attempts: 1.5, retryAt: "2026-12-01T12:00:00.000Z" } } },
       { rules: { digest: "d", keys: ["r"], gap: "other" } },

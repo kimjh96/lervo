@@ -94,7 +94,7 @@ async function part(root: string, session: string, environment: NodeJS.ProcessEn
   await answerRulePart(
     { cwd: root, stdout: (message) => stdout.push(message) },
     "claude",
-    { providerSessionId: session },
+    { providerSessionId: session, source: "startup" },
     1,
     new Date(),
     environment,

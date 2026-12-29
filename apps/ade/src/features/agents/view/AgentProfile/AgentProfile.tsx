@@ -1,59 +1,27 @@
-import type { AgentSummary } from "@lervo/session-host-contract";
-import { type ReactNode, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { FormattedMessage, type MessageDescriptor, useIntl } from "react-intl";
-import {
-  EditableName,
-  InlineAlert,
-  ListRow,
-  Presence,
-  SectionHeading,
-  useArrivals,
-  useDepartingInPlace,
-  useItemSpace,
-} from "@lervo/ui";
+import { InlineAlert, Presence, Text } from "@lervo/ui";
 
-import { useApplicationCommands } from "../../../../ports";
+import { failureCode, useApplicationCommands } from "../../../../ports";
 import { useWorkspaceStore } from "../../../workspaces";
 import { renameAgent, setAgentStatus } from "../../model/controller";
 import { tierChangeable } from "../../model/model-choices";
-import { changeFailureCode } from "../../model/roles";
 import { useAgentStore } from "../../model/store";
 import styles from "./AgentProfile.module.css";
-import { ModelSection } from "../ModelSection/ModelSection";
-import { PauseSection } from "../PauseSection/PauseSection";
-import { ProfileMark } from "../ProfileMark/ProfileMark";
-import { RoleSection } from "../RoleSection/RoleSection";
+import { ModelSection } from "../ModelSection";
+import { PauseSection } from "../PauseSection";
+import { ProfileNote } from "../ProfileNote";
+import { ProfileSection } from "../ProfileSection";
+import { ProfileMark } from "../ProfileMark";
+import { RoleSection } from "../RoleSection";
+import { AgentName } from "../AgentName";
+import { AgentConversations } from "../AgentConversations";
 
 /** A failed change's line; Auto at another tier than the role's says what to choose first. */
 const failedMessage = (failure: { code: string; auto: boolean }): MessageDescriptor =>
   failure.auto && failure.code === "agent_invalid"
     ? { id: "agents.profile.failed.autoTier" }
     : { id: "agents.profile.failed" };
-
-/**
- * The agent's name, renamed in place (ADE craft rules, 12), as a conversation's title is: pressing
- * it turns it into a field with the same type; Return or leaving the field renames, and Escape
- * keeps the name.
- */
-function Name(props: { agent: AgentSummary; onRename: ((name: string) => void) | undefined }) {
-  const intl = useIntl();
-  const { agent, onRename } = props;
-  return (
-    <h1 className={onRename === undefined ? `${styles.heading} ${styles.still}` : styles.heading}>
-      {onRename === undefined ? (
-        agent.displayName
-      ) : (
-        <EditableName
-          name={agent.displayName}
-          label={intl.formatMessage({ id: "agents.profile.rename" })}
-          action={intl.formatMessage({ id: "agents.profile.rename" })}
-          maxLength={40}
-          onRename={onRename}
-        />
-      )}
-    </h1>
-  );
-}
 
 /**
  * An agent's profile (Lervo ADE agents, "The profile"): its mark, name, and role; the model and
@@ -87,7 +55,7 @@ export function AgentProfile(props: { agentId: string }) {
   /** Runs a change and shows the core's own code if it fails; `auto` when it asked for Auto. */
   const run = (change: () => Promise<void>, auto = false) => {
     setFailure(null);
-    change().catch((error: unknown) => setFailure({ code: changeFailureCode(error), auto }));
+    change().catch((error: unknown) => setFailure({ code: failureCode(error), auto }));
   };
   const renames = advertised?.includes("agent.rename") === true;
   const pauses = advertised?.includes("agent.status") === true;
@@ -101,7 +69,7 @@ export function AgentProfile(props: { agentId: string }) {
       <header className={styles.identity}>
         <ProfileMark agent={agent} projectId={projectId} editable={choosesMark} run={run} />
         <div className={styles.titles}>
-          <Name
+          <AgentName
             agent={agent}
             onRename={
               renames
@@ -109,7 +77,9 @@ export function AgentProfile(props: { agentId: string }) {
                 : undefined
             }
           />
-          <p className={styles.role}>{agent.roleName}</p>
+          <Text as="p" type="note" tone="secondary">
+            {agent.roleName}
+          </Text>
         </div>
       </header>
       {/* What the profile knows when it first paints shows at once; a section that arrives with
@@ -132,20 +102,19 @@ export function AgentProfile(props: { agentId: string }) {
           />
         )}
       </Presence>
-      <section className={styles.section}>
-        <SectionHeading label={intl.formatMessage({ id: "agents.profile.conversations" })} />
+      <ProfileSection label={intl.formatMessage({ id: "agents.profile.conversations" })}>
         <Presence contentKey={conversations.length === 0 ? "none" : "listed"}>
           {conversations.length === 0 ? (
-            <p className={styles.note}>
+            <ProfileNote>
               <FormattedMessage id="agents.profile.noConversations" />
-            </p>
+            </ProfileNote>
           ) : (
             <div className={styles.rows}>
-              <ConversationRows conversations={conversations} onSelect={select} />
+              <AgentConversations conversations={conversations} onSelect={select} />
             </div>
           )}
         </Presence>
-      </section>
+      </ProfileSection>
       <Presence enterOnMount={false}>
         {pauses ? (
           <PauseSection
@@ -158,55 +127,11 @@ export function AgentProfile(props: { agentId: string }) {
       </Presence>
       <Presence dwell={false}>
         {failure === null ? null : (
-          <InlineAlert size="meta">
+          <InlineAlert size="meta" className={styles.failure}>
             <FormattedMessage {...failedMessage(failure)} values={{ code: failure.code }} />
           </InlineAlert>
         )}
       </Presence>
-    </div>
-  );
-}
-
-type Conversation = { workspaceId: string; title?: string | null; branch: string };
-
-const conversationKey = (workspace: Conversation) => workspace.workspaceId;
-
-/**
- * The agent's conversations in its profile: one it joins while the profile is open arrives with
- * its space, and one it leaves or that is removed fades out where it was (ADE motion, "Coming and
- * going").
- */
-function ConversationRows<T extends Conversation>(props: {
-  conversations: readonly T[];
-  onSelect: (workspaceId: string) => void;
-}) {
-  const shown = useDepartingInPlace(props.conversations, conversationKey);
-  const arrives = useArrivals(props.conversations, conversationKey);
-  return shown.map(({ item: workspace, leaving }) => (
-    <ConversationRow
-      key={workspace.workspaceId}
-      arrived={arrives(workspace.workspaceId)}
-      leaving={leaving}
-    >
-      <ListRow
-        current={false}
-        onClick={() => props.onSelect(workspace.workspaceId)}
-        label={workspace.title ?? workspace.branch}
-      />
-    </ConversationRow>
-  ));
-}
-
-function ConversationRow(props: { arrived: boolean; leaving: boolean; children: ReactNode }) {
-  const space = useItemSpace<HTMLDivElement>(props.arrived, props.leaving);
-  return (
-    <div
-      ref={space}
-      className={styles.conversation}
-      aria-hidden={props.leaving ? true : undefined}
-      inert={props.leaving}
-    >
-      {props.children}
     </div>
   );
 }

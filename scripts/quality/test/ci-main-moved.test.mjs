@@ -12,12 +12,10 @@ import { hold, settle, sweep } from "../ci-main-moved.mjs";
 import { adeVerificationRequired } from "../lib/ci-ade-scope.mjs";
 import { BudgetSpentError, GitHubCallError, githubApi } from "../lib/ci-github-rest.mjs";
 import {
-  COMPARE_FILE_LIMIT,
   MAIN_MOVED_HOLD_TITLE,
   REQUIRED_CHECK,
   SETTLE_STEP,
   affectedPullRequests,
-  changedPaths,
   HOLD_STAYS_TEXT,
   attemptName,
   gaveWayText,
@@ -37,6 +35,8 @@ import { aggregateCiVerification } from "../lib/ci-verification-result.mjs";
 import { BASE_CHANGE_HOLD_TITLE } from "../lib/ci-main-moved-gate.mjs";
 import { holdSummary } from "../lib/ci-main-moved-holds.mjs";
 import { baseChanges } from "../lib/ci-main-moved-base-changes.mjs";
+import { COMPARE_FILE_LIMIT } from "../lib/ci-compared-paths.mjs";
+import { gitTree } from "./fixtures/github-git-tree.mjs";
 import { pullRequestTimelines } from "./fixtures/github-pull-request-timelines.mjs";
 
 const repositoryRoot = resolve(import.meta.dirname, "../../..");
@@ -169,24 +169,16 @@ function writesOf(calls) {
 
 const quiet = () => {};
 
-describe("what a push to main changed", () => {
-  it("reads changed paths only from a complete forward comparison", () => {
-    assert.deepEqual(
-      changedPaths({
-        status: "ahead",
-        files: [{ filename: "a.md" }, { filename: "b/new.ts", previous_filename: "b/old.ts" }],
-      }),
-      ["a.md", "b/new.ts", "b/old.ts"],
-    );
-    assert.equal(changedPaths({ status: "diverged", files: [] }), null);
-    assert.equal(changedPaths({ status: "ahead" }), null);
-    const full = Array.from({ length: COMPARE_FILE_LIMIT }, (_, index) => ({
-      filename: `docs/${index}.md`,
-    }));
-    assert.equal(changedPaths({ status: "ahead", files: full }), null);
-    assert.equal(changedPaths({ status: "ahead", files: full.slice(1) }).length, 299);
-  });
+/** A fixture keeps a pull request's list as its text; a test can give GitHub's answer itself. */
+const recordedText = (value) => (typeof value === "string" ? githubFile(value) : value);
 
+/** What GitHub answers for a file of this text. */
+const githubFile = (text) => ({
+  encoding: "base64",
+  content: Buffer.from(text).toString("base64").replace(/.{60}/gu, "$&\n"),
+});
+
+describe("what a push to main changed", () => {
   it("selects pull requests that share a path, or all of them for a shared or unknown change", () => {
     const pullRequests = [
       { number: 1, head: head1391, files: [adr0742] },
@@ -217,10 +209,7 @@ describe("a push that changed only list entries (ADR-0889)", () => {
   const ignore = ".prettierignore";
   const baseline = "scripts/quality/function-length-baseline.json";
   const allowlist = "scripts/quality/idle-timer-allowlist.json";
-  const base64 = (text) => ({
-    encoding: "base64",
-    content: Buffer.from(text).toString("base64").replace(/.{60}/gu, "$&\n"),
-  });
+  const reviews = "scripts/code-convention-reviews.json";
 
   async function replay(
     merged,
@@ -251,13 +240,13 @@ describe("a push that changed only list entries (ADR-0889)", () => {
         sha: mergeBase,
       };
       for (const [path, [base, own]] of Object.entries(lists)) {
-        routes[`GET repos/${repository}/contents/${path}?ref=${mergeBase}`] = base;
-        routes[`GET repos/${repository}/contents/${path}?ref=${head}`] = own;
+        routes[`GET repos/${repository}/contents/${path}?ref=${mergeBase}`] = recordedText(base);
+        routes[`GET repos/${repository}/contents/${path}?ref=${head}`] = recordedText(own);
       }
     }
     for (const [path, texts] of Object.entries(recorded.lists))
       for (const side of ["before", "after"])
-        routes[`GET repos/${repository}/contents/${path}?ref=${recorded.push[side]}`] = base64(
+        routes[`GET repos/${repository}/contents/${path}?ref=${recorded.push[side]}`] = githubFile(
           texts[side],
         );
     for (const [revision, answers] of [
@@ -292,12 +281,20 @@ describe("a push that changed only list entries (ADR-0889)", () => {
     assert.deepEqual(held, { 2451: "same_path" });
   });
 
+  it("replays 12d6efbe6: reviews of other files do not hold a landing (ADR-1086)", async () => {
+    assert.deepEqual((await replay(2808)).held, {});
+    const { lists } = await replay(2808);
+    const threshold = lists[reviews].after.replace("400", "300");
+    const { held } = await replay(2808, { contents: { [reviews]: githubFile(threshold) } });
+    assert.deepEqual(held, { 2865: "same_path" });
+  });
+
   it("holds by a path's idle timer entries when only the first or only the last changed", async () => {
     const { lists } = await replay(2446);
     const recorded = JSON.parse(lists[allowlist].after);
     const path = "packages/repository-knowledge-runtime/src/provider-call.ts";
     const twoEntries = (first, last) =>
-      base64(
+      githubFile(
         JSON.stringify({
           ...recorded,
           entries: [
@@ -323,7 +320,7 @@ describe("a push that changed only list entries (ADR-0889)", () => {
   it("holds every pull request when the idle timer allowlist changed its scope", async () => {
     const { lists } = await replay(2446);
     const scope = lists[allowlist].after.replace("packages/sync/src", "packages/core/src");
-    const { held } = await replay(2446, { contents: { [allowlist]: base64(scope) } });
+    const { held } = await replay(2446, { contents: { [allowlist]: githubFile(scope) } });
     assert.deepEqual(held, { 2417: "shared_input", 2442: "shared_input", 2451: "shared_input" });
   });
 
@@ -348,13 +345,13 @@ describe("a push that changed only list entries (ADR-0889)", () => {
   function allowlistWith(text, ...paths) {
     const list = JSON.parse(text);
     const added = paths.map((path) => ({ path, kind: "interval", count: 1, reason: "Ends." }));
-    return base64(JSON.stringify({ ...list, entries: [...list.entries, ...added] }));
+    return githubFile(JSON.stringify({ ...list, entries: [...list.entries, ...added] }));
   }
 
   it("does not hold a pull request that changed only other entries of the same list", async () => {
     const { lists } = await replay(2446);
     const base = lists[allowlist].before;
-    const own = (path) => ({ [allowlist]: [base64(base), allowlistWith(base, path)] });
+    const own = (path) => ({ [allowlist]: [githubFile(base), allowlistWith(base, path)] });
     const pushed = "packages/repository-knowledge-runtime/src/provider-call.ts";
     const free = "packages/zeta/src/own.ts";
     const { held } = await replay(2446, {
@@ -377,7 +374,7 @@ describe("a push that changed only list entries (ADR-0889)", () => {
         {
           number: 7,
           files: [allowlist],
-          lists: { [allowlist]: [base64(base), allowlistWith(base, changed)] },
+          lists: { [allowlist]: [githubFile(base), allowlistWith(base, changed)] },
         },
       ],
     });
@@ -392,8 +389,12 @@ describe("a push that changed only list entries (ADR-0889)", () => {
       throw new GitHubCallError("HTTP 404", 404);
     };
     const open = [
-      { number: 7, files: [allowlist], lists: { [allowlist]: [base64(base), base64(scope)] } },
-      { number: 8, files: [allowlist], lists: { [allowlist]: [base64(base), refused] } },
+      {
+        number: 7,
+        files: [allowlist],
+        lists: { [allowlist]: [githubFile(base), githubFile(scope)] },
+      },
+      { number: 8, files: [allowlist], lists: { [allowlist]: [githubFile(base), refused] } },
     ];
     const { held } = await replay(2446, { open });
     assert.deepEqual(held, { 7: "same_path", 8: "same_path" });
@@ -427,8 +428,8 @@ describe("a push that changed only list entries (ADR-0889)", () => {
     const every = { ...all, 2041: "shared_input" };
     const { lists } = await replay(2030);
     const cases = {
-      "another ignore line": { [ignore]: base64(`dist/\n${lists[ignore].after}`) },
-      "another limit": { [baseline]: base64(lists[baseline].after.replace("150", "140")) },
+      "another ignore line": { [ignore]: githubFile(`dist/\n${lists[ignore].after}`) },
+      "another limit": { [baseline]: githubFile(lists[baseline].after.replace("150", "140")) },
       "content GitHub leaves out": { [ignore]: { encoding: "none", content: "" } },
       "a refused read": {
         [baseline]: () => {
@@ -451,6 +452,87 @@ describe("a push that changed only list entries (ADR-0889)", () => {
       throw new BudgetSpentError("github_budget_spent");
     };
     await assert.rejects(replay(2030, { contents: { [ignore]: spent } }), BudgetSpentError);
+  });
+});
+
+describe("a push that is an ADE release (ADR-1086)", () => {
+  const fixture = resolve(import.meta.dirname, "fixtures/main-moved-ade-releases.json");
+  const lock = "apps/ade/Cargo.lock";
+
+  async function replay(merged, { texts = {}, extraChanged = [], open } = {}) {
+    const { pushes } = JSON.parse(await readFile(fixture, "utf8"));
+    const recorded = pushes.find((candidate) => candidate.merged === merged);
+    const { before, after } = recorded.push;
+    const pullRequests = open ?? recorded.open;
+    const routes = holdRoutes({
+      before,
+      after,
+      compare: {
+        status: "ahead",
+        files: [...recorded.changed, ...extraChanged].map((filename) => ({ filename })),
+      },
+      open: pullRequests.map(({ number }) => ({
+        number,
+        head: { sha: String(number).padStart(40, "0") },
+      })),
+      files: Object.fromEntries(pullRequests.map(({ number, files }) => [number, files])),
+    });
+    for (const [path, recordedTexts] of Object.entries(recorded.texts)) {
+      const own = { ...recordedTexts, ...texts[path] };
+      for (const [side, revision] of Object.entries(recorded.push))
+        routes[`GET repos/${repository}/contents/${path}?ref=${revision}`] =
+          typeof own[side] === "function" ? own[side] : githubFile(own[side]);
+    }
+    const { api, calls } = fakeApi(routes);
+    const outcomes = await hold({ api, repository, before, after, runUrl, log: quiet });
+    const held = Object.fromEntries(outcomes.map(({ number, reason }) => [number, reason]));
+    return { held, calls, texts: recorded.texts };
+  }
+
+  it("replays fc7be2b22: #2738, which shares no release file, keeps its pass", async () => {
+    assert.deepEqual((await replay(2729)).held, {});
+  });
+
+  it("replays c2269c565: #2802 changed Cargo.lock too, so it is still held", async () => {
+    assert.deepEqual((await replay(2800)).held, { 2802: "same_path" });
+  });
+
+  it("holds the ADE pull requests when the push changed more of the ADE than its version", async () => {
+    const ade = { open: [{ number: 7, files: ["apps/ade/src/a.ts"] }] };
+    assert.deepEqual((await replay(2729, ade)).held, {});
+    const held = { 7: "ade_input" };
+    const source = { ...ade, extraChanged: ["apps/ade/src/b.ts"] };
+    assert.deepEqual((await replay(2729, source)).held, held);
+    const { texts } = await replay(2729);
+    const refused = () => {
+      throw new GitHubCallError("HTTP 404", 404);
+    };
+    const cases = {
+      "another crate version": texts[lock].after.replace(
+        /(name = "serde"\nversion = ")[^"]+/u,
+        "$19.9.9",
+      ),
+      "another line": `${texts[lock].after}\n`,
+      "a refused read": refused,
+    };
+    for (const [name, after] of Object.entries(cases))
+      assert.deepEqual(
+        (await replay(2729, { ...ade, texts: { [lock]: { after } } })).held,
+        held,
+        name,
+      );
+  });
+
+  it("reads no version file when every pull request is held, and stops on a spent budget", async () => {
+    const spent = () => {
+      throw new BudgetSpentError("github_budget_spent");
+    };
+    await assert.rejects(replay(2729, { texts: { [lock]: { after: spent } } }), BudgetSpentError);
+    const { calls } = await replay(2729, { extraChanged: ["package.json"] });
+    assert.equal(
+      calls.some(({ path }) => path.includes("/contents/")),
+      false,
+    );
   });
 });
 
@@ -1395,17 +1477,90 @@ describe("holding on a push", () => {
     assert.equal(outcomes[0].reason, "same_path");
   });
 
-  it("holds a pull request whose comparison may be cut off or lists no files", async () => {
-    const full = Array.from({ length: COMPARE_FILE_LIMIT }, (_, index) => ({
-      filename: `docs/${index}.md`,
-    }));
-    for (const answer of [{ status: "diverged", files: full }, { status: "diverged" }]) {
+  it("holds a pull request whose comparison lists no files, and logs why", async () => {
+    const { outcomes, logged } = await holdWith({
+      compare: { status: "ahead", files: [{ filename: "docs/z.md" }] },
+      routes: {
+        [`GET repos/${repository}/compare/${after}...${head1391}`]: { status: "diverged" },
+      },
+    });
+    assert.equal(outcomes[0].reason, "files_unknown");
+    assert.equal(
+      logged.some((line) => line.includes("compare_files_missing")),
+      true,
+    );
+  });
+
+  it("holds every pull request when the push is no forward move of main", async () => {
+    const { outcomes, logged } = await holdWith({ compare: { status: "diverged", files: [] } });
+    assert.equal(outcomes[0].reason, "changes_unknown");
+    assert.equal(
+      logged.some((line) => line.includes("push_not_ahead: diverged")),
+      true,
+    );
+  });
+
+  describe("a comparison GitHub cut off at its file limit", () => {
+    const mergeBase = "e".repeat(40);
+    const small = { status: "ahead", files: [{ filename: "docs/z.md" }] };
+    // One file more than a comparison lists, so the last one shows only in the trees.
+    const large = Array.from({ length: COMPARE_FILE_LIMIT + 1 }, (_, index) => `docs/${index}.md`);
+    const unlisted = large.at(-1);
+    const cutOff = (status) => ({
+      status,
+      merge_base_commit: { sha: mergeBase },
+      files: large.slice(0, COMPARE_FILE_LIMIT).map((filename) => ({ filename })),
+    });
+    const treeRoutes = (head, truncated = false) => ({
+      [`GET repos/${repository}/git/trees/${mergeBase}?recursive=1`]: gitTree(["docs/z.md"]),
+      [`GET repos/${repository}/git/trees/${head}?recursive=1`]: {
+        ...gitTree(["docs/z.md", ...large]),
+        truncated,
+      },
+    });
+    const largeHead = (truncated) => ({
+      [`GET repos/${repository}/compare/${after}...${head1391}`]: cutOff("diverged"),
+      ...treeRoutes(head1391, truncated),
+    });
+
+    it("leaves a large pull request alone when the push reaches none of its files", async () => {
+      const { outcomes, calls } = await holdWith({ compare: small, routes: largeHead() });
+      assert.deepEqual(outcomes, []);
+      assert.deepEqual(writesOf(calls), []);
+    });
+
+    it("holds a large pull request for a shared path the comparison left out", async () => {
       const { outcomes } = await holdWith({
-        compare: { status: "ahead", files: [{ filename: "docs/z.md" }] },
-        routes: { [`GET repos/${repository}/compare/${after}...${head1391}`]: answer },
+        compare: { status: "ahead", files: [{ filename: unlisted }] },
+        routes: largeHead(),
       });
+      assert.equal(outcomes[0].reason, "same_path");
+    });
+
+    it("holds a large pull request whose tree GitHub cut off too, and logs why", async () => {
+      const { outcomes, logged } = await holdWith({ compare: small, routes: largeHead(true) });
       assert.equal(outcomes[0].reason, "files_unknown");
-    }
+      assert.equal(
+        logged.some((line) => line.includes(`git_tree_incomplete: ${head1391}`)),
+        true,
+      );
+    });
+
+    it("selects by path after a large push, as a landing of several pull requests is", async () => {
+      const push = (files) =>
+        holdWith({ compare: cutOff("ahead"), files: { 7: files }, routes: treeRoutes(after) });
+      assert.deepEqual((await push(["docs/other.md"])).outcomes, []);
+      assert.equal((await push([unlisted])).outcomes[0].reason, "same_path");
+    });
+
+    it("holds every pull request after a large push whose tree GitHub cut off", async () => {
+      const { outcomes } = await holdWith({
+        compare: cutOff("ahead"),
+        files: { 7: ["docs/other.md"] },
+        routes: treeRoutes(after, true),
+      });
+      assert.equal(outcomes[0].reason, "changes_unknown");
+    });
   });
 
   it("holds a pull request whose files cannot be read, and stops at the release reserve", async () => {

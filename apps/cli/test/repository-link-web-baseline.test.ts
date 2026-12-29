@@ -6,11 +6,15 @@ import { describe, expect, it } from "vitest";
 
 import {
   archiveScopes,
+  buildDocumentLinkWeb,
   buildRelationWeb,
+  documentLinksOf,
   missingAmendmentBacklinks,
+  relationWebReadsDocument,
+  relationWebTaxonomy,
+  repositoryScanPriority,
+  repositoryTrackedFiles,
 } from "@lervo/repository-knowledge";
-
-import { linkWebOf, readLinkWebInput } from "../src/link-web-projection.js";
 
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const BASELINE = "apps/cli/test/repository-link-web-baseline.json";
@@ -38,16 +42,33 @@ describe("the repository's link web", () => {
     const baseline = JSON.parse(
       await readFile(resolve(repositoryRoot, BASELINE), "utf8"),
     ) as LinkWebBaseline;
-    const input = await readLinkWebInput(repositoryRoot);
-    const web = linkWebOf(input);
+    const files = await repositoryTrackedFiles(repositoryRoot);
+    const taxonomy = await relationWebTaxonomy(repositoryRoot);
+    const documents = await Promise.all(
+      files.filter(relationWebReadsDocument).map(async (path) => ({
+        path,
+        content: await readFile(resolve(repositoryRoot, path), "utf8"),
+        role: repositoryScanPriority(path, taxonomy),
+      })),
+    );
     const relation = buildRelationWeb({
-      documents: input.documents.map((document) => ({ ...document, role: "canonical_documents" })),
-      trackedFiles: input.files,
+      documents,
+      trackedFiles: files,
       packages: [],
       commands: [],
       lineage: [],
-      archiveScopes: archiveScopes(input.taxonomy),
+      archiveScopes: archiveScopes(taxonomy),
       observedRevision: null,
+    });
+    const { directoryFileCounts, documents: found, trackedFiles } = relation.web;
+    const web = buildDocumentLinkWeb({
+      documents: new Map(
+        documents.map((document) => {
+          const { role, historical } = found.get(document.path)!;
+          return [document.path, { role, historical, links: documentLinksOf(document) }];
+        }),
+      ),
+      exists: (path) => trackedFiles.has(path) || directoryFileCounts.has(path),
     });
     const missing = missingAmendmentBacklinks(relation.web).map(
       (entry) => `${entry.path} -> ${entry.target}`,

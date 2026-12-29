@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_d56c0fa457d56a2a1543b86d"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "A knowledge query over a repository in which nothing changed checks its files with less CPU time and while Git answers"

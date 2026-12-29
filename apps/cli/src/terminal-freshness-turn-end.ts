@@ -6,13 +6,18 @@ import {
   checkDocumentFreshnessAtTurnEnd,
   documentFreshnessCheckoutDigest,
   documentFreshnessTurnDelta,
+  documentFreshnessTurnDeltaUnreadNotice,
   documentFreshnessSuspicionActionable,
   documentFreshnessUncheckedNotice,
   recordDocumentFreshnessUncheckedChange,
+  markDocumentUnlinkedTold,
+  recordUnlinkedAtSecondStop,
   settleDocumentFreshnessTurnEndUnresolved,
   sha256,
   type DocumentFreshnessConfirmationTurn,
+  type DocumentFreshnessTurnChange,
   type DocumentFreshnessTurnEnd,
+  type DocumentUnlinkedLine,
 } from "@lervo/repository-knowledge";
 
 import {
@@ -50,10 +55,22 @@ interface TurnCheckInput {
   record: boolean;
 }
 
-interface CheckedCheckout {
+/** What a check reads of the turn in one checkout. */
+interface CheckoutTurn {
+  root: string;
+  stateRoot: string;
+  change: DocumentFreshnessTurnChange;
+  turnStartedAt: Date;
+  sessionDigest: string;
+  checkoutDigest: string;
+  now: Date;
+  deadlineAt?: number;
+}
+
+interface CheckedCheckout<Checked> {
   /** The checkout to name in a notice; null for the one the turn ends in. */
   elsewhere: { root: string; role: "began" | "reached" } | null;
-  result: DocumentFreshnessTurnEnd;
+  result: Checked | UncheckedTurn;
 }
 
 /** `performance.now()` at the two bounds of a turn's check; the declaration's has neither. */
@@ -80,11 +97,14 @@ async function withinHookBound<T>(
 }
 
 /**
- * The turn's check in each checkout it changed; empty when it changed nothing. The checkouts are
+ * The turn's `check` in each checkout it changed; empty when it changed nothing. The checkouts are
  * checked side by side and each comes back with its own result, so one whose Git fails or hangs
  * takes neither the other's time nor its findings.
  */
-async function checkTurn(input: TurnCheckInput): Promise<CheckedCheckout[]> {
+async function checkTurn<Checked>(
+  input: TurnCheckInput,
+  check: (turn: CheckoutTurn) => Promise<Checked>,
+): Promise<CheckedCheckout<Checked>[]> {
   // The declaration check records nothing and waits for its answer, so only a recording one is bound.
   const startedAt = performance.now();
   const bounds: TurnCheckBounds = input.record
@@ -106,7 +126,7 @@ async function checkTurn(input: TurnCheckInput): Promise<CheckedCheckout[]> {
     checkouts.map(async (checkout) => {
       const result = await withinHookBound(
         bounds.hook,
-        () => checkCheckout(roots, input, checkout, bounds.core),
+        () => checkCheckout(roots, input, checkout, bounds.core, check),
         // The core stops recording at its own bound, so a late result writes nothing.
         () => unchecked(roots, input, "deadline_exceeded", "hook_bound", checkout),
       );
@@ -120,31 +140,32 @@ async function checkTurn(input: TurnCheckInput): Promise<CheckedCheckout[]> {
 }
 
 /** The turn's check in one checkout; null when the turn changed nothing there. */
-async function checkCheckout(
+async function checkCheckout<Checked>(
   roots: TerminalRoots,
   input: TurnCheckInput,
   checkout: TurnCheckout,
   deadlineAt: number | undefined,
-): Promise<DocumentFreshnessTurnEnd | null> {
+  check: (turn: CheckoutTurn) => Promise<Checked>,
+): Promise<Checked | UncheckedTurn | null> {
   const change = await changeIn(checkout, input.turnStartedAt, deadlineAt);
   if (change === null) return null;
   if (typeof change === "string") return unchecked(roots, input, change, "turn_change", checkout);
-  return checkDocumentFreshnessAtTurnEnd({
+  return check({
     root: checkout.root,
     stateRoot: roots.evidenceRoot,
     change,
     turnStartedAt: input.turnStartedAt,
     sessionDigest: input.sessionDigest,
     checkoutDigest: documentFreshnessCheckoutDigest(checkout.root),
-    workId: null,
     now: input.now,
-    record: input.record,
     ...(deadlineAt === undefined ? {} : { deadlineAt }),
   });
 }
 
+type UncheckedTurn = Extract<DocumentFreshnessTurnEnd, { status: "unchecked" }>;
+
 /** What a check that could not run answers. */
-function uncheckedTurn(reasonCode: UntoldChange): DocumentFreshnessTurnEnd {
+function uncheckedTurn(reasonCode: UntoldChange): UncheckedTurn {
   return {
     status: "unchecked",
     reasonCode,
@@ -160,7 +181,7 @@ async function unchecked(
   failedStep: "prepared_snapshot" | "turn_change" | "hook_bound",
   /** The checkout it could not check, so those of one turn stay apart; null for the turn. */
   checkout: TurnCheckout | null,
-): Promise<DocumentFreshnessTurnEnd> {
+): Promise<UncheckedTurn> {
   if (input.record)
     await recordDocumentFreshnessUncheckedChange(roots.evidenceRoot, {
       enforcementPoint: "turn_end",
@@ -175,24 +196,26 @@ async function unchecked(
   return uncheckedTurn(reasonCode);
 }
 
-/**
- * The first `Stop`'s freshness block, or null to let the turn end. A check that cannot run is
- * recorded as unchecked for the resident and does not block; the turn's commits are then not
- * recorded as checked, so the resident checks them.
- */
-export async function freshnessBlockAtStop(input: {
+/** The turn a `Stop` ends, as its hook knows it. */
+export interface StoppedTurn {
   workingDirectory: string;
   providerSessionId: string;
   terminalSessionDigest: string;
   observationId: string;
   turnStartedAt: Date;
   now: Date;
-}): Promise<string | null> {
-  const checked = await checkTurn({
-    ...input,
-    sessionDigest: sha256(input.providerSessionId),
-    record: true,
-  });
+}
+
+/**
+ * The first `Stop`'s freshness block, or null to let the turn end. A check that cannot run is
+ * recorded as unchecked for the resident and does not block; the turn's commits are then not
+ * recorded as checked, so the resident checks them.
+ */
+export async function freshnessBlockAtStop(input: StoppedTurn): Promise<string | null> {
+  const checked = await checkTurn(
+    { ...input, sessionDigest: sha256(input.providerSessionId), record: true },
+    (turn) => checkDocumentFreshnessAtTurnEnd({ ...turn, workId: null, record: true }),
+  );
   const blocks = checked.flatMap(({ elsewhere, result }) => {
     if (result.status === "unchecked" || result.blockReason === null) return [];
     if (elsewhere === null) return [result.blockReason];
@@ -215,6 +238,39 @@ function checkoutRootOf(executionRoot: string): (checkoutDigest: string) => Prom
 }
 
 /**
+ * The second `Stop`, before the settlement: the documents the turn left unlinked after its first one
+ * join those that one named (ADR-1088). It holds nothing; a look that cannot run is recorded, and
+ * one that cannot be recorded either is the caller's to say.
+ */
+export async function lookForUnlinkedAtReenteredStop(input: StoppedTurn): Promise<void> {
+  await checkTurn(
+    { ...input, sessionDigest: sha256(input.providerSessionId), record: true },
+    recordUnlinkedAtSecondStop,
+  );
+}
+
+/**
+ * A second `Stop` whose turn's prepared context could not be read, so nothing was looked at. A
+ * record that cannot be written is the caller's to say.
+ */
+export async function recordUnreadTurnAtReenteredStop(input: {
+  evidenceRoot: string;
+  terminalSessionDigest: string;
+  now: Date;
+  failure: string;
+}): Promise<void> {
+  const occurredAt = input.now.toISOString();
+  await recordDocumentFreshnessUncheckedChange(input.evidenceRoot, {
+    enforcementPoint: "turn_end",
+    changeDigest: sha256(["second_stop", input.terminalSessionDigest, occurredAt].join("\0")),
+    reasonCode: "store_unavailable",
+    occurredAt,
+    failedStep: "turn_context",
+    failure: input.failure,
+  });
+}
+
+/**
  * The second `Stop`: the session's open suspicions become `unresolved`, except documents the agent
  * changed after the first `Stop`, which become `updated`.
  */
@@ -232,6 +288,7 @@ export async function settleFreshnessAtReenteredStop(input: {
       sessionDigest: sha256(input.providerSessionId),
       workId: null,
       now: input.now,
+      deadlineAt: performance.now() + TURN_END_CORE_MS,
     });
   } catch {
     // The resident takes suspicions nobody settled once their grace passes.
@@ -251,11 +308,10 @@ export async function freshnessOpenAtDeclaration(input: {
 }): Promise<{ documents: string[]; unchecked: string | null }> {
   const documents: string[] = [];
   const unchecked: string[] = [];
-  for (const { elsewhere, result } of await checkTurn({
-    ...input,
-    sessionDigest: "",
-    record: false,
-  }))
+  for (const { elsewhere, result } of await checkTurn(
+    { ...input, sessionDigest: "", record: false },
+    (turn) => checkDocumentFreshnessAtTurnEnd({ ...turn, workId: null, record: false }),
+  ))
     if (result.status === "unchecked")
       unchecked.push(elsewhere === null ? result.notice : `In ${elsewhere.root}: ${result.notice}`);
     else
@@ -299,20 +355,37 @@ export async function freshnessConfirmationTurn(input: {
 
 /**
  * ADR-0716 section 6: the next turn's delta lines for documents the session's earlier turn left
- * suspect and the summary-set change it reported; none when they cannot be read, since the queue
- * takes the suspicions after their grace anyway.
+ * suspect and the summary-set change it reported, or one line that says they cannot be read; the
+ * queue takes the suspicions after their grace either way. The documents it left unlinked come apart, for
+ * {@link markUnlinkedTold} once their line is delivered.
  */
-export async function freshnessTurnDeltaLines(input: {
+export async function freshnessTurnDelta(input: {
   root: string;
   executionRoot: string;
   providerSessionId: string;
   now: Date;
-}): Promise<string[]> {
+}): Promise<{ lines: string[]; unlinked: DocumentUnlinkedLine | null }> {
   return documentFreshnessTurnDelta({
     stateRoot: input.root,
     root: input.executionRoot,
     checkoutRoot: checkoutRootOf(input.executionRoot),
     sessionDigest: sha256(input.providerSessionId),
     now: input.now,
-  }).catch(() => []);
+  }).catch((error: unknown) => ({
+    lines: [
+      documentFreshnessTurnDeltaUnreadNotice(
+        error instanceof Error ? error.message : String(error),
+      ),
+    ],
+    unlinked: null,
+  }));
+}
+
+/** Keeps a delivered line of unlinked documents from the session's later prompts. */
+export function markUnlinkedTold(
+  root: string,
+  { listed }: DocumentUnlinkedLine,
+  at: string,
+): Promise<void> {
+  return markDocumentUnlinkedTold(root, listed, new Date(at));
 }

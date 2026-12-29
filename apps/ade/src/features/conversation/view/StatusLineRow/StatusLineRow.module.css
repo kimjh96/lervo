@@ -1,0 +1,34 @@
+/* One row at a mark's height, as the conversation's other rows, at any count: the dot, then the
+   sentence, which never wraps. */
+.line {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: var(--size-mark-sm);
+  min-width: 0;
+  white-space: nowrap;
+}
+
+/* The dot's place: the ring's extent on its start, so the dot stands where an agent's ring would,
+   and the sentence's distance on its end. */
+.who {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  padding-inline: calc(var(--size-ring-gap) + var(--size-ring-width)) var(--space-8);
+}
+
+/* The sentence takes the rest of the row, and what is still too long ends in an ellipsis. */
+.room {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* One list for everyone on the line, on the shared popover's glass (ADE craft rules, 1 and
+   14). Who works comes first, then whose work runs on. A long list scrolls within the window. It
+   is a menu's width where the line has room, and never wider than the place the popover gives it
+   within the line, since a minimum width would win over that limit. */
+.opened {
+  min-width: min(var(--layout-menu-width), 100%);
+}

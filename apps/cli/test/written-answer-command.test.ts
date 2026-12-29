@@ -13,7 +13,16 @@ import {
   writtenSendBackWithinHook,
 } from "../src/written-send-back-delivery.js";
 import { storeCommandIo } from "./knowledge-store-command-fixture.js";
-import { broken, EVERYWHERE, now, states, useWrittenBreaksHome } from "./written-breaks-fixture.js";
+import { git } from "./knowledge-store-fixture.js";
+import {
+  broken,
+  brokenOften,
+  EVERYWHERE,
+  now,
+  ROOM,
+  states,
+  useWrittenBreaksHome,
+} from "./written-breaks-fixture.js";
 
 vi.mock("../src/written-work-records.js", () => ({ holdingRecords: vi.fn() }));
 useWrittenBreaksHome();
@@ -22,7 +31,7 @@ beforeEach(() => vi.mocked(holdingRecords).mockReset());
 /** A checkout whose agent was told of its break, and whose turn is at its first end. */
 async function told() {
   const { root, checkout } = await broken();
-  expect(await writtenSendBackWithinHook(checkout, now, () => true)).not.toBeNull();
+  expect(await writtenSendBackWithinHook(checkout, now, ROOM, () => true)).not.toBeNull();
   const [item] = (await readWrittenRecord(root, root))!.breaks;
   const answer = async (...args: string[]) => {
     const io = storeCommandIo(root);
@@ -78,6 +87,67 @@ describe("a turn's first end with a told break that still stands (ADR-1020)", ()
     expect(await unansweredBreaksAtStop(checkout, now)).toBeNull();
     await settleWrittenBreaksAtStop(checkout, true, now);
     expect(await states(root)).toEqual(["corrected_in_turn"]);
+  });
+});
+
+describe("lervo knowledge rules breaks (ADR-1041)", () => {
+  const listed = async (root: string, ...args: string[]) => {
+    const io = storeCommandIo(root);
+    const code = await runCli(["knowledge", "rules", "breaks", ...args], io.value);
+    return { code, out: io.stdout.join(""), error: io.stderr.join("") };
+  };
+  interface Listed {
+    open: { id: string; leftOut: boolean }[];
+    elsewhere: number;
+    untold: number;
+  }
+  const asJson = async (root: string) => JSON.parse((await listed(root, "--json")).out) as Listed;
+
+  it("names every told break, and one that was only counted takes an answer at once", async () => {
+    const { root, checkout } = await brokenOften(64);
+    expect(await asJson(root)).toEqual({ open: [], elsewhere: 0, untold: 64 });
+    await writtenSendBackWithinHook(checkout, now, ROOM, () => true);
+    const before = await readWrittenRecord(root, root);
+    const { open } = await asJson(root);
+    expect(open).toHaveLength(64);
+    const { out } = await listed(root);
+    expect(out.match(/\[break-\d+\]/gu)).toHaveLength(64);
+    const marked = out.split("\n").filter((line) => line.endsWith("Told only as a number so far."));
+    expect(marked.map((line) => /\[(break-\d+)\]/u.exec(line)?.[1])).toEqual(
+      open.filter(({ leftOut }) => leftOut).map(({ id }) => id),
+    );
+    expect(marked.length).toBeGreaterThan(0);
+    expect(await readWrittenRecord(root, root)).toEqual(before);
+    const { id } = open.find(({ leftOut }) => leftOut)!;
+    const io = storeCommandIo(root);
+    const args = ["knowledge", "rules", "answer", id, "--not-a-break", "It is a test."];
+    expect(await runCli(args, io.value), io.stderr.join("")).toBe(0);
+    expect((await asJson(root)).open.map((item) => item.id)).not.toContain(id);
+  });
+
+  it("leaves out a corrected line and counts one no branch holds", async () => {
+    const { root } = await told();
+    const head = git(root, "rev-parse", "HEAD").trim();
+    git(root, "checkout", "--quiet", "-b", "side", "HEAD~1");
+    expect(await asJson(root)).toMatchObject({ open: [{ quote: "wait(500)" }], elsewhere: 0 });
+    git(root, "branch", "--quiet", "-D", "main");
+    expect(await asJson(root)).toEqual({ open: [], elsewhere: 1, untold: 0 });
+    expect((await listed(root)).out).toContain("1 more are on commits");
+    git(root, "checkout", "--quiet", "-b", "main", head);
+    await writeFile(resolve(root, "src/a.ts"), "wait(SETTLE_MS);\n");
+    expect(await asJson(root)).toEqual({ open: [], elsewhere: 0, untold: 0 });
+  });
+
+  it("refuses an unknown argument and a record it cannot read, each with a code", async () => {
+    const { root } = await told();
+    const wrong = await listed(root, "--all");
+    expect(wrong.code).toBe(1);
+    expect(wrong.error).toMatch(/^ERR_PARSE_ARGS_UNKNOWN_OPTION: /u);
+    const kept = resolve(root, ".lervo/state/knowledge/written-breaks");
+    for (const name of await readdir(kept)) await writeFile(resolve(kept, name), "{");
+    const unread = await listed(root);
+    expect([unread.code, unread.out]).toEqual([1, ""]);
+    expect(unread.error).toMatch(/^\w+: /u);
   });
 });
 
@@ -172,7 +242,7 @@ describe("lervo knowledge rules answer (ADR-1020)", () => {
       return io.stderr.join("");
     };
     expect(await refused()).toContain("written_break_not_told");
-    await writtenSendBackWithinHook(checkout, now, () => true);
+    await writtenSendBackWithinHook(checkout, now, ROOM, () => true);
     await writeFile(resolve(root, "src/a.ts"), "wait(SETTLE_MS);\n");
     await settleWrittenBreaksAtStop(checkout, false, now);
     expect(await refused()).toContain("written_break_closed");

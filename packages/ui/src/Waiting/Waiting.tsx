@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 import { motion } from "@lervo/design-tokens";
 
-import { Presence, useEmptyLayer } from "../Presence";
+import { Presence } from "../Presence";
+import { useEmptyLayer } from "../presence-layers";
 import styles from "./Waiting.module.css";
-import { SweepingWords } from "../WorkingLine";
+import { SweepingWords } from "../SweepingWords";
 
 /**
  * A wait Lervo names, where it happens (ADE design patterns, "Waiting"): in place of the control

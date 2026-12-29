@@ -4,6 +4,7 @@ import {
   inspectAutonomousKnowledgeStatus,
   readAutonomousKnowledgeStatus,
 } from "@lervo/repository-knowledge-runtime";
+import { CommandUsageError, withheldFailure, writeCommandError } from "./command-error-output.js";
 import type { CliIo } from "./types.js";
 import { resolveCommandRoots } from "./terminal-roots.js";
 import { readKnowledgeCycleSlot } from "./knowledge-cycle-slot.js";
@@ -11,6 +12,10 @@ import { runKnowledgeConvergenceDelegationCommand } from "./knowledge-convergenc
 import { runKnowledgeConvergenceOwnerCommand } from "./knowledge-convergence-owner-command.js";
 import { runKnowledgeConvergenceDoctorCommand } from "./knowledge-convergence-doctor-command.js";
 import { runKnowledgeProviderProbeCommand } from "./knowledge-provider-probe-command.js";
+import { KNOWLEDGE_BACKGROUND_TEXT } from "./knowledge-background-text.js";
+
+const usage =
+  "Usage: lervo knowledge convergence <status|inspect|doctor|owner|delegation|provider-probe> [--json]";
 
 /** Baseline migration rehearsal and status are read-only and grant no semantic approval. */
 export async function runKnowledgeConvergenceCommand(
@@ -25,9 +30,10 @@ export async function runKnowledgeConvergenceCommand(
     !["status", "inspect"].includes(args[0] ?? "") ||
     args.slice(1).some((arg) => arg !== "--json")
   ) {
-    io.stderr(
-      "Usage: lervo knowledge convergence <status|inspect|doctor|owner|delegation|provider-probe> [--json]\n",
-    );
+    writeCommandError(io, new CommandUsageError(KNOWLEDGE_BACKGROUND_TEXT.wrongLine), {
+      json: args.includes("--json"),
+      usage,
+    });
     return 1;
   }
   try {
@@ -53,9 +59,10 @@ export async function runKnowledgeConvergenceCommand(
       await storage.close();
     }
   } catch (error) {
-    const code = (error as { code?: unknown } | null)?.code;
-    io.stderr(
-      `${typeof code === "string" && /^[a-z][a-z0-9_]{0,127}$/u.test(code) ? code : "knowledge_inspection_failed"}\n`,
+    writeCommandError(
+      io,
+      withheldFailure(error, "knowledge_inspection_failed", KNOWLEDGE_BACKGROUND_TEXT.stateUnread),
+      { json: args.includes("--json") },
     );
     return 1;
   }

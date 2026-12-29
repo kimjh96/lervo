@@ -7,12 +7,13 @@ import {
   decideKnowledgeRuleChange,
   knowledgeRuleProfileItemId,
   serializeKnowledgeRuleProfile,
-  type DurableInstructionCheckedSupersede,
+  type DurableInstructionCheckedReplacedPart,
   type KnowledgeItemKind,
   type KnowledgeStoreLedger,
   type StoredKnowledgeRuleProfile,
 } from "@lervo/repository-knowledge";
 
+import type { CheckedRuleSupersede } from "./knowledge-rule-conflict-check.js";
 import { readKnowledgeRuleProfile } from "./knowledge-rule-changes.js";
 import { KnowledgeStoreError, type KnowledgeVersionEvent } from "./knowledge-store.js";
 
@@ -31,7 +32,12 @@ export interface OwnerRuleReplacement {
    * statement"). Each becomes `superseded` by Lervo with the check's evidence, but only while it
    * still has the text the check judged.
    */
-  checkedSupersedes?: readonly DurableInstructionCheckedSupersede[];
+  checkedSupersedes?: readonly CheckedRuleSupersede[];
+  /**
+   * Rules the check found the statement replaces only in part. Each stays in force, and its
+   * profile names the replaced sentences, under the same condition on its text.
+   */
+  checkedReplacedParts?: readonly DurableInstructionCheckedReplacedPart[];
 }
 
 export interface PendingRuleChange {
@@ -72,7 +78,7 @@ export function ruleStateEvent(
     version: number;
     fromState: string | null;
     toState: string;
-    reason: "stated" | "newer_statement" | "merged";
+    reason: "stated" | "ended" | CheckedRuleSupersede["reason"];
     supersededBy: string | null;
     /** Lervo's change names its evidence; the owner's statement is its own. */
     checked?: { evidenceRefs: readonly string[] };
@@ -96,9 +102,9 @@ export function ruleStateEvent(
 
 interface Supersede {
   ruleId: string;
-  reason: "newer_statement" | "merged";
+  reason: CheckedRuleSupersede["reason"];
   /** Set for a rule the conflict check judged: its text then and its evidence. */
-  checked?: DurableInstructionCheckedSupersede;
+  checked?: CheckedRuleSupersede;
 }
 
 /** The named rules, then each checked rule the statement does not also name. */
@@ -124,12 +130,15 @@ export async function supersededRules(
 ): Promise<{
   changes: PendingRuleChange[];
   events: ((version: number) => KnowledgeVersionEvent)[];
+  /** Every rule superseded, named or checked. */
+  supersededRuleIds: string[];
   checkedRuleIds: string[];
   /** The checked rules superseded as `merged`, which become the statement's sources. */
   mergedRuleIds: string[];
 }> {
   const changes: PendingRuleChange[] = [];
   const events: ((version: number) => KnowledgeVersionEvent)[] = [];
+  const supersededRuleIds: string[] = [];
   const checkedRuleIds: string[] = [];
   const mergedRuleIds: string[] = [];
   for (const { ruleId, reason, checked } of supersedesOf(input)) {
@@ -148,6 +157,7 @@ export async function supersededRules(
     });
     if (decision.outcome === "refused") continue;
     changes.push(ruleProfileChange({ ...current, ...decision.next }));
+    supersededRuleIds.push(ruleId);
     if (checked !== undefined) checkedRuleIds.push(ruleId);
     if (reason === "merged") mergedRuleIds.push(ruleId);
     events.push((version) =>
@@ -162,7 +172,7 @@ export async function supersededRules(
       }),
     );
   }
-  return { changes, events, checkedRuleIds, mergedRuleIds };
+  return { changes, events, supersededRuleIds, checkedRuleIds, mergedRuleIds };
 }
 
 /** Refuses a restatement whose rules changed after it was planned; intake plans it again. */

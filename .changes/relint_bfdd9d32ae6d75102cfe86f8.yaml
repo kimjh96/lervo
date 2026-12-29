@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_bfdd9d32ae6d75102cfe86f8"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Two overlapping lervo init runs in a folder without .lervo no longer remove each other's files. The run that loses takes back only what it wrote and ends with plan_stale."

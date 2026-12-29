@@ -2,8 +2,12 @@ import type { DecisionTaxonomy } from "@lervo/project";
 
 import { documentFreshnessRecord } from "./document-freshness-kind.js";
 import { archiveScopes, historicalDocumentMarker } from "./historical-documents.js";
-import { relationNodeParts, type RelationDocument } from "./relation-web-model.js";
-import type { RelationWeb } from "./relation-web.js";
+import {
+  relationNodeParts,
+  type RelationDocument,
+  type RelationEdge,
+} from "./relation-web-model.js";
+import type { RelationWebDocuments } from "./relation-web.js";
 import { repositoryScanPriority } from "./scan-priority.js";
 
 /**
@@ -39,9 +43,6 @@ export interface GoverningIndex {
   };
 }
 
-/** Changes whenever the same documents would give another index, so a stored one is made again. */
-export const GOVERNING_INDEX_RULE_VERSION = 2;
-
 const MAXIMUM_DOCUMENTS_PER_PATH = 16;
 const MAXIMUM_LEFT_OUT_NAMED = 2;
 const DECLARED_CANON_ROLES = new Set(["instructions", "canonical_documents"]);
@@ -55,7 +56,7 @@ const ROADMAP_FOLDER = "roadmap";
  * slash. A document that is left out is kept beside the index with its reason.
  */
 export function governingIndexFromRelationWeb(
-  web: RelationWeb,
+  web: RelationWebDocuments,
   recordRoots: readonly string[],
 ): GoverningIndex {
   const inPathOrder = [...web.documents.values()].sort((left, right) =>
@@ -92,16 +93,20 @@ export function governingIndexFromRelationWeb(
 /** Each path other than Markdown the document names by a strong reference, once. */
 function codePathsNamedBy(document: RelationDocument): Set<string> {
   const paths = new Set<string>();
-  for (const edge of document.edges) {
-    if (
-      edge.kind !== "links_to" &&
-      !(edge.kind === "names_path" && edge.evidence.strength === "strong")
-    )
-      continue;
-    const { kind, key } = relationNodeParts(edge.to);
-    if (kind === "path" && !/\.mdx?$/iu.test(key)) paths.add(key);
-  }
+  for (const edge of document.edges)
+    if (namesCodePath(edge)) paths.add(relationNodeParts(edge.to).key);
   return paths;
+}
+
+/** Whether an edge names a path other than Markdown by a strong reference. */
+export function namesCodePath(edge: RelationEdge): boolean {
+  if (
+    edge.kind !== "links_to" &&
+    !(edge.kind === "names_path" && edge.evidence.strength === "strong")
+  )
+    return false;
+  const { kind, key } = relationNodeParts(edge.to);
+  return kind === "path" && !/\.mdx?$/iu.test(key);
 }
 
 function leftOutCollector() {

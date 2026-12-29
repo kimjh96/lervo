@@ -1,5 +1,6 @@
 import {
   projectDocumentFreshnessDebt,
+  type DocumentFreshnessAdmission,
   type DocumentFreshnessCandidateV1,
   type DocumentFreshnessDebt,
   type DocumentFreshnessPolicy,
@@ -18,7 +19,22 @@ const ZERO_SUCCESS_ATTEMPTS = 5;
  * the owner. Pure apart from the state it is given.
  */
 
-export function freshnessZeroSuccessHoldActive(state: FreshnessCycleState, now: Date): boolean {
+/** What a cycle may ask: nothing new while the zero-success hold lasts, otherwise all admitted. */
+export function freshnessAdmissionUnderHold(
+  admission: DocumentFreshnessAdmission,
+  state: FreshnessCycleState,
+  now: Date,
+): DocumentFreshnessAdmission {
+  if (!zeroSuccessHoldActive(state, now)) return admission;
+  return {
+    ...admission,
+    admitted: [],
+    standby: [],
+    skippedForHold: admission.skippedForHold + admission.admitted.length,
+  };
+}
+
+function zeroSuccessHoldActive(state: FreshnessCycleState, now: Date): boolean {
   const hold = state.zeroSuccessHold;
   return hold !== undefined && hold !== null && Date.parse(hold.until) > now.getTime();
 }

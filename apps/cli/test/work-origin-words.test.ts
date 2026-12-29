@@ -1,14 +1,15 @@
 import type { WorkRecord } from "@lervo/repository-knowledge";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { describe, expect, it, onTestFinished } from "vitest";
 
+import { KEPT_MESSAGES } from "./work-origin-fixture.js";
 import { readOriginWords, type OriginWords } from "../src/work-origin-words.js";
 import {
   MAXIMUM_ORIGINS_SHOWN,
   originsOf,
-  originWordsText,
+  originWordsBlocks,
 } from "../src/work-origin-words-text.js";
 
 // ADR-0882: a call shows the owner's words its work comes from, read by the message's number from
@@ -57,6 +58,10 @@ describe("which records count as of unknown origin", () => {
 });
 
 describe("the text of the owner's words", () => {
+  const originWordsText = (...input: Parameters<typeof originWordsBlocks>): string =>
+    originWordsBlocks(...input)
+      .map(({ text }) => text)
+      .join("\n\n");
   const read = (turns: { n: number | null; words: string; cut: number }[], left = {}) =>
     ({
       origin: item(1),
@@ -119,7 +124,24 @@ describe("the text of the owner's words", () => {
         ),
       );
     }
-    expect(originWordsText({ shown: [], left: [], unknown: [] }, [])).toBeNull();
+    expect(originWordsText({ shown: [], left: [], unknown: [] }, [])).toBe("");
+  });
+
+  it("marks only a block that holds the owner's words as theirs", () => {
+    const origins = originsOf([
+      recordFrom(item(50), item(1)),
+      recordFrom(item(51), item(2)),
+      recordFrom(item(52)),
+    ]);
+    const blocks = originWordsBlocks(origins, [
+      { origin: item(1), unknown: "owner_words_not_kept", unreadable: 0 },
+      { ...read([{ n: 2, words: "Second.", cut: 0 }]), origin: item(2) },
+    ]);
+    expect(blocks.map(({ words }) => words)).toEqual([
+      undefined,
+      undefined,
+      { origin: item(2), records: [item(51)] },
+    ]);
   });
 
   it("gives each message its own records when several are shown", () => {
@@ -127,7 +149,7 @@ describe("the text of the owner's words", () => {
       originsOf([recordFrom(item(50), item(1)), recordFrom(item(51), item(2))]),
       [read([{ n: 1, words: "First.", cut: 0 }]), read([{ n: 2, words: "Second.", cut: 0 }])],
     );
-    const [first, second] = text!.split("\n\n");
+    const [first, second] = text.split("\n\n");
     expect(first).toContain(`behind ${item(50)}, newest`);
     expect(first).toContain("First.");
     expect(second).toContain(`behind ${item(51)}, newest`);
@@ -168,7 +190,7 @@ describe("reading the owner's words by the message's number", () => {
 
   it("says unreadable, not not kept, where a kept file that did not read may be the message", async () => {
     const root = await emptyRoot();
-    const turns = join(root, ".lervo/state/knowledge/instruction-capture/owner-turns");
+    const turns = join(root, KEPT_MESSAGES);
     await mkdir(turns, { recursive: true });
     await writeFile(
       join(turns, `${String(Date.parse(at)).padStart(15, "0")}-${"a".repeat(24)}.json`),
@@ -183,10 +205,10 @@ describe("reading the owner's words by the message's number", () => {
 
   it("says unreadable, not none, where the store does not read", async () => {
     const root = await emptyRoot();
-    const store = join(root, ".lervo/state/knowledge/instruction-capture");
-    await mkdir(store, { recursive: true });
+    const turns = join(root, KEPT_MESSAGES);
+    await mkdir(dirname(turns), { recursive: true });
     // The list of kept turns is a file where a directory belongs, so listing it fails.
-    await writeFile(join(store, "owner-turns"), "not a directory");
+    await writeFile(turns, "not a directory");
     expect(await readOriginWords(root, item(1), new Date(at))).toEqual({
       origin: item(1),
       unknown: "owner_words_unreadable",

@@ -1,5 +1,4 @@
 import {
-  HOSTED_CONTEXT_BUDGET_TOKENS,
   assertHostedLaunchIntent,
   type HostedStreamDecoding,
   type HostedLaunch,
@@ -7,6 +6,7 @@ import {
   type HostedSessionAdapter,
   type HostedSessionCapabilities,
   type HostedSessionRecords,
+  type HostedSettingsReading,
   type HostedTerminalHooks,
   type HostedTranscriptReading,
   type HostedTranscriptResuming,
@@ -118,10 +118,12 @@ export const CLAUDE_READ_ACCESS_ARGUMENTS = [
  * the owner's rules and corrections into its own memory, which every worktree of the repository
  * shares with the owner's terminal sessions, while Lervo captures them (AGENTS.md; Lervo ADE
  * sessions, "Provider memory"). It stays off until the Lervo memory tools reach hosted sessions
- * (S2d). Only hosted processes get it; the owner's own settings are untouched.
+ * (S2d). Only hosted processes get it; the owner's own settings are untouched. The state lines say
+ * when a turn is really over (`hosted-turn-rest.ts`).
  */
 export const CLAUDE_HOSTED_ENVIRONMENT: Readonly<Record<string, string>> = {
   CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1",
+  CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS: "1",
 };
 
 /** Seconds a terminal hook may take, as the project's own terminal hooks allow. */
@@ -139,15 +141,10 @@ export { claudeHostedModels } from "./hosted-models.js";
  * `terminal`, Lervo's terminal hooks join for the events the project's settings lack, and their
  * output is the Lervo context the model should receive; so does the every-reply group, which ends
  * the answers of the tools the knowledge handler does not send with the rules for every reply.
- * `autoCompactWindow` is the context budget (ADR-0740): Claude Code compacts the session there
- * instead of near the model's window, and the working state ADR-0726 restores follows at
- * `SessionStart`.
+ * No compaction window is written: Claude Code compacts at the one it recommends for the model, or
+ * at the user's own (ADR-1055).
  */
-export function claudeSessionSettings(
-  command: string,
-  terminal?: HostedTerminalHooks,
-  contextBudget: number = HOSTED_CONTEXT_BUDGET_TOKENS,
-): string {
+export function claudeSessionSettings(command: string, terminal?: HostedTerminalHooks): string {
   const recording = { hooks: [{ type: "command", command, timeout: HOOK_TIMEOUT_SECONDS }] };
   const hooks: Record<string, unknown[]> = { SessionStart: [recording], SessionEnd: [recording] };
   const terminalCommand = terminal?.command ?? "";
@@ -181,7 +178,34 @@ export function claudeSessionSettings(
         ],
       },
     ];
-  return `${JSON.stringify({ hooks, autoCompactWindow: contextBudget }, null, 2)}\n`;
+  return `${JSON.stringify({ hooks }, null, 2)}\n`;
+}
+
+/** What the settings file `content` sets apart from hooks, by key; none when it is no settings. */
+function settingsBesideHooks(content: string): ReadonlyMap<string, string> | null {
+  let settings: unknown;
+  try {
+    settings = JSON.parse(content);
+  } catch {
+    return null;
+  }
+  if (typeof settings !== "object" || settings === null || Array.isArray(settings)) return null;
+  const set = Object.entries(settings).filter(([key]) => key !== "hooks");
+  return new Map(set.map(([key, value]) => [key, JSON.stringify(value)]));
+}
+
+/**
+ * Whether Claude Code, started from the settings file `content`, runs on a setting
+ * {@link claudeSessionSettings} writes otherwise now, such as the compaction window Lervo wrote
+ * until ADR-1055. Claude Code 2.1.358 keeps the window it started with: neither a changed file nor
+ * `apply_flag_settings` moves it. A file that is no settings file says nothing about the session.
+ */
+export function claudeSettingsOutdated(content: string): boolean {
+  const started = settingsBesideHooks(content);
+  const written = settingsBesideHooks(claudeSessionSettings(""));
+  if (started === null || written === null) return false;
+  if (started.size !== written.size) return true;
+  return [...started].some(([key, value]) => written.get(key) !== value);
 }
 
 /**
@@ -205,6 +229,7 @@ export function createClaudeHostedSessionAdapter(
   HostedTranscriptReading &
   HostedTranscriptResuming &
   HostedSessionRecords &
+  HostedSettingsReading &
   HostedClaimAnswering {
   const capabilities: HostedSessionCapabilities = {
     ...claudeHostedCapabilities,
@@ -217,6 +242,7 @@ export function createClaudeHostedSessionAdapter(
     sessionRecordBytes: (session) => claudeTranscriptBytes(session),
     keepsSessionRecord: (session) => claudeKeepsSessionRecord(session),
     removeSessionRecord: (session) => removeClaudeTranscript(session),
+    settingsOutdated: claudeSettingsOutdated,
     provider: "claude",
     displayName: "Claude Code",
     capabilities,
@@ -301,11 +327,7 @@ export function createClaudeHostedSessionAdapter(
             ? null
             : {
                 path: intent.hooks.settingsPath,
-                content: claudeSessionSettings(
-                  intent.hooks.command,
-                  intent.hooks.terminal,
-                  intent.contextBudget,
-                ),
+                content: claudeSessionSettings(intent.hooks.command, intent.hooks.terminal),
               },
         systemPromptFile:
           intent.systemPrompt === undefined

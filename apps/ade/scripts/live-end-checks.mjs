@@ -1,11 +1,13 @@
-// The live end's checks in the main area harness: what arrives there (`live-end-arrivals.mjs`), what
-// joins or lands away from it, a dock and a window that change size, a reply that grows slowly, a
-// reader who leaves the end, and a message sent from far above it (`live-end-sends.mjs`).
+// The live end's checks in the main area harness: what arrives there (`live-end-arrivals.mjs`), how
+// a row opens there (`live-end-row-openings.mjs`), what joins or lands away from it, a dock and a
+// window that change size, a reply that grows slowly, a reader who leaves the end, and a message sent
+// from far above it (`live-end-sends.mjs`).
 /* global document, IntersectionObserver, requestAnimationFrame -- handed to the page */
 import assert from "node:assert/strict";
 
 import { arrivalChecks, DOWN_TOLERANCE, FOLLOWED_MS, ROWS } from "./live-end-arrivals.mjs";
 import { fullWindowChecks } from "./live-end-full-window.mjs";
+import { rowOpeningChecks } from "./live-end-row-openings.mjs";
 import { sendChecks } from "./live-end-sends.mjs";
 
 /**
@@ -62,13 +64,14 @@ const followChange = (page, [call, ...args], back) =>
   );
 
 /**
- * Follows the room from the newest row to the message box while `text` is typed into it and then
+ * Follows the room from the newest row to the message box's card while `text` is typed into it and then
  * cleared, so the dock grows and shrinks. Answers the least and the most room any painted frame
  * showed, and how far the message box moved.
  */
 const followDock = async (page, text) => {
   await page.evaluate((rows) => {
-    const field = document.querySelector("textarea");
+    // The card, not its field: the words stand at the card's bottom while its top edge moves.
+    const card = document.querySelector("textarea").closest("form");
     const seen = { rooms: [], tops: [], following: true };
     globalThis.__dockSeen = seen;
     const follow = () => {
@@ -76,11 +79,11 @@ const followDock = async (page, text) => {
       const observer = new IntersectionObserver((entries) => {
         observer.disconnect();
         const box = (target) => entries.find((entry) => entry.target === target).boundingClientRect;
-        seen.rooms.push(box(field).top - box(newest).bottom);
-        seen.tops.push(box(field).top);
+        seen.rooms.push(box(card).top - box(newest).bottom);
+        seen.tops.push(box(card).top);
         if (seen.following) requestAnimationFrame(follow);
       });
-      observer.observe(field);
+      observer.observe(card);
       observer.observe(newest);
     };
     requestAnimationFrame(follow);
@@ -263,6 +266,7 @@ const READING_BACK = 900;
 /** Each check by its name; `open` shows the conversation of `count` items at rest at its end. */
 export const liveEndChecks = (theme, count, open) => [
   ...arrivalChecks(theme, open),
+  ...rowOpeningChecks(theme, open),
   [
     `another agent's reply that joins before the newest row leaves the end in view, in ${theme}`,
     async (page) => {

@@ -3,11 +3,15 @@ import type {
   RepositoryHealthMeasureV1,
   RepositoryHealthProjectionV1,
 } from "@lervo/application-contract";
-import type {
-  DocumentLifecycleSummary,
-  DocumentStalenessReport,
-  KnowledgeConvergenceStatus,
-  RepositoryLayoutMigrationPlan,
+import {
+  RELATION_WEB_STATE_PATH,
+  REPOSITORY_KNOWLEDGE_POLICY_PATH,
+  type DocumentLifecycleSummary,
+  type DocumentStalenessReport,
+  type KnowledgeConvergenceStatus,
+  type RelationWebRefreshFailure,
+  type RepositoryLayoutMigrationPlan,
+  type RepositoryLinkWeb,
 } from "@lervo/repository-knowledge";
 import type {
   inspectKnowledgeResidentHealth,
@@ -21,13 +25,11 @@ import {
 } from "./repository-health-freshness.js";
 import { projectHealthLervoDebt, type HealthNodeDebt } from "./repository-health-lervo-debt.js";
 import { residentStateStopped, unknownHealthMeasure } from "./repository-health-measure.js";
-import type { LinkWebSummary } from "./link-web-projection.js";
 import type { HealthFreshnessSource } from "./repository-health-freshness-source.js";
 import { convergenceRecovery } from "./repository-health-recovery.js";
 import type { TurnGovernanceSummary } from "./turn-governance-tally.js";
 
 const DAY = 86_400_000;
-const LINK_WEB = ".lervo/state/link-web.json";
 const MAINTENANCE = ".lervo/state/knowledge/maintenance-observation.json";
 const EVENTS = ".lervo/data/events.sqlite";
 
@@ -62,16 +64,15 @@ export interface HealthProjectionSources {
   attention: OperatingAttentionReportV1;
   layout: RepositoryLayoutMigrationPlan | null;
   history: HealthEventHistory | null;
-  /** ADR-0551 link web over current Markdown, rebuilt when tracked Markdown changes. */
-  linkWeb?: Pick<
-    LinkWebSummary,
-    | "observedAt"
-    | "brokenCount"
-    | "missingBacklinkCount"
-    | "orphanCount"
-    | "truncatedCount"
-    | "governingIndexTooLargeBytes"
-  > | null;
+  /** ADR-0551 link web over current Markdown, or why it could not be brought to the checkout. */
+  linkWeb?:
+    | (Pick<
+        RepositoryLinkWeb,
+        "observedAt" | "brokenCount" | "missingBacklinkCount" | "orphanCount" | "truncatedCount"
+      > &
+        Pick<Partial<RepositoryLinkWeb>, "recordRootsUnread">)
+    | RelationWebRefreshFailure
+    | null;
   /** ADR-0852 section 5 seven-day governance check summary. */
   governance?: TurnGovernanceSummary | null;
   /** ADR-0561 Node components holding Lervo debt; absent or null when no Node health is recorded. */
@@ -332,11 +333,11 @@ function find(input: HealthProjectionSources): RepositoryHealthProjectionV1["mea
     !managedProven && !terminalProven,
     input.now,
   );
-  // ADR-0552: with no index to judge by, the check of each turn records nothing.
-  if (input.linkWeb?.governingIndexTooLargeBytes !== undefined && measure.value !== null) {
-    measure.source.push(LINK_WEB);
+  // ADR-1023: which documents govern hangs on the record folders the policy declares.
+  if (input.linkWeb && "recordRootsUnread" in input.linkWeb && measure.value !== null) {
+    measure.source.push(REPOSITORY_KNOWLEDGE_POLICY_PATH);
     measure.coverage = "partial";
-    measure.reason = "governing_index_too_large";
+    measure.reason = "knowledge_policy_unreadable";
   }
   return measure;
 }
@@ -349,30 +350,26 @@ function brokenLinks(
   input: HealthProjectionSources,
 ): RepositoryHealthProjectionV1["measures"]["brokenLinks"] {
   const web = input.linkWeb ?? null;
-  if (web === null) return unknownHealthMeasure("link_web_unavailable", [LINK_WEB]);
+  if (web === null) return unknownHealthMeasure("link_web_unavailable", [RELATION_WEB_STATE_PATH]);
+  // The counts of before a change that could not be stored are not this checkout's (ADR-0880).
+  if ("failure" in web)
+    return unknownHealthMeasure("relation_web_stale", [RELATION_WEB_STATE_PATH]);
   const measure = observed(
     {
       count: web.brokenCount,
-      ...(web.missingBacklinkCount === null
-        ? {}
-        : { missingBacklinkCount: web.missingBacklinkCount }),
+      missingBacklinkCount: web.missingBacklinkCount,
       orphanCount: web.orphanCount,
     },
     web.observedAt,
     DAY,
-    [LINK_WEB],
+    [RELATION_WEB_STATE_PATH],
     web.brokenCount > 0 || web.missingBacklinkCount !== 0,
     input.now,
   );
   // A document past the extraction bound may hide links, so counts are a lower bound.
-  if ((web.truncatedCount ?? 0) > 0 && measure.value !== null) {
+  if (web.truncatedCount > 0 && measure.value !== null) {
     measure.coverage = "partial";
     measure.reason = "link_extraction_bounded";
-  }
-  // Amendments nobody could count are unknown, so the measure stays a gap and names why.
-  if (web.missingBacklinkCount === null && measure.value !== null) {
-    measure.coverage = "partial";
-    measure.reason = "relation_web_stale";
   }
   return measure;
 }

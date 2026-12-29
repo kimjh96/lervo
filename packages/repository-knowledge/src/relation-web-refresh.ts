@@ -1,12 +1,10 @@
 import { lstat, mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 
+import { readRecordRoots } from "./document-record-roots.js";
 import { archiveScopes } from "./historical-documents.js";
-import {
-  relationLayoutDigest,
-  relationWebChangeBasis,
-  type RelationWebChangeBasis,
-} from "./relation-web-change-basis.js";
+import { readStoredLinks } from "./link-web-store.js";
+import { relationLayoutDigest, relationWebChangeBasis } from "./relation-web-change-basis.js";
 import {
   relationLineage,
   relationWebTaxonomy,
@@ -31,6 +29,7 @@ import {
   readRelationWebStore,
   RELATION_WEB_STATE_PATH,
   writeRelationWebStore,
+  type RelationWebBuildFacts,
 } from "./relation-web-store.js";
 import { buildRelationWeb, type RelationWeb, type RelationWebDocuments } from "./relation-web.js";
 import { stopPastDeadline, WorkDeadlineExceededError } from "./work-deadline.js";
@@ -74,10 +73,8 @@ export interface RelationWebBuildResult {
   previous: RelationWebDocuments | null;
   extracted: number;
   reused: number;
-  /** What this build knows of the documents' files, for `writeRelationWebStore`. */
-  files: ReadonlyMap<string, RelationDocumentFile>;
-  /** What lets the next refresh look only at what changed, for `writeRelationWebStore`. */
-  basis: RelationWebChangeBasis | null;
+  /** What this build knows beside the web, for `writeRelationWebStore`. */
+  facts: RelationWebBuildFacts;
 }
 
 /**
@@ -103,8 +100,9 @@ export async function buildRepositoryRelationWeb(
     ? repositoryTrackedFiles(root)
     : readFilesOf(root, checkout));
   stopPastDeadline(input.deadlineAt);
-  const [taxonomy, workspace, lineageRecords, revision] = await Promise.all([
-    relationWebTaxonomy(root),
+  const taxonomy = await relationWebTaxonomy(root);
+  const [recordRoots, workspace, lineageRecords, revision] = await Promise.all([
+    readRecordRoots(root, taxonomy),
     relationWorkspacePackages(root, files, input.now ?? null),
     relationLineage(root),
     checkout === null ? headRevision(root) : checkout.revision,
@@ -113,12 +111,13 @@ export async function buildRepositoryRelationWeb(
   // Reading never creates the state directory, so a read-only caller writes nothing.
   const store = resolve(root, RELATION_WEB_STATE_PATH);
   const previous = readRelationWebBuildBase(store);
-  const { documents, stamps, recheck } = await readRelationDocuments({
+  const { documents, links, stamps, recheck } = await readRelationDocuments({
     root,
     files,
     taxonomy,
     stored: {
       documents: previous?.documents ?? new Map(),
+      links: previous === null ? new Map() : readStoredLinks(store),
       files: previous === null ? new Map() : readRelationDocumentFiles(store),
     },
     beganAt: input.now ?? null,
@@ -154,15 +153,19 @@ export async function buildRepositoryRelationWeb(
     previous,
     extracted: build.extracted,
     reused: build.reused,
-    files: known,
-    basis:
-      checkout === null
-        ? null
-        : relationWebChangeBasis(relationLayoutDigest(taxonomy), [
-            ...checkout.paths.keys(),
-            ...workspace.recheck,
-            ...recheck,
-          ]),
+    facts: {
+      files: known,
+      basis:
+        checkout === null
+          ? null
+          : relationWebChangeBasis(relationLayoutDigest(taxonomy), [
+              ...checkout.paths.keys(),
+              ...workspace.recheck,
+              ...recheck,
+            ]),
+      links,
+      recordRoots,
+    },
   };
 }
 
@@ -209,14 +212,7 @@ export async function refreshRelationWeb(
     path = await relationWebStorePath(root);
     const build = await buildRepositoryRelationWeb(root, input);
     stopPastDeadline(input.deadlineAt);
-    writeRelationWebStore(
-      path,
-      build.web,
-      input.now.toISOString(),
-      "keep",
-      build.files,
-      build.basis,
-    );
+    writeRelationWebStore(path, build.web, input.now.toISOString(), "keep", build.facts);
     return {
       status: "current",
       web: build.web,

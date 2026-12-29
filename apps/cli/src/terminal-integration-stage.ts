@@ -9,7 +9,11 @@ import {
   type TerminalRuntimeAsset,
   type TerminalIntegrationReceipt,
 } from "@lervo/repository-knowledge";
-import { openProjectStorage } from "@lervo/project-storage";
+import {
+  openExistingProjectStorage,
+  openProjectStorage,
+  type ProjectStorage,
+} from "@lervo/project-storage";
 
 import {
   effectBackupKeptUntil,
@@ -30,9 +34,7 @@ export interface PreparedTerminalIntegration {
   runtimeAssets: TerminalRuntimeAsset[];
 }
 
-function latestTerminalIntegrationApplicationEventId(
-  storage: Awaited<ReturnType<typeof openProjectStorage>>,
-): string | null {
+function latestTerminalIntegrationApplicationEventId(storage: ProjectStorage): string | null {
   let afterSeq = 0;
   let latest: string | null = null;
   while (true) {
@@ -55,12 +57,13 @@ export async function planTerminalIntegrationStage(
 ): Promise<PreparedTerminalIntegration> {
   const runtimeContent = TERMINAL_HOOK_STUB;
   const runtimeAssets: TerminalRuntimeAsset[] = [];
-  const historyStorage = await openProjectStorage(repositoryRoot);
-  let priorApplicationEventId: string | null;
+  const historyStorage = await openExistingProjectStorage(repositoryRoot);
+  let priorApplicationEventId: string | null = null;
   try {
-    priorApplicationEventId = latestTerminalIntegrationApplicationEventId(historyStorage);
+    if (historyStorage !== null)
+      priorApplicationEventId = latestTerminalIntegrationApplicationEventId(historyStorage);
   } finally {
-    await historyStorage.close();
+    await historyStorage?.close();
   }
   return {
     plan: await createTerminalIntegrationPlan(

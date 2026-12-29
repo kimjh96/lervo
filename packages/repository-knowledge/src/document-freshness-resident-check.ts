@@ -17,6 +17,7 @@ import {
 } from "./document-freshness-resident-range.js";
 import {
   MAXIMUM_SUSPECT_DOCUMENTS,
+  documentFreshnessSuspicionSetId,
   type DocumentFreshnessSuspicionSetV1,
 } from "./document-freshness-suspicion-queue.js";
 import {
@@ -34,7 +35,7 @@ import {
   type DocumentFreshnessSuspicion,
 } from "./document-freshness-suspicion.js";
 import { GENERATED_DURABLE_INSTRUCTION_DIRECTORY } from "./generated-durable-instructions.js";
-import { canonicalJson, sha256, stableId } from "./integrity.js";
+import { canonicalJson, sha256 } from "./integrity.js";
 import { loadRepositoryKnowledgePolicy } from "./policy.js";
 import { readCurrentRelationWeb } from "./relation-web-refresh.js";
 
@@ -353,7 +354,11 @@ async function residentSets(input: {
   for (let offset = 0; offset < suspicions.length; offset += MAXIMUM_SUSPECT_DOCUMENTS)
     sets.push({
       schemaVersion: 1,
-      suspicionSetId: stableId("kfsus", { changeDigest: input.changeDigest, occurredAt, offset }),
+      suspicionSetId: documentFreshnessSuspicionSetId({
+        changeDigest: input.changeDigest,
+        occurredAt,
+        offset,
+      }),
       enforcementPoint: "resident",
       changeDigest: input.changeDigest,
       baseRevision: input.base,

@@ -37,6 +37,30 @@ export function gotNoAnswer(code: string): boolean {
   return UNANSWERED.has(code);
 }
 
+/** The codes of a core that did not answer, which may still have done what it was asked. */
+const CORE_UNANSWERED: ReadonlySet<string> = new Set([
+  "application_timeout",
+  "application_unavailable",
+]);
+
+/** Whether the core gave no answer to a request that failed with `code`. */
+export function coreGaveNoAnswer(code: string): boolean {
+  return CORE_UNANSWERED.has(code);
+}
+
+/** What a failure carries when its request never left the interface. */
+export const NOT_SENT = { sent: false } as const;
+
+/**
+ * Whether what a failed request asked for may be done all the same: no answer came, and nothing
+ * says that it cannot have arrived, as `NOT_SENT` does, or the `reason` of a core that could not
+ * start.
+ */
+export const mayBeDone = ({ code, parameters }: RequestFailure): boolean =>
+  (gotNoAnswer(code) || coreGaveNoAnswer(code)) &&
+  parameters.sent !== NOT_SENT.sent &&
+  parameters.reason === undefined;
+
 /**
  * What the models need from the session host: requests with answers, messages without one,
  * terminal input, and the streams of host messages, terminal frames, and connection states. Each
@@ -53,10 +77,12 @@ export interface SessionHost {
    */
   request(message: Request | (() => Request), deadlineMs?: number): Promise<HostMessage>;
   /**
-   * Sends a request whose success has no answer, such as `session.attach`. A message given as a
-   * function is built as it leaves, as for `request`.
+   * Sends a request whose success has no answer, such as `session.attach`. Resolves with the
+   * request's ID once it left, before the session host took it: a refusal comes as a
+   * `request.failed` message that names the ID. A message given as a function is built as it
+   * leaves, as for `request`.
    */
-  post(message: Request | (() => Request)): Promise<void>;
+  post(message: Request | (() => Request)): Promise<string>;
   /** Sends a message that is not a request, such as `session.detach`. */
   send(message: ClientMessage): Promise<void>;
   onMessage(listener: (message: HostMessage) => void): () => void;

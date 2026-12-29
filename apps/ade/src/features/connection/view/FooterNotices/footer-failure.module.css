@@ -1,0 +1,4 @@
+/* The failure stands where the notices would, clear of the sidebar's edges as they are. */
+.failure {
+  padding: var(--space-6) var(--space-16) var(--space-10);
+}

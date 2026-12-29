@@ -8,6 +8,7 @@ import {
   type RepositorySupplementalSource,
 } from "@lervo/repository-knowledge";
 import { lifecyclePlannedWrites } from "@lervo/repository-knowledge-runtime";
+import { loadProjectManifest } from "@lervo/project";
 import { openProjectStorage } from "@lervo/project-storage";
 
 import { applyCrossCheckedEffect, crossCheckedEffectLines } from "./cross-checked-effect.js";
@@ -43,19 +44,14 @@ export async function runContinuationWorkstreamStage(input: {
   io: CliIo;
   crossCheckPlan: CrossCheckPlan;
 }): Promise<number | null> {
-  const projectStorage = await openProjectStorage(input.repositoryRoot);
-  let plan;
-  try {
-    plan = await createContinuationWorkstreamMigrationPlan({
-      repositoryRoot: input.repositoryRoot,
-      projectId: projectStorage.manifest.projectId,
-      ...(input.sourcePath === undefined ? {} : { sourcePath: input.sourcePath }),
-      supplementalSources: input.supplementalSources,
-      ...(input.preparedScan === undefined ? {} : { preparedScan: input.preparedScan }),
-    });
-  } finally {
-    await projectStorage.close();
-  }
+  const { projectId } = await loadProjectManifest(input.repositoryRoot);
+  const plan = await createContinuationWorkstreamMigrationPlan({
+    repositoryRoot: input.repositoryRoot,
+    projectId,
+    ...(input.sourcePath === undefined ? {} : { sourcePath: input.sourcePath }),
+    supplementalSources: input.supplementalSources,
+    ...(input.preparedScan === undefined ? {} : { preparedScan: input.preparedScan }),
+  });
   if (plan.status === "current") return null;
   const { io } = input;
   if (input.applyPlanId === undefined) {
@@ -92,7 +88,7 @@ export async function runContinuationWorkstreamStage(input: {
         planId: reviewed.planId,
         reason: `migrated ${reviewed.sourcePath} into Lervo workstream state`,
       },
-      apply: () =>
+      apply: (onWritesKept) =>
         applyContinuationWorkstreamMigrationPlan({
           plan: reviewed,
           // The plan's own content binding; the cross-check above agreed with these exact bytes.
@@ -100,6 +96,7 @@ export async function runContinuationWorkstreamStage(input: {
           approvedHash: reviewed.approvalHash!,
           now: new Date(),
           supplementalSources: input.supplementalSources,
+          onWritesKept,
           recordApplied: async (applied, artifacts) => {
             const sourceArtifact = await storage.artifacts.put(artifacts.sourceContent);
             const snapshotArtifact = await storage.artifacts.put(artifacts.snapshotContent);

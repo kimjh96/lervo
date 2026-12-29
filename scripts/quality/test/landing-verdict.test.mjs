@@ -31,10 +31,24 @@ const { passed, failed, pending, stopped } = CHECK_STATE;
 const late = SILENCE_LIMIT_HOURS;
 
 describe("when the checks of a landing have ended (ADR-1047)", () => {
-  it("waits for a run that goes on, however long it takes", () => {
-    const running = run(null, { status: "in_progress" });
-    const checks = [secrets(failed), quality(stopped)];
-    assert.equal(verdict({ run: running, checks, hours: late * 3 }).state, "verifying");
+  const running = (extra) => run(null, { status: "in_progress", ...extra });
+
+  it("waits for a run that can still pass, however long it takes", () => {
+    const checks = [secrets(pending), quality(stopped)];
+    assert.equal(verdict({ run: running(), checks, hours: late * 3 }).state, "verifying");
+  });
+
+  it("ends while the run goes on once nothing can make it pass", () => {
+    const reasonOf = (input) => verdict({ checks: [], ...input }).reason;
+    assert.equal(reasonOf({ run: running({ jobFailed: true }) }), "checksFailed");
+    assert.equal(reasonOf({ run: running(), checks: [secrets(failed)] }), "requiredCheckFailed");
+    const timedOut = { timedOutJob: "ADE conversation" };
+    for (const run of [running(timedOut), cancelled(timedOut)])
+      assert.deepEqual(verdict({ run, checks: [quality(failed)] }), {
+        state: "ended",
+        reason: "jobTimedOut",
+        values: { job: "ADE conversation", runUrl: "run/1" },
+      });
   });
 
   it("ends on any required check that failed, and names one that is not Code quality", () => {

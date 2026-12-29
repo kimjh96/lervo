@@ -10,7 +10,6 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   applyDurableInstructionPlan,
   createDurableInstructionPlan,
-  durableInstructionCatalogEntry,
   recoverKnowledgeMaterialization,
   repositoryInstructionRouteBlock,
 } from "../src/index.js";
@@ -300,13 +299,4 @@ describe("semantic durable instruction intake", () => {
       expect((await plan(good)).status).toBe("ready");
     },
   );
-
-  it("bounds multibyte catalog excerpts by UTF-8 bytes", () => {
-    const entry = durableInstructionCatalogEntry({
-      path: "docs/instructions/korean.md",
-      content: "규칙".repeat(1_000),
-    });
-    expect(Buffer.byteLength(entry.excerpt)).toBeLessThanOrEqual(2_048);
-    expect(entry.excerpt).not.toContain("�");
-  });
 });

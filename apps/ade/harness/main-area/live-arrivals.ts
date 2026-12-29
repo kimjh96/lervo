@@ -5,14 +5,17 @@ import type { ConversationItem } from "@lervo/session-host-contract";
 import { useEffect, useState } from "react";
 
 import type { ReadPage } from "../../src/features/conversation/model/history-reads";
-import { appendLive } from "../../src/features/conversation/model/live-append";
+import { appendLive, growLive } from "../../src/features/conversation/model/live-append";
 import { useConversationStore } from "../../src/features/conversation/model/store";
-import { applyDelta, PAGE_ITEMS } from "../../src/features/conversation/model/window";
+import { PAGE_ITEMS } from "../../src/features/conversation/model/window";
 
 import { ran, read, words } from "./conversation-items";
 
 /** Every item of the conversation shown, as the session host's index keeps them. */
 let index: readonly ConversationItem[] = [];
+
+/** The item that comes to the live end `at`, by its ID. */
+const liveItemId = (at: number): string => `live_${at}`;
 
 /** Says which items the conversation shown holds. */
 export function indexHolds(items: readonly ConversationItem[]): void {
@@ -51,12 +54,12 @@ export function useSends(): number {
   return sends;
 }
 
-/** What arrives at the live end: a tool line, one that opens to its command, a whole reply, a message, or a reply still growing. */
-type Arrival = "tool" | "command" | "reply" | "message" | "growing";
+/** What arrives at the live end: a tool line, one that opens to its command, a whole reply, a message, a reply still growing, or one that has no words yet. */
+type Arrival = "tool" | "command" | "reply" | "message" | "growing" | "wordless";
 
 /** Appends one item to the conversation, as the session host's live append does. */
 function arrive(kind: Arrival, at: number): void {
-  const base = { itemId: `live_${at}`, createdAtMs: at };
+  const base = { itemId: liveItemId(at), createdAtMs: at };
   const item: ConversationItem =
     kind === "tool" || kind === "command"
       ? {
@@ -70,8 +73,8 @@ function arrive(kind: Arrival, at: number): void {
         : {
             ...base,
             kind: "agent_message",
-            state: kind === "growing" ? "streaming" : "complete",
-            text: words(at),
+            state: kind === "reply" ? "complete" : "streaming",
+            text: kind === "wordless" ? "" : words(at),
           };
   index = [...index, item];
   const { window, arrived } = useConversationStore.getState();
@@ -94,14 +97,30 @@ function sendAtOnce(at: number): void {
   countSend();
 }
 
+/**
+ * Sends the lines written in the message box, as Enter does: the box empties and the message arrives
+ * in one frame.
+ */
+function sendWritten(at: number): void {
+  arrive("message", at);
+  document.querySelector("form")?.requestSubmit();
+}
+
+/** Whether the item sent or appended `at` has come, whatever the conversation shows of it. */
+const came = (at: number): boolean => index.some((item) => item.itemId === liveItemId(at));
+
 /** Adds `text` to the growing reply that arrived `at`, as a delta of the session host does. */
 function grow(at: number, text = words(at)): void {
-  const itemId = `live_${at}`;
-  useConversationStore.setState(({ window, grownAt }) => ({
-    window: applyDelta(window, itemId, text),
-    grownAt: { ...grownAt, [itemId]: performance.now() },
-  }));
+  const itemId = liveItemId(at);
+  useConversationStore.setState(({ window, arrived, grownAt }) => {
+    const next = growLive(window, arrived, new Map([[itemId, text]]), true);
+    return {
+      window: next.window,
+      arrived: next.arrived,
+      grownAt: { ...grownAt, [itemId]: performance.now() },
+    };
+  });
 }
 
 /** What a driver does at the live end. */
-export const liveArrivals = { arrive, send, sendAtOnce, grow };
+export const liveArrivals = { arrive, send, sendAtOnce, sendWritten, came, grow };

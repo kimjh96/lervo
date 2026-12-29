@@ -1,7 +1,8 @@
 # ADR-0041: Signed, project-scoped, locally authorized remote commands
 
-Status: `accepted`
+Status: `superseded`
 Decision date: 2026-08-19
+Superseded by [ADR-0694](../hosts/0694-retire-the-hub-and-work-on-one-mac.md): it removed signed remote commands.
 
 ## Context
 

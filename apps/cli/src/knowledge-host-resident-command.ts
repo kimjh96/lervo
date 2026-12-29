@@ -1,7 +1,10 @@
 import { asCliResident } from "./cli-resident-record.js";
+import { CommandUsageError, writeCommandError } from "./command-error-output.js";
 import { knowledgeHostCycleLine } from "./knowledge-host-cycle-line.js";
 import { startHostKnowledgeResidents } from "./knowledge-host-residents.js";
+import { residentDecisionComparisonLine } from "./resident-decision-comparison-line.js";
 import { residentMemoryCheckLine } from "./resident-memory-check-line.js";
+import { residentMemoryGroundLine } from "./resident-memory-ground-line.js";
 import {
   applyKnowledgeHostServiceEnvironment,
   readKnowledgeHostServiceConfig,
@@ -17,6 +20,7 @@ import {
 } from "./resident-log-stamp.js";
 import { keepServiceLogBounded } from "./service-log-bound.js";
 import { readCliPackageVersion } from "./version-command.js";
+import { KNOWLEDGE_BACKGROUND_TEXT } from "./knowledge-background-text.js";
 import { residentActivity } from "@lervo/repository-knowledge-runtime";
 import { homedir, loadavg } from "node:os";
 
@@ -49,13 +53,17 @@ export async function runHostKnowledgeResidentsCommand(
       pid: process.pid,
       readVersion: readCliPackageVersion,
     });
+  const refuse = (error: CommandUsageError): number => {
+    const stamped = { ...io, stderr: (text: string) => io.stderr(stampedTextLine(stamp(), text)) };
+    writeCommandError(stamped, error, { usage: hostUsage });
+    return 1;
+  };
   const provider = args.includes("--provider") ? args[args.indexOf("--provider") + 1] : undefined;
   if (
     !args.includes("--watch") ||
     (provider !== undefined && provider !== "claude" && provider !== "codex")
   ) {
-    io.stderr(stampedTextLine(stamp(), hostUsage));
-    return 1;
+    return refuse(new CommandUsageError(KNOWLEDGE_BACKGROUND_TEXT.wrongHostWorkerLine));
   }
   let fallback: "codex" | "claude" | null = provider ?? null;
   let launch: "service" | "manual" = "manual";
@@ -63,8 +71,11 @@ export async function runHostKnowledgeResidentsCommand(
     const path = args[args.indexOf("--config") + 1];
     const reading = path === undefined ? null : await readKnowledgeHostServiceConfig(path);
     if (reading?.status !== "loaded") {
-      io.stderr(`${stampedTextLine(stamp(), "knowledge_host_config_invalid\n")}${hostUsage}`);
-      return 1;
+      return refuse(
+        new CommandUsageError(KNOWLEDGE_BACKGROUND_TEXT.hostConfigurationUnread, {
+          code: "knowledge_host_config_invalid",
+        }),
+      );
     }
     applyKnowledgeHostServiceEnvironment(reading.config);
     fallback = provider ?? reading.config.provider;
@@ -96,6 +107,24 @@ export async function runHostKnowledgeResidentsCommand(
     onMemoryCheck: (root, result) =>
       io.stdout(
         residentMemoryCheckLine({
+          stamp: stamp(),
+          repositoryRoot: root,
+          result,
+          conditions: conditions(),
+        }),
+      ),
+    onDecisionComparison: (root, result) =>
+      io.stdout(
+        residentDecisionComparisonLine({
+          stamp: stamp(),
+          repositoryRoot: root,
+          result,
+          conditions: conditions(),
+        }),
+      ),
+    onMemoryGround: (root, result) =>
+      io.stdout(
+        residentMemoryGroundLine({
           stamp: stamp(),
           repositoryRoot: root,
           result,

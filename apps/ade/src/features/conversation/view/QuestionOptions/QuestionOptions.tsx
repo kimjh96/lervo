@@ -3,7 +3,7 @@ import { useIntl } from "react-intl";
 import { OptionList } from "@lervo/ui";
 
 import { chose, choseOther, type Pick } from "../../model/questions";
-import { AgentLine } from "../AgentLine/AgentLine";
+import { AgentLine } from "../AgentLine";
 import type { InlineMark } from "../markdown";
 
 type Question = Choices["questions"][number];

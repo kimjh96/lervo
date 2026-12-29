@@ -7,6 +7,7 @@ import type {
 
 import { RequestFailure, type SessionHost } from "../../../ports";
 import { forgetArrivals, withoutArrivals } from "../../workspaces/model";
+import { sendAttach } from "./attach";
 import { DeltaBuffer } from "./deltas";
 import {
   type ReadPage,
@@ -15,7 +16,7 @@ import {
   readLater,
   readLatest,
 } from "./history-reads";
-import { appendLive } from "./live-append";
+import { appendLive, growLive } from "./live-append";
 import { checkSentMessage, readSentMessage, readSessionImage } from "./message-reads";
 import { OneAtATime } from "./one-at-a-time";
 import { openFailed, openStep, type Shown } from "./open-failure";
@@ -31,10 +32,10 @@ import {
   applyAppended,
   applyAttachFailed,
   applyAttaching,
-  applyDelta,
   applyLatest,
   applyReaderAtLiveEnd,
   applyPage,
+  applyRevisitFailed,
   emptyWindow,
 } from "./window";
 
@@ -98,11 +99,10 @@ export class ConversationController implements ConversationSource {
   ) {
     this.sessionId = target.sessionId;
     this.deltas = new DeltaBuffer((deltas, arrived) => {
-      this.hold.set((current) => {
-        let window = current.window;
-        for (const [itemId, text] of deltas) window = applyDelta(window, itemId, text);
-        return { window, grownAt: Object.fromEntries(arrived) };
-      });
+      const shown = useConversationStore.getState();
+      const { added, ...grown } = growLive(shown.window, shown.arrived, deltas, this.watched);
+      this.hold.set({ ...grown, grownAt: Object.fromEntries(arrived) });
+      this.forget(added);
     }, nextFrame);
     this.pages = new PageReader(client, target.pagesNameSequence, () => this.deltas.release());
   }
@@ -259,12 +259,7 @@ export class ConversationController implements ConversationSource {
     this.hold.set(({ window }) =>
       recent === undefined
         ? { window: applyAttachFailed(window), error }
-        : {
-            sessionId: this.target.sessionId,
-            // What arrived since is not known to follow the rows of the last visit.
-            window: applyAttachFailed(applyAppended(applyAttaching(recent), window.items)),
-            error,
-          },
+        : { sessionId: this.target.sessionId, window: applyRevisitFailed(recent, window), error },
     );
   }
 
@@ -293,13 +288,19 @@ export class ConversationController implements ConversationSource {
 
   private async attachAndLoad(): Promise<void> {
     this.attaching();
-    await this.client.post({ kind: "session.attach", sessionId: this.sessionId, afterSequence: 0 });
+    const { sessionId } = this;
+    const attach = await sendAttach(this.client, {
+      kind: "session.attach",
+      sessionId,
+      afterSequence: 0,
+    });
     // `lervo:` marks time each step of opening a conversation for the interface harness.
     performance.mark("lervo:conversation-attached");
-    const page = await this.read("latest");
+    const page = await this.read("latest").finally(attach.letGo);
     performance.mark("lervo:conversation-page");
-    // A session that does not run answers from the index it left: that shows, and it opens.
-    if (page.stored === true) {
+    // A session that does not run answers from the index it left: that shows, and it opens. One
+    // that started after its attach was refused answers live, and is attached by opening it too.
+    if (page.stored === true || attach.refused()) {
       this.showStored(page);
       throw new RequestFailure("session_not_found");
     }
@@ -383,10 +384,13 @@ export class ConversationController implements ConversationSource {
     }
     const { window, arrived, added } = appendLive(state.window, state.arrived, message.items);
     this.hold.set({ window, arrived });
-    forgetArrivals(added, (done) =>
-      this.hold.set((current) => ({
-        arrived: withoutArrivals(current.arrived, done),
-      })),
+    this.forget(added);
+  }
+
+  /** Counts `itemIds` as arriving only until their rows have entered. */
+  private forget(itemIds: readonly string[]): void {
+    forgetArrivals(itemIds, (done) =>
+      this.hold.set((current) => ({ arrived: withoutArrivals(current.arrived, done) })),
     );
   }
 }

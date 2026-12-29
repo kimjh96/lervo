@@ -8,15 +8,19 @@ import {
 } from "@lervo/project-storage";
 import {
   GENERATED_DURABLE_INSTRUCTION_DIRECTORY,
-  knowledgeRuleEveryReply,
+  knowledgeRuleInForce,
   knowledgeRuleProfileItemId,
   knowledgeRuleTitle,
-  parseKnowledgeRuleProfile,
 } from "@lervo/repository-knowledge";
 import { readKnowledgeContent, readKnowledgeStore } from "@lervo/repository-knowledge-runtime";
 
 import { hostKnowledgeAuthority } from "./knowledge-host-authority.js";
-import type { LearnedNoticeEntry, LearnedStoreUnread } from "./learned-notice-state.js";
+import { learnedRuleProfileChange, publishedRuleProfile } from "./learned-notice-rule-profile.js";
+import {
+  MAXIMUM_TITLE_CHARACTERS,
+  type LearnedNoticeEntry,
+  type LearnedStoreUnread,
+} from "./learned-notice-state.js";
 
 const PUBLISHED = "knowledge.version.published";
 const STATE_CHANGED = "knowledge.rule.state_changed";
@@ -89,16 +93,20 @@ export function newRuleEvents(
   }
 }
 
+/** The rule's title; null for a version that published no text, or a text that names none. */
 async function ruleTitle(
   storage: KnowledgeStoreStorage,
   contentHash: unknown,
-): Promise<string | null> {
-  if (typeof contentHash !== "string") return null;
-  const text = await readKnowledgeContent(storage, contentHash).then(
-    (bytes) => new TextDecoder().decode(bytes),
-    () => null,
+): Promise<Pick<LearnedNoticeEntry, "title" | "textUnread">> {
+  if (typeof contentHash !== "string") return { title: null };
+  return readKnowledgeContent(storage, contentHash).then(
+    (bytes) => ({
+      title:
+        knowledgeRuleTitle(new TextDecoder().decode(bytes))?.slice(0, MAXIMUM_TITLE_CHARACTERS) ??
+        null,
+    }),
+    () => ({ title: null, textUnread: true }),
   );
-  return text === null ? null : (knowledgeRuleTitle(text)?.slice(0, 80) ?? null);
 }
 
 /** What one version did to owner rules: rules it stated, retired, and replaced. */
@@ -114,6 +122,10 @@ interface VersionRules {
   restored: Set<string>;
   imported: Set<string>;
   retired: string[];
+  /** Rules Lervo retired since what they ask for has ended (ADR-1068). */
+  ended: Set<string>;
+  /** Rules Lervo superseded, by rule, with the rule that took the place of each. */
+  superseded: Map<string, string>;
   replaced: Map<string, string[]>;
 }
 
@@ -126,6 +138,8 @@ function emptyVersion(): VersionRules {
     restored: new Set(),
     imported: new Set(),
     retired: [],
+    ended: new Set(),
+    superseded: new Map(),
     replaced: new Map(),
   };
 }
@@ -149,11 +163,15 @@ function readStateChange(rules: VersionRules, payload: Record<string, unknown>):
   if (payload.by === "owner" && payload.reason === "stated") rules.statements.add(ruleId);
   if (payload.toState === "active" && payload.reason === "restored") rules.restored.add(ruleId);
   if (payload.toState === "retired") rules.retired.push(ruleId);
-  if (payload.toState === "superseded" && typeof payload.supersededBy === "string")
-    rules.replaced.set(payload.supersededBy, [
-      ...(rules.replaced.get(payload.supersededBy) ?? []),
-      storeRulePath(ruleId),
-    ]);
+  if (payload.toState === "retired" && payload.reason === "ended") rules.ended.add(ruleId);
+  if (payload.toState !== "superseded" || typeof payload.supersededBy !== "string") return;
+  // A merge of rules that say the same leaves what the owner asked for as it was.
+  if (payload.by === "lervo" && payload.reason === "newer_statement")
+    rules.superseded.set(ruleId, payload.supersededBy);
+  rules.replaced.set(payload.supersededBy, [
+    ...(rules.replaced.get(payload.supersededBy) ?? []),
+    storeRulePath(ruleId),
+  ]);
 }
 
 function byVersion(events: RuleEvent[]): Map<number, VersionRules> {
@@ -187,70 +205,81 @@ function statedRules(rules: VersionRules): Map<string, unknown> {
 }
 
 /**
- * The held rules the owner's statement left in force, with why, as the profile its version
- * published records them (ADR-0782). A profile from a writer before that records none, which
- * reads as nothing kept, never as a kept rule without a reason.
+ * Whether the version changed the listed rule `olderId` and left it in force. The statement's list
+ * also names rules it replaced in part before: this version did not touch some of them and ended
+ * others. A profile that cannot be read stays named, as the statement's own list has it.
  */
-async function keptByStatement(
+async function changedInForce(
   storage: KnowledgeStoreStorage,
-  profileHash: string | undefined,
-): Promise<Pick<LearnedNoticeEntry, "kept" | "keptReasons">> {
-  if (profileHash === undefined) return {};
-  const profile = await readKnowledgeContent(storage, profileHash).then(
-    parseKnowledgeRuleProfile,
-    () => null,
-  );
-  const kept = profile?.heldKept ?? [];
-  if (kept.length === 0) return {};
-  return {
-    kept: kept.map((entry) => entry.ruleId),
-    keptReasons: Object.fromEntries(kept.map((entry) => [entry.ruleId, entry.reason])),
-  };
+  rules: VersionRules,
+  olderId: string,
+): Promise<boolean> {
+  const profileHash = rules.profiles.get(knowledgeRuleProfileItemId(olderId));
+  if (profileHash === undefined) return false;
+  const older = await publishedRuleProfile(storage, profileHash);
+  return older === null || knowledgeRuleInForce(older.state);
 }
 
 /**
- * A scope decision Lervo published for a rule (rule lifecycle, "Deriving scope"): a profile version
- * with neither new text nor a state or weight event of the rule. A taken-back scope is not one.
+ * What the owner's statement did to the rules beside it, as the profile its version published
+ * records it: the held rules it left in force, with why (ADR-0782), and the rules it replaced only
+ * in part, whose profiles that version published too (ADR-1063). A profile from a writer before
+ * those fields records none, which reads as nothing kept, never as a kept rule without a reason.
+ * One that cannot be read is said, since what it records is then unknown.
  */
-async function scopeEntry(
+async function besideStatement(
   storage: KnowledgeStoreStorage,
+  rules: VersionRules,
   ruleId: string,
-  contentHash: string,
-): Promise<LearnedNoticeEntry | null> {
-  const profile = await readKnowledgeContent(storage, contentHash).then(
-    parseKnowledgeRuleProfile,
-    () => null,
-  );
-  const derivation = profile?.scopeDerivation;
-  if (
-    profile === null ||
-    derivation === undefined ||
-    derivation.basedOn !== profile.basedOn ||
-    derivation.outcome === "withdrawn"
-  )
-    return null;
+): Promise<
+  Pick<LearnedNoticeEntry, "kept" | "keptReasons" | "partlyReplaced" | "returned" | "profileUnread">
+> {
+  const profileHash = rules.profiles.get(knowledgeRuleProfileItemId(ruleId));
+  if (profileHash === undefined) return {};
+  const profile = await publishedRuleProfile(storage, profileHash);
+  if (profile === null) return { profileUnread: true };
+  const kept = profile.heldKept ?? [];
+  const partly: string[] = [];
+  for (const olderId of profile.partlyReplaces ?? [])
+    if (await changedInForce(storage, rules, olderId)) partly.push(olderId);
+  const returned = [...new Set((profile.returnedParts ?? []).map((entry) => entry.ruleId))].sort();
   return {
-    kind: "owner_rule",
-    path: storeRulePath(ruleId),
-    title: null,
-    links: [],
-    scope: {
-      outcome: derivation.outcome,
-      paths: profile.scope.paths,
-      actions: profile.scope.actions,
-      reasonIds: derivation.reasonIds,
-      ...(knowledgeRuleEveryReply(profile) ? { everyReply: true as const } : {}),
-    },
+    ...(returned.length === 0 ? {} : { returned }),
+    ...(partly.length === 0 ? {} : { partlyReplaced: partly.map(storeRulePath).sort() }),
+    ...(kept.length === 0
+      ? {}
+      : {
+          kept: kept.map((entry) => entry.ruleId),
+          keptReasons: Object.fromEntries(kept.map((entry) => [entry.ruleId, entry.reason])),
+        }),
   };
 }
 
-/** Each rule's latest change after the cursor: stored (or back in force), retired, or scoped. */
+/** The older rules with sentences that hold again since `by` took the place of the rule `ended`. */
+async function returnedBy(
+  storage: KnowledgeStoreStorage,
+  rules: VersionRules,
+  ended: string,
+  by: string,
+): Promise<Pick<LearnedNoticeEntry, "returned" | "profileUnread">> {
+  const profileHash = rules.profiles.get(knowledgeRuleProfileItemId(by));
+  if (profileHash === undefined) return {};
+  const profile = await publishedRuleProfile(storage, profileHash);
+  if (profile === null) return { profileUnread: true };
+  const returned = (profile.returnedParts ?? [])
+    .filter((entry) => entry.by === ended)
+    .map((entry) => entry.ruleId);
+  return returned.length === 0 ? {} : { returned: [...new Set(returned)].sort() };
+}
+
+/** Each rule's latest change after the cursor: stored (or back in force), ended, or scoped. */
 async function ruleEntries(
   storage: KnowledgeStoreStorage,
   events: RuleEvent[],
 ): Promise<{ entries: LearnedNoticeEntry[]; through?: number }> {
+  const ledger = readKnowledgeStore(storage);
   const ruleOfProfile = new Map(
-    [...readKnowledgeStore(storage).items.values()]
+    [...ledger.items.values()]
       .filter((item) => item.kind === "owner_rule")
       .map((item) => [knowledgeRuleProfileItemId(item.itemId), item.itemId]),
   );
@@ -269,34 +298,62 @@ async function ruleEntries(
         title: null,
         links: [],
         retired: true,
+        ...(rules.ended.has(ruleId) ? { review: { outcome: "ended" as const } } : {}),
       });
     }
-    for (const [ruleId, contentHash] of statedRules(rules)) {
+    const stated = statedRules(rules);
+    // A rule replaced by one this version did not state was found by the review of standing rules.
+    for (const [ruleId, by] of rules.superseded) {
+      if (seen.has(ruleId) || stated.has(by)) continue;
+      seen.add(ruleId);
+      through ??= version;
+      entries.push({
+        kind: "owner_rule",
+        path: storeRulePath(ruleId),
+        title: null,
+        links: [],
+        review: { outcome: "replaced", by },
+        ...(await returnedBy(storage, rules, ruleId, by)),
+      });
+    }
+    // A rule replaced in part got its profile from the statement, so it is no scope decision.
+    const inPart = new Set<string>();
+    for (const [ruleId, contentHash] of stated) {
       if (seen.has(ruleId) || rules.imported.has(ruleId)) continue;
       seen.add(ruleId);
       through ??= version;
       const replaced = rules.replaced.get(ruleId) ?? [];
+      // Only a statement records what it did; a restore carries an earlier statement's lists.
+      const beside = contentHash === undefined ? {} : await besideStatement(storage, rules, ruleId);
+      for (const path of beside.partlyReplaced ?? []) inPart.add(path);
       entries.push({
         kind: "owner_rule",
         path: storeRulePath(ruleId),
-        title: await ruleTitle(storage, contentHash),
+        ...(await ruleTitle(storage, contentHash)),
         links: [],
         ...(replaced.length > 0 ? { replaced: replaced.sort() } : {}),
-        // Only a statement records what it kept; a restore carries an earlier statement's list.
-        ...(contentHash === undefined
-          ? {}
-          : await keptByStatement(storage, rules.profiles.get(knowledgeRuleProfileItemId(ruleId)))),
+        ...beside,
       });
     }
     for (const [profileId, contentHash] of rules.profiles) {
       const ruleId = ruleOfProfile.get(profileId);
       if (ruleId === undefined || seen.has(ruleId) || rules.texts.has(ruleId)) continue;
-      if (rules.lifecycle.has(ruleId)) continue;
-      const entry = await scopeEntry(storage, ruleId, contentHash);
-      if (entry === null) continue;
+      if (rules.lifecycle.has(ruleId) || inPart.has(storeRulePath(ruleId))) continue;
+      const change = await learnedRuleProfileChange(storage, ledger, {
+        ruleId,
+        version,
+        contentHash,
+      });
+      if (change === null) continue;
       seen.add(ruleId);
       through ??= version;
-      entries.push(entry);
+      entries.push({
+        kind: "owner_rule",
+        path: storeRulePath(ruleId),
+        title: null,
+        links: [],
+        ...change,
+      });
     }
   }
   return { entries, ...(through === undefined ? {} : { through }) };

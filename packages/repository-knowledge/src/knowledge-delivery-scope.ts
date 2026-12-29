@@ -30,8 +30,19 @@ export type KnowledgeDeliveryTrigger =
    * written.
    */
   | { kind: "write"; paths: readonly string[]; possible?: true }
-  /** `unseen`: the look at the checkout failed, so other files may have been written as well. */
-  | { kind: "written"; paths: readonly string[]; unseen?: true }
+  /**
+   * `unseen`: the look at the checkout failed, so other files may have been written as well.
+   * `earlierTurn`: an earlier turn wrote them all, and the context was emptied since (ADR-1054).
+   * `held`: the call runs a program Lervo does not read, which may commit them, so it is denied
+   * until the session holds their rules.
+   */
+  | {
+      kind: "written";
+      paths: readonly string[];
+      unseen?: true;
+      earlierTurn?: true;
+      held?: true;
+    }
   | { kind: "action"; action: KnowledgeConsequentialAction };
 
 /** Who is acting, when known. Unknown never excludes a rule: a missed rule costs more. */

@@ -27,7 +27,7 @@ const REFUSALS = Object.keys(MESSAGES)
   .map((code) =>
     code === "other"
       ? { code: UNNAMED, words: say(`${FAILED}other`).replace("{code}", UNNAMED) }
-      : { code, words: say(FAILED + code) },
+      : { code, words: say(FAILED + code).replace("{code}", code) },
   );
 
 const TRASH = `header [aria-label="${say("workspace.retire.action")}"]`;

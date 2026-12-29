@@ -1,5 +1,6 @@
 import { parseArgs } from "node:util";
 
+import { CommandUsageError } from "./command-error-output.js";
 import { REMOVED_APPROVE_ITEM } from "./removed-approval-options.js";
 
 import type {
@@ -40,7 +41,7 @@ export function parseDocumentNormalizationOptions(
   args: string[],
 ): DocumentNormalizationCommandOptions {
   if (args.some((arg) => /^--approve-item(?:=|$)/u.test(arg)))
-    throw new Error(REMOVED_APPROVE_ITEM);
+    throw new CommandUsageError(REMOVED_APPROVE_ITEM);
   const parsed = parseArgs({
     args,
     strict: true,

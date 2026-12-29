@@ -41,6 +41,22 @@ describe("provider system prompts", () => {
     });
   });
 
+  it("bounds a shared context apart from the instruction, which it never stands without", async () => {
+    const shared = (sharedContext: string, systemPrompt?: string) =>
+      createNoCapabilityProviderJsonRunner({
+        strategy: strategyFor("claude"),
+        sharedContext,
+        ...(systemPrompt === undefined ? {} : { systemPrompt }),
+      });
+    await expect(shared("x".repeat(32_768), "Review.")).resolves.toBeDefined();
+    for (const refused of [
+      shared("x".repeat(32_769), "Review."),
+      shared("", "Review."),
+      shared("The rules."),
+    ])
+      await expect(refused).rejects.toMatchObject({ code: "knowledge_compile_failed" });
+  });
+
   it.each(instructions)("the no-tool runner accepts %s", async (_name, instruction) => {
     await expect(runnerFor(instruction)).resolves.toBeDefined();
   });

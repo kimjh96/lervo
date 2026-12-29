@@ -9,7 +9,7 @@ import { createSearchQueryProjection, searchQueryProjectorBuildId } from "@lervo
 
 import { terminalWorkOf, type TerminalWorkSession } from "./terminal-work-context.js";
 import { observeWorkstreamFreshness } from "./workstream-repository-head.js";
-import { inspectCurrentWorkstream } from "./workstream-services.js";
+import { inspectRecordedWorkstream } from "./workstream-first-history.js";
 
 /** Compact prompts never project queries; this deterministic projector truthfully emits none. */
 const compactQueryProjector = {
@@ -40,7 +40,7 @@ export async function readCompactStore({
   try {
     const [policy, { snapshot: currentWorkstream, problem }] = await Promise.all([
       loadRepositoryKnowledgePolicy(checkout),
-      inspectCurrentWorkstream(storage, checkout),
+      inspectRecordedWorkstream(storage, checkout),
     ]);
     const workstreamFreshness =
       currentWorkstream === null

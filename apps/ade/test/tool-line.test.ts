@@ -143,7 +143,7 @@ describe("tool lines", () => {
     expect(render(search)).toContain("Searched for “password limit login”");
     expect(render(search)).not.toContain("Bash");
     const update = call("lervo workstream update --apply-now", { command: "workstream update" });
-    expect(render(update)).toContain("Updated the workstream");
+    expect(render(update)).toContain("Planned or applied a workstream update");
     expect(render(update)).toContain('aria-expanded="false"');
     expect(render(update, ["i1"])).toContain("lervo workstream update --apply-now");
     // The name column says Lervo, so the sentence never says it again (Mira, pli_4cd42f45): a

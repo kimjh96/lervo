@@ -1,5 +1,9 @@
 import { pauseKnowledgeProviderFailure } from "./provider-failure-pause.js";
-import { admittedBackgroundContext, backgroundProviderOptions } from "./background-provider.js";
+import {
+  admittedBackgroundContext,
+  backgroundProviderOptions,
+  type BackgroundModelTier,
+} from "./background-provider.js";
 import { documentIdForPath } from "@lervo/context";
 import { createTurnMeasurement, recordTurnMeasurement } from "@lervo/execution-contract";
 import type { ProjectStorage } from "@lervo/project-storage";
@@ -20,7 +24,7 @@ import {
 
 import { knowledgeReviewCallCeiling } from "./change-review-host.js";
 import { acquireKnowledgeProviderAdmission } from "./provider-admission.js";
-import type { BESIDE_CYCLES_PURPOSE, OutsideSharePurpose } from "./foreground-share.js";
+import type { BesideCyclesPurpose, OutsideSharePurpose } from "./foreground-share.js";
 import type { ProviderJsonRequest } from "@lervo/schemas";
 
 export const INSTRUCTION_CAPTURE_STAGE = "instruction_capture";
@@ -135,7 +139,9 @@ interface GovernedCallIdentity {
    * Why the call is admitted while a turn runs, outside the share and without spending the cycle's
    * provider quantum; its caller's own bounds hold it instead. None for a share call.
    */
-  purpose?: OutsideSharePurpose | typeof BESIDE_CYCLES_PURPOSE;
+  purpose?: OutsideSharePurpose | BesideCyclesPurpose;
+  /** The provider's tier that answers when the owner's `background` route names no model. */
+  tier?: BackgroundModelTier;
 }
 
 /** How a call is admitted and measured, before what it reads names it. */
@@ -193,6 +199,8 @@ interface GovernedCall {
   context: InstructionCaptureContext;
   call: GovernedCallIdentity;
   systemPrompt: string;
+  /** What this call and others with its system prompt send alike, kept where a cache holds it. */
+  sharedContext?: string;
 }
 
 type PreparedGovernedCall<Unneeded extends null> = Omit<GovernedCall, "call"> & {
@@ -290,8 +298,9 @@ async function admitAndCall<Unneeded extends null>(
     let runner: Awaited<ReturnType<typeof createNoCapabilityProviderJsonRunner>>;
     try {
       runner = await createNoCapabilityProviderJsonRunner({
-        ...backgroundProviderOptions(context),
+        ...backgroundProviderOptions(context, input.call.tier),
         systemPrompt: input.systemPrompt,
+        ...(input.sharedContext === undefined ? {} : { sharedContext: input.sharedContext }),
         timeoutMs: ASSESSMENT_TIMEOUT_MILLISECONDS,
       });
     } catch {

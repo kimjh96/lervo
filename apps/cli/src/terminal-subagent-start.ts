@@ -49,20 +49,32 @@ async function subagentStartText(
   input: SubagentStartInput,
   deadline: number,
   environment: NodeJS.ProcessEnv,
-): Promise<string> {
-  const { evidenceRoot, executionRoot } = await resolveTerminalRoots(cwd);
+): Promise<string | null> {
   const now = new Date();
-  const { lines } = await prepareTerminalBaseParts(evidenceRoot, deadline, executionRoot);
-  const base = withoutBookkeeping(lines).join(SEPARATOR);
-  // A subagent works for the session's agent, whose memory its tool calls bring too (ADR-0693).
-  const agent = await memorySessionAgent({
-    root: evidenceRoot,
-    provider,
-    providerSessionId: input.providerSessionId,
-    occasion: "delivery",
-    occurredAt: now.toISOString(),
-    environment,
-  });
+  // As at a session's start, the deadline over these reads ends before knowledge is delivered.
+  const within = <T>(read: () => Promise<T>) =>
+    withinTerminalDeadline(deadline, "subagent_start", read);
+  const { evidenceRoot, executionRoot } = await within(() => resolveTerminalRoots(cwd));
+  // The base, the agent, and the knowledge fail apart: the start still brings the others, or says
+  // that no knowledge came.
+  const [base, agent] = await Promise.all([
+    within(async () => {
+      const { lines } = await prepareTerminalBaseParts(evidenceRoot, deadline, executionRoot);
+      return withoutBookkeeping(lines).join(SEPARATOR);
+    }).catch(() => null),
+    // A subagent works for the session's agent, whose memory its tool calls bring too (ADR-0693).
+    within(() =>
+      memorySessionAgent({
+        root: evidenceRoot,
+        provider,
+        providerSessionId: input.providerSessionId,
+        occasion: "delivery",
+        occurredAt: now.toISOString(),
+        environment,
+      }),
+    ).catch(() => null),
+  ]);
+  const baseRoom = base === null ? 0 : base.length + SEPARATOR.length;
   const knowledge = await sessionStartKnowledge({
     evidenceRoot,
     executionRoot,
@@ -70,11 +82,12 @@ async function subagentStartText(
     session: inOwnTranscript(provider, input),
     agentId: agent?.agentId ?? null,
     conversationId: agent?.conversationId ?? null,
-    characterLimit: Math.max(0, answerLimit(provider) - base.length - SEPARATOR.length),
+    characterLimit: Math.max(0, answerLimit(provider) - baseRoom),
     deadline,
     now,
   });
-  return knowledge === null ? base : [base, knowledge].join(SEPARATOR);
+  const parts = [base, knowledge].filter((part) => part !== null);
+  return parts.length === 0 ? null : parts.join(SEPARATOR);
 }
 
 /** Answers a start inside a subagent; a failure answers nothing and never blocks it. */
@@ -86,9 +99,9 @@ export async function answerSubagentStart(
   environment: NodeJS.ProcessEnv = process.env,
 ): Promise<void> {
   const deadline = startedAt + TERMINAL_HOOK_BUDGET_MS;
-  const text = await withinTerminalDeadline(deadline, "subagent_start", () =>
-    subagentStartText(io.cwd, provider, input, deadline, environment),
-  ).catch(() => null);
+  const text = await subagentStartText(io.cwd, provider, input, deadline, environment).catch(
+    () => null,
+  );
   io.stdout(
     text === null
       ? HOOK_NO_ANSWER

@@ -97,6 +97,34 @@ describe("lervo search vertical slice", () => {
     ).toBe(0o600);
   });
 
+  it("answers with ten results unless --limit asks for more", async () => {
+    const root = await repository();
+    const guide = manifest();
+    for (let copy = 2; copy <= 12; copy += 1) {
+      const id = `doc_search_guide_${String(copy).padStart(2, "0")}`;
+      const path = `docs/search-guide-${copy}.md`;
+      await writeFile(resolve(root, path), `# Search guide ${copy}\n\nSearch failures ${copy}.\n`);
+      await writeFile(
+        resolve(root, `.lervo/documents/${id}.yaml`),
+        serializeYaml({ ...guide, documentId: id, record: { ...guide.record, path } }),
+      );
+    }
+    const hits = async (...limit: string[]) => {
+      let output = "";
+      const code = await runCli(["search", "search failures", ...limit, "--json"], {
+        cwd: root,
+        stdout: (message) => {
+          output += message;
+        },
+        stderr: () => undefined,
+      });
+      expect(code).toBe(0);
+      return (JSON.parse(output) as { hits: unknown[] }).hits.length;
+    };
+    expect(await hits()).toBe(10);
+    expect(await hits("--limit", "50")).toBe(12);
+  });
+
   it("rejects a symlinked document instead of returning partial data", async () => {
     const root = await repository();
     await rm(resolve(root, "docs/search-guide.md"));

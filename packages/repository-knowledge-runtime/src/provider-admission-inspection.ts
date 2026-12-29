@@ -3,6 +3,7 @@ import { homedir } from "node:os";
 import { resolve } from "node:path";
 import { openSqliteDatabase } from "@lervo/sqlite-connection";
 import type { KnowledgeProviderAdmissionState } from "./provider-admission.js";
+import { ADMISSION_DATABASE_NAME } from "./provider-admission-database.js";
 import { queryKnowledgeProviderAdmissionState } from "./provider-admission-query.js";
 import { sqliteRows } from "./sqlite-row.js";
 
@@ -15,7 +16,7 @@ export async function readKnowledgeProviderPauseStates(
       input.directory ?? resolve(homedir(), ".lervo", "state", "knowledge-provider-admission");
     const parent = await lstat(directory);
     if (!parent.isDirectory() || parent.isSymbolicLink()) return [];
-    const path = resolve(directory, "admission.sqlite");
+    const path = resolve(directory, ADMISSION_DATABASE_NAME);
     const file = await lstat(path);
     if (!file.isFile() || file.isSymbolicLink()) return [];
     const db = openSqliteDatabase(path, { readOnly: true, busyTimeoutMs: 0 });

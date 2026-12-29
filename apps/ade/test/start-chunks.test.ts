@@ -4,14 +4,14 @@ import { IntlProvider } from "react-intl";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { HireMenuProps } from "../src/features/agents/view/HireMenu/HireMenu";
-import type { Adapters, Application } from "../src/ports";
+import type { Adapters, Application, Drafts } from "../src/ports";
 import { everyMessage } from "./every-message";
 
 // The start screen's own chunks (pli_a94c365f): the first-run welcome, the removal notes,
-// the added project's notice, and the hire menu. A chunk whose request was cut off must leave a failed state that the place
+// the added project's notice, the sidebar footer's notices, and the hire menu. A chunk whose request was cut off must leave a failed state that the place
 // it opens shows, never a rejection nobody handles and a place that stays blank.
 
-const FAILED_TEXT = "Lervo could not load this part of the window (view_unavailable).Restart";
+const FAILED_TEXT = "view_unavailable: Lervo could not load this part of the window.Restart";
 
 /** Adapters that hold only an application whose restart never answers, as a relaunch. */
 function onlyApplication(): Adapters {
@@ -61,6 +61,7 @@ describe("a start screen chunk whose request was cut off (pli_a94c365f)", () => 
     vi.doUnmock("../src/features/start/view/RemovalNotes/RemovalNotes");
     vi.doUnmock("../src/features/agents/view/HireMenu/HireMenu");
     vi.doUnmock("../src/features/start/view/AddedHooksNotice/AddedHooksNotice");
+    vi.doUnmock("../src/features/connection/view/FooterNotices/FooterNotices");
     vi.doUnmock("../src/features/projects");
     vi.doUnmock("../src/features/workspaces");
     vi.doUnmock("../src/features/workspaces/model/retire");
@@ -98,10 +99,15 @@ describe("a start screen chunk whose request was cut off (pli_a94c365f)", () => 
     // whether there is something to say is all the loader reads.
     const kept = { restore: null as string | null, uncertain: false, failure: null };
     const left = { paths: [] as string[], unread: [] as object[] };
+    const unclosed = { failures: [] as object[] };
     vi.doMock("../src/features/workspaces", () => ({
       useLeftFolders: <T>(select: (state: typeof left) => T) => select(left),
       useKeptChanges: <T>(select: (state: typeof kept) => T) => select(kept),
       keptNotice: (state: typeof kept) => (state.restore === null ? null : {}),
+      useUnclosed: <T>(select: (state: typeof unclosed) => T) => select(unclosed),
+      useWorkspaceStore: <T>(select: (state: { workspaces: [] }) => T) =>
+        select({ workspaces: [] }),
+      unclosedNotice: (failures: object[]) => failures[0] ?? null,
     }));
     const notes = await import("../src/features/start/view/RemovalNotes/LazyRemovalNotes");
     notes.preloadRemovalNotes();
@@ -116,6 +122,9 @@ describe("a start screen chunk whose request was cut off (pli_a94c365f)", () => 
     expect(await text(notes.RemovalNotes)).toBe(FAILED_TEXT);
     left.unread = [];
     left.paths = ["/work/web-fix"];
+    expect(await text(notes.RemovalNotes)).toBe(FAILED_TEXT);
+    left.paths = [];
+    unclosed.failures = [{}];
     expect(await text(notes.RemovalNotes)).toBe(FAILED_TEXT);
   });
 
@@ -133,6 +142,36 @@ describe("a start screen chunk whose request was cut off (pli_a94c365f)", () => 
     expect(await text(notice.AddedHooksNotice)).toBe("");
     state.added = {};
     expect(await text(notice.AddedHooksNotice)).toBe(FAILED_TEXT);
+  });
+
+  it("waits for the line of a start that failed unseen only while one is left", async () => {
+    const { FAILED } = await import("../src/features/start/model/held-start");
+    const line = await import("../src/features/start/view/FailedStarts/LazyFailedStarts");
+    const ready = async (left: string) => {
+      const drafts = { read: (key: string) => (key === FAILED ? left : "") } as Drafts;
+      let answer: boolean | null = null;
+      await text(() => {
+        answer = line.useFailedStartsReady(drafts);
+        return null;
+      });
+      return answer;
+    };
+    expect(await ready("")).toBe(true);
+    expect(await ready("1")).toBe(false);
+    line.preloadFailedStarts();
+    await vi.waitFor(async () => expect(await ready("1")).toBe(true));
+  });
+
+  it("shows the footer's failure in the notices' place, since no notice can show (pli_2eaeeac4)", async () => {
+    cutOff("../src/features/connection/view/FooterNotices/FooterNotices");
+    const footer = await import("../src/features/connection/view/FooterNotices/LazyFooterNotices");
+    const shown = () => text(() => footer.FooterNotices({ knowledgeEmpty: false, turns: 0 }));
+    expect(await shown()).toBe("");
+    footer.preloadFooterNotices();
+    await settle();
+
+    expect(unhandled).toEqual([]);
+    expect(await shown()).toBe(FAILED_TEXT);
   });
 
   it("removes nothing and says why when the removal's code was cut off", async () => {

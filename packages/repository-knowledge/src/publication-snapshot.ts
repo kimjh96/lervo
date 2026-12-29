@@ -1,4 +1,4 @@
-import { canonicalJson } from "./integrity.js";
+import { snapshotSourceJson } from "./scan-snapshot-ids.js";
 import {
   snapshotGroupDigest,
   snapshotGroupOf,
@@ -20,6 +20,9 @@ export function repositorySourceCanEnterStructuralPublication(source: Repository
   );
 }
 
+/** The identity of each scan already named: a plan, a bridge, and a lint name the same one. */
+const namedScans = new WeakMap<RepositoryKnowledgeScan<RepositorySourceUnitIdentity>, string>();
+
 /**
  * The sources and units a publication is bound to, in the scan's order. Inner units are a
  * deterministic function of the bytes each whole-file unit version already binds, so only
@@ -32,10 +35,10 @@ export function publicationParts(scan: RepositoryKnowledgeScan<RepositorySourceU
 } {
   const sources = scan.sources
     .filter(repositorySourceCanEnterStructuralPublication)
-    .map(({ content: _content, contentRetention: _retention, ...source }) => ({
+    .map((source) => ({
       sourceId: source.sourceId,
       path: source.path,
-      json: canonicalJson(source),
+      json: publicationSourceJson(source),
     }));
   const sourceIds = new Set(sources.map(({ sourceId }) => sourceId));
   return {
@@ -51,6 +54,16 @@ export function publicationParts(scan: RepositoryKnowledgeScan<RepositorySourceU
 export function repositoryKnowledgePublicationSnapshotId(
   scan: RepositoryKnowledgeScan<RepositorySourceUnitIdentity>,
 ): string {
+  const named = namedScans.get(scan);
+  if (named !== undefined) return named;
+  const snapshotId = publicationSnapshotId(scan);
+  namedScans.set(scan, snapshotId);
+  return snapshotId;
+}
+
+function publicationSnapshotId(
+  scan: RepositoryKnowledgeScan<RepositorySourceUnitIdentity>,
+): string {
   const { sources, units } = publicationParts(scan);
   const groups = snapshotGroups(
     sources.map((source) => ({ ...source, group: snapshotGroupOf(source.path) })),
@@ -59,4 +72,11 @@ export function repositoryKnowledgePublicationSnapshotId(
   return snapshotIdOfGroups(
     [...groups].map(([name, group]) => [name, snapshotGroupDigest(group)] as const),
   );
+}
+
+/** A source as a publication names it, whether or not the scan kept its text. */
+function publicationSourceJson(source: RepositorySource): string {
+  if (source.contentRetention !== "observed_only") return snapshotSourceJson(source);
+  const { contentRetention: _retention, ...observed } = source;
+  return snapshotSourceJson(observed);
 }

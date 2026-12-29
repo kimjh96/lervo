@@ -48,18 +48,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* An entry of the opened list holds its row's or its divider's margins inside its own box, so the
-   space that opens and closes with it includes them instead of their collapsing outside it. */
-.entryRow {
-  display: flow-root;
-}
-
-/* `useItemSpace` fades an entry that joins or leaves with its space (ADE motion, "Coming and
-   going"). */
-.entryRow[data-leaving] {
-  pointer-events: none;
-}
-
 .divider {
   height: 1px;
   margin: var(--space-4) var(--space-8);

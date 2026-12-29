@@ -7,14 +7,16 @@ import { sha256 } from "@lervo/repository-knowledge";
 import { KnowledgeConvergenceRuntimeError } from "./failure.js";
 import { sqliteRow, sqliteRows } from "./sqlite-row.js";
 import { providerPauseReprobeAt } from "./provider-pause-backoff.js";
+import { claimPauseReprobe } from "./provider-pause-claim.js";
 import {
   admissionOwnerAlive as alive,
   queryKnowledgeProviderAdmissionState,
 } from "./provider-admission-query.js";
 import {
-  BESIDE_CYCLES_PURPOSE,
+  isBesideCyclesPurpose,
   isOutsideSharePurpose,
   KNOWLEDGE_FOREGROUND_YIELD,
+  type BesideCyclesPurpose,
   type KnowledgeProviderAdmissionMode,
   type OutsideSharePurpose,
 } from "./foreground-share.js";
@@ -101,23 +103,6 @@ export interface KnowledgeProviderAdmission {
   release(options?: { unused?: boolean }): Promise<void>;
 }
 
-/** Counts one re-probe of a pause with no known end, and keeps what an unused release returns. */
-function claimPauseReprobe(
-  db: Awaited<ReturnType<typeof database>>,
-  input: { provider: "codex" | "claude"; pause: Record<string, unknown>; now: number },
-) {
-  db.prepare(
-    "UPDATE provider_pauses SET reprobe_attempts=MIN(32,reprobe_attempts+1),last_reprobe_at=? WHERE provider=?",
-  ).run(input.now, input.provider);
-  const { reprobe_attempts: attempts, last_reprobe_at: lastReprobeAt } = input.pause;
-  return {
-    provider: input.provider,
-    attempts: Number(attempts ?? 0),
-    lastReprobeAt: typeof lastReprobeAt === "number" ? lastReprobeAt : null,
-    claimedAt: input.now,
-  };
-}
-
 /**
  * One shared host authority admits at most two background calls, with oldest-waiter fairness.
  * While a foreground turn runs, it admits only the foreground share: one background call at a
@@ -147,11 +132,10 @@ export async function acquireKnowledgeProviderAdmission(input: {
    * ADR-0561 cross-check of the rule it planned, on the same terms; capture's own budgets bound
    * them (ADR-0755, ADR-0787).
    *
-   * `agent_memory_canon`: the check that runs beside full cycles, admitted only into a gap and
-   * seen by no other caller (ADR-0973).
+   * `agent_memory_canon` and `decision_comparison`: the work that runs beside full cycles, admitted
+   * only into a gap and seen by no other caller (ADR-0973, ADR-1065).
    */
-  purpose?:
-    "availability_probe" | "pause_reprobe" | OutsideSharePurpose | typeof BESIDE_CYCLES_PURPOSE;
+  purpose?: "availability_probe" | "pause_reprobe" | OutsideSharePurpose | BesideCyclesPurpose;
   /** Who asks for the foreground share (ADR-0755); `maintenance` when absent. */
   shareClass?: ForegroundShareClass;
   liveWorkPending: () => Promise<boolean>;
@@ -159,8 +143,9 @@ export async function acquireKnowledgeProviderAdmission(input: {
   now?: () => Date;
 }): Promise<null | KnowledgeProviderAdmission> {
   const now = (input.now ?? (() => new Date()))().getTime();
-  if (input.purpose === BESIDE_CYCLES_PURPOSE)
-    return acquireBesideCyclesAdmission({ ...input, now });
+  const { purpose } = input;
+  if (isBesideCyclesPurpose(purpose))
+    return acquireBesideCyclesAdmission({ ...input, purpose, now });
   const liveWorkPending = await input.liveWorkPending();
   const directory = admissionDirectory(input.directory);
   const shareClass = input.shareClass ?? "maintenance";
@@ -207,7 +192,7 @@ export async function acquireKnowledgeProviderAdmission(input: {
     ).run(repositoryHash, process.pid, now, now, input.provider, input.purpose ?? null);
     const pending = admissionRequests(db);
     const active = pending.filter(
-      (row) => row.nonce !== null && row.purpose !== BESIDE_CYCLES_PURPOSE,
+      (row) => row.nonce !== null && !isBesideCyclesPurpose(row.purpose),
     );
     const paused = new Map(
       sqliteRows(
@@ -293,7 +278,9 @@ export async function pauseKnowledgeProvider(input: {
       `INSERT INTO provider_pauses(provider,reason,observation_hash,observed_at,reset_at) VALUES(?,?,?,?,?)
       ON CONFLICT(provider) DO UPDATE SET reason=excluded.reason,observation_hash=excluded.observation_hash,observed_at=excluded.observed_at,reset_at=excluded.reset_at,
       reprobe_attempts=CASE WHEN provider_pauses.reset_at IS NULL AND excluded.reset_at IS NULL THEN provider_pauses.reprobe_attempts ELSE 0 END,
-      last_reprobe_at=CASE WHEN provider_pauses.reset_at IS NULL AND excluded.reset_at IS NULL THEN provider_pauses.last_reprobe_at ELSE NULL END`,
+      last_reprobe_at=CASE WHEN provider_pauses.reset_at IS NULL AND excluded.reset_at IS NULL THEN provider_pauses.last_reprobe_at ELSE NULL END,
+      answered_tries=CASE WHEN provider_pauses.reset_at IS NULL AND excluded.reset_at IS NULL THEN provider_pauses.answered_tries ELSE 0 END,
+      last_answered_try_at=CASE WHEN provider_pauses.reset_at IS NULL AND excluded.reset_at IS NULL THEN provider_pauses.last_answered_try_at ELSE NULL END`,
     ).run(
       input.provider,
       input.reason,

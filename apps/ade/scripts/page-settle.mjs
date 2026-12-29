@@ -122,3 +122,33 @@ export async function goneOnceSettled(page, selector, how) {
   await settle(page, { within: LEAVING_WITHIN_MS });
   assert.equal(await page.locator(selector).count(), 0, `${selector} stayed after ${how}`);
 }
+
+/**
+ * Waits until the page has drawn a scroll of `selector` that lasts at most `lasts` ms from now to
+ * its end: a frame that long after, and the element as far above its end in `QUIET_FRAMES` frames in
+ * a row from there. The page knows the place of its last frame only. A runner that drew no frame for
+ * 640 ms was read halfway through a Page Up once 700 ms of real time were over (pli_7ebb261c). A
+ * scroll that something ended stands still too, so it is read where it stopped.
+ */
+export function scrollDrawn(page, selector, lasts) {
+  return page.evaluate(
+    ([scrolled, lasts, quietFrames, limit]) =>
+      new Promise((resolve, reject) => {
+        const element = document.querySelector(scrolled);
+        const start = performance.now();
+        let below = null;
+        let quiet = 0;
+        const frame = () => {
+          const now = element.scrollHeight - element.scrollTop;
+          const passed = performance.now() - start;
+          quiet = passed >= lasts && now === below ? quiet + 1 : 0;
+          below = now;
+          if (quiet >= quietFrames) resolve();
+          else if (passed > limit) reject(new Error(`${scrolled} still scrolls after ${limit} ms`));
+          else requestAnimationFrame(frame);
+        };
+        requestAnimationFrame(frame);
+      }),
+    [selector, lasts, QUIET_FRAMES, SETTLE_LIMIT_MS],
+  );
+}

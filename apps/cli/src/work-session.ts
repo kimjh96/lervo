@@ -35,6 +35,8 @@ export class WorkSession<End> {
    * given since ({@link takesLateEnd}).
    */
   private unread = false;
+  /** The number of the turn that goes on after Lervo paused this one, until it is written. */
+  private pausedFor: string | null = null;
   /** An end that was taken for the stopped turn's, and the messages that turn was made of. */
   private taken: {
     readonly of: Set<string | null>;
@@ -54,7 +56,47 @@ export class WorkSession<End> {
 
   /** Whether the message or call is among what its turn is of, or was taken to be. */
   holds(id: string): boolean {
-    return this.given.some((item) => item.id === id) || this.taken?.of.has(id) === true;
+    return (
+      this.pausedFor === id ||
+      this.given.some((item) => item.id === id) ||
+      this.taken?.of.has(id) === true
+    );
+  }
+
+  get paused(): string | null {
+    return this.pausedFor;
+  }
+
+  /**
+   * Lervo paused the turn that runs, and `id` goes on with it (ADR-1076). Until `id` is written, what
+   * was given stays given: the work goes on, and no end meanwhile is the end of it.
+   */
+  pause(id: string): void {
+    this.pausedFor = id;
+  }
+
+  /** Whether `id` is the turn that goes on after the pause, which is over once it is written. */
+  goesOn(id: string, at: number): boolean {
+    if (this.pausedFor !== id) return false;
+    this.pausedFor = null;
+    this.gave(id, at);
+    return true;
+  }
+
+  /**
+   * Its provider process ended. Answers whether it ended to start again for a paused turn, whose work
+   * goes on there; what ran in the background ended with the process.
+   */
+  startsAgain(): boolean {
+    if (this.pausedFor === null) return false;
+    this.tasks = 0;
+    return true;
+  }
+
+  /** The turn that was to go on is not written, so the paused one is over. */
+  goesOnNoMore(id: string): void {
+    if (this.pausedFor === id) this.pausedFor = null;
+    this.given = this.given.filter((item) => item.id !== id);
   }
 
   /**

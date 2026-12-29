@@ -1,10 +1,12 @@
 // The sessions of the agents that joined the open conversation (Lervo ADE rooms, "The ADE").
 import type { HostMessage } from "@lervo/session-host-contract";
 
-import { failureCode, RequestFailure, type SessionHost } from "../../../ports";
+import { failureCode, type SessionHost } from "../../../ports";
 import { forgetArrivals, useWorkspaceStore, withoutArrivals } from "../../workspaces/model";
+import { sendAttach, type SentAttach } from "./attach";
 import { DeltaBuffer } from "./deltas";
 import { withFailedRead } from "./failed-read";
+import { rowsBegun } from "./live-append";
 import { MemberLanes, type RoomMember } from "./member-lanes";
 import { showsNothing, stillOpens } from "./opening";
 import { PageReader } from "./page-reader";
@@ -65,7 +67,10 @@ export class RoomMembers {
     /** Runs `run` in the next frame, where streamed text reaches the lanes, as the lead's does. */
     nextFrame: (run: () => void) => void = (run) => requestAnimationFrame(run),
   ) {
-    this.deltas = new DeltaBuffer((deltas, arrived) => this.lanes.grow(deltas, arrived), nextFrame);
+    this.deltas = new DeltaBuffer((deltas, arrived) => {
+      for (const [sessionId, itemIds] of this.lanes.grow(deltas, arrived))
+        if (this.watches(sessionId)) this.arrive(sessionId, itemIds);
+    }, nextFrame);
     this.pages = new PageReader(client, pagesNameSequence, () => this.deltas.release());
     useRoomStore.setState({ leadAgentId, members: {}, opening: new Set() });
     this.unsubscribe.push(
@@ -215,17 +220,24 @@ export class RoomMembers {
   private async read(member: RoomMember): Promise<void> {
     const { sessionId } = member;
     const unbroken = this.attached.has(sessionId);
+    const ran = running(sessionId);
+    let attach: SentAttach | undefined;
     if (!unbroken && this.lanes.windowOf(sessionId) !== undefined)
       this.lane(member, (lane) => ({ ...lane, window: applyAttaching(lane.window) }));
     try {
       // A running session attaches at once, even before its status report arrives.
-      if (!unbroken && (await this.receives(member))) this.attached.set(sessionId, "unread");
+      if (!unbroken) {
+        attach = await this.sendAttach(member);
+        this.attached.set(sessionId, "unread");
+      }
       const page = await this.pages.read(sessionId, "latest");
       this.lanes.read(sessionId);
       // A stored page comes from the index of a session that does not run.
       if (page.stored === true) this.attached.delete(sessionId);
       else if (this.attached.has(sessionId)) this.attached.set(sessionId, "read");
       this.lane(member, (lane) => ({ ...lane, window: applyPage(emptyWindow, page, "latest") }));
+      // A live page after a refused attach: the session started between the two.
+      if (attach?.refused() === true && page.stored !== true) this.again.add(sessionId);
     } catch (failure) {
       this.lanes.read(sessionId);
       const code = failureCode(failure);
@@ -236,23 +248,31 @@ export class RoomMembers {
           ...lane,
           window: withFailedRead(lane.window, { code, atMs: Date.now(), unbroken }),
         }));
+    } finally {
+      if (attach !== undefined) this.settle(sessionId, attach, ran);
     }
   }
 
-  /** Asks for the session's live items; false when the session host has none running. */
-  private async receives(member: RoomMember): Promise<boolean> {
-    try {
-      await this.client.post(() => ({
-        kind: "session.attach",
-        sessionId: member.sessionId,
-        afterSequence: 0,
-        ...(this.follows() ? { follows: true } : {}),
-      }));
-      return true;
-    } catch (failure) {
-      if (failure instanceof RequestFailure && failure.code === "session_not_found") return false;
-      throw failure;
-    }
+  /**
+   * Counts an attach the session host refused as none, so the session is attached once it runs. A
+   * session reported to run during the read (`ran` says whether it was before) is attached right
+   * after it, since that report found the lane still reading.
+   */
+  private settle(sessionId: string, attach: SentAttach, ran: boolean): void {
+    attach.letGo();
+    if (!attach.refused()) return;
+    this.attached.delete(sessionId);
+    if (!ran && running(sessionId)) this.again.add(sessionId);
+  }
+
+  /** Asks for the session's live items, which the session host refuses while it runs none. */
+  private sendAttach(member: RoomMember): Promise<SentAttach> {
+    return sendAttach(this.client, () => ({
+      kind: "session.attach",
+      sessionId: member.sessionId,
+      afterSequence: 0,
+      ...(this.follows() ? { follows: true } : {}),
+    }));
   }
 
   private receive(message: HostMessage): void {
@@ -266,30 +286,33 @@ export class RoomMembers {
       this.deltas.add(`${member.sessionId}:${message.itemId}`, message.append);
     else if (message.kind === "conversation.appended") {
       this.deltas.release();
-      const known = new Set(
-        this.lanes.windowOf(member.sessionId)?.items.map((item) => item.itemId),
-      );
-      this.lane(member, (lane) => ({ ...lane, window: applyAppended(lane.window, message.items) }));
-      // What was said before the lane shows opens with it, as its history does, and an item heard
-      // while the page is read shows with it, as part of what it brings back.
-      if (
-        !this.lanes.shows(member.sessionId) ||
-        !this.shown.has(member.sessionId) ||
-        this.loading.has(member.sessionId) ||
-        stillOpens()
-      )
-        return;
-      this.arrive(
-        message.items
-          .filter((item) => !known.has(item.itemId))
-          .map((item) => `${member.sessionId}:${item.itemId}`),
-      );
+      const { sessionId } = member;
+      const before = this.lanes.windowOf(sessionId) ?? emptyWindow;
+      const window = applyAppended(before, message.items);
+      this.lane(member, (lane) => ({ ...lane, window }));
+      const itemIds = message.items.map((item) => item.itemId);
+      if (this.watches(sessionId)) this.arrive(sessionId, rowsBegun(before, window, itemIds));
     }
   }
 
-  /** Marks a joined agent's new items as arriving, as the lead's are, until they have entered. */
-  private arrive(ids: readonly string[]): void {
-    if (this.closed || ids.length === 0) return;
+  /**
+   * Whether the person watches the session's lane, so its new rows arrive. What was said before the
+   * lane shows opens with it, as its history does, and an item heard while the page is read shows
+   * with it, as part of what it brings back.
+   */
+  private watches(sessionId: string): boolean {
+    return (
+      this.lanes.shows(sessionId) &&
+      this.shown.has(sessionId) &&
+      !this.loading.has(sessionId) &&
+      !stillOpens()
+    );
+  }
+
+  /** Marks a joined agent's new rows as arriving, as the lead's are, until they have entered. */
+  private arrive(sessionId: string, itemIds: readonly string[]): void {
+    if (this.closed || itemIds.length === 0) return;
+    const ids = itemIds.map((itemId) => `${sessionId}:${itemId}`);
     useRoomStore.setState((state) => ({ arrived: new Set([...state.arrived, ...ids]) }));
     forgetArrivals(ids, (done) =>
       useRoomStore.setState((state) => ({ arrived: withoutArrivals(state.arrived, done) })),

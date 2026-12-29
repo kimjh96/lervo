@@ -13,6 +13,7 @@ import {
   knowledgeAuthority,
   knowledgeRuleCiChecks,
   knowledgeRuleDeliveredText,
+  knowledgeRulePartsNote,
   knowledgeRuleEnforcementCheckInstruction,
   knowledgeRuleEnforcementCheckRequest,
   knowledgeRuleEnforcementInstruction,
@@ -127,7 +128,7 @@ export async function deriveKnowledgeRuleEnforcementStep(input: {
   const subject = {
     ruleId: input.rule.ruleId,
     title: input.rule.title,
-    text: knowledgeRuleDeliveredText(input.rule.text),
+    text: `${knowledgeRuleDeliveredText(input.rule.text)}${knowledgeRulePartsNote(input.rule)}`,
   };
   const heldBack = (answer: Awaited<ReturnType<KnowledgeRuleScopeAsk>>) =>
     answer.status === "deferred" && answer.attempted !== true;

@@ -12,13 +12,13 @@ import {
 import { bindProjects, useProjectStore, watchCurrentProject } from "../../features/projects";
 import { bindProviders } from "../../features/providers";
 import { bindAgentMarks, bindProfile, bindTeamChanges } from "../../features/agents";
-import { bindStart, bindStartDraft } from "../../features/start";
+import { bindStart, bindStartDraft, useFailedStartsReady } from "../../features/start";
 import { bindWorkspaces, notificationMessages, useWorkspaceStore } from "../../features/workspaces";
 import { chooseLocale, defaultLocale, messagesFor } from "../../i18n/catalog";
-import { isCommandKey } from "../../platform/keyboard";
+import { isCommandKey, NEW_WORK_KEY } from "../../platform/keyboard";
 import { whileSeen } from "../../platform/visibility";
 import { type Adapters, AdaptersProvider, type Notifier } from "../../ports";
-import { Frame } from "../Frame/Frame";
+import { Frame } from "../Frame";
 import { useLaunched } from "./launch";
 
 /** How often the installed bundle's version is read while the window is seen. */
@@ -43,7 +43,7 @@ const watchAdvertised = (changed: (commands: readonly string[] | null) => void) 
  */
 export function App(props: { adapters: Adapters; notifier: Notifier }) {
   const { adapters, notifier } = props;
-  const launched = useLaunched();
+  const launched = useLaunched(useFailedStartsReady(adapters.drafts));
   useEffect(() => {
     const {
       host,
@@ -93,7 +93,7 @@ export function App(props: { adapters: Adapters; notifier: Notifier }) {
     ];
     // ⌘N (Ctrl+N elsewhere) opens the start screen, as the "New work" row shows.
     const shortcut = (event: KeyboardEvent) => {
-      if (!isCommandKey(event, "n")) return;
+      if (!isCommandKey(event, NEW_WORK_KEY)) return;
       event.preventDefault();
       useWorkspaceStore.getState().newWork();
     };

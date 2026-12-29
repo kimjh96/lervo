@@ -4,7 +4,12 @@
 // Every waiting delivery ends with a record: what the transcript showed, or unknown after a day
 // (ADR-0900).
 import { openKnowledgeStoreStorage } from "@lervo/project-storage";
-import { knowledgeRuleDeliveredText, sha256 } from "@lervo/repository-knowledge";
+import {
+  knowledgeRuleDeliveredText,
+  knowledgeRuleDeliveredToken,
+  knowledgeRulePartsNote,
+  sha256,
+} from "@lervo/repository-knowledge";
 import {
   agentMemoryWritable,
   knowledgeStoreWritable,
@@ -302,7 +307,10 @@ async function observeAsTheObserver(
     const currentRules: CurrentKnowledge["rules"] = new Map(
       rules.rules.map((rule) => [
         rule.ruleId,
-        { contentHash: rule.contentHash, text: knowledgeRuleDeliveredText(rule.text) },
+        {
+          contentHash: knowledgeRuleDeliveredToken(rule),
+          text: `${knowledgeRuleDeliveredText(rule.text)}${knowledgeRulePartsNote(rule)}`,
+        },
       ]),
     );
     const currentMemory: CurrentKnowledge["memory"] = new Map(

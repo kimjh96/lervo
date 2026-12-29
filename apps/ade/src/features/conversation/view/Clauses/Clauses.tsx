@@ -11,25 +11,27 @@
 // (rule 2); newer words that come mid-change turn the crossing toward them from the opacities and
 // widths on screen, so only the latest ever settles (rule 1). The ring beside the line takes the tone
 // of the words that come, so it turns as they start to cross in, never beside the words they replace.
-import { type Ref, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { useIntl } from "react-intl";
+
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { motion } from "@lervo/design-tokens";
-import { MetaWords, reducedMotion } from "@lervo/ui";
+import { reducedMotion } from "@lervo/ui";
+
 import type { LineContent, SentencePart } from "../../model/line-content";
 import {
   type Item,
   type Phase,
   crossingOf,
   itemsOf,
-  opensEnd,
   retarget,
   returning,
   same,
-} from "./clause-change";
-import { fadedBelow, layerKey, playCrossing } from "./clause-crossing";
+} from "../clause-change";
+import { fadedBelow, playCrossing } from "../clause-crossing";
 import { cancelStarted } from "./started-animations";
-import styles from "../StatusLine/StatusLine.module.css";
-import { ClauseWords } from "../ClauseWords/ClauseWords";
+import styles from "../status-sentence.module.css";
+import { ClauseWords } from "../ClauseWords";
+import { ClauseCrossing } from "../ClauseCrossing";
+import { ClauseComma } from "../ClauseComma";
 
 /** Words come back from nearly gone only after the line shows the change whole, so they never blink. */
 const FAINT = 0.5;
@@ -151,94 +153,17 @@ export function Clauses(props: {
     cancelStarted(started.current, sentence.current);
   }, [phase]);
 
-  if (phase.kind === "crossing") return <Crossing phase={phase} ref={sentence} />;
+  if (phase.kind === "crossing") return <ClauseCrossing phase={phase} ref={sentence} />;
   return (
     <span ref={sentence} className={styles.sentence}>
       {phase.items.map((item) => (
         <span key={item.key} data-place={item.key} className={styles.clause}>
-          <Comma show={item.comma} />
+          <ClauseComma show={item.comma} />
           <span data-words="">
             <ClauseWords kind={item.kind}>{item.text}</ClauseWords>
           </span>
         </span>
       ))}
-    </span>
-  );
-}
-
-/**
- * The sentence while it changes: each clause in its place, a clause that leaves still there as it
- * closes, every words a place holds over one another at its start edge, and the new clauses
- * measured unseen so each place knows the width it moves to.
- */
-function Crossing({
-  phase,
-  ref,
-}: {
-  phase: Extract<Phase, { kind: "crossing" }>;
-  ref: Ref<HTMLSpanElement>;
-}) {
-  return (
-    <span ref={ref} className={styles.sentence}>
-      {phase.places.map((place, at) => (
-        <span
-          key={place.key}
-          data-place={place.key}
-          className={styles.clause}
-          data-moving=""
-          data-open-end={opensEnd(phase.places, at) ? "" : undefined}
-          data-rides={place.after?.to === 1 ? "" : undefined}
-          aria-hidden={place.target === null ? true : undefined}
-        >
-          <span data-box="" className={styles.box}>
-            {place.layers.map((layer, index) => {
-              const key = layerKey(layer.item);
-              return (
-                <span
-                  key={key}
-                  data-words={key}
-                  className={index === 0 ? undefined : styles.over}
-                  style={layer.mounts === 0 ? { opacity: 0 } : undefined}
-                  aria-hidden={
-                    place.target !== null && key === layerKey(place.target) ? undefined : true
-                  }
-                >
-                  <ClauseWords kind={layer.item.kind}>{layer.item.text}</ClauseWords>
-                </span>
-              );
-            })}
-          </span>
-          {/* motion: Separators */}
-          {place.after === null ? null : <Comma show after hidden={place.after.mounts === 0} />}
-        </span>
-      ))}
-      <span data-measure="" className={styles.measure} aria-hidden="true">
-        {phase.next.map((item, at) => (
-          <span key={item.key} data-candidate={item.key} className={styles.candidate}>
-            <span data-words="">
-              <ClauseWords kind={item.kind}>{item.text}</ClauseWords>
-            </span>
-            <Comma show={at < phase.next.length - 1} after />
-          </span>
-        ))}
-      </span>
-    </span>
-  );
-}
-
-/** A separator between clauses: at rest the one before a clause, while places move the one after. */
-function Comma(props: { show: boolean; after?: boolean; hidden?: boolean }) {
-  const intl = useIntl();
-  if (!props.show) return null;
-  return (
-    // motion: Separators
-    <span
-      data-comma={props.after === true ? undefined : ""}
-      data-after={props.after === true ? "" : undefined}
-      className={styles.comma}
-      style={props.hidden === true ? { opacity: 0 } : undefined}
-    >
-      <MetaWords tone="quiet">{intl.formatMessage({ id: "conversation.status.comma" })}</MetaWords>
     </span>
   );
 }

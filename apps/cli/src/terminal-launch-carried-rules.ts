@@ -9,6 +9,7 @@
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
   knowledgeRuleBlock,
+  knowledgeRuleDeliveredToken,
   knowledgeRuleInForce,
   type KnowledgeRuleProfile,
 } from "@lervo/repository-knowledge";
@@ -130,7 +131,9 @@ export async function applyLaunchCarriedRules(input: LaunchInput): Promise<Launc
   const carried = evidence.rules.filter((rule) => {
     const now = current.get(rule.ruleId);
     return (
-      now !== undefined && knowledgeRuleInForce(now.state) && now.contentHash === rule.contentHash
+      now !== undefined &&
+      knowledgeRuleInForce(now.state) &&
+      knowledgeRuleDeliveredToken(now) === rule.contentHash
     );
   });
   const marked = carried.filter((rule) => from.session.delivered[rule.ruleId] !== rule.contentHash);

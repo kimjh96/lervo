@@ -8,29 +8,28 @@
 import type { AgentSummary } from "@lervo/session-host-contract";
 import { type ReactNode, useLayoutEffect, useRef } from "react";
 
-import { InputCard, InputField, PinIcon, Presence, ViewPresence, Waiting } from "@lervo/ui";
-import { FrameBox } from "../../src/app/FrameBox/FrameBox";
+import { InputCard, InputField, Presence, ViewPresence, Waiting } from "@lervo/ui";
+import { FrameBox } from "../../src/app/FrameBox";
 import { useLaunchViewLeaves } from "../../src/app/App/launch";
 import "../../src/app/launch.css";
 import { AgentProfile } from "../../src/features/agents/view/AgentProfile/AgentProfile";
-import { WorkingMarks } from "../../src/features/agents/view/WorkingMarks/WorkingMarks";
+import { WorkingMarks } from "../../src/features/agents/view/WorkingMarks";
 import type { LineAgent } from "../../src/features/conversation/model/working-line";
-import { AgentList as ListOfAgents } from "../../src/features/conversation/view/AgentList/AgentList";
-import { ArrivingRow } from "../../src/features/conversation/view/ArrivingRow/ArrivingRow";
-import { ToolLine } from "../../src/features/conversation/view/ToolLine/ToolLine";
-import { ToolLinesProvider } from "../../src/features/conversation/view/ToolLinesProvider/ToolLinesProvider";
-import { ReplyButton } from "../../src/features/conversation/view/ReplyButton/ReplyButton";
-import { UnsureMessage } from "../../src/features/conversation/view/UnsureMessage/UnsureMessage";
+import { AgentList as ListOfAgents } from "../../src/features/conversation/view/AgentList";
+import { ArrivingRow } from "../../src/features/conversation/view/ArrivingRow";
+import { ToolLine } from "../../src/features/conversation/view/ToolLine";
+import { ToolLinesProvider } from "../../src/features/conversation/view/ToolLinesProvider";
+import { ReplyButton } from "../../src/features/conversation/view/ReplyButton";
+import { UnsureMessage } from "../../src/features/conversation/view/UnsureMessage";
 import { WholeMessages } from "../../src/features/conversation/view/whole-messages";
-import { StatusLine } from "../../src/features/conversation/view/StatusLine/StatusLine";
+import { StatusLine } from "../../src/features/conversation/view/StatusLine";
 import { useWorkspaceStore, type Workspace } from "../../src/features/workspaces";
-import list from "../../src/features/workspaces/view/WorkspaceList/WorkspaceList.module.css";
+import { WorkspaceRow } from "../../src/features/workspaces/view/WorkspaceRow";
 import { HELD_SCENES } from "./held-scenes";
 import { MARK_SCENES } from "./mark-scenes";
 import { RING_SCENES } from "./ring-scenes";
 
 /** The words the harness shows outside a component; a harness has no message catalog. */
-const PINNED = "Pinned";
 const ASK = "What should Lervo do?";
 const REMOVE = "Remove this conversation";
 const REMOVING = "Removing";
@@ -104,6 +103,8 @@ function clauses(on: readonly ("needs" | "retry" | "work")[]) {
 
 const ROW: Workspace = {
   workspaceId: "wsp_row",
+  title: "Batch release",
+  pinnedAt: "2026-12-07T00:00:00.000Z",
   sessions: [{ agentId: "agt_Ada", sessionId: "ses_row" }],
 } as unknown as Workspace;
 
@@ -118,17 +119,15 @@ export const SUMMARY = {
   mark: null,
 } as unknown as AgentSummary;
 
-/** A sidebar row's signs, as `WorkspaceList` draws them: the working marks, then the pin. */
+/** A pinned conversation's row with its signs: the working marks, then the pin. */
 function signs(): ReactNode {
   return (
-    <span className={list.signs} data-probe="signs">
-      <WorkingMarks workspace={ROW} />
-      <Presence as="span" className={list.sign}>
-        <span role="img" aria-label={PINNED} data-probe="pin">
-          <PinIcon size="sm" />
-        </span>
-      </Presence>
-    </span>
+    <WorkspaceRow
+      workspace={ROW}
+      sub={false}
+      subs={[]}
+      signs={(workspace) => <WorkingMarks workspace={workspace} />}
+    />
   );
 }
 
@@ -325,7 +324,7 @@ function Launch(props: { launched: boolean }) {
   return (
     <div ref={place}>
       {props.launched ? (
-        <FrameBox folded={false}>
+        <FrameBox>
           <span>{PROJECTS}</span>
         </FrameBox>
       ) : null}

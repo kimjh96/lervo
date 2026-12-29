@@ -1,12 +1,12 @@
 # Relation Web
 
-[ADR-0562](../../decisions/foundation/0562-one-relation-web-one-context-assembler-and-a-stop-ledger.md) gives each checkout one relation web. This page defines extractor version 3. The governing index is a view of the web (roadmap item 8, slice 1), and freshness reads supersession from its header edges (slice 2). The link web, staleness, freshness references, and reference lint still compute their own relations until later slices move them onto the web.
+[ADR-0562](../../decisions/foundation/0562-one-relation-web-one-context-assembler-and-a-stop-ledger.md) gives each checkout one relation web. This page defines extractor version 3. The governing index and the link web are answers kept with it (roadmap item 8, slice 1), and freshness reads supersession from its header edges (slice 2). Staleness, freshness references, and reference lint still compute their own relations until later slices move them onto the web.
 
 ## State
 
 `.lervo/state/relation-web.sqlite` is private, rebuildable state with mode 0600. Markdown, repository files, workspace manifests, the CLI usage text, and source lineage records stay canonical. Deleting the file loses nothing.
 
-It stores documents (path, content hash, extractor version, observed revision, ADR number, header status, scan role, historical flag, truncation), edges with evidence, tracked files, workspace packages, the CLI command catalog, and lineage facts. For each document it also stores what its file held: the file's stat stamp, the hash of the bytes read at that stamp, and whether the text marks itself historical. It stores no document text.
+It stores documents (path, content hash, extractor version, observed revision, ADR number, header status, scan role, historical flag, truncation), edges with evidence, tracked files, workspace packages, the CLI command catalog, and lineage facts. For each document it also stores what its file held: the file's stat stamp, the hash of the bytes read at that stamp, and whether the text marks itself historical. The Markdown links of each document, with their lines, are kept too, with the [answers](#the-answers-kept-with-the-web) that follow from all of these. It stores no document text.
 
 A refresh covers every tracked or untracked, not ignored, Markdown file of at most 1 MiB outside `.lervo/`. It reads only a file whose stamp is not the stored one, and takes the stamp again after the read: a file that changed while it was read gets no stored stamp. A listed path with no file behind it, such as a deleted document or a symbolic link that leads nowhere or to itself, is left out. Any other failure to look at a file fails the refresh. The stamp holds the device, inode, mode, size, and the modification and change times in nanoseconds. A file that changed within two seconds of the refresh gets no stored stamp, because a second edit in the same instant can leave the same stat; the next refresh reads it again. A stored stamp counts only while the stored document has the same content hash and the current extractor version, so a store last written by a release that keeps no stamps is safe. A document that is read and has the stored content hash and extractor version keeps its extraction too. The scan role and the archive scope are computed on every refresh, because the document layout can change while the file does not.
 
@@ -14,7 +14,7 @@ The write brings the stored web to the new one in one transaction and writes onl
 
 A refresh has two ways to the same web.
 
-**From the change.** A recording turn end asks for the web of one change (`refreshRelationWebOfChange` in `packages/repository-knowledge/src/relation-web-change-refresh.ts`). The stored web carries its basis: the commit and time it was built at, the extractor version, a digest of the document layout, and the paths to look at again. The refresh looks only at these paths:
+**From the change.** A recording turn end asks for the web of one change, and the health prefetch for that of no change in particular (`refreshRelationWebOfChange` in `packages/repository-knowledge/src/relation-web-change-refresh.ts`). The stored web carries its basis: the commit and time it was built at, the extractor version, a digest of the document layout, and the paths to look at again. The refresh looks only at these paths, and for a project in a folder of its Git checkout only at those in that folder:
 
 - what `git status` says differs from the commit, untracked files included;
 - what `git diff-tree` says differs between the stored commit and this one;
@@ -24,16 +24,17 @@ It reads the stored rows of those paths, writes the rows that differ, and reads 
 
 **From the whole checkout.** `refreshRelationWeb` lists every file, takes one stat for each document, loads the stored web, computes every role, and compares every stored row. It runs when the change cannot be told or its rows cannot be trusted alone:
 
-- the store has no basis, or another release or process stored a web since;
+- the store has no basis or no answers, or another release or process stored a web since;
+- the record folders of the knowledge policy are other ones;
 - the extractor version or the document layout is another one;
 - a workspace package changed its name or place, or Git no longer has the stored commit;
 - more than 1,000 paths have to be looked at;
-- the project is not at the top of its Git checkout;
+- no commit exists yet;
 - Git moved the checkout while the change was read.
 
 Both ways notice a checkout that moves while they read it. Another process can switch to a branch and back meanwhile: the rows read then belong to two commits, and no later difference names their paths. A refresh therefore takes the stat stamps of Git's `index` and `logs/HEAD` before `git status` and again after its last read. The index alone is not enough: `git status` reads the name of the commit first and compares with `HEAD` later, so a commit that ends in between gets the old name beside the differences from the new one, and `git commit` wrote the index before its hooks ran. Git writes `logs/HEAD` for each commit, reset, and switch. A checkout that keeps no such log is asked for its commit again instead, which misses only a commit that was also taken back meanwhile. When they differ, the refresh from the change stores nothing and the whole one runs. A whole refresh whose checkout moved stores its web without a revision and without a basis, so no reader takes it for the web of the commit and the next refresh is a whole one again.
 
-A changed `.gitignore` needs no whole refresh: `git status` names each file it shows now, and each file it hides was untracked before, so the basis names it. A step that fails while it reads the checkout or writes the store is not tried again as a whole refresh, which needs the same step: the turn end records the change as unchecked with `relation_web_stale` and the error message of the step. Callers that need the whole web still use this way: the resident, `lervo knowledge lint`, lifecycle observation, and the declaration check. None of them is the end of a turn.
+A changed `.gitignore` needs no whole refresh: `git status` names each file it shows now, and each file it hides was untracked before, so the basis names it. A step that fails while it reads the checkout or writes the store is not tried again as a whole refresh, which needs the same step: the turn end records the change as unchecked with `relation_web_stale` and the error message of the step. Callers that need the whole web still use this way: the health prefetch once an hour, `lervo knowledge lint`, lifecycle observation, and the declaration check. None of them is the end of a turn.
 
 A full build also repairs what `git status` does not tell: a file marked `assume-unchanged` or `skip-worktree`, bytes that a clean filter or line-ending rule hides, and a change to `.git/info/exclude` or the user's global ignore file. It also repairs files that were moved away and back, with their old times, while a refresh read them: that writes nothing in Git and leaves no difference.
 
@@ -49,7 +50,37 @@ Medians of one whole turn-end freshness check in milliseconds, from the paths a 
 
 The two versions gave the same suspicions and notices in all 72 pairs, and the new one was the faster in each. The sizes ran one after another, so compare the two versions within a row; differences between the rows of one version include the load of that minute. These are development measurements; the time in an installed hook is unknown.
 
+The whole refresh reads only the documents that were written, but three of its steps follow the number of files: Git lists them, each document gets one stat, and the stored web is loaded and compared. Those steps find what `git status` does not tell, so the callers above keep them. With nothing changed, one whole refresh took 197 ms at 1,904 documents, 439 ms at 3,808, and 624 ms at 7,618 (one run each, load average about 30, development build).
+
 If the build or the write fails, the previous web stays in place and the refresh reports `relation_web_stale` with the failure message. A store that cannot be opened or has another schema version is deleted and created again.
+
+### The answers kept with the web
+
+Three answers follow from the web, and the store keeps each as rows ([ADR-1069](../../decisions/knowledge/documents/links/1069-keep-what-the-links-and-names-of-documents-answer-in-the-relation-web-store.md)):
+
+| Answer                                                                                                                                            | Tables                                        | What one changed document reaches                                              |
+| ------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------- | ------------------------------------------------------------------------------ |
+| Which paths some document governs ([governing index](#governing-index))                                                                           | `governed_paths`                              | The paths it names                                                             |
+| Broken links, orphans, and counts ([ADR-0551](../../decisions/knowledge/documents/links/0551-measure-the-document-link-web-deterministically.md)) | `link_documents`, `link_rows`, `broken_links` | The documents it links to                                                      |
+| Amendments not named back ([ADR-0880](../../decisions/knowledge/documents/links/0880-count-a-missing-back-link-by-the-planners-own-answer.md))    | `missing_backlinks`                           | The documents it amends, and those that carry its number, with what they amend |
+
+A refresh from the change updates them in the transaction that changes the web (`derivingFromChange` in `packages/repository-knowledge/src/relation-web-derived-rows.ts`). It takes the paths whose rows differ, reads what they reach before the write and after it, and finds the answers of that reach again. A file or directory that appears or goes also reaches the documents that link to it. The rule for each answer is the one function that a whole refresh uses. A whole refresh finds every answer again.
+
+`derivedBasis` in the store's `meta` says what the answers were derived with: the rule version, the record folders, and when every file was last looked at. It counts only beside the build it was stored with, so a store that an earlier release wrote last has no answers, and the next refresh is a whole one. When the knowledge policy does not read, the last known record folders stay in use, and `recordRootsUnread` gives the reason.
+
+`refreshRepositoryLinkWeb` in `packages/repository-knowledge/src/repository-link-web.ts` is the look of the health prefetch. It refreshes from the change, and from the whole checkout when the last whole look is an hour old, so what `git status` does not tell is found within the hour. A look at an unchanged checkout writes nothing and reads no document. A refresh that fails gives its reason and no count, because the stored counts are those of before the change.
+
+The look does not end at the revision of the repository snapshot that the prefetch took just before. That revision leaves out some folders by name, such as `build` and `vendor`, and does not follow Git's list of files. `apps/cli/test/repository-health-link-web.test.ts` holds these cases.
+
+Medians of one look in milliseconds, as elapsed time and CPU time with that of Git (10 pairs for each case, taking turns with the version before, load average 9 to 11):
+
+| Current documents | Unchanged, before | after    | One document edited, before | after    |
+| ----------------- | ----------------- | -------- | --------------------------- | -------- |
+| 1,803             | 58 / 104          | 46 / 72  | 263 / 392                   | 56 / 80  |
+| 3,608             | 70 / 133          | 50 / 90  | 320 / 550                   | 56 / 94  |
+| 7,234             | 110 / 228         | 62 / 121 | 495 / 887                   | 64 / 124 |
+
+The process itself took 34 to 51 ms of CPU time at every size. The rest is `git status`, which follows the number of files. The record gives the conditions and the limits.
 
 ### The part one commit reads
 
@@ -77,7 +108,7 @@ A document has at most 1,024 edges; a document at the bound is marked truncated.
 
 ## Governing index
 
-The governing index the ADR-0552 Stop check and the ADR-0556 preference read is derived from the web whenever the link web projection sees changed Markdown. Each current document governs the targets of its `links_to` edges and strong `names_path` edges, Markdown targets excluded, in whatever folder it stands ([ADR-1023](../../decisions/execution/grounding/1023-let-any-current-document-that-names-a-file-govern-it-wherever-it-stands.md)). A path keeps at most 16 documents, the `instructions` and `canonical_documents` first. `governingExclusion` in `packages/repository-knowledge/src/document-governing-index.ts` is the one rule for what is left out:
+The ADR-0552 Stop check and the ADR-0556 preference read the governing index from the edges of the web. Each current document governs the targets of its `links_to` edges and strong `names_path` edges, Markdown targets excluded, in whatever folder it stands ([ADR-1023](../../decisions/execution/grounding/1023-let-any-current-document-that-names-a-file-govern-it-wherever-it-stands.md)). A path keeps at most 16 documents, the `instructions` and `canonical_documents` first. `governingExclusion` in `packages/repository-knowledge/src/document-governing-index.ts` is the one rule for what is left out:
 
 | Reason       | What it leaves out                                                        |
 | ------------ | ------------------------------------------------------------------------- |
@@ -87,9 +118,9 @@ The governing index the ADR-0552 Stop check and the ADR-0556 preference read is 
 | `skill`      | A portable skill                                                          |
 | `path_full`  | A document past the 16 of one path                                        |
 
-The record roots are `documentFreshness.recordRoots` of the knowledge policy and the layout's reserved trees that hold no canon (`repositoryRecordRoots`). The index keeps, for each path, the exact count of each reason and the first two documents, and a query's answer shows them. The record roots and the version of this rule are part of the input digest, so a change of either makes the index again.
+The record roots are `documentFreshness.recordRoots` of the knowledge policy and the layout's reserved trees that hold no canon (`repositoryRecordRoots`). For each path, a query's answer shows the exact count of each reason and the first two documents. Other record roots, or another version of this rule, make the next refresh a whole one.
 
-A document at the reference bound is listed as truncated: references are bounded in document order, so a code path after 512 references is not recorded. The index file stays as a view, so its readers did not change. A web that cannot be refreshed keeps the last index and records no input digest, so the next refresh tries again. The query preference reads only the nearest level a document names for each named path, so a convention that names `apps/` counts only when nothing nearer is named, and a named Markdown document governs itself (ADR-0852 §8).
+A document at the reference bound is listed as truncated: references are bounded in document order, so a code path after 512 references is not recorded. `readGoverningIndex` in `packages/repository-knowledge/src/governing-store.ts` gives the part of the index for the paths a caller asks about, by the same rule as the whole one, with the number of governed paths at and below each. `governed_paths` serves only those numbers. A store without answers gives no index, and nothing is recorded then. The query preference reads only the nearest level a document names for each named path, so a convention that names `apps/` counts only when nothing nearer is named, and a named Markdown document governs itself (ADR-0852 §8).
 
 ## Suspects
 

@@ -13,9 +13,11 @@ import { roomSections, type LaunchCarried } from "./room-context.js";
 import { readSessionPromptEvidence } from "./session-prompt-evidence.js";
 import { memorySessionAgent } from "./memory-session-agent.js";
 import type { SessionAgent } from "./session-agent.js";
+import { forgetBatchHook } from "./terminal-batch-ending.js";
 import { terminalProviderSessionDigest } from "./terminal-event-coordinates.js";
 import { TERMINAL_HOOK_BUDGET_MS, withinTerminalDeadline } from "./terminal-hook-budget.js";
 import type { ParsedSessionStartInput } from "./terminal-hook-contract.js";
+import { removeTerminalContextEpoch } from "./terminal-context-epoch.js";
 import { resolveTerminalRoots } from "./terminal-roots.js";
 import { answerLimit } from "./terminal-knowledge-reading.js";
 import {
@@ -118,40 +120,51 @@ export async function answerSessionStart(
   // The session's agent from its launch record, once the base block's lookup found it.
   let agent: SessionAgent | null = null;
   let roots: { evidenceRoot: string; executionRoot: string } | null = null;
-  const base = await withinTerminalDeadline(
-    startedAt + TERMINAL_HOOK_BUDGET_MS,
-    "session_start",
-    async () => {
-      // The base block, its rules, and the session's epoch belong to the repository.
-      const { evidenceRoot, executionRoot } = await resolveTerminalRoots(io.cwd);
-      roots = { evidenceRoot, executionRoot };
-      const now = new Date();
-      // ADR-0693: the session's agent and conversation from its launch record, never the hook
-      // process's environment; records that do not read deliver no agent's memory, and say so.
-      agent = await memorySessionAgent({
-        root: evidenceRoot,
-        provider,
-        providerSessionId: input.providerSessionId,
-        occasion: "delivery",
-        occurredAt: now.toISOString(),
-        environment,
-      });
-      return prepareTerminalSessionStart({
-        root: evidenceRoot,
-        executionRoot,
-        provider,
-        session: input,
-        agentId: agent?.agentId ?? null,
-        conversationId: agent?.conversationId ?? null,
-        knowledgeCharacterLimit: startKnowledgeRoom(answerLimit(provider), [
-          TEXT_NOT_KEPT,
-          textKeptAt({ evidenceRoot, provider, providerSessionId: input.providerSessionId }),
-        ]),
-        deadline: startedAt + TERMINAL_HOOK_BUDGET_MS,
-        now,
-      });
-    },
-  ).catch(() => null);
+  const now = new Date();
+  // The deadline over these reads ends before knowledge is delivered: one around the delivery
+  // would drop what it had recorded, or its own word that it could not deliver.
+  await withinTerminalDeadline(startedAt + TERMINAL_HOOK_BUDGET_MS, "session_start", async () => {
+    // The base block, its rules, and the session's epoch belong to the repository.
+    const { evidenceRoot, executionRoot } = await resolveTerminalRoots(io.cwd);
+    roots = { evidenceRoot, executionRoot };
+    // The old epoch goes first: a start that fails or runs out of time later leaves full delivery.
+    await removeTerminalContextEpoch(evidenceRoot, provider, input.providerSessionId).catch(
+      () => undefined,
+    );
+    // ADR-0693: the session's agent and conversation from its launch record, never the hook
+    // process's environment; records that do not read deliver no agent's memory, and say so.
+    agent = await memorySessionAgent({
+      root: evidenceRoot,
+      provider,
+      providerSessionId: input.providerSessionId,
+      occasion: "delivery",
+      occurredAt: now.toISOString(),
+      environment,
+    });
+  }).catch(() => undefined);
+  const resolved = roots as { evidenceRoot: string; executionRoot: string } | null;
+  const found = agent as SessionAgent | null;
+  const base =
+    resolved === null
+      ? null
+      : await prepareTerminalSessionStart({
+          root: resolved.evidenceRoot,
+          executionRoot: resolved.executionRoot,
+          provider,
+          session: input,
+          agentId: found?.agentId ?? null,
+          conversationId: found?.conversationId ?? null,
+          knowledgeCharacterLimit: startKnowledgeRoom(answerLimit(provider), [
+            TEXT_NOT_KEPT,
+            textKeptAt({
+              evidenceRoot: resolved.evidenceRoot,
+              provider,
+              providerSessionId: input.providerSessionId,
+            }),
+          ]),
+          deadline: startedAt + TERMINAL_HOOK_BUDGET_MS,
+          now,
+        });
   // A hosted session with an agent also learns its conversation (Lervo ADE rooms). A served
   // session start's environment is the context server's, so only the launch record says so.
   const room =
@@ -164,7 +177,6 @@ export async function answerSessionStart(
           ),
         ).catch(() => null);
   // ADR-0726 decision 0: the agent's own working state comes first, after compaction too.
-  const resolved = roots as { evidenceRoot: string; executionRoot: string } | null;
   const resumed =
     resolved === null
       ? null
@@ -290,6 +302,9 @@ export async function answerAnySessionStart(
     if (rulePart === null) await answerSubagentStart(io, provider, input, startedAt);
     else io.stdout(HOOK_NO_ANSWER);
   } else if (rulePart !== null) await answerRulePart(io, provider, input, rulePart);
-  else await answerSessionStart(io, provider, input, startedAt);
+  else {
+    if (input.source === "resume") await forgetBatchHook(provider, input.providerSessionId);
+    await answerSessionStart(io, provider, input, startedAt);
+  }
   return 0;
 }

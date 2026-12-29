@@ -211,7 +211,7 @@ export async function runKnowledgeQuery(args: string[], io: CliIo): Promise<numb
       occurredAt,
     });
     if (recorded.status === "failed")
-      io.stderr(`Lervo could not record this query run (${recorded.code}).\n`);
+      io.stderr(`${recorded.code}: Lervo could not record this query run.\n`);
   };
   try {
     // In a linked worktree the query ranks against the registered repository's projection and
@@ -229,7 +229,7 @@ export async function runKnowledgeQuery(args: string[], io: CliIo): Promise<numb
       targetPaths: parsed.values.path ?? [],
     });
     // ADR-0556: canonical documents naming the target paths, given or written in the sentence.
-    const { canon, naming } = await targetGovernance(repositoryRoot, [
+    const { canon, naming } = targetGovernance(repositoryRoot, [
       ...new Set([...(parsed.values.path ?? []), ...repositoryPathsNamedIn(repositoryRoot, query)]),
     ]);
     const retrieval = await knowledgeQueryRetrieval(() =>

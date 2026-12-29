@@ -29,6 +29,11 @@ export type KnowledgeToolCall =
        * but none of its paths counts as written.
        */
       readonly possible?: true;
+      /**
+       * The absolute directories, other than the call's working directory, that such a program runs
+       * in, so what it wrote there can be looked for.
+       */
+      readonly directories?: readonly string[];
     }
   /**
    * Runs a consequential action: `git commit`, `git push`, `gh pr merge`, a Lervo claim, or one of
@@ -136,6 +141,11 @@ export interface KnowledgeDeliveryReading {
    */
   readonly contextResetSources: readonly KnowledgeSessionStartSource[] | "each_prompt";
   /**
+   * Whether the provider adds what the hook before a compaction prints to its own instructions for
+   * the summary. False for a provider that does not, or where no run has shown it.
+   */
+  readonly compactionTakesInstruction: boolean;
+  /**
    * What one tool call does, in order, read from its direct statements; empty for a call delivery
    * has nothing to say about. What another program the call runs does is not read (ADR-0808).
    */
@@ -223,8 +233,20 @@ export interface KnowledgeDeliveryReading {
   turnPrompt?(transcriptLine: string): string | null;
   /** The hook output that adds `context` to the model's context with the tool's result. */
   contextAnswer(context: string): string;
+  /**
+   * The output of a hook the provider runs once after the tool calls of one reply, adding `context`
+   * after everything the calls' own hooks added (ADR-1075). Absent for a provider with no such hook.
+   */
+  batchAnswer?(context: string): string;
   /** The hook output that refuses the call with `reason`, which the model reads. */
   denyAnswer(reason: string): string;
+  /**
+   * `answer`, one of this reading's answers that let the call run, made to end the turn before the
+   * model's next call with `reason`, which the provider shows (ADR-1076). The calls the model made
+   * beside this one still run to their end and keep their results. Absent for a provider whose hook
+   * cannot do that.
+   */
+  pausingAnswer?(answer: string, reason: string): string;
   /**
    * How the pre-tool hook replaces a shell command before it runs (ADR-0717). Absent for a
    * provider that cannot replace one without skipping its own approval.

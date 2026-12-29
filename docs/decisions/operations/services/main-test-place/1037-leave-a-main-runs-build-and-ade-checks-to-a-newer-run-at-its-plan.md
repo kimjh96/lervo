@@ -1,7 +1,8 @@
 # ADR-1037: Leave a main run's build and ADE checks to a newer run at its plan
 
-Status: `accepted`
+Status: `superseded`
 Decision date: 2026-12-27
+Superseded by: [ADR-1044](1044-run-one-main-check-at-a-time-and-let-only-the-newest-push-wait.md) (an overtaken push leaves before its plan)
 Amends: [ADR-0983](0983-keep-one-main-run-testing-while-merges-continue.md), decision 1; [ADR-1011](1011-give-mains-free-test-place-to-the-newest-waiting-run.md), decision 1; [ADR-1024](1024-leave-mains-tests-to-any-newer-run-that-checks-as-much.md), decision 1; [ADR-0741](../continuous-integration/0741-run-main-checks-within-the-runner-cap.md), decision 1 (when a push is asked, and what it leaves out); [Code quality and commit CI](../../../../foundation/code-quality-and-commit-ci.md), "The main guard"
 Related: [ADR-0800](../continuous-integration/0800-verify-the-ade-inside-the-required-check.md), `pli_b93b362fd2ac36558b8df84a`
 

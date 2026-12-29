@@ -2,7 +2,9 @@ import type { AgentSummary } from "@lervo/session-host-contract";
 import { FormattedMessage } from "react-intl";
 import { Button, Presence } from "@lervo/ui";
 
-import styles from "../AgentProfile/AgentProfile.module.css";
+import { ProfileNote } from "../ProfileNote";
+import { ProfileSection } from "../ProfileSection";
+import styles from "./PauseSection.module.css";
 
 /**
  * Pausing an agent from its profile (Lervo ADE agents, "The profile"): "Pause agent" sets it
@@ -12,7 +14,7 @@ import styles from "../AgentProfile/AgentProfile.module.css";
 export function PauseSection(props: { agent: AgentSummary; onChange: (paused: boolean) => void }) {
   const paused = props.agent.status === "suspended";
   return (
-    <section className={styles.section}>
+    <ProfileSection>
       <div className={styles.actions}>
         <Button variant="secondary" onClick={() => props.onChange(!paused)}>
           <Presence
@@ -31,15 +33,15 @@ export function PauseSection(props: { agent: AgentSummary; onChange: (paused: bo
       </div>
       <Presence dwell={false} contentKey={paused ? "paused" : "active"}>
         {paused ? (
-          <p className={styles.note}>
+          <ProfileNote>
             <FormattedMessage id="agents.profile.paused" />
-          </p>
+          </ProfileNote>
         ) : (
-          <p className={styles.note}>
+          <ProfileNote>
             <FormattedMessage id="agents.profile.pauseNote" />
-          </p>
+          </ProfileNote>
         )}
       </Presence>
-    </section>
+    </ProfileSection>
   );
 }

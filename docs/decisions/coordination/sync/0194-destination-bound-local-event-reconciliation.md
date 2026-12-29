@@ -1,7 +1,8 @@
 # ADR-0194: Destination-bound local event reconciliation
 
-Status: `accepted`
+Status: `superseded`
 Decision date: 2026-08-24
+Superseded by [ADR-0694](../hosts/0694-retire-the-hub-and-work-on-one-mac.md): it removed event publication to a Hub.
 
 ## Context
 

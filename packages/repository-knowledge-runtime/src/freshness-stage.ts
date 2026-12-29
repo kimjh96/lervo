@@ -12,6 +12,10 @@ import {
 } from "@lervo/repository-knowledge";
 
 import { appendFreshnessEvent, FRESHNESS_EVENT_SCHEMA_VERSION } from "./freshness-events.js";
+import {
+  evidenceRecoveryExhausted,
+  standingEvidenceRecovery,
+} from "./freshness-evidence-recovery.js";
 import type { FreshnessGenerationContext } from "./freshness-generation.js";
 import {
   recoverFreshnessCandidates,
@@ -25,7 +29,7 @@ import {
 } from "./freshness-cross-check-schedule.js";
 import {
   freshnessBackoffDue,
-  freshnessZeroSuccessHoldActive,
+  freshnessAdmissionUnderHold,
   nextFreshnessDebt,
   nextFreshnessZeroSuccessHold,
 } from "./freshness-debt-state.js";
@@ -64,6 +68,16 @@ const reviewDueAmong = (
   state: FreshnessCycleState,
   policy: Parameters<typeof freshnessReviewDue>[2],
 ) => candidates.some((candidate) => freshnessReviewDue(candidate, state.budget.tokensUsed, policy));
+
+/** Whether the finding's evidence was given up, so it takes no place in the queue. */
+function evidenceGivenUp(
+  entry: Parameters<typeof freshnessRecoveryKey>[0],
+  state: FreshnessCycleState,
+  policy: Parameters<typeof freshnessRecoveryKey>[1],
+): boolean {
+  const recovery = state.evidenceRecovery?.[freshnessRecoveryKey(entry, policy)];
+  return recovery !== undefined && evidenceRecoveryExhausted(recovery);
+}
 
 /**
  * The ADR-0463 freshness stage of the knowledge resident. It runs only when its fence changed or a
@@ -112,9 +126,7 @@ export async function runDocumentFreshnessCycle(input: {
       )
     ) &&
     !freshnessBackoffDue(state, candidates, now, policy) &&
-    !Object.values(state.evidenceRecovery ?? {}).some(
-      (item) => item.attempts < 2 || item.nextCursor !== null,
-    )
+    !Object.values(state.evidenceRecovery ?? {}).some((item) => !evidenceRecoveryExhausted(item))
   )
     return { status: "unchanged" };
   // ADR-0604: an ended pause was due this once; written now, since some exits below write nothing.
@@ -207,6 +219,8 @@ export async function runDocumentFreshnessCycle(input: {
   candidates = await stageCandidates(root);
   const observation = await observeFreshnessUnlessUpgradeWaits(context, root, now);
   if (observation?.status !== "observed") return { status: "unavailable" };
+  if (state.evidenceRecovery !== undefined)
+    state.evidenceRecovery = await standingEvidenceRecovery(root, state.evidenceRecovery);
   const ownershipOf = await documentFreshnessOwnershipResolver(root);
   const { firstSeen, contents, ordered } = await prioritizeCommittedFindings({
     root,
@@ -214,12 +228,10 @@ export async function runDocumentFreshnessCycle(input: {
     firstSeenBefore: state.firstSeen,
     policy,
     now,
+    turns: freshnessTurnsSoFar(state, candidates, day),
   });
   const admitted = admitDocumentFreshnessFindings({
-    ordered: ordered.filter((entry) => {
-      const recovery = state.evidenceRecovery?.[freshnessRecoveryKey(entry, policy)];
-      return recovery === undefined || recovery.attempts < 2 || recovery.nextCursor !== null;
-    }),
+    ordered: ordered.filter((entry) => !evidenceGivenUp(entry, state, policy)),
     candidates,
     holds,
     debt: state.debt ?? [],
@@ -228,17 +240,12 @@ export async function runDocumentFreshnessCycle(input: {
     now,
   });
   // ADR-0561: the zero-success hold pauses new generation; held cross-checks above still run.
-  const admission = freshnessZeroSuccessHoldActive(state, now)
-    ? {
-        ...admitted,
-        admitted: [],
-        skippedForHold: admitted.skippedForHold + admitted.admitted.length,
-      }
-    : admitted;
+  const admission = freshnessAdmissionUnderHold(admitted, state, now);
   const activeRecoveryKeys = new Set(ordered.map((entry) => freshnessRecoveryKey(entry, policy)));
   const findingWork = await processFreshnessFindings({
     context,
     admitted: admission.admitted,
+    standby: admission.standby,
     candidates,
     contents,
     ownershipOf,
@@ -247,7 +254,8 @@ export async function runDocumentFreshnessCycle(input: {
     now,
     autoApply: input.effects !== "prepare",
   });
-  const { candidateCount, deferred, recovery } = findingWork;
+  const { candidateCount, deferred, recovery, standbyTaken } = findingWork;
+  const admittedCount = admission.admitted.length + standbyTaken;
   const verifiedCount = findingWork.verifiedCount + crossChecks.verifiedCount;
   const appliedCount = findingWork.appliedCount + crossChecks.appliedCount;
   const tokensObserved = findingWork.tokensObserved + crossChecks.tokensObserved;
@@ -270,18 +278,20 @@ export async function runDocumentFreshnessCycle(input: {
     zeroSuccessHold,
     // ADR-0716: the resident check, capacity drops, and unchecked changes behind the queue.
     suspicionQueue: observation.suspicionQueue,
+    codeNames: observation.codeNames,
     // ADR-0604: the usage count and pause outlive the cycle that recorded them.
     ...(state.usageUnavailable === undefined ? {} : { usageUnavailable: state.usageUnavailable }),
     ...activePageAnswers(state.pageAnswers, ordered),
+    ...(state.turns === undefined ? {} : { turns: state.turns }),
   };
   const payload = {
     cycleId,
     findingCount: observation.findings.length,
-    admittedCount: admission.admitted.length,
+    admittedCount,
     candidateCount,
     verifiedCount,
     appliedCount,
-    skippedForBudget: admission.skippedForBudget + findingWork.skippedForBudget,
+    skippedForBudget: admission.skippedForBudget - standbyTaken + findingWork.skippedForBudget,
     skippedForHold: admission.skippedForHold,
     usageObserved: tokensObserved,
     occurredAt: now.toISOString(),
@@ -297,7 +307,7 @@ export async function runDocumentFreshnessCycle(input: {
       outcomeDigest,
       outcome: {
         deferred,
-        admittedCount: admission.admitted.length,
+        admittedCount,
         candidateCount,
         verifiedCount,
         appliedCount,
@@ -316,26 +326,21 @@ export async function runDocumentFreshnessCycle(input: {
     next.lastOutcomeDigest = outcomeDigest;
   }
   // The fence is recorded after this cycle's own writes, so only a later change runs the stage.
-  // A deferred call, findings left by the per-cycle count, a pending cross-check, or a cross-check
-  // disagreement (whose finding regenerates once) keep the stage running next cycle.
-  next.observationKey =
-    deferred === null &&
-    admission.skippedForCycleLimit === 0 &&
-    !crossChecks.pending &&
-    crossChecks.disagreements + findingWork.disagreements === 0
-      ? await stageFence(root, {
-          policy,
-          day,
-          holds: await listFreshnessHolds(root, "set_aside"),
-          candidates: finalCandidates,
-        })
-      : null;
+  const idle = nothingLeftToRun({ deferred, admission, crossChecks, findingWork, observation });
+  next.observationKey = idle
+    ? await stageFence(root, {
+        policy,
+        day,
+        holds: await listFreshnessHolds(root, "set_aside"),
+        candidates: finalCandidates,
+      })
+    : null;
   await writeFreshnessCycleState(root, next);
   return {
     status: "completed",
     cycleId,
     findingCount: observation.findings.length,
-    admittedCount: admission.admitted.length,
+    admittedCount,
     candidateCount,
     verifiedCount,
     appliedCount,
@@ -356,8 +361,15 @@ async function observeFreshnessUnlessUpgradeWaits(
 ) {
   try {
     const assembledCommit = await knowledgeStoreViewBaseOf(root);
+    // The agents' gates and `confirm` write the checkout's store, never the view's (ADR-1064).
+    const agentCheckout = (await knowledgeStoreViewOf(root))?.checkoutRoot ?? null;
     return await observeUnlessUpgradeWaits(context, () =>
-      observeDocumentFreshnessFindings({ repositoryRoot: root, now, assembledCommit }),
+      observeDocumentFreshnessFindings({
+        repositoryRoot: root,
+        now,
+        assembledCommit,
+        agentCheckout,
+      }),
     );
   } catch (error) {
     if (isUpgradePreemption(error)) throw error;
@@ -372,12 +384,14 @@ import {
   freshnessCycleNewsworthy,
   freshnessDebtSummary,
   freshnessOutcomeDigest,
+  nothingLeftToRun,
   stageFence,
   prioritizeCommittedFindings,
   summarize,
 } from "./freshness-cycle-observation.js";
 
 import { freshnessRecoveryKey, processFreshnessFindings } from "./freshness-finding-work.js";
+import { freshnessTurnsSoFar } from "./freshness-turns.js";
 import { freshnessReviewDue } from "./freshness-request-pages.js";
-import { knowledgeStoreViewBaseOf } from "./knowledge-store-view-location.js";
+import { knowledgeStoreViewBaseOf, knowledgeStoreViewOf } from "./knowledge-store-view-location.js";
 import { isUpgradePreemption, observeUnlessUpgradeWaits } from "./upgrade-preemption.js";

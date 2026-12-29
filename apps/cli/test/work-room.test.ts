@@ -38,7 +38,7 @@ import { keepProblemReason, readProblemReasons } from "../src/work-problem-reaso
 import { keepAnswerWords } from "../src/work-answer-words.js";
 import { keepQuestionWords } from "../src/work-question-words.js";
 import type { WorkOfferPort } from "../src/work-room-port-contract.js";
-import { WorkOffers } from "../src/work-turn-offers.js";
+import { MAXIMUM_OFFERS, WorkOffers } from "../src/work-turn-offers.js";
 import { type WorkCallTrace, workCallTraceLine } from "../src/work-call-traces.js";
 
 const at = "2026-12-02T10:00:00.000Z";
@@ -2766,6 +2766,16 @@ describe("a call that comes while its agent's turn runs (ADR-0700, pli_e6d6146a)
   /** The hook's time left: enough for a lock nobody holds. */
   const left = { waitMs: 2_000 };
 
+  /** A tool call of the turn tells every call offered to it, whole. */
+  async function tellAll(store: WorkOffers, digest: string, toldAt: string): Promise<void> {
+    const taken = await store.take(digest, () => "take", left);
+    await store.shown(
+      digest,
+      taken.map((offer) => ({ ...offer, ownerWordsShown: [], whole: true, tells: true })),
+      toldAt,
+    );
+  }
+
   /** A host whose running turns are offered their calls, kept in a file each, as the hook reads. */
   async function offering(fail = false) {
     const host = new Host();
@@ -2834,6 +2844,114 @@ describe("a call that comes while its agent's turn runs (ADR-0700, pli_e6d6146a)
     expect(taken!.text).toContain(work);
   });
 
+  // pli_c4d9db32: 24 of 24 calls over the provider's limit waited for the turn's end, most of them
+  // for the owner's words they carried.
+  it("is offered with where the owner's words stand, and with a short form that names the result", async () => {
+    const { host, store, offered } = await offering();
+    const said = "Finish the core work. ".repeat(500);
+    host.ownerWords = async (_root, origin) => {
+      const turn = { messageId: origin.replace(/^pli_/u, "msg_"), saidAt: at, words: said, cut: 0 };
+      return { origin, reading: { turns: [turn], beyondBound: 0, unreadable: 0, unaddressed: 0 } };
+    };
+    host.restart();
+    await host.owner("yuna");
+    const root = [...host.ledger.records.keys()][0]!;
+    const own = host.assign("yuna", "yuna", root, "own", root);
+    const work = host.assign("yuna", "juno", own, "work", root);
+    await host.deliver(await host.end("yuna"));
+    await host.owner("yuna");
+    host.done("juno", work);
+    expect(await host.end("juno")).toEqual([]);
+    const [offer] = await store.take(offered[0]!, () => "take", left);
+    const [words, ...more] = offer!.ownerWords!;
+    expect(more).toEqual([]);
+    const shown = offer!.text.slice(words!.from, words!.to);
+    expect(shown.startsWith("[Lervo room] The owner's words behind")).toBe(true);
+    expect(shown.endsWith(said.trim())).toBe(true);
+    expect(offer!.brief).not.toContain("Finish the core work.");
+    expect(offer!.brief).toContain(`- ${work} "work ${work}": Juno is done`);
+    expect(offer!.brief).toContain(`\`lervo work list ${offer!.itemId}\``);
+    expect(offer!.brief!.length).toBeLessThan(2_500);
+  });
+
+  /** A tool call has room only for a notice of the calls offered to the turn. */
+  async function noticeAll(store: WorkOffers, digest: string): Promise<void> {
+    const taken = await store.take(digest, () => "take", left);
+    const notice = { ownerWordsShown: [], whole: false, tells: false };
+    await store.shown(
+      digest,
+      taken.map((offer) => ({ ...offer, ...notice })),
+      at,
+    );
+  }
+  const KEY = "Do not merge before the backup.";
+
+  // Nari on #2823: these turns ended without reading the whole, and nobody was told the key again.
+  it("leaves a result the turn was only given notice of open, and calls with all of it after", async () => {
+    const { host, store, offered } = await offering();
+    await host.owner("yuna");
+    const work = standalone(host, "juno");
+    await host.deliver(await host.end("yuna"));
+    await host.owner("yuna");
+    host.done("juno", work);
+    await host.end("juno", KEY);
+    await noticeAll(store, offered.at(-1)!);
+    const after = await host.end("yuna", "I answered the owner.");
+    expect(host.ledger.records.get(work)!.state).toBe("open");
+    expect(after.filter(({ text }) => text.includes(KEY))).toHaveLength(1);
+  });
+
+  it("calls with all of new work the turn was only given notice of, and not as work it left", async () => {
+    const { host, store, offered } = await offering();
+    await host.owner("juno");
+    await host.owner("yuna");
+    const work = standalone(host, "juno");
+    await host.end("yuna", KEY);
+    await noticeAll(store, offered.at(-1)!);
+    const after = await host.end("juno", "I answered the owner.");
+    expect(host.ledger.records.get(work)!.again).toBe(false);
+    expect(after.filter(({ text }) => text.includes(KEY))).toHaveLength(1);
+  });
+
+  it("takes a result the turn read whole after a notice as shown, and does not call again", async () => {
+    const { host, store, offered } = await offering();
+    await host.owner("yuna");
+    const work = standalone(host, "juno");
+    await host.deliver(await host.end("yuna"));
+    await host.owner("yuna");
+    host.done("juno", work);
+    await host.end("juno", KEY);
+    await noticeAll(store, offered.at(-1)!);
+    expect(await store.readWhole(offered.at(-1)!, work, at)).toContain(KEY);
+    const after = await host.end("yuna", "I answered the owner.");
+    expect(host.ledger.records.get(work)!.state).toBe("done");
+    expect(after.filter(({ text }) => text.includes(KEY))).toEqual([]);
+  });
+
+  // pli_c4d9db32: a call the session had no place for was said to be offered.
+  it("is said to have no place while the turn has as many untold calls as it may, and is offered once it was told some", async () => {
+    const { host, store, offered } = await offering();
+    await host.owner("yuna");
+    const work = standalone(host, "juno");
+    await host.deliver(await host.end("yuna"));
+    await host.owner("yuna");
+    const digest = digestOf("yuna");
+    for (let n = 0; n < MAXIMUM_OFFERS; n += 1)
+      await store.offer(digest, {
+        ...{ itemId: id(700 + n), revision: 1, shown: [], text: "other", offeredAt: at },
+      });
+    host.done("juno", work);
+    expect(await host.end("juno")).toEqual([]);
+    const revision = host.ledger.records.get(work)!.revision;
+    expect(traced(host).at(-1)).toEqual([work, revision, "running", digest, "full"]);
+    expect((await store.of(digest)).has({ itemId: work, revision })).toBe(false);
+    await tellAll(store, digest, at);
+    await host.room.due();
+    expect(traced(host).at(-1)).toEqual([work, revision, "running", digest, "offered"]);
+    expect((await store.of(digest)).has({ itemId: work, revision })).toBe(true);
+    expect(offered).toContain(digest);
+  });
+
   it("is offered to a turn that runs beside an earlier end that waits for what it started (pli_14bd4574)", async () => {
     const { host, store, offered } = await offering();
     await host.owner("yuna");
@@ -2860,7 +2978,7 @@ describe("a call that comes while its agent's turn runs (ADR-0700, pli_e6d6146a)
   it("is recorded as called when the turn that was shown it ends, and is not called again", async () => {
     const { host, store, offered, root, work } = await resultWhileYunaRuns();
     const toldAt = "2026-12-02T10:01:00.000Z";
-    await store.shown(offered[0]!, await store.take(offered[0]!, () => "take", left), toldAt);
+    await tellAll(store, offered[0]!, toldAt);
     host.done("yuna", root);
     const turns = await host.end("yuna");
     expect(of(turns)).not.toContain("yuna");
@@ -2904,7 +3022,7 @@ describe("a call that comes while its agent's turn runs (ADR-0700, pli_e6d6146a)
     expect(await host.room.due()).toEqual([]);
     expect(offered).toHaveLength(1);
     const toldAt = "2026-12-02T10:01:00.000Z";
-    await store.shown(offered[0]!, await store.take(offered[0]!, () => "take", left), toldAt);
+    await tellAll(store, offered[0]!, toldAt);
     const turns = await host.end("juno");
     expect(host.called).toContainEqual(expect.objectContaining({ itemId: work, toldAt }));
     expect(turns.map(({ text }) => text)).not.toContain(texts[0]);
@@ -2924,7 +3042,7 @@ describe("a call that comes while its agent's turn runs (ADR-0700, pli_e6d6146a)
       const later = standalone(host, "juno");
       expect(await host.room.due()).toEqual([]);
       const first = "2026-12-02T10:01:00.000Z";
-      await store.shown(offered[0]!, await store.take(offered[0]!, () => "take", left), first);
+      await tellAll(store, offered[0]!, first);
       // Another call of Juno's, told at a later tool call with the earlier time it was taken at.
       const earlier = standalone(host, "juno", "Measure the tool call");
       const { revision } = host.ledger.records.get(earlier)!;
@@ -2936,7 +3054,7 @@ describe("a call that comes while its agent's turn runs (ADR-0700, pli_e6d6146a)
         offeredAt: at,
       });
       const toldAt = "2026-12-02T10:00:30.000Z";
-      await store.shown(offered[0]!, await store.take(offered[0]!, () => "take", left), toldAt);
+      await tellAll(store, offered[0]!, toldAt);
       if (committed) host.committed.add(session("juno"));
       await host.end("juno");
       expect(host.commitsRead).toEqual([[session("juno"), Date.parse(toldAt)]]);

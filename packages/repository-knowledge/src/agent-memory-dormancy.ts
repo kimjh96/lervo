@@ -7,7 +7,18 @@ export type AgentMemoryDormancy =
   | { reason: "retired"; at: string }
   | { reason: "superseded"; by: string; at: string }
   | { reason: "paths_gone"; paths: string[]; at: string }
-  | { reason: "unused"; sessions: number; at: string };
+  | { reason: "unused"; sessions: number; at: string }
+  /**
+   * What it rests on moved, and two separate judgments found it out of date (ADR-1071): `changed`
+   * when it states something that is no longer so, `over` when it only reports work that ended.
+   */
+  | {
+      reason: "outdated";
+      verdict: "changed" | "over";
+      /** The path or work record that shows it, and the words there; empty for a work record. */
+      shown: { in: string; quote: string };
+      at: string;
+    };
 
 /** What a dormant entry's reason says, for its agent and the owner. */
 export function agentMemoryDormancyText(dormant: AgentMemoryDormancy): string {
@@ -22,5 +33,9 @@ export function agentMemoryDormancyText(dormant: AgentMemoryDormancy): string {
       return `the base branch no longer has ${dormant.paths.join(", ")}`;
     case "unused":
       return `its text reached ${dormant.sessions} sessions and none acknowledged it`;
+    case "outdated":
+      return dormant.verdict === "changed"
+        ? `something it states is no longer so, as ${dormant.shown.in} shows`
+        : `it only reports work that ended, as ${dormant.shown.in} shows`;
   }
 }

@@ -6,6 +6,7 @@
 import { HOOK_NO_ANSWER } from "@lervo/adapter-contract";
 import type { TerminalIntegrationProvider } from "@lervo/repository-knowledge";
 
+import { compactionInstruction } from "./compaction-instruction.js";
 import { launchDetachedKnowledgeWorker } from "./detached-knowledge-worker.js";
 import {
   CHECKPOINT_MESSAGE_CHARACTERS,
@@ -13,6 +14,7 @@ import {
   writeSessionCheckpoint,
 } from "./session-checkpoint.js";
 import { lookUpSessionAgent } from "./session-agent.js";
+import { readSessionNames } from "./session-names.js";
 import { withinTerminalDeadline } from "./terminal-hook-budget.js";
 import type { ParsedPreCompactInput } from "./terminal-hook-contract.js";
 import { resolveTerminalRoots } from "./terminal-roots.js";
@@ -22,9 +24,17 @@ import type { CliIo } from "./types.js";
 /** How long a checkpoint may take out of a hook's budget. */
 export const CHECKPOINT_BUDGET_MS = 2_000;
 
-/** The full CLI's arguments that complete a checkpoint from its transcript. */
-export function checkpointCompletionArguments(sessionId: string, transcriptPath: string): string[] {
-  return ["terminal", "checkpoint", "--session", sessionId, "--transcript", transcriptPath];
+/**
+ * The full CLI's arguments that complete a checkpoint from its transcript. Before a compaction it
+ * also brings the session's kept names up to date, for the compaction after this one (ADR-1095).
+ */
+export function checkpointCompletionArguments(
+  sessionId: string,
+  transcriptPath: string,
+  trigger: "stop" | "pre_compact",
+): string[] {
+  const named = ["--session", sessionId, "--transcript", transcriptPath];
+  return ["terminal", "checkpoint", ...named, ...(trigger === "pre_compact" ? ["--names"] : [])];
 }
 
 export async function takeSessionCheckpoint(
@@ -69,15 +79,21 @@ export async function takeSessionCheckpoint(
       await launchDetachedKnowledgeWorker({
         root: evidenceRoot,
         entry,
-        args: checkpointCompletionArguments(input.providerSessionId, input.transcriptPath),
+        args: checkpointCompletionArguments(input.providerSessionId, input.transcriptPath, trigger),
       });
     return true;
   }).catch(() => false);
 }
 
+/** How long the hook may take to learn whose session it is, beside the checkpoint. */
+const COMPACTION_AGENT_BUDGET_MS = CHECKPOINT_BUDGET_MS;
+
 /**
- * `PreCompact` answers nothing; it only writes where the session stands. A subagent's compaction
- * says nothing about that, so it writes nothing (ADR-0941).
+ * `PreCompact` writes where the session stands and answers with what the summary need not repeat.
+ * A subagent's compaction says nothing about the session, so it writes nothing (ADR-0941), and no
+ * start gives a subagent the session's state back, so it answers nothing either. An agent that
+ * could not be read in time compacts as its provider does alone. The names are read before the
+ * checkpoint's detached completion adds this stretch's, which the summary's author sees in full.
  */
 export async function answerPreCompact(
   io: CliIo,
@@ -85,8 +101,24 @@ export async function answerPreCompact(
   input: ParsedPreCompactInput,
   startedAt: number,
 ): Promise<number> {
-  if (input.subagentId === undefined)
-    await takeSessionCheckpoint(io, provider, input, "pre_compact", startedAt);
-  io.stdout(HOOK_NO_ANSWER);
+  if (input.subagentId !== undefined) {
+    io.stdout(HOOK_NO_ANSWER);
+    return 0;
+  }
+  const names = await readSessionNames(input.providerSessionId);
+  const [instruction] = await Promise.all([
+    withinTerminalDeadline(
+      startedAt + COMPACTION_AGENT_BUDGET_MS,
+      "compaction_instruction",
+      async () =>
+        compactionInstruction(
+          provider,
+          await lookUpSessionAgent(provider, input.providerSessionId),
+          names,
+        ),
+    ).catch(() => null),
+    takeSessionCheckpoint(io, provider, input, "pre_compact", startedAt),
+  ]);
+  io.stdout(instruction === null ? HOOK_NO_ANSWER : `${instruction}\n`);
   return 0;
 }

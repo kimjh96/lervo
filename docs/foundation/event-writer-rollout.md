@@ -10,3 +10,4 @@ Activate repository-local event writers only after all required readers support 
 - [Activation](event-writer-rollout/activation.md): local-only and registered-Node evidence, planning, apply, and verification.
 - [Writer rollback](event-writer-rollout/rollback.md): return to version 1 writing while retaining compatible readers.
 - [Interrupted apply](event-writer-rollout/recovery.md): explicit transaction recovery before resuming writers.
+- [Event-contract CLI command](../distribution/event-contract-command.md)

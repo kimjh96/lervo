@@ -1,0 +1,4 @@
+.error {
+  margin-block-start: var(--space-6);
+  padding-inline: var(--space-4);
+}

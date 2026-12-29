@@ -40,15 +40,15 @@ export function checkSlotGaveUpText(line: CheckSlotLine | null, waitedMs: number
     line === null
       ? "the slot database stayed busy"
       : `${line.holding} of ${line.cap.cap} held, ${ordinal(line.place)} in line`;
-  return `Lervo: gave up after ${seconds(waitedMs)} waiting for a host check slot (${why}). The command did not run. Run it again, or give the call a longer timeout.\n`;
+  return `check_slot_wait_gave_up: Lervo gave up after ${seconds(waitedMs)} waiting for a host check slot (${why}). The command did not run. Run it again, or give the call a longer timeout.\n`;
 }
 
 export function checkSlotStoppedText(signal: string, waitedMs: number): string {
-  return `Lervo: stopped by ${signal} after ${seconds(waitedMs)} waiting for a host check slot. The command did not run.\n`;
+  return `check_slot_wait_stopped: Lervo was stopped by ${signal} after ${seconds(waitedMs)} waiting for a host check slot. The command did not run.\n`;
 }
 
 export function checkSlotUnavailableText(reason: string): string {
-  return `Lervo could not use the host check slots (${reason}), so this command runs without a slot.\n`;
+  return `check_slots_unavailable: Lervo could not use the host check slots (${reason}), so this command runs without a slot.\n`;
 }
 
 export function formatCheckSlotStatus(snapshot: CheckSlotSnapshot): string {

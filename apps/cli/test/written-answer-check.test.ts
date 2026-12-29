@@ -15,7 +15,12 @@ import {
 } from "@lervo/repository-knowledge-runtime";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { reviewWrittenAnswers, type WrittenAnswerPorts } from "../src/written-answer-check.js";
+import {
+  reviewWrittenAnswers,
+  writtenAnswerPorts,
+  type WrittenAnswerPorts,
+} from "../src/written-answer-check.js";
+import { git } from "./knowledge-store-fixture.js";
 
 const RULE = "rule_aaaaaaaaaaaaaaaaaaaaaaaa";
 const OTHER = "rule_bbbbbbbbbbbbbbbbbbbbbbbb";
@@ -76,7 +81,12 @@ function ports(over: Partial<WrittenAnswerPorts> = {}, presence: WrittenLinePres
     ask,
   }));
   const value = {
-    lines: async () => ({ presence: () => presence, lines: () => null, said: null }),
+    lines: async () => ({
+      presence: () => presence,
+      lines: () => null,
+      said: null,
+      revisionText: () => null,
+    }),
     rules: async () =>
       new Map([
         [RULE, { text: RULE_TEXT, documents: ["naming.md"] }],
@@ -121,6 +131,43 @@ describe("the review of what agents answered (ADR-1020)", () => {
       untrustedOtherRules: [{ ruleId: OTHER, text: OTHER_TEXT }],
       notRead: ["gone.ts", "rule_ended"],
       untrustedAnswer: { kind: "not_a_break", words: "It is a test." },
+    });
+    expect(await states()).toEqual(["cleared"]);
+  });
+
+  it("gives the review the file of the branch that answers for the line, not the checkout's", async () => {
+    await answered({ b1: NOT_A_BREAK });
+    const lines = async () => ({
+      presence: () => "present",
+      lines: () => null,
+      said: null,
+      revisionText: () => "wait(500); // on its branch\n",
+    });
+    const { value, ask } = ports({ lines } as unknown as Partial<WrittenAnswerPorts>);
+    await review(value);
+    expect(ask.mock.calls[0]![0].request).toMatchObject({
+      untrustedFile: { text: "wait(500); // on its branch\n" },
+    });
+  });
+
+  it("is given a disputed line whose commit is on no branch any more", async () => {
+    git(root, "init", "--quiet", "--initial-branch=main");
+    git(root, "add", "-A");
+    git(root, "commit", "--quiet", "-m", "chore: write");
+    const commit = git(root, "rev-parse", "HEAD").trim();
+    await writeFile(resolve(root, "a.ts"), "wait(SOON);\n");
+    git(root, "commit", "--quiet", "--amend", "-am", "chore: write again");
+    await answered({ b1: NOT_A_BREAK });
+    const place = (item: WrittenBreak) => ({ ...item, commit, branch: null });
+    const placed = (record: WrittenRecord | null) => ({
+      record: { ...record!, breaks: record!.breaks.map(place) },
+      result: undefined,
+    });
+    await updateWrittenRecord(root, root, placed, { waitMs: 1_000 });
+    const { value, ask } = ports({ lines: writtenAnswerPorts.lines });
+    expect(await review(value)).toBe("finished");
+    expect(ask.mock.calls[0]![0].request).toMatchObject({
+      untrustedFile: { text: "wait(500);\n" },
     });
     expect(await states()).toEqual(["cleared"]);
   });

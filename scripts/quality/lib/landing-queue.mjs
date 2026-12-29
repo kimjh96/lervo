@@ -1,9 +1,12 @@
 // The landing queue (ADR-1047): approved pull request heads that passed once wait here and reach
 // `main` together, through one pull request whose Code quality verifies them joined. A request is a
 // commit status on the exact head, so a later push is not in the queue until someone asks for it.
+import { createHash } from "node:crypto";
 
 /** The commit status that asks for a head to land. */
 export const LANDING_CONTEXT = "Landing (lervo-landing-v1)";
+/** The commit status that puts a head before the others (ADR-1097). A request keeps its form without it. */
+export const URGENT_CONTEXT = "Landing first (lervo-landing-v1)";
 /** The branches this queue builds. */
 export const LANDING_BRANCH_PREFIX = "landing/";
 /**
@@ -11,11 +14,15 @@ export const LANDING_BRANCH_PREFIX = "landing/";
  * which its train merges (ADR-0767), and the main guard's reverts, which repair a red `main`.
  */
 const SELF_MERGING_PREFIXES = [LANDING_BRANCH_PREFIX, "lervo/release-", "lervo/main-guard/"];
-/** How many heads one landing joins. Hand-made bundles joined 5 to 14 in the week before. */
-export const LANDING_SIZE = 10;
+/**
+ * How long drivers that would open the same landing agree on its branch. A driver that died before it
+ * opened the pull request leaves the branch behind, so the name changes after this time.
+ */
+export const OPENING_WINDOW_MS = 600_000;
 
-const REVIEW_RECORD = /^pli_[0-9a-f]{24}$/u;
-const REQUEST = /^requested review=(pli_[0-9a-f]{24})(?: limit=([1-9][0-9]*))?$/u;
+const WORK_RECORD = /^pli_[0-9a-f]{24}$/u;
+const REQUEST =
+  /^requested review=(pli_[0-9a-f]{24})(?: limit=([1-9][0-9]*))?(?: awaits-main=([1-9][0-9]*))?$/u;
 
 export const isLandingBranch = (ref) => String(ref ?? "").startsWith(LANDING_BRANCH_PREFIX);
 
@@ -23,35 +30,54 @@ export const isLandingBranch = (ref) => String(ref ?? "").startsWith(LANDING_BRA
 export const mergesItself = (ref) =>
   SELF_MERGING_PREFIXES.some((prefix) => String(ref ?? "").startsWith(prefix));
 
-export const isReviewRecord = (value) => REVIEW_RECORD.test(value ?? "");
+/** Whether `value` is the ID of a Lervo work record, such as a review's. */
+export const isWorkRecord = (value) => WORK_RECORD.test(value ?? "");
 
-/** The status description of a request; `limit` is the most heads its next landing may join. */
-export function requestDescription({ review, limit }) {
-  return `requested review=${review}${limit === undefined ? "" : ` limit=${limit}`}`;
+const URGENT_PREFIX = "first because=";
+
+/** The status description that names the work record `because` of which a head goes first. */
+export const urgentDescription = (because) => `${URGENT_PREFIX}${because}`;
+
+/** Whether the status of `URGENT_CONTEXT` puts its head first. */
+export function isUrgent(status) {
+  const description = status?.description ?? "";
+  return (
+    String(status?.state).toLowerCase() === "success" &&
+    description.startsWith(URGENT_PREFIX) &&
+    isWorkRecord(description.slice(URGENT_PREFIX.length))
+  );
+}
+
+/**
+ * The status description of a request. `limit` is the most heads its next landing may join, and
+ * `awaitsMain` the landing it failed in alone while nobody knew whether `main` was the cause.
+ */
+export function requestDescription({ review, limit, awaitsMain }) {
+  const part = (name, value) => (value === undefined ? "" : ` ${name}=${value}`);
+  return `requested review=${review}${part("limit", limit)}${part("awaits-main", awaitsMain)}`;
 }
 
 /** The request a commit status makes, or null when the status asks for nothing. */
 export function parseRequest(status) {
   if (String(status?.state).toLowerCase() !== "pending") return null;
-  const [, review, limit] = REQUEST.exec(status.description ?? "") ?? [];
+  const [, review, limit, awaitsMain] = REQUEST.exec(status.description ?? "") ?? [];
   if (!review) return null;
-  return { review, ...(limit === undefined ? {} : { limit: Number(limit) }) };
+  return {
+    review,
+    ...(limit === undefined ? {} : { limit: Number(limit) }),
+    ...(awaitsMain === undefined ? {} : { awaitsMain: Number(awaitsMain) }),
+  };
 }
 
 /**
- * The requests the next landing joins, lowest number first. After a landing of several heads
- * failed, each carries half its size as `limit`, so the failing head ends up alone.
+ * The branch of the landing that joins `batch` on `main`. Drivers that read the same queue get the
+ * same name, and GitHub creates a branch once, so only one of them opens the landing.
  */
-export function nextBatch(requests) {
-  const batch = [];
-  let room = LANDING_SIZE;
-  for (const request of requests.toSorted((left, right) => left.number - right.number)) {
-    const shared = Math.min(room, request.limit ?? LANDING_SIZE);
-    if (batch.length + 1 > shared) continue;
-    batch.push(request);
-    room = shared;
-  }
-  return batch;
+export function landingBranch({ batch, main, now }) {
+  const window = Math.floor(now / OPENING_WINDOW_MS);
+  const contents = [main, window, ...batch.map(({ head }) => head)].join(" ");
+  const digest = createHash("sha256").update(contents).digest("hex").slice(0, 12);
+  return `${LANDING_BRANCH_PREFIX}${batch[0].number}-${digest}`;
 }
 
 /**
@@ -64,7 +90,12 @@ export function queueOf(pullRequests) {
   return {
     requests: pullRequests
       .filter((pullRequest) => !pullRequest.draft && !isLanding(pullRequest))
-      .map((pullRequest) => ({ ...pullRequest, ...parseRequest(pullRequest.status) }))
+      .map((pullRequest) => ({
+        ...pullRequest,
+        ...parseRequest(pullRequest.status),
+        askedAt: pullRequest.status?.createdAt,
+        urgent: isUrgent(pullRequest.urgency),
+      }))
       .filter(({ review }) => review),
     landings: pullRequests.filter(isLanding).toSorted((left, right) => left.number - right.number),
   };

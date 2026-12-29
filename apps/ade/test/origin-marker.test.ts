@@ -16,12 +16,10 @@ const render = (relation: "sub" | "parent" | "own" | undefined, title: string | 
   );
 
 describe('a message from elsewhere (ADE design patterns, "Messages from elsewhere")', () => {
-  it("shows one wordless marker whose name says where it came from, where it ran, and when", () => {
+  it("shows one wordless marker whose name says where it came from and when, and no host", () => {
     const marker = render("sub", "Long waits");
     expect(marker.match(/aria-expanded="false"/gu)).toHaveLength(1);
-    expect(marker).toMatch(
-      /aria-label="From the sub-conversation Long waits, run on This Mac, Today, [^"]+"/u,
-    );
+    expect(marker).toMatch(/aria-label="From the sub-conversation Long waits, Today, [^"]+"/u);
     // No words show: the title waits until the person presses the marker.
     expect(marker).not.toContain(">Long waits<");
   });
