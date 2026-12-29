@@ -6,7 +6,7 @@
  * the store.
  */
 import { AGENT_MEMORY_TEXT_LIMIT, type AgentMemoryEntry } from "./agent-memory-entry.js";
-import { namedFiles } from "./agent-memory-paths.js";
+import { namedFiles, type NameableFiles } from "./agent-memory-paths.js";
 import { sha256 } from "./integrity.js";
 import { shortCommit } from "./short-commit.js";
 
@@ -28,6 +28,12 @@ export interface SentBackWork {
 /** Whether the entry is a reason its agent's work was sent back for. */
 export function isSentBackLesson(entry: AgentMemoryEntry): boolean {
   return entry.source.origin === "observed" && entry.subject.startsWith(SUBJECT_PREFIX);
+}
+
+/** What every part of one reason shares: its agent, and the subject of its first part. */
+export function sentBackReasonKey(entry: AgentMemoryEntry): string {
+  const [prefix, record, reason] = entry.subject.split("/");
+  return [entry.agentId, prefix, record, reason].join("/");
 }
 
 /** Where the longest whole sentence within `limit` characters ends; else a word, else the limit. */
@@ -80,12 +86,11 @@ export function sentBackLessons(work: SentBackWork): { subject: string; text: st
 
 /**
  * The files the reason is about: those it names, in the change first, else in the repository; the
- * whole change only when it names no file.
+ * whole change only when it names no file of it. A file made after the judged commit, which only
+ * `later` holds, is where the fix went and not all the reason is about, so it joins the change.
  */
-export function sentBackPaths(
-  reason: string,
-  files: { readonly changed: readonly string[]; readonly repository: readonly string[] },
-): string[] {
+export function sentBackPaths(reason: string, files: NameableFiles): string[] {
   const about = namedFiles(reason, files);
-  return about.length === 0 ? [...files.changed] : about;
+  const judged = new Set([...files.changed, ...files.repository]);
+  return about.some((file) => judged.has(file)) ? about : [...files.changed, ...about];
 }

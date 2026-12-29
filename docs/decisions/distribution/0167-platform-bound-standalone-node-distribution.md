@@ -2,6 +2,7 @@
 
 - Status: accepted
 - Decision date: 2026-08-22
+- Amended by: [ADR-1102](runtime-bundle/1102-load-only-the-running-commands-code-from-a-split-runtime.md) (private runtime code is in the split shared runtime too)
 
 ## Context
 

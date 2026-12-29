@@ -15,6 +15,9 @@ const landed = {
 
 /** Values that show every part a message can show; a message added without a row fails the types. */
 const SHOWN: Readonly<Record<MessageId, MessageValues>> = {
+  "agentMemory.lessonFiles.reason": { marked: 2, kept: 1, version: 7 },
+  "agentMemory.lessonFiles.reviewer": {},
+  "agentMemory.lessonFiles.undo": { version: 7 },
   "attention.canonicalReview.next": {},
   "attention.linkedWorktreeHooks.instruction": {
     listing: "listed",
@@ -148,8 +151,11 @@ const SHOWN: Readonly<Record<MessageId, MessageValues>> = {
   "ownerRule.profileVersionUnread": { version: 2, ruleId: "r", why: "w" },
   "ownerRule.shown.ended": {},
   "ownerRule.shown.profileUnread": {},
+  "ownerRules.retoldMessages": { count: 7 },
+  "ownerRules.retoldNotCounted": { count: 1 },
   "preparation.stoppedUnrecorded": { cache: "c", code: "e", reason: "w" },
   "preparation.stoppedUnremoved": { record: "r", reason: "w" },
+  "sentBackLesson.onFolders": { files: 513, limit: 512 },
   "workApproved.answer": { answer: "yes", commit: "c" },
   "workApproved.commitUnknown": { commit: "c" },
   "workApproved.makers": { known: "yes", makers: "agt_1" },

@@ -5,7 +5,7 @@ import { dirname, resolve } from "node:path";
 import { promisify } from "node:util";
 
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
-import type { CheckRun } from "@lervo/repository-knowledge";
+import { AGENT_MEMORY_LIST_LIMIT, type CheckRun } from "@lervo/repository-knowledge";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { failedChecksUnread, keepFailedChecks } from "../src/agent-memory-failed-checks.js";
@@ -171,10 +171,11 @@ describe("keeping the failed checks of a pushed commit (ADR-0896)", () => {
   it.each([
     ["the whole change when the next push left it alone", "broke", ["src/a.ts", "src/b.ts"]],
     ["the file the reason names in the fix", "docs/unrelated.md:3 is wrong", ["docs/unrelated.md"]],
+    ["the change when it names a file neither touched", "src/outside.ts", ["src/a.ts", "src/b.ts"]],
     [
-      "the change when it names a file neither touched",
+      "the change and the file outside it where the check failed (ADR-1074)",
       "src/outside.ts:3",
-      ["src/a.ts", "src/b.ts"],
+      ["src/a.ts", "src/b.ts", "src/outside.ts"],
     ],
   ])("names %s", async (_what, reason, paths) => {
     const { root, commit } = await repository();
@@ -182,6 +183,36 @@ describe("keeping the failed checks of a pushed commit (ADR-0896)", () => {
     const forge = forgeOf([failed], async () => reason);
     await step(root, forge, minutes(10));
     expect(written()[0]!.paths).toEqual(paths);
+  });
+
+  it("leaves out what a wide fix touched only when the reason names a file", async () => {
+    const { root, commit } = await repository();
+    const wide = Array.from({ length: AGENT_MEMORY_LIST_LIMIT }, (_, index) => `src/f${index}.ts`);
+    await push(root, [await commit("src/a.ts", "src/f0.ts"), await commit(...wide, "src/f.ts")]);
+    await step(
+      root,
+      forgeOf([failed], async () => "src/a.ts:3 broke"),
+      minutes(20),
+    );
+    expect(written().map(({ paths }) => paths)).toEqual([["src/a.ts"]]);
+    record.mockClear();
+    const other = await repository();
+    await push(other.root, [
+      await other.commit("src/a.ts", "src/f0.ts"),
+      await other.commit(...wide, "src/f.ts"),
+    ]);
+    await step(other.root, forgeOf([failed]), minutes(20));
+    expect(written().map(({ paths }) => [...paths].sort())).toEqual([[...wide, "src/f.ts"].sort()]);
+  });
+
+  it("names the place the check failed at though the checkout no longer has it", async () => {
+    const { root, git, commit } = await repository();
+    await push(root, [await commit("src/a.ts"), await commit("src/a.ts")]);
+    await git("rm", "-q", "src/outside.ts");
+    await git("commit", "-q", "-m", "remove");
+    const forge = forgeOf([failed], async () => "src/outside.ts:3");
+    await step(root, forge, minutes(10));
+    expect(written()[0]!.paths).toEqual(["src/a.ts", "src/outside.ts"]);
   });
 
   it("lets every head go, with a count, when no forge holds the repository", async () => {
