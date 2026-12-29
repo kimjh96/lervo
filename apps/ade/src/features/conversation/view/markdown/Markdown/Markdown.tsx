@@ -3,7 +3,7 @@ import { useState } from "react";
 import { BlockSplitter } from "../blocks";
 import shared from "../markdown-blocks.module.css";
 import styles from "./Markdown.module.css";
-import { MarkdownBlock } from "../MarkdownBlock/MarkdownBlock";
+import { MarkdownBlock } from "../MarkdownBlock";
 
 /**
  * An agent's text as Markdown (CommonMark with GitHub's tables and strikethrough, and emphasis

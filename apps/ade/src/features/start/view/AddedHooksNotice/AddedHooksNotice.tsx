@@ -6,13 +6,13 @@ import { useApplicationCommands } from "../../../../ports";
 import { useAddedHooks } from "../../../projects";
 import { useWorkspaceStore } from "../../../workspaces";
 import { undoAddedHooks, useHooksUndo } from "../../model/hooks-undo";
-import { InstalledDetails } from "../InstalledDetails/InstalledDetails";
-import { NoticeActions } from "../NoticeActions/NoticeActions";
-import { NotInstalledDetails } from "../NotInstalledDetails/NotInstalledDetails";
-import { UndoneDetails } from "../UndoneDetails/UndoneDetails";
+import { InstalledDetails } from "../InstalledDetails";
+import { NoticeActions } from "../NoticeActions";
+import { NotInstalledDetails } from "../NotInstalledDetails";
+import { UndoneDetails } from "../UndoneDetails";
 import styles from "./AddedHooksNotice.module.css";
-import { AddedHooksSentence } from "../AddedHooksSentence/AddedHooksSentence";
-import { AddedHooksOffer } from "../AddedHooksOffer/AddedHooksOffer";
+import { AddedHooksSentence } from "../AddedHooksSentence";
+import { AddedHooksOffer } from "../AddedHooksOffer";
 
 /**
  * After a project was added (Lervo ADE projects, "Adding a project"): the provider files Lervo

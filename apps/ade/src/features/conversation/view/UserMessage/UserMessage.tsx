@@ -2,9 +2,9 @@ import type { ConversationItem } from "@lervo/session-host-contract";
 
 import { attachedFiles } from "../../model/files";
 import { laneOf } from "../../model/questions";
-import { AnswerBubble } from "../AnswerBubble/AnswerBubble";
-import { MessageFiles } from "../MessageFiles/MessageFiles";
-import { MessageImages } from "../MessageImages/MessageImages";
+import { AnswerBubble } from "../AnswerBubble";
+import { MessageFiles } from "../MessageFiles";
+import { MessageImages } from "../MessageImages";
 import styles from "../message-lines.module.css";
 import { MentionText } from "../../../agents";
 import { useQuestions } from "../questions-context";

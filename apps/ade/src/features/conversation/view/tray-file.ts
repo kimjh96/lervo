@@ -3,8 +3,8 @@
 import type { IntlShape } from "react-intl";
 import type { TrayFile } from "@lervo/ui";
 
-import type { AttachedFile } from "../../../../ports";
-import { baseName, fileBadge, fileSize, folderName } from "../../model/files";
+import type { AttachedFile } from "../../../ports";
+import { baseName, fileBadge, fileSize, folderName } from "../model/files";
 
 /** A size in the locale's numbers, such as "84 KB" or "1.2 MB". */
 function sizeText(intl: IntlShape, size: ReturnType<typeof fileSize>): string {

@@ -29,9 +29,9 @@ import {
 import { fadedBelow, playCrossing } from "../clause-crossing";
 import { cancelStarted } from "./started-animations";
 import styles from "../status-sentence.module.css";
-import { ClauseWords } from "../ClauseWords/ClauseWords";
-import { ClauseCrossing } from "../ClauseCrossing/ClauseCrossing";
-import { ClauseComma } from "../ClauseComma/ClauseComma";
+import { ClauseWords } from "../ClauseWords";
+import { ClauseCrossing } from "../ClauseCrossing";
+import { ClauseComma } from "../ClauseComma";
 
 /** Words come back from nearly gone only after the line shows the change whole, so they never blink. */
 const FAINT = 0.5;

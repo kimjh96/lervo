@@ -7,11 +7,11 @@ import { failureCode, failureDetails, useFiles } from "../../../../ports";
 import { MentionText, useAgentStore } from "../../../agents";
 import styles from "./Composer.module.css";
 import { withAttachedFiles } from "../../model/files";
-import { useAttachments, viewable } from "./attachments";
-import { useOpenImages } from "../ImageOpener/ImageOpener";
+import { useAttachments, viewable } from "../attachments";
+import { useOpenImages } from "../ImageOpener";
 import { useDraft } from "./draft";
-import type { CommandFailure } from "../FailureLine/FailureLine";
-import { useFileDrop } from "./file-drop";
+import type { CommandFailure } from "../FailureLine";
+import { useFileDrop } from "../file-drop";
 import type { Mentionable } from "../../model/mentionables";
 import { joinedWords } from "../../model/joined-words";
 import { outgoingMarks } from "../../model/outgoing-marks";
@@ -27,8 +27,8 @@ import {
 } from "../../model/outgoing-reply";
 import type { ReplyOutbox } from "../../model/reply-outbox";
 import { useMentions } from "./mentions";
-import { ReplyButton } from "../ReplyButton/ReplyButton";
-import { type ReplyFailure, ReplyAlert } from "../ReplyAlert/ReplyAlert";
+import { ReplyButton } from "../ReplyButton";
+import { type ReplyFailure, ReplyAlert } from "../ReplyAlert";
 
 /** Lines the input grows to before it scrolls. */
 const MAX_LINES = 8;

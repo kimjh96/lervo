@@ -1,9 +1,9 @@
 import type { ConversationItem } from "@lervo/session-host-contract";
 import { FormattedMessage } from "react-intl";
 
-import { Notice } from "../Notice/Notice";
+import { Notice } from "../Notice";
 import { outgrownCommandSentences } from "../notice-sentences";
-import { Gigabytes } from "../Gigabytes/Gigabytes";
+import { Gigabytes } from "../Gigabytes";
 
 type LervoNotice = Extract<ConversationItem, { kind: "lervo_notice" }>;
 

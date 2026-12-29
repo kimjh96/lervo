@@ -19,9 +19,9 @@ import { useProjectStore } from "../../model/store";
 import type { ProjectMenuContext } from "../project-menu";
 import type * as Surface from "../surface";
 import { useAddProject } from "../add-project";
-import { ProjectMark } from "../ProjectMark/ProjectMark";
+import { ProjectMark } from "../ProjectMark";
 import styles from "./ProjectSwitcher.module.css";
-import { SwitcherFailure } from "../SwitcherFailure/SwitcherFailure";
+import { SwitcherFailure } from "../SwitcherFailure";
 
 // The list, the menu, and the name field load when the row is first pointed at or focused, so the
 // start screen's bundle carries only the row (ADE performance, bundle budget). The list shows only

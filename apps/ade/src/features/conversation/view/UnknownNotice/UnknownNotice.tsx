@@ -1,10 +1,10 @@
 import { FormattedMessage } from "react-intl";
 import { Presence } from "@lervo/ui";
 
-import { Notice } from "../Notice/Notice";
+import { Notice } from "../Notice";
 import { unknownSeverity } from "../notice-sentences";
 import styles from "../notice-details.module.css";
-import { useToolLine } from "../ToolLinesProvider/ToolLinesProvider";
+import { useToolLine } from "../ToolLinesProvider";
 
 /**
  * A Lervo notice whose code the interface does not know, such as one a newer core sends: a plain

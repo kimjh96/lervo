@@ -1,7 +1,7 @@
 import type { ComponentType } from "react";
 import { Presence } from "@lervo/ui";
 
-import { ChunkFailure } from "../ChunkFailure/ChunkFailure";
+import { ChunkFailure } from "../ChunkFailure";
 import { useViewChunk, type ViewChunk } from "../view-chunk";
 
 /**

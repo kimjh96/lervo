@@ -14,8 +14,8 @@ import {
 import type { LineAgent } from "../../model/working-line";
 import { lineWords } from "../messages";
 import styles from "./StatusLine.module.css";
-import { StatusAnnouncement } from "../StatusAnnouncement/StatusAnnouncement";
-import { StatusLineRow } from "../StatusLineRow/StatusLineRow";
+import { StatusAnnouncement } from "../StatusAnnouncement";
+import { StatusLineRow } from "../StatusLineRow";
 
 /**
  * The status line above the reply card (Lervo ADE rooms, "The working line"; owner, 2026-12-06 and

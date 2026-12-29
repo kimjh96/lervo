@@ -6,7 +6,7 @@ import { useWorkspaceStore } from "../../../workspaces";
 import { showProjectAgents } from "../../model/listing";
 import { managesAgents } from "../../model/decisions";
 import { listSettled, useAgentStore } from "../../model/store";
-import { TeamSection } from "../TeamSection/TeamSection";
+import { TeamSection } from "../TeamSection";
 
 /**
  * The selected project's team under the switcher (Lervo ADE agents, "The sidebar"), in the order it

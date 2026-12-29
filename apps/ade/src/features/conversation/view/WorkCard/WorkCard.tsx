@@ -4,7 +4,7 @@ import { ArrowRightIcon } from "@lervo/ui";
 import { AgentMark, useAgentStore } from "../../../agents";
 import { type BackedWork, shortCommit, shortItem } from "../../model/backed-work";
 import styles from "./WorkCard.module.css";
-import { WithCommit } from "../WithCommit/WithCommit";
+import { WithCommit } from "../WithCommit";
 
 /** What the message gave, as the popover names it. */
 const KINDS: Readonly<Record<BackedWork["kind"], { id: string }>> = {

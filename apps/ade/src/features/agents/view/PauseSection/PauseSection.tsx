@@ -2,8 +2,8 @@ import type { AgentSummary } from "@lervo/session-host-contract";
 import { FormattedMessage } from "react-intl";
 import { Button, Presence } from "@lervo/ui";
 
-import { ProfileNote } from "../ProfileNote/ProfileNote";
-import { ProfileSection } from "../ProfileSection/ProfileSection";
+import { ProfileNote } from "../ProfileNote";
+import { ProfileSection } from "../ProfileSection";
 import styles from "./PauseSection.module.css";
 
 /**
