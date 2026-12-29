@@ -295,8 +295,8 @@ export async function deliverTerminalKnowledge(
     );
     const carried = { storage: opened, rules, session, starts, record };
     const launched = await applyCarriedRules(input, carried);
-    // Kept now, whatever comes of this answer; one that fails is kept with the answer's own.
-    await kept.carry(session, launched.session).catch(() => undefined);
+    // Kept now, whatever comes of this answer; a write that fails fails the delivery, as any step's.
+    await kept.carry(session, launched.session);
     session = launched.session;
     const texts: string[] = [];
     let denied = false;
