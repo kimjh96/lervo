@@ -203,6 +203,55 @@ async function settledAnswers(root: string, health: DocumentFreshnessQueueHealth
     : { assessments, suspicionQueue: health };
 }
 
+/**
+ * The question a document raises, or null when nothing asks about it any more: its suspicion is
+ * settled, no source is left, or a kept answer names this same finding (ADR-1117).
+ */
+async function openFinding(input: {
+  root: string;
+  head: string;
+  document: ObservedDocument;
+  sources: ReadonlySet<DocumentFreshnessFindingSource>;
+  suspicion: Parameters<typeof suspicionSettled>[0]["suspicion"] | undefined;
+  assessments: Parameters<typeof suspicionSettled>[0]["assessments"];
+  neverTracked: ReadonlySet<string>;
+  supersededBy: string | null;
+  detectedAt: string;
+}): Promise<DocumentFreshnessFindingV1 | null> {
+  const { root, head, document, suspicion, assessments } = input;
+  const { path, documentHash } = document;
+  const open =
+    suspicion === undefined ||
+    (await suspicionSettled({ root, suspicion, documentHash, assessments }))
+      ? undefined
+      : suspicion;
+  const sources = [...input.sources].filter(
+    (source) =>
+      (source !== "document_suspect" || open !== undefined) &&
+      (source !== "code_name_missing" || document.removedNames.length > 0),
+  );
+  if (sources.length === 0) return null;
+  const references = markNeverTrackedReferences(document.references, input.neverTracked);
+  const missingTargets = [
+    ...new Set(references.filter(freshnessReferenceMissing).map((item) => item.target)),
+  ].sort();
+  const finding = documentFreshnessFinding({
+    documentPath: path,
+    documentHash,
+    currentRevision: head,
+    suspicion: suspicionInput(open),
+    sources,
+    connectedPathChanges: await connectedPathChanges({ root, head, queued: open, missingTargets }),
+    references,
+    removedNames: document.removedNames,
+    publicationGroup: document.publicationGroup,
+    supersededBy: input.supersededBy,
+    detectedAt: input.detectedAt,
+  });
+  const asks = finding.reasons.length > 0 && finding.publicationGroup !== "historical";
+  return asks && !documentFreshnessFindingAnswered(finding, assessments) ? finding : null;
+}
+
 export async function observeDocumentFreshnessFindings(input: {
   repositoryRoot: string;
   now: Date;
@@ -296,52 +345,14 @@ export async function observeDocumentFreshnessFindings(input: {
   });
   const findings: DocumentFreshnessFindingV1[] = [];
   for (const document of documents) {
-    const { path } = document;
-    const suspicion = queued.get(path);
-    const open =
-      suspicion === undefined ||
-      (await suspicionSettled({
-        root,
-        suspicion,
-        documentHash: document.documentHash,
-        assessments,
-      }))
-        ? undefined
-        : suspicion;
-    const documentSources = [...sources.get(path)!].filter(
-      (source) =>
-        (source !== "document_suspect" || open !== undefined) &&
-        (source !== "code_name_missing" || document.removedNames.length > 0),
-    );
-    if (documentSources.length === 0) continue;
-    const references = markNeverTrackedReferences(document.references, neverTracked);
-    const missingTargets = [
-      ...new Set(references.filter(freshnessReferenceMissing).map((item) => item.target)),
-    ].sort();
-    const finding = documentFreshnessFinding({
-      documentPath: path,
-      documentHash: document.documentHash,
-      currentRevision: head,
-      suspicion: suspicionInput(open),
-      sources: documentSources,
-      connectedPathChanges: await connectedPathChanges({
-        root,
-        head,
-        queued: open,
-        missingTargets,
-      }),
-      references,
-      removedNames: document.removedNames,
-      publicationGroup: document.publicationGroup,
-      supersededBy: successors.get(path) ?? null,
+    const finding = await openFinding({
+      ...{ root, head, document, assessments, neverTracked },
+      sources: sources.get(document.path)!,
+      suspicion: queued.get(document.path),
+      supersededBy: successors.get(document.path) ?? null,
       detectedAt: input.now.toISOString(),
     });
-    if (
-      finding.reasons.length > 0 &&
-      finding.publicationGroup !== "historical" &&
-      !documentFreshnessFindingAnswered(finding, assessments)
-    )
-      findings.push(finding);
+    if (finding !== null) findings.push(finding);
   }
   return {
     status: "observed",
