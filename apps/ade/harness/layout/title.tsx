@@ -39,11 +39,11 @@ const conversation = (
 const PARENT = conversation("wsp_parent", "Release train");
 const CHILD = conversation("wsp_child", "Fix the arrival count", PARENT.workspaceId);
 
-/** Shows the sub-conversation's header, from a core that renames conversations. */
-export function title(root: Root, intl: IntlShape): void {
+/** Shows the sub-conversation's header, from a core that renames conversations or one that does not. */
+export function title(root: Root, intl: IntlShape, renames: boolean): void {
   useWorkspaceStore.setState({
     workspaces: [PARENT, CHILD],
-    advertisedCommands: ["workspace.rename"],
+    advertisedCommands: renames ? ["workspace.rename"] : [],
   });
   flushSync(() => {
     root.render(

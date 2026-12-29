@@ -3,7 +3,7 @@
 Status: `accepted`
 Decision date: 2026-11-22
 Amends: [ADR-0536](0536-admit-provider-clis-by-contract.md) (provider choice for background work), [ADR-0393](../../../coordination/conversations/0393-named-agent-identity-and-installed-organization-effects.md) (what the organization deployment binding covers)
-Amended by: [ADR-0723](0723-leave-effort-to-the-provider-unless-the-owner-chose-one.md) (no role default effort and no effort floor)
+Amended by: [ADR-0723](0723-leave-effort-to-the-provider-unless-the-owner-chose-one.md) (no role default effort and no effort floor), [ADR-1068](../../../knowledge/documents/capture/1068-review-the-rules-in-force-and-end-what-is-over.md) (a background call may ask for the provider's strong tier when the route names no model)
 
 ## Context
 

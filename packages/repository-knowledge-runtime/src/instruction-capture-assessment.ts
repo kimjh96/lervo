@@ -1,5 +1,9 @@
 import { pauseKnowledgeProviderFailure } from "./provider-failure-pause.js";
-import { admittedBackgroundContext, backgroundProviderOptions } from "./background-provider.js";
+import {
+  admittedBackgroundContext,
+  backgroundProviderOptions,
+  type BackgroundModelTier,
+} from "./background-provider.js";
 import { documentIdForPath } from "@lervo/context";
 import { createTurnMeasurement, recordTurnMeasurement } from "@lervo/execution-contract";
 import type { ProjectStorage } from "@lervo/project-storage";
@@ -136,6 +140,8 @@ interface GovernedCallIdentity {
    * provider quantum; its caller's own bounds hold it instead. None for a share call.
    */
   purpose?: OutsideSharePurpose | BesideCyclesPurpose;
+  /** The provider's tier that answers when the owner's `background` route names no model. */
+  tier?: BackgroundModelTier;
 }
 
 /** How a call is admitted and measured, before what it reads names it. */
@@ -292,7 +298,7 @@ async function admitAndCall<Unneeded extends null>(
     let runner: Awaited<ReturnType<typeof createNoCapabilityProviderJsonRunner>>;
     try {
       runner = await createNoCapabilityProviderJsonRunner({
-        ...backgroundProviderOptions(context),
+        ...backgroundProviderOptions(context, input.call.tier),
         systemPrompt: input.systemPrompt,
         ...(input.sharedContext === undefined ? {} : { sharedContext: input.sharedContext }),
         timeoutMs: ASSESSMENT_TIMEOUT_MILLISECONDS,

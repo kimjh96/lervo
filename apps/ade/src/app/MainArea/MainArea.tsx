@@ -4,16 +4,16 @@ import { WorkspaceConversation } from "../../features/conversation";
 import { AgentProfile } from "../../features/agents";
 import { StartScreen, type Surface } from "../../features/start";
 import { WorkspaceHeader } from "../../features/workspace-header";
-import styles from "../titlebar.module.css";
 import { MainView } from "../MainView/MainView";
 import { ScrollingView } from "../ScrollingView/ScrollingView";
+import { TitleBar } from "../TitleBar/TitleBar";
 
 export function MainArea(props: { surface: Surface }) {
   const { surface } = props;
   if (surface.kind === "agent")
     return (
       <MainView background={surface.background}>
-        <div className={styles.titlebar} data-tauri-drag-region />
+        <TitleBar />
         {/* A long profile scrolls under the title bar, which stays a drag region. */}
         <ScrollingView>
           <AgentProfile agentId={surface.agentId} />
@@ -23,7 +23,7 @@ export function MainArea(props: { surface: Surface }) {
   if (surface.kind === "start")
     return (
       <MainView background={surface.background}>
-        <div className={styles.titlebar} data-tauri-drag-region />
+        <TitleBar />
         <StartScreen />
       </MainView>
     );

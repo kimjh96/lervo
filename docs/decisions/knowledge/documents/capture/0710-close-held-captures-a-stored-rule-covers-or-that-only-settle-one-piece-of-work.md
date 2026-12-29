@@ -2,7 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-12-04
-Amended by: [ADR-1013](1013-draw-one-line-between-a-standing-order-and-a-choice-for-one-piece-of-work.md) (a standing order about one subject is no work decision)
+Amended by: [ADR-1013](1013-draw-one-line-between-a-standing-order-and-a-choice-for-one-piece-of-work.md) (a standing order about one subject is no work decision), [ADR-1068](1068-review-the-rules-in-force-and-end-what-is-over.md) (the review reads each rule whole)
 Amends: [ADR-0561](../../../foundation/0561-decide-without-the-owner-cross-check-reversible-effect-notice.md) (held items wait until stored, dismissed, or expired)
 Related: [ADR-0702](0702-capture-an-owner-record-as-one-exchange-and-keep-feature-choices-out-of-rules.md) (decision 2: a choice for one piece of work is no rule), [ADR-0604](../../semantics/0604-share-one-review-contract-per-candidate-and-cache-only-accepted-answers.md), [instruction capture runtime](../../../../specifications/knowledge/instruction-capture/runtime.md)
 

@@ -2,7 +2,7 @@
 // they left running, and what a scene changes over time. `scenes.ts` builds the scenes from them, and
 // `main.tsx` shows the records each scene gives.
 import type { BackgroundLine } from "../../src/features/conversation/model/background-line";
-import type { LinePause } from "../../src/features/conversation/model/line-content";
+import type { RoomPause } from "../../src/features/conversation/model/room-pause";
 import type { LineAgent } from "../../src/features/conversation/model/working-line";
 
 export const TEAM = ["Yuna", "Haru", "Eren", "Orin", "Sena", "Noel"] as const;
@@ -12,7 +12,7 @@ export type Name = (typeof TEAM)[number];
 export interface Records {
   readonly agents: readonly LineAgent[];
   readonly background: BackgroundLine | null;
-  readonly pause: LinePause | null;
+  readonly paused: RoomPause | null;
 }
 
 /** An agent at work, or waiting on the owner with `needs`. */
@@ -49,8 +49,8 @@ export function left(...names: Name[]): BackgroundLine {
 export const r = (
   agents: LineAgent[],
   background: BackgroundLine | null = null,
-  pause: LinePause | null = null,
-): Records => ({ agents, background, pause });
+  paused: RoomPause | null = null,
+): Records => ({ agents, background, paused });
 export const none = r([]);
 
 /** A scene: the records before, then what changes at each time, and how long to watch. */

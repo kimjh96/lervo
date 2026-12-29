@@ -437,6 +437,14 @@ export default defineConfig(
     rules: { "lervo-component-folder/component-folder": "error" },
   },
   {
+    // ADE convention, "Component folders": a check's page draws the app's components and never
+    // rebuilds one from its stylesheet.
+    name: "lervo/harness-stylesheet",
+    files: ["apps/ade/harness/**/*.{ts,tsx}"],
+    plugins: { "lervo-component-folder": componentFolderPlugin },
+    rules: { "lervo-component-folder/harness-stylesheet": "error" },
+  },
+  {
     // ADE design system, "Screens compose; components style": a view takes its controls from
     // @lervo/ui, so their padding, ring, and states have one owner.
     name: "lervo/ade-controls",
