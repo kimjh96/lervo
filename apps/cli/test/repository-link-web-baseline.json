@@ -123,7 +123,6 @@
     "docs/execution/orchestration/execution.md",
     "docs/foundation/editor-configuration.md",
     "docs/foundation/event-writer-rollout.md",
-    "docs/foundation/pull-request-contract.md",
     "docs/roadmap/knowledge/bounded-document-layout.md",
     "docs/specifications/coordination/conversation-runtime-composition.md",
     "docs/specifications/coordination/hosts/devices-and-paths.md",
