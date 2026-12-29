@@ -32,7 +32,7 @@ It carries IDs only, never words. The ledger keeps the last one of each session 
 The first `Stop` holds the turn once when all of these hold:
 
 - the session's launch record names an agent of a conversation;
-- the turn's prompt start was recorded;
+- the turn's prompt start was recorded, which is its first prompt's when another came inside the turn ([names](names.md#a-name-without-work-stops-the-turn-once));
 - the repository writes work records (schema 22);
 - the session named no steps at or after that start, and the agent handed Lervo no wait since then that still holds ([ADR-0730](../../../decisions/coordination/work-records/0730-let-an-agent-hand-lervo-a-wait-that-outlives-its-session.md)).
 
