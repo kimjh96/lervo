@@ -8,6 +8,7 @@ import { watchAbandonedTerminalWork, type TerminalWorkName } from "./terminal-ab
 import { runTerminalHookCommand } from "./terminal-hook-command.js";
 import { openTurnJudgmentAsk } from "./turn-judgment-ask.js";
 import { terminalContextRunLimitMs } from "./terminal-hook-budget.js";
+import { logTerminalContextLateError, servedHookErrors } from "./terminal-context-late-error.js";
 import type { TerminalContextAnswer, TerminalContextRequest } from "./terminal-context-request.js";
 import { TOOL_HOOK_KIND } from "./performance-targets.js";
 import { terminalHookStages, type TerminalHookStages } from "./terminal-hook-stage-times.js";
@@ -100,6 +101,7 @@ function toolHookSteps({ kind, args }: Pick<TerminalContextRequest, "kind" | "ar
 
 export async function runServedTerminalHook(
   request: TerminalContextRequest,
+  logLateError: typeof logTerminalContextLateError = logTerminalContextLateError,
 ): Promise<TerminalContextAnswer> {
   const startedAt = performance.now() - request.elapsed;
   // What the provider waited for, as the server's stats count it; known only after an early answer.
@@ -110,7 +112,7 @@ export async function runServedTerminalHook(
       : { channel: "context_server", answerMilliseconds },
   );
   let stdout = "";
-  let stderr = "";
+  const errors = servedHookErrors((message) => logLateError(request.kind, message));
   const launches: DetachedLaunch[] = [];
   // Both last until the hook's leftover work drained: the server serves nothing else meanwhile.
   const restoreEnvironment = applyTerminalContextSessionEnvironment(request.session);
@@ -161,9 +163,7 @@ export async function runServedTerminalHook(
         stdout: (message) => {
           stdout += message;
         },
-        stderr: (message) => {
-          stderr += message;
-        },
+        stderr: errors.write,
         stdin: async () => request.input,
         answer: (message) => {
           if (handed !== undefined) return;
@@ -193,6 +193,7 @@ export async function runServedTerminalHook(
     settle();
     throw error;
   }
+  const stderr = errors.takeForAnswer();
   // What is still running: the tracked work, and the hook itself until its records finished.
   const running = (): readonly TerminalWorkName[] =>
     phase === "finished"
