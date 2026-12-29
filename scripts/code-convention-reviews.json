@@ -200,7 +200,7 @@
     },
     {
       "path": "packages/repository-knowledge/src/lint-query.ts",
-      "contentHash": "sha256:81aeb81eb9d31f74f2289bcfa1ace556d366acdf1b809a59f0d2af2a590b37b2",
+      "contentHash": "sha256:d0acadf44a122744ca1590dd6a7b190db87f4b557d07e6dc719cafd3aa903116",
       "responsibility": "Repository knowledge lifecycle lint",
       "rationale": "Query behavior, safe publication access, drift, absent publications, the one scan (lint-scan.ts), kept Git histories (lint-git-history.ts), generated outputs, and stored knowledge (ADR-1058) were extracted; the rest validates layout, normalization, and lineage and composes the parts, store mode included (ADR-0687). Layout lint maps blocking findings to errors and capacity advisories to warnings (ADR-0583). Completeness admission stays in scan-completeness.ts; older ids in legacy-snapshot-ids.ts.",
       "disposition": "cohesive"
@@ -214,7 +214,7 @@
     },
     {
       "path": "packages/repository-knowledge/src/types.ts",
-      "contentHash": "sha256:0eecb4f2889c30c74f288dd55c4e0838b014b5ca3d76ca2879fe5b6f581af4e1",
+      "contentHash": "sha256:35c498ed40839c4edb065da2f1d571da0feec7ce25c088a71ad9ff4ffae500cc",
       "responsibility": "Repository knowledge public contract types",
       "rationale": "Declarative contracts for scan, source, projection, query, lint, impact, and migration: coverage, incomplete scans, retention markers (ADR-0544, ADR-0831), projection keys (ADR-0843), knowledge authority (ADR-0687), conversation language (ADR-0726), the abort signal (ADR-0825), preparation caches (ADR-0831, ADR-0837, ADR-0839, ADR-0990), unit identity (ADR-0842), unsearched documents (ADR-0906), replaced Lervo bytes (ADR-0933), and unstored lint caches (ADR-1058). No decisions or effects.",
       "disposition": "cohesive"

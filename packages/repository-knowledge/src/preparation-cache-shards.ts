@@ -17,7 +17,7 @@ import {
 import type {
   KeyedPreparationProjection,
   PreparationCacheName,
-  UnstoredPreparationCache,
+  UnwrittenPreparationCache,
 } from "./types.js";
 
 /** Shards per projection. A write stores again only the shards whose keys moved (ADR-0831). */
@@ -114,7 +114,7 @@ function shardEntries(
  */
 export class PreparationCacheStore {
   private readonly loaded = new Map<PreparationCacheName, LoadedProjection>();
-  private readonly outcomes = new Map<PreparationCacheName, UnstoredPreparationCache | null>();
+  private readonly outcomes = new Map<PreparationCacheName, UnwrittenPreparationCache | null>();
 
   constructor(
     private readonly root: string,
@@ -149,12 +149,12 @@ export class PreparationCacheStore {
       PreparationCacheName,
       KeyedPreparationProjection | null | undefined,
     ])[],
-  ): Promise<UnstoredPreparationCache[]> {
-    const unstored: UnstoredPreparationCache[] = [];
+  ): Promise<UnwrittenPreparationCache[]> {
+    const unstored: UnwrittenPreparationCache[] = [];
     for (const [name, projection] of projections) {
       if (projection === undefined || projection === null) continue;
       const result = await this.writeOne(name, projection).catch(
-        (error: unknown): UnstoredPreparationCache => ({
+        (error: unknown): UnwrittenPreparationCache => ({
           cache: name,
           code: "preparation_cache_write_failed",
           reason: writeFailureReason(error),
@@ -168,14 +168,14 @@ export class PreparationCacheStore {
   }
 
   /** Each cache this store tried to write, with why its last write failed, or null when stored. */
-  tried(): ReadonlyMap<PreparationCacheName, UnstoredPreparationCache | null> {
+  tried(): ReadonlyMap<PreparationCacheName, UnwrittenPreparationCache | null> {
     return this.outcomes;
   }
 
   private async writeOne(
     name: PreparationCacheName,
     projection: KeyedPreparationProjection,
-  ): Promise<UnstoredPreparationCache | null> {
+  ): Promise<UnwrittenPreparationCache | null> {
     const grouped = Array.from(
       { length: PREPARATION_CACHE_SHARDS },
       () => [] as [string, unknown][],

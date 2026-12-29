@@ -182,7 +182,7 @@ On a Hub-coordinated host that does not own convergence, the candidate instructi
 
 ## Preparation caches that stopped queries could not store
 
-A knowledge query or lint that is stopped has no answer to name an unstored cache in, so it leaves a record ([ADR-0838](../../../decisions/knowledge/maintenance/preparation/0838-keep-a-stopped-querys-file-readings-and-extractions.md), item 4). Each record appears once per checkout as `stopped_preparation_cache_oversize`, `stopped_preparation_cache_directory_unsafe`, `stopped_preparation_cache_write_failed`, or `stopped_preparation_cache_history_moved`, with the cache, the cause, and when the last such run was stopped. `stopped_preparation_unread` names a record or its folder that does not read, with why; what it held is unknown. The issue leaves once a query or lint stores the cache or completes.
+A knowledge query or lint that is stopped has no answer to name an unstored cache in, so it leaves a record ([ADR-0838](../../../decisions/knowledge/maintenance/preparation/0838-keep-a-stopped-querys-file-readings-and-extractions.md), item 4). The report reads the repository's own folder and the checkout it is asked in. Each record appears once as `stopped_preparation_cache_oversize`, `stopped_preparation_cache_directory_unsafe`, or `stopped_preparation_cache_write_failed`, with the cache, the cause, and when the last such run was stopped. `stopped_preparation_unread` names a record or its folder that does not read, with why; what it held is unknown. The issue leaves once a query or lint that tries the cache stores it or completes; one that does not try it leaves the issue.
 
 ## Conversation cleanup
 

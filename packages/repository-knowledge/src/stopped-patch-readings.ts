@@ -126,10 +126,14 @@ export class StoppedPatchReadings {
     ]);
   }
 
-  /** Removes what stopped patches left, once a stored corpus holds those files itself. */
+  /**
+   * Removes what stopped patches left, once a stored corpus holds those files itself. A cache that
+   * is not there or does not read is written too: that is how this preparation learns, and names in
+   * its result, that a stopped patch could leave nothing there (ADR-0838, item 4).
+   */
   async empty(): Promise<UnstoredPreparationCache[]> {
     const stored = await this.cache.read("patch-readings");
-    if (stored === null || stored.entries.length === 0) return [];
+    if (stored?.entries.length === 0) return [];
     return this.cache.write([["patch-readings", { header: this.header(), entries: [] }]]);
   }
 }

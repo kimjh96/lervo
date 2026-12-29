@@ -92,6 +92,32 @@ async function stopAfterScan(root: string) {
   stage.mockRestore();
 }
 
+/** A query held once its scan or patch has ended; releasing it lets it complete. */
+async function heldAfterScan(root: string) {
+  const analyze = impact.analyzeRepositoryKnowledgeImpact;
+  let reach = () => {};
+  const reached = new Promise<void>((resolved) => (reach = resolved));
+  let open = () => {};
+  const gate = new Promise<void>((resolved) => (open = resolved));
+  const stage = vi
+    .spyOn(impact, "analyzeRepositoryKnowledgeImpact")
+    .mockImplementationOnce(async (...args) => {
+      reach();
+      await gate;
+      return analyze(...args);
+    });
+  const held = complete(root);
+  await Promise.race([reached, held]);
+  return {
+    release: async () => {
+      open();
+      const index = await held;
+      stage.mockRestore();
+      return index;
+    },
+  };
+}
+
 /** Fails a lint once its scan has ended. */
 async function failLint(root: string) {
   const drift = vi
@@ -113,7 +139,7 @@ async function recorded(root: string) {
 const FAILED = "preparation_cache_write_failed";
 
 describe("what a stopped preparation could not store", () => {
-  it("is recorded when a patch was stopped, until a query completes", async () => {
+  it("is recorded when a patch was stopped, until a query that completes stores the cache", async () => {
     const root = await repository();
     await complete(root);
     for (const path of CODE) await appendFile(resolve(root, path), "export const more = 2;\n");
@@ -131,6 +157,7 @@ describe("what a stopped preparation could not store", () => {
         },
       },
     ]);
+    await unblock(root, "patch-readings");
     await complete(root);
     expect(await recorded(root)).toEqual([]);
   });
@@ -178,7 +205,35 @@ describe("what a stopped preparation could not store", () => {
     ]);
   });
 
-  it("is recorded by a lint, which forgets only the caches a lint keeps", async () => {
+  it("stays when a query completes from the kept corpus and never tries the cache", async () => {
+    const root = await repository();
+    await complete(root);
+    await appendFile(resolve(root, "src/file-0.ts"), "export const more = 2;\n");
+    vi.setSystemTime(Date.now() + 60_000);
+    await block(root, "file-reads");
+    await failLint(root);
+    expect(await recorded(root)).toEqual([["file-reads", FAILED]]);
+    await complete(root);
+    expect(await recorded(root)).toEqual([["file-reads", FAILED]]);
+  });
+
+  it("is named by the result of a query that began before the stop and completes after it", async () => {
+    const root = await repository();
+    await complete(root);
+    for (const path of CODE) await appendFile(resolve(root, path), "export const more = 2;\n");
+    vi.setSystemTime(Date.now() + 60_000);
+    const long = await heldAfterScan(root);
+    await block(root, "patch-readings");
+    await stopWhileReading(root);
+    expect(await recorded(root)).toEqual([["patch-readings", FAILED]]);
+    const result = (await long.release()).query({ query: "umberstop" });
+    expect(result.unstoredPreparationCaches).toEqual([
+      expect.objectContaining({ cache: "patch-readings", code: FAILED }),
+    ]);
+    expect(await recorded(root)).toEqual([]);
+  });
+
+  it("is recorded by a lint, which forgets only the caches a lint tries", async () => {
     const root = await repository();
     await complete(root);
     for (const path of CODE) await appendFile(resolve(root, path), "export const more = 2;\n");
@@ -210,6 +265,24 @@ describe("what a stopped preparation could not store", () => {
       [
         expect.stringMatching(/file-reads .*preparation_cache_write_failed/u),
         { type: "LervoPreparationWarning", code: "preparation_cache_directory_unsafe" },
+      ],
+    ]);
+  });
+
+  it("is named in a process warning when its record cannot be removed", async () => {
+    const root = await repository();
+    await block(root, "file-reads");
+    await stopWhileReading(root);
+    await unblock(root, "file-reads");
+    const file = resolve(root, STOPPED_PREPARATION_DIRECTORY, "file-reads.json");
+    await rm(file);
+    await mkdir(file);
+    const warning = vi.spyOn(process, "emitWarning").mockImplementation(() => undefined);
+    await complete(root);
+    expect(warning.mock.calls).toEqual([
+      [
+        expect.stringMatching(/could not remove .*stopped-preparation\/file-reads\.json/u),
+        { type: "LervoPreparationWarning", code: FAILED },
       ],
     ]);
   });

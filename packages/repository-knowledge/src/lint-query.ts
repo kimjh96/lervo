@@ -33,7 +33,7 @@ import {
 import { normalizationMayRewrite } from "./normalization-protected-paths.js";
 import { loadRepositoryKnowledgePolicy } from "./policy.js";
 import { PreparationCacheStore } from "./preparation-cache-shards.js";
-import { SCAN_CACHES, settlingStoppedPreparation } from "./stopped-preparation.js";
+import { settlingStoppedPreparation } from "./stopped-preparation.js";
 import { recordOfPublication } from "./legacy-snapshot-ids.js";
 import { lintPublicationRootResidents } from "./publication-root-lint.js";
 import {
@@ -473,10 +473,8 @@ export async function lintRepositoryKnowledge(
   if (options.preparationCache !== "reuse")
     return lintRepositoryOnce(root, options, gitDocumentStalenessPort(root));
   const store = new PreparationCacheStore(root, Date.now);
-  // A lint of a scan it was given keeps no scan cache, so it vouches for none.
-  const keeps = options.preparedScan === undefined ? SCAN_CACHES : [];
   const { value, unstoredHistories } = await settlingStoppedPreparation(
-    { root, store, keeps, now: Date.now },
+    { root, store, now: Date.now },
     () =>
       withKeptGitHistory(root, (stalenessGit) =>
         lintRepositoryOnce(root, options, stalenessGit, store),

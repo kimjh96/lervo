@@ -483,6 +483,12 @@ export type UnstoredPreparationCache =
   /** Git's record of a cut or replaced history could have changed while the histories were read. */
   | { cache: PreparationCacheName; code: "preparation_cache_history_moved" };
 
+/** What a write itself can fail with; whether a history moved is learned beside the write. */
+export type UnwrittenPreparationCache = Exclude<
+  UnstoredPreparationCache,
+  { code: "preparation_cache_history_moved" }
+>;
+
 /** Why a query could not search a current document's text. */
 export type UnsearchedDocumentReason =
   /** Over the policy's `limits.maxFileBytes`. */

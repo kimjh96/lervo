@@ -1,5 +1,7 @@
+import { execFile } from "node:child_process";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { promisify } from "node:util";
 
 import { expect, it } from "vitest";
 
@@ -23,7 +25,7 @@ const record = (cache: string, why: Record<string, unknown>) =>
 
 it("names each cache that stopped preparations left unstored, with why and what to do", async () => {
   const { root } = await repository();
-  expect(await readStoppedPreparationAttention(root)).toEqual([]);
+  expect(await readStoppedPreparationAttention([root])).toEqual([]);
 
   await left(
     root,
@@ -41,7 +43,7 @@ it("names each cache that stopped preparations left unstored, with why and what 
     record("source-units", { code: "preparation_cache_directory_unsafe" }),
   );
   await left(root, "ranker", "{");
-  expect(await readStoppedPreparationAttention(root)).toEqual([
+  expect(await readStoppedPreparationAttention([root, root])).toEqual([
     {
       code: "stopped_preparation_cache_oversize",
       command: expect.stringMatching(/^report it to the Lervo maintainers/u) as string,
@@ -60,9 +62,26 @@ it("names each cache that stopped preparations left unstored, with why and what 
     {
       code: "stopped_preparation_unread",
       command: expect.stringMatching(/is unknown$/u) as string,
-      detail: `${FOLDER}/ranker.json · invalid`,
+      detail: `${join(root, FOLDER)}/ranker.json · invalid`,
     },
   ]);
+});
+
+it("reads the checkout that is asked beside the repository's own, and names its folder", async () => {
+  const { root } = await repository();
+  const checkout = join(root, "linked");
+  await promisify(execFile)("git", ["-C", root, "worktree", "add", "-q", "-b", "linked", checkout]);
+  const why = { code: "preparation_cache_write_failed", reason: "EACCES" };
+  await left(root, "file-reads", record("file-reads", why));
+  await left(checkout, "source-units", record("source-units", why));
+  const { items } = await inspectOperatingAttention({
+    repositoryRoot: root,
+    checkoutRoot: checkout,
+  });
+  const shown = JSON.stringify(items);
+  expect(shown).toContain(`file-reads · the write failed with EACCES`);
+  expect(shown).toContain(`source-units · the write failed with EACCES`);
+  expect(shown).toContain(join(checkout, ".lervo/state/knowledge/indexes/query-preparation"));
 });
 
 it("shows them in the operating attention report", async () => {

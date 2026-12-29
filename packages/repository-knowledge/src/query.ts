@@ -28,7 +28,7 @@ import { RepositoryScanObservations } from "./scan-observations.js";
 import { repositoryScanInputsDigest } from "./scan-reuse.js";
 import type { RepositoryKnowledgeScanInput } from "./scanner-intake.js";
 import { StoppedPatchReadings } from "./stopped-patch-readings.js";
-import { EVERY_CACHE, settlingStoppedPreparation } from "./stopped-preparation.js";
+import { settlingStoppedPreparation } from "./stopped-preparation.js";
 import { SupplementalEvidenceUnits } from "./supplemental-evidence-units.js";
 import type { TaskCanon } from "./task-canon.js";
 import type {
@@ -122,7 +122,7 @@ export class RepositoryKnowledgeQueryIndex {
     };
     const { corpus, ranker, unstoredPreparationCaches } = await (store === undefined
       ? stored()
-      : settlingStoppedPreparation({ root, store, keeps: EVERY_CACHE, now: Date.now }, stored));
+      : settlingStoppedPreparation({ root, store, now: Date.now }, stored));
     return new RepositoryKnowledgeQueryIndex({
       ...corpus,
       unstoredPreparationCaches,

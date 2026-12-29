@@ -6,9 +6,11 @@ import { deserialize, serialize } from "node:v8";
 
 import { sha256 } from "./integrity.js";
 import { readSafePublication } from "./repository-publication-files.js";
-import type { PreparationCacheName, UnstoredPreparationCache } from "./types.js";
+import type { PreparationCacheName, UnwrittenPreparationCache } from "./types.js";
 
 const directoryParts = [".lervo", "state", "knowledge", "indexes", "query-preparation"];
+/** Where every cache is, as a path in the repository. */
+export const PREPARATION_CACHE_DIRECTORY = directoryParts.join("/");
 /** The storage backstop for one projection: its manifest and all of its shards together. */
 export const MAXIMUM_PREPARATION_CACHE_BYTES = 128 * 1024 * 1024;
 type CacheName = PreparationCacheName;
@@ -17,7 +19,7 @@ const RUNTIME = `${process.versions.node}/${process.versions.unicode}/${process.
 export const PREPARATION_FILE_HEADER_BYTES = 72;
 
 export function preparationCachePath(name: CacheName): string {
-  return `${directoryParts.join("/")}/${name}.cache`;
+  return `${PREPARATION_CACHE_DIRECTORY}/${name}.cache`;
 }
 
 function shardDirectoryParts(name: CacheName): string[] {
@@ -121,7 +123,7 @@ async function writePreparationFiles(
   name: CacheName,
   parts: readonly string[],
   files: readonly { fileName: string; payload: PreparationPayload }[],
-): Promise<UnstoredPreparationCache | null> {
+): Promise<UnwrittenPreparationCache | null> {
   try {
     const directory = await cacheDirectory(root, parts);
     if (directory === null) return { cache: name, code: "preparation_cache_directory_unsafe" };
@@ -169,7 +171,7 @@ export async function writePreparationCache(
   root: string,
   name: CacheName,
   value: unknown,
-): Promise<UnstoredPreparationCache | null> {
+): Promise<UnwrittenPreparationCache | null> {
   let payload: PreparationPayload;
   try {
     payload = preparationPayload(value);
@@ -196,7 +198,7 @@ export async function writePreparationManifest(
   root: string,
   name: CacheName,
   payload: PreparationPayload,
-): Promise<UnstoredPreparationCache | null> {
+): Promise<UnwrittenPreparationCache | null> {
   return writePreparationFiles(root, name, directoryParts, [
     { fileName: `${name}.cache`, payload },
   ]);
@@ -207,7 +209,7 @@ export async function writePreparationShards(
   root: string,
   name: CacheName,
   payloads: readonly PreparationPayload[],
-): Promise<UnstoredPreparationCache | null> {
+): Promise<UnwrittenPreparationCache | null> {
   return writePreparationFiles(
     root,
     name,

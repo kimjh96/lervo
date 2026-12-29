@@ -8,7 +8,7 @@ import {
   writeFailureReason,
 } from "./preparation-cache-file.js";
 import type { PreparationCacheStore } from "./preparation-cache-shards.js";
-import type { PreparationCacheName, UnstoredPreparationCache } from "./types.js";
+import type { PreparationCacheName, UnwrittenPreparationCache } from "./types.js";
 
 /**
  * What stopped preparations could not store (ADR-0838, item 4). A preparation that ends reports it
@@ -19,9 +19,6 @@ import type { PreparationCacheName, UnstoredPreparationCache } from "./types.js"
 const directoryParts = [".lervo", "state", "knowledge", "stopped-preparation"];
 const RECORD_SCHEMA_VERSION = 1;
 const RECORD_SUFFIX = ".json";
-
-/** The caches a query and a lint both keep; a lint that ends vouches for no other. */
-export const SCAN_CACHES: readonly PreparationCacheName[] = ["file-reads", "source-units"];
 
 /** Every cache a record may name; a new cache fails the type check here. */
 const CACHES: Record<PreparationCacheName, true> = {
@@ -35,13 +32,12 @@ const CACHES: Record<PreparationCacheName, true> = {
   "author-histories": true,
   "document-revisions": true,
 };
-export const EVERY_CACHE = Object.keys(CACHES) as readonly PreparationCacheName[];
 
 /** One cache that the last preparation to try could not store before it was stopped. */
 export interface StoppedPreparationRecord {
   /** When that preparation was stopped. */
   at: string;
-  unstored: UnstoredPreparationCache;
+  unstored: UnwrittenPreparationCache;
 }
 
 export interface StoppedPreparationRecords {
@@ -50,71 +46,96 @@ export interface StoppedPreparationRecords {
   unread: { path: string; reason: string }[];
 }
 
+/** Why a record could not be written or removed. */
+type RecordFailure =
+  | { code: "preparation_cache_directory_unsafe" }
+  | { code: "preparation_cache_write_failed"; reason: string };
+
+/** What a process warning says when the records do not say what is true. */
+const WARNING_TYPE = "LervoPreparationWarning";
+const WARNINGS = {
+  unrecorded: (cache: string, code: string, why: string) =>
+    `Lervo could not record that a stopped preparation left the ${cache} cache unstored with ${code}${why}.`,
+  unremoved: (record: string, why: string) =>
+    `Lervo could not remove ${record}, which says that a stopped preparation left a cache unstored${why}. A later preparation tried that cache since.`,
+};
+
 /**
  * Runs one preparation and settles what `store` could not store. When it is stopped, each cache it
  * failed to store is recorded, each one it stored is forgotten, and the stop is thrown as it was.
- * When it ends, its result names its own failures, so what earlier stops left of the caches it
- * `keeps` is forgotten.
+ * When it ends, its result names what it failed to store, so each cache it tried is forgotten. One
+ * it did not try is named by neither, so what an earlier or overlapping stop left of it stays.
  */
 export async function settlingStoppedPreparation<T>(
-  input: {
-    root: string;
-    store: PreparationCacheStore;
-    keeps: readonly PreparationCacheName[];
-    now: () => number;
-  },
+  input: { root: string; store: PreparationCacheStore; now: () => number },
   prepare: () => Promise<T>,
 ): Promise<T> {
+  const { root, store, now } = input;
   const prepared = await prepare().catch(async (error: unknown) => {
     const stored: PreparationCacheName[] = [];
-    for (const [cache, unstored] of input.store.tried()) {
+    for (const [cache, unstored] of store.tried()) {
       if (unstored === null) stored.push(cache);
-      else await record(input.root, { at: new Date(input.now()).toISOString(), unstored });
+      else await record(root, { at: new Date(now()).toISOString(), unstored });
     }
-    await forget(input.root, stored);
+    await forget(root, stored);
     throw error;
   });
-  await forget(input.root, input.keeps);
+  await forget(root, [...store.tried().keys()]);
   return prepared;
 }
 
 /** Never fails: the stop that is being thrown says more. A record that is not kept is warned of. */
 async function record(root: string, stopped: StoppedPreparationRecord): Promise<void> {
   const { cache, code } = stopped.unstored;
-  let failure: { code: UnstoredPreparationCache["code"]; reason?: string };
+  const warn = (failure: RecordFailure) =>
+    warnOf(failure, (why) => WARNINGS.unrecorded(cache, code, why));
   try {
     const directory = await cacheDirectory(root, directoryParts);
-    if (directory !== null) {
-      await sweepAbandonedTemporaries(directory, cache);
-      await replaceCacheFile(directory, cache, `${cache}${RECORD_SUFFIX}`, [
-        `${JSON.stringify({ schemaVersion: RECORD_SCHEMA_VERSION, ...stopped })}\n`,
-      ]);
-      return;
-    }
-    failure = { code: "preparation_cache_directory_unsafe" };
+    if (directory === null) return warn({ code: "preparation_cache_directory_unsafe" });
+    await sweepAbandonedTemporaries(directory, cache);
+    await replaceCacheFile(directory, cache, `${cache}${RECORD_SUFFIX}`, [
+      `${JSON.stringify({ schemaVersion: RECORD_SCHEMA_VERSION, ...stopped })}\n`,
+    ]);
   } catch (error) {
-    failure = { code: "preparation_cache_write_failed", reason: writeFailureReason(error) };
+    warn(writeFailure(error));
   }
-  const why = failure.reason === undefined ? "" : ` (${failure.reason})`;
-  process.emitWarning(
-    `Lervo could not record that a stopped preparation left the ${cache} cache unstored with ${code}${why}.`,
-    { type: "LervoPreparationWarning", code: failure.code },
-  );
 }
 
 /**
- * Removes the records of these caches. It creates no folder and follows no link. A record it cannot
- * remove stays, and whoever reads the records still sees it.
+ * Removes the records of these caches. It creates no folder and follows no link, and it never fails
+ * the preparation: a record it cannot remove is warned of, and whoever reads the records sees it.
  */
 async function forget(root: string, caches: readonly PreparationCacheName[]): Promise<void> {
-  const folder = resolve(root, ...directoryParts);
-  const held = new Set(await readdir(folder).catch(() => []));
-  const files = caches.map((cache) => `${cache}${RECORD_SUFFIX}`).filter((file) => held.has(file));
-  if (files.length === 0) return;
-  const directory = await cacheDirectory(root, directoryParts).catch(() => null);
-  if (directory === null) return;
-  for (const file of files)
-    await rm(resolve(directory, file), { force: true }).catch(() => undefined);
+  const folder = directoryParts.join("/");
+  const warn = (record: string, failure: RecordFailure) =>
+    warnOf(failure, (why) => WARNINGS.unremoved(record, why));
+  try {
+    const held = new Set(await readdir(resolve(root, folder)));
+    const files = caches
+      .map((cache) => `${cache}${RECORD_SUFFIX}`)
+      .filter((file) => held.has(file));
+    if (files.length === 0) return;
+    const directory = await cacheDirectory(root, directoryParts);
+    if (directory === null) return warn(folder, { code: "preparation_cache_directory_unsafe" });
+    for (const file of files)
+      await rm(resolve(directory, file), { force: true }).catch((error: unknown) =>
+        warn(`${folder}/${file}`, writeFailure(error)),
+      );
+  } catch (error) {
+    // Without a folder, or with something else in its place, no record is there to remove.
+    if (!["ENOENT", "ENOTDIR"].includes(writeFailureReason(error)))
+      warn(folder, writeFailure(error));
+  }
+}
+
+const writeFailure = (error: unknown): RecordFailure => ({
+  code: "preparation_cache_write_failed",
+  reason: writeFailureReason(error),
+});
+
+function warnOf(failure: RecordFailure, text: (why: string) => string): void {
+  const why = "reason" in failure ? ` (${failure.reason})` : "";
+  process.emitWarning(text(why), { type: WARNING_TYPE, code: failure.code });
 }
 
 /** What stopped preparations left. Only a folder that is not there means that none left anything. */
@@ -167,8 +188,8 @@ function stoppedPreparationRecord(text: string): StoppedPreparationRecord | null
     : null;
 }
 
-function validUnstored(value: unknown): value is UnstoredPreparationCache {
-  const unstored = value as (Partial<UnstoredPreparationCache> & Record<string, unknown>) | null;
+function validUnstored(value: unknown): value is UnwrittenPreparationCache {
+  const unstored = value as (Partial<UnwrittenPreparationCache> & Record<string, unknown>) | null;
   if (typeof unstored?.cache !== "string" || !Object.hasOwn(CACHES, unstored.cache)) return false;
   switch (unstored.code) {
     case "preparation_cache_oversize":
@@ -176,7 +197,6 @@ function validUnstored(value: unknown): value is UnstoredPreparationCache {
     case "preparation_cache_write_failed":
       return typeof unstored.reason === "string";
     case "preparation_cache_directory_unsafe":
-    case "preparation_cache_history_moved":
       return true;
     default:
       return false;
