@@ -20,7 +20,7 @@ import type {
 } from "./document-freshness-contract.js";
 import { documentFreshnessFinding } from "./document-freshness-finding.js";
 import { documentFreshnessRecord } from "./document-freshness-kind.js";
-import { connectedPathChanges } from "./document-freshness-path-changes.js";
+import { connectedPathChanges, suspicionNamedObjects } from "./document-freshness-path-changes.js";
 import { documentFreshnessPolicy } from "./document-freshness-policy.js";
 import {
   queuedLivingSuspicions,
@@ -242,6 +242,7 @@ async function openFinding(input: {
     suspicion: suspicionInput(open),
     sources,
     connectedPathChanges: await connectedPathChanges({ root, head, queued: open, missingTargets }),
+    namedObjects: await suspicionNamedObjects({ root, head, queued: open }),
     references,
     removedNames: document.removedNames,
     publicationGroup: document.publicationGroup,

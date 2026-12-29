@@ -1,5 +1,12 @@
 import { expect, it } from "vitest";
 
+import type { DocumentFreshnessNamedObject } from "../src/document-freshness-contract.js";
+import { documentFreshnessFinding } from "../src/document-freshness-finding.js";
+import {
+  suspicionChangedPaths,
+  suspicionNamedPaths,
+} from "../src/document-freshness-queued-findings.js";
+import type { QueuedDocumentFreshnessSuspicion } from "../src/document-freshness-suspicion-queue.js";
 import {
   documentFreshnessFindingAnswered,
   documentFreshnessQuestion,
@@ -67,4 +74,51 @@ it("answers the very finding it was asked about, and no other", () => {
   expect(answered({ ...asked, findingDigest: `sha256:${"b".repeat(64)}` })).toBe(false);
   expect(answered(asked)).toBe(false);
   expect(answered()).toBe(false);
+});
+
+it("names what a reason is about when no path change carries it", () => {
+  const queued = {
+    document: {
+      reasons: [
+        reason("changed", "path_changed", "src/inside.ts"),
+        reason("amending", "amended", "docs/header.md"),
+        reason("linked", "linked_document_suspect"),
+        reason("informed", "target_amended", "docs/informed.md"),
+        { reason: "command_removed", target: "command:lervo x", via: "docs/cli.md" },
+      ],
+    },
+  } as unknown as QueuedDocumentFreshnessSuspicion;
+  expect(suspicionChangedPaths(queued)).toEqual(["src/changed.ts"]);
+  expect(suspicionNamedPaths(queued)).toEqual([
+    "docs/cli.md",
+    "docs/header.md",
+    "src/amending.ts",
+    "src/linked.ts",
+  ]);
+  expect(suspicionNamedPaths(undefined)).toEqual([]);
+});
+
+it("is another finding when what a reason names holds other content", () => {
+  const digest = (namedObjects: DocumentFreshnessNamedObject[]) =>
+    documentFreshnessFinding({
+      documentPath: "docs/one.md",
+      documentHash: findingDigest,
+      currentRevision: "a".repeat(40),
+      suspicion: {
+        baseRevision: "b".repeat(40),
+        raisedAt: at(1),
+        reasons: [{ ...reason("linked", "linked_document_suspect"), line: 3 }],
+      },
+      sources: ["document_suspect"],
+      connectedPathChanges: [],
+      references: [],
+      namedObjects,
+      publicationGroup: "canonical",
+      supersededBy: null,
+      detectedAt: at(2),
+    }).findingDigest;
+  const linked = { path: "docs/linked.md", objectHash: findingDigest };
+  const other = { path: "docs/other.md", objectHash: null };
+  expect(digest([linked, other])).toBe(digest([other, linked]));
+  expect(digest([linked])).not.toBe(digest([{ ...linked, objectHash: null }]));
 });

@@ -6,6 +6,7 @@ import { documentFreshnessQuestionAnswers } from "./document-freshness-assessmen
 import type { readDocumentFreshnessAssessments } from "./document-freshness-assessment-store.js";
 import type { DocumentFreshnessFindingSuspicionInput } from "./document-freshness-finding.js";
 import { documentFreshnessRecord } from "./document-freshness-kind.js";
+import { documentFreshnessReasonAsks } from "./document-freshness-suspicion.js";
 import type { QueuedDocumentFreshnessSuspicion } from "./document-freshness-suspicion-queue.js";
 import {
   recordResidentDocumentFreshnessSuspicions,
@@ -26,6 +27,24 @@ import { sha256 } from "./integrity.js";
 const execute = promisify(execFile);
 const MAXIMUM_TEXT_BYTES = 1024 * 1024;
 
+type QueuedReason = QueuedDocumentFreshnessSuspicion["document"]["reasons"][number];
+
+const pathTarget = (reason: QueuedReason): string | null =>
+  reason.target.startsWith("path:") ? reason.target.slice("path:".length) : null;
+
+/** The path whose change is the reason, or null when the reason is not a change of one path. */
+function reasonChangedPath(reason: QueuedReason): string | null {
+  // The named path, so a named directory expands to its changes between the two revisions.
+  if (reason.reason === "path_changed" || reason.reason === "linked_summary_changed")
+    return pathTarget(reason) ?? reason.via;
+  if (reason.reason === "path_removed" || reason.reason === "moved_target")
+    return pathTarget(reason);
+  return reason.reason === "package_removed" ? reason.via : null;
+}
+
+const sortedPaths = (paths: ReadonlyArray<string | null>): string[] =>
+  [...new Set(paths.filter((path): path is string => path !== null && path !== ""))].sort();
+
 /**
  * ADR-0716: the paths a queued suspicion names, so the evidence carries the diff of the change that
  * raised it and nothing else: the changed path or directory a path reason names, the linked summary
@@ -34,18 +53,24 @@ const MAXIMUM_TEXT_BYTES = 1024 * 1024;
 export function suspicionChangedPaths(
   queued: QueuedDocumentFreshnessSuspicion | undefined,
 ): string[] {
-  const paths = new Set<string>();
-  for (const reason of queued?.document.reasons ?? []) {
-    const target = reason.target.startsWith("path:") ? reason.target.slice("path:".length) : null;
-    // The named path, so a named directory expands to its changes between the two revisions.
-    if (reason.reason === "path_changed" || reason.reason === "linked_summary_changed")
-      paths.add(target ?? reason.via ?? "");
-    else if (reason.reason === "path_removed" || reason.reason === "moved_target")
-      paths.add(target ?? "");
-    else if (reason.reason === "package_removed" && reason.via !== null) paths.add(reason.via);
-  }
-  paths.delete("");
-  return [...paths].sort();
+  return sortedPaths((queued?.document.reasons ?? []).map(reasonChangedPath));
+}
+
+/**
+ * ADR-1117: the paths behind the reasons that are no change of one path, such as an amendment or a
+ * suspect linked document. No diff is sent for them, but the question is about what they hold.
+ */
+export function suspicionNamedPaths(
+  queued: QueuedDocumentFreshnessSuspicion | undefined,
+): string[] {
+  return sortedPaths(
+    (queued?.document.reasons ?? [])
+      .filter(
+        (reason) =>
+          documentFreshnessReasonAsks(reason.reason) && reasonChangedPath(reason) === null,
+      )
+      .flatMap((reason) => [pathTarget(reason), reason.via]),
+  );
 }
 
 /** ADR-0716: what kept the queue complete or could not, as the cycle state and status report it. */
