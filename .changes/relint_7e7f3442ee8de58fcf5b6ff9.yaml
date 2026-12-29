@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_7e7f3442ee8de58fcf5b6ff9"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Show what a stopped knowledge query or lint could not store in lervo application attention"

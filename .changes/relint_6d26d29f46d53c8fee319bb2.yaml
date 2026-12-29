@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_6d26d29f46d53c8fee319bb2"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "A session's or subagent's start names each part it could not bring, with the reason and the command that reads it, and records which start it is before it reads anything else."

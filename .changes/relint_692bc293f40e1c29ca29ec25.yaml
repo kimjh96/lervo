@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_692bc293f40e1c29ca29ec25"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Keep an owner rule that ended out of force when Lervo reads words the owner said before its end."
