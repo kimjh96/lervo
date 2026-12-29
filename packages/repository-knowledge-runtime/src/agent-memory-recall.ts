@@ -1,6 +1,7 @@
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import { parseAgentMemoryEntry, type AgentMemoryEntry } from "@lervo/repository-knowledge";
 
+import { readAgentMemoryOwners } from "./agent-memory-owners.js";
 import { readAgentMemory } from "./agent-memory-read.js";
 import { readKnowledgeContent, readKnowledgeStore } from "./knowledge-store.js";
 
@@ -61,7 +62,7 @@ export interface AgentMemoryRecall {
   results: RecalledAgentMemory[];
   /** The agent's versions whose text could not be read or parsed. */
   unreadable: number;
-  /** Such versions of items of which no text reads, so whose they are is unknown. */
+  /** Such versions of items whose agent neither the store's owners nor a text this recall read names. */
   unowned: number;
   /** Replaced versions past `RECALL_REPLACED_LIMIT`. */
   unsearched: number;
@@ -69,22 +70,25 @@ export interface AgentMemoryRecall {
 
 /**
  * The versions `agentId` wrote: its current entries, and the newest replaced texts. An item is one
- * agent's, so its current entry says whose it is and another agent's replaced text is not read. An
- * item without a current entry that reads says so only in its texts, which count toward the limit.
+ * agent's, so once its agent is known another agent's texts are not read. An item whose agent is
+ * not known, as one removed before anything read it, says so only in its texts, which count toward
+ * the limit.
  */
 async function versionsOf(
   storage: KnowledgeStoreStorage,
   agentId: string,
 ): Promise<{ versions: AgentVersion[] } & Omit<AgentMemoryRecall, "results">> {
   const ledger = readKnowledgeStore(storage);
-  const { entries } = await readAgentMemory(storage, null);
+  const { entries } = await readAgentMemory(storage, agentId);
   const currentOf = new Map(entries.map((stored) => [stored.itemId, stored]));
+  const ownerOf = new Map(readAgentMemoryOwners(storage));
+  for (const itemId of currentOf.keys()) ownerOf.set(itemId, agentId);
   const versions: AgentVersion[] = [];
   const replaced: { itemId: string; version: number; contentHash: string }[] = [];
   for (const [itemId, history] of ledger.history) {
     if (!itemId.startsWith("memory_")) continue;
+    if ((ownerOf.get(itemId) ?? agentId) !== agentId) continue;
     const current = currentOf.get(itemId);
-    if (current !== undefined && current.entry.agentId !== agentId) continue;
     for (const { version, contentHash } of history) {
       if (contentHash === null) continue;
       if (contentHash === current?.contentHash)
@@ -93,7 +97,6 @@ async function versionsOf(
     }
   }
   replaced.sort((left, right) => right.version - left.version);
-  const ownerOf = new Map([...currentOf].map(([itemId, stored]) => [itemId, stored.entry.agentId]));
   const unread: string[] = [];
   for (const text of replaced.slice(0, RECALL_REPLACED_LIMIT)) {
     const entry = await readKnowledgeContent(storage, text.contentHash).then(
@@ -104,7 +107,8 @@ async function versionsOf(
       unread.push(text.itemId);
       continue;
     }
-    ownerOf.set(text.itemId, entry.agentId);
+    // What is already known stands: an older text never takes an item from its agent.
+    if (!ownerOf.has(text.itemId)) ownerOf.set(text.itemId, entry.agentId);
     if (entry.agentId === agentId) versions.push({ ...text, current: false, entry });
   }
   return {
