@@ -63,5 +63,5 @@ No event, state, or failure code is added. A withdrawal is a store version that 
 
 - `packages/repository-knowledge/test/document-normalization-split.test.ts`: what a text leaves to the parts, in eleven forms, and which parts go, nested splits and a part two splits name included.
 - `packages/repository-knowledge-runtime/test/knowledge-store-view-split-parts.test.ts`: the view and the store after a commit applies, edits, renames, rewrites, or removes the source; a rewrite not pushed yet, reverted, or reset; a cut-off history; a second split; another checkout's proposals; a race; and the date.
-- Read-only replay on the four repositories of the owner's Mac, 2026-12-29: exactly the 15 outdated parts leave the first repository's base, and none leaves the others. Building the base took no longer than before.
+- Read-only replay on the four repositories of the owner's Mac, 2026-12-29: exactly the 15 outdated parts leave the first repository's base, with the 2 proposals for their sources, and none leaves the others. The time to build a base was compared in turn at a load average above 50 and varied by more than any difference between the two versions, so the cost of reading the two sources' history is unknown there.
 - After a release holds this change: the freshness findings about those parts are gone and its next split is applied. Not measured yet.
