@@ -138,7 +138,8 @@ impl<C: Core> Host<C> {
             .await
     }
 
-    /// Starts `launch` in its role while the caller holds the lifecycle lock.
+    /// Starts `launch` in its role while the caller holds the lifecycle lock, and shows what was
+    /// kept for its conversation.
     pub(crate) async fn start_as(
         &self,
         request: &Identifier,
@@ -146,11 +147,32 @@ impl<C: Core> Host<C> {
         role: Role,
         first_input: FirstInput,
     ) -> HostMessage {
+        let (answer, started) = self.start_silent(request, launch, role, first_input).await;
+        if let Some(handle) = started {
+            self.show_kept(&launch.session_id, &handle).await;
+        }
+        answer
+    }
+
+    /// Starts `launch` as `start_as` does, without what was kept for its conversation, and answers
+    /// the session this started. Anyone who finds the session may give it a turn from its
+    /// registration on, and nothing waits between that and the return, so a caller that has turns
+    /// for it gives them first.
+    pub(crate) async fn start_silent(
+        &self,
+        request: &Identifier,
+        launch: &Launch,
+        role: Role,
+        first_input: FirstInput,
+    ) -> (HostMessage, Option<SessionHandle>) {
         let (Some(session), Some(workspace)) = (
             messages::identifier(&launch.session_id),
             messages::identifier(&launch.workspace_id),
         ) else {
-            return messages::failed(request, RequestFailedMessageCode::WorkspaceStartFailed);
+            return (
+                messages::failed(request, RequestFailedMessageCode::WorkspaceStartFailed),
+                None,
+            );
         };
         let in_use = {
             let mut registry = self.registry();
@@ -162,7 +184,7 @@ impl<C: Core> Host<C> {
                 .get(&session)
                 .filter(|handle| handle.is_running())
             {
-                return opened(request, &session, &workspace, running);
+                return (opened(request, &session, &workspace, running), None);
             }
             registry
                 .sessions
@@ -175,7 +197,7 @@ impl<C: Core> Host<C> {
             .claim(request, session.as_str(), channel, &launch.program)
             .await
         {
-            return refused;
+            return (refused, None);
         }
         // Kept before anything can refuse the start, so a later one still knows it.
         let continues = self.continues(&session, launch.continues.clone()).await;
@@ -187,7 +209,7 @@ impl<C: Core> Host<C> {
             Ok(continued) => continued,
             Err(refused) => {
                 self.claims.release(session.as_str(), u64::from(channel));
-                return refused;
+                return (refused, None);
             }
         };
         if let Some(continues) = continues.clone() {
@@ -245,20 +267,16 @@ impl<C: Core> Host<C> {
                 let message = opened(request, &session, &workspace, &handle);
                 match role {
                     Role::Lead => {
-                        self.registry()
-                            .insert(workspace, session.clone(), handle.clone());
+                        self.registry().insert(workspace, session, handle.clone());
                     }
-                    Role::Member => self
-                        .registry()
-                        .insert_member(session.clone(), handle.clone()),
+                    Role::Member => self.registry().insert_member(session, handle.clone()),
                 }
                 started.go_on();
-                self.show_kept(session.as_str(), &handle).await;
-                message
+                (message, Some(handle))
             }
             Err(failure) => {
                 self.claims.release(session.as_str(), u64::from(channel));
-                failure
+                (failure, None)
             }
         }
     }

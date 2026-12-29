@@ -12,7 +12,7 @@ use crate::host::Host;
 use crate::lifecycle::{Role, STOP_DEADLINE};
 use crate::messages;
 use crate::native::FirstInput;
-use crate::session::{Command, Renewal};
+use crate::session::{Command, Renewal, SessionHandle};
 
 /// How long the core may take to prepare the next start. The turn waits for it, and goes to the
 /// provider that runs once it is over.
@@ -72,14 +72,19 @@ impl<C: Core> Host<C> {
             Renewal::Late => return outcome::NOT_ENDED,
         };
         // Nobody asked for this start, so its answer reaches nobody; the session's name serves.
-        if let Some(request) = messages::identifier(session) {
-            self.start_as(&request, &launch, role, FirstInput::Other)
-                .await;
-        }
-        // Handed over under the lock, so no turn that comes later is given first.
-        match self.running_session(session) {
+        let next = match messages::identifier(session) {
+            Some(request) => {
+                let start = self.start_silent(&request, &launch, role, FirstInput::Other);
+                start.await.1
+            }
+            None => None,
+        };
+        // Handed over at once, before what was kept is shown and its file saved, so no turn that
+        // comes later is given first.
+        match next.filter(SessionHandle::is_running) {
             Some(handle) => {
                 left.go_on(&handle).await;
+                self.show_kept(session, &handle).await;
                 outcome::RENEWED
             }
             None => {
