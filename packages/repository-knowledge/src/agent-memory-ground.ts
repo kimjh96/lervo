@@ -26,6 +26,14 @@ export function agentMemoryGroundWork(entry: AgentMemoryEntry): string[] {
   return [...new Set([...evidence, ...(entry.text.match(WORK_REFERENCE) ?? [])])].sort();
 }
 
+/**
+ * The files whose lines an entry rests on: those its lesson is about when it names them (ADR-1074),
+ * else its scope. A folder or a glob in a scope has no lines, so it alone never moves the ground.
+ */
+export function agentMemoryGroundPaths({ scope }: AgentMemoryEntry): readonly string[] {
+  return scope.files ?? scope.paths;
+}
+
 /** The names of code an entry's text uses: identifiers, file names, commands. */
 export function agentMemoryGroundNames(text: string): string[] {
   const words = text.replace(WORK_REFERENCE, " ").match(CODE_WORD) ?? [];

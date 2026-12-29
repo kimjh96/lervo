@@ -51,6 +51,7 @@ const sendBacks: SendBackSummary = {
   unreadable: 0,
   states: { undelivered: 0, pending: 0, kept: 1, broken_again: 0, rule_ended: 0 },
   unchecked: { stretches: 0, bytes: 0 },
+  retold: { messages: 0, sessionsNotCounted: 0 },
   sendBacks: [
     {
       at: "2026-12-24T04:00:00.000Z",

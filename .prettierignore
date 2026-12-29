@@ -270,8 +270,6 @@ apps/ade/src/i18n/generated/
 /docs/decisions/distribution/0085-installed-cli-smoke-boundary.md
 # sha256:e268bf2cd81ca69a1f314160e2be222cf4240eb3dffc5fd13922d9d9a1ff1fb4
 /docs/decisions/distribution/0088-packed-cli-consumer-installation.md
-# sha256:8ed3ebca4e1900c289719e2c2c365cfcfea8373e4ed1a9667d699c678d62d636
-/docs/decisions/distribution/0167-platform-bound-standalone-node-distribution.md
 # sha256:d3541650b6db1f4f23f40231e7157b2f9302dbbb91e5c7720b804e3d89694b7c
 /docs/decisions/distribution/0169-user-local-repository-registration-and-resolution.md
 # sha256:c9703569a07254b8967fd6148160e871596acead1bfda6423015c91861eec9b5

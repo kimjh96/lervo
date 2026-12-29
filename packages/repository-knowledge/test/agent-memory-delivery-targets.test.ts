@@ -69,12 +69,16 @@ describe("agent memory delivery and store targets (ADR-0726)", () => {
   });
 
   it("misses delivery size on one delivery over its budget, however few, and judges within budget only on 30", () => {
-    expect(judge({ deliveries: deliveries(1, { characters: 1_501 }) }).size).toMatchObject({
+    expect(judge({ deliveries: deliveries(1, { characters: 3_001 }) }).size).toMatchObject({
       deliveries: 1,
       over: 1,
       verdict: "missed",
     });
-    expect(judge({ deliveries: deliveries(29, { characters: 1_500 }) }).size.verdict).toBe(
+    // A session start keeps the smaller budget.
+    expect(
+      judge({ deliveries: deliveries(1, { characters: 1_501, trigger: "session_start" }) }).size,
+    ).toMatchObject({ over: 1, verdict: "missed" });
+    expect(judge({ deliveries: deliveries(29, { characters: 3_000 }) }).size.verdict).toBe(
       "too_few",
     );
     const met = judge({
@@ -89,7 +93,7 @@ describe("agent memory delivery and store targets (ADR-0726)", () => {
     expect(met).toMatchObject({ deliveries: 30, over: 0, verdict: "met" });
     expect(met.triggers).toEqual([
       { trigger: "session_start", budget: 1_500, deliveries: 20, over: 0, max: 1_500, p95: 1_500 },
-      { trigger: "tool_call", budget: 1_500, deliveries: 0, over: 0, max: null, p95: null },
+      { trigger: "tool_call", budget: 3_000, deliveries: 0, over: 0, max: null, p95: null },
       { trigger: "prompt", budget: 1_500, deliveries: 10, over: 0, max: 900, p95: 900 },
     ]);
   });

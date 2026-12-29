@@ -28,6 +28,7 @@ const failure = (check: CheckRun, over: Partial<FailedCheck> = {}): FailedCheck 
   reason: "src/a.ts:1 broke",
   unread: false,
   files: ["src/a.ts"],
+  places: [],
   ...over,
 });
 
@@ -117,6 +118,11 @@ describe("what a failed check teaches (ADR-0896)", () => {
       files: ["src/a.ts"],
     });
     expect(agentMemorySubjectIsKey(lesson!.subject)).toBe(true);
+  });
+
+  it("carries where it failed beside the change's files (ADR-1074)", () => {
+    const [lesson] = lessonsOf([failure(run("1"), { places: ["test/other.test.ts"] })]);
+    expect(lesson).toMatchObject({ files: ["src/a.ts"], places: ["test/other.test.ts"] });
   });
 
   it("keeps one subject when only a line number or a duration changed", () => {

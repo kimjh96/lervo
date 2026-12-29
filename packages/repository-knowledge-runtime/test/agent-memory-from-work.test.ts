@@ -115,6 +115,12 @@ describe("agent memory from work (ADR-0701, ADR-0885)", () => {
     expect(JSON.stringify(entries[0])).toContain("src/a.ts");
   });
 
+  it("keeps the exact files of a change too large for its paths beside their folders (ADR-1074)", () => {
+    const paths = Array.from({ length: 17 }, (_, at) => `src/s-${at}.ts`);
+    for (const entry of workMemoryEntries({ ...sentBack("R1: wrong."), paths }, now))
+      expect(entry.scope).toEqual({ paths: ["src/"], files: paths, actions: [] });
+  });
+
   it("records a plan close: done as a result, cancelled or superseded as a decision", async () => {
     const closer = worker;
     const item = { itemId, title: "Batch the capture queue" };

@@ -1044,6 +1044,24 @@ describe("lervo work (ADR-0700)", () => {
       expect(await memory(at.root, at.juno)).toMatchObject([{ scope: { paths: ["printer.ts"] } }]);
     });
 
+    it("says that it names folders when the change holds more files than a lesson does (ADR-1074)", async () => {
+      const { at } = await reviewed();
+      const made = async (count: number) => {
+        await mkdir(resolve(at.root, "made"), { recursive: true });
+        for (let index = 0; index < count; index += 1)
+          await writeFile(resolve(at.root, `made/f-${index}.ts`), "export {};\n");
+        await at.git("add", "made");
+        await at.git("commit", "-q", "-m", `${count} files`);
+        return at.git("rev-parse", "HEAD");
+      };
+      // With parser.ts and printer.ts the change holds 513 files.
+      const problem = await at.run(
+        ...([at.orin, "done", "--problem", "It is wrong.", "--commit", await made(511)] as const),
+      );
+      expect(problem.code, problem.text).toBe(0);
+      expect(problem.text).toContain("names the folders of its 513 files");
+    });
+
     it("is said when it was kept on no files, and the verdict stands", async () => {
       const { at } = await reviewed();
       const problem = await at.run(at.orin, "done", "--problem", "It does the wrong thing.");
@@ -1118,6 +1136,38 @@ describe("lervo work (ADR-0700)", () => {
         },
       ]);
       expect(await memory(at.root, at.juno)).toEqual([]);
+    });
+
+    it("is on a file the fix made, which the judged commit does not hold (ADR-1074)", async () => {
+      const at = await setup();
+      const record = await given(at);
+      const done = await at.run(at.orin, "done", record.itemId, "--commit", at.commit);
+      expect(done.code, done.text).toBe(0);
+      await writeFile(resolve(at.root, "made-by-the-fix.ts"), "export {};\n");
+      await at.git("add", "made-by-the-fix.ts");
+      await at.git("commit", "-q", "-m", "fix");
+      const reason = ".lervo/.gitignore was wrong; the guard stands in made-by-the-fix.ts.";
+      const back = await at.run(at.juno, "return", record.itemId, "--reason", reason);
+      expect(back.code, back.text).toBe(0);
+      expect(await memory(at.root, at.orin)).toMatchObject([
+        { scope: { paths: [".lervo/.gitignore", "made-by-the-fix.ts"] } },
+      ]);
+    });
+
+    it("says that the sender's checkout gave no files, and keeps the reason on the change (ADR-1074)", async () => {
+      const at = await setup();
+      const record = await given(at);
+      const done = await at.run(at.orin, "done", record.itemId, "--commit", at.commit);
+      expect(done.code, done.text).toBe(0);
+      // A branch without a commit holds no files to list.
+      await at.git("checkout", "-q", "--orphan", "empty");
+      const reason = ".lervo/.gitignore was wrong.";
+      const back = await at.run(at.juno, "return", record.itemId, "--reason", reason);
+      expect(back.code, back.text).toBe(0);
+      expect(back.text).toContain("could not be listed");
+      expect(await memory(at.root, at.orin)).toMatchObject([
+        { scope: { paths: [".lervo/.gitignore"] } },
+      ]);
     });
 
     it("is refused where a question is answered or taken back", async () => {
