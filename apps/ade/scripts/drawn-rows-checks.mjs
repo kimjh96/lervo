@@ -6,6 +6,7 @@
 /* global document, requestAnimationFrame -- handed to the page */
 import assert from "node:assert/strict";
 
+import { reloadServed } from "./harness-page.mjs";
 import { LATE_MS, measured, SHOWN_FIRST } from "./history-reader.mjs";
 import { REPOSITORY_ROOT } from "./interface-sources.mjs";
 import { readTokensSync } from "./token-file.mjs";
@@ -105,7 +106,7 @@ async function noteDrawnRows(page) {
       return rows;
     };
   });
-  await page.reload();
+  await reloadServed(page);
   await page.waitForFunction(() => globalThis.__mainArea !== undefined);
 }
 

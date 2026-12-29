@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
 // @ts-expect-error The harness page helpers are a plain build script without type declarations.
-import { openServed, serve } from "../scripts/harness-page.mjs";
+import { openServed, reloadServed, serve } from "../scripts/harness-page.mjs";
 import shell from "../src-tauri/tauri.conf.json";
 
 type Link = { requests: number; closed: number | undefined; how: string | undefined };
@@ -153,6 +153,16 @@ describe("serve's connections", () => {
       .poll(() => served.connections(0), { timeout: 5000 })
       .toEqual([expect.objectContaining({ requests: 2, how: "ended" })]);
   }, 15_000);
+
+  it("closes a connection it is still answering once it stops", async () => {
+    const served = await site();
+    const { response } = await ask(served, "big.bin");
+    response.on("error", () => undefined);
+    served.close();
+    await expect
+      .poll(() => served.connections(0).every((link) => link.closed !== undefined))
+      .toBe(true);
+  });
 });
 
 describe("openServed", () => {
@@ -163,7 +173,8 @@ describe("openServed", () => {
     await expect
       .poll(() => served.connections(0).every((link) => link.closed !== undefined))
       .toBe(true);
-    await new Promise((done) => setTimeout(done, 20));
+    // Longer ago than a load still names a closed connection.
+    await new Promise((done) => setTimeout(done, 1100));
     const held = new Agent({ keepAlive: true, maxSockets: 1 });
     cleanups.push(() => held.destroy());
     // A page whose load reads one answer over a kept connection, then times out.
@@ -180,7 +191,31 @@ describe("openServed", () => {
 
     const failure = await openServed(page, served).catch((error: Error) => error);
     expect(failure.message).toMatch(
-      /\nConnections open during the load:\n {2}opened at \d+ ms, 1 requests, last answered at \d+ ms, open$/u,
+      /\nConnections open during the load, or closed up to 1000 ms before it:\n {2}opened at \d+ ms, 1 requests, last answered at \d+ ms, open$/u,
+    );
+  });
+
+  it("names the connection a page loaded again on, when that load ends without an answer", async () => {
+    const served = await site();
+    const held = new Agent({ keepAlive: true, maxSockets: 1 });
+    const page = {
+      on: () => undefined,
+      off: () => undefined,
+      goto: () => read(served, "index.html", held),
+      reload: async () => {
+        throw new Error("page.reload: Connection terminated unexpectedly");
+      },
+    };
+    await openServed(page, served);
+    // The connection closes just before the page loads again.
+    held.destroy();
+    await expect
+      .poll(() => served.connections(0).every((link) => link.closed !== undefined))
+      .toBe(true);
+
+    const failure = await reloadServed(page).catch((error: Error) => error);
+    expect(failure.message).toMatch(
+      /^page\.reload: Connection terminated unexpectedly\n[^]*\n {2}opened at -?\d+ ms, 1 requests, last answered at -?\d+ ms, closed at -?\d+ ms \(ended\)$/u,
     );
   });
 

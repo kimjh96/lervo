@@ -4,6 +4,8 @@
 /* global document, indexedDB, IDBFactory, IDBObjectStore */
 import assert from "node:assert/strict";
 
+import { reloadServed } from "./harness-page.mjs";
+
 const WORDS = "Look at these.";
 const IMAGES = ["/Users/me/Pictures/a.png", "/Users/me/Pictures/b.png"];
 const LOST = /draft_images_lost: Lervo could not keep every image you added/u;
@@ -102,7 +104,7 @@ async function write(page, settle) {
  * card is there.
  */
 export async function startAgain(page, theme, show, first = async () => {}) {
-  await page.reload();
+  await reloadServed(page);
   await page.waitForFunction(() => globalThis.__questions !== undefined);
   await first(page);
   await show(page, "L2", theme);
