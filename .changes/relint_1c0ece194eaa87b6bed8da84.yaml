@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_1c0ece194eaa87b6bed8da84"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Repository health is refreshed in time on a busy Mac, and a prompt that finds it old names the cause"

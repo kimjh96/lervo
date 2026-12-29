@@ -9,9 +9,13 @@ import {
   applyKnowledgeHostServiceEnvironment,
   readKnowledgeHostServiceConfig,
 } from "./knowledge-host-service-config.js";
-import { knowledgeWorkerFailureLine } from "./knowledge-worker-failure.js";
+import {
+  knowledgeWorkerFailureLine,
+  type HostResidentFailureSubject,
+} from "./knowledge-worker-failure.js";
 import { untilTerminated } from "./process-termination.js";
 import { residentLogConditions } from "./resident-log-conditions.js";
+import { recordedRefresh } from "./repository-health-refresh-record.js";
 import { residentProjectionProcess } from "./resident-projection-process.js";
 import { slowProjectionLine } from "./slow-projection-line.js";
 import { knowledgeHostLogPath } from "./knowledge-host-service.js";
@@ -94,9 +98,13 @@ export async function runHostKnowledgeResidentsCommand(
   const projections = residentProjectionProcess((slow) =>
     io.stderr(slowProjectionLine(slow, stamp(), conditions())),
   );
+  const onFailure = (root: string, error: unknown, subject: HostResidentFailureSubject) =>
+    io.stderr(knowledgeWorkerFailureLine(error, root, stamp(), conditions(), subject));
   const stop = startHostKnowledgeResidents({
     activity,
-    refreshProjections: projections.refresh,
+    refreshProjections: recordedRefresh(projections.refresh, (root, error) =>
+      onFailure(root, error, "health_refresh_record"),
+    ),
     provider: fallback,
     launch,
     onCycle: (root, result, cost) =>
@@ -137,8 +145,7 @@ export async function runHostKnowledgeResidentsCommand(
           conditions: conditions(),
         }),
       ),
-    onFailure: (root, error, subject) =>
-      io.stderr(knowledgeWorkerFailureLine(error, root, stamp(), conditions(), subject)),
+    onFailure,
   });
   try {
     await asCliResident("knowledge_host_worker", untilTerminated);

@@ -49,6 +49,7 @@ const SHOWN: Readonly<Record<MessageId, MessageValues>> = {
   "attention.terminalIntegration.staleNext": { command: "c" },
   "context.outdatedWorktreeHooks": { count: 2, command: "c" },
   "context.outdatedWorktreeHooksPointer": { count: 2 },
+  "health.refresh": { state: "failed", code: "git_ignored_paths_unavailable", ago: "42m" },
   "health.find": {
     turns: "counted",
     selectedTurns: 1,

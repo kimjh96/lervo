@@ -78,6 +78,34 @@ long, and how many wait, and again when that time has doubled. A refresh whose p
 ended fails with `health_refresh_process_ended` and its exit code or signal, and
 the next one starts another process ([ADR-1110](../../../decisions/knowledge/maintenance/cycle-observation/1110-refresh-repository-health-in-a-process-of-its-own.md)).
 
+launchd runs the resident as background work, which a busy Mac gives next to no
+core. The refresh process leaves that band on macOS and runs at the lowest share of
+the next one, as `apps/cli/src/resident-projection-launch.ts` says; the resident and
+its cycles stay ([ADR-1126](../../../decisions/knowledge/maintenance/cycle-observation/1126-give-the-health-refresh-a-core-and-say-why-health-is-late.md)).
+
+The resident records each refresh in `.lervo/state/repository-health-refresh.json`
+(`apps/cli/src/repository-health-refresh-record.ts`): `schemaVersion: 1`, `askedAt`,
+`endedAt` (null while it waits or runs), and `failure` (null, or the `code` and time
+`at` of the last failure, kept until a refresh succeeds). It holds no message and no
+path. The file is private, at most 1 KiB, and replaced whole. When it cannot be
+written, the refresh goes on and the resident's log says `Record of the repository
+health refresh failed`.
+
+A reader that finds the projection older than 20 minutes, missing, or unreadable adds
+`refresh` to it, with `state`, `code`, and `since`, and the compact section says it in
+one line that starts with the code:
+
+| `state`                | `code`                      | Meaning                                                        |
+| ---------------------- | --------------------------- | -------------------------------------------------------------- |
+| `resident_not_running` | `resident_not_running`      | No resident runs, so nothing refreshes health.                 |
+| `resident_unread`      | `resident_unread`           | Whether one runs could not be read, so no record is believed.  |
+| `failed`               | the failure's own code      | The last refresh failed, at `since`; another may run.          |
+| `unfinished`           | `health_refresh_unfinished` | The refresh asked for at `since` waits, runs, or was cut off.  |
+| `not_asked`            | `health_refresh_not_asked`  | The last one, asked for at `since`, ended well; none followed. |
+| `unrecorded`           | `health_refresh_unrecorded` | The record is missing or does not read.                        |
+
+The published file never holds `refresh`.
+
 A singleton private `.lervo/state/repository-health-generation.sqlite` counter
 is claimed before source reads. Publication rechecks this generation and renames
 one private temporary file atomically in the same SQLite write transaction.
