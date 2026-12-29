@@ -73,28 +73,45 @@ function bindingsOf(declaration) {
 }
 
 /** What a module exports of its own: each value under the name it goes by. */
-function exportsOf(statement, bindings, fileName) {
+function exportsOf(statement, fileName) {
   const { type, declaration } = statement;
   if (type === "ExportDefaultDeclaration") return [[nameOf(declaration) ?? fileName, declaration]];
   if (type !== "ExportNamedDeclaration" || statement.source) return [];
   if (declaration) return bindingsOf(declaration);
   return statement.specifiers.map(({ local, exported }) => [
     exported.name === "default" ? local.name : exported.name,
-    bindings.get(local.name),
+    local,
   ]);
 }
 
-/** A module's own components, and the names of those it exports. */
+/** The names a component's value stands for: a name's own, and that of what a maker is given. */
+function wrappedNames(value, bindings, wrapped = new Set()) {
+  const inner = withoutTypes(value);
+  if (inner?.type === "Identifier" && !wrapped.has(inner.name)) {
+    wrapped.add(inner.name);
+    wrappedNames(bindings.get(inner.name), bindings, wrapped);
+  } else if (inner && isMakerCall(inner)) wrappedNames(inner.arguments[0], bindings, wrapped);
+  return wrapped;
+}
+
+/**
+ * The names of the components a module exports, and of those it only declares. One that an export
+ * wraps, such as the `RowInner` of `export const Row = memo(RowInner)`, is that export's own.
+ */
 function moduleComponents(program, fileName) {
   const bindings = new Map(
     program.body.flatMap((statement) => bindingsOf(statement.declaration ?? statement)),
   );
-  const components = (named) =>
-    named.filter(([name, value]) => isComponent(value, name, bindings)).map(([name]) => name);
-  const exported = program.body.flatMap((statement) => exportsOf(statement, bindings, fileName));
+  const components = (named) => named.filter(([name, value]) => isComponent(value, name, bindings));
+  const exported = components(program.body.flatMap((statement) => exportsOf(statement, fileName)));
+  const own = new Set(
+    exported.flatMap(([name, value]) => [name, ...wrappedNames(value, bindings)]),
+  );
   return {
-    declared: components([...bindings]),
-    exported: [...new Set(components(exported))],
+    exported: [...new Set(exported.map(([name]) => name))],
+    hidden: components([...bindings])
+      .map(([name]) => name)
+      .filter((name) => !own.has(name)),
   };
 }
 
@@ -111,12 +128,16 @@ function nameFromFile(file) {
     .join("");
 }
 
-/** The sources outside `packages/ui` whose components each take a folder. */
-const COMPONENT_SOURCES = [join("apps", "ade", "src"), join("packages", "catalog", "src")];
+/** The sources whose components each take a folder. */
+const COMPONENT_SOURCES = [
+  join("apps", "ade", "src"),
+  join("packages", "catalog", "src"),
+  join("packages", "ui", "src"),
+];
 
 /**
- * A component's place in the ADE interface and the catalog (ADE convention, "Component folders"):
- * the one component a module exports is in a flat folder of its name, whatever else the folder
+ * A component's place in the ADE interface, the catalog, and `@lervo/ui` (ADE convention, "Component folders"):
+ * the one component a module declares is in a flat folder of its name, whatever else the folder
  * holds beside it. The rule reads what a module declares, so a helper keeps any name and place. A
  * component made by another call than `COMPONENT_MAKERS` names is not seen.
  */
@@ -124,14 +145,17 @@ export function componentFolderRule(root = REPOSITORY_ROOT) {
   return {
     meta: {
       type: "problem",
-      docs: { description: "Keep each component of the ADE and the catalog in its own folder." },
+      docs: {
+        description:
+          "Keep each component of the ADE, the catalog, and @lervo/ui in its own folder.",
+      },
       messages: {
         outsideFolder:
           '{{name}} is a component outside its own folder; move it to {{name}}/{{name}}.tsx with the files only it uses (ADE convention, "Component folders").',
         manyComponents:
           '{{file}} exports {{count}} components ({{names}}); give each its own folder (ADE convention, "Component folders").',
         hiddenComponent:
-          '{{file}} exports no component but declares {{names}}; move each to its own folder (ADE convention, "Component folders").',
+          '{{file}} also declares {{names}}; move each to a folder of its own (ADE convention, "Component folders").',
         nestedFile:
           '{{file}} is in a subfolder of {{folder}}/; a component folder is flat (ADE convention, "Component folders").',
         foreignStylesheet:
@@ -152,16 +176,19 @@ export function componentFolderRule(root = REPOSITORY_ROOT) {
           const around = parts.slice(0, -2).find((part) => PASCAL_CASE.test(part));
           if (around !== undefined)
             context.report({ node, messageId: "nestedFile", data: { file, folder: around } });
-          const { declared, exported } = moduleComponents(node, nameFromFile(file));
-          const names = (exported.length === 0 ? declared : exported).join(", ");
+          const { hidden, exported } = moduleComponents(node, nameFromFile(file));
+          if (hidden.length > 0)
+            context.report({
+              node,
+              messageId: "hiddenComponent",
+              data: { file, names: hidden.join(", ") },
+            });
           if (exported.length > 1)
             context.report({
               node,
               messageId: "manyComponents",
-              data: { file, count: exported.length, names },
+              data: { file, count: exported.length, names: exported.join(", ") },
             });
-          else if (exported.length === 0 && declared.length > 0)
-            context.report({ node, messageId: "hiddenComponent", data: { file, names } });
           else if (exported.length === 1) {
             const [name] = exported;
             const own = file === `${name}.tsx` || file === `${LATE}${name}.tsx`;

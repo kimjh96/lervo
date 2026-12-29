@@ -172,12 +172,6 @@
   background: var(--color-accent);
 }
 
-/* The moving-row demo's rows arrive and leave as the workspace list's rows do, and `useItemSpace`
-   fades them (ADE motion, "Moving a row"). */
-.movingRow[data-leaving] {
-  pointer-events: none;
-}
-
 /* A heading that holds an editable name, as an agent's profile does: the name takes its type, and
    the heading centers it in one title line. */
 .nameHeading {

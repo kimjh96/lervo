@@ -1,12 +1,14 @@
 import type { AgentSummary } from "@lervo/session-host-contract";
 import { FormattedMessage, type MessageDescriptor, useIntl } from "react-intl";
-import { Presence, SectionHeading, Select } from "@lervo/ui";
+import { Presence, Select, Text } from "@lervo/ui";
 
 import { useApplicationCommands } from "../../../../ports";
 import { setAgentModel } from "../../model/controller";
 import { autoModelName, effortChange, tierChoices } from "../../model/model-choices";
 import { useAgentStore } from "../../model/store";
-import styles from "../AgentProfile/AgentProfile.module.css";
+import { ProfileChoices } from "../ProfileChoices/ProfileChoices";
+import { ProfileNote } from "../ProfileNote/ProfileNote";
+import { ProfileSection } from "../ProfileSection/ProfileSection";
 
 /** Each effort's words: the provider's own choice first, then lowest first. */
 const EFFORTS: readonly { value: string; message: MessageDescriptor }[] = [
@@ -37,11 +39,10 @@ export function ModelSection(props: {
   const models = useAgentStore((store) => store.models);
   const { agent, model, projectId, choosesModel, autoHolds, run } = props;
   return (
-    <section className={styles.section}>
-      <SectionHeading label={intl.formatMessage({ id: "agents.profile.model" })} />
+    <ProfileSection label={intl.formatMessage({ id: "agents.profile.model" })}>
       <Presence enterOnMount={false} contentKey={choosesModel ? "menus" : "name"}>
         {choosesModel ? (
-          <div className={styles.model}>
+          <ProfileChoices>
             <Select
               label={intl.formatMessage({ id: "agents.profile.model" })}
               value={model.tier}
@@ -64,32 +65,34 @@ export function ModelSection(props: {
                 )
               }
             />
-          </div>
+          </ProfileChoices>
         ) : (
-          <p className={styles.value}>{model.displayName ?? model.tier}</p>
+          <Text as="p" type="body" tone="primary">
+            {model.displayName ?? model.tier}
+          </Text>
         )}
       </Presence>
       <Presence dwell={false} contentKey={model.source}>
         {model.source === "role" ? (
-          <p className={styles.note}>
+          <ProfileNote>
             <FormattedMessage id="agents.profile.model.role" values={{ role: agent.roleName }} />
-          </p>
+          </ProfileNote>
         ) : (
-          <p className={styles.note}>
+          <ProfileNote>
             <FormattedMessage id="agents.profile.model.owner" />
-          </p>
+          </ProfileNote>
         )}
       </Presence>
       <Presence dwell={false}>
         {choosesModel && autoHolds ? (
-          <p className={styles.note}>
+          <ProfileNote>
             <FormattedMessage
               id="agents.profile.model.auto"
               values={{ model: autoModelName(model, models) }}
             />
-          </p>
+          </ProfileNote>
         ) : null}
       </Presence>
-    </section>
+    </ProfileSection>
   );
 }

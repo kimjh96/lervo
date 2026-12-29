@@ -1,35 +1,21 @@
-import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { FormattedMessage, useIntl } from "react-intl";
-import { motion, sizes } from "@lervo/design-tokens";
-import {
-  LineCover,
-  LineDot,
-  MetaLine,
-  MetaWords,
-  Popover,
-  PopoverScroll,
-  Presence,
-  usePopover,
-} from "@lervo/ui";
+import { useEffect, useMemo, useState } from "react";
+import { useIntl } from "react-intl";
+import { motion } from "@lervo/design-tokens";
+import { Presence } from "@lervo/ui";
 
 import type { BackgroundLine } from "../../model/background-line";
 import {
   contentKey,
-  formKey,
   type LineContent,
   lineContentOf,
   type LinePause,
   pausedOnly,
-  type SentencePart,
 } from "../../model/line-content";
-import { announcedAgents, type LineAgent } from "../../model/working-line";
-import { AgentList } from "../AgentList/AgentList";
-import { BackgroundList } from "../BackgroundList/BackgroundList";
-import { ClauseWords } from "../ClauseWords/ClauseWords";
-import { Clauses } from "../Clauses/Clauses";
-import { useFittedStage } from "./fitted-stage";
+import type { LineAgent } from "../../model/working-line";
 import { lineWords } from "../messages";
 import styles from "./StatusLine.module.css";
+import { StatusAnnouncement } from "../StatusAnnouncement/StatusAnnouncement";
+import { StatusLineRow } from "../StatusLineRow/StatusLineRow";
 
 /**
  * The status line above the reply card (Lervo ADE rooms, "The working line"; owner, 2026-12-06 and
@@ -51,22 +37,19 @@ export function StatusLine(props: {
   return (
     <div className={styles.place}>
       <span className={styles.announce} role="status">
-        <Announcement
+        <StatusAnnouncement
           agents={props.agents}
           pause={content !== null && pausedOnly(content) ? props.pause : null}
         />
       </span>
       <Presence>
         {content === null ? null : (
-          <Line content={content} agents={props.agents} background={props.background} />
+          <StatusLineRow content={content} agents={props.agents} background={props.background} />
         )}
       </Presence>
     </div>
   );
 }
-
-/** The list hangs above the line, within its edges, so it never runs past the line. */
-const ABOVE = { side: "above", gap: sizes.space["8"], withinOpener: true } as const;
 
 /**
  * The line holds what it last said until it has had nothing to say for `motion.duration.wait`:
@@ -86,127 +69,4 @@ function useHeld(content: LineContent | null): LineContent | null {
   }, [key]);
   if (content !== null) return content;
   return expired ? null : held.content;
-}
-
-function Line(props: {
-  content: LineContent;
-  agents: readonly LineAgent[];
-  background: BackgroundLine | null;
-}) {
-  const { content, background } = props;
-  const intl = useIntl();
-  const [room, measured, index, , ready] = useFittedStage(
-    content.forms.map(formKey).join("||"),
-    content.forms.length,
-  );
-  const form = content.forms[Math.min(index, content.forms.length - 1)] ?? [];
-  // The dot takes the tone of the words that show, which the sentence tells as they come in.
-  const [tone, setTone] = useState(content.tone);
-  const [open, setOpen] = useState(false);
-  const listId = useId();
-  const line = useRef<HTMLDivElement>(null);
-  const press = useRef<HTMLButtonElement>(null);
-  const list = usePopover(open, ABOVE);
-  // The list closes once the line says no more than it shows, so it never opens again unasked.
-  if (open && !content.opens) setOpen(false);
-  const named = props.agents.filter((agent) => agent.name !== null);
-  // The list hangs from the whole line and rises from it.
-  const toggle = () => {
-    if (line.current !== null) list.hang(line.current, line.current);
-    setOpen((was) => !was);
-  };
-  return (
-    <MetaLine ref={line} className={styles.line}>
-      {/* The dot comes and goes with the line alone; the announcement says who is on it. */}
-      <span className={styles.who}>
-        <LineDot tone={tone} />
-      </span>
-      <div ref={room} className={styles.room}>
-        {/* The sentence renders once its forms are measured, in the same commit, before the first
-            frame paints, so its first paint is the form that fits (ADE motion, rule 5). */}
-        {/* motion: Fixed parts */}
-        {ready ? <Clauses form={form} tone={content.tone} onTone={setTone} /> : null}
-        <span ref={measured} className={styles.measure} aria-hidden="true">
-          {content.forms.map((each) => (
-            <span key={formKey(each)} className={styles.candidate}>
-              <Sentence form={each} />
-            </span>
-          ))}
-        </span>
-      </div>
-      {/* motion: Fixed parts */}
-      {content.opens ? (
-        <LineCover
-          ref={press}
-          expanded={open}
-          controls={listId}
-          label={intl.formatMessage(
-            { id: "conversation.status.open" },
-            { sentence: (content.forms[0] ?? []).map((part) => part.text).join(", ") },
-          )}
-          onClick={toggle}
-        />
-      ) : null}
-      {/* The list floats over the conversation as glass, rising from the line; the window's body
-          draws it, so the line's fading layers never take its blur (ADE motion, "Overlays"). */}
-      <Popover
-        popover={list}
-        opener={press}
-        onDismiss={() => setOpen(false)}
-        // While the person reads earlier turns the line fades and goes inert; its list goes with it.
-        onAway={() => setOpen(false)}
-        id={listId}
-        className={styles.opened}
-      >
-        <PopoverScroll>
-          <Presence>{named.length === 0 ? null : <AgentList agents={props.agents} />}</Presence>
-          <Presence>{background === null ? null : <BackgroundList line={background} />}</Presence>
-        </PopoverScroll>
-      </Popover>
-    </MetaLine>
-  );
-}
-
-/** One form of the sentence laid out still, for measuring which form fits. */
-function Sentence(props: { form: readonly SentencePart[] }) {
-  const intl = useIntl();
-  return (
-    <span className={styles.sentence}>
-      {props.form.map((part, at) => (
-        <span key={part.key}>
-          {/* motion: Fixed parts */}
-          {at === 0 ? null : (
-            <span className={styles.comma}>
-              <MetaWords tone="quiet">
-                {intl.formatMessage({ id: "conversation.status.comma" })}
-              </MetaWords>
-            </span>
-          )}
-          <ClauseWords kind={part.kind}>{part.text}</ClauseWords>
-        </span>
-      ))}
-    </span>
-  );
-}
-
-/**
- * Who is on the line, such as "Working: Juno, Orin · Needs you, Yuna", or the pause while no one
- * is; read aloud only when who is on it changes, never at each new activity.
- */
-function Announcement(props: { agents: readonly LineAgent[]; pause: LinePause | null }) {
-  const intl = useIntl();
-  const entries = announcedAgents(props.agents).map((agent) =>
-    agent.needsYou
-      ? intl.formatMessage(
-          { id: "conversation.working.agent" },
-          {
-            name: agent.name ?? "",
-            activity: intl.formatMessage({ id: "conversation.working.needsYou" }),
-          },
-        )
-      : (agent.name ?? ""),
-  );
-  if (entries.length === 0) return props.pause === null ? null : props.pause.full;
-  const names = new Intl.ListFormat(intl.locale, { type: "unit", style: "short" }).format(entries);
-  return <FormattedMessage id="conversation.working.announce" values={{ names }} />;
 }

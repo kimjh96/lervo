@@ -74,23 +74,18 @@ function useKeyboardRing() {
  * fill; a bare one leaves both to the row that holds it.
  */
 export function TextField(props: SingleLine | Multiline) {
-  return props.lines === undefined ? <LineField {...props} /> : <LinesField {...props} />;
-}
-
-function LinesField(props: Multiline) {
   const ring = useKeyboardRing();
-  return (
-    <textarea
-      {...sharedOf(props, ring)}
-      data-multiline=""
-      rows={props.lines}
-      onChange={(event) => props.onChange(event.target.value)}
-    />
-  );
-}
-
-function LineField({ ref, onEnter, ...props }: SingleLine) {
-  const ring = useKeyboardRing();
+  const shared = sharedOf(props, ring);
+  if (props.lines !== undefined)
+    return (
+      <textarea
+        {...shared}
+        data-multiline=""
+        rows={props.lines}
+        onChange={(event) => props.onChange(event.target.value)}
+      />
+    );
+  const { ref, onEnter, onChange } = props;
   const enter =
     onEnter === undefined
       ? undefined
@@ -101,9 +96,9 @@ function LineField({ ref, onEnter, ...props }: SingleLine) {
         };
   return (
     <input
-      {...sharedOf(props, ring)}
+      {...shared}
       ref={ref}
-      onChange={(event) => props.onChange(event.target.value)}
+      onChange={(event) => onChange(event.target.value)}
       onKeyDown={enter}
     />
   );

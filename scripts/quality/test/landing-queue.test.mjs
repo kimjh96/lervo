@@ -103,7 +103,7 @@ describe("a landing's pull request", async () => {
       assert.notEqual(section.split("\n").slice(1).join("").trim(), "", section);
     assert.match(
       body,
-      /conflict with a head above or with `main`: #14\. The next landing tells which\./u,
+      /conflict with a head above or with `main`, or because Git could not tell: #14\. The next landing tells which\./u,
     );
   });
 

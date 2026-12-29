@@ -3,11 +3,9 @@ import { createPortal } from "react-dom";
 
 import { useFocusReturn } from "../focus";
 import { glassStyles } from "../glass";
-import { OverlayBackdrop, overlayStyles } from "../Overlay";
+import { OverlayBackdrop } from "../OverlayBackdrop";
+import { overlayStyles } from "../overlay-motion";
 import styles from "./Sheet.module.css";
-
-/** The sheet's field, input, and button classes, for the forms it holds. */
-export { styles as sheetStyles };
 
 /**
  * How a sheet closes: Cancel, Escape wherever the focus is in it, a click outside, and a dismissal
@@ -91,57 +89,5 @@ export function Sheet(props: {
       </div>
     </div>,
     document.body,
-  );
-}
-
-/** The sheet's heading: what it does, and one line on what follows. */
-export function SheetHeading(props: { id: string; title: ReactNode; subtitle: ReactNode }) {
-  return (
-    <div className={styles.heading}>
-      <h2 id={props.id} className={styles.title}>
-        {props.title}
-      </h2>
-      <p className={styles.subtitle}>{props.subtitle}</p>
-    </div>
-  );
-}
-
-/** One labeled field of a sheet. */
-export function SheetField(props: { label: ReactNode; children: ReactNode }) {
-  return (
-    <label className={styles.label}>
-      {props.label}
-      {props.children}
-    </label>
-  );
-}
-
-/** The sheet's row of actions, at its end: Cancel, then the one primary action last. */
-export function SheetActions(props: { children: ReactNode }) {
-  return <div className={styles.actions}>{props.children}</div>;
-}
-
-/**
- * One of the sheet's actions: the primary, which does what the sheet is for, or a secondary, such
- * as Cancel. Both share the fields' height and corner and differ only in fill (ADE craft rules, 6).
- * An action `apart` from saving, such as removing, sits at the row's start.
- */
-export function SheetButton(props: {
-  variant: "primary" | "secondary";
-  onClick: () => void;
-  children: ReactNode;
-  disabled?: boolean | undefined;
-  apart?: boolean | undefined;
-}) {
-  return (
-    <button
-      type="button"
-      className={props.variant === "primary" ? styles.primary : styles.secondary}
-      data-apart={props.apart === true ? "" : undefined}
-      disabled={props.disabled}
-      onClick={props.onClick}
-    >
-      {props.children}
-    </button>
   );
 }

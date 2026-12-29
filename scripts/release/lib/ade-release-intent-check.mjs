@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
 
-import { adeReleaseNotesPath } from "./ade-release.mjs";
+import { ADE_RELEASE_NOTES } from "../../shared/ade-version-files.mjs";
 import { resolveReleaseCompletionComparison } from "./release-completion-check.mjs";
 import { loadReleaseIntents, releaseTargets } from "./release-intent.mjs";
 import { workspaceCatalog, workspaceClosure } from "./workspace-closure.mjs";
@@ -94,7 +94,7 @@ async function consumedIntentCount(repositoryRoot, baseRevision) {
         return { status: line.slice(0, separator), path: line.slice(separator + 1) };
       });
     const writesNotes = entries.some(
-      (entry) => ["A", "M"].includes(entry.status) && entry.path === adeReleaseNotesPath,
+      (entry) => ["A", "M"].includes(entry.status) && entry.path === ADE_RELEASE_NOTES,
     );
     if (!writesNotes) continue;
     consumed += entries.filter(

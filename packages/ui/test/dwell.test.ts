@@ -14,7 +14,7 @@ import {
   showsNothing,
   want,
   whole,
-} from "../src/Presence/presence-layers";
+} from "../src/presence-layers/presence-layers";
 
 /** What React needs of a page to run a component that draws nothing. */
 function emptyPage(): HTMLElement {

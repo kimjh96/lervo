@@ -129,6 +129,8 @@ const LEFT_QUEUE = {
     `landing_main_unverified: #${number} failed, and no run says whether ${MAIN_BRANCH} was the cause. Ask again.`,
   joinRefused: ({ status }) =>
     `landing_join_refused: GitHub did not merge this head (HTTP ${status}). Check it and the scopes of \`gh\`, then ask again.`,
+  mergeChanged: () =>
+    `landing_merge_changed: GitHub did not keep Git's merge of this head as it is. Merge ${MAIN_BRANCH} into it, then ask again.`,
   conflictsWithMain: () =>
     `landing_conflicts_with_main: merge ${MAIN_BRANCH} into the pull request, then ask again.`,
 };
@@ -146,6 +148,10 @@ export const leftQueueDescription = (name, values = {}) => LEFT_QUEUE[name](valu
 export const stepLine = ({ step, landing }) =>
   `landing_step ${step}${landing ? ` #${landing}` : ""}`;
 
-/** The log line of a step GitHub did not let through. */
+/** The log line of a head that Git could not join to a landing that others opened. */
+export const headWaitsLine = ({ number, cause }) =>
+  `landing_head_waits: #${number} is not in this landing. ${cause}. The next landing tries it again.`;
+
+/** The log line of a step GitHub or Git did not let through. */
 export const failedStepLine = (cause) =>
   `landing_step_failed: ${cause}. The next step tries again.`;

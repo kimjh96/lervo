@@ -191,7 +191,11 @@ describe("document freshness priority and admission", () => {
       finding: finding({ documentPath: path, detectedAt: `2026-10-0${index + 1}T00:00:00.000Z` }),
       priorityClass: (["other", "safety", "canonical", "safety"] as const)[index]!,
     }));
-    const ordered = orderDocumentFreshnessFindings(entries);
+    const ordered = orderDocumentFreshnessFindings(entries, {
+      lastTurn: {},
+      continuing: new Set(),
+      day: "2026-10-05",
+    });
     expect(ordered.map((entry) => entry.finding.documentPath)).toEqual([
       "b.md",
       "c.md",
