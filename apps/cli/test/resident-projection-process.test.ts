@@ -115,6 +115,8 @@ it("lets a stopping resident go at once, and ends the process with the host", as
   await expect(refreshed).rejects.toMatchObject({ code: "health_refresh_stopped" });
   // Another repository of the same host still refreshes; the process ends with the host.
   await projections.refresh(join(directory, "other"), now, never);
+  // Also when the process stands still and answers no signal that it could handle.
+  started[0]!.kill("SIGSTOP");
   const ended = once(started[0]!, "exit");
   projections.stop();
   await ended;

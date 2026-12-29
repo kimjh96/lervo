@@ -138,7 +138,9 @@ export function residentProjectionProcess(
       stopped = true;
       const last = worker;
       if (last === null) return;
-      last.kill();
+      // It holds nothing to put away, and one that stands still would take no gentler signal and
+      // keep this resident from ending.
+      last.kill("SIGKILL");
       lose(last, stoppedRefresh());
     },
   };
