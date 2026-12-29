@@ -2,11 +2,11 @@ import { useState } from "react";
 
 import styles from "./Catalog.module.css";
 import { entries } from "../entries";
-import { Colors } from "../Colors/Colors";
-import { Radii } from "../Radii/Radii";
-import { Space } from "../Space/Space";
-import { States } from "../States/States";
-import { Type } from "../Type/Type";
+import { Colors } from "../Colors";
+import { Radii } from "../Radii";
+import { Space } from "../Space";
+import { States } from "../States";
+import { Type } from "../Type";
 
 const foundations = [
   { id: "color", name: "Color roles", render: Colors },

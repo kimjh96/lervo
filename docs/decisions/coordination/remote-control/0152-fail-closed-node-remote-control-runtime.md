@@ -1,7 +1,8 @@
 # ADR-0152: Fail-Closed Node Remote-Control Runtime
 
-- Status: accepted; extended by ADR-0153 for built-in managed providers
+- Status: `superseded`; extended by ADR-0153 for built-in managed providers
 - Decision date: 2026-08-22
+- Superseded by [ADR-0694](../hosts/0694-retire-the-hub-and-work-on-one-mac.md): it removed Node remote control.
 
 ## Context
 

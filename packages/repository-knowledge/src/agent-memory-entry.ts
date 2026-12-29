@@ -128,8 +128,9 @@ export interface AgentMemoryEntry {
    * A dormant entry is not delivered; `lervo agent memory recall` still finds it, marked dormant.
    * For a revert, `revertCommit` is the revert itself and `revertedCommits` the result's commits it
    * undid; reverting that revert wakes the entry. `superseded` names the entry that reversed it,
-   * `paths_gone` the paths the base branch deleted (their return wakes it), and `unused` the
-   * sessions its text reached with no acknowledgement.
+   * `paths_gone` the paths the base branch deleted (their return wakes it), `unused` the
+   * sessions its text reached with no acknowledgement, and `outdated` what showed two judgments that
+   * it is out of date (ADR-1071).
    */
   dormant?: AgentMemoryDormancy | null;
   /** `agent` when written; `role` and `repository` only after it rises (ADR-0693 decision 8). */

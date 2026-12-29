@@ -207,11 +207,16 @@ describe("correcting an owner rule from the words kept beside it (ADR-0938)", ()
       root,
       { request: REQUEST, ownerWords: [FIRST_SENTENCE], corrects: narrow },
       CORRECTED,
-      async () => ({ verdict: "disagree", reasonIds: ["later_owner_words_conflict"] }),
+      async () => ({
+        verdict: "disagree",
+        reasonIds: ["later_owner_words_conflict"],
+        laterConflicts: [{ path: pathOf(later), laterText: null, ruleText: null }],
+      }),
     );
     expect(refused.result).toMatchObject({
       status: "held",
       reasonIds: expect.arrayContaining(["later_owner_words_kept"]),
+      laterRules: [{ ruleId: later, saidAt: LATER.toISOString(), reason: "contradicts" }],
     });
     expect(refused.checked[0]!.laterRules!.map((rule) => rule.path)).toEqual([pathOf(later)]);
     expect(await readRuleSource(root, narrow)).not.toBeNull();

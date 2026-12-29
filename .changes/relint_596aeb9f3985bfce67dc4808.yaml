@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_596aeb9f3985bfce67dc4808"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "The core tells the app when a running session's provider started from settings no launch writes any more, and prepares its next start, so a session that never rests also takes current settings such as the compaction window"

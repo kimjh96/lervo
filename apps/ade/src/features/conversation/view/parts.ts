@@ -15,7 +15,7 @@ export const viewerChunk = viewChunk(() =>
 
 /** What adds files and images to a card, and words the notices. */
 export const attachingChunk = viewChunk(() =>
-  withMessages("attaching", () => import("./Composer/attaching")),
+  withMessages("attaching", () => import("./attaching")),
 );
 
 void markdownChunk.load();

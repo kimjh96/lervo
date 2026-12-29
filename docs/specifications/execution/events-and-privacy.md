@@ -22,3 +22,4 @@ This specification defines event evidence and privacy guarantees for the [execut
 - [Additive terminal observation compatibility](../../decisions/execution/providers/0208-additive-terminal-observation-schema-compatibility.md)
 - [Conflict-safe repository agent workforce](../../decisions/execution/orchestration/0205-conflict-safe-repository-agent-workforce.md)
 - [Isolated agent workspace lifecycle](../../decisions/execution/orchestration/0222-isolated-agent-workspace-lifecycle.md)
+- [Event writer reader-first rollout](../../foundation/event-writer-rollout.md)

@@ -183,7 +183,12 @@ it("keeps an in-process Stop after a block waiting for its judgment, on the hand
   const { answerReenteredStop } = await import("../src/terminal-stop-decision.js");
   call.resolve();
   await answerReenteredStop(
-    { providerSessionId: "judged-session" },
+    {
+      event: "Stop",
+      providerSessionId: "judged-session",
+      providerTurnId: null,
+      stopHookActive: true,
+    },
     "claude",
     { cwd: "/repository", stdout: () => {}, stderr: () => {} },
     performance.now(),

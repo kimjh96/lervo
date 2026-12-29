@@ -1,6 +1,10 @@
 import type { OperatingAttentionReportV1 } from "@lervo/application-contract";
 import type { ContextQualityPreparationResult } from "@lervo/repository-context";
-import type { KnowledgeQueryHit, TerminalIntegrationProvider } from "@lervo/repository-knowledge";
+import type {
+  DocumentUnlinkedLine,
+  KnowledgeQueryHit,
+  TerminalIntegrationProvider,
+} from "@lervo/repository-knowledge";
 import type { ContextPreparationReport } from "@lervo/schemas";
 import type { SearchQueryProjectionReceipt } from "@lervo/search";
 
@@ -49,6 +53,8 @@ export interface PreparedTerminalPromptContext extends PreparedRepositoryCoordin
   attention: OperatingAttentionReportV1;
   /** ADR-0549 learned notice placed in this turn, recorded as shown after the turn is prepared. */
   learnedNotice?: LearnedNoticeShown & { line: string };
+  /** ADR-1088 documents the session's last turn left unlinked, told once this turn is delivered. */
+  unlinkedDocuments?: DocumentUnlinkedLine;
   /** ADR-0700 held messages placed in this turn, marked as shown after the turn is prepared. */
   oldMessages?: ShownOldMessages;
   /**

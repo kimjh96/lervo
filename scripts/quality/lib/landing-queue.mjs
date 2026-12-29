@@ -5,6 +5,8 @@ import { createHash } from "node:crypto";
 
 /** The commit status that asks for a head to land. */
 export const LANDING_CONTEXT = "Landing (lervo-landing-v1)";
+/** The commit status that puts a head before the others (ADR-1097). A request keeps its form without it. */
+export const URGENT_CONTEXT = "Landing first (lervo-landing-v1)";
 /** The branches this queue builds. */
 export const LANDING_BRANCH_PREFIX = "landing/";
 /**
@@ -17,10 +19,8 @@ const SELF_MERGING_PREFIXES = [LANDING_BRANCH_PREFIX, "lervo/release-", "lervo/m
  * opened the pull request leaves the branch behind, so the name changes after this time.
  */
 export const OPENING_WINDOW_MS = 600_000;
-/** How many heads one landing joins. Hand-made bundles joined 5 to 14 in the week before. */
-export const LANDING_SIZE = 10;
 
-const REVIEW_RECORD = /^pli_[0-9a-f]{24}$/u;
+const WORK_RECORD = /^pli_[0-9a-f]{24}$/u;
 const REQUEST =
   /^requested review=(pli_[0-9a-f]{24})(?: limit=([1-9][0-9]*))?(?: awaits-main=([1-9][0-9]*))?$/u;
 
@@ -30,7 +30,23 @@ export const isLandingBranch = (ref) => String(ref ?? "").startsWith(LANDING_BRA
 export const mergesItself = (ref) =>
   SELF_MERGING_PREFIXES.some((prefix) => String(ref ?? "").startsWith(prefix));
 
-export const isReviewRecord = (value) => REVIEW_RECORD.test(value ?? "");
+/** Whether `value` is the ID of a Lervo work record, such as a review's. */
+export const isWorkRecord = (value) => WORK_RECORD.test(value ?? "");
+
+const URGENT_PREFIX = "first because=";
+
+/** The status description that names the work record `because` of which a head goes first. */
+export const urgentDescription = (because) => `${URGENT_PREFIX}${because}`;
+
+/** Whether the status of `URGENT_CONTEXT` puts its head first. */
+export function isUrgent(status) {
+  const description = status?.description ?? "";
+  return (
+    String(status?.state).toLowerCase() === "success" &&
+    description.startsWith(URGENT_PREFIX) &&
+    isWorkRecord(description.slice(URGENT_PREFIX.length))
+  );
+}
 
 /**
  * The status description of a request. `limit` is the most heads its next landing may join, and
@@ -54,22 +70,6 @@ export function parseRequest(status) {
 }
 
 /**
- * The requests the next landing joins, lowest number first. After a landing of several heads
- * failed, each carries half its size as `limit`, so the failing head ends up alone.
- */
-export function nextBatch(requests) {
-  const batch = [];
-  let room = LANDING_SIZE;
-  for (const request of requests.toSorted((left, right) => left.number - right.number)) {
-    const shared = Math.min(room, request.limit ?? LANDING_SIZE);
-    if (batch.length + 1 > shared) continue;
-    batch.push(request);
-    room = shared;
-  }
-  return batch;
-}
-
-/**
  * The branch of the landing that joins `batch` on `main`. Drivers that read the same queue get the
  * same name, and GitHub creates a branch once, so only one of them opens the landing.
  */
@@ -90,7 +90,12 @@ export function queueOf(pullRequests) {
   return {
     requests: pullRequests
       .filter((pullRequest) => !pullRequest.draft && !isLanding(pullRequest))
-      .map((pullRequest) => ({ ...pullRequest, ...parseRequest(pullRequest.status) }))
+      .map((pullRequest) => ({
+        ...pullRequest,
+        ...parseRequest(pullRequest.status),
+        askedAt: pullRequest.status?.createdAt,
+        urgent: isUrgent(pullRequest.urgency),
+      }))
       .filter(({ review }) => review),
     landings: pullRequests.filter(isLanding).toSorted((left, right) => left.number - right.number),
   };

@@ -1,4 +1,3 @@
-import { durableInstructionCatalogEntry } from "./durable-instruction.js";
 import { GENERATED_DURABLE_INSTRUCTION_DIRECTORY } from "./generated-durable-instructions.js";
 import { canonicalJson, sha256 } from "./integrity.js";
 import type { RepositoryKnowledgePolicy, RepositoryKnowledgeScan } from "./types.js";
@@ -16,16 +15,29 @@ export interface DurableInstructionCatalogInspection {
     };
   };
   /**
-   * ADR-0702: each source's text as an entry would carry it, by path, kept outside the request, so
-   * a replaced or later rule is checked against its text even when the request names it by title.
+   * ADR-0702: each source's whole text by path, kept outside the request, so a replaced or later
+   * rule is checked against all of it even when the request names it by title.
    */
   fullTexts?: ReadonlyMap<string, string>;
 }
 
 /** ADR-0702: every source is named, up to this many; past it the catalog is incomplete. */
 export const MAXIMUM_CATALOG_ENTRIES = 256;
-/** ADR-0702: sources carry their text, newest rules first, while the texts fit; the rest their title. */
-export const MAXIMUM_CATALOG_TEXT_BYTES = 64 * 1024;
+/**
+ * ADR-1068: sources carry their whole text, newest rules first, while the texts fit; the rest their
+ * title. No text is cut, since a reader cannot tell what a cut text leaves out.
+ */
+export const MAXIMUM_CATALOG_TEXT_BYTES = 256 * 1024;
+
+/** The rule or instruction file a catalog names. */
+export interface DurableInstructionCatalogSource {
+  path: string;
+  content: string;
+  /** The store version a rule's text became current in; newer rules keep their text. */
+  version?: number;
+  /** What delivery adds under the text: the sentences a later rule replaced, or that ended. */
+  partsNote?: string;
+}
 
 /** A source's title line, its first heading or else its first line, for a catalog over budget. */
 function titleLine(content: string): string {
@@ -45,11 +57,10 @@ function titleLine(content: string): string {
 export function inspectDurableInstructionCatalog(input: {
   policy: RepositoryKnowledgePolicy;
   scan: RepositoryKnowledgeScan;
-  /** `version`: the store version a rule's text became current in; newer rules keep their text. */
-  ownerRules?: ReadonlyArray<{ path: string; content: string; version?: number }>;
+  ownerRules?: readonly DurableInstructionCatalogSource[];
 }): DurableInstructionCatalogInspection {
   const generated = `${GENERATED_DURABLE_INSTRUCTION_DIRECTORY}/`;
-  const sources = [
+  const sources: DurableInstructionCatalogSource[] = [
     ...input.scan.sources.filter(
       (source): source is typeof source & { content: string } =>
         source.status === "included" &&
@@ -60,11 +71,11 @@ export function inspectDurableInstructionCatalog(input: {
     ...(input.ownerRules ?? []),
   ].sort((left, right) => left.path.localeCompare(right.path));
   const complete = sources.length <= MAXIMUM_CATALOG_ENTRIES;
-  const named = sources
-    .slice(0, MAXIMUM_CATALOG_ENTRIES)
-    .map((source) =>
-      durableInstructionCatalogEntry({ path: source.path, content: source.content }),
-    );
+  const named = sources.slice(0, MAXIMUM_CATALOG_ENTRIES).map((source) => ({
+    path: source.path,
+    contentHash: sha256(source.content),
+    excerpt: `${source.content}${source.partsNote ?? ""}`,
+  }));
   const fullTexts = new Map(named.map((entry) => [entry.path, entry.excerpt]));
   // Texts go first to the repository's own instructions, then to the newest rules: a rule named
   // only by its title is the one a new statement is likeliest to repeat, so it should be old.

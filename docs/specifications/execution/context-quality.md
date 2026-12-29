@@ -13,6 +13,8 @@ This design makes applicable obligations, relevant evidence, exact delivery and 
 
 - [Implemented preparation observations and their limits](context-quality/preparation-observations.md).
 - [Applied owner rules in managed, terminal, and query paths](context-quality/applied-instructions.md).
+- [Context-quality contract reconciliations](context-quality/contract-reconciliation.md)
+- [Context-quality overview evidence-boundary amendment](../../decisions/execution/verification/context-quality-overview-evidence-boundaries.md)
 
 ## Common application flow
 

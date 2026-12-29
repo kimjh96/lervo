@@ -1,7 +1,15 @@
-import { keptUnitPlan } from "./kept-scan-unit-plan.js";
-import { repositorySourceCanEnterStructuralPublication } from "./publication-snapshot.js";
+import {
+  keptGroupPublication,
+  keptGroupSources,
+  keptGroupUnits,
+  keptScanGroup,
+  keptUnit,
+  type KeptScanGroup,
+  type KeptUnit,
+} from "./kept-scan-group.js";
+import { legacySnapshotIdOfParts } from "./legacy-snapshot-ids.js";
 import { observedOnlySource } from "./scan-retention.js";
-import { snapshotIdOfJson, snapshotSourceJson } from "./scan-snapshot-ids.js";
+import { snapshotGroupOf, snapshotIdOfGroups } from "./snapshot-groups.js";
 import type {
   KeyedPreparationProjection,
   RepositoryKnowledgeScan,
@@ -9,34 +17,8 @@ import type {
   RepositorySourceUnitIdentity,
 } from "./types.js";
 
-const KEPT_SCAN_INDEX_SCHEMA_VERSION = 1;
-const SEPARATOR = ",";
-/** Ids and canonical JSON segments are found by byte offset, so each column has one encoding. */
-const JSON_ENCODING = "utf8";
-const ID_ENCODING = "latin1";
-
-/**
- * What a complete scan's identities are made of, in columns that one pass can replace a source in
- * (ADR-0990). Every row of an id column has the same width, and each column keeps the scan's order.
- */
-interface ScanColumns {
-  snapshotId: string;
-  /** Bytes of text the scan retained, against the policy's `maxTotalBytes`. */
-  textBytes: number;
-  /** Each source's canonical JSON, each followed by a comma. */
-  sources: Uint8Array;
-  /** Where each source starts in `sources`, and at the end where the last one ends. */
-  sourceStarts: Uint32Array;
-  /** 1 for a source that enters the publication snapshot. */
-  publishable: Uint8Array;
-  unitIds: Uint8Array;
-  /** Each unit version as a JSON string followed by a comma. */
-  unitVersions: Uint8Array;
-  /** The position of each unit's source. */
-  unitSources: Uint32Array;
-  /** 1 for a whole-file unit. */
-  fileUnits: Uint8Array;
-}
+const KEPT_SCAN_INDEX_SCHEMA_VERSION = 2;
+const KEY_SEPARATOR = "\0";
 
 /** A source as the scan holds it now, with the units of its bytes. */
 export interface ReplacedScanSource {
@@ -44,39 +26,26 @@ export interface ReplacedScanSource {
   units: readonly RepositorySourceUnitIdentity[];
 }
 
+interface ScanGroup {
+  sources: RepositorySource[];
+  units: RepositorySourceUnitIdentity[];
+}
+
 type UnitRow = Pick<RepositorySourceUnitIdentity, "unitId" | "unitVersionId">;
 
-function retainedBytes(source: Pick<RepositorySource, "status" | "contentHash" | "byteCount">) {
-  return source.status === "included" && source.contentHash !== null ? source.byteCount : 0;
-}
-
-function versionCell(unitVersionId: string): string {
-  return `${JSON.stringify(unitVersionId)}${SEPARATOR}`;
-}
-
-/** Cells of one width as one column, or null when their widths differ. */
-function fixedColumn(cells: readonly string[]): Uint8Array | null {
-  const width = cells[0]?.length ?? 0;
-  if (cells.some((cell) => cell.length !== width)) return null;
-  const column = Buffer.from(cells.join(""), ID_ENCODING);
-  return column.byteLength === width * cells.length ? column : null;
-}
-
-function bytesOf(column: Uint8Array): Buffer {
-  return Buffer.from(column.buffer, column.byteOffset, column.byteLength);
-}
-
-/** A canonical JSON array's elements: a column without the comma after its last cell. */
-function elements(column: Uint8Array): Uint8Array {
-  return column.subarray(0, Math.max(0, column.byteLength - SEPARATOR.length));
-}
-
 /**
- * The identities of the scan a kept corpus was prepared from, so that a query after an edit makes
- * the new ones from the edited sources instead of scanning the repository again.
+ * The identities of the scan a kept corpus was prepared from, in the groups its snapshot id is made
+ * of, so that a query after an edit makes the new ones from the edited sources' groups instead of
+ * scanning the repository again (ADR-0990).
  */
 export class KeptScanIndex {
-  private constructor(private readonly columns: ScanColumns) {}
+  readonly snapshotId: string;
+
+  private constructor(private readonly groups: ReadonlyMap<string, KeptScanGroup>) {
+    this.snapshotId = snapshotIdOfGroups(
+      [...groups].map(([name, { digest }]) => [name, digest] as const),
+    );
+  }
 
   /**
    * The index of a scan, or null for one whose edit a full scan has to judge: text released for
@@ -84,77 +53,88 @@ export class KeptScanIndex {
    */
   static of(scan: RepositoryKnowledgeScan<RepositorySourceUnitIdentity>): KeptScanIndex | null {
     if (scan.sources.some(observedOnlySource)) return null;
-    const ordinals = new Map(scan.sources.map((source, ordinal) => [source.sourceId, ordinal]));
-    const unitSources = new Uint32Array(scan.units.length);
-    for (const [row, unit] of scan.units.entries()) {
-      const ordinal = ordinals.get(unit.sourceId);
-      if (ordinal === undefined) return null;
-      unitSources[row] = ordinal;
+    const parts = new Map<string, ScanGroup>();
+    const partOfSource = new Map<string, ScanGroup>();
+    for (const source of scan.sources) {
+      const name = snapshotGroupOf(source.path);
+      let part = parts.get(name);
+      if (part === undefined) parts.set(name, (part = { sources: [], units: [] }));
+      partOfSource.set(source.sourceId, part);
+      part.sources.push(source);
     }
-    const unitIds = fixedColumn(scan.units.map((unit) => unit.unitId));
-    const unitVersions = fixedColumn(scan.units.map((unit) => versionCell(unit.unitVersionId)));
-    if (unitIds === null || unitVersions === null) return null;
-    const cells = scan.sources.map((source) =>
-      Buffer.from(`${snapshotSourceJson(source)}${SEPARATOR}`, JSON_ENCODING),
-    );
-    return new KeptScanIndex({
-      snapshotId: scan.snapshotId,
-      textBytes: scan.sources.reduce((total, source) => total + retainedBytes(source), 0),
-      sources: Buffer.concat(cells),
-      sourceStarts: startsOf(cells),
-      publishable: Uint8Array.from(scan.sources, (source) =>
-        Number(repositorySourceCanEnterStructuralPublication(source)),
-      ),
-      unitIds,
-      unitVersions,
-      unitSources,
-      fileUnits: Uint8Array.from(scan.units, (unit) => Number(unit.unitKind === "file")),
-    });
+    for (const unit of scan.units) {
+      const part = partOfSource.get(unit.sourceId);
+      if (part === undefined) return null;
+      part.units.push(unit);
+    }
+    const groups = new Map<string, KeptScanGroup>();
+    for (const [name, { sources, units }] of parts) {
+      // One group's unit rows are let go before the next group's are made.
+      const positions = new Map(sources.map(({ sourceId }, position) => [sourceId, position]));
+      const rows = units.map((unit) => keptUnit(unit, positions.get(unit.sourceId)!));
+      const group = keptScanGroup(sources, rows);
+      if (group === null) return null;
+      groups.set(name, group);
+    }
+    return new KeptScanIndex(groups);
   }
 
-  /** The stored index of the scan `snapshotId` names, or null when it is not that one. */
+  /**
+   * The stored index of the scan `snapshotId` names, or null when it is not that one. A group that
+   * could not be read back is missing here, and the id then differs.
+   */
   static restored(
     loaded: KeyedPreparationProjection | null,
     snapshotId: string,
   ): KeptScanIndex | null {
-    const header = loaded?.header as
-      { schemaVersion?: number; columns?: ScanColumns } | null | undefined;
-    if (
-      header?.schemaVersion !== KEPT_SCAN_INDEX_SCHEMA_VERSION ||
-      header.columns?.snapshotId !== snapshotId
-    )
-      return null;
-    return new KeptScanIndex(header.columns);
+    const header = loaded?.header as { schemaVersion?: number } | null | undefined;
+    if (header?.schemaVersion !== KEPT_SCAN_INDEX_SCHEMA_VERSION) return null;
+    const index = new KeptScanIndex(
+      new Map(
+        loaded!.entries.map(([key, group]) => [
+          key.split(KEY_SEPARATOR, 1)[0]!,
+          group as KeptScanGroup,
+        ]),
+      ),
+    );
+    return index.snapshotId === snapshotId ? index : null;
   }
 
+  /** One entry per group under a header that never moves, so a write stores only moved groups. */
   projection(): KeyedPreparationProjection {
     return {
-      header: { schemaVersion: KEPT_SCAN_INDEX_SCHEMA_VERSION, columns: this.columns },
-      entries: [],
+      header: { schemaVersion: KEPT_SCAN_INDEX_SCHEMA_VERSION },
+      entries: [...this.groups].map(([name, group]) => [
+        [name, group.digest, group.publicationDigest ?? ""].join(KEY_SEPARATOR),
+        group,
+      ]),
     };
   }
 
-  get snapshotId(): string {
-    return this.columns.snapshotId;
-  }
-
   get textBytes(): number {
-    return this.columns.textBytes;
+    let total = 0;
+    for (const { textBytes } of this.groups.values()) total += textBytes;
+    return total;
   }
 
   /** The source at `path` as the scan's identity names it, without its text. */
   source(path: string): RepositorySource | null {
-    const ordinal = this.ordinalOf(path);
-    return ordinal === null ? null : this.sourceAt(ordinal);
+    const group = this.groups.get(snapshotGroupOf(path));
+    if (group === undefined) return null;
+    return keptGroupSources(group).find((source) => source.path === path) ?? null;
   }
 
-  /** The versions of the units a source at `path` has. */
+  /** The versions of the units the sources at `paths` have. */
   versionsOf(paths: readonly string[]): Set<string> {
-    const ordinals = new Set(paths.map((path) => this.ordinalOf(path)));
     const versions = new Set<string>();
-    this.columns.unitSources.forEach((ordinal, row) => {
-      if (ordinals.has(ordinal)) versions.add(this.unitAt(row).unitVersionId);
-    });
+    for (const [name, asked] of byGroup(paths, (path) => path)) {
+      const group = this.groups.get(name);
+      if (group === undefined) continue;
+      const wanted = new Set(asked);
+      const held = keptGroupSources(group).map(({ path }) => wanted.has(path));
+      for (const { source, unitVersionId } of keptGroupUnits(group))
+        if (held[source]) versions.add(unitVersionId);
+    }
     return versions;
   }
 
@@ -167,206 +147,85 @@ export class KeptScanIndex {
     return held;
   }
 
-  /** Every unit in the scan's order, read one at a time. */
+  /** Every unit, group by group, read one at a time. */
   *units(): Generator<UnitRow> {
-    for (let row = 0; row < this.columns.unitSources.length; row += 1) yield this.unitAt(row);
+    for (const group of this.groups.values()) yield* keptGroupUnits(group);
   }
 
   /** What `repositoryKnowledgePublicationSnapshotId` gives this scan. */
   publicationSnapshotId(): string {
-    const { sources, sourceStarts, publishable, unitVersions, unitSources, fileUnits } =
-      this.columns;
-    const width = this.width(unitVersions);
-    const sourceCells: Uint8Array[] = [];
-    publishable.forEach((enters, ordinal) => {
-      if (enters === 1)
-        sourceCells.push(sources.subarray(sourceStarts[ordinal], sourceStarts[ordinal + 1]));
-    });
-    const unitCells: Uint8Array[] = [];
-    fileUnits.forEach((file, row) => {
-      if (file === 1 && publishable[unitSources[row]!] === 1)
-        unitCells.push(unitVersions.subarray(row * width, (row + 1) * width));
-    });
-    return snapshotIdOfJson(
-      elements(Buffer.concat(sourceCells)),
-      elements(Buffer.concat(unitCells)),
+    return snapshotIdOfGroups(
+      [...this.groups].flatMap(([name, { publicationDigest }]) =>
+        publicationDigest === null ? [] : [[name, publicationDigest] as const],
+      ),
+    );
+  }
+
+  /** What `legacyPublicationSnapshotId` gives this scan; it passes over every group. */
+  legacyPublicationSnapshotId(): string {
+    const parts = [...this.groups.values()].map(keptGroupPublication);
+    return legacySnapshotIdOfParts(
+      parts
+        .flatMap(({ sources }) => sources)
+        .sort((left, right) => left.path.localeCompare(right.path))
+        .map(({ json }) => json),
+      parts
+        .flatMap(({ units }) => units)
+        .sort(byUnit)
+        .map(({ unitVersionId }) => unitVersionId),
     );
   }
 
   /**
    * The index of the scan that holds each given source, and its units, in place of the one at the
-   * same path; null when the scan has no source there or an id has another width.
+   * same path; null when the scan has no source there or an id is not one `stableId` makes. Only
+   * the groups of the given sources are read and hashed.
    */
   replacing(replacements: readonly ReplacedScanSource[]): KeptScanIndex | null {
-    const { columns } = this;
-    const replaced = new Map<number, ReplacedScanSource>();
-    for (const replacement of replacements) {
-      const ordinal = this.ordinalOf(replacement.source.path);
-      if (ordinal === null) return null;
-      replaced.set(ordinal, replacement);
+    const groups = new Map(this.groups);
+    for (const [name, replaced] of byGroup(replacements, ({ source }) => source.path)) {
+      const kept = groups.get(name);
+      const group = kept === undefined ? null : replacedGroup(kept, replaced);
+      if (group === null) return null;
+      groups.set(name, group);
     }
-    const units = this.replacedUnits(replaced);
-    if (units === null) return null;
-    const { sources, sourceStarts, textBytes } = this.replacedSourceCells(replaced);
-    return new KeptScanIndex({
-      snapshotId: snapshotIdOfJson(elements(sources), elements(units.unitVersions)),
-      textBytes,
-      sources,
-      sourceStarts,
-      // What a source is for follows its path, and the path stays.
-      publishable: columns.publishable,
-      ...units,
-    });
+    return new KeptScanIndex(groups);
   }
+}
 
-  /** The source columns with each replaced source's new cell; the runs between them are copied. */
-  private replacedSourceCells(
-    replaced: ReadonlyMap<number, ReplacedScanSource>,
-  ): Pick<ScanColumns, "sources" | "sourceStarts" | "textBytes"> {
-    const { sources, sourceStarts } = this.columns;
-    let { textBytes } = this.columns;
-    const parts: Uint8Array[] = [];
-    const starts = Uint32Array.from(sourceStarts);
-    let kept = 0;
-    let moved = 0;
-    const shift = (from: number, to: number) => {
-      for (let ordinal = from; ordinal <= to; ordinal += 1)
-        starts[ordinal] = sourceStarts[ordinal]! + moved;
-    };
-    for (const [ordinal, { source }] of [...replaced].sort(([left], [right]) => left - right)) {
-      const cell = Buffer.from(`${snapshotSourceJson(source)}${SEPARATOR}`, JSON_ENCODING);
-      parts.push(sources.subarray(sourceStarts[kept], sourceStarts[ordinal]), cell);
-      shift(kept, ordinal);
-      kept = ordinal + 1;
-      moved += cell.byteLength - this.sourceCell(ordinal).byteLength;
-      textBytes += retainedBytes(source) - retainedBytes(this.sourceAt(ordinal));
-    }
-    parts.push(sources.subarray(sourceStarts[kept]));
-    shift(kept, starts.length - 1);
-    return { sources: Buffer.concat(parts), sourceStarts: starts, textBytes };
+function replacedGroup(
+  kept: KeptScanGroup,
+  replacements: readonly ReplacedScanSource[],
+): KeptScanGroup | null {
+  const sources = keptGroupSources(kept);
+  const positions = new Map(sources.map(({ path }, position) => [path, position]));
+  const replaced = new Set<number>();
+  const added: KeptUnit[] = [];
+  for (const { source, units } of replacements) {
+    const position = positions.get(source.path);
+    if (position === undefined) return null;
+    sources[position] = source;
+    replaced.add(position);
+    added.push(...units.map((unit) => keptUnit(unit, position)));
   }
+  const units = [...keptGroupUnits(kept)].filter(({ source }) => !replaced.has(source));
+  return keptScanGroup(sources, [...units, ...added].sort(byUnit));
+}
 
-  /** The unit columns without the replaced sources' rows and with their new ones, in id order. */
-  private replacedUnits(
-    replaced: ReadonlyMap<number, ReplacedScanSource>,
-  ): Pick<ScanColumns, "unitIds" | "unitVersions" | "unitSources" | "fileUnits"> | null {
-    const { columns } = this;
-    const rows = columns.unitSources.length;
-    const added = [...replaced].flatMap(([ordinal, { units }]) =>
-      units.map((unit) => ({ unit, ordinal, before: this.firstRowFrom(unit) })),
-    );
-    added.sort((left, right) => (precedes(left.unit, right.unit) ? -1 : 1));
-    const addedIds = fixedColumn(added.map(({ unit }) => unit.unitId));
-    const addedVersions = fixedColumn(added.map(({ unit }) => versionCell(unit.unitVersionId)));
-    if (addedIds === null || addedVersions === null) return null;
-    if (added.length > 0 && rows > 0) {
-      if (addedIds.byteLength !== this.width(columns.unitIds) * added.length) return null;
-      if (addedVersions.byteLength !== this.width(columns.unitVersions) * added.length) return null;
-    }
-    const plan = keptUnitPlan({
-      unitSources: columns.unitSources,
-      replaced,
-      insertions: added.map(({ before }) => before),
-    });
-    const gather = (kept: Uint8Array, fresh: Uint8Array): Uint8Array => {
-      const width = rows > 0 ? this.width(kept) : fresh.byteLength / Math.max(1, added.length);
-      return Buffer.concat(
-        plan.map(({ from, start, end }) =>
-          (from === "kept" ? kept : fresh).subarray(start * width, end * width),
-        ),
-      );
-    };
-    const unitSources = new Uint32Array(
-      plan.reduce((total, run) => total + run.end - run.start, 0),
-    );
-    const addedSources = Uint32Array.from(added, ({ ordinal }) => ordinal);
-    let row = 0;
-    for (const { from, start, end } of plan) {
-      const run = (from === "kept" ? columns.unitSources : addedSources).subarray(start, end);
-      unitSources.set(run, row);
-      row += run.length;
-    }
-    return {
-      unitIds: gather(columns.unitIds, addedIds),
-      unitVersions: gather(columns.unitVersions, addedVersions),
-      unitSources,
-      fileUnits: gather(
-        columns.fileUnits,
-        Uint8Array.from(added, ({ unit }) => Number(unit.unitKind === "file")),
-      ),
-    };
+function byGroup<T>(items: readonly T[], pathOf: (item: T) => string): Map<string, T[]> {
+  const groups = new Map<string, T[]>();
+  for (const item of items) {
+    const name = snapshotGroupOf(pathOf(item));
+    const members = groups.get(name);
+    if (members === undefined) groups.set(name, [item]);
+    else members.push(item);
   }
-
-  /** The first row whose unit does not come before `unit`. */
-  private firstRowFrom(unit: UnitRow): number {
-    let low = 0;
-    let high = this.columns.unitSources.length;
-    while (low < high) {
-      const middle = (low + high) >>> 1;
-      if (precedes(this.unitAt(middle), unit)) low = middle + 1;
-      else high = middle;
-    }
-    return low;
-  }
-
-  private unitAt(row: number): UnitRow {
-    const cell = (column: Uint8Array): string => {
-      const width = this.width(column);
-      return bytesOf(column).toString(ID_ENCODING, row * width, (row + 1) * width);
-    };
-    const version = cell(this.columns.unitVersions);
-    return {
-      unitId: cell(this.columns.unitIds),
-      // The cell is the id between two quotes, then the comma.
-      unitVersionId: version.slice(1, -1 - SEPARATOR.length),
-    };
-  }
-
-  private width(column: Uint8Array): number {
-    return column.byteLength / Math.max(1, this.columns.unitSources.length);
-  }
-
-  private sourceCell(ordinal: number): Uint8Array {
-    const { sources, sourceStarts } = this.columns;
-    return sources.subarray(sourceStarts[ordinal], sourceStarts[ordinal + 1]);
-  }
-
-  private sourceAt(ordinal: number): RepositorySource {
-    return JSON.parse(
-      bytesOf(elements(this.sourceCell(ordinal))).toString(JSON_ENCODING),
-    ) as RepositorySource;
-  }
-
-  /** A path occurs unescaped as this key's value only in its own source's JSON. */
-  private ordinalOf(path: string): number | null {
-    const { sources, sourceStarts } = this.columns;
-    const at = bytesOf(sources).indexOf(`"path":${JSON.stringify(path)}${SEPARATOR}`);
-    if (at < 0) return null;
-    let low = 0;
-    let high = sourceStarts.length - 1;
-    while (high - low > 1) {
-      const middle = (low + high) >>> 1;
-      if (sourceStarts[middle]! <= at) low = middle;
-      else high = middle;
-    }
-    return this.sourceAt(low).path === path ? low : null;
-  }
+  return groups;
 }
 
 /** The order `scanRepositoryKnowledge` gives units. */
-function precedes(left: UnitRow, right: UnitRow): boolean {
-  return (
-    left.unitId < right.unitId ||
-    (left.unitId === right.unitId && left.unitVersionId < right.unitVersionId)
-  );
-}
-
-function startsOf(cells: readonly Uint8Array[]): Uint32Array {
-  const starts = new Uint32Array(cells.length + 1);
-  let start = 0;
-  cells.forEach((cell, ordinal) => {
-    start += cell.byteLength;
-    starts[ordinal + 1] = start;
-  });
-  return starts;
+function byUnit(left: UnitRow, right: UnitRow): number {
+  if (left.unitId !== right.unitId) return left.unitId < right.unitId ? -1 : 1;
+  if (left.unitVersionId === right.unitVersionId) return 0;
+  return left.unitVersionId < right.unitVersionId ? -1 : 1;
 }

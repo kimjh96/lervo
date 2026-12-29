@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_da32f4781d7433e6d13abde9"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "The background check of agents' lessons against owner rules asks about a lesson when an agent reads it, not about every old or resting one, and looks at a new lesson within about a minute"

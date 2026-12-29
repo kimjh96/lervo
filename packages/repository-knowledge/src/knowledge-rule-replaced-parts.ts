@@ -1,10 +1,11 @@
 // The sentences of a rule that a later owner rule took the place of (rule lifecycle, "The later
 // statement"). A statement that contradicts or repeats only part of an older rule leaves the rest
 // in force: the older rule keeps its text and its state, and its profile names the replaced
-// sentences and the rule that replaced them. Delivery says so under the rule's text, for as long
-// as the later rule is in force.
-import { canonicalJson, sha256 } from "./integrity.js";
-import type { KnowledgeRuleState } from "./knowledge-rule-profile.js";
+// sentences and the rule that replaced them. Delivery says so under the rule's text, until the later
+// rule is taken back or gives way. A later rule whose task is done is over because the owner got what
+// it asked for, so what it replaced stays replaced.
+import { canonicalJson } from "./integrity.js";
+import type { KnowledgeRuleRetirement, KnowledgeRuleState } from "./knowledge-rule-profile.js";
 
 /** What one later rule took the place of in this rule. */
 export interface KnowledgeRuleReplacedPart {
@@ -22,11 +23,18 @@ export const MAXIMUM_CHECKED_SENTENCE_CHARACTERS = 600;
 
 const RULE_ID = /^rule_[a-f0-9]{24}$/u;
 const CHECK_REF = /^(?:sha256:[a-f0-9]{64}|evt_[A-Za-z0-9_-]{1,128})$/u;
-const PARTS_MARK = "+parts:";
 
 /** A text as quotes are compared: runs of white space are one space. */
 export function normalizedRuleText(text: string): string {
   return text.replace(/\s+/gu, " ").trim();
+}
+
+/** What is left of a normalized text without `sentences`, each normalized. */
+export function ruleTextWithout(text: string, sentences: Iterable<string>): string {
+  // Longest first, so a sentence that is part of another does not break the longer one apart.
+  return [...sentences]
+    .sort((one, other) => other.length - one.length)
+    .reduce((left, sentence) => normalizedRuleText(left.replaceAll(sentence, " ")), text);
 }
 
 export function validReplacedSentences(value: unknown): value is string[] {
@@ -159,19 +167,38 @@ export function returnedReplacedParts(
 }
 
 /**
- * The parts that still hold: the later rule is in force, and the sentence is still in the text. A
- * later rule that ended gives its sentences back, so nothing the owner said is lost with it. One
- * whose state is `unknown`, its file unreadable now, still holds: that it ended would be a guess.
+ * How a later rule stands to what it replaced: its state, or `finished` for one that ended since
+ * what it asked for is done. `unknown` is a rule that cannot be read now.
+ */
+export type KnowledgeReplacingRuleStanding = KnowledgeRuleState | "finished" | "absent" | "unknown";
+
+/** The standing of a later rule the store holds; `absent` for one it does not. */
+export function replacingRuleStanding(
+  later: { state: KnowledgeRuleState; retiredBecause?: KnowledgeRuleRetirement | null } | null,
+): KnowledgeReplacingRuleStanding {
+  if (later === null) return "absent";
+  return later.state === "retired" && later.retiredBecause === "ended" ? "finished" : later.state;
+}
+
+/** Whether what a rule replaced still counts as replaced; that an unread rule ended is a guess. */
+export function replacingRuleHolds(standing: KnowledgeReplacingRuleStanding): boolean {
+  return standing !== "absent" && standing !== "superseded" && standing !== "retired";
+}
+
+/**
+ * The parts that still hold: what the later rule replaced still counts, and the sentence is still in
+ * the text. A later rule the owner took back, or that gave way to another, gives its sentences back,
+ * so nothing the owner said is lost with it. One that is finished does not: the owner asked for the
+ * change it made, and the older sentence would ask to undo it.
  */
 export function currentReplacedParts(
   parts: readonly KnowledgeRuleReplacedPart[] | undefined,
   text: string,
-  stateOf: (ruleId: string) => KnowledgeRuleState | "absent" | "unknown",
+  standingOf: (ruleId: string) => KnowledgeReplacingRuleStanding,
 ): KnowledgeRuleReplacedPart[] {
   const normalized = normalizedRuleText(text);
   return (parts ?? []).flatMap((part) => {
-    const state = stateOf(part.by);
-    if (state === "absent" || state === "superseded" || state === "retired") return [];
+    if (!replacingRuleHolds(standingOf(part.by))) return [];
     const sentences = part.sentences.filter((sentence) =>
       normalized.includes(normalizedRuleText(sentence)),
     );
@@ -188,50 +215,18 @@ export function withCurrentReplacedParts<
     ruleId: string;
     text: string;
     state: KnowledgeRuleState;
+    retiredBecause?: KnowledgeRuleRetirement | null;
     replacedParts?: KnowledgeRuleReplacedPart[];
   },
 >(rules: readonly Rule[], unreadable: readonly string[]): Rule[] {
   if (rules.every((rule) => rule.replacedParts === undefined)) return [...rules];
-  const states = new Map(rules.map((rule) => [rule.ruleId, rule.state]));
-  const stateOf = (ruleId: string) =>
-    states.get(ruleId) ?? (unreadable.includes(ruleId) ? "unknown" : "absent");
+  const standings = new Map(rules.map((rule) => [rule.ruleId, replacingRuleStanding(rule)]));
+  const standingOf = (ruleId: string) =>
+    standings.get(ruleId) ?? (unreadable.includes(ruleId) ? "unknown" : "absent");
   return rules.map((rule) => {
     if (rule.replacedParts === undefined) return rule;
     const { replacedParts, ...rest } = rule;
-    const current = currentReplacedParts(replacedParts, rule.text, stateOf);
+    const current = currentReplacedParts(replacedParts, rule.text, standingOf);
     return (current.length === 0 ? rest : { ...rest, replacedParts: current }) as Rule;
   });
-}
-
-/** What delivery adds under the rule's text; empty when nothing of it was replaced. */
-export function replacedPartsNote(parts: readonly KnowledgeRuleReplacedPart[] | undefined): string {
-  return replacedSentencesByRule(parts)
-    .map(
-      (part) =>
-        `\nA later owner rule, ${part.by}, takes the place of these sentences wherever the two differ; everything else in this rule still applies:\n${part.sentences
-          .map((sentence) => `- "${normalizedRuleText(sentence)}"`)
-          .join("\n")}`,
-    )
-    .join("");
-}
-
-/**
- * What a session is recorded to hold of a rule: its content hash, and a digest of the replaced
- * parts told with it. The text does not change when a later rule replaces a part, so the hash alone
- * would leave a session that holds the older rule untold.
- */
-export function knowledgeRuleDeliveredToken(rule: {
-  contentHash: string;
-  replacedParts?: readonly KnowledgeRuleReplacedPart[];
-}): string {
-  const parts = rule.replacedParts ?? [];
-  if (parts.length === 0) return rule.contentHash;
-  const told = replacedSentencesByRule(parts);
-  return `${rule.contentHash}${PARTS_MARK}${sha256(canonicalJson(told)).slice(7, 23)}`;
-}
-
-/** The content hash in a delivered token, for reading the text the session received. */
-export function deliveredTokenContentHash(token: string): string {
-  const at = token.indexOf(PARTS_MARK);
-  return at === -1 ? token : token.slice(0, at);
 }

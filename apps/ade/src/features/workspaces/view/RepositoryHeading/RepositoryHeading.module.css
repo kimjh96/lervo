@@ -1,0 +1,15 @@
+.repository {
+  margin-block: var(--space-20) var(--space-6);
+  margin-inline: var(--space-10);
+  color: var(--color-text-tertiary);
+  font-size: var(--type-caption-size);
+  font-weight: var(--font-weight-regular);
+  line-height: var(--type-caption-line-height);
+}
+
+/* A workspace that starts while the user watches, or that an unfold shows, fades in as its space
+   opens, and a removed one fades out where it was, with its repository's name beside its first or
+   last row; `useItemSpace` fades them (ADE motion, "Coming and going" and "Moving a row"). */
+.repository[data-leaving] {
+  pointer-events: none;
+}

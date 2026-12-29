@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_7f7c2849bc874243005c7fc2"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Planning an upgrade or a knowledge migration no longer creates an event store in a repository that has none, also when the owner holds that repository."

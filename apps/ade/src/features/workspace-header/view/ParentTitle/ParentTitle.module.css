@@ -1,0 +1,14 @@
+/* The parent and its chevron, which come and go together in their own place, the chevron as far
+   from the parent's words as from the title's. */
+.parentTrail {
+  display: inline-flex;
+  flex: none;
+  gap: var(--space-8);
+  align-items: center;
+  /* Only the parent's part is quiet: the conversation's own title keeps the header's color, whether
+     the core renames it or not. */
+  color: var(--color-text-tertiary);
+  /* The parent's words read regular beside the bold title, and never wrap. */
+  font-weight: var(--font-weight-regular);
+  white-space: nowrap;
+}

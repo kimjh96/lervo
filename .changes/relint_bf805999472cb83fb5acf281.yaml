@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_bf805999472cb83fb5acf281"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Background knowledge maintenance no longer looks at a repository twice because a file's times moved while its content stayed the same."

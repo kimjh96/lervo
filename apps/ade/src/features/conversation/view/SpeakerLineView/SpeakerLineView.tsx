@@ -2,7 +2,7 @@ import type { AgentSummary } from "@lervo/session-host-contract";
 import type { ComponentProps } from "react";
 import { Mark } from "@lervo/ui";
 import { AgentMark } from "../../../agents";
-import { OriginMarker } from "../OriginMarker/OriginMarker";
+import { OriginMarker } from "../OriginMarker";
 import styles from "./SpeakerLineView.module.css";
 
 export type Origin = ComponentProps<typeof OriginMarker>;

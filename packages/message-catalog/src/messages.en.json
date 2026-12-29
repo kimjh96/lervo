@@ -163,9 +163,21 @@
     "defaultMessage": "holds again: {sentences} in {ruleId}, since the rule that had replaced it, {by}, ended; read it with lervo knowledge rules show {ruleId}",
     "description": "Line after an owner rule was stored that ended another one: sentences of a still older rule that the ended rule had taken the place of and that are in force again."
   },
+  "ownerRule.learned.changeUnread": {
+    "defaultMessage": "changed what is recorded of owner rule {ruleId} (rule_profile_unread: Lervo could not read what changed; check: lervo knowledge rules show {ruleId})",
+    "description": "One owner rule in the notice of what Lervo learned: a version changed the record kept beside the rule's text, and that record, or the one before it, could not be read."
+  },
+  "ownerRule.learned.reviewed": {
+    "defaultMessage": "{outcome, select, ended {ended owner rule {ruleId}, since what it asks for is over} replaced {replaced owner rule {ruleId} with {by}} part_ended {ended part of owner rule {ruleId}, the rest still in force} other {replaced part of owner rule {ruleId} with {by}, the rest still in force}}{returnedCount, plural, =0 {} other { (sentences of {returned} hold again)}}{profile, select, unread { (rule_profile_unread: Lervo could not read which older sentences hold again; check: lervo knowledge rules show {by})} other {}} (undo: lervo knowledge rules restore {ruleId})",
+    "description": "One owner rule in the notice of what Lervo learned: what Lervo's own review of the rules in force found of it, the later rule when one took its place, the older rules with sentences that hold again because of it, and how to undo it."
+  },
   "ownerRule.learned.stored": {
-    "defaultMessage": "stored owner rule {titled, select, yes {\"{title}\" ({path})} other {{path}}}{replacedCount, plural, =0 {} other { (replaced {replaced})}}{partlyCount, plural, =0 {} other { (replaced part of {partly}, still in force)}}{returnedCount, plural, =0 {} other { (sentences of {returned} hold again)}}{profile, select, unread { (rule_profile_unread: Lervo could not read what it kept or replaced in part; check: lervo knowledge rules)} other {}}{keptCount, plural, =0 {} other { (kept {kept}, not named as replaced; retire one with lervo knowledge instruction retire <rule-id>)}}",
-    "description": "One owner rule in the notice of what Lervo learned: its title and path, the rules it replaced whole or in part, the older rules with sentences that hold again, whether the record of what it changed could be read, and the rules it kept with why."
+    "defaultMessage": "stored owner rule {titled, select, yes {\"{title}\" ({path})} other {{path}}}{text, select, unread { (rule_text_unread: Lervo could not read its text; check: lervo knowledge rules)} other {}}{replacedCount, plural, =0 {} other { (replaced {replaced})}}{partlyCount, plural, =0 {} other { (replaced part of {partly}, still in force)}}{returnedCount, plural, =0 {} other { (sentences of {returned} hold again)}}{profile, select, unread { (rule_profile_unread: Lervo could not read what it kept or replaced in part; check: lervo knowledge rules)} other {}}{keptCount, plural, =0 {} other { (kept {kept}, not named as replaced; retire one with lervo knowledge instruction retire <rule-id>)}}",
+    "description": "One owner rule in the notice of what Lervo learned: its title and path, whether its text could be read, the rules it replaced whole or in part, the older rules with sentences that hold again, whether the record of what it changed could be read, and the rules it kept with why."
+  },
+  "ownerRule.related.partEnded": {
+    "defaultMessage": "Ended in part ({endsWhen}): {sentences}; take it back with `lervo knowledge rules restore {ruleId}`",
+    "description": "Under a shown owner rule: the condition in the rule's own words that is now met, the quoted sentences that ended with it, and how to undo it."
   },
   "ownerRule.related.partlyReplacedBy": {
     "defaultMessage": "Replaced in part by {by}, only where the two differ: {sentences}; take it back with `lervo knowledge rules restore {ruleId}`",
@@ -183,8 +195,32 @@
     "defaultMessage": "rule_relation_unread: Lervo could not read {rules}, so how they stand to this rule is unknown; read one with `lervo knowledge rules show <rule-id>`",
     "description": "Under a shown owner rule: the related rules that could not be read."
   },
+  "ownerRule.shown.ended": {
+    "defaultMessage": "what it asks for has ended",
+    "description": "Why a shown owner rule is no longer in force: its own condition for ending is met. It follows \"Not in force: \" and precedes a period."
+  },
   "ownerRule.shown.profileUnread": {
     "defaultMessage": "rule_profile_unread: Lervo could not read where this rule applies, whether it is still in force, or what it replaced; check: lervo knowledge rules",
     "description": "Under a shown owner rule whose own record of scope, state and relations could not be read."
+  },
+  "workApproved.answer": {
+    "defaultMessage": "{answer, select, yes {{commit} is approved.} problem {{commit} is not approved: a reviewer's problem stands.} other {{commit} is not approved: no standing approval names it.}}",
+    "description": "First line of `lervo work approved`. commit is a full commit ID. answer is yes, problem when a reviewer's problem stands, or none when no approval names the commit."
+  },
+  "workApproved.commitUnknown": {
+    "defaultMessage": "{commit} is not a commit of this repository.",
+    "description": "Refusal of `lervo work approved` when Git knows no commit by the name given."
+  },
+  "workApproved.makers": {
+    "defaultMessage": "  {known, select, yes {Made by {makers}} other {Made by: unknown. No record says who made it, so an approval by its maker would not be told apart}}",
+    "description": "Line of `lervo work approved` on who made the commit, whose own approval never counts. makers is a list of agent IDs."
+  },
+  "workApproved.noWork": {
+    "defaultMessage": "  Work: unknown. No record names the work that brought it, so a problem about an earlier commit of that work is not seen",
+    "description": "Line of `lervo work approved` when no work record is known to have brought the commit."
+  },
+  "workApproved.verdict": {
+    "defaultMessage": "  {kind, select, approval {Approved} other {Problem}} by {reviewer} in {itemId} at {at}{named, select, yes { on {commit}} other { on no named commit}}",
+    "description": "One line of `lervo work approved` for each verdict that decides the answer. itemId is the work record it was said on, at is a timestamp, and commit is the full commit ID the verdict named, when it named one."
   }
 }

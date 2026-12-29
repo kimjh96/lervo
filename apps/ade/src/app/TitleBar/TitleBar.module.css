@@ -1,0 +1,4 @@
+.titlebar {
+  flex: none;
+  height: var(--layout-header-height);
+}

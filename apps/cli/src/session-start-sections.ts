@@ -17,6 +17,7 @@ const KEPT_LONGEST_FIRST = [
   "other_sessions",
   "repository",
   "team",
+  "names",
   // The same at every start, and carried by the launch's session block where there is one.
   "guide",
 ] as const;

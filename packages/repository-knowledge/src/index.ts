@@ -43,6 +43,7 @@ export {
   agentMemoryCanonInstruction,
   agentMemoryCanonRequest,
   agentMemoryCanonRuleParts,
+  agentMemoryCanonSharedRules,
   parseAgentMemoryCanonResponse,
   type AgentMemoryCanonRule,
   type AgentMemoryCanonVerdict,
@@ -53,6 +54,8 @@ export {
   agentMemoryCanonOneRuleRequest,
   parseAgentMemoryCanonOneRuleResponse,
 } from "./agent-memory-canon-one-rule.js";
+export * from "./agent-memory-ground.js";
+export * from "./agent-memory-ground-contract.js";
 export * from "./agent-memory-rise-contract.js";
 export * from "./agent-artifact-summary.js";
 export * from "./apply.js";
@@ -169,6 +172,7 @@ export {
 export * from "./cited-document-section.js";
 export * from "./durable-instruction-comparison.js";
 export * from "./durable-instruction-cross-check.js";
+export type { LaterRuleConflict } from "./durable-instruction-later-conflict.js";
 export * from "./durable-instruction-same-words.js";
 export * from "./held-capture-review.js";
 export * from "./standing-order-line.js";
@@ -229,6 +233,12 @@ export {
 export * from "./document-freshness-contract.js";
 export * from "./document-freshness-assessment.js";
 export {
+  freshnessEvidencePathAllowed,
+  freshnessEvidenceFileAllowed,
+} from "./document-freshness-evidence-path.js";
+export { RENAME_DETECTION } from "./document-freshness-path-changes.js";
+export {
+  answeredCodeNames,
   readDocumentFreshnessAssessments,
   storeDocumentFreshnessAssessment,
 } from "./document-freshness-assessment-store.js";
@@ -255,6 +265,8 @@ export {
   admitDocumentFreshnessFindings,
   documentFreshnessPriorityClass,
   orderDocumentFreshnessFindings,
+  type DocumentFreshnessAdmission,
+  type DocumentFreshnessTurns,
   type PrioritizedDocumentFreshnessFinding,
 } from "./document-freshness-priority.js";
 export {
@@ -447,6 +459,13 @@ export {
 } from "./knowledge-rule-scope-record.js";
 export * from "./knowledge-rule-held-kept.js";
 export * from "./knowledge-rule-replaced-parts.js";
+export * from "./knowledge-request-identity.js";
+export * from "./knowledge-rule-ended-parts.js";
+export * from "./knowledge-rule-told-parts.js";
+export * from "./knowledge-rule-survey-contract.js";
+export * from "./knowledge-rule-ending-contract.js";
+export { textRelevance, type TextRelevanceKept } from "./text-relevance.js";
+export * from "./knowledge-rule-review.js";
 export * from "./knowledge-rule-scope-contract.js";
 export {
   knowledgeRuleScopeProbeHits,
@@ -467,7 +486,6 @@ export {
 export * from "./turn-promise-requirement.js";
 export * from "./agent-instruction-subject.js";
 export * from "./knowledge-rule-scope-derivation.js";
-export * from "./knowledge-rule-scope-lifecycle.js";
 export {
   KNOWLEDGE_CONCEPT_MAXIMUM_BYTES,
   KNOWLEDGE_CONCEPT_WARNING_BYTES,
@@ -495,6 +513,7 @@ export * from "./work-record.js";
 export * from "./work-record-adoption.js";
 export * from "./work-record-answers.js";
 export * from "./work-record-approval.js";
+export * from "./work-record-commit-approval.js";
 export * from "./work-record-calls.js";
 export * from "./work-record-changes.js";
 export * from "./work-record-circle.js";
@@ -571,6 +590,7 @@ export {
 export {
   assertProviderOutputSchemaForSource,
   assertProviderPromptAsksNoHashCopy,
+  PROVIDER_JSON_SHARED_CONTEXT_CHARACTERS,
   providerOutputSchema,
   providerReferenceEnum,
   providerWireSchema,

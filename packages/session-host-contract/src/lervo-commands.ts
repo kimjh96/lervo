@@ -176,6 +176,7 @@ export const lervoCommandIds = [
   "terminal status",
   "trace",
   "upgrade",
+  "work approved",
   "work ask",
   "work assign",
   "work done",

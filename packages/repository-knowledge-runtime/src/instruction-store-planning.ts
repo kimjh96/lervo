@@ -8,6 +8,7 @@ import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
   generatedRulePath,
   inspectDurableInstructionCatalog,
+  knowledgeRulePartsNote,
   knowledgeRuleProfileItemId,
   parseKnowledgeRuleProfile,
   scanConfiguredRepositoryKnowledge,
@@ -16,9 +17,11 @@ import {
   type KnowledgeStoreLedger,
   type RepositoryKnowledgePolicy,
   type RepositoryKnowledgeScan,
+  type StoredKnowledgeRuleProfile,
 } from "@lervo/repository-knowledge";
 
 import { readKnowledgeRuleProfile } from "./knowledge-rule-changes.js";
+import { knowledgeRulePartsNow } from "./knowledge-rule-holds-now.js";
 import { readKnowledgeContent, readKnowledgeStore } from "./knowledge-store.js";
 import {
   knowledgeHeldAsFiles,
@@ -57,35 +60,33 @@ export interface StoreInstructionPlanning {
    * would hold again.
    */
   partlyReplacedBy(ruleId: string): readonly string[];
+  /**
+   * What delivery adds under a rule in force: its sentences that were replaced or have ended. Empty
+   * for a rule that applies whole. A check that reads a rule's text reads this with it, so a
+   * sentence that no longer holds never decides anything again.
+   */
+  partsNote(path: string): string;
 }
 
 /**
- * The rule's state, or `unreadable` for a stored profile that cannot be read, with the held rules
- * its profile records as kept and the rules it names as having replaced a part of it.
+ * The rule's state, or `unreadable` for a stored profile that cannot be read, with its profile when
+ * one can be.
  */
 async function planningProfile(
   storage: KnowledgeStoreStorage,
   ledger: KnowledgeStoreLedger,
   ruleId: string,
-): Promise<{
-  state: string;
-  heldKept: readonly KnowledgeRuleHeldKept[];
-  replacedBy: readonly string[];
-}> {
+): Promise<{ state: string; profile: StoredKnowledgeRuleProfile | null }> {
   const item = ledger.items.get(knowledgeRuleProfileItemId(ruleId));
   if (item !== undefined) {
     const stored = await readKnowledgeContent(storage, item.contentHash).then(
       parseKnowledgeRuleProfile,
       () => null,
     );
-    if (stored === null) return { state: "unreadable", heldKept: [], replacedBy: [] };
+    if (stored === null) return { state: "unreadable", profile: null };
   }
   const profile = await readKnowledgeRuleProfile(storage, ledger, ruleId).catch(() => null);
-  return {
-    state: profile?.state ?? "active",
-    heldKept: profile?.heldKept ?? [],
-    replacedBy: (profile?.replacedParts ?? []).map((part) => part.by),
-  };
+  return { state: profile?.state ?? "active", profile };
 }
 
 /** The version an item's content last changed in, or 0 for one never written. */
@@ -145,13 +146,10 @@ export async function storeInstructionPlanning(
   const outOfForce = new Map<string, string>();
   const heldKept = new Map<string, readonly KnowledgeRuleHeldKept[]>();
   const partlyReplacedBy = new Map<string, Set<string>>();
+  const partsNotes = new Map<string, string>();
   for (const item of ledger.items.values()) {
     if (item.kind !== "owner_rule") continue;
-    const {
-      state,
-      heldKept: kept,
-      replacedBy,
-    } = await planningProfile(storage, ledger, item.itemId);
+    const { state, profile } = await planningProfile(storage, ledger, item.itemId);
     if (state !== "active") {
       const profileItemId = knowledgeRuleProfileItemId(item.itemId);
       outOfForce.set(
@@ -160,16 +158,19 @@ export async function storeInstructionPlanning(
       );
     }
     if (state === "superseded" || state === "retired") continue;
-    replaceable.set(
-      item.itemId,
-      new TextDecoder().decode(await readKnowledgeContent(storage, item.contentHash)),
-    );
+    const text = new TextDecoder().decode(await readKnowledgeContent(storage, item.contentHash));
+    replaceable.set(item.itemId, text);
     if (state === "active") active.add(item.itemId);
-    for (const later of replacedBy) {
-      const older = partlyReplacedBy.get(later) ?? new Set<string>();
-      partlyReplacedBy.set(later, older.add(generatedRulePath(item.itemId)));
+    if (profile === null) continue;
+    // As delivery says it: a part whose later rule is out of force holds again.
+    const now = await knowledgeRulePartsNow(storage, ledger, profile, text);
+    partsNotes.set(item.itemId, knowledgeRulePartsNote(now));
+    for (const { by } of profile.replacedParts ?? []) {
+      const older = partlyReplacedBy.get(by) ?? new Set<string>();
+      partlyReplacedBy.set(by, older.add(generatedRulePath(item.itemId)));
     }
-    if (kept.length > 0) heldKept.set(item.itemId, keptForCurrentText(ledger, item.itemId, kept));
+    if (profile.heldKept !== undefined && profile.heldKept.length > 0)
+      heldKept.set(item.itemId, keptForCurrentText(ledger, item.itemId, profile.heldKept));
   }
   const read = (path: string) => {
     const ruleId = generatedRuleIdOf(path);
@@ -189,6 +190,7 @@ export async function storeInstructionPlanning(
     })),
     heldKept,
     partlyReplacedBy: (ruleId) => [...(partlyReplacedBy.get(ruleId) ?? [])].sort(),
+    partsNote: (path) => partsNotes.get(generatedRuleIdOf(path) ?? "") ?? "",
   };
 }
 
@@ -205,7 +207,14 @@ export async function inspectStoreAwareInstructionCatalog(
   const store = await readStoreInstructionPlanning(repositoryRoot);
   return inspectDurableInstructionCatalog({
     ...scanned,
-    ...(store === null ? {} : { ownerRules: store.rules }),
+    ...(store === null
+      ? {}
+      : {
+          ownerRules: store.rules.map((rule) => ({
+            ...rule,
+            partsNote: store.partsNote(rule.path),
+          })),
+        }),
   });
 }
 

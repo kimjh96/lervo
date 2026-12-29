@@ -7,6 +7,7 @@ import {
   type CitedSectionText,
   type DurableInstructionCrossCheckRequest,
   type GroundedDurableInstruction,
+  type LaterRuleConflict,
   type RuleComparison,
 } from "@lervo/repository-knowledge";
 
@@ -27,6 +28,8 @@ export type CapturedInstructionCrossCheck =
       reasonIds: string[];
       /** ADR-0959: what the check compared to reach it. */
       comparison?: RuleComparison;
+      /** ADR-1084: the later rules it conflicts with, as the check named them. */
+      laterConflicts: LaterRuleConflict[];
       tokens: number;
       /** The later rules whose text the check was given. */
       laterRules: Array<{ path: string }>;
@@ -127,6 +130,7 @@ export async function crossCheckCapturedInstruction(input: {
     status: verdict.verdict === "agree" ? "agree" : "disagree",
     reasonIds: verdict.reasonIds,
     ...(verdict.comparison === undefined ? {} : { comparison: verdict.comparison }),
+    laterConflicts: verdict.laterConflicts ?? [],
     tokens: call.usage?.totalTokens ?? 0,
     laterRules: laterRules.map(({ path }) => ({ path })),
   };

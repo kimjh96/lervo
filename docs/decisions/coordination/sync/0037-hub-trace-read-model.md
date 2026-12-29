@@ -1,7 +1,8 @@
 # ADR-0037: Hub Trace Read Model Distinguishes Contiguous and Buffered Events
 
-- Status: `partially superseded`; ADR-0038 defines bounded queries and pagination
+- Status: `superseded`
 - Decision date: 2026-08-19
+- Superseded by [ADR-0694](../hosts/0694-retire-the-hub-and-work-on-one-mac.md): it removed the Hub trace read model.
 
 ## Context
 

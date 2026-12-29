@@ -47,6 +47,9 @@ export async function readDocumentFreshnessAssessments(root: string): Promise<Re
         relativePath(a.documentPath) &&
         typeof a.documentHash === "string" &&
         HASH.test(a.documentHash) &&
+        (a.answeredNames === undefined ||
+          (Array.isArray(a.answeredNames) &&
+            a.answeredNames.every((name) => typeof name === "string"))) &&
         typeof a.assessedRevision === "string" &&
         typeof a.assessedAt === "string" &&
         Number.isFinite(Date.parse(a.assessedAt)) &&
@@ -64,6 +67,15 @@ export async function readDocumentFreshnessAssessments(root: string): Promise<Re
           (Array.isArray(a.dependency.directories) &&
             a.dependency.directories.length <= MAXIMUM_FRESHNESS_DEPENDENCY_PATHS &&
             a.dependency.directories.every(relativePath))) &&
+        (a.dependency.references === undefined ||
+          (Array.isArray(a.dependency.references) &&
+            a.dependency.references.length <= MAXIMUM_FRESHNESS_DEPENDENCY_PATHS &&
+            a.dependency.references.every(
+              (object) => relativePath(object.path) && typeof object.objectName === "string",
+            ))) &&
+        (a.dependency.unread === undefined ||
+          (Array.isArray(a.dependency.unread) &&
+            a.dependency.unread.every((path) => typeof path === "string"))) &&
         Array.isArray(a.dependency.evidence) &&
         a.dependency.evidence.length <= 256 &&
         a.dependency.evidence.every((item) => relativePath(item.path) && HASH.test(item.hash)) &&
@@ -101,6 +113,19 @@ export async function readDocumentFreshnessAssessments(root: string): Promise<Re
   } catch {
     return [];
   }
+}
+
+/** ADR-1066: the removed code names an assessment of exactly these bytes answered. */
+export function answeredCodeNames(
+  records: readonly Record[],
+  path: string,
+  documentHash: string,
+): string[] {
+  return records.flatMap(({ assessment }) =>
+    assessment.documentPath === path && assessment.documentHash === documentHash
+      ? (assessment.answeredNames ?? [])
+      : [],
+  );
 }
 
 export async function storeDocumentFreshnessAssessment(
