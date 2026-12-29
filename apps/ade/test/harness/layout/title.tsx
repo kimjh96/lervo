@@ -9,8 +9,8 @@ import type { Root } from "react-dom/client";
 import { type IntlShape, RawIntlProvider } from "react-intl";
 
 import { useWorkspaceStore } from "../../../src/features/workspaces/model";
-import { WorkspaceHeader } from "../../../src/features/workspace-header/view/WorkspaceHeader";
-import { type Adapters, AdaptersProvider } from "../../../src/ports/context";
+import { WorkspaceHeader } from "../../../src/features/workspace-header";
+import { type Adapters, AdaptersProvider } from "../../../src/ports";
 
 /** Adapters that do nothing: the harness renames nothing anywhere. */
 const quiet: unknown = new Proxy(() => "", {

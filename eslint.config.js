@@ -13,6 +13,7 @@ import { componentFolderPlugin } from "./scripts/quality/lib/eslint-component-fo
 import { designSystemPlugin } from "./scripts/quality/lib/eslint-design-system-rule.mjs";
 import { jsxLiteralPlugin } from "./scripts/quality/lib/eslint-jsx-literal-rule.mjs";
 import { providerSchemaPlugin } from "./scripts/quality/lib/eslint-provider-schema-any-rule.mjs";
+import { publicEntryPlugin } from "./scripts/quality/lib/eslint-public-entry-rule.mjs";
 
 /** The production source ADR-0608's typed rule reads. */
 const PROVIDER_SOURCE = "{apps,packages}/*/src/**/*.ts";
@@ -445,6 +446,14 @@ export default defineConfig(
     files: ["apps/ade/test/harness/**/*.{ts,tsx}"],
     plugins: { "lervo-component-folder": componentFolderPlugin },
     rules: { "lervo-component-folder/harness-stylesheet": "error" },
+  },
+  {
+    // ADE convention, "Features in the UI": a check's page reads the inside of a feature only for
+    // what the feature gives nobody else.
+    name: "lervo/harness-public-entry",
+    files: ["apps/ade/test/harness/**/*.{ts,tsx}"],
+    plugins: { "lervo-public-entry": publicEntryPlugin },
+    rules: { "lervo-public-entry/through-entry": "error" },
   },
   {
     // ADE design system, "Screens compose; components style": a view takes its controls from

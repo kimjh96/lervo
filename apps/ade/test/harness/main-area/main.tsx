@@ -47,8 +47,7 @@ import { PaneFrame } from "../../../src/features/conversation/view/PaneFrame";
 import { WorkingRow } from "../../../src/features/conversation/view/WorkingRow";
 import { ToolLinesProvider } from "../../../src/features/conversation/view/ToolLinesProvider";
 import { defaultLocale, messagesFor, withMessages } from "../../../src/i18n/catalog";
-import { type Adapters, AdaptersProvider } from "../../../src/ports/context";
-import type { JumpShown, ViewMove } from "../../../src/ports/view-moves";
+import { type Adapters, AdaptersProvider, type JumpShown, type ViewMove } from "../../../src/ports";
 import { commandModifier } from "../../../src/platform/keyboard";
 
 import { noPageScrolls } from "../page-scrolls";

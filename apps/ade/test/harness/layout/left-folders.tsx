@@ -11,8 +11,7 @@ import {
   useClosesFinishedSubConversations,
   useLeftFolders,
 } from "../../../src/features/workspaces";
-import { RequestFailure } from "../../../src/ports";
-import { type Adapters, AdaptersProvider } from "../../../src/ports/context";
+import { RequestFailure, type Adapters, AdaptersProvider } from "../../../src/ports";
 
 /** The core's lists: these conversations, and the commands it says it knows. */
 const lists = (workspaces: readonly object[], commands: readonly string[]) => ({

@@ -1,4 +1,4 @@
-import type { PageScrollLog } from "../../src/ports/page-scrolls";
+import type { PageScrollLog } from "../../src/ports";
 
 /**
  * The scroll record of a check page: no shell gives it limits, so none is kept. Every page that

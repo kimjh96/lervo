@@ -12,7 +12,7 @@ import { createIntl, type MessageFormatElement, RawIntlProvider } from "react-in
 
 import { ImageViewer, startMotionsOnTheirFrame, type ViewedImage } from "@lervo/ui";
 import { ConversationImagesProvider } from "../../../src/features/conversation/view/ConversationImagesProvider";
-import { useOpenImages } from "../../../src/features/conversation/view/ImageOpener";
+import { useOpenImages } from "../../../src/features/conversation";
 import { ConversationItemView } from "../../../src/features/conversation/view/ConversationItemView";
 import { RequestFailure } from "../../../src/ports";
 import { defaultLocale, messagesFor, withMessages } from "../../../src/i18n/catalog";

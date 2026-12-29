@@ -14,7 +14,7 @@ import { startMotionsOnTheirFrame } from "@lervo/ui";
 import "@lervo/ui/motion.css";
 import { useAgentStore } from "../../../src/features/agents";
 import { defaultLocale, messagesFor, withMessages } from "../../../src/i18n/catalog";
-import { type Adapters, AdaptersProvider } from "../../../src/ports/context";
+import { type Adapters, AdaptersProvider } from "../../../src/ports";
 import { hold, tick } from "./clock";
 import { read, type Reading, watch } from "./frames";
 import { SCENES, SUMMARY } from "./scenes";

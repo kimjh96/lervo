@@ -27,7 +27,7 @@ import { PaneFrame } from "../../../src/features/conversation/view/PaneFrame";
 import { WorkingRow } from "../../../src/features/conversation/view/WorkingRow";
 import { ToolLinesProvider } from "../../../src/features/conversation/view/ToolLinesProvider";
 import { defaultLocale, messagesFor, withMessages } from "../../../src/i18n/catalog";
-import { type Adapters, AdaptersProvider } from "../../../src/ports/context";
+import { type Adapters, AdaptersProvider } from "../../../src/ports";
 import { noPageScrolls } from "../page-scrolls";
 
 const TEAM = ["Yuna", "Haru", "Eren"] as const;

@@ -28,7 +28,7 @@ import type { ConversationSource } from "../../../src/features/conversation/mode
 import type { LineAgent } from "../../../src/features/conversation/model/working-line";
 import { ConversationPane } from "../../../src/features/conversation/view/ConversationPane";
 import { defaultLocale, messagesFor, withMessages } from "../../../src/i18n/catalog";
-import { type Adapters, AdaptersProvider } from "../../../src/ports/context";
+import { type Adapters, AdaptersProvider } from "../../../src/ports";
 import { pictured, readImage } from "./message-images";
 import { noPageScrolls } from "../page-scrolls";
 import { keptWithin } from "./kept-images";

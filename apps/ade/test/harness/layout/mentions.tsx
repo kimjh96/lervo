@@ -10,7 +10,7 @@ import { Composer } from "../../../src/features/conversation/view/Composer";
 import { ConversationImagesProvider } from "../../../src/features/conversation/view/ConversationImagesProvider";
 import type { Mentionable } from "../../../src/features/conversation/model/mentionables";
 import { outboxFor } from "../../../src/features/conversation/model/outboxes";
-import { type Adapters, AdaptersProvider } from "../../../src/ports/context";
+import { type Adapters, AdaptersProvider } from "../../../src/ports";
 
 /**
  * Adapters that do nothing: the harness sends nothing anywhere. What they answer can be called

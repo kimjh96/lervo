@@ -39,8 +39,11 @@ async function buildFolder(folder, directory) {
   });
 }
 
-/** Builds the working tree's page of `test/harness/<name>` into a directory. */
-export const buildPage = (name, directory) => buildFolder(join("test/harness", name), directory);
+/** The checks' pages, one folder each, under the ADE's own folder. */
+const PAGES = join("test", "harness");
+
+/** Builds the working tree's page `name` into a directory. */
+export const buildPage = (name, directory) => buildFolder(join(PAGES, name), directory);
 
 const TYPES = {
   ".html": "text/html; charset=utf-8",

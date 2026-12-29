@@ -8,8 +8,7 @@ import { type IntlShape, RawIntlProvider } from "react-intl";
 
 import { addFolder, useAddedHooks } from "../../../src/features/projects/model";
 import { AddedHooksNotice } from "../../../src/features/start/view/AddedHooksNotice/AddedHooksNotice";
-import { RequestFailure } from "../../../src/ports";
-import { type Adapters, AdaptersProvider } from "../../../src/ports/context";
+import { RequestFailure, type Adapters, AdaptersProvider } from "../../../src/ports";
 
 /** The core's answers: to the add, and to an undo; an undo without an answer stays waiting. */
 export interface ShownHooks {

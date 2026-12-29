@@ -8,10 +8,9 @@ import type {
 } from "../../../src/features/conversation/model/reply-sending";
 import { LEAD_LANE } from "../../../src/features/conversation/model/questions";
 import { NOTHING_QUEUED } from "../../../src/features/conversation/model/turns";
-import { type Drafts, RequestFailure } from "../../../src/ports";
+import { type Drafts, RequestFailure, type FileDrag } from "../../../src/ports";
 import { draftImages } from "../../../src/app/draft-images";
 import { localDrafts } from "../../../src/platform/storage";
-import type { FileDrag } from "../../../src/ports/files";
 
 /** The reply card's drag listener, which the driver feeds as Finder would. */
 let drags: ((drag: FileDrag) => void) | null = null;
