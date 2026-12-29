@@ -174,8 +174,11 @@ impl<C: Core> Host<C> {
                     pressed_at_ms: now_ms(),
                     reply: Reply::new(output),
                 };
-                self.request(&send.session_id, &send.request_id, command, &reply)
-                    .await;
+                let kept = self.registry().keep_for_next(&send.session_id, command);
+                if let Some(command) = kept {
+                    self.request(&send.session_id, &send.request_id, command, &reply)
+                        .await;
+                }
             }
             ClientMessage::SessionInterruptMessage(interrupt) => {
                 let (session, request) = (&interrupt.session_id, &interrupt.request_id);
@@ -309,7 +312,10 @@ impl<C: Core> Host<C> {
             pressed_at_ms: now_ms(),
             reply,
         };
-        self.send(&session, command).await;
+        let kept = self.registry().keep_for_next(&session, command);
+        if let Some(command) = kept {
+            self.send(&session, command).await;
+        }
     }
 
     async fn send(&self, session: &Identifier, command: Command) -> bool {

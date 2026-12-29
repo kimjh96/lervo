@@ -43,7 +43,7 @@ A delivery has the fields it already has: `deliveryId`, `workspaceId`, `agentId`
    - The core saves it, tries once more when that fails, and then answers `core.failed` with `work_stop_unsaved`. It still holds the agent until it ends.
    - The session host keeps a stop that was not answered or not saved, shows that, and sends it on the next link before `turns.watch` and before anything else. It drops it once saved.
    - To a core that does not advertise `session.stopped` it sends nothing new; that core takes `decoder.interrupt` for the stop.
-   - The core leaves out every turn of a stopped agent. The session host returns a turn that waits there when the owner presses stop as `owner_stopped`.
+   - The core leaves out every turn of a stopped agent. The session host returns a turn that waits there when the owner presses stop as `owner_stopped`, also when the owner's next words lift the stop before the session gets to that turn.
 8. **Every message has one number.** A turn the core starts has its `deliveryId`. A message of the owner's has a `messageId`, `msg_` and 24 hex digits, which the app makes when the owner sends it in the app and puts on its `decoder.send`. The app numbers what the owner wrote there and nothing else, so the core reads no text to tell whose it is. The first message of a new conversation has one too. A message sent once more after it came back has a new number.
    - The core keeps the number, the words, and whose they are on disk before it answers `decoder.send`. The record the message makes has the same hex digits (`pli_`).
    - `turns.report` says how it went, with the number as `deliveryId` and always with `sessionId`:

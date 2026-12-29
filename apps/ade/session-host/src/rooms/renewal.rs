@@ -12,6 +12,7 @@ use crate::host::Host;
 use crate::lifecycle::{Role, STOP_DEADLINE};
 use crate::messages;
 use crate::native::FirstInput;
+use crate::registry::BetweenRuns;
 use crate::session::{Command, Renewal};
 
 /// How long the core may take to prepare the next start. The turn waits for it, and goes to the
@@ -62,28 +63,37 @@ impl<C: Core> Host<C> {
             Err(outcome) => return outcome,
         };
         let _serial = self.lifecycle.lock().await;
-        self.registry().renewing = messages::identifier(session);
-        let outcome = self.started_again(session, &launch, role).await;
-        self.registry().renewing = None;
-        outcome
-    }
-
-    /// Ends the provider of `session` and starts `launch` in its place, under the lifecycle lock.
-    async fn started_again(&self, session: &str, launch: &Launch, role: Role) -> &'static str {
         let Some(handle) = self.running_session(session) else {
             return outcome::ENDED;
         };
-        let left = match handle.give_way(STOP_DEADLINE).await {
-            Renewal::Ended(left) => left,
-            Renewal::Declined => return outcome::OCCUPIED,
-            Renewal::Stopped => return outcome::ENDED,
-            Renewal::Late => return outcome::NOT_ENDED,
+        // Nobody asked for the start, so its answer reaches nobody; the session's name serves.
+        let Some(request) = messages::identifier(session) else {
+            return outcome::ENDED;
         };
-        // Nobody asked for this start, so its answer reaches nobody; the session's name serves.
-        if let Some(request) = messages::identifier(session) {
-            self.start_as(&request, launch, role, FirstInput::Other)
+        self.registry().renewing = Some(BetweenRuns::new(request.clone()));
+        let left = match handle.give_way(STOP_DEADLINE).await {
+            Renewal::Ended(left) => Ok(left),
+            Renewal::Declined => Err(outcome::OCCUPIED),
+            Renewal::Stopped => Err(outcome::ENDED),
+            Renewal::Late => Err(outcome::NOT_ENDED),
+        };
+        if left.is_ok() {
+            self.start_as(&request, &launch, role, FirstInput::Other)
                 .await;
         }
+        // From here the next run takes what comes, or nothing does.
+        let between = self.registry().renewing.take();
+        let written = between.map(|between| between.words).unwrap_or_default();
+        let mut left = match left {
+            Ok(left) => left,
+            Err(outcome) => {
+                for words in written {
+                    words.give_back(&self.room);
+                }
+                return outcome;
+            }
+        };
+        left.words.extend(written);
         // Handed over under the lock, so no turn that comes later is given first.
         match self.running_session(session) {
             Some(handle) => {

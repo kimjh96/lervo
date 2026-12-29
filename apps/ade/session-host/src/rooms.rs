@@ -18,7 +18,7 @@ use crate::images::Unnoted;
 use crate::lifecycle::Role;
 use crate::messages;
 use crate::native::{FirstInput, Outcome};
-use crate::session::{Command, SessionHandle};
+use crate::session::{Command, Delivery, SessionHandle};
 use crate::turns::Turns;
 use crate::watch::CoreReach;
 
@@ -78,11 +78,12 @@ pub(crate) enum RoomWork {
 
 /// Gives the delivered turn to the session. False when the session cannot take it: its actor is
 /// gone, or it is a terminal session, which writes no delivered turn.
-async fn hand(handle: &SessionHandle, delivery: &RoomDelivery) -> bool {
-    let turn = Command::Deliver {
+async fn hand(handle: &SessionHandle, delivery: &RoomDelivery, arrived: u64) -> bool {
+    let turn = Command::Deliver(Delivery {
         delivery_id: delivery.delivery_id.clone(),
         text: delivery.text.clone(),
-    };
+        arrived,
+    });
     handle.mode == ConversationMode::Native && handle.send(turn).await
 }
 
@@ -298,13 +299,15 @@ impl<C: Core> Host<C> {
     /// answers the session that took it. A delivery that fails answers the code that names the
     /// cause best.
     async fn deliver(&self, delivery: &RoomDelivery) -> Result<String, String> {
+        // Kept before the session is asked for, so a stop meanwhile holds for the turn.
+        let arrived = self.room.turns.arrived();
         if let Some(session) = delivery.session_id.as_deref() {
             self.refuse_stopped(session)?;
         }
         // A named session that ends before it takes the turn joins again below.
         if let Some(session) = delivery.session_id.as_deref()
             && let Some(handle) = self.running_session(session)
-            && hand(&handle, delivery).await
+            && hand(&handle, delivery, arrived).await
         {
             return Ok(session.to_owned());
         }
@@ -335,7 +338,10 @@ impl<C: Core> Host<C> {
         self.refuse_stopped(&launch.session_id)?;
         // A new session starts from the delivered turn; a resumed one receives it.
         let resumed = launch.initial_input.is_none();
-        let first_input = FirstInput::Delivery(delivery.delivery_id.clone());
+        let first_input = FirstInput::Delivery {
+            delivery_id: delivery.delivery_id.clone(),
+            arrived,
+        };
         let request = messages::identifier(&delivery.delivery_id).ok_or_else(unavailable)?;
         let refusal = {
             let serial = self.lifecycle.lock().await;
@@ -344,7 +350,7 @@ impl<C: Core> Host<C> {
             // only a check under it tells whether the launch's input would reach the session.
             if let Some(handle) = self.running_session(&launch.session_id) {
                 drop(serial);
-                return hand(&handle, delivery)
+                return hand(&handle, delivery, arrived)
                     .await
                     .then(|| launch.session_id.clone())
                     .ok_or_else(unavailable);
@@ -361,7 +367,7 @@ impl<C: Core> Host<C> {
             "room.joined",
             &[("session", Field::Code(&launch.session_id))],
         );
-        if resumed && !hand(&handle, delivery).await {
+        if resumed && !hand(&handle, delivery, arrived).await {
             return Err(unavailable());
         }
         Ok(launch.session_id)

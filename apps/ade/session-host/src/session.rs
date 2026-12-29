@@ -29,7 +29,7 @@ const COMMAND_QUEUE: usize = 64;
 mod command;
 mod renewal;
 
-pub(crate) use command::{Command, Range, Reply};
+pub(crate) use command::{Command, Delivery, Range, Reply};
 pub(crate) use renewal::{Followers, Left, Renewal};
 
 /// Where a session reports each status change for connections that watch every session.

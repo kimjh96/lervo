@@ -18,7 +18,7 @@ use crate::index::Index;
 use crate::items::to_wire;
 use crate::messages;
 use crate::rooms::Room;
-use crate::session::{Command, Fanout};
+use crate::session::{Command, Delivery, Fanout};
 use deliveries::Outage;
 use lervo_session_core::ports::{Decoded, SentImage, StreamDecoder};
 
@@ -83,7 +83,7 @@ struct Native<D> {
     /// Between a turn's start and its finish; a delivered turn waits until the turn ends.
     in_turn: bool,
     /// Delivered turns waiting for the running turn, oldest first.
-    waiting: VecDeque<(String, String)>,
+    waiting: VecDeque<Delivery>,
     /// What the owner wrote while the turn was being stopped, oldest first.
     held: VecDeque<HeldMessage>,
     /// What is known of a core that did not answer for the first of them.
@@ -171,7 +171,7 @@ impl<D: StreamDecoder> Native<D> {
                         ending.ask(&mut process, &self.known, kill.as_mut()).await;
                     }
                     // A provider asked to end takes nothing more: it would end with it.
-                    Some(command @ (Command::Send { .. } | Command::Deliver { .. })) if stopped => {
+                    Some(command @ (Command::Send { .. } | Command::Deliver(_))) if stopped => {
                         self.keep_for_next(command, &leave);
                     }
                     Some(Command::Renew { agrees }) => {
@@ -196,8 +196,9 @@ impl<D: StreamDecoder> Native<D> {
                         self.held.push_back(held);
                         self.give_held(&mut process).await;
                     }
-                    Some(Command::Deliver { delivery_id, text }) => {
-                        self.take_delivery(&mut process, delivery_id, text).await;
+                    Some(Command::Deliver(delivery)) => {
+                        self.waiting.push_back(delivery);
+                        self.deliver_waiting(&mut process).await;
                     }
                     Some(Command::CoreReached) => {
                         self.outage.over();
@@ -283,7 +284,7 @@ impl<D: StreamDecoder> Native<D> {
                 let content = Content::LervoNotice { code, parameters };
                 self.show_beside(content, created_at_ms.unwrap_or_else(now_ms));
             }
-            Command::Deliver { delivery_id, .. } => self.too_late(delivery_id),
+            Command::Deliver(delivery) => self.too_late(delivery.delivery_id),
             Command::OwnerStopped { .. }
             | Command::Input(_)
             | Command::Resize { .. }
