@@ -882,6 +882,7 @@ export {
 } from "./owner-rule-send-back-counts.js";
 export { ruleSendBackSection } from "./owner-rule-send-back-section.js";
 export {
+  brokenAgainRule,
   correctedRule,
   heldCorrection,
   sentBackRuleIds,
