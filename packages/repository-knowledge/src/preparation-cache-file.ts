@@ -83,7 +83,14 @@ export async function readPreparationShard(
   return read?.digest === digest ? read.value : null;
 }
 
-async function cacheDirectory(root: string, parts: readonly string[]): Promise<string | null> {
+/**
+ * A folder under the repository, created where it is missing. Null when a part of its path is a link
+ * or not a folder; any other failure is thrown.
+ */
+export async function cacheDirectory(
+  root: string,
+  parts: readonly string[],
+): Promise<string | null> {
   let path = resolve(root);
   const rootStats = await lstat(path);
   if (!rootStats.isDirectory() || rootStats.isSymbolicLink()) return null;
@@ -120,7 +127,7 @@ async function writePreparationFiles(
     if (directory === null) return { cache: name, code: "preparation_cache_directory_unsafe" };
     await sweepAbandonedTemporaries(directory, name);
     for (const { fileName, payload } of files)
-      await replacePreparationFile(directory, name, fileName, payload);
+      await replaceCacheFile(directory, name, fileName, [`${payload.digest}\n`, payload.bytes]);
     return null;
   } catch (error) {
     // Persistence is optional: the fresh computation and its failure meanings stay intact.
@@ -132,11 +139,12 @@ async function writePreparationFiles(
   }
 }
 
-async function replacePreparationFile(
+/** Writes one file of a cache's writer whole or not at all: a temporary file takes its place. */
+export async function replaceCacheFile(
   directory: string,
   name: CacheName,
   fileName: string,
-  payload: PreparationPayload,
+  content: readonly (string | Buffer)[],
 ): Promise<void> {
   const temporary = resolve(directory, `.${name}-${process.pid}-${randomUUID()}.tmp`);
   try {
@@ -146,8 +154,7 @@ async function replacePreparationFile(
       0o600,
     );
     try {
-      await handle.writeFile(`${payload.digest}\n`);
-      await handle.writeFile(payload.bytes);
+      for (const part of content) await handle.writeFile(part);
     } finally {
       await handle.close();
     }
@@ -285,7 +292,7 @@ export async function sweepRetiredPreparationCaches(root: string): Promise<void>
  * swept every temporary file unconditionally and never reported their writes; no writer creates
  * them any more, so they are swept as abandoned.
  */
-async function sweepAbandonedTemporaries(directory: string, name: CacheName): Promise<void> {
+export async function sweepAbandonedTemporaries(directory: string, name: CacheName): Promise<void> {
   const temporaryName = new RegExp(`^\\.${name}-(?:(\\d+)-)?[a-f0-9-]{36}\\.tmp$`, "u");
   for (const entry of await readdir(directory, { withFileTypes: true })) {
     const match = entry.isFile() ? temporaryName.exec(entry.name) : null;

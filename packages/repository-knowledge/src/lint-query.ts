@@ -32,6 +32,8 @@ import {
 } from "./lint-scan.js";
 import { normalizationMayRewrite } from "./normalization-protected-paths.js";
 import { loadRepositoryKnowledgePolicy } from "./policy.js";
+import { PreparationCacheStore } from "./preparation-cache-shards.js";
+import { SCAN_CACHES, settlingStoppedPreparation } from "./stopped-preparation.js";
 import { recordOfPublication } from "./legacy-snapshot-ids.js";
 import { lintPublicationRootResidents } from "./publication-root-lint.js";
 import {
@@ -470,8 +472,15 @@ export async function lintRepositoryKnowledge(
   const root = resolve(repositoryRoot);
   if (options.preparationCache !== "reuse")
     return lintRepositoryOnce(root, options, gitDocumentStalenessPort(root));
-  const { value, unstoredHistories } = await withKeptGitHistory(root, (stalenessGit) =>
-    lintRepositoryOnce(root, options, stalenessGit),
+  const store = new PreparationCacheStore(root, Date.now);
+  // A lint of a scan it was given keeps no scan cache, so it vouches for none.
+  const keeps = options.preparedScan === undefined ? SCAN_CACHES : [];
+  const { value, unstoredHistories } = await settlingStoppedPreparation(
+    { root, store, keeps, now: Date.now },
+    () =>
+      withKeptGitHistory(root, (stalenessGit) =>
+        lintRepositoryOnce(root, options, stalenessGit, store),
+      ),
   );
   return unstoredHistories.length === 0
     ? value
@@ -488,6 +497,7 @@ async function lintRepositoryOnce(
   root: string,
   options: RepositoryKnowledgeLintOptions,
   stalenessGit: DocumentStalenessGitPort,
+  store?: PreparationCacheStore,
 ): Promise<KnowledgeLintResult> {
   await assertNoKnowledgeMaterializationTransaction({
     repositoryRoot: root,
@@ -510,7 +520,7 @@ async function lintRepositoryOnce(
               ? {}
               : { supplementalSources: options.supplementalSources }),
           },
-          options.preparationCache ?? "disabled",
+          store,
         )
       : { scan: options.preparedScan, unstoredPreparationCaches: [] };
   if (scan.projectId !== project.projectId || scan.policyId !== policy.policyId) {

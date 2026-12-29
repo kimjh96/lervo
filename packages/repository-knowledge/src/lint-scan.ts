@@ -1,5 +1,5 @@
 import { documentPath } from "./document-layout-snapshot.js";
-import { PreparationCacheStore } from "./preparation-cache-shards.js";
+import type { PreparationCacheStore } from "./preparation-cache-shards.js";
 import { recordedGeneratedKnowledgePaths } from "./recorded-generations.js";
 import { scanKeepingFileCaches } from "./scan-kept-files.js";
 import { RepositoryScanObservations } from "./scan-observations.js";
@@ -21,16 +21,17 @@ export type LintPreparationCache = "reuse" | "disabled";
  */
 export async function scanForLint(
   input: RepositoryKnowledgeScanInput,
-  preparationCache: LintPreparationCache,
+  /** Where the per-file caches are kept; without it every file is read. */
+  store: PreparationCacheStore | undefined,
 ): Promise<{
   scan: RepositoryKnowledgeScan<RepositorySourceUnitIdentity>;
   unstoredPreparationCaches: UnstoredPreparationCache[];
 }> {
-  if (preparationCache === "disabled")
+  if (store === undefined)
     return { scan: await scanRepositoryKnowledge(input), unstoredPreparationCaches: [] };
   const { scan, unstoredScanCaches } = await scanKeepingFileCaches(
     input,
-    new PreparationCacheStore(input.repositoryRoot, Date.now),
+    store,
     new RepositoryScanObservations(Date.now),
     (path) => documentPath.test(path),
   );

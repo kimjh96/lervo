@@ -114,6 +114,7 @@ function shardEntries(
  */
 export class PreparationCacheStore {
   private readonly loaded = new Map<PreparationCacheName, LoadedProjection>();
+  private readonly outcomes = new Map<PreparationCacheName, UnstoredPreparationCache | null>();
 
   constructor(
     private readonly root: string,
@@ -159,10 +160,16 @@ export class PreparationCacheStore {
           reason: writeFailureReason(error),
         }),
       );
+      this.outcomes.set(name, result);
       if (result !== null) unstored.push(result);
     }
     await sweepRetiredPreparationCaches(this.root);
     return unstored;
+  }
+
+  /** Each cache this store tried to write, with why its last write failed, or null when stored. */
+  tried(): ReadonlyMap<PreparationCacheName, UnstoredPreparationCache | null> {
+    return this.outcomes;
   }
 
   private async writeOne(

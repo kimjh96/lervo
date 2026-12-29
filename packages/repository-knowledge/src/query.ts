@@ -28,6 +28,7 @@ import { RepositoryScanObservations } from "./scan-observations.js";
 import { repositoryScanInputsDigest } from "./scan-reuse.js";
 import type { RepositoryKnowledgeScanInput } from "./scanner-intake.js";
 import { StoppedPatchReadings } from "./stopped-patch-readings.js";
+import { EVERY_CACHE, settlingStoppedPreparation } from "./stopped-preparation.js";
 import { SupplementalEvidenceUnits } from "./supplemental-evidence-units.js";
 import type { TaskCanon } from "./task-canon.js";
 import type {
@@ -109,13 +110,19 @@ export class RepositoryKnowledgeQueryIndex {
       signal?.throwIfAborted();
       return { corpus, fresh, ranker };
     };
-    const { corpus, fresh, ranker } = await prepared().catch(async (error: unknown) => {
-      // Whichever stage was stopped, what the patch finished before it is not read again.
-      if (signal?.aborted === true) await kept?.readings.keep();
-      throw error;
-    });
-    const unstoredPreparationCaches =
-      kept === undefined ? [] : await storePreparation({ store: kept, fresh, ranker });
+    const stored = async () => {
+      const { corpus, fresh, ranker } = await prepared().catch(async (error: unknown) => {
+        // Whichever stage was stopped, what the patch finished before it is not read again.
+        if (signal?.aborted === true) await kept?.readings.keep();
+        throw error;
+      });
+      const unstoredPreparationCaches =
+        kept === undefined ? [] : await storePreparation({ store: kept, fresh, ranker });
+      return { corpus, ranker, unstoredPreparationCaches };
+    };
+    const { corpus, ranker, unstoredPreparationCaches } = await (store === undefined
+      ? stored()
+      : settlingStoppedPreparation({ root, store, keeps: EVERY_CACHE, now: Date.now }, stored));
     return new RepositoryKnowledgeQueryIndex({
       ...corpus,
       unstoredPreparationCaches,

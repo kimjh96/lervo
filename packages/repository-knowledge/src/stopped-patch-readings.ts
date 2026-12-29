@@ -108,8 +108,7 @@ export class StoppedPatchReadings {
   /**
    * Stores the readings once the preparation was stopped; writes nothing when this patch finished
    * no file that was not stored already. A stopped preparation has no result to report a failed
-   * write in (ADR-0838, item 4). The next one that completes writes its corpus to the same
-   * directory and reports a failure that lasts; until then the files are only read again.
+   * write in, so the cache store remembers it and the preparation records it (ADR-0838, item 4).
    */
   async keep(): Promise<void> {
     if (!this.learned) return;
