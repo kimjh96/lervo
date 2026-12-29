@@ -5,10 +5,10 @@ import { dirname, join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 
 import {
-  documentsWhenRaised,
   gitBlobNames,
   joinedSuspicion,
   openSuspicions,
+  raisedRevisions,
 } from "../src/document-freshness-joined-suspicion.js";
 import type { QueuedDocumentFreshnessSuspicion } from "../src/document-freshness-suspicion-queue.js";
 import { sha256 } from "../src/integrity.js";
@@ -57,7 +57,9 @@ async function repository() {
     };
   };
   const joinOpen = (...open: QueuedDocumentFreshnessSuspicion[]) =>
-    joinedSuspicion({ root, head: git("rev-parse", "HEAD"), open });
+    raisedRevisions(root, open).then((revisions) =>
+      joinedSuspicion({ root, head: git("rev-parse", "HEAD"), open, revisions }),
+    );
   const open = async (
     suspicions: QueuedDocumentFreshnessSuspicion[],
     answered: Parameters<typeof openSuspicions>[0]["answered"] = [],
@@ -65,7 +67,7 @@ async function repository() {
     const bytes = await readFile(join(root, DOCUMENT));
     return openSuspicions({
       ...{ suspicions, answered },
-      whenRaised: await documentsWhenRaised(root, suspicions),
+      revisions: await raisedRevisions(root, suspicions),
       document: { documentHash: sha256(bytes), blobNames: gitBlobNames(bytes) },
     });
   };
@@ -151,6 +153,25 @@ it("joins no more reasons than one suspicion holds", async () => {
   const reasons = Array.from({ length: 256 }, (_, line) => ({ ...reason!, line }));
   const full = { ...b, document: { ...b.document, reasons } };
   expect(await repo.join(full, a)).toEqual(full);
+});
+
+it("starts a question where a base is still there, and fails when Git cannot answer at all", async () => {
+  const repo = await repository();
+  const a = await repo.change("a.ts");
+  const b = await repo.change("b.ts");
+  const lost = { ...a, baseRevision: "f".repeat(40) };
+  const joined = await repo.join(b, lost);
+  expect(targets(joined)).toEqual(["b.ts", "a.ts"]);
+  expect(joined!.baseRevision).toBe(b.baseRevision);
+  expect(await repo.join(lost)).toBe(lost);
+  const nowhere = await mkdtemp(join(tmpdir(), "lervo-no-git-"));
+  directories.push(nowhere);
+  await expect(raisedRevisions(nowhere, [a])).rejects.toThrow();
+  const nothing = { ...a, headRevision: null, baseRevision: null };
+  expect(await raisedRevisions(nowhere, [nothing])).toEqual({
+    documents: new Map(),
+    bases: new Set(),
+  });
 });
 
 it("closes each suspicion by itself: by an answer, or by a later edit of the document", async () => {

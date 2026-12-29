@@ -16,7 +16,7 @@ import {
   documentFreshnessKind,
 } from "../src/document-freshness-kind.js";
 import { documentFreshnessNotice } from "../src/document-freshness-notice.js";
-import { documentsWhenRaised, openSuspicions } from "../src/document-freshness-joined-suspicion.js";
+import { openSuspicions, raisedRevisions } from "../src/document-freshness-joined-suspicion.js";
 import {
   openDocumentFreshnessSuspicions,
   queuedDocumentFreshnessSuspicions,
@@ -452,7 +452,7 @@ describe("ADR-0716 queue settlement edges", () => {
     expect(
       openSuspicions({
         suspicions,
-        whenRaised: await documentsWhenRaised(tmpdir(), suspicions),
+        revisions: await raisedRevisions(tmpdir(), suspicions),
         document: { documentHash: `sha256:${"d".repeat(64)}`, blobNames: [] },
         answered: [],
       }),

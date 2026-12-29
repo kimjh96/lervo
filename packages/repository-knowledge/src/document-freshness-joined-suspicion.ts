@@ -5,7 +5,7 @@ import {
   type DocumentFreshnessQuestion,
 } from "./document-freshness-assessment.js";
 import { suspicionChangedPaths } from "./document-freshness-queued-findings.js";
-import { residentGit } from "./document-freshness-resident-git.js";
+import { existingCommits, residentGit } from "./document-freshness-resident-git.js";
 import {
   MAXIMUM_SUSPICION_REASONS,
   type QueuedDocumentFreshnessSuspicion,
@@ -35,20 +35,31 @@ export function gitBlobNames(bytes: Uint8Array): string[] {
 const raisedLookup = ({ headRevision, document }: QueuedDocumentFreshnessSuspicion) =>
   headRevision === null ? null : `${headRevision}:${document.documentPath}`;
 
-/** What each suspicion's document held at the suspicion's revision, by object name. */
-export type DocumentsWhenRaised = ReadonlyMap<string, string | null>;
+/** What Git still holds of the revisions the waiting suspicions were raised between. */
+export interface RaisedRevisions {
+  /** The object name of a suspicion's document at the suspicion's revision, or null when gone. */
+  documents: ReadonlyMap<string, string | null>;
+  /** The base revisions that are still there: a view's commits can be pruned. */
+  bases: ReadonlySet<string>;
+}
 
-/** Asks Git once for every waiting suspicion of an observation, however many wait. */
-export async function documentsWhenRaised(
+/**
+ * Asks Git twice for every waiting suspicion of an observation, however many wait. A failed lookup
+ * fails the observation, which the stage then reports as unavailable: it is no answer.
+ */
+export async function raisedRevisions(
   root: string,
   suspicions: Iterable<QueuedDocumentFreshnessSuspicion>,
-): Promise<DocumentsWhenRaised> {
-  const lookups = [...new Set([...suspicions].map(raisedLookup))].filter((item) => item !== null);
-  if (lookups.length === 0) return new Map();
-  // Without an answer the settled hash decides, and without one the suspicion stays open.
-  return gitDocumentStalenessPort(root)
-    .objectNames(lookups)
-    .catch(() => new Map<string, string | null>());
+): Promise<RaisedRevisions> {
+  const all = [...suspicions];
+  const present = (values: ReadonlyArray<string | null>) =>
+    [...new Set(values)].filter((value) => value !== null);
+  const lookups = present(all.map(raisedLookup));
+  return {
+    documents:
+      lookups.length === 0 ? new Map() : await gitDocumentStalenessPort(root).objectNames(lookups),
+    bases: await existingCommits(root, present(all.map(({ baseRevision }) => baseRevision))),
+  };
 }
 
 /**
@@ -59,7 +70,7 @@ export async function documentsWhenRaised(
  */
 export function openSuspicions(input: {
   suspicions: readonly QueuedDocumentFreshnessSuspicion[];
-  whenRaised: DocumentsWhenRaised;
+  revisions: RaisedRevisions;
   document: { documentHash: string; blobNames: readonly string[] };
   /** The questions the kept answers to these document bytes answered. */
   answered: readonly DocumentFreshnessQuestion[];
@@ -67,7 +78,7 @@ export function openSuspicions(input: {
   const { documentHash, blobNames } = input.document;
   return input.suspicions.filter((suspicion) => {
     const { occurredAt, document } = suspicion;
-    const object = input.whenRaised.get(raisedLookup(suspicion) ?? "") ?? null;
+    const object = input.revisions.documents.get(raisedLookup(suspicion) ?? "") ?? null;
     const settledHash = document.settlement?.documentHash ?? null;
     const updated =
       object === null
@@ -103,7 +114,7 @@ function joined(
 
 /**
  * The bytes of change under each path `suspicion` names, up to HEAD as the evidence reads them, or
- * null when Git cannot say. Without a base a question carries no change.
+ * null when they are more than one read takes. Without a base a question carries no change.
  */
 async function changeBytes(
   root: string,
@@ -118,8 +129,9 @@ async function changeBytes(
   let output: string;
   try {
     output = await residentGit(root, [...git, ...format, "--dst-prefix=b/", ...range]);
-  } catch {
-    return null;
+  } catch (error) {
+    if ((error as { code?: unknown }).code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") return null;
+    throw error;
   }
   const files = output
     .split(/^diff --git /mu)
@@ -135,7 +147,7 @@ async function changeBytes(
       .reduce((sum, { bytes }) => sum + bytes, 0);
 }
 
-/** Every change `suspicion` asks about, or null when Git cannot say. */
+/** Every change `suspicion` asks about, or null when it is more than one read takes. */
 async function changeSize(root: string, head: string, suspicion: QueuedDocumentFreshnessSuspicion) {
   const bytes = await changeBytes(root, head, suspicion);
   return bytes === null
@@ -179,13 +191,19 @@ export async function joinedSuspicion(input: {
   root: string;
   head: string;
   open: readonly QueuedDocumentFreshnessSuspicion[];
+  revisions: Pick<RaisedRevisions, "bases">;
 }): Promise<QueuedDocumentFreshnessSuspicion | undefined> {
   const { root, head, open } = input;
-  const [newest, ...older] = open;
-  if (newest === undefined) return undefined;
+  if (open.length < 2) return open[0];
+  // A base that is gone gives no change to read, so the others' bases say where the question starts.
+  const [newest, ...older] = open.map((item) =>
+    item.baseRevision === null || input.revisions.bases.has(item.baseRevision)
+      ? item
+      : { ...item, baseRevision: null },
+  );
   for (let count = older.length; count > 0; count = Math.floor(count / 2)) {
-    const taken = await fitting(root, head, [newest, ...older.slice(0, count)]);
+    const taken = await fitting(root, head, [newest!, ...older.slice(0, count)]);
     if (taken !== null) return taken;
   }
-  return newest;
+  return open[0];
 }

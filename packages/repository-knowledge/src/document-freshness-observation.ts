@@ -28,11 +28,11 @@ import {
   suspicionInput,
 } from "./document-freshness-queued-findings.js";
 import {
-  documentsWhenRaised,
   gitBlobNames,
   joinedSuspicion,
   openSuspicions,
-  type DocumentsWhenRaised,
+  raisedRevisions,
+  type RaisedRevisions,
 } from "./document-freshness-joined-suspicion.js";
 import {
   answeredCodeNames,
@@ -222,18 +222,18 @@ async function openFinding(input: {
   document: ObservedDocument;
   sources: ReadonlySet<DocumentFreshnessFindingSource>;
   suspicions: Parameters<typeof openSuspicions>[0]["suspicions"];
-  whenRaised: DocumentsWhenRaised;
+  revisions: RaisedRevisions;
   assessments: Parameters<typeof answeredQuestions>[0];
   neverTracked: ReadonlySet<string>;
   supersededBy: string | null;
   detectedAt: string;
 }): Promise<DocumentFreshnessFindingV1 | null> {
-  const { root, head, document, suspicions, whenRaised } = input;
+  const { root, head, document, suspicions, revisions } = input;
   const { path, documentHash } = document;
   const answered = answeredQuestions(input.assessments, path, documentHash);
   const open = await joinedSuspicion({
-    ...{ root, head },
-    open: openSuspicions({ suspicions, whenRaised, document, answered }),
+    ...{ root, head, revisions },
+    open: openSuspicions({ suspicions, revisions, document, answered }),
   });
   const sources = [...input.sources].filter(
     (source) =>
@@ -354,11 +354,11 @@ export async function observeDocumentFreshnessFindings(input: {
         .flatMap(freshnessReferenceHistoryTargets),
     ),
   });
-  const whenRaised = await documentsWhenRaised(root, [...queued.values()].flat());
+  const revisions = await raisedRevisions(root, [...queued.values()].flat());
   const findings: DocumentFreshnessFindingV1[] = [];
   for (const document of documents) {
     const finding = await openFinding({
-      ...{ root, head, document, assessments, neverTracked, whenRaised },
+      ...{ root, head, document, assessments, neverTracked, revisions },
       sources: sources.get(document.path)!,
       suspicions: queued.get(document.path) ?? [],
       supersededBy: successors.get(document.path) ?? null,
