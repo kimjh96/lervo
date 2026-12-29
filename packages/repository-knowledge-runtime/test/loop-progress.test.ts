@@ -4,6 +4,7 @@ import { withProcessCostScope, type KnowledgeConvergenceStatus } from "@lervo/re
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import type { ConvergenceContinuity } from "../src/convergence-continuity.js";
+import { TURN_IN_FLIGHT_MILLISECONDS } from "../src/cycle-turn-wait.js";
 import { CONVERGENCE_CALLS_PER_TURN } from "../src/convergence-turn-calls.js";
 import { FRESHNESS_PREPARATION_CALLS_PER_TURN } from "../src/freshness-preparation.js";
 import { acquireFullCycleAdmission, onHeldAdmissionSignal } from "../src/full-cycle-admission.js";
@@ -319,6 +320,59 @@ it("stands still with a continuity turn that is stuck outside a cycle", async ()
     expect(still.at(-1)).toBeGreaterThan(3 * MINUTE);
   } finally {
     release();
+    await stop();
+  }
+});
+
+it("works alone: the continuity turn in flight ends first, and one asked for meanwhile comes after", async () => {
+  const order: string[] = [];
+  let admit!: () => void;
+  vi.mocked(acquireFullCycleAdmission).mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        admit = () =>
+          resolve({ release: async () => undefined } as Awaited<
+            ReturnType<typeof acquireFullCycleAdmission>
+          >);
+      }),
+  );
+  let finish!: () => void;
+  vi.mocked(runAutonomousKnowledgeWorker).mockImplementationOnce(() => {
+    order.push("cycle");
+    return new Promise((resolve) => (finish = () => resolve(done)));
+  });
+  let release!: () => void;
+  const turn = vi.fn(async () => {
+    order.push("turn");
+    if (turn.mock.calls.length === 2) await new Promise<void>((resolve) => (release = resolve));
+    return { status: "reconciled", state: { nextReconcileAt: null } };
+  });
+  const { stop } = resident({
+    inputPaths: () => ["/fixture/policy.json"],
+    turn,
+  } as unknown as ConvergenceContinuity);
+  const inputChanged = () => {
+    for (const watch of watches) if (watch.paths.includes("/fixture/policy.json")) watch.notify();
+  };
+  try {
+    await vi.advanceTimersByTimeAsync(0);
+    // The cycle waits for its slot, and an input changes just before it is admitted.
+    inputChanged();
+    await vi.advanceTimersByTimeAsync(0);
+    admit();
+    await vi.advanceTimersByTimeAsync(TURN_IN_FLIGHT_MILLISECONDS / 2);
+    expect(order).toEqual(["turn", "turn"]);
+    release();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(order).toEqual(["turn", "turn", "cycle"]);
+    inputChanged();
+    await vi.advanceTimersByTimeAsync(MINUTE);
+    expect(order).toEqual(["turn", "turn", "cycle"]);
+    finish();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(order).toEqual(["turn", "turn", "cycle", "turn"]);
+  } finally {
+    finish();
     await stop();
   }
 });

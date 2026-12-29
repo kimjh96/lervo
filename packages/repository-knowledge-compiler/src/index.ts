@@ -12,6 +12,7 @@ export {
   documentNormalizationProviderResponseSchema,
 } from "./process-compiler.js";
 export * from "./repository-knowledge-worker-host.js";
+export type { KnowledgeWorkerLockHolder } from "./knowledge-worker-lock.js";
 export * from "./knowledge-review-governance.js";
 export { KnowledgeProviderAvailabilityError } from "./provider-availability.js";
 export { probeProviderCli, type ProviderCliProbeResult } from "./no-capability-probe.js";
