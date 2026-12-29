@@ -233,8 +233,8 @@ describe("the trial of a file's parts", () => {
 });
 
 describe("the tests a file is tried against", () => {
-  const choose = (tests, changedTests = [], names = ["fold"]) =>
-    testsOf({ file: "packages/x/src/fold.ts", names, tests: new Map(tests), changedTests });
+  const choose = (tests, changedPaths = [], names = ["fold"]) =>
+    testsOf({ file: "packages/x/src/fold.ts", names, tests: new Map(tests), changedPaths });
 
   it("puts tests that import it first, then changed ones, then ones that name it", () => {
     const chosen = choose(
@@ -262,7 +262,7 @@ describe("the tests a file is tried against", () => {
       ["e.test.ts", 'from "../other/a.b.js"'],
     ]);
     const input = { file: "packages/x/src/a.b.ts", names: ["first", "second"], tests };
-    expect(testsOf({ ...input, changedTests: [] }).tests).toEqual([
+    expect(testsOf({ ...input, changedPaths: [] }).tests).toEqual([
       ...["a.test.ts", "c.test.ts", "d.test.ts"],
     ]);
   });

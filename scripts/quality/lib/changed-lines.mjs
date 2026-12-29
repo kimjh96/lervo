@@ -41,8 +41,9 @@ export function linesOfDiff(diff) {
 }
 
 /**
- * What the checkout changed since it left `base`: product files with their changed lines, changed
- * test files, and source files Git does not hold yet, whose lines no diff names.
+ * What the checkout changed since it left `base`: the paths of the changed source and test files, the
+ * product files among them with their changed lines, and source files Git does not hold yet, whose
+ * lines no diff names.
  */
 export async function changedSince(git, base) {
   const start = (await git("merge-base", base, "HEAD")).trim();
@@ -53,9 +54,8 @@ export async function changedSince(git, base) {
   const others = await git("ls-files", "-z", "--others", "--exclude-standard", "--", ...SOURCE);
   const files = [...linesOfDiff(diff)];
   return {
-    start,
+    paths: files.map(([path]) => path),
     product: new Map(files.filter(([path]) => !NOT_PRODUCT.test(path))),
-    tests: files.map(([path]) => path).filter(isTestFile),
     notInGit: others.split("\0").filter((path) => path !== ""),
   };
 }

@@ -43,16 +43,18 @@ Both readings have one reader each, and the 24 come from 14 reviews. They show w
 
 ## Evidence
 
-All figures are from a developer Mac that ran other work (load average 9 to 28), one run each.
+All figures are from a developer Mac that ran other work (load average 9 to 28 where it was noted), one run each.
 
-| Change                                                                                       | Parts tried | Noticed | Left |    Time |
-| -------------------------------------------------------------------------------------------- | ----------: | ------: | ---: | ------: |
-| `agent-memory-failed-checks.ts`, after two reviews and 152 faults seeded by hand (prototype) |          48 |      46 |    2 | 4.1 min |
-| The ground files of `agent-memory`, before their review (prototype)                          |          84 |      73 |   11 | 8.6 min |
-| The same ground files, after four tests were added                                           |          79 |      75 |    4 | 7.9 min |
+| Change                                                                                       | Parts tried | Noticed | Left |     Time |
+| -------------------------------------------------------------------------------------------- | ----------: | ------: | ---: | -------: |
+| `agent-memory-failed-checks.ts`, after two reviews and 152 faults seeded by hand (prototype) |          48 |      46 |    2 |  4.1 min |
+| The ground files of `agent-memory`, before their review (prototype)                          |          84 |      73 |   11 |  8.6 min |
+| The same ground files, after four tests were added                                           |          79 |      75 |    4 |  7.9 min |
+| The program's own eight files, with `--minutes 30`                                           |         899 |     874 |   25 | 30.3 min |
 
 - The two parts left in the first row were one real gap, which now has a test.
 - Of the 11 in the second row, 8 had no test: a removed file and a new one, an entry older than the branch, the room the shown lines share, and an entry that names other words than before. The 4 of the third row are two that mean the same without the part and two that only read more files for the same answer.
+- The program's own files had 992 parts; the 93 not tried are `parts-trial-child.mjs`, which runs only in a process of its own. Of the 25 left, 2 were real gaps in how a branch's changes are read (a renamed file, and coloured output that the owner's Git settings ask for) and got tests. 5 were code nothing used and are gone. 8 are the four lines that end a wait: their test starts a separate process, and it failed for each line when that line was taken out of the file itself. 10 mean the same without the part in every case the author found; one of these, the kind of signal that ends a run, would matter only to a test that catches the milder one.
 - The last 60 merged pull requests had 125 parts at the median, 1,063 at the third quartile, and 6,122 at most. At 4 to 6 seconds a part, a median change fits in 20 minutes and a large one does not. The report then says how many were not tried.
 
 How much more an author writes to answer decision 8 is not measured.

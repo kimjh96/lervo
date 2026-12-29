@@ -39,7 +39,7 @@ export async function partsToTry({ git, root, base, paths }) {
       file,
       text,
       parts,
-      ...testsOf({ file, names, tests, changedTests: change.tests }),
+      ...testsOf({ file, names, tests, changedPaths: change.paths }),
     });
   }
   return { files, notInGit: change.notInGit };

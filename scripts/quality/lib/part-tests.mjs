@@ -20,14 +20,14 @@ function importOf(file) {
  * The tests of `file`: those that import it or name something it exports, and those of its package
  * that changed with it. Tests that import it come first, then changed ones.
  */
-export function testsOf({ file, names, tests, changedTests }) {
+export function testsOf({ file, names, tests, changedPaths }) {
   const imports = importOf(file);
   // A name can begin or end with a dollar sign, which is no word character.
   const named =
     names.length === 0
       ? null
       : new RegExp(`(?<![\\w$])(?:${names.map(literal).join("|")})(?![\\w$])`, "u");
-  const changed = new Set(changedTests);
+  const changed = new Set(changedPaths);
   const ranked = [];
   for (const [path, text] of tests) {
     const about =

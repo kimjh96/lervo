@@ -132,7 +132,7 @@ async function runUnchanged(child, { file, text, tests }, until) {
   const telling = [];
   const setAside = [];
   for (const test of tests) {
-    if (performance.now() >= until) return { telling, setAside, reason: { code: REASON.timeOver } };
+    if (performance.now() >= until) return { setAside, reason: { code: REASON.timeOver } };
     let answer;
     try {
       answer = await child.ask({ file, test, from: text, to: text }, START_MS);

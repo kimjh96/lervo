@@ -92,7 +92,7 @@ function expressionParts(list, node) {
   } else if (ts.isBinaryExpression(node) && LOGIC.has(node.operatorToken.kind)) {
     list.replace(node, "without the right side", `(${list.textOf(node.left)})`, node.right);
     list.replace(node, "without the left side", `(${list.textOf(node.right)})`, node.left);
-  } else if (ts.isPrefixUnaryExpression(node) && node.operator === ts.SyntaxKind.ExclamationToken)
+  } else if (node.operator === ts.SyntaxKind.ExclamationToken)
     list.replace(node, "without the not", list.textOf(node.operand));
   else if (ts.isAwaitExpression(node))
     list.replace(node, "without waiting", `(${list.textOf(node.expression)})`);

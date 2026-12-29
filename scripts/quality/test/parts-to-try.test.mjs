@@ -63,12 +63,28 @@ describe("what is tried of a branch's change", () => {
     // The owner's own way of showing a diff changes nothing here.
     await git("config", "diff.external", "false");
     await git("config", "diff.noprefix", "true");
+    await git("config", "color.ui", "always");
     const { files, notInGit } = await toTry("");
     expect(files.map(({ file, tests }) => [file, tests])).toEqual([
       ["packages/x/src/run.mjs", ["packages/x/test/beside.test.ts"]],
       ["packages/x/src/view.tsx", ["packages/x/test/beside.test.ts"]],
     ]);
     expect(notInGit).toEqual([]);
+  });
+
+  it("takes every line of a file the branch moved, as a new file", async () => {
+    await git("switch", "-qc", "topic");
+    const lines = Array.from({ length: 20 }, (_, index) => `step${index}();\n`);
+    await write("packages/x/src/same.ts", lines.join(""));
+    await git("add", ".");
+    await commit();
+    await git("branch", "-f", "main");
+    await git("mv", "packages/x/src/same.ts", "packages/x/src/moved.ts");
+    await git("config", "diff.renames", "true");
+    const { files } = await toTry("");
+    expect(files.map(({ file, parts }) => [file, parts.length > 19])).toEqual([
+      ["packages/x/src/moved.ts", true],
+    ]);
   });
 
   it("sees that the checkout moved or a file changed", async () => {
