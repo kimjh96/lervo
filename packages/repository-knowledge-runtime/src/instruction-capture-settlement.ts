@@ -21,6 +21,7 @@ import {
   planWordsSaidNow,
   RESTATES_INACTIVE_RULE,
   SENTENCES_OVER_SINCE,
+  wakeRuleAsItStands,
 } from "./rule-sentences-over.js";
 import { restatedWordsOf, ruleOutOfForce } from "./durable-instruction-restatement-stop.js";
 import { crossCheckCapturedInstruction } from "./instruction-capture-cross-check.js";
@@ -273,22 +274,17 @@ async function materializeInstruction(input: {
   if (check.status === "disagree" && check.reasonIds.includes(LATER_WORDS_CONFLICT))
     return keepLater(await contradictedLaterRules(root, check.laterConflicts));
   if (check.status === "disagree" && input.capture.crossCheckDisagreement === undefined) {
-    await recordInstructionCaptureDisagreement(
-      input.context.storage.paths.repositoryRoot,
-      input.capture,
-      check.reasonIds,
-    );
+    await recordInstructionCaptureDisagreement(root, capture, check.reasonIds);
     return "regenerate";
   }
   if (check.status === "disagree") {
-    const { title, statement } = instruction;
     holdInState(
       input.state,
       held({
         capture,
         kind: "cross_check_disagreement",
-        title: title!,
-        statement: statement!,
+        title: instruction.title!,
+        statement: instruction.statement!,
         subjectKey: null,
         now: input.now,
       }),
@@ -296,10 +292,13 @@ async function materializeInstruction(input: {
     return "rejected";
   }
   const agreed = { ...check, verdict: check.status };
-  if (current !== null) {
+  // Older than what took some of a dormant rule's sentences, the words wake it without them.
+  const stated = current ?? (overSince ? plan.ruleId : null);
+  if (stated !== null) {
     const { statement, exceptions } = instruction;
-    const rule = { ruleId: current, statement: statement ?? "", exceptions };
-    await keepRuleStatedAgain(root, { ...rule, turns, check: agreed, now: input.now });
+    const rule = { ruleId: stated, statement: statement ?? "", exceptions, turns };
+    if (overSince) await wakeRuleAsItStands(root, stated, input.now);
+    await keepRuleStatedAgain(root, { ...rule, check: agreed, now: input.now });
     return overSince ? "covered_rule_parts_over" : "covered";
   }
   return storeAgreedInstruction({
