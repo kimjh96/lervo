@@ -30,7 +30,7 @@ import {
 } from "./hosted-tool-detail.js";
 import { ClaudeSessionSignals } from "./hosted-session-signals.js";
 import { ClaudeQuestions } from "./hosted-questions.js";
-import { compacted, imagePlaceholders, peerMessage } from "./hosted-stream-items.js";
+import { compacted, imagePlaceholders, peerMessage, spokenUpdate } from "./hosted-stream-items.js";
 import { blocks, text, type Line } from "./hosted-stream-lines.js";
 import { ClaudeTurnRest } from "./hosted-turn-rest.js";
 import { CLAUDE_HOSTED_USAGE_ACCOUNTING, turnUsage } from "./hosted-usage.js";
@@ -60,6 +60,8 @@ function interruptLine(requestId: string): Uint8Array {
  *
  * - Text blocks stream: `content_block_start` starts an agent message, `text_delta` extends it,
  *   and `content_block_stop` completes it.
+ * - What the agent says before a tool call arrives as a `thinking` block ({@link spokenUpdate})
+ *   and becomes a whole agent message from the full assistant line.
  * - A tool call becomes one tool-activity item when its result arrives, succeeded or failed, with
  *   a bounded detail of what it acted on and showed. Paths show relative to the session's working
  *   directory, which the `system` `init` line names.
@@ -73,8 +75,8 @@ function interruptLine(requestId: string): Uint8Array {
  * - A `compact_boundary` line, where Claude Code compacted the conversation, adds the
  *   `context_compacted` notice. Background work (`takeBackground`), what the turn does between
  *   items (`takeActivity`), the messages that ended an answer (`takeAnswerEnds`), and when it took
- *   up work (`takeUptakes`) are reported outside the conversation. Subagent messages, thinking,
- *   hooks, and other system lines are not part of the conversation.
+ *   up work (`takeUptakes`) are reported outside the conversation. Subagent messages, the
+ *   model's own thinking, hooks, and other system lines are not part of the conversation.
  */
 
 export class ClaudeHostedStreamDecoder
@@ -300,7 +302,10 @@ export class ClaudeHostedStreamDecoder
     }
   }
 
-  /** The full assistant message. Its text repeats what streamed, unless nothing streamed. */
+  /**
+   * The full assistant message. Its text repeats what streamed, unless nothing streamed; what the
+   * agent said before a tool call never streams, so it shows from here.
+   */
   private assistant(line: Line): HostedDecodedEvent[] {
     const events: HostedDecodedEvent[] = [];
     for (const block of blocks(line)) {
@@ -310,6 +315,8 @@ export class ClaudeHostedStreamDecoder
         if (id !== undefined && name !== undefined)
           this.tools.set(id, { name, input: block.input });
       }
+      const spoken = spokenUpdate(block, line.thinking_display);
+      if (spoken !== undefined) events.push(this.item(spoken));
       const value = text(block.text);
       if (block.type === "text" && !this.streamedText && value)
         events.push(this.item({ kind: "agent_message", text: value }));

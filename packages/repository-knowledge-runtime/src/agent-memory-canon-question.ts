@@ -5,6 +5,7 @@ import {
   agentMemoryCanonOneRuleRequest,
   agentMemoryCanonRequest,
   agentMemoryCanonRuleParts,
+  agentMemoryCanonSharedRules,
   parseAgentMemoryCanonOneRuleResponse,
   parseAgentMemoryCanonResponse,
   type AgentMemoryCanonRule,
@@ -107,7 +108,8 @@ export function agentMemoryCanonWording(question: AgentMemoryCanonQuestion) {
     return {
       asks: [entry.key, rules.map(agentMemoryCanonRuleKey)],
       systemPrompt: agentMemoryCanonInstruction,
-      request: () => agentMemoryCanonRequest({ entry: askedText(entry), rules }),
+      sharedContext: agentMemoryCanonSharedRules(rules),
+      request: () => agentMemoryCanonRequest(askedText(entry)),
       read: (value: unknown) => [parseAgentMemoryCanonResponse(value, known)],
     };
   }
@@ -115,6 +117,8 @@ export function agentMemoryCanonWording(question: AgentMemoryCanonQuestion) {
   return {
     asks: [entries.map((item) => item.key), agentMemoryCanonRuleKey(rule)],
     systemPrompt: agentMemoryCanonOneRuleInstruction,
+    // Its one rule is short and seldom asked about again, so nothing is worth sharing.
+    sharedContext: undefined,
     request: () => agentMemoryCanonOneRuleRequest({ entries: entries.map(askedText), rule }),
     read: (value: unknown) =>
       parseAgentMemoryCanonOneRuleResponse(value, entries.length, rule.ruleId),

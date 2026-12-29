@@ -43,6 +43,7 @@ export {
   agentMemoryCanonInstruction,
   agentMemoryCanonRequest,
   agentMemoryCanonRuleParts,
+  agentMemoryCanonSharedRules,
   parseAgentMemoryCanonResponse,
   type AgentMemoryCanonRule,
   type AgentMemoryCanonVerdict,
@@ -583,6 +584,7 @@ export {
 export {
   assertProviderOutputSchemaForSource,
   assertProviderPromptAsksNoHashCopy,
+  PROVIDER_JSON_SHARED_CONTEXT_CHARACTERS,
   providerOutputSchema,
   providerReferenceEnum,
   providerWireSchema,
