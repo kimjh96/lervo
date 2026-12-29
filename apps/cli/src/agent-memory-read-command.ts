@@ -254,10 +254,8 @@ export async function runAgentMemoryReadCommand(
     const sessionId = values.session ?? caller.session.providerSessionId;
     try {
       if (action === "show") {
-        const entries = (await readAgentMemory(storage, agentId)).entries;
-        const canon = await canonView(storage, roots.evidenceRoot, entries);
-        const chosen =
-          rest[0] === undefined ? entries : entries.filter((s) => s.entry.subject === rest[0]);
+        const chosen = (await readAgentMemory(storage, agentId, rest[0])).entries;
+        const canon = await canonView(storage, roots.evidenceRoot, chosen);
         if (json)
           io.stdout(
             `${JSON.stringify({ schemaVersion: 1, nonCanonical: true, entries: chosen.map(canon.redact) }, null, 2)}\n`,

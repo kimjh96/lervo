@@ -1,12 +1,14 @@
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
-  parseAgentMemoryEntry,
+  agentMemoryItemId,
   type AgentMemoryEntry,
+  type KnowledgeItem,
   type KnowledgeStoreLedger,
 } from "@lervo/repository-knowledge";
 
 import { learnAgentMemoryOwners, readAgentMemoryOwners } from "./agent-memory-owners.js";
-import { readKnowledgeContent, readKnowledgeStore } from "./knowledge-store.js";
+import { readAgentMemoryTexts } from "./agent-memory-texts.js";
+import { readKnowledgeStore } from "./knowledge-store.js";
 import { storeMemo } from "./knowledge-store-memo.js";
 
 /** One entry of an agent's memory as the knowledge store holds it now (ADR-0693). */
@@ -46,13 +48,22 @@ function frozen<T>(value: T): T {
  * An agent's current entries, or every agent's for `null`, newest first. For one agent, the texts of
  * items known to be another's are not opened. An entry whose content cannot be read or parsed is
  * named in `unreadable`, never guessed at, unless it is known to be another agent's.
+ *
+ * With a `subject`, only the agent's entries on it. An owner is known only of an item whose ID is the
+ * hash of its agent and subject, so a known item with another ID is not on the subject and is not
+ * opened either (pli_c5bdf349).
  */
 export async function readAgentMemory(
   storage: KnowledgeStoreStorage,
   agentId: string | null,
+  subject?: string,
 ): Promise<{ entries: StoredAgentMemory[]; unreadable: string[] }> {
   const of = (all: readonly StoredAgentMemory[]) =>
-    all.filter((stored) => agentId === null || stored.entry.agentId === agentId);
+    all.filter(
+      ({ entry }) =>
+        (agentId === null || entry.agentId === agentId) &&
+        (subject === undefined || entry.subject === subject),
+    );
   const ledger = readKnowledgeStore(storage);
   const remembered = parsed.get(storage);
   if (remembered?.all?.ledger === ledger) {
@@ -60,25 +71,29 @@ export async function readAgentMemory(
     return { entries: of(remembered.all.entries), unreadable: [] };
   }
   const owners = agentId === null ? null : readAgentMemoryOwners(storage);
+  const wanted =
+    agentId === null || subject === undefined ? null : agentMemoryItemId(agentId, subject);
   const known = remembered?.byHash;
   const kept = new Map<string, AgentMemoryEntry>();
-  const entries: StoredAgentMemory[] = [];
-  const unreadable: string[] = [];
+  const asked: KnowledgeItem[] = [];
   for (const item of ledger.items.values()) {
     if (item.kind !== "agent_memory") continue;
     const owner = owners?.get(item.itemId);
-    if (owner !== undefined && owner !== agentId) {
+    if (owner !== undefined && (owner !== agentId || (wanted !== null && item.itemId !== wanted))) {
       const parsedBefore = known?.get(item.contentHash);
       if (parsedBefore !== undefined) kept.set(item.contentHash, parsedBefore);
       continue;
     }
-    const entry =
-      known?.get(item.contentHash) ??
-      kept.get(item.contentHash) ??
-      (await readKnowledgeContent(storage, item.contentHash).then(
-        (bytes) => frozen(parseAgentMemoryEntry(bytes)),
-        () => null,
-      ));
+    asked.push(item);
+  }
+  const texts = await readAgentMemoryTexts(
+    storage,
+    asked.map((item) => item.contentHash).filter((contentHash) => !known?.has(contentHash)),
+  );
+  const entries: StoredAgentMemory[] = [];
+  const unreadable: string[] = [];
+  for (const item of asked) {
+    const entry = frozen(known?.get(item.contentHash) ?? texts.get(item.contentHash) ?? null);
     if (entry === null) {
       unreadable.push(item.itemId);
       continue;
