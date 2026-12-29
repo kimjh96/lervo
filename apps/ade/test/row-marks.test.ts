@@ -41,32 +41,36 @@ describe("rowRoom", () => {
 });
 
 describe("a row's room", () => {
-  const kinds = ["user_message", "agent_message", "tool_activity", "lervo_notice"] as const;
-  const item = (itemId: string, kind: (typeof kinds)[number]) =>
-    ({
-      kind,
-      itemId,
-      createdAtMs: 0,
-      state: "complete",
-      code: "turns_waiting",
-    }) as ConversationItem;
+  // `turns_waiting` goes once it is over, which a row marks; `work_begun` does not.
+  const KINDS: Readonly<Record<ConversationItem["kind"], readonly string[]>> = {
+    user_message: [""],
+    agent_message: [""],
+    tool_activity: [""],
+    question: [""],
+    peer_message: [""],
+    lervo_notice: ["turns_waiting", "work_begun"],
+  };
+  const each = Object.entries(KINDS).flatMap(([kind, codes]) =>
+    codes.map((code) => ({ kind, code })),
+  );
+  const item = (itemId: string, of: (typeof each)[number]) =>
+    ({ ...of, itemId, createdAtMs: 0, state: "complete" }) as ConversationItem;
 
   it("is another one for every mix of kinds, marks, and speaker line", () => {
-    const rooms = new Map<number, string>();
-    for (const before of [undefined, ...kinds])
-      for (const kind of kinds)
+    const mixes = new Set<string>();
+    const rooms = new Set<number>();
+    for (const before of [undefined, ...each])
+      for (const own of each)
         for (const over of [NONE, new Set(["row"])])
           for (const changes of [NONE, new Set(["row"])]) {
-            const items = [...(before ? [item("before", before)] : []), item("row", kind)];
-            const mix = JSON.stringify([
-              rowMarks(items, items.length - 1, over),
-              changes.has("row"),
-            ]);
-            const room = rowRoom(items, items.length - 1, over, changes);
-            expect(rooms.get(room) ?? mix).toBe(mix);
-            rooms.set(room, mix);
+            const items = [...(before ? [item("before", before)] : []), item("row", own)];
+            const at = items.length - 1;
+            mixes.add(JSON.stringify([rowMarks(items, at, over), changes.has("row")]));
+            rooms.add(rowRoom(items, at, over, changes));
           }
-    expect(rooms.size).toBe(5 * 4 * 2 * 2);
+    // Nothing or one of 6 kinds before, 7 rows, over or not, and named or not.
+    expect(mixes.size).toBe(7 * 7 * 2 * 2);
+    expect(rooms.size).toBe(mixes.size);
   });
 });
 
