@@ -28,6 +28,8 @@ export interface LineCheckFinding {
   end: number;
   /** Bytes of the running turn's words in the stretch that no judgment read. */
   unchecked: number;
+  /** Messages of the agent in it that the provider retold, which no judgment is shown. */
+  retold: number;
   /** The judgment of the words it read; null when it read no words of the agent or none finished. */
   judged: JudgedWords | null;
 }
@@ -93,6 +95,7 @@ export function finishedLineStretch(
             bytes: record.unchecked.bytes + finding.unchecked,
           }
         : record.unchecked,
+    retold: (record.retold ?? 0) + finding.retold,
     updatedAt: now.toISOString(),
   };
   return finding.judged === null ? moved : withJudgedWords(moved, finding.judged);

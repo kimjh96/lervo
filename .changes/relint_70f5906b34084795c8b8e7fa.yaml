@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_70f5906b34084795c8b8e7fa"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "`lervo knowledge rules violations` says how many of the agents' messages nothing judged, because the provider recorded them only in its own words, and how many session records do not count them."

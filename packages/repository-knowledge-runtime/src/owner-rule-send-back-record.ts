@@ -65,6 +65,12 @@ export interface RuleSendBackRecord {
    * did not finish. The session's `Stop` still judges its turn; these say what the line missed.
    */
   unchecked: { stretches: number; bytes: number };
+  /**
+   * Messages of the agent the transcript holds only in the provider's words, which neither a line
+   * check nor a `Stop` judges. Absent until a check of a Lervo that counts them finishes: unknown,
+   * not zero.
+   */
+  retold?: number;
   sendBacks: RuleSendBack[];
   updatedAt: string;
 }
@@ -112,6 +118,7 @@ export function emptySendBackRecord(provider: "claude" | "codex", now: Date): Ru
     transcriptPath: null,
     checkedTo: 0,
     unchecked: { stretches: 0, bytes: 0 },
+    retold: 0,
     sendBacks: [],
     updatedAt: now.toISOString(),
   };

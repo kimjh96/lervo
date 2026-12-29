@@ -17,6 +17,8 @@ export interface SendBackSummary {
   states: Record<SendBackState, number>;
   /** Stretches of words no line check judged: too long for one read, or a judgment unfinished. */
   unchecked: { stretches: number; bytes: number };
+  /** Messages no judgment was shown, since the transcript holds them only in the provider's words. */
+  retold: { messages: number; sessionsNotCounted: number };
   sendBacks: {
     at: string;
     source: RuleSendBack["source"];
@@ -29,10 +31,13 @@ export interface SendBackSummary {
 export function sendBackSummary(read: SendBackRead, since: Date): SendBackSummary {
   const states = { undelivered: 0, rule_ended: 0, pending: 0, kept: 0, broken_again: 0 };
   const unchecked = { stretches: 0, bytes: 0 };
+  const retold = { messages: 0, sessionsNotCounted: 0 };
   const sendBacks: SendBackSummary["sendBacks"] = [];
   for (const record of read.records) {
     unchecked.stretches += record.unchecked.stretches;
     unchecked.bytes += record.unchecked.bytes;
+    if (record.retold === undefined) retold.sessionsNotCounted += 1;
+    else retold.messages += record.retold;
     for (const item of record.sendBacks) {
       if (Date.parse(item.foundAt) < since.getTime()) continue;
       const state = sendBackState(item);
@@ -52,6 +57,7 @@ export function sendBackSummary(read: SendBackRead, since: Date): SendBackSummar
     unreadable: read.unreadable,
     states,
     unchecked,
+    retold,
     sendBacks,
   };
 }
@@ -70,7 +76,7 @@ export function formatSendBackSummary(summary: SendBackSummary | null): string[]
     return [
       "Rule send-backs are kept per session, not per agent; run without --agent to see them.",
     ];
-  const { states, unchecked } = summary;
+  const { states, unchecked, retold } = summary;
   const total = Object.values(states).reduce((sum, count) => sum + count, 0);
   const lines = [
     `Rule send-backs (ADR-0854): ${total} in ${summary.sessions} sessions: ${states.kept} kept after, ${states.broken_again} broken again after, ${states.pending} delivered with no judged words since, ${states.undelivered} not delivered: no tool call since, ${states.rule_ended} not delivered: their rule has ended.`,
@@ -82,6 +88,14 @@ export function formatSendBackSummary(summary: SendBackSummary | null): string[]
   if (unchecked.stretches > 0)
     lines.push(
       `  ${unchecked.stretches} stretches (${unchecked.bytes} bytes) of words were not judged at a tool call: too long for one read, or the judgment did not finish. Their turns' Stop judges them.`,
+    );
+  if (retold.messages > 0)
+    lines.push(
+      `  ${retold.messages} messages were recorded only in the provider's words, so nothing judged them, at a tool call or at Stop.`,
+    );
+  if (retold.sessionsNotCounted > 0)
+    lines.push(
+      `  ${retold.sessionsNotCounted} session records do not count such messages; how many they hold is unknown.`,
     );
   for (const item of summary.sendBacks)
     lines.push(

@@ -389,6 +389,7 @@ describe("the line check's cursor (ADR-0854)", () => {
       {
         end: 900,
         unchecked: 40,
+        retold: 2,
         judged: judged({ range: { start: 0, end: 900 }, violations: [found], send: [found] }),
       },
       later(5_000),
@@ -396,9 +397,19 @@ describe("the line check's cursor (ADR-0854)", () => {
     expect(finished).toMatchObject({
       checkedTo: 900,
       unchecked: { stretches: 1, bytes: 40 },
+      retold: 2,
       sendBacks: [{ quote: "Now the diffs." }],
     });
     expect(finished!.checking).toBeUndefined();
+    // A record from before the count holds none, and counts from its next finished check.
+    const { retold: _none, ...earlier } = record;
+    const counted = finishedLineStretch(
+      earlier,
+      claim,
+      { end: 900, unchecked: 0, retold: 3, judged: null },
+      later(5_000),
+    );
+    expect(counted?.retold).toBe(3);
     // The next call reads on from there; nothing new is nothing to claim.
     expect(claimedLineStretch(finished, call({ size: 1_000 }))?.claim).toMatchObject({
       start: 900,
@@ -412,7 +423,7 @@ describe("the line check's cursor (ADR-0854)", () => {
       first.record,
       call({ size: 1_200, now: later(LINE_CHECK_CLAIM_MS) }),
     )!;
-    const finding = { end: 1_000, unchecked: 0, judged: null };
+    const finding = { end: 1_000, unchecked: 0, retold: 0, judged: null };
     expect(finishedLineStretch(taken.record, first.claim, finding, later(1))).toBeNull();
     expect(finishedLineStretch(null, first.claim, finding, later(1))).toBeNull();
   });
@@ -422,7 +433,7 @@ describe("the line check's cursor (ADR-0854)", () => {
     const finished = finishedLineStretch(
       record,
       claim,
-      { end: 1_000, unchecked: 0, judged: null },
+      { end: 1_000, unchecked: 0, retold: 0, judged: null },
       later(1),
     )!;
     expect(

@@ -243,7 +243,17 @@ describe("a tool call's line check of owner rules (ADR-0854)", () => {
     expect(fake.opened).toEqual([]);
     expect(await readSendBackRecord(root, session)).toMatchObject({
       checkedTo: (await stat(path)).size,
+      unchecked: { stretches: 0, bytes: 0 },
+      retold: 1,
       sendBacks: [],
+    });
+    // The next stretch adds to the count, also when its judgment does not finish.
+    await appendFile(path, `${retold}\n${assistant("m2", "확인했어요.")}\n${retold}\n`);
+    const failing = ports({ rules: async () => null });
+    expect(await checkRuleLine(input(root, path), failing.ports)).toBe("finished");
+    expect(await readSendBackRecord(root, session)).toMatchObject({
+      unchecked: { stretches: 1 },
+      retold: 3,
     });
   });
 
