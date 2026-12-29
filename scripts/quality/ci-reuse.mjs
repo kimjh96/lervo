@@ -19,6 +19,7 @@ const lookup = createReuseLookup();
 const reuse = planCiReuse({
   coverage: process.env.COVERAGE,
   distributionRequired: process.env.DISTRIBUTION_REQUIRED === "true",
+  adeRequired: process.env.ADE_REQUIRED === "true",
   digests,
   eventName: process.env.GITHUB_EVENT_NAME,
   releaseMetadata: process.env.RELEASE_METADATA,
@@ -34,11 +35,13 @@ if (lookup.refused.length > 0)
 const outputs = {
   tree: digests.tree,
   testDigest: digests.tests,
+  adeDigest: digests.ade,
   buildReceipt: ciReuseArtifactName(ciBuildComponent(process.env.RELEASE_METADATA), digests.tree),
   reuseQuality: String(reuse.quality),
   reuseBuild: reuse.build ?? "",
   reuseTests: reuse.tests ?? "",
   reuseDistribution: reuse.distribution ?? "",
+  reuseAde: reuse.ade ?? "",
   reuseLookup: lookup.outcome(),
 };
 await appendFile(

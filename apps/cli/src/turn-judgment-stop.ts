@@ -218,7 +218,7 @@ export async function judgeWholeTurn(
   const read =
     transcript === null || reading?.turnMessages === undefined
       ? null
-      : await ports.transcript(transcript.path, transcript.start, transcript.end);
+      : await ports.transcript(reading, transcript.path, transcript.start, transcript.end);
   const selection = {
     evidenceRoot: input.evidenceRoot,
     executionRoot: input.executionRoot,

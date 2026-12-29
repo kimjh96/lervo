@@ -43,6 +43,7 @@ function compare(left: string, right: string): number {
 /** A queued suspicion as the finding sees it: its reasons and the revision before the change. */
 export interface DocumentFreshnessFindingSuspicionInput {
   baseRevision: string | null;
+  raisedAt: string;
   reasons: readonly DocumentFreshnessFindingSuspicion[];
 }
 
@@ -118,6 +119,7 @@ export function documentFreshnessFinding(input: {
   // hashes, so an unrelated commit leaves the finding, its attempts, debt, and holds unchanged.
   return {
     ...body,
+    ...(input.suspicion === null ? {} : { suspicionRaisedAt: input.suspicion.raisedAt }),
     currentRevision: input.currentRevision,
     findingDigest: sha256(canonicalJson(body)),
     detectedAt: input.detectedAt,

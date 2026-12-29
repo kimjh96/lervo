@@ -228,7 +228,9 @@ export {
 } from "./knowledge-intake-policy.js";
 export * from "./knowledge-build-state.js";
 export * from "./lint-query.js";
+export { withKeptGitHistory } from "./lint-git-history.js";
 export type { LintPreparationCache } from "./lint-scan.js";
+export { scanConfiguredKeepingFiles } from "./configured-scan-kept-files.js";
 export { PREPARATION_CACHE_DIRECTORY } from "./preparation-cache-file.js";
 export {
   readStoppedPreparationRecords,
@@ -266,6 +268,16 @@ export {
   documentFreshnessRecoveryEventId,
 } from "./document-freshness-event-identity.js";
 export * from "./document-freshness-policy.js";
+export {
+  assertNotKnowledgeStoreView,
+  KNOWLEDGE_STORE_VIEW_DIRECTORY,
+  knowledgeStoreViewBaseOf,
+  knowledgeStoreViewLocation,
+  knowledgeStoreViewOf,
+  readKnowledgeStoreViewRegistration,
+  type KnowledgeStoreViewLocation,
+  type KnowledgeStoreViewRegistration,
+} from "./knowledge-store-view-location.js";
 export * from "./document-freshness-change-time.js";
 export {
   documentFreshnessFinding,

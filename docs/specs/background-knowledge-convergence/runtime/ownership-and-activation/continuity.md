@@ -55,7 +55,7 @@ An adopted policy has authority `{ "kind": "owner_instruction", "reference": "AD
 
 ## Reconciliation
 
-A resident reconciles before each ownership observation. A healthy reconciliation runs at most hourly and again at the delegation's renewal time; a failed step retries after 15 minutes. It runs under the repository knowledge worker lock and skips the round if a cycle holds the lock. Steps:
+A resident reconciles before each ownership observation. A healthy reconciliation runs at most hourly and again at the delegation's renewal time; a failed step retries after 15 minutes. It runs under the repository knowledge worker lock. It never runs while its own resident's cycle works: one that is due then runs when the cycle has ended, and one another process's lock keeps out tries again later. The resident's own state is no input of it ([ADR-1115](../../../../decisions/knowledge/maintenance/admission/1115-keep-continuity-out-of-a-cycle-that-has-its-turn.md)). Steps:
 
 1. Derive the owner-host configuration from the candidate Hub coordinates (below).
 2. Read peer host records through the Hub when the checkout is in Hub mode.

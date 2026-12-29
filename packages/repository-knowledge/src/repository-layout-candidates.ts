@@ -32,7 +32,7 @@ import {
   revertedRepositoryLayoutMove,
 } from "./repository-layout-revert.js";
 import { loadDocumentMoveLineages } from "./source-lineage.js";
-import type { RepositoryKnowledgeScan } from "./types.js";
+import type { RepositoryKnowledgeScan, RepositorySourceUnitIdentity } from "./types.js";
 
 export type {
   RepositoryLayoutCandidate,
@@ -79,7 +79,7 @@ export interface RepositoryLayoutCandidates {
  */
 async function lineageRepairs(input: {
   root: string;
-  scan: RepositoryKnowledgeScan;
+  scan: RepositoryKnowledgeScan<RepositorySourceUnitIdentity>;
   taxonomy: DecisionTaxonomy;
   evidence: DocumentRouteEvidence;
 }): Promise<{
@@ -174,7 +174,7 @@ async function toolOwnedCandidates(
  */
 export async function classifyRepositoryLayoutCandidates(input: {
   root: string;
-  scan: RepositoryKnowledgeScan;
+  scan: RepositoryKnowledgeScan<RepositorySourceUnitIdentity>;
   taxonomy: DecisionTaxonomy;
   documentRouteContext?: DocumentRouteResolutionContext;
 }): Promise<RepositoryLayoutCandidates> {

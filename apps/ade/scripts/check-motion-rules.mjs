@@ -1,5 +1,5 @@
 // The motion rules check (ADE motion, "The six motion rules"). It builds the page of
-// `harness/motion`, opens it in a headless WebKit with a fake clock, plays each scene's changes on
+// `test/harness/motion`, opens it in a headless WebKit with a fake clock, plays each scene's changes on
 // real components, and reads every 16 ms frame. The page moves every animation to the virtual time
 // by itself, so a slow runner reads the same frames as a fast one. Headless WebKit draws no blur,
 // so the check reads computed values only.

@@ -91,6 +91,14 @@
     "defaultMessage": "{count, plural, one {A linked worktree of this repository holds} other {{count} linked worktrees of this repository hold}} hooks that are old or half changed and can leave out the owner''s rules. `lervo application attention --json` names each path and its command.",
     "description": "The same line when no single command fits it."
   },
+  "freshness.review.disagreed": {
+    "defaultMessage": "reviewer disagreed: {reason}",
+    "description": "A line of `lervo knowledge freshness review <candidate-id>`: why the independent reviewer did not accept the answer that a document needs no change. reason is the reviewer's own sentence."
+  },
+  "freshness.review.hunkDisagreed": {
+    "defaultMessage": "reviewer disagreed with {hunk}: {reason}",
+    "description": "A line of `lervo knowledge freshness review <candidate-id>`: why the independent reviewer did not accept one replacement. hunk is the replacement's identifier, reason the reviewer's own sentence."
+  },
   "health.brokenLinks": {
     "defaultMessage": "Lervo health: {broken} broken links{backlinks, plural, =0 {} other {, {backlinks} amendments not linked back}}; freshness cycle.",
     "description": "One line of the health section: links in documents that lead nowhere, and amended decisions that do not name the amending one. broken and backlinks are counts."

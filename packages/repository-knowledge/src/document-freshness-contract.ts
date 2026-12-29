@@ -97,6 +97,11 @@ export interface DocumentFreshnessFindingV1 {
   supersededBy: string | null;
   /** Additive (ADR-0716): the queued suspicions this finding carries; absent on older findings. */
   suspicions?: DocumentFreshnessFindingSuspicion[];
+  /**
+   * Additive (ADR-1117): when the suspicion was raised, so an answer never closes a later one.
+   * Like the revision, it is not part of the finding's identity.
+   */
+  suspicionRaisedAt?: string;
   /** Additive (ADR-1066): the removed code names the document states; absent when it states none. */
   removedNames?: DocumentFreshnessRemovedName[];
   detectedAt: string;
@@ -302,6 +307,12 @@ export interface DocumentFreshnessCandidateV1 {
    * not determine the new value, and Lervo recovers evidence instead of asking the owner.
    */
   explanation: string | null;
+  /**
+   * Additive (ADR-1119): why the independent review did not accept a `no_change_needed` answer, in
+   * the reviewer's words. It is evidence for the next question about the finding and never enters
+   * an event.
+   */
+  reviewDisagreement?: string;
   reasonsAddressed: DocumentFreshnessReason[];
   authorityRequired: DocumentFreshnessAuthority;
   state: DocumentFreshnessCandidateState;

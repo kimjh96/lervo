@@ -348,3 +348,10 @@ The same tool counted 24 hours on each side of the merge:
 - [CI reference](../../foundation/code-quality-and-commit-ci.md) and [ADR-0470 CI requirements](../../decisions/operations/services/0470-admit-every-knowledge-resident-and-run-one-host-resident-service.md).
 - [ADR-0221 release preparation](../../decisions/release/packaging/0221-reviewed-cli-release-preparation.md), [base-bound release completion](../../decisions/release/packaging/0223-base-bound-cli-release-completion.md), and [release workflow evidence](../../distribution/release-preparation-workflow-evidence.md).
 - [Multi-platform release matrix](../../decisions/release/packaging/0089-cli-multi-platform-release-matrix.md) and [release automation roadmap](../release/version-management-automation.md).
+
+### Runner time landings wait for (2026-12-30)
+
+Landings wait for runners more than for their checks: 10.6 of the 19.3 hours that 27 merged landings took from 2026-12-28T19:00Z to 2026-12-29T19:00Z. [ADR-1120](../../decisions/operations/services/test-reuse/1120-reuse-the-ade-verdict-of-identical-inputs-and-end-the-run-of-a-closed-pull-request.md) removes work nobody needs:
+
+- [ ] The ADE jobs take the verdict of an earlier run on identical inputs, and a run of a closed pull request ends itself (Remi, `pli_69cd2f65860c5aa5e3718f95`). Done when it is on `main` and one run there took an ADE verdict.
+- [ ] The wait and the median landing are measured for a day after the merge, by the scripts that measured the day before (Remi, `pli_69cd2f65860c5aa5e3718f95`). Done when both are lower, or when the next largest load is named with its minutes.

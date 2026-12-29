@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_89a2c6055395e49d7a274fdc"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Name the failed step and the error's name and system code in the knowledge host log, where a failure without a known code said only that convergence failed."

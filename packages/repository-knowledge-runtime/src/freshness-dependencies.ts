@@ -7,6 +7,7 @@ import {
   DOCUMENT_FRESHNESS_ASSESSMENT_CONTRACT,
   documentFreshnessDependencyDigest,
   documentFreshnessDependencyPaths,
+  documentFreshnessQuestion,
   freshnessEvidencePathAllowed,
   MAXIMUM_FRESHNESS_DEPENDENCY_PATHS,
   type DocumentFreshnessFindingV1,
@@ -52,6 +53,7 @@ export async function captureFreshnessDependencies(input: {
   const unread = connected.filter((path) => !freshnessEvidencePathAllowed(path));
   if (paths.length > MAXIMUM_FRESHNESS_DEPENDENCY_PATHS)
     return unbound("too_many_dependency_paths");
+  const question = documentFreshnessQuestion(input.finding);
   let policyHash: string;
   try {
     policyHash = sha256(canonicalJson(await loadRepositoryKnowledgePolicy(input.root)));
@@ -85,6 +87,7 @@ export async function captureFreshnessDependencies(input: {
       ...(input.finding.removedNames === undefined
         ? {}
         : { removedNames: input.finding.removedNames.map((item) => item.name) }),
+      ...(question === undefined ? {} : { question }),
       evidence: input.evidence,
     };
     return { witness, gap: null };

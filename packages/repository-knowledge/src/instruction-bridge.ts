@@ -42,6 +42,7 @@ import {
   type KnowledgeFileOperation,
   type KnowledgeMigrationPlan,
   type RepositoryKnowledgeScanOptions,
+  type RepositorySourceUnitIdentity,
 } from "./types.js";
 
 export type { KnowledgeInstructionBridgePlan } from "./instruction-bridge-plan.js";
@@ -125,7 +126,7 @@ export async function createKnowledgeInstructionBridgePlan(input: {
   repositoryRoot: string;
   provider: InstructionBridgeProvider;
   supplementalSources?: RepositoryKnowledgeScanOptions["supplementalSources"];
-  preparedScan?: RepositoryKnowledgePreparedScanOptions["preparedScan"];
+  preparedScan?: RepositoryKnowledgePreparedScanOptions<RepositorySourceUnitIdentity>["preparedScan"];
   derivations?: DocumentDerivations | undefined;
 }): Promise<KnowledgeInstructionBridgePlan> {
   const root = resolve(input.repositoryRoot);

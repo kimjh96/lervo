@@ -6,6 +6,14 @@ import { distanceScroll } from "../src/features/conversation/view/conversation-l
 type List = Virtualizer<HTMLDivElement, Element>;
 
 const VIEW = 900;
+/** The display's own scale, which `resolution` tells without the page's zoom. */
+const DISPLAY_SCALE = 2;
+const windowZoomedTo = (zoom: number) => ({
+  setTimeout: globalThis.setTimeout.bind(globalThis),
+  clearTimeout: globalThis.clearTimeout.bind(globalThis),
+  devicePixelRatio: DISPLAY_SCALE * zoom,
+  matchMedia: (query: string) => ({ matches: query === `(resolution: ${DISPLAY_SCALE}dppx)` }),
+});
 /** How far the element scrolls, until a test makes it shorter. */
 const END = 200_000;
 let frames: FrameRequestCallback[] = [];
@@ -21,20 +29,23 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
-/** An element WebKit scrolls on its own thread: the page knows `told`, and it stands `at`. */
-function scrolledList(told: number, at = told) {
+/**
+ * An element WebKit scrolls on its own thread: the page knows `told`, and it stands `at`. That thread
+ * takes a place in the page's pixels and a distance in the window's, `zoom` of them to one.
+ */
+function scrolledList(told: number, at = told, zoom = 1) {
   const element = Object.assign(new EventTarget(), {
     scrollTop: told,
     clientHeight: VIEW,
     scrollHeight: END + VIEW,
     scrollTo: ({ top }: { top: number }) => (place = top),
-    scrollBy: ({ top }: { top: number }) => (place += top),
+    scrollBy: ({ top }: { top: number }) => (place += top / zoom),
   });
   let place = at;
   const list = {
     scrollElement: element,
     scrollOffset: told,
-    targetWindow: globalThis,
+    targetWindow: windowZoomedTo(zoom),
     options: { isScrollingResetDelay: 150, horizontal: false, useScrollendEvent: false },
   } as unknown as List;
   const doubts: (number | null)[] = [];
@@ -81,6 +92,16 @@ it("keeps the wheel the page has not seen yet when the list writes its scroll", 
   const list = scrolledList(1_000, 980);
   list.write(1_000, 600);
   expect(list.place()).toBe(1_580);
+  list.stop();
+});
+
+it.each([0.8, 1.2, 1.4, 2])("stands where the list writes in a window zoomed to %s", (zoom) => {
+  const list = scrolledList(1_000, 1_000, zoom);
+  list.write(6_691);
+  expect(list.place()).toBe(6_691);
+  list.read();
+  list.write(6_691, 26);
+  expect(list.place()).toBe(6_717);
   list.stop();
 });
 

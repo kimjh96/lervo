@@ -137,9 +137,7 @@ function artifactKind(bytes: Buffer): string {
 }
 
 /** Every artifact in the content store that the census does not exempt, by kind and hash. */
-function artifacts(root: string): string[] {
-  const cas = resolve(root, ".lervo/data/cas");
-  if (!existsSync(cas)) return [];
+function artifacts(cas: string): string[] {
   const bodies: Buffer[] = [];
   const visit = (directory: string) => {
     for (const entry of readdirSync(directory, { withFileTypes: true })) {
@@ -197,9 +195,13 @@ function checkpoints(root: string): string[] {
  * through `unexemptEventsAfter`: HEAD, every ref, every captured source but the edited one,
  * private knowledge state (candidate, disposition, classification and normalization stores among
  * it), artifacts outside the census exemptions, effect checkpoints, and each private workspace's
- * HEAD and files.
+ * HEAD and files. The content store is the one the stage writes to: a view records in its checkout.
  */
-export function durableEffectState(root: string, editedPath: string): Record<string, unknown> {
+export function durableEffectState(
+  f: { root: string; artifacts: { root: string } },
+  editedPath: string,
+): Record<string, unknown> {
+  const { root } = f;
   const git = (...args: string[]) =>
     execFileSync("git", ["-C", root, ...args], { encoding: "utf8" }).trim();
   return {
@@ -215,7 +217,7 @@ export function durableEffectState(root: string, editedPath: string): Record<str
         name.startsWith("knowledge/convergence-workspaces") ||
         EXEMPT_STATE_PATHS.some((pattern) => pattern.test(name)),
     ),
-    artifacts: artifacts(root),
+    artifacts: artifacts(f.artifacts.root),
     checkpoints: checkpoints(root),
     workspaces: workspaces(root),
   };

@@ -23,6 +23,7 @@ import {
   type KnowledgeMigrationPlan,
   type RepositoryKnowledgePolicy,
   type RepositoryKnowledgeScan,
+  type RepositorySourceUnitIdentity,
 } from "./types.js";
 
 /** A target the repository keeps, with the bytes the bridge leaves there. */
@@ -138,7 +139,7 @@ export function readBridgeRecord(root: string, path: string): Promise<Buffer | n
 /** The canonical entrypoint: a scanned instruction, or an exact recorded Lervo generation. */
 export async function readBridgeCanonical(input: {
   root: string;
-  scan: RepositoryKnowledgeScan;
+  scan: RepositoryKnowledgeScan<RepositorySourceUnitIdentity>;
   profile: InstructionBridgeProfile;
   policy: RepositoryKnowledgePolicy;
 }): Promise<BridgeCanonical> {

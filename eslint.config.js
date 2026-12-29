@@ -13,6 +13,7 @@ import { componentFolderPlugin } from "./scripts/quality/lib/eslint-component-fo
 import { designSystemPlugin } from "./scripts/quality/lib/eslint-design-system-rule.mjs";
 import { jsxLiteralPlugin } from "./scripts/quality/lib/eslint-jsx-literal-rule.mjs";
 import { providerSchemaPlugin } from "./scripts/quality/lib/eslint-provider-schema-any-rule.mjs";
+import { publicEntryPlugin } from "./scripts/quality/lib/eslint-public-entry-rule.mjs";
 
 /** The production source ADR-0608's typed rule reads. */
 const PROVIDER_SOURCE = "{apps,packages}/*/src/**/*.ts";
@@ -44,8 +45,9 @@ const adeLervoImports = {
 /**
  * ADE convention, "Layers": dependencies point inward. Models depend on ports and the contract,
  * views reach other features through their `index.ts`, only the composition root builds I/O
- * adapters, and `ports/`, `platform/`, and the design system packages know no feature. Tests
- * import the module they test, so these rules cover `src/` only.
+ * adapters, and `ports/`, `platform/`, and the design system packages know no feature. Tests, the
+ * headless checks' pages among them, import the module they test, so `apps/ade/test` is the one
+ * place outside a feature that reads its inside.
  */
 function adeLayerRules() {
   // A group is a list of gitignore-style paths, or a regular expression for a shape the paths
@@ -89,7 +91,22 @@ function adeLayerRules() {
     ],
     "Features reach I/O through ports; main.tsx builds the adapters.",
   ];
+  const featureInternals = [
+    [
+      "**/features/*/model",
+      "**/features/*/model/**",
+      "**/features/*/view",
+      "**/features/*/view/**",
+    ],
+    "Import a feature through its index.ts.",
+  ];
   return [
+    // Every place of the ADE that no layer below names and that holds no tests.
+    layer(
+      "outside-features",
+      ["apps/ade/*.{ts,tsx}", "apps/ade/!(test)/**/*.{ts,tsx}"],
+      [featureInternals],
+    ),
     layer(
       "features",
       ["apps/ade/src/features/**/*.{ts,tsx}"],
@@ -122,21 +139,7 @@ function adeLayerRules() {
         [["react-intl", "react-dom", "@tauri-apps/*"], "Models perform no I/O and render nothing."],
       ],
     ),
-    layer(
-      "app",
-      ["apps/ade/src/app/**/*.{ts,tsx}"],
-      [
-        [
-          [
-            "**/features/*/model",
-            "**/features/*/model/**",
-            "**/features/*/view",
-            "**/features/*/view/**",
-          ],
-          "Import a feature through its index.ts.",
-        ],
-      ],
-    ),
+    layer("app", ["apps/ade/src/app/**/*.{ts,tsx}"], [featureInternals]),
     layer(
       "ports",
       ["apps/ade/src/ports/**/*.{ts,tsx}"],
@@ -440,9 +443,17 @@ export default defineConfig(
     // ADE convention, "Component folders": a check's page draws the app's components and never
     // rebuilds one from its stylesheet.
     name: "lervo/harness-stylesheet",
-    files: ["apps/ade/harness/**/*.{ts,tsx}"],
+    files: ["apps/ade/test/harness/**/*.{ts,tsx}"],
     plugins: { "lervo-component-folder": componentFolderPlugin },
     rules: { "lervo-component-folder/harness-stylesheet": "error" },
+  },
+  {
+    // ADE convention, "Features in the UI": a check's page reads the inside of a feature only for
+    // what the feature gives nobody else.
+    name: "lervo/harness-public-entry",
+    files: ["apps/ade/test/harness/**/*.{ts,tsx}"],
+    plugins: { "lervo-public-entry": publicEntryPlugin },
+    rules: { "lervo-public-entry/through-entry": "error" },
   },
   {
     // ADE design system, "Screens compose; components style": a view takes its controls from
