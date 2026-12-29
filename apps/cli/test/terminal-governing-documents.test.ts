@@ -333,6 +333,7 @@ it("leaves the provider's answer room for the rules that end it and the lines th
         fullRules: [],
       }),
       recordedEnding: Promise.resolve(null),
+      asksPromises: false,
       call: {
         calls: [{ kind: "read", paths: [file.file_path] }],
         classified: true,

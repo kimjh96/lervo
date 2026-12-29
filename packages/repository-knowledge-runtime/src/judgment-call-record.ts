@@ -18,13 +18,14 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 /**
  * What asked: a tool call's line check, a turn's first `Stop`, the `Stop` after its hold, or the
- * check of what a commit wrote (ADR-0968).
+ * check of what a commit wrote (ADR-0968), or the check of a promise asked again (ADR-1118).
  */
 export const JUDGMENT_CALL_SOURCES = [
   "line_check",
   "turn_end",
   "turn_after_hold",
   "written_check",
+  "promise_check",
 ] as const;
 export type JudgmentCallSource = (typeof JUDGMENT_CALL_SOURCES)[number];
 

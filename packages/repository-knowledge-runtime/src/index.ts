@@ -34,7 +34,19 @@ export {
   workClosedSince,
   workOpenAtTurnEnd,
   type TurnPromiseWorkItem,
+  agentOpenWorkRecords,
+  agentWorkRecords,
+  lastWorkChange,
+  workBroughtSince,
 } from "./turn-promise-open-work.js";
+export {
+  claimedPromises,
+  promiseStanding,
+  promiseTurnsOnRecords,
+  withPromiseAskedAgain,
+  type PromiseAskedAgain,
+  type PromiseStanding,
+} from "./owner-rule-send-back-promise.js";
 export {
   moveOldRecords,
   oldOwedAnswers,
@@ -233,6 +245,7 @@ export {
 export {
   findTurnPrompt,
   readTurnTranscript,
+  readTurnTranscriptOutcome,
   TURN_ACTION_CHARACTERS,
   TURN_ACTIONS_CHARACTERS,
   TURN_PROMPT_SEARCH_BYTES,
@@ -251,6 +264,7 @@ export {
 } from "./owner-rule-turn-written-records.js";
 export { readTurnTranscriptChunks } from "./turn-transcript-chunks.js";
 export {
+  checkTurnPromise,
   judgedTurnEntry,
   judgeOwnerRuleTurn,
   type TurnRangeJudgment,
@@ -328,6 +342,9 @@ export {
   type TurnTrialStore,
 } from "./turn-trial-store.js";
 export {
+  awaitsDelivery,
+  type PromiseWork,
+  type SentBackPromise,
   sendBackCarries,
   takeUndelivered,
   type JudgedWords,

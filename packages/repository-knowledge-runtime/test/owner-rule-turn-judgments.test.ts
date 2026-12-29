@@ -601,6 +601,7 @@ describe("one turn's judgment and its checks (ADR-0738)", () => {
       status: "judged",
       rules: [],
       violations: [],
+      promises: [],
       places: null,
     });
     expect(called).toBe(false);

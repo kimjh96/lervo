@@ -12,6 +12,7 @@ const RULE = {
     notKnown: 3,
     undelivered: 5,
     ruleEnded: 0,
+    covered: 0,
     foundOnlyByLineCheck: 6,
   },
 };
