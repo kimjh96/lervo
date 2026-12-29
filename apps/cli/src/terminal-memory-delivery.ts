@@ -63,6 +63,8 @@ export async function readSessionMemory(input: {
   executionRoot: string;
   agentId: string | null;
   delivered?: Readonly<Record<string, string>>;
+  /** What the session's earlier contexts were given. */
+  givenBefore?: Readonly<Record<string, string>> | undefined;
   /**
    * What the calls can select memory by. Only the entries one of them selects are then read
    * further: the agent's role, the plan ledger, and the check against canon are read for those
@@ -84,7 +86,8 @@ export async function readSessionMemory(input: {
 }): Promise<SessionMemory | null> {
   if (input.agentId === null || !agentMemoryWritable(input.storage)) return null;
   const agentId = input.agentId;
-  const { delivered = {}, triggers } = input;
+  const { delivered = {}, givenBefore = {}, triggers } = input;
+  const given = { delivered, before: givenBefore };
   // And every other agent's entry a handoff gave this session.
   const handed = new Set(
     Object.entries(delivered)
@@ -104,7 +107,7 @@ export async function readSessionMemory(input: {
     triggers === undefined
       ? reachable
       : reachable.filter((each) =>
-          triggers.some((trigger) => agentMemorySelectedBy(each, trigger, delivered)),
+          triggers.some((trigger) => agentMemorySelectedBy(each, trigger, given)),
         );
   // ADR-0693 decision 8: an agent also receives the lessons its role and the repository hold. Only
   // a role's lesson needs the agent's role to tell whether it reaches the agent.
@@ -162,8 +165,11 @@ export function memoryForTrigger(
   trigger: KnowledgeDeliveryTrigger,
   input: {
     delivered: Readonly<Record<string, string>>;
+    givenBefore: Readonly<Record<string, string>> | undefined;
     conversationId: string | null;
     characterLimit: number;
+    /** What the text may reach with a lesson for a folder above the call's files. */
+    aboveCharacterLimit: number;
   },
 ): AgentMemorySelection | null {
   if (input.characterLimit <= 0) return null;
@@ -181,8 +187,9 @@ export function memoryForTrigger(
     entries: memory.entries,
     states: memory.states,
     trigger,
-    delivered: input.delivered,
+    given: { delivered: input.delivered, before: input.givenBefore ?? {} },
     characterLimit: input.characterLimit,
+    aboveCharacterLimit: input.aboveCharacterLimit,
   });
 }
 

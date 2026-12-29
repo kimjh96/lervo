@@ -75,6 +75,26 @@ describe("what a review's reason becomes (ADR-0885)", () => {
       expect(about("packages/gone.ts가 없어요")).toEqual(changed);
     });
 
+    it("include one made after the change, beside the change when it is all the reason names", () => {
+      const later = [...repository, "apps/a/fix.test.ts", "moved/main.ts", "moved/index.ts"];
+      const files = { changed, repository, later };
+      expect(sentBackPaths("고쳤고 fix.test.ts가 봐요", files)).toEqual([
+        ...changed,
+        "apps/a/fix.test.ts",
+      ]);
+      expect(sentBackPaths("docs/x.md와 fix.test.ts", files)).toEqual([
+        "docs/x.md",
+        "apps/a/fix.test.ts",
+      ]);
+      // The change also holds what it removed, which the repository no longer does.
+      const removed = { ...files, changed: [...changed, "apps/a/removed.ts"] };
+      expect(sentBackPaths("removed.ts를 되살려요", removed)).toEqual(["apps/a/removed.ts"]);
+      // What the repository held at the change says first which file a name means.
+      expect(sentBackPaths("main.ts를 고쳐요", files)).toEqual(["apps/c/main.ts"]);
+      const other = { changed: ["docs/x.md"], repository, later: ["moved/index.ts"] };
+      expect(sentBackPaths("index.ts를 고쳐요", other)).toEqual(["docs/x.md"]);
+    });
+
     it("are not guessed from a name many files outside the change share, or a plain word", () => {
       const files = { changed: ["docs/x.md"], repository: [...repository, "tools/release"] };
       expect(sentBackPaths("index.ts를 고쳐요", files)).toEqual(["docs/x.md"]);

@@ -9,11 +9,12 @@ This page details how the knowledge resident judges an agent's memory entry agai
 
 - **Which entries.** Those whose text reached a session (`reached.json`), and that are neither dormant, held against canon, nor a commitment.
 - **Names.** The words of the text that name code: at least five characters, with an inner capital, an underscore, a dot, or a hyphen (`packages/repository-knowledge/src/agent-memory-ground.ts`).
-- **Lines.** In each file of the entry's scope, the lines that carry such a name and two on each side, trimmed. A folder or a glob in the scope has no lines.
+- **Files.** The entry's `scope.files` where it has them, else its `scope.paths` ([ADR-1074](../../../decisions/knowledge/store/agent-memory/1074-bring-a-lesson-on-its-own-files-and-a-folders-lesson-again-only-at-a-write.md)). A folder or a glob has no lines, so an entry on folders alone is asked about only for its work.
+- **Lines.** In each of those files, the lines that carry such a name and two on each side, trimmed.
 - **Work.** The records the entry names in its evidence or text, whole or by at least eight digits of the ID, and whether each is done or cancelled.
 - **The branch.** The one work lands on, as `baseRef` in `packages/repository-knowledge-runtime/src/agent-memory-git.ts` reads it. A repository without one is not judged (`no_base`).
 
-An entry seen first is compared with the lines that branch held when its words were written (`writtenAt`, else `recordedAt`), so a hold or a rest in between hides no change. One recorded with other words or paths is seen first again.
+An entry seen first is compared with the lines that branch held when its words were written (`writtenAt`, else `recordedAt`), so a hold or a rest in between hides no change. One recorded with other words or files is seen first again, and so is one whose files the resident just filled in.
 
 ## When a question is due
 
@@ -24,7 +25,7 @@ An entry seen first is compared with the lines that branch held when its words w
 
 ## The question and its answer
 
-`agent_memory_ground_check` is a governed no-capability call with the purpose `agent_memory_ground`. It carries one entry, at most five of its work records, and at most six of its files: whether each exists, the last eight commits to it since the entry was written, and at most 7,000 characters of its lines. Each line is marked by how it stands to the moment the entry was written: `+` came since, `-` stood there then and is gone from the file, and no mark stood there then and still does. A file none of whose shown lines came or went carries no lines at all, and neither does any file of an entry older than the branch. For an entry with marks, the lines come even when none came or went. `packages/repository-knowledge-runtime/src/agent-memory-ground-material.ts` gathers it, and `packages/repository-knowledge/src/agent-memory-ground-contract.ts` holds the words and reads the answer.
+`agent_memory_ground_check` is a governed no-capability call with the purpose `agent_memory_ground`. It carries one entry, at most five of its work records, and at most six of its files, those with a line that came or went first: whether each exists, the last eight commits to it since the entry was written, and at most 7,000 characters of its lines. Each line is marked by how it stands to the moment the entry was written: `+` came since, `-` stood there then and is gone from the file, and no mark stood there then and still does. A file none of whose shown lines came or went carries no lines at all, and neither does any file of an entry older than the branch. For an entry with marks, the lines come even when none came or went. `packages/repository-knowledge-runtime/src/agent-memory-ground-material.ts` gathers it, and `packages/repository-knowledge/src/agent-memory-ground-contract.ts` holds the words and reads the answer.
 
 | Answer    | Meaning                                                                                                | Effect                                       |
 | --------- | ------------------------------------------------------------------------------------------------------ | -------------------------------------------- |

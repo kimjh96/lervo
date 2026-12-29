@@ -181,8 +181,9 @@ describe("agent memory against canon (ADR-0693)", () => {
         entries: deliverable,
         states: new Map(),
         trigger: { kind: "action", action: "merge" },
-        delivered: {},
+        given: { delivered: {}, before: {} },
         characterLimit: 1500,
+        aboveCharacterLimit: 1500,
       }),
     ).toMatchObject({ text: "", omittedMemory: [{ reason: "against_canon" }] });
   });
