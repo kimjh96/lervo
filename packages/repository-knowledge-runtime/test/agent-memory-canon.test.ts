@@ -111,11 +111,16 @@ interface Sent {
   untrustedEntry: { kind: string; subject: string };
   rules: { ruleId: string; text: string }[];
 }
+/** The rules a call carries, which stand in its shared context after one line of words. */
+const sharedRules = (sharedContext: string | undefined) =>
+  JSON.parse(sharedContext!.slice(sharedContext!.indexOf("\n") + 1)) as Sent["rules"];
+
 /** What call `index` asked. */
 async function sent(index: number): Promise<Sent> {
   const input = governed.mock.calls[index]?.[0];
   if (input === undefined) throw new Error(`no call ${index}`);
-  return (await input.request()) as unknown as Sent;
+  const request = (await input.request()) as unknown as Omit<Sent, "rules">;
+  return { ...request, rules: sharedRules(input.sharedContext) };
 }
 
 const subject = async (index: number) => (await sent(index)).untrustedEntry.subject;
@@ -347,14 +352,8 @@ describe("agent memory against canon, when a check cannot settle (ADR-0693)", ()
     expect(calls).toHaveLength(2);
     // Each part is its own call with its own rules, and no rule is sent twice.
     expect(new Set(calls.map((input) => input.call.captureId)).size).toBe(2);
-    const sent = await Promise.all(
-      calls.map(async (input) =>
-        ((await input.request()) as unknown as { rules: { ruleId: string }[] }).rules.map(
-          (rule) => rule.ruleId,
-        ),
-      ),
-    );
-    expect(sent).toEqual([[ruleId], [second]]);
+    const parts = calls.map((input) => sharedRules(input.sharedContext).map((rule) => rule.ruleId));
+    expect(parts).toEqual([[ruleId], [second]]);
     expect(
       (await readAgentMemory(storage, agentId)).entries[0]?.entry.heldAgainstCanon,
     ).toMatchObject({ ruleIds: [second] });

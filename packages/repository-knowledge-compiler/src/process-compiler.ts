@@ -54,6 +54,11 @@ const MAX_OUTPUT_BYTES = 4 * 1024 * 1024;
 
 /** The longest system prompt the no-tool runner sends; a longer one fails every call that uses it. */
 const PROVIDER_JSON_SYSTEM_PROMPT_MAXIMUM_LENGTH = 8_192;
+/**
+ * The longest shared context, which is data and not an instruction, so it has a bound of its own. A
+ * provider may take it as one argument, and Linux takes none past 128 KiB.
+ */
+const PROVIDER_JSON_SHARED_CONTEXT_MAXIMUM_LENGTH = 32_768;
 
 /**
  * Runs one provider turn with the no-tool provider boundary. The caller owns the response schema and validation;
@@ -70,6 +75,14 @@ export async function createNoCapabilityProviderJsonRunner(
   ) {
     throw compileFailure("The provider JSON runner system prompt is invalid.");
   }
+  if (
+    options.sharedContext !== undefined &&
+    (options.systemPrompt === undefined ||
+      options.sharedContext.length === 0 ||
+      options.sharedContext.length > PROVIDER_JSON_SHARED_CONTEXT_MAXIMUM_LENGTH)
+  ) {
+    throw compileFailure("The provider JSON runner shared context is invalid.");
+  }
   const { executable, timeoutMs, version } = await prepareNoCapabilityInvocation(options);
   const resolveObserved = async (input: unknown, signal?: AbortSignal) => {
     const directory = await mkdtemp(resolve(tmpdir(), `lervo-${options.strategy.provider}-json-`));
@@ -82,6 +95,7 @@ export async function createNoCapabilityProviderJsonRunner(
         assertProviderOutputSchemaForSource(responseContractSchema, {
           ...(input as Record<string, unknown>),
           responseContract: null,
+          ...(options.sharedContext === undefined ? {} : { sharedContext: options.sharedContext }),
         });
         assertProviderPromptAsksNoHashCopy(options.systemPrompt ?? "", ...lervoAuthoredText(input));
       } catch (error) {
@@ -102,6 +116,7 @@ export async function createNoCapabilityProviderJsonRunner(
           ? {}
           : { reasoningEffort: options.reasoningEffort }),
         ...(options.systemPrompt === undefined ? {} : { systemPrompt: options.systemPrompt }),
+        ...(options.sharedContext === undefined ? {} : { sharedContext: options.sharedContext }),
         ...(options.model === undefined ? {} : { model: options.model }),
       });
       await writeInvocationFiles(invocation);

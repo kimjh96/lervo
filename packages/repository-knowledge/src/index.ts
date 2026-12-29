@@ -43,6 +43,7 @@ export {
   agentMemoryCanonInstruction,
   agentMemoryCanonRequest,
   agentMemoryCanonRuleParts,
+  agentMemoryCanonSharedRules,
   parseAgentMemoryCanonResponse,
   type AgentMemoryCanonRule,
   type AgentMemoryCanonVerdict,

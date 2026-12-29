@@ -193,6 +193,8 @@ interface GovernedCall {
   context: InstructionCaptureContext;
   call: GovernedCallIdentity;
   systemPrompt: string;
+  /** What this call and others with its system prompt send alike, kept where a cache holds it. */
+  sharedContext?: string;
 }
 
 type PreparedGovernedCall<Unneeded extends null> = Omit<GovernedCall, "call"> & {
@@ -292,6 +294,7 @@ async function admitAndCall<Unneeded extends null>(
       runner = await createNoCapabilityProviderJsonRunner({
         ...backgroundProviderOptions(context),
         systemPrompt: input.systemPrompt,
+        ...(input.sharedContext === undefined ? {} : { sharedContext: input.sharedContext }),
         timeoutMs: ASSESSMENT_TIMEOUT_MILLISECONDS,
       });
     } catch {

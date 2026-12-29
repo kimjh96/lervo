@@ -77,16 +77,21 @@ export interface AgentMemoryCanonAsked {
   text: string;
 }
 
-export function agentMemoryCanonRequest(input: {
-  entry: AgentMemoryCanonAsked;
-  rules: readonly AgentMemoryCanonRule[];
-}): ProviderJsonRequest {
+/**
+ * The rules one call about an entry carries, as its shared context (ADR-1092): every new entry is
+ * asked about the same parts of the rules, so they stand where the provider's cache holds them. The
+ * words are those the check's findings were measured with.
+ */
+export function agentMemoryCanonSharedRules(rules: readonly AgentMemoryCanonRule[]): string {
+  return `The rules, as data:\n${JSON.stringify(rules)}`;
+}
+
+export function agentMemoryCanonRequest(entry: AgentMemoryCanonAsked): ProviderJsonRequest {
   return {
     schemaVersion: 1,
     task: AGENT_MEMORY_CANON_TASK,
     responseContract: { schemaVersion: 1, schema: agentMemoryCanonResponseSchema },
-    untrustedEntry: input.entry,
-    rules: input.rules,
+    untrustedEntry: entry,
   };
 }
 
