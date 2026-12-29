@@ -119,20 +119,27 @@ export function useEndInView(input: {
   useEffect(() => {
     const element = scroller.current;
     if (element === null || !settled) return;
-    const scrolled = () => {
-      reader.heard(element);
+    const judge = () => {
       if (stood.current && reader.wentUp(element)) virtualizer.cancelScroll();
       onAtEnd(rests(element), reader.wentUp(element));
     };
+    const scrolled = () => {
+      reader.heard(element);
+      judge();
+    };
+    let listens = true;
+    const turnOver = () => {
+      if (listens) judge();
+    };
     const wheeled = (event: WheelEvent) => {
-      reader.turns(element, event, () => taker.isLists(event, element));
+      reader.turns(element, event, () => taker.isLists(event, element), turnOver);
       if (stood.current && reader.wentUp(element)) virtualizer.cancelScroll();
     };
     const pressed = (event: KeyboardEvent) => {
       const turn = turnOfKey(event, element);
       if (turn === null) return;
       keyed.asks(element, turn.deltaY);
-      reader.turns(element, turn, () => true);
+      reader.turns(element, turn, () => true, turnOver);
       if (stood.current && reader.wentUp(element)) virtualizer.cancelScroll();
     };
     // A block's scroll does not bubble, so it is heard on its way down.
@@ -147,6 +154,7 @@ export function useEndInView(input: {
     element.addEventListener("scroll", scrolled, { passive: true });
     element.addEventListener("scroll", blockScrolled, { capture: true, passive: true });
     return () => {
+      listens = false;
       element.removeEventListener("wheel", wheeled);
       window.removeEventListener("keydown", pressed);
       element.removeEventListener("scroll", scrolled);

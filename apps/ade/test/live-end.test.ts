@@ -64,11 +64,11 @@ describe("readersScroll", () => {
       hear: () => reader.heard(element as HTMLElement),
       /** A wheel that turns up by 3 px, and sideways by `deltaX`. */
       turnUp: (scrollsList: () => boolean = () => true, deltaX = 0) => {
-        reader.turns(element as HTMLElement, { deltaX, deltaY: -3 }, scrollsList);
+        reader.turns(element as HTMLElement, { deltaX, deltaY: -3 }, scrollsList, vi.fn());
       },
       /** A wheel that turns down by 3 px. */
-      turnDown: (scrollsList: () => boolean = () => true) => {
-        reader.turns(element as HTMLElement, { deltaX: 0, deltaY: 3 }, scrollsList);
+      turnDown: (scrollsList: () => boolean = () => true, onOver: () => void = vi.fn()) => {
+        reader.turns(element as HTMLElement, { deltaX: 0, deltaY: 3 }, scrollsList, onOver);
       },
       wentUp: () => reader.wentUp(element as HTMLElement),
       place: () => reader.placeOf(element as HTMLElement),
@@ -401,6 +401,29 @@ describe("readersScroll", () => {
     expect(wentUp()).toBe(false);
     nextFrame();
     expect(wentUp()).toBe(true);
+  });
+
+  it("says once that the turn down is over, by when a place above is the reader's", () => {
+    const { element, turnDown, wentUp } = atEnd();
+    const over = vi.fn(() => wentUp());
+    turnDown(undefined, over);
+    nextFrame();
+    turnDown(undefined, over);
+    element.scrollTop = END - 200;
+    for (let passed = 1; passed < TOLD; passed += 1) nextFrame();
+    expect(over).not.toHaveBeenCalled();
+    nextFrame();
+    expect(over).toHaveBeenCalledOnce();
+    expect(over).toHaveReturnedWith(true);
+  });
+
+  it("says nothing of a turn down that a turn up ended", () => {
+    const { turnDown, turnUp } = atEnd();
+    const over = vi.fn();
+    turnDown(undefined, over);
+    turnUp();
+    for (let passed = 0; passed < TOLD; passed += 1) nextFrame();
+    expect(over).not.toHaveBeenCalled();
   });
 
   it("takes a place above for the reader's at once when the wheel turns up after one down", () => {
