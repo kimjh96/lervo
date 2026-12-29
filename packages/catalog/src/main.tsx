@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 
 import "@lervo/ui/base.css";
 import "@lervo/ui/motion.css";
-import { Catalog } from "./Catalog/Catalog";
+import { Catalog } from "./Catalog";
 
 const container = document.getElementById("root");
 if (container === null) throw new Error("index.html has no #root element.");

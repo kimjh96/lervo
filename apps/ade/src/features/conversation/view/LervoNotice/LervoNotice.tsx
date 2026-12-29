@@ -5,7 +5,7 @@ import styles from "../message-lines.module.css";
 import { goesWhenOver } from "../../model/notices-over";
 import { showsNothing } from "../../model/shown-items";
 import { useNoticeOver } from "../notices-over-context";
-import { LervoNoticeLine } from "../LervoNoticeLine/LervoNoticeLine";
+import { LervoNoticeLine } from "../LervoNoticeLine";
 
 export function LervoNotice({
   item,

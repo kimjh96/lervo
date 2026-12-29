@@ -1,5 +1,5 @@
 import { useAgentStore } from "../../../agents";
-import { type Origin, SpeakerLineView } from "../SpeakerLineView/SpeakerLineView";
+import { type Origin, SpeakerLineView } from "../SpeakerLineView";
 
 /**
  * The line before an agent's turn when the speaking agent changes (Lervo ADE rooms, "The ADE"):

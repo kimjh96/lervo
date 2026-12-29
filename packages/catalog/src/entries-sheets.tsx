@@ -1,13 +1,13 @@
 // The catalog's entries for the small windows that hold a short form over Lervo, the fields they
 // hold, and the one overlay motion they share with the image viewer and the menu.
 import type { Entry } from "./entries";
-import { ImageViewerDemo } from "./ImageViewerDemo/ImageViewerDemo";
-import { PopoverMenuDemo } from "./PopoverMenuDemo/PopoverMenuDemo";
-import { SheetDemo } from "./SheetDemo/SheetDemo";
-import { FieldDemo } from "./FieldDemo/FieldDemo";
-import { SelectFieldDemo } from "./SelectFieldDemo/SelectFieldDemo";
-import { ChooserDemo } from "./ChooserDemo/ChooserDemo";
-import { NameDemo } from "./NameDemo/NameDemo";
+import { ImageViewerDemo } from "./ImageViewerDemo";
+import { PopoverMenuDemo } from "./PopoverMenuDemo";
+import { SheetDemo } from "./SheetDemo";
+import { FieldDemo } from "./FieldDemo";
+import { SelectFieldDemo } from "./SelectFieldDemo";
+import { ChooserDemo } from "./ChooserDemo";
+import { NameDemo } from "./NameDemo";
 
 export const sheetEntries: readonly Entry[] = [
   {

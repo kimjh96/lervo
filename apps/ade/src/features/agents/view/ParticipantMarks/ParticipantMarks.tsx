@@ -1,7 +1,7 @@
 import { useIntl } from "react-intl";
 import { Presence } from "@lervo/ui";
 
-import { MarkStack } from "../MarkStack/MarkStack";
+import { MarkStack } from "../MarkStack";
 import { useAgentStore } from "../../model/store";
 
 /**

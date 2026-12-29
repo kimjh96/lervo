@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 
-import { useFiles } from "../../../../ports";
+import { useFiles } from "../../../ports";
 
 /** The cards that take dropped files, newest last: only the newest one takes a drag. */
 const takers: symbol[] = [];

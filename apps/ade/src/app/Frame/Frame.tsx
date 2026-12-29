@@ -39,11 +39,11 @@ import {
 } from "../../features/workspaces";
 import { useApplicationCommands, useListCache, useSessionHost } from "../../ports";
 import styles from "./Frame.module.css";
-import { FrameBox } from "../FrameBox/FrameBox";
-import { MainArea } from "../MainArea/MainArea";
-import { MainColumn } from "../MainColumn/MainColumn";
-import { Sidebar } from "../Sidebar/Sidebar";
-import { TitleBar } from "../TitleBar/TitleBar";
+import { FrameBox } from "../FrameBox";
+import { MainArea } from "../MainArea";
+import { MainColumn } from "../MainColumn";
+import { Sidebar } from "../Sidebar";
+import { TitleBar } from "../TitleBar";
 
 /**
  * The window (approved mockups "1" and "2a/2b"): the workspace list beside the main area, which

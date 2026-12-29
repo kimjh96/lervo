@@ -1,0 +1,1 @@
+export { BaseNotice } from "./BaseNotice";
