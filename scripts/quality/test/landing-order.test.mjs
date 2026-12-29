@@ -121,29 +121,46 @@ describe("the queue after a failed landing", () => {
     assert.deepEqual(failing.joined(), [[1, 2]]);
   });
 
-  it("lets the others go first when Git has no answer for a head alone in its group", async () => {
+  // Why the heads Git has no answer for come first: a wait past the yield, or urgency (ADR-1097).
+  it.each([
+    { name: "a head alone in its group", heads: ["h1"], limit: 1, urgent: false },
+    { name: "an urgent head alone in its group", heads: ["h1"], limit: 1, urgent: true },
+    { name: "a whole group of urgent heads", heads: ["h1", "h4", "h5"], limit: 3, urgent: true },
+    { name: "an urgent head that never failed", heads: ["h1"], urgent: true },
+  ])("lands the others in the same step when Git has no answer for $name", async (stuckHeads) => {
+    const { heads, limit, urgent } = stuckHeads;
     const stuck = scene();
-    stuck.add(1);
-    await stuck.github.writeStatus("h1", "pending", requestDescription({ review, limit: 1 }), "x");
+    for (const head of heads) {
+      stuck.add(Number(head.slice(1)));
+      if (urgent) await stuck.github.markUrgent(head, urgentDescription(cause));
+      await stuck.github.writeStatus(head, "pending", requestDescription({ review, limit }), "x");
+    }
     stuck.wait(90);
     await stuck.ask(2, 3);
+    const asked = async () =>
+      (await stuck.read()).requests
+        .filter(({ head }) => heads.includes(head))
+        .map(({ head, askedAt, limit: kept, urgent: first }) => ({ head, askedAt, kept, first }));
+    const before = await asked();
     const { join } = stuck.github;
     stuck.github.join = async (branch, head, message) => {
-      if (head === "h1") throw new LandingGitError(["merge-tree"], "bad object");
+      if (heads.includes(head)) throw new LandingGitError(["merge-tree"], "bad object");
       return join(branch, head, message);
     };
-    await assert.rejects(stuck.step(), LandingGitError);
     assert.equal(await stuck.step(), "opened");
     assert.deepEqual(stuck.joined(), [[2, 3]]);
     stuck.finishRuns();
     assert.equal(await stuck.step(), "merged");
     assert.deepEqual(stuck.state.main, ["h2", "h3"]);
-    const [{ number, limit, status }] = (await stuck.read()).requests;
-    assert.deepEqual([number, limit, status.targetUrl], [1, 1, "x"]);
-    // With nobody behind it nothing is written, so its driver counts failures and nothing grows.
+    assert.deepEqual(await asked(), before);
+    // With nobody behind it the step fails, so its driver counts failures; nothing is written.
     const written = stuck.state.statuses.written.length;
     await assert.rejects(stuck.step(), LandingGitError);
     assert.equal(stuck.state.statuses.written.length, written);
+    // Once Git answers, they land without being asked for again.
+    stuck.github.join = join;
+    assert.equal(await stuck.step(), "opened");
+    assert.deepEqual(stuck.joined(), [heads.map((head) => Number(head.slice(1)))]);
   });
 });
 
