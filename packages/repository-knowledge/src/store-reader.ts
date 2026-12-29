@@ -287,14 +287,22 @@ export async function loadStoredRelations(
   return results;
 }
 
+/** The snapshot a stored bundle was compiled from; a bundle of scheme 1 names no scheme. */
+export interface StoredBundleSnapshot {
+  snapshotId: string;
+  scheme: unknown;
+}
+
 /**
  * Each stored structural bundle's publication snapshot, by its entry path (the index it opens
  * with): the snapshot that index was compiled from. Like the concept registry, it never follows a
  * link and reads each file within the registry's bound. A bundle directory or file that does not
  * read leaves its bundle out, so its index reads as unknown and the query still answers.
  */
-export async function loadStoredBundleSnapshots(root: string): Promise<Map<string, string>> {
-  const snapshots = new Map<string, string>();
+export async function loadStoredBundleSnapshots(
+  root: string,
+): Promise<Map<string, StoredBundleSnapshot>> {
+  const snapshots = new Map<string, StoredBundleSnapshot>();
   const inventory = await inventoryKnowledgeArtifactPaths({
     root,
     directory: structuralBundleDirectory,
@@ -307,9 +315,13 @@ export async function loadStoredBundleSnapshots(root: string): Promise<Map<strin
       const value = parse(bytes.toString("utf8")) as {
         entryPath?: unknown;
         sourceSnapshotId?: unknown;
+        sourceSnapshotScheme?: unknown;
       };
       if (typeof value.entryPath === "string" && typeof value.sourceSnapshotId === "string")
-        snapshots.set(value.entryPath, value.sourceSnapshotId);
+        snapshots.set(value.entryPath, {
+          snapshotId: value.sourceSnapshotId,
+          scheme: value.sourceSnapshotScheme,
+        });
     } catch {
       // An unreadable bundle names no snapshot.
     }

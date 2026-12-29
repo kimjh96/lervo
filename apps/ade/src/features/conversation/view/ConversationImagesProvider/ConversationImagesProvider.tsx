@@ -10,7 +10,7 @@ import {
 
 import { type ImageReadFailure, imageReadFailure } from "../../model/image-reads";
 import { imageCache } from "../../model/images";
-import { ImageOpener } from "../ImageOpener/ImageOpener";
+import { ImageOpener } from "../ImageOpener";
 
 interface Images {
   readonly read: (imageId: string, lane: string) => Promise<string>;

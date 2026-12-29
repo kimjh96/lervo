@@ -315,6 +315,12 @@ export class CoreLinkServer {
     const answer = () => {
       if (settings !== undefined && settingsOutdated === undefined)
         reportSettingsUnread(this.handlers, "late");
+      // What the session host is told, so a turn is paused only where it starts the session again.
+      if (settings !== undefined)
+        this.work.opened(request.sessionId as string, request.provider as string, {
+          outdated: settingsOutdated === true,
+          inTurn: request.inTurn === true,
+        });
       this.decoded(request.id, [], { stopInput, settingsOutdated });
     };
     const awaited = [known, settings].filter((each) => each !== null && each !== undefined);

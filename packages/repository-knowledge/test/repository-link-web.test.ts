@@ -307,6 +307,22 @@ describe("a look at every file", () => {
     expect(superseded.filter((path) => existsSync(join(root, path)))).toEqual([]);
   });
 
+  // Orin's scenes on #2811: each made the look throw, or fail until the store was deleted.
+  it("leaves a folder that has the name of such a file, and answers", async () => {
+    const kept = [".lervo/state/link-web.json/a", ".lervo/state/governing-index.json/a"];
+    for (const path of kept) await put(path, "");
+    await expectFreshAnswers(await look());
+    expect(kept.filter((path) => existsSync(join(root, path)))).toEqual(kept);
+  });
+
+  it.each(["x", "null", "{}"])("comes when the basis of the answers reads %s", async (value) => {
+    await look();
+    git("update-index", "--assume-unchanged", GUIDE);
+    await put(GUIDE, "# Guide\n");
+    change(`UPDATE meta SET value = '${value}' WHERE key = 'derivedBasis'`);
+    expect((await look()).web.brokenCount).toBe(0);
+  });
+
   it("fails with a reason where no store can be opened", async () => {
     await mkdir(store(), { recursive: true });
     expect(await failure()).toEqual({ failure: expect.any(String) });

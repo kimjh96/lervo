@@ -3,7 +3,7 @@ import { FormattedMessage } from "react-intl";
 import { DisclosureCaret, LineButton, Presence } from "@lervo/ui";
 
 import styles from "./HeldMessage.module.css";
-import { useToolLine } from "../ToolLinesProvider/ToolLinesProvider";
+import { useToolLine } from "../ToolLinesProvider";
 
 /**
  * A message an agent sent after an answer a hook held (ADR-0985). The first of them carries the

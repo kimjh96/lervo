@@ -1,0 +1,21 @@
+.step {
+  display: flex;
+  flex-direction: column;
+}
+
+.asked {
+  min-width: 0;
+  margin-block-end: var(--space-6);
+  font-size: var(--type-body-size);
+  line-height: var(--type-body-line-height);
+}
+
+/* The question is the agent's text; its paragraphs keep their own room, and the card's edges keep
+   theirs. */
+.asked > * > :first-child {
+  margin-block-start: 0;
+}
+
+.asked > * > :last-child {
+  margin-block-end: 0;
+}

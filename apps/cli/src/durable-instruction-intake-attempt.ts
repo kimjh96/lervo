@@ -38,6 +38,7 @@ import {
 import { groundDurableInstructionRequest } from "./durable-instruction-grounding.js";
 import {
   EMPTY_INTAKE_RESULT,
+  holdRefused,
   holdUnconfirmed,
   laterWordsKept,
   queueForBackground,
@@ -246,6 +247,6 @@ export async function groundPlanAndCheck(
   if (again !== null) return { refused: again };
   return fidelity.reasonId === "cross_check_disagreed" ||
     fidelity.reasonId === "later_owner_words_kept"
-    ? { result: await holdUnconfirmed({ ...input, proposed, reasonIds }) }
+    ? { result: await holdRefused({ ...input, proposed, reasonIds }, fidelity.laterConflicts) }
     : await background(reasonIds);
 }

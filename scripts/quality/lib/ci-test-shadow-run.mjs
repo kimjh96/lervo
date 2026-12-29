@@ -26,12 +26,22 @@ import { readGitHubApiBudget } from "./github-api-budget.mjs";
  * then predicts reuse from earlier runs and compares it with this run's ledgers.
  */
 const historyMarginMs = 6 * 60 * 60 * 1000;
-/** What the job uploads, one artifact per directory; `code-quality.yml` names the same paths. */
+/** What the job uploads, one artifact per directory. */
 const outputs = Object.freeze({
   index: { directory: "index", file: "input-index.json" },
   history: { directory: "history" },
   report: { directory: "report", file: "shadow-report.json", markdown: "shadow-report.md" },
 });
+
+/** Where each output of a comparison goes, by output name: the job uploads from these. */
+export function ciTestShadowOutputDirectories(outputDirectory) {
+  return Object.fromEntries(
+    Object.entries(outputs).map(([name, { directory }]) => [
+      name,
+      resolve(outputDirectory, directory),
+    ]),
+  );
+}
 
 const escapeCommand = (value) =>
   String(value).replaceAll("%", "%25").replaceAll("\r", "%0D").replaceAll("\n", "%0A");
@@ -54,8 +64,8 @@ async function writeJson(directory, name, value) {
 
 /**
  * `request(path)` reads the Actions API, `download` fetches artifacts, and `budget` reads the
- * token's remaining requests (all injected for tests). Returns the report; writes
- * `index/input-index.json`, `report/shadow-report.json` and, for the next shadow, `history/`.
+ * token's remaining requests (all injected for tests). Returns the report; writes the input index,
+ * the report and, for the next shadow, the history into `ciTestShadowOutputDirectories`.
  */
 export async function runCiTestShadow({
   repositoryRoot,
@@ -67,6 +77,7 @@ export async function runCiTestShadow({
   budget = readGitHubApiBudget,
   log = (line) => process.stdout.write(`${line}\n`),
 }) {
+  const directories = ciTestShadowOutputDirectories(outputDirectory);
   const ledgers = await readCiTestLedgers(ledgerDirectory);
   const [{ run }] = ledgers;
   const head = execFileSync("git", ["rev-parse", "HEAD"], {
@@ -77,7 +88,7 @@ export async function runCiTestShadow({
   const files = ledgers.flatMap((ledger) => readCiTestLedgerFiles(ledger));
   const snapshot = createCiTestInputSnapshot(repositoryRoot);
   await writeJson(
-    resolve(outputDirectory, outputs.index.directory),
+    directories.index,
     outputs.index.file,
     createCiTestInputIndex({ run, files, snapshot }),
   );
@@ -91,7 +102,7 @@ export async function runCiTestShadow({
     event: current.event,
     branch: current.head_branch,
     since: now - CI_TEST_SHADOW_TTL_MS - historyMarginMs,
-    directory: resolve(outputDirectory, outputs.history.directory),
+    directory: directories.history,
     request,
     download,
     budget,
@@ -129,10 +140,9 @@ export async function runCiTestShadow({
     actual: new Map(files.map((record) => [record.file, record])),
     jobSeconds: shardJobSeconds(jobs),
   });
-  const reportDirectory = resolve(outputDirectory, outputs.report.directory);
-  await writeJson(reportDirectory, outputs.report.file, report);
+  await writeJson(directories.report, outputs.report.file, report);
   const markdown = renderCiTestShadowReport(report);
-  await writeFile(resolve(reportDirectory, outputs.report.markdown), markdown);
+  await writeFile(resolve(directories.report, outputs.report.markdown), markdown);
   for (const entry of report.falseReuses)
     log(
       `::error title=False test reuse::${escapeCommand(`${entry.file} would reuse run ${entry.fromRun} but ${JSON.stringify(entry.actual)}`)}`,

@@ -1,0 +1,1 @@
+export { OwnTitle } from "./OwnTitle";

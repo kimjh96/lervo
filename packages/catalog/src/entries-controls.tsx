@@ -16,10 +16,10 @@ import {
   TrashIcon,
 } from "@lervo/ui";
 
-import { SegmentedDemo } from "./SegmentedDemo/SegmentedDemo";
-import { SelectDemo } from "./SelectDemo/SelectDemo";
+import { SegmentedDemo } from "./SegmentedDemo";
+import { SelectDemo } from "./SelectDemo";
 import type { Entry } from "./entries";
-import { OptionListDemo } from "./OptionListDemo/OptionListDemo";
+import { OptionListDemo } from "./OptionListDemo";
 
 /** The first run's three ways to add a project, as the choice card shows them. */
 const WAYS = [
@@ -27,7 +27,7 @@ const WAYS = [
     key: "folder",
     icon: <FolderIcon size="md" />,
     title: "Open Folder",
-    detail: "A project on this Mac",
+    detail: "A project already on this Mac",
   },
   {
     key: "clone",

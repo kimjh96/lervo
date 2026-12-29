@@ -432,7 +432,10 @@ describe("a conversation turn that states a rule with sentences that are over", 
     expect(await f.capture({ turn: AGAIN })).toMatchObject({ instructionCandidateCount: 1 });
     await f.replaceToo(KEPT);
 
-    expect(await f.apply()).toMatchObject({ status: "stopped", stop: "sentences_over_since" });
+    expect(await f.apply()).toMatchObject({
+      status: "stopped",
+      stop: { reasonId: "sentences_over_since", laterRules: [] },
+    });
 
     expect(await f.note()).toContain(OVER);
     expect(await f.note()).toContain(KEPT);

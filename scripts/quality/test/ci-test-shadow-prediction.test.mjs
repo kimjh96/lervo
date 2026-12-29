@@ -186,6 +186,7 @@ it("reruns a closure that names a run-unique variable in its sources", () => {
     "const env = process.env; env?.JOURNAL_STREAM;\n",
     'echo "${GITHUB_SHA}"\n',
     "echo %GITHUB_RUN_ID%\n",
+    "process.env.GITHUB_TRIGGERING_ACTOR;\n",
   ])
     expect(reusedWith(read)).toBe(false);
   // Binaries hold strings without quotes, so any whole token there counts.

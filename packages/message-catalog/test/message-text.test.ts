@@ -142,6 +142,18 @@ const SHOWN: Readonly<Record<MessageId, MessageValues>> = {
   "ownerRule.profileVersionUnread": { version: 2, ruleId: "r", why: "w" },
   "ownerRule.shown.ended": {},
   "ownerRule.shown.profileUnread": {},
+  "workApproved.answer": { answer: "yes", commit: "c" },
+  "workApproved.commitUnknown": { commit: "c" },
+  "workApproved.makers": { known: "yes", makers: "agt_1" },
+  "workApproved.noWork": {},
+  "workApproved.verdict": {
+    kind: "approval",
+    reviewer: "r",
+    itemId: "pli_1",
+    at: "t",
+    named: "yes",
+    commit: "c",
+  },
 };
 
 describe("messageText", () => {

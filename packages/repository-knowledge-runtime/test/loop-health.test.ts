@@ -310,6 +310,7 @@ it("arms a bounded number of timers while a long cycle runs past a moved head's 
       ci_runs: nothing,
       memory_canon: nothing,
       decision_comparison: nothing,
+      memory_ground: nothing,
     },
     afterCycle: nothing,
     decisionStoreChanged: nothing,

@@ -1,0 +1,5 @@
+.steps {
+  display: flex;
+  flex: none;
+  gap: var(--space-4);
+}

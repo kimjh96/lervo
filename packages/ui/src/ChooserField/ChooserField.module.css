@@ -1,0 +1,23 @@
+/* A chooser shows its icon, the choice, and the arrow in one line, and cuts the choice's words
+   rather than growing past its field. */
+button.chooser {
+  display: inline-flex;
+  gap: var(--space-8);
+  align-items: center;
+  align-self: flex-start;
+  max-width: 100%;
+  padding-inline: var(--space-12) var(--space-10);
+  color: var(--color-text-secondary);
+}
+
+/* Only the words give way: the icon and the arrow keep their size when the name is cut. */
+button.chooser > svg {
+  flex-shrink: 0;
+}
+
+.choice {
+  overflow: hidden;
+  color: var(--color-text-primary);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}

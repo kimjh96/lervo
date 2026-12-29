@@ -1,0 +1,4 @@
+.failure {
+  margin-block: var(--space-12) 0;
+  margin-inline: var(--space-10);
+}

@@ -1,15 +1,23 @@
 // A requester's side of the landing queue (ADR-1047): asks for one head, then takes the queue's steps
-// until that head is on `main` or has left the queue.
+// in turns until that head is on `main` or has left the queue. Between two turns everything it needs
+// is in the `state` it answers, because the next turn may run a newer version of it (ADR-1080).
 import { GitHubCallError } from "./ci-github-rest.mjs";
 import { MAIN_BRANCH } from "./ci-main-moved.mjs";
 import { setAsideOutcome } from "./landing-alone.mjs";
+import { LandingGitError } from "./landing-git-merge.mjs";
 import {
   failedStepLine,
   landingOutcome,
   leftQueueDescription,
   stepLine,
 } from "./landing-notices.mjs";
-import { isReviewRecord, parseRequest, queueOf, requestDescription } from "./landing-queue.mjs";
+import {
+  isWorkRecord,
+  parseRequest,
+  queueOf,
+  requestDescription,
+  urgentDescription,
+} from "./landing-queue.mjs";
 import { landingStep } from "./landing-step.mjs";
 
 // A landing takes about as long as one Code quality run, so a step every two minutes is enough. All
@@ -23,11 +31,11 @@ const pauseFor = (waiting) => STEP_MS * Math.min(Math.max(waiting, 1), PACE_LIMI
 const FAILED_STEPS_LIMIT = 15;
 /** How many steps in a row GitHub may refuse a merge the checks allow before the driver says so. */
 const REFUSED_MERGES_LIMIT = 15;
-const defaultSleep = (ms) => new Promise((done) => setTimeout(done, ms));
 
 /** Why `head` cannot be asked for, or null. */
-async function refusalOf({ github, number, head, review }) {
-  if (!isReviewRecord(review)) return landingOutcome("reviewMissing");
+async function refusalOf({ github, number, head, review, urgent }) {
+  if (!isWorkRecord(review)) return landingOutcome("reviewMissing");
+  if (urgent !== undefined && !isWorkRecord(urgent)) return landingOutcome("urgentUnnamed");
   const pullRequest = await github.pullRequest(number);
   if (pullRequest.merged) return null;
   if (pullRequest.state !== "open" || pullRequest.base.ref !== MAIN_BRANCH || pullRequest.draft)
@@ -58,47 +66,54 @@ async function settled({ github, queue, number, head, heard, now }) {
   return landingOutcome("leftQueue", { head, reason: status?.description });
 }
 
-/** Asks for `head` of pull request `number`, approved in `review`, and drives the queue until it is settled. */
-export async function requestAndDrive({
-  github,
-  number,
-  head,
-  review,
-  template,
-  readMainRed,
-  log,
-  sleep = defaultSleep,
-  now = Date.now,
-}) {
-  const refused = await refusalOf({ github, number, head, review });
-  if (refused) return refused;
-  // Asking again keeps what failed landings gave the head: its limit, or its wait for `main`.
-  // It is written even when it changes nothing: only a requester's own word outlives a withdrawal.
-  const standing = parseRequest(await github.landingStatus(head));
-  await github.writeStatus(head, "pending", requestDescription({ ...standing, review }));
-  const heard = standing?.awaitsMain;
-  if (heard !== undefined) {
-    const { code, text } = await setAsideOutcome({ github, number: heard, now: now() });
-    log(`${code}: ${text}`);
-  }
-  let waiting = 1;
-  for (let failed = 0, refusedMerges = 0; ; await sleep(pauseFor(waiting))) {
-    try {
-      const queue = queueOf(await github.openPullRequests());
-      waiting = queue.requests.length;
-      const outcome = await settled({ github, queue, number, head, heard, now });
-      if (outcome) return outcome;
-      const taken = await landingStep({ github, queue, readMainRed, template, now });
-      log(stepLine(taken));
-      failed = 0;
-      refusedMerges = taken.step === "merge_refused" ? refusedMerges + 1 : 0;
-      if (refusedMerges >= REFUSED_MERGES_LIMIT)
-        return landingOutcome("mergeRefused", { landing: taken.landing, times: refusedMerges });
-    } catch (error) {
-      if (!(error instanceof GitHubCallError) || (failed += 1) >= FAILED_STEPS_LIMIT) throw error;
-      log(failedStepLine(error.message));
-    }
-  }
+/** The two turns of a request on the queue of `github`; `landing-loop.mjs` calls them. */
+export function landingTurns({ github, template, readMainRed, log, now = Date.now }) {
+  return {
+    /**
+     * Asks for `head` of pull request `number`, approved in `review`. `urgent` names the record that
+     * says why it goes first; the head stays urgent when it is asked for again without it.
+     */
+    async ask({ number, head, review, urgent }) {
+      const refused = await refusalOf({ github, number, head, review, urgent });
+      if (refused) return { outcome: refused };
+      // Asking again keeps what failed landings gave the head: its limit, or its wait for `main`.
+      // It is written even when it changes nothing: only a requester's own word outlives a withdrawal.
+      const standing = parseRequest(await github.landingStatus(head));
+      if (urgent) await github.markUrgent(head, urgentDescription(urgent));
+      await github.writeStatus(head, "pending", requestDescription({ ...standing, review }));
+      const heard = standing?.awaitsMain;
+      if (heard !== undefined) {
+        const { code, text } = await setAsideOutcome({ github, number: heard, now: now() });
+        log(`${code}: ${text}`);
+      }
+      return { state: { number, head, heard }, pauseMs: 0 };
+    },
+
+    /** Takes one step of the queue for the head of `state`. */
+    async turn({ number, head, heard, waiting = 1, failed = 0, refusedMerges = 0 }) {
+      const next = (values) => {
+        const state = { number, head, heard, waiting, failed: 0, refusedMerges, ...values };
+        return { state, pauseMs: pauseFor(state.waiting) };
+      };
+      try {
+        const queue = queueOf(await github.openPullRequests());
+        const outcome = await settled({ github, queue, number, head, heard, now });
+        if (outcome) return { outcome };
+        const taken = await landingStep({ github, queue, readMainRed, template, log, now });
+        log(stepLine(taken));
+        const times = taken.step === "merge_refused" ? refusedMerges + 1 : 0;
+        if (times >= REFUSED_MERGES_LIMIT)
+          return { outcome: landingOutcome("mergeRefused", { landing: taken.landing, times }) };
+        return next({ waiting: queue.requests.length, refusedMerges: times });
+      } catch (error) {
+        const times = failed + 1;
+        const passing = error instanceof GitHubCallError || error instanceof LandingGitError;
+        if (!passing || times >= FAILED_STEPS_LIMIT) throw error;
+        log(failedStepLine(error.message));
+        return next({ failed: times });
+      }
+    },
+  };
 }
 
 /** Takes `head` out of the queue; a landing that holds it closes at the next step. */

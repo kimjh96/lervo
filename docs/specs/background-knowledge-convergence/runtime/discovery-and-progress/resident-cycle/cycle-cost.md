@@ -39,6 +39,8 @@ The check runs beside the cycles ([ADR-0973](../../../../../decisions/knowledge/
 
 The comparison of decision records runs beside the cycles too ([ADR-1065](../../../../../decisions/knowledge/documents/links/1065-compare-decision-records-beside-the-cycles.md)) and has a line of the same shape with `decisionComparison` in place of `memoryCheck`, one per pass that called, found no gap, or could not work. It holds `calls` (provider calls that ran), `backlogCalls` (those of `calls` about merged records nobody asked about), `failed` (those of `calls` with no answer to read), `noGap`, `openRequested` and `openBacklog` (decisions not fully compared when the pass ended; `null` when the pass read none), `ended`, `deferral`, and `resumeAt` (when a retry or the next day's calls come due, else `null`). `ended` is `no_records`, `none_due`, `budget_spent`, `time_spent`, `request_arrived`, `deferred`, `stopped`, or `relation_web_stale`. The line carries no path and no text of a record.
 
+The judgment of memory whose ground moved has a line with `memoryGround` in their place ([agent memory ground](../../../../../specifications/knowledge/knowledge-store/agent-memory-ground.md)).
+
 `packages/repository-knowledge-runtime/src/instruction-capture-assessment.ts` reports each put-off call where every governed owner-turn call passes, and `packages/repository-knowledge-runtime/src/owner-turn-capture-work.ts` counts them for the cycle. The tests are `packages/repository-knowledge-runtime/test/governed-placement-call.test.ts`, `packages/repository-knowledge-runtime/test/owner-turn-capture-work.test.ts`, and, for a cited rule's judgment that meets a spent call, `packages/repository-knowledge-runtime/test/instruction-capture-cited-review.test.ts`.
 
 ## Scopes

@@ -21,7 +21,7 @@ import {
   retarget,
   returning,
   same,
-} from "../src/features/conversation/view/Clauses/clause-change";
+} from "../src/features/conversation/view/clause-change";
 import { linePause, lineWords } from "../src/features/conversation/view/messages";
 import { everyMessage } from "./every-message";
 
@@ -406,14 +406,17 @@ describe("the status line's surfaces", () => {
     new RegExp(`(?:^|\\})\\s*${selector}\\s*\\{([^}]*)\\}`, "u").exec(text)?.[1] ?? "";
 
   it("keeps one row at the marks' height that never wraps", () => {
-    const line = rule(css("StatusLine"), "\\.line");
+    const line = rule(css("StatusLineRow"), "\\.line");
     expect(line).toContain("height: var(--size-mark-sm);");
     expect(line).toContain("white-space: nowrap;");
   });
 
   it("opens one list above the line on the shared popover's glass (ADE craft rules, 1 and 14)", () => {
     const source = readFileSync(
-      join(import.meta.dirname, "../src/features/conversation/view/StatusLine/StatusLine.tsx"),
+      join(
+        import.meta.dirname,
+        "../src/features/conversation/view/StatusLineRow/StatusLineRow.tsx",
+      ),
       "utf8",
     );
     expect(source).toContain('{ side: "above", gap: sizes.space["8"], withinOpener: true }');
@@ -423,7 +426,7 @@ describe("the status line's surfaces", () => {
       stylesheet("../../../packages/ui/src/PopoverScroll/PopoverScroll.module.css"),
       "\\.scroll",
     );
-    const opened = rule(css("StatusLine"), "\\.opened");
+    const opened = rule(css("StatusLineRow"), "\\.opened");
     expect(lists).toContain("max-height: var(--layout-overlay-max-height);");
     expect(lists).toContain("overflow: auto;");
     // The glass reaches past the popover, so the popover itself neither clips nor scrolls.
