@@ -52,6 +52,8 @@ export function packageManagerWritesLockfile(manager: PackageManagerName, name: 
 export const RELEASE_PLEASE_MANIFEST_PATH = ".release-please-manifest.json";
 const RELEASE_PLEASE_DEFAULT_CHANGELOG = "CHANGELOG.md";
 const MARKER_LINES = 5;
+/** How many of a file's leading bytes are searched for a tool's marker. */
+export const MARKER_BYTES = 1024;
 
 const safeRelativePath = (path: string): boolean =>
   path !== "" &&
@@ -114,6 +116,15 @@ export function hasGeneratedFileMarker(content: string): boolean {
     );
 }
 
+/** The same answer from a file's whole text, cut and decoded the way its leading bytes are read. */
+export function leadingGeneratedFileMarker(text: string): boolean {
+  return hasGeneratedFileMarker(
+    Buffer.from(text.slice(0, MARKER_BYTES + 1))
+      .subarray(0, MARKER_BYTES)
+      .toString("utf8"),
+  );
+}
+
 /** GitHub records an App or bot account as `<name>[bot]`, in the name and the noreply address. */
 export function isAutomationCommitIdentity(identity: { name: string; email: string }): boolean {
   return (
@@ -151,7 +162,7 @@ export function documentToolOwnership(input: {
   >[];
   generatorOutputs: ReadonlyMap<string, DocumentToolOwnershipEvidence>;
   generatedAttribute: boolean;
-  leadingContent: string | null;
+  generatedMarker: boolean;
   history: readonly { name: string; email: string }[];
 }): DocumentToolOwnershipEvidence[] {
   const evidence: DocumentToolOwnershipEvidence[] = [];
@@ -161,8 +172,7 @@ export function documentToolOwnership(input: {
   if (generator !== undefined) evidence.push(generator);
   if (input.generatedAttribute)
     evidence.push({ kind: "repository_attribute", attribute: "linguist-generated" });
-  if (input.leadingContent !== null && hasGeneratedFileMarker(input.leadingContent))
-    evidence.push({ kind: "generated_marker" });
+  if (input.generatedMarker) evidence.push({ kind: "generated_marker" });
   if (input.history.length > 0 && input.history.every(isAutomationCommitIdentity))
     evidence.push({ kind: "tool_commit_history", commitCount: input.history.length });
   return evidence;

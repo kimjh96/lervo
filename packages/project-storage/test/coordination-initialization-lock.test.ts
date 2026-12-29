@@ -140,10 +140,13 @@ describe("an initialization lock that may be held", () => {
 
   it("goes back when an earlier version took it between the look and the removal", async () => {
     leave(earlier(endedPid(), ago(HOUR_MS)), ago(HOUR_MS));
-    const other = earlier(process.pid, ago(HOUR_MS));
+    // Written after the one it replaced: Linux gives a new file the inode of the one just removed, so
+    // one time for both would make them the same file.
+    const later = ago(HOUR_MS / 2);
+    const other = earlier(process.pid, later);
     beforeRemoval.run = () => {
       rmSync(path);
-      leave(other, ago(HOUR_MS));
+      leave(other, later);
     };
     await refused("coordination_lock_left");
     expect(readFileSync(path, "utf8")).toBe(other);

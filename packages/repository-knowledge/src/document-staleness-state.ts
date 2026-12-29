@@ -45,7 +45,7 @@ function observationCoordinate(input: {
       retention: input.retentionDigest,
       // The review-interval signal depends on the UTC evaluation day.
       day: input.now.toISOString().slice(0, 10),
-      documents: input.documents.map((document) => [document.path, sha256(document.content)]),
+      documents: input.documents.map((document) => [document.path, document.facts.textHash]),
       normalizationRecords: input.normalizationRecords.map((record) => [
         record.path,
         [...record.outputPaths].sort(),

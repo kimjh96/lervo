@@ -47,7 +47,7 @@ The counts were equal in all 60 pairs, and the new version used less CPU in each
 ## States, privacy, and failure meaning
 
 - `.lervo/state/relation-web.sqlite` gains `governed_paths`, `link_documents`, `link_rows`, `broken_links`, and `missing_backlinks`, and the key `derivedBasis`. It holds repository paths, line numbers, and hashes, and no document text. It stays private and rebuildable.
-- `.lervo/state/link-web.json` and `.lervo/state/governing-index.json` are removed after a look at every file. A folder with either name stays.
+- `.lervo/state/link-web.json` and `.lervo/state/governing-index.json` are removed after a look at every file, whether repository health or a lint makes it. A folder with either name stays.
 - A `derivedBasis` that does not read counts as none, so the next look covers every file and derives every answer again.
 - When the knowledge policy cannot be read, a refresh goes on with the record folders that were last read, so the governing answers follow the documents. ADR-1023 failed the refresh and kept the last index. Records still do not govern: when no folders were ever read, which documents govern is unknown. `knowledge_policy_unreadable` on the Find measure says that the folders are the last known ones. No event is added.
 
