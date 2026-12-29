@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-25
 Amends: [ADR-0571](../0571-install-the-verified-cli-on-each-host-and-roll-back-by-activation-id.md) (a step before the links switch)
+Amended by: [ADR-1104](../../coordination/work-records/kept-folds/1104-name-the-work-ledgers-fold-by-its-rules.md) (the fold kept here serves the terminal hook runtime too, and is reused by releases with the same rules)
 Related: [ADR-0830](../../coordination/work-records/0830-keep-each-codes-work-ledger-fold-in-its-own-file.md) (one fold file for each code), [ADR-0873](../../coordination/work-records/0873-look-at-the-work-records-in-parts-so-a-turns-end-waits-for-one.md) (what a turn's end waits for), [ADR-0897](0897-ask-the-previous-cli-before-an-automatic-rollback.md) (another install asked by its own CLI), [host release follower contract](../../../distribution/host-release-follower.md), `pli_8dca1c5b`
 
 ## Context

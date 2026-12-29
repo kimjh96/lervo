@@ -542,8 +542,9 @@ export const MAXIMUM_REACHED = 32;
 
 /**
  * The module files whose code decides what a work ledger fold holds: this one and the rules it
- * applies. A fold kept beside a store is reused only by the code that made it, so a change to any of
- * them, or an install of another bundle, which holds them all, folds the store again.
+ * applies. A fold kept beside a store is reused only by code with the same rules: a bundle is known
+ * by a digest of what these files hold (`work-ledger-fold-rules.mjs`), and code that runs from its
+ * own files is known by those files.
  */
 export const WORK_LEDGER_FOLD_MODULES: readonly string[] = [
   import.meta.url,
