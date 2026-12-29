@@ -465,6 +465,61 @@ describe("removed paths (ADR-1094)", () => {
     expect((await r.observe()).removed).toEqual(new Map());
   });
 
+  it("does not call a path gone that a link or a submodule took the folder of", async () => {
+    const r = await repository();
+    const paths = ["lib/a.ts", "vendor/lib/a.ts", "local/a.ts", "staged/a.ts", "src/a.ts"];
+    await r.commit({
+      [DOCUMENT]: states(...paths),
+      ...Object.fromEntries(paths.map((path) => [path, LACKS])),
+    });
+    const revision = await r.commit({
+      ...Object.fromEntries(paths.map((path) => [path, null])),
+      "packages/lib/a.ts": LACKS,
+    });
+    for (const folder of ["lib", "vendor", "local"])
+      await rm(resolve(r.root, folder), { recursive: true, force: true });
+    await symlink("packages/lib", resolve(r.root, "lib"));
+    r.git("add", "lib");
+    r.git("update-index", "--add", "--cacheinfo", `160000,${revision},vendor/lib`);
+    r.git("commit", "-q", "-m", "take the folders");
+    // A link that no commit holds, which Git's question about ignored paths does not pass.
+    await symlink("packages/lib", resolve(r.root, "local"));
+    // A submodule that only the index holds, which it does not pass either.
+    r.git("update-index", "--add", "--cacheinfo", `160000,${revision},staged`);
+    const stated = async () => {
+      const { removed, health } = await r.observe();
+      expect(health).toEqual(read);
+      return removed.get(DOCUMENT)?.map(({ name }) => name);
+    };
+    expect(await stated()).toEqual(["staged/a.ts", "src/a.ts"]);
+    // The commit still holds the link that the checkout lost.
+    await rm(resolve(r.root, "lib"));
+    expect(await stated()).toEqual(["staged/a.ts", "src/a.ts"]);
+  });
+
+  it("does not call a path gone that the repository ignores now", async () => {
+    const r = await repository();
+    const paths = ["dist/cli.js", "packages/core/dist", "src/a.ts"];
+    await r.commit({
+      [DOCUMENT]: states(...paths),
+      "dist/cli.js": LACKS,
+      "packages/core/dist/index.js": LACKS,
+      "src/a.ts": LACKS,
+    });
+    await r.commit({ ".gitignore": "dist/\n", "src/a.ts": null });
+    r.git("rm", "-q", "-r", "--cached", "dist", "packages/core/dist");
+    r.git("commit", "-q", "-m", "build it instead");
+    const stated = async () =>
+      (await r.observe()).removed.get(DOCUMENT)?.map(({ name }) => name) ?? [];
+    expect(await stated()).toEqual(["src/a.ts"]);
+    // A checkout that has not built them reads the same.
+    await rm(resolve(r.root, "dist"), { recursive: true });
+    await rm(resolve(r.root, "packages"), { recursive: true });
+    expect(await stated()).toEqual(["src/a.ts"]);
+    await r.commit({ ".gitignore": null });
+    expect(await stated()).toEqual(paths);
+  });
+
   it("does not date a path from a history that was cut", async () => {
     const r = await repository();
     await r.commit({ "src/runtime.ts": LACKS });

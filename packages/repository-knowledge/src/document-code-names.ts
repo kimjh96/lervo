@@ -12,6 +12,7 @@ import {
   writeCodeNameState,
   type JudgedDocument,
 } from "./document-code-name-state.js";
+import { gonePaths } from "./document-gone-paths.js";
 import { documentFreshnessRecord } from "./document-freshness-kind.js";
 import type { DocumentFreshnessRemovedName } from "./document-freshness-contract.js";
 import { freshnessEvidenceFileAllowed } from "./document-freshness-evidence-path.js";
@@ -106,16 +107,16 @@ async function judgeDocuments(input: DocumentCodeNameInput): Promise<DocumentCod
     [...tracked.documents].filter(([path]) => !documentFreshnessRecord(path, recordRoots)),
     kept?.documents ?? new Map(),
   );
+  const names = new Set(
+    [...documents.values()].flatMap(({ mentions }) => mentions.map(({ name }) => name)),
+  );
   const sources = await codeNameSources({
     ...{ root, commit, sources: tracked.sources, kept: kept?.sources ?? null },
-    names: new Set(
-      [...documents.values()].flatMap(({ mentions }) =>
-        mentions.map(({ name }) => name).filter((name) => !isRepositoryPathName(name)),
-      ),
-    ),
+    names: [...names].filter((name) => !isRepositoryPathName(name)),
   });
+  const pathsGone = await gonePaths(root, tracked, [...names].filter(isRepositoryPathName));
   const isGone = (name: string) =>
-    isRepositoryPathName(name) ? !tracked.paths.has(name) : sources.absent.has(name);
+    isRepositoryPathName(name) ? pathsGone.has(name) : sources.absent.has(name);
   const isEvidence = (path: string) => !excluded(path) && freshnessEvidenceFileAllowed(path);
   const removed = new Map<string, DocumentFreshnessRemovedName[]>();
   const health = { status: "read" as const, waitingDocuments: 0, undatedNames: 0 };
@@ -145,17 +146,17 @@ async function judgeDocuments(input: DocumentCodeNameInput): Promise<DocumentCod
         }))
           document.verdicts.set(name, verdict);
     }
-    const names: DocumentFreshnessRemovedName[] = [];
+    const stated: DocumentFreshnessRemovedName[] = [];
     for (const { name } of gone) {
       const verdict = document.verdicts.get(name);
       if (verdict?.verdict === "removed")
-        names.push({
+        stated.push({
           ...{ name, line: verdict.line, heldIn: verdict.heldIn, writtenIn: verdict.writtenIn },
         });
       else if (verdict?.verdict === "undated" || (verdict === undefined && unwritten))
         health.undatedNames += 1;
     }
-    if (names.length > 0) removed.set(path, names);
+    if (stated.length > 0) removed.set(path, stated);
   }
   // A fetch moved the cut while lines were dated, so no undated verdict says what it was read from.
   if ((await historyCut(root)) !== cut)

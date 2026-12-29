@@ -14,12 +14,12 @@ On `0066a05c09`, 11 of the living documents of this repository mention a path th
 ## Decision
 
 1. **A path is a stated name.** A whole code span that is a path from the repository's root counts beside code names, in the same check, the same `removedNames[]`, and the same `code_name_removed` reason. It has at least two plain segments. A position such as `:12` and a closing slash are not part of it. Globs, placeholders, URLs, and absolute, relative, or home paths do not count.
-2. **Gone means that the commit's tree holds neither a file nor a folder there.** The whole tree is asked, with links and what the scanner leaves out, so a path that exists is never called removed.
+2. **Gone means that the commit's tree could hold the path and does not.** The whole tree is asked, with links and what the scanner leaves out. It cannot tell what stands below a link or a submodule, and a path that Git ignores is not meant to be in any commit, so neither is called gone, whether or not the checkout has it.
 3. **Removed means that it was there when the line was written.** Blame gives the writing commit, as for code names, and Git is asked for the path in that commit. A path that was not there, such as a build output, a file of another repository, or a plan, is `never`, and nobody is asked. This is ADR-0558's rule at the time of the line.
 4. **The path is its own source.** `heldIn` is the path. One that the scanner leaves out, that the evidence policy bars, or whose name marks a possible secret is not asked about.
 5. **The evidence says where it went.** It names the commit that deleted the path, up to 5 files of it that this commit renamed, with a count of the rest, and the current files of the same name. No file text is sent for it.
 
-`packages/repository-knowledge/src/document-named-identifiers.ts` owns which spans are paths, `packages/repository-knowledge/src/document-code-name-history.ts` whether one was there, and `packages/repository-knowledge-runtime/src/freshness-name-removal.ts` the evidence. The kept state is read again once, because its rules changed.
+`packages/repository-knowledge/src/document-named-identifiers.ts` owns which spans are paths, `packages/repository-knowledge/src/document-gone-paths.ts` whether one is gone, `packages/repository-knowledge/src/document-code-name-history.ts` whether it was there, and `packages/repository-knowledge-runtime/src/freshness-name-removal.ts` the evidence. The kept state is read again once, because its rules changed.
 
 ## Alternatives rejected
 
@@ -35,6 +35,9 @@ On `0066a05c09`, 11 of the living documents of this repository mention a path th
 ## Limits
 
 - A path in prose, in a fence, or inside a longer span is not checked. A link to a missing file is the link check's.
+- A path with a character outside ASCII letters, digits, `_`, `-`, `.`, and `@`, such as a Korean name, `[id]`, or `+`, and one with an anchor such as `#L3`, is not checked.
+- A path that is really gone is not asked about, or counted, while it stands below a link or a submodule or an ignore rule covers it. The ignore rules are those of the checkout, with the user's own.
+- The evidence may name, but not show, a moved or same-named file that the scanner leaves out.
 - A path relative to a package, such as `src/index.ts` under `packages/core`, is `never`.
 - A line written before its file existed is `never`, also when the file came and went later.
 - A path that was moved more than once shows the first move; the current files of its name may show the last place.
@@ -44,5 +47,5 @@ On `0066a05c09`, 11 of the living documents of this repository mention a path th
 ## Verification
 
 - `packages/repository-knowledge/test/document-named-identifiers.test.ts`: which spans are paths.
-- `packages/repository-knowledge/test/document-code-names.test.ts`: files, folders, documents, and links in real Git repositories; paths that were never there, that came back, that the scanner leaves out, that may hold secrets, and a cut history.
+- `packages/repository-knowledge/test/document-code-names.test.ts`: files, folders, documents, and links in real Git repositories; paths that were never there, that came back, that the scanner leaves out, that may hold secrets, that stand below a link or a submodule, that Git ignores, and a cut history.
 - `packages/repository-knowledge-runtime/test/freshness-removed-names.test.ts`: the commit, the moved files and their count, possible secrets, and the finding with its bundle.

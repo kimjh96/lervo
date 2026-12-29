@@ -15,6 +15,8 @@ export interface TrackedBlobs {
   sources: ReadonlyMap<string, string>;
   /** Every path the commit holds, folders and what `excluded` leaves out included. */
   paths: ReadonlySet<string>;
+  /** The links and submodules: the tree does not hold what stands below one. */
+  elsewhere: ReadonlySet<string>;
 }
 
 /** Adds a path and the folders it stands in. */
@@ -34,13 +36,17 @@ export async function trackedBlobs(
   const documents = new Map<string, string>();
   const sources = new Map<string, string>();
   const paths = new Set<string>();
+  const elsewhere = new Set<string>();
   for (const entry of (await residentGit(root, ["ls-tree", "-r", "-z", commit])).split("\0")) {
-    if (entry !== "") addWithFolders(paths, entry.slice(entry.indexOf("\t") + 1));
+    if (entry === "") continue;
+    const path = entry.slice(entry.indexOf("\t") + 1);
+    addWithFolders(paths, path);
+    if (/^1[26]0000 /u.test(entry)) elsewhere.add(path);
     const match = /^100\d{3} blob ([a-f0-9]{40,64})\t(.+)$/su.exec(entry);
     if (match === null || excluded(match[2]!)) continue;
     (match[2]!.endsWith(".md") ? documents : sources).set(match[2]!, match[1]!);
   }
-  return { documents, sources, paths };
+  return { documents, sources, paths, elsewhere };
 }
 
 /** A source that holds a name, at the bytes that were read. */
