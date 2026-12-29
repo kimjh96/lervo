@@ -2,9 +2,10 @@
 // next edit there brings it: a review's `--problem` (ADR-0885), and the `--reason` a result is
 // returned with (ADR-0895). The call that sends the work back carries the reason once; the lesson is
 // what later sessions on the same files are given.
+import { messageText } from "@lervo/message-catalog";
 import type { ProjectStorage } from "@lervo/project-storage";
 import {
-  lessonPaths,
+  AGENT_MEMORY_FILE_LIMIT,
   sentBackPaths,
   type SentBackWork,
   type WorkAgent,
@@ -88,7 +89,7 @@ async function changedFiles(root: string, commit: string): Promise<Files> {
   }
 }
 
-/** Every file of the repository at the judged commit, for a file the reason names beside it. */
+/** Every file of the repository at a commit, for a file the reason names beside the change. */
 async function repositoryFiles(root: string, commit: string): Promise<Files> {
   try {
     const files = await listFiles(root, ["ls-tree", "-r", "--name-only", "-z", commit]);
@@ -109,11 +110,18 @@ export async function keepSentBackLesson(
 ): Promise<string> {
   const { commit, reason } = work;
   const root = at.executionRoot;
-  const [changed, repository] = await Promise.all([
-    commit === null ? { files: [], unread: null } : changedFiles(root, commit),
+  const none: Files = { files: [], unread: null };
+  const [changed, repository, later] = await Promise.all([
+    commit === null ? none : changedFiles(root, commit),
     repositoryFiles(root, commit ?? "HEAD"),
+    // An answer that returns the work names what its fix made, which the sender's checkout holds.
+    commit === null ? none : repositoryFiles(root, "HEAD"),
   ]);
-  const about = sentBackPaths(reason, { changed: changed.files, repository: repository.files });
+  const about = sentBackPaths(reason, {
+    changed: changed.files,
+    repository: repository.files,
+    later: later.files,
+  });
   const missed = await keepWorkMemory({
     storage: at.storage,
     repositoryRoot: root,
@@ -121,18 +129,33 @@ export async function keepSentBackLesson(
       kind: "sent_back",
       author: { agentId: author.agentId, workspaceId: author.workspaceId },
       work,
-      paths: lessonPaths(about),
+      paths: about,
     },
     now: at.now,
   });
   if (missed !== null)
     return `The work went back, but its reason was not kept as ${author.agentId}'s lesson (${missed}).`;
-  const unread = [changed.unread, repository.unread].filter((said) => said !== null);
+  const unread = [
+    ...new Set([changed.unread, repository.unread, later.unread].filter((said) => said !== null)),
+  ];
   if (about.length === 0) {
     const why = commit === null ? "the work names no commit" : `Git gave no files for ${commit}`;
     return `The reason was kept as ${author.agentId}'s lesson, but on no files: ${[why, ...unread].join("; ")}. No later edit will bring it.`;
   }
-  return unread.length === 0
-    ? ""
-    : `The reason was kept as ${author.agentId}'s lesson, but its files may be incomplete: ${unread.join("; ")}.`;
+  const incomplete =
+    unread.length === 0
+      ? []
+      : [
+          `The reason was kept as ${author.agentId}'s lesson, but its files may be incomplete: ${unread.join("; ")}.`,
+        ];
+  const folders =
+    about.length <= AGENT_MEMORY_FILE_LIMIT
+      ? []
+      : [
+          messageText("sentBackLesson.onFolders", {
+            files: about.length,
+            limit: AGENT_MEMORY_FILE_LIMIT,
+          }),
+        ];
+  return [...incomplete, ...folders].join(" ");
 }

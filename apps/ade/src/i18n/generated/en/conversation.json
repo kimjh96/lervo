@@ -2624,6 +2624,12 @@
       "value": "Listed an agent's instructions from the owner"
     }
   ],
+  "lervo.command.agent.instructions.replace": [
+    {
+      "type": 0,
+      "value": "Replaced an agent's instruction from the owner"
+    }
+  ],
   "lervo.command.agent.instructions.retire": [
     {
       "type": 0,

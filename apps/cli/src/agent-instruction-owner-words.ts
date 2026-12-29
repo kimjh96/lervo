@@ -2,12 +2,14 @@
 // from the owner's app messages and agreed by an independent check to make exactly this change for
 // this agent, or confirmed by a person at a terminal.
 import type {
+  AgentInstruction,
   AgentInstructionKind,
   AgentInstructionSource,
   WorkforceAgent,
 } from "@lervo/agent-workforce";
 import type { GroundedDurableInstruction } from "@lervo/repository-knowledge";
 
+import { confirmationText, disagreementText, namedAgent } from "./agent-instruction-text.js";
 import { CommandFailure } from "./command-error-output.js";
 import {
   crossCheckDurableInstruction,
@@ -38,20 +40,22 @@ export const defaultInstructionPorts: InstructionPorts = {
 /** As many of the owner's sentences as an owner rule's intake takes. */
 const MAXIMUM_QUOTES = 8;
 
-/** One instruction given to, or taken from, one agent: what the owner's words must say. */
-export interface InstructionChangeRequest {
-  operation: "add" | "remove";
+/** An instruction the agent holds now, which the change takes away. */
+type HeldInstruction = Pick<AgentInstruction, "instructionId" | "text">;
+
+/** One change to one agent's instructions: what the owner's words must say. */
+export type InstructionChangeRequest = {
   agent: Pick<WorkforceAgent, "agentId" | "displayName">;
   kind: AgentInstructionKind;
-  text: string;
-  instructionId?: string;
-}
-
-const named = ({ agent }: InstructionChangeRequest) => `${agent.displayName} (${agent.agentId})`;
+} & (
+  | { operation: "add"; text: string }
+  | { operation: "replace"; text: string; held: HeldInstruction }
+  | { operation: "remove"; held: HeldInstruction }
+);
 
 /** What the independent check is asked to agree the owner's words say. */
 function grounded(change: InstructionChangeRequest): GroundedDurableInstruction {
-  const adding = change.operation === "add";
+  const removing = change.operation === "remove";
   return {
     disposition: "canonical",
     speechAct: "directive",
@@ -62,19 +66,25 @@ function grounded(change: InstructionChangeRequest): GroundedDurableInstruction 
     // The owner may give one instruction to several agents at once, such as to every agent. A claim
     // that read as this agent's alone was judged a narrowed scope for some agents and not others,
     // so it claims only that the words apply to this agent, alone or among others (pli_b446f34d).
-    title: adding
-      ? `An owner ${change.kind} that applies to ${named(change)}`
-      : `Retire ${named(change)}'s ${change.kind}`,
-    statement: adding
-      ? `This owner instruction applies to the agent ${named(change)}, whether the owner gave it to that agent alone or to it among others: ${change.text}`
-      : `The agent ${named(change)}'s ${change.kind} instruction no longer applies; retire it.`,
+    title: removing
+      ? `Retire ${namedAgent(change)}'s ${change.kind}`
+      : `An owner ${change.kind} that applies to ${namedAgent(change)}`,
+    statement: removing
+      ? `The agent ${namedAgent(change)}'s ${change.kind} instruction no longer applies; retire it.`
+      : `This owner instruction applies to the agent ${namedAgent(change)}, whether the owner gave it to that agent alone or to it among others: ${change.text}`,
     exceptions: [],
-    risk: adding ? "low" : "high",
+    risk: change.operation === "add" ? "low" : "high",
     conflict: "none",
     confidence: "high",
-    reasonIds: [adding ? "owner_gives_agent_instruction" : "owner_retires_agent_instruction"],
+    reasonIds: [REASON[change.operation]],
   };
 }
+
+const REASON = {
+  add: "owner_gives_agent_instruction",
+  replace: "owner_replaces_agent_instruction",
+  remove: "owner_retires_agent_instruction",
+} as const;
 
 /** Throws unless the independent check agrees the owner's words make exactly this change. */
 async function crossCheck(
@@ -91,32 +101,29 @@ async function crossCheck(
       precedingAgentTurn: owner.precedingAgentTurn,
       ownerQuotes: owner.quotes,
       replaces:
-        change.operation === "remove"
-          ? [
+        change.operation === "add"
+          ? []
+          : [
               {
-                path: `agents/${change.agent.agentId}/instructions/${change.instructionId}`,
-                text: change.text,
+                path: `agents/${change.agent.agentId}/instructions/${change.held.instructionId}`,
+                text: change.held.text,
               },
-            ]
-          : [],
+            ],
       instruction: grounded(change),
     });
-  let verdict: string;
+  let checked: Awaited<ReturnType<CrossCheckDurableInstruction>>;
   try {
     // The whole message, never an excerpt, so the same owner words give every agent the same input
     // and the same verdict (pli_b446f34d).
-    verdict = (await ask(owner.text, false)).verdict;
+    checked = await ask(owner.text, false);
   } catch {
     throw new CommandFailure(
       "cross_check_unavailable",
       "The independent check of the owner's words could not run. Nothing changed.",
     );
   }
-  if (verdict !== "agree")
-    throw new CommandFailure(
-      "cross_check_disagreed",
-      `The independent check did not agree that the owner's words ${change.operation === "add" ? "give" : "take away"} this ${change.kind} for ${named(change)}. Nothing changed.`,
-    );
+  if (checked.verdict !== "agree")
+    throw new CommandFailure("cross_check_disagreed", disagreementText(change, checked.reasonIds));
 }
 
 /** A person at the terminal confirms the change as their own; anyone else is refused. */
@@ -124,11 +131,7 @@ async function confirmedAtTerminal(
   change: InstructionChangeRequest,
   ports: InstructionPorts,
 ): Promise<AgentInstructionSource> {
-  const answer = await ports.confirm(
-    change.operation === "add"
-      ? `Give ${named(change)} this ${change.kind} as your own words?\n  ${change.text}\nType yes to confirm: `
-      : `Take the ${change.kind} ${change.instructionId} away from ${named(change)} as your own decision?\n  ${change.text}\nType yes to confirm: `,
-  );
+  const answer = await ports.confirm(confirmationText(change));
   if (answer === false) throw new Error("The change was not confirmed. Nothing changed.");
   if (answer === null)
     throw new CommandFailure(
@@ -161,7 +164,7 @@ export async function ownersWords(
     );
   const source = await ports.ownerSource({
     repositoryRoot: root,
-    request: change.text,
+    request: change.operation === "remove" ? change.held.text : change.text,
     ownerWords: quotes,
     now: ports.now(),
     confirm: ports.confirm,

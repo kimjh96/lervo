@@ -389,6 +389,7 @@ describe("the line check's cursor (ADR-0854)", () => {
       {
         end: 900,
         unchecked: 40,
+        retold: 2,
         judged: judged({ range: { start: 0, end: 900 }, violations: [found], send: [found] }),
       },
       later(5_000),
@@ -396,9 +397,21 @@ describe("the line check's cursor (ADR-0854)", () => {
     expect(finished).toMatchObject({
       checkedTo: 900,
       unchecked: { stretches: 1, bytes: 40 },
+      retold: { messages: 2, earlierNotCounted: false },
       sendBacks: [{ quote: "Now the diffs." }],
     });
     expect(finished!.checking).toBeUndefined();
+    // A record from before the count keeps saying so once it counts; one that released its stretch
+    // unread has counted nothing and stays unknown.
+    const { retold: _none, ...earlier } = record;
+    const next = (from: RuleSendBackRecord, retold: number | null) =>
+      finishedLineStretch(from, claim, { end: 0, unchecked: 0, retold, judged: null }, later(1));
+    expect(next(earlier, null)).not.toHaveProperty("retold");
+    const counted = next(earlier, 3)!;
+    expect(counted.retold).toEqual({ messages: 3, earlierNotCounted: true });
+    const again = { ...counted, checking: record.checking! };
+    expect(next(again, 2)!.retold).toEqual({ messages: 5, earlierNotCounted: true });
+    expect(next(again, null)!.retold).toEqual({ messages: 3, earlierNotCounted: true });
     // The next call reads on from there; nothing new is nothing to claim.
     expect(claimedLineStretch(finished, call({ size: 1_000 }))?.claim).toMatchObject({
       start: 900,
@@ -412,7 +425,7 @@ describe("the line check's cursor (ADR-0854)", () => {
       first.record,
       call({ size: 1_200, now: later(LINE_CHECK_CLAIM_MS) }),
     )!;
-    const finding = { end: 1_000, unchecked: 0, judged: null };
+    const finding = { end: 1_000, unchecked: 0, retold: 0, judged: null };
     expect(finishedLineStretch(taken.record, first.claim, finding, later(1))).toBeNull();
     expect(finishedLineStretch(null, first.claim, finding, later(1))).toBeNull();
   });
@@ -422,7 +435,7 @@ describe("the line check's cursor (ADR-0854)", () => {
     const finished = finishedLineStretch(
       record,
       claim,
-      { end: 1_000, unchecked: 0, judged: null },
+      { end: 1_000, unchecked: 0, retold: 0, judged: null },
       later(1),
     )!;
     expect(

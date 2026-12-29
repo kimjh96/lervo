@@ -62,6 +62,15 @@ describe("owner rule turn judgment contract (ADR-0738)", () => {
     });
   });
 
+  it("tells the judge how many messages it is not shown, so a rule needing them is not judged", () => {
+    const judgment = ownerRuleTurnJudgmentRequest({
+      rules,
+      evidence: { ...evidence, messagesRetold: 3 },
+    });
+    expect(judgment.untrustedTurn).toMatchObject({ messagesRetold: 3 });
+    expect(ownerRuleTurnJudgmentInstruction).toContain("messagesRetold");
+  });
+
   it("tells the judge which actions were cut, so a rule needing their end is not judged on the rest", () => {
     const judgment = ownerRuleTurnJudgmentRequest({
       rules,

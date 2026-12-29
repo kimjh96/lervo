@@ -74,7 +74,16 @@ export interface AgentMemoryEntry {
   kind: AgentMemoryKind;
   text: string;
   /** Reads and actions the entry is about, as owner rules scope them; empty is unscoped. */
-  scope: { paths: string[]; actions: KnowledgeRuleAction[] };
+  scope: {
+    paths: string[];
+    actions: KnowledgeRuleAction[];
+    /**
+     * The exact files, when they are more than `paths` holds and it names their folders instead
+     * (ADR-1074). They decide what the entry is delivered on. A CLI that does not know the field
+     * keeps it and delivers on the folders.
+     */
+    files?: string[];
+  };
   source: {
     origin: AgentMemoryOrigin;
     /** sha256 of the provider session ID, never the ID itself. */
@@ -175,6 +184,8 @@ export function agentMemorySaidAt(entry: AgentMemoryEntry): number {
 
 export const AGENT_MEMORY_TEXT_LIMIT = 600;
 export const AGENT_MEMORY_LIST_LIMIT = 16;
+/** Exact files a scope holds beside its folders; a larger change keeps its folders alone. */
+export const AGENT_MEMORY_FILE_LIMIT = 512;
 const DIGEST = /^sha256:[a-f0-9]{64}$/u;
 const ACTIONS: readonly KnowledgeRuleAction[] = KNOWLEDGE_RULE_ACTIONS;
 
@@ -189,6 +200,9 @@ export class AgentMemoryEntryError extends Error {
 export function agentMemoryItemId(agentId: string, subject: string): string {
   return `memory_${sha256(`${agentId}\n${subject}`).slice("sha256:".length, "sha256:".length + 24)}`;
 }
+
+const repositoryRelative = (path: unknown) =>
+  typeof path === "string" && path.length > 0 && !path.startsWith("/");
 
 /** Why `entry` is not a well-formed entry, or null when it is. Evidence is checked separately. */
 export function agentMemoryEntryProblem(entry: AgentMemoryEntry): string | null {
@@ -206,8 +220,11 @@ export function agentMemoryEntryProblem(entry: AgentMemoryEntry): string | null 
   if (unmergedProblem !== null) return unmergedProblem;
   if (entry.scope.actions.some((action) => !ACTIONS.includes(action)))
     return `A scope action is one of ${ACTIONS.join(", ")}.`;
-  if (entry.scope.paths.some((path) => path.length === 0 || path.startsWith("/")))
+  const { files } = entry.scope;
+  if ([...entry.scope.paths, ...(files ?? [])].some((path) => !repositoryRelative(path)))
     return "A scope path is repository-relative.";
+  if (files !== undefined && (files.length === 0 || files.length > AGENT_MEMORY_FILE_LIMIT))
+    return `A scope names 1 to ${AGENT_MEMORY_FILE_LIMIT} exact files, or none.`;
   const lists = [
     entry.scope.paths,
     entry.scope.actions,
@@ -354,6 +371,7 @@ export function parseAgentMemoryEntry(bytes: Uint8Array): AgentMemoryEntry | nul
     value.scope === null ||
     !Array.isArray(value.scope.paths) ||
     !Array.isArray(value.scope.actions) ||
+    (value.scope.files !== undefined && !Array.isArray(value.scope.files)) ||
     typeof value.source !== "object" ||
     value.source === null ||
     !Array.isArray(value.source.evidence) ||

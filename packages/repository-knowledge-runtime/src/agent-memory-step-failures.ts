@@ -7,13 +7,15 @@ import { readPrivate, writePrivate } from "./instruction-capture-private-file.js
  * so a failure that repeats every cycle was never seen, or stopped the steps after it (owner rule
  * rule_71ba2fb3). Each step now runs here: a failure is kept, with when it began and how often it
  * came back, until the step next succeeds, and the CLI shows it as `agent_memory_step_failed`.
- * `origins` is the subject origin backfill the cycle runs first, and `cycle` the whole cycle around
- * the steps: its import, the store it opens, and the turns it reads.
+ * `origins` is the subject origin backfill the cycle runs first, `lesson_files` the one that gives
+ * older lessons their exact files, and `cycle` the whole cycle around the steps: its import, the
+ * store it opens, and the turns it reads.
  * `canon` is the check against the owner rules (ADR-0973) and `ground` the judgment of entries whose
  * ground moved (ADR-1071); both run beside the cycle.
  */
 export const AGENT_MEMORY_STEPS = [
   "origins",
+  "lesson_files",
   "reverts",
   "paths_gone",
   "unused",
