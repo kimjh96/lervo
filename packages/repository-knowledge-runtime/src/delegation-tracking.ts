@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { dirname, resolve } from "node:path";
+import { dirname, relative, resolve } from "node:path";
 import { promisify } from "node:util";
 
 import { resolveProjectPaths } from "@lervo/project";
@@ -19,11 +19,10 @@ const IGNORE_LINE = "knowledge/convergence-delegation.json";
  */
 const DELEGATION_TRACKING_COMMIT_SUBJECT = "chore: keep the convergence delegation host-local";
 
-const MIRROR_DIRECTORY = ".lervo/state/knowledge";
 const MIRROR_NAME = "convergence-delegation.json";
 
 function mirrorPath(root: string): string {
-  return resolve(root, MIRROR_DIRECTORY, MIRROR_NAME);
+  return resolve(resolveProjectPaths(root).knowledgeState, MIRROR_NAME);
 }
 
 /** The untracking commit whose deletion this host already restored, so it restores once. */
@@ -45,7 +44,13 @@ export async function mirrorConvergenceDelegation(
   contentHash: string,
 ): Promise<void> {
   if (mirrored.get(root) === contentHash && existsSync(mirrorPath(root))) return;
-  await replacePrivateFile(root, MIRROR_DIRECTORY, MIRROR_NAME, bytes);
+  const { repositoryRoot, knowledgeState } = resolveProjectPaths(root);
+  await replacePrivateFile(
+    repositoryRoot,
+    relative(repositoryRoot, knowledgeState),
+    MIRROR_NAME,
+    bytes,
+  );
   mirrored.set(root, contentHash);
 }
 
