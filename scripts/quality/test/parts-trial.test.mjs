@@ -1,3 +1,4 @@
+import { spawn } from "node:child_process";
 import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -341,6 +342,55 @@ describe("the kept test process", () => {
       await writeFile(join(root, "vitest.config.mjs"), `${ends};\nexport default {};\n`);
       const detail = `the test process ended (${how})`;
       expect(await reasonOf(root)).toEqual({ code: "run_failed", detail });
+    }
+  });
+
+  it("ends a test that loops when the process that asked is killed", async () => {
+    root = await mkdtemp(join(tmpdir(), "lervo-parts-"));
+    const modules = resolve(fileURLToPath(import.meta.url), "../../../../node_modules");
+    await symlink(modules, join(root, "node_modules"));
+    await writeFile(
+      join(root, "vitest.config.mjs"),
+      [
+        'import { writeFileSync } from "node:fs";',
+        'writeFileSync("leader", String(process.pid));',
+        'export default { test: { include: ["*.test.mjs"] } };',
+      ].join("\n"),
+    );
+    await writeFile(
+      join(root, "loop.test.mjs"),
+      [
+        'import { writeFileSync } from "node:fs";',
+        'import { it } from "vitest";',
+        'it("loops", () => {',
+        '  writeFileSync("looping", "");',
+        "  for (;;);",
+        "});",
+      ].join("\n"),
+    );
+    const trialModule = new URL("../lib/parts-trial.mjs", import.meta.url).href;
+    const asks = [
+      `import { openTrialChild } from ${JSON.stringify(trialModule)};`,
+      "const child = openTrialChild(process.cwd());",
+      "await child.ready();",
+      'await child.ask({ file: "a.mjs", test: "loop.test.mjs", from: "", to: "" }, 60_000);',
+    ].join("\n");
+    const asking = spawn(process.execPath, ["--input-type=module", "--eval", asks], {
+      cwd: root,
+      stdio: "ignore",
+    });
+    let leader;
+    try {
+      await vi.waitFor(() => readFile(join(root, "looping")), { timeout: 20_000 });
+      leader = Number(await readFile(join(root, "leader"), "utf8"));
+      asking.kill("SIGKILL");
+      await vi.waitFor(() => expect(() => process.kill(-leader, 0)).toThrow("ESRCH"), {
+        timeout: 5_000,
+      });
+      leader = undefined;
+    } finally {
+      asking.kill("SIGKILL");
+      if (leader !== undefined) process.kill(-leader, "SIGKILL");
     }
   });
 

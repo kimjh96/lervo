@@ -49,7 +49,9 @@ async function run({ file, test, from, to }) {
   return { runs: true, passed, loaded, ms: performance.now() - started };
 }
 
-process.on("disconnect", () => process.exit(0));
+// The parent is gone, also when it was killed and could end nothing. This process leads its own group,
+// and a test that a missing part keeps busy never ends by itself, so the whole group ends here.
+process.on("disconnect", () => process.kill(-process.pid, "SIGKILL"));
 process.on("message", (request) => {
   run(request).then(
     (answer) => process.send(answer),
