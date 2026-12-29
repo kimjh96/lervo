@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_c8840eb4e80da767a55a3514"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Tell the end of a turn that a prompt hook refused as normal after an earlier Stop that met no turn."
