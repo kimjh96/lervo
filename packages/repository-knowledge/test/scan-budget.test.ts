@@ -401,6 +401,18 @@ it("orders budget admission by Unicode code point, including astral paths", () =
   expect(compareScanPaths("a.md", "a.md")).toBe(0);
   expect(compareScanPaths("docs/\uE000.md", "docs/\u{10000}.md")).toBeLessThan(0);
   expect(compareScanPaths("docs/a.md", "docs/Z.md")).toBeGreaterThan(0);
+  const points = (path: string) => Array.from(path, (point) => point.codePointAt(0)!);
+  const parts = ["", "a", "b", "\uE000", "\uFFFF", "\u{10000}", "\u{10001}", "\u{1F600}"];
+  const paths = parts.flatMap((one) => parts.flatMap((two) => parts.map((end) => one + two + end)));
+  for (const left of paths)
+    for (const right of paths) {
+      const [one, two] = [points(left), points(right)];
+      const at = one.findIndex((point, index) => point !== two[index]);
+      const expected =
+        at === -1 ? one.length - two.length : at >= two.length ? 1 : one[at]! - two[at]!;
+      if (Math.sign(compareScanPaths(left, right)) !== Math.sign(expected))
+        expect.fail(`${JSON.stringify(left)} against ${JSON.stringify(right)}`);
+    }
 });
 
 it("projects a batch of replacements and moves exactly as one at a time", async () => {

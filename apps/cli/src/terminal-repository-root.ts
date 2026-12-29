@@ -19,9 +19,15 @@ export async function enclosingRepositoryRoot(start: string): Promise<string | n
   }
 }
 
+/** The directory is in no Lervo project, so there is nothing of one to read or record. */
+export class NoEnclosingRepositoryError extends Error {
+  constructor() {
+    super("No initialized Lervo repository contains the hook working directory.");
+  }
+}
+
 export async function resolveTerminalRepositoryRoot(start: string): Promise<string> {
   const root = await enclosingRepositoryRoot(start);
-  if (root === null)
-    throw new Error("No initialized Lervo repository contains the hook working directory.");
+  if (root === null) throw new NoEnclosingRepositoryError();
   return root;
 }

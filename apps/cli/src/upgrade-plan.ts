@@ -1,11 +1,11 @@
 import { planNodeRuntimeRetention, type RuntimeRetentionPlan } from "./node-runtime-retention.js";
 import { createHash } from "node:crypto";
-import { readFile, realpath } from "node:fs/promises";
+import { realpath } from "node:fs/promises";
 import { resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 
 import { createCapabilityMigrationPlan } from "@lervo/capabilities";
 import { loadProjectManifest } from "@lervo/project";
+import { runtimeBuildBytes } from "@lervo/repository-knowledge";
 import { readRepositoryHold } from "@lervo/repository-registry";
 
 import {
@@ -126,8 +126,8 @@ function planIdentifier(value: unknown): string {
   return `upg_${createHash("sha256").update(JSON.stringify(value)).digest("hex").slice(0, 24)}`;
 }
 
-async function cliBuildHash(): Promise<string> {
-  return sha256(await readFile(fileURLToPath(import.meta.url)));
+function cliBuildHash(): string {
+  return sha256(runtimeBuildBytes(import.meta.url));
 }
 
 function deferredWorkforce(reason: string): WorkforceStage {
@@ -260,26 +260,23 @@ export async function createRepositoryUpgradePlan(
   const capabilityGate = { capabilities: capabilityDisposition };
   const workforceDeferral = deferringPrerequisite("workforce", capabilityGate);
   const knowledgeDeferral = deferringPrerequisite("knowledge", capabilityGate);
-  const [buildHash, workforce, terminal, knowledge, node, hostService, replica] = await Promise.all(
-    [
-      cliBuildHash(),
-      workforceDeferral === null
-        ? inspectWorkforce(repositoryRoot)
-        : Promise.resolve(deferredWorkforce(deferralReason(workforceDeferral))),
-      inspectTerminalIntegration(repositoryRoot, options.actor),
-      knowledgeDeferral === null
-        ? inspectKnowledge(repositoryRoot)
-        : Promise.resolve(deferredKnowledge(deferralReason(knowledgeDeferral))),
-      inspectRegisteredNodeUpgrade(
-        repositoryRoot,
-        project.projectId,
-        version,
-        host.describeNodeLauncher,
-      ),
-      inspectHostResidentService(host.hostService),
-      inspectRepositoryReplicaService(host.replicaService),
-    ],
-  );
+  const [workforce, terminal, knowledge, node, hostService, replica] = await Promise.all([
+    workforceDeferral === null
+      ? inspectWorkforce(repositoryRoot)
+      : Promise.resolve(deferredWorkforce(deferralReason(workforceDeferral))),
+    inspectTerminalIntegration(repositoryRoot, options.actor),
+    knowledgeDeferral === null
+      ? inspectKnowledge(repositoryRoot)
+      : Promise.resolve(deferredKnowledge(deferralReason(knowledgeDeferral))),
+    inspectRegisteredNodeUpgrade(
+      repositoryRoot,
+      project.projectId,
+      version,
+      host.describeNodeLauncher,
+    ),
+    inspectHostResidentService(host.hostService),
+    inspectRepositoryReplicaService(host.replicaService),
+  ]);
   const nodeDeferral = deferringPrerequisite("node", { knowledge: knowledge.disposition });
   const nodeStage: RepositoryUpgradePlan["stages"]["node"] =
     nodeDeferral === null || node.stage.disposition !== "safe_apply"
@@ -355,7 +352,7 @@ export async function createRepositoryUpgradePlan(
     status: overallUpgradeStatus(Object.values(dispositions)),
     hold: hold === null ? null : { reason: hold.reason, heldAt: hold.heldAt },
     applicableStages: applicableUpgradeStages(dispositions),
-    cli: { version, buildHash, acquisition: "outside_repository_upgrade" as const },
+    cli: { version, buildHash: cliBuildHash(), acquisition: "outside_repository_upgrade" as const },
     policy: UPGRADE_POLICY,
     stages: {
       runtimeRetention,

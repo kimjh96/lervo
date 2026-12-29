@@ -139,7 +139,7 @@ describe("the end of a streaming reply", () => {
       "> ```\n> code\n> ```\n> then **bold**",
     );
     expect(render("```ts\nconst a = 1;\n``", true)).toBe(
-      '<div><pre data-language="ts"><code>const a = 1;</code></pre></div>',
+      '<div><div data-filled=""><pre data-language="ts"><code>const a = 1;</code></pre></div></div>',
     );
   });
 

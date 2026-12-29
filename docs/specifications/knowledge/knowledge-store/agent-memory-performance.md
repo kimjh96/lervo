@@ -317,7 +317,22 @@ Measured on 2026-12-29 from source, on copies of two of the owner's stores on th
 | `recall`, before   | 1,906 / 2,334 ms                  | 1,663 / 2,977 ms                 |
 | `recall`, after    | 297 / 787 ms                      | 265 / 405 ms                     |
 
-The first read after an install has no owners yet and opens every text once: 1,078 and 1,151 ms. The file was 345 and 224 KB. What still grows with the whole store is reading that file and the kept ledger fold, not the texts. The time of the whole installed command after this change is unknown until a release holds it.
+The first read after an install has no owners yet and opens every text once: 1,078 and 1,151 ms. The file was 345 and 224 KB. What still grows with the whole store is reading that file and the kept ledger fold, not the texts.
+
+**The whole command (pli_c5bdf349).** The installed 0.111.1 holds that change and still missed the target of 1 s. On 2026-12-29 on the same Mac, 20 runs of each at a load average of 25 to 33 gave a p95 of 1,852 ms for `show` and 1,496 ms for `recall`; 20 more at a load near 20 gave 1,117 and 1,096 ms. Three causes were in the command itself:
+
+- `show <subject>` opened all of the agent's texts, about 660, to show one. It now opens the item of that subject.
+- `recall` and `show` waited for each text before asking for the next. They now ask for up to 64 at once.
+- The start of the command ran the same `git rev-parse` twice, once for each way of naming how Git finds a repository, and verified every agent's role to learn that one agent is registered. With none of the variables that tell the two ways apart set, they now share one answer, and the registry is read without verifying roles.
+
+Measured the same day with two builds of the CLI that differ only in this change, in turns on the live store, 20 runs of each, at a load average of 21 to 33. The whole process, median / p95. Eight calls of `show` and `recall`, with and without `--json`, gave the same bytes from both builds:
+
+| Command          | Wall time, before | Wall time, after | CPU time, before | CPU time, after |
+| ---------------- | ----------------- | ---------------- | ---------------- | --------------- |
+| `show <subject>` | 1,358 / 2,469 ms  | 723 / 1,311 ms   | 740 / 785 ms     | 393 / 420 ms    |
+| `recall`         | 1,414 / 2,285 ms  | 1,074 / 1,727 ms | 776 / 847 ms     | 514 / 540 ms    |
+
+At this load the p95 is still over 1 s. The largest part left is loading the CLI's modules, about 200 ms of CPU time that every `lervo` command spends (`lervo --version` takes 231 ms in all, and an empty Node process 29). The installed time after this change is unknown until a release holds it.
 
 ## The Git hook gate
 

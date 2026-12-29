@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { cliCommandCatalog } from "../src/cli-command-catalog.js";
 import { knowledgeQueryHeadline, knowledgeQueryHitLine } from "../src/knowledge-query-output.js";
 import { withLervoCall } from "../src/lervo-command-detail.js";
-import { cliUsage } from "../src/main.js";
+import { cliUsage } from "../src/cli-usage.js";
 
 const commands = new Set(lervoCommandIds);
 

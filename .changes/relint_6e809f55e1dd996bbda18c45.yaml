@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_6e809f55e1dd996bbda18c45"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Name the documents that freshness never judges because their name or folder keeps their text from being sent"

@@ -455,3 +455,13 @@ describe("Claude Code shell rewrite (ADR-0717)", () => {
     });
   });
 });
+
+describe("the process a hook runs in (ADR-1099)", () => {
+  it("is the number Claude Code gives its hooks, and none when it gives no number", () => {
+    const processOf = (value?: string) => claudeKnowledge.sessionProcess?.({ CLAUDE_PID: value });
+    expect(processOf("51919")).toBe("51919");
+    expect(processOf(undefined)).toBeNull();
+    expect(processOf("")).toBeNull();
+    expect(processOf("12a")).toBeNull();
+  });
+});

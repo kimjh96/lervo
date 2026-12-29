@@ -10,7 +10,8 @@ import {
   sharedKeyframeCopies,
   sharedKeyframes,
 } from "../scripts/motion-shared-keyframes.mjs";
-// @ts-expect-error The registered opacity check is a plain build script without type declarations.
+// @ts-expect-error The mask strengths are a plain build script without type declarations.
+import { maskStrengths } from "../scripts/motion-mask-strengths.mjs";
 // @ts-expect-error The frame cut is a plain build script without type declarations.
 import { isCut } from "../scripts/frame-cut.mjs";
 
@@ -66,12 +67,23 @@ describe("the motion check", () => {
     ]);
   });
 
-  it("lets only the scroll edges' mask lengths move among custom properties", () => {
-    const css = `
-      .a { transition: --scroll-edge-top var(--motion-duration-change) var(--motion-easing-fade); }
-      .b { transition: --row-height var(--motion-duration-change) var(--motion-easing-fade); }
+  it("lets a scroll edge move by the opacity of what its mask shows there, never by a length", () => {
+    const edge = (mask: string) => `
+      @property --edge { syntax: "<number>"; inherits: false; initial-value: 1; }
+      .a { mask-image: linear-gradient(to right, ${mask});
+        transition: --edge var(--motion-duration-change) var(--motion-easing-fade); }
     `;
-    expect(motionViolations(css, "x.css")).toEqual(["x.css: transition moves --row-height"]);
+    const strength = edge("rgb(0 0 0 / var(--edge)) 0, #000 var(--size-scroll-edge)");
+    expect(motionViolations(strength, "x.css", new Set(), maskStrengths([strength]))).toEqual([]);
+    for (const mask of [
+      "transparent 0, #000 calc(var(--edge) * var(--size-scroll-edge))",
+      "rgb(0 0 0 / var(--edge)) 0, #000 calc(var(--edge) * 100%)",
+    ]) {
+      const length = edge(mask);
+      expect(motionViolations(length, "x.css", new Set(), maskStrengths([length]))).toEqual([
+        "x.css: transition moves --edge",
+      ]);
+    }
   });
 
   it("lets only @lervo/ui turn a caret, not a view's stylesheet", () => {
@@ -93,7 +105,8 @@ describe("the motion check", () => {
         transition: --wave var(--motion-duration-leave) var(--motion-easing-fade); }
       @keyframes wave { to { --wave: 1; } }
     `;
-    expect(motionViolations(css, "packages/ui/src/LineDot/LineDot.module.css")).toEqual([
+    const file = "packages/ui/src/LineDot/LineDot.module.css";
+    expect(motionViolations(css, file, new Set(), maskStrengths([css]))).toEqual([
       "packages/ui/src/LineDot/LineDot.module.css: transition moves --wave",
       "packages/ui/src/LineDot/LineDot.module.css: @keyframes wave animates --wave",
     ]);

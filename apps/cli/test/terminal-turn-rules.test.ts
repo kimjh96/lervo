@@ -392,6 +392,7 @@ describe("which owner rules a turn's writes were checked against (pli_c15a8772)"
     });
     await appendTurnWriteLine(root, "claude", "session-1", line([rule("a")], {}));
     await promptKnowledge({
+      characterLimit: async () => null,
       evidenceRoot: root,
       executionRoot: root,
       provider: "claude",

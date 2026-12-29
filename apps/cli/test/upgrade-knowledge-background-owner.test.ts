@@ -4,8 +4,8 @@ const ports = vi.hoisted(() => ({
   owner: vi.fn<() => Promise<"delegation" | "continuity_policy" | null>>(),
 }));
 
-vi.mock("../src/knowledge-command.js", () => ({
-  runKnowledgeCommand: vi.fn(),
+vi.mock("../src/knowledge-command.js", () => ({ runKnowledgeCommand: vi.fn() }));
+vi.mock("../src/knowledge-migration-command.js", () => ({
   runKnowledgeMigration: async (input: { io: { stdout(message: string): void } }) => {
     input.io.stdout(
       `${JSON.stringify({

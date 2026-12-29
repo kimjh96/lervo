@@ -45,6 +45,27 @@ function counts(record: Record<string, number>): string {
 /** ADR-1070: why evidence was not whole, counted by reason. */
 const EVIDENCE_GAPS_TEXT = (gaps: Record<string, number>) => `evidence gaps: ${counts(gaps)}`;
 
+/** How many of those documents the text form names; the JSON form names all of them. */
+const UNJUDGED_NAMES_SHOWN = 8;
+
+type UnjudgedNames = NonNullable<DocumentFreshnessStatusReport["unjudgedNames"]>;
+
+/** ADR-1070: the documents freshness leaves out for their names, with what makes them judged. */
+const UNJUDGED_NAMES_TEXT = {
+  unavailable: (names: Extract<UnjudgedNames, { status: "unavailable" }>) =>
+    `documents not judged for their names: ${names.reasonCode} · Lervo could not list the documents of the current commit, so their number is unknown (${names.detail}) · fix what Git reports, then run lervo knowledge freshness status again`,
+  listed: (paths: readonly string[]) => {
+    const more = paths.length - UNJUDGED_NAMES_SHOWN;
+    return `documents not judged for their names: ${paths.length} · ${paths.slice(0, UNJUDGED_NAMES_SHOWN).join(", ")}${more > 0 ? `, and ${more} more (--json names them)` : ""} · the name or folder of each marks a possible secret, a private or security note, a log, or a file that an agent tool keeps for itself, so Lervo sends none of its text and never says that it is outdated · rename or move a document that is none of these, and check one whose name must stay yourself`;
+  },
+} as const;
+
+function unjudgedNameLines(names: DocumentFreshnessStatusReport["unjudgedNames"]): string[] {
+  if (names === undefined) return [];
+  if (names.status === "unavailable") return [UNJUDGED_NAMES_TEXT.unavailable(names)];
+  return names.paths.length === 0 ? [] : [UNJUDGED_NAMES_TEXT.listed(names.paths)];
+}
+
 /** ADR-0716 section 6: the summary set with each document's margin; 0 means one link from leaving. */
 function summarySetLines(summary: DocumentFreshnessStatusReport["summarySet"]): string[] {
   if (summary === undefined) return [];
@@ -120,6 +141,7 @@ export function formatDocumentFreshnessStatus(status: DocumentFreshnessStatusRep
         ]),
     ...suspicionQueueLines(status.suspicionQueue),
     ...codeNameLines(status.codeNames),
+    ...unjudgedNameLines(status.unjudgedNames),
     ...summarySetLines(status.summarySet),
     `budget ${status.budget.day || "today"}: ${status.budget.tokensUsed} of ${status.budget.maximumTokensPerDay} tokens · attempts ${status.budget.attempts} · verified ${status.budget.verified}`,
     status.oldestOpen === null

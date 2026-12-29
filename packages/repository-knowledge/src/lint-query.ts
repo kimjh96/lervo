@@ -1,4 +1,5 @@
-import type { DocumentDerivations } from "./document-derivations.js";
+import { documentReferenceReader, type DocumentDerivations } from "./document-derivations.js";
+import { heldTextFactsReader } from "./document-text-facts.js";
 import { lstat, readFile, readdir } from "node:fs/promises";
 import { relative, resolve, sep } from "node:path";
 
@@ -32,6 +33,8 @@ import {
 } from "./lint-scan.js";
 import { normalizationMayRewrite } from "./normalization-protected-paths.js";
 import { loadRepositoryKnowledgePolicy } from "./policy.js";
+import { PreparationCacheStore } from "./preparation-cache-shards.js";
+import { settlingStoppedPreparation } from "./stopped-preparation.js";
 import { recordOfPublication } from "./legacy-snapshot-ids.js";
 import { lintPublicationRootResidents } from "./publication-root-lint.js";
 import {
@@ -470,8 +473,11 @@ export async function lintRepositoryKnowledge(
   const root = resolve(repositoryRoot);
   if (options.preparationCache !== "reuse")
     return lintRepositoryOnce(root, options, gitDocumentStalenessPort(root));
-  const { value, unstoredHistories } = await withKeptGitHistory(root, (stalenessGit) =>
-    lintRepositoryOnce(root, options, stalenessGit),
+  const store = new PreparationCacheStore(root, Date.now);
+  const { value, unstoredHistories } = await settlingStoppedPreparation({ root, store }, () =>
+    withKeptGitHistory(root, (stalenessGit) =>
+      lintRepositoryOnce(root, options, stalenessGit, store),
+    ),
   );
   return unstoredHistories.length === 0
     ? value
@@ -488,6 +494,7 @@ async function lintRepositoryOnce(
   root: string,
   options: RepositoryKnowledgeLintOptions,
   stalenessGit: DocumentStalenessGitPort,
+  store?: PreparationCacheStore,
 ): Promise<KnowledgeLintResult> {
   await assertNoKnowledgeMaterializationTransaction({
     repositoryRoot: root,
@@ -498,7 +505,7 @@ async function lintRepositoryOnce(
   const project = await loadProjectManifest(root);
   const policy = await loadRepositoryKnowledgePolicy(root);
   const generated = await generatedKnowledgePaths(root);
-  const { scan, unstoredPreparationCaches } =
+  const { scan, factsOf, unstoredPreparationCaches } =
     options.preparedScan === undefined
       ? await scanForLint(
           {
@@ -510,9 +517,13 @@ async function lintRepositoryOnce(
               ? {}
               : { supplementalSources: options.supplementalSources }),
           },
-          options.preparationCache ?? "disabled",
+          { store, derivations: options.derivations },
         )
-      : { scan: options.preparedScan, unstoredPreparationCaches: [] };
+      : {
+          scan: options.preparedScan,
+          factsOf: heldTextFactsReader(documentReferenceReader(options.derivations)),
+          unstoredPreparationCaches: [],
+        };
   if (scan.projectId !== project.projectId || scan.policyId !== policy.policyId) {
     throw new Error("The prepared knowledge scan does not match the current project policy.");
   }
@@ -526,7 +537,10 @@ async function lintRepositoryOnce(
         ? {}
         : { supplementalSources: options.supplementalSources }),
       ...(options.preparedScan !== undefined || (await leavesOutRecordedGenerations(root, scan))
-        ? { preparedScan: scan }
+        ? {
+            preparedScan: scan,
+            ...(options.preparedScan === undefined ? { documentFacts: factsOf } : {}),
+          }
         : {}),
       ...(options.allowTransactionPlanId === undefined
         ? {}
@@ -586,9 +600,11 @@ async function lintRepositoryOnce(
         ? "skip"
         : (options.documentStaleness ?? "evaluate"),
     stalenessGit,
-    derivations: options.derivations,
+    factsOf,
+    relationWeb: options.preparationCache === "reuse" ? "refresh" : "read",
   });
   issues.push(...drift.issues);
+  const unstored = [...unstoredPreparationCaches, ...drift.unstoredPreparationCaches];
   const checkedConcepts = await lintStoredKnowledge({
     root,
     scan,
@@ -603,7 +619,7 @@ async function lintRepositoryOnce(
     valid: issues.every((issue) => issue.severity !== "error"),
     checkedConcepts,
     issues,
-    ...(unstoredPreparationCaches.length === 0 ? {} : { unstoredPreparationCaches }),
+    ...(unstored.length === 0 ? {} : { unstoredPreparationCaches: unstored }),
     ...(drift.documentStaleness === undefined
       ? {}
       : { documentStaleness: drift.documentStaleness }),

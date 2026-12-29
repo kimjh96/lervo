@@ -4,7 +4,7 @@ import { parseArgs } from "node:util";
 import { inspectManagedDeliberation } from "./deliberation-inspection.js";
 import type { RunProvider } from "./managed-run.js";
 import { validateSchema, type DeliberationParticipantAssignment } from "@lervo/schemas";
-import type { CliIo, CliServices } from "./types.js";
+import type { CliIo, CommandServices } from "./types.js";
 
 function errorCode(error: unknown): string {
   const code = (error as { code?: unknown } | null)?.code;
@@ -16,7 +16,7 @@ function errorCode(error: unknown): string {
 export async function runAssignedDeliberationWorkerCommand(
   args: string[],
   io: CliIo,
-  services: CliServices,
+  services: CommandServices,
 ): Promise<number> {
   let recoveryCoordinates:
     { repositoryRoot: string; deliberationId: string; expectedProjectId: string } | undefined;

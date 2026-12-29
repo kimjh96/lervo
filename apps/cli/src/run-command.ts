@@ -5,7 +5,7 @@ import { MAX_MANAGED_INSTRUCTION_BYTES } from "@lervo/work-controller";
 
 import { CommandFailure, CommandUsageError, writeCommandError } from "./command-error-output.js";
 import type { ManagedRunOutcome, RunProvider } from "./managed-run.js";
-import type { CliIo, CliServices } from "./types.js";
+import type { CliIo, CommandServices } from "./types.js";
 import { runSupervisedManagedCommand } from "./supervised-run-command.js";
 
 export const runUsage =
@@ -89,7 +89,7 @@ export function formatRunOutcome(outcome: ManagedRunOutcome): string {
 export async function runManagedCommand(
   args: string[],
   io: CliIo,
-  services: CliServices,
+  services: CommandServices,
 ): Promise<number> {
   let parsed;
   try {

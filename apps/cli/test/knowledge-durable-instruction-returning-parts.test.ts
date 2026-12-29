@@ -291,7 +291,8 @@ describe("intake of a rule with sentences that are over, said again", () => {
     expect(await f.note()).toContain(OVER);
   });
 
-  it("does not call a rule current that ended as a whole", async () => {
+  /** A rule the review ended as a whole now. */
+  const wholeRuleEnded = async () => {
     const f = await scene("ended", TWO_DAYS_AGO);
     await inStore(f.root, (store) =>
       changeKnowledgeRule(store, {
@@ -306,9 +307,33 @@ describe("intake of a rule with sentences that are over, said again", () => {
       }),
     );
 
-    const { result, stderr } = await f.say(OTHER_WORDS, TWO_DAYS_AGO);
+    return { ...f, ended: async () => (await f.planning()).inactiveRuleIds.has(f.ruleId) };
+  };
 
-    expect(result, stderr).toMatchObject({ status: "applied" });
-    expect((await f.planning()).inactiveRuleIds.has(f.ruleId)).toBe(false);
+  it.each([
+    ["the very words it came from", OTHER_WORDS, TWO_DAYS_AGO],
+    ["words said before it ended", AGAIN, YESTERDAY],
+  ])("leaves a rule ended as a whole for %s, and says what to do", async (_which, words, at) => {
+    const f = await wholeRuleEnded();
+
+    const { result, stderr } = await f.say(words, at);
+
+    expect(result, stderr).toMatchObject({
+      status: "held",
+      reasonIds: expect.arrayContaining(["restates_inactive_rule"]),
+    });
+    expect(await f.ended()).toBe(true);
+    const shown = formatIntake(result!, null);
+    expect(shown).toContain("quote what the owner says now");
+    expect(shown).not.toContain("corrects");
+  });
+
+  it("puts a rule ended as a whole in force again for words said since", async () => {
+    const f = await wholeRuleEnded();
+
+    const { result, stderr } = await f.say(AGAIN, inAMinute());
+
+    expect(result, stderr).toMatchObject({ status: "applied", ruleId: f.ruleId });
+    expect(await f.ended()).toBe(false);
   });
 });

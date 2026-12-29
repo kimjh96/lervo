@@ -227,7 +227,9 @@ describe.each([
     const narrow = await storedRule(root, WORDS, NARROW, LONG_AGO);
     const corrected = await waitingCorrection(root, narrow);
     await retire(root, narrow);
-    expect(await storedRule(root, NEWER_WORDS, NARROW, LATER)).toBe(narrow);
+    // Only words said after the rule was retired put it in force again.
+    const afterRetired = new Date(Date.now() + 60_000);
+    expect(await storedRule(root, NEWER_WORDS, NARROW, afterRetired)).toBe(narrow);
 
     expect(await applyWaiting(root)).toMatchObject({ applied: 0, deferred: 0 });
 

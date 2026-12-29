@@ -5,7 +5,11 @@ import { afterEach, beforeEach, expect, it } from "vitest";
 import { applyInitPlan, createInitPlan } from "@lervo/project";
 
 import { terminalEpochPath, type TerminalContextEpoch } from "../src/terminal-context-epoch.js";
-import { prepareTerminalSessionStart } from "../src/terminal-session-start.js";
+import {
+  newTerminalEpochId,
+  prepareTerminalSessionStart,
+  startTerminalEpoch,
+} from "../src/terminal-session-start.js";
 
 const roots: string[] = [];
 const originalHome = process.env.HOME;
@@ -45,7 +49,7 @@ const rules = {
 };
 
 async function start(root: string) {
-  const parts = await prepareTerminalSessionStart({
+  const session = {
     root,
     provider: "claude",
     session: {
@@ -54,9 +58,14 @@ async function start(root: string) {
       source: "resume",
       transcriptPath,
     },
+    epochId: newTerminalEpochId(),
+    now: new Date("2026-11-24T00:00:00.000Z"),
+  } as const;
+  await startTerminalEpoch(session);
+  const parts = await prepareTerminalSessionStart({
+    ...session,
     knowledgeCharacterLimit: 9_000,
     deadline: performance.now() + 60_000,
-    now: new Date("2026-11-24T00:00:00.000Z"),
   });
   const path = terminalEpochPath(root, "claude", "session-1");
   return {
