@@ -1,7 +1,7 @@
 // Lists every part of this branch's change that can be taken out, takes each out alone, and prints
 // the ones no test noticed (ADR-1090). It judges nothing: the author reads the list before review.
 import { rmSync } from "node:fs";
-import { mkdir, mkdtemp } from "node:fs/promises";
+import { mkdir } from "node:fs/promises";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
@@ -12,7 +12,7 @@ import { confinedTo } from "./lib/confined-process.mjs";
 import { partsReport } from "./lib/parts-report.mjs";
 import { partsToTry } from "./lib/parts-to-try.mjs";
 import { openTrialChild, TRIAL_CHILD, tryParts } from "./lib/parts-trial.mjs";
-import { testTemporaryDirectory } from "./lib/test-run-directory.mjs";
+import { startTestRun } from "./lib/test-run-directory.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const { values } = parseArgs({
@@ -26,8 +26,10 @@ const limitMs = Number(values.minutes) * 60_000;
 if (!(limitMs > 0))
   throw new Error("untried_parts_minutes_invalid: --minutes takes a number above 0.");
 
-for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, () => process.exit(1));
-const place = await mkdtemp(join(testTemporaryDirectory(), "lervo-parts-"));
+// A second signal must not end the program while it removes the copy. What a killed run leaves is
+// removed when the next test run or trial starts.
+for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => process.exit(1));
+const { directory: place } = await startTestRun();
 process.once("exit", () => rmSync(place, { recursive: true, force: true }));
 const [copy, folder] = [join(place, "checkout"), join(place, "t")];
 await mkdir(folder);

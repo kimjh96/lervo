@@ -1,4 +1,5 @@
-import { execFile } from "node:child_process";
+import { execFile, spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
 import {
   cp,
   mkdir,
@@ -12,6 +13,7 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { setImmediate, setTimeout } from "node:timers/promises";
 import { promisify } from "node:util";
 
 import { afterEach, beforeEach, expect, it } from "vitest";
@@ -83,15 +85,21 @@ beforeEach(async () => {
 });
 afterEach(() => rm(place, { recursive: true, force: true }));
 
-const run = (...args) =>
-  promisify(execFile)(
-    process.execPath,
-    [join(root, "scripts/quality/untried-parts.mjs"), "--base", "main", ...args],
-    { env: { ...process.env, TMPDIR: temporary } },
-  );
+const command = () => [
+  process.execPath,
+  [join(root, "scripts/quality/untried-parts.mjs"), "--base", "main"],
+];
+const options = () => ({ env: { ...process.env, TMPDIR: temporary } });
+const run = (...args) => {
+  const [program, own] = command();
+  return promisify(execFile)(program, [...own, ...args], options());
+};
 
 // Without its `cwd`, the function under test cleans wherever the tests run.
 it.runIf(confines)("tries a part whose loss would clean the author's checkout", async () => {
+  // What a killed run left goes when the next one starts.
+  const ended = spawnSync(process.execPath, ["--eval", ""]).pid;
+  await mkdir(join(temporary, `lervo-test-run-${ended}-aaaaaa/checkout`), { recursive: true });
   const { stdout } = await run();
   expect(stdout).toContain("0 left, 0 did not end, 0 unknown; 0 not tried.");
   expect(stdout).not.toContain("0 noticed by a test");
@@ -99,6 +107,27 @@ it.runIf(confines)("tries a part whose loss would clean the author's checkout", 
   // The copy is gone, too.
   expect(await readdir(temporary)).toEqual([]);
 });
+
+it.runIf(confines)(
+  "leaves no copy when it is stopped again while it removes the first",
+  async () => {
+    const child = spawn(...command(), { ...options(), stdio: "ignore" });
+    const exited = once(child, "exit");
+    // The last write of the copy: a file still being written could come back after its removal.
+    const copied = async () => {
+      const [own] = await readdir(temporary);
+      const rules = join(temporary, own ?? "", "checkout/.git/info/exclude");
+      return (await readFile(rules, "utf8").catch(() => "")).includes("/node_modules");
+    };
+    while (!(await copied())) await setTimeout(5);
+    while (child.exitCode === null && child.signalCode === null) {
+      child.kill("SIGINT");
+      await setImmediate();
+    }
+    expect(await exited).toEqual([1, null]);
+    expect(await readdir(temporary)).toEqual([]);
+  },
+);
 
 it.runIf(!confines)("tries nothing where the system does not confine a trial", async () => {
   await expect(run()).rejects.toThrow("untried_parts_not_confined");

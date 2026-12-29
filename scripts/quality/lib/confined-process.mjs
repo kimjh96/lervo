@@ -8,6 +8,7 @@ import { promisify } from "node:util";
 
 const execFile = promisify(execFileCallback);
 const SANDBOX = "/usr/bin/sandbox-exec";
+const SHELL = "/bin/sh";
 
 /**
  * Reads stay open. A write reaches only the folder, which itself stays; a signal reaches only what
@@ -46,7 +47,7 @@ export async function confinedTo({ folder, outside, sandbox = SANDBOX }) {
     args: ["-D", `FOLDER=${folder}`, "-p", PROFILE, file, ...args],
     env: { ...process.env, TMPDIR: folder, HOME: home },
   });
-  const probe = launch("/bin/sh", ["-c", PROBE, "probe", join(folder, "probe"), outside]);
+  const probe = launch(SHELL, ["-c", PROBE, "probe", join(folder, "probe"), outside]);
   try {
     await execFile(probe.file, probe.args, { env: probe.env });
   } catch (cause) {
