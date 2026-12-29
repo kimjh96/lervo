@@ -36,8 +36,6 @@ apps/ade/src/i18n/generated/
 /docs/architecture/repository-knowledge/document-ownership.md
 # sha256:8926e9b0e2b8581a50a75b0e42a351a5a105e31a510b5f99e73e60e2f2afe6ff
 /docs/architecture/repository-knowledge/knowledge-pipeline.md
-# sha256:1666509a418690c480fe293a91897b9278a9da674bede129ac601cd089946dd3
-/docs/architecture/repository-scripts.md
 # sha256:11858d58a6560edbc3f377ed680b51e2ad90d8dfe93b0f16c35b33a13157001d
 /docs/architecture/search-and-context.md
 # sha256:99e48988aa877e38866f65620c19345d8494ea83783705b74bc54210590d79df
