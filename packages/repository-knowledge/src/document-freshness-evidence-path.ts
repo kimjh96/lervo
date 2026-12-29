@@ -22,7 +22,10 @@ function lervoPathAllowed(path: string): boolean {
   return depth === -1 || (depth === 0 && lervoRepositoryContent(path));
 }
 
-/** Whether a path's bytes may be sent as freshness evidence. */
+/**
+ * Whether a path may be named and bound as freshness evidence. A folder may pass although a file in
+ * it may not be sent: `freshnessEvidenceFileAllowed` decides that for each file.
+ */
 export function freshnessEvidencePathAllowed(path: string): boolean {
   return (
     path.length > 0 &&
@@ -37,9 +40,10 @@ export function freshnessEvidencePathAllowed(path: string): boolean {
 }
 
 /**
- * Whether a path may be cited as the source that held a removed code name. Its removed lines are
- * sent, so a file the scanner never reads because its name says it holds secrets is no such source.
+ * Whether a file's bytes may be sent as freshness evidence. The scanner never reads a file whose
+ * name says that it may hold secrets, and its bytes are no evidence either. Only a file is asked
+ * this way: a folder named for tokens may hold files that are evidence.
  */
-export function removedNameSourceAllowed(path: string): boolean {
+export function freshnessEvidenceFileAllowed(path: string): boolean {
   return freshnessEvidencePathAllowed(path) && !secretCandidatePath(path);
 }

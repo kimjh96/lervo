@@ -3,6 +3,8 @@
  * call is made for says what stopped it and at which path.
  */
 export type FreshnessEvidenceGapReason =
+  /** The document's own name marks a possible secret, so its text is never sent. */
+  | "document_not_readable"
   /** A changed path is private, sensitive, or a store record, so its change is never sent. */
   | "changed_path_not_readable"
   /** More changed paths than one witness binds. */
@@ -20,7 +22,11 @@ export type FreshnessEvidenceGapReason =
   /** The knowledge policy the judgment is bound to could not be read. */
   | "knowledge_policy_unreadable"
   /** Git did not answer while the dependencies were bound. */
-  | "dependencies_unreadable";
+  | "dependencies_unreadable"
+  /** The checkout holds an uncommitted edit at this path, so its bytes are not the ones judged. */
+  | "dependency_edited_in_checkout"
+  /** The path is not what was bound: HEAD, the policy, or a file moved on while it was read. */
+  | "dependency_moved_on";
 
 export interface FreshnessEvidenceGap {
   reason: FreshnessEvidenceGapReason;
