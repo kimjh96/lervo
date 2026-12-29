@@ -69,8 +69,12 @@ const CLOSED_KEPT_MS = 60_000;
  * still answering, neither answered in full nor closed, for `openServed` to report.
  * `connections(since)` names each connection open now or closed at or after `since`: when it
  * opened, how many requests it carried, when it last answered one, and when and how it closed. A
- * load that never reached the server then says whether the page opened a connection for it, or
- * sent it on one the server was closing (pli_5d240b17). `clock` stamps every time it records.
+ * load that never reached the server then says whether the page opened a connection for it
+ * (pli_5d240b17). `clock` stamps every time it records.
+ *
+ * The server closes no idle connection while it serves. Node closes one 6 s after its last answer
+ * otherwise, and a page that a slow runner loads again just then sends its request on a connection
+ * that is gone (pli_5920e54e).
  *
  * Only a page that is `isolated` is answered with the headers that isolate it across origins. That
  * isolation is for measurements, which read the clock finer than WebKit's 1 ms. A check page never
@@ -114,6 +118,7 @@ export function serve(directory, { clock = Date.now, isolated = false, guarded =
     seen.state = "sending";
     createReadStream(file).pipe(response);
   });
+  server.keepAliveTimeout = 0;
   server.on("connection", (socket) => {
     const now = clock();
     for (const old of links)
@@ -127,11 +132,9 @@ export function serve(directory, { clock = Date.now, isolated = false, guarded =
     };
     links.add(link);
     linkOf.set(socket, link);
-    // The server's keep-alive limit ends an idle connection through its socket's timeout.
-    socket.on("timeout", () => (link.how ??= "keep-alive timeout"));
     socket.on("close", (failed) => {
       link.closed = clock();
-      link.how ??= failed ? "error" : "ended";
+      link.how = failed ? "error" : "ended";
     });
   });
   return new Promise((done) => {

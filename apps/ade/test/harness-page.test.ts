@@ -135,17 +135,24 @@ describe("serve's connections", () => {
     expect(served.connections(Date.now() + 1)).toEqual([]);
   });
 
-  it("names a kept connection the server closed at its keep-alive limit", async () => {
+  it("keeps an idle connection for the page's next load, and closes it once it stops", async () => {
     const served = await site();
     const agent = new Agent({ keepAlive: true, maxSockets: 1 });
     cleanups.push(() => agent.destroy());
     await read(served, "index.html", agent);
 
-    // Node ends an idle kept connection after its 5 s keep-alive limit.
+    // Longer than the 6 s after which Node closes an idle connection by itself.
+    await new Promise((done) => setTimeout(done, 7000));
+    await read(served, "index.html", agent);
+    expect(served.connections(0)).toEqual([
+      expect.objectContaining({ requests: 2, closed: undefined }),
+    ]);
+
+    served.close();
     await expect
-      .poll(() => served.connections(0), { timeout: 9000, interval: 250 })
-      .toEqual([expect.objectContaining({ requests: 1, how: "keep-alive timeout" })]);
-  }, 10_000);
+      .poll(() => served.connections(0), { timeout: 5000 })
+      .toEqual([expect.objectContaining({ requests: 2, how: "ended" })]);
+  }, 15_000);
 });
 
 describe("openServed", () => {
