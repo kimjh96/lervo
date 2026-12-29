@@ -2,6 +2,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync }
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 
 import { FileSystemCas } from "@lervo/cas";
 import { SQLiteEventStore } from "@lervo/event-store-sqlite";
@@ -20,8 +21,17 @@ import {
 } from "@lervo/repository-knowledge";
 import { afterEach, expect, it, vi } from "vitest";
 
-import { UNKEPT_OWNERS_LIMIT } from "../src/agent-memory-owners.js";
-import { readKnowledgeStore, writeKnowledge } from "../src/knowledge-store.js";
+import {
+  readAgentMemoryRows,
+  readAgentMemoryVersionRows,
+  readKnowledgeStoreHead,
+} from "../src/agent-memory-rows.js";
+import { appendKnowledgeStoreEvent } from "../src/knowledge-store-events.js";
+import {
+  readKnowledgeStore,
+  recordKnowledgeStoreEvent,
+  writeKnowledge,
+} from "../src/knowledge-store.js";
 
 const cleanups: (() => unknown)[] = [];
 afterEach(async () => {
@@ -38,9 +48,9 @@ async function store(): Promise<KnowledgeStoreStorage & { directory: string }> {
     cleanups.push(() => rm(path, { recursive: true, force: true }));
     return path;
   };
-  const root = await temporary("lervo-memory-owners-");
-  const directory = await temporary("lervo-memory-owners-store-");
-  await applyInitPlan(await createInitPlan({ root, projectId: "prj_memory_owners01" }));
+  const root = await temporary("lervo-memory-rows-");
+  const directory = await temporary("lervo-memory-rows-store-");
+  await applyInitPlan(await createInitPlan({ root, projectId: "prj_memory_rows01" }));
   const paths = resolveProjectPaths(root);
   const manifest = await loadProjectManifest(root);
   const events = await SQLiteEventStore.open({
@@ -119,10 +129,20 @@ async function readInNewProcess(
 }
 
 const mine = ["mine/one", "mine/two"];
-/** More of another agent's entries than a read leaves unkept. */
-const theirs = Array.from({ length: UNKEPT_OWNERS_LIMIT }, (_, count) => `theirs/${count}`);
-const ownersFile = (directory: string) => join(directory, "agent-memory", "owners.json");
-const note = (directory: string) => join(directory, "agent-memory-owners-unkept.json");
+/** With `mine`, more than are asked for at once. */
+const theirs = Array.from({ length: 64 }, (_, count) => `theirs/${count}`);
+const rowsFile = (directory: string) => join(directory, "agent-memory", "rows-1.sqlite");
+const note = (directory: string) => join(directory, "agent-memory-rows-unkept.json");
+
+/** Runs `sql` on the kept rows and answers what `all` finds, as another process would. */
+function inRows(directory: string, sql: string, ...values: string[]) {
+  const database = new DatabaseSync(rowsFile(directory));
+  try {
+    return database.prepare(sql).all(...values);
+  } finally {
+    database.close();
+  }
+}
 
 async function filled() {
   const storage = await store();
@@ -133,7 +153,7 @@ async function filled() {
   return storage;
 }
 
-it("opens one agent's texts alone once the owners are kept (pli_dd8c5c87)", async () => {
+it("opens one agent's texts alone once the owners are known (pli_dd8c5c87)", async () => {
   const storage = await filled();
   const all = mine.length + theirs.length;
   expect(await readInNewProcess(storage, agentId)).toEqual({
@@ -219,27 +239,31 @@ it("asks for many texts together, and never for more than the store takes at onc
   expect(most).toBe(64);
 });
 
-it("reads every text again when the owners' file is gone or damaged", async () => {
+const mineId = agentMemoryItemId(agentId, mine[0]!);
+const give = (itemId: string, owner: string) => (directory: string) =>
+  inRows(directory, "UPDATE items SET owner = ? WHERE item_id = ?", owner, itemId);
+
+it.each<[string, (directory: string) => void]>([
+  ["is gone", (directory) => rmSync(rowsFile(directory))],
+  ["is no database", (directory) => writeFileSync(rowsFile(directory), "not one. ".repeat(200))],
+  // Well formed, but the agent's own entry is another agent's, or no agent's, or gone.
+  ["gives the agent's item to another", give(mineId, other)],
+  ["gives the agent's item to nobody", give(mineId, "")],
+  ["gives another's item to nobody", give(agentMemoryItemId(other, theirs[0]!), "")],
+  [
+    "lost the agent's item",
+    (directory) => inRows(directory, "DELETE FROM items WHERE item_id = ?", mineId),
+  ],
+])("makes the rows again when their file %s", async (_name, damage) => {
   const storage = await filled();
   await readInNewProcess(storage, agentId);
-  const path = ownersFile(storage.directory);
-  const whole = readFileSync(path, "utf8");
-  const mineId = agentMemoryItemId(agentId, mine[0]!);
-  for (const damage of [
-    () => rmSync(path),
-    () => writeFileSync(path, whole.slice(0, -20)),
-    // Well formed, but it gives the agent's own entry to another agent.
-    () => writeFileSync(path, whole.replace(`"${mineId}","${agentId}"`, `"${mineId}","${other}"`)),
-  ]) {
-    damage();
-    expect(existsSync(path) && readFileSync(path, "utf8")).not.toBe(whole);
-    expect(await readInNewProcess(storage, agentId)).toEqual({
-      subjects: mine,
-      unreadable: [],
-      opened: mine.length + theirs.length,
-    });
-    expect(readFileSync(path, "utf8")).toBe(whole);
-  }
+  damage(storage.directory);
+  expect(await readInNewProcess(storage, agentId)).toEqual({
+    subjects: mine,
+    unreadable: [],
+    opened: mine.length + theirs.length,
+  });
+  expect((await readInNewProcess(storage, agentId)).opened).toBe(mine.length);
 });
 
 it("names an unreadable text of the agent, and none known to be another's", async () => {
@@ -258,7 +282,7 @@ it("names an unreadable text of the agent, and none known to be another's", asyn
   expect(read.unreadable).toEqual([agentMemoryItemId(agentId, mine[0]!)]);
 });
 
-it("answers and notes why when the owners cannot be kept, until they are", async () => {
+it("answers and notes why when the rows cannot be kept, until they are", async () => {
   const storage = await filled();
   const folder = join(storage.directory, "agent-memory");
   mkdirSync(folder);
@@ -266,11 +290,11 @@ it("answers and notes why when the owners cannot be kept, until they are", async
   expect((await readInNewProcess(storage, agentId)).subjects).toEqual(mine);
   expect(JSON.parse(readFileSync(note(storage.directory), "utf8"))).toMatchObject({
     reason: "unwritable",
-    code: "EACCES",
+    code: "SQLITE_CANTOPEN",
   });
   chmodSync(folder, 0o700);
   expect((await readInNewProcess(storage, agentId)).subjects).toEqual(mine);
-  expect(existsSync(ownersFile(storage.directory))).toBe(true);
+  expect(existsSync(rowsFile(storage.directory))).toBe(true);
   expect(existsSync(note(storage.directory))).toBe(false);
 });
 
@@ -282,10 +306,11 @@ it("reads each agent and every agent in turn in one process", async () => {
     (await readAgentMemory(storage, agent)).entries.length;
   const all = mine.length + theirs.length;
   expect(await count(null)).toBe(all);
-  expect(existsSync(ownersFile(storage.directory))).toBe(false);
-  // A read of one agent keeps the owners also when the texts are remembered from the read of all.
+  // A read of one agent takes the texts remembered from the read of all.
+  const get = vi.spyOn(storage.artifacts, "get");
   expect(await count(agentId)).toBe(mine.length);
-  expect(existsSync(ownersFile(storage.directory))).toBe(true);
+  expect(get).not.toHaveBeenCalled();
+  get.mockRestore();
   await publish(storage, [entry(agentId, "mine/new"), entry(other, "theirs/new")]);
   // What one agent's read opened is not taken for the read of all.
   expect(await count(agentId)).toBe(mine.length + 1);
@@ -299,25 +324,195 @@ it("keeps no owner for an item whose ID is not its agent's and subject's", async
   const itemId = `memory_${"f".repeat(24)}`;
   await publish(storage, [entry(agentId, "mine/risen")], () => itemId);
   await readInNewProcess(storage, agentId);
-  const kept = readFileSync(ownersFile(storage.directory), "utf8");
-  expect(kept).toContain(agentMemoryItemId(agentId, mine[0]!));
-  expect(kept).not.toContain(itemId);
+  const owner = (of: string) =>
+    inRows(storage.directory, "SELECT owner FROM items WHERE item_id = ?", of);
+  expect(owner(agentMemoryItemId(agentId, mine[0]!))).toEqual([{ owner: agentId }]);
+  expect(owner(itemId)).toEqual([{ owner: "" }]);
   await publish(storage, [entry(other, "theirs/risen")], () => itemId);
   expect((await readInNewProcess(storage, other)).subjects).toContain("theirs/risen");
   expect((await readInNewProcess(storage, agentId)).subjects).toEqual(mine);
 });
 
-it("drops the owners of items the store never held, as after a restore", async () => {
+it("holds only the items of the store it reads, as after a restore", async () => {
   const before = await filled();
   await readInNewProcess(before, agentId);
   const restored = { ...(await store()), directory: before.directory };
-  const subjects = Array.from({ length: UNKEPT_OWNERS_LIMIT }, (_, count) => `restored/${count}`);
-  await publish(
-    restored,
-    subjects.map((subject) => entry(agentId, subject)),
+  await publish(restored, [
+    entry(agentId, "restored/one"),
+    entry(agentId, mine[0]!),
+    entry(other, theirs[0]!),
+  ]);
+  expect(await readInNewProcess(restored, agentId)).toEqual({
+    subjects: [mine[0], "restored/one"],
+    unreadable: [],
+    // Whose the item both stores hold is does not change with the store.
+    opened: 2,
+  });
+  expect(inRows(before.directory, "SELECT count(*) AS items FROM items")).toEqual([{ items: 3 }]);
+});
+
+it("removes the file of agents that the rows replace", async () => {
+  const storage = await filled();
+  mkdirSync(join(storage.directory, "agent-memory"));
+  const replaced = join(storage.directory, "agent-memory", "owners.json");
+  writeFileSync(replaced, "{}");
+  await readInNewProcess(storage, agentId);
+  expect(existsSync(replaced)).toBe(false);
+  expect(existsSync(rowsFile(storage.directory))).toBe(true);
+});
+
+it("reads only the events since the last read, and none of the kept ledger (pli_2dcd4354)", async () => {
+  const storage = await filled();
+  await readInNewProcess(storage, agentId);
+  await publish(storage, [entry(agentId, "mine/three")]);
+  const list = vi.spyOn(storage.events, "list");
+  expect((await readInNewProcess(storage, agentId)).subjects).toEqual(
+    [...mine, "mine/three"].sort(),
   );
-  expect((await readInNewProcess(restored, agentId)).subjects).toEqual([...subjects].sort());
-  const kept = readFileSync(ownersFile(before.directory), "utf8");
-  expect(kept).toContain(agentMemoryItemId(agentId, subjects[0]!));
-  expect(kept).not.toContain(agentMemoryItemId(agentId, mine[0]!));
+  const listed = list.mock.results.map(({ value }) => (value as unknown[]).length);
+  list.mockRestore();
+  // Each page starts at the event the rows end at, which the reader takes off it.
+  expect(listed).toContain(1);
+  expect(Math.max(...listed)).toBe(1);
+  expect(existsSync(join(storage.directory, "ledger"))).toBe(false);
+});
+
+/** What the rows say of `agent` and the store, and what the store's whole ledger says. */
+function bothSay(storage: KnowledgeStoreStorage & { directory: string }) {
+  const ledger = readKnowledgeStore(storage);
+  const memory = [...ledger.history].filter(([itemId]) => itemId.startsWith("memory_"));
+  const rows = [agentId, other].map((agent) => ({
+    items: readAgentMemoryRows(storage, agent, null),
+    versions: readAgentMemoryVersionRows(storage, agent),
+  }));
+  const distinct = <T>(values: T[]) =>
+    [...new Set(values.map((value) => JSON.stringify(value)))].sort();
+  return {
+    rows: {
+      head: readKnowledgeStoreHead(storage),
+      items: distinct(
+        rows.flatMap(({ items }) =>
+          items.map(({ itemId, contentHash, version }) => [itemId, contentHash, version]),
+        ),
+      ),
+      versions: distinct(
+        rows.flatMap(({ versions }) =>
+          versions.map(({ itemId, version, contentHash }) => [itemId, version, contentHash]),
+        ),
+      ),
+    },
+    ledger: {
+      head: {
+        version: ledger.version,
+        ruleSetDigest: ledger.ruleSetDigest,
+        authority: ledger.authorities.get(storage.manifest.projectId) ?? "repository",
+      },
+      items: distinct(
+        memory.map(([itemId, history]) => [
+          itemId,
+          ledger.items.get(itemId)?.contentHash ?? null,
+          history.at(-1)!.version,
+        ]),
+      ),
+      versions: distinct(
+        memory.flatMap(([itemId, history]) =>
+          history.flatMap(({ version, contentHash }) =>
+            contentHash === null ? [] : [[itemId, version, contentHash]],
+          ),
+        ),
+      ),
+    },
+  };
+}
+
+it("holds what the ledger does after every kind of write, added on or made at once", async () => {
+  const storage = await store();
+  const same = () => {
+    const { rows, ledger } = bothSay(storage);
+    expect(rows).toEqual(ledger);
+  };
+  same();
+  const write = async (
+    changes: { itemId: string; kind: "agent_memory" | "owner_rule"; text: string | null }[],
+  ) => {
+    const baseVersion = readKnowledgeStore(storage).version;
+    const contents = new Map(
+      changes.flatMap(({ text }) =>
+        text === null ? [] : [[sha256(text), new TextEncoder().encode(text)] as const],
+      ),
+    );
+    const decision = await writeKnowledge(storage, {
+      request: {
+        requestId: `kwr_${sha256(`write ${baseVersion}`).slice(7, 31)}`,
+        origin: "owner",
+        baseVersion,
+        afterRequestIds: [],
+        changes: changes.map(({ itemId, kind, text }) => ({
+          itemId,
+          kind,
+          contentHash: text === null ? null : sha256(text),
+        })),
+      },
+      contents,
+      writer: "local",
+    });
+    expect(decision.outcome).toBe("publish");
+    same();
+  };
+  const memory = agentMemoryItemId(agentId, "a/b");
+  const rule = `rule_${"1".repeat(24)}`;
+  const migrated = (phase: "planned" | "applied" | "restored", repositoryId: string) => {
+    const payload = {
+      projectId: storage.manifest.projectId,
+      repositoryId,
+      planId: `kmp_${"2".repeat(24)}`,
+      phase,
+      itemCount: 1,
+      planDigest: sha256("plan"),
+      storeVersion: readKnowledgeStore(storage).version,
+      occurredAt: new Date().toISOString(),
+    };
+    recordKnowledgeStoreEvent(storage, "knowledge.migration.recorded", payload, {
+      repositoryId,
+      phase,
+    });
+    same();
+  };
+  await write([{ itemId: memory, kind: "agent_memory", text: "one" }]);
+  await write([{ itemId: rule, kind: "owner_rule", text: "a rule" }]);
+  migrated("planned", storage.manifest.projectId);
+  migrated("applied", storage.manifest.projectId);
+  await write([
+    { itemId: memory, kind: "agent_memory", text: "two" },
+    { itemId: agentMemoryItemId(other, "a/b"), kind: "agent_memory", text: "three" },
+  ]);
+  await write([{ itemId: memory, kind: "agent_memory", text: null }]);
+  await write([{ itemId: rule, kind: "owner_rule", text: null }]);
+  migrated("restored", "prj_another_one01");
+  await write([{ itemId: memory, kind: "agent_memory", text: "one" }]);
+  migrated("restored", storage.manifest.projectId);
+  // The ledger ignores a version already published, and a request that already published one.
+  const [first] = storage.events.list({ limit: 1, types: ["knowledge.version.published"] });
+  const payload = first!.payload as { version: number; requestId: string; itemChanges: object[] };
+  const { version } = readKnowledgeStore(storage);
+  const itemChanges = payload.itemChanges.map((change) => ({
+    ...change,
+    contentHash: sha256("ignored"),
+  }));
+  const requestId = `kwr_${"9".repeat(24)}`;
+  for (const repeated of [
+    { version, baseVersion: version - 1, requestId },
+    { version: version + 1, baseVersion: version, requestId: payload.requestId },
+  ]) {
+    appendKnowledgeStoreEvent(
+      storage,
+      "knowledge.version.published",
+      { ...payload, ...repeated, itemChanges },
+      repeated,
+    );
+    same();
+  }
+  expect(readKnowledgeStore(storage).version).toBe(version);
+  rmSync(rowsFile(storage.directory));
+  same();
 });

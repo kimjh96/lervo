@@ -306,7 +306,7 @@ Importing the CLI's packages, 314 to 415 ms, costs a fresh process far more than
 
 ## One agent's entries in a new process
 
-`lervo agent memory show` and `recall` each start a process that needs one agent's entries. It opened every agent's current texts to find them, so its cost grew with what all agents had written (pli_dd8c5c87). In the installed 0.109.0, `show` took 1.46 to 2.82 s in 5 runs on 2026-12-29, over the target of 1 s. It now opens the asking agent's texts alone ([the kept owners](agent-memory-entries.md#show-and-recall)).
+`lervo agent memory show` and `recall` each start a process that needs one agent's entries. It opened every agent's current texts to find them, so its cost grew with what all agents had written (pli_dd8c5c87). In the installed 0.109.0, `show` took 1.46 to 2.82 s in 5 runs on 2026-12-29, over the target of 1 s. It now opens the asking agent's texts alone. The change measured here kept a file of which agent each item belongs to; [rows](#one-agents-rows-instead-of-the-ledger) have since replaced it.
 
 Measured on 2026-12-29 from source, on copies of two of the owner's stores on the owner's Mac, 10 cores, at a load average of 21 to 27. Each agent was read once by each code, the two in alternation, with nothing kept in memory between reads. The times leave out starting the process and reading the ledger. All 40 answers were the same:
 
@@ -332,7 +332,24 @@ Measured the same day with two builds of the CLI that differ only in this change
 | `show <subject>` | 1,358 / 2,469 ms  | 723 / 1,311 ms   | 740 / 785 ms     | 393 / 420 ms    |
 | `recall`         | 1,414 / 2,285 ms  | 1,074 / 1,727 ms | 776 / 847 ms     | 514 / 540 ms    |
 
-At this load the p95 is still over 1 s. The largest part left is loading the CLI's modules, about 200 ms of CPU time that every `lervo` command spends (`lervo --version` takes 231 ms in all, and an empty Node process 29). The installed time after this change is unknown until a release holds it.
+At this load the p95 is still over 1 s. The largest part left is loading the CLI's modules, about 200 ms of CPU time that every `lervo` command spends (`lervo --version` takes 231 ms in all, and an empty Node process 29). On 2026-12-29 the installed 0.111.3, which holds this change, ran in turn with 0.111.1, 20 runs of each at a load average of 40 to 34. Median and p95 were 507 and 2,125 ms for `show`, against 1,141 and 5,177, and 639 and 2,680 ms for `recall`, against 1,350 and 5,311. The target was not met at that load.
+
+### One agent's rows instead of the ledger
+
+Both commands still parsed the kept fold of the whole ledger, 7.5 MB, and the file of every item's agent, 368 KB. They now read [rows](agent-memory-entries.md#show-and-recall) of the asking agent ([ADR-1116](../../../decisions/knowledge/store/ledger/1116-keep-one-agents-part-of-the-knowledge-ledger-as-rows.md)).
+
+Measured on 2026-12-30 from source, on two copies of the owner's store on the owner's Mac, 10 cores, at a load average of 45 to 54. One copy is the store as it was, with 7,534 versions. The other holds each version twice, the second time as another agent's with its own text, so the asking agent's 686 entries are the same in both. Old and new code read in turn, 15 new processes each. The times leave out starting the process, loading its modules, and opening the store. Within each copy, all answers were the same. Median / largest:
+
+| Read               | CPU, before  | CPU, after   | Wall, before     | Wall, after    |
+| ------------------ | ------------ | ------------ | ---------------- | -------------- |
+| `show <subject>`   | 56 / 119 ms  | 10 / 16 ms   | 295 / 1,028 ms   | 19 / 254 ms    |
+| the same, doubled  | 101 / 139 ms | 9 / 12 ms    | 422 / 1,200 ms   | 14 / 219 ms    |
+| `show`, all titles | 131 / 198 ms | 81 / 116 ms  | 494 / 1,097 ms   | 260 / 641 ms   |
+| the same, doubled  | 185 / 259 ms | 84 / 110 ms  | 631 / 1,729 ms   | 248 / 422 ms   |
+| `recall`           | 181 / 281 ms | 134 / 168 ms | 577 / 1,198 ms   | 451 / 1,139 ms |
+| the same, doubled  | 247 / 372 ms | 134 / 197 ms | 1,043 / 2,005 ms | 485 / 1,633 ms |
+
+Doubling what other agents wrote raised the CPU time of the old reads by 36% to 79%, and that of the new ones by no more than 4%. What is left in the last four rows is reading the agent's own texts. The first read makes the rows from the kept fold and opens every agent's texts once to learn whose they are. It took 820 ms of CPU time on the first copy and 1,468 ms on the doubled one, each measured once. The old code's first read of the doubled copy, which made its file of agents the same way, took 1,415 ms. The rows took 2.8 and 5.7 MB on disk. The time of the installed commands is unknown until a release holds this change.
 
 ## The Git hook gate
 
