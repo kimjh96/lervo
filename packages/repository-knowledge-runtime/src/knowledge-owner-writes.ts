@@ -6,8 +6,6 @@ import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
   canonicalJson,
   knowledgeRuleHeldKept,
-  knowledgeRuleLinks,
-  maximumKnowledgeRuleMergedFrom,
   knowledgeRuleProfile,
   knowledgeRuleUncoveredActions,
   ownerStatedKnowledgeRuleProfile,
@@ -29,7 +27,7 @@ import {
   type OwnerRuleReplacement,
   type PendingRuleChange,
 } from "./knowledge-owner-replacements.js";
-import { partlyReplacedRules } from "./knowledge-owner-replaced-parts.js";
+import { partlyReplacedRules, withReplacedLinks } from "./knowledge-owner-replaced-parts.js";
 import {
   knowledgeRuleScopeTakenBackSince,
   type KnowledgeRuleScopeWrite,
@@ -83,9 +81,6 @@ async function withHeldDecisions(
     returnedParts: readonly KnowledgeRuleReturnedPart[];
   },
 ): Promise<{ profile: StoredKnowledgeRuleProfile; heldKept: KnowledgeRuleHeldKept[] }> {
-  // The stated profile carries no earlier `heldKept` or `returnedParts`: each statement records
-  // only its own.
-  const { mergedFrom: listed, partlyReplaces: listedInPart, ...rest } = profile;
   // A held rule another write superseded or retired after planning is out of force, not kept.
   const inForce: string[] = [];
   const checkedReplaced = [
@@ -114,20 +109,12 @@ async function withHeldDecisions(
           checkedReplacedRuleIds: checkedReplaced,
           replacedRuleIds: [...replaced.checkedRuleIds, ...replaced.partlyReplacedRuleIds],
         });
-  const mergedFrom = knowledgeRuleLinks(listed, replaced.mergedRuleIds)?.slice(
-    -maximumKnowledgeRuleMergedFrom,
-  );
-  // Every link stays, also to a rule this version ends: its marks come back when it is restored.
-  const partlyReplaces = knowledgeRuleLinks(listedInPart, replaced.partlyReplaces);
   return {
+    // The stated profile carries no earlier `heldKept` or `returnedParts`: each statement records
+    // only its own.
     profile: {
-      ...rest,
+      ...withReplacedLinks(profile, replaced),
       ...(heldKept.length === 0 ? {} : { heldKept }),
-      ...(mergedFrom === undefined ? {} : { mergedFrom }),
-      ...(partlyReplaces === undefined ? {} : { partlyReplaces }),
-      ...(replaced.returnedParts.length === 0
-        ? {}
-        : { returnedParts: [...replaced.returnedParts] }),
     },
     heldKept,
   };

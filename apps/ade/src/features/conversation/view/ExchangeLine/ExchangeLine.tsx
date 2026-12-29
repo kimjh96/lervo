@@ -2,9 +2,9 @@ import { FormattedMessage } from "react-intl";
 
 import styles from "../message-lines.module.css";
 import type { ExchangeNotice } from "../exchange-values";
-import { PausedText } from "../PausedText/PausedText";
-import { HeldText } from "../HeldText/HeldText";
-import { ResumedText } from "../ResumedText/ResumedText";
+import { PausedText } from "../PausedText";
+import { HeldText } from "../HeldText";
+import { ResumedText } from "../ResumedText";
 
 /**
  * The room lines of the agents' exchange: a stopped loop, the messages held, a save that

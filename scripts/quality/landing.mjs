@@ -1,10 +1,11 @@
 // Lands an approved pull request head together with the others that wait (ADR-1047):
 //
-//   node scripts/quality/landing.mjs land --pull-request <n> --head <sha> --review <pli_...>
+//   node scripts/quality/landing.mjs land --pull-request <n> --head <sha> --review <pli_...> [--urgent <pli_...>]
 //   node scripts/quality/landing.mjs withdraw --head <sha>
 //   node scripts/quality/landing.mjs rejoin --landing <n> --cause <pli_...>
 //
-// `land` asks for the head, then moves the queue on until that head is on `main`. `rejoin` lets the
+// `land` asks for the head, then moves the queue on until that head is on `main`. `--urgent`
+// names the record that says why the head goes before the others (ADR-1097). `rejoin` lets the
 // heads of a failed landing stand together again when a record shows that its cause is none of them.
 // It acts with the login of `gh`, because GitHub starts no workflow for a merge made with an Actions
 // token. Run `land` as a Lervo wait:

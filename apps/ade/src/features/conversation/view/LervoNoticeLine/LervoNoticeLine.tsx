@@ -1,19 +1,18 @@
 import { type ConversationItem, noticeSentence } from "@lervo/session-host-contract";
 import { FormattedMessage, type MessageDescriptor } from "react-intl";
 
-import { ClaimLine, isClaimLine } from "../ClaimLine/ClaimLine";
-import { OutgrownCommandLine, outgrownCommandOf } from "../OutgrownCommandLine/OutgrownCommandLine";
-import { ExchangeLine, isExchangeLine } from "../ExchangeLine/ExchangeLine";
-import { isStartFailedLine } from "../StartFailedLine/start-failed";
-import { StartFailedLine } from "../StartFailedLine/StartFailedLine";
+import { ClaimLine, isClaimLine } from "../ClaimLine";
+import { OutgrownCommandLine, outgrownCommandOf } from "../OutgrownCommandLine";
+import { ExchangeLine, isExchangeLine } from "../ExchangeLine";
+import { isStartFailedLine, StartFailedLine } from "../StartFailedLine";
 import styles from "../message-lines.module.css";
-import { UnknownNotice } from "../UnknownNotice/UnknownNotice";
-import { Notice } from "../Notice/Notice";
+import { UnknownNotice } from "../UnknownNotice";
+import { Notice } from "../Notice";
 import { noticeSentenceOf } from "../notice-sentences";
 import { UNSURE_MESSAGE } from "../../model/notices-over";
-import { UnsureMessage } from "../UnsureMessage/UnsureMessage";
+import { UnsureMessage } from "../UnsureMessage";
 import { startedMessages } from "../started-messages";
-import { StartedLine } from "../StartedLine/StartedLine";
+import { StartedLine } from "../StartedLine";
 
 /**
  * What a conversation's room did (Lervo ADE rooms, "The ADE"): a quiet line without a mark or a

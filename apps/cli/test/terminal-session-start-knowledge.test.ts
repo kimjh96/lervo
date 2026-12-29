@@ -142,9 +142,41 @@ it("keeps the knowledge it delivered when the epoch is written past the deadline
   await vi.waitFor(async () => expect(await epochExists()).toBe(false));
 });
 
-it("says that no knowledge came when finding the agent takes the start's time", async () => {
+it.each([
+  ["a session", sessionStart],
+  ["a subagent", subagentStart],
+])("says at the start of %s that finding the agent took the time", async (_, start) => {
   steps.agent = () => new Promise(() => undefined);
-  expect(await answer(sessionStart, 2_000)).toContain(NOT_DELIVERED);
+  expect(await answer(start, 2_000)).toContain(NOT_DELIVERED);
+});
+
+it("leaves no epoch of an earlier start when finding the agent takes the time", async () => {
+  await answer(sessionStart);
+  expect(await epochExists()).toBe(true);
+  steps.agent = () => new Promise(() => undefined);
+  await answer(sessionStart, 2_000);
+  expect(await epochExists()).toBe(false);
+});
+
+it("writes no epoch once the answer went out without the base", async () => {
+  let read: Promise<unknown> = Promise.resolve();
+  let written = false;
+  steps.agent = () => new Promise(() => undefined);
+  steps.base = (actual) => (read = actual());
+  steps.epoch = (actual) => {
+    written = true;
+    return actual();
+  };
+  expect(await answer(sessionStart, 2_000)).not.toContain(BASE);
+  await read;
+  await new Promise(setImmediate);
+  // A hook process may end between a write and its removal, so there is no write to remove.
+  expect(written).toBe(false);
+});
+
+it("keeps a subagent's knowledge when its base cannot be read", async () => {
+  steps.base = () => Promise.reject(new Error("base unavailable"));
+  expect(await answer(subagentStart)).toContain(RULE);
 });
 
 it.each([

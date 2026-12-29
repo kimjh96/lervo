@@ -8,7 +8,7 @@ import type { Root } from "react-dom/client";
 import { type IntlShape, RawIntlProvider } from "react-intl";
 
 import { reloadWorkspaces, useWorkspaceStore } from "../../src/features/workspaces/model";
-import { WorkspaceList } from "../../src/features/workspaces/view/WorkspaceList/WorkspaceList";
+import { WorkspaceList } from "../../src/features/workspaces/view/WorkspaceList";
 import { type Adapters, AdaptersProvider } from "../../src/ports/context";
 import type { ApplicationCommands } from "../../src/ports/session-host";
 

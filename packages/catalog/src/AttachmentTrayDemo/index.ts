@@ -1,0 +1,1 @@
+export { AttachmentTrayDemo } from "./AttachmentTrayDemo";

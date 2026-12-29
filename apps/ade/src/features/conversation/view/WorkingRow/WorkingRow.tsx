@@ -4,7 +4,7 @@ import type { BackgroundLine } from "../../model/background-line";
 import type { LineAgent } from "../../model/working-line";
 import styles from "./WorkingRow.module.css";
 import { linePause } from "../messages";
-import { StatusLine } from "../StatusLine/StatusLine";
+import { StatusLine } from "../StatusLine";
 import { useAnswerQuestion, useQuestions } from "../questions-context";
 import type { RoomPause } from "../../model/room-pause";
 

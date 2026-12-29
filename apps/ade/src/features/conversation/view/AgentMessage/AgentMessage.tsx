@@ -3,10 +3,10 @@ import { Presence } from "@lervo/ui";
 
 import { useRoomStore } from "../../model/room-store";
 import { useConversationStore } from "../../model/store";
-import { AgentText } from "../AgentText/AgentText";
+import { AgentText } from "../AgentText";
 import { usePacedText } from "../paced";
 import styles from "../message-lines.module.css";
-import { HeldMessage } from "../HeldMessage/HeldMessage";
+import { HeldMessage } from "../HeldMessage";
 import { useHeldWord } from "../held-words-context";
 import { useNoticeOver } from "../notices-over-context";
 

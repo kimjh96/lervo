@@ -8,3 +8,4 @@ As of: 2026-10-05
 - [Intake and resolution](change-intake/intake-and-resolution.md): inclusion policy, per-file outcomes, sub-jobs, and resolution fields.
 - [The v4 reviewer](change-intake/v4-reviewer.md): authority, admission, budgets, provider availability, and usage attribution.
 - [Re-queue of stalled jobs](change-intake/requeue.md): eligibility, superseding resolutions, and scan state.
+- [Repository change adapter boundaries](../../../specifications/execution/repository-change-adapter-boundaries.md)

@@ -10,7 +10,7 @@ import { useWorkspaceStore } from "../../model/store";
 import type { Workspace } from "../../model/types";
 import { showConversationMenu } from "./conversation-menu";
 import { statusMessages } from "../messages";
-import { Fold, useFoldKeys } from "../Fold/Fold";
+import { Fold, useFoldKeys } from "../Fold";
 import styles from "./WorkspaceRow.module.css";
 
 /** The signs another feature puts at the end of a conversation's row. */

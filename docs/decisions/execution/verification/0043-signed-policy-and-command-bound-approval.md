@@ -1,7 +1,8 @@
 # ADR-0043: Signed policy and command-bound approval that cannot relax local limits
 
-- Status: accepted
+- Status: `superseded`
 - Decision date: 2026-08-19
+- Superseded by [ADR-0694](../../coordination/hosts/0694-retire-the-hub-and-work-on-one-mac.md): it removed signed Hub policy and its approvals.
 - Amended by: [ADR-0609](../../coordination/remote-control/0609-renew-unchanged-policy-snapshots-on-the-hub.md) (the Hub re-signs an unchanged snapshot before it expires)
 
 ## Context

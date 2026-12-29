@@ -10,6 +10,7 @@ This specification defines Lervo-owned stage timing linked from the [execution s
 - [Direct-terminal stages](stage-observation-and-performance/direct-terminal-stages.md)
 - [Prepared terminal snapshot storage](stage-observation-and-performance/prepared-terminal-snapshot-storage.md)
 - [Prompt assembly and emitted completion instructions](stage-observation-and-performance/prompt-assembly.md)
+- [Compact terminal context implementation](stage-observation-and-performance/compact-terminal-context.md)
 
 ## References
 

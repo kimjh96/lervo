@@ -1,7 +1,7 @@
 import type { AgentSummary } from "@lervo/session-host-contract";
 import { useDepartingInPlace } from "@lervo/ui";
 
-import { AgentRow } from "../AgentRow/AgentRow";
+import { AgentRow } from "../AgentRow";
 
 /**
  * The team's rows. Each project's list keeps its own departures, so switching projects, which

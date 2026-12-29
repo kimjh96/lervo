@@ -14,18 +14,19 @@ import { NO_SESSION, shownSession } from "../../model/shown-session";
 import type { ConversationSource } from "../../model/source";
 import { useConversationStore } from "../../model/store";
 import type { QueuedSince } from "../../model/turns";
-import { Composer } from "../Composer/Composer";
-import { Conversation } from "../Conversation/Conversation";
-import { ConversationImagesProvider } from "../ConversationImagesProvider/ConversationImagesProvider";
+import { Composer } from "../Composer";
+import { Conversation } from "../Conversation";
+import { ConversationImagesProvider } from "../ConversationImagesProvider";
 import styles from "./ConversationPane.module.css";
-import { PaneFailure } from "../PaneFailure/PaneFailure";
-import { QuestionDock } from "../QuestionDock/QuestionDock";
+import { PaneFailure } from "../PaneFailure";
+import { PaneFrame } from "../PaneFrame";
+import { QuestionDock } from "../QuestionDock";
 import { type AnswerQuestion, QuestionAnswers } from "../questions-context";
-import { ToolLinesProvider } from "../ToolLinesProvider/ToolLinesProvider";
+import { ToolLinesProvider } from "../ToolLinesProvider";
 import { WholeMessages } from "../whole-messages";
 import type { Mentionable } from "../../model/mentionables";
 import type { RoomPause } from "../../model/room-pause";
-import { WorkingRow } from "../WorkingRow/WorkingRow";
+import { WorkingRow } from "../WorkingRow";
 
 /**
  * The conversation with its dock: the working line while the agent works, the card of the agents'
@@ -105,7 +106,7 @@ export function ConversationPane(props: {
   // A turn is open while an agent on the line works; one waiting on the owner holds no turn.
   const working = line.some((agent) => !agent.needsYou);
   return (
-    <div className={styles.pane}>
+    <PaneFrame>
       {/* The wait's place covers the pane and centers it; Presence keeps its layers at the start
           of their own place, so the centering stays outside it. The conversation comes in the
           same place, so the words leave as it arrives instead of dwelling over its messages. */}
@@ -116,12 +117,7 @@ export function ConversationPane(props: {
           ) : null}
         </Presence>
       </div>
-      {/* The failure floats over the conversation's top, out of its flow: an open that fails
-          again while the conversation shows must not move the scroller, and with it every row the
-          person reads, as the failure arrives or leaves (rule_d49652619312c52a5e7b7958). */}
-      <div className={styles.failure}>
-        <PaneFailure error={error} className={styles.failureCard} />
-      </div>
+      <PaneFailure error={error} />
       <QuestionAnswers value={props.onAnswer}>
         <ToolLinesProvider conversation={source}>
           <ConversationImagesProvider read={readImage}>
@@ -170,7 +166,7 @@ export function ConversationPane(props: {
           </ConversationImagesProvider>
         </ToolLinesProvider>
       </QuestionAnswers>
-    </div>
+    </PaneFrame>
   );
 }
 

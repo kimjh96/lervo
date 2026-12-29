@@ -23,11 +23,11 @@ import "@lervo/ui/motion.css";
 import { useAgentStore } from "../../src/features/agents";
 import { backgroundLineOf } from "../../src/features/conversation/model/background-line";
 import type { LineAgent } from "../../src/features/conversation/model/working-line";
-import { StatusLine } from "../../src/features/conversation/view/StatusLine/StatusLine";
-import { ToolLine } from "../../src/features/conversation/view/ToolLine/ToolLine";
-import { ToolLinesProvider } from "../../src/features/conversation/view/ToolLinesProvider/ToolLinesProvider";
-import { UnsureMessage } from "../../src/features/conversation/view/UnsureMessage/UnsureMessage";
-import { NoticeLine } from "../../src/features/connection/view/NoticeLine/NoticeLine";
+import { StatusLine } from "../../src/features/conversation/view/StatusLine";
+import { ToolLine } from "../../src/features/conversation/view/ToolLine";
+import { ToolLinesProvider } from "../../src/features/conversation/view/ToolLinesProvider";
+import { UnsureMessage } from "../../src/features/conversation/view/UnsureMessage";
+import { NoticeLine } from "../../src/features/connection/view/NoticeLine";
 import { WholeMessages } from "../../src/features/conversation/view/whole-messages";
 import { useWorkspaceStore } from "../../src/features/workspaces";
 import { defaultLocale, messagesFor, withMessages } from "../../src/i18n/catalog";
@@ -278,7 +278,7 @@ function notice(): void {
       footer: (waiting: boolean) => void;
       footerNotice: typeof footerNotice;
       loadFooter: () => void;
-      speakers: () => void;
+      speakers: () => ReturnType<typeof speakers>;
       marks: () => void;
       marksLaunch: () => void;
       marksWorking: () => void;
@@ -288,7 +288,7 @@ function notice(): void {
       marksActive: typeof marksActive;
       arrivals: ReturnType<typeof arrivals>;
       options: (chosen?: Chosen) => void;
-      title: () => void;
+      title: (renames?: boolean) => void;
       mentionTints: () => void;
       mentions: () => void;
       removal: (code: string, held?: boolean) => void;
@@ -323,7 +323,7 @@ function notice(): void {
   marksActive,
   arrivals: arrivals(root, intl),
   options: (chosen?: Chosen) => options(root, chosen),
-  title: () => title(root, intl),
+  title: (renames = true) => title(root, intl, renames),
   mentionTints: () => mentionTints(root),
   mentions: () => mentions(root, intl),
   removal: (code, held) => removal(root, intl, code, held),

@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 
 import styles from "./HookDetails.module.css";
-import { HookFile } from "../HookFile/HookFile";
+import { HookFile } from "../HookFile";
 
 /** What stands under the added project's sentence: its files, then a paragraph for each fact. */
 export function HookDetails(props: {

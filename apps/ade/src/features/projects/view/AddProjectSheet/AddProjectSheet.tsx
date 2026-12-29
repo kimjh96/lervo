@@ -1,7 +1,7 @@
 import { useCallback, useState } from "react";
 
 import { useProjectStore } from "../../model/store";
-import { ProjectSheet } from "../ProjectSheet/ProjectSheet";
+import { ProjectSheet } from "../ProjectSheet";
 
 /** Shows the window "Add Project" opened, from the switcher or the first run. */
 export function AddProjectSheet() {

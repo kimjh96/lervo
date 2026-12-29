@@ -17,3 +17,7 @@ Assignment interactions have a separate specification. Outcome supervision defin
 ## Verification
 
 Suites declare exact commands, working directories, limits, and outcomes. Lervo compares pre- and post-snapshots and rejects unexpected changes. Bounded command output is artifact data, not event content.
+
+## Decisions
+
+- [ADR-0154: Multi-File Managed Provider Turns and Context Reinjection](../../../decisions/execution/providers/0154-multi-file-managed-provider-turns.md)

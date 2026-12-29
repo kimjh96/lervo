@@ -48,3 +48,7 @@ Apply never reruns the provider. When a candidate rewrites an instruction bridge
 ## Planned autonomous continuation
 
 [ADR-0434](../../decisions/knowledge/repository/canonicalization/0434-converge-background-canonicalization-normalization-and-knowledge.md) implements independent agent review under an exact repository delegation, followed by authorized background apply and lifecycle verification. Generation grants neither review nor write authority. The turn-owned review procedure remains current on projects without reviewed version-4 activation and delegation. See the [runtime contract](../background-knowledge-convergence/runtime.md) for autonomous review/apply and the [authority and completion contract](../background-knowledge-convergence/authority-and-completion.md) for its design boundary.
+
+## Decisions
+
+- [ADR-0367: Bound human README normalization to the package-guide contract](../../decisions/knowledge/documents/0367-bound-human-readme-normalization-to-package-guide.md)

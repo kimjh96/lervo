@@ -2,8 +2,8 @@ import { useCallback, useState } from "react";
 
 import type { AgentSheet } from "../../model/sheets";
 import { useAgentStore } from "../../model/store";
-import { HireSheet } from "../HireSheet/HireSheet";
-import { RoleSheet } from "../RoleSheet/RoleSheet";
+import { HireSheet } from "../HireSheet";
+import { RoleSheet } from "../RoleSheet";
 
 const sheetKey = (sheet: AgentSheet) => (sheet.kind === "hire" ? "hire" : `role:${sheet.roleId}`);
 

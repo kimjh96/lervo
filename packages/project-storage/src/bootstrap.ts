@@ -12,7 +12,7 @@ import { type OutboxStore } from "@lervo/storage-contract";
 
 import { validateProjectStorageLayout, validateRepositoryRoot } from "./layout.js";
 import { withReportReader } from "./report-artifact-reader.js";
-import { migrateLegacyDurableState } from "./durable-layout.js";
+import { hasProjectStore, migrateLegacyDurableState } from "./durable-layout.js";
 import {
   type CloseableArtifactStore,
   type ProjectStorage,
@@ -142,6 +142,18 @@ export function createProjectStorageOpener(
 }
 
 export const openProjectStorage = createProjectStorageOpener(defaultBackends);
+
+/**
+ * Opens the project's storage for a reader of what it recorded, or answers null when no store was
+ * ever made. A plan reads this way: opening the storage to write makes the store, and a plan changes
+ * nothing.
+ */
+export async function openExistingProjectStorage(root: string): Promise<ProjectStorage | null> {
+  const paths = resolveProjectPaths(root);
+  await validateRepositoryRoot(paths);
+  await loadProjectManifest(paths.repositoryRoot);
+  return (await hasProjectStore(paths)) ? openProjectStorage(root) : null;
+}
 
 /** Selected report writers amortize checkpoints; ordinary pooled event writers checkpoint each commit. */
 export const openPooledProjectStorage = createProjectStorageOpener({

@@ -1,4 +1,4 @@
-import { OpenedPopover } from "../OpenedPopover/OpenedPopover";
+import { OpenedPopover } from "../OpenedPopover";
 
 /** A popover under the control that opens it, as a mention's popover hangs under its name. */
 export function PopoverDemo(props: { side?: "below" | "above" }) {

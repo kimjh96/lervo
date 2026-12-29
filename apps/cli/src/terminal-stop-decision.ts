@@ -5,15 +5,23 @@
 // of committed text that nothing was said of (written-send-back-delivery.ts, ADR-1020) may refuse
 // the end of a turn, together and once: neither work an agent holds nor a stored proposal does
 // (ADR-0700). Every block asks for actions only, never the shown message again (ADR-0770).
-import type { TerminalIntegrationProvider } from "@lervo/repository-knowledge";
+import {
+  documentUnlinkedUnrecordedNotice,
+  type TerminalIntegrationProvider,
+} from "@lervo/repository-knowledge";
 
-import { terminalProviderSessionDigest } from "./terminal-event-coordinates.js";
+import {
+  terminalProviderSessionDigest,
+  unmanagedTerminalCoordinates,
+} from "./terminal-event-coordinates.js";
 import { reconcileAtStop } from "./conversation-turn-reconciliation.js";
 import { recordCachedBaseTurnAtStop } from "./terminal-cached-base-turn-record.js";
 import { decisionDifferencesAtStop } from "./decision-comparison-checkout.js";
 import { decisionStatusAtStop } from "./decision-status-checkout.js";
 import {
   freshnessBlockAtStop,
+  lookForUnlinkedAtReenteredStop,
+  recordUnreadTurnAtReenteredStop,
   settleFreshnessAtReenteredStop,
 } from "./terminal-freshness-turn-end.js";
 import type { ParsedTerminalHookInput } from "./terminal-hook-contract.js";
@@ -22,6 +30,7 @@ import { answerStop } from "./terminal-stop-answer.js";
 import { TEXT_HANDOFF_CHECK_MS, textHandoffAtStop } from "./text-handoff-stop.js";
 import { NEXT_STEPS_CHECK_MS, nextStepsAtStop } from "./next-steps-stop.js";
 import type { CliIo } from "./types.js";
+import { preparedTerminalTurnExpectation } from "./terminal-turn-observation.js";
 import { endTurnRuleChecksAtStop } from "./terminal-turn-rules-stop.js";
 import { resolveTerminalRoots } from "./terminal-roots.js";
 import type { OpenTurnJudgmentAsk } from "./turn-judgment-ask.js";
@@ -191,10 +200,7 @@ export async function stopBlockReason(
  * second run lets the turn end, and a conversation's remaining conflicts become unresolved.
  */
 export async function answerReenteredStop(
-  input: Pick<
-    ParsedTerminalHookInput,
-    "providerSessionId" | "lastAssistantMessage" | "transcriptPath"
-  >,
+  input: ParsedTerminalHookInput,
   provider: TerminalIntegrationProvider,
   io: CliIo,
   startedAt: number,
@@ -208,6 +214,12 @@ export async function answerReenteredStop(
     provider,
     providerSessionId: input.providerSessionId,
   });
+  // The turn ends either way; a look that left no record of itself says so where the hook is heard.
+  await unlinkedAtReenteredStop(input, provider, io.cwd).catch((error: unknown) =>
+    io.stderr(
+      `${documentUnlinkedUnrecordedNotice(error instanceof Error ? error.message : String(error))}\n`,
+    ),
+  );
   // ADR-0716: the turn ends; suspicions its first Stop listed stay with its work as unresolved.
   await settleFreshnessAtReenteredStop({
     workingDirectory: io.cwd,
@@ -230,6 +242,47 @@ export async function answerReenteredStop(
   );
   await answerStop(io, io.answer === undefined ? judged : Promise.resolve(null));
   return 0;
+}
+
+/**
+ * ADR-1088: what the turn left unlinked after its first `Stop`. A turn without a prepared context is
+ * not looked at, as at its first `Stop`; one whose record cannot be read is recorded as unchecked.
+ */
+async function unlinkedAtReenteredStop(
+  input: ParsedTerminalHookInput,
+  provider: TerminalIntegrationProvider,
+  workingDirectory: string,
+): Promise<void> {
+  const { providerSessionId } = input;
+  const coordinates = unmanagedTerminalCoordinates(provider, input);
+  const terminalSessionDigest = coordinates.providerSessionDigest;
+  const { evidenceRoot } = await resolveTerminalRoots(workingDirectory);
+  let turn: Awaited<ReturnType<typeof preparedTerminalTurnExpectation>>;
+  try {
+    turn = await preparedTerminalTurnExpectation(
+      evidenceRoot,
+      coordinates,
+      provider,
+      providerSessionId,
+    );
+  } catch (error) {
+    const failure = error instanceof Error ? error.message : String(error);
+    return recordUnreadTurnAtReenteredStop({
+      evidenceRoot,
+      terminalSessionDigest,
+      now: new Date(),
+      failure,
+    });
+  }
+  if (turn === null) return;
+  await lookForUnlinkedAtReenteredStop({
+    workingDirectory,
+    providerSessionId,
+    terminalSessionDigest,
+    observationId: turn.observationId,
+    turnStartedAt: new Date(turn.preparedAt),
+    now: new Date(),
+  });
 }
 
 async function judgmentAtReenteredStop(

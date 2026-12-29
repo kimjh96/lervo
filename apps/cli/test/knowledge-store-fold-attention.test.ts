@@ -4,7 +4,10 @@ import { join } from "node:path";
 import { knowledgeStoreDirectoryOf } from "@lervo/project-storage";
 import { expect, it } from "vitest";
 
-import { readKnowledgeStoreFoldAttention } from "../src/knowledge-store-fold-attention.js";
+import {
+  readAgentMemoryOwnersAttention,
+  readKnowledgeStoreFoldAttention,
+} from "../src/knowledge-store-fold-attention.js";
 import { inspectOperatingAttention } from "../src/operating-attention-inspection.js";
 import { repository, useSessionFixture } from "./agent-session-fixture.js";
 
@@ -108,4 +111,27 @@ it("shows the unkept knowledge store fold in the operating attention report (pli
   // A kept fold removes the note, and the item with it.
   await rm(join(directory, "ledger-fold-unkept.json"));
   expect(await folds()).toEqual([]);
+}, 60_000);
+
+it("names the owners of agents' memory that are not kept, and why (pli_dd8c5c87)", async () => {
+  const { root } = await repository();
+  const directory = await knowledgeStoreDirectoryOf(root);
+  expect(await readAgentMemoryOwnersAttention(root)).toEqual([]);
+  await mkdir(directory, { recursive: true });
+  await writeFile(
+    join(directory, "agent-memory-owners-unkept.json"),
+    JSON.stringify({ schemaVersion: 1, reason: "unwritable", bytes: null, code: "EACCES", seq: 7 }),
+  );
+  const issue = {
+    code: "agent_memory_owners_unwritable",
+    command:
+      "let Lervo write the agent-memory folder of the knowledge store named in the detail; until the owners are kept, every lervo agent memory show and recall opens every agent's texts again",
+    detail: `${directory} · EACCES · at store version 7`,
+  };
+  expect(await readAgentMemoryOwnersAttention(root)).toEqual([issue]);
+  const owners = async () =>
+    (await inspectOperatingAttention({ repositoryRoot: root })).items
+      .filter((item) => item.kind === "knowledge_lifecycle")
+      .filter((item) => item.issueCode?.startsWith("agent_memory_owners_"));
+  expect(await owners()).toMatchObject([{ issueCode: issue.code, detail: issue.detail }]);
 }, 60_000);
