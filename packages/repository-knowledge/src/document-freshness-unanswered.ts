@@ -11,12 +11,13 @@ import { canonicalJson } from "./integrity.js";
 /**
  * ADR-1064: what the cycle made of the agents' confirmations. `read`: the queue left out what they
  * answer. `agent_store_unreadable`: the store the agents' gates write could not be read, so its
- * answers are missing. `undecided`: Git could not say what the confirmed paths hold, so every
+ * answers are missing. `own_answers_unreadable` (ADR-1117): the answers the stage settled itself
+ * could not be read. `undecided`: Git could not say what the confirmed paths hold, so every
  * question stays asked. `not_kept`: the answers hold for this cycle and could not be written, so
  * the next cycle decides them again.
  */
 export type DocumentFreshnessAnswerReading =
-  "read" | "agent_store_unreadable" | "undecided" | "not_kept";
+  "read" | "agent_store_unreadable" | "own_answers_unreadable" | "undecided" | "not_kept";
 
 /**
  * Writes what the cycle found answered into the store that asks: a confirmation leaves its store
