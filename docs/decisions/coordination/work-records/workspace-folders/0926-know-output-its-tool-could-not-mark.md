@@ -18,7 +18,13 @@ This can happen to any two tools that share a directory. A list of tool or direc
 
 1. **Tags cover a path, and the repository remembers what stood there.** When a pass looks at a worktree and finds a directory with a valid cache directory tag, it remembers the directory's path in the worktree, the names of the entries right inside it, and which worktree held each.
 2. **A name counts only when the tagged directories of two worktrees held it.** A tag says which tool made the directory, not who made each entry. What someone put by hand stands in one of them; what the tool makes stands in several. A name seen in one worktree, however often, is never taken for output.
-3. **An untagged directory counts as output only when such names are all it holds.** Git ignores it whole, tags were found at the same path in worktrees of the same repository, every entry right inside it is a name that counts there, and no other repository is inside. One other entry may be the only copy, so the whole directory stays then. It is cleared whole or not at all.
+3. **An untagged directory counts as output only when such names are all it holds.** All of these must be true:
+   - Git ignores it whole.
+   - Tags were found at the same path in worktrees of the same repository.
+   - Every entry right inside it is a name that counts there.
+   - No other repository is inside.
+
+   One other entry may be the only copy, so the whole directory stays then. It is cleared whole or not at all.
 4. **The memory lives in the Git directory the repository's worktrees share,** in `lervo-output-marks.json`, so that it goes with the repository. It holds at most 256 paths, and at most 256 entries of each. A memory that does not read counts as empty: less is known to be output, never more.
 5. **Only the bound on resting output uses it.** A closing still carries out what has no mark of its own (ADR-0868).
 
@@ -26,7 +32,13 @@ This can happen to any two tools that share a directory. A list of tool or direc
 
 ## Measured before the change
 
-Read only, on 2026-12-24, over the 424 registered worktrees of that repository: 354 worktrees under Lervo's folder had a `target` at their root. 2 were tagged. One of the 2 also held two names that are not Cargo's, an unpacked source archive; the other did not. The other 352 held only names that stood in both, and took 171.5 GiB by `du`. How much of it rests at a given time, and what the installed product clears, is still to be measured (`pli_6a584c0d17050e160dd8a909`).
+Read only, on 2026-12-24, over the 424 registered worktrees of that repository:
+
+- 354 worktrees under Lervo's folder had a `target` at their root.
+- 2 were tagged. One of them also held two names that are not Cargo's, an unpacked source archive; the other did not.
+- The other 352 held only names that stood in both tagged ones, and took 171.5 GiB by `du`.
+
+How much of it rests at a given time, and what the installed product clears, is still to be measured (`pli_6a584c0d17050e160dd8a909`).
 
 ## Consequences
 
