@@ -1,7 +1,7 @@
 // ADR-0719, Bora's review of #1145: a session start's part handlers count their rules as delivered
 // only by the evidence each leaves of what it printed. A part that never ran, failed, or printed
 // other text than the session's next call sees leaves that call to send the rules in full.
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
@@ -151,5 +151,24 @@ describe("rule part evidence (ADR-0719)", () => {
     await sessionStart(root, "compact", { transcript_path: transcriptPath });
     const call = await read(root);
     expect(call.hookSpecificOutput?.additionalContext).toContain("Respond in Korean.");
+  });
+
+  it("ignores the epoch of an earlier start that a compaction could not replace", async () => {
+    const root = await withParts();
+    await start(root);
+    await part(root, 1);
+    // The session made no call since, so the earlier start's evidence still waits.
+    const epochs = resolve(root, ".lervo/state/terminal-integration/epochs");
+    await chmod(epochs, 0o500);
+    try {
+      const answer = await sessionStart(root, "compact", { transcript_path: transcriptPath });
+      expect(answer.hookSpecificOutput?.additionalContext).toContain(
+        "Lervo could not replace the record of this session's earlier start",
+      );
+      const call = await read(root);
+      expect(call.hookSpecificOutput?.additionalContext).toContain("Respond in Korean.");
+    } finally {
+      await chmod(epochs, 0o700);
+    }
   });
 });
