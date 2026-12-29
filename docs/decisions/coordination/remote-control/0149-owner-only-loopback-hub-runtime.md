@@ -1,7 +1,8 @@
 # ADR-0149: Owner-Only, Loopback-Restricted Hub Runtime
 
-- Status: accepted
+- Status: `superseded`
 - Decision date: 2026-08-22
+- Superseded by [ADR-0694](../hosts/0694-retire-the-hub-and-work-on-one-mac.md): it removed the Hub runtime.
 
 > Extended by ADR-0158 for direct TLS and ADR-0159 for bearer-credential reload.
 

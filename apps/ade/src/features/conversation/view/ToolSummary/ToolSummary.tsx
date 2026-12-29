@@ -7,13 +7,13 @@ import {
 import type { ReactNode } from "react";
 import { FormattedMessage } from "react-intl";
 
-import { LervoSentence } from "../LervoSentence/LervoSentence";
+import { LervoSentence } from "../LervoSentence";
 import { toolCount } from "./tool-count";
 import shared from "../tool-lines.module.css";
 import styles from "./ToolSummary.module.css";
-import { ToolSubject } from "../ToolSubject/ToolSubject";
-import { ToolResult } from "../ToolResult/ToolResult";
-import { LervoName } from "../LervoName/LervoName";
+import { ToolSubject } from "../ToolSubject";
+import { ToolResult } from "../ToolResult";
+import { LervoName } from "../LervoName";
 
 export type ToolItem = Extract<ConversationItem, { kind: "tool_activity" }>;
 

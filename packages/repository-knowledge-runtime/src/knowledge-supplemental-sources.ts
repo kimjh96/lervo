@@ -1,4 +1,4 @@
-import { openProjectStorage } from "@lervo/project-storage";
+import { openExistingProjectStorage } from "@lervo/project-storage";
 import {
   collectExecutionEventSourcePages,
   collectVerificationResultSources,
@@ -7,11 +7,15 @@ import {
 } from "@lervo/repository-knowledge";
 import { loadVerificationSuiteIfPresent } from "@lervo/verification";
 
-/** Verification results and execution event pages the repository knowledge scan reads beside files. */
+/**
+ * Verification results and execution event pages the repository knowledge scan reads beside files.
+ * A project with no store yet recorded neither, and reading it makes no store.
+ */
 export async function collectLocalKnowledgeSources(
   repositoryRoot: string,
 ): Promise<RepositorySupplementalSource[]> {
-  const storage = await openProjectStorage(repositoryRoot);
+  const storage = await openExistingProjectStorage(repositoryRoot);
+  if (storage === null) return [];
   try {
     const policy = await loadRepositoryKnowledgePolicy(repositoryRoot);
     const verificationSources = await collectVerificationResultSources({

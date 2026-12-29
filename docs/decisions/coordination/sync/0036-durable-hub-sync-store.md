@@ -1,7 +1,8 @@
 # ADR-0036: Hub Sync Storage Commits Before Responding
 
-- Status: `partially superseded`; ADR-0038 defines asynchronous command and incremental-acceptance boundaries
+- Status: `superseded`
 - Decision date: 2026-08-19
+- Superseded by [ADR-0694](../hosts/0694-retire-the-hub-and-work-on-one-mac.md): it removed the Hub sync store.
 
 ## Context
 

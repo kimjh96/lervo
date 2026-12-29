@@ -18,8 +18,8 @@ import { restartForUpdates } from "../../model/restart";
 import { useConnectionStore } from "../../model/store";
 import { settleHostUpdate } from "../../model/update";
 import styles from "./FooterNotices.module.css";
-import { loadNoticeDetails } from "../NoticeDetail/LazyNoticeDetail";
-import { NoticeLines } from "../NoticeLines/NoticeLines";
+import { loadNoticeDetails } from "../NoticeDetail";
+import { NoticeLines } from "../NoticeLines";
 
 /**
  * The sidebar footer's notices as one line (owner-confirmed mockup, 2026-11-30): the most urgent

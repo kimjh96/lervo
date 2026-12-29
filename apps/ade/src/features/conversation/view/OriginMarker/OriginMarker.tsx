@@ -1,5 +1,5 @@
 import { useWorkspaceStore } from "../../../workspaces";
-import { type Origin, OriginMarkerView } from "../OriginMarkerView/OriginMarkerView";
+import { type Origin, OriginMarkerView } from "../OriginMarkerView";
 
 /**
  * Where a message from elsewhere came from, at the end of its sender's speaker line (ADE design

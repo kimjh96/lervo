@@ -6,9 +6,9 @@ import { useApplicationCommands } from "../../../../ports";
 import { setAgentModel } from "../../model/controller";
 import { autoModelName, effortChange, tierChoices } from "../../model/model-choices";
 import { useAgentStore } from "../../model/store";
-import { ProfileChoices } from "../ProfileChoices/ProfileChoices";
-import { ProfileNote } from "../ProfileNote/ProfileNote";
-import { ProfileSection } from "../ProfileSection/ProfileSection";
+import { ProfileChoices } from "../ProfileChoices";
+import { ProfileNote } from "../ProfileNote";
+import { ProfileSection } from "../ProfileSection";
 
 /** Each effort's words: the provider's own choice first, then lowest first. */
 const EFFORTS: readonly { value: string; message: MessageDescriptor }[] = [

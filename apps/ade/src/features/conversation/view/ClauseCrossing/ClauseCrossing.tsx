@@ -4,8 +4,8 @@ import { type Phase, opensEnd } from "../clause-change";
 import { layerKey } from "../clause-crossing";
 import shared from "../status-sentence.module.css";
 import styles from "./ClauseCrossing.module.css";
-import { ClauseWords } from "../ClauseWords/ClauseWords";
-import { ClauseComma } from "../ClauseComma/ClauseComma";
+import { ClauseWords } from "../ClauseWords";
+import { ClauseComma } from "../ClauseComma";
 
 /**
  * The sentence while it changes: each clause in its place, a clause that leaves still there as it

@@ -1,0 +1,1 @@
+export { AddedHooksSentence } from "./AddedHooksSentence";

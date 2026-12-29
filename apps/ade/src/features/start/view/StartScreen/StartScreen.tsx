@@ -2,8 +2,8 @@ import { ViewPresence } from "@lervo/ui";
 
 import { ImageOpener } from "../../../conversation";
 import { startView, useFirstRun } from "../first-run";
-import { FirstRunWelcome, useFirstRunWelcome } from "../FirstRunWelcome/LazyFirstRunWelcome";
-import { StartForm } from "../StartForm/StartForm";
+import { FirstRunWelcome, useFirstRunWelcome } from "../FirstRunWelcome";
+import { StartForm } from "../StartForm";
 
 /**
  * The start screen: one instruction and the agent, in the switcher's project; Lervo does the rest. Images

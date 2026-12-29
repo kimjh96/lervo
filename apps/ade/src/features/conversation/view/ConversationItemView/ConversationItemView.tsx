@@ -1,13 +1,13 @@
 import type { ConversationItem } from "@lervo/session-host-contract";
 import type { ComponentType } from "react";
 
-import { PeerMessage } from "../PeerMessage/PeerMessage";
+import { PeerMessage } from "../PeerMessage";
 import { useGrownText } from "../window-rows";
-import { ToolLine } from "../ToolLine/ToolLine";
-import { UserMessage } from "../UserMessage/UserMessage";
-import { AgentMessage } from "../AgentMessage/AgentMessage";
-import { QuestionMessage } from "../QuestionMessage/QuestionMessage";
-import { LervoNotice } from "../LervoNotice/LervoNotice";
+import { ToolLine } from "../ToolLine";
+import { UserMessage } from "../UserMessage";
+import { AgentMessage } from "../AgentMessage";
+import { QuestionMessage } from "../QuestionMessage";
+import { LervoNotice } from "../LervoNotice";
 
 type Renderer<Kind extends ConversationItem["kind"]> = ComponentType<{
   item: Extract<ConversationItem, { kind: Kind }>;

@@ -47,3 +47,5 @@ The compilation contract comprises:
 - [Approval-gated cross-provider fuzzy merge](../decisions/knowledge/semantics/0227-approval-gated-cross-provider-fuzzy-merge.md)
 - [Fail-closed provider terminal integration](../decisions/execution/providers/0196-fail-closed-provider-terminal-integration.md)
 - [Bounded instruction registry and semantic durable-rule intake](../decisions/knowledge/semantics/0304-bounded-instruction-registry-and-semantic-durable-rule-intake.md)
+- [Knowledge CLI command surface](../distribution/knowledge-cli-command-surface.md)
+- [ADR-0366: Refine canonicalization and governed-work decision routes](../decisions/knowledge/repository/canonicalization/0366-refine-canonicalization-and-governed-work-decision-routes.md)

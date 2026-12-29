@@ -1,7 +1,7 @@
 import type { ProjectTerminalHooks } from "@lervo/session-host-contract";
 import { FormattedMessage } from "react-intl";
 
-import { HookDetails } from "../HookDetails/HookDetails";
+import { HookDetails } from "../HookDetails";
 
 type Hooks = Extract<ProjectTerminalHooks, { status: "not_installed" }>;
 

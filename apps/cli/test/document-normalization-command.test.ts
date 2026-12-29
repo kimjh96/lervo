@@ -24,7 +24,10 @@ describe("document normalization CLI", () => {
       "# Runtime notes\n\n## Start\n\nRun the runtime.\n",
     );
     const executable = resolve(root, "codex-normalizer-fixture.mjs");
-    const invocationLog = resolve(root, ".lervo/state/normalization-invocations.log");
+    // Beside the repository: the provider may run before anything made the project's state folder.
+    const records = await mkdtemp(resolve(tmpdir(), "lervo-cli-document-normalization-records-"));
+    roots.push(records);
+    const invocationLog = resolve(records, "invocations.log");
     await writeFile(
       executable,
       `#!/usr/bin/env node

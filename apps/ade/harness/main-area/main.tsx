@@ -29,11 +29,11 @@ import {
 } from "@lervo/ui";
 import "../../src/app/global.css";
 import "@lervo/ui/motion.css";
-import { FrameBox } from "../../src/app/FrameBox/FrameBox";
-import { MainColumn } from "../../src/app/MainColumn/MainColumn";
-import { MainView } from "../../src/app/MainView/MainView";
-import { Sidebar } from "../../src/app/Sidebar/Sidebar";
-import { TitleBar } from "../../src/app/TitleBar/TitleBar";
+import { FrameBox } from "../../src/app/FrameBox";
+import { MainColumn } from "../../src/app/MainColumn";
+import { MainView } from "../../src/app/MainView";
+import { Sidebar } from "../../src/app/Sidebar";
+import { TitleBar } from "../../src/app/TitleBar";
 import { useRoomStore } from "../../src/features/conversation/model/room-store";
 import {
   holdConversationStore,
@@ -41,11 +41,11 @@ import {
 } from "../../src/features/conversation/model/store";
 import { PAGE_ITEMS } from "../../src/features/conversation/model/window";
 import type { ConversationSource } from "../../src/features/conversation/model/source";
-import { Conversation } from "../../src/features/conversation/view/Conversation/Conversation";
-import { ConversationPane } from "../../src/features/conversation/view/ConversationPane/ConversationPane";
-import { PaneFrame } from "../../src/features/conversation/view/PaneFrame/PaneFrame";
-import { WorkingRow } from "../../src/features/conversation/view/WorkingRow/WorkingRow";
-import { ToolLinesProvider } from "../../src/features/conversation/view/ToolLinesProvider/ToolLinesProvider";
+import { Conversation } from "../../src/features/conversation/view/Conversation";
+import { ConversationPane } from "../../src/features/conversation/view/ConversationPane";
+import { PaneFrame } from "../../src/features/conversation/view/PaneFrame";
+import { WorkingRow } from "../../src/features/conversation/view/WorkingRow";
+import { ToolLinesProvider } from "../../src/features/conversation/view/ToolLinesProvider";
 import { defaultLocale, messagesFor, withMessages } from "../../src/i18n/catalog";
 import { type Adapters, AdaptersProvider } from "../../src/ports/context";
 import type { JumpShown, ViewMove } from "../../src/ports/view-moves";

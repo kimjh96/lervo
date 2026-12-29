@@ -29,6 +29,8 @@ Composition cannot reside in `@lervo/project`: coupling project configuration to
 5. Open the event and outbox store with the manifest project ID at `.lervo/data/events.sqlite`.
 6. Open the artifact store at `.lervo/data/cas`.
 
+Opening this way creates the stores that are missing. A reader that only plans opens an existing store with `openExistingProjectStorage`, which steps 1 and 2 also guard. It answers null, and creates nothing, when no store was ever made: no event database, no legacy durable entry, and no marker of a store that moved to another checkout. `lervo upgrade` and `lervo migrate knowledge` plan through it, so planning an unused or held repository leaves `.lervo/data` absent. Null means that nothing was recorded; a store that cannot be opened still fails.
+
 The caller cannot separately provide a project ID or backend path; manifest identity and storage location derive from one path contract. A manifest with Hub disabled may still open local stores. Bootstrap does not automatically create outbox entries. After authenticated registration, a separately configured Node owns destination reconciliation under ADR-0194.
 
 ### Failure and cleanup

@@ -9,7 +9,7 @@ import {
   useSessionHost,
 } from "../../../../ports";
 import { type RetireStep, retireWorkspace } from "../../../workspaces";
-import { type Refusal, RemovalRefusal } from "../RemovalRefusal/RemovalRefusal";
+import { type Refusal, RemovalRefusal } from "../RemovalRefusal";
 import styles from "./WorkspaceControls.module.css";
 
 type Step =

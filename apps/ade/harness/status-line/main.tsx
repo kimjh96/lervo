@@ -14,7 +14,7 @@ import "../../src/app/global.css";
 import { startMotionsOnTheirFrame } from "@lervo/ui";
 import "@lervo/ui/motion.css";
 import { useAgentStore } from "../../src/features/agents";
-import { WorkingRow } from "../../src/features/conversation/view/WorkingRow/WorkingRow";
+import { WorkingRow } from "../../src/features/conversation/view/WorkingRow";
 import { defaultLocale, messagesFor, withMessages } from "../../src/i18n/catalog";
 import { type Adapters, AdaptersProvider } from "../../src/ports/context";
 import { hold, tick } from "../motion/clock";

@@ -5,7 +5,7 @@ import { Button } from "@lervo/ui";
 import type { AddedHooks } from "../../../projects";
 import { useWorkspaceStore } from "../../../workspaces";
 import { hooksUndoRefusal } from "../../model/hooks-undo";
-import { CopyCommand } from "../CopyCommand/CopyCommand";
+import { CopyCommand } from "../CopyCommand";
 
 /** What the person can do: undo here, or run a command when only the terminal can. */
 export function AddedHooksOffer(props: {

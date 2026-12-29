@@ -5,7 +5,13 @@ export * from "./document-freshness-commit-check.js";
 export * from "./document-freshness-confirmation.js";
 export * from "./document-freshness-notice.js";
 export * from "./document-freshness-turn-end.js";
-export * from "./document-freshness-unresolved.js";
+export {
+  documentFreshnessTurnDelta,
+  markDocumentUnlinkedTold,
+  settleDocumentFreshnessTurnEndUnresolved,
+  type DocumentUnlinkedLine,
+} from "./document-freshness-unresolved.js";
+export { recordUnlinkedAtSecondStop } from "./document-unlinked-second-stop.js";
 export * from "./document-freshness-summary-status.js";
 export {
   documentsUnjudgedForTheirNames,

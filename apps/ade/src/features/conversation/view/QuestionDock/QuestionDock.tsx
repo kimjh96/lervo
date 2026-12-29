@@ -4,7 +4,7 @@ import { Presence } from "@lervo/ui";
 import { type Draft, EMPTY_DRAFT } from "../../model/questions";
 import styles from "./QuestionDock.module.css";
 import { useAnswerQuestion, useQuestions } from "../questions-context";
-import { QuestionCard } from "../QuestionCard/QuestionCard";
+import { QuestionCard } from "../QuestionCard";
 
 /**
  * The place above the reply card that holds the waiting questions' card. The card floats on glass
