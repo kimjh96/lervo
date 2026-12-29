@@ -107,8 +107,10 @@ export const movesItsSpace = (element: Element): boolean => onItsWay(latestMove.
  * its content grows by meanwhile is added to the whole move at once, as it is added once the space
  * is open. An opening that kept its first target clipped a reply that grew in it, and showed all of
  * that growth, 132 px, in the frame it ended (pli_8f19fa2d). An element that opens or closes moves
- * its margins with its size, so they never jump when it mounts or unmounts. Nothing moves under reduced motion, without
- * the Web Animations API, or when the sizes match.
+ * its margins with its size, so they never jump when it mounts or unmounts. `keeps` names what it
+ * holds along a line: each keeps the width it has now until the move ends, so words that shorten to
+ * their room are uncovered whole instead of being cut anew in every frame. Nothing moves under
+ * reduced motion, without the Web Animations API, or when the sizes match.
  */
 export function moveSpace(
   element: HTMLElement,
@@ -119,6 +121,7 @@ export function moveSpace(
     duration: number;
     hold: boolean;
     grows?: boolean;
+    keeps?: readonly HTMLElement[];
     margins?: { from: Margins; to: Margins };
   },
 ): Animation | null {
@@ -137,7 +140,9 @@ export function moveSpace(
   // Only the moving axis clips, so what paints outside the content across it, such as a working
   // mark's ring, stays whole while an inline place closes.
   const clipped = block ? "overflow-y" : "overflow-x";
+  const kept = move.keeps?.map((held) => [held, sizeOf(held, move.axis)] as const) ?? [];
   element.style.setProperty(clipped, "clip");
+  for (const [held, size] of kept) held.style.setProperty("min-width", `${size}px`);
   const frames = (grown: number) => [
     frame(Math.max(0, move.from + grown), move.margins?.from),
     frame(move.to + grown, move.margins?.to),
@@ -159,7 +164,9 @@ export function moveSpace(
   // element's latest move ends the clipping, so the content never shows outside a space that
   // still moves, as a mark that came back did outside its row's working ring (2026-11-30).
   animation.addEventListener("cancel", () => {
-    if (latestMove.get(element) === animation) element.style.removeProperty(clipped);
+    if (latestMove.get(element) !== animation) return;
+    element.style.removeProperty(clipped);
+    for (const [held] of kept) held.style.removeProperty("min-width");
   });
   animation.addEventListener("finish", () => {
     if (!move.hold) animation.cancel();

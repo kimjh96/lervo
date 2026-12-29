@@ -256,7 +256,9 @@ function render(view: string, content: ReactNode): void {
           <FrameBox>
             <Sidebar folded={false} />
             <MainColumn>
-              <ViewPresence view={view}>{content}</ViewPresence>
+              <ViewPresence view={view} firstArrives>
+                {content}
+              </ViewPresence>
             </MainColumn>
           </FrameBox>
         </AdaptersProvider>

@@ -12,7 +12,7 @@ export function LervoNotice({
 }: {
   item: Extract<ConversationItem, { kind: "lervo_notice" }>;
 }) {
-  const over = useNoticeOver(item.itemId);
+  const over = useNoticeOver();
   if (showsNothing(item)) return null;
   if (!goesWhenOver(item)) return <LervoNoticeLine item={item} />;
   // A line that is over gives its space back; one that was over before it showed never had any.

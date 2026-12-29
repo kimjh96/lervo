@@ -1,6 +1,7 @@
 import { Component, createRef, type ReactNode } from "react";
 
 import {
+  afterMotion,
   Arriving,
   leaveFrom,
   motionsOf,
@@ -37,6 +38,12 @@ type Moving = ReadonlyMap<number, Readonly<Record<string, string>>>;
 
 /** What marks a glass surface, which a view never fades (ADE motion, "Changing views"). */
 const GLASS = "[data-glass]";
+/**
+ * What a box that fills its view and only places what it holds spreads on itself: it draws nothing,
+ * so what it holds fades in its stead, each part as a picture of its own size and not of the whole
+ * main area (ADE motion, "Changing views"; pli_6a41303f). The stylesheet reads the mark.
+ */
+export const viewParts = { "data-view-parts": "" } as const;
 /** What marks a glass surface both views show in one place, which stays as one. */
 const SHARED = "data-shared";
 
@@ -126,20 +133,6 @@ function movingValues(layer: Element, elements: readonly Element[]) {
     values.set(index, { ...values.get(index), ...valuesOnScreen(animation) });
   }
   return { own, under };
-}
-
-/**
- * Runs `then` once each motion `animations` hold has ended, played out or cancelled; a motion that
- * repeats without end, such as a breath, is not waited for. A view's arrival and its copy's leaving
- * end on their own fades, not on a clock: a clock started at the change ran out while a late first
- * frame still held the fade back, so a view's marks came off as it still faded in, and a
- * conversation placed then faded again inside it (pli_ab3a5e38, as pli_31daa156 for the window).
- */
-function afterMotion(animations: readonly Animation[], then: () => void): void {
-  const ending = animations.filter(
-    (animation) => animation.effect?.getComputedTiming().iterations !== Infinity,
-  );
-  void Promise.allSettled(ending.map((animation) => animation.finished)).then(then);
 }
 
 /** Copies how a view looks now, with its scroll offsets and controls, which a copy does not keep. */
@@ -254,16 +247,25 @@ function place(
 
 interface Props {
   view: string;
+  /**
+   * Whether the first view fades in as it mounts, part by part as a later one does, but in place.
+   * Without it the first view is there at once, or fades with the content around it.
+   */
+  firstArrives?: boolean;
   children: ReactNode;
 }
+
+/** How a view arrives: the first in place, a later one with a rise. The marks `data-enter` takes. */
+type Arrival = "first" | "changed";
 
 interface State {
   readonly view: string;
   /**
-   * Whether the view is arriving: it changed and its arrival has not ended. The mark comes off
-   * when the arrival ends, so the rules that find the view's glass stop matching while it streams.
+   * Whether the view is arriving: it is the first or it changed, and its arrival has not ended. The
+   * mark comes off when the arrival ends, so the rules that find the view's glass stop matching
+   * while it streams.
    */
-  readonly arriving: boolean;
+  readonly arriving: Arrival | null;
   readonly ghosts: readonly Ghost[];
 }
 
@@ -277,8 +279,8 @@ interface State {
  * glass in one view arrives and leaves as a floating surface, and glass both views show in one
  * place stays while only its content changes. The copy is inert
  * markup, not React: the old view unmounts at once, so its sessions close as before, and data it
- * loses, such as a removed workspace, never empties it while it fades. The first view shows with
- * the window, which arrives on its own.
+ * loses, such as a removed workspace, never empties it while it fades. The first view fades in as it
+ * mounts only when `firstArrives` says so. A box marked with `viewParts` fades by what it holds.
  *
  * It is a class because only `getSnapshotBeforeUpdate` reads the old view's markup after React
  * decides the change and before React removes it.
@@ -287,12 +289,16 @@ export class ViewPresence extends Component<Props, State> {
   // Whether the content around the views arrives, so a view that mounts with it does not fade again.
   static override contextType = Arriving;
   declare context: boolean;
-  override state: State = { view: this.props.view, arriving: false, ghosts: [] };
+  override state: State = {
+    view: this.props.view,
+    arriving: this.props.firstArrives === true ? "first" : null,
+    ghosts: [],
+  };
   private readonly current = createRef<HTMLDivElement>();
   private mounted = false;
 
   static getDerivedStateFromProps(props: Props, state: State): Partial<State> | null {
-    return props.view === state.view ? null : { view: props.view, arriving: true };
+    return props.view === state.view ? null : { view: props.view, arriving: "changed" };
   }
 
   override getSnapshotBeforeUpdate(previous: Props): Ghost | null {
@@ -303,19 +309,25 @@ export class ViewPresence extends Component<Props, State> {
 
   override componentDidMount(): void {
     this.mounted = true;
+    if (this.state.arriving !== null) this.endArrival();
   }
 
   override componentDidUpdate(_previous: Props, _state: State, ghost: Ghost | null): void {
     if (ghost === null) return;
     // The copy leaves as the new view arrives, on the same clock.
     this.setState((state) => ({ ghosts: [...state.ghosts, ghost] }));
+    this.endArrival();
+  }
+
+  /** Takes the view's mark off once its arrival has ended. */
+  private endArrival(): void {
     const layer = this.current.current;
-    // The view's arrival ends with its own fade, so its marks come off: a view left marked as arriving replayed its arrival on every part that joined it later, and read as never
-    // shown when the next view came (Orin, pli_c222a814).
+    // The view's arrival ends with its own fade, so its marks come off: a view left marked as
+    // arriving replayed its arrival on every part that joined it later, and read as never shown when
+    // the next view came (Orin, pli_c222a814).
     const { view } = this.state;
     afterMotion(layer === null ? [] : motionsOf(layer, { subtree: true }), () => {
-      if (this.mounted)
-        this.setState((state) => (state.view === view ? { arriving: false } : null));
+      if (this.mounted) this.setState((state) => (state.view === view ? { arriving: null } : null));
     });
   }
 
@@ -337,10 +349,10 @@ export class ViewPresence extends Component<Props, State> {
           key={view}
           ref={this.current}
           className={styles.view}
-          data-enter={arriving ? "" : undefined}
+          data-enter={arriving ?? undefined}
         >
           {/* A place that mounts with the arriving view fades on the view's clock alone. */}
-          <Arriving.Provider value={this.context || arriving}>
+          <Arriving.Provider value={this.context || arriving !== null}>
             {this.props.children}
           </Arriving.Provider>
         </div>

@@ -3,6 +3,7 @@ import { motion } from "@lervo/design-tokens";
 import { motionsOf } from "./ended";
 import { startMotion, startOnItsFrame } from "./first-frame";
 import { reducedMotion } from "./reduced-motion";
+import { STRENGTH } from "./strength-change";
 
 /** What marks a Presence layer, so a place tells its own layers from those of a nested place. */
 export const LAYER = "data-layer";
@@ -16,13 +17,15 @@ export const LAYER = "data-layer";
  * never the element's coming or going. Counted, it held a leaving on a change the leaving itself
  * ends: "Jump to latest" left while its fill moved under the pointer, the leaving's `inert` ended
  * the hover, the cancelled fill never finished, and the button stayed on screen, leaving and inert,
- * until the room closed (pli_c56ccb77).
+ * until the room closed (pli_c56ccb77). A status mark's change of strength (`useStrength`) is a
+ * change of state in the same way.
  */
 export function fadesOf(element: Element): Animation[] {
   return motionsOf(element, { subtree: true }).filter((animation) => {
     const effect = animation.effect;
     let target = effect !== null && "target" in effect ? (effect as KeyframeEffect).target : null;
     if ("transitionProperty" in animation) return false;
+    if (animation.id === STRENGTH) return false;
     if (animation.effect?.getComputedTiming().iterations === Infinity) return false;
     for (let depth = 0; target !== null && depth <= 2; depth += 1) {
       if (target === element) return true;

@@ -1,6 +1,6 @@
 // A reader of the main area harness's conversation: wheels or scrolls up through its history, and
 // follows where each row is painted on the way. The reading checks and the resize checks share it.
-/* global document, IntersectionObserver, MutationObserver, requestAnimationFrame -- handed to the page */
+/* global cancelAnimationFrame, document, IntersectionObserver, MutationObserver, requestAnimationFrame -- handed to the page */
 import { MEASURING_LIMIT_MS, QUIET_FRAMES } from "./page-settle.mjs";
 
 /** The rows in the flow of the view; one laid aside to be measured is not seen. */
@@ -12,8 +12,15 @@ export const SHOWN_FIRST = 100;
 /** One wheel event, about one a frame. */
 export const WHEEL_PX = 240;
 export const WHEEL_GAP_MS = 12;
-/** How long a reader may wheel on and come no farther from the live end, in ms. */
-export const STALLED_MS = 1500;
+/**
+ * How many frames the page may draw while a reader who scrolls on comes no farther from the live
+ * end: 1.5 s of them at 60 a second. Frames and not time, for a page only moves in them: a page
+ * whose frames were held back, so that it drew 22 in 2.5 s, had not stopped the reader
+ * (pli_1a1e9719).
+ */
+export const STALLED_FRAMES = 90;
+/** How long the page may take to draw those frames before the reader counts as stopped, in ms. */
+const STALLED_LIMIT_MS = MEASURING_LIMIT_MS;
 /** How long rows are followed after the last wheel event, in ms: past the virtualizer's wait. */
 export const FOLLOWED_MS = 500;
 /** A gentle scroll, in px a frame. */
@@ -95,28 +102,51 @@ export const standsAtStart = (page) =>
 
 /**
  * Wheels up by `px` at a time until `arrived` answers so, and tells whether it did and after how
- * many wheels. It gives up on a reader who stands still, not after a number of wheels: a page lands
- * over a number of frames, and CI drew too few of them in 1000 wheels for a reader who never stopped.
+ * many wheels. It gives up on a reader who stands still for `STALLED_FRAMES` frames, not after a
+ * number of wheels or a time: a page lands over a number of frames, and CI drew too few of them in
+ * 1000 wheels, and in 1.5 s, for a reader who never stopped.
  */
 export async function wheelsUntil(page, arrived, px = WHEEL_PX) {
   let wheels = 0;
   let farthest = 0;
-  let since = performance.now();
-  while (!(await arrived())) {
-    await page.mouse.wheel(0, -px);
-    await page.waitForTimeout(WHEEL_GAP_MS);
-    wheels += 1;
-    const fromEnd = await page.evaluate(() => {
-      const view = document.querySelector('[role="log"]');
-      return view.scrollHeight - view.scrollTop;
-    });
-    if (fromEnd > farthest) {
-      farthest = fromEnd;
-      since = performance.now();
-    } else if (performance.now() - since > STALLED_MS) return { reached: await arrived(), wheels };
+  let since = { frame: 0, at: performance.now() };
+  const drawn = await countFrames(page);
+  try {
+    while (!(await arrived())) {
+      await page.mouse.wheel(0, -px);
+      await page.waitForTimeout(WHEEL_GAP_MS);
+      wheels += 1;
+      const { fromEnd, frame } = await drawn.evaluate((counted) => {
+        const view = document.querySelector('[role="log"]');
+        return { fromEnd: view.scrollHeight - view.scrollTop, frame: counted.frames };
+      });
+      if (fromEnd > farthest) {
+        farthest = fromEnd;
+        since = { frame, at: performance.now() };
+      } else if (
+        frame - since.frame > STALLED_FRAMES ||
+        performance.now() - since.at > STALLED_LIMIT_MS
+      )
+        return { reached: await arrived(), wheels };
+    }
+    return { reached: true, wheels };
+  } finally {
+    await drawn.evaluate((counted) => cancelAnimationFrame(counted.next));
+    await drawn.dispose();
   }
-  return { reached: true, wheels };
 }
+
+/** Counts the frames the page draws, until its `next` is cancelled. */
+const countFrames = (page) =>
+  page.evaluateHandle(() => {
+    const counted = { frames: 0, next: 0 };
+    const frame = () => {
+      counted.frames += 1;
+      counted.next = requestAnimationFrame(frame);
+    };
+    counted.next = requestAnimationFrame(frame);
+    return counted;
+  });
 
 /** The index in the list of the first row in view, which a page that lands above it moves up. */
 export const indexInView = (page) =>
