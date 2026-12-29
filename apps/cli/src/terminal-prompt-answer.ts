@@ -99,10 +99,10 @@ const NOTHING_SHOWN = {
  * line that is told once waits there until it is shown.
  */
 function noticeContext(
-  { governance, unlinkedDocuments }: PreparedTerminalPromptContext,
+  { governance, unlinkedDocuments, summaryChange }: PreparedTerminalPromptContext,
   knowledge: string | null,
 ): string {
-  return [knowledge, governance?.line, unlinkedDocuments?.line]
+  return [knowledge, governance?.line, unlinkedDocuments?.line, summaryChange]
     .filter((text) => typeof text === "string")
     .join("\n\n");
 }

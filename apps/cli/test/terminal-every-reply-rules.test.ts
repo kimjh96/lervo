@@ -10,6 +10,8 @@ import { knowledgeStoreDirectoryOf, openKnowledgeStoreStorage } from "@lervo/pro
 import {
   EVERY_REPLY_RULE_TITLES_HEADING,
   EVERY_REPLY_RULES_HEADING,
+  sha256,
+  updateDocumentFreshnessSuspicionSets,
 } from "@lervo/repository-knowledge";
 import { listKnowledgeRules, writeOwnerKnowledgeRule } from "@lervo/repository-knowledge-runtime";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -194,6 +196,40 @@ describe("the endings of every prompt and tool answer (ADR-0728)", () => {
     // The notice's turn changes another file; what it was told is neither lost nor told again.
     await ended("evt_2", "README.md", []);
     expect(await say("Go on.")).not.toContain("Lervo check:");
+  });
+
+  it("tells the summary change of the session's last turn with a notice, whose own turn leaves a newer set (ADR-1112)", async () => {
+    const root = await everyReplyCheckout(roots, [ruleId]);
+    await rm(join(root, ".lervo/knowledge/source-lineage/ab"), { recursive: true });
+    await hook(root, ["--knowledge"], tool("Bash", { command: "ls" }));
+    const line = "Lervo: README.md leaves the summary set (3 areas, needs 4).";
+    const ended = (digit: string, at: number, summaryNotice?: string) =>
+      updateDocumentFreshnessSuspicionSets(root, new Date(), (sets) => [
+        ...sets,
+        {
+          schemaVersion: 1,
+          suspicionSetId: `kfsus_${digit.repeat(24)}`,
+          enforcementPoint: "turn_end",
+          changeDigest: sha256(digit),
+          baseRevision: null,
+          headRevision: null,
+          workId: null,
+          occurredAt: new Date(at).toISOString(),
+          documents: [],
+          truncatedCount: 0,
+          sessionDigest: sha256("session-1"),
+          checkoutDigest: sha256(root),
+          checkedCommits: [],
+          ...(summaryNotice === undefined ? {} : { summaryNotice }),
+        },
+      ]);
+    const prompt = (text: string) =>
+      hook(root, [], { hook_event_name: "UserPromptSubmit", prompt: text });
+    await ended("1", Date.now() - 60_000, line);
+    expect(await prompt("What changed?")).toContain(line);
+    expect(await prompt(NOTICE)).toContain(line);
+    await ended("2", Date.now());
+    expect(await prompt("Go on.")).not.toContain(line);
   });
 
   it("records each prompt and tool answer's ending with its form and what the call does (ADR-0853)", async () => {

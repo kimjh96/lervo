@@ -10,6 +10,7 @@ export {
   documentFreshnessTurnDelta,
   markDocumentUnlinkedTold,
   settleDocumentFreshnessTurnEndUnresolved,
+  type DocumentFreshnessTurnDelta,
   type DocumentUnlinkedLine,
 } from "./document-freshness-unresolved.js";
 export { recordUnlinkedAtSecondStop } from "./document-unlinked-second-stop.js";
