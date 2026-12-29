@@ -1,4 +1,4 @@
-// The page of `harness/main-area` for the checks that run on it: `check-main-area.mjs` and
+// The page of `test/harness/main-area` for the checks that run on it: `check-main-area.mjs` and
 // `check-reading.mjs`. Builds the page once, opens a fresh one in a headless WebKit for each check, and
 // names each check that failed.
 import assert from "node:assert/strict";

@@ -7,7 +7,7 @@ Part of [ADE motion](../ade-motion.md), "The six motion rules". It lists every p
 
 ## How the frames were read
 
-`apps/ade/scripts/check-motion-rules.mjs` mounts real components in `harness/motion` and plays each scene in WebKit on a fake clock, reading a frame every 16 ms. Times count from the scene's first change. Opacity is what paints, the element's own opacity multiplied by every ancestor's. For rule 6, a name or separator that a closing space clips counts only by the part that still shows. For rule 5 the first frame is read right after the mount renders, before any later task or rendering update, and nothing may move from then until the scene's next change, by a jump or by an animation that corrects it. What a later change brings is a live arrival, which rule 4 judges. `node scripts/check-motion-rules.mjs --frames <scene>` prints every frame of a scene. Two runs on 2026-12-06 read the same frames.
+`apps/ade/scripts/check-motion-rules.mjs` mounts real components in `test/harness/motion` and plays each scene in WebKit on a fake clock, reading a frame every 16 ms. Times count from the scene's first change. Opacity is what paints, the element's own opacity multiplied by every ancestor's. For rule 6, a name or separator that a closing space clips counts only by the part that still shows. For rule 5 the first frame is read right after the mount renders, before any later task or rendering update, and nothing may move from then until the scene's next change, by a jump or by an animation that corrects it. What a later change brings is a live arrival, which rule 4 judges. `node scripts/check-motion-rules.mjs --frames <scene>` prints every frame of a scene. Two runs on 2026-12-06 read the same frames.
 
 A row whose evidence is "No scene yet" was found in the code and is not yet measured; its scene joins the check with Eren's fix, which must also remove the row's `scene:rule` from the baseline. The table records the audit as it was found; "State after the fixes" below says what each row is now. `node scripts/check-motion-rules.mjs --shots <directory>` saves each scene's frames in light and dark.
 
@@ -79,5 +79,5 @@ Rows 13, 14, 16, and 17 stay open as one bounded follow-up of Eren's: each needs
 
 ## What the check does not see yet
 
-- Rows that "State after the fixes" lists without a scene. Each gets a scene in `harness/motion` with its fix.
+- Rows that "State after the fixes" lists without a scene. Each gets a scene in `test/harness/motion` with its fix.
 - Reduced motion. The scenes play with full motion only.

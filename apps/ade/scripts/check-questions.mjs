@@ -1,5 +1,5 @@
 // The questions check (Lervo ADE sessions, "Questions"; approved mockup "B", pli_bfbc69c6). It
-// builds the page of `harness/questions`, opens it in a headless WebKit, and shows each scene of the
+// builds the page of `test/harness/questions`, opens it in a headless WebKit, and shows each scene of the
 // mockup in light and dark: two agents asking at once, a question waiting two hours, a late answer,
 // and a withdrawn question. The card must stand docked above the reply card, show one question at
 // a time, send nothing until the last question's "Send answers", then send all of an agent's

@@ -1,5 +1,5 @@
 // The motion rules check's scenes of places held inside places (ADE motion, rule 3), from
-// `harness/motion/held-scenes.tsx`: what a place inside another shows as its holder arrives,
+// `test/harness/motion/held-scenes.tsx`: what a place inside another shows as its holder arrives,
 // leaves, and comes back.
 
 /** The held scenes, in the shape of `SCENES`. */

@@ -1,4 +1,4 @@
-// What the interface's WebKit drivers share: building a page of `harness/`, serving it, opening it,
+// What the interface's WebKit drivers share: building a page of `test/harness/`, serving it, opening it,
 // and starting Playwright's WebKit (ADE performance, "Measurement"). The WebKit is Playwright's
 // build, not the shell's system webview.
 import { createReadStream, existsSync, readFileSync, statSync } from "node:fs";
@@ -39,8 +39,11 @@ async function buildFolder(folder, directory) {
   });
 }
 
-/** Builds the working tree's page of `harness/<name>` into a directory. */
-export const buildPage = (name, directory) => buildFolder(join("harness", name), directory);
+/** The checks' pages, one folder each, under the ADE's own folder. */
+const PAGES = join("test", "harness");
+
+/** Builds the working tree's page `name` into a directory. */
+export const buildPage = (name, directory) => buildFolder(join(PAGES, name), directory);
 
 const TYPES = {
   ".html": "text/html; charset=utf-8",

@@ -159,7 +159,9 @@ describe("a start screen chunk whose request was cut off (pli_a94c365f)", () => 
     expect(await ready("")).toBe(true);
     expect(await ready("1")).toBe(false);
     line.preloadFailedStarts();
-    await vi.waitFor(async () => expect(await ready("1")).toBe(true));
+    // Waits for the chunk and not for a time, which a busy machine outlasts.
+    await vi.dynamicImportSettled();
+    expect(await ready("1")).toBe(true);
   });
 
   it("shows the footer's failure in the notices' place, since no notice can show (pli_2eaeeac4)", async () => {
