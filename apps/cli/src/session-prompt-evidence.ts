@@ -30,6 +30,8 @@ export interface SessionPromptEvidence {
   readonly instructionsDigest: string;
   /** The room guide's digest (ADR-0919); absent when the launch carried none. */
   readonly guideDigest?: string;
+  /** The session the launch started, which names its settings file; absent in an older file. */
+  readonly launchedSessionId?: string;
   /**
    * Rules whose retirement the session was told in full; later answers name them in one line
    * until the next launch.
@@ -93,6 +95,7 @@ export async function writeSessionPromptEvidence(input: {
     rules: input.rules,
     instructionsDigest: input.instructionsDigest,
     ...(input.guideDigest == null ? {} : { guideDigest: input.guideDigest }),
+    launchedSessionId: input.providerSessionId,
     told: [],
   });
 }
@@ -129,6 +132,9 @@ function evidenceOf(value: unknown, launchId: string): SessionPromptEvidence | n
     rules,
     instructionsDigest: file.instructionsDigest,
     ...(typeof file.guideDigest === "string" ? { guideDigest: file.guideDigest } : {}),
+    ...(typeof file.launchedSessionId === "string"
+      ? { launchedSessionId: file.launchedSessionId }
+      : {}),
     told,
   };
 }
@@ -149,6 +155,31 @@ export async function readSessionPromptEvidence(input: {
     () => null,
   );
   return file?.status === "read" ? evidenceOf(file.value, launchId) : null;
+}
+
+/**
+ * Gives the launch's evidence to the session that a clear started in the same process. The provider
+ * then names a new session, while its system prompt, its environment, and its settings file stay the
+ * launch's (Claude Code 2.1.358). Only a clear may call this: a process that an agent starts inherits
+ * the launch ID too, but starts a session of its own. The new context was told of no retired rule.
+ * Every handler of the start may call it at once, since each writes the same file whole.
+ */
+export async function carryLaunchAcrossClear(input: {
+  evidenceRoot: string;
+  provider: string;
+  providerSessionId: string;
+  environment: NodeJS.ProcessEnv;
+}): Promise<void> {
+  const launchId = launchIdOf(input.environment);
+  if (launchId === null || (await readSessionPromptEvidence(input)) !== null) return;
+  const directory = resolve(input.evidenceRoot, ...DIRECTORY);
+  const names = await readdir(directory).catch(() => [] as string[]);
+  const left = names.find((name) => NAME.exec(name)?.[2] === launchId);
+  if (left === undefined) return;
+  const file = await readPrivateJsonFile(resolve(directory, left), MAXIMUM_BYTES);
+  const evidence = file.status === "read" ? evidenceOf(file.value, launchId) : null;
+  if (evidence !== null)
+    await writeEvidence(pathOf({ ...input, launchId }), { ...evidence, told: [] });
 }
 
 /** Notes that the session was told in full that these rules no longer apply. */

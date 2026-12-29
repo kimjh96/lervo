@@ -10,7 +10,7 @@ import { inspectEventWriterCoordinate } from "@lervo/project";
 import type { TerminalIntegrationProvider } from "@lervo/repository-knowledge";
 
 import { roomSections, type LaunchCarried } from "./room-context.js";
-import { readSessionPromptEvidence } from "./session-prompt-evidence.js";
+import { carryLaunchAcrossClear, readSessionPromptEvidence } from "./session-prompt-evidence.js";
 import { memorySessionAgent } from "./memory-session-agent.js";
 import type { SessionAgent } from "./session-agent.js";
 import { forgetBatchHook } from "./terminal-batch-ending.js";
@@ -298,6 +298,18 @@ export async function answerAnySessionStart(
   input: ParsedSessionStartInput,
   startedAt: number,
 ): Promise<number> {
+  if (!startsSubagent(input) && input.source === "clear")
+    // Without it the start's handlers send again what the system prompt holds, as ADR-0719 says.
+    await resolveTerminalRoots(io.cwd)
+      .then(({ evidenceRoot }) =>
+        carryLaunchAcrossClear({
+          evidenceRoot,
+          provider,
+          providerSessionId: input.providerSessionId,
+          environment: process.env,
+        }),
+      )
+      .catch(() => undefined);
   if (startsSubagent(input)) {
     if (rulePart === null) await answerSubagentStart(io, provider, input, startedAt);
     else io.stdout(HOOK_NO_ANSWER);

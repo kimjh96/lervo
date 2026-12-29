@@ -12,8 +12,11 @@ import {
 } from "@lervo/repository-knowledge";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { answerAnySessionStart } from "../src/terminal-session-start-hook.js";
 import { rulePartHandlersAt, worktreeAnswersInstead } from "../src/session-running-handlers.js";
+import { LAUNCH_ID_VARIABLE, writeSessionPromptEvidence } from "../src/session-prompt-evidence.js";
 import { runTerminalHookCommand } from "../src/terminal-hook-command.js";
+import { resolveTerminalRoots } from "../src/terminal-roots.js";
 import { DisabledTerminalStageObservation } from "../src/terminal-stage-observation.js";
 import { everyReplyCheckout } from "./every-reply-fixture.js";
 import { ruleId } from "./knowledge-store-fixture.js";
@@ -50,6 +53,20 @@ async function writeSettings(path: string, keeps: (name: string) => boolean): Pr
   await writeFile(path, JSON.stringify({ hooks }));
 }
 const worktreeSettings = (root: string) => join(root, ".claude/settings.json");
+
+const partsAt = async (root: string, source: string, providerSessionId: string) => {
+  const { evidenceRoot, executionRoot } = await resolveTerminalRoots(root).catch(() => ({
+    evidenceRoot: root,
+    executionRoot: root,
+  }));
+  return rulePartHandlersAt({
+    provider: "claude",
+    evidenceRoot,
+    executionRoot,
+    source,
+    providerSessionId,
+  });
+};
 
 /** What the end of a batch gives the model, from the handler the session brought for `worktree`. */
 async function sessionBatchEnd(worktree: string, cwd = worktree): Promise<string> {
@@ -119,9 +136,48 @@ describe("the handlers a session brings", () => {
       join(state, "hosted-settings/s-1.json"),
       (name) => name.includes("--rule-part") && !early(name),
     );
-    const parts = (sessionId: string) => rulePartHandlersAt("claude", root, "compact", sessionId);
+    const parts = (sessionId: string) => partsAt(root, "compact", sessionId);
     expect(await parts("s-1")).toBe(8);
     expect(await parts("another")).toBe(4);
     expect(await parts("../hosted-settings/s-1")).toBe(4);
+  });
+
+  it("counts the launch's own parts after a clear gave its session another ID", async () => {
+    const root = await everyReplyCheckout(roots, [ruleId]);
+    const early = (name: string) => /--rule-part [1-4]$/u.test(name);
+    await writeSettings(worktreeSettings(root), early);
+    await writeSettings(
+      join(process.env.LERVO_USER_STATE_DIRECTORY!, "hosted-settings/s-1.json"),
+      (name) => name.includes("--rule-part") && !early(name),
+    );
+    const { evidenceRoot } = await resolveTerminalRoots(root);
+    const launchId = `lch_${"a".repeat(24)}`;
+    await writeSessionPromptEvidence({
+      evidenceRoot,
+      provider: "claude",
+      providerSessionId: "s-1",
+      launchId,
+      rules: [],
+      instructionsDigest: "sha256:1",
+      now: new Date(),
+    });
+    vi.stubEnv(LAUNCH_ID_VARIABLE, launchId);
+    const start = (providerSessionId: string, source: "clear" | "startup", part: number) =>
+      answerAnySessionStart(
+        part,
+        { cwd: root, stdin: async () => "", stdout: () => undefined, stderr: () => undefined },
+        "claude",
+        { event: "SessionStart", providerSessionId, source },
+        performance.now(),
+      );
+    // All handlers of the start run at once, and the count holds for a later compaction.
+    await Promise.all([1, 4, 5, 8].map((part) => start("s-2", "clear", part)));
+    expect(await partsAt(root, "clear", "s-2")).toBe(8);
+    expect(await partsAt(root, "compact", "s-2")).toBe(8);
+    // Cleared again, and a process an agent started, which inherits the launch ID.
+    await start("s-3", "clear", 1);
+    expect(await partsAt(root, "clear", "s-3")).toBe(8);
+    await start("child", "startup", 1);
+    expect(await partsAt(root, "startup", "child")).toBe(4);
   });
 });

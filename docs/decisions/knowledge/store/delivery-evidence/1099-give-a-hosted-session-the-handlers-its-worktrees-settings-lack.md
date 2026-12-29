@@ -20,8 +20,8 @@ A hosted launch already added handlers that no settings file has, but it knew on
 - **One source.** The full set is read from what the installer writes into an empty file. A handler added to the installer needs no second list.
 - **What counts as there.** A handler with the same event and option, in any settings file the provider merges, whatever its matcher. A rule part that covers only some session sources is added for the others. No handler is added beside one that runs.
 - **The end of a batch.** A call leaves its titles to the batch only when its command says that the settings run the batch handler. Older commands do not say it. A session whose own file adds that handler has the variable in its environment instead. The second condition of ADR-1075 stays: the provider must have been seen to run it. A `claude` process that an agent starts inherits the variable but has a session of its own, so its calls keep their titles.
-- **A worktree that catches up.** Claude Code 2.1.358 took a changed project settings file into a running session (one run). After a merge both files can run the same handler. An added handler therefore names the worktree in its command, and answers nothing once that worktree's settings run it too.
-- **The count of rule parts** at a session start includes the session's own file, so the last part that runs is the one that says how many rules follow.
+- **A worktree that catches up.** Claude Code 2.1.358 took a changed project settings file into a running session (one run). After a merge both files can run the same handler. An added handler therefore names the worktree in its command, and answers nothing once that worktree's settings run it too. The batch whose own call changed the settings gets no titles: the file already holds the handler, but the provider runs it only from the next batch or message on (Nari, 3 of 3 runs). The next batch has them once. Two handlers of one batch start together, so neither can see whether the other will answer; a claim on disk at every batch would close a gap of one batch for each merge, and is not worth its cost.
+- **The count of rule parts** at a session start includes the session's own file, so the last part that runs is the one that says how many rules follow. `/clear` gives the session another ID while its process, system prompt, and settings file stay. The launch's evidence ([ADR-0728](../0728-carry-the-owner-rules-for-every-reply-in-the-session-system-prompt.md)) then follows to the new ID and names the session the launch started, so that file still counts and the rules the system prompt holds are not sent again. Only a start whose source is `clear` takes the evidence along: a `claude` process that an agent starts inherits the launch ID, but its source is another.
 - **Sessions that already run** get the handlers at their next start, which any rest of 10 minutes brings. They are not started again for it. The same Claude Code did not read a changed `--settings` file (one run), so only a new process would help, and the one renewal ADR-1076 measured wrote 160,000 tokens to the prompt cache. ADR-1075's saving was 1.84 million tokens over 153 starts, about 12,000 for each.
 
 ## Evidence
@@ -45,7 +45,7 @@ The same build then read the settings of the 30 worktrees of lervo and axli wher
 | Without a compaction hook      | 0 of 30     | 0 of 30             |
 | With a handler that runs twice | 0 of 30     | 0 of 30             |
 
-Not measured: an installed release, and how much of the day's tokens it saves. The count of titles for each batch of ADR-1075 is taken again after install, over sessions started since. A second set of titles, or none, from a session's second batch on is a defect.
+Not measured: an installed release, and how much of the day's tokens it saves. The count of titles for each batch of ADR-1075 is taken again after install, over sessions started since. From a session's second batch on, a second set of titles is a defect, and so is none, except in the batch whose own calls changed the worktree's settings file. That batch is counted apart.
 
 ## Rejected alternatives
 
@@ -63,5 +63,5 @@ Not measured: an installed release, and how much of the day's tokens it saves. T
 ## Verification
 
 - `apps/cli/test/hosted-terminal-hooks.test.ts`: an older branch's settings get what they lack and no handler runs twice, no hooks at all, partial sources, and the launch's environment.
-- `apps/cli/test/session-running-handlers.test.ts`: a worktree that gains a handler, a call that moved to another folder, and the count of rule parts.
-- `packages/adapter-contract/src/hosted-session-checks.ts`: an adapter writes every handler and the environment.
+- `apps/cli/test/session-running-handlers.test.ts`: a worktree that gains a handler, a call that moved to another folder, and the count of rule parts, also after a clear and for a process an agent started.
+- `packages/adapter-contract/src/hosted-session-checks.ts`: an adapter writes every handler, its time limit, and the environment.
