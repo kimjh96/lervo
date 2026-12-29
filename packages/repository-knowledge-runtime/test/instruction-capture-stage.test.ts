@@ -564,11 +564,14 @@ describe("owner-turn instruction capture stage (ADR-0467)", () => {
         },
       },
     ]);
-    // The settling attempt writes its items once; the secret-bearing title is dropped.
+    // The settling attempt writes its items once; the secret in a title is a mark there.
     expect(await f.cycle()).toMatchObject({ assessedCount: 1 });
     expect(
       [...readPlanLedger(f.storage).items.values()].map(({ title, state }) => ({ title, state })),
-    ).toEqual([{ title: "Repair the follower service PATH", state: "open" }]);
+    ).toEqual([
+      { title: "Repair the follower service PATH", state: "open" },
+      { title: "The token [redacted] leaked", state: "open" },
+    ]);
     // Rule capture is unchanged by plan items.
     expect((await readInstructionCaptureState(f.root)).held).toEqual([
       expect.objectContaining({ kind: "cross_check_disagreement", title: "Allow a single writer" }),

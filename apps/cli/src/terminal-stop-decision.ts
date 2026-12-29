@@ -35,6 +35,7 @@ import { NEXT_STEPS_CHECK_MS, nextStepsAtStop } from "./next-steps-stop.js";
 import type { CliIo } from "./types.js";
 import { preparedTerminalTurnExpectation } from "./terminal-turn-observation.js";
 import { endTurnRuleChecksAtStop } from "./terminal-turn-rules-stop.js";
+import { turnBeganAt } from "./terminal-open-turns.js";
 import { resolveTerminalRoots } from "./terminal-roots.js";
 import type { OpenTurnJudgmentAsk } from "./turn-judgment-ask.js";
 import { parkedTurnJudgment } from "./turn-judgment-parking.js";
@@ -126,7 +127,8 @@ export function reconcileStop(
  * older ones (ADR-0930), and what the branch checks find that its pushes and merges went on without
  * (ADR-0995), and the told breaks of committed text that still stand without an answer (ADR-1020), in
  * one answer; null to let the turn end. The turn starts when
- * its prompt's context was prepared; a turn without one, or a call without the session's
+ * its first prompt's context was prepared, also when a later prompt came inside it, as a background
+ * task's notification does ({@link turnBeganAt}); its documents are checked from the last one. A turn without one, or a call without the session's
  * checkout, is not checked for documents.
  */
 export async function stopBlockReason(
@@ -137,17 +139,23 @@ export async function stopBlockReason(
     ParsedTerminalHookInput,
     "providerSessionId" | "lastAssistantMessage" | "transcriptPath"
   >,
-  expectation: { readonly preparedAt: string; readonly observationId: string } | null,
+  expectation: {
+    readonly preparedAt: string;
+    readonly observationId: string;
+    readonly contextEventId: string;
+  } | null,
   /** The session's checkout, where the turn end checks documents; absent checks none. */
   io?: Pick<CliIo, "cwd">,
 ): Promise<string | null> {
+  const sessionDigest = terminalProviderSessionDigest(provider, input.providerSessionId);
+  const since = expectation === null ? null : await turnBeganAt(root, sessionDigest, expectation);
   const handoffBlock = await textHandoffAtStop({
     root,
     provider,
     providerSessionId: input.providerSessionId,
     text: input.lastAssistantMessage,
     transcriptPath: input.transcriptPath,
-    since: expectation?.preparedAt ?? null,
+    since,
     deadline: performance.now() + TEXT_HANDOFF_CHECK_MS,
   });
   const freshnessBlock =
@@ -156,7 +164,7 @@ export async function stopBlockReason(
       : await freshnessBlockAtStop({
           workingDirectory: io.cwd,
           providerSessionId: input.providerSessionId,
-          terminalSessionDigest: terminalProviderSessionDigest(provider, input.providerSessionId),
+          terminalSessionDigest: sessionDigest,
           observationId: expectation.observationId,
           turnStartedAt: new Date(expectation.preparedAt),
           now: new Date(),
@@ -169,16 +177,13 @@ export async function stopBlockReason(
   const statusBlock =
     io === undefined
       ? null
-      : await decisionStatusAtStop(
-          io.cwd,
-          expectation === null ? null : new Date(expectation.preparedAt),
-        );
+      : await decisionStatusAtStop(io.cwd, since === null ? null : new Date(since));
   // pli_a0cabb24: every turn names the records behind its next steps, or none.
   const nextBlock = await nextStepsAtStop({
     root,
     provider,
     providerSessionId: input.providerSessionId,
-    since: expectation?.preparedAt ?? null,
+    since,
     deadline: performance.now() + NEXT_STEPS_CHECK_MS,
   });
   const writtenBlock =
