@@ -43,6 +43,6 @@ The sources are `apps/cli/src/prompt-answer-sections.ts`, `apps/cli/src/terminal
 ## Verification
 
 - `apps/cli/test/prompt-answer-sections.test.ts`: an exact fit, the order of giving way, the names, the cut of the prepared context by characters, the names that go before the rules do, and room that holds beside the longest notice.
-- `apps/cli/test/terminal-prompt-marks.test.ts`: the rules and the memory of an answer that failed, came past its deadline, or had no hook waiting come again, once; those of an answer that went out do not.
+- `apps/cli/test/terminal-prompt-marks.test.ts`: the rules and the memory of an answer that failed, came past its deadline, or had no hook waiting come again, once; those of an answer that went out do not. The same holds for a prompt run as the context server runs it. Two prompts of one session at once keep both marks.
 - `apps/cli/test/terminal-prompt-answer.test.ts`: from a real checkout, memory chosen for the room left and the rest brought later, rules read late beside memory and beside rules the prompt carries, both marked as delivered once, an ended command that waits and is told once, and Codex unbounded.
 - **Not measured yet:** an installed build. `~/.lervo/audits/juno/pli_79910f06/` counts moved answers per day the same way.

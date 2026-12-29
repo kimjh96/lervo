@@ -348,7 +348,7 @@ export async function deliverTerminalKnowledge(
     if (governing !== null) session = governing.session;
     // Past the deadline only the adjustment stays, such as an emptied set after a compaction.
     const carriedState = session;
-    if (answering() && input.holdMark !== undefined) input.holdMark(() => kept.keep(carriedState));
+    if (answering() && input.holdMark !== undefined) input.holdMark(() => kept.add(carriedState));
     else await kept.keep(answering() ? session : adjusted);
     // Told after the call's own rules, unless the call is held, whose reason is the whole answer.
     if (replayTold !== null) texts.push(replayTold.notice);

@@ -205,7 +205,7 @@ async function promptContextWithKnowledge(input: PromptDraftInput): Promise<Prom
       ? []
       : [{ name: WAITING_SECTION.proposals, text: proposals.text, shown: proposals.shown }]),
   ];
-  // The rules first: their mark replaces the session's state, and the memory's adds to it.
+  // One after the other: each reads the session's state and adds to it.
   const carried = [
     ...(knowledge === null || marks.knowledge === undefined ? [] : [marks.knowledge]),
     ...(memory === null || marks.memory === undefined ? [] : [marks.memory]),

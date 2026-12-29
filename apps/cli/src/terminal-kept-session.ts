@@ -8,6 +8,7 @@ import {
 import {
   knowledgeSubagentKey,
   readTerminalKnowledgeSession,
+  withDeliveryChanges,
   writeTerminalKnowledgeSession,
   type TerminalKnowledgeSession,
 } from "./terminal-knowledge-session.js";
@@ -30,18 +31,35 @@ export interface KeptSession {
   adjusted: TerminalKnowledgeSession;
   /** Keeps the state of the context the answer goes to, unless the disk already holds it. */
   keep: (session: TerminalKnowledgeSession) => Promise<void>;
+  /**
+   * Adds what `session` changed since it was adjusted to the state the disk holds by then: a mark
+   * held until its answer goes out must not undo what another prompt marked meanwhile.
+   */
+  add: (session: TerminalKnowledgeSession) => Promise<void>;
 }
 
 /** Reads the state of the context the answer goes to, and adjusts it as the caller asks. */
 export async function readKeptSession(input: SessionStateInput): Promise<KeptSession> {
-  const stored = await step("session_read", () =>
-    readTerminalKnowledgeSession(
-      input.evidenceRoot,
-      input.provider,
-      input.providerSessionId,
-      subagentKeyOf(input),
-    ),
-  );
+  const read = () =>
+    step("session_read", () =>
+      readTerminalKnowledgeSession(
+        input.evidenceRoot,
+        input.provider,
+        input.providerSessionId,
+        subagentKeyOf(input),
+      ),
+    );
+  const write = (session: TerminalKnowledgeSession) =>
+    step("session_write", () =>
+      writeTerminalKnowledgeSession(
+        input.evidenceRoot,
+        input.provider,
+        input.providerSessionId,
+        session,
+        subagentKeyOf(input),
+      ),
+    );
+  const stored = await read();
   const adjusted = input.session?.(stored) ?? stored;
   let onDisk = JSON.stringify(stored);
   return {
@@ -49,16 +67,13 @@ export async function readKeptSession(input: SessionStateInput): Promise<KeptSes
     keep: async (session) => {
       const next = JSON.stringify(session);
       if (next === onDisk) return;
-      await step("session_write", () =>
-        writeTerminalKnowledgeSession(
-          input.evidenceRoot,
-          input.provider,
-          input.providerSessionId,
-          session,
-          subagentKeyOf(input),
-        ),
-      );
+      await write(session);
       onDisk = next;
+    },
+    add: async (session) => {
+      const current = await read();
+      const next = withDeliveryChanges(current, { before: adjusted, after: session });
+      if (JSON.stringify(next) !== JSON.stringify(current)) await write(next);
     },
   };
 }

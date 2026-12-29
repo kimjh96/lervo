@@ -1,5 +1,8 @@
 // pli_54d25086: the rules and the memory a prompt's answer carries are marked as delivered only as
 // that answer goes out, so an answer nobody got is followed by one that carries them again.
+import { readdirSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
+
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { runAgentCommand } from "../src/agent-command.js";
@@ -9,9 +12,15 @@ import {
   newTerminalIdentifier,
   terminalProviderSessionDigest,
 } from "../src/terminal-event-coordinates.js";
+import { terminalContextEnvironment } from "../src/terminal-context-request.js";
+import { servedTerminalContextRun } from "../src/terminal-context-serve.js";
 import type { LoadedEveryReplyEnding } from "../src/terminal-every-reply-rules.js";
 import { prepareAndRecordTerminalPrompt } from "../src/terminal-prompt-hook.js";
 import { markPromptDelivered } from "../src/terminal-prompt-shown.js";
+import {
+  EMPTY_TERMINAL_KNOWLEDGE_SESSION,
+  withDeliveryChanges,
+} from "../src/terminal-knowledge-session.js";
 import type { PreparedTerminalPromptContext } from "../src/terminal-prompt-context.js";
 import { DisabledTerminalStageObservation } from "../src/terminal-stage-observation.js";
 import { recordPreparedTerminalContext } from "../src/terminal-turn-observation.js";
@@ -152,6 +161,87 @@ describe("what a prompt's answer carried, at the next prompt", () => {
     await ask(root, { deliver: () => undefined, deadlineMs, everyReply: late }).catch(() => "");
     expect(carried(await ask(root))).toEqual(BOTH);
     expect(carried(await ask(root))).toEqual(NEITHER);
+  });
+});
+
+describe("a prompt's marks beside another prompt of the session", () => {
+  it("keep what the other marked while this one was prepared", async () => {
+    const root = await checkoutWithMemory();
+    const inner: string[] = [];
+    const { recordPreparedTerminalContext: record } = await vi.importActual<
+      typeof import("../src/terminal-turn-observation.js")
+    >("../src/terminal-turn-observation.js");
+    vi.mocked(recordPreparedTerminalContext).mockImplementationOnce(async (...input) => {
+      inner.push(await ask(root));
+      return record(...input);
+    });
+    // Only the inner prompt asks for the memory's subject.
+    expect(carried(await ask(root, { prompt: "Go on." }))).toEqual({ rule: true, memory: false });
+    expect(inner.map(carried)).toEqual([BOTH]);
+    expect(carried(await ask(root))).toEqual(NEITHER);
+  });
+
+  it("change only what their own answer changed", () => {
+    const empty = EMPTY_TERMINAL_KNOWLEDGE_SESSION;
+    const before = { ...empty, delivered: { gone: "a", held: "b" }, replayFailureTold: "read" };
+    const after = { ...empty, delivered: { held: "b", mine: "c" }, writtenPaths: ["mine.ts"] };
+    const current = {
+      ...before,
+      delivered: { gone: "a", held: "newer", other: "d" },
+      preToolHookObservedAt: "2026-12-29T00:00:00.000Z",
+    };
+    expect(withDeliveryChanges(current, { before, after })).toEqual({
+      ...empty,
+      delivered: { held: "newer", other: "d", mine: "c" },
+      writtenPaths: ["mine.ts"],
+      preToolHookObservedAt: "2026-12-29T00:00:00.000Z",
+    });
+  });
+
+  it("are written before a served answer leaves", async () => {
+    const root = await checkoutWithMemory();
+    const states = resolve(root, ".lervo/state/terminal-integration/knowledge-delivery");
+    const held: string[] = [];
+    const deliver = () =>
+      void held.push(
+        ...readdirSync(states).map((name) => readFileSync(`${states}/${name}`, "utf8")),
+      );
+    await ask(root, { deliver, awaited: () => true });
+    expect(held.join("")).toContain('"rule_');
+    expect(held.join("")).toContain('"memory_');
+  });
+});
+
+describe("a prompt's hook the context server runs", () => {
+  /** One prompt as the server runs it, for a hook process that still waits or has ended. */
+  async function serve(root: string, waits: boolean): Promise<string> {
+    const answer = await servedTerminalContextRun(resolve(root, "no-store"))(
+      {
+        version: 1,
+        kind: "prompt",
+        runtime: `sha256:${"a".repeat(64)}`,
+        cwd: root,
+        args: ["--provider", "claude", "--contract", "2"],
+        environment: terminalContextEnvironment(process.env),
+        elapsed: 0,
+        input: JSON.stringify({
+          session_id: SESSION,
+          cwd: root,
+          hook_event_name: "UserPromptSubmit",
+          prompt: ASK,
+        }),
+      },
+      () => waits,
+    );
+    await answer.drain?.();
+    return answer.stdout;
+  }
+
+  it("brings them again, once, after a hook that had ended", async () => {
+    const root = await checkoutWithMemory();
+    await serve(root, false);
+    expect(carried(await serve(root, true))).toEqual(BOTH);
+    expect(carried(await serve(root, true))).toEqual(NEITHER);
   });
 });
 

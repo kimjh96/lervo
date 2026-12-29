@@ -24,6 +24,7 @@ export {
   emptiedKnowledgeSession,
   MAXIMUM_GOVERNING_TOLD_PATHS,
   filesLastWritten,
+  withDeliveryChanges,
   withWrittenPaths,
   type CommittedElsewhere,
   type KnowledgeSessionBaseline,
