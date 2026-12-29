@@ -79,6 +79,18 @@ pub struct TranscriptPage {
     /// The read's `after` no longer names a point of the transcript, or the core cannot read from
     /// one: the page is empty and complete, and only a whole read gives the transcript.
     pub after_lost: bool,
+    /// Who answered the page; none when no core was asked. An offset holds only for pages of the
+    /// answerer that gave the pages before it.
+    pub answered_by: Option<PageAnswerer>,
+}
+
+/// A run of the core, and what a page's request asked of it. Runs can count the items of one
+/// transcript differently, and so can one run asked for more, such as the marks of held answers.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PageAnswerer {
+    pub run: u64,
+    /// The optional fields the request set, in the order it sets them.
+    pub asked: Vec<&'static str>,
 }
 
 impl TranscriptPage {
@@ -89,6 +101,7 @@ impl TranscriptPage {
             complete: true,
             resume: None,
             after_lost: false,
+            answered_by: None,
         }
     }
 }

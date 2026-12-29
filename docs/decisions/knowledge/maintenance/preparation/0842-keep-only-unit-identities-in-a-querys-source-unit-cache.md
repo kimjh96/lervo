@@ -6,6 +6,7 @@ Amends: [ADR-0831](0831-store-query-preparation-caches-as-keyed-shards.md), [ADR
 Amended by: [ADR-0990](0990-prepare-only-what-an-edit-changed.md) (impact analysis takes the units it looks up, not the whole scan)
 Amended by: [ADR-1042](1042-make-a-snapshot-id-from-one-hash-per-group-of-sources.md) (the snapshot ids are made of one hash per group)
 Amended by: [ADR-1058](1058-lint-a-repository-from-one-scan-and-keep-its-git-histories-between-lints.md) (`lervo knowledge lint` takes its units from this cache too, not only a query)
+Amended by: [ADR-1107](1107-inspect-a-changed-repository-from-the-readings-a-lint-keeps.md) (the structural plans of `lervo terminal status` take these identities too)
 Related: [ADR-0838](0838-keep-a-stopped-querys-file-readings-and-extractions.md), [ADR-0839](0839-keep-a-querys-concept-and-publication-reads-across-edits.md)
 
 ## Context

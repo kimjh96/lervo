@@ -52,7 +52,7 @@ export function observeTerminalSkillsUnlessUpgradeWaits(
         // Stopped before the queue's end, it says nothing of the turns it did not reach.
         stopped.throwIfAborted();
       };
-      await withRepositoryKnowledgeWorkerLock(root, () =>
+      await withRepositoryKnowledgeWorkerLock(root, "terminal_skills", () =>
         runOwnerTurnStep({
           root: () => root,
           step: "terminal_skills",

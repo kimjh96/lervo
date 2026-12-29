@@ -281,6 +281,10 @@ A count that is not a non-negative integer, a `startLine` below 1, or a `kind` o
     - `host.not_taken_over`: the new program could not go on from the record, for the reason in `code`. The sessions of the old program end, as after a crash.
     - `session.not_taken_up`: one `session` could not be taken up, for the reason in `code`. The core hears that it ended, and it continues when opened.
     - Privacy: identifiers, numbers, and codes only.
+  - **`session.transcript_unread`.** A native session opened without its provider's transcript, which could not be read ([Lervo ADE sessions](ade-sessions.md#conversation-index)).
+    - Fields: `session`, and `reason`, a code. `transcript_unreadable`: the core did not answer a page, or failed it. `transcript_core_changed`: the core kept being replaced, or asked for more, while it was read. `transcript_too_large`: it is beyond 100,000 items or 64 MiB of text.
+    - Privacy: identifiers and codes only.
+    - Failure meaning: the index stays as it was, so turns that only the transcript holds, such as those of the CLI conversation, are missing until an open reads it. The next open tries again.
   - **`session.exit_unreported`.** A session's provider ended, and no resident process took the report ([core link](ade-core-link.md), "`session.exited`").
     - Fields: `session`, and `cause`, a code. `advertisement_unknown`: the process could not be started or did not say what it takes. `core_replaced`: it was replaced twice meanwhile. `core_timeout` and `core_unavailable`: it did not answer, or ended. `core_failed`: it answered with a failure. A process too old to take the report leaves no entry.
     - Privacy: identifiers and codes only.

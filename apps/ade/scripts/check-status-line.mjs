@@ -1,5 +1,5 @@
 // The status line check (Lervo ADE rooms, "The working line"; ADE motion, "Working status"). It
-// builds the page of `harness/status-line`, opens it in a headless WebKit with a fake clock, and
+// builds the page of `test/harness/status-line`, opens it in a headless WebKit with a fake clock, and
 // plays every scene of the mockup the owner confirmed on 2026-12-06 on the real `StatusLine`, in
 // light and in dark: its everyday changes, the rapid changes it holds the line to, and three
 // stretches of real agent work replayed with their own timing. It reads every 16 ms frame and fails

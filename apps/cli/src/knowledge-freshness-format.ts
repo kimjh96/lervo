@@ -1,3 +1,4 @@
+import { messageText } from "@lervo/message-catalog";
 import {
   documentFreshnessUndoCommand,
   type DocumentFreshnessCandidateV1,
@@ -13,11 +14,13 @@ type AgentAnswers = NonNullable<
   NonNullable<DocumentFreshnessStatusReport["suspicionQueue"]>["answers"]
 >;
 
-/** ADR-1064: what the last cycle made of the agents' confirmations: the code, what it means, and what follows. */
+/** ADR-1064: what the last cycle made of the answers it had: the code, what it means, and what follows. */
 const AGENT_ANSWERS_TEXT: Record<AgentAnswers, string> = {
   read: "agents' answers read",
   agent_store_unreadable:
     "agents' answers agent_store_unreadable (Lervo could not read what agents confirmed in the checkout, so it may ask again; the next cycle reads it again)",
+  own_answers_unreadable:
+    "agents' answers own_answers_unreadable (Lervo could not read what it answered itself, so it may ask again; the next cycle reads it again)",
   undecided:
     "agents' answers undecided (Lervo could not learn from Git what the confirmed paths hold, so every question stays; the next cycle asks Git again)",
   not_kept:
@@ -200,6 +203,23 @@ function crossCheckSummary(candidate: DocumentFreshnessCandidateV1): string {
   ].join(" · ");
 }
 
+/** What the independent checks did not accept, each in the reviewer's words (ADR-1119). */
+function disagreementLines(candidate: DocumentFreshnessCandidateV1): string[] {
+  return [
+    ...(candidate.reviewDisagreement === undefined
+      ? []
+      : [messageText("freshness.review.disagreed", { reason: candidate.reviewDisagreement })]),
+    ...(candidate.crossCheckReview?.verdicts ?? [])
+      .filter((verdict) => verdict.verdict === "disagree")
+      .map((verdict) =>
+        messageText("freshness.review.hunkDisagreed", {
+          hunk: verdict.hunkId,
+          reason: verdict.reason,
+        }),
+      ),
+  ];
+}
+
 export function formatDocumentFreshnessCandidate(
   candidate: DocumentFreshnessCandidateV1,
   diff: string,
@@ -209,6 +229,7 @@ export function formatDocumentFreshnessCandidate(
     `operation ${candidate.operation} · priority ${candidate.priorityClass} · cross-check ${crossCheckSummary(candidate)}`,
     ...candidate.checks.map((check) => `  check ${check.code}: ${check.status} (${check.detail})`),
     ...(candidate.explanation === null ? [] : [`explanation: ${candidate.explanation}`]),
+    ...disagreementLines(candidate),
     diff,
     candidate.state === "applied" || candidate.state === "partially_applied"
       ? `Undo: ${documentFreshnessUndoCommand(candidate.candidateId)}`

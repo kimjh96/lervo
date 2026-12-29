@@ -50,6 +50,7 @@ async function writtenIn(
       reading,
       path: job.range.path,
       from: job.range.start,
+      end: transcript.end,
       lines: transcript.lines,
       starts: transcript.starts,
     })
@@ -76,7 +77,7 @@ export async function judgeTurnRange(
       ? null
       : job.read !== undefined
         ? job.read
-        : await ports.transcript(job.range.path, job.range.start, job.range.end);
+        : await ports.transcript(reading, job.range.path, job.range.start, job.range.end);
   // A turn whose words the adapter could read is never judged on less than them.
   if (job.range !== null && reading?.turnMessages !== undefined && transcript === null)
     return {

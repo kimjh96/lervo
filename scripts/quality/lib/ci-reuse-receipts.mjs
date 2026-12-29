@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 
+import { ADE_JOB_NAMES } from "./ci-ade-scope.mjs";
 import { holdsEveryCiTestShard } from "./ci-test-shard-jobs.mjs";
 
 const WORKFLOW_PATH = ".github/workflows/code-quality.yml";
@@ -21,6 +22,10 @@ export const CI_REUSE_COMPONENTS = Object.freeze({
   distribution: {
     prefix: "lervo-ci-distribution-",
     executed: succeededJob("Distribution smoke checks"),
+  },
+  ade: {
+    prefix: "lervo-ci-ade-",
+    executed: (succeeded) => ADE_JOB_NAMES.every((name) => succeeded.has(name)),
   },
 });
 
@@ -110,6 +115,9 @@ export function findReusableRun({ repository, component, digest, request = githu
 export const ciBuildComponent = (releaseMetadata) =>
   releaseMetadata === "generated" ? "generatedBuild" : "build";
 
+/** The event of the daily audit, which reuses nothing (ADR-0564). */
+const DAILY_AUDIT_EVENT = "schedule";
+
 /**
  * Decides what this run may reuse. Tests reuse by the release-metadata-normalized digest. The build
  * and quality checks reuse only for the exact tree, together with tests, and only when any required
@@ -118,7 +126,7 @@ export const ciBuildComponent = (releaseMetadata) =>
  * counts as that one. The daily audit exists to catch results that change with time on unchanged
  * content, so it reuses nothing.
  */
-export function planCiReuse({
+function planBuildAndTests({
   coverage,
   distributionRequired,
   digests,
@@ -127,7 +135,7 @@ export function planCiReuse({
   releaseMetadata,
 }) {
   const none = { quality: false, build: null, tests: null, distribution: null };
-  if (coverage !== "full" || eventName === "schedule") return none;
+  if (coverage !== "full" || eventName === DAILY_AUDIT_EVENT) return none;
   const tests = find("tests", digests.tests);
   if (tests === null) return none;
   const build = find(ciBuildComponent(releaseMetadata), digests.tree);
@@ -135,3 +143,14 @@ export function planCiReuse({
   if (build === null || (distributionRequired && distribution === null)) return { ...none, tests };
   return { quality: true, build, tests, distribution };
 }
+
+/**
+ * The ADE jobs read a small part of the repository, so they reuse by their own digest, whatever the
+ * other components do. A run the plan asks for no ADE verdict looks nothing up.
+ */
+function planAde({ adeRequired, digests, find, eventName }) {
+  return adeRequired && eventName !== DAILY_AUDIT_EVENT ? find("ade", digests.ade) : null;
+}
+
+/** What this run may take from an earlier one, component by component; null means it runs it. */
+export const planCiReuse = (input) => ({ ...planBuildAndTests(input), ade: planAde(input) });

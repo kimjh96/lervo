@@ -12,6 +12,7 @@ import {
 import { ConvergenceContinuity } from "../src/convergence-continuity.js";
 import { ConvergenceOwnership } from "../src/convergence-owner.js";
 import { readConvergenceOwnerHost } from "../src/convergence-owner-host.js";
+import { recordKnowledgeResidentHealth } from "../src/resident-health.js";
 import { readConvergenceContinuityState } from "../src/continuity-state.js";
 import {
   assertConvergenceDelegationBindings,
@@ -196,6 +197,24 @@ describe("delegation continuity", () => {
     const count = continuedEvents(f).length;
     await continuity({ f, policyPath: path }).reconcile({ force: true });
     expect(continuedEvents(f)).toHaveLength(count);
+  });
+
+  it("does not reconcile again because the resident's own state changed", async () => {
+    const f = await tracked(true);
+    const turns = continuity({ f, policyPath: await policyFile(f, templatePolicy()) });
+    const report = (state: "busy" | "running", reason: string | null) =>
+      recordKnowledgeResidentHealth({
+        repositoryRoot: f.storage.paths.repositoryRoot,
+        workerId: "resident",
+        state,
+        reason,
+      });
+    await report("busy", "knowledge_cycle_admission_wait");
+    expect((await turns.turn()).status).toBe("reconciled");
+    await report("running", null);
+    expect((await turns.turn()).status).toBe("current");
+    await policyFile(f, templatePolicy("revoked"));
+    expect((await turns.turn()).status).toBe("reconciled");
   });
 
   it("never renews under a revoked policy and holds the lapse as Lervo debt", async () => {

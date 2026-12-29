@@ -117,7 +117,6 @@ export function startAutonomousKnowledgeWorker(
     continuity: input.continuity,
     signal,
     held: repositoryHeld,
-    cycleRunning: () => trigger.running() !== null,
     progress,
     onDue: (at) => deadlines.set("continuity", at),
     onFailure: (error) => input.onFailure(error, "continuity"),
@@ -157,7 +156,7 @@ export function startAutonomousKnowledgeWorker(
         previous: observedPrevious,
         now: Date.now,
         ...residentObservers(input.storage, wakeOffset, observedOwner),
-        runFull: () => fullCycle.run(step),
+        runFull: () => fullCycle.run(step, continuityTurns.whileCycleWorks),
       }),
     );
     step.moved();
@@ -213,7 +212,7 @@ export function startAutonomousKnowledgeWorker(
     }
     if (!signal.aborted) deadlines.set("reconcile", at);
     beside.afterCycle();
-    // A continuity turn that met this cycle's own lock runs once the cycle has fully ended.
+    // A continuity turn asked for while this cycle worked runs once the cycle has fully ended.
     setImmediate(() => continuityTurns.afterCycle());
   };
   const trigger = residentCycleTrigger({

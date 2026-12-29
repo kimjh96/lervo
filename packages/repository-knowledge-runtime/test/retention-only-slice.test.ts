@@ -8,11 +8,11 @@ import { afterEach, expect, it } from "vitest";
 
 import { acquireFullCycleAdmission } from "../src/full-cycle-admission.js";
 import { runRetentionOnlySlice } from "../src/retention-only-slice.js";
-import { fixture } from "./fixture.js";
+import { checkoutFixture } from "./fixture.js";
 
 // ADR-0660: a retention-only wake runs the retention slice and nothing else.
 const execute = promisify(execFile);
-const fixtures: Awaited<ReturnType<typeof fixture>>[] = [];
+const fixtures: Awaited<ReturnType<typeof checkoutFixture>>[] = [];
 afterEach(async () => {
   for (const f of fixtures.splice(0)) {
     await f.storage.close();
@@ -27,7 +27,7 @@ async function exists(path: string): Promise<boolean> {
   );
 }
 
-async function slice(f: Awaited<ReturnType<typeof fixture>>, live = false) {
+async function slice(f: Awaited<ReturnType<typeof checkoutFixture>>, live = false) {
   return runRetentionOnlySlice({
     storage: f.storage,
     admissionDirectory: f.admissionDirectory,
@@ -41,7 +41,7 @@ it(
   { timeout: 60_000 },
   async () => {
     // Authorized, with convergence work queued: a full cycle here would call the provider.
-    const f = await fixture(true);
+    const f = await checkoutFixture(true);
     fixtures.push(f);
     const events = f.storage.events.list({ limit: 1_000 }).length;
     const observer = observeProcessCost();
@@ -76,7 +76,7 @@ it(
   "never queues for the admission, never runs beside live work, and runs on any branch",
   { timeout: 60_000 },
   async () => {
-    const f = await fixture(true);
+    const f = await checkoutFixture(true);
     fixtures.push(f);
     expect(await slice(f, true)).toEqual({ kind: "live_work" });
     const held = await acquireFullCycleAdmission({

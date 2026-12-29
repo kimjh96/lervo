@@ -83,9 +83,9 @@ export async function withKnowledgeStoreAt<T>(
   repositoryRoot: string,
   use: (storage: KnowledgeStoreStorage) => Promise<T>,
 ): Promise<T> {
+  const inView = (await knowledgeStoreViewOf(repositoryRoot)) !== null;
   const storage = await openKnowledgeStoreStorage(repositoryRoot);
-  if ((await knowledgeStoreViewOf(repositoryRoot).catch(() => null)) !== null)
-    viewStores.add(storage);
+  if (inView) viewStores.add(storage);
   try {
     return await use(storage);
   } finally {

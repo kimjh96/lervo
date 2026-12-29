@@ -49,6 +49,8 @@ const SHOWN: Readonly<Record<MessageId, MessageValues>> = {
   "attention.terminalIntegration.staleNext": { command: "c" },
   "context.outdatedWorktreeHooks": { count: 2, command: "c" },
   "context.outdatedWorktreeHooksPointer": { count: 2 },
+  "freshness.review.disagreed": { reason: "The limit is 2 now." },
+  "freshness.review.hunkDisagreed": { hunk: "kfh_1", reason: "v4 is not released." },
   "health.find": {
     turns: "counted",
     selectedTurns: 1,
@@ -156,6 +158,8 @@ const SHOWN: Readonly<Record<MessageId, MessageValues>> = {
   "preparation.stoppedUnrecorded": { cache: "c", code: "e", reason: "w" },
   "preparation.stoppedUnremoved": { record: "r", reason: "w" },
   "sentBackLesson.onFolders": { files: 513, limit: 512 },
+  "turn.stoppedUnread": { failure: "e" },
+  "turn.stoppedUnrecorded": { failure: "e" },
   "workApproved.answer": { answer: "yes", commit: "c" },
   "workApproved.commitUnknown": { commit: "c" },
   "workApproved.makers": { known: "yes", makers: "agt_1" },

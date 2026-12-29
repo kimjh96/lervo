@@ -11,90 +11,75 @@ import type { KnowledgeDeliveryReading } from "@lervo/adapter-contract";
 import type { KnowledgeDeliveryTrigger, OwnerRuleTurnEvidence } from "@lervo/repository-knowledge";
 
 import type { TurnWrittenRecord } from "./owner-rule-turn-written-records.js";
+import { visitTurnTranscript, type TurnTranscriptOutcome } from "./turn-transcript-chunks.js";
 
-/** The most of a turn's transcript a judgment reads (ADR-0738). */
-export const TURN_TRANSCRIPT_BYTES = 1024 * 1024;
 /** Each action's text, and all of them together (ADR-0738, "Bounds"). */
 export const TURN_ACTION_CHARACTERS = 300;
 export const TURN_ACTIONS_CHARACTERS = 8000;
 
+/** What a turn's transcript holds of the agent: the lines its messages and calls are read from. */
 export interface TurnTranscript {
+  /** The lines `turnMessages` reads something from, in order; no other line is kept. */
   lines: string[];
   /** Where each of `lines` starts in the transcript, in bytes: the place a judgment names. */
   starts: number[];
+  /** Where what was read starts: every message from here to `end` is in `lines`. */
+  from: number;
   /** The transcript's size when read: where the turn's range ends. */
   end: number;
-  /** The turn's range was longer than `TURN_TRANSCRIPT_BYTES`, so its earliest lines were not read. */
+  /**
+   * The turn's range was longer than `TURN_STRETCH_BYTES`, so its earliest lines were not read, or
+   * one of its lines was longer than `TURN_LINE_BYTES`.
+   */
   earlierNotRead: boolean;
 }
 
+/** The part of an adapter's reading that says what a transcript line holds of the agent. */
+type TurnMessageReading = Pick<KnowledgeDeliveryReading, "turnMessages">;
+
 /**
- * The turn's transcript from `start` to its end, whole lines only, at most the last 1 MiB of it;
- * null when it cannot be read safely or `start` lies past its end.
+ * The agent's lines of the turn's transcript from `start` to its end; null when it cannot be read
+ * safely or `start` lies past its end.
  */
 export async function readTurnTranscript(
+  reading: TurnMessageReading,
   path: string,
   start: number,
   end?: number,
 ): Promise<TurnTranscript | null> {
-  const read = await readTurnTranscriptOutcome(path, start, end);
+  const read = await readTurnTranscriptOutcome(reading, path, start, end);
   return read.status === "read" ? read.transcript : null;
 }
 
+export type TurnTranscriptRead = TurnTranscriptOutcome<{ transcript: TurnTranscript }>;
+
 /**
- * What reading a turn's transcript came to. `unreadable`: these bytes can never be read as the
- * turn's words, because the path is relative, names nothing (`ENOENT`, `ENOTDIR`), is a link or
- * no regular file, or ends before `start`. `failed`: the read itself failed, for example a denied
- * permission or no free descriptor, which can pass, so the same read may succeed later (ADR-0852).
+ * {@link readTurnTranscript}, with why a transcript was not read. Most of a long turn's bytes are
+ * tool output, attachments, and the provider's own records, which no judgment reads: the whole range
+ * is read in bounded chunks and only the agent's lines are kept, so that a turn's length does not
+ * hide its first messages.
  */
-export type TurnTranscriptRead =
-  | { status: "read"; transcript: TurnTranscript }
-  | { status: "unreadable" }
-  | { status: "failed"; code: string | null };
-
-/** Errors that say the path names no file to read, so trying again reads nothing either. */
-const TRANSCRIPT_GONE = new Set(["ENOENT", "ENOTDIR", "ELOOP"]);
-
 export async function readTurnTranscriptOutcome(
+  reading: TurnMessageReading,
   path: string,
   start: number,
   end?: number,
 ): Promise<TurnTranscriptRead> {
-  if (!isAbsolute(path)) return { status: "unreadable" };
-  let handle;
-  try {
-    handle = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
-    const stats = await handle.stat();
-    if (!stats.isFile()) return { status: "unreadable" };
-    const until = Math.min(end ?? stats.size, stats.size);
-    if (start > until) return { status: "unreadable" };
-    const from = Math.max(start, until - TURN_TRANSCRIPT_BYTES);
-    const buffer = Buffer.alloc(until - from);
-    await handle.read(buffer, 0, buffer.length, from);
-    const lines: string[] = [];
-    const starts: number[] = [];
-    // A cut range starts inside a line, which is not whole.
-    let at = from > start ? buffer.indexOf(0x0a) + 1 : 0;
-    if (at === 0 && from > start) at = buffer.length + 1;
-    while (at <= buffer.length) {
-      const next = buffer.indexOf(0x0a, at);
-      const lineEnd = next === -1 ? buffer.length : next;
-      lines.push(buffer.toString("utf8", at, lineEnd));
-      starts.push(from + at);
-      at = lineEnd + 1;
+  const lines: string[] = [];
+  const starts: number[] = [];
+  const read = await visitTurnTranscript(path, start, end, (given) => {
+    for (const line of given) {
+      if ((reading.turnMessages?.([line.text]) ?? []).length === 0) continue;
+      lines.push(line.text);
+      starts.push(line.start);
     }
-    return {
-      status: "read",
-      transcript: { lines, starts, end: until, earlierNotRead: from > start },
-    };
-  } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code ?? null;
-    return code !== null && TRANSCRIPT_GONE.has(code)
-      ? { status: "unreadable" }
-      : { status: "failed", code };
-  } finally {
-    await handle?.close();
-  }
+  });
+  if (read.status !== "read") return read;
+  const from = read.whole ? start : (starts[0] ?? read.end);
+  return {
+    status: "read",
+    transcript: { lines, starts, from, end: read.end, earlierNotRead: !read.whole },
+  };
 }
 
 /** How far back a line is looked for, such as a turn's prompt from its end (ADR-0738). */
@@ -186,8 +171,8 @@ export function turnCallText(
 }
 
 /**
- * Where in the transcript the evidence's words are (ADR-0854), never shown to the judge: where the
- * lines read start, and where each message, action, and record starts, in bytes, by its position in
+ * Where in the transcript the evidence's words are (ADR-0854), never shown to the judge: where what
+ * was read starts, and where each message, action, and record starts, in bytes, by its position in
  * the evidence. A message the transcript does not hold yet, the last one a provider reported, has
  * null: it was written after every line read.
  */
@@ -201,10 +186,18 @@ export interface TurnEvidencePlaces {
 /** A turn's evidence, with where its words are when it was read from the transcript. */
 export type TurnJudgmentEvidence = OwnerRuleTurnEvidence & { places: TurnEvidencePlaces | null };
 
+/** The newest of `calls` whose texts together fit `characters`, in order. */
+function newestWithin<T extends { text: string }>(calls: readonly T[], characters: number): T[] {
+  let left = characters;
+  const before = calls.findLastIndex(({ text }) => (left -= text.length) < 0);
+  return calls.slice(before + 1);
+}
+
 /**
  * The judgment's evidence of one turn. With `lines` and a reading that has `turnMessages`, every
  * message and action of the turn; otherwise the last message alone. The last message the provider
- * reported is added when the transcript does not yet end with it. Messages are never cut. One the
+ * reported is added when the transcript does not yet end with it. Messages are never cut; of
+ * the calls, the newest that fit the bound are shown, those nearest the turn's last words. One the
  * provider retold is counted, not shown: a break found in it would not be the agent's.
  */
 export function turnJudgmentEvidence(input: {
@@ -233,16 +226,13 @@ export function turnJudgmentEvidence(input: {
     };
   const { starts } = input.transcript;
   const messages: string[] = [];
-  const actions: string[] = [];
+  const calls: { text: string; cut: boolean; place: number | null }[] = [];
   const places: TurnEvidencePlaces = {
-    from: starts[0] ?? input.transcript.end,
+    from: input.transcript.from,
     messages: [],
     actions: [],
     records: input.records.map(({ at }) => at),
   };
-  const actionsCut: number[] = [];
-  let characters = 0;
-  let actionsNotShown = 0;
   let messagesRetold = 0;
   for (const entry of turnMessages.call(input.reading, input.transcript.lines)) {
     if (entry.kind === "text") {
@@ -254,16 +244,13 @@ export function turnJudgmentEvidence(input: {
       places.messages.push(starts[entry.line] ?? null);
       continue;
     }
-    const { text, cut } = turnCallText(input.reading!, entry.toolName, entry.input);
-    if (actionsNotShown > 0 || characters + text.length > TURN_ACTIONS_CHARACTERS) {
-      actionsNotShown += 1;
-      continue;
-    }
-    characters += text.length;
-    if (cut) actionsCut.push(actions.length);
-    actions.push(text);
-    places.actions.push(starts[entry.line] ?? null);
+    calls.push({
+      ...turnCallText(input.reading!, entry.toolName, entry.input),
+      place: starts[entry.line] ?? null,
+    });
   }
+  const shown = newestWithin(calls, TURN_ACTIONS_CHARACTERS);
+  places.actions = shown.map(({ place }) => place);
   if (last !== null && messages.at(-1)?.trim() !== last.trim()) {
     messages.push(last);
     places.messages.push(null);
@@ -272,9 +259,9 @@ export function turnJudgmentEvidence(input: {
     basis: "turn",
     messages,
     messagesRetold,
-    actions,
-    actionsCut,
-    actionsNotShown,
+    actions: shown.map(({ text }) => text),
+    actionsCut: shown.flatMap(({ cut }, at) => (cut ? [at] : [])),
+    actionsNotShown: calls.length - shown.length,
     earlierTurnNotRead: input.transcript.earlierNotRead,
     records: input.records.map(({ title, doneWhen }) => ({ title, doneWhen })),
     openWork: input.openWork,

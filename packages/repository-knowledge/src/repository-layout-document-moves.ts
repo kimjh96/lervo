@@ -17,6 +17,7 @@ import {
   RepositoryKnowledgeError,
   type KnowledgeFileOperation,
   type RepositoryKnowledgeScan,
+  type RepositorySourceUnitIdentity,
 } from "./types.js";
 
 interface ReferenceApprovalBinding {
@@ -33,7 +34,7 @@ interface ReferenceApprovalBinding {
 function planDocumentMove(input: {
   item: RepositoryLayoutCandidate;
   changedContent: { content: string; count: number } | undefined;
-  virtualScan: RepositoryKnowledgeScan;
+  virtualScan: RepositoryKnowledgeScan<RepositorySourceUnitIdentity>;
   projectId: string;
   storedConcepts: Array<StoredValue<StoredConcept>>;
   referenceApprovalBindings: ReferenceApprovalBinding[];
@@ -153,14 +154,14 @@ function planDocumentMove(input: {
  * returns the post-migration scan with the moved sources relocated.
  */
 export function planRepositoryLayoutDocumentMoves(input: {
-  scan: RepositoryKnowledgeScan;
+  scan: RepositoryKnowledgeScan<RepositorySourceUnitIdentity>;
   storedConcepts: Array<StoredValue<StoredConcept>>;
   executableCandidates: RepositoryLayoutCandidate[];
   movedContentChanges: ReadonlyMap<string, { content: string; count: number }>;
   referenceChanges: ReadonlyMap<string, RepositoryLayoutReferenceChange>;
   managedAgentRouteOperation: KnowledgeFileOperation | null;
 }): {
-  virtualScan: RepositoryKnowledgeScan;
+  virtualScan: RepositoryKnowledgeScan<RepositorySourceUnitIdentity>;
   moves: RepositoryLayoutMove[];
   lineageOperations: KnowledgeFileOperation[];
   moveOperations: Array<DurableKnowledgeMoveOperation | DurableKnowledgeMoveUpdateOperation>;

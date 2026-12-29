@@ -54,7 +54,7 @@ The last two rows were then fixed. The same Mac at a load average of 50 to 74, a
 
 `lervo terminal hook` stays slower than before the split. The reviewer measured its CPU time against the same earlier build, in turns: 490 to 517 ms for one `UserPromptSubmit` (15 runs) and 329 to 373 ms for a wrong argument (9 runs).
 
-The first `terminal status` after a file changes is left out: it takes 89 to 116 s on either build, because it inspects the repository again.
+The first `terminal status` after a file changes is left out: it took 89 to 116 s on either build, because it inspected the repository again. [ADR-1107](../../knowledge/maintenance/preparation/1107-inspect-a-changed-repository-from-the-readings-a-lint-keeps.md) shortens it.
 
 66 calls across every command gave the same output, error text, and exit code from both builds. Three of them print the time they ran, and differ only there.
 

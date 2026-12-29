@@ -37,12 +37,16 @@ it(
 import { SQLiteEventStore } from "@lervo/event-store-sqlite";
 import { FileSystemCas } from "@lervo/cas";
 import { loadProjectManifest, resolveProjectPaths } from "@lervo/project";
+import { knowledgeStoreViewOf } from "@lervo/repository-knowledge";
 import { runAutonomousKnowledgeWorker } from "@lervo/repository-knowledge-runtime";
 const root = ${JSON.stringify(f.root)};
+const writableEventSchemaVersion = ${f.storage.writableEventSchemaVersion};
 const manifest = await loadProjectManifest(root);
 const paths = resolveProjectPaths(root);
-const events = await SQLiteEventStore.open({path: paths.eventDatabase, projectId: manifest.projectId, writableEventSchemaVersion: 4});
-const artifacts = await FileSystemCas.open(paths.cas);
+// What runs in a view is recorded in its checkout, where the restarted worker reads it.
+const history = resolveProjectPaths((await knowledgeStoreViewOf(root)).checkoutRoot);
+const events = await SQLiteEventStore.open({path: history.eventDatabase, projectId: manifest.projectId, writableEventSchemaVersion});
+const artifacts = await FileSystemCas.open(history.cas);
 const append = events.append.bind(events);
 const appended = [];
 events.append = (event) => {
@@ -50,7 +54,7 @@ events.append = (event) => {
   if (event.type === "knowledge.materialization.applied" && event.payload.operation === "canonicalize") process.kill(process.pid, "SIGKILL");
   return append(event);
 };
-const storage = {manifest, paths, events, artifacts, writableEventSchemaVersion: 4, close: async () => events.close()};
+const storage = {manifest, paths, events, artifacts, writableEventSchemaVersion, close: async () => events.close()};
 // A pass may end before the boundary as the resident's passes do: it yields its spent time
 // quantum, or a provider identity check that did not finish parks the stage until the next pass
 // readmits the provider (pli_58ca2e61). The child runs the next pass, as the resident would.
@@ -66,6 +70,7 @@ for (let pass = 0; pass < ${CRASH_WORKER_PASSES}; pass += 1) {
 throw new Error("The intended crash boundary was not reached: " + JSON.stringify({passes, appended: appended.slice(-8)}, null, 1));
 `,
     );
+    const before = f.events.list({ limit: 1000 }).length;
     const crashed = await promisify(execFile)(
       process.execPath,
       // The child loads workspace sources the way the vitest aliases do, so no build is needed.
@@ -80,6 +85,8 @@ throw new Error("The intended crash boundary was not reached: " + JSON.stringify
     expect(await readFile(resolve(f.root, "docs/specs/runtime.md"), "utf8")).toContain(
       "limited to two",
     );
+    // The worker that takes over reads what the dead one recorded.
+    expect(f.events.list({ limit: 1000 }).length).toBeGreaterThan(before);
     const calls = (await readFile(f.log, "utf8")).trim().split("\n").length;
     expect(calls).toBeGreaterThan(0);
     const result = await runAutonomousKnowledgeWorker({

@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_25f6c4b49cb94ba7e461abbb"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "The terminal hook and the CLI now read one kept work ledger fold, named by its rules, so the first turn after an update no longer reads the whole work history again."

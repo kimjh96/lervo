@@ -2,11 +2,11 @@
 // attention issue. Until one is kept, every new process that reads the store, each Git-hook gate
 // and each hook the context server does not serve, folds the store's whole ledger again, which once
 // pushed the gate past its watchdog; a fold no process can keep must be seen (rule_6fe42568).
-// The owners of agents' memory are kept beside the store the same way (pli_dd8c5c87).
+// The rows of agents' memory are kept beside the store the same way (pli_2dcd4354).
 import { knowledgeStoreDirectoryOf } from "@lervo/project-storage";
 import {
   type KeptFoldNote,
-  readAgentMemoryOwnersNote,
+  readAgentMemoryRowsNote,
   readKnowledgeStoreFoldNote,
 } from "@lervo/repository-knowledge-runtime";
 
@@ -29,16 +29,16 @@ const COMMANDS: Record<Reason, string> = {
   unknown: `report it to the Lervo maintainers: the note of why the fold was not kept does not read; ${AGAIN}`,
 };
 
-const OWNERS_AGAIN =
-  "until the owners are kept, every lervo agent memory show and recall opens every agent's texts again";
+const ROWS_AGAIN =
+  "until the rows are kept, every lervo agent memory show and recall reads the store's whole ledger and every agent's texts again";
 
-const OWNERS_COMMANDS: Record<Reason, string> = {
-  unwritable: `let Lervo write the agent-memory folder of the knowledge store named in the detail; ${OWNERS_AGAIN}`,
-  over_bound: `report it to the Lervo maintainers: the owners are larger than such a file is kept at; ${OWNERS_AGAIN}`,
-  unencodable: `report it to the Lervo maintainers: the owners hold a value the file cannot keep; ${OWNERS_AGAIN}`,
-  busy: `report it to the Lervo maintainers: another process held the owners while this one kept them; ${OWNERS_AGAIN}`,
-  no_code_identity: `report it to the Lervo maintainers: the installed code that keeps the owners could not be identified; ${OWNERS_AGAIN}`,
-  unknown: `report it to the Lervo maintainers: the note of why the owners were not kept does not read; ${OWNERS_AGAIN}`,
+const ROWS_COMMANDS: Record<Reason, string> = {
+  unwritable: `let Lervo write the agent-memory folder of the knowledge store named in the detail; ${ROWS_AGAIN}`,
+  over_bound: `report it to the Lervo maintainers: the rows are larger than such a file is kept at; ${ROWS_AGAIN}`,
+  unencodable: `report it to the Lervo maintainers: the rows hold a value the file cannot keep; ${ROWS_AGAIN}`,
+  busy: `another process kept writing the rows while this one read them; a later read uses them again, and if the issue stays, report it to the Lervo maintainers; ${ROWS_AGAIN}`,
+  no_code_identity: `report it to the Lervo maintainers: the installed code that keeps the rows could not be identified; ${ROWS_AGAIN}`,
+  unknown: `report it to the Lervo maintainers: the note of why the rows were not kept does not read; ${ROWS_AGAIN}`,
 };
 
 /** One issue when `note` says why a file beside the store at `directory` was not kept, or none. */
@@ -76,13 +76,13 @@ export async function readKnowledgeStoreFoldAttention(root: string): Promise<Iss
   });
 }
 
-/** One issue when the owners of agents' memory were last not kept beside the store, or none. */
-export async function readAgentMemoryOwnersAttention(root: string): Promise<Issue[]> {
+/** One issue when the rows of agents' memory were last not kept beside the store, or none. */
+export async function readAgentMemoryRowsAttention(root: string): Promise<Issue[]> {
   const directory = await storeDirectory(root);
   if (directory === null) return [];
-  return unkeptIssue(directory, readAgentMemoryOwnersNote(directory), {
-    code: "agent_memory_owners",
-    commands: OWNERS_COMMANDS,
-    at: "store version",
+  return unkeptIssue(directory, readAgentMemoryRowsNote(directory), {
+    code: "agent_memory_rows",
+    commands: ROWS_COMMANDS,
+    at: "event",
   });
 }

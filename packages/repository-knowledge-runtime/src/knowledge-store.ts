@@ -14,6 +14,7 @@ import {
 
 import type * as eventIdentity from "./knowledge-store-event-identity.js";
 import { draft, type KnowledgeVersionEvent, type StoreDraft } from "./knowledge-store-events.js";
+import { eventsSince, type StorePlace } from "./knowledge-store-events-since.js";
 import { readLedgerFoldFile, writeLedgerFoldFile } from "./knowledge-store-fold-file.js";
 import { storeMemo } from "./knowledge-store-memo.js";
 import {
@@ -44,7 +45,6 @@ export {
 
 import { rebuildRepositoryRuleSetAfterWrite } from "./repository-rule-set-file.js";
 
-const PAGE = 500;
 /**
  * How many ledger events a fold folds on past the fold kept beside the store before it replaces
  * that one. A new process folds at most these from the store, and a write of the fold, which costs
@@ -62,12 +62,17 @@ export function readKnowledgeStore(storage: KnowledgeStoreStorage): KnowledgeSto
  * A fold of a store's ledger events up to the one at `seq`. Its hash chains every event before it,
  * so the store holds that event with that hash only while it holds the history the fold read.
  */
-interface LedgerFold {
-  ledger: KnowledgeStoreLedger;
-  seq: number;
-  eventHash: string | null;
+interface LedgerFold extends StorePlace {
+  readonly ledger: KnowledgeStoreLedger;
   /** The ledger events folded since the fold kept beside the store, or since the start. */
-  unkept: number;
+  readonly unkept: number;
+}
+
+/** The store's ledger with the ledger event it is folded to, for a projection that starts from it. */
+export function readKnowledgeStoreAtPlace(
+  storage: KnowledgeStoreStorage,
+): StorePlace & { readonly ledger: KnowledgeStoreLedger } {
+  return readLedgerFold(storage);
 }
 
 /**
@@ -108,39 +113,18 @@ function keptBeside(storage: KnowledgeStoreStorage): LedgerFold | undefined {
 
 /**
  * `from` with the ledger events after it folded on, `from` itself when there are none, or `null`
- * when the store no longer holds the event `from` ends at with its hash: the history `from` read is
- * then gone, and the fold reads from the start again. A read inside a transaction folds its appends,
- * and a rollback removes them. A later write can then append an event with the lost one's content,
- * and so its content-derived ID, at its sequence, after a different event in the place of another
- * lost one; only the hash, which chains that different event, tells them apart (Orin, #1392). The
- * first page starts at the event `from` ends at, so the check costs no query of its own.
+ * when the store no longer holds the event `from` ends at with its hash (`eventsSince`).
  */
 function foldOn(storage: KnowledgeStoreStorage, from: LedgerFold): LedgerFold | null {
-  const list = (afterSeq: number) =>
-    storage.events.list({ afterSeq, limit: PAGE, types: KNOWLEDGE_STORE_LEDGER_EVENT_TYPES });
-  let page = list(Math.max(from.seq - 1, 0));
-  let full = page.length === PAGE;
-  if (from.seq > 0) {
-    const last = page.shift();
-    if (last?.seq !== from.seq || last.eventHash !== from.eventHash) return null;
-  }
   const events: KnowledgeStoreEvent[] = [];
-  let { seq, eventHash } = from;
-  for (;;) {
-    for (const event of page) {
-      events.push({ type: event.type, payload: event.payload } as KnowledgeStoreEvent);
-      seq = event.seq;
-      eventHash = event.eventHash;
-    }
-    if (!full) break;
-    page = list(seq);
-    full = page.length === PAGE;
-  }
+  const place = eventsSince(storage, KNOWLEDGE_STORE_LEDGER_EVENT_TYPES, from, (event) =>
+    events.push({ type: event.type, payload: event.payload } as KnowledgeStoreEvent),
+  );
+  if (place === null) return null;
   if (events.length === 0) return from;
   return {
     ledger: foldKnowledgeStoreOnto(from.ledger, events),
-    seq,
-    eventHash,
+    ...place,
     unkept: from.unkept + events.length,
   };
 }

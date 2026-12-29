@@ -237,6 +237,35 @@ describe("intake of a rule with sentences that are over, said again", () => {
     },
   );
 
+  it("wakes a dormant rule for older words, without the sentence a later rule took", async () => {
+    const f = await scene("replaced");
+    await inStore(f.root, (store) =>
+      changeKnowledgeRule(store, {
+        ruleId: f.ruleId,
+        request: {
+          kind: "state",
+          toState: "dormant",
+          reason: "scope_unmatched",
+          by: "lervo",
+          evidenceRefs: [sha256("evidence")],
+        },
+      }),
+    );
+    expect((await f.planning()).inactiveRuleIds.has(f.ruleId)).toBe(true);
+
+    const { result, stderr } = await f.say(AGAIN, TWO_DAYS_AGO, {}, contradicts);
+
+    expect(result, stderr).toMatchObject({
+      status: "current",
+      ruleId: f.ruleId,
+      reasonIds: expect.arrayContaining(["sentences_over_since"]),
+    });
+    expect((await f.planning()).inactiveRuleIds.has(f.ruleId)).toBe(false);
+    expect(await f.note()).toContain(OVER);
+    expect((await f.planning()).inactiveRuleIds.has(f.laterId!)).toBe(false);
+    expect(f.judged()).toBe(0);
+  });
+
   it("brings no ended sentence back by words said before it ended", async () => {
     const f = await scene("ended");
 

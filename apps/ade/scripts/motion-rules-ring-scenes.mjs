@@ -1,5 +1,5 @@
 // The motion rules check's status ring scenes (ADE motion, "Working status"), from
-// `harness/motion/ring-scenes.tsx`: each change a ring makes, read for its cut, the strength it
+// `test/harness/motion/ring-scenes.tsx`: each change a ring makes, read for its cut, the strength it
 // rests at and when, and the strength it leaves at.
 
 import { REPOSITORY_ROOT } from "./interface-sources.mjs";

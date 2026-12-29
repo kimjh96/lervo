@@ -9,7 +9,6 @@ import { loadConvergenceDelegation } from "./delegation.js";
 import { readKnowledgeProviderPauseStates } from "./provider-admission-inspection.js";
 import { readProviderCliProjection } from "./provider-cli-projection.js";
 import { repositoryHeadIdentity } from "./repository-head-identity.js";
-import { inspectKnowledgeResidentHealth } from "./resident-health.js";
 import { modelSelectionPath } from "@lervo/execution-contract";
 import { hostModelSelectionDirectory } from "./model-selection-host.js";
 
@@ -33,9 +32,9 @@ function settled<T>(work: () => Promise<T> | T): Promise<T | "unreadable"> {
 /**
  * ADR-0602: a digest of every host-local input a continuity reconciliation reads, by the facts it
  * acts on rather than by observation times: the owner-host coordinates, the host policy, the
- * delegation and the history that decides who writes it, this host's verdict, publication and
- * resident state, provider pauses and CLI admission, and the Hub settings an earlier release left
- * (ADR-0694). A reconciliation is due when it differs from the one the last reconciliation
+ * delegation and the history that decides who writes it, this host's verdict, provider pauses and
+ * CLI admission, and the Hub settings an earlier release left (ADR-0694). The resident's own state
+ * is not one: it changes as each cycle starts, waits and ends. A reconciliation is due when it differs from the one the last reconciliation
  * recorded; time-based inputs arrive as continuity's own deadline.
  */
 export async function continuityInputFingerprint(input: {
@@ -45,58 +44,44 @@ export async function continuityInputFingerprint(input: {
   now: Date;
 }): Promise<string> {
   const { root } = input;
-  const [
-    ownerHost,
-    policy,
-    delegation,
-    head,
-    fence,
-    resident,
-    pauses,
-    provider,
-    modelSelection,
-    project,
-  ] = await Promise.all([
-    contentHash(resolve(root, CONVERGENCE_OWNER_HOST_PATH)),
-    contentHash(input.policyPath),
-    settled(async () => (await loadConvergenceDelegation(root))?.contentHash ?? null),
-    settled(() => repositoryHeadIdentity(root)),
-    settled(async () => {
-      const verdict = (await readConvergenceOwnerFence(root))?.verdict ?? null;
-      return verdict === null
-        ? null
-        : {
-            role: verdict.role,
-            holder: verdict.holder?.hostHash ?? null,
-            generation: verdict.holder?.generation ?? null,
-            failureCode: verdict.failureCode ?? null,
-          };
-    }),
-    settled(async () => {
-      const health = await inspectKnowledgeResidentHealth(root, input.now);
-      return { status: health.status, state: health.state, reason: health.reason };
-    }),
-    settled(async () =>
-      (await readKnowledgeProviderPauseStates({ now: input.now })).map((state) => ({
-        provider: state.provider,
-        paused: state.paused,
-        reason: state.reason,
-        observationHash: state.observationHash,
-        resetAt: state.resetAt,
-        nextReprobeAt: state.nextReprobeAt,
-      })),
-    ),
-    settled(async () => {
-      const projection = await readProviderCliProjection(root);
-      if (projection === null) return null;
-      const { observedAt: _observedAt, ...facts } = projection;
-      return facts;
-    }),
-    // ADR-0612 M3: a changed model selection is republished in this host's record.
-    settled(() => contentHash(modelSelectionPath(hostModelSelectionDirectory()))),
-    // ADR-0656: a changed data policy re-derives the owner host without waiting for a commit.
-    contentHash(resolve(root, ".lervo/project.yaml")),
-  ]);
+  const [ownerHost, policy, delegation, head, fence, pauses, provider, modelSelection, project] =
+    await Promise.all([
+      contentHash(resolve(root, CONVERGENCE_OWNER_HOST_PATH)),
+      contentHash(input.policyPath),
+      settled(async () => (await loadConvergenceDelegation(root))?.contentHash ?? null),
+      settled(() => repositoryHeadIdentity(root)),
+      settled(async () => {
+        const verdict = (await readConvergenceOwnerFence(root))?.verdict ?? null;
+        return verdict === null
+          ? null
+          : {
+              role: verdict.role,
+              holder: verdict.holder?.hostHash ?? null,
+              generation: verdict.holder?.generation ?? null,
+              failureCode: verdict.failureCode ?? null,
+            };
+      }),
+      settled(async () =>
+        (await readKnowledgeProviderPauseStates({ now: input.now })).map((state) => ({
+          provider: state.provider,
+          paused: state.paused,
+          reason: state.reason,
+          observationHash: state.observationHash,
+          resetAt: state.resetAt,
+          nextReprobeAt: state.nextReprobeAt,
+        })),
+      ),
+      settled(async () => {
+        const projection = await readProviderCliProjection(root);
+        if (projection === null) return null;
+        const { observedAt: _observedAt, ...facts } = projection;
+        return facts;
+      }),
+      // ADR-0612 M3: a changed model selection is republished in this host's record.
+      settled(() => contentHash(modelSelectionPath(hostModelSelectionDirectory()))),
+      // ADR-0656: a changed data policy re-derives the owner host without waiting for a commit.
+      contentHash(resolve(root, ".lervo/project.yaml")),
+    ]);
   return sha256(
     canonicalJson({
       ownerHost,
@@ -104,7 +89,6 @@ export async function continuityInputFingerprint(input: {
       delegation,
       head,
       fence,
-      resident,
       pauses,
       provider,
       modelSelection,
