@@ -63,6 +63,9 @@ it("keeps a coded failure as it was, and a resident's own finding with its messa
     detail: "ENOENT",
   });
   expect(
-    residentCycleFailure(new ResidentStepError("resident_deadline_in_past", "It came back."), "/r"),
-  ).toEqual({ code: "resident_deadline_in_past", detail: "It came back." });
+    residentCycleFailure(new ResidentStepError("resident_deadline_in_past", "retention"), "/r"),
+  ).toEqual({
+    code: "resident_deadline_in_past",
+    detail: "The resident's retention deadline came back in the past.",
+  });
 });

@@ -91,7 +91,7 @@ export function startAutonomousKnowledgeWorker(
       projection: () => projection.offer({ ageOnly: trigger.running() !== null }),
       ...besideCyclesDeadlines(() => beside),
     },
-    (name) => input.onFailure(refusedDeadline(name), "schedule"),
+    (name) => input.onFailure(new ResidentStepError("resident_deadline_in_past", name), "schedule"),
   );
   // The observation in flight, so a fence event its own write caused compares with its verdict.
   let observing: Promise<unknown> = Promise.resolve();
@@ -252,15 +252,12 @@ export function startAutonomousKnowledgeWorker(
         return;
       }
       if (held)
-        repositoryHeld().then(
-          (still) => {
-            if (!still && held && !signal.aborted) {
-              held = false;
-              trigger.schedule();
-            }
-          },
-          (error) => input.onFailure(error, "repository_hold"),
-        );
+        repositoryHeld().then((still) => {
+          if (!still && held && !signal.aborted) {
+            held = false;
+            trigger.schedule();
+          }
+        }, holdUnread(input));
     },
     // An owner fence another process rewrote, or an admission record that stopped waiting.
     ...residentOwnershipWakes({
@@ -294,12 +291,8 @@ export function startAutonomousKnowledgeWorker(
   };
 }
 
-/** The timer refused a deadline that would have fired at once, again and again (ADR-0602). */
-const refusedDeadline = (name: string) =>
-  new ResidentStepError(
-    "resident_deadline_in_past",
-    `The resident's ${name} deadline came back in the past.`,
-  );
+const holdUnread = (input: AutonomousKnowledgeWorkerInput) => (error: unknown) =>
+  input.onFailure(error, "repository_hold");
 
 /**
  * ADR-0595: a cycle that keeps failing backs off like an idle one instead of retrying at the base

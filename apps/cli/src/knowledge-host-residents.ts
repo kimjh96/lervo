@@ -146,6 +146,10 @@ interface HostKnowledgeResidentsInput {
   runtimeStore?: string;
 }
 
+/** A failure of the host's own work, which belongs to no checkout. */
+const scanFailed = (input: HostKnowledgeResidentsInput) => (error: unknown) =>
+  input.onFailure("", error, "host_scan");
+
 /**
  * ADR-0469 host resident, with ADR-0470 admission: one process keeps a knowledge resident for
  * every repository this host knows that is not served by its own Node. A checkout whose event
@@ -182,7 +186,7 @@ export function startHostKnowledgeResidents(
     startedAt,
     launch: input.launch ?? "manual",
     now,
-    onFailure: (error) => input.onFailure("", error, "host_scan"),
+    onFailure: scanFailed(input),
   });
   const presenceToken = status.presenceToken;
   const writeStatus = () =>
@@ -249,7 +253,7 @@ export function startHostKnowledgeResidents(
     }
     await (
       input.materializeRuntime ?? (() => ensureHostTerminalRuntime({ authority: "repair" }))
-    )().catch((error: unknown) => input.onFailure("", error, "host_scan"));
+    )().catch(scanFailed(input));
     const candidates = await hostResidentCandidates(input.provider);
     for (const root of new Set([...residents.keys(), ...held.keys()]))
       if (!candidates.wanted.has(root)) await release(root);
@@ -296,9 +300,7 @@ export function startHostKnowledgeResidents(
     const wanted = new Set(paths);
     if (wanted.size === watched.size && [...wanted].every((path) => watched.has(path))) return;
     const added = [...wanted].filter((path) => !watched.has(path));
-    const armed = watchFiles([...wanted], rescan, (error) =>
-      input.onFailure("", error, "host_scan"),
-    );
+    const armed = watchFiles([...wanted], rescan, scanFailed(input));
     inputs?.stop();
     inputs = armed;
     watched = wanted;
@@ -327,7 +329,7 @@ export function startHostKnowledgeResidents(
         holderPresence: lock.holderPresence,
         provider: input.provider,
         onExit: rescan,
-        onFailure: (error) => input.onFailure("", error, "host_scan"),
+        onFailure: scanFailed(input),
       });
       return;
     }
@@ -353,7 +355,7 @@ export function startHostKnowledgeResidents(
         scanStartedAt = Date.now() - 1_000;
         return scan();
       })
-      .catch((error: unknown) => input.onFailure("", error, "host_scan"))
+      .catch(scanFailed(input))
       .finally(() => {
         if (stopped) return;
         watchInputs();

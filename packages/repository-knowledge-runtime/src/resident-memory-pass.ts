@@ -58,7 +58,8 @@ export async function runResidentMemoryPass<Result>(
       worker.onFailure(
         new ResidentStepError(
           "agent_memory_step_unkept",
-          `Lervo could not keep the outcome of the memory step ${kept}: ${residentFailureCause(error) ?? "unknown"}.`,
+          kept,
+          residentFailureCause(error) ?? undefined,
         ),
         `memory_${step}`,
       ),
