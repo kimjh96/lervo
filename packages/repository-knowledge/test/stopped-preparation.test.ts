@@ -16,6 +16,7 @@ import {
 } from "../src/index.js";
 import { preparationCachePath } from "../src/preparation-cache-file.js";
 import * as fileSource from "../src/scanner-file-source.js";
+import { settlingStoppedPreparation } from "../src/stopped-preparation.js";
 import type { PreparationCacheName } from "../src/types.js";
 
 // ADR-0838 item 4: a stopped preparation has no result, so what it could not store is recorded.
@@ -57,6 +58,9 @@ async function block(root: string, cache: PreparationCacheName) {
 
 const unblock = (root: string, cache: PreparationCacheName) =>
   rm(resolve(root, preparationCachePath(cache)), { recursive: true });
+
+/** Moves the clock on, so what is tried next is a later try. */
+const later = () => vi.setSystemTime(Date.now() + 1_000);
 
 const complete = (root: string) => RepositoryKnowledgeQueryIndex.prepare({ repositoryRoot: root });
 
@@ -166,6 +170,7 @@ describe("what a stopped preparation could not store", () => {
       },
     ]);
     await unblock(root, "patch-readings");
+    later();
     await complete(root);
     expect(await recorded(root)).toEqual([]);
   });
@@ -175,8 +180,12 @@ describe("what a stopped preparation could not store", () => {
     await block(root, "file-reads");
     await stopWhileReading(root);
     expect(await recorded(root)).toEqual([["file-reads", FAILED]]);
+    later();
     await stopWhileReading(root);
     expect(await recorded(root)).toEqual([["file-reads", FAILED]]);
+    expect(await readdir(resolve(root, STOPPED_PREPARATION_DIRECTORY))).toEqual([
+      `file-reads.${Date.now()}.json`,
+    ]);
   });
 
   it("is recorded when a stage after the scan was stopped, and only for the cache that failed", async () => {
@@ -196,6 +205,7 @@ describe("what a stopped preparation could not store", () => {
       ["source-units", FAILED],
     ]);
     await unblock(root, "file-reads");
+    later();
     await stopAfterScan(root);
     expect(await recorded(root)).toEqual([["source-units", FAILED]]);
   });
@@ -234,6 +244,7 @@ describe("what a stopped preparation could not store", () => {
     await block(root, "patch-readings");
     await stopWhileReading(root);
     expect(await recorded(root)).toEqual([["patch-readings", FAILED]]);
+    later();
     const result = (await long.release()).query({ query: "umberstop" });
     expect(result.unstoredPreparationCaches).toEqual([
       expect.objectContaining({ cache: "patch-readings", code: FAILED }),
@@ -244,7 +255,7 @@ describe("what a stopped preparation could not store", () => {
   it("stays when a query that stored the cache before the stop ends after it", async () => {
     const root = await repository();
     const long = await heldAfterScan(root);
-    vi.setSystemTime(Date.now() + 1_000);
+    later();
     await block(root, "file-reads");
     await failLint(root);
     expect(await recorded(root)).toEqual([["file-reads", FAILED]]);
@@ -256,11 +267,29 @@ describe("what a stopped preparation could not store", () => {
   it("stays when a query that stored the cache before the stop is stopped after it", async () => {
     const root = await repository();
     const long = await heldAfterScan(root);
-    vi.setSystemTime(Date.now() + 1_000);
+    later();
     await block(root, "file-reads");
     await failLint(root);
     await expect(long.stop()).rejects.toThrow("the query stopped");
     expect(await recorded(root)).toEqual([["file-reads", FAILED]]);
+  });
+
+  it("stays when a query that failed before it is stopped after it, and another ends then", async () => {
+    const root = await repository();
+    await block(root, "file-reads");
+    const first = await heldAfterScan(root);
+    later();
+    await unblock(root, "file-reads");
+    const second = await heldAfterScan(root);
+    later();
+    await block(root, "file-reads");
+    await failLint(root);
+    const last = new Date().toISOString();
+    await expect(first.stop()).rejects.toThrow("the query stopped");
+    const { records } = await readStoppedPreparationRecords(root);
+    expect(records.map(({ at, unstored }) => [at, unstored.cache])).toEqual([[last, "file-reads"]]);
+    await second.release();
+    expect((await readStoppedPreparationRecords(root)).records).toEqual(records);
   });
 
   it("is recorded by a lint, which forgets only the caches a lint tries", async () => {
@@ -276,6 +305,7 @@ describe("what a stopped preparation could not store", () => {
       ["file-reads", FAILED],
       ["patch-readings", FAILED],
     ]);
+    later();
     const lint = await lintRepositoryKnowledge(root, { preparationCache: "reuse" });
     expect(lint.unstoredPreparationCaches).toEqual([
       expect.objectContaining({ cache: "file-reads", code: FAILED }),
@@ -304,14 +334,15 @@ describe("what a stopped preparation could not store", () => {
     await block(root, "file-reads");
     await stopWhileReading(root);
     await unblock(root, "file-reads");
-    const file = resolve(root, STOPPED_PREPARATION_DIRECTORY, "file-reads.json");
-    await rm(file);
-    await mkdir(file);
+    const file = `file-reads.${Date.now()}.json`;
+    await rm(resolve(root, STOPPED_PREPARATION_DIRECTORY, file));
+    await mkdir(resolve(root, STOPPED_PREPARATION_DIRECTORY, file));
+    later();
     const warning = vi.spyOn(process, "emitWarning").mockImplementation(() => undefined);
     await complete(root);
     expect(warning.mock.calls).toEqual([
       [
-        expect.stringMatching(/could not remove .*stopped-preparation\/file-reads\.json/u),
+        expect.stringContaining(`could not remove ${STOPPED_PREPARATION_DIRECTORY}/${file}`),
         { type: "LervoPreparationWarning", code: FAILED },
       ],
     ]);
@@ -321,7 +352,7 @@ describe("what a stopped preparation could not store", () => {
     const root = await repository();
     const outside = await mkdtemp(resolve(tmpdir(), "lervo-stopped-outside-"));
     roots.push(outside);
-    await writeFile(resolve(outside, "file-reads.json"), "{}");
+    await writeFile(resolve(outside, "file-reads.1.json"), "{}");
     const folder = resolve(root, STOPPED_PREPARATION_DIRECTORY);
     await mkdir(dirname(folder), { recursive: true });
     await symlink(outside, folder);
@@ -330,7 +361,7 @@ describe("what a stopped preparation could not store", () => {
     const warning = vi.spyOn(process, "emitWarning").mockImplementation(() => undefined);
     await failLint(root);
     expect(warning).toHaveBeenCalledTimes(1);
-    expect(await readdir(outside)).toEqual(["file-reads.json"]);
+    expect(await readdir(outside)).toEqual(["file-reads.1.json"]);
   });
 });
 
@@ -340,24 +371,83 @@ describe("the records of stopped preparations", () => {
     expect(await readStoppedPreparationRecords(root)).toEqual({ records: [], unread: [] });
   });
 
+  it("are the last one of each cache, however many were left", async () => {
+    const root = await repository();
+    const folder = resolve(root, STOPPED_PREPARATION_DIRECTORY);
+    await mkdir(folder, { recursive: true });
+    for (const [at, reason] of [
+      [9, "EIO"],
+      [10, "ENOSPC"],
+    ] as const)
+      await writeFile(
+        resolve(folder, `corpus.${at}.json`),
+        JSON.stringify({ schemaVersion: 1, unstored: { cache: "corpus", code: FAILED, reason } }),
+      );
+    expect(await readStoppedPreparationRecords(root)).toEqual({
+      records: [
+        {
+          at: new Date(10).toISOString(),
+          unstored: { cache: "corpus", code: FAILED, reason: "ENOSPC" },
+        },
+      ],
+      unread: [],
+    });
+  });
+
+  it("keep the last failure whichever of two overlapping preparations settles first", async () => {
+    const root = await repository();
+    const FAILURE = { cache: "ranker", code: FAILED, reason: "ENOSPC" } as const;
+    const settle = (at: number, unstored: typeof FAILURE | null, prepare: () => Promise<void>) =>
+      settlingStoppedPreparation(
+        { root, store: { tried: () => new Map([["ranker", { at, unstored }]]) } },
+        prepare,
+      );
+    const stop = () => Promise.reject(new Error("stopped"));
+    for (let round = 1; round <= 200; round += 1) {
+      const at = round * 10;
+      await expect(settle(at, FAILURE, stop)).rejects.toThrow("stopped");
+      const settled = [
+        () => settle(at + 1, null, () => Promise.resolve()),
+        () => expect(settle(at + 2, FAILURE, stop)).rejects.toThrow("stopped"),
+      ];
+      if (round % 2 === 0) settled.reverse();
+      await Promise.all(settled.map((run) => run()));
+      const { records } = await readStoppedPreparationRecords(root);
+      expect(records.map((record) => Date.parse(record.at))).toEqual([at + 2]);
+    }
+  });
+
   it("name each file that does not read, with why", async () => {
     const root = await repository();
     const folder = resolve(root, STOPPED_PREPARATION_DIRECTORY);
-    await mkdir(resolve(folder, "corpus.json"), { recursive: true });
-    await writeFile(resolve(folder, "file-reads.json"), "{");
-    const unstored = { cache: "ranker", code: "a_later_code" };
-    await writeFile(
-      resolve(folder, "ranker.json"),
-      JSON.stringify({ schemaVersion: 1, at: "2026-12-29T00:00:00.000Z", unstored }),
+    await mkdir(resolve(folder, "corpus.1.json"), { recursive: true });
+    const left = (cache: string, code: string) =>
+      JSON.stringify({ schemaVersion: 1, unstored: { cache, code } });
+    const unsafe = "preparation_cache_directory_unsafe";
+    for (const [file, text] of [
+      ["file-reads.1.json", "{"],
+      ["ranker.1.json", left("ranker", "a_later_code")],
+      ["scan-index.1.json", left("ranker", unsafe)],
+      ["a-later-cache.1.json", left("ranker", unsafe)],
+      ["ranker.json", left("ranker", unsafe)],
+      [`ranker.${"9".repeat(17)}.json`, left("ranker", unsafe)],
+    ] as const)
+      await writeFile(resolve(folder, file), text);
+    const { records, unread } = await readStoppedPreparationRecords(root);
+    expect(records).toEqual([]);
+    expect(new Map(unread.map(({ path, reason }) => [path, reason]))).toEqual(
+      new Map(
+        [
+          ["corpus.1.json", "EISDIR"],
+          ["file-reads.1.json", "invalid"],
+          ["ranker.1.json", "invalid"],
+          ["scan-index.1.json", "invalid"],
+          ["a-later-cache.1.json", "invalid"],
+          ["ranker.json", "invalid"],
+          [`ranker.${"9".repeat(17)}.json`, "invalid"],
+        ].map(([file, reason]) => [`${STOPPED_PREPARATION_DIRECTORY}/${file}`, reason]),
+      ),
     );
-    expect(await readStoppedPreparationRecords(root)).toEqual({
-      records: [],
-      unread: [
-        { path: `${STOPPED_PREPARATION_DIRECTORY}/corpus.json`, reason: "EISDIR" },
-        { path: `${STOPPED_PREPARATION_DIRECTORY}/file-reads.json`, reason: "invalid" },
-        { path: `${STOPPED_PREPARATION_DIRECTORY}/ranker.json`, reason: "invalid" },
-      ],
-    });
   });
 
   it("are unread as a whole when their folder is not one", async () => {

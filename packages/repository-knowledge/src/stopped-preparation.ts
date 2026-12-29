@@ -7,7 +7,7 @@ import {
   sweepAbandonedTemporaries,
   writeFailureReason,
 } from "./preparation-cache-file.js";
-import type { PreparationCacheStore, PreparationCacheTry } from "./preparation-cache-shards.js";
+import type { PreparationCacheStore } from "./preparation-cache-shards.js";
 import type { PreparationCacheName, UnwrittenPreparationCache } from "./types.js";
 
 /**
@@ -15,10 +15,15 @@ import type { PreparationCacheName, UnwrittenPreparationCache } from "./types.js
  * in its result; one that a deadline or a failure stops has no result, so it leaves one file per
  * cache here. The folder is beside the caches' own and not in it, because theirs may be what is
  * broken.
+ *
+ * Preparations overlap and hold no lock. A file is named after its cache and the time of the try,
+ * is never written over, and is removed only by a try later than its name says, so whatever order
+ * they end in, the last failure stays.
  */
 const directoryParts = [".lervo", "state", "knowledge", "stopped-preparation"];
 const RECORD_SCHEMA_VERSION = 1;
 const RECORD_SUFFIX = ".json";
+const RECORD_NAME = /^(?<cache>[a-z-]+)\.(?<at>\d+)\.json$/u;
 
 /** Every cache a record may name; a new cache fails the type check here. */
 const CACHES: Record<PreparationCacheName, true> = {
@@ -62,82 +67,91 @@ const WARNINGS = {
 
 /**
  * Runs one preparation and settles what `store` could not store. When it is stopped, each cache it
- * failed to store is recorded, each one it stored is forgotten, and the stop is thrown as it was.
- * When it ends, its result names what it failed to store, so each cache it tried is forgotten. It
- * says nothing of a cache it did not try, nor of what happened after its own try, so a record of
- * either stays.
+ * failed to store is recorded, and the stop is thrown as it was; when it ends, its result names
+ * them. Either way each cache it tried tells how that cache is now, so the records of earlier tries
+ * go. It says nothing of a cache it did not try, nor of what came after its own try.
  */
 export async function settlingStoppedPreparation<T>(
-  input: { root: string; store: PreparationCacheStore },
+  input: { root: string; store: Pick<PreparationCacheStore, "tried"> },
   prepare: () => Promise<T>,
 ): Promise<T> {
   const { root, store } = input;
   const prepared = await prepare().catch(async (error: unknown) => {
-    const stored = new Map<PreparationCacheName, PreparationCacheTry>();
-    for (const [cache, attempt] of store.tried()) {
-      const { at, unstored } = attempt;
-      if (unstored === null) stored.set(cache, attempt);
-      else await record(root, { at: new Date(at).toISOString(), unstored });
-    }
-    await forget(root, stored);
+    const told = new Map<PreparationCacheName, number>();
+    for (const [cache, { at, unstored }] of store.tried())
+      if (unstored === null || (await record(root, at, unstored))) told.set(cache, at);
+    await forgetEarlier(root, told);
     throw error;
   });
-  await forget(root, store.tried());
+  await forgetEarlier(root, new Map([...store.tried()].map(([cache, { at }]) => [cache, at])));
   return prepared;
 }
 
-/** Never fails: the stop that is being thrown says more. A record that is not kept is warned of. */
-async function record(root: string, stopped: StoppedPreparationRecord): Promise<void> {
-  const { cache, code } = stopped.unstored;
-  const warn = (failure: RecordFailure) =>
+/**
+ * Whether the record was kept. It never fails: the stop that is being thrown says more. A record
+ * that is not kept is warned of.
+ */
+async function record(
+  root: string,
+  at: number,
+  unstored: UnwrittenPreparationCache,
+): Promise<boolean> {
+  const { cache, code } = unstored;
+  const warn = (failure: RecordFailure) => {
     warnOf(failure, (why) => WARNINGS.unrecorded(cache, code, why));
+    return false;
+  };
   try {
     const directory = await cacheDirectory(root, directoryParts);
     if (directory === null) return warn({ code: "preparation_cache_directory_unsafe" });
     await sweepAbandonedTemporaries(directory, cache);
-    await replaceCacheFile(directory, cache, `${cache}${RECORD_SUFFIX}`, [
-      `${JSON.stringify({ schemaVersion: RECORD_SCHEMA_VERSION, ...stopped })}\n`,
+    await replaceCacheFile(directory, cache, `${cache}.${at}${RECORD_SUFFIX}`, [
+      `${JSON.stringify({ schemaVersion: RECORD_SCHEMA_VERSION, unstored })}\n`,
     ]);
+    return true;
   } catch (error) {
-    warn(writeFailure(error));
+    return warn(writeFailure(error));
   }
 }
 
 /**
- * Removes the records of these caches, except one of a later try than the given. It creates no
- * folder and follows no link, and it never fails the preparation: a record it cannot remove is
- * warned of, and whoever reads the records sees it.
+ * Removes the records of tries before the given time of each cache. It creates no folder and
+ * follows no link, and it never fails the preparation: a record it cannot remove is warned of, and
+ * whoever reads the records sees it.
  */
-async function forget(
+async function forgetEarlier(
   root: string,
-  tried: ReadonlyMap<PreparationCacheName, PreparationCacheTry>,
+  tried: ReadonlyMap<PreparationCacheName, number>,
 ): Promise<void> {
   const folder = directoryParts.join("/");
   const warn = (record: string, failure: RecordFailure) =>
     warnOf(failure, (why) => WARNINGS.unremoved(record, why));
   try {
-    const held = new Set(await readdir(resolve(root, folder)));
-    const files = [...tried]
-      .map(([cache, { at }]) => ({ file: `${cache}${RECORD_SUFFIX}`, at }))
-      .filter(({ file }) => held.has(file));
-    if (files.length === 0) return;
+    const earlier = (await readdir(resolve(root, folder))).filter((file) => {
+      const named = recordNamed(file);
+      return named !== null && named.at < (tried.get(named.cache) ?? 0);
+    });
+    if (earlier.length === 0) return;
     const directory = await cacheDirectory(root, directoryParts);
     if (directory === null) return warn(folder, { code: "preparation_cache_directory_unsafe" });
-    for (const { file, at } of files)
-      try {
-        // A record that holds no time tells of no later try, and this try tells how the cache is.
-        const left = stoppedPreparationRecord(await readFile(resolve(directory, file), "utf8"));
-        if (left !== null && Date.parse(left.at) > at) continue;
-        await rm(resolve(directory, file));
-      } catch (error) {
-        // Another preparation that ended removed it first.
-        if (writeFailureReason(error) !== "ENOENT") warn(`${folder}/${file}`, writeFailure(error));
-      }
+    for (const file of earlier)
+      await rm(resolve(directory, file), { force: true }).catch((error: unknown) =>
+        warn(`${folder}/${file}`, writeFailure(error)),
+      );
   } catch (error) {
     // Without a folder, or with something else in its place, no record is there to remove.
     if (!["ENOENT", "ENOTDIR"].includes(writeFailureReason(error)))
       warn(folder, writeFailure(error));
   }
+}
+
+/** The cache and the time of the try a record's name says, or null when it is no record's name. */
+function recordNamed(file: string): { cache: PreparationCacheName; at: number } | null {
+  const { cache = "", at } = RECORD_NAME.exec(file)?.groups ?? {};
+  const time = new Date(Number(at)).getTime();
+  return Object.hasOwn(CACHES, cache) && !Number.isNaN(time)
+    ? { cache: cache as PreparationCacheName, at: time }
+    : null;
 }
 
 const writeFailure = (error: unknown): RecordFailure => ({
@@ -150,7 +164,10 @@ function warnOf(failure: RecordFailure, text: (why: string) => string): void {
   process.emitWarning(text(why), { type: WARNING_TYPE, code: failure.code });
 }
 
-/** What stopped preparations left. Only a folder that is not there means that none left anything. */
+/**
+ * The last failure that stopped preparations left of each cache. Only a folder that is not there
+ * means that none left anything.
+ */
 export async function readStoppedPreparationRecords(
   root: string,
 ): Promise<StoppedPreparationRecords> {
@@ -165,38 +182,41 @@ export async function readStoppedPreparationRecords(
     const reason = writeFailureReason(error);
     return reason === "ENOENT" ? found : { records: [], unread: [{ path: folder, reason }] };
   }
+  const latest = new Map<PreparationCacheName, { path: string; at: number }>();
   for (const file of files.sort()) {
     const path = `${folder}/${file}`;
+    const named = recordNamed(file);
+    if (named === null) found.unread.push({ path, reason: "invalid" });
+    else if (named.at >= (latest.get(named.cache)?.at ?? 0))
+      latest.set(named.cache, { path, at: named.at });
+  }
+  for (const [cache, { path, at }] of latest) {
     let text: string;
     try {
       text = await readFile(resolve(root, path), "utf8");
     } catch (error) {
       const reason = writeFailureReason(error);
-      // A preparation that ended between the listing and this read removed it.
+      // A later try that was settled between the listing and this read removed it.
       if (reason !== "ENOENT") found.unread.push({ path, reason });
       continue;
     }
-    const stopped = stoppedPreparationRecord(text);
-    if (stopped === null) found.unread.push({ path, reason: "invalid" });
-    else found.records.push(stopped);
+    const unstored = unstoredIn(text);
+    if (unstored?.cache !== cache) found.unread.push({ path, reason: "invalid" });
+    else found.records.push({ at: new Date(at).toISOString(), unstored });
   }
   return found;
 }
 
-/** The record this text holds, or null when it is not one that this release writes. */
-function stoppedPreparationRecord(text: string): StoppedPreparationRecord | null {
-  let value: Partial<StoppedPreparationRecord & { schemaVersion: unknown }> | null;
+/** What this record says was not stored, or null when it is not one that this release writes. */
+function unstoredIn(text: string): UnwrittenPreparationCache | null {
+  let value: { schemaVersion?: unknown; unstored?: unknown } | null;
   try {
     value = JSON.parse(text) as typeof value;
   } catch {
     return null;
   }
-  const { at, unstored } = value ?? {};
-  return value?.schemaVersion === RECORD_SCHEMA_VERSION &&
-    typeof at === "string" &&
-    !Number.isNaN(Date.parse(at)) &&
-    validUnstored(unstored)
-    ? { at, unstored }
+  return value?.schemaVersion === RECORD_SCHEMA_VERSION && validUnstored(value.unstored)
+    ? value.unstored
     : null;
 }
 

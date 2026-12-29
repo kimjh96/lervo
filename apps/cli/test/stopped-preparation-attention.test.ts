@@ -17,11 +17,11 @@ const AT = "2026-12-29T00:00:00.000Z";
 /** The record a stopped preparation leaves of one cache it could not store. */
 async function left(root: string, cache: string, text: string): Promise<void> {
   await mkdir(join(root, FOLDER), { recursive: true });
-  await writeFile(join(root, FOLDER, `${cache}.json`), text);
+  await writeFile(join(root, FOLDER, `${cache}.${Date.parse(AT)}.json`), text);
 }
 
 const record = (cache: string, why: Record<string, unknown>) =>
-  JSON.stringify({ schemaVersion: 1, at: AT, unstored: { cache, ...why } });
+  JSON.stringify({ schemaVersion: 1, unstored: { cache, ...why } });
 
 it("names each cache that stopped preparations left unstored, with why and what to do", async () => {
   const { root } = await repository();
@@ -62,7 +62,7 @@ it("names each cache that stopped preparations left unstored, with why and what 
     {
       code: "stopped_preparation_unread",
       command: expect.stringMatching(/is unknown$/u) as string,
-      detail: `${join(root, FOLDER)}/ranker.json · invalid`,
+      detail: `${join(root, FOLDER)}/ranker.${Date.parse(AT)}.json · invalid`,
     },
   ]);
 });
