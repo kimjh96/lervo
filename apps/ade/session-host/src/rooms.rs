@@ -48,25 +48,6 @@ pub(crate) struct Room {
     pub(crate) unnoted: Arc<Unnoted>,
 }
 
-impl Room {
-    /// Tells the delivery worker that `session` ended with `turn` unwritten. A stop since the turn
-    /// arrived holds for it here as well, or the core would offer it again once the owner's next
-    /// words lifted that stop.
-    pub(crate) fn ended_before(&self, session: &str, turn: Delivery) {
-        let stopped = self.turns.stopped_since(session, turn.arrived);
-        let code = if stopped {
-            OWNER_STOPPED
-        } else {
-            SESSION_ENDED
-        };
-        // The worker outlives every session; a host shutting down drops the note.
-        let _ = self.work.send(RoomWork::Unwritten {
-            delivery_id: turn.delivery_id,
-            code: code.to_owned(),
-        });
-    }
-}
-
 /// What a native session, or the core itself, sends the delivery worker.
 pub(crate) enum RoomWork {
     /// A turn one of the session's mentions set off, for another agent's session.
