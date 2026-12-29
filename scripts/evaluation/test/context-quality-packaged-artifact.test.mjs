@@ -33,6 +33,15 @@ it("binds installed module and transitive dependency bytes", async () => {
   expect(await packagedArtifactHash(execution)).not.toBe(changed);
 });
 
+it("accepts an entrypoint that imports the runtime once it has read its arguments", async () => {
+  const execution = await fixture();
+  await writeFile(
+    resolve(execution.packageRoot, "dist/bin.js"),
+    'const { runCli } = await import("./repository-runtime-cli.js");',
+  );
+  await expect(packagedArtifactHash(execution)).resolves.toEqual(expect.any(String));
+});
+
 it("rejects missing modules, standalone entrypoints and escaping dependencies", async () => {
   const execution = await fixture();
   const module = resolve(execution.packageRoot, "dist/repository-runtime.js");

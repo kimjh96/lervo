@@ -7,9 +7,13 @@ import { resolve } from "node:path";
 import { nodeSqliteBundlePlugin } from "./node-sqlite-bundle.mjs";
 import { knowledgeLedgerFoldRulesDefine } from "./knowledge-ledger-fold-rules.mjs";
 import { workLedgerFoldRulesDefine } from "./work-ledger-fold-rules.mjs";
+import { assertCommandStartBudget } from "./command-start-budget.mjs";
+import { declaringModuleImportsPlugin } from "./declaring-module-imports.mjs";
 
 /** The member `dist/bin.js` loads for `lervo knowledge gate`, in place of the whole runtime. */
 const KNOWLEDGE_GATE_MEMBER = "repository-runtime-knowledge-gate.js";
+/** The member `dist/bin.js` loads for every other command; it loads that command's own files. */
+const CLI_MEMBER = "repository-runtime-cli";
 /** An import that pulls the CLI in passes this; raise it only with a measured gate time. */
 const KNOWLEDGE_GATE_MEMBER_MAXIMUM_BYTES = 3 * 1024 * 1024;
 
@@ -56,6 +60,28 @@ async function buildKnowledgeGateMember(build, repositoryRoot, outputDirectory, 
   return result;
 }
 
+/** The composition every other consumer loads whole, as one entry of the split build. */
+function wholeRuntimeEntry(contents, resolveDir) {
+  const specifier = "lervo:repository-runtime";
+  return {
+    specifier,
+    plugin: {
+      name: "repository-runtime-whole",
+      setup(builder) {
+        builder.onResolve({ filter: /^lervo:repository-runtime$/ }, () => ({
+          path: specifier,
+          namespace: "lervo",
+        }));
+        builder.onLoad({ filter: /.*/, namespace: "lervo" }, () => ({
+          contents,
+          resolveDir,
+          loader: "js",
+        }));
+      },
+    },
+  };
+}
+
 /**
  * One internal application module owns the CLI/Node implementation and admitted context ports.
  * `validators` is the result of `buildRepositoryRuntimeValidators` when the caller already wrote
@@ -89,16 +115,21 @@ export async function buildRepositoryRuntime(
   const gate = includeCli
     ? [await buildKnowledgeGateMember(build, repositoryRoot, outputDirectory, runtimeDefines)]
     : [];
+  const whole = wholeRuntimeEntry(exports.join("\n"), resolve(repositoryRoot, "apps/cli"));
+  const options = runtimeBundleOptions(repositoryRoot, runtimeDefines);
+  // Split, so a command loads its own files and the files it shares, not every command (ADR-1102).
   const result = await build({
-    ...runtimeBundleOptions(repositoryRoot, runtimeDefines),
-    stdin: {
-      contents: exports.join("\n"),
-      resolveDir: resolve(repositoryRoot, "apps/cli"),
-      sourcefile: "repository-runtime-entry.mjs",
-      loader: "js",
+    ...options,
+    entryPoints: {
+      "repository-runtime": whole.specifier,
+      ...(includeCli ? { [CLI_MEMBER]: "apps/cli/src/main.ts" } : {}),
     },
-    outfile: resolve(outputDirectory, "repository-runtime.js"),
+    plugins: [...options.plugins, whole.plugin, declaringModuleImportsPlugin(repositoryRoot)],
+    outdir: outputDirectory,
+    splitting: true,
+    chunkNames: "repository-runtime-[name]-[hash]",
   });
+  if (includeCli) assertCommandStartBudget(result.metafile.outputs);
   result.metafile = mergeRepositoryRuntimeMetadata(
     [members.metafile, ...gate.map(({ metafile }) => metafile)],
     result.metafile,
@@ -120,10 +151,9 @@ export const repositoryRuntimeEntrypointPlugin = {
       const importer = args.importer.replaceAll("\\", "/");
       if (args.path === "./knowledge-gate-entry.js" && importer.endsWith("/apps/cli/src/bin.ts"))
         return { path: `./${KNOWLEDGE_GATE_MEMBER}`, external: true };
-      if (
-        (args.path === "./main.js" && importer.endsWith("/apps/cli/src/bin.ts")) ||
-        (args.path === "./entry.js" && importer.endsWith("/apps/node-runtime/src/bin.ts"))
-      )
+      if (args.path === "./main.js" && importer.endsWith("/apps/cli/src/bin.ts"))
+        return { path: `./${CLI_MEMBER}.js`, external: true };
+      if (args.path === "./entry.js" && importer.endsWith("/apps/node-runtime/src/bin.ts"))
         return { path: "./repository-runtime.js", external: true };
     });
   },

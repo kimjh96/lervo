@@ -19,8 +19,8 @@ const heldRegistryItems: NonNullable<RepositoryLayoutMigrationPlan["heldRegistry
 ];
 
 const migration = vi.hoisted(() => ({ output: null as unknown }));
-vi.mock("../src/knowledge-command.js", () => ({
-  runKnowledgeCommand: vi.fn(),
+vi.mock("../src/knowledge-command.js", () => ({ runKnowledgeCommand: vi.fn() }));
+vi.mock("../src/knowledge-migration-command.js", () => ({
   runKnowledgeMigration: async (input: {
     io: { stdout(message: string): void };
     observeLayout?: (layout: unknown) => void;

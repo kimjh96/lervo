@@ -1,9 +1,10 @@
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
-import { parseAgentMemoryEntry, type AgentMemoryEntry } from "@lervo/repository-knowledge";
+import type { AgentMemoryEntry } from "@lervo/repository-knowledge";
 
 import { readAgentMemoryOwners } from "./agent-memory-owners.js";
 import { readAgentMemory } from "./agent-memory-read.js";
-import { readKnowledgeContent, readKnowledgeStore } from "./knowledge-store.js";
+import { readAgentMemoryTexts } from "./agent-memory-texts.js";
+import { readKnowledgeStore } from "./knowledge-store.js";
 
 /**
  * `lervo agent memory recall` (ADR-0693): an agent asks for its earlier entries, current or since
@@ -98,11 +99,13 @@ async function versionsOf(
   }
   replaced.sort((left, right) => right.version - left.version);
   const unread: string[] = [];
-  for (const text of replaced.slice(0, RECALL_REPLACED_LIMIT)) {
-    const entry = await readKnowledgeContent(storage, text.contentHash).then(
-      parseAgentMemoryEntry,
-      () => null,
-    );
+  const searched = replaced.slice(0, RECALL_REPLACED_LIMIT);
+  const texts = await readAgentMemoryTexts(
+    storage,
+    searched.map(({ contentHash }) => contentHash),
+  );
+  for (const text of searched) {
+    const entry = texts.get(text.contentHash) ?? null;
     if (entry === null) {
       unread.push(text.itemId);
       continue;

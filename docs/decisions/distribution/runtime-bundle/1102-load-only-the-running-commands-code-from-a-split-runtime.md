@@ -1,0 +1,52 @@
+# ADR-1102: Load only the running command's code from a split runtime
+
+Status: `accepted`
+Decision date: 2026-12-29
+Amends: [ADR-0087](../0087-single-bundle-cli-deployment-unit.md) (the shared runtime is many files, and a command loads its own)
+Related: [ADR-0665](../0665-keep-two-host-cli-installs-and-one-previous-node-runtime.md), [ADR-0844](../../execution/verification/0844-load-each-schema-validator-on-first-use.md)
+
+## Context
+
+Every `lervo` command is a new process, and each one loaded the whole shared runtime, a 16.8 MB file that holds every command. Loading it took about 175 ms of CPU time. `lervo --version` used 232 ms in all, where an empty Node process used 29 ms.
+
+Two things kept the code together. `main.ts` imported every command to build its table and the usage text. And a package's index re-exports all of the package, while esbuild puts in a file whatever its entry reaches. Splitting the build alone therefore left 5 MB in every command's start.
+
+## Decision
+
+1. **A command's code loads when the command runs.** `apps/cli/src/main.ts` imports only what every start needs. Each command and each default service loads its module on first use. `lervo knowledge` and `lervo agent memory` do the same for their subcommands. The whole usage text lives in `cli-usage.ts`, because naming every command's usage loads every command.
+2. **The shared runtime is a split build.** Its entries are `repository-runtime.js`, the whole composition that the Node runtime and other consumers load, and `repository-runtime-cli.js`, which `dist/bin.js` loads. Shared code goes to members named `repository-runtime-<name>-<hash>.js`. The inventory already binds every member.
+3. **A name is imported from the module that declares it.** `declaring-module-imports.mjs` rewrites each named import of a workspace package while the runtime is bundled. Source files keep importing from the package's index, so package boundaries do not change. An import the rewrite cannot follow stays as written and loads its package whole.
+4. **The build bounds what a start loads.** `command-start-budget.mjs` names the bounds. The build fails when `main.ts` or the agent memory reader loads more at once.
+5. **A build is named by its inventory.** The stalled-stage evaluation contract (ADR-0485) and the upgrade plan's build hash read the file they ran from. That file is now one part of the runtime, so both read `repository-runtime.json`, which changes when any member does. A bundle without an inventory is still named by its own file.
+
+### Alternatives not taken
+
+- **Lazy imports in one file.** The code would run later, but V8 still reads the whole file: 129 ms of CPU to load it.
+- **A separate bundle per command,** as the Git hooks' gate has. About 30 commands would each repeat the code they share.
+- **`sideEffects: false` in each package.** esbuild still put the same modules in the start.
+
+## Evidence
+
+One Mac at a load average of 28 to 54, both builds from the same `main`, run in turns. Values are medians; the time is for the whole command.
+
+| Command                    | Runs | Time before | Time after | CPU before | CPU after |
+| -------------------------- | ---: | ----------: | ---------: | ---------: | --------: |
+| `--version`                |   10 |      251 ms |      52 ms |     232 ms |     51 ms |
+| `agent memory show`        |   10 |      528 ms |     409 ms |     543 ms |    437 ms |
+| `agent memory recall`      |   10 |      629 ms |     487 ms |     578 ms |    487 ms |
+| `work list`                |   10 |      536 ms |     400 ms |     452 ms |    352 ms |
+| `knowledge rules show`     |   14 |      548 ms |     335 ms |     344 ms |    247 ms |
+| `terminal`, unknown action |   14 |      362 ms |     356 ms |     234 ms |    265 ms |
+| `--help`                   |   14 |      647 ms |     907 ms |     259 ms |    403 ms |
+
+66 calls across every command gave the same output, error text, and exit code from both builds. Three of them print the time they ran, and differ only there.
+
+These are builds in a checkout. The times of an installed release are unknown.
+
+## Consequences
+
+- **Two commands got slower.** `--help` loads every command, now from many files, and `lervo terminal` still loads all its subcommands. Hooks do not run `lervo terminal`; they have their own bundle. `pli_d1040fedbcf9aab34d3d48ac` holds the fix: neither uses more CPU than before this change.
+- **More files.** The runtime has about 440 JavaScript members beside 233 validators, within the limit of 1,152. Together they are about 18 MB.
+- **A running process reads its install later.** A resident may load a member long after it started, as it already did with validators. ADR-0665 keeps every install a live process runs. Rebuilding a checkout's `dist` in place can remove a member that a process started from it still needs, and that process must be started again.
+- **A new top-level import in `main.ts` costs every command.** The build refuses one that passes the bound. An import that stays below it still needs a reviewer's eye.
+- **Rollback.** Reverting the change returns to one file. No stored state depends on the split. The evaluation contract changes once with each release either way.

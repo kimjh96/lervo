@@ -14,7 +14,8 @@ import { heldUpgradeKnowledgeReason } from "./held-effect-debt.js";
 import { knowledgeBackgroundOwner } from "./knowledge-background-owner.js";
 import { upgradeLayoutFindings } from "./upgrade-layout-findings.js";
 import { repositoryWritesOf } from "./upgrade-knowledge-ignored.js";
-import { runKnowledgeCommand, runKnowledgeMigration } from "./knowledge-command.js";
+import { runKnowledgeCommand } from "./knowledge-command.js";
+import { runKnowledgeMigration } from "./knowledge-migration-command.js";
 import type { CliIo, CliServices } from "./types.js";
 import type { StageDisposition } from "./upgrade-stage-policy.js";
 

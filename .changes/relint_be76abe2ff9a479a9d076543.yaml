@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_be76abe2ff9a479a9d076543"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "A lesson that is out of date in part now says which of its words are no longer so, wherever an agent reads it. A lesson that was held or at rest is compared with when it was written, so what changed meanwhile is seen."

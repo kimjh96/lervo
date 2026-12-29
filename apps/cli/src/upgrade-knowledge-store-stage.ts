@@ -36,6 +36,16 @@ export const KNOWLEDGE_IN_STORE = "store_authority";
 export const KNOWLEDGE_CLEANUP_PENDING = "knowledge_store_cleanup_pending";
 /** The store has the knowledge, and a check of the move against its plan failed. */
 export const KNOWLEDGE_VERIFICATION_FAILED = "knowledge_store_verification_failed";
+/** The store has the knowledge, and this run was asked to remove the moved files. */
+const KNOWLEDGE_CLEANUP_RESUME = "knowledge_store_cleanup_resume";
+/** The store has the knowledge, and the pull request that removes the moved files waits to merge. */
+const KNOWLEDGE_CLEANUP_PROPOSED = "knowledge_store_cleanup_proposed";
+/** A move stopped before its checks ran; the upgrade goes on from there. */
+const KNOWLEDGE_MIGRATION_RESUME = "knowledge_store_migration_resume";
+/** The move cannot start; the blockers say why. */
+const KNOWLEDGE_MIGRATION_BLOCKED = "knowledge_store_migration_blocked";
+/** The move can start. */
+const KNOWLEDGE_MIGRATION_READY = "knowledge_store_migration_ready";
 /** The forge did not say whether the cleanup pull request exists. */
 const FORGE_UNREADABLE = "knowledge_store_forge_unreadable";
 
@@ -82,7 +92,7 @@ function movedStage(
     return {
       ...base,
       disposition: "safe_apply",
-      reason: "knowledge_store_migration_resume",
+      reason: KNOWLEDGE_MIGRATION_RESUME,
       blockers: [],
     };
   if (failed.length > 0)
@@ -103,15 +113,14 @@ function movedStage(
     return {
       ...base,
       disposition: "safe_apply",
-      reason: "knowledge_store_cleanup_resume",
+      reason: KNOWLEDGE_CLEANUP_RESUME,
       blockers: [],
     };
   if (cleanup !== "none")
     return {
       ...base,
       disposition: "current",
-      reason:
-        cleanup === "pending" ? KNOWLEDGE_CLEANUP_PENDING : "knowledge_store_cleanup_proposed",
+      reason: cleanup === "pending" ? KNOWLEDGE_CLEANUP_PENDING : KNOWLEDGE_CLEANUP_PROPOSED,
       blockers: [],
     };
   return { ...base, disposition: "current", reason: KNOWLEDGE_IN_STORE, blockers: [] };
@@ -143,14 +152,14 @@ export async function inspectKnowledgeStoreStage(
         return {
           ...idle,
           disposition: "blocked",
-          reason: "knowledge_store_migration_blocked",
+          reason: KNOWLEDGE_MIGRATION_BLOCKED,
           planId: planned.plan.planId,
           blockers: planned.blockers.map((blocker) => ({ code: blocker.code, path: blocker.path })),
         };
       return {
         ...idle,
         disposition: "safe_apply",
-        reason: "knowledge_store_migration_ready",
+        reason: KNOWLEDGE_MIGRATION_READY,
         planId: planned.plan.planId,
       };
     });

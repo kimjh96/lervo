@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_783fe138f92438405011b097"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Discard the kept owners of agents' memory when the file no longer holds what was written to it"

@@ -10,6 +10,7 @@ import {
 } from "./terminal-hook-budget.js";
 import type { LoadedEveryReplyEnding } from "./terminal-every-reply-rules.js";
 import { terminalPublicationInstruction } from "./terminal-publication-instruction.js";
+import { terminalStartFailure, type TerminalStartFailure } from "./terminal-start-failures.js";
 import { WORKSTREAM_UNVERIFIED } from "./workstream-problem.js";
 import { inspectRecordedWorkstream } from "./workstream-first-history.js";
 
@@ -55,6 +56,7 @@ export const WORKSTREAM_NOT_INSPECTED =
  * The base lines. `abandoned` says a read reached the deadline: its work may still be running,
  * and `reads` resolves once every read this started has ended. `complete` says every read finished
  * in time; a workstream that cannot be verified is a finished read whose problem the lines name.
+ * `failures` names each read that did not finish, for a start to say.
  * The policy and store come from the repository at `root`; the workstream is the one
  * `checkoutRoot`'s branch continues, which a linked worktree passes. No owner rule is read here:
  * knowledge delivery brings them (ADR-0687, ADR-0719).
@@ -67,6 +69,7 @@ export async function prepareTerminalBaseParts(
   lines: string[];
   abandoned: boolean;
   complete: boolean;
+  failures: TerminalStartFailure[];
   reads: Promise<void>;
 }> {
   const deadline = Math.min(
@@ -103,6 +106,14 @@ export async function prepareTerminalBaseParts(
       result.reason.code === "hook_deadline_exceeded",
   );
   const complete = results.every((result) => result.status === "fulfilled");
+  const failures = [
+    ...(publication.status === "rejected"
+      ? [terminalStartFailure("policy", publication.reason)]
+      : []),
+    ...(workstream.status === "rejected"
+      ? [terminalStartFailure("workstream", workstream.reason)]
+      : []),
+  ];
   const reads = Promise.allSettled(started).then(() => undefined);
   const lines = [TERMINAL_AGENTS_POINTER];
   if (publication.status === "fulfilled") lines.push(publication.value);
@@ -115,5 +126,5 @@ export async function prepareTerminalBaseParts(
       WORKSTREAM_NOT_INSPECTED,
       "If this turn changes repository-authored bytes, record the next bounded revision with `lervo workstream update --actor agent --provider <current-provider> --patch <json> --apply-now`; never ask the user to run bookkeeping.",
     );
-  return { lines, abandoned, complete, reads };
+  return { lines, abandoned, complete, failures, reads };
 }

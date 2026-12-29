@@ -39,6 +39,17 @@ const RETRY_PROMPT = `${PROMPT} The previous response failed the exact assessmen
 /** ADR-0752: the retry of a rejected assessment runs outside the turn's quantum. */
 const RETRY_REVIEW = { prompt: RETRY_PROMPT, retry: true } as const;
 
+/**
+ * The old changes whose outcome no later baseline covers, counted by reason. Their event IDs and
+ * hashes stay in the baseline: the model has no way to open an event, and the list has no bound.
+ */
+function historicalGapCounts(events: KnowledgeConvergenceInput["baseline"]["historicalEvents"]) {
+  const byReason: Record<string, number> = {};
+  for (const { failureCode } of events)
+    byReason[failureCode ?? "unknown"] = (byReason[failureCode ?? "unknown"] ?? 0) + 1;
+  return { count: events.length, byReason };
+}
+
 /** The workset this assessment judges: the window at the cursor, within the delegation's ceilings. */
 async function canonicalAssessmentWorkset(
   context: ConvergenceRuntimeContext,
@@ -181,7 +192,7 @@ export async function assessCanonicalBaseline(
           contextSkips: loadedContext.skipped,
           permittedTargets: authority.delegation.canonicalRoots,
           documentLayout,
-          historicalGaps: state.baseline.historicalEvents,
+          historicalGaps: historicalGapCounts(state.baseline.historicalEvents),
           ...(reviewRetry === null ? {} : { independentReviewFeedback: reviewRetry.rationale }),
         },
       };

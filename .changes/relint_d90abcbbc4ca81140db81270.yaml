@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_d90abcbbc4ca81140db81270"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Keep what a served hook reports after its answer went out in the host's log, by code."
