@@ -131,7 +131,7 @@ describe("the motion check", () => {
       `.dot { Opacity: calc(1 - 0.6 * VAR(--breath)); }`,
     ])
       for (const file of [
-        "a/FooterNotices.module.css",
+        "a/NoticeLine.module.css",
         "packages/ui/src/StatusRing/StatusRing.module.css",
       ])
         expect(mainThreadOpacityViolations(dot, file, opacityParts([breath, dot]))).toEqual([

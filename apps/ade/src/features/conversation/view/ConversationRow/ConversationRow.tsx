@@ -5,7 +5,7 @@ import { shallow } from "zustand/shallow";
 import { Presence } from "@lervo/ui";
 
 import { ArrivingRow } from "../ArrivingRow";
-import styles from "../Conversation/Conversation.module.css";
+import styles from "./ConversationRow.module.css";
 import type { RowMarks } from "../conversation-list";
 import type { RowLies } from "../conversation-list";
 import { RowItem } from "../RowItem";

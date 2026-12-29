@@ -1,0 +1,5 @@
+.latestFailure {
+  max-width: var(--layout-content-max-width);
+  padding-block: var(--space-8);
+  padding-inline: var(--space-16);
+}

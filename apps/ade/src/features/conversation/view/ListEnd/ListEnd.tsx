@@ -1,4 +1,4 @@
-import styles from "../Conversation/Conversation.module.css";
+import styles from "./ListEnd.module.css";
 
 /**
  * The end of the conversation's list, `length` px down. The list is as long as this mark is far
