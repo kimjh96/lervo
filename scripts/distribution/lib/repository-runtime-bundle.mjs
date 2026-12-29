@@ -6,6 +6,7 @@ import { writeRepositoryRuntimeInventory } from "./repository-runtime-inventory.
 import { resolve } from "node:path";
 import { nodeSqliteBundlePlugin } from "./node-sqlite-bundle.mjs";
 import { knowledgeLedgerFoldRulesDefine } from "./knowledge-ledger-fold-rules.mjs";
+import { workLedgerFoldRulesDefine } from "./work-ledger-fold-rules.mjs";
 
 /** The member `dist/bin.js` loads for `lervo knowledge gate`, in place of the whole runtime. */
 const KNOWLEDGE_GATE_MEMBER = "repository-runtime-knowledge-gate.js";
@@ -81,6 +82,7 @@ export async function buildRepositoryRuntime(
   const runtimeDefines = {
     ...defines,
     ...(await knowledgeLedgerFoldRulesDefine(build, repositoryRoot)),
+    ...(await workLedgerFoldRulesDefine(build, repositoryRoot)),
   };
   const members =
     validators ?? (await buildRepositoryRuntimeValidators(build, repositoryRoot, outputDirectory));

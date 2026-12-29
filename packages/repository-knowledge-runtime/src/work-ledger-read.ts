@@ -2,14 +2,20 @@ import type { ProjectStorage } from "@lervo/project-storage";
 import {
   EMPTY_WORK_LEDGER,
   foldWorkLedger,
-  PLAN_LEDGER_ITEM_EVENT_TYPES,
   WORK_LEDGER_FOLD_MODULES,
   type WorkLedger,
   type PlanLedgerEvent,
   type WorkLedgerEvent,
 } from "@lervo/repository-knowledge";
 
-import { keptFoldCode, refused, type KeptFoldCode, type KeptFoldWrite } from "./kept-fold-file.js";
+import {
+  keptFoldCode,
+  refused,
+  type FoldCodeSource,
+  type KeptFoldCode,
+  type KeptFoldWrite,
+} from "./kept-fold-file.js";
+import { WORK_LEDGER_FOLDED_EVENT_TYPES } from "./work-ledger-fold-events.js";
 import { noteWorkLedgerFold } from "./work-ledger-fold-file.js";
 import {
   KEPT_HEAD_READABLE_MS,
@@ -17,24 +23,6 @@ import {
   type KeptWorkHead,
 } from "./work-ledger-fold-rows.js";
 
-/** ADR-0700: the events a store's work ledger is the fold of. */
-export const WORK_LEDGER_EVENT_TYPES = [
-  "plan.work.changed",
-  "plan.work.called",
-  "plan.work.undelivered",
-  "plan.work.held",
-  "plan.work.unbacked",
-  "plan.work.backed",
-  "plan.work.next",
-  "plan.work.waiting",
-  "plan.work.shown",
-  "plan.work.pushed",
-] as const;
-/**
- * The events a read folds: the work events and the plan events, whose items the fold keeps with
- * the records, so a process that has read nothing reads the plan from the kept head too.
- */
-const FOLDED_EVENT_TYPES = [...WORK_LEDGER_EVENT_TYPES, ...PLAN_LEDGER_ITEM_EVENT_TYPES] as const;
 const PAGE = 500;
 /**
  * The work events a read folds past the head it read from before it keeps its own: a keep writes
@@ -58,6 +46,26 @@ type ReadStorage = Pick<ProjectStorage, "events"> &
 export interface WorkLedgerKeep {
   readonly unkept: number;
   readonly fold: KeptFoldWrite | "current" | "no_events";
+}
+
+/**
+ * The digest of the work ledger's fold rules this bundle was built with, set by
+ * `work-ledger-fold-rules.mjs`; code that runs from its modules' own files has none.
+ */
+declare const __LERVO_WORK_LEDGER_FOLD_RULES__: string;
+
+/**
+ * What this process's fold code is known by. The CLI and the terminal hook runtime hold the same
+ * rules, so they read and keep one fold, and so does a later release that changed none (ADR-1104).
+ */
+function foldCode(): FoldCodeSource {
+  return {
+    modules: WORK_LEDGER_FOLD_MODULES,
+    rules:
+      typeof __LERVO_WORK_LEDGER_FOLD_RULES__ === "string"
+        ? __LERVO_WORK_LEDGER_FOLD_RULES__
+        : null,
+  };
 }
 
 /** Whether `head` names the work event at its place in this store. */
@@ -90,8 +98,7 @@ export class WorkLedgerRead {
   constructor(
     private readonly now: () => number = Date.now,
     /** The code that folds, which names the file its rows are kept in. */
-    private readonly code: () => KeptFoldCode | null = () =>
-      keptFoldCode({ modules: WORK_LEDGER_FOLD_MODULES, rules: null }),
+    private readonly code: () => KeptFoldCode | null = () => keptFoldCode(foldCode()),
   ) {}
 
   /**
@@ -284,7 +291,7 @@ export class WorkLedgerRead {
     const page = storage.events.list({
       afterSeq: this.seq,
       limit: PAGE,
-      types: FOLDED_EVENT_TYPES,
+      types: WORK_LEDGER_FOLDED_EVENT_TYPES,
     });
     if (page.length === 0) return false;
     this.ledger = foldWorkLedger(

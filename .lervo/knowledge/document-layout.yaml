@@ -197,6 +197,10 @@ routes:
     path: coordination/work-records/owner-words
     priority: 86
     description: "Which of the owner's messages a piece of work comes from: who names it, how it is checked, and what is said when it is unknown."
+  - id: coordination.work-records.kept-folds
+    path: coordination/work-records/kept-folds
+    priority: 86
+    description: "The work ledger folds kept beside a store: which code reads which one, how a fold is named, and when it is removed."
   - id: coordination.work-records.repeated-calls
     path: coordination/work-records/repeated-calls
     priority: 86

@@ -11,6 +11,7 @@ import { createHash } from "node:crypto";
 import { resolve } from "node:path";
 import { build } from "esbuild";
 import { knowledgeLedgerFoldRulesDefine } from "../../../scripts/distribution/lib/knowledge-ledger-fold-rules.mjs";
+import { workLedgerFoldRulesDefine } from "../../../scripts/distribution/lib/work-ledger-fold-rules.mjs";
 import { nodeSqliteBundlePlugin } from "../../../scripts/distribution/lib/node-sqlite-bundle.mjs";
 import {
   terminalRuntimeValidationPlugin,
@@ -82,7 +83,10 @@ export async function buildTerminalRuntime({ repositoryRoot, cliRoot, outputDire
     entryPoints: ["apps/cli/src/terminal-hook-bin.ts"],
     outfile: resolve(outputDirectory, "terminal-hook.js"),
     bundle: true,
-    define: await knowledgeLedgerFoldRulesDefine(build, repositoryRoot),
+    define: {
+      ...(await knowledgeLedgerFoldRulesDefine(build, repositoryRoot)),
+      ...(await workLedgerFoldRulesDefine(build, repositoryRoot)),
+    },
     minify: true,
     // ASCII, escaping every other character: see `escapeRegularExpressionText` below.
     charset: "ascii",
