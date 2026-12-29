@@ -36,6 +36,13 @@
   white-space: nowrap;
 }
 
+/* A place with less room than its words gives its layers that room, so words that can shorten do,
+   while each layer still has its own size to move the space to. One that keeps another edge than
+   its start would shift as it narrows. */
+.presence[data-inline]:not([data-justify]) > .layer {
+  max-width: 100%;
+}
+
 .presence[data-inline][data-fill] > .layer {
   justify-self: stretch;
 }

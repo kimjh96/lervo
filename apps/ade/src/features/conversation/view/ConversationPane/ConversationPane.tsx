@@ -105,11 +105,14 @@ export function ConversationPane(props: {
     <PaneFrame>
       {/* The wait's place covers the pane and centers it; Presence keeps its layers at the start
           of their own place, so the centering stays outside it. The conversation comes in the
-          same place, so the words leave as it arrives instead of dwelling over its messages. */}
+          same place, so the words leave as it arrives instead of dwelling over its messages. The
+          pane holds that space (`held`): nothing stands beside the wait to slide, and a place that
+          closed had WebKit draw the whole window again in each frame (conversation-scroll.md,
+          "What an opening conversation draws"). */}
       <div className={styles.opening}>
-        <Presence dwell={false}>
+        <Presence dwell={false} held>
           {opening ? (
-            <Waiting label={intl.formatMessage({ id: "conversation.opening" })} justify="center" />
+            <Waiting label={intl.formatMessage({ id: "conversation.opening" })} held />
           ) : null}
         </Presence>
       </div>

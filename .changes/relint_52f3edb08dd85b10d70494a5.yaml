@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_52f3edb08dd85b10d70494a5"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Keep a committed line's break unknown, not corrected, when its branch was moved off the commit or Git cannot read the file."

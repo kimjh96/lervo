@@ -12,6 +12,18 @@ export interface HeldWords {
   readonly lineOf: ReadonlyMap<string, string>;
 }
 
+/** The line one message folds behind, and how many messages that line holds. */
+export interface HeldWord {
+  readonly line: string;
+  readonly count: number;
+}
+
+/** The line `itemId` folds behind; undefined when the message shows. */
+export function heldWordOf(held: HeldWords, itemId: string): HeldWord | undefined {
+  const line = held.lineOf.get(itemId);
+  return line === undefined ? undefined : { line, count: held.lines.get(line) ?? 1 };
+}
+
 /** No words fold. */
 export const NONE_HELD: HeldWords = { lines: new Map(), lineOf: new Map() };
 

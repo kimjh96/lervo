@@ -59,7 +59,7 @@ async function lineCheck(
     root,
     session,
     claim!,
-    { end: stretch.end, unchecked: 0, judged },
+    { end: stretch.end, unchecked: 0, retold: 0, judged },
     { waitMs: 200, now },
   );
 }

@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_bb8d9eefc5ccb545b0aa5158"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Knowledge upkeep drops the parts of a split once its source document is rewritten, and no longer reads pending proposals as decades old."

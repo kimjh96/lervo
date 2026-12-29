@@ -30,7 +30,7 @@ afterEach(async () => {
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
 
-const TITLES = `${EVERY_REPLY_RULE_TITLES_HEADING}\n- ${ruleId}: Keep replies short`;
+const TITLES = `${EVERY_REPLY_RULE_TITLES_HEADING}\n- Keep replies short`;
 
 /** The text a hook run gives the model: added context, or a deny's reason; "" for nothing. */
 async function hook(

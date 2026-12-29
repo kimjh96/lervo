@@ -31,6 +31,7 @@ export * from "./agent-memory-entry.js";
 export { AGENT_MEMORY_WAIT_EVENTS, type AgentMemoryWait } from "./agent-memory-wait.js";
 export * from "./agent-memory-rewrite.js";
 export * from "./agent-memory-failed-check.js";
+export { isJudgedLesson } from "./agent-memory-judged.js";
 export * from "./agent-memory-paths.js";
 export * from "./agent-memory-sent-back.js";
 export * from "./agent-memory-subject.js";
@@ -115,6 +116,13 @@ export * from "./document-normalization.js";
 export { DocumentNormalizationAnswerRefusedError } from "./document-normalization-answer-refusal.js";
 export { markDocumentNormalizationCallRefused } from "./document-normalization-split-retry.js";
 export * from "./document-normalization-record-source.js";
+export {
+  documentNormalizationSplit,
+  partsOfUndoneSplits,
+  splitHeldBy,
+  splitPartNames,
+  type DocumentNormalizationSplit,
+} from "./document-normalization-split.js";
 export * from "./document-format-ownership.js";
 export { documentNormalizationRecordsForSources } from "./document-normalization-record-retirement.js";
 export type { DocumentToolOwnershipEvidence } from "./document-tool-ownership.js";
@@ -610,3 +618,4 @@ export {
   type ProviderOutputSchema,
 } from "@lervo/schemas";
 export * from "./conversation-language.js";
+export * from "./knowledge-request-identity.js";

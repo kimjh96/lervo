@@ -13,7 +13,6 @@ export function PaneHeader(props: { title: ReactNode; children?: ReactNode }) {
       <h1 className={styles.title} data-tauri-drag-region>
         {props.title}
       </h1>
-      <span className={styles.spacer} data-tauri-drag-region />
       {props.children}
     </header>
   );

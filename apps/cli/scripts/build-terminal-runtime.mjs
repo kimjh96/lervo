@@ -1,6 +1,7 @@
 import { copyNativeRuntimeArtifacts } from "../../../scripts/shared/native-runtime-artifact.mjs";
 import { nativeCasSourceHash } from "../../../scripts/shared/native-cas-artifact.mjs";
 import { nativeFileSyncSourceHash } from "../../../scripts/shared/native-file-sync-artifact.mjs";
+import { NODE_BUNDLE_TARGET } from "../../../scripts/shared/node-bundle-target.mjs";
 import {
   TERMINAL_HOOK_RUNTIME_MAXIMUM_BYTES,
   TERMINAL_HOOK_LAUNCHER_MAXIMUM_BYTES,
@@ -99,7 +100,7 @@ export async function buildTerminalRuntime({ repositoryRoot, cliRoot, outputDire
     metafile: true,
     platform: "node",
     plugins: [terminalRuntimeValidationPlugin(repositoryRoot, members), nodeSqliteBundlePlugin],
-    target: "node22.13",
+    target: NODE_BUNDLE_TARGET,
   });
 
   // ADR-0857: the runtime loads each schema's validator from its member, never the complete map.

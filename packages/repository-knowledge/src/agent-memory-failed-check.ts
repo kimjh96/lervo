@@ -40,12 +40,15 @@ export interface FailedCheck {
   readonly unread: boolean;
   /** The files of the change the reason names. */
   readonly files: readonly string[];
+  /** The files the reason gives as where it failed, in the change or not. */
+  readonly places: readonly string[];
 }
 
 export interface FailedCheckLesson {
   readonly subject: string;
   readonly text: string;
   readonly files: readonly string[];
+  readonly places: readonly string[];
 }
 
 /** Whether the entry is a check that failed on its agent's push. */
@@ -155,7 +158,7 @@ export function failedCheckLessons(
     else if (failure.unread || !cancelled.some(follows)) causes.push({ failure, followers: [] });
   }
   const lessons = causes.map(({ failure, followers }) => {
-    const { check, reason, unread, files } = failure;
+    const { check, reason, unread, files, places } = failure;
     const head = `Check "${clip(check.name, NAME_LIMIT)}" failed at ${shortCommit(commit)}: `;
     const tail = followersText([...new Set(followers)]);
     const room = AGENT_MEMORY_TEXT_LIMIT - [...head].length - [...tail].length;
@@ -169,6 +172,7 @@ export function failedCheckLessons(
       subject: `${SUBJECT_PREFIX}${key.slice(0, SUBJECT_KEY_LENGTH)}`,
       text: `${head}${said}${tail}`,
       files,
+      places,
     };
   });
   return [...new Map(lessons.map((lesson) => [lesson.subject, lesson])).values()];

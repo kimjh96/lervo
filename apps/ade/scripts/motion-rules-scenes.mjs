@@ -306,6 +306,16 @@ export const SCENES = [
     crosses: true,
     rules: [3],
   },
+  {
+    // The first view arrives by its own parts, never with the frame as a whole, on the same clock
+    // (pli_6a41303f).
+    name: "launch-view",
+    events: [[0, 1]],
+    until: 400,
+    reading: { values: ["Lervo", "Projects"] },
+    crosses: true,
+    rules: [3],
+  },
   ...ROW_SCENES,
   ...RING_SCENES,
   ...HELD_SCENES,

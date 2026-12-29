@@ -1,15 +1,15 @@
-// The layout harness's conversation header (ADE craft rules, 12): the real `PaneHeader` holds the
-// real `ConversationTitle` of a sub-conversation, so its parent, the chevron, and the title the
-// person renames in place show as the app's header shows them, and `scripts/layout-title.mjs`
-// measures where the title's fill reaches and presses inside its open field.
+// The layout harness's conversation header (ADE craft rules, 12): the real `WorkspaceHeader` of a
+// sub-conversation beside a sidebar's width, so its parent, the chevron, the title the person
+// renames in place, and the controls after them share the line as in the app, and
+// `scripts/layout-title.mjs` measures where the title's fill reaches, how two long titles share the
+// line, and presses inside the open field.
 import type { WorkspaceSummary } from "@lervo/session-host-contract";
-import { PaneHeader } from "@lervo/ui";
 import { flushSync } from "react-dom";
 import type { Root } from "react-dom/client";
 import { type IntlShape, RawIntlProvider } from "react-intl";
 
 import { useWorkspaceStore } from "../../src/features/workspaces/model";
-import { ConversationTitle } from "../../src/features/workspace-header/view/ConversationTitle";
+import { WorkspaceHeader } from "../../src/features/workspace-header/view/WorkspaceHeader";
 import { type Adapters, AdaptersProvider } from "../../src/ports/context";
 
 /** Adapters that do nothing: the harness renames nothing anywhere. */
@@ -36,21 +36,39 @@ const conversation = (
   ...(parentWorkspaceId === undefined ? {} : { parentWorkspaceId }),
 });
 
-const PARENT = conversation("wsp_parent", "Release train");
-const CHILD = conversation("wsp_child", "Fix the arrival count", PARENT.workspaceId);
+const PARENT = "wsp_parent";
+const CHILD = "wsp_child";
 
-/** Shows the sub-conversation's header, from a core that renames conversations or one that does not. */
-export function title(root: Root, intl: IntlShape, renames: boolean): void {
+/** The titles of the conversation and its parent, null for a conversation without one, and whether the core renames conversations. */
+interface Titles {
+  parent?: string | null;
+  own?: string;
+  renames?: boolean;
+}
+
+/** Lists the conversations, which the header on screen shows as the app's list changes it. */
+export function titles(shown: Titles = {}): void {
+  const { parent = "Release train", own = "Fix the arrival count", renames = true } = shown;
   useWorkspaceStore.setState({
-    workspaces: [PARENT, CHILD],
+    workspaces: [
+      ...(parent === null ? [] : [conversation(PARENT, parent)]),
+      conversation(CHILD, own, PARENT),
+    ],
     advertisedCommands: renames ? ["workspace.rename"] : [],
+    selected: CHILD,
   });
+}
+
+/** Shows the sub-conversation's header afresh. */
+export function title(root: Root, intl: IntlShape, shown?: Titles): void {
+  titles(shown);
+  flushSync(() => root.render(null));
   flushSync(() => {
     root.render(
       <RawIntlProvider value={intl}>
         <AdaptersProvider value={ADAPTERS}>
-          <div style={{ width: "720px" }}>
-            <PaneHeader title={<ConversationTitle workspace={CHILD} />} />
+          <div style={{ marginInlineStart: "var(--layout-sidebar-width)" }}>
+            <WorkspaceHeader workspaceId={CHILD} starting={null} />
           </div>
         </AdaptersProvider>
       </RawIntlProvider>,

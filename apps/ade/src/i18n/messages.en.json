@@ -951,6 +951,10 @@
     "defaultMessage": "Listed an agent's instructions from the owner",
     "description": "What Lervo did when the agent ran `lervo agent instructions list`, as a quiet line in the conversation."
   },
+  "lervo.command.agent.instructions.replace": {
+    "defaultMessage": "Replaced an agent's instruction from the owner",
+    "description": "What Lervo did when the agent ran `lervo agent instructions replace`, as a quiet line in the conversation."
+  },
   "lervo.command.agent.instructions.retire": {
     "defaultMessage": "Retired an agent's instruction from the owner",
     "description": "What Lervo did when the agent ran `lervo agent instructions retire`, as a quiet line in the conversation."

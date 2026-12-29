@@ -160,6 +160,12 @@ export interface KnowledgeDeliveryReading {
    */
   readonly compactionTakesInstruction: boolean;
   /**
+   * Whether the provider itself wrote all of `prompt`, to tell the agent that work it left running
+   * has ended: what a tool's result would have said, and nobody's words. Absent for a provider
+   * that sends no such prompt, or where no run has shown one.
+   */
+  providerNotice?(prompt: string): boolean;
+  /**
    * The provider process whose hook has `environment`, or null when it names none. A clear keeps the
    * process and changes the session's ID, while a provider that an agent starts is another process
    * with the same inherited variables (ADR-1099). Absent for a provider that never tells.

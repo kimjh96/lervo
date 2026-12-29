@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_cf37074eb5d3616a55b3608b"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "lervo --help and lervo terminal start faster than before the runtime was split: about 55 ms of CPU time in place of about 250 ms. Their output does not change."

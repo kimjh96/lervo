@@ -14,11 +14,14 @@ const ms = (token) => Number.parseFloat(MOTION.duration[token].$value);
  */
 const settled = (at, token) => at + ms(token) + 2 * 16;
 
+/** What draws a ring: its last pseudo-element, whose opacity is the ring's strength. */
+const RING = "[data-tone]::after";
+
 /** The ring scenes, in the shape of `SCENES`. */
 export const RING_SCENES = [
-  // pli_940d8c1b: the sidebar ring took its breath off when its agent stopped working, and WebKit
-  // cut its opacity to the new state in one frame. It changes state in the middle of its breath;
-  // that ring fails each scene wherever the change comes in the first 800 ms of its breath.
+  // pli_940d8c1b: the sidebar ring takes its breath off when its agent stops working, and WebKit
+  // cuts its opacity to the new state in one frame unless a fade from the strength on screen covers
+  // it. It changes state in the middle of its breath; a ring without that fade fails each scene wherever the change comes in the first 800 ms of its breath.
   ...[
     ["attention", 1, 1, "enter"],
     ["hidden", 2, 0, "leave"],
@@ -27,15 +30,14 @@ export const RING_SCENES = [
     label: `ring-to-${to}`,
     events: [[600, state]],
     until: 1000,
-    reading: { marks: { ring: "[data-tone]::after" } },
+    reading: { marks: { ring: RING } },
     continuous: ["ring"],
     rests: [{ value: "ring", from: 600, to: strength, by: settled(600, token) }],
     rules: [3],
   })),
   {
-    // The ring stops in the middle of its breath and starts again from there: its breath rests at
-    // the strength it reached, so the return reads a wave that is not at its start. A ring that set
-    // its depth at once on its return would cut there, which a ring that never breathed hides.
+    // The ring stops in the middle of its breath and breathes again: it fades to whole, and the
+    // breath starts from there. A breath that started with the fade would cut there.
     name: "ring",
     label: "ring-back-to-working",
     events: [
@@ -43,7 +45,7 @@ export const RING_SCENES = [
       [1400, 0],
     ],
     until: 1800,
-    reading: { marks: { ring: "[data-tone]::after" } },
+    reading: { marks: { ring: RING } },
     continuous: ["ring"],
     rests: [{ value: "ring", from: 600, until: 1400, to: 1, by: settled(600, "enter") }],
     rules: [3],
@@ -58,14 +60,14 @@ export const RING_SCENES = [
       [1000, 0],
     ],
     until: 1400,
-    reading: { marks: { ring: "[data-tone]::after" } },
+    reading: { marks: { ring: RING } },
     continuous: ["ring"],
     rests: [{ value: "ring", from: 600, until: 1000, to: 0, by: settled(600, "leave") }],
     rules: [3],
   },
   {
     // A working ring goes in the middle of its breath at the strength it had, as a ring at full
-    // strength beside it does: one that moved its depth as it went would hold near its strength and
+    // strength beside it does: one that kept breathing as it went would hold near its strength and
     // fall late (Orin, 2026-12-07).
     name: "rings",
     label: "ring-leaves-as-it-was",
@@ -73,8 +75,8 @@ export const RING_SCENES = [
     until: 1000,
     reading: {
       marks: {
-        ring: '[data-mark="breathing"] [data-tone]::after',
-        whole: '[data-mark="whole"] [data-tone]::after',
+        ring: `[data-mark="breathing"] ${RING}`,
+        whole: `[data-mark="whole"] ${RING}`,
       },
     },
     beside: ["whole"],

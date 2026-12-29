@@ -2,38 +2,49 @@
 // "Measurement"; pli_27453b6f): ADE 0.22.1 shipped although its long conversation could not
 // scroll or take typing, since nothing opened the real app before it was installed. The check
 // passes only when every scenario below ran in the release shell and stayed within its budget: a
-// long conversation in light and in dark, and the memory while a long reply grows (pli_2e6bc861).
+// long conversation in light and in dark, and the memory while the conversation opens (pli_6a41303f)
+// and while a long reply grows in it (pli_2e6bc861).
 import { GATED_MEASURES } from "./measure-verdicts.mjs";
 
 /** Each scenario the gate runs, over the scripted core's 100,000-item conversation, with the
- * verdict it reads for it. */
+ * verdicts it reads for it. */
 const GATE = [
-  { scenario: "long-conversation-light", measure: GATED_MEASURES.longConversationLight },
-  { scenario: "long-conversation-dark", measure: GATED_MEASURES.longConversationDark },
-  { scenario: "growing-reply", measure: GATED_MEASURES.growingReply },
+  { scenario: "long-conversation-light", measures: [GATED_MEASURES.longConversationLight] },
+  { scenario: "long-conversation-dark", measures: [GATED_MEASURES.longConversationDark] },
+  {
+    scenario: "growing-reply",
+    measures: [GATED_MEASURES.openingMemory, GATED_MEASURES.growingReply],
+  },
 ];
 
 /** The scenarios the gate runs. */
 export const GATE_SCENARIOS = GATE.map(({ scenario }) => scenario);
 
-/** Reads one scenario: whether it passed, with a line for its verdict and one for its error. */
-function judgeScenario({ scenario, measure }, results, verdicts) {
+/** Reads one measure: whether it stayed within its budget, with the line that says so. */
+function judgeMeasure(measure, verdicts) {
   const verdict = verdicts.find((item) => item?.measure === measure);
-  const result = results.find((item) => item?.scenario === scenario);
   const value = verdict?.value ?? null;
+  return {
+    passed: value !== null && verdict.within === true,
+    line:
+      value === null
+        ? `${measure}: not measured`
+        : `${measure}: ${value} (at most ${verdict.budget})`,
+  };
+}
+
+/** Reads one scenario: whether it passed, with a line for each verdict and one for its error. */
+function judgeScenario({ scenario, measures }, results, verdicts) {
+  const judged = measures.map((measure) => judgeMeasure(measure, verdicts));
+  const result = results.find((item) => item?.scenario === scenario);
   // Each scenario names its misses in one string, such as "log stays at 0 px", and why it could
   // not measure in another, such as `measure_window_hidden` for an app that shows no window.
   const said = [result?.error, result?.problems].filter(
     (text) => typeof text === "string" && text !== "",
   );
   return {
-    passed: value !== null && verdict.within === true && said.length === 0,
-    lines: [
-      value === null
-        ? `${measure}: not measured`
-        : `${measure}: ${value} (at most ${verdict.budget})`,
-      ...said.map((text) => `${scenario}: ${text}`),
-    ],
+    passed: judged.every((one) => one.passed) && said.length === 0,
+    lines: [...judged.map((one) => one.line), ...said.map((text) => `${scenario}: ${text}`)],
   };
 }
 
