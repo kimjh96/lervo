@@ -13,9 +13,9 @@ import { codeOf, refused, type KeptFoldWrite } from "./kept-fold-file.js";
 const FOLD_DIRECTORY = "work-ledger";
 /**
  * Each code keeps its fold in a file of its own, named by its identity: a keep replaces every row
- * of a fold another code made, and so took the rows from under a read of that code. The CLI and the
- * terminal hook runtime are two bundles of one release with two identities, so the core's ledger
- * read no `called` revision after the hooks kept theirs, and called again (pli_e601212c).
+ * of a fold other rules made, and so would take the rows from under a read of that code
+ * (pli_e601212c). Bundles with the same fold rules have one identity and share one file, where a
+ * keep adds to the head another kept and replaces nothing (ADR-1104).
  */
 const FOLD_FILE = /^fold-([0-9a-f]{64})\.sqlite$/u;
 /** The one file every code kept its fold in before pli_e601212c; another code's file now. */
@@ -24,7 +24,7 @@ const SHARED_FOLD_FILE = "fold.sqlite";
 const REPLACED_FOLD_FILE = "fold.json";
 /**
  * Another code's fold file that nothing has written for this long is removed when a process opens
- * its own (rule_018e7ae8): one is left by each install. A write is the only use a file's time
+ * its own (rule_018e7ae8): one is left by each change of the fold rules. A write is the only use a file's time
  * shows, and a process that only reads writes nothing, so a file is removed only when no
  * connection holds it either (`heldOpen`).
  */

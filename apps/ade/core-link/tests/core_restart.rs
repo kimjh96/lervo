@@ -424,6 +424,34 @@ async fn reports_why_a_decoder_opens_short_of_named_and_routed() {
 }
 
 #[tokio::test]
+async fn a_transcript_page_names_the_run_that_answered_it() {
+    // The session host reads again from the start when it changes (`transcript_read.rs`).
+    let resident = Resident::new("pages", "rooms");
+    let page = |offset| resident.core.transcript("wsp_1", None, None, offset, 500);
+    let first = page(0).await.unwrap().answered_by;
+    assert!(first.is_some());
+    assert_eq!(page(1).await.unwrap().answered_by, first);
+    resident.crash().await;
+    let replaced = page(1).await.unwrap().answered_by;
+    assert!(replaced.is_some());
+    assert_ne!(replaced, first);
+}
+
+#[tokio::test]
+async fn a_transcript_page_names_what_its_request_asked_of_one_run() {
+    // The first list fails, so the first page is asked without what the process advertises, and
+    // the list that succeeds before the second page changes how the same run counts the items.
+    let resident = Resident::new("asked", "late-holds");
+    let page = |offset| resident.core.transcript("wsp_1", None, None, offset, 500);
+    let first = page(0).await.unwrap().answered_by.unwrap();
+    resident.list().await;
+    let second = page(1).await.unwrap().answered_by.unwrap();
+    assert_eq!(second.run, first.run);
+    assert!(first.asked.is_empty());
+    assert_eq!(second.asked, ["peerOrigin", "heldAnswers"]);
+}
+
+#[tokio::test]
 async fn asks_once_for_the_decoders_that_open_together() {
     let resident = Resident::new("together", "rooms");
     let (mut first, mut second, mut third) =

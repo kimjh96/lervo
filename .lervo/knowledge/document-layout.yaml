@@ -93,6 +93,10 @@ routes:
     path: knowledge/documents/capture
     priority: 97
     description: "How owner rules, corrections, and decisions stated in conversation become applied repository instructions without an owner review queue."
+  - id: knowledge.documents.freshness.answers
+    path: knowledge/documents/freshness/answers
+    priority: 98
+    description: "How an answer about a suspect document is kept, proven, and read, so that an answered question is not asked again."
   - id: knowledge.documents.freshness.detection
     path: knowledge/documents/freshness/detection
     priority: 98
@@ -201,6 +205,10 @@ routes:
     path: coordination/work-records/owner-words
     priority: 86
     description: "Which of the owner's messages a piece of work comes from: who names it, how it is checked, and what is said when it is unknown."
+  - id: coordination.work-records.kept-folds
+    path: coordination/work-records/kept-folds
+    priority: 86
+    description: "The work ledger folds kept beside a store: which code reads which one, how a fold is named, and when it is removed."
   - id: coordination.work-records.repeated-calls
     path: coordination/work-records/repeated-calls
     priority: 86

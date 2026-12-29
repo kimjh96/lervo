@@ -84,7 +84,7 @@ it("keeps why the queue stopped until a later cycle reads it", { timeout: 60_000
 
   // A cycle that finds the lock held observed nothing, so it neither adds to nor clears the failure.
   const kept = await readOwnerTurnStepFailures(root);
-  await withRepositoryKnowledgeWorkerLock(root, cycle);
+  await withRepositoryKnowledgeWorkerLock(root, "knowledge_cycle", cycle);
   expect(await readOwnerTurnStepFailures(root)).toEqual(kept);
 
   await rm(resolve(root, STATE, "set-aside"));

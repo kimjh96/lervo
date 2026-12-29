@@ -30,10 +30,12 @@ import {
   writePreparedRepositorySnapshot,
 } from "./terminal-prepared-snapshot.js";
 import {
-  carriedJudgeFrom,
+  carriedTurnStart,
   openTerminalTurn,
   sessionOpenTerminalTurn,
 } from "./terminal-open-turns.js";
+import { stoppedTurnUnread } from "./terminal-stopped-turn-notices.js";
+import { turnHasStopped } from "./terminal-stopped-turns.js";
 import {
   requestOpenTerminalTurnSettlement,
   settledTerminalTurnEventId,
@@ -98,6 +100,8 @@ export async function recordPreparedTerminalContext(input: {
   storage?: ProjectStorage;
   transcript?: TranscriptPosition | null;
   transcriptAbsent?: string | null;
+  /** Where what could not be read is said; the prompt is recorded all the same. */
+  stderr?: (message: string) => void;
   /** The raw session ID, which names the session's cached-base turn file; it is never recorded. */
   providerSessionId?: string;
 }): Promise<string> {
@@ -185,13 +189,15 @@ export async function recordPreparedTerminalContext(input: {
       () => 0,
     );
     // Read before settlement removes it: a marker no Stop closed was never judged (ADR-0744).
-    const judgeFrom = carriedJudgeFrom(
-      await sessionOpenTerminalTurn(
-        input.root,
-        input.coordinates.providerSessionDigest,
-        new Date(input.occurredAt),
-      ).catch(() => null),
+    const previous = await sessionOpenTerminalTurn(
+      input.root,
+      input.coordinates.providerSessionDigest,
+      new Date(input.occurredAt),
+    ).catch(() => null);
+    const turnStart = carriedTurnStart(
+      previous,
       input.transcript,
+      previous !== null && (await stoppedBefore(input, previous.contextEventId)),
     );
     // Schema 12: the session's previous turn is still open when no Stop hook ran for it, as
     // when the owner interrupted it. This prompt's snapshot settles it, before its marker goes,
@@ -218,7 +224,7 @@ export async function recordPreparedTerminalContext(input: {
       contextEventId: result.event.eventId,
       openedAt: input.occurredAt,
       transcript: input.transcript ?? null,
-      ...(judgeFrom === undefined ? {} : { judgeFrom }),
+      ...turnStart,
       ...(input.transcriptAbsent ? { transcriptAbsent: input.transcriptAbsent } : {}),
       executionRootDigest: terminalExecutionRootDigest(input.executionRoot ?? input.root),
       ...promptKnowledgeMark(input.context.knowledgeSeqAtPrompt, input.providerSessionId),
@@ -227,6 +233,20 @@ export async function recordPreparedTerminalContext(input: {
   } finally {
     if (input.storage === undefined) await storage.close();
   }
+}
+
+/**
+ * Whether the first `Stop` of the turn before this prompt came. When that cannot be read, the prompt
+ * starts a turn of its own, as it did before this was recorded, and the error output says so.
+ */
+function stoppedBefore(
+  input: Parameters<typeof recordPreparedTerminalContext>[0],
+  contextEventId: string,
+): Promise<boolean> {
+  return turnHasStopped(input.root, contextEventId).catch((error: unknown) => {
+    input.stderr?.(`${stoppedTurnUnread(error)}\n`);
+    return true;
+  });
 }
 
 /** Whether a cached-base prompt of this session ended its open turn, now recorded (ADR-0669). */

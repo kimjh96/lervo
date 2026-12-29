@@ -7,6 +7,7 @@ import { resolve } from "node:path";
 import { NODE_BUNDLE_TARGET } from "../../shared/node-bundle-target.mjs";
 import { nodeSqliteBundlePlugin } from "./node-sqlite-bundle.mjs";
 import { knowledgeLedgerFoldRulesDefine } from "./knowledge-ledger-fold-rules.mjs";
+import { workLedgerFoldRulesDefine } from "./work-ledger-fold-rules.mjs";
 import { assertCommandStartBudget } from "./command-start-budget.mjs";
 import { cliUsageTextPlugin } from "./cli-usage-text.mjs";
 import { declaringModuleImportsPlugin } from "./declaring-module-imports.mjs";
@@ -109,6 +110,7 @@ export async function buildRepositoryRuntime(
   const runtimeDefines = {
     ...defines,
     ...(await knowledgeLedgerFoldRulesDefine(build, repositoryRoot)),
+    ...(await workLedgerFoldRulesDefine(build, repositoryRoot)),
   };
   const members =
     validators ?? (await buildRepositoryRuntimeValidators(build, repositoryRoot, outputDirectory));

@@ -171,7 +171,7 @@ describe("plan items from owner-turn assessments (ADR-0563 S2)", () => {
     ]);
   });
 
-  it("drops secret-bearing titles and bounds open candidates", async () => {
+  it("keeps work whose title holds private text, with a mark in its place, and bounds open candidates", async () => {
     const store = await storage();
     const capture = (titles: string[]) =>
       capturePlanItemsFromAssessment({
@@ -188,12 +188,21 @@ describe("plan items from owner-turn assessments (ADR-0563 S2)", () => {
           })),
         },
       });
+    const path = "packages/repository-knowledge-runtime/src/instruction-capture-assessment.ts";
     expect(
-      capture(["Rotate the key sk-live-1234567890abcdef", "Clean /Users/jonghyeok/secret"]),
-    ).toEqual({
-      status: "captured",
-      capturedCount: 0,
-    });
+      capture([
+        "Rotate the key sk-live-1234567890abcdef",
+        "Clean /Users/jonghyeok/secret",
+        'Remove {"password": "correct-horse"}',
+        `Split ${path}`,
+      ]),
+    ).toEqual({ status: "captured", capturedCount: 4 });
+    expect([...readPlanLedger(store).items.values()].map(({ title }) => title)).toEqual([
+      "Rotate the key [redacted:token]",
+      "Clean [redacted:home]/secret",
+      "[redacted:title]",
+      `Split ${path}`,
+    ]);
     for (let batch = 0; batch < MAXIMUM_OPEN_PLAN_CANDIDATES / 8 + 1; batch += 1)
       capture(Array.from({ length: 8 }, (_, index) => `Candidate ${batch}-${index}`));
     expect(

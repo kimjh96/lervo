@@ -339,6 +339,18 @@ describe("a promise sent back for having no record (ADR-1118)", () => {
     expect(await call()).toContain(unknown("check_unanswered"));
   });
 
+  it("reads the promising message from its place, however much the turn wrote after it", async () => {
+    const { path, call, check, assign, asked, item } = await promised();
+    await assign("Count again");
+    await appendFile(path, `${assistant("m3", "다음 일을 볼게요.")}\n`);
+    // Longer than the last 64 MiB a turn's judgment reads: the rest is a hole in the file.
+    await truncate(path, 70 * 1024 * 1024);
+    expect(await check()).toEqual({ asked: 1 });
+    expect(asked).toEqual([{ quote: RECOUNT, titles: ["Count again"] }]);
+    expect(sendBackState(await item())).toBe("covered");
+    expect(await call()).toBeNull();
+  });
+
   it("tells it with the reason when the message cannot be read again", async () => {
     const gone = await promised();
     await gone.assign("Count again");

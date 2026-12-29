@@ -16,7 +16,6 @@ import {
   readTurnTranscriptOutcome,
   recordedJudgmentAsk,
   SEND_BACK_LOCK_WAIT_MS,
-  TURN_TRANSCRIPT_BYTES,
   updateSendBackRecord,
   withPromiseAskedAgain,
   workBroughtSince,
@@ -33,6 +32,8 @@ import { withinTerminalDeadline } from "./terminal-hook-budget.js";
 import type { OpenTurnJudgmentAsk } from "./turn-judgment-ask.js";
 import { parkedTurnJudgment } from "./turn-judgment-parking.js";
 
+/** How far from its place a message is looked for: the turn goes on after it, up to 64 MiB. */
+const MESSAGE_SEARCH_BYTES = 1024 * 1024;
 /** How long a call waits to claim the promises; past it the next call claims them. */
 const CLAIM_LOCK_WAIT_MS = 200;
 
@@ -109,7 +110,8 @@ async function promisingMessage(
   const start = item.at ?? item.range?.end;
   if (item.path === null || start === undefined)
     return { status: "unasked", reason: "message_not_shown" };
-  const read = await readTurnTranscriptOutcome(item.path, start, start + TURN_TRANSCRIPT_BYTES);
+  const until = start + MESSAGE_SEARCH_BYTES;
+  const read = await readTurnTranscriptOutcome(reading, item.path, start, until);
   if (read.status !== "read") return { status: "unasked", reason: "transcript_unreadable" };
   for (const entry of reading.turnMessages?.call(reading, read.transcript.lines) ?? [])
     if (entry.kind === "text" && entry.text.includes(item.promise.quotes[0]!))

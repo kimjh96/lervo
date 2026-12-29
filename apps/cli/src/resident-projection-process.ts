@@ -5,7 +5,11 @@ import { spawn, type ChildProcess } from "node:child_process";
 
 import { KNOWLEDGE_BACKGROUND_TEXT as TEXT } from "./knowledge-background-text.js";
 import { PROJECTION_WORKER_FLAG } from "./resident-projection-worker.js";
-import type { ProjectionAnswer, ProjectionRequest } from "./resident-projection-worker.js";
+import type {
+  ProjectionAnswer,
+  ProjectionFailure,
+  ProjectionRequest,
+} from "./resident-projection-worker.js";
 import { slowProjectionWatch, type SlowProjection } from "./slow-projection-watch.js";
 
 /** Refreshes one repository's projections; `signal` ends the wait, not a refresh under way. */
@@ -60,11 +64,19 @@ function startProjectionWorker(): ChildProcess {
   });
 }
 
-/** The failure as the resident's log line reads it: the name, the code, and the message. */
-function failureOf(answer: Extract<ProjectionAnswer, { ok: false }>): Error {
-  const error = new Error(answer.message);
-  error.name = answer.name;
-  return answer.code === null ? error : Object.assign(error, { code: answer.code });
+/** The failure as the refresh met it, for the resident's log line to read. */
+function failureOf(failure: ProjectionFailure): Error {
+  const { message, name, stack, code, errcode, signal, cause } = failure;
+  const error = new Error(message, cause === null ? {} : { cause: failureOf(cause) });
+  error.name = name;
+  // Its own stack names this function, which threw nothing.
+  error.stack = stack ?? "";
+  return Object.assign(
+    error,
+    code === null ? {} : { code },
+    errcode === null ? {} : { errcode },
+    signal === null ? {} : { signal },
+  );
 }
 
 /** Starts the projection process of one resident, which hears of a refresh that holds it long. */
@@ -101,7 +113,8 @@ export function residentProjectionProcess(
       const answer = message as ProjectionAnswer;
       slow.answered(answer.id);
       // One that was skipped is one its resident no longer waits for.
-      if (!("skipped" in answer)) waiting.get(answer.id)?.(answer.ok ? null : failureOf(answer));
+      if (!("skipped" in answer))
+        waiting.get(answer.id)?.(answer.ok ? null : failureOf(answer.failure));
     });
     // Node gives a process it could not start no pid. Any other error leaves it running, and its
     // end is told by its exit alone, which says why; a closed channel comes before that exit.

@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_4df22c9b61b8f3cfb3648084"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Refresh repository health in a process beside the knowledge resident, so a slow upkeep cycle no longer leaves health older than 20 minutes."

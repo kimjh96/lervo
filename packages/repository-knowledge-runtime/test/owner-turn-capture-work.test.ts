@@ -330,7 +330,7 @@ describe("owner-turn work of a resident cycle (ADR-0732)", () => {
     vi.mocked(runKnowledgeRuleScopeCycle).mockRejectedValueOnce(new Error("record too large"));
     // A memory step that runs inside the cycle tells its outcome through the same result.
     vi.mocked(runAgentMemoryCycle).mockImplementationOnce(async (_context, { unkept }) => {
-      unkept("growth", "EACCES (step succeeded)");
+      unkept("growth", "EACCES (step succeeded)", new Error("EACCES"));
       throw new Error("turn unreadable");
     });
     order.length = 0;

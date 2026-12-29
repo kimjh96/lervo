@@ -102,7 +102,7 @@ it("honors the grace period and worker lock, and yields before touching live dev
   const acquired = new Promise<void>((resolve) => {
     ready = resolve;
   });
-  const held = withRepositoryKnowledgeWorkerLock(f.root, async () => {
+  const held = withRepositoryKnowledgeWorkerLock(f.root, "knowledge_cycle", async () => {
     ready();
     await new Promise<void>((resolve) => {
       release = resolve;

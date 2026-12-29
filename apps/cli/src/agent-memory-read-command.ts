@@ -15,7 +15,7 @@ import {
   measureAgentMemoryUse,
   readAgentMemory,
   readKnowledgeRuleSetDigest,
-  readKnowledgeStore,
+  readKnowledgeStoreHead,
   recallAgentMemory,
   recordKnowledgeDelivery,
   type AgentMemoryRecall,
@@ -102,7 +102,9 @@ async function canonView(
       .filter((stored) => heldBy(stored.entry) === null)
       .map((stored) => [stored.itemId, stored.entry.text]),
   );
-  const ruleSetDigest = await readKnowledgeRuleSetDigest(storage, root).catch(() => null);
+  const ruleSetDigest = await Promise.resolve()
+    .then(() => readKnowledgeRuleSetDigest(storage, root, readKnowledgeStoreHead(storage)))
+    .catch(() => null);
   const unchecked =
     ruleSetDigest === null ? null : await agentMemoryCanonUnchecked(root, current, ruleSetDigest);
   const note = (stored: { itemId: string; entry: AgentMemoryEntry }): string => {
@@ -190,7 +192,7 @@ function writeRead(
     agentId,
     adapter: "cli",
     turnDigest: sha256(`${sessionId}\0${asked}`),
-    version: readKnowledgeStore(storage).version,
+    version: readKnowledgeStoreHead(storage).version,
     trigger: "recall",
     decision: "context",
     selectedRuleIds: [],

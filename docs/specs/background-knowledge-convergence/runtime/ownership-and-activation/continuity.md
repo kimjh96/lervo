@@ -55,7 +55,7 @@ An adopted policy has authority `{ "kind": "owner_instruction", "reference": "AD
 
 ## Reconciliation
 
-A resident reconciles before each ownership observation. A healthy reconciliation runs at most hourly and again at the delegation's renewal time; a failed step retries after 15 minutes. It runs under the repository knowledge worker lock and skips the round if a cycle holds the lock. Steps:
+A resident reconciles before each ownership observation. A healthy reconciliation runs at most hourly and again at the delegation's renewal time; a failed step retries after 15 minutes. It runs under the repository knowledge worker lock. It never runs while its own resident's cycle works: one that is due then runs when the cycle has ended, and one another process's lock keeps out tries again later. The resident's own state is no input of it ([ADR-1115](../../../../decisions/knowledge/maintenance/admission/1115-keep-continuity-out-of-a-cycle-that-has-its-turn.md)). Steps:
 
 1. Derive the owner-host configuration from the candidate Hub coordinates (below).
 2. Read peer host records through the Hub when the checkout is in Hub mode.
@@ -183,7 +183,7 @@ Informational codes are `continuity_pending` (the host resident serves the check
 
 Local inspection reads the latest `.lervo/state/knowledge/resident-cycle.json`. A `failed` result adds `resident_cycle_failed` with severity `attention`. Its detail is `lastFailure.code`, or `unclassified_failure` for an older failed state without the field. The attention item names that code and points to `lervo knowledge convergence doctor --json`. It is nonblocking and requires no owner decision.
 
-Each repository in doctor JSON includes `lastFailure: { code, detail, at } | null`. The code matches `^[a-z][a-z0-9_]{2,80}$` or becomes `unclassified_failure`. Typed Lervo failures retain at most 300 message characters on one line, with the repository root shortened to `.`. Native and provider failures have `detail: null`. `at` is the failure timestamp. A completed cycle clears the record and the finding. Old state files without `lastFailure` remain readable.
+Each repository in doctor JSON includes `lastFailure: { code, detail, at } | null`. The code matches `^[a-z][a-z0-9_]{2,80}$` or becomes `unclassified_failure`. Typed Lervo failures retain at most 300 message characters on one line, with the repository root shortened to `.`. A failure that became `unclassified_failure` has its names as detail, and never its message: the error's name, its system code, SQLite's result code, the signal that ended a process, the function that threw it, and the same for its cause ([ADR-1114](../../../../decisions/knowledge/maintenance/cycle-observation/1114-name-the-step-and-the-error-of-every-resident-failure.md)). Other native and provider failures have `detail: null`. `at` is the failure timestamp. A completed cycle clears the record and the finding. Old state files without `lastFailure` remain readable.
 
 The owner-only state remains atomic, mode `0600`, and bounded to 4 KiB. It replaces the previous failure rather than retaining history. Typed detail may contain repository-relative paths. It excludes source bodies, prompts, and native or provider error text. Attention items and peer finding codes carry no diagnostic message. This adds no event type.
 

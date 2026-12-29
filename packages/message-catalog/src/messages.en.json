@@ -279,6 +279,14 @@
     "defaultMessage": "The lesson names the folders of its {files} files, since it holds at most {limit} files, so it also comes with others in them.",
     "description": "Said to a reviewer whose reason was kept as the author's lesson, when the change has too many files to name each."
   },
+  "turn.stoppedUnread": {
+    "defaultMessage": "stopped_turn_unread: Lervo could not read whether the turn before this prompt had stopped ({failure}). This prompt starts a turn of its own.",
+    "description": "In the prompt hook's error output. failure is the system's own message."
+  },
+  "turn.stoppedUnrecorded": {
+    "defaultMessage": "stopped_turn_not_recorded: Lervo could not record that this turn stopped ({failure}). If the turn's records are cut off too, the next prompt may count as part of it.",
+    "description": "In the Stop hook's error output. failure is the system's own message."
+  },
   "workApproved.answer": {
     "defaultMessage": "{answer, select, yes {{commit} is approved.} problem {{commit} is not approved: a reviewer's problem stands.} other {{commit} is not approved: no standing approval names it.}}",
     "description": "First line of `lervo work approved`. commit is a full commit ID. answer is yes, problem when a reviewer's problem stands, or none when no approval names the commit."

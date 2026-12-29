@@ -225,11 +225,7 @@ impl<C: Core> Host<C> {
         match transcript_read::read(&*self.core, workspace, Some(continues), None).await {
             Ok(transcript) => Some(transcript),
             Err(reason) => {
-                let fields = [
-                    ("session", Field::Code(session.as_str())),
-                    ("reason", Field::Code(reason)),
-                ];
-                self.diagnostics.record("session.carry_unsynced", &fields);
+                self.unread("session.carry_unsynced", session.as_str(), reason);
                 None
             }
         }
@@ -246,14 +242,9 @@ impl<C: Core> Host<C> {
     }
 
     /// The provider transcript of the workspace's session for the index of `session`: after the
-    /// index's mark when it has one (ADR-0824). It fails with `transcript_unreadable` when the
-    /// core does not answer a page and `transcript_too_large` past its bounds; the index then
-    /// stays as it is.
-    pub(crate) async fn read_transcript(
-        &self,
-        workspace: &str,
-        session: &str,
-    ) -> Result<Read, &'static str> {
+    /// index's mark when it has one (ADR-0824), or `None`, recorded, when it cannot be read; the
+    /// index then stays as it is.
+    pub(crate) async fn read_transcript(&self, workspace: &str, session: &str) -> Option<Read> {
         let directory = self.indexes.join(session);
         let readable = move || transcript_mark::read_or_remove(&directory);
         let resume = match tokio::task::spawn_blocking(readable).await {
@@ -263,7 +254,22 @@ impl<C: Core> Host<C> {
                 None
             }
         };
-        transcript_read::read(&*self.core, workspace, None, resume.as_ref()).await
+        match transcript_read::read(&*self.core, workspace, None, resume.as_ref()).await {
+            Ok(transcript) => Some(transcript),
+            Err(reason) => {
+                self.unread("session.transcript_unread", session, reason);
+                None
+            }
+        }
+    }
+
+    /// Records why the transcript an index would have followed could not be read.
+    fn unread(&self, event: &'static str, session: &str, reason: &str) {
+        let fields = [
+            ("session", Field::Code(session)),
+            ("reason", Field::Code(reason)),
+        ];
+        self.diagnostics.record(event, &fields);
     }
 
     /// Records that the index of `index` dropped its transcript mark, so its next open reads the

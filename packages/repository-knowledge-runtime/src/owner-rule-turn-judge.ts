@@ -238,8 +238,8 @@ export function judgedTurnEntry(
     result: confirmed.has(ruleId) ? ("violated" as const) : outcome,
   }));
   // Every judgment of a turn reads the same stretch, from the start to the end its entry records:
-  // a judgment reads the last TURN_TRANSCRIPT_BYTES before the end, so a position names the same
-  // message, action, or record in each only while the end stays the same.
+  // a judgment shows the newest actions before the end, so a position names the same message, action,
+  // or record in each only while the end stays the same.
   const violationKey = (violation: TurnJudgmentEntry["violations"][number]) =>
     `${violation.ruleId}\0${violation.kind}\0${violation.index}`;
   const kept = new Set(entry.violations.map(violationKey));

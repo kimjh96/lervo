@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_95f81adbc62dedbfbc350ec5"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Read one agent's memory from rows kept beside the knowledge store, so lervo agent memory show and recall no longer read every agent's part of the ledger."

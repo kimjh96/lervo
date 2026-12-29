@@ -237,13 +237,14 @@ export async function setUp(options: {
       );
       return (ruleId) => read.get(ruleId) ?? "unknown";
     },
-    transcript: async (path, start, end) => {
+    transcript: async (_reading, path, start, end) => {
       const lines = transcripts.get(path) ?? [];
       // A line's place is its position: the fixture's transcript offsets count lines.
       const read = lines.slice(start, end);
       return {
         lines: read,
         starts: read.map((_, at) => start + at),
+        from: start,
         end: end ?? lines.length,
         earlierNotRead: false,
       };

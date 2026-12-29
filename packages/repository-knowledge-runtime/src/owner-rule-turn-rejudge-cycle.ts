@@ -109,6 +109,7 @@ async function writtenIn(
     reading,
     path: range.path,
     from: range.start,
+    end: transcript.end,
     lines: transcript.lines,
     starts: transcript.starts,
     read: (span) =>
@@ -192,7 +193,7 @@ export async function runOwnerRuleTurnRejudgeCycle(
   if (target === null) return { status: "idle" };
   const { entry, range } = target;
   const reading = turnReadings.get(entry.provider)!;
-  const read = await readTurnTranscriptOutcome(range.path, range.start, range.end);
+  const read = await readTurnTranscriptOutcome(reading, range.path, range.start, range.end);
   const given = await Promise.all([
     (options.rules ?? recordedRules)(root, entry, target.also),
     (options.instructions ?? recordedInstructions)(root, entry, target.also),

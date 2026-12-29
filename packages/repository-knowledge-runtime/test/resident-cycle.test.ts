@@ -175,28 +175,40 @@ describe("change fence", () => {
   });
 
   it.each([
-    [Object.assign(new Error("native diagnostic"), { code: "native_failure" }), "native_failure"],
+    [
+      Object.assign(new Error("native diagnostic"), { code: "native_failure" }),
+      "native_failure",
+      null,
+    ],
     [
       Object.assign(new Error("provider output"), {
         name: "ProviderExecutionError",
         code: "provider_failure",
       }),
       "provider_failure",
+      null,
     ],
-    [{ code: "provider_failure", message: "provider output" }, "provider_failure"],
-    [new Error("native diagnostic"), "unclassified_failure"],
-    [{ code: "ENOENT" }, "unclassified_failure"],
-    [{ code: "ab" }, "unclassified_failure"],
-    [{ code: `a${"b".repeat(81)}` }, "unclassified_failure"],
-    [{ code: "abc" }, "abc"],
-    [{ code: `a${"b".repeat(80)}` }, `a${"b".repeat(80)}`],
-  ])("records only a stable code for native or provider error %#", async (error, code) => {
-    expect((await cycle({ previous: null, error })).state.lastFailure).toEqual({
-      code,
-      detail: null,
-      at: new Date(NOW).toISOString(),
-    });
-  });
+    [{ code: "provider_failure", message: "provider output" }, "provider_failure", null],
+    [
+      new Error("native diagnostic"),
+      "unclassified_failure",
+      expect.stringMatching(/^Error( in \S+)?$/u),
+    ],
+    [{ code: "ENOENT" }, "unclassified_failure", "ENOENT"],
+    [{ code: "ab" }, "unclassified_failure", "ab"],
+    [{ code: `a${"b".repeat(81)}` }, "unclassified_failure", null],
+    [{ code: "abc" }, "abc", null],
+    [{ code: `a${"b".repeat(80)}` }, `a${"b".repeat(80)}`, null],
+  ])(
+    "records a stable code, or an uncoded error's names, and never a message %#",
+    async (error, code, detail) => {
+      expect((await cycle({ previous: null, error })).state.lastFailure).toEqual({
+        code,
+        detail,
+        at: new Date(NOW).toISOString(),
+      });
+    },
+  );
 
   it("clears the failure after the next completed cycle", async () => {
     const failed = await cycle({ previous: null, fails: true });
@@ -353,8 +365,8 @@ describe("the next cycle after one that gave way (ADR-1048)", () => {
   it.each([
     { status: "busy", reason: "knowledge_cycle_yielded_to_upgrade" },
     { status: "busy", reason: "knowledge_cycle_yielded_to_waiting_repository" },
-    // A live lock names no reason.
-    { status: "busy" },
+    { status: "busy", reason: "knowledge_worker_lock_held" },
+    { status: "busy", reason: "knowledge_materialization_busy" },
   ])("comes after the base delay, or at an earlier due time: %o", async (result) => {
     expect(await nextAt(result)).toBe(NOW + BASE);
     // Work that was already due when the cycle began is what it left.

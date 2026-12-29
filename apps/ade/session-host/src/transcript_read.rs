@@ -12,6 +12,10 @@ const TRANSCRIPT_PAGE: u64 = 500;
 /// A read larger than this is not taken, and the index stays as it is.
 const MAX_TRANSCRIPT_ITEMS: usize = 100_000;
 const MAX_TRANSCRIPT_TEXT_BYTES: usize = 64 * 1024 * 1024;
+/// How many times a read starts again because a page in the middle of it had another answerer.
+/// A core is replaced by an upgrade or after it ended, and one run is asked for more only once its
+/// first list succeeded, so more than a few in one read is a core that keeps ending.
+const MAX_CORE_CHANGES: usize = 3;
 
 /// What a read gave.
 #[derive(Debug)]
@@ -26,8 +30,12 @@ pub(crate) struct Read {
 }
 
 /// Reads the transcript of the workspace's session, or of `session`, one it ran before, after
-/// `resume` when the index has a mark. It fails with `transcript_unreadable` when the core does
-/// not answer a page and `transcript_too_large` past the bounds.
+/// `resume` when the index has a mark. A page of another answerer than the pages before it, another
+/// run of the core or one asked for more, starts the read again: its offset counted the items the
+/// earlier answerer gave, and the new one can count them differently, such as one that also gives
+/// the notice of a held answer. It fails
+/// with `transcript_unreadable` when the core does not answer a page, `transcript_core_changed` when
+/// the core kept being replaced, and `transcript_too_large` past the bounds.
 pub(crate) async fn read<C: Core>(
     core: &C,
     workspace: &str,
@@ -35,10 +43,12 @@ pub(crate) async fn read<C: Core>(
     resume: Option<&Resume>,
 ) -> Result<Read, &'static str> {
     let mut resume = resume;
+    let mut core_changes = 0;
     'read: loop {
         let after = resume.map(|resume| resume.after.as_str());
         let mut items = Vec::new();
         let mut bytes = 0;
+        let mut read_from = None;
         loop {
             let page = core
                 .transcript(
@@ -56,6 +66,13 @@ pub(crate) async fn read<C: Core>(
                     continue 'read;
                 }
                 return Err("transcript_unreadable");
+            }
+            if *read_from.get_or_insert_with(|| page.answered_by.clone()) != page.answered_by {
+                core_changes += 1;
+                if core_changes > MAX_CORE_CHANGES {
+                    return Err("transcript_core_changed");
+                }
+                continue 'read;
             }
             let ended = page.complete || page.items.is_empty();
             for item in page.items {
@@ -90,146 +107,5 @@ fn text_bytes(input: &Input) -> usize {
 }
 
 #[cfg(test)]
-mod tests {
-    use std::sync::Mutex;
-
-    use lervo_session_core::ports::{
-        CommandOutcome, ConversationMode, Core, Disconnected, Failure, FailureCode, Launch,
-        TranscriptMark, TranscriptPage,
-    };
-    use lervo_session_core::transcript::{Content, Input};
-    use serde_json::{Map, Value};
-
-    use super::read;
-    use crate::transcript_mark::Resume;
-
-    /// A core whose transcript holds `items`, marked after `settled` of them; a read from any
-    /// mark but `known` finds it lost.
-    struct Script {
-        items: Vec<&'static str>,
-        known: &'static str,
-        asked: Mutex<Vec<(Option<String>, u64)>>,
-    }
-
-    fn said(text: &str) -> Input {
-        Input::Item {
-            content: Content::AgentMessage(text.to_owned()),
-            created_at_ms: 1,
-        }
-    }
-
-    impl Core for Script {
-        type Decoder = Disconnected;
-
-        fn decoder(&self, _launch: &Launch) -> Disconnected {
-            Disconnected
-        }
-
-        async fn open(
-            &self,
-            _: &str,
-            _: Option<ConversationMode>,
-            _: Vec<String>,
-        ) -> Result<Launch, Failure> {
-            Err(Failure::new(FailureCode::ApplicationUnavailable))
-        }
-
-        async fn command(&self, _: &str, _: Map<String, Value>) -> Result<CommandOutcome, Failure> {
-            Err(Failure::new(FailureCode::ApplicationUnavailable))
-        }
-
-        async fn transcript(
-            &self,
-            _workspace_id: &str,
-            _session_id: Option<&str>,
-            after: Option<&str>,
-            offset: u64,
-            _limit: u64,
-        ) -> Result<TranscriptPage, Failure> {
-            self.asked
-                .lock()
-                .unwrap()
-                .push((after.map(str::to_owned), offset));
-            let start = match after {
-                None => 0,
-                Some(after) if after == self.known => 2,
-                Some(_) => {
-                    return Ok(TranscriptPage {
-                        after_lost: true,
-                        ..TranscriptPage::empty()
-                    });
-                }
-            };
-            // One item a page, so a read takes several.
-            let at = start + usize::try_from(offset).unwrap();
-            let complete = at + 1 >= self.items.len();
-            Ok(TranscriptPage {
-                items: self
-                    .items
-                    .get(at)
-                    .map(|text| said(text))
-                    .into_iter()
-                    .collect(),
-                complete,
-                resume: complete.then(|| TranscriptMark {
-                    after: "end".to_owned(),
-                    settled: 1,
-                }),
-                after_lost: false,
-            })
-        }
-    }
-
-    fn script() -> Script {
-        Script {
-            items: vec!["a", "b", "c", "d"],
-            known: "two",
-            asked: Mutex::new(Vec::new()),
-        }
-    }
-
-    #[tokio::test]
-    async fn reads_whole_without_a_mark_and_keeps_the_last_page_mark() {
-        let core = script();
-        let read = read(&core, "wks_1", None, None).await.unwrap();
-        assert_eq!(read.items.len(), 4);
-        assert_eq!(read.from, None);
-        let mark = TranscriptMark {
-            after: "end".to_owned(),
-            settled: 1,
-        };
-        assert_eq!(read.mark, Some(mark));
-        let asked = core.asked.lock().unwrap().clone();
-        assert_eq!(asked, [(None, 0), (None, 1), (None, 2), (None, 3)]);
-    }
-
-    #[tokio::test]
-    async fn reads_only_what_follows_the_mark_with_offsets_from_it() {
-        let core = script();
-        let resume = Resume {
-            after: "two".to_owned(),
-            kept: 5,
-        };
-        let read = read(&core, "wks_1", None, Some(&resume)).await.unwrap();
-        assert_eq!(read.items, [said("c"), said("d")]);
-        assert_eq!(read.from, Some(5));
-        let asked = core.asked.lock().unwrap().clone();
-        let after = Some("two".to_owned());
-        assert_eq!(asked, [(after.clone(), 0), (after, 1)]);
-    }
-
-    #[tokio::test]
-    async fn reads_whole_once_the_core_finds_the_mark_lost() {
-        let core = script();
-        let resume = Resume {
-            after: "gone".to_owned(),
-            kept: 5,
-        };
-        let read = read(&core, "wks_1", None, Some(&resume)).await.unwrap();
-        assert_eq!(read.items.len(), 4);
-        assert_eq!(read.from, None);
-        let asked = core.asked.lock().unwrap().clone();
-        assert_eq!(asked[0], (Some("gone".to_owned()), 0));
-        assert_eq!(&asked[1..], [(None, 0), (None, 1), (None, 2), (None, 3)]);
-    }
-}
+#[path = "../tests/unit/transcript_read.rs"]
+mod tests;

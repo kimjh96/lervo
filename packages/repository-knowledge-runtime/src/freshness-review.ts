@@ -377,9 +377,12 @@ export async function withDocumentFreshnessOwnerLock<T>(
   root: string,
   run: () => Promise<T>,
 ): Promise<T> {
-  const result = await withRepositoryKnowledgeWorkerLock(root, async () =>
-    // A materialization journal, live or interrupted, owns repository bytes (ADR-0444, ADR-0465).
-    (await materializationTransactionState(root)) === "clear" ? run() : MATERIALIZATION_HELD,
+  const result = await withRepositoryKnowledgeWorkerLock(
+    root,
+    "freshness_owner_operation",
+    async () =>
+      // A materialization journal, live or interrupted, owns repository bytes (ADR-0444, ADR-0465).
+      (await materializationTransactionState(root)) === "clear" ? run() : MATERIALIZATION_HELD,
   );
   if (result.status === "processed" && result.result === MATERIALIZATION_HELD)
     throw new DocumentFreshnessOperationError(

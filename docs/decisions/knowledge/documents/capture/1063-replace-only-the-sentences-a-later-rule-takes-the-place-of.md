@@ -51,7 +51,7 @@ Words the owner says now ask for the whole rule, so its replaced sentences, and 
 
 - **The later rule is judged with it.** A rule still in force that replaced a sentence joins the held rules: one the check finds contradicted is replaced in turn, and any other stays. One that is `ended` is not asked about.
 - **Only newer words count.** They must be said after everything that took the sentences out of force, as ADR-0938 orders rules (`packages/repository-knowledge-runtime/src/rule-sentences-over.ts`, [rule lifecycle](../../../../specifications/knowledge/knowledge-store/rule-lifecycle.md)). Words the rule's source already holds bring nothing back, and neither does a correction ([ADR-0938](0938-correct-an-owner-rule-from-the-words-kept-beside-it.md)), which reads earlier words again.
-- **A rule that ended as a whole** comes back the same way: only by words said after it ended. Older words leave it, with `restates_inactive_rule`. A dormant rule has not ended, so words of any time bring it back.
+- **A rule that ended as a whole** comes back the same way: only by words said after it ended. A rule replaced and then retired needs words newer than both. Older words leave it, with `restates_inactive_rule`. A dormant rule has not ended, so words of any time bring it back, older ones without its replaced or ended sentences.
 - **Words that capture calls covered** do the same once the independent check agrees. When the rule's text no longer gives its own ID, a new statement would be a second rule: the words are kept with the rule, its sentences stay over, and the settled turn says `covered_rule_parts_over` in `coveredUnknown`. The restore command brings them back.
 
 ### What a session receives

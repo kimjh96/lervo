@@ -1,6 +1,11 @@
 import { documentFreshnessUserOwnedChange } from "./document-freshness-candidate-state.js";
 import { canonicalJson, sha256 } from "./integrity.js";
-import type { DocumentFreshnessCandidateV1 } from "./document-freshness-contract.js";
+import type {
+  DocumentFreshnessCandidateV1,
+  DocumentFreshnessFindingSuspicion,
+  DocumentFreshnessFindingV1,
+} from "./document-freshness-contract.js";
+import { documentFreshnessReasonAsks } from "./document-freshness-suspicion.js";
 
 export const DOCUMENT_FRESHNESS_EVIDENCE_CONTRACT = sha256(
   "lervo.document-freshness.evidence.v3.relation-suspicions",
@@ -11,6 +16,12 @@ export const DOCUMENT_FRESHNESS_ASSESSMENT_CONTRACT = sha256(
     "lervo.document-freshness.assessment.v1.independent-no-change",
   ]),
 );
+
+/** ADR-1117: the suspicion a judgment was asked about: when it was raised, and why. */
+export interface DocumentFreshnessQuestion {
+  raisedAt: string;
+  reasons: Array<Pick<DocumentFreshnessFindingSuspicion, "reason" | "target" | "via">>;
+}
 
 export interface DocumentFreshnessDependencyWitness {
   schemaVersion: 1;
@@ -35,6 +46,11 @@ export interface DocumentFreshnessDependencyWitness {
   unread?: string[];
   /** ADR-1066: the removed code names the judgment was asked about, left out when there is none. */
   removedNames?: string[];
+  /**
+   * ADR-1117: the question the judgment answers, and the only one it closes. Left out when no
+   * suspicion was asked about, and in a judgment an older version made, which closes none.
+   */
+  question?: DocumentFreshnessQuestion;
   evidence: Array<{ path: string; hash: string }>;
 }
 
@@ -55,6 +71,40 @@ export interface DocumentFreshnessAssessmentV1 {
   reviewerIdentity: string;
   verificationContractHash: string;
   outcome: "verified_no_change";
+}
+
+/** The question a finding asks, or undefined when no suspicion raised it. */
+export function documentFreshnessQuestion(
+  finding: Pick<DocumentFreshnessFindingV1, "suspicions" | "suspicionRaisedAt">,
+): DocumentFreshnessQuestion | undefined {
+  if (finding.suspicionRaisedAt === undefined) return undefined;
+  const reasons = new Map(
+    (finding.suspicions ?? [])
+      .filter(({ reason }) => documentFreshnessReasonAsks(reason))
+      .map(({ reason, target, via }) => [
+        reasonKey({ reason, target, via }),
+        { reason, target, via },
+      ]),
+  );
+  return { raisedAt: finding.suspicionRaisedAt, reasons: [...reasons.values()] };
+}
+
+const reasonKey = ({ reason, target, via }: DocumentFreshnessQuestion["reasons"][number]) =>
+  canonicalJson([reason, target, via]);
+
+/**
+ * ADR-1117: whether an answer to `asked` answers `raised` too: it was raised no later, for no other
+ * reason. What came up while the answer waited for its review is a question of its own.
+ */
+export function documentFreshnessQuestionAnswers(
+  asked: DocumentFreshnessQuestion | undefined,
+  raised: DocumentFreshnessQuestion,
+): boolean {
+  if (asked === undefined || Date.parse(raised.raisedAt) > Date.parse(asked.raisedAt)) return false;
+  const answered = new Set(asked.reasons.map(reasonKey));
+  return raised.reasons.every(
+    (reason) => !documentFreshnessReasonAsks(reason.reason) || answered.has(reasonKey(reason)),
+  );
 }
 
 /** The most paths one witness binds, over its objects, references, and directories. */

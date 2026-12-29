@@ -281,7 +281,7 @@ async function runKnowledgeWorkerCycle(
     });
   const record = (convergence: KnowledgeConvergenceStatus) =>
     recordConvergence(input.storage, owner, convergence);
-  const result = await withRepositoryKnowledgeWorkerLock(root, async () => {
+  const result = await withRepositoryKnowledgeWorkerLock(root, "knowledge_cycle", async () => {
     const transaction = await materializationTransactionState(root);
     if (transaction === "busy") return MATERIALIZATION_BUSY;
     if (transaction === "recovery_required")
@@ -339,9 +339,10 @@ async function runKnowledgeWorkerCycle(
   if (result.status === "busy") {
     // The worker that holds the repository takes this turn, so a mark this one set goes with it.
     if (!convergenceFirst) await convergenceNoLongerOverdue(root);
-    return { status: "busy" };
+    return { status: "busy", reason: "knowledge_worker_lock_held", heldBy: result.heldBy };
   }
-  if (result.result === MATERIALIZATION_BUSY) return { status: "busy" };
+  if (result.result === MATERIALIZATION_BUSY)
+    return { status: "busy", reason: "knowledge_materialization_busy" };
   if (result.result === YIELDED) return yielded(input);
   if (convergenceFirst && ((await mustYield()) || !(await observeTerminalSkills())))
     return yielded(input);

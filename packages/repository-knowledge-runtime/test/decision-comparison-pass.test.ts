@@ -167,11 +167,34 @@ describe("comparing merged decision records (ADR-0930)", () => {
       ended: "budget_spent",
       resumeAt: nextDay(now()),
     });
-    // A requested decision has calls of its own.
+    // A requested decision still has the rest of the day.
     ask(root, "docs/specs/decisions/0003-new.md", record("0003", "New", NEWER_WORDS));
     const requested = await pass();
     expect(requested).toMatchObject({ backlogCalls: 0, openRequested: 0, ended: "budget_spent" });
     expect(requested.calls).toBeGreaterThan(0);
+  });
+
+  it("lets requests spend the whole day's calls, and merged records none of theirs meanwhile", async () => {
+    const { root, pass, now } = await setup({ [OLDER]: olderRecord, [NEWER]: newerRecord });
+    const spend = (lane: string, calls: number) =>
+      inStore(root, (store) => {
+        for (let call = 0; call < calls; call += 1) store.noteCall(day(now()), lane);
+      });
+    ask(root, "docs/specs/decisions/0003-new.md", record("0003", "New", NEWER_WORDS));
+    // More than half of the day went to requests, and one call is left.
+    spend("requested", 379);
+    spend("backlog", 100);
+    expect(await pass()).toMatchObject({
+      calls: 1,
+      backlogCalls: 0,
+      openRequested: 1,
+      openBacklog: 2,
+      ended: "budget_spent",
+      resumeAt: nextDay(now()),
+    });
+    expect(model.shown[0]).toContain(NEWER_WORDS);
+    // No lane has a call beyond the day's.
+    expect(await pass()).toMatchObject({ calls: 0, ended: "budget_spent" });
   });
 
   it("starts no further call once the resident stops, and keeps the answers it has", async () => {
