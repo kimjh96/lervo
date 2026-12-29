@@ -153,31 +153,34 @@ function heldItems(database: DatabaseSync, owner: string, unprovenOnly: boolean)
 }
 
 /**
- * The item `itemId`, whose ID proves that it is `agentId`'s. A row that is there is checked against
- * the item's latest version, which another row holds, so one subject costs the same however much its
- * agent remembers. Only a row that is not there costs all the agent's rows, to tell a lost one from
- * a subject the agent has nothing on.
+ * The item `itemId`, whose ID proves that it is `agentId`'s, or none while only a text says whose
+ * it is. It is checked against the item's latest version, which another row holds: a lost row leaves
+ * its versions, and an item without either is one the store never had. So one subject costs the same
+ * however much its agent remembers, also a subject the agent has nothing on.
  */
 function provenItem(database: DatabaseSync, agentId: string, itemId: string): AgentMemoryRow[] {
-  const [row] = all<Omit<AgentMemoryRow, "proven">>(
+  const [row] = all<Omit<AgentMemoryRow, "proven" | "owner"> & { proven: number; owner: string }>(
     database,
-    `SELECT item_id AS itemId, owner, content_hash AS contentHash, version
-     FROM items WHERE item_id = ? AND owner = ? AND proven = 1`,
+    `SELECT item_id AS itemId, owner, proven, content_hash AS contentHash, version
+     FROM items WHERE item_id = ?`,
     itemId,
-    agentId,
   );
-  if (row === undefined) {
-    heldItems(database, agentId, false);
-    return [];
-  }
   const [latest] = all<Pick<AgentMemoryRow, "contentHash" | "version">>(
     database,
     `SELECT content_hash AS contentHash, version
      FROM versions WHERE item_id = ? ORDER BY version DESC LIMIT 1`,
     itemId,
   );
-  if (latest?.version !== row.version || latest.contentHash !== row.contentHash)
+  if (latest?.version !== row?.version || latest?.contentHash !== row?.contentHash)
     throw new AgentMemoryRowsDamaged("An item of agents' memory is not at its latest version.");
+  if (row === undefined) return [];
+  if (row.proven !== 1) {
+    // Whoever it is given to must have been given it.
+    heldItems(database, row.owner, true);
+    return [];
+  }
+  if (row.owner !== agentId)
+    throw new AgentMemoryRowsDamaged("An item of agents' memory has an agent its ID denies.");
   return [{ ...row, proven: true }];
 }
 

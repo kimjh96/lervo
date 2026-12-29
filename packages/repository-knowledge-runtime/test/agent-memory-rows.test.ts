@@ -182,6 +182,11 @@ it("opens a new text of a known item for its own agent alone", async () => {
   await readInNewProcess(storage, agentId);
   await publish(storage, [{ ...entry(agentId, mine[0]!), text: "A newer text." }]);
   expect((await readInNewProcess(storage, other)).opened).toBe(theirs.length);
+  expect(await readInNewProcess(storage, agentId)).toEqual({
+    subjects: mine,
+    unreadable: [],
+    opened: mine.length,
+  });
 });
 
 it("opens only the text on a subject, and those whose subject no ID says (pli_c5bdf349)", async () => {
@@ -258,6 +263,10 @@ it.each<[string, (directory: string) => void]>([
   // Well formed, but the agent's own entry is another agent's, or no agent's, or gone, or other.
   ["gives the agent's item to another", give(mineId, other)],
   ["gives the agent's item to nobody", give(mineId, "")],
+  [
+    "gives the agent's item to another's text",
+    (directory) => change(directory, `UPDATE items SET proven = 0, owner = '${other}'`),
+  ],
   ["gives another's item to nobody", give(agentMemoryItemId(other, theirs[0]!), "")],
   [
     "has tables of another form",
@@ -289,13 +298,14 @@ it.each<[string, (directory: string) => void]>([
   });
 });
 
-it("reads for one subject its own row, and all the agent's only when that is not there", async () => {
+it("reads for one subject no other row of the agent, also when it has none on it", async () => {
   const storage = await filled();
   await readInNewProcess(storage, agentId);
   const lost = agentMemoryItemId(agentId, mine[1]!);
   const kept = () => inRows(storage.directory, "SELECT 1 FROM items WHERE item_id = ?", lost);
   inRows(storage.directory, "DELETE FROM items WHERE item_id = ?", lost);
   expect((await readInNewProcess(storage, agentId, mine[0])).subjects).toEqual([mine[0]]);
+  expect((await readInNewProcess(storage, agentId, "mine/none")).subjects).toEqual([]);
   // The other row was not looked at, so its loss is not seen until it is asked for.
   expect(kept()).toEqual([]);
   expect((await readInNewProcess(storage, agentId, mine[1])).subjects).toEqual([mine[1]]);
@@ -646,4 +656,39 @@ it("holds what the ledger does after every kind of write, added on or made at on
   expect(readKnowledgeStore(storage).version).toBe(version);
   rmSync(rowsFile(storage.directory));
   same();
+});
+
+it("keeps the last change of an item that one version changes twice", async () => {
+  const storage = await filled();
+  await readInNewProcess(storage, agentId);
+  const [first] = storage.events.list({ limit: 1, types: ["knowledge.version.published"] });
+  const { version } = readKnowledgeStore(storage);
+  const next = {
+    version: version + 1,
+    baseVersion: version,
+    requestId: `kwr_${"9".repeat(24)}`,
+  };
+  const changed = (text: string) => ({
+    itemId: mineId,
+    kind: "agent_memory",
+    change: "changed",
+    contentHash: sha256(text),
+  });
+  appendKnowledgeStoreEvent(
+    storage,
+    "knowledge.version.published",
+    { ...(first!.payload as object), ...next, itemChanges: [changed("one"), changed("two")] },
+    next,
+  );
+  const last = { version: next.version, contentHash: sha256("two") };
+  for (const at of ["added on", "made at once"]) {
+    if (at === "made at once") rmSync(rowsFile(storage.directory));
+    expect(readAgentMemoryRows(storage, agentId, mineId), at).toContainEqual(
+      expect.objectContaining(last),
+    );
+    expect(
+      readAgentMemoryVersionRows(storage, agentId).filter((row) => row.version === next.version),
+      at,
+    ).toEqual([expect.objectContaining(last)]);
+  }
 });

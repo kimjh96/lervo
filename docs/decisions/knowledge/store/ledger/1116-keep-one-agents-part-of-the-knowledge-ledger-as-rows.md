@@ -16,7 +16,7 @@ Related: [ADR-0693](../0693-keep-agent-memory-as-merged-entries-in-the-knowledge
 4. The rows are a rebuildable projection. A file that SQLite finds unusable, whose tables have another form, or whose rows are not what they were written as is removed and made again. To tell, the file keeps numbers made from everything its rows say: one for the head row, one for the owner rules, and three for each agent, over its versions, its items whose ID proves the agent, and its items whose text alone says it.
    - A read of all an agent's entries checks its rows against those numbers.
    - A read of one subject checks the one item with the subject's ID against that item's latest version, which another row holds, and every item of the agent that only a text names, because any of those may be on the subject. It does not read the agent's other items, so its cost does not follow how much the agent has written.
-   - Only when the subject's row is not there does the read check all the agent's items, to tell a lost row from a subject the agent has nothing on.
+   - An item's row that is lost leaves its versions, so a read of a subject the agent has nothing on finds neither and costs no more.
    - Agents carried over when the rows are made again are checked first. A wrong one would stay.
 
    A file that cannot be written leaves the answer as it is: the process makes the rows in memory, and `lervo application attention` shows `agent_memory_rows_<reason>` until a read keeps them.
@@ -33,7 +33,7 @@ Related: [ADR-0693](../0693-keep-agent-memory-as-merged-entries-in-the-knowledge
 
 ## Consequences
 
-- A read of one subject does not see damage to the agent's other rows, nor an item and its latest version changed in the file to agree with each other. A lost row of `requests` is not seen either; it matters only when the store holds a repeated request.
+- A read of one subject does not see damage to the agent's other rows, nor an item and its versions that were changed or lost together. A lost row of `requests` is not seen either; it matters only when the store holds a repeated request.
 - The first read after an upgrade makes the rows from the ledger, and opens every agent's texts to learn whose they are, once for each project. On a doubled copy of the owner's store that took 1,468 ms of CPU time, against 1,415 ms for the old code's first read without its file of agents, each measured once.
 - A store event that publishes a version is added to the rows by the next read of one agent, whoever wrote it. That read pays for what changed since the last one.
 - A release from before this decision that runs again writes `agent-memory/owners.json` again. It is used by nothing else and stays until the rows are next made.
