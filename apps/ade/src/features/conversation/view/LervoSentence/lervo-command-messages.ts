@@ -182,6 +182,7 @@ export const lervoCommandMessages: Readonly<Record<LervoCommandId, MessageDescri
   "terminal status": { id: "lervo.command.terminal.status" },
   trace: { id: "lervo.command.trace" },
   upgrade: { id: "lervo.command.upgrade" },
+  "work approved": { id: "lervo.command.work.approved" },
   "work ask": { id: "lervo.command.work.ask" },
   "work assign": { id: "lervo.command.work.assign" },
   "work done": { id: "lervo.command.work.done" },

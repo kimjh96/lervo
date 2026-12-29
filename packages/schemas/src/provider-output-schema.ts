@@ -17,6 +17,13 @@ export type ProviderOutputSchema = Readonly<Record<string, unknown>> & {
 };
 
 /**
+ * The most characters a no-capability call shares with others ahead of its request (ADR-1092). Who
+ * cuts such a text and who sends it both read this bound, so no call is made that the runner refuses.
+ * A provider may take the text as one argument, and Linux takes none past 128 KiB.
+ */
+export const PROVIDER_JSON_SHARED_CONTEXT_CHARACTERS = 32_768;
+
+/**
  * One request to a no-capability provider. Its response schema must come from
  * `providerOutputSchema`, so TypeScript refuses any other; the runner checks it again against the
  * request's own data before it leaves.

@@ -14,6 +14,9 @@ import { ran, read, words } from "./conversation-items";
 /** Every item of the conversation shown, as the session host's index keeps them. */
 let index: readonly ConversationItem[] = [];
 
+/** The item that comes to the live end `at`, by its ID. */
+const liveItemId = (at: number): string => `live_${at}`;
+
 /** Says which items the conversation shown holds. */
 export function indexHolds(items: readonly ConversationItem[]): void {
   index = items;
@@ -56,7 +59,7 @@ type Arrival = "tool" | "command" | "reply" | "message" | "growing" | "wordless"
 
 /** Appends one item to the conversation, as the session host's live append does. */
 function arrive(kind: Arrival, at: number): void {
-  const base = { itemId: `live_${at}`, createdAtMs: at };
+  const base = { itemId: liveItemId(at), createdAtMs: at };
   const item: ConversationItem =
     kind === "tool" || kind === "command"
       ? {
@@ -94,9 +97,12 @@ function sendAtOnce(at: number): void {
   countSend();
 }
 
+/** Whether the item sent or appended `at` has come, whatever the conversation shows of it. */
+const came = (at: number): boolean => index.some((item) => item.itemId === liveItemId(at));
+
 /** Adds `text` to the growing reply that arrived `at`, as a delta of the session host does. */
 function grow(at: number, text = words(at)): void {
-  const itemId = `live_${at}`;
+  const itemId = liveItemId(at);
   useConversationStore.setState(({ window, arrived, grownAt }) => {
     const next = growLive(window, arrived, new Map([[itemId, text]]), true);
     return {
@@ -108,4 +114,4 @@ function grow(at: number, text = words(at)): void {
 }
 
 /** What a driver does at the live end. */
-export const liveArrivals = { arrive, send, sendAtOnce, grow };
+export const liveArrivals = { arrive, send, sendAtOnce, came, grow };

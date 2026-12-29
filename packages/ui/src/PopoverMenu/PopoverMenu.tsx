@@ -1,6 +1,5 @@
 import {
   Fragment,
-  type ReactNode,
   type RefObject,
   useEffect,
   useId,
@@ -12,8 +11,7 @@ import { createPortal } from "react-dom";
 
 import { useFocusReturn } from "../focus";
 import { glassStyles } from "../glass";
-import { CheckIcon } from "../icons";
-import { overlayStyles, useOverlayClosing } from "../Overlay";
+import { overlayStyles, useOverlayClosing } from "../overlay-motion";
 import {
   keepInView,
   type MenuAnchor,
@@ -23,25 +21,13 @@ import {
 } from "../placement";
 import styles from "./PopoverMenu.module.css";
 import { scrollEdgesClass, useScrollEdges } from "../scroll";
+import { type PopoverMenuItem, PopoverMenuRow } from "../PopoverMenuRow";
 
 /**
  * The menu's classes, for the list of suggestions that hangs from a caret on the same glass
  * (`SuggestionList`), so both read as one kind of menu.
  */
 export { styles as menuStyles };
-
-export interface PopoverMenuItem {
-  readonly text: string;
-  /** What leads the item, such as an agent's mark. */
-  readonly leading?: ReactNode;
-  /** One quiet line under the item's text, such as what a role does. */
-  readonly detail?: string;
-  /** The item's shortcut or a short note as text, such as `⌘O`, shown at its end. */
-  readonly shortcut?: string;
-  /** In a menu of choices that toggle, whether this one is chosen; it shows a check. */
-  readonly checked?: boolean;
-  readonly run: () => void;
-}
 
 /** A caption over a group of items, such as "On the team"; it scrolls with the rows. */
 export interface PopoverMenuHeading {
@@ -182,7 +168,7 @@ export function PopoverMenu(props: {
       <div ref={rows} className={`${styles.rows} ${overlayStyles.content} ${scrollEdgesClass}`}>
         {groupsOf(props.items).map((group) => {
           const rows = group.items.map((entry) => (
-            <MenuRow
+            <PopoverMenuRow
               key={entry.text}
               item={entry}
               id={itemId(items.indexOf(entry))}
@@ -215,53 +201,6 @@ export function PopoverMenu(props: {
       </div>
     </div>,
     document.body,
-  );
-}
-
-/** One item of the menu. */
-function MenuRow(props: {
-  item: PopoverMenuItem;
-  id: string;
-  active: boolean;
-  multiple: boolean;
-  onPoint: () => void;
-  onChoose: () => void;
-}) {
-  const { item } = props;
-  return (
-    <button
-      id={props.id}
-      type="button"
-      role={props.multiple ? "menuitemcheckbox" : "menuitem"}
-      aria-checked={props.multiple ? item.checked === true : undefined}
-      tabIndex={-1}
-      className={styles.item}
-      data-active={props.active ? "" : undefined}
-      onPointerEnter={props.onPoint}
-      onClick={props.onChoose}
-    >
-      {/* motion: Fixed parts */}
-      {item.leading === undefined ? null : <span className={styles.leading}>{item.leading}</span>}
-      {/* motion: Fixed parts */}
-      {item.detail === undefined ? (
-        <span>{item.text}</span>
-      ) : (
-        <span className={styles.texts}>
-          <span>{item.text}</span>
-          <span className={styles.detail}>{item.detail}</span>
-        </span>
-      )}
-      {/* motion: Fixed parts */}
-      {item.shortcut === undefined ? null : (
-        <span className={styles.shortcut}>{item.shortcut}</span>
-      )}
-      {/* motion: Fixed parts */}
-      {props.multiple ? (
-        <span className={styles.check} data-checked={item.checked === true ? "" : undefined}>
-          <CheckIcon size="sm" />
-        </span>
-      ) : null}
-    </button>
   );
 }
 

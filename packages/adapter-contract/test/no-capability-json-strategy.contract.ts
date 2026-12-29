@@ -51,6 +51,23 @@ export function describeNoCapabilityJsonStrategyContract(
       ).toEqual(runs[0]);
     });
 
+    it("sends a shared context right after the system prompt, the same way every time", () => {
+      const run = () =>
+        strategy.instructedRun({
+          ...request,
+          systemPrompt: "Review.",
+          sharedContext: "The rules.",
+        });
+      const { arguments: given, files } = run();
+      for (const file of files) expect(dirname(file.path)).toBe(request.workingDirectory);
+      const sent = [...given, ...files.map((file) => file.content)];
+      // An argument may carry the text quoted as JSON.
+      expect(
+        sent.filter((text) => text.replaceAll("\\n", "\n").includes("Review.\nThe rules.")),
+      ).toHaveLength(1);
+      expect(run()).toEqual({ arguments: given, files });
+    });
+
     it("returns the structured result with normalized usage", () => {
       const output = strategy.parseRun(fixtures.completed({ decision: "typed", tags: ["typed"] }));
       expect(output.result).toEqual({ decision: "typed", tags: ["typed"] });

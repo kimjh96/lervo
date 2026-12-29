@@ -1,1 +1,1 @@
-export { ListRow, RowLeading } from "./ListRow";
+export { ListRow } from "./ListRow";

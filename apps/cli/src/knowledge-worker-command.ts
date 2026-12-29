@@ -27,6 +27,7 @@ import { asCliResident } from "./cli-resident-record.js";
 import { residentLogConditions } from "./resident-log-conditions.js";
 import { residentDecisionComparisonLine } from "./resident-decision-comparison-line.js";
 import { residentMemoryCheckLine } from "./resident-memory-check-line.js";
+import { residentMemoryGroundLine } from "./resident-memory-ground-line.js";
 import {
   residentLogStamper,
   stampedTextLine,
@@ -180,6 +181,15 @@ export async function runKnowledgeWorkerCommand(
         onDecisionComparison: (result) =>
           io.stdout(
             residentDecisionComparisonLine({
+              stamp: stamp(),
+              repositoryRoot: storage.paths.repositoryRoot,
+              result,
+              conditions: conditions(),
+            }),
+          ),
+        onMemoryGround: (result) =>
+          io.stdout(
+            residentMemoryGroundLine({
               stamp: stamp(),
               repositoryRoot: storage.paths.repositoryRoot,
               result,

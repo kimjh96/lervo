@@ -191,6 +191,8 @@ export type HostedTurnEnd =
   | { readonly kind: "normal" | "failed" }
   /** The person stopped it. */
   | { readonly kind: "stopped" }
+  /** A hook of its settings ended it between two model calls: the agent had more to do. */
+  | { readonly kind: "hook_stopped" }
   /** It met the provider's usage limit; `until` is the reset time the provider named, if any. */
   | { readonly kind: "limited"; readonly until: string | null };
 

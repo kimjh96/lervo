@@ -144,3 +144,26 @@ describe("ADR-1066 removed code names in freshness status", () => {
     expect(formatDocumentFreshnessStatus(status(undefined))).not.toContain("removed code names");
   });
 });
+
+describe("ADR-1070 evidence gaps in freshness status", () => {
+  const recovering = (gapCounts: Record<string, number>) =>
+    formatDocumentFreshnessStatus({
+      ...status(undefined),
+      technicalRecovery: {
+        pending: 1,
+        exhausted: 2,
+        reasonCounts: { freshness_evidence_unavailable: 3 },
+        gapCounts,
+      },
+    });
+
+  it("counts what kept the evidence from being whole", () => {
+    expect(recovering({ changed_path_not_readable: 2, too_many_dependency_paths: 1 })).toContain(
+      "evidence gaps: changed_path_not_readable 2, too_many_dependency_paths 1",
+    );
+  });
+
+  it("has no such line when no gap was recorded", () => {
+    expect(recovering({})).not.toContain("evidence gaps");
+  });
+});

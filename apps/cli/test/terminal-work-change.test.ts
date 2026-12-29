@@ -28,6 +28,7 @@ import { providerSessionDigest } from "../src/hosted-session-events.js";
 import { withPrivateFileLock } from "../src/private-file-lock.js";
 import { watchAbandonedTerminalWork } from "../src/terminal-abandoned-work.js";
 import { answerKnowledgeHook } from "../src/terminal-knowledge-hooks.js";
+import { OutgrownCommands } from "../src/outgrown-commands.js";
 import { answerLimit } from "../src/terminal-knowledge-reading.js";
 import { keepAnswerWords } from "../src/work-answer-words.js";
 import { workChangeBeforeTool, workChangeOf } from "../src/terminal-work-change.js";
@@ -614,6 +615,26 @@ describe("the pre-tool hook's line of changed work", () => {
     expect(late?.text).toContain(call.brief);
     await late!.withheld();
     expect(contextOf(await toolCall())).toContain(call.text);
+  });
+
+  // Nari on #2823 (pli_d0fcca34): the wait lives on the empty room the hook itself passes on.
+  it("waits in the hook too, when only this answer's other lines leave a call no room", async () => {
+    const { checkout, toolCall } = await haruRunning();
+    await toolCall();
+    await answerSide(checkout);
+    await toolCall();
+    const call = longCall(side, root, "a".repeat(answerLimit("claude") - 1_500), "Go on.");
+    await new WorkOffers().offer(session, call);
+    const PROGRAM = "p".repeat(2_000);
+    await new OutgrownCommands().keep(session, {
+      ...{ program: PROGRAM, bytes: 2, limitBytes: 1, ended: true, reportedAt: now },
+    });
+    const crowded = contextOf(await toolCall());
+    expect(crowded).toContain(PROGRAM);
+    expect(crowded).not.toContain(call.brief);
+    const next = contextOf(await toolCall());
+    expect(next).not.toContain(PROGRAM);
+    expect(next).toContain(call.text);
   });
 
   it("shows a turn the owner's words of one message once, in one answer and in a later one", async () => {

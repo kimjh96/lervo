@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_843db77b5b83fca9a0f71ead"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Name the installed version of Lervo without an article, and keep a conversation's title in its full color when it cannot be renamed."

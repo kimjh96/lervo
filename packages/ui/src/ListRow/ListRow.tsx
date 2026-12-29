@@ -1,14 +1,7 @@
 import type { KeyboardEvent, MouseEvent, ReactNode } from "react";
 
 import styles from "./ListRow.module.css";
-
-/**
- * The column a row's icon or mark sits in, centered and one width for every row, so the labels of
- * a list start at one edge whatever leads them (ADE craft rules, 5).
- */
-export function RowLeading(props: { children: ReactNode }) {
-  return <span className={styles.leading}>{props.children}</span>;
-}
+import { RowLeading } from "../RowLeading";
 
 /**
  * A row of a navigation list, such as the workspace list: a label that truncates, with an

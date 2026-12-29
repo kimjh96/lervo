@@ -1,0 +1,11 @@
+.subject {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.subject[data-mono="true"] {
+  font-family: var(--font-family-mono);
+  font-size: var(--type-mono-size);
+}

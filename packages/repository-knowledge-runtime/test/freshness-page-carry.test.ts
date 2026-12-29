@@ -115,7 +115,7 @@ describe("ADR-0791 carried page answers", () => {
       await turn();
       const [digest, first] = (await carried())!;
 
-      // The witness binds the linked file's object, and no page carries that file.
+      // The witness names the linked file as one no page carries (ADR-1070).
       await f.write("docs/specs/linked.md", "# Linked\n\nNew words.\n");
       await f.commit("change the linked document");
       await turn();
@@ -132,7 +132,7 @@ describe("ADR-0791 carried page answers", () => {
       const [candidate] = await listFreshnessCandidates(f.root);
       expect(candidate).toMatchObject({ state: "generated", requestPages: 4 });
       // The candidate stands on the witness of the bytes at the end, not of the first page's cycle.
-      expect(candidate!.dependencyWitness!.objects).toContainEqual({
+      expect(candidate!.dependencyWitness!.references).toContainEqual({
         path: "docs/specs/linked.md",
         objectName: linked,
       });

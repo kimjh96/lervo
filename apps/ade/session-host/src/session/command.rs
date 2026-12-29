@@ -11,6 +11,7 @@ use super::Left;
 use crate::messages;
 use crate::rooms::{Room, RoomWork, SESSION_ENDED};
 use crate::subscriber::{Output, Subscriber};
+use crate::turns::Arrival;
 use tokio::sync::oneshot;
 
 /// Where a request's answer goes: the requesting connection, within its reply budget.
@@ -18,6 +19,8 @@ pub(crate) struct Reply {
     output: Output,
     /// The application command the request ran, when it was one.
     command: Option<String>,
+    /// The numbered message of the owner's it answers, on its way until this is dropped.
+    arrival: Option<Arrival>,
 }
 
 impl Reply {
@@ -25,6 +28,7 @@ impl Reply {
         Self {
             output: output.clone(),
             command: None,
+            arrival: None,
         }
     }
 
@@ -35,9 +39,18 @@ impl Reply {
         self
     }
 
+    /// The same reply for a message of the owner's, which keeps what the answer says of it.
+    pub(crate) fn of_message(mut self, arrival: Option<Arrival>) -> Self {
+        self.arrival = arrival;
+        self
+    }
+
     /// Queues the answer. A connection that is gone or too far behind has closed, and its client
     /// fails the request when it reconnects.
     pub(crate) fn send(&self, message: HostMessage) {
+        if let Some(arrival) = &self.arrival {
+            arrival.answered(matches!(message, HostMessage::SessionSentMessage(_)));
+        }
         let _ = self.output.send_for(self.command.as_deref(), &message);
     }
 }

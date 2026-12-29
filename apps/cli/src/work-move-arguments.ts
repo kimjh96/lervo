@@ -6,6 +6,7 @@ import {
   lineOf,
   verdictOf,
   WorkUsageError,
+  type ReadAction,
   type WorkAction,
   type WorkValues,
 } from "./work-command-arguments.js";
@@ -43,7 +44,7 @@ function checkAssign(item: string | undefined, values: WorkValues): void {
 
 /** Refuses a move whose line is wrong whatever the records say. */
 export function checkMoveArguments(
-  action: WorkAction | "list",
+  action: WorkAction | ReadAction,
   item: string | undefined,
   values: WorkValues,
   program: readonly string[],
@@ -53,6 +54,8 @@ export function checkMoveArguments(
   if (action === "installed") return checkRunProgram(INSTALLED_ACTION, program);
   if (action === "tested") return checkRunProgram(TESTED_ACTION, program);
   if (program.length > 0) throw new WorkUsageError(`${action} takes no program after --.`);
+  if (action === "approved" && values.commit === undefined)
+    throw new WorkUsageError("approved takes --commit <sha>: the commit it asks about.");
   if (action === "assign") checkAssign(item, values);
   if (action === "return" || action === "drop") namedItem(item);
   if (action === "done") namedRules(values, verdictOf(values));

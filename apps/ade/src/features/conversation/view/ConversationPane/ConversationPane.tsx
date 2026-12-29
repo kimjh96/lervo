@@ -18,20 +18,15 @@ import { Composer } from "../Composer/Composer";
 import { Conversation } from "../Conversation/Conversation";
 import { ConversationImagesProvider } from "../ConversationImagesProvider/ConversationImagesProvider";
 import styles from "./ConversationPane.module.css";
-import { linePause } from "../messages";
 import { PaneFailure } from "../PaneFailure/PaneFailure";
+import { PaneFrame } from "../PaneFrame/PaneFrame";
 import { QuestionDock } from "../QuestionDock/QuestionDock";
-import { StatusLine } from "../StatusLine/StatusLine";
-import {
-  type AnswerQuestion,
-  QuestionAnswers,
-  useAnswerQuestion,
-  useQuestions,
-} from "../questions-context";
+import { type AnswerQuestion, QuestionAnswers } from "../questions-context";
 import { ToolLinesProvider } from "../ToolLinesProvider/ToolLinesProvider";
 import { WholeMessages } from "../whole-messages";
 import type { Mentionable } from "../../model/mentionables";
 import type { RoomPause } from "../../model/room-pause";
+import { WorkingRow } from "../WorkingRow/WorkingRow";
 
 /**
  * The conversation with its dock: the working line while the agent works, the card of the agents'
@@ -111,7 +106,7 @@ export function ConversationPane(props: {
   // A turn is open while an agent on the line works; one waiting on the owner holds no turn.
   const working = line.some((agent) => !agent.needsYou);
   return (
-    <div className={styles.pane}>
+    <PaneFrame>
       {/* The wait's place covers the pane and centers it; Presence keeps its layers at the start
           of their own place, so the centering stays outside it. The conversation comes in the
           same place, so the words leave as it arrives instead of dwelling over its messages. */}
@@ -122,12 +117,7 @@ export function ConversationPane(props: {
           ) : null}
         </Presence>
       </div>
-      {/* The failure floats over the conversation's top, out of its flow: an open that fails
-          again while the conversation shows must not move the scroller, and with it every row the
-          person reads, as the failure arrives or leaves (rule_d49652619312c52a5e7b7958). */}
-      <div className={styles.failure}>
-        <PaneFailure error={error} className={styles.failureCard} />
-      </div>
+      <PaneFailure error={error} />
       <QuestionAnswers value={props.onAnswer}>
         <ToolLinesProvider conversation={source}>
           <ConversationImagesProvider read={readImage}>
@@ -176,39 +166,7 @@ export function ConversationPane(props: {
           </ConversationImagesProvider>
         </ToolLinesProvider>
       </QuestionAnswers>
-    </div>
-  );
-}
-
-/**
- * The status line's row above the reply card. It keeps its row, so the conversation never moves
- * as work starts or ends; away from the live end it fades out and leaves the focus order. While
- * nothing else is on the line, it says the loop the agents stand stopped in.
- */
-function WorkingRow(props: {
-  line: readonly LineAgent[];
-  background: BackgroundLine | null;
-  /** The loop the agents stand stopped in, shown while no work runs. */
-  paused: RoomPause | null;
-  live: boolean;
-}) {
-  const intl = useIntl();
-  // The agents whose questions wait in the card above the reply card are named by its tabs, so the
-  // line leaves them out while the card shows.
-  const { threads, askerOf } = useQuestions();
-  const asking =
-    useAnswerQuestion() === undefined
-      ? []
-      : threads.waiting.map((question) => askerOf(question.itemId) ?? "");
-  const line = props.line.filter((agent) => !(agent.needsYou && asking.includes(agent.agentId)));
-  return (
-    <div className={styles.working} data-working-line="" inert={!props.live}>
-      <StatusLine
-        agents={line}
-        background={props.background}
-        pause={props.paused === null ? null : linePause(intl, props.paused)}
-      />
-    </div>
+    </PaneFrame>
   );
 }
 

@@ -31,10 +31,26 @@ export interface LearnedScopeNotice {
   everyReply?: true;
 }
 
+/** What Lervo's review of standing owner rules did to one (ADR-1068). */
+export const LEARNED_RULE_REVIEW_OUTCOMES = [
+  "ended",
+  "replaced",
+  "part_ended",
+  "part_replaced",
+] as const;
+
+export interface LearnedRuleReviewNotice {
+  outcome: (typeof LEARNED_RULE_REVIEW_OUTCOMES)[number];
+  /** The rule that took the place of it, or of part of it. */
+  by?: string;
+}
+
 export interface LearnedNoticeEntry {
   kind: "owner_rule" | "skill" | "canonical" | "freshness" | "effect" | "updated";
   path: string;
   title: string | null;
+  /** The rule's text could not be read, so its title is unknown. */
+  textUnread?: true;
   /** Repository-relative Markdown link targets the change added; canonical documents only. */
   links: string[];
   /** ADR-0561: generated owner rules this owner rule replaced in the same commit. */
@@ -45,6 +61,8 @@ export interface LearnedNoticeEntry {
   returned?: string[];
   /** The rule's profile could not be read, so which rules it kept or replaced in part is unknown. */
   profileUnread?: true;
+  /** A version changed the rule's profile alone, and what it changed could not be read. */
+  changeUnread?: true;
   /** Rule IDs this owner rule's classifier listed as replaced, which stayed (issue #830). */
   kept?: string[];
   /**
@@ -59,6 +77,8 @@ export interface LearnedNoticeEntry {
    * repository-wide because the derivation was unsure.
    */
   scope?: LearnedScopeNotice;
+  /** The review of standing owner rules found that all or part of the rule no longer holds. */
+  review?: LearnedRuleReviewNotice;
   /** ADR-0561 freshness notice; `effect` is `refresh` or `archive`. */
   freshness?: LearnedEffectNotice;
   /**
@@ -106,6 +126,8 @@ export interface LearnedNoticeCursor {
 
 const NOTICE = "learned-notice.json";
 const CURSOR = "learned-notice-cursor.json";
+/** The most characters of a title a notice keeps. */
+export const MAXIMUM_TITLE_CHARACTERS = 80;
 const MAXIMUM_NOTICE_BYTES = 64 * 1024;
 const MAXIMUM_CURSOR_BYTES = 4096;
 const COMMIT = /^[a-f0-9]{40,64}$/u;
@@ -134,6 +156,14 @@ function validScope(scope: LearnedScopeNotice | undefined): boolean {
       strings(scope.actions) &&
       strings(scope.reasonIds) &&
       (scope.everyReply === undefined || scope.everyReply === true))
+  );
+}
+
+function validReview(review: LearnedRuleReviewNotice | undefined): boolean {
+  return (
+    review === undefined ||
+    (LEARNED_RULE_REVIEW_OUTCOMES.includes(review?.outcome) &&
+      (review.by === undefined || typeof review.by === "string"))
   );
 }
 
@@ -178,12 +208,15 @@ function validNotice(value: unknown): value is LearnedNotice {
         (entry.returned === undefined ||
           (Array.isArray(entry.returned) &&
             entry.returned.every((id) => typeof id === "string"))) &&
+        (entry.textUnread === undefined || entry.textUnread === true) &&
         (entry.profileUnread === undefined || entry.profileUnread === true) &&
+        (entry.changeUnread === undefined || entry.changeUnread === true) &&
         (entry.kept === undefined ||
           (Array.isArray(entry.kept) && entry.kept.every((id) => typeof id === "string"))) &&
         validKeptReasons(entry.keptReasons) &&
         (entry.retired === undefined || entry.retired === true) &&
         validScope(entry.scope) &&
+        validReview(entry.review) &&
         (entry.freshness === undefined ||
           ((entry.freshness.effect === "refresh" || entry.freshness.effect === "archive") &&
             validEffect(entry.freshness))) &&

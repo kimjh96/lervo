@@ -1,6 +1,6 @@
 export { bindStartDraft } from "./model/draft";
 export { bindStart, showsNewWork, type Surface, useSurface } from "./model/surface";
-export { useFirstRun } from "./view/StartScreen/first-run";
+export { useFirstRun } from "./view/first-run";
 export { preloadAddedHooksNotice } from "./view/AddedHooksNotice/LazyAddedHooksNotice";
 export {
   FailedStarts,

@@ -1,0 +1,6 @@
+/* One section of an agent's profile: its heading, its controls, and its notes, one under another. */
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+}

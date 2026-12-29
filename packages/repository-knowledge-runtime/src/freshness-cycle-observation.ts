@@ -9,6 +9,7 @@ import {
   DOCUMENT_FRESHNESS_EVIDENCE_CONTRACT,
   documentFreshnessPriorityClass,
   orderDocumentFreshnessFindings,
+  type DocumentFreshnessTurns,
   type DocumentFreshnessCandidateV1,
   type DocumentFreshnessDebt,
   type DocumentFreshnessFindingV1,
@@ -108,6 +109,7 @@ export async function prioritizeCommittedFindings(input: {
   firstSeenBefore: Record<string, string>;
   policy: Pick<DocumentFreshnessPolicy, "safetyPatterns">;
   now: Date;
+  turns: DocumentFreshnessTurns;
 }) {
   const firstSeen: Record<string, string> = {};
   const contents = new Map<string, Buffer>();
@@ -129,7 +131,7 @@ export async function prioritizeCommittedFindings(input: {
       }),
     });
   }
-  return { firstSeen, contents, ordered: orderDocumentFreshnessFindings(prioritized) };
+  return { firstSeen, contents, ordered: orderDocumentFreshnessFindings(prioritized, input.turns) };
 }
 
 const MAXIMUM_SUMMARY_DEBT = 8;
@@ -262,14 +264,14 @@ export function nothingLeftToRun(cycle: {
   deferred: string | null;
   admission: { skippedForCycleLimit: number };
   crossChecks: { pending: boolean; disagreements: number };
-  findingWork: { disagreements: number };
+  findingWork: { disagreements: number; standbyTaken: number };
   observation: Pick<DocumentFreshnessObservation, "codeNames">;
 }): boolean {
   const { codeNames } = cycle.observation;
   const namesWait = codeNames?.status === "read" && codeNames.waitingDocuments > 0;
   return (
     cycle.deferred === null &&
-    cycle.admission.skippedForCycleLimit === 0 &&
+    cycle.admission.skippedForCycleLimit - cycle.findingWork.standbyTaken === 0 &&
     !cycle.crossChecks.pending &&
     !namesWait &&
     cycle.crossChecks.disagreements + cycle.findingWork.disagreements === 0

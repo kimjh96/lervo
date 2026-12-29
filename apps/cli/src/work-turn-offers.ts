@@ -125,13 +125,20 @@ const writeKept = (path: string, offers: readonly Kept[]) =>
   writePrivateTextFile(path, fileText(offers));
 
 /**
+ * The offer in the largest form a later write can give it: untaken, with a notice given of it. An
+ * offer once told only gets smaller.
+ */
+const atItsLargest = (one: Kept): Kept =>
+  one.toldAt === null ? { ...one, taken: false, noticed: true } : one;
+
+/**
  * The offers as they fit the file, or null when they do not. A new offer comes before the text of
- * one told already: the oldest such texts go first. What a hook changes later only makes an offer
- * smaller, so a file that fits here can always be read.
+ * one told already: the oldest such texts go first. Each is measured at its largest, so a file that
+ * fits here can still be read after whatever a hook or the agent's reading changes in it.
  */
 function fitting(offers: readonly Kept[]): readonly Kept[] | null {
   let next = offers;
-  while (Buffer.byteLength(fileText(next)) > MAXIMUM_FILE_BYTES) {
+  while (Buffer.byteLength(fileText(next.map(atItsLargest))) > MAXIMUM_FILE_BYTES) {
     const oldest = next.findIndex(({ toldAt, text }) => toldAt !== null && text !== "");
     if (oldest < 0) return null;
     next = next.map((one, index) => (index === oldest ? { ...one, text: "" } : one));
@@ -310,8 +317,13 @@ export class WorkOffers {
     );
   }
 
-  /** After the turn's end is written: what was not told is called after the turn instead. */
+  /**
+   * After the turn's end is written: what was not told is called after the turn instead. It waits
+   * for a hook or a reading that holds the file, whose write would bring the file back.
+   */
   async clear(digest: string): Promise<void> {
-    await rm(fileOf(this.directory, digest), { force: true });
+    const path = fileOf(this.directory, digest);
+    if (!(await exists(path))) return;
+    await withPrivateFileLock(path, () => rm(path, { force: true }));
   }
 }

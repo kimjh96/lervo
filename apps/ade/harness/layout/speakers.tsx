@@ -1,6 +1,6 @@
 // The layout harness's room (ADE design patterns, "A run of tool lines"). It lays out one timeline
-// of three agents' sessions through the real `roomView`, the rows' own marks and styles, the speaker
-// line's place, and the item renderers, so `scripts/layout-speakers.mjs` measures the room each
+// of three agents' sessions through the real `roomView`, the rows' own marks, and the real
+// rows, so `scripts/layout-speakers.mjs` measures the room each
 // change of speaker keeps, wherever it lands, and the room within one speaker's run.
 import type { ConversationItem } from "@lervo/session-host-contract";
 import { flushSync } from "react-dom";
@@ -8,12 +8,8 @@ import type { Root } from "react-dom/client";
 import { type IntlShape, RawIntlProvider } from "react-intl";
 
 import { roomView } from "../../src/features/conversation/model/room";
-import { SpeakerPlace } from "../../src/features/conversation/view/SpeakerPlace/SpeakerPlace";
-import rowStyles from "../../src/features/conversation/view/Conversation/Conversation.module.css";
-import { NoticesOver } from "../../src/features/conversation/view/notices-over-context";
-import { ConversationItemView } from "../../src/features/conversation/view/ConversationItemView/ConversationItemView";
+import { ConversationRow } from "../../src/features/conversation/view/ConversationRow/ConversationRow";
 import { rowMarks } from "../../src/features/conversation/view/conversation-list/row-marks";
-import speakerStyles from "../../src/features/conversation/view/SpeakerLineView/SpeakerLineView.module.css";
 import { ToolLinesProvider } from "../../src/features/conversation/view/ToolLinesProvider/ToolLinesProvider";
 
 const at = (itemId: string, createdAtMs: number, rest: object) =>
@@ -65,42 +61,44 @@ const ROOM = roomView(
 
 const NONE = new Set<string>();
 const LINES = {};
+const TIMELINE = { ...ROOM, judgments: new Map<string, never>() };
+/** The rows stand in the page's own flow, so nothing places or measures them. */
+const unmeasured = () => undefined;
 
 /**
- * Shows the room's rows in a conversation 560 px wide, each a `data-row` box named by its item and
- * marked `data-change` where its speaker changes. The conversation names the speaker line's class
- * in `data-speaker-line`, so the check finds the line.
+ * Shows the room's rows in a conversation 560 px wide, and says of each, in order, which item it
+ * shows and whether its speaker changes there.
  */
-export function speakers(root: Root, intl: IntlShape): void {
+export function speakers(root: Root, intl: IntlShape): { row: string; speaks: boolean }[] {
   const items = ROOM.window.items;
   flushSync(() => {
     root.render(
       <RawIntlProvider value={intl}>
         <ToolLinesProvider conversation={LINES} opened={[]}>
-          <NoticesOver value={NONE}>
-            <div style={{ width: "560px" }} data-speaker-line={speakerStyles.speaker}>
-              {items.map((item, index) => (
-                <div
-                  key={item.itemId}
-                  className={rowStyles.row}
-                  style={{ position: "static" }}
-                  data-row={item.itemId}
-                  data-change={ROOM.changes.has(item.itemId) ? "true" : undefined}
-                  {...rowMarks(items, index, NONE)}
-                >
-                  <SpeakerPlace
-                    history={undefined}
-                    speaks={ROOM.changes.has(item.itemId)}
-                    agentId={ROOM.speakers.get(item.itemId)}
-                    item={item}
-                  />
-                  <ConversationItemView item={item} />
-                </div>
-              ))}
-            </div>
-          </NoticesOver>
+          <div style={{ width: "560px" }}>
+            {items.map((item, index) => (
+              <ConversationRow
+                key={item.itemId}
+                item={item}
+                at={index}
+                lies="flow"
+                fromFlow={undefined}
+                measure={unmeasured}
+                marks={rowMarks(items, index, NONE)}
+                arrived={false}
+                live={false}
+                room={TIMELINE}
+                over={NONE}
+                history=""
+                queued={false}
+                leads={false}
+                lead={undefined}
+              />
+            ))}
+          </div>
         </ToolLinesProvider>
       </RawIntlProvider>,
     );
   });
+  return items.map(({ itemId }) => ({ row: itemId, speaks: ROOM.changes.has(itemId) }));
 }

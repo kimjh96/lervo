@@ -1,6 +1,7 @@
 import { Document, isMap, parse, parseDocument } from "yaml";
 
 import type { KnowledgeRuleEnforcement } from "./knowledge-rule-enforcement.js";
+import type { KnowledgeRuleEndedPart } from "./knowledge-rule-ended-parts.js";
 import type { KnowledgeRuleReplacedPart } from "./knowledge-rule-replaced-parts.js";
 import { knowledgeRuleTitle } from "./knowledge-store-items.js";
 
@@ -31,6 +32,8 @@ export const KNOWLEDGE_RULE_ACTIONS = [
 export type KnowledgeRuleAction = (typeof KNOWLEDGE_RULE_ACTIONS)[number];
 export type KnowledgeRulePhase = "design" | "implementation" | "review";
 export type KnowledgeRuleDormancy = "scope_unmatched" | "imported" | "unused";
+/** Why a rule was retired: the owner said so, or what it applied to or asked for is over. */
+export type KnowledgeRuleRetirement = "owner_said" | "scope_gone" | "ended";
 
 export interface KnowledgeRuleScope {
   /** Repository-relative globs: `*` within a segment, `**` across segments. */
@@ -74,8 +77,12 @@ export interface KnowledgeRuleProfile {
   enforcement?: KnowledgeRuleEnforcement | null;
   state: KnowledgeRuleState;
   dormantBecause: KnowledgeRuleDormancy | null;
+  /** Why the rule is retired; absent while the repository holds its rules. */
+  retiredBecause?: KnowledgeRuleRetirement | null;
   /** The sentences later rules took the place of; delivery names them under the text. */
   replacedParts?: KnowledgeRuleReplacedPart[];
+  /** The sentences whose request has ended; delivery names them under the text. */
+  endedParts?: KnowledgeRuleEndedPart[];
 }
 
 const WEIGHTS: readonly KnowledgeRuleWeight[] = ["required", "normal", "reference"];
