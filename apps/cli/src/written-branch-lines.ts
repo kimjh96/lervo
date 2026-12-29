@@ -2,7 +2,7 @@
 // the branch its commit was made on says it, read from Git without a checkout.
 import type { WrittenBreak, WrittenLinePresence } from "@lervo/repository-knowledge-runtime";
 
-import { turnGit } from "./terminal-turn-git.js";
+import { turnGit, unlessGitFails } from "./terminal-turn-git.js";
 import { linesTakenOut, type MissingLine } from "./written-branch-removal.js";
 import { linesHolding, writtenLinesNow, type WrittenLinesLook } from "./written-checkout.js";
 
@@ -42,10 +42,10 @@ async function objectsOf(
   deadlineAt: number,
 ): Promise<Map<string, GitObject | null> | null> {
   // Latin-1 keeps one character for each byte, which is what the headers count.
-  const output = await turnGit(root, ["cat-file", "--batch"], deadlineAt, {
-    input: `${names.join("\n")}\n`,
-    encoding: "latin1",
-  }).catch(() => null);
+  const input = `${names.join("\n")}\n`;
+  const output = await unlessGitFails(
+    turnGit(root, ["cat-file", "--batch"], deadlineAt, { input, encoding: "latin1" }),
+  );
   if (output === null) return null;
   const objects = new Map<string, GitObject | null>();
   let at = 0;

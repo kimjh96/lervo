@@ -1,7 +1,7 @@
 // ADR-1020: whether a line that is not on the tip of its branch was taken out there. A branch that no
 // longer carries the commit lacks the line too, and so does a file that Git cannot read; neither says
 // that anybody corrected it.
-import { turnGit } from "./terminal-turn-git.js";
+import { turnGit, unlessGitFails } from "./terminal-turn-git.js";
 import { uncarriedCommits, type BranchTip } from "./written-carried-commits.js";
 
 /** How many branches are asked about at once. */
@@ -51,24 +51,20 @@ function readWhole(entry: TreeEntry | undefined, object: string | null): boolean
   return FILE_MODES.has(entry.mode) && entry.object === object;
 }
 
-/** Those of one tip's `missing` lines that were taken out; none when Git does not say. */
+/** Those of one tip's `missing` lines that were taken out. Throws when Git does not say. */
 async function takenOutAt<Line extends MissingLine>(
   root: string,
   missing: readonly [Line, ...Line[]],
   deadlineAt: number,
 ): Promise<Line[]> {
   const [first] = missing;
-  try {
-    const paths = missing.map(({ path }) => path);
-    const entries = await entriesAt(root, first.tip, paths, deadlineAt);
-    const read = missing.filter(({ path, object }) => readWhole(entries.get(path), object));
-    if (read.length === 0) return [];
-    const commits = [...new Set(read.map(({ commit }) => commit))];
-    const lost = await uncarriedCommits(root, first, commits, deadlineAt);
-    return read.filter(({ commit }) => !lost.has(commit));
-  } catch {
-    return [];
-  }
+  const paths = missing.map(({ path }) => path);
+  const entries = await entriesAt(root, first.tip, paths, deadlineAt);
+  const read = missing.filter(({ path, object }) => readWhole(entries.get(path), object));
+  if (read.length === 0) return [];
+  const commits = [...new Set(read.map(({ commit }) => commit))];
+  const lost = await uncarriedCommits(root, first, commits, deadlineAt);
+  return read.filter(({ commit }) => !lost.has(commit));
 }
 
 /**
@@ -90,8 +86,10 @@ export async function linesTakenOut<Line extends MissingLine>(
   const waiting = [...tips.values()];
   const taken = new Set<Line>();
   const work = async () => {
-    for (let next = waiting.pop(); next !== undefined; next = waiting.pop())
-      for (const line of await takenOutAt(root, next, deadlineAt)) taken.add(line);
+    for (let next = waiting.pop(); next !== undefined; next = waiting.pop()) {
+      const lines = await unlessGitFails(takenOutAt(root, next, deadlineAt));
+      for (const line of lines ?? []) taken.add(line);
+    }
   };
   await Promise.all(Array.from({ length: BRANCHES_AT_ONCE }, work));
   return taken;

@@ -12,7 +12,7 @@ import type {
   WrittenPlaces,
 } from "@lervo/repository-knowledge-runtime";
 
-import { turnGit } from "./terminal-turn-git.js";
+import { turnGit, unlessGitFails } from "./terminal-turn-git.js";
 import { commitsOutside, uncarriedCommits } from "./written-carried-commits.js";
 
 /** How long Git may take to name HEAD where the repository's files do not. */
@@ -23,11 +23,10 @@ const MAXIMUM_FILE_BYTES = 4 * 1024 * 1024;
 const KEPT_LINES = 8;
 const KEPT_LINE_CHARACTERS = 400;
 
-const askGit = (root: string, args: string[]): Promise<string | null> =>
-  turnGit(root, args, performance.now() + HEAD_GIT_MS).then(
-    (output) => output.trim() || null,
-    () => null,
-  );
+async function askGit(root: string, args: string[]): Promise<string | null> {
+  const output = await unlessGitFails(turnGit(root, args, performance.now() + HEAD_GIT_MS));
+  return output?.trim() || null;
+}
 
 /** The commit the checkout is on; null when neither its files nor Git name one. */
 export async function checkedOutHead(root: string): Promise<string | null> {
@@ -83,9 +82,7 @@ async function standsOn(
   const found =
     head === null
       ? null
-      : await commitsOutside(root, head, unasked, performance.now() + HEAD_GIT_MS).catch(
-          () => null,
-        );
+      : await unlessGitFails(commitsOutside(root, head, unasked, performance.now() + HEAD_GIT_MS));
   // Where Git does not say, a commit is on no HEAD that is known to hold it.
   for (const commit of found ?? unasked) outside.add(commit);
   if (head !== null && found !== null) standing.said = { head, commits: found };
@@ -110,7 +107,7 @@ async function noteUncarried(
   const tip = head === null ? null : { ref: `refs/heads/${branch}`, tip: head };
   const lost =
     tip &&
-    (await uncarriedCommits(root, tip, unasked, performance.now() + HEAD_GIT_MS).catch(() => null));
+    (await unlessGitFails(uncarriedCommits(root, tip, unasked, performance.now() + HEAD_GIT_MS)));
   for (const commit of lost ?? unasked) outside.add(commit);
   if (head !== null && lost !== null)
     standing.said = { head, commits: [...(standing.said?.commits ?? []), ...lost] };

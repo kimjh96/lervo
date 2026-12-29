@@ -40,7 +40,7 @@ export async function commitsOutside(
 /**
  * Those of `commits` whose work the branch no longer carries, as far as Git shows: its tip does not
  * hold them, and no unbroken run of carrying steps leads from them to it. Throws when Git does not
- * say what the tip holds.
+ * say what the tip holds or which steps led to it.
  */
 export async function uncarriedCommits(
   root: string,
@@ -50,8 +50,8 @@ export async function uncarriedCommits(
 ): Promise<Set<string>> {
   const lost = new Set(await commitsOutside(root, tip, commits, deadlineAt));
   if (lost.size === 0) return lost;
-  // Newest first; a branch whose steps Git does not keep or give shows none.
-  for (const { hash, subject } of await refSteps(root, ref, deadlineAt).catch(() => [])) {
+  // Newest first; a branch whose steps Git does not keep shows none.
+  for (const { hash, subject } of await refSteps(root, ref, deadlineAt)) {
     lost.delete(hash);
     if (!CARRYING_STEP.test(subject)) break;
   }
