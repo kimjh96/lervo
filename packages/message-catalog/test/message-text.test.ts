@@ -139,6 +139,7 @@ const SHOWN: Readonly<Record<MessageId, MessageValues>> = {
   "ownerRule.related.partlyReplaces": { rules: "r" },
   "ownerRule.related.returned": { sentences: "s", ruleId: "r", by: "b" },
   "ownerRule.related.unreadable": { rules: "r" },
+  "ownerRule.profileVersionUnread": { version: 2, ruleId: "r", why: "w" },
   "ownerRule.shown.ended": {},
   "ownerRule.shown.profileUnread": {},
   "workApproved.answer": { answer: "yes", commit: "c" },
