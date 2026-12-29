@@ -3,11 +3,8 @@
  * canon holds it back, what a commitment waits on and whether that was checked, and which of its
  * anchors moved. Pure text; delivery decides which lines go out.
  */
-import {
-  agentMemoryWaitRetired,
-  type AgentMemoryEntry,
-  type AgentMemoryWait,
-} from "./agent-memory-entry.js";
+import type { AgentMemoryEntry } from "./agent-memory-entry.js";
+import { agentMemoryWaitRetired, type AgentMemoryWait } from "./agent-memory-wait.js";
 import { anchorKey, type Anchor } from "./anchor-check.js";
 
 /** An anchor's state as delivery shows it; `unknown` when no check finished. */
@@ -70,11 +67,19 @@ function levelNote(entry: AgentMemoryEntry): string {
   return entry.level === "repository" ? " (lesson of the whole team)" : "";
 }
 
-/** What a line says beside its subject: whose lesson, held, its wait, and stale anchors. */
+/** Which of the entry's words are no longer so, and what shows it (ADR-1087). */
+export function agentMemoryOutdatedNote({
+  outdatedParts,
+}: Pick<AgentMemoryEntry, "outdatedParts">): string {
+  const parts = (outdatedParts ?? []).map(({ words, shown }) => `as ${shown.in} shows: "${words}"`);
+  return parts.length === 0 ? "" : ` (no longer so, ${parts.join("; ")})`;
+}
+
+/** What a line says beside its subject: whose lesson, held, its wait, and what is out of date. */
 export function agentMemoryMark(
   entry: AgentMemoryEntry,
   states: ReadonlyMap<string, AgentMemoryAnchorView>,
 ) {
   const notes = staleNotes(entry, states);
-  return `${levelNote(entry)}${heldNote(entry)}${waitNote(entry)}${notes.length === 0 ? "" : ` (stale: ${notes.join("; ")})`}`;
+  return `${levelNote(entry)}${heldNote(entry)}${waitNote(entry)}${agentMemoryOutdatedNote(entry)}${notes.length === 0 ? "" : ` (stale: ${notes.join("; ")})`}`;
 }

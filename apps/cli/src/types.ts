@@ -67,4 +67,7 @@ export interface CliServices {
   observeCliResidents?: ObserveCliResidents | undefined;
 }
 
+/** What every command gets by default. `terminal` alone observes its stages, so it adds that one. */
+export type CommandServices = Omit<CliServices, "createTerminalStageObservation">;
+
 export type CliServiceOverrides = Partial<CliServices>;

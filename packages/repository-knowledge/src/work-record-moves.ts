@@ -259,7 +259,7 @@ function acceptResult(
   const taken =
     named === null ? {} : { result: { ...given, commit: named, branch: input.result.branch } };
   const closed = draft.change(record.itemId, "closed", { ...taken, state: "done" });
-  callWaiting(draft, closed, { itemId: input.turnItemId, agent: input.by });
+  callWaiting(draft, closed, { itemId: input.turnItemId, agent: input.by }, "taken");
   return draft.move(record.itemId);
 }
 
@@ -344,7 +344,7 @@ export function finishWork(
     return draft.move(record.itemId);
   }
   const reported = draft.change(record.itemId, "done", { ...fields, with: record.requester });
-  callWaiting(draft, reported, turn, input.result.verdict === "problem");
+  callWaiting(draft, reported, turn, input.result.verdict === "problem" ? "problem" : "ended");
   return draft.move(record.itemId);
 }
 

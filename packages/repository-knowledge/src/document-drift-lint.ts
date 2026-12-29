@@ -1,9 +1,8 @@
 import type { DecisionTaxonomy } from "@lervo/project";
 
-import { documentReferenceReader, type DocumentDerivations } from "./document-derivations.js";
 import {
   lintDocumentReferences,
-  currentMarkdownDocumentSources,
+  currentMarkdownDocuments,
   MAXIMUM_REFERENCE_FINDINGS_PER_CODE,
   ignoredReferenceTargets,
   repositoryPathOracle,
@@ -14,9 +13,10 @@ import {
   observeRepositoryDocumentStaleness,
   type DocumentStalenessObservationMode,
 } from "./document-staleness-state.js";
+import type { DocumentTextFactsReader } from "./document-text-facts.js";
 import { documentFreshnessRecord } from "./document-freshness-kind.js";
 import { documentFreshnessPolicy } from "./document-freshness-policy.js";
-import { lintUnconnectedDocuments } from "./document-unconnected-lint.js";
+import { lintUnconnectedDocuments, type LintRelationWeb } from "./document-unconnected-lint.js";
 import { scanRetentionDigest } from "./scan-retention.js";
 import type {
   KnowledgeLintIssue,
@@ -24,6 +24,7 @@ import type {
   RepositoryKnowledgePolicy,
   RepositoryKnowledgeScan,
   RepositorySourceUnitIdentity,
+  UnstoredPreparationCache,
 } from "./types.js";
 
 export type DocumentStalenessLintMode = DocumentStalenessObservationMode | "skip";
@@ -95,16 +96,21 @@ export async function lintDocumentDrift(input: {
   staleness: DocumentStalenessLintMode;
   stalenessGit: DocumentStalenessGitPort;
   now?: Date;
-  derivations?: DocumentDerivations | undefined;
+  factsOf: DocumentTextFactsReader;
+  relationWeb: LintRelationWeb;
 }): Promise<{
   issues: KnowledgeLintIssue[];
   documentStaleness: KnowledgeLintResult["documentStaleness"];
+  unstoredPreparationCaches: UnstoredPreparationCache[];
 }> {
-  const referencesOf = documentReferenceReader(input.derivations);
-  const issues = await lintDocumentReferences({ ...input, referencesOf });
-  if (input.staleness === "skip") return { issues, documentStaleness: undefined };
+  const documents = currentMarkdownDocuments(input.scan, input.taxonomy, input.factsOf);
+  const issues = await lintDocumentReferences({ ...input, documents });
+  if (input.staleness === "skip")
+    return { issues, documentStaleness: undefined, unstoredPreparationCaches: [] };
   // ADR-0716: one aggregate finding, skipped with staleness for transaction-bound checks.
-  issues.push(...(await lintUnconnectedDocuments({ root: input.root, policy: input.policy })));
+  const now = input.now ?? new Date();
+  const unconnected = await lintUnconnectedDocuments({ ...input, now });
+  issues.push(...unconnected.issues);
   const { recordRoots } = documentFreshnessPolicy(input.policy);
   const record = (path: string) => documentFreshnessRecord(path, recordRoots);
   const oracle = repositoryPathOracle(input.root, input.scan);
@@ -113,20 +119,17 @@ export async function lintDocumentDrift(input: {
     coverage: input.scan.coverage,
     retentionDigest: scanRetentionDigest(input.scan),
     mode: input.staleness,
-    documents: currentMarkdownDocumentSources(input.scan, input.taxonomy).map((source) => ({
-      path: source.path,
-      content: source.content!,
-    })),
+    documents: documents.map(({ source, facts }) => ({ path: source.path, facts })),
     normalizationRecords: input.normalizationRecords,
     ignored: ignoredReferenceTargets(input),
     topLevel: oracle.topLevel,
     git: input.stalenessGit,
-    now: input.now ?? new Date(),
-    referencesOf,
+    now,
   });
   const { stale: verificationDue, ...counts } = report.counts;
   return {
     issues: [...issues, ...documentStalenessLintIssues(report, record)],
+    unstoredPreparationCaches: unconnected.unstored,
     documentStaleness: {
       coverage: report.coverage,
       status: report.status,

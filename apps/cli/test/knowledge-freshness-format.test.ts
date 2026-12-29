@@ -125,18 +125,18 @@ describe("ADR-1066 removed code names in freshness status", () => {
 
   it("counts what the check has not decided", () => {
     expect(text({ status: "read", waitingDocuments: 3, undatedNames: 2 })).toContain(
-      "removed code names: documents not dated yet 3 · names without a dated line 2",
+      "removed code names and paths: documents not dated yet 3 · names without a dated line 2",
     );
   });
 
   it("says a check that was not made is unknown, with its code first and what comes next", () => {
-    expect(text(null)).toContain("removed code names: not observed in the last cycle");
+    expect(text(null)).toContain("removed code names and paths: not observed in the last cycle");
     const unavailable = text({
       ...{ status: "unavailable", reasonCode: "freshness_code_names_unreadable" },
       detail: "missing object",
     });
     expect(unavailable).toContain(
-      "removed code names: freshness_code_names_unreadable · Lervo could not check which documents name removed code, so their number is unknown (missing object) · it checks again after the next change or the next day",
+      "removed code names and paths: freshness_code_names_unreadable · Lervo could not check which documents name removed code or paths, so their number is unknown (missing object) · it checks again after the next change or the next day",
     );
   });
 
@@ -165,5 +165,43 @@ describe("ADR-1070 evidence gaps in freshness status", () => {
 
   it("has no such line when no gap was recorded", () => {
     expect(recovering({})).not.toContain("evidence gaps");
+  });
+});
+
+describe("ADR-1070 documents that are not judged for their names", () => {
+  const text = (paths: string[]) =>
+    formatDocumentFreshnessStatus({
+      ...status(undefined),
+      unjudgedNames: { status: "read", paths },
+    });
+  const paths = Array.from({ length: 10 }, (_, at) => `docs/token-${at}.md`);
+
+  it("names them, says why, and says what makes them judged", () => {
+    expect(text(["docs/token-usage.md"])).toMatch(
+      /^documents not judged for their names: 1 · docs\/token-usage\.md · the name or folder of each .* rename or move a document that is none of these, and check one whose name must stay yourself$/mu,
+    );
+  });
+
+  it("counts all of them and says where the rest are named", () => {
+    expect(text(paths)).toContain(
+      "names: 10 · docs/token-0.md, docs/token-1.md, docs/token-2.md, docs/token-3.md, docs/token-4.md, docs/token-5.md, docs/token-6.md, docs/token-7.md, and 2 more (--json names them) ·",
+    );
+    expect(text(paths.slice(0, 9))).toContain("docs/token-7.md, and 1 more (--json names them) ·");
+    expect(text(paths.slice(0, 8))).not.toContain("more (--json");
+  });
+
+  it("tells an unknown list from an empty one", () => {
+    const unknown = formatDocumentFreshnessStatus({
+      ...status(undefined),
+      unjudgedNames: {
+        status: "unavailable",
+        reasonCode: "freshness_unjudged_names_unreadable",
+        detail: "not a git repository",
+      },
+    });
+    expect(unknown).toMatch(
+      /^documents not judged for their names: freshness_unjudged_names_unreadable · .* unknown \(not a git repository\) · fix what Git reports, then run lervo knowledge freshness status again$/mu,
+    );
+    expect(text([])).not.toContain("documents not judged for their names");
   });
 });

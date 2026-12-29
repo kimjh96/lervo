@@ -41,6 +41,22 @@ export interface KnowledgeIntakePolicy {
   readonly generated: readonly string[];
 }
 
+/**
+ * Whether a path matches one pattern. A path that lacks a literal piece of the pattern cannot, and
+ * asking that first spares most paths the expression. A pattern that holds a character the
+ * expression reads as more than itself has no such piece, so only the expression answers.
+ */
+function globMatcher(pattern: string): (path: string) => boolean {
+  const expression = globExpression(pattern);
+  if (CHARACTERS_THE_EXPRESSION_READS.some((character) => pattern.includes(character)))
+    return (path) => expression.test(path);
+  const [literal = ""] = pattern.split(/\*+/u).sort((left, right) => right.length - left.length);
+  return (path) => path.includes(literal) && expression.test(path);
+}
+
+/** `globExpression` leaves `?` as the expression has it, and its mark for `**` is a NUL. */
+const CHARACTERS_THE_EXPRESSION_READS = ["?", "\u0000"] as const;
+
 function globExpression(pattern: string): RegExp {
   const escaped = pattern.replace(/[.+^${}()|[\]\\]/g, "\\$&");
   return new RegExp(
@@ -52,11 +68,11 @@ function globExpression(pattern: string): RegExp {
 export function compileRepositoryPathPatterns(
   patterns: readonly string[],
 ): (path: string) => boolean {
-  const expressions = patterns.flatMap((pattern) => [
-    globExpression(pattern),
-    ...(pattern.endsWith("/**") ? [globExpression(pattern.slice(0, -3))] : []),
+  const matchers = patterns.flatMap((pattern) => [
+    globMatcher(pattern),
+    ...(pattern.endsWith("/**") ? [globMatcher(pattern.slice(0, -3))] : []),
   ]);
-  return (path) => expressions.some((expression) => expression.test(path));
+  return (path) => matchers.some((matches) => matches(path));
 }
 
 /** One observation owns its compiled policy; no file observation or process-wide state is reused. */

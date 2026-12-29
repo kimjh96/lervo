@@ -1,10 +1,11 @@
-import { access, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { applyInitPlan, createInitPlan } from "@lervo/project";
 
-import { terminalEpochPath } from "../src/terminal-context-epoch.js";
+import { watchAbandonedTerminalWork } from "../src/terminal-abandoned-work.js";
+import { terminalEpochPath, type TerminalContextEpoch } from "../src/terminal-context-epoch.js";
 import { TERMINAL_HOOK_BUDGET_MS } from "../src/terminal-hook-budget.js";
 import { answerSessionStart } from "../src/terminal-session-start-hook.js";
 import { answerSubagentStart } from "../src/terminal-subagent-start.js";
@@ -12,6 +13,9 @@ import { answerSubagentStart } from "../src/terminal-subagent-start.js";
 /** Each port runs the real step until a test holds or fails it. */
 type Step = (actual: () => Promise<unknown>) => Promise<unknown>;
 const steps = vi.hoisted(() => ({
+  roots: null as Step | null,
+  room: null as Step | null,
+  resume: null as Step | null,
   base: null as Step | null,
   epoch: null as Step | null,
   agent: null as Step | null,
@@ -25,6 +29,18 @@ const through = vi.hoisted(
       return step === null ? actual(...args) : (step(() => actual(...args)) as Promise<T>);
     },
 );
+vi.mock("../src/terminal-roots.js", async (original) => {
+  const actual = await original<typeof import("../src/terminal-roots.js")>();
+  return { ...actual, resolveTerminalRoots: through("roots", actual.resolveTerminalRoots) };
+});
+vi.mock("../src/session-resume-read.js", async (original) => {
+  const actual = await original<typeof import("../src/session-resume-read.js")>();
+  return { ...actual, readResumeSections: through("resume", actual.readResumeSections) };
+});
+vi.mock("../src/room-context.js", async (original) => {
+  const actual = await original<typeof import("../src/room-context.js")>();
+  return { ...actual, roomSections: through("room", actual.roomSections) };
+});
 vi.mock("../src/terminal-degraded-context.js", async (original) => {
   const actual = await original<typeof import("../src/terminal-degraded-context.js")>();
   return { ...actual, prepareTerminalBaseParts: through("base", actual.prepareTerminalBaseParts) };
@@ -50,12 +66,24 @@ vi.mock("../src/terminal-knowledge-delivery.js", async (original) => {
 
 const RULE = "Respond to the owner in Korean.";
 const BASE = "Lervo base context for this session resume";
+/** The first base line, which a subagent's start carries too. */
+const BASE_LINE = "Lervo compact terminal context.";
+const NO_BASE = "Lervo could not read the base context at this start (unexpected_error).";
 const NOT_DELIVERED =
   "Lervo could not deliver knowledge at this start (hook_deadline_exceeded). Read the owner rules now";
 const SESSION = "session-1";
 
 let root: string;
+/** What a deadline gave up on in this test, which may still write in its repository. */
+const abandoned: Promise<unknown>[] = [];
+let endSteps = () => undefined as void;
+let testEnded: Promise<never>;
+/** A step that gives no answer while the test runs. */
+const unanswered = () => testEnded;
 beforeEach(async () => {
+  testEnded = new Promise((_, reject) => (endSteps = () => reject(new Error("test ended"))));
+  testEnded.catch(() => undefined);
+  watchAbandonedTerminalWork((work) => void abandoned.push(work));
   root = await mkdtemp(resolve(tmpdir(), "lervo-start-knowledge-"));
   await writeFile(resolve(root, "README.md"), "# Fixture\n");
   await applyInitPlan(await createInitPlan({ root, projectId: "prj_startknowledge" }));
@@ -66,7 +94,10 @@ beforeEach(async () => {
   );
 });
 afterEach(async () => {
-  steps.base = steps.epoch = steps.agent = steps.delivery = null;
+  endSteps();
+  await Promise.allSettled(abandoned.splice(0));
+  watchAbandonedTerminalWork(null);
+  for (const step of Object.keys(steps) as (keyof typeof steps)[]) steps[step] = null;
   await rm(root, { recursive: true, force: true });
 });
 
@@ -106,17 +137,18 @@ async function answer(start: Start, left = TERMINAL_HOOK_BUDGET_MS): Promise<str
   return parsed.hookSpecificOutput?.additionalContext ?? "";
 }
 
-const epochExists = () =>
-  access(terminalEpochPath(root, "claude", SESSION)).then(
-    () => true,
-    () => false,
+const epoch = () =>
+  readFile(terminalEpochPath(root, "claude", SESSION), "utf8").then(
+    (text) => JSON.parse(text) as TerminalContextEpoch,
+    () => null,
   );
 
 it("carries the base block and the knowledge", async () => {
   const text = await answer(sessionStart);
   expect(text).toContain(BASE);
   expect(text).toContain(RULE);
-  expect(await epochExists()).toBe(true);
+  expect(text).not.toContain("Lervo could not");
+  expect(text).toContain(`(epoch ${(await epoch())!.epochId})`);
 });
 
 it("keeps the knowledge it delivered when the base cannot be read", async () => {
@@ -124,65 +156,106 @@ it("keeps the knowledge it delivered when the base cannot be read", async () => 
   const text = await answer(sessionStart);
   expect(text).not.toContain(BASE);
   expect(text).toContain(RULE);
-  // Without an epoch the next prompt delivers the full context.
-  expect(await epochExists()).toBe(false);
-});
-
-it("keeps the knowledge it delivered when the epoch is written past the deadline", async () => {
-  let release = () => undefined as void;
-  const held = new Promise<void>((done) => (release = done));
-  let written: Promise<unknown> = Promise.resolve();
-  steps.epoch = (actual) => (written = held.then(actual));
-  const text = await answer(sessionStart, 5_000);
-  expect(text).not.toContain(BASE);
-  expect(text).toContain(RULE);
-  // The epoch names a base block the answer left out, so it does not stay.
-  release();
-  await written;
-  await vi.waitFor(async () => expect(await epochExists()).toBe(false));
+  expect(text).toContain(NO_BASE);
 });
 
 it.each([
   ["a session", sessionStart],
   ["a subagent", subagentStart],
 ])("says at the start of %s that finding the agent took the time", async (_, start) => {
-  steps.agent = () => new Promise(() => undefined);
+  steps.agent = unanswered;
   expect(await answer(start, 2_000)).toContain(NOT_DELIVERED);
 });
 
-it("leaves no epoch of an earlier start when finding the agent takes the time", async () => {
+it("replaces an earlier start's epoch though finding the agent takes the time", async () => {
   await answer(sessionStart);
-  expect(await epochExists()).toBe(true);
-  steps.agent = () => new Promise(() => undefined);
+  const earlier = await epoch();
+  steps.agent = unanswered;
   await answer(sessionStart, 2_000);
-  expect(await epochExists()).toBe(false);
+  expect((await epoch())!.epochId).not.toBe(earlier!.epochId);
 });
 
-it("writes no epoch once the answer went out without the base", async () => {
-  let read: Promise<unknown> = Promise.resolve();
-  let written = false;
-  steps.agent = () => new Promise(() => undefined);
-  steps.base = (actual) => (read = actual());
-  steps.epoch = (actual) => {
-    written = true;
-    return actual();
-  };
-  expect(await answer(sessionStart, 2_000)).not.toContain(BASE);
-  await read;
-  await new Promise(setImmediate);
-  // A hook process may end between a write and its removal, so there is no write to remove.
-  expect(written).toBe(false);
+it("says that it could not replace the epoch, and keeps the rest", async () => {
+  steps.epoch = () => Promise.reject(new Error("disk full"));
+  const text = await answer(sessionStart);
+  expect(text).toContain(BASE);
+  expect(text).toContain(RULE);
+  expect(text).toContain(
+    "Lervo could not replace the record of this session's earlier start at this start (unexpected_error).",
+  );
 });
 
-it("keeps a subagent's knowledge when its base cannot be read", async () => {
+it("names the epoch, and what waited behind it, when replacing it takes the time", async () => {
+  let looked = false;
+  steps.epoch = unanswered;
+  steps.agent = (actual) => ((looked = true), actual());
+  const lines = (await answer(sessionStart, 2_000)).split("\n");
+  const missed = (what: string) =>
+    lines.filter((line) =>
+      line.startsWith(`Lervo could not ${what} at this start (hook_deadline_exceeded).`),
+    );
+  expect(missed("replace the record of this session's earlier start")).toHaveLength(1);
+  expect(missed("find which agent this session runs as")).toHaveLength(1);
+  expect(looked).toBe(false);
+});
+
+it.each([
+  ["a session", sessionStart],
+  ["a subagent", subagentStart],
+])("says at the start of %s that its repository was not found in time", async (_, start) => {
+  let looks = 0;
+  // The settlement after the answer looks again.
+  steps.roots = (actual) => (looks++ === 0 ? testEnded : actual());
+  const text = await answer(start, 1_000);
+  expect(text).toContain(
+    "Lervo could not find this session's repository at this start (hook_deadline_exceeded).",
+  );
+  expect(text).toContain("`lervo knowledge rules`");
+});
+
+it.each([
+  ["a session", sessionStart],
+  ["a subagent", subagentStart],
+])("says at the start of %s that its agent could not be read", async (_, start) => {
+  steps.agent = () => Promise.reject(new Error("unreadable record"));
+  const text = await answer(start);
+  expect(text).toContain(BASE_LINE);
+  expect(text).toContain(RULE);
+  expect(text).toContain(
+    "Lervo could not find which agent this session runs as at this start (unexpected_error).",
+  );
+});
+
+it("says that the room and what the session was doing could not be read", async () => {
+  steps.agent = () =>
+    Promise.resolve({ agentId: `agt_${"a".repeat(24)}`, conversationId: null } as never);
+  steps.room = steps.resume = () => Promise.reject(new Error("unreadable"));
+  const text = await answer(sessionStart);
+  expect(text).toContain("Lervo could not restore what this session was doing at this start");
+  expect(text).toContain("Lervo could not read this conversation's room at this start");
+});
+
+it.each([
+  ["a session", sessionStart],
+  ["a subagent", subagentStart],
+])("says at the start of %s which base lines could not be read", async (_, start) => {
+  await rm(resolve(root, ".lervo/knowledge/policy.yaml"));
+  const text = await answer(start);
+  expect(text).toContain(BASE_LINE);
+  expect(text).toContain("Lervo could not read the repository's publication policy at this start");
+});
+
+it("keeps a subagent's knowledge when its base cannot be read, and says so", async () => {
   steps.base = () => Promise.reject(new Error("base unavailable"));
-  expect(await answer(subagentStart)).toContain(RULE);
+  const text = await answer(subagentStart);
+  expect(text).toContain(RULE);
+  expect(text).toContain(NO_BASE);
 });
 
 it.each([
   ["a session", sessionStart],
   ["a subagent", subagentStart],
 ])("says at the start of %s that a delivery passed the deadline", async (_, start) => {
-  steps.delivery = () => new Promise(() => undefined);
+  steps.delivery = unanswered;
   expect(await answer(start, 3_000)).toContain(NOT_DELIVERED);
 });

@@ -93,6 +93,10 @@ routes:
     path: knowledge/documents/capture
     priority: 97
     description: "How owner rules, corrections, and decisions stated in conversation become applied repository instructions without an owner review queue."
+  - id: knowledge.documents.freshness.detection
+    path: knowledge/documents/freshness/detection
+    priority: 98
+    description: "Which documents are found stale: what a document states, such as a code name or a repository path, and the evidence in Git that it is gone."
   - id: knowledge.documents.freshness
     path: knowledge/documents/freshness
     priority: 97
@@ -193,6 +197,10 @@ routes:
     path: coordination/work-records/owner-words
     priority: 86
     description: "Which of the owner's messages a piece of work comes from: who names it, how it is checked, and what is said when it is unknown."
+  - id: coordination.work-records.repeated-calls
+    path: coordination/work-records/repeated-calls
+    priority: 86
+    description: "When an agent is called again on work it was called for: what is new to it, and what a wait it handed Lervo stands against."
   - id: coordination.work-records
     path: coordination/work-records
     priority: 85
@@ -233,6 +241,10 @@ routes:
     path: distribution/host-follower
     priority: 71
     description: "The host follower that installs published releases on its own: what it installs, when it rolls back or holds a rollback, and what it reports."
+  - id: distribution.runtime-bundle
+    path: distribution/runtime-bundle
+    priority: 71
+    description: "How the CLI and Node runtime are bundled: the files a build emits, what each command loads, and the bounds the build enforces."
   - id: distribution
     path: distribution
     priority: 70

@@ -10,14 +10,15 @@ import {
 } from "@lervo/repository-knowledge";
 
 import type { ParsedSessionStartInput } from "./terminal-hook-contract.js";
-import { terminalHookFailureReason, withinTerminalDeadline } from "./terminal-hook-budget.js";
+import { withinTerminalDeadline } from "./terminal-hook-budget.js";
 import { deliverTerminalKnowledge } from "./terminal-knowledge-delivery.js";
 import {
   emptiedKnowledgeSession,
   readTerminalKnowledgeSession,
 } from "./terminal-knowledge-session.js";
+import { startFailureLine, terminalStartFailure } from "./terminal-start-failures.js";
 import { startPromptTurn } from "./terminal-turn-rules-record.js";
-import { rulePartHandlersAt } from "./installed-rule-parts.js";
+import { rulePartHandlersAt } from "./session-running-handlers.js";
 import {
   answerLimit,
   contextResets,
@@ -35,17 +36,10 @@ async function partHandlersCarry(
   provider: TerminalIntegrationProvider,
   executionRoot: string,
   source: KnowledgeSessionStartSource,
+  providerSessionId: string,
 ): Promise<boolean> {
   if (knowledgeReading(provider) === null || source === "resume") return false;
-  return (await rulePartHandlersAt(provider, executionRoot, source)) > 0;
-}
-
-/**
- * A start whose knowledge delivery failed says so with the failure's code, so the session never
- * reads its answer as one no rule applied to (pli_dcd2902f).
- */
-function sessionStartKnowledgeFailure(error: unknown): string {
-  return `Lervo could not deliver knowledge at this start (${terminalHookFailureReason(error)}). Read the owner rules now with \`lervo knowledge rules\` and \`lervo knowledge rules show <rule-id>\`.`;
+  return (await rulePartHandlersAt(provider, executionRoot, source, providerSessionId)) > 0;
 }
 
 /**
@@ -74,9 +68,12 @@ export async function sessionStartKnowledge(input: {
     const { subagentId } = input.session;
     const carry =
       subagentId === undefined &&
-      (await partHandlersCarry(input.provider, input.executionRoot, input.session.source).catch(
-        () => false,
-      ));
+      (await partHandlersCarry(
+        input.provider,
+        input.executionRoot,
+        input.session.source,
+        input.session.providerSessionId,
+      ).catch(() => false));
     return deliverTerminalKnowledge({
       evidenceRoot: input.evidenceRoot,
       executionRoot: input.executionRoot,
@@ -105,7 +102,8 @@ export async function sessionStartKnowledge(input: {
     });
   }).catch((error: unknown) => ({
     decision: "context" as const,
-    text: sessionStartKnowledgeFailure(error),
+    // Without it the session reads the answer as one no rule applied to (pli_dcd2902f).
+    text: startFailureLine(terminalStartFailure("knowledge", error)),
   }));
   answering = false;
   return answer.decision === "none" ? null : answer.text;

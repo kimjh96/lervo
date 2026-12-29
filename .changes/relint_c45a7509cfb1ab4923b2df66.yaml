@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_c45a7509cfb1ab4923b2df66"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Read one agent memory entry without opening the agent's others, and ask for many at once, so lervo agent memory show and recall take less time."

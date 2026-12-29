@@ -6,6 +6,7 @@ import { listAgents, registerAgent } from "@lervo/agent-workforce";
 import { applyInitPlan, createInitPlan, readEffectNotices } from "@lervo/project";
 import {
   derivedMap,
+  MESSAGE_SHAPE,
   RECORD_SHAPE,
   EMPTY_WORK_LEDGER,
   type DurableInstructionCatalogInspection,
@@ -165,10 +166,13 @@ describe("which agent an instruction is for (Bora on #1065)", () => {
         new Map([[record, { itemId: record, state: "done" } as unknown as WorkRecord]]),
         RECORD_SHAPE,
       ),
-      messages: new Map([
-        [`pli_${"9".repeat(24)}`, { itemId: record, revision: 1 }],
-        [`pli_${"3".repeat(24)}`, { itemId: record, revision: 1 }],
-      ]),
+      messages: derivedMap(
+        new Map([
+          [`pli_${"9".repeat(24)}`, { itemId: record, revision: 1 }],
+          [`pli_${"3".repeat(24)}`, { itemId: record, revision: 1 }],
+        ]),
+        MESSAGE_SHAPE,
+      ),
     };
     const [last] = groupOwnerRecordExchanges(ledger, [earlier, f.capture], now).queue;
     expect(last?.captureId).toBe(f.capture.captureId);
@@ -187,11 +191,14 @@ describe("what the check reads of the record, and which @words are said (Bora's 
         new Map([[record, { itemId: record, state: "done" } as unknown as WorkRecord]]),
         RECORD_SHAPE,
       ),
-      messages: new Map(
-        captures.map((capture) => [
-          `pli_${capture.messageId!.slice("msg_".length)}`,
-          { itemId: record, revision: 1 },
-        ]),
+      messages: derivedMap(
+        new Map(
+          captures.map((capture) => [
+            `pli_${capture.messageId!.slice("msg_".length)}`,
+            { itemId: record, revision: 1 },
+          ]),
+        ),
+        MESSAGE_SHAPE,
       ),
     };
     const [last] = groupOwnerRecordExchanges(ledger, captures, now).queue;

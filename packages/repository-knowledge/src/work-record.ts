@@ -10,6 +10,7 @@ import {
   CHANGED_AT_SHAPE,
   CHANGED_ORDER_SHAPE,
   plainShape,
+  MESSAGE_SHAPE,
   PLAN_ITEM_SHAPE,
   RECORD_SHAPE,
   WAIT_SHAPE,
@@ -425,7 +426,7 @@ export interface WorkLedger {
   readonly verdictsNaming: ReadonlyMap<string, readonly WorkVerdictPlace[]>;
   readonly holds: ReadonlyMap<string, WorkHold>;
   /** The change each of the owner's messages made, so one is recorded once. */
-  readonly messages: ReadonlyMap<string, { readonly itemId: string; readonly revision: number }>;
+  readonly messages: IndexedMap<WorkMessage>;
   /**
    * By party: the agents its last turn named that no open record linked to it, until its next turn
    * ends. Agent IDs only.
@@ -465,6 +466,12 @@ export interface WorkLedger {
    * events written since the kept head; `planLedgerOf` reads them as the plan ledger.
    */
   readonly planItems: IndexedMap<PlanItem>;
+}
+
+/** The change one of the owner's messages made: its record, and the revision it gave it. */
+export interface WorkMessage {
+  readonly itemId: string;
+  readonly revision: number;
 }
 
 /** Where a verdict stands: its record, and its place among that record's verdicts. */
@@ -567,7 +574,7 @@ export const EMPTY_WORK_LEDGER: WorkLedger = Object.freeze({
   resultOfVerdict: LayeredMap.empty(plainShape<readonly number[]>()),
   verdictsNaming: LayeredMap.empty(plainShape<readonly WorkVerdictPlace[]>()),
   holds: LayeredMap.empty(plainShape<WorkHold>()),
-  messages: LayeredMap.empty(plainShape<{ itemId: string; revision: number }>()),
+  messages: LayeredMap.empty(MESSAGE_SHAPE),
   unbacked: LayeredMap.empty(plainShape<readonly string[]>()),
   reached: LayeredMap.empty(plainShape<readonly WorkReach[]>()),
   waits: LayeredMap.empty(WAIT_SHAPE),
@@ -700,7 +707,7 @@ export function foldWorkLedger(
   const resultOfVerdict = derivedMap(base.resultOfVerdict, plainShape());
   const verdictsNaming = derivedMap(base.verdictsNaming, plainShape());
   const holds = derivedMap(base.holds, plainShape());
-  const messages = derivedMap(base.messages, plainShape());
+  const messages = derivedMap(base.messages, MESSAGE_SHAPE);
   const unbacked = derivedMap(base.unbacked, plainShape());
   const reached = derivedMap(base.reached, plainShape());
   const waits = derivedMap(base.waits, WAIT_SHAPE);

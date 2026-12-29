@@ -7,6 +7,7 @@ Amends: [ADR-0706](../../repository/source-intake/0706-share-one-repository-scan
 Amends: [ADR-0829](0829-reuse-an-unchanged-files-reading-across-query-processes.md) (`lervo knowledge lint` uses the file-reading cache too)
 Amends: [ADR-0842](0842-keep-only-unit-identities-in-a-querys-source-unit-cache.md) (`lervo knowledge lint` takes its units from the source-unit cache too, not only a query)
 Amends: [ADR-0499](../0499-reuse-content-bound-knowledge-preparation-projections.md) (`lervo knowledge lint` no longer extracts every source unit by default)
+Amended by: [ADR-1081](1081-judge-an-unchanged-document-from-the-facts-an-earlier-lint-read.md) (a lint no longer reads every document's text)
 Related: [ADR-0831](0831-store-query-preparation-caches-as-keyed-shards.md), [ADR-0838](0838-keep-a-stopped-querys-file-readings-and-extractions.md) (the per-file caches)
 Work records: `pli_26cda270`
 
@@ -30,7 +31,7 @@ Tool ownership judges the text the scan holds. It opens a file only where decodi
 
 ### The command keeps what it read for the next lint and query
 
-`lervo knowledge lint` uses the `file-reads` and `source-units` caches that a query keeps (ADR-0829, ADR-0842). An unchanged file that is no document is not read, and no unchanged file is parsed. A document's text is still read on every lint, because the reference and staleness findings are made from it. That is a gap, not the intended end: `pli_c0caea56` removes it.
+`lervo knowledge lint` uses the `file-reads` and `source-units` caches that a query keeps (ADR-0829, ADR-0842). An unchanged file that is no document is not read, and no unchanged file is parsed. An unchanged document's text was still read on every lint here; [ADR-1081](1081-judge-an-unchanged-document-from-the-facts-an-earlier-lint-read.md) ends that.
 
 Two caches join them in the same directory, under the same bounds:
 

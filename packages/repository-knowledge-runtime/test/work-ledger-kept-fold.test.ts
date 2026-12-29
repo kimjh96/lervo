@@ -22,6 +22,7 @@ import {
   LayeredMap,
   OPEN_RECORDS,
   ownerWrote,
+  MESSAGE_RECORD_LINK,
   PARENT_LINK,
   returnWork,
   type WorkAgent,
@@ -242,7 +243,7 @@ function contents(ledger: WorkLedger): Record<string, unknown> {
 
 describe("a fold kept as rows read by key (ADR-0826)", () => {
   it("reads as the fold in memory, whenever its heads were kept and pruned", () => {
-    let [given, answered] = [0, 0];
+    let [given, answered, said] = [0, 0, 0];
     for (const seed of [1, 2, 3, 4, 5]) {
       const data = dataDirectory();
       const events = history(seed, 400);
@@ -268,11 +269,19 @@ describe("a fold kept as rows read by key (ADR-0826)", () => {
           expect(ledger.records.linked(PARENT_LINK, parent)).toEqual(
             [...expected.records].filter(([, record]) => record.parentId === parent),
           );
+        const messages = [...expected.messages];
+        const written = messages.at(-1)?.[1].itemId;
+        if (written !== undefined)
+          expect(ledger.messages.linked(MESSAGE_RECORD_LINK, written)).toEqual(
+            messages.filter(([, { itemId }]) => itemId === written),
+          );
+        said += messages.length;
       }
     }
     // Maps that stayed empty would read alike whether they were kept or not.
     expect(given).toBeGreaterThan(0);
     expect(answered).toBeGreaterThan(0);
+    expect(said).toBeGreaterThan(0);
   });
 
   it("keeps one row per key at or below the oldest head still readable", () => {

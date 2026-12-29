@@ -71,4 +71,4 @@ Local execution and repository Node reconciliation remain independent of this or
 - [Installed multi-device acceptance](../../evidence/operations/organization-node-multi-device-rollout-v1.md)
 - [Organization deployment policy and runtime credentials](organization-deployment-policy.md)
 - [Repository Node fleet](../coordination/repository-node-fleet.md)
-- [Organization runtime credential sources](organization-runtime-credential-sources.md)
+- [Organization runtime credential sources](organization-runtime-access-sources.md)
