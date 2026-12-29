@@ -2,7 +2,7 @@
 // `conversation-cleanup.json` beside `hosted-launches.json`: each closed conversation for 30 days
 // with what brings it back, and those kept with the reason. It holds titles, paths, and branches,
 // never message text, and no event carries it.
-import { dirname, resolve } from "node:path";
+import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 
 import { readPrivateJsonFile, writePrivateJsonFile } from "@lervo/repository-knowledge-runtime";
 import { defaultRepositoryRegistryPath } from "@lervo/repository-registry";
@@ -50,6 +50,16 @@ export function conversationCleanupReportPath(
 /** Where the files carried out of removed worktrees are kept, one directory per close of one. */
 export function closedWorktreeFilesDirectory(environment: NodeJS.ProcessEnv = process.env): string {
   return resolve(dirname(conversationCleanupReportPath(environment)), "closed-worktrees");
+}
+
+/** Whether the directory is where a close puts files: `<files>/<workspace>/<worktree>-<close>`. */
+export function isCarriedDirectory(files: string, directory: string): boolean {
+  const parts = relative(files, directory).split(sep);
+  return (
+    isAbsolute(directory) &&
+    parts.length === 2 &&
+    parts.every((part) => part !== "" && part !== "." && part !== "..")
+  );
 }
 
 export async function readConversationCleanupReport(path: string): Promise<ReportReading> {
@@ -112,7 +122,7 @@ async function update(
  * Whether the worktree the record speaks of still stands, because its close died before it went.
  * Without the time it was made, one at its path counts as that one, and so does what cannot be read.
  */
-const standsStill = ({ path, madeAt }: RemovedWorktree) =>
+export const standsStill = ({ path, madeAt }: RemovedWorktree) =>
   madeAt === undefined
     ? stands(path)
     : worktreeMadeAt(path).then(

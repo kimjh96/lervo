@@ -3,13 +3,14 @@
 // When it stays, only what this close did is taken back.
 import { randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, rm, rmdir } from "node:fs/promises";
-import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
+import { dirname, resolve } from "node:path";
 
 import { sha256 } from "@lervo/repository-knowledge";
 
 import { CommandFailure } from "./command-error-output.js";
 import {
   carriedDirectories,
+  isCarriedDirectory,
   recordClosing,
   recordNotClosed,
   type RemovedWorktree,
@@ -105,9 +106,7 @@ async function forgetRefs({ repositoryRoot, headRef, commitRefs = [] }: RemovedW
  */
 async function forgetFiles(files: string, worktree: RemovedWorktree): Promise<void> {
   for (const directory of carriedDirectories(worktree)) {
-    const parts = relative(files, directory).split(sep);
-    if (!isAbsolute(directory) || parts.length !== 2) continue;
-    if (parts.some((part) => part === "" || part === "." || part === "..")) continue;
+    if (!isCarriedDirectory(files, directory)) continue;
     await rm(directory, { recursive: true, force: true }).catch(() => undefined);
     await forgetIfEmpty(dirname(directory));
   }
