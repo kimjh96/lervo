@@ -37,7 +37,13 @@ const HOOKS = { title: "Hooks", statement: `${OVER} ${KEPT}` };
 const AGAIN = "Hooks start in the old mode, and stay under one second. I say it again.";
 const FIRST_SAID = "2026-11-30T07:00:00.000Z";
 const LATER_SENTENCE = "Remove the old mode.";
+/** After `FIRST_SAID`, in this order, and long before a test stores anything. */
+const BETWEEN = new Date("2026-12-02T07:00:00.000Z");
+const LATER_SAID = "2026-12-04T07:00:00.000Z";
+const AFTER_LATER = new Date("2026-12-06T07:00:00.000Z");
 const laterId = `rule_${"b".repeat(24)}`;
+const otherId = `rule_${"c".repeat(24)}`;
+const OTHER_SENTENCE = "Keep hooks under two seconds.";
 const fillerId = `rule_${"a".repeat(24)}`;
 const DATED = "Date each note.";
 const FILLER = `Keep each note under a page. ${DATED}`;
@@ -65,8 +71,39 @@ const contradicts = {
   ],
 };
 
+/** What the owner said for a rule, kept beside it as capture keeps it. */
+const sourceOf = (
+  ruleId: string,
+  statement: string,
+  saidAt: string,
+  exceptions: string[] = [],
+) => ({
+  ruleId,
+  statement,
+  exceptions,
+  turns: [
+    {
+      turn: statement,
+      precedingAgentTurn: null,
+      messageId: messageOf(statement),
+      saidAt,
+      via: "terminal" as const,
+    },
+  ],
+  quotes: [],
+  check: ruleSourceCheck("registered", { verdict: "agree", reasonIds: [] }, new Date(saidAt)),
+  now: new Date(saidAt),
+});
+
 /** A store whose rule `HOOKS` no longer has `OVER`, and a turn that states the rule again. */
-async function scene(input: { over: Over; read?: Read; crossCheck?: string; limits?: Limits }) {
+async function scene(input: {
+  over: Over;
+  read?: Read;
+  crossCheck?: string;
+  limits?: Limits;
+  /** When the owner said the later rule; without it this Mac keeps no source of that rule. */
+  laterSaidAt?: string;
+}) {
   const answers: Record<string, unknown> = {};
   const f = await storeCaptureFixture(answers, {
     [fillerId]: ruleFile(fillerId, "Notes", FILLER),
@@ -103,23 +140,12 @@ async function scene(input: { over: Over; read?: Read; crossCheck?: string; limi
       }),
     );
   await write("kinstruction_first", ruleId, text);
-  await recordRuleSource(f.root, {
-    ruleId,
-    statement: HOOKS.statement,
-    exceptions: input.limits?.exceptions ?? [],
-    turns: [
-      {
-        turn: HOOKS.statement,
-        precedingAgentTurn: null,
-        messageId: messageOf(HOOKS.statement),
-        saidAt: FIRST_SAID,
-        via: "terminal",
-      },
-    ],
-    quotes: [],
-    check: ruleSourceCheck("registered", { verdict: "agree", reasonIds: [] }, new Date(FIRST_SAID)),
-    now: new Date(FIRST_SAID),
-  });
+  await recordRuleSource(
+    f.root,
+    sourceOf(ruleId, HOOKS.statement, FIRST_SAID, input.limits?.exceptions),
+  );
+  if (input.laterSaidAt !== undefined)
+    await recordRuleSource(f.root, sourceOf(laterId, LATER_SENTENCE, input.laterSaidAt));
   if (input.over === "ended")
     await inStore((store) =>
       writeKnowledgeRuleEnding(store, {
@@ -164,6 +190,18 @@ async function scene(input: { over: Over; read?: Read; crossCheck?: string; limi
     inStore,
     planning,
     planNow: plan,
+    /** Another later rule takes the place of `sentence`, said when the test runs. */
+    replaceToo: (sentence: string) =>
+      write("kinstruction_other", otherId, ruleFile(otherId, "Hook time", OTHER_SENTENCE), {
+        checkedReplacedParts: [
+          {
+            ruleId,
+            olderContentHash: sha256(text),
+            sentences: [sentence],
+            checkRef: sha256("other check"),
+          },
+        ],
+      }),
     note: async () => (await planning()).partsNote(pathOf(ruleId)),
     retireLater: (reason: "ended" | "owner_said") =>
       inStore((store) =>
@@ -319,6 +357,81 @@ describe("a conversation turn that states a rule with sentences that are over", 
     expect(await listDurableInstructionCandidates(f.root)).toEqual([]);
     expect(await f.note()).toContain(OVER);
     expect(await listQueuedInstructionCaptures(f.root)).toEqual([]);
+  });
+
+  it.each(
+    reads.flatMap((read) =>
+      [unrelated, contradicts].map((verdict) => ({ read, verdict, relation: verdict.relation })),
+    ),
+  )(
+    "keeps a rule said later when older words are read after it, as $read, judged $relation",
+    async ({ read, verdict }) => {
+      const f = await scene({ over: "replaced", read, laterSaidAt: LATER_SAID });
+      await f.conflictAnswer(verdict);
+
+      expect(await f.capture({ turn: AGAIN, at: BETWEEN })).toMatchObject({
+        instructionCandidateCount: 0,
+      });
+
+      expect(await listDurableInstructionCandidates(f.root)).toEqual([]);
+      expect(await f.note()).toContain(OVER);
+      expect((await f.planning()).inactiveRuleIds.has(laterId)).toBe(false);
+      const { assessed } = await readInstructionCaptureState(f.root);
+      expect(assessed.at(-1)?.coveredUnknown).toBe("covered_rule_parts_over");
+      // The words still say when the owner last stated the rule.
+      expect((await readRuleSource(f.root, f.ruleId))?.messages.at(-1)).toMatchObject({
+        saidAt: BETWEEN.toISOString(),
+      });
+    },
+  );
+
+  it.each(reads)("brings back by %s what words said since the later rule state", async (read) => {
+    // The store recorded the later rule only now; its owner's words are what counts.
+    const f = await scene({ over: "replaced", read, laterSaidAt: LATER_SAID });
+
+    expect(await f.capture({ turn: AGAIN, at: AFTER_LATER })).toMatchObject({
+      instructionCandidateCount: 1,
+    });
+
+    expect(await f.apply()).toMatchObject({ status: "applied" });
+    expect(await f.note()).toBe("");
+  });
+
+  it.each(["ended", "replaced"] as const)(
+    "leaves %s sentences over when only the store tells that the words are older",
+    async (over) => {
+      const f = await scene({ over });
+
+      expect(await f.capture({ turn: AGAIN, at: BETWEEN })).toMatchObject({
+        instructionCandidateCount: 0,
+      });
+
+      expect(await f.note()).toContain(OVER);
+    },
+  );
+
+  it("stops a waiting candidate when more of its rule is replaced since its words", async () => {
+    const f = await scene({ over: "ended" });
+    expect(await f.capture({ turn: AGAIN })).toMatchObject({ instructionCandidateCount: 1 });
+    await f.replaceToo(KEPT);
+
+    expect(await f.apply()).toMatchObject({ status: "stopped", stop: "sentences_over_since" });
+
+    expect(await f.note()).toContain(OVER);
+    expect(await f.note()).toContain(KEPT);
+  });
+
+  it("dates each part by the version that recorded it, whatever is written since", async () => {
+    const f = await scene({ over: "ended" });
+    const [ended] = (await f.planning()).partsOverBy(pathOf(f.ruleId));
+    await f.replaceToo(KEPT);
+
+    const parts = (await f.planning()).partsOverBy(pathOf(f.ruleId));
+
+    expect(parts).toHaveLength(2);
+    expect(parts).toContainEqual(ended);
+    const other = parts.find(({ by }) => by === pathOf(otherId));
+    expect(other!.recordedAt! > ended!.recordedAt!).toBe(true);
   });
 
   it("names its plan by the change that ended the sentences", async () => {

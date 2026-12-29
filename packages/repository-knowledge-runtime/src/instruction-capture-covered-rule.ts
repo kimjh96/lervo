@@ -33,6 +33,7 @@ import {
   storePlanReaders,
   type StoreInstructionPlanning,
 } from "./instruction-store-planning.js";
+import { sentencesOverSince } from "./rule-sentences-over.js";
 
 /** Settles covered words, dating the rule in force they state again when the check confirms it. */
 export async function settleCoveredRule(input: {
@@ -84,6 +85,11 @@ export async function settleCoveredRule(input: {
   const { statement, exceptions } = rule;
   const restated = { ruleId, statement, exceptions, turns, now: input.now };
   if ((store?.partsOver(path) ?? null) !== null) {
+    // Said before those sentences were over, the words date the rule and bring none of them back.
+    if (await sentencesOverSince(root, store, path, newestSaidAt(turns))) {
+      await keepRuleStatedAgain(root, { ...restated, check: agreed });
+      return "covered_rule_parts_over";
+    }
     const plan = await createDurableInstructionPlan({
       repositoryRoot: root,
       projectId: input.context.storage.manifest.projectId,
@@ -107,7 +113,8 @@ export async function settleCoveredRule(input: {
       quotes: [],
     });
   }
-  return keepRuleStatedAgain(root, { ...restated, check: agreed });
+  await keepRuleStatedAgain(root, { ...restated, check: agreed });
+  return "covered";
 }
 
 /** Dates a rule in force by the owner's words the check agreed state it again, with what it compared. */
@@ -121,8 +128,7 @@ export async function keepRuleStatedAgain(
     check: Parameters<typeof ruleSourceCheck>[1];
     now: Date;
   },
-): Promise<"covered"> {
+): Promise<void> {
   const check = ruleSourceCheck("stated_again", input.check, input.now);
   await keepRestatedOwnerWords(root, { ...input, quotes: [], check });
-  return "covered";
 }

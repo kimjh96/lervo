@@ -185,6 +185,7 @@ export {
   importKnowledgeStore,
   type KnowledgeStoreImportResult,
 } from "./knowledge-store-exchange.js";
+export { planWordsSaidNow, SENTENCES_OVER_SINCE } from "./rule-sentences-over.js";
 export {
   generatedRuleIdOf,
   inspectStoreAwareInstructionCatalog,

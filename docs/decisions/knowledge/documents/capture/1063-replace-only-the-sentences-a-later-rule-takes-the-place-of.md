@@ -50,7 +50,7 @@ A value can change more than once. The oldest rule says 40 seconds, a later one 
 Words the owner says now ask for the whole rule, so its replaced sentences, and those that had ended (ADR-1068), hold again. The words are planned as a new statement of the same rule.
 
 - **The later rule is judged with it.** A rule still in force that replaced a sentence joins the held rules: one the check finds contradicted is replaced in turn, and any other stays. One that is `ended` is not asked about.
-- **Only newer words count.** Words the rule's source already holds bring nothing back, and neither does a correction ([ADR-0938](0938-correct-an-owner-rule-from-the-words-kept-beside-it.md)), which reads earlier words again.
+- **Only newer words count.** They must be said after everything that took the sentences out of force, as ADR-0938 orders rules (`packages/repository-knowledge-runtime/src/rule-sentences-over.ts`, [rule lifecycle](../../../../specifications/knowledge/knowledge-store/rule-lifecycle.md)). Words the rule's source already holds bring nothing back, and neither does a correction ([ADR-0938](0938-correct-an-owner-rule-from-the-words-kept-beside-it.md)), which reads earlier words again.
 - **Words that capture calls covered** do the same once the independent check agrees. When the rule's text no longer gives its own ID, a new statement would be a second rule: the words are kept with the rule, its sentences stay over, and the settled turn says `covered_rule_parts_over` in `coveredUnknown`. The restore command brings them back.
 
 ### What a session receives

@@ -19,6 +19,7 @@ import {
 } from "@lervo/repository-knowledge";
 import { describe, expect, it } from "vitest";
 
+import { formatIntake } from "../src/durable-instruction-intake-format.js";
 import {
   correctionScene,
   DAY_MS,
@@ -42,6 +43,9 @@ const LATER_WORDS = "Twenty minutes for a build.";
 const AGAIN = "Ten minutes for a build after all, and name it.";
 const YESTERDAY = new Date(Date.now() - DAY_MS);
 const TWO_DAYS_AGO = new Date(Date.now() - 2 * DAY_MS);
+
+/** The clock stands still in these tests, so words said after a change need a later time. */
+const inAMinute = () => new Date(Date.now() + 60_000);
 
 type Over = "ended" | "replaced" | "replaced by a rule that is over";
 
@@ -175,7 +179,7 @@ describe("intake of a rule with sentences that are over, said again", () => {
     async (over) => {
       const f = await scene(over);
 
-      const { result, stderr } = await f.say(AGAIN, new Date());
+      const { result, stderr } = await f.say(AGAIN, inAMinute());
 
       expect(result, stderr).toMatchObject({ status: "applied", ruleId: f.ruleId });
       expect(await f.note()).toBe("");
@@ -184,14 +188,14 @@ describe("intake of a rule with sentences that are over, said again", () => {
       if (over === "replaced")
         expect((await f.planning()).inactiveRuleIds.has(f.laterId!)).toBe(false);
       // Said once more, the whole rule is in force as it is.
-      expect((await f.say(AGAIN, new Date())).result).toMatchObject({ status: "current" });
+      expect((await f.say(AGAIN, inAMinute())).result).toMatchObject({ status: "current" });
     },
   );
 
   it("ends the later rule the words contradict", async () => {
     const f = await scene("replaced");
 
-    const { result, stderr } = await f.say(AGAIN, new Date(), {}, contradicts);
+    const { result, stderr } = await f.say(AGAIN, inAMinute(), {}, contradicts);
 
     expect(result, stderr).toMatchObject({
       status: "applied",
@@ -213,6 +217,37 @@ describe("intake of a rule with sentences that are over, said again", () => {
       expect(f.judged()).toBe(0);
     },
   );
+
+  it.each([unrelated, contradicts])(
+    "keeps a rule said later when older words are stored after it, judged $relation",
+    async (verdict) => {
+      const f = await scene("replaced");
+
+      const { result, stderr } = await f.say(AGAIN, TWO_DAYS_AGO, {}, verdict);
+
+      expect(result, stderr).toMatchObject({
+        status: "current",
+        ruleId: f.ruleId,
+        reasonIds: expect.arrayContaining(["sentences_over_since"]),
+      });
+      expect(await f.note()).toContain(OVER);
+      expect((await f.planning()).inactiveRuleIds.has(f.laterId!)).toBe(false);
+      expect(f.judged()).toBe(0);
+      expect(formatIntake(result!, null)).toContain("quote what the owner says now");
+    },
+  );
+
+  it("brings no ended sentence back by words said before it ended", async () => {
+    const f = await scene("ended");
+
+    const { result, stderr } = await f.say(AGAIN, YESTERDAY);
+
+    expect(result, stderr).toMatchObject({
+      status: "current",
+      reasonIds: expect.arrayContaining(["sentences_over_since"]),
+    });
+    expect(await f.note()).toContain(OVER);
+  });
 
   it("brings nothing back when the rule is corrected to what it says already", async () => {
     const f = await scene("ended");
