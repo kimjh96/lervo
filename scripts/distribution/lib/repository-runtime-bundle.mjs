@@ -7,6 +7,7 @@ import { resolve } from "node:path";
 import { nodeSqliteBundlePlugin } from "./node-sqlite-bundle.mjs";
 import { knowledgeLedgerFoldRulesDefine } from "./knowledge-ledger-fold-rules.mjs";
 import { assertCommandStartBudget } from "./command-start-budget.mjs";
+import { cliUsageTextPlugin } from "./cli-usage-text.mjs";
 import { declaringModuleImportsPlugin } from "./declaring-module-imports.mjs";
 
 /** The member `dist/bin.js` loads for `lervo knowledge gate`, in place of the whole runtime. */
@@ -122,7 +123,12 @@ export async function buildRepositoryRuntime(
       "repository-runtime": whole.specifier,
       ...(includeCli ? { [CLI_MEMBER]: "apps/cli/src/main.ts" } : {}),
     },
-    plugins: [...options.plugins, whole.plugin, declaringModuleImportsPlugin(repositoryRoot)],
+    plugins: [
+      ...options.plugins,
+      whole.plugin,
+      ...(includeCli ? [await cliUsageTextPlugin(repositoryRoot)] : []),
+      declaringModuleImportsPlugin(repositoryRoot),
+    ],
     outdir: outputDirectory,
     splitting: true,
     chunkNames: "repository-runtime-[name]-[hash]",
