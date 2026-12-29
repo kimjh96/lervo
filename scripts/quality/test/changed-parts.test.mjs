@@ -68,14 +68,49 @@ describe("the removable parts of changed lines", () => {
   });
 
   it("asks about the side that changed, not the one beside it", () => {
-    const text = "const x = a &&\n  b;";
-    expect(edits(text, new Set([2]))).toEqual([["without the right side", "const x = (a);"]]);
+    const sides = "const x = a &&\n  b;";
+    expect(edits(sides, new Set([1]))).toEqual([["without the left side", "const x = (b);"]]);
+    expect(edits(sides, new Set([2]))).toEqual([["without the right side", "const x = (a);"]]);
+    const choice = "const x = a\n  ? b\n  : c;";
+    expect(edits(choice, new Set([1])).map(([how]) => how)).toEqual([
+      "always the first",
+      "always the second",
+    ]);
+    expect(edits(choice, new Set([2, 3]))).toEqual([]);
+    const call = "const x = list\n  .map();";
+    expect(edits(call, new Set([1]))).toEqual([]);
+    expect(edits(call, new Set([2]))).toEqual([["call left out", "const x = list;"]]);
+    const list = "const x = [\n  a,\n  b,\n];";
+    expect(changedParts("a.ts", list, new Set([3]))).toEqual([
+      { file: "a.ts", line: 3, start: 15, end: 20, to: "", how: "element left out", was: "b" },
+    ]);
+  });
+
+  it("leaves a return with a value to its parts, and takes out an only member", () => {
+    expect(edits("function f() { return a; }")).toEqual([]);
+    expect(edits("const x = [a];")).toEqual([["element left out", "const x = [];"]]);
+  });
+
+  it("reads an element of a view, and the call a class extends", () => {
+    const view = "const x = <A b={!c} />;";
+    expect(changedParts("a.tsx", view, all(view)).map(({ how }) => how)).toEqual([
+      "without the not",
+    ]);
+    expect(edits("class A extends mixed(b) {}").map(([how]) => how)).toEqual(["argument unset"]);
+  });
+
+  it("shows a part on one line, and no more of it than fits", () => {
+    const was = (text) => changedParts("a.ts", text, all(text))[0].was;
+    expect(was("save(\n  () => 1,\n);")).toBe("save( () => 1, );");
+    expect(was(`save("${"x".repeat(200)}");`)).toBe(`save("${"x".repeat(114)}`);
   });
 
   it("reads the names a file exports", () => {
     const text =
       "export const a = 1, b = 2;\nexport function c() {}\nconst d = 3;\nclass E {}\nexport class F {}";
     expect(exportedNames("a.ts", text)).toEqual(["a", "b", "c", "F"]);
+    const unnamed = "export default function () {}\nexport const { a } = b;\nfirst();";
+    expect(exportedNames("a.ts", unnamed)).toEqual([]);
   });
 });
 
@@ -93,7 +128,12 @@ describe("the changed lines of a diff", () => {
   });
 
   it("does not read a changed line as a file name", () => {
-    const diff = ["+++ b/a.ts", "@@ -1 +1,2 @@", "--- a/no.ts", "+++ b/no.ts", "+x"].join("\n");
-    expect([...linesOfDiff(diff).keys()]).toEqual(["a.ts"]);
+    const noNewline = String.raw`\ No newline at end of file`;
+    for (const hunk of [
+      ["@@ -1 +1,2 @@", "--- a/no.ts", "+++ b/no.ts", "+x"],
+      ["@@ -1,3 +1 @@", "-x", "-y", "-z", "+++ b/no.ts"],
+      ["@@ -1 +1 @@", "-x", noNewline, "+++ b/no.ts", noNewline],
+    ])
+      expect([...linesOfDiff(["+++ b/a.ts", ...hunk].join("\n")).keys()]).toEqual(["a.ts"]);
   });
 });

@@ -33,9 +33,9 @@ export function testsOf({ file, names, tests, changedTests }) {
     if (about > 0 || beside)
       ranked.push({ path, rank: about + (changed.has(path) ? CHANGED_WITH_IT : 0) });
   }
-  ranked.sort((left, right) => right.rank - left.rank || (left.path < right.path ? -1 : 1));
+  ranked.sort((left, right) => right.rank - left.rank);
   return {
     tests: ranked.slice(0, MOST_TEST_FILES).map(({ path }) => path),
-    leftOut: Math.max(0, ranked.length - MOST_TEST_FILES),
+    leftOut: ranked.slice(MOST_TEST_FILES).length,
   };
 }

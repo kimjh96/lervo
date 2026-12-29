@@ -51,7 +51,7 @@ export async function changedSince(git, base) {
     ...["--no-renames", "--src-prefix=a/", "--dst-prefix=b/", start, "--", ...SOURCE],
   );
   const others = await git("ls-files", "-z", "--others", "--exclude-standard", "--", ...SOURCE);
-  const files = [...linesOfDiff(diff)].filter(([, lines]) => lines.size > 0);
+  const files = [...linesOfDiff(diff)];
   return {
     start,
     product: new Map(files.filter(([path]) => !NOT_PRODUCT.test(path))),

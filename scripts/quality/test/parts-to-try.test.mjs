@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { gitIn } from "../lib/changed-lines.mjs";
+import { checkoutState, gitIn } from "../lib/changed-lines.mjs";
 import { partsToTry } from "../lib/parts-to-try.mjs";
 
 const SOURCE = "packages/x/src/fold.ts";
@@ -25,9 +25,12 @@ describe("what is tried of a branch's change", () => {
     await write("packages/x/src/same.ts", "same();\n");
     for (const test of [TEST, GONE]) await write(test, 'from "../src/fold.js"');
     await git("add", ".");
-    const author = ["-c", "user.name=t", "-c", "user.email=t@example.com"];
-    await git(...author, "-c", "commit.gpgsign=false", "commit", "-qm", "start", "--no-verify");
+    await commit();
   });
+  const commit = () => {
+    const author = ["-c", "user.name=t", "-c", "user.email=t@example.com"];
+    return git(...author, "-c", "commit.gpgsign=false", "commit", "-qm", "a", "--no-verify");
+  };
   afterEach(() => rm(root, { recursive: true, force: true }));
   const toTry = (...paths) => partsToTry({ git, root, base: "main", paths });
 
@@ -36,9 +39,54 @@ describe("what is tried of a branch's change", () => {
     await rm(join(root, GONE));
     await write("packages/x/src/new.ts", "new();\n");
     const { files, notInGit } = await toTry("");
-    expect(files).toMatchObject([{ file: SOURCE, tests: [TEST], leftOut: 0 }]);
+    const text = "export const fold = () => 1;\nfirst();\nsecond();\n";
+    expect(files).toMatchObject([{ file: SOURCE, text, tests: [TEST], leftOut: 0 }]);
     expect(files[0].parts.map(({ was }) => was)).toEqual(["second();"]);
     expect(notInGit).toEqual(["packages/x/src/new.ts"]);
+  });
+
+  it("takes the changed tests of the package, and only what this branch changed", async () => {
+    await git("switch", "-qc", "topic");
+    await write("packages/x/src/view.tsx", "shown();\n");
+    await write("packages/x/src/run.mjs", "started();\n");
+    await write("packages/x/src/notes.md", "started();\n");
+    await write("packages/x/test/beside.test.ts", "nothing");
+    await git("add", ".");
+    await commit();
+    await git("switch", "-q", "main");
+    await write("packages/x/src/same.ts", "same();\nmoved();\n");
+    await git("add", ".");
+    await commit();
+    await git("switch", "-q", "topic");
+    await write(".gitignore", "made.ts\n");
+    await write("made.ts", "made();\n");
+    // The owner's own way of showing a diff changes nothing here.
+    await git("config", "diff.external", "false");
+    await git("config", "diff.noprefix", "true");
+    const { files, notInGit } = await toTry("");
+    expect(files.map(({ file, tests }) => [file, tests])).toEqual([
+      ["packages/x/src/run.mjs", ["packages/x/test/beside.test.ts"]],
+      ["packages/x/src/view.tsx", ["packages/x/test/beside.test.ts"]],
+    ]);
+    expect(notInGit).toEqual([]);
+  });
+
+  it("sees that the checkout moved or a file changed", async () => {
+    const states = [await checkoutState(git), await checkoutState(git)];
+    expect(states[0]).toBe(states[1]);
+    await write("packages/x/src/same.ts", "same();\nmore();\n");
+    states.push(await checkoutState(git));
+    await git("add", ".");
+    await commit();
+    states.push(await checkoutState(git));
+    expect(new Set(states).size).toBe(3);
+  });
+
+  it("reads an answer of Git that is longer than a process gives by default", async () => {
+    const long = "x".repeat(2 * 1024 * 1024);
+    await write("long.txt", long);
+    await git("add", ".");
+    expect(await git("show", ":long.txt")).toBe(long);
   });
 
   it("leaves out a file with no removable part, and one outside the asked paths", async () => {

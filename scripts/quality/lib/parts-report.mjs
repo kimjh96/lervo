@@ -1,4 +1,6 @@
 // What the author reads after the parts were tried (ADR-1090): every count with what it leaves out.
+import { OUTCOME, REASON, reasonWords } from "./trial-answers.mjs";
+
 const minutes = (ms) => `${(ms / 60_000).toFixed(1)} min`;
 
 const having = (results, outcome) =>
@@ -7,14 +9,14 @@ const having = (results, outcome) =>
   );
 
 const placeOf = ({ file, part, reason }) =>
-  `  ${file}:${part.line} ${part.how}: ${part.was}${reason === undefined ? "" : ` (${reason})`}`;
+  `  ${file}:${part.line} ${part.how}: ${part.was}${reason === undefined ? "" : ` (${reasonWords(reason)})`}`;
 
 const listed = (title, lines) => (lines.length === 0 ? [] : [title, ...lines]);
 
 export function partsReport({ results, files, notInGit, ms }) {
   const total = files.reduce((sum, { parts }) => sum + parts.length, 0);
   const tried = results.reduce((sum, result) => sum + result.tried.length, 0);
-  const [left, endless, unknown] = ["left", "endless", "unknown"].map((outcome) =>
+  const [left, endless, unknown] = [OUTCOME.left, OUTCOME.endless, OUTCOME.unknown].map((outcome) =>
     having(results, outcome),
   );
   const noticed = tried - left.length - endless.length - unknown.length;
@@ -22,9 +24,11 @@ export function partsReport({ results, files, notInGit, ms }) {
   const incomplete = files.flatMap(({ file, parts, leftOut }) => {
     const result = reached.get(file);
     const missed = parts.length - (result?.tried.length ?? 0);
-    const why = result === undefined ? "not reached" : result.reason;
+    const why = result === undefined ? { code: REASON.notReached } : result.reason;
     return [
-      ...(missed === 0 ? [] : [`  ${file}: ${missed} of ${parts.length} not tried, ${why}`]),
+      ...(missed === 0
+        ? []
+        : [`  ${file}: ${missed} of ${parts.length} not tried, ${reasonWords(why)}`]),
       ...(leftOut === 0 ? [] : [`  ${file}: ${leftOut} more test files name it and did not run`]),
     ];
   });
@@ -39,7 +43,7 @@ export function partsReport({ results, files, notInGit, ms }) {
     ...listed(
       "Test files set aside, because they cannot tell a missing part:",
       results.flatMap(({ file, setAside }) =>
-        setAside.map(({ test, reason }) => `  ${test}, for ${file}: ${reason}`),
+        setAside.map(({ test, reason }) => `  ${test}, for ${file}: ${reasonWords(reason)}`),
       ),
     ),
     ...listed(
