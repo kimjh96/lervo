@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_d66c0b76fa3355d00533f7e6"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "After the decision comparison state was started again, a checkout asks again for its earlier records also when Git has removed the commit it had noted while it could not list them."
