@@ -397,31 +397,36 @@ describe("files whose name says they may hold secrets (ADR-1070)", () => {
   });
 
   it.each([
-    ["a removed code name", false],
-    ["a relation suspicion", true],
-  ])("asks nothing about a document so named that %s raises", async (_cause, suspected) => {
-    const document = "docs/specs/api-token.md";
-    const kept = "export const keepThis = 1;\n";
-    const f = await documented({
-      files: {
-        "src/loader.ts": `export function loadServiceKey() {}\n${kept}`,
-        [document]: `# Service key\n\n${suspected ? "See `src/loader.ts`." : "Call `loadServiceKey` first."} ${SECRET}\n`,
-      },
-    });
-    await f.write("src/loader.ts", kept);
-    await f.commit("remove the loader");
-    if (suspected) await f.queueSuspicion(document, "src/loader.ts");
-    await f.plan({ [document]: { operation: "no_change_needed" } });
-    await f.cycle();
-    await f.cycle();
-    expect(await f.providerCalls()).toEqual([]);
-    const state = await readFreshnessCycleState(f.root);
-    expect(Object.values(state.evidenceRecovery ?? {}).flatMap((item) => item.gaps ?? [])).toEqual([
-      { reason: "document_not_readable", path: document },
-    ]);
-    const status = await inspectDocumentFreshnessStatus(f.root, new Date(testNow()));
-    expect(status.technicalRecovery?.gapCounts).toEqual({ document_not_readable: 1 });
-  });
+    ["a removed code name", false, "docs/specs/api-token.md"],
+    ["a relation suspicion", true, "docs/specs/api-token.md"],
+    ["a removed code name", false, "docs/specs/security.md"],
+    ["a relation suspicion", true, "docs/logs/format.md"],
+  ])(
+    "asks nothing when %s (queued: %s) raises %s, and names it",
+    async (_cause, suspected, document) => {
+      const kept = "export const keepThis = 1;\n";
+      const f = await documented({
+        files: {
+          "src/loader.ts": `export function loadServiceKey() {}\n${kept}`,
+          [document]: `# Service key\n\n${suspected ? "See `src/loader.ts`." : "Call `loadServiceKey` first."} ${SECRET}\n`,
+        },
+      });
+      await f.write("src/loader.ts", kept);
+      await f.commit("remove the loader");
+      if (suspected) await f.queueSuspicion(document, "src/loader.ts");
+      await f.plan({ [document]: { operation: "no_change_needed" } });
+      await f.cycle();
+      await f.cycle();
+      expect(await f.providerCalls()).toEqual([]);
+      const state = await readFreshnessCycleState(f.root);
+      expect(
+        Object.values(state.evidenceRecovery ?? {}).flatMap((item) => item.gaps ?? []),
+      ).toEqual([{ reason: "document_not_readable", path: document }]);
+      const status = await inspectDocumentFreshnessStatus(f.root, new Date(testNow()));
+      expect(status.technicalRecovery?.gapCounts).toEqual({ document_not_readable: 1 });
+      expect(status.unjudgedNames).toEqual({ status: "read", paths: [document] });
+    },
+  );
 
   it("sends the files of a folder that is only named like one", async () => {
     const f = await documented({

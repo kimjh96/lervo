@@ -2,7 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-08-20
-Amended by: [ADR-0502](0502-bind-native-sync-assets-to-standalone-runtime-distributions.md) (published file set)
+Amended by: [ADR-0502](0502-bind-native-sync-assets-to-standalone-runtime-distributions.md) (published file set), [ADR-1102](runtime-bundle/1102-load-only-the-running-commands-code-from-a-split-runtime.md) (the shared runtime is split, and a command loads its own code)
 
 ## Context
 
@@ -23,4 +23,10 @@ Users install one CLI artifact while development code remains modular. This prov
 
 ## Amendment (2026-10-31)
 
-The deployment unit is still one npm package built from modular workspace sources, but it is no longer one file. The package now publishes `dist/bin.js`, `dist/terminal-hook.js`, `dist/node-runtime.js`, the shared `dist/repository-runtime.js` with its members and `repository-runtime.json` inventory, and the native asset pairs under `dist/native/`. The current build and file list are specified in [CLI bundle build configuration and execution](../../distribution/cli-bundle-construction/build.md), under [ADR-0502](0502-bind-native-sync-assets-to-standalone-runtime-distributions.md) and [ADR-0503](../execution/verification/0503-compile-schema-validators-at-build-time.md). `dist/` is a build output and is not tracked in the repository.
+The deployment unit is still one npm package built from modular workspace sources, but it is no longer one file. The package now publishes:
+
+- `dist/bin.js`, `dist/terminal-hook.js`, and `dist/node-runtime.js`
+- the shared `dist/repository-runtime.js` with its members and `repository-runtime.json` inventory
+- the native asset pairs under `dist/native/`
+
+[CLI bundle build configuration and execution](../../distribution/cli-bundle-construction/build.md) specifies the current build and file list, under [ADR-0502](0502-bind-native-sync-assets-to-standalone-runtime-distributions.md) and [ADR-0503](../execution/verification/0503-compile-schema-validators-at-build-time.md). `dist/` is a build output and is not tracked in the repository.

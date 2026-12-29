@@ -249,13 +249,13 @@ async function secondStop(root: string): Promise<string> {
   return said.join("");
 }
 
-/** What the session's prompt hook prints. */
 const promptInput = JSON.stringify({
   hook_event_name: "UserPromptSubmit",
   session_id: "session-1",
   prompt: "Continue",
 });
 
+/** What the session's prompt hook prints. */
 async function promptAnswer(root: string, stderr: string[] = []): Promise<string> {
   const out: string[] = [];
   const code = await runTerminalHookCommand(

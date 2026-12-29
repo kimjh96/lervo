@@ -6,6 +6,8 @@ import {
   documentFreshnessHeld,
   documentFreshnessPolicy,
   documentFreshnessSummaryStatus,
+  documentsUnjudgedForTheirNames,
+  type DocumentsUnjudgedForTheirNames,
   loadRepositoryKnowledgePolicy,
   sha256,
   type DocumentFreshnessCandidateV1,
@@ -46,6 +48,8 @@ export interface DocumentFreshnessStatusReport {
   suspicionQueue?: FreshnessCycleState["suspicionQueue"];
   /** Additive (ADR-1066): the removed code name check's health from the last observed cycle. */
   codeNames?: FreshnessCycleState["codeNames"];
+  /** Additive (ADR-1070): documents never judged for their names, or why they are unknown. */
+  unjudgedNames?: DocumentsUnjudgedForTheirNames;
   /** Additive (ADR-0716): the summary set with margins; null when the web cannot be read. */
   summarySet?: DocumentFreshnessSummaryStatus | null;
   counts: { byState: Record<string, number>; byPriority: Record<string, number> };
@@ -91,7 +95,8 @@ export async function inspectDocumentFreshnessStatus(
   root: string,
   now: Date,
 ): Promise<DocumentFreshnessStatusReport> {
-  const policy = documentFreshnessPolicy(await loadRepositoryKnowledgePolicy(root));
+  const knowledgePolicy = await loadRepositoryKnowledgePolicy(root);
+  const policy = documentFreshnessPolicy(knowledgePolicy);
   const state = await knowledgeStoreViewInspectionRoot(root);
   const [candidates, holds, cycle] = await Promise.all([
     listFreshnessCandidates(state),
@@ -111,6 +116,7 @@ export async function inspectDocumentFreshnessStatus(
     enabled: policy.enabled,
     ...(cycle.suspicionQueue === undefined ? {} : { suspicionQueue: cycle.suspicionQueue }),
     ...(cycle.codeNames === undefined ? {} : { codeNames: cycle.codeNames }),
+    unjudgedNames: await documentsUnjudgedForTheirNames(root, knowledgePolicy),
     summarySet: await documentFreshnessSummaryStatus(root),
     technicalRecovery: {
       pending: Object.values(cycle.evidenceRecovery ?? {}).filter(

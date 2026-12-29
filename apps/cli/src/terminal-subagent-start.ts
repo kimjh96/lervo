@@ -12,6 +12,13 @@ import { answerLimit, knowledgeReading } from "./terminal-knowledge-reading.js";
 import { resolveTerminalRoots } from "./terminal-roots.js";
 import { sessionStartKnowledge } from "./terminal-session-knowledge.js";
 import { withoutBookkeeping } from "./terminal-session-start.js";
+import {
+  repositoryStartFailure,
+  startFailureLine,
+  startFailureLines,
+  terminalStartFailure,
+  type TerminalStartFailure,
+} from "./terminal-start-failures.js";
 import type { CliIo } from "./types.js";
 
 export type SubagentStartInput = ParsedSessionStartInput & { subagentId: string };
@@ -55,13 +62,18 @@ async function subagentStartText(
   const within = <T>(read: () => Promise<T>) =>
     withinTerminalDeadline(deadline, "subagent_start", read);
   const { evidenceRoot, executionRoot } = await within(() => resolveTerminalRoots(cwd));
-  // The base, the agent, and the knowledge fail apart: the start still brings the others, or says
-  // that no knowledge came.
-  const [base, agent] = await Promise.all([
+  // The base, the agent, and the knowledge fail apart: the start brings the others and names each
+  // that did not come.
+  const failures: TerminalStartFailure[] = [];
+  const failed = (part: "base" | "agent") => (error: unknown) => {
+    failures.push(terminalStartFailure(part, error));
+    return null;
+  };
+  const [read, agent] = await Promise.all([
     within(async () => {
-      const { lines } = await prepareTerminalBaseParts(evidenceRoot, deadline, executionRoot);
-      return withoutBookkeeping(lines).join(SEPARATOR);
-    }).catch(() => null),
+      const parts = await prepareTerminalBaseParts(evidenceRoot, deadline, executionRoot);
+      return { lines: withoutBookkeeping(parts.lines), failures: parts.failures };
+    }).catch(failed("base")),
     // A subagent works for the session's agent, whose memory its tool calls bring too (ADR-0693).
     within(() =>
       memorySessionAgent({
@@ -72,8 +84,11 @@ async function subagentStartText(
         occurredAt: now.toISOString(),
         environment,
       }),
-    ).catch(() => null),
+    ).catch(failed("agent")),
   ]);
+  const missing = startFailureLines([...(read?.failures ?? []), ...failures]);
+  const base =
+    [...(read?.lines ?? []), ...(missing === null ? [] : [missing])].join(SEPARATOR) || null;
   const baseRoom = base === null ? 0 : base.length + SEPARATOR.length;
   const knowledge = await sessionStartKnowledge({
     evidenceRoot,
@@ -90,7 +105,7 @@ async function subagentStartText(
   return parts.length === 0 ? null : parts.join(SEPARATOR);
 }
 
-/** Answers a start inside a subagent; a failure answers nothing and never blocks it. */
+/** Answers a start inside a subagent; a failure is said and never blocks it. */
 export async function answerSubagentStart(
   io: Pick<CliIo, "cwd" | "stdout">,
   provider: TerminalIntegrationProvider,
@@ -100,7 +115,11 @@ export async function answerSubagentStart(
 ): Promise<void> {
   const deadline = startedAt + TERMINAL_HOOK_BUDGET_MS;
   const text = await subagentStartText(io.cwd, provider, input, deadline, environment).catch(
-    () => null,
+    // Every part after the repository's fails apart, so only the look for it ends up here.
+    (error: unknown) => {
+      const failure = repositoryStartFailure(error);
+      return failure === null ? null : startFailureLine(failure);
+    },
   );
   io.stdout(
     text === null

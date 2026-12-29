@@ -241,6 +241,10 @@ routes:
     path: distribution/host-follower
     priority: 71
     description: "The host follower that installs published releases on its own: what it installs, when it rolls back or holds a rollback, and what it reports."
+  - id: distribution.runtime-bundle
+    path: distribution/runtime-bundle
+    priority: 71
+    description: "How the CLI and Node runtime are bundled: the files a build emits, what each command loads, and the bounds the build enforces."
   - id: distribution
     path: distribution
     priority: 70

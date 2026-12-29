@@ -29,6 +29,7 @@ So a query's answer can reach a quarter of these misses at most. The first call 
 
 - It is the last notice to take room and has room of its own, at most 1,500 characters. The every-reply rules still end the answer after it, as [ADR-0822](../../knowledge/store/0822-end-tool-answers-with-the-every-reply-rules-by-title.md) decides. The first call on a file is also the call that brings the file's rules, and those can fill the 1,500 characters they share with memories. So the line may use the rest of the provider's whole answer (9,000 characters for Claude, 4,000 for Codex), less the text that ends every answer and 1,000 characters kept for other lines, such as work changes.
 - A file that did not fit is not counted as told, so its next call names its documents. The answer says how many were left out (`governing_documents_left_out`), and the session's state adds them to `governingLeftOutCount`. When not even that line fits, only the count is kept.
+- A path a call reads, or may write, gets a line only when it is a file of the checkout the call works in, as in a query's answer. A program Lervo does not read passes every word as a path, so `gh pr view` names `pr` and `view`, and a document that writes a folder `pr/` names `pr`. A certain write needs no file yet, because it may make the one a document already names. Added on 2026-12-29 (`pli_9a939b36`).
 - It never holds a call. A call held for another reason carries no line; its repeat does.
 - Without a stored index the hook adds nothing. The query and the turn's own judgment say that the index is missing.
 - The session's host-private state keeps at most 128 told files. A file dropped from it is told about again.
@@ -52,6 +53,8 @@ On a build of this change, not on an installed release:
 
 - On the transcripts of 2026-12-26 in `lervo`, 1,575 of 10,014 calls would carry a line. A context would get 5 files and 1,472 characters at p50, 15 files and 4,031 characters at p95, and 27 files and 6,354 characters at most, over 410 contexts. This is an estimate from the paths written in the calls, not from the hook.
 
+- Without the condition that the path is a file, 1,997 of 4,472 lines (45%) given in `lervo` on 2026-12-28 UTC, on installed releases, named a plain word such as `pr`, `view`, or `state`. They took 340,495 of 1,069,710 characters of these notices. The day's 12,868 calls of main sessions, replayed through the judgment without and with the condition against the files and index of 2026-12-29, give 5,913 lines and 3,428. The second number is too low by the files that branches of that day held and that are gone since: 500 names of paths with a slash or a dot were left out, some of them such files.
+
 **Not shown.** That more documents are read before an edit is not known until one day on an installed release is counted the same way (`pli_9a939b36`).
 
 ## Rejected alternatives
@@ -66,4 +69,4 @@ On a build of this change, not on an installed release:
 - `packages/repository-knowledge/test/document-governing-index.test.ts`: only a document that names the file itself.
 - `apps/cli/test/governing-preference.test.ts`: unknown without an index, and no line for a directory, a document, or a missing file.
 - `apps/cli/test/knowledge-query-output.test.ts`: the place in the answer, the bounds, and the unchanged reading of the hits.
-- `apps/cli/test/terminal-governing-documents.test.ts`: the first read, a shell read, once per context, after a compaction, a subagent, a held write, a first read whose rules fill their own room, the room other notices took, the notice's own bound, the count of what was left out, and an answer past the hook's deadline.
+- `apps/cli/test/terminal-governing-documents.test.ts`: the first read, a shell read, a command's words that are no file or that the file system refuses, the call's own checkout, a file about to be made, once per context, after a compaction, a subagent, a held write, a first read whose rules fill their own room, the room other notices took, the notice's own bound, the count of what was left out, and an answer past the hook's deadline.

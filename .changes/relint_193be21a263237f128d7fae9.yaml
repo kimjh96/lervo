@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_193be21a263237f128d7fae9"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Keep the check for removed paths fast when many mentioned paths stand behind a link"

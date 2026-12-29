@@ -6,7 +6,7 @@ import { runAssignedDeliberationWorkerCommand } from "./assigned-deliberation-wo
 import { CommandFailure, CommandUsageError, writeCommandError } from "./command-error-output.js";
 import type { ManagedDeliberationOutcome } from "./managed-deliberation.js";
 import type { RunProvider } from "./managed-run.js";
-import type { CliIo, CliServices } from "./types.js";
+import type { CliIo, CommandServices } from "./types.js";
 import {
   formatDeliberationInspection,
   inspectManagedDeliberation,
@@ -23,7 +23,7 @@ export const deliberateUsage =
 async function runDeliberationArtifactCommand(
   args: string[],
   io: CliIo,
-  services: CliServices,
+  services: CommandServices,
 ): Promise<number> {
   let storage;
   try {
@@ -63,7 +63,7 @@ async function runDeliberationArtifactCommand(
 async function runDeliberationStatusCommand(
   args: string[],
   io: CliIo,
-  services: CliServices,
+  services: CommandServices,
 ): Promise<number> {
   let parsed;
   try {
@@ -156,7 +156,7 @@ export function formatDeliberationOutcome(outcome: ManagedDeliberationOutcome): 
 export async function runDeliberateCommand(
   args: string[],
   io: CliIo,
-  services: CliServices,
+  services: CommandServices,
 ): Promise<number> {
   if (args[0] === "assigned-worker") {
     return runAssignedDeliberationWorkerCommand(args.slice(1), io, services);

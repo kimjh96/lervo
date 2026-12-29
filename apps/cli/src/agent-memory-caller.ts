@@ -1,4 +1,4 @@
-import { listAgents } from "@lervo/agent-workforce";
+import { readAgentRoleId } from "@lervo/agent-workforce";
 import { recordEffectNotice } from "@lervo/project";
 import { sha256 } from "@lervo/repository-knowledge";
 
@@ -41,8 +41,9 @@ export async function callerAgent(
     refuse(`This session runs as ${caller}; LERVO_AGENT_ID names another agent.`);
   if (named !== undefined && named !== caller)
     refuse("An agent uses only its own memory; --agent may only name the session's agent.");
-  const registered = await listAgents(root, { readOnly: true }).then(
-    (agents) => agents.some((agent) => agent.agentId === caller),
+  // Being registered needs no role verified, so one command does not verify the whole team.
+  const registered = await readAgentRoleId(root, caller, { readOnly: true }).then(
+    (roleId) => roleId !== null,
     () => false,
   );
   if (!registered)

@@ -36,6 +36,17 @@ const DISCOVERY_NEUTRAL_GIT_VARIABLES = new Set([
   "GIT_COMMITTER_DATE",
 ]);
 
+/**
+ * The discovery that names what Git does here. With none of the variables `path` removes, both find
+ * the repository from the root's files, so they share one remembered answer: a command that asked in
+ * both ways ran the same Git process twice (pli_c5bdf349).
+ */
+export function effectiveDiscovery(discovery: GitDiscovery): GitDiscovery {
+  return [...PATH_DISCOVERY_REMOVED].some((name) => process.env[name] !== undefined)
+    ? discovery
+    : "path";
+}
+
 /** The environment Git runs with; undefined keeps the process environment. */
 export function discoveryEnvironment(discovery: GitDiscovery): NodeJS.ProcessEnv | undefined {
   if (discovery === "environment") return undefined;

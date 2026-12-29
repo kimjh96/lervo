@@ -486,10 +486,10 @@ describe("the default branch's answers kept while its tips stay (pli_48ffcee4)",
 
 // pli_552afa3b: on 2026-12-19 every look of ~/Lervo/lervo judged the same open results again,
 // about 0.55 s of landedBy each, though main had not moved.
-describe("landing judgments kept while main's tips and history stay (pli_552afa3b)", () => {
+describe("landing judgments kept while the history stays (pli_552afa3b, pli_e8dcd090)", () => {
   const keptJudgments = (): LandedKept => new LandedJudgments(new DefaultBranchAnswers());
 
-  it("asks Git nothing for a judged commit while main stays, and judges again once main moves", async () => {
+  it("judges no commit again, and asks only what main holds once main moves", async () => {
     const result = await commitIn(own, "A\nb\nc\n");
     const child = await commitIn(own, "A\nB\nc\n");
     const elsewhere = await commitIn(root, "elsewhere", "other.txt");
@@ -505,7 +505,22 @@ describe("landing judgments kept while main's tips and history stay (pli_552afa3
     await commitIn(root, "later", "later.txt");
     asked.length = 0;
     expect(await landedBy(root, [merge, result], [child, elsewhere], kept)).toEqual(fresh);
-    expect(asked.filter((command) => command !== "for-each-ref")).not.toEqual([]);
+    // Whether main holds the one approved commit that carries the result.
+    expect(asked).toEqual(["for-each-ref", "merge-base"]);
+  });
+
+  it("counts an approved commit that carries the result from the look after main took it", async () => {
+    const result = await commitIn(own, "A\nb\nc\n");
+    const later = await commitIn(own, "A\nB\nc\n");
+    const before = await gitIn(root, "rev-parse", "main");
+    const kept = keptJudgments();
+    const covering = async () =>
+      (await landedBy(root, [result], [later], kept)).landed.get(result) ?? [];
+    expect(await covering()).toEqual([]);
+    await land();
+    expect(await covering()).toEqual([later]);
+    await gitIn(root, "reset", "-q", "--hard", before);
+    expect(await covering()).toEqual([]);
   });
 
   it("keeps nothing a judgment made while a Git call failed, and judges as Git answers once it can", async () => {
@@ -561,6 +576,19 @@ describe("landing judgments kept while main's tips and history stay (pli_552afa3
     const now = await landedBy(root, [result], [later]);
     expect([...now.landed]).toEqual([]);
     expect(await landedBy(root, [result], [later], kept)).toEqual(now);
+  });
+
+  it("judges a merge again when a replace ref changes its parents, and once it is gone", async () => {
+    const first = await gitIn(root, "rev-parse", "main");
+    const approved = await commitIn(own, "A\nb\nc\n");
+    const merge = await land();
+    const kept = keptJudgments();
+    const landed = async () => (await landedBy(root, [merge], [approved], kept)).landed.get(merge);
+    expect(await landed()).toContain(approved);
+    await gitIn(root, "replace", "--graft", merge, first);
+    expect(await landed()).toBeUndefined();
+    await gitIn(root, "replace", "-d", merge);
+    expect(await landed()).toContain(approved);
   });
 
   it("keeps no pair Git could not read, and asks of it again", async () => {

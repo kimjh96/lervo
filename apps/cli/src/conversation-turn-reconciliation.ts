@@ -275,6 +275,8 @@ export async function reconcileAtStop(input: {
   readonly stopHookActive: boolean;
   /** When the `Stop` hook started, on the `performance.now()` clock. */
   readonly startedAt: number;
+  /** The hook's error output, which a served hook's answer carries. */
+  readonly stderr: (message: string) => void;
 }): Promise<string | null> {
   const deadline = input.startedAt + STOP_RECONCILIATION_MS;
   // The first run also checks the branch commands that went ahead unchecked, and blocks once on
@@ -297,7 +299,7 @@ export async function reconcileAtStop(input: {
           deadline,
         }),
   ]);
-  await noteUncheckedTurn(input, turn);
+  await noteUncheckedTurn(input, turn, input.stderr);
   const reasons = [turn.blockReason, branchFindings].filter((reason) => reason !== null);
   return reasons.length === 0 ? null : reasons.join("\n\n");
 }
