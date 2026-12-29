@@ -4,9 +4,12 @@ import {
   clearHeldOwnerRule,
   keepRestatedOwnerWords,
   ruleSourceCheck,
+  saysRuleAnew,
   type PlannedInstruction,
   type ProposedOwnerRule,
 } from "@lervo/repository-knowledge-runtime";
+
+import type { DurableInstructionPlan } from "@lervo/repository-knowledge";
 
 import { heldAfterApply } from "./durable-instruction-held-check.js";
 import type {
@@ -14,6 +17,24 @@ import type {
   IntakeAttemptContext,
 } from "./durable-instruction-intake-attempt.js";
 import type { DurableInstructionIntakeResult } from "./durable-instruction-intake-outcomes.js";
+
+/**
+ * Whether the plan's rule stays as it is: in force word for word, or with sentences that are over
+ * and words its source already holds, which bring none of them back.
+ */
+export async function ruleStaysAsItIs(
+  input: DurableInstructionIntakeInput,
+  plan: Pick<DurableInstructionPlan, "status" | "ruleId" | "targetPath">,
+  store: IntakeAttemptContext["store"],
+): Promise<boolean> {
+  if (plan.status === "current") return true;
+  const { corrects, turns } = input.owner;
+  if (corrects !== undefined || plan.ruleId === null || plan.targetPath === null) return false;
+  return (
+    (store?.partsOver(plan.targetPath) ?? null) !== null &&
+    !(await saysRuleAnew(input.repositoryRoot, plan.ruleId, turns))
+  );
+}
 
 export async function settleCurrentRule(
   input: DurableInstructionIntakeInput,

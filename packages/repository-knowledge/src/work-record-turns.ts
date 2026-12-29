@@ -14,8 +14,8 @@ import { leavingTakes, openReviews, shownResults } from "./work-record-shown.js"
 import { unapprovedBy, type WorkLanded } from "./work-record-approval.js";
 import { callWaiting, moveUp, WorkDraft, type WorkMove } from "./work-record-draft.js";
 import { ownerStopped } from "./work-record-owner-acts.js";
-import { toldCallEvents, type WorkToldCall } from "./work-record-told.js";
-import { waitAtTurnEnd } from "./work-record-waits.js";
+import { answeredMessageCalls, toldCallEvents, type WorkToldCall } from "./work-record-told.js";
+import { heldWait, waitAtTurnEnd } from "./work-record-waits.js";
 import { noteShown, recordWait, seenAsIs, type OnMain } from "./work-record-wait-of.js";
 
 /**
@@ -40,6 +40,12 @@ export interface WorkTurnEnd {
    * the end is judged ({@link toldCallEvents}).
    */
   readonly told?: readonly WorkToldCall[];
+  /**
+   * The owner's messages that joined the turn and that its agent read before it said its last words,
+   * by their numbers. A turn that ended normally answered them, so their calls are taken as told in
+   * it (ADR-1085).
+   */
+  readonly answered?: readonly string[];
   readonly ending: WorkTurnEnding;
   /**
    * The agent made a commit of its own that changes files, not a merge; null when the CLI could
@@ -81,10 +87,8 @@ function accept(draft: WorkDraft, end: EndJudged, ownId: string | null): void {
     // Its requester would not have it, so silence of whoever it went up to does not accept it.
     if (!leavingTakes(item)) continue;
     if (unapprovedBy(draft.ledger, item, item.result.commit, end.landed).length > 0) continue;
-    callWaiting(draft, draft.change(itemId, "closed", { state: "done" }), {
-      itemId: ownId,
-      agent: end.agent,
-    });
+    const closed = draft.change(itemId, "closed", { state: "done" });
+    callWaiting(draft, closed, { itemId: ownId, agent: end.agent }, "taken");
   }
 }
 
@@ -112,6 +116,19 @@ function limitCleared(draft: WorkDraft, end: WorkTurnEnd): void {
   }
 }
 
+/**
+ * ADR-1085: the turn that met the limit had handed its record a wait after the call it was for, so
+ * the wait answers that call and its end calls the worker, as after a normal end. Not for the
+ * owner's record or the owner's words, which the turn may not have answered yet, nor while results
+ * under the record are still to be taken: those are given again.
+ */
+function restsOnHandedWait(ledger: WorkLedger, record: WorkRecord): boolean {
+  if (record.requester.kind === "owner" || record.urgent) return false;
+  const wait = heldWait(ledger, record.itemId);
+  if (wait === null || wait.on === null || wait.revision < record.callRevision) return false;
+  return shownResults(ledger, record).length === 0;
+}
+
 function limited(draft: WorkDraft, end: WorkTurnEnd, until: string | null): void {
   const { agent, itemId, provider } = end;
   // Only the owner's word ends the owner's stop.
@@ -128,8 +145,8 @@ function limited(draft: WorkDraft, end: WorkTurnEnd, until: string | null): void
     },
   });
   const record = draft.ledger.records.get(itemId);
-  if (record?.state === "open" && sameParty(record.with, agent))
-    draft.change(record.itemId, "limited", {}, true);
+  if (record?.state !== "open" || !sameParty(record.with, agent)) return;
+  if (!restsOnHandedWait(draft.ledger, record)) draft.change(record.itemId, "limited", {}, true);
 }
 
 /** A turn ended: results it accepted close, and work it did not move follows rule 2. */
@@ -177,19 +194,25 @@ export function endToldCalls(ledger: WorkLedger, end: Omit<EndJudged, "shown">):
 function judgeTurn(draft: WorkDraft, end: EndJudged, ownId: string | null): void {
   const told = (end.told ?? []).filter(({ itemId }) => itemId !== ownId);
   for (const event of toldCallEvents(draft.ledger, told)) draft.add(event);
+  const answered =
+    end.ending.kind === "normal"
+      ? answeredMessageCalls(draft.ledger, end.agent, end.answered ?? [])
+      : [];
+  for (const call of answered) draft.add({ type: "plan.work.called", payload: call });
   const judged: EndJudged = {
     ...end,
     shown: [
       ...end.shown,
       ...told.flatMap(({ itemId, revision, shown }) => [{ itemId, revision }, ...shown]),
+      ...answered,
     ],
   };
   if (end.ending.kind === "normal") accept(draft, judged, ownId);
   const onMain = end.onMain ?? null;
   noteShown(draft, judged.shown, end.agent, onMain);
   const own = ownId === null ? [] : [ownId];
-  for (const itemId of new Set([...own, ...told.map((call) => call.itemId)]))
-    settle(draft, judged, itemId, onMain);
+  const calls = [...told, ...answered].map((call) => call.itemId);
+  for (const itemId of new Set([...own, ...calls])) settle(draft, judged, itemId, onMain);
 }
 
 /** Rule 2 for one record the ended turn was for, unless its holder moved it or it waits. */

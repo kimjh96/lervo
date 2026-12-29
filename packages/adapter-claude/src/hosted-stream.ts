@@ -215,8 +215,10 @@ export class ClaudeHostedStreamDecoder
     if (said === null) return [];
     const ended = this.ending?.() ?? [];
     if (said === "works") return [...ended, ...this.startTurn()];
-    // A turn that Claude Code took up and that wrote nothing has no result of its own.
-    return this.inTurn ? [...ended, ...this.over(null, this.stopping(), false)] : ended;
+    // Nothing follows, so a stop asked for while an end waited stopped nothing. A turn that Claude
+    // Code took up and that wrote nothing has no result of its own.
+    const stopped = this.stopping();
+    return this.inTurn ? [...ended, ...this.over(null, stopped, false)] : ended;
   }
 
   private decoded(line: Line): HostedDecodedEvent[] {

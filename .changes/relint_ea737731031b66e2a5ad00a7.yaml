@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_ea737731031b66e2a5ad00a7"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Open only the asking agent's texts in lervo agent memory show and recall, and keep an item its agent's when recall reads an older text"

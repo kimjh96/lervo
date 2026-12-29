@@ -9,7 +9,7 @@ use lervo_session_protocol::{HostMessage, Identifier, RequestFailedMessageCode};
 
 use super::Left;
 use crate::messages;
-use crate::rooms::{Room, RoomWork, SESSION_ENDED};
+use crate::rooms::Room;
 use crate::subscriber::{Output, Subscriber};
 use crate::turns::Arrival;
 use tokio::sync::oneshot;
@@ -66,6 +66,14 @@ pub(crate) struct Range {
     pub reply: Reply,
 }
 
+/// A turn that another agent's mention delivered.
+pub(crate) struct Delivery {
+    pub delivery_id: String,
+    pub text: String,
+    /// What it kept when it arrived, so a stop after it holds for it (`Turns::stopped_since`).
+    pub arrived: u64,
+}
+
 /// Commands a session accepts. Each actor answers the commands its conversation mode supports.
 pub(crate) enum Command {
     Attach {
@@ -117,10 +125,7 @@ pub(crate) enum Command {
     Release,
     /// Gives the session a turn another agent's mention delivered, after its running turn
     /// (Lervo ADE rooms).
-    Deliver {
-        delivery_id: String,
-        text: String,
-    },
+    Deliver(Delivery),
     /// Asks a session that waits for it (`RoomWork::Renews`) to end its provider, so that it starts
     /// again on the settings of now. A session with work by then declines by dropping `agrees`; one
     /// that agrees answers where what it leaves will come once the provider ended.
@@ -142,17 +147,13 @@ pub(crate) enum Command {
 
 impl Command {
     /// Answers a turn that reaches no provider, so that whoever gave it gives it again.
-    pub(crate) fn give_back(self, room: &Room) {
+    pub(crate) fn give_back(self, session: &str, room: &Room) {
         match self {
             Self::Send { request, reply, .. } => {
                 let code = RequestFailedMessageCode::SessionEnded;
                 reply.send(messages::failed(&request, code));
             }
-            Self::Deliver { delivery_id, .. } => {
-                let code = SESSION_ENDED.to_owned();
-                // The worker outlives every session; a host shutting down drops the note.
-                let _ = room.work.send(RoomWork::Unwritten { delivery_id, code });
-            }
+            Self::Deliver(turn) => room.ended_before(session, turn),
             _ => {}
         }
     }

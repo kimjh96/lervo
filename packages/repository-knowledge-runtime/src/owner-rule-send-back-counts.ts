@@ -14,7 +14,7 @@ import type {
   TurnJudgmentEntry,
   TurnJudgmentViolation,
 } from "./owner-rule-turn-judgments.js";
-import { correctedRule, heldCorrection } from "./turn-judgment-correction.js";
+import { brokenAgainRule, correctedRule, heldCorrection } from "./turn-judgment-correction.js";
 
 /**
  * What became of a send-back: not yet delivered, never to be since the owner ended its rule
@@ -233,9 +233,7 @@ export function ruleSendBackCounts(
         const held = heldOf(ruleId);
         held.sentBack += 1;
         if (correctedRule(correction, ruleId)) held.putRight += 1;
-        // An unfinished judgment keeps the breaks it confirmed, so the rule was broken again.
-        else if (correction?.violations.some((item) => item.ruleId === ruleId) === true)
-          held.brokenAgain += 1;
+        else if (brokenAgainRule(correction, ruleId)) held.brokenAgain += 1;
         else held.notKnown += 1;
       }
   }

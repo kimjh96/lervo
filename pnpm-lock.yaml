@@ -1236,6 +1236,9 @@ importers:
       '@lervo/execution-contract':
         specifier: workspace:*
         version: link:../execution-contract
+      '@lervo/message-catalog':
+        specifier: workspace:*
+        version: link:../message-catalog
       '@lervo/node-work-admission':
         specifier: workspace:*
         version: link:../node-work-admission

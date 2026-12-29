@@ -44,6 +44,7 @@ import {
   writePreparedRepositorySnapshot,
 } from "../src/terminal-prepared-snapshot.js";
 import { captureTerminalRepositorySnapshot } from "../src/terminal-repository-snapshot.js";
+import { runServedTerminalHook } from "../src/terminal-context-served-hook.js";
 import { runTerminalHookCommand } from "../src/terminal-hook-command.js";
 import { createTerminalStageObservation } from "../src/terminal-stage-observation.js";
 import { answerReenteredStop } from "../src/terminal-stop-decision.js";
@@ -249,20 +250,21 @@ async function secondStop(root: string): Promise<string> {
 }
 
 /** What the session's prompt hook prints. */
-async function promptAnswer(root: string): Promise<string> {
+const promptInput = JSON.stringify({
+  hook_event_name: "UserPromptSubmit",
+  session_id: "session-1",
+  prompt: "Continue",
+});
+
+async function promptAnswer(root: string, stderr: string[] = []): Promise<string> {
   const out: string[] = [];
   const code = await runTerminalHookCommand(
     ["--provider", "claude", "--contract", "2"],
     {
       cwd: root,
       stdout: (message) => out.push(message),
-      stderr: () => undefined,
-      stdin: async () =>
-        JSON.stringify({
-          hook_event_name: "UserPromptSubmit",
-          session_id: "session-1",
-          prompt: "Continue",
-        }),
+      stderr: (message) => stderr.push(message),
+      stdin: async () => promptInput,
     },
     { createTerminalStageObservation },
   );
@@ -325,6 +327,48 @@ describe("ADR-1088 unlinked documents at Stop", () => {
     // The next prompt tells it, and the one after it, with no change in between, does not.
     expect(await promptAnswer(repo.root)).toContain("\\n  docs/specs/new.md");
     expect(await promptAnswer(repo.root)).not.toContain("docs/specs/new.md");
+  });
+
+  it("says so when it cannot record that a prompt told of them, and tells them again", async () => {
+    const { repo, stop } = await start();
+    await repo.write("docs/specs/new.md", "# New\n");
+    await stop();
+    const lock = resolve(repo.root, ".lervo/state/knowledge/freshness-suspicions/store.lock");
+    await rm(lock, { force: true });
+    await mkdir(lock);
+    const said: string[] = [];
+    expect(await promptAnswer(repo.root, said)).toContain("\\n  docs/specs/new.md");
+    expect(said.join("")).toContain("prompt_mark_not_recorded (unlinked_documents, ");
+    expect(await promptAnswer(repo.root)).toContain("\\n  docs/specs/new.md");
+  });
+
+  it("says so in the host's log when a served prompt cannot record it", async () => {
+    const { repo, stop } = await start();
+    await repo.write("docs/specs/new.md", "# New\n");
+    await stop();
+    const lock = resolve(repo.root, ".lervo/state/knowledge/freshness-suspicions/store.lock");
+    await rm(lock, { force: true });
+    await mkdir(lock);
+    const late: string[] = [];
+    const answer = await runServedTerminalHook(
+      {
+        version: 1,
+        kind: "prompt",
+        runtime: `sha256:${"a".repeat(64)}`,
+        cwd: repo.root,
+        args: ["--provider", "claude", "--contract", "2"],
+        environment: { ...process.env } as never,
+        elapsed: 0,
+        input: promptInput,
+      },
+      (_kind, message) => late.push(message),
+    );
+    expect(answer.stdout).toContain("\\n  docs/specs/new.md");
+    await answer.drain?.();
+    expect(answer.stderr).toBe("");
+    expect(late).toEqual([
+      expect.stringMatching(/^prompt_mark_not_recorded \(unlinked_documents, \w+\): /u),
+    ]);
   });
 
   it("records a second Stop whose turn cannot be read as unchecked", async () => {

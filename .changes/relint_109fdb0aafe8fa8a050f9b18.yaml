@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_109fdb0aafe8fa8a050f9b18"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "A notice about a stopped rule correction now names whole rules and counts the rest, and a subagent start that could not deliver knowledge says so."
