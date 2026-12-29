@@ -6,6 +6,7 @@ import {
   MAXIMUM_SUSPECT_DOCUMENTS,
   type DocumentFreshnessSuspicionSetV1,
 } from "./document-freshness-suspicion-queue.js";
+import { splitByUnlinkedNotice } from "./document-freshness-notice.js";
 import type { DocumentLifecycleGitPort } from "./document-lifecycle-git.js";
 import { documentLinksOf } from "./document-link-web.js";
 import { archiveScopes, historicalDocumentMarker } from "./historical-documents.js";
@@ -140,15 +141,28 @@ export async function linkedSinceNamed(
   }
 }
 
-/** `set` once a turn was told of every document it holds. */
-export const withUnlinkedTold = (
-  { unlinkedUntoldDocuments = [], ...set }: DocumentFreshnessSuspicionSetV1,
+/**
+ * `set` once its line was delivered, which listed `listed`. Those it only counted leave the set: no
+ * later prompt tells of them, and a turn that writes one is asked as about any unlinked document.
+ */
+export function withUnlinkedTold(
+  { unlinkedDocuments = [], unlinkedUntoldDocuments = [], ...set }: DocumentFreshnessSuspicionSetV1,
+  listed: ReadonlySet<string>,
   now: Date,
-): DocumentFreshnessSuspicionSetV1 => ({
-  ...set,
-  ...keptUnlinkedDocuments([...(set.unlinkedDocuments ?? []), ...unlinkedUntoldDocuments]),
-  unlinkedToldAt: now.toISOString(),
-});
+): DocumentFreshnessSuspicionSetV1 {
+  const heard = unlinkedUntoldDocuments.filter((path) => listed.has(path));
+  return {
+    ...set,
+    ...keptUnlinkedDocuments([...unlinkedDocuments, ...heard]),
+    unlinkedToldAt: now.toISOString(),
+  };
+}
+
+/** What a set keeps of the documents its turn's notice was about: only those it listed were told. */
+export function keptOfUnlinkedNotice(paths: readonly string[]) {
+  const { listed, counted } = splitByUnlinkedNotice(paths);
+  return { ...keptUnlinkedDocuments(listed), ...keptUntoldDocuments(counted) };
+}
 
 /** What a set keeps of the documents a turn was told of. */
 export const keptUnlinkedDocuments = (paths: readonly string[]) =>

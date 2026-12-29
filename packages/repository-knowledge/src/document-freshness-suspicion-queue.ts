@@ -78,8 +78,9 @@ export interface DocumentFreshnessSuspicionSetV1 {
    */
   unlinkedDocuments?: string[];
   /**
-   * Additive (turn end, ADR-1088): those only the second `Stop` found, which no turn was told of
-   * yet. Once the session's next turn is told, they join `unlinkedDocuments`.
+   * Additive (turn end, ADR-1088): those no turn was told of by name yet: what only the second
+   * `Stop` found, and what a notice only counted. Once a line names one, it joins
+   * `unlinkedDocuments`.
    */
   unlinkedUntoldDocuments?: string[];
   /** Additive (turn end, ADR-1088): when the session's next turn was told of them. */

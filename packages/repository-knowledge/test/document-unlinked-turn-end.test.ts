@@ -287,12 +287,12 @@ describe("ADR-1088 unlinked documents at the turn end", () => {
     await repo.stopAgain([...first, "docs/specifications/hub.md"]);
     const told = await repo.nextTurn();
     expect(told?.line.split("\n").slice(1)).toEqual([
-      "  docs/specifications/kept.md",
       "  docs/specifications/hub.md",
+      "  docs/specifications/kept.md",
     ]);
     expect(await readDocumentFreshnessSuspicionSets(repo.root)).toHaveLength(1);
     // Told in this checkout, so the next turn that writes it is not held for it again.
-    await markDocumentUnlinkedTold(repo.root, told!.suspicionSetIds, minute(2));
+    await markDocumentUnlinkedTold(repo.root, told!.listed, minute(2));
     await repo.write("docs/specifications/hub.md", "# Hub\n\n[New](new.md) More.\n");
     expect(await repo.stop(["docs/specifications/hub.md"])).toBeNull();
   });
@@ -350,6 +350,68 @@ describe("ADR-1088 unlinked documents at the turn end", () => {
     });
   });
 
+  describe("of more documents than a notice lists", () => {
+    const readme = "docs/specifications/README.md";
+    const pages = Array.from(
+      { length: 12 },
+      (_, at) => `docs/specifications/page-${String(at + 1).padStart(2, "0")}.md`,
+    );
+    const linking = (paths: readonly string[]) =>
+      `# Docs\n\n[Guide](guide.md)\n${paths.map((path) => `[Page](${path.slice("docs/specifications/".length)})\n`).join("")}`;
+
+    it("asks another session about those the first Stop only counted", async () => {
+      const repo = await repository({
+        ...LINKED,
+        ...Object.fromEntries(pages.map((path) => [path, "# Page\n"])),
+        [readme]: linking(pages),
+      });
+      await repo.write(readme, linking([]));
+      expect(await repo.stop([readme])).toBe(documentUnlinkedNotice(pages));
+      // Also when the turn ends without a second Stop.
+      const listed = (await repo.nextTurn())!.line.split("\n").slice(1, 5);
+      expect(listed).toEqual(pages.slice(8).map((path) => `  ${path}`));
+      await repo.write(readme, linking(pages.slice(0, 8)));
+      await repo.stopAgain([readme]);
+      repo.commit();
+      repo.asSession("other");
+      for (const path of pages.slice(8)) {
+        await repo.write(path, "# Page\n\nMore.\n");
+        expect(await repo.stop([path])).toBe(documentUnlinkedNotice([path]));
+      }
+    });
+
+    it("does not count one as told in a checkout whose own the line only counted", async () => {
+      const repo = await repository(LINKED);
+      const checkoutDigest = "sha256:other";
+      for (const path of pages) await repo.write(path, "# Page\n");
+      await repo.stop(pages);
+      await repo.stopAgain(pages, { checkoutDigest });
+      // It lists the last four of the first checkout, then the first four of the other.
+      await markDocumentUnlinkedTold(repo.root, (await repo.nextTurn())!.listed, minute(2));
+      expect(await repo.stop(pages.slice(3, 9), checkoutDigest)).toBe(
+        documentUnlinkedNotice(pages.slice(4, 9)),
+      );
+    });
+
+    it("lists those nobody heard of first in the next turn, and asks about the rest", async () => {
+      const repo = await repository(LINKED);
+      const many = [...pages, ...pages.map((path) => path.replace("page", "quiet"))];
+      for (const path of many) await repo.write(path, "# Page\n");
+      expect(await repo.stop(many)).toBe(documentUnlinkedNotice(many));
+      await repo.stopAgain(many);
+      const told = (await repo.nextTurn())!;
+      const lines = told.line.split("\n").slice(1);
+      expect(lines).toEqual([...many.slice(8, 16).map((path) => `  ${path}`), "  and 16 more"]);
+      await markDocumentUnlinkedTold(repo.root, told.listed, minute(2));
+      expect(await repo.nextTurn()).toBeNull();
+      for (const path of [many[0]!, many[15]!, many[16]!])
+        await repo.write(path, "# Page\n\nMore.\n");
+      expect(await repo.stop([many[0]!, many[15]!, many[16]!])).toBe(
+        documentUnlinkedNotice([many[16]!]),
+      );
+    });
+  });
+
   it("does not tell of one another session linked, and still tells of the others", async () => {
     const repo = await repository(LINKED);
     const [guide, readme] = ["docs/specifications/guide.md", "docs/specifications/README.md"];
@@ -386,7 +448,7 @@ describe("ADR-1088 unlinked documents at the turn end", () => {
     await repo.stop(["docs/specifications/one.md"]);
     await repo.write("docs/specifications/two.md", "# Two\n");
     await repo.stopAgain(["docs/specifications/two.md"], { checkoutDigest: "sha256:other" });
-    expect((await repo.nextTurn())?.suspicionSetIds).toHaveLength(2);
+    expect((await repo.nextTurn())?.listed).toHaveLength(2);
     const sets = await readDocumentFreshnessSuspicionSets(repo.root);
     expect(sets.map(({ checkedCommits }) => checkedCommits)).toEqual([[], undefined]);
   });
@@ -409,8 +471,8 @@ describe("ADR-1088 unlinked documents at the turn end", () => {
     await repo.stopAgain(["docs/specifications/new.md"]);
     // A prompt whose context never arrived marks nothing, so the next one tells it.
     expect(await repo.nextTurn()).toEqual(await repo.nextTurn());
-    const { suspicionSetIds } = (await repo.nextTurn())!;
-    await markDocumentUnlinkedTold(repo.root, suspicionSetIds, minute(5));
+    const { listed } = (await repo.nextTurn())!;
+    await markDocumentUnlinkedTold(repo.root, listed, minute(5));
     expect(await repo.nextTurn(minute(6))).toBeNull();
   });
 

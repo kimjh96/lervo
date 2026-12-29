@@ -384,8 +384,8 @@ export async function freshnessTurnDelta(input: {
 /** Keeps a delivered line of unlinked documents from the session's later prompts. */
 export function markUnlinkedTold(
   root: string,
-  { suspicionSetIds }: DocumentUnlinkedLine,
+  { listed }: DocumentUnlinkedLine,
   at: string,
 ): Promise<void> {
-  return markDocumentUnlinkedTold(root, suspicionSetIds, new Date(at));
+  return markDocumentUnlinkedTold(root, listed, new Date(at));
 }

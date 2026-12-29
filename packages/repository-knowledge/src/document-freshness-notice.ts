@@ -89,14 +89,22 @@ export function documentFreshnessNotice(
 const UNLINKED_WAYS_OUT =
   "Link each from the document its reader starts at, retire it, or leave it and say in your answer why it stands alone.";
 
+/** Splits documents into those a notice of unlinked ones lists by name and those it only counts. */
+export const splitByUnlinkedNotice = <T>(
+  documents: readonly T[],
+): { listed: T[]; counted: T[] } => ({
+  listed: documents.slice(0, MAXIMUM_NOTICE_DOCUMENTS),
+  counted: documents.slice(MAXIMUM_NOTICE_DOCUMENTS),
+});
+
 /** ADR-1088: `lead` says whose documents they are; at most eight are listed and the rest counted. */
 function unlinkedNotice(paths: readonly string[], lead: (count: string) => string): string | null {
   if (paths.length === 0) return null;
-  const more = paths.length - MAXIMUM_NOTICE_DOCUMENTS;
+  const { listed, counted } = splitByUnlinkedNotice(paths);
   return [
     `Lervo: ${lead(`${paths.length} document${paths.length === 1 ? "" : "s"}`)}. ${UNLINKED_WAYS_OUT}`,
-    ...paths.slice(0, MAXIMUM_NOTICE_DOCUMENTS).map((path) => `  ${path}`),
-    ...(more > 0 ? [`  and ${more} more`] : []),
+    ...listed.map((path) => `  ${path}`),
+    ...(counted.length > 0 ? [`  and ${counted.length} more`] : []),
   ].join("\n");
 }
 
@@ -123,7 +131,7 @@ export const documentStillUnlinkedNotice = (
 
 /** ADR-0716 section 6: what the last turn left open could not be read, so it is unknown, not none. */
 export const documentFreshnessTurnDeltaUnreadNotice = (failure: string): string =>
-  `Lervo: freshness_turn_delta_unread: Lervo could not read which documents your last turn left open (${failure}). The next prompt reads them again.`;
+  `Lervo: freshness_turn_delta_unread: Lervo could not read which documents your last turn left open (${failure}). Each prompt tries again; damaged state is set aside when a turn end next records something.`;
 
 /** ADR-1088: a second look that failed and could not be recorded as unchecked either. */
 export const documentUnlinkedUnrecordedNotice = (failure: string): string =>

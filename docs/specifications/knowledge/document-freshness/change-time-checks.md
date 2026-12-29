@@ -43,7 +43,7 @@ The turn end also looks for documents nothing leads to ([ADR-1088](../../../deci
 
 - They join the block of the first `Stop`, at most eight listed and the rest counted. The agent links each, retires it, or leaves it and says why it stands alone. `confirm` and the declaration do not take part.
 - The set keeps the names a turn was told of in `unlinkedDocuments`. A turn end in the same checkout does not name one again until it was linked in between.
-- The names only the second `Stop` found stand in `unlinkedUntoldDocuments` until the next turn is told. Until then a turn that writes such a document is asked about it.
+- The names only the second `Stop` found, and those a notice counted without listing, stand in `unlinkedUntoldDocuments` until the next turn is told. Those its line lists join `unlinkedDocuments`, and the others leave the set. A turn that writes a document no line listed is asked about it.
 - The second `Stop` looks at the whole turn again: it drops what the turn linked and adds what it wrote after the first `Stop`. It holds nothing. A look that fails is recorded as unchecked.
 - The session's next turn is told once. The prompt that delivers the line marks the set with `unlinkedToldAt`. A prompt that cannot read the sets says `freshness_turn_delta_unread`. A checkout that is gone is left out, and another checkout is named beside each path.
 - A document that was unlinked before gets the question from the first managed turn that writes it. Until then only the count of [repository health](../../execution/operating-attention/repository-health.md) shows it.

@@ -15,7 +15,7 @@ import {
 } from "./document-freshness-unchecked-store.js";
 import { clearMissesOfCheckedCommits } from "./document-freshness-commit-misses.js";
 import type { DocumentFreshnessSuspicion } from "./document-freshness-suspicion.js";
-import { keptUnlinkedDocuments, withoutLinkedDocuments } from "./document-unlinked-turn-end.js";
+import { keptOfUnlinkedNotice, withoutLinkedDocuments } from "./document-unlinked-turn-end.js";
 import {
   failureOf,
   lookUpTurnEnd,
@@ -151,7 +151,7 @@ export async function checkDocumentFreshnessAtTurnEnd(
     checkedCommits: change.createdCommits.slice(0, MAXIMUM_CHECKED_COMMITS),
     // A block already carried the summary change; otherwise the next turn's delta does.
     ...(blockReason === null && summary !== null ? { summaryNotice: summary } : {}),
-    ...keptUnlinkedDocuments(unlinked),
+    ...keptOfUnlinkedNotice(unlinked),
   };
   try {
     await updateDocumentFreshnessSuspicionSets(stateRoot, input.now, (current) => [

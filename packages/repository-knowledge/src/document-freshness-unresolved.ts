@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-import { documentStillUnlinkedNotice } from "./document-freshness-notice.js";
+import { documentStillUnlinkedNotice, splitByUnlinkedNotice } from "./document-freshness-notice.js";
 import {
   DOCUMENT_FRESHNESS_UNRESOLVED_GRACE_MILLISECONDS,
   documentFreshnessEntryQueued,
@@ -193,15 +193,16 @@ function summaryChangeLine(
   return age < DOCUMENT_FRESHNESS_UNRESOLVED_GRACE_MILLISECONDS ? newest.summaryNotice : null;
 }
 
-/** ADR-1088: the line of the documents a turn left unlinked, and the sets it speaks for. */
+/** ADR-1088: the line of the documents a turn left unlinked, and those of each set it lists. */
 export interface DocumentUnlinkedLine {
   line: string;
-  suspicionSetIds: string[];
+  listed: Array<{ suspicionSetId: string; paths: string[] }>;
 }
 
 /**
  * What the session's newest turn end left unlinked, for its next turn: none once a turn was told, or
- * after the grace period. A checkout that is gone leaves nothing to link.
+ * after the grace period. Those no turn was told of come first, since the line lists only so many. A
+ * checkout that is gone leaves nothing to link.
  */
 async function unlinkedLine(
   sets: readonly DocumentFreshnessSuspicionSetV1[],
@@ -217,26 +218,40 @@ async function unlinkedLine(
   if (left.length === 0) return null;
   const rootOf = await rootsOfSets(left, input.root, input.checkoutRoot);
   const found = left.filter((set) => rootOf(set) !== null);
-  const documents = found.flatMap((set) => {
-    const root = rootOf(set);
-    const elsewhere = root === input.root ? null : root;
-    return documentsNamedUnlinked(set).map((path) => ({ path, elsewhere }));
-  });
+  const documentsOf = (kind: "unlinkedUntoldDocuments" | "unlinkedDocuments") =>
+    found.flatMap((set) => {
+      const root = rootOf(set);
+      const elsewhere = root === input.root ? null : root;
+      return (set[kind] ?? []).map((path) => ({ path, elsewhere, set }));
+    });
+  const documents = [
+    ...documentsOf("unlinkedUntoldDocuments"),
+    ...documentsOf("unlinkedDocuments"),
+  ];
   const line = documentStillUnlinkedNotice(documents);
-  return line === null
-    ? null
-    : { line, suspicionSetIds: found.map(({ suspicionSetId }) => suspicionSetId) };
+  if (line === null) return null;
+  const { listed } = splitByUnlinkedNotice(documents);
+  return {
+    line,
+    listed: found.map((set) => ({
+      suspicionSetId: set.suspicionSetId,
+      paths: listed.filter((document) => document.set === set).map(({ path }) => path),
+    })),
+  };
 }
 
 /** Marks the sets of a delivered {@link DocumentUnlinkedLine}, so no later prompt repeats it. */
 export async function markDocumentUnlinkedTold(
   stateRoot: string,
-  suspicionSetIds: readonly string[],
+  listed: DocumentUnlinkedLine["listed"],
   now: Date,
 ): Promise<void> {
-  const told = new Set(suspicionSetIds);
+  const told = new Map(listed.map(({ suspicionSetId, paths }) => [suspicionSetId, new Set(paths)]));
   await updateDocumentFreshnessSuspicionSets(stateRoot, now, (sets) =>
-    sets.map((set) => (told.has(set.suspicionSetId) ? withUnlinkedTold(set, now) : set)),
+    sets.map((set) => {
+      const paths = told.get(set.suspicionSetId);
+      return paths === undefined ? set : withUnlinkedTold(set, paths, now);
+    }),
   );
 }
 
