@@ -25,8 +25,9 @@ const SAID = {
   callRuns: "Do it now, in this turn. Then make this call as you meant to; it runs.",
   unanswered:
     "Lervo (ADR-1020): these committed lines break owner rules, as Lervo's check of the commits found. They still stand, and nothing was said of them.",
-  elsewhereAsked: (root: string) =>
-    `In the checkout ${root}, which this turn has left; answer with \`--root ${root}\`:`,
+  elsewhereAsked: (root: string) => `In the checkout ${root}, which this turn has left:`,
+  removedAsked: (root: string) =>
+    `In the checkout ${root}, which was removed; the branches named below still hold the lines:`,
   more: (count: number) =>
     `${count} more are asked about at a later turn's end. ${LIST_COMMAND} names them now.`,
   open: (count: number) =>
@@ -119,6 +120,7 @@ export function writtenDenial(
 /** The breaks of one checkout that a held turn end names. */
 export interface AskedCheckout {
   readonly root: string;
+  readonly removed: boolean;
   readonly breaks: readonly WrittenBreak[];
   readonly standing: StandingOf;
 }
@@ -133,8 +135,8 @@ export function unansweredBlock(
     SAID.unanswered,
     ...asked
       .filter(({ breaks }) => breaks.length > 0)
-      .flatMap(({ root, breaks, standing }) => [
-        ...(root === here ? [] : [SAID.elsewhereAsked(root)]),
+      .flatMap(({ root, removed, breaks, standing }) => [
+        ...(root === here ? [] : [removed ? SAID.removedAsked(root) : SAID.elsewhereAsked(root)]),
         ...writtenBreakLines(breaks, standing),
       ]),
     ...(more === 0 ? [] : [SAID.more(more)]),

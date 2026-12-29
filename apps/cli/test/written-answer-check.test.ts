@@ -87,6 +87,8 @@ function ports(over: Partial<WrittenAnswerPorts> = {}, presence: WrittenLinePres
       said: null,
       revisionText: () => null,
       writtenText: () => null,
+      lineHistory: () => "unknown",
+      root,
     }),
     rules: async () =>
       new Map([
@@ -144,6 +146,8 @@ describe("the review of what agents answered (ADR-1020)", () => {
       said: null,
       revisionText: () => "wait(500); // on its branch\n",
       writtenText: () => null,
+      lineHistory: () => "unknown",
+      root,
     });
     const { value, ask } = ports({ lines } as unknown as Partial<WrittenAnswerPorts>);
     await review(value);
@@ -166,6 +170,8 @@ describe("the review of what agents answered (ADR-1020)", () => {
       said: null,
       revisionText: () => `${filler}wait(SETTLE_MS);\nend();\n${filler.replaceAll("a", "b")}`,
       writtenText: () => `${filler}wait(500);\nend();\n${filler.replaceAll("a", "b")}`,
+      lineHistory: () => "never_stood",
+      root,
     });
     const { value, ask } = ports({ lines } as unknown as Partial<WrittenAnswerPorts>);
     await review(value);
@@ -174,8 +180,31 @@ describe("the review of what agents answered (ADR-1020)", () => {
         text: expect.stringContaining("wait(SETTLE_MS);"),
         cut: true,
         inCommit: correctedIn,
+        lineHistory: "never_stood",
       },
+      untrustedPlace: { written: expect.stringContaining("wait(500);\nend();") },
       untrustedAnswer: { kind: "corrected", correctedIn },
+    });
+  });
+
+  it("is told when the named commit has no such file", async () => {
+    const correctedIn = "c".repeat(40);
+    await answered({
+      b1: { kind: "corrected", words: "It is removed.", see: [], rules: [], correctedIn },
+    });
+    const lines = async () => ({
+      presence: () => "present",
+      lines: () => null,
+      said: null,
+      revisionText: () => "",
+      writtenText: () => "wait(500);\n",
+      lineHistory: () => "stood",
+      root,
+    });
+    const { value, ask } = ports({ lines } as unknown as Partial<WrittenAnswerPorts>);
+    await review(value);
+    expect(ask.mock.calls[0]![0].request).toMatchObject({
+      untrustedFile: { text: "", absent: true, inCommit: correctedIn },
     });
   });
 

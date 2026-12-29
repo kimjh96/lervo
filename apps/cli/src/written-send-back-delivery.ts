@@ -35,7 +35,7 @@ import {
   type AskedCheckout,
 } from "./written-break-words.js";
 import { toldLinesNow } from "./written-branch-lines.js";
-import { writtenLinesNow } from "./written-checkout.js";
+import { writtenLinesNow, type WrittenCheckout } from "./written-checkout.js";
 
 /** How long delivery, or a turn end's look, may take of its hook. */
 const WRITTEN_SEND_BACK_BUDGET_MS = 500;
@@ -47,12 +47,6 @@ const WRITTEN_ASK_BUDGET_MS = 2_000;
 const LOCK_WAIT_MS = 200;
 /** What delivery waits for the rules' state; with the lock's wait it stays within the budget. */
 const RULE_STANDING_WAIT_MS = 200;
-
-/** The checkout whose record is read, and where the record is kept. */
-export interface WrittenCheckout {
-  evidenceRoot: string;
-  executionRoot: string;
-}
 
 /** Keeps what Git said of HEAD, so the next call does not ask it again. */
 const keepSaid = ({ evidenceRoot, executionRoot }: WrittenCheckout, said: OutsideHead) =>
@@ -169,7 +163,7 @@ async function askOne(
   const record = await readWrittenRecord(evidenceRoot, executionRoot);
   const open = record === null ? [] : askableWrittenBreaks(record);
   if (open.length === 0) return null;
-  const look = await toldLinesNow(executionRoot, open, record?.outside);
+  const look = await toldLinesNow({ evidenceRoot, executionRoot }, open, record?.outside);
   const here = open.filter((item) => look.presence(item) === "present");
   if (here.length === 0) return null;
   const standing = await ownerRuleStandings(
@@ -195,7 +189,8 @@ async function askOne(
   );
   if (asked.length + more === 0) return null;
   const breaks = asked.map(({ before }) => before);
-  return { root: executionRoot, breaks, standing, taken: asked, more };
+  const { removed } = look;
+  return { root: executionRoot, removed, breaks, standing, taken: asked, more };
 }
 
 /** The other checkouts in which the session has breaks to follow. */
@@ -260,6 +255,12 @@ export function unansweredBreaksAtStop(
   ).catch(uncheckedWrittenBreaks);
 }
 
+/** Whether a checkout's record, as it reads now, holds no break to follow. */
+async function nothingToFollow({ evidenceRoot, executionRoot }: WrittenCheckout): Promise<boolean> {
+  const record = await readWrittenRecord(evidenceRoot, executionRoot);
+  return record === null || followedWrittenBreaks(record).length === 0;
+}
+
 /** Settles one checkout's breaks, and says whether any is left to follow there. */
 async function settleOne(
   { evidenceRoot, executionRoot }: WrittenCheckout,
@@ -269,7 +270,7 @@ async function settleOne(
   const record = await readWrittenRecord(evidenceRoot, executionRoot);
   const followed = record === null ? [] : followedWrittenBreaks(record);
   if (followed.length === 0) return false;
-  const look = await toldLinesNow(executionRoot, followed, record?.outside);
+  const look = await toldLinesNow({ evidenceRoot, executionRoot }, followed, record?.outside);
   return updateWrittenRecord(
     evidenceRoot,
     executionRoot,
@@ -318,6 +319,7 @@ export async function settleWrittenBreaksAtStop(
     if (!left)
       await forgetWrittenCheckout(each.evidenceRoot, session, each.executionRoot, {
         waitMs: LOCK_WAIT_MS,
+        nothingLeft: () => nothingToFollow(each),
       });
     return left;
   };

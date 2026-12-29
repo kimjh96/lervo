@@ -89,7 +89,7 @@ async function prune(directory: string): Promise<void> {
 async function change(
   root: string,
   session: SendBackSession,
-  next: (checkouts: string[]) => string[],
+  next: (checkouts: string[]) => string[] | Promise<string[]>,
   waitMs: number,
 ): Promise<void> {
   const path = fileOf(root, session);
@@ -97,7 +97,9 @@ async function change(
   await withSqliteFileLock(
     resolve(root, LOCK),
     async () => {
-      const kept = next(await readList(path));
+      const current = await readList(path);
+      const kept = await next(current);
+      if (kept === current) return;
       if (kept.length === 0) return rm(path, { force: true });
       const list: SessionList = { schemaVersion: SCHEMA_VERSION, checkouts: kept };
       await writePrivateJsonFile(path, list);
@@ -109,7 +111,8 @@ async function change(
 
 /**
  * Notes that the session has breaks to follow in `checkout`. It writes only for one not noted yet,
- * and past the bound the checkout noted first is forgotten: its own record keeps its breaks.
+ * and past the bound the checkout noted first is forgotten: its own record keeps its breaks. It looks
+ * under the lock, so one noted after its break was recorded is never lost to a `forget` running beside.
  */
 export async function noteWrittenCheckout(
   root: string,
@@ -117,22 +120,28 @@ export async function noteWrittenCheckout(
   checkout: string,
   { waitMs }: { waitMs: number },
 ): Promise<void> {
-  if ((await writtenCheckoutsOf(root, session)).includes(checkout)) return;
   await change(
     root,
     session,
-    (kept) => [...kept.filter((each) => each !== checkout), checkout].slice(-MAXIMUM_CHECKOUTS),
+    (kept) => (kept.includes(checkout) ? kept : [...kept, checkout].slice(-MAXIMUM_CHECKOUTS)),
     waitMs,
   );
 }
 
-/** Forgets a checkout in which nothing of the session's is left to follow. */
+/**
+ * Forgets a checkout once `nothingLeft` says, under the lock, that no break is left to follow there.
+ */
 export async function forgetWrittenCheckout(
   root: string,
   session: SendBackSession,
   checkout: string,
-  { waitMs }: { waitMs: number },
+  { waitMs, nothingLeft }: { waitMs: number; nothingLeft: () => Promise<boolean> },
 ): Promise<void> {
   if (!(await writtenCheckoutsOf(root, session)).includes(checkout)) return;
-  await change(root, session, (kept) => kept.filter((each) => each !== checkout), waitMs);
+  await change(
+    root,
+    session,
+    async (kept) => ((await nothingLeft()) ? kept.filter((each) => each !== checkout) : kept),
+    waitMs,
+  );
 }

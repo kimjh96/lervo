@@ -16,6 +16,7 @@ import { resolveCommandRoots } from "./terminal-roots.js";
 import type { CliIo } from "./types.js";
 import { checkoutText } from "./written-answer-sources.js";
 import { answeredRules } from "./written-check-rules.js";
+import { heldBreak, type HeldBreak } from "./written-break-holder.js";
 import { correctionCommit } from "./written-correction-commit.js";
 import { holdingRecords } from "./written-work-records.js";
 
@@ -54,7 +55,7 @@ const NAMED = {
   },
   fileUnread: {
     code: "written_answer_file_unread",
-    words: "--see names a file this checkout does not hold or cannot read.",
+    words: "--see names a file that the break's checkout does not hold or that cannot be read.",
   },
   commitUnknown: {
     code: "written_answer_commit_unknown",
@@ -70,6 +71,11 @@ const NAMED = {
     words:
       "Nothing in the history of the commit --in names changed the break's file after the break. Name the commit that holds the correction.",
   },
+  breaksUnread: {
+    code: "written_answer_breaks_unread",
+    words:
+      "No checkout's record that could be read holds a break with that ID, and some could not be read, so nothing was recorded.",
+  },
   recordsUnknown: {
     code: "written_answer_records_unknown",
     words: "This project's store keeps no work records, so none can hold the correction.",
@@ -83,7 +89,7 @@ const NAMED = {
 const REFUSED: Record<Exclude<WrittenAnswerResult, "recorded">, { code: string; words: string }> = {
   unknown_break: {
     code: "written_break_unknown",
-    words: "This checkout's record holds no break with that ID.",
+    words: "No checkout's record in this project holds a break with that ID.",
   },
   not_told: {
     code: "written_break_not_told",
@@ -114,6 +120,9 @@ const invalid = (why: keyof typeof INVALID_WORDS) =>
 
 const named = (what: keyof typeof NAMED, details?: Record<string, string>) =>
   new CommandFailure(NAMED[what].code, NAMED[what].words, details);
+
+const refused = (result: keyof typeof REFUSED) =>
+  new CommandFailure(REFUSED[result].code, REFUSED[result].words);
 
 interface AnswerFlags {
   "not-a-break"?: string | undefined;
@@ -158,16 +167,15 @@ async function checkRules(
 /** Rejects an answer that names a file, a rule, or a work record which cannot hold what it says. */
 async function checkNamed(
   answer: SpokenWrittenAnswer,
-  roots: { evidenceRoot: string; executionRoot: string },
+  { evidenceRoot, root }: { evidenceRoot: string; root: string },
 ): Promise<void> {
   if (answer.kind !== "later") {
     for (const path of answer.see)
-      if ((await checkoutText(roots.executionRoot, path)) === null)
-        throw named("fileUnread", { path });
-    await checkRules(answer.rules, roots);
+      if ((await checkoutText(root, path)) === null) throw named("fileUnread", { path });
+    await checkRules(answer.rules, { evidenceRoot, executionRoot: root });
     return;
   }
-  const states = await holdingRecords(roots.evidenceRoot, [answer.item]);
+  const states = await holdingRecords(evidenceRoot, [answer.item]);
   if (states === null) throw named("recordsUnknown");
   if (states.get(answer.item) !== "open") throw named("recordNotOpen");
 }
@@ -181,11 +189,11 @@ const CORRECTION_REFUSALS = {
 /** The answer with the full hash of the commit it names. */
 async function withCorrectionCommit(
   answer: SpokenWrittenAnswer,
-  breakId: string,
-  roots: { evidenceRoot: string; executionRoot: string },
+  { item, root }: HeldBreak,
+  namedIn: string,
 ): Promise<SpokenWrittenAnswer> {
   if (answer.kind !== "corrected" || answer.correctedIn === undefined) return answer;
-  const found = await correctionCommit(roots, breakId, answer.correctedIn);
+  const found = await correctionCommit({ namedIn, root }, item, answer.correctedIn);
   if (found.status === "found") return { ...answer, correctedIn: found.commit };
   throw named(CORRECTION_REFUSALS[found.status], { commit: answer.correctedIn });
 }
@@ -210,11 +218,18 @@ export async function runKnowledgeRuleAnswer(args: string[], io: CliIo): Promise
     if (breakId === undefined || rest.length > 0) throw invalid("oneBreak");
     const spoken = spokenAnswer(values);
     const roots = await resolveCommandRoots(resolve(io.cwd, values.root ?? "."));
-    const answer = await withCorrectionCommit(spoken, breakId, roots);
-    await checkNamed(answer, roots);
+    const { evidenceRoot, executionRoot } = roots;
+    const look = await heldBreak(roots, breakId);
+    if (look.held === null) {
+      if (look.unreadable > 0) throw named("breaksUnread", { unreadable: String(look.unreadable) });
+      throw refused("unknown_break");
+    }
+    const { checkout, root } = look.held;
+    const answer = await withCorrectionCommit(spoken, look.held, executionRoot);
+    await checkNamed(answer, { evidenceRoot, root });
     const result = await updateWrittenRecord<WrittenAnswerResult>(
-      roots.evidenceRoot,
-      roots.executionRoot,
+      checkout.evidenceRoot,
+      checkout.executionRoot,
       (current) => {
         if (current === null) return { record: null, result: "unknown_break" };
         const answered = answerWrittenBreak(current, breakId, answer, new Date());
@@ -225,8 +240,7 @@ export async function runKnowledgeRuleAnswer(args: string[], io: CliIo): Promise
       },
       { waitMs: LOCK_WAIT_MS },
     );
-    if (result !== "recorded")
-      throw new CommandFailure(REFUSED[result].code, REFUSED[result].words);
+    if (result !== "recorded") throw refused(result);
     io.stdout(recordedWords(breakId, answer.kind));
     return 0;
   } catch (error) {

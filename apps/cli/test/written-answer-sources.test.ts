@@ -4,7 +4,12 @@ import { resolve } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { answerSources, checkoutText, placeSource } from "../src/written-answer-sources.js";
+import {
+  answerSources,
+  checkoutText,
+  placeSource,
+  textAround,
+} from "../src/written-answer-sources.js";
 
 let base = "";
 let root = "";
@@ -70,6 +75,25 @@ describe("the files a review of an answer is given (ADR-1020)", () => {
     // Nothing tells the place: the file as it was written is not known, or shares no line with it.
     for (const before of [null, "wait(500);"])
       expect(placeSource("a.ts", moved, "wait(500);", before).text).not.toContain("SETTLE_MS");
+  });
+
+  it("find the place by the line after it where the lines before it changed too", () => {
+    const filler = Array.from({ length: 4_000 }, (_, line) => `const a${line} = ${line};`);
+    const written = ["old();", "wait(500);", "after();", ...filler].join("\n");
+    const moved = [
+      ...filler.map((line) => line.replaceAll("a", "b")),
+      "wait(SETTLE_MS);",
+      "after();",
+    ];
+    const { text } = placeSource("a.ts", moved.join("\n"), "wait(500);", written);
+    expect(text).toContain("wait(SETTLE_MS);");
+  });
+
+  it("show the text around a place as it was written, or the start where it is not", () => {
+    const text = `${"-".repeat(5_000)}<wait(500)>${"-".repeat(5_000)}`;
+    expect(textAround(text, "wait(500)")).toContain("<wait(500)>");
+    expect(textAround(text, "wait(500)")).toHaveLength(3_000);
+    expect(textAround("start(); end();", "wait(500)")).toBe("start(); end();");
   });
 
   it("keep the quote whole where it stands in very many places", () => {

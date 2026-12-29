@@ -1,26 +1,48 @@
 // ADR-1020: where a told break's line stands once the checkout has moved off its commit. The tip of
 // the branch its commit was made on says it, read from Git without a checkout.
-import type { WrittenBreak, WrittenLinePresence } from "@lervo/repository-knowledge-runtime";
+import type { OwnerRuleWrittenLineHistory } from "@lervo/repository-knowledge";
+import type {
+  OutsideHead,
+  WrittenBreak,
+  WrittenLinePresence,
+} from "@lervo/repository-knowledge-runtime";
 
 import { turnGit, unlessGitFails } from "./terminal-turn-git.js";
 import { linesTakenOut, type MissingLine } from "./written-branch-removal.js";
-import { linesHolding, writtenLinesNow, type WrittenLinesLook } from "./written-checkout.js";
+import {
+  checkoutReading,
+  linesHolding,
+  REMOVED_CHECKOUT_LOOK,
+  writtenLinesNow,
+  type WrittenCheckout,
+  type WrittenLinesLook,
+} from "./written-checkout.js";
+import { lineHistoryAt } from "./written-correction-commit.js";
 
 /** How long Git may take to read the files of the branches the checkout is not on. */
 const BRANCH_READ_MS = 400;
 /** The header `git cat-file --batch` writes before an object it has. */
 const OBJECT_HEADER = /^([a-f0-9]+) [a-z]+ (\d+)$/u;
 
-type Look = typeof writtenLinesNow;
+type LookArguments = [
+  checkout: WrittenCheckout,
+  items: readonly WrittenBreak[],
+  known?: OutsideHead,
+];
 
 /** The same for answers under review. */
 export interface ReviewedLinesLook extends ToldLinesLook {
   /** The file as the break's own commit wrote it; null when Git does not give it. */
   writtenText(item: WrittenBreak): string | null;
+  /** Whether the line ever stood in the history of the commit the answer names. */
+  lineHistory(item: WrittenBreak): OwnerRuleWrittenLineHistory;
 }
 
 /** How told breaks stand, each in the checkout or on the revision that speaks for it. */
 export interface ToldLinesLook extends WrittenLinesLook {
+  /** Where the checkout's files are read: the main checkout's root for one that was removed. */
+  readonly root: string;
+  readonly removed: boolean;
   /** The file's text on that revision; null for one the checkout itself answers, or nothing does. */
   revisionText(item: WrittenBreak): string | null;
 }
@@ -125,9 +147,10 @@ async function saidOnRevisions(
 
 async function linesAt(
   revisions: (item: WrittenBreak) => string[],
-  ...[root, items, known]: Parameters<Look>
+  ...[checkout, items, known]: LookArguments
 ): Promise<ToldLinesLook> {
-  const look = await writtenLinesNow(root, items, known);
+  const { root, removed } = await checkoutReading(checkout);
+  const look = removed ? REMOVED_CHECKOUT_LOOK : await writtenLinesNow(root, items, known);
   const away = items.filter((item) => look.presence(item) === "not_looked");
   // The files of the checked-out branch speak for it; its tip still shows a line only they took out.
   const checkedOut = tipOf(look.branch);
@@ -141,7 +164,7 @@ async function linesAt(
     const text = revisionText(item);
     return text === null ? look.lines(item) : linesHolding(text, item.quote);
   };
-  return { ...look, presence, lines, revisionText };
+  return { ...look, root, removed, presence, lines, revisionText };
 }
 
 /**
@@ -149,7 +172,7 @@ async function linesAt(
  * on the tip of the commit's branch, unless that is checked out. It is `not_looked` where that branch is gone or was moved off the
  * commit, or Git does not say.
  */
-export const toldLinesNow = (...look: Parameters<Look>): Promise<ToldLinesLook> =>
+export const toldLinesNow = (...look: LookArguments): Promise<ToldLinesLook> =>
   linesAt(branchOf, ...look);
 
 /** Each item's file in the commit `commitOf` names for it; one Git did not read is left out. */
@@ -182,18 +205,28 @@ async function textsIn(
  * the line lacks it too, so only the review tells whether it was corrected.
  */
 export async function reviewedLinesNow(
-  ...[root, items, known]: Parameters<Look>
+  ...[checkout, items, known]: LookArguments
 ): Promise<ReviewedLinesLook> {
+  const { root } = await checkoutReading(checkout);
   const names = ({ answer }: WrittenBreak) => answer?.correctedIn !== undefined;
-  const [look, texts, written] = await Promise.all([
+  const histories = Promise.all(
+    items.flatMap((item) => {
+      const commit = item.answer?.correctedIn;
+      return commit === undefined
+        ? []
+        : [lineHistoryAt(root, item, commit).then((history) => [item.id, history] as const)];
+    }),
+  );
+  const [look, texts, written, history] = await Promise.all([
     linesAt(
       reviewedAt,
-      root,
+      checkout,
       items.filter((item) => !names(item)),
       known,
     ),
     textsIn(root, items, ({ answer }) => answer?.correctedIn),
     textsIn(root, items, ({ commit }) => commit),
+    histories.then((said) => new Map(said)),
   ]);
   return {
     ...look,
@@ -203,5 +236,6 @@ export async function reviewedLinesNow(
     },
     revisionText: (item) => texts.get(item.id) ?? look.revisionText(item),
     writtenText: ({ id }) => written.get(id) ?? null,
+    lineHistory: ({ id }) => history.get(id) ?? "unknown",
   };
 }

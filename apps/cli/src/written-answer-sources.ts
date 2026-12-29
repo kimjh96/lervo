@@ -14,6 +14,8 @@ const FILE_CHARACTERS = 24_000;
 const SHOWN_PLACES = 8;
 /** The largest file read for a review. */
 const MAXIMUM_FILE_BYTES = 4 * 1024 * 1024;
+/** The most characters around a place of the text its commit wrote. */
+const WRITTEN_CHARACTERS = 3_000;
 const CUT_MARK = "\n[…]\n";
 
 /** The text of a regular file inside `root`; null when it is none, or cannot be read. */
@@ -109,6 +111,13 @@ export function placeSource(
     return `${gap}${part}`;
   });
   return { path, text: `${parts.join("")}${reached < text.length ? CUT_MARK : ""}`, cut: true };
+}
+
+/** The text around the first place of `quote`; the start where `text` does not hold it. */
+export function textAround(text: string, quote: string): string {
+  const before = Math.floor(Math.max(0, WRITTEN_CHARACTERS - quote.length) / 2);
+  const from = Math.max(0, text.indexOf(quote) - before);
+  return text.slice(from, from + WRITTEN_CHARACTERS);
 }
 
 /** The rule's documents and the files the agent named, and the paths of either not read. */

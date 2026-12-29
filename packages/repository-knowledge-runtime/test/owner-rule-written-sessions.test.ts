@@ -1,6 +1,7 @@
 import { mkdtemp, readdir, rm, symlink, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, resolve } from "node:path";
+import { setTimeout } from "node:timers/promises";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
@@ -12,6 +13,7 @@ import {
 
 const session = { provider: "claude" as const, providerSessionId: "session-1" };
 const wait = { waitMs: 1_000 };
+const done = { ...wait, nothingLeft: async () => true };
 let root = "";
 beforeEach(async () => {
   root = await mkdtemp(resolve(tmpdir(), "lervo-written-sessions-"));
@@ -29,9 +31,11 @@ describe("the checkouts a session has breaks to follow in (ADR-1123)", () => {
     expect(await writtenCheckoutsOf(root, session)).toEqual(["/a", "/b"]);
     const other = { provider: "codex" as const, providerSessionId: "session-1" };
     expect(await writtenCheckoutsOf(root, other)).toEqual([]);
-    await forgetWrittenCheckout(root, session, "/a", wait);
+    await forgetWrittenCheckout(root, session, "/a", { ...wait, nothingLeft: async () => false });
+    expect(await writtenCheckoutsOf(root, session)).toEqual(["/a", "/b"]);
+    await forgetWrittenCheckout(root, session, "/a", done);
     expect(await writtenCheckoutsOf(root, session)).toEqual(["/b"]);
-    await forgetWrittenCheckout(root, session, "/b", wait);
+    await forgetWrittenCheckout(root, session, "/b", done);
     expect(await readdir(directory())).toEqual([]);
   });
 
@@ -57,6 +61,21 @@ describe("the checkouts a session has breaks to follow in (ADR-1123)", () => {
     await symlink(resolve(root, "nowhere"), file(0));
     await expect(note("/c")).rejects.toThrow("ENOENT");
     expect(await readdir(directory())).toHaveLength(257);
+  });
+
+  it("keeps one noted again while another turn's end forgets it", async () => {
+    await note("/a");
+    let noted: Promise<void> | undefined;
+    await forgetWrittenCheckout(root, session, "/a", {
+      ...wait,
+      nothingLeft: async () => {
+        noted = note("/a");
+        await setTimeout(50);
+        return true;
+      },
+    });
+    await noted;
+    expect(await writtenCheckoutsOf(root, session)).toEqual(["/a"]);
   });
 
   it("loses none noted at once", async () => {
