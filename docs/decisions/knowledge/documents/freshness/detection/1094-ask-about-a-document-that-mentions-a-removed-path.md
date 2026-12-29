@@ -14,7 +14,7 @@ On `0066a05c09`, 11 of the living documents of this repository mention a path th
 ## Decision
 
 1. **A path is a stated name.** A whole code span that is a path from the repository's root counts beside code names, in the same check, the same `removedNames[]`, and the same `code_name_removed` reason. It has at least two plain segments. A position such as `:12` and a closing slash are not part of it. Globs, placeholders, URLs, and absolute, relative, or home paths do not count.
-2. **Gone means that the commit's tree could hold the path and does not.** The whole tree is asked, with links and what the scanner leaves out. It cannot tell what stands below a link or a submodule, and a path that Git ignores is not meant to be in any commit, so neither is called gone, whether or not the checkout has it.
+2. **Gone means that the commit's tree could hold the path and does not.** The whole tree is asked, with links and what the scanner leaves out. It cannot tell what stands below a link or a submodule, and a path that Git ignores is not meant to be in any commit, so neither is called gone, whether or not the checkout has it. Git refuses a whole question when one of its paths is behind a link of the checkout. Such a path is left out alone, and the others keep their answers.
 3. **Removed means that it was there when the line was written.** Blame gives the writing commit, as for code names, and Git is asked for the path in that commit. A path that was not there, such as a build output, a file of another repository, or a plan, is `never`, and nobody is asked. This is ADR-0558's rule at the time of the line.
 4. **The path is its own source.** `heldIn` is the path. One that the scanner leaves out, that the evidence policy bars, or whose name marks a possible secret is not asked about.
 5. **The evidence says where it went.** It names the commit that deleted the path, up to 5 files of it that this commit renamed, with a count of the rest, and the current files of the same name. No file text is sent for it.
@@ -36,7 +36,8 @@ On `0066a05c09`, 11 of the living documents of this repository mention a path th
 
 - A path in prose, in a fence, or inside a longer span is not checked. A link to a missing file is the link check's.
 - A path with a character outside ASCII letters, digits, `_`, `-`, `.`, and `@`, such as a Korean name, `[id]`, or `+`, and one with an anchor such as `#L3`, is not checked.
-- A path that is really gone is not asked about, or counted, while it stands below a link or a submodule or an ignore rule covers it. The ignore rules are those of the checkout, with the user's own.
+- A path that is really gone is not asked about, or counted, while it stands below a link or a submodule, a link of the checkout stands in its place, or an ignore rule covers it. The ignore rules are those of the checkout, with the user's own.
+- A removed file whose name an ignore rule keeps for folders, such as `tools/build` under `build/`, is not asked about.
 - The evidence may name, but not show, a moved or same-named file that the scanner leaves out.
 - A path relative to a package, such as `src/index.ts` under `packages/core`, is `never`.
 - A line written before its file existed is `never`, also when the file came and went later.

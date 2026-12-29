@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { codeNameVerdicts } from "../src/document-code-name-history.js";
 import { codeNameSources, trackedBlobs } from "../src/document-code-name-sources.js";
 import { observeRemovedCodeNames, statedRemovedNames } from "../src/document-code-names.js";
+import { gonePaths } from "../src/document-gone-paths.js";
 import { DOCUMENT_FRESHNESS_SUSPICION_ROOT } from "../src/document-freshness-suspicion-files.js";
 
 const DOCUMENT = "docs/specs/runtime.md";
@@ -499,25 +500,65 @@ describe("removed paths (ADR-1094)", () => {
 
   it("does not call a path gone that the repository ignores now", async () => {
     const r = await repository();
-    const paths = ["dist/cli.js", "packages/core/dist", "src/a.ts"];
+    const paths = ["bin/tool", "dist/cli.js", "packages/core/dist", "src/a.ts"];
     await r.commit({
       [DOCUMENT]: states(...paths),
+      "bin/tool": LACKS,
       "dist/cli.js": LACKS,
       "packages/core/dist/index.js": LACKS,
       "src/a.ts": LACKS,
     });
-    await r.commit({ ".gitignore": "dist/\n", "src/a.ts": null });
-    r.git("rm", "-q", "-r", "--cached", "dist", "packages/core/dist");
+    // The second rule ignores the files of a folder and not its folders.
+    await r.commit({ ".gitignore": "dist/\nbin/*\n!bin/*/\n", "src/a.ts": null });
+    r.git("rm", "-q", "-r", "--cached", "bin", "dist", "packages/core/dist");
     r.git("commit", "-q", "-m", "build it instead");
     const stated = async () =>
       (await r.observe()).removed.get(DOCUMENT)?.map(({ name }) => name) ?? [];
     expect(await stated()).toEqual(["src/a.ts"]);
     // A checkout that has not built them reads the same.
+    await rm(resolve(r.root, "bin"), { recursive: true });
     await rm(resolve(r.root, "dist"), { recursive: true });
     await rm(resolve(r.root, "packages"), { recursive: true });
     expect(await stated()).toEqual(["src/a.ts"]);
     await r.commit({ ".gitignore": null });
     expect(await stated()).toEqual(paths);
+  });
+
+  it("leaves out alone a path that Git gives no answer about", async () => {
+    const r = await repository();
+    const long = `${"a".repeat(300)}/b`;
+    const links = ["node_modules/typescript", "local/current"];
+    await r.commit({
+      [DOCUMENT]: states("src/a.ts", "local/behind", "local/behind/a.ts", ...links, long),
+      [`${DOCUMENT}.other.md`]: STATES,
+      [SOURCE]: HOLDS,
+      "src/a.ts": LACKS,
+      "local/behind/a.ts": LACKS,
+      ".gitignore": "node_modules/\n",
+    });
+    await r.commit({ [SOURCE]: LACKS, "src/a.ts": null, "local/behind/a.ts": null });
+    const stated = async () => {
+      const { removed, health } = await r.observe();
+      expect(health).toEqual(read);
+      return [...removed.values()].flat().map(({ name }) => name);
+    };
+    const all = await stated();
+    expect(all.toSorted()).toEqual([NAME, "local/behind", "local/behind/a.ts", "src/a.ts"]);
+    // The links pnpm makes, one that nobody ignores, and one in the place of a removed folder.
+    for (const link of [...links, "local/behind"]) {
+      await rm(resolve(r.root, link), { recursive: true, force: true });
+      await mkdir(dirname(resolve(r.root, link)), { recursive: true });
+      await symlink("../packages", resolve(r.root, link));
+    }
+    expect((await stated()).toSorted()).toEqual([NAME, "src/a.ts"]);
+  });
+
+  it("says that Git answered nothing, and does not take every path for a refused one", async () => {
+    const r = await repository();
+    const tracked = { paths: new Set<string>(), elsewhere: new Set<string>() };
+    await expect(gonePaths(r.directory, tracked, ["src/a.ts"])).rejects.toMatchObject({
+      code: 128,
+    });
   });
 
   it("does not date a path from a history that was cut", async () => {
