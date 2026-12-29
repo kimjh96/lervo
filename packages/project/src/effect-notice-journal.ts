@@ -26,7 +26,10 @@ export interface LervoEffectNoticeV1 {
     reviewers: string[];
     verdict: string;
   };
-  /** The one command that undoes the effect. */
+  /**
+   * The one command that undoes the effect. It holds text only when the effect took that text away
+   * and no other copy is left, such as an agent instruction (ADR-1124).
+   */
   undo: string;
 }
 

@@ -1,8 +1,14 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
-import { listAgents, registerAgent } from "@lervo/agent-workforce";
+import {
+  addAgentInstruction,
+  listAgents,
+  MAXIMUM_AGENT_INSTRUCTION_BYTES,
+  registerAgent,
+} from "@lervo/agent-workforce";
 import { applyInitPlan, createInitPlan, readEffectNotices } from "@lervo/project";
 import {
   derivedMap,
@@ -22,11 +28,16 @@ import type { QueuedInstructionCapture } from "../src/instruction-capture-queue.
 
 vi.mock("../src/instruction-capture-assessment.js", () => ({ runGovernedCaptureCall: vi.fn() }));
 const governed = vi.mocked(runGovernedCaptureCall);
-const check = (verdict: "agree" | "disagree") =>
+const answer = (
+  verdict: "agree" | "disagree",
+  heldEffect = "adds",
+  replacedInstructionId: string | null = null,
+) => ({ schemaVersion: 1, verdict, heldEffect, replacedInstructionId });
+const check = (...given: Parameters<typeof answer>) =>
   governed.mockResolvedValue({
     status: "assessed",
     provider: "claude",
-    value: { schemaVersion: 1, verdict },
+    value: answer(...given),
     usage: null,
   } as never);
 
@@ -132,6 +143,155 @@ describe("an owner's instruction for one agent (pli_e80445c3)", () => {
   });
 });
 
+describe("words that change an instruction the agent holds (pli_7853680a)", () => {
+  const NEW = "너는 항상 해요체로 짧게 말해.";
+  const OLD = "Speak formally,\nand don't use \\ or 'quotes'.";
+  const FOCUS = "You own the search index.";
+
+  /** The agent holds OLD as a habit and FOCUS, both given at a terminal. */
+  async function holding(old = OLD) {
+    const f = await setup();
+    const source = { via: "terminal" as const, messageIds: [], saidAt: now.toISOString() };
+    const give = async (kind: "habit" | "focus", text: string) => {
+      const [agent] = await listAgents(f.root, { readOnly: true });
+      await addAgentInstruction({
+        repositoryRoot: f.root,
+        agentId: f.agent.agentId,
+        expectedRevision: agent!.revision,
+        kind,
+        text,
+        source,
+        now,
+      });
+    };
+    await give("habit", old);
+    await give("focus", FOCUS);
+    const [oldItem, focus] = await f.instructions();
+    const notices = () => readEffectNotices(f.root);
+    return { ...f, old: oldItem!, focus: focus!, notices, give };
+  }
+
+  it("shows the check what the agent holds", async () => {
+    const f = await holding();
+    check("disagree");
+    await f.route([NEW]);
+    const call = governed.mock.calls[0]![0] as { request: () => Promise<unknown> };
+    expect(await call.request()).toMatchObject({
+      untrustedHeldInstructions: [
+        { instructionId: f.old.instructionId, kind: "habit", text: OLD },
+        { instructionId: f.focus.instructionId, kind: "focus", text: FOCUS },
+      ],
+    });
+  });
+
+  it("puts the new words in the place of that one, and leaves the others", async () => {
+    const f = await holding();
+    check("agree", "replaces", f.old.instructionId);
+    expect(await f.route([NEW])).toEqual({ outcome: "agent_instruction" });
+    const [changed, focus, ...more] = await f.instructions();
+    expect(changed).toMatchObject({ kind: "habit", text: NEW, source: { via: "app" } });
+    expect(focus).toEqual(f.focus);
+    expect(more).toEqual([]);
+    const [notice] = await f.notices();
+    expect(notice).toMatchObject({
+      effect: "owner_instruction_replaced",
+      targets: [f.agent.agentId, changed!.instructionId, f.old.instructionId],
+    });
+    // The undo gives a shell the old text back, byte for byte.
+    const quoted = /--text (\$'.*') --revision/u.exec(notice!.undo)![1]!;
+    expect(execFileSync("bash", ["-c", `printf %s ${quoted}`], { encoding: "utf8" })).toBe(OLD);
+  });
+
+  it("keeps the kind the replaced one had, whatever the words were taken for", async () => {
+    const f = await holding();
+    check("agree", "replaces", f.focus.instructionId);
+    await f.route([NEW]);
+    const [habit, changed, ...more] = await f.instructions();
+    expect(habit).toEqual(f.old);
+    expect(changed).toMatchObject({ kind: "focus", text: NEW });
+    expect(more).toEqual([]);
+    // The notice names the one that changed, not the first one held.
+    expect((await f.notices())[0]?.targets).toEqual([
+      f.agent.agentId,
+      changed!.instructionId,
+      f.focus.instructionId,
+    ]);
+  });
+
+  it("changes nothing and says why when the check cannot name one instruction", async () => {
+    const f = await holding();
+    check("agree", "unclear");
+    // Never null: words for this agent alone do not become a rule for every agent.
+    expect(await f.route([NEW])).toEqual({ outcome: "agent_instruction" });
+    expect(await f.instructions()).toEqual([f.old, f.focus]);
+    expect(await f.notices()).toEqual([
+      expect.objectContaining({
+        effect: "owner_instruction_not_changed",
+        reason: expect.stringContaining("nothing changed: which instruction") as string,
+      }),
+    ]);
+  });
+
+  it("adds nothing for words the agent already holds", async () => {
+    const f = await holding();
+    check("agree", "already_held");
+    expect(await f.route([NEW])).toEqual({ outcome: "covered" });
+    expect(await f.instructions()).toEqual([f.old, f.focus]);
+    expect(await f.notices()).toEqual([]);
+  });
+
+  it("changes nothing and gives the code when the new words pass the budget", async () => {
+    const f = await holding("Short.");
+    await f.give("habit", "x".repeat(MAXIMUM_AGENT_INSTRUCTION_BYTES - 40));
+    const before = await f.instructions();
+    check("agree", "replaces", f.old.instructionId);
+    expect(await f.route([NEW])).toEqual({ outcome: "agent_instruction" });
+    expect(await f.instructions()).toEqual(before);
+    expect((await f.notices())[0]).toMatchObject({
+      effect: "owner_instruction_not_changed",
+      reason: expect.stringContaining("agent_instruction_budget") as string,
+    });
+  });
+
+  it("waits and judges again when the agent changed while the check ran", async () => {
+    const f = await holding();
+    governed.mockImplementation((async () => {
+      await f.give("habit", "Given meanwhile.");
+      return {
+        status: "assessed",
+        provider: "claude",
+        value: answer("agree", "replaces", f.old.instructionId),
+      };
+    }) as never);
+    expect(await f.route([NEW])).toEqual({ deferred: "agent_state_conflict" });
+    expect((await f.instructions()).map(({ text }) => text)).toEqual([
+      OLD,
+      FOCUS,
+      "Given meanwhile.",
+    ]);
+  });
+
+  it("puts the old words back when no undo can keep them", async () => {
+    // Every quote takes two characters in the undo command, which passes the notice's limit.
+    const f = await holding("'".repeat(1_100));
+    check("agree", "replaces", f.old.instructionId);
+    expect(await f.route([NEW])).toEqual({ outcome: "agent_instruction" });
+    const [back, focus, ...more] = await f.instructions();
+    expect(back).toMatchObject({ kind: "habit", text: f.old.text, source: f.old.source });
+    expect(focus).toEqual(f.focus);
+    expect(more).toEqual([]);
+    expect((await f.notices())[0]?.reason).toContain("agent_instruction_undo_unwritten");
+  });
+
+  it("waits when the owner could not be told that nothing changed", async () => {
+    const f = await holding();
+    await mkdir(resolve(f.root, ".lervo/data/effect-notices.json"), { recursive: true });
+    check("agree", "unclear");
+    expect(await f.route([NEW])).toEqual({ deferred: "effect_notice_unwritten" });
+    expect(await f.instructions()).toEqual([f.old, f.focus]);
+  });
+});
+
 describe("which agent an instruction is for (Bora on #1065)", () => {
   it("names the agent the message reached to the check, which judges whose words they are", async () => {
     const f = await setup();
@@ -228,7 +388,7 @@ describe("what the check reads of the record, and which @words are said (Bora's 
     governed.mockImplementation((async (input: { request: () => Promise<unknown> }) => {
       const request = (await input.request()) as { untrustedOwnerTurn: string };
       const verdict = request.untrustedOwnerTurn.includes("취소") ? "disagree" : "agree";
-      return { status: "assessed", provider: "claude", value: { schemaVersion: 1, verdict } };
+      return { status: "assessed", provider: "claude", value: answer(verdict) };
     }) as never);
     // A to A, then the take-back to B: the record closes on B, which keeps nothing of A's.
     expect(await f.route(["Bora는 짧게 말해요."], closedRecord([toA, cancel]))).toBeNull();
