@@ -352,13 +352,16 @@ describe("the prompt hook's answer within the provider's limit", () => {
     const found = {
       governance: { session: "s", pendingAt: "2026-12-29T00:00:00.000Z", line: "CHECK line." },
       unlinkedDocuments: { line: "UNLINKED line.", listed: [] },
+      summaryChange: "SUMMARY line.",
     };
     preparing.mockImplementationOnce(async (input) => Object.assign(await prepare(input), found));
     const rules = ending(10);
     const notice = "<task-notification>\n<summary>done</summary>\n</task-notification>";
     const told = await answer(root, sessions[0]!, Promise.resolve(rules), notice);
-    expect(told.additionalContext).toBe(`CHECK line.\n\nUNLINKED line.\n\n${rules.text}`);
-    // Both stay named, so they are marked as told once the answer went out.
+    expect(told.additionalContext).toBe(
+      `CHECK line.\n\nUNLINKED line.\n\nSUMMARY line.\n\n${rules.text}`,
+    );
+    // The first two stay named, so they are marked as told once the answer went out.
     expect(told).toMatchObject(found);
   });
 

@@ -16,6 +16,7 @@ import {
   settleDocumentFreshnessTurnEndUnresolved,
   sha256,
   type DocumentFreshnessConfirmationTurn,
+  type DocumentFreshnessTurnDelta,
   type DocumentFreshnessTurnChange,
   type DocumentFreshnessTurnEnd,
   type DocumentUnlinkedLine,
@@ -364,7 +365,7 @@ export async function freshnessConfirmationTurn(input: {
 /**
  * ADR-0716 section 6: the next turn's delta lines for documents the session's earlier turn left
  * suspect and the summary-set change it reported, or one line that says they cannot be read; the
- * queue takes the suspicions after their grace either way. The documents it left unlinked come apart, for
+ * queue takes the suspicions after their grace either way. The documents it left unlinked are for
  * {@link markUnlinkedTold} once their line is delivered.
  */
 export async function freshnessTurnDelta(input: {
@@ -372,7 +373,7 @@ export async function freshnessTurnDelta(input: {
   executionRoot: string;
   providerSessionId: string;
   now: Date;
-}): Promise<{ lines: string[]; unlinked: DocumentUnlinkedLine | null }> {
+}): Promise<DocumentFreshnessTurnDelta> {
   return documentFreshnessTurnDelta({
     stateRoot: input.root,
     root: input.executionRoot,
@@ -380,6 +381,7 @@ export async function freshnessTurnDelta(input: {
     sessionDigest: sha256(input.providerSessionId),
     now: input.now,
   }).catch((error: unknown) => ({
+    summary: null,
     lines: [
       documentFreshnessTurnDeltaUnreadNotice(
         error instanceof Error ? error.message : String(error),
