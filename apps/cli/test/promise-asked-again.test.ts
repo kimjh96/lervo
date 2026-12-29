@@ -1,0 +1,276 @@
+// ADR-1118, with the real event store, send-back record, transcript, and tool-call delivery: only the
+// provider's answer is a fake, which finds a promise covered when a record's title names its work.
+import { appendFile, readFile, stat, writeFile } from "node:fs/promises";
+import { resolve } from "node:path";
+
+import { claudeKnowledge } from "@lervo/adapter-claude/knowledge";
+import { openProjectStorage, type ProjectStorage } from "@lervo/project-storage";
+import {
+  assignWork,
+  finishWork,
+  TURN_PROMISE_REQUIREMENT,
+  TURN_PROMISE_REQUIREMENT_ID,
+  type WorkAgent,
+} from "@lervo/repository-knowledge";
+import {
+  judgedWords,
+  lastWorkChange,
+  moveWork,
+  readSendBackRecord,
+  sendBackTurnJudgment,
+  sendBackState,
+  type OwnerRuleTurnAsk,
+  type TurnJudgmentEntry,
+} from "@lervo/repository-knowledge-runtime";
+import { describe, expect, it } from "vitest";
+
+import {
+  askPromisesAgain,
+  PROMISE_MAY_BE_COVERED,
+  type PromiseCheckPorts,
+} from "../src/promise-asked-again.js";
+import { sendBackWithinHook } from "../src/rule-send-back-delivery.js";
+import { defaultTurnJudgmentStopPorts } from "../src/turn-judgment-ports.js";
+import { repository, useSessionFixture } from "./agent-session-fixture.js";
+import { assistant } from "./turn-judgment-fixture.js";
+
+useSessionFixture();
+
+const session = { provider: "claude" as const, providerSessionId: "session-1" };
+const ENDED = "2026-12-29T14:38:53.000Z";
+const RECOUNT = "다음 설치 직후에는 Haru가 같은 방법으로 다시 세요.";
+const REPORT = "결과는 내일 아침에 알려 드릴게요.";
+const MESSAGE = `늦은 훅은 8개였어요. ${RECOUNT} ${REPORT}`;
+const agent = (agentId: string, workspaceId = "wsp_here"): WorkAgent => ({
+  kind: "agent",
+  agentId,
+  workspaceId,
+});
+const [yuna, haru, orin] = [agent("agt_yuna"), agent("agt_haru"), agent("agt_orin")];
+
+/** Yuna's turn that promised `quotes`, judged with the records the store holds now. */
+async function promised(quotes: string[] = [RECOUNT]) {
+  const { root } = await repository(22);
+  const store = async <T>(use: (storage: ProjectStorage) => T): Promise<T> => {
+    const storage = await openProjectStorage(root);
+    try {
+      return use(storage);
+    } finally {
+      await storage.close();
+    }
+  };
+  let opened = 0;
+  /** A record opened a minute after the turn ended, or later. */
+  const assign = async (title: string, by = yuna, to = haru) => {
+    opened += 1;
+    const itemId = `pli_${String(opened).padStart(24, "0")}`;
+    const now = new Date(Date.parse(ENDED) + opened * 60_000).toISOString();
+    const work = { itemId, by, to, title, doneWhen: "Counted", after: [], now };
+    const moved = await store((storage) =>
+      moveWork(storage, (ledger) => assignWork(ledger, work), { now }),
+    );
+    expect(moved.ok).toBe(true);
+    return itemId;
+  };
+  await assign("Watch the hooks");
+  const path = resolve(root, "session.jsonl");
+  await writeFile(path, `${assistant("m1", "기록을 볼게요.")}\n`);
+  const at = (await stat(path)).size;
+  await appendFile(path, `${assistant("m2", MESSAGE)}\n`);
+  const end = (await stat(path)).size;
+  const violation = {
+    ruleId: TURN_PROMISE_REQUIREMENT_ID,
+    kind: "message" as const,
+    index: 0,
+    quote: quotes[0]!,
+    at,
+    judgmentDigest: "",
+    checkDigest: "",
+  };
+  const through = (await store(lastWorkChange))!;
+  const found = judgedWords({
+    source: "turn_judgment",
+    turn: { key: "turn_1", part: "turn" },
+    stretch: { path, start: 0, end },
+    rules: [TURN_PROMISE_REQUIREMENT],
+    judgment: {
+      status: "judged",
+      rules: [{ ruleId: TURN_PROMISE_REQUIREMENT_ID, result: "violated" }],
+      violations: [violation],
+      promises: quotes,
+      places: { from: 0, messages: [at], actions: [], records: [] },
+    },
+    send: [violation],
+    work: { agentId: yuna.agentId, endedAt: ENDED, through },
+    words: true,
+    now: new Date(ENDED),
+  })!;
+  const entry = { provider: "claude", session: { id: session.providerSessionId } };
+  expect(await sendBackTurnJudgment(root, entry as TurnJudgmentEntry, found)).toBe("written");
+  let clock = Date.parse(ENDED) + 15 * 60_000;
+  const now = () => new Date(clock);
+  const asked: { quote: string; titles: string[] }[] = [];
+  const covers: OwnerRuleTurnAsk = async ({ request }) => {
+    const { untrustedQuote, untrustedLastMessage, untrustedOpenWork } = request as unknown as {
+      untrustedQuote: string;
+      untrustedLastMessage: string;
+      untrustedOpenWork: { title: string }[];
+    };
+    expect(untrustedLastMessage).toBe(MESSAGE);
+    const titles = untrustedOpenWork.map(({ title }) => title);
+    asked.push({ quote: untrustedQuote, titles });
+    const work = untrustedQuote === RECOUNT ? "Count again" : "Report";
+    const verdict = titles.includes(work) ? "no_violation" : "violation";
+    return { status: "answered", value: { schemaVersion: 1, verdict } };
+  };
+  const ports = (ask: OwnerRuleTurnAsk = covers): PromiseCheckPorts => ({
+    openAsk: async () => ({ judge: { provider: "claude", model: "haiku" }, ask }),
+    now,
+    clock: () => 0,
+  });
+  return {
+    root,
+    assign,
+    store,
+    asked,
+    /** The denial of the session's next tool call, or null when the call runs. */
+    call: () =>
+      sendBackWithinHook(
+        { ...session, evidenceRoot: root, transcriptPath: path, now: now() },
+        () => true,
+      ),
+    check: (ask?: OwnerRuleTurnAsk) =>
+      askPromisesAgain({ ...session, evidenceRoot: root, reading: claudeKnowledge }, ports(ask)),
+    item: async () => (await readSendBackRecord(root, session))!.sendBacks[0]!,
+    pass: (ms: number) => (clock += ms),
+    now,
+  };
+}
+
+describe("a promise sent back for having no record (ADR-1118)", () => {
+  it("denies the next call, with no check, when its agent was brought no record since", async () => {
+    const { call, check, assign, asked, item } = await promised();
+    // Another agent's record brings Yuna none.
+    await assign("Count again", orin, haru);
+    expect(await check()).toEqual({ asked: 0 });
+    const denial = await call();
+    expect(denial).toContain(RECOUNT);
+    expect(denial).not.toContain(PROMISE_MAY_BE_COVERED);
+    expect(asked).toEqual([]);
+    expect(sendBackState(await item())).toBe("pending");
+    expect(await call()).toBeNull();
+  });
+
+  it("denies no call once a record opened since covers it, and says so in the counts", async () => {
+    const { root, call, check, assign, asked, item, now } = await promised();
+    await assign("Count again");
+    expect(await call()).toBeNull();
+    expect(await check()).toEqual({ asked: 1 });
+    expect(asked).toEqual([{ quote: RECOUNT, titles: ["Count again"] }]);
+    expect(sendBackState(await item())).toBe("covered");
+    expect(await call()).toBeNull();
+    expect(await check()).toEqual({ asked: 0 });
+    const day = `${now().toISOString().slice(0, 10)}.jsonl`;
+    const calls = await readFile(
+      resolve(root, ".lervo/state/knowledge/judgment-calls", day),
+      "utf8",
+    );
+    expect(calls).toContain('"source":"promise_check"');
+  });
+
+  it("reads a record that was opened and finished since as covering it", async () => {
+    const { call, check, assign, store, item } = await promised();
+    const itemId = await assign("Count again");
+    const now = new Date(Date.parse(ENDED) + 5 * 60_000).toISOString();
+    const result = { commit: null, branch: null, verdict: null, messageDigest: null };
+    for (const by of [haru, yuna])
+      await store((storage) =>
+        moveWork(
+          storage,
+          (ledger) => finishWork(ledger, { itemId, by, turnItemId: itemId, result, now }),
+          { now },
+        ),
+      );
+    expect(await call()).toBeNull();
+    await check();
+    expect(sendBackState(await item())).toBe("covered");
+  });
+
+  it("denies the call after the check when no record opened since covers it", async () => {
+    const { call, check, assign } = await promised();
+    await assign("Something else");
+    expect(await call()).toBeNull();
+    expect(await check()).toEqual({ asked: 1 });
+    const denial = await call();
+    expect(denial).toContain(RECOUNT);
+    expect(denial).not.toContain(PROMISE_MAY_BE_COVERED);
+  });
+
+  it("still tells the promise of a message whose other promise got its record", async () => {
+    const { call, check, assign, asked } = await promised([RECOUNT, REPORT]);
+    await assign("Count again");
+    expect(await call()).toBeNull();
+    await check();
+    expect(asked.map(({ quote }) => quote)).toEqual([RECOUNT, REPORT]);
+    const denial = await call();
+    expect(denial).toContain(`Your words: "${REPORT}".`);
+    expect(denial).not.toContain(RECOUNT);
+  });
+
+  it("still tells every promise left when one of three got its record", async () => {
+    const third = "늦은 훅은 8개였어요.";
+    const { call, check, assign } = await promised([RECOUNT, REPORT, third]);
+    await assign("Count again");
+    expect(await call()).toBeNull();
+    await check();
+    expect(await call()).toContain(`Your words: "${REPORT}", "${third}".`);
+  });
+
+  it("names every promise it denies a call for", async () => {
+    const { call } = await promised([RECOUNT, REPORT]);
+    expect(await call()).toContain(`Your words: "${RECOUNT}", "${REPORT}".`);
+  });
+
+  it("tells it, saying the records of now are unknown, when the check gives no answer", async () => {
+    const { call, check, assign } = await promised();
+    await assign("Count again");
+    expect(await call()).toBeNull();
+    await check(async () => ({ status: "failed", reason: "timeout" }));
+    expect(await call()).toContain(PROMISE_MAY_BE_COVERED);
+  });
+
+  it("asks once while a check runs, and tells it as unknown when that check never ends", async () => {
+    const { call, check, assign, asked, pass } = await promised();
+    await assign("Count again");
+    let started!: () => void;
+    const running = new Promise<void>((done) => (started = done));
+    void check(() => {
+      started();
+      return new Promise(() => undefined);
+    });
+    await running;
+    expect(await call()).toBeNull();
+    expect(await check()).toEqual({ asked: 0 });
+    expect(asked).toEqual([]);
+    pass(121_000);
+    expect(await call()).toContain(PROMISE_MAY_BE_COVERED);
+  });
+});
+
+describe("the records a Stop judges a promise with (ADR-1118)", () => {
+  it("holds the agent's records of every conversation, each once, and marks another's", async () => {
+    const { root, assign, store } = await promised();
+    await assign("Count again", agent("agt_yuna", "wsp_elsewhere"), haru);
+    await assign("Not hers", orin, haru);
+    const read = await defaultTurnJudgmentStopPorts.openWork(
+      root,
+      { agentId: yuna.agentId, conversationId: "wsp_here" },
+      null,
+    );
+    expect(read!.records.map(({ title, elsewhere }) => [title, elsewhere])).toEqual([
+      ["Watch the hooks", undefined],
+      ["Count again", true],
+    ]);
+    expect(read!.through).toBe(await store(lastWorkChange));
+  });
+});

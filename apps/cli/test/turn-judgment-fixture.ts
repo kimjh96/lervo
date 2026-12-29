@@ -160,7 +160,11 @@ export async function setUp(options: {
   writeRecord?: TurnJudgmentStopPorts["writeRecord"];
   contextEventId?: string;
   /** The agent's open work; by default the repository keeps no work records (ADR-0747). */
-  openWork?: TurnJudgmentStopPorts["openWork"];
+  openWork?: (
+    ...input: Parameters<TurnJudgmentStopPorts["openWork"]>
+  ) => Promise<TurnPromiseWorkItem[] | null>;
+  /** The last work change those records hold. */
+  workThrough?: number;
   writtenRecords?: TurnJudgmentStopPorts["writtenRecords"];
   lastAssistantMessage?: string | null;
   /** Where the marker's own prompt is, and where a marker it replaced had started. */
@@ -210,7 +214,10 @@ export async function setUp(options: {
       agent: { agentId: "agt_noel", conversationId: "wsp_1" },
     }),
     instructions: options.instructions ?? (async () => []),
-    openWork: options.openWork ?? (async () => null),
+    openWork: async (...input) => {
+      const records = (await options.openWork?.(...input)) ?? null;
+      return records === null ? null : { records, through: options.workThrough ?? 0 };
+    },
     writtenRecords: options.writtenRecords ?? (async () => []),
     // The turn's rules, and the text of each rule `include` names, as the store gives an earlier
     // turn's rules with them.

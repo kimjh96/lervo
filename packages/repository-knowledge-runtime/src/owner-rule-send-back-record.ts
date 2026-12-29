@@ -7,6 +7,8 @@
 // `owner-rule-send-back-store.ts` keeps it.
 import { createHash } from "node:crypto";
 
+import { TURN_PROMISE_REQUIREMENT_ID } from "@lervo/repository-knowledge";
+
 /** Where a judgment of the words came from. */
 export type RuleSendBackSource = "line_check" | "turn_judgment";
 
@@ -19,6 +21,26 @@ export type RuleSendBackOutcome = "pending" | "kept" | "broken_again";
 
 /** The part of a judged turn a send-back came from: its own words, or those after its hold. */
 export type RuleSendBackTurnPart = "turn" | "after_hold";
+
+/** The records a promise was judged against, by which a record opened since is told (ADR-1118). */
+export interface PromiseWork {
+  /** Whose records they are. */
+  agentId: string;
+  /** When the turn that promised ended: a record closed since then still covers its promise. */
+  endedAt: string;
+  /** The sequence of the last work change in the store when the records were read. */
+  through: number;
+}
+
+/** What a send-back of promises keeps, so they are asked again before a call is denied for them. */
+export interface SentBackPromise extends PromiseWork {
+  /** Every promise of the message the last check found no record for; `quote` is the first. */
+  quotes: string[];
+  /** When a check with the records opened since began; absent when none runs. */
+  asking?: string;
+  /** That check gave no answer, so whether a record covers them now is unknown. */
+  unasked?: true;
+}
 
 export interface RuleSendBack {
   id: string;
@@ -44,6 +66,10 @@ export interface RuleSendBack {
    * it. A Lervo from before this field may still deliver it after; then it counts as delivered.
    */
   endedAt?: string;
+  /** Kept for a break of Lervo's promise requirement; absent when the judgment knew no records. */
+  promise?: SentBackPromise;
+  /** When a record opened since was found to cover every promise, so no call is denied for them. */
+  coveredAt?: string;
   outcome: RuleSendBackOutcome;
   settledAt?: string;
 }
@@ -113,6 +139,8 @@ export interface JudgedWords {
   violations: readonly JudgedViolation[];
   /** Of those, the ones to send back; a hold already told the agent of the rest. */
   send: readonly JudgedViolation[];
+  /** The promises it confirmed and the records it read for them; absent when it judged none. */
+  promise?: PromiseWork & { quotes: string[] };
   /** Whether the stretch held any of the agent's words. */
   words: boolean;
   now: Date;
@@ -171,20 +199,25 @@ export function sendBackCarries(
   return turn !== undefined && item.turn?.key === turn.key && item.turn.part === turn.part;
 }
 
-/** Whether a later call may still be denied for `item`: none was, and its rule is not ended. */
-const awaitsDelivery = (item: RuleSendBack): boolean =>
-  item.deliveredAt === undefined && item.endedAt === undefined;
+/**
+ * Whether a later call may still be denied for `item`: none was, its rule is not ended, and no
+ * record was found to cover its promises.
+ */
+export const awaitsDelivery = (item: RuleSendBack): boolean =>
+  item.deliveredAt === undefined && item.endedAt === undefined && item.coveredAt === undefined;
 
 /**
  * Whether recording `violation` adds nothing to `item`: `item` carries it, or `item` is not
  * delivered yet and the break is in the same transcript, so its delivery tells the agent of every
  * break of its rule written before it. One send-back tells them all; a break written after its
- * delivery is its own, in the same turn as in a later one.
+ * delivery is its own, in the same turn as in a later one. A send-back of promises tells only its
+ * own: a record may cover them before it is delivered, and a later promise would go with them.
  */
 function sendBackCovers(item: RuleSendBack, violation: FoundBreak, where: FoundWhere): boolean {
   if (sendBackCarries(item, violation, where)) return true;
   return (
     item.ruleId === violation.ruleId &&
+    item.promise === undefined &&
     awaitsDelivery(item) &&
     samePlaces(item, violation, where) === true
   );
@@ -266,6 +299,9 @@ export function withJudgedWords(
       range: judged.range,
       ...(judged.turn === undefined ? {} : { turn: judged.turn }),
       foundAt: at,
+      ...(judged.promise === undefined || violation.ruleId !== TURN_PROMISE_REQUIREMENT_ID
+        ? {}
+        : { promise: judged.promise }),
       outcome: "pending",
     });
   }
@@ -280,15 +316,17 @@ export function withJudgedWords(
  * The oldest undelivered send-backs of rules the owner has not `ended`, at most
  * {@link SEND_BACKS_PER_DENIAL}, marked delivered at `now` and at the transcript size `offset`,
  * with the record that marks them. Every undelivered one of an ended rule is marked ended in the
- * same record, so it takes no place from another; `record` comes back as it was when nothing is.
+ * same record, so it takes no place from another, as one that `waits` for its promises to be asked
+ * again takes none; `record` comes back as it was when nothing is.
  */
 export function takeUndelivered(
   record: RuleSendBackRecord,
   now: Date,
   offset: number,
   ended: (ruleId: string) => boolean,
+  waits: (item: RuleSendBack) => boolean = () => false,
 ): { record: RuleSendBackRecord; taken: RuleSendBack[] } {
-  const undelivered = record.sendBacks.filter(awaitsDelivery);
+  const undelivered = record.sendBacks.filter((item) => awaitsDelivery(item) && !waits(item));
   if (undelivered.length === 0) return { record, taken: [] };
   const over = new Set(undelivered.filter((item) => ended(item.ruleId)).map((item) => item.id));
   const ids = new Set(

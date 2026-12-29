@@ -40,6 +40,7 @@ import { TurnPauseOffers } from "./turn-pause-offers.js";
 import { PAUSE_REASON } from "./work-turn-pauses.js";
 import { callEndings } from "./terminal-batch-ending.js";
 import { endedWithEveryReplyRules } from "./terminal-every-reply-rules.js";
+import { startPromiseCheck } from "./promise-asked-again.js";
 import { startRuleLineCheck } from "./rule-line-check.js";
 import type { OpenTurnJudgmentAsk } from "./turn-judgment-ask.js";
 import { startWrittenCheck } from "./written-check.js";
@@ -86,8 +87,8 @@ export async function answerKnowledgeHook(
 }
 
 /**
- * Starts the line check of the session's new words, and the check of the checkout's new commits, when
- * the call is the session agent's own.
+ * Starts the line check of the session's new words, the check of its promises whose agent has a new
+ * record, and the check of the checkout's new commits, when the call is the session agent's own.
  */
 function checksAfterAnswer(
   input: ParsedPreToolUseInput,
@@ -101,11 +102,9 @@ function checksAfterAnswer(
   const roots = resolveTerminalRoots(input.workingDirectory ?? cwd);
   void startWrittenCheck(roots, { provider, providerSessionId }, openAsk);
   if (reading?.turnMessages === undefined || transcriptPath === undefined) return;
-  void startRuleLineCheck(
-    roots,
-    { provider, providerSessionId, transcriptPath, reading },
-    { openAsk, now: () => new Date(), clock: () => performance.now() },
-  );
+  const ports = { openAsk, now: () => new Date(), clock: () => performance.now() };
+  void startPromiseCheck(roots, { provider, providerSessionId, reading }, ports);
+  void startRuleLineCheck(roots, { provider, providerSessionId, transcriptPath, reading }, ports);
 }
 
 /**

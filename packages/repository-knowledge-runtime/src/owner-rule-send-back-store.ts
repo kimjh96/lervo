@@ -43,6 +43,18 @@ const PARTS = new Set<unknown>(["turn", "after_hold"]);
 const isRange = (value: unknown): value is { start: number; end: number } =>
   isObject(value) && Number.isSafeInteger(value.start) && Number.isSafeInteger(value.end);
 
+const isTime = (value: unknown) => value === undefined || typeof value === "string";
+const isPromise = (value: unknown): boolean =>
+  isObject(value) &&
+  typeof value.agentId === "string" &&
+  typeof value.endedAt === "string" &&
+  Number.isSafeInteger(value.through) &&
+  Array.isArray(value.quotes) &&
+  value.quotes.length > 0 &&
+  value.quotes.every((quote) => typeof quote === "string") &&
+  isTime(value.asking) &&
+  (value.unasked === undefined || value.unasked === true);
+
 function sendBackOf(value: unknown): RuleSendBack | null {
   if (
     !isObject(value) ||
@@ -68,7 +80,9 @@ function sendBackOf(value: unknown): RuleSendBack | null {
     (value.deliveredAt !== undefined && typeof value.deliveredAt !== "string") ||
     (value.deliveredOffset !== undefined && !Number.isSafeInteger(value.deliveredOffset)) ||
     (value.at !== undefined && !Number.isSafeInteger(value.at)) ||
-    (value.endedAt !== undefined && typeof value.endedAt !== "string")
+    !isTime(value.endedAt) ||
+    !isTime(value.coveredAt) ||
+    (value.promise !== undefined && !isPromise(value.promise))
   )
     return null;
   return value as unknown as RuleSendBack;

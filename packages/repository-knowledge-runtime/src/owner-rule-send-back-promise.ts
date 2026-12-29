@@ -1,0 +1,90 @@
+// ADR-1118: a promise sent back for having no work record is asked again when its agent has a record
+// it did not have when the promise was judged. The judgment read the records as they were; the call
+// is denied minutes later, and the agent may have given the promise its record between the two.
+// These are the pure decisions on the session's send-back record; the caller reads the records and
+// asks the check.
+import { LINE_CHECK_CLAIM_MS } from "./owner-rule-line-check-cursor.js";
+import {
+  awaitsDelivery,
+  type RuleSendBack,
+  type RuleSendBackRecord,
+  type SentBackPromise,
+} from "./owner-rule-send-back-record.js";
+
+/**
+ * How a send-back's promises stand against the records now. `as_judged`: nothing was brought since,
+ * or it is no promise, so what was found still holds. `ask`: a record was brought since and no check
+ * has read it. `asking`: that check runs. `unknown`: it did not finish, or whether there is such a
+ * record could not be read.
+ */
+export type PromiseStanding = "as_judged" | "ask" | "asking" | "unknown";
+
+/** `brought`: whether its agent has a record it did not have then; null when that is not known. */
+export function promiseStanding(
+  item: Pick<RuleSendBack, "promise">,
+  brought: boolean | null,
+  now: Date,
+): PromiseStanding {
+  const { promise } = item;
+  if (promise === undefined) return "as_judged";
+  if (promise.unasked === true) return "unknown";
+  if (promise.asking !== undefined)
+    return now.getTime() - Date.parse(promise.asking) < LINE_CHECK_CLAIM_MS ? "asking" : "unknown";
+  if (brought === null) return "unknown";
+  return brought ? "ask" : "as_judged";
+}
+
+/** What a check with the records brought since came to. */
+export type PromiseAskedAgain =
+  /** The promises still covered by none, the first of which a call is denied for; empty for none. */
+  | { status: "asked"; uncovered: readonly string[]; through: number }
+  /** It gave no answer. The promises are then told, saying that this is unknown. */
+  | { status: "unasked" };
+
+/** The undelivered send-backs of `ids` nothing asks about yet, claimed at `now`, and the record. */
+export function claimedPromises(
+  record: RuleSendBackRecord,
+  ids: ReadonlySet<string>,
+  now: Date,
+): { record: RuleSendBackRecord; claimed: (RuleSendBack & { promise: SentBackPromise })[] } {
+  const at = now.toISOString();
+  const claimed: (RuleSendBack & { promise: SentBackPromise })[] = [];
+  const sendBacks = record.sendBacks.map((item) => {
+    const { promise } = item;
+    if (!ids.has(item.id) || !awaitsDelivery(item) || promise === undefined) return item;
+    if (promise.asking !== undefined || promise.unasked === true) return item;
+    const mine = { ...item, promise: { ...promise, asking: at } };
+    claimed.push(mine);
+    return mine;
+  });
+  return claimed.length === 0
+    ? { record, claimed }
+    : { record: { ...record, sendBacks, updatedAt: at }, claimed };
+}
+
+/** The record with one claimed check's result; as it was when that claim no longer stands. */
+export function withPromiseAskedAgain(
+  record: RuleSendBackRecord,
+  claim: { id: string; asking: string },
+  result: PromiseAskedAgain,
+  now: Date,
+): RuleSendBackRecord {
+  const at = now.toISOString();
+  let changed = false;
+  const sendBacks = record.sendBacks.map((item) => {
+    if (item.id !== claim.id || item.promise?.asking !== claim.asking || !awaitsDelivery(item))
+      return item;
+    changed = true;
+    const { asking: _asked, ...promise } = item.promise;
+    if (result.status === "unasked")
+      return { ...item, promise: { ...promise, unasked: true as const } };
+    const [first, ...rest] = result.uncovered;
+    if (first === undefined) return { ...item, promise, coveredAt: at };
+    return {
+      ...item,
+      quote: first,
+      promise: { ...promise, quotes: [first, ...rest], through: result.through },
+    };
+  });
+  return changed ? { ...record, sendBacks, updatedAt: at } : record;
+}

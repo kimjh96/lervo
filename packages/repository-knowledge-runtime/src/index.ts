@@ -30,10 +30,20 @@ export {
   WorkRecordsInactiveError,
 } from "./work-record-store.js";
 export {
-  workClosedSince,
   workOpenAtTurnEnd,
   type TurnPromiseWorkItem,
+  agentOpenWorkRecords,
+  agentWorkRecords,
+  lastWorkChange,
+  workBroughtSince,
 } from "./turn-promise-open-work.js";
+export {
+  claimedPromises,
+  promiseStanding,
+  withPromiseAskedAgain,
+  type PromiseAskedAgain,
+  type PromiseStanding,
+} from "./owner-rule-send-back-promise.js";
 export {
   moveOldRecords,
   oldOwedAnswers,
@@ -249,6 +259,7 @@ export {
 } from "./owner-rule-turn-written-records.js";
 export { readTurnTranscriptChunks } from "./turn-transcript-chunks.js";
 export {
+  checkTurnPromise,
   judgedTurnEntry,
   judgeOwnerRuleTurn,
   type TurnRangeJudgment,
@@ -326,6 +337,8 @@ export {
   type TurnTrialStore,
 } from "./turn-trial-store.js";
 export {
+  awaitsDelivery,
+  type PromiseWork,
   sendBackCarries,
   takeUndelivered,
   type JudgedWords,

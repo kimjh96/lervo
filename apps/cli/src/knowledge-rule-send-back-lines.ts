@@ -20,6 +20,12 @@ const endedPart = ({ ruleEnded }: Partial<NextCallRuleCounts>) =>
     ? ""
     : ` · ${ruleEnded} not delivered, their rule ended`;
 
+/** Promises a record opened since covers. A report written before Lervo asked them again has none. */
+const coveredPart = ({ covered }: Partial<NextCallRuleCounts>) =>
+  covered === undefined || covered === 0
+    ? ""
+    : ` · ${covered} not delivered, a record opened since covers them`;
+
 /** The day report's send-back lines. */
 export function ruleSendBackLines(section: OwnerRuleDayReport["sendBacks"]): string[] {
   if (section === undefined) return [`${HEADING}: not recorded when this report was written.`];
@@ -42,7 +48,7 @@ export function ruleSendBackLines(section: OwnerRuleDayReport["sendBacks"]): str
     ...section.rules.flatMap(({ ruleId, held, nextCall }) => [
       `  ${ruleId}`,
       `    at the turn's end: ${counted(held.sentBack, "turn")} · ${followed(held)}${held.unnamed === 0 ? "" : ` · ${held.unnamed} more held, for which rule not recorded`}`,
-      `    at the next tool call: ${counted(nextCall.sentBack, "break")} · ${followed(nextCall)} · not yet delivered ${nextCall.undelivered}${endedPart(nextCall)} · ${nextCall.foundOnlyByLineCheck} in no turn judgment`,
+      `    at the next tool call: ${counted(nextCall.sentBack, "break")} · ${followed(nextCall)} · not yet delivered ${nextCall.undelivered}${endedPart(nextCall)}${coveredPart(nextCall)} · ${nextCall.foundOnlyByLineCheck} in no turn judgment`,
     ]),
     ...short,
   ];

@@ -6,14 +6,12 @@ import { lstat } from "node:fs/promises";
 import type { KnowledgeDeliveryReading } from "@lervo/adapter-contract";
 import { workRecordEventSchemaVersion, writerEventSchemaVersion } from "@lervo/event-contract";
 import { openProjectStorage } from "@lervo/project-storage";
-import {
-  sameParty,
-  turnPromiseDoneWhen,
-  type TerminalIntegrationProvider,
-} from "@lervo/repository-knowledge";
+import { turnPromiseDoneWhen, type TerminalIntegrationProvider } from "@lervo/repository-knowledge";
 import {
   agentInstructionSubjects,
+  agentWorkRecords,
   findTurnPrompt,
+  lastWorkChange,
   noteUnrecordedTurnJudgment,
   readTurnJudgmentRecord,
   readTurnTranscript,
@@ -27,7 +25,6 @@ import {
   type TurnJudgmentEntry,
   type TurnJudgmentRecord,
   type TurnPromiseWorkItem,
-  workClosedSince,
   type TurnTranscript,
 } from "@lervo/repository-knowledge-runtime";
 
@@ -54,16 +51,17 @@ export interface TurnJudgmentStopPorts {
     providerSessionId: string,
   ): Promise<SessionAgentLookup>;
   /**
-   * The agent's open work records, each with its done-when (ADR-0747), and with `since` the records
-   * that closed after it, each with when it closed, for a held turn judged whole again against the
-   * records open when it ended (ADR-0796); null when the repository keeps no work records yet. A store that cannot be
-   * read rejects.
+   * The agent's open work records in every conversation, each with its done-when (ADR-0747,
+   * ADR-1118), and with `since` the records that closed after it, each with when it closed, for a
+   * held turn judged whole again against the records open when it ended (ADR-0796). `through` is
+   * the last work change they hold, by which a record brought since is told; null when the
+   * repository keeps no work records yet. A store that cannot be read rejects.
    */
   openWork(
     root: string,
     agent: { agentId: string; conversationId: string },
     since: string | null,
-  ): Promise<TurnPromiseWorkItem[] | null>;
+  ): Promise<{ records: TurnPromiseWorkItem[]; through: number | null } | null>;
   /** The records the agent wrote in a stretch (ADR-0877); a store that cannot be read rejects. */
   writtenRecords: typeof sessionWrittenRecords;
   rules: typeof turnJudgmentRules;
@@ -120,11 +118,13 @@ async function agentOpenWork(
   root: string,
   agent: { agentId: string; conversationId: string },
   since: string | null,
-): Promise<TurnPromiseWorkItem[] | null> {
+): Promise<{ records: TurnPromiseWorkItem[]; through: number | null } | null> {
   const storage = await openProjectStorage(root);
   try {
     if (writerEventSchemaVersion(storage.writableEventSchemaVersion) < workRecordEventSchemaVersion)
       return null;
+    // Read first, so a record opened between the two reads as brought since, never as read.
+    const through = lastWorkChange(storage);
     const ledger = readWorkLedger(storage);
     const party = {
       kind: "agent" as const,
@@ -133,7 +133,7 @@ async function agentOpenWork(
     };
     const own = ownWork(ledger, party);
     const answers = await answersOf(ledger, own.move);
-    return [
+    const here = [
       ...own.move.map((record) => ({ record, state: moveHint(record, answers) })),
       ...own.waits.map((record) => ({ record, state: waitHint(record, party, own) })),
       ...own.forOwner.map((record) => ({
@@ -144,22 +144,17 @@ async function agentOpenWork(
         record,
         state: record.worker.kind === "agent" ? `given to ${record.worker.agentId}` : "given out",
       })),
-    ]
-      .map(({ record, state }): TurnPromiseWorkItem => ({
-        itemId: record.itemId,
-        title: record.title,
-        doneWhen: turnPromiseDoneWhen(record.doneWhen),
-        state,
-      }))
-      .concat(
-        since === null
-          ? []
-          : workClosedSince(
-              ledger,
-              (record) => sameParty(record.worker, party) || sameParty(record.requester, party),
-              since,
-            ),
-      );
+    ].map(({ record, state }): TurnPromiseWorkItem => ({
+      itemId: record.itemId,
+      title: record.title,
+      doneWhen: turnPromiseDoneWhen(record.doneWhen),
+      state,
+    }));
+    // This conversation's records say what each waits for, as `lervo work list` does. The agent's
+    // others are read as the resident reads them: a promise is covered wherever its record is.
+    const listed = new Set(here.map(({ itemId }) => itemId));
+    const all = agentWorkRecords(ledger, agent.agentId, since, agent.conversationId);
+    return { records: [...here, ...all.filter(({ itemId }) => !listed.has(itemId))], through };
   } finally {
     await storage.close();
   }
