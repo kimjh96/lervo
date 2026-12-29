@@ -278,7 +278,7 @@ function notice(): void {
       footer: (waiting: boolean) => void;
       footerNotice: typeof footerNotice;
       loadFooter: () => void;
-      speakers: () => void;
+      speakers: () => ReturnType<typeof speakers>;
       marks: () => void;
       marksLaunch: () => void;
       marksWorking: () => void;

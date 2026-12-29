@@ -8,7 +8,7 @@
 import type { AgentSummary } from "@lervo/session-host-contract";
 import { type ReactNode, useLayoutEffect, useRef } from "react";
 
-import { InputCard, InputField, PinIcon, Presence, ViewPresence, Waiting } from "@lervo/ui";
+import { InputCard, InputField, Presence, ViewPresence, Waiting } from "@lervo/ui";
 import { FrameBox } from "../../src/app/FrameBox/FrameBox";
 import { useLaunchViewLeaves } from "../../src/app/App/launch";
 import "../../src/app/launch.css";
@@ -24,13 +24,12 @@ import { UnsureMessage } from "../../src/features/conversation/view/UnsureMessag
 import { WholeMessages } from "../../src/features/conversation/view/whole-messages";
 import { StatusLine } from "../../src/features/conversation/view/StatusLine/StatusLine";
 import { useWorkspaceStore, type Workspace } from "../../src/features/workspaces";
-import row from "../../src/features/workspaces/view/WorkspaceRow/WorkspaceRow.module.css";
+import { WorkspaceRow } from "../../src/features/workspaces/view/WorkspaceRow/WorkspaceRow";
 import { HELD_SCENES } from "./held-scenes";
 import { MARK_SCENES } from "./mark-scenes";
 import { RING_SCENES } from "./ring-scenes";
 
 /** The words the harness shows outside a component; a harness has no message catalog. */
-const PINNED = "Pinned";
 const ASK = "What should Lervo do?";
 const REMOVE = "Remove this conversation";
 const REMOVING = "Removing";
@@ -104,6 +103,8 @@ function clauses(on: readonly ("needs" | "retry" | "work")[]) {
 
 const ROW: Workspace = {
   workspaceId: "wsp_row",
+  title: "Batch release",
+  pinnedAt: "2026-12-07T00:00:00.000Z",
   sessions: [{ agentId: "agt_Ada", sessionId: "ses_row" }],
 } as unknown as Workspace;
 
@@ -118,17 +119,15 @@ export const SUMMARY = {
   mark: null,
 } as unknown as AgentSummary;
 
-/** A sidebar row's signs, as `WorkspaceList` draws them: the working marks, then the pin. */
+/** A pinned conversation's row with its signs: the working marks, then the pin. */
 function signs(): ReactNode {
   return (
-    <span className={row.signs} data-probe="signs">
-      <WorkingMarks workspace={ROW} />
-      <Presence as="span" className={row.sign}>
-        <span role="img" aria-label={PINNED} data-probe="pin">
-          <PinIcon size="sm" />
-        </span>
-      </Presence>
-    </span>
+    <WorkspaceRow
+      workspace={ROW}
+      sub={false}
+      subs={[]}
+      signs={(workspace) => <WorkingMarks workspace={workspace} />}
+    />
   );
 }
 

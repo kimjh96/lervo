@@ -212,7 +212,47 @@ export function componentFolderRule(root = REPOSITORY_ROOT) {
   };
 }
 
+/** The pages the ADE's headless checks open. */
+const HARNESS = join("apps", "ade", "harness");
+
+/**
+ * A check's page draws the app's components and never takes their stylesheets: a page that rebuilt a
+ * component's box from its classes kept passing after the component changed, or its class was gone.
+ */
+export function harnessStylesheetRule(root = REPOSITORY_ROOT) {
+  return {
+    meta: {
+      type: "problem",
+      docs: { description: "Keep a component's stylesheet out of the ADE's check pages." },
+      messages: {
+        ownersStylesheet:
+          '{{file}} belongs to a component; draw the component instead of its class (ADE convention, "Component folders").',
+      },
+      schema: [],
+    },
+    create(context) {
+      const harness = join(root, HARNESS) + sep;
+      if (!context.filename.startsWith(harness)) return {};
+      return visitImports((specifier, node) => {
+        if (!specifier.endsWith(CSS_MODULE)) return;
+        const own =
+          specifier.startsWith(".") &&
+          resolve(dirname(context.filename), specifier).startsWith(harness);
+        if (!own)
+          context.report({
+            node,
+            messageId: "ownersStylesheet",
+            data: { file: basename(specifier) },
+          });
+      });
+    },
+  };
+}
+
 export const componentFolderPlugin = {
   meta: { name: "lervo-component-folder" },
-  rules: { "component-folder": componentFolderRule() },
+  rules: {
+    "component-folder": componentFolderRule(),
+    "harness-stylesheet": harnessStylesheetRule(),
+  },
 };

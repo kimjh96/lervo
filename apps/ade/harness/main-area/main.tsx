@@ -29,10 +29,11 @@ import {
 } from "@lervo/ui";
 import "../../src/app/global.css";
 import "@lervo/ui/motion.css";
-import frame from "../../src/app/Frame/Frame.module.css";
-import bar from "../../src/app/titlebar.module.css";
 import { FrameBox } from "../../src/app/FrameBox/FrameBox";
+import { MainColumn } from "../../src/app/MainColumn/MainColumn";
 import { MainView } from "../../src/app/MainView/MainView";
+import { Sidebar } from "../../src/app/Sidebar/Sidebar";
+import { TitleBar } from "../../src/app/TitleBar/TitleBar";
 import { useRoomStore } from "../../src/features/conversation/model/room-store";
 import {
   holdConversationStore,
@@ -42,9 +43,8 @@ import { PAGE_ITEMS } from "../../src/features/conversation/model/window";
 import type { ConversationSource } from "../../src/features/conversation/model/source";
 import { Conversation } from "../../src/features/conversation/view/Conversation/Conversation";
 import { ConversationPane } from "../../src/features/conversation/view/ConversationPane/ConversationPane";
-import pane from "../../src/features/conversation/view/ConversationPane/ConversationPane.module.css";
-import workingRow from "../../src/features/conversation/view/WorkingRow/WorkingRow.module.css";
-import { StatusLine } from "../../src/features/conversation/view/StatusLine/StatusLine";
+import { PaneFrame } from "../../src/features/conversation/view/PaneFrame/PaneFrame";
+import { WorkingRow } from "../../src/features/conversation/view/WorkingRow/WorkingRow";
 import { ToolLinesProvider } from "../../src/features/conversation/view/ToolLinesProvider/ToolLinesProvider";
 import { defaultLocale, messagesFor, withMessages } from "../../src/i18n/catalog";
 import { type Adapters, AdaptersProvider } from "../../src/ports/context";
@@ -151,7 +151,7 @@ function Workspace(props: { working: boolean }) {
   return (
     <MainView background="native">
       <PaneHeader title={TITLE} />
-      <div className={pane.pane}>
+      <PaneFrame>
         <RowReads />
         <OpenFailurePlace />
         <ToolLinesProvider conversation={CONVERSATION}>
@@ -166,16 +166,14 @@ function Workspace(props: { working: boolean }) {
             dock={() => (
               <>
                 {props.working ? (
-                  <div className={workingRow.working} data-working-line="">
-                    <StatusLine agents={AT_WORK} background={null} pause={null} />
-                  </div>
+                  <WorkingRow line={AT_WORK} background={null} paused={null} live />
                 ) : null}
                 <ReplyCard />
               </>
             )}
           />
         </ToolLinesProvider>
-      </div>
+      </PaneFrame>
     </MainView>
   );
 }
@@ -208,7 +206,7 @@ function Opening() {
 function Start() {
   return (
     <MainView background="none">
-      <div className={bar.titlebar} />
+      <TitleBar />
       <p style={{ margin: "auto" }}>{ASK}</p>
     </MainView>
   );
@@ -256,10 +254,10 @@ function render(view: string, content: ReactNode): void {
       <RawIntlProvider value={intl}>
         <AdaptersProvider value={ADAPTERS}>
           <FrameBox>
-            <nav className={frame.sidebar} />
-            <main className={frame.content}>
+            <Sidebar folded={false} />
+            <MainColumn>
               <ViewPresence view={view}>{content}</ViewPresence>
-            </main>
+            </MainColumn>
           </FrameBox>
         </AdaptersProvider>
       </RawIntlProvider>,
