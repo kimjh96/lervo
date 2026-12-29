@@ -34,6 +34,7 @@ import {
   openTerminalTurn,
   sessionOpenTerminalTurn,
 } from "./terminal-open-turns.js";
+import { turnHasStopped } from "./terminal-stopped-turns.js";
 import {
   requestOpenTerminalTurnSettlement,
   settledTerminalTurnEventId,
@@ -185,13 +186,15 @@ export async function recordPreparedTerminalContext(input: {
       () => 0,
     );
     // Read before settlement removes it: a marker no Stop closed was never judged (ADR-0744).
+    const previous = await sessionOpenTerminalTurn(
+      input.root,
+      input.coordinates.providerSessionDigest,
+      new Date(input.occurredAt),
+    ).catch(() => null);
     const turnStart = carriedTurnStart(
-      await sessionOpenTerminalTurn(
-        input.root,
-        input.coordinates.providerSessionDigest,
-        new Date(input.occurredAt),
-      ).catch(() => null),
+      previous,
       input.transcript,
+      previous !== null && (await turnHasStopped(input.root, previous.contextEventId)),
     );
     // Schema 12: the session's previous turn is still open when no Stop hook ran for it, as
     // when the owner interrupted it. This prompt's snapshot settles it, before its marker goes,

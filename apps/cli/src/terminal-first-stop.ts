@@ -61,7 +61,7 @@ export async function answerFirstStop({
   stageContext: { observationId: string };
   served: ServedAnswer;
 }): Promise<number> {
-  await markTurnStopped(root, coordinates.providerSessionDigest);
+  await markTurnStopped(root, coordinates.providerSessionDigest, occurredAt);
   const openAsk = services.openTurnJudgmentAsk;
   // A served answer goes out once the judgment knows it holds no earlier turn, not when the
   // turn's own judgment ends: its provider calls took most of a served Stop (ADR-0845).

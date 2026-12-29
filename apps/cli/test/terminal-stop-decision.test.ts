@@ -209,10 +209,10 @@ describe("a Stop after a notification came inside the turn (pli_d3935de6)", () =
     /** Runs `act` and leaves the marker it removed, as a Stop cut off before its records does. */
     const markerKept = async <T>(act: () => Promise<T>): Promise<T> => {
       const digest = sha256(`claude\0${sessionOf(juno)}`);
-      await markTurnStopped(root, digest);
       const marker = (await sessionOpenTerminalTurn(root, digest))!;
       const result = await act();
       await openTerminalTurn(root, marker);
+      await markTurnStopped(root, digest, new Date().toISOString());
       return result;
     };
     return { name, orin, stop, prompt, markerKept };

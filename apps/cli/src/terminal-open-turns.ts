@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 
 import { sha256, type TerminalIntegrationProvider } from "@lervo/repository-knowledge";
 import { terminalIntegrationDirectory } from "./terminal-integration-directory.js";
+import { forgetStoppedTurn, recordStoppedTurn } from "./terminal-stopped-turns.js";
 import {
   newTranscriptStart,
   validTranscriptPosition,
@@ -46,11 +47,6 @@ export interface OpenTerminalTurn {
    * Absent when the prompt started its turn, and in markers written before it existed.
    */
   turnOpenedAt?: string;
-  /**
-   * A first `Stop` came for this turn. Its observation removes the marker, but one that was cut off
-   * leaves it, and the next prompt then starts a turn of its own ({@link markTurnStopped}).
-   */
-  stopped?: true;
   /** The transcript path when the provider had not created it yet at this prompt. */
   transcriptAbsent?: string;
   /**
@@ -83,7 +79,6 @@ function isMarker(value: unknown): value is OpenTerminalTurn {
       validTranscriptPosition(item.transcript)) &&
     (item.judgeFrom === undefined || validTranscriptPosition(item.judgeFrom)) &&
     (item.turnOpenedAt === undefined || Number.isFinite(Date.parse(item.turnOpenedAt))) &&
-    (item.stopped === undefined || item.stopped === true) &&
     (item.transcriptAbsent === undefined ||
       (typeof item.transcriptAbsent === "string" &&
         isAbsolute(item.transcriptAbsent) &&
@@ -167,6 +162,7 @@ export async function removeOpenTerminalTurn(
     if (current?.contextEventId !== contextEventId) return;
     const directory = await terminalIntegrationDirectory(root, "open-turns", false);
     await rm(resolve(directory, markerName(providerSessionDigest)), { force: true });
+    await forgetStoppedTurn(root, contextEventId);
   } catch {
     // A marker that stays is hidden after its expiry and deleted after its retention.
   }
@@ -283,24 +279,33 @@ function carriedJudgeFrom(
   return start;
 }
 
-/** Says in the session's marker that its turn's first `Stop` came. */
-export async function markTurnStopped(root: string, providerSessionDigest: string): Promise<void> {
+/**
+ * Says that the first `Stop` of the session's open turn came at `stoppedAt`. A marker opened after
+ * that belongs to the next turn, whose `Stop` this is not.
+ */
+export async function markTurnStopped(
+  root: string,
+  providerSessionDigest: string,
+  stoppedAt: string,
+): Promise<void> {
   const marker = await sessionOpenTerminalTurn(root, providerSessionDigest);
-  if (marker !== null) await openTerminalTurn(root, { ...marker, stopped: true });
+  if (marker === null || Date.parse(marker.openedAt) > Date.parse(stoppedAt)) return;
+  await recordStoppedTurn(root, marker.contextEventId);
 }
 
 /**
  * What a new prompt's marker keeps of an unclosed `previous`: where it is judged from
- * ({@link carriedJudgeFrom}), and, unless its `Stop` came, when it opened, because this prompt then
- * came inside it: its words and its changes start together.
+ * ({@link carriedJudgeFrom}), and, unless its `Stop` came (`stopped`), when it opened, because this
+ * prompt then came inside it: its words and its changes start together.
  */
 export function carriedTurnStart(
   previous: OpenTerminalTurn | null,
   transcript: TranscriptPosition | null | undefined,
+  stopped: boolean,
 ): Pick<OpenTerminalTurn, "judgeFrom" | "turnOpenedAt"> {
   const judgeFrom = carriedJudgeFrom(previous, transcript);
   if (previous === null || judgeFrom === undefined) return {};
-  if (previous.stopped === true) return { judgeFrom };
+  if (stopped) return { judgeFrom };
   return { judgeFrom, turnOpenedAt: previous.turnOpenedAt ?? previous.openedAt };
 }
 
@@ -332,6 +337,7 @@ export async function closeTerminalTurn(
     if (current?.contextEventId !== contextEventId) return;
     const directory = await terminalIntegrationDirectory(root, "open-turns", false);
     await rm(resolve(directory, markerName(providerSessionDigest)), { force: true });
+    await forgetStoppedTurn(root, contextEventId);
   } catch {
     // Unavailable marker storage means no binding, never a failed Stop.
   }

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, rm, symlink, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { afterEach, expect, it } from "vitest";
@@ -15,6 +15,9 @@ import {
   turnBeganAt,
   type OpenTerminalTurn,
 } from "../src/terminal-open-turns.js";
+import { recordStoppedTurn, turnHasStopped } from "../src/terminal-stopped-turns.js";
+
+type ReadCarried = [Parameters<typeof carriedTurnStart>[0], Parameters<typeof carriedTurnStart>[1]];
 
 const roots: string[] = [];
 const now = new Date("2026-10-31T10:00:00.000Z");
@@ -121,8 +124,7 @@ it("keeps an unclosed turn's start for the judgment of the prompt that replaces 
     prefixBytes: Math.min(offset, 4096),
     prefixDigest: `sha256:${"d".repeat(64)}`,
   });
-  const carried = (...input: Parameters<typeof carriedTurnStart>) =>
-    carriedTurnStart(...input).judgeFrom;
+  const carried = (...input: ReadCarried) => carriedTurnStart(...input, false).judgeFrom;
   const open = { ...marker("a"), transcript: at(100) };
   expect(carried(open, at(900))).toEqual(at(100));
   // A chain of queued prompts keeps the first start.
@@ -146,12 +148,15 @@ it("keeps an unclosed turn's start for the judgment of the prompt that replaces 
   expect(carried(first, null)).toBeUndefined();
   // The time the first of them opened goes with that start, and never without it.
   const opened = open.openedAt;
-  expect(carriedTurnStart(open, at(900))).toEqual({ judgeFrom: at(100), turnOpenedAt: opened });
+  expect(carriedTurnStart(open, at(900), false)).toEqual({
+    judgeFrom: at(100),
+    turnOpenedAt: opened,
+  });
   const queued = { ...open, openedAt: "2030-01-01T00:00:00.000Z", turnOpenedAt: opened };
-  expect(carriedTurnStart(queued, at(900)).turnOpenedAt).toBe(opened);
-  expect(carriedTurnStart(open, null)).toEqual({});
+  expect(carriedTurnStart(queued, at(900), false).turnOpenedAt).toBe(opened);
+  expect(carriedTurnStart(open, null, false)).toEqual({});
   // A turn whose Stop came is over, even when its marker stayed.
-  expect(carriedTurnStart({ ...open, stopped: true }, at(900))).toEqual({ judgeFrom: at(100) });
+  expect(carriedTurnStart(open, at(900), true)).toEqual({ judgeFrom: at(100) });
   // The marker keeps it, and a marker whose start is malformed binds nothing.
   const path = await root();
   await openTerminalTurn(path, { ...open, transcript: at(900), judgeFrom: at(100) });
@@ -215,12 +220,59 @@ it("says when the turn began only from the marker of its own prompt", async () =
   expect(await turnBeganAt(path, digest, other)).toBe(own.preparedAt);
 });
 
-it("marks the session's turn as stopped and keeps the rest of its marker", async () => {
+it("marks as stopped only the turn that was open when its Stop came", async () => {
   const path = await root();
-  await markTurnStopped(path, marker("a").providerSessionDigest);
-  expect(await singleOpenTerminalTurn(path, now)).toBeNull();
-  const open = marker("a", new Date().toISOString());
-  await openTerminalTurn(path, open);
-  await markTurnStopped(path, open.providerSessionDigest);
-  expect(await singleOpenTerminalTurn(path)).toEqual({ ...open, stopped: true });
+  const a = marker("a", new Date(Date.now() - 2000).toISOString());
+  const b = {
+    ...a,
+    contextEventId: marker("b").contextEventId,
+    openedAt: new Date().toISOString(),
+  };
+  const stoppedAt = new Date(Date.now() - 1000).toISOString();
+  await markTurnStopped(path, a.providerSessionDigest, stoppedAt);
+  expect(await turnHasStopped(path, a.contextEventId)).toBe(false);
+  await openTerminalTurn(path, a);
+  await markTurnStopped(path, a.providerSessionDigest, stoppedAt);
+  expect(await turnHasStopped(path, a.contextEventId)).toBe(true);
+  // The marker itself is as its prompt wrote it.
+  expect(await singleOpenTerminalTurn(path)).toEqual(a);
+  // The next prompt's marker is there before the mark of the Stop that came first.
+  await openTerminalTurn(path, b);
+  await markTurnStopped(path, a.providerSessionDigest, stoppedAt);
+  expect(await turnHasStopped(path, b.contextEventId)).toBe(false);
+  // The mark goes with its turn's marker.
+  await markTurnStopped(path, b.providerSessionDigest, new Date().toISOString());
+  await closeTerminalTurn(path, b.providerSessionDigest, b.contextEventId);
+  expect(await turnHasStopped(path, b.contextEventId)).toBe(false);
+});
+
+it("keeps the next prompt's marker whichever way a Stop's mark overlaps it", async () => {
+  const path = await root();
+  const a = marker("a", new Date(Date.now() - 2000).toISOString());
+  const b = {
+    ...a,
+    contextEventId: marker("b").contextEventId,
+    openedAt: new Date().toISOString(),
+  };
+  const stoppedAt = new Date(Date.now() - 1000).toISOString();
+  for (let round = 0; round < 60; round += 1) {
+    await openTerminalTurn(path, a);
+    const mark = () => markTurnStopped(path, a.providerSessionDigest, stoppedAt);
+    const wait = new Promise((done) => setTimeout(done, (round % 6) / 2));
+    await Promise.all([mark(), wait.then(() => openTerminalTurn(path, b))]);
+    expect(await singleOpenTerminalTurn(path)).toEqual(b);
+    expect(await turnHasStopped(path, b.contextEventId)).toBe(false);
+  }
+});
+
+it("drops a mark no marker's end removed, a day later", async () => {
+  const path = await root();
+  const [old, fresh] = [marker("a").contextEventId, marker("b").contextEventId];
+  await recordStoppedTurn(path, old);
+  const file = resolve(path, ".lervo/state/terminal-integration/stopped-turns", old);
+  const past = new Date(Date.now() - 25 * 60 * 60 * 1000);
+  await utimes(file, past, past);
+  await recordStoppedTurn(path, fresh);
+  expect(await turnHasStopped(path, old)).toBe(false);
+  expect(await turnHasStopped(path, fresh)).toBe(true);
 });
