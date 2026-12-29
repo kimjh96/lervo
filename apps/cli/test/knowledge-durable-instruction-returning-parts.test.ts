@@ -245,4 +245,35 @@ describe("intake of a rule with sentences that are over, said again", () => {
     expect(await f.note()).toContain(OVER);
     expect((await f.planning()).inactiveRuleIds.has(otherId)).toBe(false);
   });
+
+  it("answers a correction that repeats this rule's first words as a correction", async () => {
+    const f = await scene("ended", TWO_DAYS_AGO);
+    const otherId = await storedRule(f.root, LATER_WORDS, LATER_RULE, YESTERDAY);
+
+    const { result, stderr } = await f.say(OTHER_WORDS, TWO_DAYS_AGO, { corrects: otherId });
+
+    expect(result, stderr).toMatchObject({ status: "held" });
+    expect(await f.note()).toContain(OVER);
+  });
+
+  it("does not call a rule current that ended as a whole", async () => {
+    const f = await scene("ended", TWO_DAYS_AGO);
+    await inStore(f.root, (store) =>
+      changeKnowledgeRule(store, {
+        ruleId: f.ruleId,
+        request: {
+          kind: "state",
+          toState: "retired",
+          reason: "ended",
+          by: "lervo",
+          evidenceRefs: [sha256("evidence")],
+        },
+      }),
+    );
+
+    const { result, stderr } = await f.say(OTHER_WORDS, TWO_DAYS_AGO);
+
+    expect(result, stderr).toMatchObject({ status: "applied" });
+    expect((await f.planning()).inactiveRuleIds.has(f.ruleId)).toBe(false);
+  });
 });

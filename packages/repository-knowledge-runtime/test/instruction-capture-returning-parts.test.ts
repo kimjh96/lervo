@@ -3,6 +3,7 @@
 import { openKnowledgeStoreStorage, type KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
   createDurableInstructionPlan,
+  type GroundedDurableInstruction,
   listDurableInstructionCandidates,
   sha256,
 } from "@lervo/repository-knowledge";
@@ -45,7 +46,8 @@ const ruleFile = (ruleId: string, title: string, body: string) =>
   `---\nlervo:\n  durableInstruction:\n    schemaVersion: 1\n    ruleId: ${ruleId}\n---\n\n# ${title}\n\n${body}\n`;
 
 type Over = "ended" | "replaced";
-type Read = "a statement" | "a covered rule";
+type Read = "a statement" | "a statement a rule covers" | "a covered rule";
+type Limits = Partial<Pick<GroundedDurableInstruction, "exceptions" | "scope">>;
 
 const unrelated = {
   schemaVersion: 2,
@@ -64,7 +66,7 @@ const contradicts = {
 };
 
 /** A store whose rule `HOOKS` no longer has `OVER`, and a turn that states the rule again. */
-async function scene(input: { over: Over; read?: Read; crossCheck?: string }) {
+async function scene(input: { over: Over; read?: Read; crossCheck?: string; limits?: Limits }) {
   const answers: Record<string, unknown> = {};
   const f = await storeCaptureFixture(answers, {
     [fillerId]: ruleFile(fillerId, "Notes", FILLER),
@@ -77,7 +79,7 @@ async function scene(input: { over: Over; read?: Read; crossCheck?: string }) {
       await store.close();
     }
   };
-  const statement = captureAnswer({ ...HOOKS });
+  const statement = captureAnswer({ ...HOOKS, ...input.limits });
   const plan = async (words: "said_now" | "said_before" = "said_now") =>
     createDurableInstructionPlan({
       repositoryRoot: f.root,
@@ -104,7 +106,7 @@ async function scene(input: { over: Over; read?: Read; crossCheck?: string }) {
   await recordRuleSource(f.root, {
     ruleId,
     statement: HOOKS.statement,
-    exceptions: [],
+    exceptions: input.limits?.exceptions ?? [],
     turns: [
       {
         turn: HOOKS.statement,
@@ -142,13 +144,17 @@ async function scene(input: { over: Over; read?: Read; crossCheck?: string }) {
         },
       ],
     });
-  answers[digest(AGAIN)] = {
-    ...(input.read === "a covered rule"
-      ? captureAnswer({ ...HOOKS, title: "The hooks", conflict: "covered" }, pathOf(ruleId))
-      : statement),
-    crossCheck: input.crossCheck ?? "agree",
+  const readAs: Record<Read, ReturnType<typeof captureAnswer>> = {
+    "a statement": statement,
+    "a statement a rule covers": captureAnswer({ ...HOOKS, ...input.limits, conflict: "covered" }),
+    "a covered rule": captureAnswer(
+      { ...HOOKS, title: "The hooks", conflict: "covered" },
+      pathOf(ruleId),
+    ),
   };
-  answers[digest(HOOKS.statement)] = statement;
+  const answer = readAs[input.read ?? "a statement"];
+  answers[digest(AGAIN)] = { ...answer, crossCheck: input.crossCheck ?? "agree" };
+  answers[digest(HOOKS.statement)] = answer;
   await f.plan(answers);
   await f.conflictAnswer(unrelated);
   const planning = async () => (await readStoreInstructionPlanning(f.root))!;
@@ -189,7 +195,7 @@ async function scene(input: { over: Over; read?: Read; crossCheck?: string }) {
 }
 
 describe("a conversation turn that states a rule with sentences that are over", () => {
-  const reads: Read[] = ["a statement", "a covered rule"];
+  const reads: Read[] = ["a statement", "a statement a rule covers", "a covered rule"];
   it.each(reads.flatMap((read) => (["ended", "replaced"] as const).map((over) => [over, read])))(
     "brings the %s sentences back when it is read as %s",
     async (over, read) => {
@@ -211,6 +217,21 @@ describe("a conversation turn that states a rule with sentences that are over", 
       );
     },
   );
+
+  it("brings a covered rule back with its own exceptions and paths", async () => {
+    const limits: Limits = {
+      exceptions: ["A hook that is being measured may take longer."],
+      scope: { kind: "paths", paths: ["README.md"] },
+    };
+    const f = await scene({ over: "ended", read: "a covered rule", limits });
+    const whole = await f.planning().then((store) => store.readRule(pathOf(f.ruleId)));
+
+    expect(await f.capture({ turn: AGAIN })).toMatchObject({ instructionCandidateCount: 1 });
+
+    expect(await f.apply()).toMatchObject({ status: "applied" });
+    expect(await f.note()).toBe("");
+    await expect((await f.planning()).readRule(pathOf(f.ruleId))).resolves.toBe(whole);
+  });
 
   it("ends the later rule the words contradict", async () => {
     const f = await scene({ over: "replaced" });
@@ -235,13 +256,15 @@ describe("a conversation turn that states a rule with sentences that are over", 
     expect(await f.judged()).toBe(0);
   });
 
-  it("has nothing to bring back once the later rule was taken back", async () => {
-    const f = await scene({ over: "replaced" });
+  it.each(reads)("has nothing to bring back by %s once the later rule is gone", async (read) => {
+    const f = await scene({ over: "replaced", read });
     await f.retireLater("owner_said");
     expect(await f.note()).toBe("");
 
     expect(await f.capture({ turn: AGAIN })).toMatchObject({ instructionCandidateCount: 0 });
     expect(await listDurableInstructionCandidates(f.root)).toEqual([]);
+    const { assessed } = await readInstructionCaptureState(f.root);
+    expect(assessed.at(-1)?.coveredUnknown).toBeUndefined();
   });
 
   it.each(reads)("brings nothing back when the check disagrees with %s", async (read) => {
@@ -288,8 +311,8 @@ describe("a conversation turn that states a rule with sentences that are over", 
     });
   });
 
-  it("stores nothing for the very words the rule came from", async () => {
-    const f = await scene({ over: "ended" });
+  it.each(reads)("stores nothing for the very words the rule came from, as %s", async (read) => {
+    const f = await scene({ over: "ended", read });
 
     await f.capture({ turn: HOOKS.statement, at: new Date(FIRST_SAID) });
 
