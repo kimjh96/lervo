@@ -8,13 +8,21 @@ export { bindWorkspaces, reloadWorkspaces, restoreWorkspaces } from "./controlle
 export {
   finishedSubConversations,
   isRunning,
-  runsInBackground,
+  needsOwner,
   runsTurn,
   sessionsOf,
   turnsRunning,
   visibleStatus,
-  workspaceStatus,
 } from "./decisions";
+export {
+  dueAt,
+  type LiveSessions,
+  type RunningTask,
+  tasksOf,
+  waitsOf,
+  type WorkState,
+  workState,
+} from "./session-work";
 export { type KeptSentence, keptNotice, useKeptChanges } from "./kept-changes";
 export { restoreKeptChanges, restoreRetryable } from "./restore-changes";
 export { unreadNotice, useLeftFolders } from "./left-folders";

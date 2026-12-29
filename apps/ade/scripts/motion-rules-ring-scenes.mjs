@@ -8,9 +8,6 @@ import { readTokensSync } from "./token-file.mjs";
 const MOTION = readTokensSync(REPOSITORY_ROOT, "motion rules scenes").motion;
 const ms = (token) => Number.parseFloat(MOTION.duration[token].$value);
 
-/** The strength a ring rests at while only work its agent left runs, `motion.breathe.minOpacity`. */
-const BACKGROUND = MOTION.breathe.minOpacity.$value;
-
 /**
  * When a ring that changes at `at` over the `token` duration must stand at its new strength: two
  * frames after its motion ends, so a motion slower than its token fails.
@@ -24,8 +21,7 @@ export const RING_SCENES = [
   // that ring fails each scene wherever the change comes in the first 800 ms of its breath.
   ...[
     ["attention", 1, 1, "enter"],
-    ["background", 2, BACKGROUND, "enter"],
-    ["hidden", 3, 0, "leave"],
+    ["hidden", 2, 0, "leave"],
   ].map(([to, state, strength, token]) => ({
     name: "ring",
     label: `ring-to-${to}`,
@@ -43,13 +39,13 @@ export const RING_SCENES = [
     name: "ring",
     label: "ring-back-to-working",
     events: [
-      [600, 2],
+      [600, 1],
       [1400, 0],
     ],
     until: 1800,
     reading: { marks: { ring: "[data-tone]::after" } },
     continuous: ["ring"],
-    rests: [{ value: "ring", from: 600, until: 1400, to: BACKGROUND, by: settled(600, "enter") }],
+    rests: [{ value: "ring", from: 600, until: 1400, to: 1, by: settled(600, "enter") }],
     rules: [3],
   },
   {
@@ -58,7 +54,7 @@ export const RING_SCENES = [
     name: "ring",
     label: "ring-comes-back",
     events: [
-      [600, 3],
+      [600, 2],
       [1000, 0],
     ],
     until: 1400,
@@ -67,18 +63,12 @@ export const RING_SCENES = [
     rests: [{ value: "ring", from: 600, until: 1000, to: 0, by: settled(600, "leave") }],
     rules: [3],
   },
-  ...[
+  {
     // A working ring goes in the middle of its breath at the strength it had, as a ring at full
     // strength beside it does: one that moved its depth as it went would hold near its strength and
     // fall late (Orin, 2026-12-07).
-    ["ring-leaves-as-it-was", 0],
-    // A ring left in the background goes from its faint strength the same way: one that took its
-    // strength back as it went would brighten while it fades (Orin, 2026-12-07).
-    ["ring-leaves-from-the-background", 2],
-  ].map(([label, start]) => ({
     name: "rings",
-    label,
-    start,
+    label: "ring-leaves-as-it-was",
     events: [[600, 1]],
     until: 1000,
     reading: {
@@ -95,5 +85,5 @@ export const RING_SCENES = [
     ],
     leavesAs: { value: "ring", as: "whole", from: 600 },
     rules: [3],
-  })),
+  },
 ];

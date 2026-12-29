@@ -23,6 +23,8 @@ const DOT_MOVE_PX = 0.5;
  * hears a fade end three frames late keeps it that long before the next half cancels it.
  */
 const REST_FRAMES = 6;
+/** The frames a dot has to come from or go to nothing: `change`, 120 ms, and half as long again. */
+const DOT_FRAMES = 12;
 
 /**
  * What a person would see go wrong on the line: a frame with nothing on it between two that both
@@ -67,7 +69,8 @@ export function judge(frames, settlesBy, tones) {
 
 /**
  * The state dot changing in a way the eye catches (owner, 2026-12-07): gone while the line says
- * something (`gone@ms`), moved while it stays (`moved@ms`), its own opacity cut in one frame, as
+ * something its tone is not `none` for (`gone@ms`), still seen DOT_FRAMES after its tone became
+ * `none` (`stays@ms`), moved while it stays (`moved@ms`), its own opacity cut in one frame, as
  * `frame-cut.mjs` judges a cut (`dimmed@ms`), or its color changed in one frame with none between, as a
  * dot put back in another state would (`recolored@ms`). The line coming and going takes the dot
  * with it, so a dot the line has not fully shown counts only for its color and its own opacity.
@@ -78,7 +81,12 @@ function pops(frames) {
   const whole = (dot) => dot !== null && dot.own > 0 && dot.seen / dot.own > 0.99;
   for (const [at, frame] of frames.entries()) {
     const { dot } = frame;
-    if (said(frame) && (dot === null || dot.seen < 0.05)) found.push(`gone@${frame.t}`);
+    // Its tone just now, long enough for a dot to have come or gone since.
+    const lately = frames.slice(Math.max(0, at - DOT_FRAMES), at + 1).map((each) => each.dot?.tone);
+    if (said(frame) && (dot === null || (dot.seen < 0.05 && !lately.includes("none"))))
+      found.push(`gone@${frame.t}`);
+    if (dot !== null && dot.seen > 0.05 && lately.every((tone) => tone === "none"))
+      found.push(`stays@${frame.t}`);
     const before = frames[at - 1]?.dot ?? null;
     if (dot === null || before === null) continue;
     if (

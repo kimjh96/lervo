@@ -3,7 +3,6 @@ import { useIntl } from "react-intl";
 import { Presence, Waiting } from "@lervo/ui";
 
 import { useDrafts } from "../../../../ports";
-import type { BackgroundLine } from "../../model/background-line";
 import type { LineAgent } from "../../model/working-line";
 import { sentImages } from "../../model/images";
 import { outboxFor } from "../../model/outboxes";
@@ -36,10 +35,8 @@ import { WorkingRow } from "../WorkingRow";
  */
 export function ConversationPane(props: {
   source: ConversationSource;
-  /** The agents on the working line: those at work and those waiting on the owner. */
+  /** The agents on the working line: at work, waiting on the owner, or only waiting. */
   line: readonly LineAgent[];
-  /** Work the agents left running after their turns, shown quietly on the working line. */
-  background?: BackgroundLine | null | undefined;
   /** The loop the agents stand stopped in until it resumes or the owner replies, while idle. */
   paused?: RoomPause | null | undefined;
   /** Where the reply card keeps its draft across reloads, when replies can be typed. */
@@ -103,8 +100,7 @@ export function ConversationPane(props: {
   // The outbox outlives this view, and sends what waits in it as the view last knew how.
   useEffect(() => outbox.connect({ send, check: readsMessages ? checkMessage : undefined }));
   const line = props.line;
-  // A turn is open while an agent on the line works; one waiting on the owner holds no turn.
-  const working = line.some((agent) => !agent.needsYou);
+  const working = line.some((agent) => agent.state === "working");
   return (
     <PaneFrame>
       {/* The wait's place covers the pane and centers it; Presence keeps its layers at the start
@@ -143,7 +139,6 @@ export function ConversationPane(props: {
                   <>
                     <WorkingRow
                       line={line}
-                      background={props.background ?? null}
                       paused={working ? null : (props.paused ?? null)}
                       live={live}
                     />

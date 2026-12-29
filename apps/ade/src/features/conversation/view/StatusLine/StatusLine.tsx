@@ -3,7 +3,7 @@ import { useIntl } from "react-intl";
 import { motion } from "@lervo/design-tokens";
 import { Presence } from "@lervo/ui";
 
-import type { BackgroundLine } from "../../model/background-line";
+import { useWaitClock } from "../../../workspaces";
 import {
   contentKey,
   type LineContent,
@@ -22,18 +22,18 @@ import { StatusLineRow } from "../StatusLineRow";
  * 2026-12-07): one dot that says the line's state, then one sentence of clauses that change on one
  * clock. It has two moving parts and no more: the whole line comes and goes, and the sentence's
  * clauses change. The dot stays in its place while the line shows, as agents come and go, and only
- * its color and breath change. Where two agents or more, or work left in the background, are on
- * it, pressing it opens one list of everyone above it.
+ * its color and breath change. Where two agents or more are on it, or something runs beside a turn
+ * or is waited for, pressing it opens one list of everyone above it.
  */
 export function StatusLine(props: {
   agents: readonly LineAgent[];
-  background: BackgroundLine | null;
   /** The loop the agents stand stopped in, shown while nothing else is on the line. */
   pause: LinePause | null;
 }) {
   const intl = useIntl();
-  const words = useMemo(() => lineWords(intl), [intl]);
-  const content = useHeld(lineContentOf(props.agents, props.background, props.pause, words));
+  const now = useWaitClock(props.agents.flatMap((agent) => agent.waits));
+  const words = useMemo(() => lineWords(intl, now), [intl, now]);
+  const content = useHeld(lineContentOf(props.agents, props.pause, words));
   return (
     <div className={styles.place}>
       <span className={styles.announce} role="status">
@@ -43,9 +43,7 @@ export function StatusLine(props: {
         />
       </span>
       <Presence>
-        {content === null ? null : (
-          <StatusLineRow content={content} agents={props.agents} background={props.background} />
-        )}
+        {content === null ? null : <StatusLineRow content={content} agents={props.agents} />}
       </Presence>
     </div>
   );

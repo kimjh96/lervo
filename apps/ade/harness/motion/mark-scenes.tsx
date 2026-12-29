@@ -1,6 +1,6 @@
 // The motion harness's mark group scenes (ADE motion, "Working status"): a group of marks in the
-// working ring as a sidebar row draws it, when a mark arrives, when the row counts agents past its
-// three places, and when an agent's work goes on in the background and its mark moves behind.
+// working ring as a sidebar row draws it, when a mark arrives and when the row counts agents past its
+// three places.
 import type { ReactNode } from "react";
 
 import { StatusRing } from "@lervo/ui";
@@ -37,26 +37,6 @@ const crowd = (count: number) => () => (
   </span>
 );
 
-/**
- * Ada's and Ben's marks in the working ring, as `WorkingMarks` orders them: the `working` agents
- * first, then the one whose work goes on in the background, each in its place.
- */
-const placedGroup = (working: readonly string[]) => () => {
-  const agents = GROUP.slice(0, 2).toSorted(
-    (a, b) => Number(!working.includes(a.agentId)) - Number(!working.includes(b.agentId)),
-  );
-  return (
-    <span data-probe="group" style={{ display: "inline-flex" }}>
-      <StatusRing tone="working" label={WORKING}>
-        <MarkStack
-          agents={agents}
-          placeOf={(agent) => (working.includes(agent.agentId) ? "working" : "left")}
-        />
-      </StatusRing>
-    </span>
-  );
-};
-
 export const MARK_SCENES: Record<
   string,
   { readonly width: number; readonly states: readonly (() => ReactNode)[] }
@@ -70,10 +50,5 @@ export const MARK_SCENES: Record<
   "mark-count": {
     width: 240,
     states: [crowd(0), crowd(2), crowd(3)],
-  },
-  // Ada and Ben at work, then Ada gone on in the background, as a sidebar row orders them.
-  "mark-order": {
-    width: 240,
-    states: [placedGroup(["agt_Ada", "agt_Ben"]), placedGroup(["agt_Ben"])],
   },
 };

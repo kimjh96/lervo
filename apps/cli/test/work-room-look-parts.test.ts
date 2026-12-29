@@ -3,6 +3,7 @@ import {
   EMPTY_WORK_LEDGER,
   foldWorkLedger,
   handWait,
+  heldHandedWaits,
   heldWait,
   type WorkAgent,
   type WorkLedger,
@@ -60,6 +61,7 @@ class Host {
   private readonly heads = new Map<string, number>();
   readonly running = new Set<string>();
   readonly looks: WorkLook[] = [];
+  readonly recordsRead = new Map<string, WorkLedger>();
   readonly ends: WorkTurnEndCost[] = [];
   /** The sessions whose digest was read, in order. */
   readonly digests: string[] = [];
@@ -129,6 +131,7 @@ class Host {
       this.digests.push(sessionId);
       return `sha256:${Buffer.from(sessionId).toString("hex").padEnd(64, "0")}`;
     },
+    recordsRead: (root, ledger) => void this.recordsRead.set(root, ledger),
     looked: (look) => this.looks.push(look),
     turnEndTimed: (cost) => this.ends.push(cost),
     now: () => new Date(this.ms).toISOString(),
@@ -205,6 +208,16 @@ describe("a look in parts (ADR-0873)", () => {
     expect((await look.next()).calls).toEqual([]);
     host.assign("/a", "haru");
     expect(agents((await look.next()).calls)).toEqual(["agt_haru"]);
+  });
+
+  it("hands on the records it read, so what agents wait for can show (pli_c11f48b5)", async () => {
+    const host = new Host();
+    const work = host.waiting(DEADLINE);
+    await host.room.due();
+    expect([...host.recordsRead.keys()]).toEqual(["/a", "/b"]);
+    expect(heldHandedWaits(host.recordsRead.get("/a")!).map(({ itemId }) => itemId)).toEqual([
+      work,
+    ]);
   });
 
   it("holds only the repository whose cut-off turns are not settled, and tries it again", async () => {

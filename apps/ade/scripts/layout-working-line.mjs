@@ -16,9 +16,9 @@ export const WIDE = 1600;
 const ROW = '[data-working-line] [role="status"] + div';
 /** The control over the line that opens everyone on it, there while the line says less. */
 const PRESS = "[data-working-line] button[aria-controls]";
-/** A part of the opened list: who works, and whose work runs on. */
+/** The opened list, named for a screen reader. */
 const LIST = '[role="region"]';
-/** The opened list, which the window's body draws: the surface the press controls. */
+/** The surface around it, which the window's body draws: the surface the press controls. */
 const OPENED = `[id]:has(${LIST})`;
 /** The longest the line takes to show what changed: the hold, the dwell, and both halves. */
 const SETTLE_MS = 2000;
@@ -95,9 +95,9 @@ const lineChecks = {
       const full = await words(page);
       await resize(page, NARROW);
       const short = await words(page);
-      assert.notEqual(short, full, `with ${background} in the background it shortens`);
+      assert.notEqual(short, full, `with ${background} out of a turn it shortens`);
       await resize(page, WIDE);
-      assert.equal(await words(page), full, `with ${background} in the background it lengthens`);
+      assert.equal(await words(page), full, `with ${background} out of a turn it lengthens`);
     }
   },
 
@@ -199,7 +199,6 @@ const lineChecks = {
     await listBecomes(page, true);
     await page.waitForTimeout(SETTLE_MS / 4);
     const starts = await page.evaluate((selector) => {
-      const [agents, background] = document.querySelectorAll(selector);
       // The first text read in a row, so a mark's initial before it does not count.
       const textStart = (row) => {
         const walker = document.createTreeWalker(row, globalThis.NodeFilter.SHOW_TEXT);
@@ -212,11 +211,11 @@ const lineChecks = {
         }
         return Number.NaN;
       };
-      // Every row but the heading, which labels the list from its inset.
-      const rows = (list) => [...list.querySelectorAll("p:not([id])")].map(textStart);
-      return { agents: rows(agents), background: rows(background) };
+      return [...document.querySelectorAll(`${selector} p`)].map(textStart);
     }, LIST);
-    const columns = new Set([...starts.agents, ...starts.background].map(Math.round));
+    // Two agents in a turn, then two whose command runs under each.
+    assert.equal(starts.length, 6, "the list shows every agent and command");
+    const columns = new Set(starts.map(Math.round));
     assert.equal(columns.size, 1, `the rows start at ${[...columns].join(", ")} px`);
     await page.keyboard.press("Escape");
     await listBecomes(page, false);
@@ -225,7 +224,7 @@ const lineChecks = {
   "a clause that arrives opens its place instead of jumping in": async (page) => {
     await resize(page, WIDE);
     await show(page, { agents: 0 });
-    await show(page, { agents: 1 });
+    await show(page, { agents: 1, waiting: 1 });
     await words(page);
     const widths = page.evaluate(
       (row) =>
@@ -243,8 +242,8 @@ const lineChecks = {
         }),
       ROW,
     );
-    // Work left running in the background adds its clause after the lead's.
-    await show(page, { agents: 1, background: 2 });
+    // An agent at work adds its clause after the one that needs the owner.
+    await show(page, { agents: 2, waiting: 1 });
     const opening = await widths;
     assert.ok(
       opening[0] < opening.at(-1) / 4,

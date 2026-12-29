@@ -1,10 +1,11 @@
-import type { AgentSummary, HireableRole } from "@lervo/session-host-contract";
+import type { AgentSummary, HireableRole, SessionWait } from "@lervo/session-host-contract";
 
 import {
-  runsInBackground,
-  type SessionBackground,
+  type LiveSessions,
   sessionsOf,
-  visibleStatus,
+  waitsOf,
+  type WorkState,
+  workState,
   type Workspace,
 } from "../../workspaces/model";
 
@@ -76,32 +77,34 @@ export function toggleParticipant(chosen: readonly string[], agentId: string): s
 export const takesParticipants = (advertised: readonly string[] | null): boolean =>
   advertised?.includes("workspace.participants") === true;
 
-/** What an agent shows in the sidebar: needs the owner, works, works in the background, or rests. */
-export type AgentActivity = "working" | "needsYou" | "background" | null;
+/** Which of an agent's states shows when its sessions differ: the first of these that any has. */
+const SHOWN_FIRST: readonly WorkState[] = ["needsYou", "working", "waiting"];
 
-/**
- * What an agent is doing, from its sessions in every conversation, those it leads and those it
- * joined: needs the owner when any of them does, working when any works, in the background when
- * any provider still runs work it left, and nothing otherwise (Lervo ADE agents, "The sidebar").
- */
-export function agentActivity(
+/** What the agent does, from its sessions in every conversation, those it leads and those it joined. */
+export function agentState(
   agentId: string,
   workspaces: readonly Workspace[],
-  statuses: Readonly<Record<string, Parameters<typeof visibleStatus>[0]>>,
-  backgrounds: Readonly<Record<string, SessionBackground>> = {},
-): AgentActivity {
-  let activity: AgentActivity = null;
+  live: LiveSessions,
+): WorkState | null {
+  const states = new Set(
+    workspaces.flatMap((workspace) =>
+      sessionsOf(workspace)
+        .filter((session) => session.agentId === agentId)
+        .map((session) => workState(session, live)),
+    ),
+  );
+  return SHOWN_FIRST.find((state) => states.has(state)) ?? null;
+}
+
+/** What the agent waits for first, across its conversations; null when it waits for nothing. */
+export function agentWait(agentId: string, workspaces: readonly Workspace[]): SessionWait | null {
+  let first: SessionWait | null = null;
   for (const workspace of workspaces)
-    for (const session of sessionsOf(workspace)) {
-      if (session.agentId !== agentId) continue;
-      // Statuses are kept by session, as the workspace list reads them.
-      const status = visibleStatus(statuses[session.sessionId]);
-      if (status === "needsYou") return "needsYou";
-      if (status === "working") activity = "working";
-      else if (activity === null && runsInBackground(backgrounds[session.sessionId]))
-        activity = "background";
-    }
-  return activity;
+    for (const session of sessionsOf(workspace))
+      if (session.agentId === agentId)
+        for (const wait of waitsOf(session))
+          if (first === null || Date.parse(wait.until) < Date.parse(first.until)) first = wait;
+  return first;
 }
 
 /**
@@ -109,12 +112,9 @@ export function agentActivity(
  * each member. A conversation's row shows their marks with the working ring (ADE motion, "Working
  * status"), so who works shows apart from the title.
  */
-export function workingAgents(
-  workspace: Workspace,
-  statuses: Readonly<Record<string, Parameters<typeof visibleStatus>[0]>>,
-): string[] {
+export function workingAgents(workspace: Workspace, live: LiveSessions): string[] {
   const working = sessionsOf(workspace)
-    .filter((session) => visibleStatus(statuses[session.sessionId]) === "working")
+    .filter((session) => workState(session, live) === "working")
     .map((session) => session.agentId)
     .filter((agentId): agentId is string => agentId !== undefined);
   return [...new Set(working)];
@@ -128,29 +128,9 @@ export function workingAgents(
 export function rowWorkingAgents(
   workspace: Workspace,
   folded: readonly Workspace[],
-  statuses: Readonly<Record<string, Parameters<typeof visibleStatus>[0]>>,
+  live: LiveSessions,
 ): string[] {
-  return [...new Set([workspace, ...folded].flatMap((shown) => workingAgents(shown, statuses)))];
-}
-
-/**
- * The agents a conversation's row shows in the background: those whose provider still runs work
- * they left, in its own sessions and in those a fold hides, each once, unless the agent also works,
- * since working wins (Lervo ADE agents, "The sidebar").
- */
-export function rowBackgroundAgents(
-  workspace: Workspace,
-  folded: readonly Workspace[],
-  statuses: Readonly<Record<string, Parameters<typeof visibleStatus>[0]>>,
-  backgrounds: Readonly<Record<string, SessionBackground>>,
-): string[] {
-  const working = new Set(rowWorkingAgents(workspace, folded, statuses));
-  const left = [workspace, ...folded]
-    .flatMap((shown) => sessionsOf(shown))
-    .filter((session) => runsInBackground(backgrounds[session.sessionId]))
-    .map((session) => session.agentId)
-    .filter((agentId): agentId is string => agentId !== undefined && !working.has(agentId));
-  return [...new Set(left)];
+  return [...new Set([workspace, ...folded].flatMap((shown) => workingAgents(shown, live)))];
 }
 
 /** The most places a row's group of marks takes; past it, the last place shows a count. */
@@ -158,37 +138,31 @@ const MARK_PLACES = 3;
 
 /** What a row's group of marks shows, and whom its ring names. */
 interface RowMarks<Agent> {
-  /** The agents whose places the group holds: at most `MARK_PLACES`, working ones first. */
+  /** The agents whose places the group holds: at most `MARK_PLACES`. */
   readonly placed: readonly Agent[];
   /**
    * The count the last place shows over its agent's mark, such as 2 for "+2": every agent past the
    * marks the group shows, the last place's own included. It is 0 while every agent fits.
    */
   readonly count: number;
-  /** Every agent in the group, working ones first, as its ring names them. */
+  /** Every agent in the group, as its ring names them. */
   readonly named: readonly Agent[];
-  /** Whether any of them runs a turn now, which the ring breathes for. */
-  readonly turns: boolean;
 }
 
 /**
- * The group of marks at a conversation row's end, from the agents working there and those whose
- * work runs on in the background, each that the shown project knows (mockup ade-dot-and-overflow,
- * option C, 2026-12-07). Up to `MARK_PLACES` agents show as marks. Past that, the first two show
- * and the last place shows "+N" for the rest, so the group never grows wider than three places
- * and the title keeps its room. The last place keeps its agent, under the count, so the count
- * comes and goes in that place instead of one place closing as another opens.
+ * The group of marks at a conversation row's end, from the agents working there, each that the
+ * shown project knows (mockup ade-dot-and-overflow, option C, 2026-12-07). Up to `MARK_PLACES`
+ * agents show as marks. Past that, the first two show and the last place shows "+N" for the rest,
+ * so the group never grows wider than three places and the title keeps its room. The last place
+ * keeps its agent, under the count, so the count comes and goes in that place instead of one place
+ * closing as another opens.
  */
 export function rowMarks<Agent extends { readonly agentId: string }>(
   working: readonly string[],
-  left: readonly string[],
   agents: readonly Agent[],
 ): RowMarks<Agent> {
-  const known = (ids: readonly string[]) =>
-    ids.flatMap((agentId) => agents.filter((agent) => agent.agentId === agentId));
-  const turning = known(working);
-  const named = [...turning, ...known(left)];
+  const named = working.flatMap((agentId) => agents.filter((agent) => agent.agentId === agentId));
   const placed = named.slice(0, MARK_PLACES);
   const count = named.length > MARK_PLACES ? named.length - (MARK_PLACES - 1) : 0;
-  return { placed, count, named, turns: turning.length > 0 };
+  return { placed, count, named };
 }

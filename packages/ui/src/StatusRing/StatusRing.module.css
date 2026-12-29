@@ -65,15 +65,8 @@
   border-color: var(--color-status-needs-you);
 }
 
-.ring[data-tone="working"]::after,
-.ring[data-tone="background"]::after {
+.ring[data-tone="working"]::after {
   border-color: var(--color-status-working);
-}
-
-/* Work an agent left running keeps the working ring, still at the breath's faintest: the turn
-   breathes, and what it left is quietly on. */
-.ring[data-tone="background"]::after {
-  --ring-base: var(--motion-breathe-min-opacity);
 }
 
 /* The working ring breathes from full strength down to the breath's faintest. Its depth follows its

@@ -43,11 +43,11 @@ describe("Claude Code's background work", () => {
 
     // A task keeps the time it was first seen; a new one gets the time it appeared.
     now = 2_000;
-    const watcher = { task_id: "m1", task_type: "monitor", description: "Watch CI for #821" };
+    const watcher = { task_id: "m1", task_type: "local_agent", description: "Watch CI for #821" };
     decoder.output(changed([sleeping, watcher]));
     expect(decoder.takeBackground()).toEqual([
       expect.objectContaining({ id: "bulq0wkjq", startedAtMs: 1_000 }),
-      expect.objectContaining({ id: "m1", kind: "monitor", startedAtMs: 2_000 }),
+      expect.objectContaining({ id: "m1", kind: "subagent", startedAtMs: 2_000 }),
     ]);
 
     // The same list again changes nothing; the last task ending reports an empty list.
@@ -87,5 +87,32 @@ describe("Claude Code's background work", () => {
     // A report without a list is no report.
     decoder.output(line({ type: "system", subtype: "background_tasks_changed" }));
     expect(decoder.takeBackground()).toBeNull();
+  });
+
+  // The lines and their order are Claude Code 2.1.358's, as it wrote them on 2026-12-29.
+  it("names a monitor by the call that started it, since its task type is a command's", () => {
+    const decoder = new ClaudeHostedStreamDecoder(() => 7);
+    const watch = { task_id: "bu2dj43zv", task_type: "local_bash", description: "tick watch" };
+    const use = (id: string, name: string) =>
+      line({
+        type: "assistant",
+        message: { id: `msg_${id}`, content: [{ type: "tool_use", id, name, input: {} }] },
+        parent_tool_use_id: null,
+      });
+    const started = (task_id: string, tool_use_id: string) =>
+      line({ type: "system", subtype: "task_started", task_id, tool_use_id });
+    decoder.output(use("toolu_monitor", "Monitor"));
+    decoder.output(changed([watch]));
+    decoder.output(started("bu2dj43zv", "toolu_monitor"));
+    expect(decoder.takeBackground()).toEqual([
+      { id: "bu2dj43zv", kind: "monitor", description: "tick watch", startedAtMs: 7 },
+    ]);
+    // A command beside it stays a command, and the monitor stays one in every later report.
+    decoder.output(use("toolu_bash", "Bash"));
+    decoder.output(changed([watch, sleeping]));
+    decoder.output(started("bulq0wkjq", "toolu_bash"));
+    expect(decoder.takeBackground()?.map((task) => task.kind)).toEqual(["monitor", "command"]);
+    decoder.output(changed([]));
+    expect(decoder.takeBackground()).toEqual([]);
   });
 });

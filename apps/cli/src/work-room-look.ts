@@ -221,6 +221,7 @@ class RoomLook implements PartedLook {
     const head = this.resting.headOf(root);
     const ledger = await this.read(root);
     if (ledger === null) return [];
+    this.room.ports.recordsRead?.(root, ledger);
     const nextAt = nextRecordTimeOf(ledger, since);
     this.sooner(nextAt);
     const due = await this.room.deliveries.due(

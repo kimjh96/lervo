@@ -5,6 +5,7 @@ import { keepOwnerWords, settleOwnerWords } from "./owner-words.js";
 import { notingJoinFailures, RoomJoinFailures } from "./room-join-failures.js";
 import { residentTurnChecks } from "./turn-check-resident.js";
 import { turnCheckWaitsPath } from "./turn-check-waits.js";
+import { HandedWaits } from "./work-handed-waits.js";
 import { residentWorkLink } from "./work-link-resident.js";
 import { KeptNotices, keptNoticesPath } from "./work-notices-kept.js";
 import { joinWorkspaceRoom } from "./workspace-room.js";
@@ -21,8 +22,14 @@ export function residentCoreLinkHandlers(
 ): CoreLinkHandlers {
   // A refused join keeps its stage and cause for the call's delivery report (pli_4754061d).
   const joinFailures = new RoomJoinFailures();
+  // The looks at the work records say what agents handed Lervo, and the conversation list shows it.
+  const handed = new HandedWaits();
   return {
     ...shared,
+    listWorkspaces: async () => {
+      const { workspaces } = await shared.listWorkspaces();
+      return { workspaces: handed.shownIn(workspaces) };
+    },
     joinRoom: notingJoinFailures(joinWorkspaceRoom, joinFailures),
     annotate: (content) => withLervoCall(content, commands),
     keepOwnerWords,
@@ -30,8 +37,19 @@ export function residentCoreLinkHandlers(
     turnChecks: residentTurnChecks(turnCheckWaitsPath()),
     keptNotices: new KeptNotices(keptNoticesPath(), report),
     report,
-    workLink: (notice) => residentWorkLink(report, notice, joinFailures),
+    workLink: (notice) =>
+      residentWorkLink(report, notice, joinFailures, (root, ledger) => handed.read(root, ledger)),
     // Only the resident process watches: it lives as long as its session host listens.
-    watchListChanges: (report) => watchListChanges(report),
+    watchListChanges: (report) => {
+      const watch = watchListChanges(report);
+      const unfollow = handed.follow(() => report({ list: "workspaces" }));
+      return {
+        ready: watch.ready,
+        stop: () => {
+          unfollow();
+          watch.stop();
+        },
+      };
+    },
   };
 }

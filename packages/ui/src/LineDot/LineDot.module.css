@@ -15,10 +15,9 @@
 }
 
 /* The state, in the status ring's language: blue and breathing while work runs, amber and still
-   while something waits on the person, and blue and still at the breath's faintest while only work
-   left in the background runs. A status is not a control, so its color and strength change over
-   `change`. The breath rests while the dot is still and starts from full strength, so a breath that
-   starts or stops never jumps. */
+   while something waits on the person, and gone from its place while neither is so. A status is not
+   a control, so its color and strength change over `change`. The breath rests while the dot is still
+   and starts from full strength, so a breath that starts or stops never jumps. */
 .dot {
   --dot-base: 1;
   --dot-depth: 0;
@@ -49,8 +48,8 @@
   background: var(--color-status-needs-you);
 }
 
-.dot[data-tone="background"] {
-  --dot-base: var(--motion-breathe-min-opacity);
+.dot[data-tone="none"] {
+  --dot-base: 0;
 }
 
 @media (prefers-reduced-motion: reduce) {

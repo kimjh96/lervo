@@ -58,12 +58,7 @@ function render(records: Records, width: number) {
           <div style={{ padding: "var(--space-16) var(--space-24)", width }}>
             {/* The row keeps space.32 free at each side of a conversation, which this width leaves out. */}
             <div data-place="" style={{ marginInline: "calc(-1 * var(--space-32))" }}>
-              <WorkingRow
-                line={records.agents}
-                background={records.background}
-                paused={records.paused}
-                live
-              />
+              <WorkingRow line={records.agents} paused={records.paused} live />
             </div>
           </div>
         </AdaptersProvider>

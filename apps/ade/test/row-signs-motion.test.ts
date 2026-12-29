@@ -116,7 +116,7 @@ describe("motion of the row's and the header's marks", () => {
     expect(frame).toContain("<WorkingMarks workspace={workspace} folded={folded} />");
     const marks = await read("../src/features/agents/view/WorkingMarks/WorkingMarks.tsx");
     expect(marks).toContain(
-      "rowWorkingAgents(props.workspace, props.folded ?? [], store.statuses)",
+      "rowWorkingAgents(props.workspace, props.folded ?? [], store)",
     );
     // With no statuses, a folded row still shows nothing.
     expect(render(createElement(WorkingMarks, { workspace: row, folded: [row] }))).toBe("");

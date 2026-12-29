@@ -96,7 +96,7 @@ export const textEntries: readonly Entry[] = [
         render: () => (
           <Text as="div" type="meta">
             <Text tone="attention">Yuna needs you</Text>
-            <Text tone="tertiary">, 2 tasks in the background</Text>
+            <Text tone="tertiary">, Haru is working</Text>
           </Text>
         ),
       },

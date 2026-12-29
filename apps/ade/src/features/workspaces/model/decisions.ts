@@ -1,3 +1,5 @@
+import type { SessionWait } from "@lervo/session-host-contract";
+
 import type { SessionBackground, SessionStatus, Workspace } from "./types";
 
 /**
@@ -53,41 +55,32 @@ export function runsTurn(status: SessionStatus | undefined): boolean {
   return visibleStatus(status) !== null;
 }
 
-/**
- * Whether a session's provider still runs work its agent left: one or more tasks. The sidebar row,
- * the agent list, and the conversation's status line all ask this, so they never disagree on who
- * works in the background (Lervo ADE agents, "The sidebar").
- */
+/** Whether a session's provider still runs work its agent started: one or more tasks. */
 export function runsInBackground(
   background: SessionBackground | undefined,
 ): background is SessionBackground {
   return background !== undefined && background.tasks.length > 0;
 }
 
+/** One agent's session in a conversation, with what the agent handed Lervo there. */
+export interface SessionOfAgent {
+  readonly agentId?: string | undefined;
+  readonly sessionId: string;
+  readonly waits?: readonly SessionWait[] | undefined;
+}
+
 /** A conversation's sessions with their agents: every participant's, or the lead's alone. */
-export function sessionsOf(
-  workspace: Workspace,
-): readonly { readonly agentId: string | undefined; readonly sessionId: string }[] {
+export function sessionsOf(workspace: Workspace): readonly SessionOfAgent[] {
   // An older core names only the lead's session.
   return workspace.sessions ?? [{ agentId: workspace.agentId, sessionId: workspace.sessionId }];
 }
 
-/**
- * The status a conversation shows, from every agent's session in it: it needs the owner when any
- * of them does, and works when any works, so an agent that joined shows its work as the lead's does.
- */
-export function workspaceStatus(
+/** Whether any agent's session in the conversation needs the owner, one that joined too. */
+export const needsOwner = (
   workspace: Workspace,
   statuses: Readonly<Record<string, SessionStatus | undefined>>,
-): VisibleStatus | null {
-  let shown: VisibleStatus | null = null;
-  for (const session of sessionsOf(workspace)) {
-    const status = visibleStatus(statuses[session.sessionId]);
-    if (status === "needsYou") return status;
-    if (status === "working") shown = status;
-  }
-  return shown;
-}
+): boolean =>
+  sessionsOf(workspace).some(({ sessionId }) => visibleStatus(statuses[sessionId]) === "needsYou");
 
 /**
  * The sub-conversations ready to close (ADR-0700): all their work has ended, none of their sessions

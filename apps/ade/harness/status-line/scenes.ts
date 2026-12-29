@@ -8,7 +8,7 @@ import type { RoomPause } from "../../src/features/conversation/model/room-pause
 import replayPair from "./replay-pair.json";
 import replaySolo from "./replay-solo.json";
 import replayTeam from "./replay-team.json";
-import { at, left, type Name, none, r, type Scene, TEAM } from "./scene-records";
+import { at, left, type Name, none, r, type Scene, TEAM, waits } from "./scene-records";
 
 /**
  * A stretch of real agent work, from session transcripts with their own timing: each step the
@@ -30,6 +30,9 @@ const replayed = (json: unknown): Scene => {
     watchMs: (replay.steps.at(-1)?.[0] ?? 0) + 1600,
   };
 };
+
+/** Haru retrying, in the clause before who works. */
+const retries = (activity: string) => at("Haru", activity, { retrying: true });
 
 /** Rapid, overlapping change: what the owner holds the line to (2026-12-06). */
 const STRESS: Record<string, Scene> = {
@@ -234,15 +237,15 @@ export function scenesOf(paused: RoomPause): Record<string, Scene> {
     // rides at the end of the first place (Mira, pli_23951450 and pli_da3097db).
     "cross-long": {
       width: 640,
-      before: r([at("Yuna", "Thinking")], left("Haru")),
-      steps: [[0, r([at("Yuna", "Waiting for the release workflow to finish")], left("Haru"))]],
+      before: r([retries("Retrying (2/10)"), at("Yuna", "Thinking")]),
+      steps: [[0, r([retries("Retrying (3/10, 30 seconds)"), at("Yuna", "Thinking")])]],
       watchMs: 760,
       settlesBy: motion.enterMs,
     },
     "cross-short": {
       width: 640,
-      before: r([at("Yuna", "Thinking")], left("Haru")),
-      steps: [[0, r([at("Yuna", "Waiting")], left("Haru"))]],
+      before: r([retries("Retrying (2/10)"), at("Yuna", "Thinking")]),
+      steps: [[0, r([retries("Retrying"), at("Yuna", "Thinking")])]],
       watchMs: 760,
       settlesBy: motion.enterMs,
     },
@@ -297,10 +300,11 @@ export function scenesOf(paused: RoomPause): Record<string, Scene> {
       steps: [[0, r([at("Yuna", "Writing a reply")])]],
       watchMs: 560,
     },
-    background: {
+    // The turn ends while a command of its goes on: the agent works still.
+    "work-left": {
       width: 640,
       before: r([at("Yuna", "Writing a reply")]),
-      steps: [[0, r([], left("Yuna"))]],
+      steps: [[0, r([left("Yuna")])]],
       watchMs: 560,
     },
     needs: {
@@ -343,12 +347,12 @@ export function scenesOf(paused: RoomPause): Record<string, Scene> {
     },
     paused: {
       width: 640,
-      before: r([], null, paused),
+      before: r([], paused),
       steps: [[0, r([at("Yuna", "Thinking")])]],
       watchMs: 560,
     },
     // The dot through every state, each held long enough to settle (owner, 2026-12-07): work, a
-    // wait on the owner, work again, only background work, work, and a stopped loop. Each change
+    // wait on the owner, work again, no dot beside a wait for a time, work, and a stopped loop. Each change
     // lands at a different point of the breath.
     tones: {
       width: 640,
@@ -356,9 +360,9 @@ export function scenesOf(paused: RoomPause): Record<string, Scene> {
       steps: [
         [0, r([at("Yuna", "", { needs: true })])],
         [700, r([at("Yuna", "Thinking")])],
-        [1900, r([], left("Yuna"))],
-        [2600, r([at("Yuna", "Writing a reply")], left("Haru"))],
-        [3500, r([], null, paused)],
+        [1900, r([waits("Yuna")])],
+        [2600, r([at("Yuna", "Writing a reply"), left("Haru")])],
+        [3500, r([], paused)],
       ],
       watchMs: 4200,
     },
