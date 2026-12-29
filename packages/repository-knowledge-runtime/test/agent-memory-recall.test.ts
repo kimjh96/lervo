@@ -288,13 +288,16 @@ describe("recall of an agent's own memory (ADR-0693)", () => {
     const storage = await project();
     const mine = entry({ subject: "ledger/fold", text: "Fold the ledger once." });
     const theirs = entry({ agentId: other, subject: "ledger/theirs", text: "Fold the ledger." });
-    await publish(storage, [{ of: mine }, { of: theirs }]);
+    // The last of three versions, so the two older ones made below have versions of their own.
+    await publish(storage, [{ of: theirs }]);
+    await publish(storage, [{ of: entry({ agentId: other, subject: "ledger/more" }) }]);
+    await publish(storage, [{ of: mine }]);
     const ledger = readKnowledgeStore(storage);
     const mineId = agentMemoryItemId(agentId, mine.subject);
     const [kept] = ledger.history.get(mineId)!;
     const older = [
-      { version: -1, contentHash: sha256("no text is stored for this version") },
-      { version: 0, contentHash: sha256(serializeAgentMemoryEntry(theirs)) },
+      { version: 1, contentHash: sha256("no text is stored for this version") },
+      { version: 2, contentHash: sha256(serializeAgentMemoryEntry(theirs)) },
     ];
     const history = new Map(ledger.history).set(mineId, [...older, kept!]);
     const { results, ...missed } = await recallAgentMemory(withLedger(storage, { history }), {

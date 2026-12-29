@@ -240,30 +240,58 @@ it("asks for many texts together, and never for more than the store takes at onc
 });
 
 const mineId = agentMemoryItemId(agentId, mine[0]!);
+const change = (directory: string, sql: string) =>
+  inRows(directory, `${sql} WHERE item_id = ?`, mineId);
 const give = (itemId: string, owner: string) => (directory: string) =>
   inRows(directory, "UPDATE items SET owner = ? WHERE item_id = ?", owner, itemId);
 
 it.each<[string, (directory: string) => void]>([
   ["is gone", (directory) => rmSync(rowsFile(directory))],
   ["is no database", (directory) => writeFileSync(rowsFile(directory), "not one. ".repeat(200))],
-  // Well formed, but the agent's own entry is another agent's, or no agent's, or gone.
+  // Well formed, but the agent's own entry is another agent's, or no agent's, or gone, or other.
   ["gives the agent's item to another", give(mineId, other)],
   ["gives the agent's item to nobody", give(mineId, "")],
   ["gives another's item to nobody", give(agentMemoryItemId(other, theirs[0]!), "")],
+  ["holds no number", (directory) => inRows(directory, "UPDATE owners SET held = 'zz'")],
+  ["lost the agent's item", (directory) => change(directory, "DELETE FROM items")],
   [
-    "lost the agent's item",
-    (directory) => inRows(directory, "DELETE FROM items WHERE item_id = ?", mineId),
+    "lost the item's text",
+    (directory) => change(directory, "UPDATE items SET content_hash = NULL"),
+  ],
+  [
+    "names another text for the item",
+    (directory) => change(directory, `UPDATE items SET content_hash = '${sha256("older")}'`),
   ],
 ])("makes the rows again when their file %s", async (_name, damage) => {
   const storage = await filled();
   await readInNewProcess(storage, agentId);
   damage(storage.directory);
+  // A read of one subject alone finds it too.
+  expect((await readInNewProcess(storage, agentId, mine[0])).subjects).toEqual([mine[0]]);
+  expect(existsSync(note(storage.directory))).toBe(false);
   expect(await readInNewProcess(storage, agentId)).toEqual({
     subjects: mine,
     unreadable: [],
-    opened: mine.length + theirs.length,
+    opened: mine.length,
   });
-  expect((await readInNewProcess(storage, agentId)).opened).toBe(mine.length);
+});
+
+it.each([
+  "DELETE FROM versions",
+  `UPDATE versions SET content_hash = '${sha256("older")}'`,
+  "UPDATE versions SET content_hash = NULL",
+])("gives every version again after %s", async (damage) => {
+  const storage = await filled();
+  await publish(storage, [{ ...entry(agentId, mine[0]!), text: "A newer text." }]);
+  await readInNewProcess(storage, agentId);
+  const versions = () =>
+    readAgentMemoryVersionRows(storage, agentId)
+      .map(({ itemId, version, contentHash }) => [itemId, version, contentHash])
+      .filter(([itemId]) => itemId === mineId);
+  const before = versions();
+  expect(before).toHaveLength(2);
+  change(storage.directory, damage);
+  expect(versions()).toEqual(before);
 });
 
 it("names an unreadable text of the agent, and none known to be another's", async () => {
@@ -318,7 +346,7 @@ it("reads each agent and every agent in turn in one process", async () => {
   expect(await count(null)).toBe(all + 2);
 });
 
-it("keeps no owner for an item whose ID is not its agent's and subject's", async () => {
+it("keeps whose a text is, not its item, where the item's ID does not prove it", async () => {
   const storage = await filled();
   // A risen lesson's ID names its level and role, so another agent's text may replace it.
   const itemId = `memory_${"f".repeat(24)}`;
@@ -327,7 +355,7 @@ it("keeps no owner for an item whose ID is not its agent's and subject's", async
   const owner = (of: string) =>
     inRows(storage.directory, "SELECT owner FROM items WHERE item_id = ?", of);
   expect(owner(agentMemoryItemId(agentId, mine[0]!))).toEqual([{ owner: agentId }]);
-  expect(owner(itemId)).toEqual([{ owner: "" }]);
+  expect(owner(itemId)).toEqual([{ owner: agentId }]);
   await publish(storage, [entry(other, "theirs/risen")], () => itemId);
   expect((await readInNewProcess(storage, other)).subjects).toContain("theirs/risen");
   // Whose that text is was learned as it was opened, so no other agent's read opens it.
@@ -336,10 +364,19 @@ it("keeps no owner for an item whose ID is not its agent's and subject's", async
   // A text given to another agent in the file is missed by its own, and the rows are made again.
   await publish(storage, [entry(agentId, "mine/risen")], () => itemId);
   await readInNewProcess(storage, agentId);
-  inRows(storage.directory, "UPDATE texts SET agent = ? WHERE agent = ?", other, agentId);
+  inRows(storage.directory, "UPDATE items SET owner = ? WHERE proven = 0", other);
   expect((await readInNewProcess(storage, agentId)).subjects).toEqual(
     [...mine, "mine/risen"].sort(),
   );
+  // So are the versions a recall reads; the other agent's text between is not among them.
+  const versions = () =>
+    readAgentMemoryVersionRows(storage, agentId).flatMap((row) => (row.owner ? [row.version] : []));
+  const before = versions();
+  inRows(storage.directory, "UPDATE versions SET owner = ? WHERE owner = ?", other, agentId);
+  versions();
+  await readInNewProcess(storage, agentId);
+  expect(versions()).toEqual(before);
+  expect(before).toHaveLength(mine.length + 2);
 });
 
 it("holds only the items of the store it reads, as after a restore", async () => {

@@ -23,7 +23,7 @@ import {
   type KnowledgeRuleProfile,
 } from "@lervo/repository-knowledge";
 
-import type { KnowledgeStoreHead } from "./agent-memory-rows.js";
+import type { KnowledgeStoreHead } from "./agent-memory-rows-draft.js";
 import { readKnowledgeRuleProfile } from "./knowledge-rule-changes.js";
 import { keptRuleProfile } from "./knowledge-rule-kept-profiles.js";
 import { currentRuleProfile } from "./knowledge-owner-replacements.js";

@@ -5,11 +5,8 @@ import {
   type KnowledgeStoreLedger,
 } from "@lervo/repository-knowledge";
 
-import {
-  keepLearnedAgentMemory,
-  readAgentMemoryRows,
-  type LearnedAgentMemory,
-} from "./agent-memory-rows.js";
+import { keepLearnedAgentMemory, readAgentMemoryRows } from "./agent-memory-rows.js";
+import type { LearnedAgentMemory } from "./agent-memory-rows-draft.js";
 import { readAgentMemoryTexts } from "./agent-memory-texts.js";
 import { readKnowledgeStore } from "./knowledge-store.js";
 import { storeMemo } from "./knowledge-store-memo.js";
@@ -97,15 +94,13 @@ async function readEveryAgent(storage: KnowledgeStoreStorage): Promise<AgentMemo
 /** What opening the texts of `opened` says of whose they are, for those no row said it of. */
 export function learnedAgentMemory(
   opened: readonly { itemId: string; contentHash: string; entry: AgentMemoryEntry }[],
-  rows: readonly { contentHash: string | null; owner: string | null; textAgent: string | null }[],
+  rows: readonly { itemId: string; contentHash: string | null; owner: string | null }[],
 ): LearnedAgentMemory[] {
-  const unsaid = new Set(
-    rows
-      .filter((row) => row.owner === null && row.textAgent === null)
-      .map((row) => row.contentHash),
-  );
+  const key = (of: { itemId: string; contentHash: string | null }) =>
+    `${of.itemId} ${of.contentHash}`;
+  const unknown = new Set(rows.filter((row) => row.owner === null).map(key));
   return opened
-    .filter(({ contentHash }) => unsaid.has(contentHash))
+    .filter((text) => unknown.has(key(text)))
     .map(({ itemId, contentHash, entry: { agentId, subject } }) => ({
       itemId,
       contentHash,

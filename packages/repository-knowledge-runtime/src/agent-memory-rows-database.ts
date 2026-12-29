@@ -46,13 +46,12 @@ const TABLES = `
     version INTEGER NOT NULL, rule_set_digest TEXT NOT NULL, authority TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS items (
     place INTEGER PRIMARY KEY, item_id TEXT NOT NULL UNIQUE, owner TEXT NOT NULL,
-    content_hash TEXT, version INTEGER NOT NULL);
+    proven INTEGER NOT NULL, content_hash TEXT, version INTEGER NOT NULL);
   CREATE INDEX IF NOT EXISTS items_owner ON items (owner);
   CREATE TABLE IF NOT EXISTS versions (
-    item_id TEXT NOT NULL, version INTEGER NOT NULL, content_hash TEXT,
+    item_id TEXT NOT NULL, version INTEGER NOT NULL, content_hash TEXT, owner TEXT NOT NULL,
     PRIMARY KEY (item_id, version)) WITHOUT ROWID;
-  CREATE TABLE IF NOT EXISTS texts (content_hash TEXT PRIMARY KEY, agent TEXT NOT NULL) WITHOUT ROWID;
-  CREATE INDEX IF NOT EXISTS texts_agent ON texts (agent);
+  CREATE INDEX IF NOT EXISTS versions_owner ON versions (owner);
   CREATE TABLE IF NOT EXISTS owners (owner TEXT PRIMARY KEY, held TEXT NOT NULL) WITHOUT ROWID;
   CREATE TABLE IF NOT EXISTS rules (
     item_id TEXT PRIMARY KEY, kind TEXT NOT NULL, content_hash TEXT NOT NULL) WITHOUT ROWID;
