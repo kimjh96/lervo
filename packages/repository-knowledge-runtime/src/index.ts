@@ -400,6 +400,7 @@ export {
 } from "./owner-rule-written-sessions.js";
 export {
   readWrittenRecord,
+  findWrittenRecord,
   readWrittenRecords,
   updateWrittenRecord,
   type WrittenRecordRead,

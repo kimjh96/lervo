@@ -162,6 +162,24 @@ function written(record: WrittenRecord): WrittenRecord {
   return kept;
 }
 
+/** `names` with when each was last changed, newest first; one removed meanwhile is left out. */
+async function newestFirst(directory: string, names: readonly string[]): Promise<string[]> {
+  const dated = await Promise.all(
+    names.map(async (name) => {
+      try {
+        return [{ name, changedAt: (await stat(resolve(directory, name))).mtimeMs }];
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+        throw error;
+      }
+    }),
+  );
+  return dated
+    .flat()
+    .sort((left, right) => right.changedAt - left.changedAt)
+    .map(({ name }) => name);
+}
+
 /** Removes the least recently changed records past the bound, never `keep`. */
 async function prune(directory: string, keep: string): Promise<void> {
   const names = (await readdir(directory)).filter((name) => FILE.test(name) && name !== keep);
@@ -213,23 +231,50 @@ export interface WrittenRecordRead {
   unreadable: number;
 }
 
+async function recordNames(directory: string): Promise<string[]> {
+  const names = await readdir(directory).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") return [];
+    throw error;
+  });
+  return names.filter((name) => FILE.test(name));
+}
+
+/** One record; null for a file removed meanwhile, undefined for one that cannot be read. */
+const recordOrUnreadable = (directory: string, name: string) =>
+  readRecordFile(resolve(directory, name)).catch((error: unknown) => {
+    if (error instanceof WrittenRecordUnreadableError) return undefined;
+    throw error;
+  });
+
+/**
+ * The most recently changed record that `holds` what is looked for, or how many could not be read.
+ * It reads no further than that one: telling a break changes its record, so an answer finds it among
+ * the first, and only a search that ends with nothing reads them all.
+ */
+export async function findWrittenRecord(
+  root: string,
+  holds: (record: WrittenRecord) => boolean,
+): Promise<{ record: WrittenRecord } | { record: null; unreadable: number }> {
+  const directory = resolve(root, DIRECTORY);
+  let unreadable = 0;
+  for (const name of await newestFirst(directory, await recordNames(directory))) {
+    const record = await recordOrUnreadable(directory, name);
+    if (record === undefined) unreadable += 1;
+    else if (record !== null && holds(record)) return { record };
+  }
+  return { record: null, unreadable };
+}
+
 /**
  * Every checkout's record last changed at or after `since`, and how many files could not be read,
  * which a report says instead of counting them as checked.
  */
 export async function readWrittenRecords(root: string, since: Date): Promise<WrittenRecordRead> {
   const directory = resolve(root, DIRECTORY);
-  const names = await readdir(directory).catch((error: NodeJS.ErrnoException) => {
-    if (error.code === "ENOENT") return [];
-    throw error;
-  });
   const records: WrittenRecord[] = [];
   let unreadable = 0;
-  for (const name of names.filter((item) => FILE.test(item))) {
-    const record = await readRecordFile(resolve(directory, name)).catch((error: unknown) => {
-      if (error instanceof WrittenRecordUnreadableError) return undefined;
-      throw error;
-    });
+  for (const name of await recordNames(directory)) {
+    const record = await recordOrUnreadable(directory, name);
     if (record === undefined) unreadable += 1;
     else if (record !== null && Date.parse(record.updatedAt) >= since.getTime())
       records.push(record);

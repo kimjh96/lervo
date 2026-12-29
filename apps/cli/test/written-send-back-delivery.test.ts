@@ -26,6 +26,7 @@ import {
   commit,
   now,
   openAsk,
+  recordsLockOf,
   removedAfterTest,
   repository,
   ROOM,
@@ -361,7 +362,7 @@ describe("a tool call that delivers a break in a committed file (ADR-0968)", () 
     let release!: () => void;
     const held = new Promise<void>((done) => (release = done));
     const holding = import("@lervo/sqlite-connection").then(({ withSqliteFileLock }) =>
-      withSqliteFileLock(resolve(root, ".lervo/state/knowledge/written-breaks.lock"), () => held, {
+      withSqliteFileLock(recordsLockOf(root), () => held, {
         waitMs: 1000,
       }),
     );

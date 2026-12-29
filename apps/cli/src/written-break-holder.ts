@@ -1,15 +1,12 @@
 // ADR-1123: which checkout's record holds a break an agent names. An agent answers from the folder
 // it works in now, and the one the break was found in may be another, or removed since.
 import {
+  findWrittenRecord,
   readWrittenRecord,
-  readWrittenRecords,
   type WrittenBreak,
 } from "@lervo/repository-knowledge-runtime";
 
 import { checkoutReading, type WrittenCheckout } from "./written-checkout.js";
-
-/** The start of time, for a read of every record. */
-const EVER = new Date(0);
 
 export interface HeldBreak {
   readonly item: WrittenBreak;
@@ -28,13 +25,13 @@ export async function heldBreak(asked: WrittenCheckout, id: string): Promise<Bre
   const at = async (item: WrittenBreak, checkout: WrittenCheckout): Promise<BreakLook> => ({
     held: { item, checkout, root: (await checkoutReading(checkout)).root },
   });
+  const named = (item: WrittenBreak) => item.id === id;
   const own = await readWrittenRecord(evidenceRoot, executionRoot);
-  const mine = own?.breaks.find((item) => item.id === id);
+  const mine = own?.breaks.find(named);
   if (mine !== undefined) return at(mine, asked);
-  const { records, unreadable } = await readWrittenRecords(evidenceRoot, EVER);
-  for (const { checkout, breaks } of records) {
-    const item = breaks.find((each) => each.id === id);
-    if (item !== undefined) return at(item, { evidenceRoot, executionRoot: checkout });
-  }
-  return { held: null, unreadable };
+  const found = await findWrittenRecord(evidenceRoot, ({ breaks }) => breaks.some(named));
+  const item = found.record?.breaks.find(named);
+  if (found.record === null || item === undefined)
+    return { held: null, unreadable: found.record === null ? found.unreadable : 0 };
+  return at(item, { evidenceRoot, executionRoot: found.record.checkout });
 }

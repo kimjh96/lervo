@@ -34,8 +34,11 @@ import {
   brokenOften,
   check,
   commit,
+  listsOf,
   now,
   openAsk,
+  recordsLockOf,
+  recordsOf,
   removedAfterTest,
   repository,
   ROOM,
@@ -140,7 +143,7 @@ describe("a turn that ends in another checkout than its breaks (ADR-1123)", () =
 
   it("says so, before and after its answer, when the list of its checkouts cannot be read", async () => {
     const { root, elsewhere } = await toldAndMoved();
-    const kept = resolve(root, ".lervo/state/knowledge/written-sessions");
+    const kept = listsOf(root);
     for (const name of await readdir(kept)) await writeFile(resolve(kept, name), "{");
     const held = await unansweredBreaksAtStop(elsewhere, session, now);
     expect(held).toContain("written_breaks_unchecked");
@@ -182,7 +185,7 @@ describe("a turn's end over several checkouts with breaks (ADR-1123)", () => {
     const { root, elsewhere } = await toldAndMoved();
     const [second, third] = [`${root}-second`, `${root}-third`];
     await brokenIn(root, { second, third });
-    const kept = resolve(root, ".lervo/state/knowledge/written-breaks");
+    const kept = recordsOf(root);
     const holding = async (checkout: string) => {
       for (const name of await readdir(kept)) {
         const text = await readFile(resolve(kept, name), "utf8");
@@ -207,7 +210,7 @@ describe("a turn's end over several checkouts with breaks (ADR-1123)", () => {
 
   it("says that a checkout could not be settled, and settles the others", async () => {
     const { root, elsewhere } = await toldAndMoved();
-    const kept = resolve(root, ".lervo/state/knowledge/written-breaks");
+    const kept = recordsOf(root);
     const [name] = await readdir(kept);
     await writeFile(resolve(kept, name!), "{");
     const { others, failures } = await settleWrittenBreaksAtStop(elsewhere, session, false, now);
@@ -250,7 +253,7 @@ describe("a break found while a turn's end looks (ADR-1123)", () => {
     await commit(root, "wait(500);");
     const noted = async () => (await writtenCheckoutsOf(root, session)).includes(root);
     let end: Promise<unknown> = Promise.resolve();
-    const lock = resolve(root, ".lervo/state/knowledge/written-breaks.lock");
+    const lock = recordsLockOf(root);
     const { ask } = await openAsk();
     const slowAsk = async () => ({
       judge: { provider: "claude" as const, model: "sonnet" },
@@ -363,7 +366,7 @@ describe("a checkout that was removed with a break told there (ADR-1123)", () =>
 
   it("says that a record could not be read instead of that no break has the ID", async () => {
     const { root } = await toldAndMoved();
-    const kept = resolve(root, ".lervo/state/knowledge/written-breaks");
+    const kept = recordsOf(root);
     await writeFile(resolve(kept, `${"0".repeat(32)}.json`), "{");
     const io = storeCommandIo(root);
     const args = ["knowledge", "rules", "answer", "none", "--corrected", "It is named."];

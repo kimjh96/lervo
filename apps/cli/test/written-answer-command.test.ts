@@ -19,6 +19,7 @@ import {
   brokenOften,
   EVERYWHERE,
   now,
+  recordsOf,
   ROOM,
   session,
   states,
@@ -67,7 +68,7 @@ describe("a turn's first end with a told break that still stands (ADR-1020)", ()
 
   it("says with a code that it could not check, and never ends as if nothing stood", async () => {
     const { root, checkout } = await told();
-    const kept = resolve(root, ".lervo/state/knowledge/written-breaks");
+    const kept = recordsOf(root);
     for (const name of await readdir(kept)) await writeFile(resolve(kept, name), "{");
     const said = await unansweredBreaksAtStop(checkout, session, now);
     expect(said).toMatch(/^written_breaks_unchecked \(\w+(?::\w+)?\): Lervo could not check /u);
@@ -144,7 +145,7 @@ describe("lervo knowledge rules breaks (ADR-1041)", () => {
     const wrong = await listed(root, "--all");
     expect(wrong.code).toBe(1);
     expect(wrong.error).toMatch(/^ERR_PARSE_ARGS_UNKNOWN_OPTION: /u);
-    const kept = resolve(root, ".lervo/state/knowledge/written-breaks");
+    const kept = recordsOf(root);
     for (const name of await readdir(kept)) await writeFile(resolve(kept, name), "{");
     const unread = await listed(root);
     expect([unread.code, unread.out]).toEqual([1, ""]);
