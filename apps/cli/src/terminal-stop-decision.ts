@@ -15,10 +15,12 @@ import {
   unmanagedTerminalCoordinates,
 } from "./terminal-event-coordinates.js";
 import { reconcileAtStop } from "./conversation-turn-reconciliation.js";
-import { recordCachedBaseTurnAtStop } from "./terminal-cached-base-turn-record.js";
+import {
+  cachedBaseTurnNotRecorded,
+  recordCachedBaseTurnAtStop,
+} from "./terminal-cached-base-turn-record.js";
 import { decisionDifferencesAtStop } from "./decision-comparison-checkout.js";
 import { decisionStatusAtStop } from "./decision-status-checkout.js";
-import { codedFailureMessage } from "./terminal-coded-message.js";
 import {
   freshnessBlockAtStop,
   lookForUnlinkedAtReenteredStop,
@@ -55,16 +57,7 @@ export async function answerStopWithoutContext(
 ): Promise<number> {
   await timing
     .measure("event_commit", () => recordCachedBaseTurnAtStop(turn))
-    .catch((error: unknown) =>
-      io.stderr(
-        codedFailureMessage(
-          "cached_base_turn_not_recorded",
-          [],
-          "Lervo could not record the turn this Stop ended, whose prompt had no prepared context",
-          error,
-        ),
-      ),
-    );
+    .catch((error: unknown) => io.stderr(cachedBaseTurnNotRecorded(error)));
   // pli_c15a8772: the turn's rule checks end; the next observer records them.
   await endTurnRuleChecksAtStop({
     workingDirectory: io.cwd,

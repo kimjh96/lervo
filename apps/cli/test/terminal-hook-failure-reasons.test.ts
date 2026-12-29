@@ -14,7 +14,8 @@ const ports = vi.hoisted(() => ({
   expectation: vi.fn(),
   cachedBaseTurn: vi.fn(),
 }));
-vi.mock("../src/terminal-cached-base-turn-record.js", () => ({
+vi.mock("../src/terminal-cached-base-turn-record.js", async (original) => ({
+  ...(await original<typeof import("../src/terminal-cached-base-turn-record.js")>()),
   recordCachedBaseTurnAtStop: ports.cachedBaseTurn,
 }));
 vi.mock("../src/terminal-prompt-context.js", () => ({
