@@ -253,9 +253,11 @@ export class ReplyOutbox {
   private async askThenGive(carrier: Carrier, reply: OutgoingReply): Promise<ReturnCause | null> {
     // Whatever the answer brings back to the card, or sends on, has its images by then.
     if (this.reading !== null) await this.reading;
-    const cause = await this.question.ask(reply);
+    const { cause, unseen } = await this.question.ask(reply);
     if (!reply.goesOn || cause?.kind !== "not_sent") return cause;
-    const again = { messageId: this.newNumber(), held: false, goesOn: false };
+    // A free number stays: the disk may know no later one when this app is killed too.
+    const messageId = unseen ? reply.messageId : this.newNumber();
+    const again = { messageId, held: false, goesOn: false };
     this.change(reply.key, again);
     this.keepNow();
     return this.give(this.carrier ?? carrier, { ...reply, ...again });

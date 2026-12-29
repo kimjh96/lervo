@@ -44,8 +44,15 @@ export interface RecallPorts {
 export class CardRecall {
   /** The number of the card's content, once it has one. */
   private number: CardNumber | null = null;
-  /** The content the app before this one left in the card, until its number is answered for. */
+  /**
+   * The content the app before this one left in the card, until its number is answered for and the
+   * card has acted on the answer. The person may change it and change it back meanwhile.
+   */
   private kept: { readonly number: CardNumber; readonly record: CardRecord } | null = null;
+  /** Whether the card held `kept` when it last changed. */
+  private holdsKept = false;
+  /** What became of `kept`, once that is known. */
+  private answer: ReplyOutcome | "pending" | null = null;
   private recall: Recall | null = null;
   private asking = false;
   private numbers = false;
@@ -60,6 +67,7 @@ export class CardRecall {
     const number = storedNumber(ports.drafts, key);
     const record = cardRecord(ports.drafts, key);
     if (number !== null && record !== null) this.kept = { number, record };
+    this.holdsKept = this.kept !== null;
     this.attached = attachedTo(record);
   }
 
@@ -78,7 +86,10 @@ export class CardRecall {
     this.asking = true;
     let waiting = true;
     const settle = (outcome: ReplyOutcome | "pending") => {
-      if (waiting && this.kept === kept) this.settle(kept.number, outcome);
+      if (waiting && this.kept === kept) {
+        this.answer = outcome;
+        this.act();
+      }
       waiting = false;
     };
     look(kept.number.messageId).then(settle, () => {
@@ -88,14 +99,22 @@ export class CardRecall {
     this.ports.after(() => settle("pending"), KNOWS_WITHIN_MS);
   }
 
-  /** The card may hold something else now: content that changed is another message. */
+  /**
+   * The card may hold something else now: content that changed is another message, until it is again
+   * what the card held. One emptied after the answer is known is let go of, so the same words
+   * written anew are a message of their own.
+   */
   changed(): void {
     const { key, kept } = this;
     if (key === undefined) return;
     const { drafts } = this.ports;
     const record = cardRecord(drafts, key);
-    if (kept !== null && record !== null && isStill(kept.record, record)) return;
-    this.kept = null;
+    this.holdsKept = kept !== null && record !== null && isStill(kept.record, record);
+    if (kept !== null && this.holdsKept) {
+      storeNumber(drafts, key, kept.number);
+      return this.act();
+    }
+    if (record === null && this.answer !== null) this.kept = null;
     this.tell(null);
     if (record === null) this.number = null;
     else if (this.numbers) this.number ??= drawNumber(this.ports.now());
@@ -114,22 +133,28 @@ export class CardRecall {
 
   /** The card's content left with this number, and what the card holds next takes another. */
   leave(): LeavingNumber {
-    const { kept, recall } = this;
+    const { recall } = this;
+    // The card is empty by now, so what it held is known from its last change.
+    const kept = this.holdsKept ? this.kept : null;
     const number = kept?.number ?? this.number;
     this.kept = null;
+    this.holdsKept = false;
     this.number = null;
     this.tell(null);
     if (this.key !== undefined) storeNumber(this.ports.drafts, this.key, null);
     return { number, kept: kept !== null, recall };
   }
 
-  private settle(number: CardNumber, outcome: ReplyOutcome | "pending"): void {
-    if (outcome === "written" || outcome === "pending") return this.tell(outcome);
+  /** Does what the answer asks for, while the card holds what it is about. */
+  private act(): void {
+    const { kept, answer } = this;
+    if (kept === null || !this.holdsKept || answer === null) return;
+    if (answer === "written" || answer === "pending") return this.tell(answer);
     this.kept = null;
     // One the session host never saw is still free; it knows any other one already.
-    this.number = outcome === "absent" ? number : null;
+    this.number = answer === "absent" ? kept.number : null;
     this.changed();
-    if (outcome === "unknown") this.ports.unsure();
+    if (answer === "unknown") this.ports.unsure();
   }
 
   private tell(recall: Recall | null): void {

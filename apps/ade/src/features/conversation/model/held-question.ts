@@ -5,6 +5,14 @@ import type { Check, ReplyOutcome } from "./reply-sending";
 /** The longest a held reply waits for a session host that can be asked after it. */
 const ASKS_WITHIN_MS = 60_000;
 
+/** What is known of a reply that was asked after. */
+export interface HeldAnswer {
+  /** Null once the agent has the reply, or why it comes back. */
+  readonly cause: ReturnCause | null;
+  /** Whether the session host never saw its number, which the reply can then still go out with. */
+  readonly unseen: boolean;
+}
+
 export class HeldQuestion {
   private check: Check;
   private readonly waiting: (() => void)[] = [];
@@ -18,14 +26,11 @@ export class HeldQuestion {
   }
 
   /**
-   * Null once the agent has the reply, or why it comes back. Its number reaches the lead alone, so
-   * of one that went to others first, a number the session host never saw says nothing.
+   * A reply's number reaches the lead alone, so of one that went to others first, a number the
+   * session host never saw says nothing.
    */
-  async ask({
-    messageId,
-    to,
-  }: Pick<OutgoingReply, "messageId" | "to">): Promise<ReturnCause | null> {
-    if (messageId === undefined) return { kind: "unsure" };
+  async ask({ messageId, to }: Pick<OutgoingReply, "messageId" | "to">): Promise<HeldAnswer> {
+    if (messageId === undefined) return { cause: { kind: "unsure" }, unseen: false };
     if (this.check === undefined)
       await new Promise<void>((resolve) => {
         this.waiting.push(resolve);
@@ -34,8 +39,8 @@ export class HeldQuestion {
     const { check } = this;
     const outcome: ReplyOutcome =
       check === undefined ? "unknown" : await check(messageId).catch(() => "unknown" as const);
-    if (outcome === "written") return null;
-    const unsure = outcome === "unknown" || (outcome === "absent" && to.length > 0);
-    return { kind: unsure ? "unsure" : "not_sent" };
+    const unseen = outcome === "absent" && to.length === 0;
+    if (outcome === "written") return { cause: null, unseen };
+    return { cause: { kind: unseen || outcome === "returned" ? "not_sent" : "unsure" }, unseen };
   }
 }
