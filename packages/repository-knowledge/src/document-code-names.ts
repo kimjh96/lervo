@@ -1,7 +1,7 @@
 /**
  * ADR-1066: finds the living documents that state a code name the sources held when the line was
- * written and hold no more. It judges what a commit holds, not what a change touched, so a name
- * whose removal no check saw is still found.
+ * written and hold no more, or a path that was there then and is gone (ADR-1094). It judges what a
+ * commit holds, not what a change touched, so a name whose removal no check saw is still found.
  */
 
 import { visitGitBlobs } from "./document-code-name-blobs.js";
@@ -15,13 +15,13 @@ import {
 import { documentFreshnessRecord } from "./document-freshness-kind.js";
 import type { DocumentFreshnessRemovedName } from "./document-freshness-contract.js";
 import { freshnessEvidenceFileAllowed } from "./document-freshness-evidence-path.js";
-import { documentCodeNameMentions } from "./document-named-identifiers.js";
+import { documentCodeNameMentions, isRepositoryPathName } from "./document-named-identifiers.js";
 import { canonicalJson, sha256 } from "./integrity.js";
 import { compileKnowledgeScannerExclusion } from "./knowledge-intake-policy.js";
 import type { RepositoryKnowledgePolicy } from "./types.js";
 
 /** Raise when a rule about names, sources, or verdicts changes, so kept answers are read again. */
-const CODE_NAME_RULES_VERSION = 1;
+const CODE_NAME_RULES_VERSION = 2;
 /** How long one observation dates lines; the documents left over wait for the next one. */
 const DATING_MILLISECONDS = 20_000;
 /** The check could not finish; the detail says what stopped it. */
@@ -108,8 +108,15 @@ async function judgeDocuments(input: DocumentCodeNameInput): Promise<DocumentCod
   );
   const sources = await codeNameSources({
     ...{ root, commit, sources: tracked.sources, kept: kept?.sources ?? null },
-    names: new Set([...documents.values()].flatMap(({ mentions }) => mentions.map((m) => m.name))),
+    names: new Set(
+      [...documents.values()].flatMap(({ mentions }) =>
+        mentions.map(({ name }) => name).filter((name) => !isRepositoryPathName(name)),
+      ),
+    ),
   });
+  const isGone = (name: string) =>
+    isRepositoryPathName(name) ? !tracked.paths.has(name) : sources.absent.has(name);
+  const isEvidence = (path: string) => !excluded(path) && freshnessEvidenceFileAllowed(path);
   const removed = new Map<string, DocumentFreshnessRemovedName[]>();
   const health = { status: "read" as const, waitingDocuments: 0, undatedNames: 0 };
   const own = await ownDocuments(root, input.assembledCommit, excluded);
@@ -124,7 +131,7 @@ async function judgeDocuments(input: DocumentCodeNameInput): Promise<DocumentCod
       document.undatedFrom = readFrom;
     }
     const unwritten = own !== null && !own.has(path);
-    const gone = document.mentions.filter(({ name }) => sources.absent.has(name));
+    const gone = document.mentions.filter(({ name }) => isGone(name));
     const undecided = gone.filter(({ name }) => !document.verdicts.has(name));
     if (undecided.length > 0 && !unwritten) {
       if (Date.now() >= until) health.waitingDocuments += 1;
@@ -133,8 +140,8 @@ async function judgeDocuments(input: DocumentCodeNameInput): Promise<DocumentCod
           ...{ root, commit, path, shallow: cut !== null },
           assembledCommit: input.assembledCommit,
           mentions: undecided,
-          isSource: (source) =>
-            !source.endsWith(".md") && !excluded(source) && freshnessEvidenceFileAllowed(source),
+          isSource: (source) => !source.endsWith(".md") && isEvidence(source),
+          isEvidence,
         }))
           document.verdicts.set(name, verdict);
     }

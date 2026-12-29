@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 
@@ -239,7 +239,8 @@ describe("removed code names (ADR-1066)", () => {
     execFileSync("git", ["clone", "-q", "--depth", "1", `file://${r.root}`, clone]);
     const verdicts = (root: string) =>
       codeNameVerdicts({
-        ...{ root, commit, assembledCommit: null, path: DOCUMENT, isSource: () => true },
+        ...{ root, commit, assembledCommit: null, path: DOCUMENT },
+        ...{ isSource: () => true, isEvidence: () => true },
         // The history was whole when it was asked about, before the lines were read.
         shallow: false,
         mentions: [{ name: NAME, lines: [3] }],
@@ -390,5 +391,88 @@ describe("the names the sources of a commit lack", () => {
     const gone = { ...kept!, commit: "0".repeat(40), absent: new Set(["firstNamed"]) };
     const again = await at(r.git("rev-parse", "HEAD"), { ...gone, holders: new Map() });
     expect([...again.absent].sort()).toEqual(["neverNamed", "thirdNamed"]);
+  });
+});
+
+describe("removed paths (ADR-1094)", () => {
+  const states = (...paths: string[]) =>
+    `# Runtime\n\n${paths.map((path) => `See \`${path}\`.`).join("\n")}\n`;
+
+  it("finds a file and a folder that were there when the line was written and are gone", async () => {
+    const r = await repository();
+    const paths = ["src/runtime.ts", "src/parts", "docs/specs/other.md"];
+    const writtenIn = await r.commit({
+      [DOCUMENT]: states(...paths),
+      "src/runtime.ts": LACKS,
+      "src/parts/one.ts": LACKS,
+      "docs/specs/other.md": "# Other\n",
+    });
+    expect(await r.observe()).toEqual({ removed: new Map(), health: read });
+    await r.commit({
+      "src/runtime.ts": null,
+      "src/parts/one.ts": null,
+      "docs/specs/other.md": null,
+    });
+    const found = await r.observe();
+    expect(found).toEqual({
+      removed: new Map([
+        [DOCUMENT, paths.map((name, at) => ({ name, line: 3 + at, heldIn: name, writtenIn }))],
+      ]),
+      health: read,
+    });
+    expect(await r.observe()).toEqual(found);
+    await r.commit({ "src/runtime.ts": LACKS });
+    expect((await r.observe()).removed.get(DOCUMENT)?.map(({ name }) => name)).toEqual(
+      paths.slice(1),
+    );
+  });
+
+  it("does not take a path that was not there for a removed one", async () => {
+    const r = await repository();
+    await r.commit({ "src/old.ts": LACKS });
+    await r.commit({ "src/old.ts": null });
+    // Written after it left, a file no commit holds, and a part of a longer name.
+    await r.commit({ [DOCUMENT]: states("src/old.ts", "dist/cli.js", "src/runtime") });
+    expect(await r.observe()).toEqual({ removed: new Map(), health: read });
+  });
+
+  it("knows a path that the scanner leaves out or that is a link as there", async () => {
+    const r = await repository();
+    await r.commit({ "src/runtime.ts": LACKS });
+    // There before the line that names it, or it would be a path that never was.
+    await symlink("runtime.ts", resolve(r.root, "src/link.ts"));
+    await r.commit({
+      [DOCUMENT]: states("generated/out.ts", "src/link.ts", ".github/workflows"),
+      "generated/out.ts": LACKS,
+      ".github/workflows/ci.yml": "on: push\n",
+    });
+    const exclude = ["generated/**"];
+    expect((await r.observe({ policy: { exclude } })).removed).toEqual(new Map());
+    // Gone, it is still none of what the scanner may name.
+    await r.commit({ "generated/out.ts": null });
+    expect((await r.observe({ policy: { exclude } })).removed).toEqual(new Map());
+    expect((await r.observe()).removed.size).toBe(1);
+  });
+
+  it("names no path that may hold secrets, and none a line tells as past", async () => {
+    const r = await repository();
+    await r.commit({
+      [DOCUMENT]: `${states("config/credentials.json")}\n\`src/runtime.ts\` was removed.\n`,
+      "config/credentials.json": "{}\n",
+      "src/runtime.ts": LACKS,
+    });
+    await r.commit({ "config/credentials.json": null, "src/runtime.ts": null });
+    expect((await r.observe()).removed).toEqual(new Map());
+  });
+
+  it("does not date a path from a history that was cut", async () => {
+    const r = await repository();
+    await r.commit({ "src/runtime.ts": LACKS });
+    await r.commit({ [DOCUMENT]: states("src/runtime.ts") });
+    await r.commit({ "src/runtime.ts": null });
+    const clone = join(r.directory, "clone");
+    execFileSync("git", ["clone", "-q", "--depth", "1", `file://${r.root}`, clone]);
+    const seen = await r.observe({ root: clone });
+    expect(seen).toEqual({ removed: new Map(), health: { ...read, undatedNames: 1 } });
   });
 });

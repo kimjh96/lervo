@@ -125,18 +125,18 @@ describe("ADR-1066 removed code names in freshness status", () => {
 
   it("counts what the check has not decided", () => {
     expect(text({ status: "read", waitingDocuments: 3, undatedNames: 2 })).toContain(
-      "removed code names: documents not dated yet 3 · names without a dated line 2",
+      "removed code names and paths: documents not dated yet 3 · names without a dated line 2",
     );
   });
 
   it("says a check that was not made is unknown, with its code first and what comes next", () => {
-    expect(text(null)).toContain("removed code names: not observed in the last cycle");
+    expect(text(null)).toContain("removed code names and paths: not observed in the last cycle");
     const unavailable = text({
       ...{ status: "unavailable", reasonCode: "freshness_code_names_unreadable" },
       detail: "missing object",
     });
     expect(unavailable).toContain(
-      "removed code names: freshness_code_names_unreadable · Lervo could not check which documents name removed code, so their number is unknown (missing object) · it checks again after the next change or the next day",
+      "removed code names and paths: freshness_code_names_unreadable · Lervo could not check which documents name removed code or paths, so their number is unknown (missing object) · it checks again after the next change or the next day",
     );
   });
 

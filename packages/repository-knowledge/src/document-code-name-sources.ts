@@ -13,6 +13,16 @@ const wordPattern = /[A-Za-z0-9_]+/gu;
 export interface TrackedBlobs {
   documents: ReadonlyMap<string, string>;
   sources: ReadonlyMap<string, string>;
+  /** Every path the commit holds, folders and what `excluded` leaves out included. */
+  paths: ReadonlySet<string>;
+}
+
+/** Adds a path and the folders it stands in. */
+function addWithFolders(paths: Set<string>, path: string): void {
+  for (let at = path; !paths.has(at); at = at.slice(0, at.lastIndexOf("/"))) {
+    paths.add(at);
+    if (!at.includes("/")) return;
+  }
 }
 
 /** The regular files of a commit that `excluded` keeps, Markdown apart from everything else. */
@@ -23,12 +33,14 @@ export async function trackedBlobs(
 ): Promise<TrackedBlobs> {
   const documents = new Map<string, string>();
   const sources = new Map<string, string>();
+  const paths = new Set<string>();
   for (const entry of (await residentGit(root, ["ls-tree", "-r", "-z", commit])).split("\0")) {
+    if (entry !== "") addWithFolders(paths, entry.slice(entry.indexOf("\t") + 1));
     const match = /^100\d{3} blob ([a-f0-9]{40,64})\t(.+)$/su.exec(entry);
     if (match === null || excluded(match[2]!)) continue;
     (match[2]!.endsWith(".md") ? documents : sources).set(match[2]!, match[1]!);
   }
-  return { documents, sources };
+  return { documents, sources, paths };
 }
 
 /** A source that holds a name, at the bytes that were read. */
