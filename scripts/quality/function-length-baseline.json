@@ -78,7 +78,7 @@
     "packages/repository-knowledge-runtime/src/canonical-assessment-contract.ts:canonicalAssessmentContract": 175,
     "packages/repository-knowledge-runtime/src/canonical-assessment.ts:assessCanonicalBaseline": 202,
     "packages/repository-knowledge-runtime/src/delegation-continuity.ts:continueConvergenceDelegation": 155,
-    "packages/repository-knowledge-runtime/src/freshness-assessment.ts:reviewPendingFreshnessAssessment": 170,
+    "packages/repository-knowledge-runtime/src/freshness-assessment.ts:reviewPendingFreshnessAssessment": 161,
     "packages/repository-knowledge-runtime/src/freshness-evidence-bundle.ts:buildFreshnessEvidenceBundle": 183,
     "packages/repository-knowledge-runtime/src/freshness-stage.ts:runDocumentFreshnessCycle": 263,
     "packages/repository-knowledge-runtime/src/lifecycle-final.ts:verifyConvergenceLifecycle": 261,
