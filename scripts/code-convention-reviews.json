@@ -144,7 +144,7 @@
     },
     {
       "path": "packages/repository-knowledge/src/document-freshness-contract.ts",
-      "contentHash": "sha256:ae7506da82433020705c6ae9d21869205a08ff295964b42a7508812852bec12f",
+      "contentHash": "sha256:42593da09cfb090622daf12e2b3d0f9a0e66ed91a424ca7034a158a85f94fc26",
       "responsibility": "Document freshness finding, candidate, debt, and policy contract types",
       "rationale": "The module is a declarative schema: interfaces, literal unions, check and failure code catalogs, the default policy, and two bounds that every freshness producer and reader share. It holds no parsing, evaluation, I/O, or event mutation; response parsing, candidate building, verification, and runtime orchestration live in their own modules. Splitting the candidate shape from the finding and policy shapes would split one versioned contract that changes together.",
       "disposition": "cohesive"
