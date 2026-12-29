@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-29
 Amends: [ADR-1066](../1066-ask-about-a-document-that-states-a-removed-code-name.md) (what counts as a name a document states)
+Amended by: [ADR-1100](1100-leave-files-the-policy-excludes-out-of-the-evidence-lervo-searches-for.md) (decision 5: which moved and same-named files are named)
 Related: [ADR-0558](../0558-treat-never-tracked-path-mentions-as-not-removed.md) (a path that was never tracked is not removed), [ADR-0716](../0716-check-living-documents-at-the-commit-and-turn-that-change-what-they-name.md) (the check at the change)
 
 ## Context
@@ -17,7 +18,7 @@ On `0066a05c09`, 11 of the living documents of this repository mention a path th
 2. **Gone means that the commit's tree could hold the path and does not.** The whole tree is asked, with links and what the scanner leaves out. It cannot tell what stands below a link or a submodule, and a path that Git ignores is not meant to be in any commit, so neither is called gone, whether or not the checkout has it. Git refuses a whole question when one of its paths is at or behind a link of the checkout, so those paths are left out before it is asked. When it still refuses, the question is halved until the refused path stands alone, and the others keep their answers.
 3. **Removed means that it was there when the line was written.** Blame gives the writing commit, as for code names, and Git is asked for the path in that commit. A path that was not there, such as a build output, a file of another repository, or a plan, is `never`, and nobody is asked. This is ADR-0558's rule at the time of the line.
 4. **The path is its own source.** `heldIn` is the path. One that the scanner leaves out, that the evidence policy bars, or whose name marks a possible secret is not asked about.
-5. **The evidence says where it went.** It names the commit that deleted the path, up to 5 files of it that this commit renamed, with a count of the rest, and the current files of the same name. No file text is sent for it.
+5. **The evidence says where it went.** It names the commit that deleted the path, up to 5 files of it that this commit renamed, with a count of the rest, and the current files of the same name. Files that the policy excludes are not named ([ADR-1100](1100-leave-files-the-policy-excludes-out-of-the-evidence-lervo-searches-for.md)). No file text is sent for it.
 
 `packages/repository-knowledge/src/document-named-identifiers.ts` owns which spans are paths, `packages/repository-knowledge/src/document-gone-paths.ts` whether one is gone, `packages/repository-knowledge/src/document-code-name-history.ts` whether it was there, and `packages/repository-knowledge-runtime/src/freshness-name-removal.ts` the evidence. The kept state is read again once, because its rules changed.
 
@@ -39,7 +40,6 @@ On `0066a05c09`, 11 of the living documents of this repository mention a path th
 - A path with a character outside ASCII letters, digits, `_`, `-`, `.`, and `@`, such as a Korean name, `[id]`, or `+`, and one with an anchor such as `#L3`, is not checked.
 - A path that is really gone is not asked about, or counted, while it stands below a link or a submodule, a link of the checkout stands in its place, or an ignore rule covers it. The ignore rules are those of the checkout, with the user's own.
 - A removed file whose name an ignore rule keeps for folders, such as `tools/build` under `build/`, is not asked about.
-- The evidence may name, but not show, a moved or same-named file that the scanner leaves out.
 - A path relative to a package, such as `src/index.ts` under `packages/core`, is `never`.
 - A line written before its file existed is `never`, also when the file came and went later.
 - A path that was moved more than once shows the first move; the current files of its name may show the last place.

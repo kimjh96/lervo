@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_99ddb84683d128b7126b87fb"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "When Lervo looks for where a removed file or name of a stale document went, it no longer offers files that the repository's knowledge policy excludes."
