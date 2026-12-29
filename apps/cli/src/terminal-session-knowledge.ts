@@ -15,6 +15,7 @@ import { deliverTerminalKnowledge } from "./terminal-knowledge-delivery.js";
 import {
   emptiedKnowledgeSession,
   readTerminalKnowledgeSession,
+  type HoldDeliveredMark,
 } from "./terminal-knowledge-session.js";
 import { startFailureLine, terminalStartFailure } from "./terminal-start-failures.js";
 import { startPromptTurn } from "./terminal-turn-rules-record.js";
@@ -123,6 +124,8 @@ export async function promptKnowledge(input: {
   opened?: (knowledgeSeq: number) => void;
   /** The characters this knowledge may take in the answer, or null for no such bound. */
   characterLimit: () => Promise<number | null>;
+  /** Receives the write that marks these rules as delivered; without it, it is written at once. */
+  holdMark?: HoldDeliveredMark;
   deadline: number;
   now: Date;
 }): Promise<string | null> {
@@ -154,6 +157,7 @@ export async function promptKnowledge(input: {
       deadlineMs: input.deadline,
       now: input.now,
       ...(input.opened === undefined ? {} : { opened: input.opened }),
+      ...(input.holdMark === undefined ? {} : { holdMark: input.holdMark }),
       ...(input.transcriptPath === undefined || !knowledgeObservable(input.provider)
         ? {}
         : { transcriptPath: input.transcriptPath }),
