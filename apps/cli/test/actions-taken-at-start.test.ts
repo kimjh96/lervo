@@ -157,7 +157,11 @@ describe("the rules for actions a session took, after its context was emptied (A
   });
 
   it("hold the act for those past the last part, and only for those", async () => {
-    const long = ["5", "6", "7", "8"].map((digit) => `rule_${digit.repeat(24)}`);
+    // One rule fills a part, and part 1 holds the rules for every action, so one is left over.
+    const long = Array.from(
+      { length: REPOSITORY_RULE_PART_HANDLERS },
+      (_, index) => `rule_c${String(index).padStart(23, "0")}`,
+    );
     const root = await repository();
     for (const ruleId of long)
       await writeRule(root, ruleId, "actions: [commit]", "Keep parts apart. ".repeat(390));
@@ -186,7 +190,7 @@ describe("the rules for actions a session took, after its context was emptied (A
     const places = order.map((text) => due!.indexOf(text));
     expect(places).not.toContain(-1);
     expect(places).toEqual(places.toSorted((one, other) => one - other));
-    expect(rest).toEqual(["", ""]);
+    expect(rest.join("")).toBe("");
     expect((await call(root, "Edit", edit)).held).toBe(false);
     expect((await call(root, "Bash", COMMIT)).held).toBe(false);
   });
@@ -195,7 +199,7 @@ describe("the rules for actions a session took, after its context was emptied (A
     const root = await repository();
     await sessionStart(root, "startup", { transcript_path: transcriptPath });
     await read(root);
-    expect((await compact(root)).slice(1)).toEqual(["", "", ""]);
+    expect((await compact(root)).slice(1).join("")).toBe("");
   });
 });
 

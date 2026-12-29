@@ -111,11 +111,12 @@ export function buildRepositoryRuleSet(
 /** Room a part keeps beside its rules for the version line and the part's own heading. */
 export const REPOSITORY_RULE_PART_HEADING_CHARACTERS = 600;
 /**
- * How many session-start handlers carry parts of the set (ADR-0719). Four parts of a 9,000
- * character answer hold about 34,000 characters of rules; the 22 rules of 2026-12-04 took 11,300.
- * A set that needs more parts sends the rest with the session's first tool call.
+ * How many session-start handlers carry parts of the set and of the rules the session is due again
+ * (ADR-0719, ADR-1096). A rule no part had room for holds the next call it covers, which the agent
+ * then sends again, so there are more parts than the seven the largest start counted needed. A
+ * handler with no part left prints nothing.
  */
-export const REPOSITORY_RULE_PART_HANDLERS = 4;
+export const REPOSITORY_RULE_PART_HANDLERS = 8;
 
 /**
  * The set split into parts of whole rules, each at most `partCharacters` long when its blocks are

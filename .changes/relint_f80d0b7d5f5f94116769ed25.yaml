@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_f80d0b7d5f5f94116769ed25"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A start after a compaction gives back every rule its session is due, so fewer calls are held and sent again."
