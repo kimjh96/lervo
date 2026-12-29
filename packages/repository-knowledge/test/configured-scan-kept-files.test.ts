@@ -48,6 +48,9 @@ const files = {
   "src/main.ts": "export const answer = 42;\n",
   "src/other.ts": "export const other = 1;\n",
   "settings.json": '{ "value": 1 }\n',
+  // Documents by their name whose folder gives them another kind; both have a broken link.
+  "test/readme.md": "# Test\n\n[start](../src/missing.ts)\n",
+  "schemas/about.md": "# About\n\n[gone](gone.md)\n",
 };
 
 /** A repository whose files were all written long enough ago for a stamp to prove a reading. */
@@ -100,6 +103,8 @@ it("gives every plan and the lint what a scan that reads every file gives", asyn
       ".agents/skills/check/SKILL.md",
       ".codex/agents/reviewer.toml",
       ".claude/rules/style.md",
+      "test/readme.md",
+      "schemas/about.md",
     ]),
   );
   for (const path of ["src/main.ts", "src/other.ts", "settings.json"])

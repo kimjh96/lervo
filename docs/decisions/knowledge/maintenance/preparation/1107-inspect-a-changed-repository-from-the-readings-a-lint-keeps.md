@@ -29,7 +29,9 @@ A scan whose text is deferred must give each plan what a full scan gives. Two pl
 
 ### Who keeps readings
 
-Only the command does. The Stop hook, the settlement worker, attention, and the recording in the background read every file and store no preparation cache, as before. The first two run under a hook's budget, and all of them can meet a repository that an upgrade holds, where the kept caches must not be written (ADR-0561). Neither case was examined here.
+Only the command does. Like `lervo knowledge lint`, it runs because someone asked for it, so it keeps its readings in a repository the owner holds too. The rule for a held repository is about an upgrade, which writes nothing there (ADR-0561), so the lint an upgrade runs itself keeps nothing (ADR-1058).
+
+The Stop hook, the settlement worker, attention, and the recording in the background read every file and store no preparation cache, as before. The first two run under a hook's budget. Whether any of the four could keep readings was not examined here.
 
 ### Failure meaning
 
