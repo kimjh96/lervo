@@ -15,7 +15,7 @@ use crate::turns::{Entry, Phase};
 /// Why a turn goes back while the owner stopped its agent.
 pub(crate) const OWNER_STOPPED: &str = "owner_stopped";
 /// Why a turn came back whose session ended first.
-pub(crate) const SESSION_ENDED: &str = "session_ended";
+const SESSION_ENDED: &str = "session_ended";
 /// Why nobody can tell whether a turn was written: the session host ended in between.
 const CUT_OFF: &str = "cut_off";
 

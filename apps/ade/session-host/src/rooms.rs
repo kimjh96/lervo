@@ -32,7 +32,7 @@ mod starts;
 pub(crate) use incoming::CarriedRoom;
 use incoming::Incoming;
 use performed::Performed;
-pub(crate) use reports::{MESSAGE, NOT_WRITTEN, OWNER_STOPPED, SESSION_ENDED};
+pub(crate) use reports::{MESSAGE, NOT_WRITTEN, OWNER_STOPPED};
 use reports::{Reports, report_of, returned};
 use starts::Starts;
 

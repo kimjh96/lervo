@@ -13,7 +13,7 @@ use lervo_session_stream::family::Ended;
 
 use super::{Native, Outcome};
 use crate::clock::now_ms;
-use crate::rooms::{OWNER_STOPPED, RoomWork, SESSION_ENDED};
+use crate::rooms::{OWNER_STOPPED, RoomWork};
 use crate::session::Delivery;
 use crate::turns::Phase;
 
@@ -238,7 +238,11 @@ impl<D: StreamDecoder> Native<D> {
                 };
                 if !written {
                     self.runs_after_all();
-                    self.unwritten(delivery_id, SESSION_ENDED);
+                    self.too_late(Delivery {
+                        delivery_id,
+                        text,
+                        arrived,
+                    });
                     return Written::No;
                 }
                 self.given();
@@ -361,7 +365,8 @@ impl<D: StreamDecoder> Native<D> {
         }
     }
 
-    /// A delivery to an ended session is lost with it; the next offer joins the agent again.
+    /// A delivery to an ended session, or one that was cut off with its provider, is lost with it;
+    /// the next offer joins the agent again.
     pub(super) fn too_late(&self, turn: Delivery) {
         self.room.ended_before(self.fanout.session().as_str(), turn);
     }
