@@ -62,14 +62,14 @@ async function launch(sessionId: string, agentId?: string): Promise<void> {
   });
 }
 
-function answer(
+async function answer(
   root: string,
   providerSessionId: string,
   everyReply: Promise<LoadedEveryReplyEnding | null>,
   prompt = "Go on.",
   provider: "claude" | "codex" = "claude",
 ) {
-  return terminalPromptAnswer({
+  const context = await terminalPromptAnswer({
     root,
     executionRoot: root,
     prompt,
@@ -84,6 +84,9 @@ function answer(
     occurredAt: new Date().toISOString(),
     everyReply,
   });
+  // As the prompt hook does once the answer goes out.
+  await context.markDelivered?.();
+  return context;
 }
 
 /** An agent that keeps a short and a long decision, and the prompt that names both. */

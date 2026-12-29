@@ -37,7 +37,7 @@ import {
 } from "./terminal-knowledge-delivery-record.js";
 
 import { keepAdjustment, readKeptSession, type KeptSession } from "./terminal-kept-session.js";
-import type { TerminalKnowledgeSession } from "./terminal-knowledge-session.js";
+import type { HoldDeliveredMark, TerminalKnowledgeSession } from "./terminal-knowledge-session.js";
 import { writesByHeldRules } from "./terminal-held-rules.js";
 import { appendCallWrites } from "./terminal-turn-rules-record.js";
 import type { TerminalCallRoom } from "./terminal-call-selection.js";
@@ -91,6 +91,11 @@ export interface TerminalKnowledgeDeliveryInput extends TerminalCallRoom {
    * so nothing it would have carried is recorded as delivered or kept in the session's state.
    */
   answering?: () => boolean;
+  /**
+   * A prompt's: receives the write that marks what this answer carries. Without it the mark is
+   * written before this returns.
+   */
+  holdMark?: HoldDeliveredMark;
   /**
    * The hook's environment, which names the launch whose session block the system prompt carries
    * (ADR-0728); the process's own by default.
@@ -342,7 +347,9 @@ export async function deliverTerminalKnowledge(
       : await governingStep(room, triggers, session, [...texts, ...after]);
     if (governing !== null) session = governing.session;
     // Past the deadline only the adjustment stays, such as an emptied set after a compaction.
-    await kept.keep(answering() ? session : adjusted);
+    const carriedState = session;
+    if (answering() && input.holdMark !== undefined) input.holdMark(() => kept.keep(carriedState));
+    else await kept.keep(answering() ? session : adjusted);
     // Told after the call's own rules, unless the call is held, whose reason is the whole answer.
     if (replayTold !== null) texts.push(replayTold.notice);
     if (launched.notice !== null && !denied && answering()) {

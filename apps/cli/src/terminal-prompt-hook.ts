@@ -18,10 +18,22 @@ import { recordPreparedTerminalContext } from "./terminal-turn-observation.js";
 import { launchTerminalTurnSettlements } from "./terminal-turn-settlement-lease.js";
 import { type LoadedEveryReplyEnding } from "./terminal-every-reply-rules.js";
 import { transcriptLengthBefore } from "./terminal-knowledge-observation-wait.js";
-import { recordPromptContextShown } from "./terminal-prompt-shown.js";
+import { markPromptDelivered, recordPromptContextShown } from "./terminal-prompt-shown.js";
 import type { UnmanagedTerminalCoordinates } from "./terminal-hook-contract.js";
 import type { TerminalStageObservationPort } from "./terminal-stage-observation.js";
+import type { PreparedTerminalPromptContext } from "./terminal-prompt-context.js";
 import type { TerminalWorkspaceBinding } from "./terminal-workspace-contract.js";
+
+/** Marks the answer before it leaves, because a call of this turn reads the same state. */
+async function deliverServedPrompt(
+  context: PreparedTerminalPromptContext,
+  deliver: (additionalContext: string) => void,
+  going: Parameters<typeof markPromptDelivered>[1],
+): Promise<void> {
+  await markPromptDelivered(context, going);
+  deliver(context.additionalContext);
+  await context.contextShown?.();
+}
 
 export async function prepareAndRecordTerminalPrompt({
   root,
@@ -41,6 +53,7 @@ export async function prepareAndRecordTerminalPrompt({
   environment,
   stderr,
   deliver,
+  awaited = () => true,
 }: {
   /** The repository the turn's evidence, queues, and shared state belong to. */
   root: string;
@@ -64,6 +77,8 @@ export async function prepareAndRecordTerminalPrompt({
   stderr: (message: string) => void;
   /** ADR-0636: receives the prepared context before it is recorded, when the caller can deliver it. */
   deliver?: (additionalContext: string) => void;
+  /** Whether the hook that asked still waits for the answer. */
+  awaited?: () => boolean;
 }): Promise<string> {
   // ADR-0542: record only the transcript position; the resident reads the turn later.
   const transcript = await terminalTranscriptPosition(provider, transcriptPath);
@@ -88,9 +103,9 @@ export async function prepareAndRecordTerminalPrompt({
   });
   // Before the answer: a call of this turn may run as soon as the prompt is delivered.
   await setReachedCheckoutsAside(root, coordinates.providerSessionDigest, new Date(occurredAt));
-  deliver?.(context.additionalContext);
+  const going = { deadlineMs, awaited, stderr };
   // A served prompt is shown now; any other only once every step below has succeeded.
-  if (deliver !== undefined) await context.contextShown?.();
+  if (deliver !== undefined) await deliverServedPrompt(context, deliver, going);
   const observationEventId = newTerminalIdentifier("evt");
   const observationStorage = await timing.measure("event_commit", () => openProjectStorage(root));
   try {
@@ -152,6 +167,7 @@ export async function prepareAndRecordTerminalPrompt({
   } finally {
     await withinTerminalDeadline(deadlineMs, "observation_close", () => observationStorage.close());
   }
+  if (deliver === undefined) await markPromptDelivered(context, going);
   await recordPromptContextShown(context, {
     root,
     provider,

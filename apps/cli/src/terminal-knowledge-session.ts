@@ -170,6 +170,12 @@ async function prune(directory: string, keep: string): Promise<void> {
 }
 
 /**
+ * Takes the write that marks a prompt's text as delivered, so the caller makes it as its answer goes
+ * out: a text marked before that and never shown would not come again in the session.
+ */
+export type HoldDeliveredMark = (mark: () => Promise<void>) => void;
+
+/**
  * Replaces the state of one context, named as `readTerminalKnowledgeSession` names it. No lock is
  * held between a read and its write, and the last write wins. When that undoes a delivery's, a rule
  * is delivered twice. When it undoes an emptying, rules the model lost stay counted as delivered,

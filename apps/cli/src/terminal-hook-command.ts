@@ -226,6 +226,7 @@ async function answerPreparedPrompt(
   const additionalContext = await prepareAndRecordTerminalPrompt({
     ...prompt,
     stderr: io.stderr,
+    ...(io.awaited === undefined ? {} : { awaited: io.awaited }),
     ...(answer === undefined
       ? {}
       : {

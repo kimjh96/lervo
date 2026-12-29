@@ -137,6 +137,9 @@ async function promptContextWithKnowledge(input: PromptDraftInput): Promise<Prom
     const least = beside(MAXIMUM_COMPACT_CONTEXT_BYTES);
     return least >= enough ? least : beside((await assembling).additionalContext.length);
   };
+  // What a part hands here is marked only when the part is in the answer: one that ends after its
+  // deadline hands its mark too late, for a text that went nowhere.
+  const marks: { knowledge?: () => Promise<void>; memory?: () => Promise<void> } = {};
   const knowing = agent.then((agentId) =>
     promptKnowledge({
       evidenceRoot: input.root,
@@ -148,6 +151,7 @@ async function promptContextWithKnowledge(input: PromptDraftInput): Promise<Prom
       opened,
       characterLimit: async () =>
         input.answerLimit === null ? null : await room(null, input.answerLimit),
+      holdMark: (mark) => void (marks.knowledge = mark),
       deadline: input.deadlineMs,
       now: new Date(input.occurredAt),
     }),
@@ -169,6 +173,7 @@ async function promptContextWithKnowledge(input: PromptDraftInput): Promise<Prom
             KNOWLEDGE_ACTION_CHARACTERS,
             await room(await knowing, KNOWLEDGE_ACTION_CHARACTERS),
           ),
+        holdMark: (mark) => void (marks.memory = mark),
         ...(input.transcriptPath === undefined ? {} : { transcriptPath: input.transcriptPath }),
         opened,
         deadlineMs: input.deadlineMs,
@@ -200,9 +205,17 @@ async function promptContextWithKnowledge(input: PromptDraftInput): Promise<Prom
       ? []
       : [{ name: WAITING_SECTION.proposals, text: proposals.text, shown: proposals.shown }]),
   ];
+  // The rules first: their mark replaces the session's state, and the memory's adds to it.
+  const carried = [
+    ...(knowledge === null || marks.knowledge === undefined ? [] : [marks.knowledge]),
+    ...(memory === null || marks.memory === undefined ? [] : [marks.memory]),
+  ];
   return {
     context: {
       ...assembled,
+      markDelivered: async () => {
+        for (const mark of carried) await mark();
+      },
       sessionAgentId: await agent,
       ...(knowledgeSeqAtPrompt === undefined ? {} : { knowledgeSeqAtPrompt }),
     },

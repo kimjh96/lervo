@@ -15,9 +15,7 @@ import {
   TERMINAL_CONTEXT_OVERRUN_EXIT_CODE,
   TERMINAL_CONTEXT_SERVER_READY,
   TERMINAL_CONTEXT_SOCKET_NAME,
-  type TerminalContextAnswer,
   type TerminalContextKind,
-  type TerminalContextRequest,
 } from "./terminal-context-request.js";
 import { startTerminalContextServer } from "./terminal-context-server.js";
 import {
@@ -81,9 +79,7 @@ export function servedTerminalContextWarmRunner(
  * What a lane runs: a served hook that warms nothing. A run that warms comes only with its
  * admission, from `servedTerminalContextWarmRunner`.
  */
-export function servedTerminalContextRun(
-  store: string,
-): (request: TerminalContextRequest) => Promise<TerminalContextAnswer> {
+export function servedTerminalContextRun(store: string): TerminalContextRunner["run"] {
   return servedRun(store, null);
 }
 
@@ -94,12 +90,13 @@ export function servedTerminalContextRun(
 function servedRun(
   store: string,
   warmth: TerminalContextWarmth | null,
-): (request: TerminalContextRequest) => Promise<TerminalContextAnswer> {
-  return async (request) => {
+): TerminalContextRunner["run"] {
+  return async (request, awaited) => {
     // A tool call's hook is no prompt to come: it neither warms a checkout nor keeps its base.
-    if (request.kind !== "prompt" && request.kind !== "stop") return runServedTerminalHook(request);
+    if (request.kind !== "prompt" && request.kind !== "stop")
+      return runServedTerminalHook(request, awaited);
     warmth?.served(request.cwd);
-    const answer = await runServedTerminalHook(request);
+    const answer = await runServedTerminalHook(request, awaited);
     if (request.kind !== "prompt") return answer;
     // ADR-0645: a drained prompt records its checkout's cached-base deliveries and refreshes
     // its base, while its lane stays busy, so nothing else shares the process.
