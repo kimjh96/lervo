@@ -11,7 +11,7 @@ import {
   EVERY_REPLY_RULE_TITLES_HEADING,
   EVERY_REPLY_RULES_HEADING,
 } from "@lervo/repository-knowledge";
-import { writeOwnerKnowledgeRule } from "@lervo/repository-knowledge-runtime";
+import { listKnowledgeRules, writeOwnerKnowledgeRule } from "@lervo/repository-knowledge-runtime";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { keepTerminalCachedBase } from "../src/terminal-cached-base.js";
@@ -101,6 +101,17 @@ describe("the endings of every prompt and tool answer (ADR-0728)", () => {
       TOOL_ENDING,
     );
     expect(await hook(root, ["--every-reply"], tool("mcp__docs__read", {}))).toBe(TOOL_ENDING);
+  });
+
+  // ADR-1112: a subagent gets only the titles, and finds a rule by its title in the list of rules.
+  it("titles a rule in the ending exactly as the list the heading names does", async () => {
+    const root = await everyReplyCheckout(roots, [ruleId]);
+    const storage = await openKnowledgeStoreStorage(root);
+    const listed = await listKnowledgeRules(storage, root).finally(() => storage.close());
+    const title = listed.rules.find((rule) => rule.ruleId === ruleId)?.title;
+    const ending = await hook(root, ["--every-reply"], tool("WebFetch", { url: "https://x" }));
+    expect(ending?.split("\n").slice(1)).toEqual([`- ${title}`]);
+    expect(ending).toContain("`lervo knowledge rules`");
   });
 
   it("ends a deny with the placed rules' titles, after the rules that held the call", async () => {

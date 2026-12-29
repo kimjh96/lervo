@@ -17,6 +17,7 @@ Two parts of it tell the agent nothing it can use.
 ## Decision
 
 1. **A title line is the title alone**, `- <title>`. The heading says once where the rules themselves are: whole in each prompt, and by ID in `lervo knowledge rules`, the way a subagent has. The rules, their order, and their place right before the agent's next line stay as ADR-0728, ADR-0822, and ADR-1075 decided. A rule without a title still comes in full. The record of a delivery names each rule by ID, as before.
+   - **The source stays reachable.** An owner rule asks that every instruction from the repository links to its source, so that a reader can find it. The owner rules live in the Lervo store, not in the repository (ADR-0687). Read widely, the rule is still kept: each prompt brings the rules whole with their IDs, and the heading names the list. A line's title is the list's title, word for word, so a subagent finds its rule there. The product owner decided this on 2026-12-29 (`pli_8c570f98046610c36a2079c6`).
 2. **A prompt the provider wrote itself is answered as a tool's result is**, with the titles alone. The prepared context, the agent's memory, and the sections that wait stay out of the answer.
    - **What is told once is not lost.** Those lines are marked as shown only when an answer held them, so they come with the next prompt somebody writes.
    - **The turn's records stay.** The hook still prepares and records the prompt, since a notice can start a turn whose `Stop` needs both. The record names no workstream, document, or memory as shown. The hook therefore takes as long as before.
@@ -39,7 +40,7 @@ The sources are `packages/repository-knowledge/src/knowledge-every-reply-rules.t
 
 The runs used the earlier heading, without the command. The tokens are the difference in the last request's input between the two arms' means over runs 2 to 12, divided by the six batches of a run.
 
-Runs without titles stayed in English, so the test can tell the two apart. It covers the language rule only, on a short task. Whether agents keep the other rules as well as before is counted on the installed build.
+Runs without titles stayed in English, so the test can tell the two apart. It covers the language rule only, on a short task. Whether agents, subagents among them, keep the other rules as well as before is counted on the installed build. If they do not, the IDs come back.
 
 ## Alternatives not taken
 
@@ -58,6 +59,6 @@ Runs without titles stayed in English, so the test can tell the two apart. It co
 
 - `packages/repository-knowledge/test/knowledge-every-reply-rules.test.ts`: the title lines, and what the record names.
 - `packages/adapter-claude/test/knowledge-reading.test.ts`: which prompts are a notice, with words before, between, and after the blocks.
-- `apps/cli/test/terminal-every-reply-rules.test.ts`: a notice, two notices at once, and a notice with words, through the hook command.
+- `apps/cli/test/terminal-every-reply-rules.test.ts`: a notice, two notices at once, and a notice with words, through the hook command; and a line's title beside the list's.
 - `apps/cli/test/terminal-prompt-answer.test.ts`: a notice that names an agent's memory recalls none, records no delivery, and leaves a line that is told once to the next prompt.
 - **After release and install**, over one day beside the day counted here: hook tokens by kind and the cost of a request, with the scripts of `~/.lervo/audits/juno/pli_efd31cf5/`; the share of Korean progress lines after a tool result, with ADR-0728's bar of 90%; and the turns judged to break an owner rule, with the turns that could not be judged.
