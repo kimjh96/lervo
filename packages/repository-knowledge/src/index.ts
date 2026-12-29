@@ -236,6 +236,7 @@ export {
 export * from "./document-freshness-contract.js";
 export * from "./document-freshness-assessment.js";
 export {
+  compileFoundFreshnessEvidence,
   freshnessEvidencePathAllowed,
   freshnessEvidenceFileAllowed,
 } from "./document-freshness-evidence-path.js";

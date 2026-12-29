@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
+  compileFoundFreshnessEvidence,
   defaultDocumentFreshnessPolicy,
   observeDocumentFreshnessFindings,
   readDocumentFreshnessAssessments,
@@ -34,6 +35,8 @@ const NAME = "admitFinding";
 const NEXT = "chooseFinding";
 const LINE = `The stage calls \`${NAME}\` once.`;
 const MINUTE = 60_000;
+/** ADR-1100: this policy leaves `private/` out of the repository's knowledge. */
+const isEvidence = compileFoundFreshnessEvidence({ exclude: ["private/**"] });
 
 const fixtures: FreshnessFixture[] = [];
 afterEach(async () => {
@@ -87,6 +90,7 @@ describe("ADR-1094 the evidence for a removed path", () => {
       head,
       { name: path, line: 3, heldIn: path, writtenIn },
       4_096,
+      isEvidence,
     );
     return { f, head, writtenIn, removal };
   }
@@ -119,6 +123,15 @@ describe("ADR-1094 the evidence for a removed path", () => {
     expect(removal.text).not.toContain("credentials");
   });
 
+  it("does not say where a file went when the policy leaves that place out", async () => {
+    const { head, removal } = await removedPath("src/stage.ts", {
+      "src/stage.ts": "private/acme/stage.ts",
+    });
+    expect(removal.entry.removals).toMatchObject([{ commit: head, diff: "" }]);
+    expect(removal.text).toContain(`src/stage.ts does not exist at ${head}`);
+    expect(removal.text).not.toContain("private");
+  });
+
   it("names the commit alone for a file that went nowhere", async () => {
     const { head, removal } = await removedPath("src/stage.ts", { "src/stage.ts": "" });
     expect(removal.entry.removals).toMatchObject([{ commit: head, diff: "" }]);
@@ -144,7 +157,13 @@ describe("ADR-1094 the evidence for a removed path", () => {
 describe("ADR-1066 the evidence for a removed code name", () => {
   it("is the commit that took the name out, with the lines around it", async () => {
     const { f, written, removedIn } = await removedName();
-    const removal = await freshnessNameRemoval(f.root, removedIn, stated(written), 4_096);
+    const removal = await freshnessNameRemoval(
+      f.root,
+      removedIn,
+      stated(written),
+      4_096,
+      isEvidence,
+    );
     expect(removal.truncated).toBe(false);
     expect(removal.entry.removals).toEqual([
       {
@@ -157,7 +176,13 @@ describe("ADR-1066 the evidence for a removed code name", () => {
 
   it("never sends the lines of a file that may hold secrets", async () => {
     const { f, written, removedIn } = await removedName({ ".env": `${NAME}=hidden\n` });
-    const removal = await freshnessNameRemoval(f.root, removedIn, stated(written), 4_096);
+    const removal = await freshnessNameRemoval(
+      f.root,
+      removedIn,
+      stated(written),
+      4_096,
+      isEvidence,
+    );
     expect(removal.text).toContain(`-export function ${NAME}() {}`);
     expect(removal.text).not.toContain("hidden");
     expect(removal.text).not.toContain(".env");
@@ -176,6 +201,7 @@ describe("ADR-1066 the evidence for a removed code name", () => {
       head,
       { ...stated(held), heldIn: "src/settings.ts" },
       4_096,
+      isEvidence,
     );
     expect(removal.entry.removals).toMatchObject([{ commit: head, diff: "" }]);
     expect(removal.text).not.toContain("hidden");
@@ -184,6 +210,7 @@ describe("ADR-1066 the evidence for a removed code name", () => {
 
   it.each([
     { from: "src/credentials.ts", sent: false },
+    { from: "private/settings.ts", sent: false },
     { from: "src/settings.ts", sent: true },
   ])("sends a renamed source's lines by both of its names: $from", async ({ from, sent }) => {
     const { f, written, removedIn } = await removedName();
@@ -193,7 +220,7 @@ describe("ADR-1066 the evidence for a removed code name", () => {
     await rm(join(f.root, from));
     await f.write("src/options.ts", body.join(""));
     const head = await f.commit("move the settings");
-    const removal = await freshnessNameRemoval(f.root, head, stated(written), 4_096);
+    const removal = await freshnessNameRemoval(f.root, head, stated(written), 4_096, isEvidence);
     expect(removal.entry.removals.map(({ commit }) => commit)).toEqual([removedIn, head]);
     const [, moved] = removal.entry.removals;
     if (sent) expect(moved!.diff).toContain(`${from}\n`);
@@ -206,7 +233,13 @@ describe("ADR-1066 the evidence for a removed code name", () => {
       "my dir/.env": `${NAME}=hidden\n`,
       "my dir/b.ts": `call(${NAME});\n`,
     });
-    const removal = await freshnessNameRemoval(f.root, removedIn, stated(written), 4_096);
+    const removal = await freshnessNameRemoval(
+      f.root,
+      removedIn,
+      stated(written),
+      4_096,
+      isEvidence,
+    );
     expect(removal.entry.removals[0]!.diff).toBe(
       [
         `${SOURCE}\n-export function ${NAME}() {}\n+export function ${NEXT}() {}`,
@@ -222,13 +255,13 @@ describe("ADR-1066 the evidence for a removed code name", () => {
     await rm(join(f.root, "src/gone.ts"));
     const head = await f.commit("take it out");
     const gone = { ...stated(held), heldIn: "src/gone.ts" };
-    const removal = await freshnessNameRemoval(f.root, head, gone, 4_096);
+    const removal = await freshnessNameRemoval(f.root, head, gone, 4_096, isEvidence);
     expect(removal.entry.removals[0]!.diff).toContain(`-// one\n-export const ${NAME} = 1;`);
   });
 
   it("leaves the diffs out and says so when they do not fit", async () => {
     const { f, written, removedIn } = await removedName();
-    const removal = await freshnessNameRemoval(f.root, removedIn, stated(written), 10);
+    const removal = await freshnessNameRemoval(f.root, removedIn, stated(written), 10, isEvidence);
     expect(removal).toMatchObject({ truncated: true, entry: { removals: [] } });
     expect(removal.text).toContain(`No source holds ${NAME}`);
   });

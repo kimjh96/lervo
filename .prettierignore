@@ -520,7 +520,7 @@ apps/ade/src/i18n/generated/
 /docs/decisions/knowledge/documents/0367-bound-human-readme-normalization-to-package-guide.md
 # sha256:cba428ecf27cec7df007223c63d13f96de118e5ae74b180ad6d8a71dbb6914f9
 /docs/decisions/knowledge/documents/0457-degrade-knowledge-intake-per-file-and-consolidate-documents.md
-# sha256:0dbe26d0dc4b3c61f3cdb2395a99f4ba111375fa57de81a53a20a108c741c7ce
+# sha256:66a72bef205f7b8df17eb5d9299b2e962cc4ff1e72d3f540fa174e6e8b94c4ca
 /docs/decisions/knowledge/documents/0463-refresh-stale-documents-with-evidence-bound-minimal-edits.md
 # sha256:ad64305c3de1c727459d05bccba0530cf03e1c38ad889e6497eda476e819d960
 /docs/decisions/knowledge/documents/0464-report-document-drift-and-historical-documents.md
@@ -1668,9 +1668,9 @@ apps/ade/src/i18n/generated/
 /docs/roadmap/open-collaboration-platform/strengths-matrix/paperclip-audit.md
 # sha256:d720bfc15e6e45cb85833ef0b42e9778fc99f074ace969d9ca51a35cf9550014
 /docs/roadmap/open-collaboration-platform/strengths-matrix/rejected-behaviours.md
-# sha256:e7fceb9912d4affd3c865db52de79ad53a700727d274a97cde87ac50969191db
+# sha256:2342d8f5f0adb24fcb6174af1aa0f6ff6f0f9ebaeca90f7b07ff0d754b91ccc1
 /docs/roadmap/operations/organization-deployment-policy.md
-# sha256:15f25c192098926de122322558232ce044a611147c881c6361f2db097098d20f
+# sha256:c8b43b915fd12b6f6d755468a79d3eedeffdda4f8f290b24e97932e43e19c770
 /docs/roadmap/operations/organization-node-fleet-rollout.md
 # sha256:58b8ae0a8c497bbd0a0c0a30dbaeadc2ab66f904cfb190148c834d34b29bd4fd
 /docs/roadmap/operations/state-retention.md
@@ -1758,7 +1758,7 @@ apps/ade/src/i18n/generated/
 /docs/roadmap/product-outcome-convergence/execution/runtime-liveness.md
 # sha256:b0d2506036cfbc7748759630e82501c473c346a0b0c24d201bc57a4b65bc8ce1
 /docs/roadmap/product-outcome-convergence/execution/worker-contracts.md
-# sha256:ae007ddaa1eeec3fdb2e9d59cfa254ae5f92f833f00f337cda7c49c726c2323d
+# sha256:5b043c8599605429058342e80e2b5a3bd9a3eb6fa64ce70c514139f94b22b121
 /docs/roadmap/product-outcome-convergence/foundation.md
 # sha256:314b9a97c8784fe7f54951fff1fa07e1546802e3de7b5916654eda68ec4e3021
 /docs/roadmap/product-outcome-convergence/foundation/terminal-hook-latency.md
@@ -1970,14 +1970,12 @@ apps/ade/src/i18n/generated/
 /docs/specifications/coordination/node-idle-reconciliation/workstream-integrity.md
 # sha256:03665d9dc627cf36a560581bce20d008af3ea4aba93474261b9805bc5b8309f2
 /docs/specifications/execution.md
-# sha256:28cc755b33483c9669389b82dd211783c29549525b4bd180cde79e03cab6a0dc
+# sha256:fd9313b5a2f7990961eab1970d1180c281f6986e66885d7fa2a9654addd9c4cb
 /docs/specifications/execution/adverse-condition-safety.md
 # sha256:cd4d8e8fae59c28c9742cdc3ec88ac19d011559a7191d505e43b398b9bec5d47
 /docs/specifications/execution/adverse-condition-safety/capacity.md
 # sha256:cf70de8663cb22a1a4804238fadf4647984b7e9e4108f6580c777de3dde47380
 /docs/specifications/execution/adverse-condition-safety/recovery.md
-# sha256:c273b97b0bf8f0011116da17f27adc79c7ceafef5b453b65a2c7bce465acc367
-/docs/specifications/execution/adverse-condition-safety/security.md
 # sha256:2b8fdbd4bf5653d64d0b4fd59eac6dcc68de8bf246269ec6b51e425f577ae79e
 /docs/specifications/execution/adverse-condition-safety/verification.md
 # sha256:2dd20e23b0c5b4cab608073237ec7338598431a605b840dc6336d4df92634d49
@@ -2018,12 +2016,10 @@ apps/ade/src/i18n/generated/
 /docs/specifications/execution/capabilities/evidence-and-privacy.md
 # sha256:428306f9f192618aff7644333bebb46fcbb5fd1c512760b90c8c73d49d904cec
 /docs/specifications/execution/capabilities/hub-distribution.md
-# sha256:984b921a5e72f5ee25cd143629640d24e09c18f0db3e144b5888fa0581b1694a
+# sha256:0c341803202900ae13162f34e9d1184f9be0d09baa897dc3e444bb50a091f409
 /docs/specifications/execution/capabilities/local-package-contract.md
 # sha256:6ff253c92781763d25951a0c2823f3e0fb135e9f14bfa4dce486a7c7e76f92b5
 /docs/specifications/execution/capabilities/local-package-contract/discovery-and-selection.md
-# sha256:3764ed81454ca57e3d1a3e8a4529571b301ad1cde4e2bb63ddee7c10d578dde0
-/docs/specifications/execution/capabilities/local-package-contract/reader-and-secret-constraints.md
 # sha256:73c5e33791e128f7f29fbbf5d60df62e5895a25ce26f10b33fc652bf142469d8
 /docs/specifications/execution/capabilities/repository-migration.md
 # sha256:2522106de98f09094c044d186ffe4ea5f953b0fbb3fe7a51b2cf8e3a4980e77c
