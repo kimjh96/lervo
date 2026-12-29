@@ -10,6 +10,7 @@ import {
   MAXIMUM_ALONE_REASON_LENGTH,
   readUnlinkedBacklog,
   refreshRepositoryLinkWeb,
+  unlinkedUnreadCode,
   withoutReason,
   type UnlinkedBacklog,
 } from "@lervo/repository-knowledge";
@@ -35,10 +36,7 @@ async function unlinkedNow(root: string, now: Date): Promise<string[]> {
 async function readableBacklog(evidenceRoot: string): Promise<UnlinkedBacklog> {
   const { backlog, unreadable } = await readUnlinkedBacklog(evidenceRoot);
   if (unreadable !== null)
-    throw new CommandFailure(
-      "unlinked_backlog_unreadable",
-      messageText("unlinked.stateUnread", { reason: unreadable }),
-    );
+    throw new CommandFailure(unlinkedUnreadCode(unreadable), messageText("unlinked.stateUnread"));
   return backlog;
 }
 

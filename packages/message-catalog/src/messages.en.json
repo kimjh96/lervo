@@ -255,13 +255,29 @@
     "defaultMessage": "Not in an open record: {waiting}.",
     "description": "Heading of the unlinked documents that no open work record asks about yet. waiting is a count."
   },
-  "unlinked.stateUnread": {
-    "defaultMessage": "Lervo could not read which documents were asked about or stand alone ({reason}).",
-    "description": "The private state of the question could not be read. reason is a fixed code."
+  "unlinked.notice.document": {
+    "defaultMessage": "  {path}{place, select, elsewhere { (in {root})} other {}}",
+    "description": "One document of a notice. place is elsewhere when it is in another checkout, whose folder is root."
   },
-  "unlinked.turnEnd.lead": {
-    "defaultMessage": "no other document links {count} from before this turn, and nobody else is asked today",
-    "description": "Start of a turn-end notice about documents that were unlinked before the turn. count is a phrase such as 3 documents."
+  "unlinked.notice.lastTurn": {
+    "defaultMessage": "Lervo: when it last looked, no other document linked {count, plural, one {{count} document} other {{count} documents}} of your last turn. {waysOut}.",
+    "description": "Start of a line in the next prompt about documents the last turn left without a link. count is a number; waysOut is the message unlinked.waysOut."
+  },
+  "unlinked.notice.more": {
+    "defaultMessage": "  and {more} more",
+    "description": "Ends a notice that lists only its first documents. more is a count."
+  },
+  "unlinked.notice.older": {
+    "defaultMessage": "Lervo: no other document links {count, plural, one {{count} document} other {{count} documents}} from before this turn, and nobody else is asked today. {waysOut}.",
+    "description": "Start of a turn-end notice about documents that were unlinked before the turn. count is a number; waysOut is the message unlinked.waysOut."
+  },
+  "unlinked.notice.own": {
+    "defaultMessage": "Lervo: no other document links {count, plural, one {{count} document} other {{count} documents}} that this turn wrote or took a link from. {waysOut}.",
+    "description": "Start of a turn-end notice about documents this turn left without a link. count is a number; waysOut is the message unlinked.waysOut."
+  },
+  "unlinked.stateUnread": {
+    "defaultMessage": "Lervo could not read which documents were asked about or stand alone. The next background look sets a damaged file aside; run this again after it.",
+    "description": "The private state of the question could not be read. The command shows its fixed code before this text."
   },
   "unlinked.turnEnd.notAsked": {
     "defaultMessage": "unlinked_backlog_not_asked: Lervo could not look for documents that were unlinked before this turn: {failure}. A later turn is asked.",

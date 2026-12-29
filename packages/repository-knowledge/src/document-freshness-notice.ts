@@ -96,41 +96,49 @@ export const splitByUnlinkedNotice = <T>(
   counted: documents.slice(MAXIMUM_NOTICE_DOCUMENTS),
 });
 
+interface UnlinkedDocumentPlace {
+  path: string;
+  /** The root of the checkout that holds it; null for the one the turn is in. */
+  elsewhere: string | null;
+}
+
 /** ADR-1088: `lead` says whose documents they are; at most eight are listed and the rest counted. */
-function unlinkedNotice(paths: readonly string[], lead: (count: string) => string): string | null {
-  if (paths.length === 0) return null;
-  const { listed, counted } = splitByUnlinkedNotice(paths);
+function unlinkedNotice(
+  documents: readonly UnlinkedDocumentPlace[],
+  lead: "unlinked.notice.own" | "unlinked.notice.older" | "unlinked.notice.lastTurn",
+): string | null {
+  if (documents.length === 0) return null;
+  const { listed, counted } = splitByUnlinkedNotice(documents);
   return [
-    `Lervo: ${lead(`${paths.length} document${paths.length === 1 ? "" : "s"}`)}. ${messageText("unlinked.waysOut")}.`,
-    ...listed.map((path) => `  ${path}`),
-    ...(counted.length > 0 ? [`  and ${counted.length} more`] : []),
+    messageText(lead, { count: documents.length, waysOut: messageText("unlinked.waysOut") }),
+    ...listed.map(({ path, elsewhere }) =>
+      messageText("unlinked.notice.document", {
+        path,
+        ...(elsewhere === null ? { place: "here" } : { place: "elsewhere", root: elsewhere }),
+      }),
+    ),
+    ...(counted.length > 0 ? [messageText("unlinked.notice.more", { more: counted.length })] : []),
   ].join("\n");
 }
 
+const here = (paths: readonly string[]): UnlinkedDocumentPlace[] =>
+  paths.map((path) => ({ path, elsewhere: null }));
+
 /** ADR-1088: the notice of the turn that left documents unlinked; null when it left none. */
 export const documentUnlinkedNotice = (paths: readonly string[]): string | null =>
-  unlinkedNotice(
-    paths,
-    (count) => `no other document links ${count} that this turn wrote or took a link from`,
-  );
+  unlinkedNotice(here(paths), "unlinked.notice.own");
 
 /** ADR-1108: the notice about documents that were unlinked before the turn; null when none is asked. */
 export const documentUnlinkedBacklogNotice = (paths: readonly string[]): string | null =>
-  unlinkedNotice(paths, (count) => messageText("unlinked.turnEnd.lead", { count }));
+  unlinkedNotice(here(paths), "unlinked.notice.older");
 
 /**
  * ADR-1088: the notice of the session's next turn; null when its last one left none to tell. A
  * document of a checkout the turn is not in now names that one's root.
  */
 export const documentStillUnlinkedNotice = (
-  documents: readonly { path: string; elsewhere: string | null }[],
-): string | null =>
-  unlinkedNotice(
-    documents.map(({ path, elsewhere }) =>
-      elsewhere === null ? path : `${path} (in ${elsewhere})`,
-    ),
-    (count) => `when it last looked, no other document linked ${count} of your last turn`,
-  );
+  documents: readonly UnlinkedDocumentPlace[],
+): string | null => unlinkedNotice(documents, "unlinked.notice.lastTurn");
 
 /** ADR-0716 section 6: what the last turn left open could not be read, so it is unknown, not none. */
 export const documentFreshnessTurnDeltaUnreadNotice = (failure: string): string =>

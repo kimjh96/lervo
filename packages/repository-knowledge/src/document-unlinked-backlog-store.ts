@@ -35,6 +35,10 @@ export interface UnlinkedBacklog {
   failure: { code: string; at: string } | null;
 }
 
+/** The code that health and the command show for a state that gave none. */
+export const unlinkedUnreadCode = (reason: SuspicionFileUnreadable): string =>
+  `unlinked_backlog_${reason}`;
+
 /** The state could not be read, and why: now, or because it holds none. */
 export class UnlinkedBacklogUnreadableError extends Error {
   readonly code = "unlinked_backlog_unreadable";

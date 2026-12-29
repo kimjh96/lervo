@@ -6,6 +6,7 @@ import { resolve } from "node:path";
 import {
   readUnlinkedBacklog,
   UnlinkedBacklogUnreadableError,
+  unlinkedUnreadCode,
   updateUnlinkedBacklog,
   type UnlinkedBacklog,
   type UnlinkedRoute,
@@ -159,7 +160,7 @@ export type UnlinkedStanding =
 
 export async function unlinkedStanding(root: string): Promise<UnlinkedStanding> {
   const { backlog, unreadable } = await readUnlinkedBacklog(root);
-  if (unreadable !== null) return { unknown: `unlinked_backlog_${unreadable}` };
+  if (unreadable !== null) return { unknown: unlinkedUnreadCode(unreadable) };
   const unlinked = everyUnlinkedDocument(root);
   const open = withoutReason(backlog, unlinked);
   const { batch, route, failure } = backlog;

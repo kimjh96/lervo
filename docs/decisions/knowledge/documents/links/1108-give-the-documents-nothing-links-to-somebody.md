@@ -48,7 +48,7 @@ The answers of ADR-1088 stay the same three, chosen for each document, and Lervo
 
 `.lervo/state/knowledge/freshness-suspicions/unlinked.json` holds repository paths, times, the open record's identifier, the route, a failure code, and the reasons, each at most 240 characters. It holds no document text. A time asked is dropped once the document is no longer unlinked, a reason once a document links it. A reason for a document that the main checkout does not hold, such as a branch's, is dropped after 30 days.
 
-- A damaged file reads as unknown, never as empty, in health and in the command. The next write keeps it as `unlinked.damaged-<inode>.json`.
+- A file that cannot be read is unknown, never empty. Health and the command name it `unlinked_backlog_read_failed`, or `unlinked_backlog_content_invalid` when it is damaged. The next write of a damaged one keeps the old bytes as `unlinked.damaged-<inode>.json`.
 - When the resident's look fails, `failure` keeps its code until one finishes, health shows it, and the resident reports it as `health_refresh`.
 - When the state is lost under an open record, the record asks about the next documents.
 - No event is added. The record's changes are the `plan.work.changed` events of every work record.

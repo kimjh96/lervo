@@ -96,6 +96,6 @@ describe("lervo knowledge unlinked (ADR-1108)", () => {
     await write(UNLINKED_BACKLOG_PATH, "{");
     const { code, out, err } = await command();
     expect([code, out]).toEqual([1, ""]);
-    expect(err).toContain("unlinked_backlog_unreadable");
+    expect(err).toContain("unlinked_backlog_content_invalid");
   });
 });
