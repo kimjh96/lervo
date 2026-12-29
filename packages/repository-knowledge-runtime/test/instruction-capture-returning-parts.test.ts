@@ -590,6 +590,28 @@ describe("a conversation turn that states a rule that ended as a whole", () => {
     });
   });
 
+  it("asks for words later than an ending that a rule said before it came after", async () => {
+    const f = await scene({ over: "replaced", laterSaidAt: LATER_SAID });
+    await f.inStore((store) =>
+      changeKnowledgeRule(store, {
+        ruleId: f.ruleId,
+        request: {
+          kind: "state",
+          toState: "dormant",
+          reason: "scope_unmatched",
+          by: "lervo",
+          evidenceRefs: [sha256("evidence")],
+        },
+      }),
+    );
+    await f.endWhole("superseded");
+
+    // Said after the later rule, and before the store recorded the first ending.
+    expect(await f.capture({ turn: AGAIN, at: AFTER_LATER })).toMatchObject({
+      instructionCandidateCount: 0,
+    });
+  });
+
   it("does not count an ending that was taken back before the last one", async () => {
     const f = await scene({ over: "replaced", laterSaidAt: LATER_SAID });
     await f.endWhole("retired");
