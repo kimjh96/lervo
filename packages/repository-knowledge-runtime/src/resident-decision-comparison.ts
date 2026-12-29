@@ -46,7 +46,7 @@ export function startResidentDecisionComparison(
   const seen = seenDecisionRequests();
   return residentPasses({
     ...wiring,
-    onFailure: worker.onFailure,
+    onFailure: (error) => worker.onFailure(error, "decision_comparison"),
     stopped: () => signal.aborted,
     newWork() {
       const store = openDecisionComparisonStore(root, "existing", { now: new Date() });

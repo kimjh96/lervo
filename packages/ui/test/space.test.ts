@@ -4,7 +4,7 @@ import { motion } from "@lervo/design-tokens";
 import { layersOf, movesItsSpace, moveSpace, resizeMove, spaceStep } from "../src/motion/space";
 
 /** An element whose style and animation the test reads, without a DOM. */
-function element() {
+function element(width = 0) {
   const style = new Map<string, string>();
   const listeners = new Map<string, () => void>();
   const animation = {
@@ -21,6 +21,7 @@ function element() {
       removeProperty: (name: string) => style.delete(name),
     },
     animate: () => animation,
+    getBoundingClientRect: () => ({ width }),
   };
   return { style, animation, element: fake as unknown as HTMLElement };
 }
@@ -69,6 +70,22 @@ describe("space motion", () => {
       place.animation.cancel();
       expect(place.style.size).toBe(0);
     }
+  });
+
+  it("keeps the width of what a line's place holds until the move ends", () => {
+    const place = element();
+    const words = element(120);
+    moveSpace(place.element, {
+      axis: "inline",
+      from: 0,
+      to: 120,
+      duration: 200,
+      hold: false,
+      keeps: [words.element],
+    });
+    expect([...words.style]).toEqual([["min-width", "120px"]]);
+    place.animation.cancel();
+    expect(words.style.size).toBe(0);
   });
 
   it("keeps the clipping for the move that replaced a cancelled one", () => {

@@ -24,7 +24,7 @@ export function StatusLineRow(props: {
 }) {
   const { content, background } = props;
   const intl = useIntl();
-  const [room, measured, index, , ready] = useFittedStage(
+  const [room, measured, index, cut, ready] = useFittedStage(
     content.forms.map(formKey).join("||"),
     content.forms.length,
   );
@@ -54,7 +54,7 @@ export function StatusLineRow(props: {
         {/* The sentence renders once its forms are measured, in the same commit, before the first
             frame paints, so its first paint is the form that fits (ADE motion, rule 5). */}
         {/* motion: Fixed parts */}
-        {ready ? <Clauses form={form} tone={content.tone} onTone={setTone} /> : null}
+        {ready ? <Clauses form={form} cut={cut} tone={content.tone} onTone={setTone} /> : null}
         <span ref={measured} className={shared.measure} aria-hidden="true">
           {content.forms.map((each) => (
             <span key={formKey(each)} className={shared.candidate}>

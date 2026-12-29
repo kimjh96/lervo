@@ -332,22 +332,44 @@ async function checkoutStartCommit(checkout: string, timeoutMs: number): Promise
   }
 }
 
+/** A document's path and the blob a checkout holds of it. */
+interface CheckoutDocument {
+  path: string;
+  blob: string;
+}
+
 /**
  * The documents a checkout holds that the default branch did not have when they parted, with the
  * blob of each: what its commits added or changed, and for `staged` its staged changes too.
+ * `earlier` holds the paths among them that `earlierHead`, a commit the checkout stood at before,
+ * had already added or changed; null without one.
  */
 export async function checkoutChangedDocuments(
   checkout: string,
   upTo: "committed" | "staged",
   timeoutMs = GIT_TIMEOUT_MS,
-): Promise<{ path: string; blob: string }[]> {
+  earlierHead: string | null = null,
+): Promise<{ documents: CheckoutDocument[]; earlier: ReadonlySet<string> | null }> {
   const deadline = performance.now() + timeoutMs;
   const base = await checkoutStartCommit(checkout, timeoutMs);
-  const left = Math.max(1, Math.floor(deadline - performance.now()));
+  const changed = (compared: readonly string[]) =>
+    changedDocuments(checkout, compared, Math.max(1, Math.floor(deadline - performance.now())));
+  const [documents, earlier] = await Promise.all([
+    changed(upTo === "staged" ? ["--cached", base] : [base, "HEAD"]),
+    earlierHead === null ? null : changed([base, earlierHead]),
+  ]);
+  return { documents, earlier: earlier && new Set(earlier.map(({ path }) => path)) };
+}
+
+/** The documents that `git diff` finds added or changed between what `compared` names. */
+async function changedDocuments(
+  checkout: string,
+  compared: readonly string[],
+  timeoutMs: number,
+): Promise<CheckoutDocument[]> {
   const args = ["diff", "--raw", "--no-abbrev", "--no-renames", "-z"];
-  const compared = upTo === "staged" ? ["--cached", base] : [base, "HEAD"];
-  const fields = (await git(checkout, [...args, ...compared, "--"], left)).split("\0");
-  const documents: { path: string; blob: string }[] = [];
+  const fields = (await git(checkout, [...args, ...compared, "--"], timeoutMs)).split("\0");
+  const documents: CheckoutDocument[] = [];
   for (let index = 0; index + 1 < fields.length; index += 2) {
     const [, , , blob, status] = fields[index]!.split(" ");
     const path = fields[index + 1]!;

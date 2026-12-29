@@ -46,7 +46,7 @@ export function hostResidentAdmission(input: {
   workerId: string;
   activate: (root: string) => Promise<LocalEventWriterActivation>;
   now: () => Date;
-  onFailure: (root: string, error: unknown) => void;
+  onFailure: (root: string, error: unknown, subject: "resident_start") => void;
 }): {
   serve: (root: string, start: (storage: ProjectStorage) => void) => Promise<void>;
 } {
@@ -75,7 +75,7 @@ export function hostResidentAdmission(input: {
         repositoryRoot: root,
         workerId,
         reason,
-        onFailure: (error) => input.onFailure(root, error),
+        onFailure: (error) => input.onFailure(root, error, "resident_start"),
       }),
     });
   };
@@ -94,7 +94,7 @@ export function hostResidentAdmission(input: {
     } catch (error) {
       if (error instanceof EventWriterActivationError && error.code === "event_writer_schema_newer")
         return { kind: "held", reason: "event_schema_newer", detail: error.code };
-      input.onFailure(root, error);
+      input.onFailure(root, error, "resident_start");
       return {
         kind: "held",
         reason: "resident_start_failed",
@@ -150,16 +150,18 @@ export function hostResidentAdmission(input: {
       if (storage === null) return;
       start(storage);
     } catch (error) {
-      input.onFailure(root, error);
-      await storage?.close().catch((closeError: unknown) => input.onFailure(root, closeError));
+      input.onFailure(root, error, "resident_start");
+      await storage
+        ?.close()
+        .catch((closeError: unknown) => input.onFailure(root, closeError, "resident_start"));
       await hold(root, "resident_start_failed", residentStartFailureCode(error)).catch(
-        (holdError: unknown) => input.onFailure(root, holdError),
+        (holdError: unknown) => input.onFailure(root, holdError, "resident_start"),
       );
       return;
     }
     const ended = held.get(root);
     held.delete(root);
-    await ended?.stop().catch((error: unknown) => input.onFailure(root, error));
+    await ended?.stop().catch((error: unknown) => input.onFailure(root, error, "resident_start"));
   };
 
   return { serve };

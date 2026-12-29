@@ -17,6 +17,10 @@
 // the end of a scene, and while one scene's frames differ on a slow host, where real time passes
 // between them and the page's own work comes late.
 //
+// Last, it reads pictures of the line, since what a style says is not always what is drawn: words
+// that cross never thin out together, and no ellipsis stands over a letter in any room
+// (`status-line-painted.mjs`).
+//
 //   PLAYWRIGHT_SKIP_BROWSER_GC=1 pnpm exec playwright-core install webkit
 //   node scripts/check-status-line.mjs [--scene <name>] [--shots <directory>]
 //
@@ -31,6 +35,7 @@ import { parseArgs } from "node:util";
 
 import { buildPage, openServed, serve, webkit } from "./harness-page.mjs";
 import { holdPageWork } from "./late-page-work.mjs";
+import { paintedFindings } from "./status-line-painted.mjs";
 import { findingsOf, hollows, judge, wholeAt } from "./status-line-judge.mjs";
 
 const FRAME_MS = 16;
@@ -219,6 +224,14 @@ try {
         await page.close();
       }
     }
+    if (options.scene === undefined)
+      for (const scheme of ["light", "dark"]) {
+        const findings = await paintedFindings(browser, site, scheme);
+        failures += findings.length === 0 ? 0 : 1;
+        process.stdout.write(
+          `${findings.length === 0 ? "ok     " : "FAILED "} painted ${scheme}${findings.map((each) => `\n        ${each}`).join("")}\n`,
+        );
+      }
   } finally {
     await browser.close();
     site.close();

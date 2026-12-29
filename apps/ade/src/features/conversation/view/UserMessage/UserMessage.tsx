@@ -1,13 +1,13 @@
 import type { ConversationItem } from "@lervo/session-host-contract";
 
-import { attachedFiles } from "../../model/files";
+import { attachedFiles } from "../../model/message-files";
 import { laneOf } from "../../model/questions";
 import { AnswerBubble } from "../AnswerBubble";
 import { MessageFiles } from "../MessageFiles";
 import { MessageImages } from "../MessageImages";
 import styles from "../message-lines.module.css";
 import { MentionText } from "../../../agents";
-import { useQuestions } from "../questions-context";
+import { useRowQuestion } from "../questions-context";
 
 /**
  * The user's message in its bubble, with the images it carried and then the files it named above
@@ -19,13 +19,14 @@ export function UserMessage({
 }: {
   item: Extract<ConversationItem, { kind: "user_message" }>;
 }) {
-  const answer = useQuestions().threads.answers.get(item.itemId);
+  const asked = useRowQuestion();
   const images = item.images ?? [];
   const { text, paths } = attachedFiles(item.text);
-  if (answer !== undefined && images.length === 0 && paths.length === 0)
+  if (asked?.answer !== undefined && images.length === 0 && paths.length === 0)
     return (
       <AnswerBubble
-        answer={answer}
+        answer={asked.answer}
+        askerId={asked.askerId}
         text={text}
         createdAtMs={item.createdAtMs}
         className={styles.user}
