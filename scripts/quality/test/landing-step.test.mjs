@@ -15,7 +15,7 @@ import { withdraw } from "../lib/landing-request.mjs";
 import { landingStep } from "../lib/landing-step.mjs";
 import { CANCELLED_RUN, RUN_ATTEMPTS_LIMIT, SILENCE_LIMIT_HOURS } from "../lib/landing-verdict.mjs";
 import { requestAndDrive } from "./fixtures/drive-landing.mjs";
-import { landingGitHubDouble } from "./fixtures/landing-github-double.mjs";
+import { approvedIn, landingGitHubDouble } from "./fixtures/landing-github-double.mjs";
 
 const review = `pli_${"c".repeat(24)}`;
 const template = "## Summary\n\n## Risk and recovery\n";
@@ -403,6 +403,13 @@ describe("asking for a head to land", () => {
       [one({ state: "closed" }), {}, "landing_not_open"],
       [one(), { head: "h0" }, "landing_head_moved"],
       [one({ passed: false }), {}, "landing_not_passed"],
+      [
+        one(),
+        { readApproval: () => ({ approved: false, records: [], unknown: [] }) },
+        "landing_not_approved",
+      ],
+      [one(), { readApproval: approvedIn(`pli_${"d".repeat(24)}`) }, "landing_review_mismatch"],
+      [one(), { readApproval: () => ({ unread: "work_usage: x" }) }, "landing_approval_unread"],
     ];
     for (const [double, overrides, code] of cases) {
       const outcome = await drive(double, overrides);
