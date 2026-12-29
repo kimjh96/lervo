@@ -86,6 +86,24 @@ describe("ADR-1100 the files Lervo searches for", () => {
     expect(sent).not.toContain("private/");
   });
 
+  it("offers a replacement whose path is not ASCII", async () => {
+    const { bundle } = await bundleAfter(
+      "src/limits.ts",
+      { "src/limits.ts": "export class Limits {}\n" },
+      {
+        "src/limits.ts": null,
+        "src/한도/limits.ts": "export const other = 1;\n",
+        "src/한도/경계.ts": "export class Limits {}\n",
+      },
+      { disposition: "deleted", renamedTo: null },
+    );
+    expect(bundle.deletedPaths[0]!.replacements.map(({ path }) => path)).toEqual([
+      DOCUMENT,
+      "src/한도/경계.ts",
+      "src/한도/limits.ts",
+    ]);
+  });
+
   it("tells a file that moved to where the policy leaves files out as gone", async () => {
     const { bundle, sent } = await bundleAfter(
       "src/limits.ts",

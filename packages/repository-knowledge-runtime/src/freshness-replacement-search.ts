@@ -20,6 +20,8 @@ export async function freshnessSymbolReplacements(
   for (const symbol of symbols) {
     if (!/^[A-Za-z_$][A-Za-z0-9_$]*$/u.test(symbol)) continue;
     const output = await freshnessGitOrEmpty(root, [
+      // Git would print a path outside ASCII quoted, as a name no file has.
+      ...["-c", "core.quotePath=false"],
       "grep",
       "-n",
       "-I",
@@ -49,9 +51,9 @@ export async function freshnessBasenameReplacements(
 ): Promise<string[]> {
   const name = path.split("/").at(-1)!;
   if (!/\.[A-Za-z0-9]{1,10}$/u.test(name)) return [];
-  const output = await freshnessGitOrEmpty(root, ["ls-files", "--", `*/${name}`, name]);
+  const output = await freshnessGitOrEmpty(root, ["ls-files", "-z", "--", `*/${name}`, name]);
   return output
-    .split("\n")
+    .split("\0")
     .filter((candidate) => candidate !== "" && candidate !== path && isEvidence(candidate))
     .slice(0, FRESHNESS_MAXIMUM_REPLACEMENTS);
 }
