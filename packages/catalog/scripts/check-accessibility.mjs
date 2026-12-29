@@ -167,7 +167,8 @@ async function sheetFailures(page) {
  * At 200% of the smallest window, every demo has the window's whole width, without the catalog's
  * index, and neither runs past it nor cuts a word: a text that a box clips without an ellipsis.
  * Words that a block scrolls sideways are not cut, as WCAG 1.4.10 lets code and tables: but only
- * while the block fades at the side that hides them and a key reaches it.
+ * while the block fades at the side that hides them and a key reaches it, and no box around the
+ * block cuts the block itself.
  */
 async function zoomFailures(page) {
   return page.evaluate(() => {
@@ -200,13 +201,16 @@ async function zoomFailures(page) {
         // up to the edge of the box that clips it. That box draws an ellipsis only where CSS draws
         // one: it is a block container, and the text sits on its own lines, inside inline boxes
         // alone. A flex or grid box, or an inline-block between the two, cuts the words bare.
+        // Each box further out may cut what the ones inside it still show, such as a block that
+        // scrolls the text.
         let shown = box.right;
         let inline = true;
         for (let clip = element; clip !== section; clip = clip.parentElement) {
           const style = getComputedStyle(clip);
           if (scrollsWords(clip, style)) {
             shown = Math.min(shown, clip.getBoundingClientRect().right);
-            break;
+            inline = false;
+            continue;
           }
           if (!/hidden|clip/u.test(style.overflowX)) {
             inline &&= style.display === "inline" || style.display === "contents";
@@ -214,10 +218,10 @@ async function zoomFailures(page) {
           }
           const edge = clip.getBoundingClientRect().right;
           const ellipsis = inline && style.textOverflow === "ellipsis" && blockContainer(style);
-          if (box.right > edge + 1 && !ellipsis)
+          if (shown > edge + 1 && !ellipsis)
             failures.push(`zoom ${section.id}: ${words} is cut without an ellipsis`);
           shown = Math.min(shown, edge);
-          break;
+          inline = false;
         }
         if (shown > right + 1) failures.push(`zoom ${section.id}: ${words} runs past the window`);
       }
@@ -243,6 +247,8 @@ async function zoomSelfCheck(page) {
   const long = "A very long folder name that keeps going well past every edge here";
   const box = (style, words) =>
     `<div style="width:400px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;${style}">${words}</div>`;
+  const scrolls = (width) =>
+    `<div tabindex="0" data-hidden-right style="width:${width}px;overflow-x:auto;mask-image:linear-gradient(to right,#000,transparent)">${long} ${long}</div>`;
   const scenes = [
     { name: "ellipsis-on-a-block", html: box("", long), cut: false },
     { name: "ellipsis-past-a-span", html: box("", `<span>${long}</span>`), cut: false },
@@ -251,6 +257,13 @@ async function zoomSelfCheck(page) {
     {
       name: "ellipsis-past-an-inline-block",
       html: box("", `<span style="display:inline-block">${long}</span>`),
+      cut: true,
+    },
+    { name: "block-that-scrolls", html: box("", scrolls(400)), cut: false },
+    { name: "clip-on-a-block-that-scrolls", html: box("", scrolls(500)), cut: true },
+    {
+      name: "clip-past-the-box-of-a-block-that-scrolls",
+      html: box("", `<div style="width:500px;overflow:clip">${scrolls(500)}</div>`),
       cut: true,
     },
   ];

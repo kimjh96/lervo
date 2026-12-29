@@ -1,4 +1,4 @@
-import { reducedMotion } from "../motion";
+import { motionsOf, reducedMotion } from "../motion";
 
 import styles from "./scroll-edges.module.css";
 import { followFocus, followSize, useFollowed } from "./scroll-focus";
@@ -35,13 +35,16 @@ function followSides(element: HTMLElement): () => void {
     element.toggleAttribute("data-hidden-left", sides.left);
     element.toggleAttribute("data-hidden-right", sides.right);
   };
-  // The mask goes once the fades of a block that came to fit are over.
+  // The mask goes once the fades of a block that came to fit are over, also when the block was
+  // hidden meanwhile, which cancels them. A fade that turns back is cancelled too, and another runs.
   const rest = (event: TransitionEvent) => {
     if (event.target !== element || marked === null || marked.left || marked.right) return;
+    if (motionsOf(element).length > 0) return;
     element.removeAttribute("data-fades-move");
   };
   element.addEventListener("scroll", mark, { passive: true });
   element.addEventListener("transitionend", rest);
+  element.addEventListener("transitioncancel", rest);
   const stop = followSize(element, () => {
     followFocus(element);
     mark();
@@ -49,6 +52,7 @@ function followSides(element: HTMLElement): () => void {
   return () => {
     element.removeEventListener("scroll", mark);
     element.removeEventListener("transitionend", rest);
+    element.removeEventListener("transitioncancel", rest);
     stop();
   };
 }

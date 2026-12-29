@@ -200,6 +200,14 @@
   white-space: pre;
 }
 
+/* Each line is as wide as its words, so the block's space at its side comes after the longest one
+   too, and a scroll to the end shows it. */
+.line,
+.commandLine {
+  width: max-content;
+  min-width: 100%;
+}
+
 .line[data-change="added"] {
   color: var(--color-diff-added);
 }
