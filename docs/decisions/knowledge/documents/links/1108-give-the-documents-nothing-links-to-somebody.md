@@ -43,6 +43,8 @@ The answers of ADR-1088 stay the same three, chosen for each document, and Lervo
 - When a turn end cannot look, the turn is not held for that. Its hook says `unlinked_backlog_not_asked` with the failure on its error output, and health shows a state that cannot be read.
 - A reason is kept by path. When a document is removed and another one appears at its path within 30 days, the new one inherits the reason and nobody is asked about it.
 - A main checkout that is behind its remote can receive, after a reason was given, a link that the branch had already taken. The reason then ends and the document is asked about again.
+- When the main checkout visits the branch that gave a reason and goes back before that branch lands, the resident takes the old link for a new one. The reason ends, and the document is asked about again after the branch lands.
+- When the state could not be written after a record was opened, the next look that has a document to ask about takes that record up. If every document is settled before then, the record stays open until a new one is unlinked.
 - A turn end that asks while the resident is changing the route to a record can put two questions on one day.
 - A reason lives in this host's private state. A second host, or a lost state, asks again.
 - Whether agents link, retire, or explain what they are asked about is unknown until the installed product has run it.
