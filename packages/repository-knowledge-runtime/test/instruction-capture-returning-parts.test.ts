@@ -404,6 +404,16 @@ describe("a conversation turn that states a rule with sentences that are over", 
     expect(await f.note()).toBe("");
   });
 
+  it.each(reads)("brings nothing back by %s for words as old as the later rule", async (read) => {
+    const f = await scene({ over: "replaced", read, laterSaidAt: LATER_SAID });
+
+    expect(await f.capture({ turn: AGAIN, at: new Date(LATER_SAID) })).toMatchObject({
+      instructionCandidateCount: 0,
+    });
+
+    expect(await f.note()).toContain(OVER);
+  });
+
   it.each(["ended", "replaced"] as const)(
     "leaves %s sentences over when only the store tells that the words are older",
     async (over) => {
@@ -458,7 +468,7 @@ describe("a conversation turn that states a rule with sentences that are over", 
 
     expect(await f.partsOver()).toContainEqual({ by: null, recordedAt: null });
 
-    expect(warning).toHaveBeenCalledWith(expect.stringContaining(f.ruleId), {
+    expect(warning).toHaveBeenCalledWith(expect.stringMatching(`could not read .*${f.ruleId}`), {
       type: "LervoKnowledgeWarning",
       code: "knowledge_rule_profile_unread",
     });

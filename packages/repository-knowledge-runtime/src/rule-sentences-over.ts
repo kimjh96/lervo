@@ -2,6 +2,7 @@
 // state a rule again bring its sentences back only when they were said after everything that took
 // those sentences out of force (ADR-1063). A turn can wait in the queue while the owner says a newer
 // rule, so the words read last are not always the words said last.
+import { messageText } from "@lervo/message-catalog";
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
   knowledgeRuleProfileItemId,
@@ -78,10 +79,10 @@ export async function rulePartsOver(
 
 function warnProfileUnread(ruleId: string, version: number, error: unknown): void {
   const why = error instanceof Error ? error.message : String(error);
-  process.emitWarning(
-    `Lervo could not read what version ${version} of the knowledge store held of ${ruleId} (${why}), so when its sentences ended or were replaced is unknown and they stay as they are.`,
-    { type: "LervoKnowledgeWarning", code: "knowledge_rule_profile_unread" },
-  );
+  process.emitWarning(messageText("ownerRule.profileVersionUnread", { version, ruleId, why }), {
+    type: "LervoKnowledgeWarning",
+    code: "knowledge_rule_profile_unread",
+  });
 }
 
 /**
