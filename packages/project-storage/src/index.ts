@@ -13,7 +13,11 @@ export * from "./repository-source-gate.js";
 export * from "./types.js";
 export * from "./knowledge-store-storage.js";
 
-export { watchProjectEventChanges, type ProjectEventWatchOptions } from "./event-wakeup.js";
+export {
+  watchKnowledgeStoreChanges,
+  watchProjectEventChanges,
+  type ProjectEventWatchOptions,
+} from "./event-wakeup.js";
 /** ADR-0602: the visible state of the event-store wake channel, for health and attention. */
 /** ADR-0680: the history-move marker every event writer honors, and the refusal it raises. */
 export {

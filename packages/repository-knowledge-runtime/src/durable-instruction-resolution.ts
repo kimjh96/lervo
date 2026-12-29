@@ -3,9 +3,11 @@ import {
   removeDurableInstructionCandidate,
   type DurableInstructionCandidateInspection,
   type KnowledgeRuleHeldKept,
+  type KnowledgeRuleReturnedPart,
 } from "@lervo/repository-knowledge";
 
 import { forgetRuleSource } from "./instruction-capture-rule-source.js";
+import type { NamedLaterRule } from "./instruction-capture-later-rule.js";
 import { generatedRuleIdOf } from "./instruction-store-planning.js";
 
 export interface AppliedDurableInstruction {
@@ -17,11 +19,17 @@ export interface AppliedDurableInstruction {
   status: "applied" | "current" | "not_applied";
   /** Set for `not_applied` only. */
   reasonId?: string;
+  /** ADR-1084: the owner's later rules that stopped it; absent when none did. */
+  laterRules?: NamedLaterRule[];
   candidateId: string;
   planId: string;
   ruleId: string;
   targetPath: string;
   replacedPaths: string[];
+  /** Rules that stay in force with some sentences replaced; absent on the repository route. */
+  partlyReplacedPaths?: string[];
+  /** Sentences of older rules that hold again (ADR-1063); absent on the repository route. */
+  returnedParts?: KnowledgeRuleReturnedPart[];
   /** Rules the candidate listed as replaced without naming them; they stay (issue #830). */
   heldReplacementPaths: string[];
   /**

@@ -22,6 +22,7 @@ impl StreamDecoder for Carried {
             in_turn: false,
             stop_input: None,
             unsure: false,
+            outdated: false,
         })
     }
 

@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_d2e6c510d6aeae535031a1f9"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "Keep every unsent draft whole, however many or long they are, and say on the card, with its code, when the app has no room to save it."

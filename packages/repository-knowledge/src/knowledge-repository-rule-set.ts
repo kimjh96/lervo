@@ -3,36 +3,53 @@
 // a character budget or a deadline. This module holds the provider-neutral parts: which rules
 // belong to the set, the text each one is delivered as, and how a set splits into whole-rule parts
 // that each fit one provider hook answer.
+import { knowledgeRuleWordsJudged } from "./knowledge-rule-enforcement.js";
 import {
   knowledgeRuleDeliveredText,
   knowledgeRuleInForce,
   knowledgeRuleUnscoped,
 } from "./knowledge-rule-profile.js";
 import type { KnowledgeRuleProfile } from "./knowledge-rule-profile.js";
+import {
+  knowledgeRuleDeliveredToken,
+  knowledgeRulePartsNote,
+} from "./knowledge-rule-told-parts.js";
 
 /**
- * One rule in full: its text without the frontmatter, then the documents it names as one compact
+ * One rule in full: its text without the frontmatter, the sentences later rules took the place of,
+ * then the documents it names as one compact
  * line, so the agent reads them before relying on the rule (delivery, "What is delivered").
  */
 export function knowledgeRuleBlock(rule: KnowledgeRuleProfile, changed = false): string {
   const note = changed ? " (changed since this session last received it)" : "";
   const documents = rule.documents ?? [];
   const named = documents.length === 0 ? "" : `\nDocuments it names: ${documents.join(" · ")}`;
-  return `Owner rule ${rule.ruleId}${note}:\n${knowledgeRuleDeliveredText(rule.text)}${named}`;
+  return `Owner rule ${rule.ruleId}${note}:\n${knowledgeRuleDeliveredText(rule.text)}${knowledgeRulePartsNote(rule)}${named}`;
 }
 
 /**
- * Whether a rule applies to every action: in force, with no path, role, phase, or action scope.
+ * Whether a rule applies to every action: in force, and either with no path, role, phase, or action
+ * scope, or judged in the agent's own words, which no act precedes (ADR-1050).
  * Such a rule is always delivered in full, whatever its weight or dormancy, never as a title line
  * and never left out for space (ADR-0719).
  */
 export function knowledgeRuleRepositoryWide(rule: KnowledgeRuleProfile): boolean {
-  return knowledgeRuleInForce(rule.state) && knowledgeRuleUnscoped(rule.scope);
+  return (
+    knowledgeRuleInForce(rule.state) &&
+    (knowledgeRuleUnscoped(rule.scope) || knowledgeRuleWordsJudged(rule.enforcement))
+  );
 }
+
+/**
+ * The version of a kept set. It rises when the rules that belong to a set change, so a hook builds
+ * a set an earlier release kept again instead of delivering it without the rules it lacks.
+ */
+export const REPOSITORY_RULE_SET_SCHEMA_VERSION = 3 as const;
 
 /** One rule of a built set: what it is, by content hash, and the exact text delivered for it. */
 export interface RepositoryRuleSetRule {
   ruleId: string;
+  /** What a session that received the block holds of the rule: `knowledgeRuleDeliveredToken`. */
   contentHash: string;
   block: string;
   /**
@@ -63,7 +80,7 @@ export interface RepositoryRuleSetSource {
  * The order only makes parts deterministic: every rule is delivered, so none ranks above another.
  */
 export interface RepositoryRuleSet extends RepositoryRuleSetSource {
-  schemaVersion: 1;
+  schemaVersion: typeof REPOSITORY_RULE_SET_SCHEMA_VERSION;
   rules: RepositoryRuleSetRule[];
 }
 
@@ -72,7 +89,7 @@ export function buildRepositoryRuleSet(
   rules: readonly KnowledgeRuleProfile[],
 ): RepositoryRuleSet {
   return {
-    schemaVersion: 1,
+    schemaVersion: REPOSITORY_RULE_SET_SCHEMA_VERSION,
     authority: source.authority,
     emptyHost: source.emptyHost,
     version: source.version,
@@ -84,7 +101,7 @@ export function buildRepositoryRuleSet(
       .sort((left, right) => (left.ruleId < right.ruleId ? -1 : left.ruleId > right.ruleId ? 1 : 0))
       .map((rule) => ({
         ruleId: rule.ruleId,
-        contentHash: rule.contentHash,
+        contentHash: knowledgeRuleDeliveredToken(rule),
         block: knowledgeRuleBlock(rule),
         ...(rule.everyReply === true ? { everyReply: true as const } : {}),
         ...(rule.everyReply === true && typeof rule.fixedLanguage === "string"

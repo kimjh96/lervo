@@ -8,10 +8,9 @@ import {
 import { onTestFinished } from "vitest";
 
 import { runBackLinkStep } from "../src/back-link-step.js";
-import {
-  runDecisionComparisonStep,
-  type DecisionComparisonLane,
-} from "../src/decision-comparison-step.js";
+import { PASS_MILLISECONDS } from "../src/beside-cycles-pace.js";
+import { runDecisionComparisonPass } from "../src/decision-comparison-pass.js";
+import { seenDecisionRequests } from "../src/decision-comparison-requests.js";
 import { NEWER_WORDS, OLDER_WORDS } from "./decision-comparison-model.js";
 import { freshnessFixture } from "./freshness-fixture.js";
 import { testNow } from "./utc-day-clock.js";
@@ -25,6 +24,14 @@ export const record = (adr: string, title: string, words: string, status = "acce
 export const olderRecord = record("0001", "Wait", OLDER_WORDS);
 export const newerRecord = record("0002", "Limit", NEWER_WORDS);
 
+export interface PassOptions {
+  /** Spends the pass's time in its first rest, so what follows one call can be seen. */
+  oneCall?: boolean;
+  /** Runs in each rest, where what happens outside a pass meets it. */
+  whileResting?: () => void;
+  signal?: AbortSignal;
+}
+
 export async function setup(records: Record<string, string>) {
   const f = await freshnessFixture();
   onTestFinished(async () => {
@@ -34,19 +41,34 @@ export async function setup(records: Record<string, string>) {
   for (const [path, content] of Object.entries(records)) await f.write(path, content);
   await f.commit("docs: decisions");
   let now = new Date(testNow());
-  const context = {
-    storage: f.storage,
-    provider: "claude" as const,
-    signal: new AbortController().signal,
-    liveWorkPending: async () => false,
-    now: () => now,
-  };
+  const later = (milliseconds: number) => (now = new Date(now.getTime() + milliseconds));
+  const seen = seenDecisionRequests();
+  const rests: number[] = [];
   return {
     f,
     root: f.storage.paths.repositoryRoot,
-    later: (milliseconds: number) => (now = new Date(now.getTime() + milliseconds)),
-    turn: (lane: DecisionComparisonLane = "backlog", mustYield = async () => false) =>
-      runDecisionComparisonStep({ context, lane, mustYield }),
+    later,
+    now: () => now,
+    /** How long each rest of every pass was to take. */
+    rests,
+    pass: ({ oneCall = false, whileResting, signal }: PassOptions = {}) =>
+      runDecisionComparisonPass(
+        {
+          storage: f.storage,
+          provider: "claude",
+          executable: f.executable,
+          admissionDirectory: f.admissionDirectory,
+          signal: signal ?? new AbortController().signal,
+          liveWorkPending: async () => false,
+          now: () => now,
+        },
+        seen,
+        async (milliseconds) => {
+          rests.push(milliseconds);
+          later(oneCall ? PASS_MILLISECONDS : milliseconds);
+          whileResting?.();
+        },
+      ),
     backLinks: () =>
       runBackLinkStep({
         storage: f.storage,

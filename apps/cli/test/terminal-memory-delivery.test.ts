@@ -1,15 +1,21 @@
 import { execFile } from "node:child_process";
 import { readFile, stat, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { promisify } from "node:util";
 
 import { readAgentRoleId } from "@lervo/agent-workforce";
-import { openKnowledgeStoreStorage, openProjectStorage } from "@lervo/project-storage";
+import {
+  knowledgeStoreDirectoryOf,
+  openKnowledgeStoreStorage,
+  openProjectStorage,
+} from "@lervo/project-storage";
 import { sha256, type AgentMemoryEntry } from "@lervo/repository-knowledge";
 import {
   readAgentMemory,
   readDeliverableKnowledgeRules,
   readKnowledgeRuleSetDigest,
+  recallAgentMemory,
   recordAgentMemory,
   recordKnowledgeDelivery,
 } from "@lervo/repository-knowledge-runtime";
@@ -58,6 +64,8 @@ vi.mock("@lervo/repository-knowledge-runtime", async (original) => {
     readKnowledgeRuleSetDigest: vi.fn(actual.readKnowledgeRuleSetDigest),
     // A delivery's record can fail; a test makes it (pli_dcd2902f).
     recordKnowledgeDelivery: vi.fn(actual.recordKnowledgeDelivery),
+    // A recall can miss texts; a test makes it.
+    recallAgentMemory: vi.fn(actual.recallAgentMemory),
   };
 });
 
@@ -984,6 +992,131 @@ describe("agent memory through terminal hooks (ADR-0693)", () => {
     expect(recalled).toContain("Non-canonical");
     expect(recalled).toContain(`agent_record in ${here}`);
     expect((await deliveries(root)).at(-1)).toMatchObject({ trigger: "recall", adapter: "cli" });
+  });
+
+  it("records the text show gives as read, and not the list of subjects", async () => {
+    const root = await agentRepository();
+    const show = async (args: string[]) => {
+      const output = io(root);
+      expect(
+        await runAgentMemoryReadCommand(["show", ...args], output.value, sessionEnvironment()),
+        output.stderr.join(""),
+      ).toBe(0);
+    };
+    const before = (await deliveries(root)).length;
+    await show([]);
+    await show(["--json"]);
+    expect(await deliveries(root)).toHaveLength(before);
+    for (const args of [["apps/layout"], ["apps/layout", "--json"]]) {
+      await show(args);
+      expect((await deliveries(root)).at(-1)).toMatchObject({
+        trigger: "recall",
+        adapter: "cli",
+        loadedMemory: [expect.objectContaining({ form: "text" })],
+        omittedMemory: [],
+      });
+    }
+  });
+
+  it.each([
+    [
+      "held against an owner rule",
+      "against_canon",
+      {
+        heldAgainstCanon: {
+          ruleIds: [`rule_${"7".repeat(24)}`],
+          ruleSetDigest: `sha256:${"7".repeat(64)}`,
+          checkedAt: "2026-12-28T00:00:00.000Z",
+        },
+      },
+    ],
+    [
+      "dormant",
+      "not_applicable",
+      { dormant: { reason: "unused", sessions: 10, at: "2026-12-28T00:00:00.000Z" } },
+    ],
+  ] as const)("counts no text of an entry that is %s as read by show", async (_, reason, mark) => {
+    const root = await agentRepository();
+    const storage = await openKnowledgeStoreStorage(root);
+    try {
+      const current = (await readAgentMemory(storage, agentId)).entries.find(
+        (stored) => stored.entry.subject === "apps/layout",
+      )!;
+      await recordAgentMemory(storage, {
+        entry: {
+          ...current.entry,
+          ...mark,
+          recordedAt: new Date().toISOString(),
+        } as AgentMemoryEntry,
+        checkEvidence: async () => ({ verdict: "verified" }),
+      });
+    } finally {
+      await storage.close();
+    }
+    for (const args of [["apps/layout"], ["apps/layout", "--json"]]) {
+      const output = io(root);
+      expect(
+        await runAgentMemoryReadCommand(["show", ...args], output.value, sessionEnvironment()),
+        output.stderr.join(""),
+      ).toBe(0);
+      expect((await deliveries(root)).at(-1)).toMatchObject({
+        trigger: "recall",
+        loadedMemory: [],
+        omittedMemory: [expect.objectContaining({ reason })],
+      });
+    }
+  });
+
+  it("gives the whole answer and says so when the read cannot be recorded", async () => {
+    const root = await agentRepository();
+    const before = (await deliveries(root)).length;
+    const read = async (args: string[]) => {
+      const output = io(root);
+      expect(await runAgentMemoryReadCommand(args, output.value, sessionEnvironment())).toBe(0);
+      expect(output.stderr.join("")).toMatch(/^agent_memory_read_unrecorded: .*ERR_SQLITE_ERROR/u);
+      return output.stdout.join("");
+    };
+    // Another process holds the store's write lock past the wait for it.
+    const lock = new DatabaseSync(resolve(await knowledgeStoreDirectoryOf(root), "events.sqlite"));
+    try {
+      lock.exec("BEGIN IMMEDIATE");
+      expect(JSON.parse(await read(["show", "apps/layout", "--json"])).entries).toHaveLength(1);
+    } finally {
+      lock.close();
+    }
+    // The same failure without the wait.
+    for (const args of [
+      ["show", "apps/layout"],
+      ["recall", "command", "module"],
+    ]) {
+      vi.mocked(recordKnowledgeDelivery).mockImplementationOnce(() => {
+        throw Object.assign(new Error("database is locked"), { code: "ERR_SQLITE_ERROR" });
+      });
+      expect(await read(args)).toContain("Keep one command per module under apps.");
+    }
+    expect(await deliveries(root)).toHaveLength(before);
+  }, 30_000);
+
+  it("says what a recall could not search, beside a whole answer", async () => {
+    const root = await agentRepository();
+    vi.mocked(recallAgentMemory).mockResolvedValueOnce({
+      results: [],
+      unreadable: 1,
+      unowned: 3,
+      unsearched: 2,
+    });
+    const output = io(root);
+    expect(
+      await runAgentMemoryReadCommand(
+        ["recall", "module", "--json"],
+        output.value,
+        sessionEnvironment(),
+      ),
+    ).toBe(0);
+    expect(JSON.parse(output.stdout.join("")).results).toEqual([]);
+    expect(output.stderr.join("")).toMatch(
+      /^agent_memory_recall_incomplete: .* 1 of this agent's could not be read, 3 more .* may be another agent's, and 2 older/u,
+    );
   });
 
   it("withholds every version of an item canon holds back, in text and in JSON", async () => {

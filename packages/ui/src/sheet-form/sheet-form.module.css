@@ -1,0 +1,27 @@
+.label {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  color: var(--color-text-secondary);
+  font-size: var(--type-caption-size);
+  font-weight: var(--font-weight-medium);
+  line-height: var(--type-caption-line-height);
+}
+
+/* The place of an action apart, which comes and goes at the row's start (`SheetButton`, `apart`). */
+.apart {
+  margin-inline-end: auto;
+}
+
+/* Fields that follow another and come and go with it, such as a new role's: they keep the column's
+   gap inside their own place. */
+.following {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-16);
+  padding-block-start: var(--space-16);
+}
+
+.failure:empty {
+  display: none;
+}

@@ -4921,3 +4921,39 @@ async fn says_after_a_restart_what_became_of_a_message_the_interface_numbered() 
     stop.send(()).unwrap();
     serving.await.unwrap().unwrap();
 }
+
+/// A message that waits behind another is on its way since it arrived, though its session has not
+/// got to it: called absent, it would come back to the card and reach its agent as well.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn knows_a_message_from_its_arrival_while_the_one_before_it_is_given() {
+    let directory = tempfile::tempdir().unwrap();
+    let core = FakeCore::default();
+    let (layout, stop, serving) = started_with(directory.path().join("host"), core).await;
+    let mut client = Client::connect(&layout).await;
+    let session = "ses_call_msg_behind";
+    let start = json!({"workspaceId": "wks_call_msg_behind", "instruction": "start"});
+    opens(&mut client, "req_1", "workspace.start", start).await;
+    conversation_with(&mut client, session, 2).await;
+    let (given, back) = (
+        "msg_0000000000000000000000d1",
+        "msg_0000000000000000000000d2",
+    );
+    let says = |request: &str, text: &str, number: &str| json!({"kind": "session.send", "requestId": request, "sessionId": session, "text": text, "messageId": number});
+    client
+        .send(says(
+            "req_2",
+            "slower words",
+            "msg_0000000000000000000000d0",
+        ))
+        .await;
+    client.send(says("req_3", "words behind", given)).await;
+    client.send(says("req_4", "", back)).await;
+    // The app that sent them ended, and the one that opened after it asks.
+    drop(client);
+    let mut client = Client::connect(&layout).await;
+    assert_eq!(checked(&mut client, "req_5", given).await, "written");
+    assert_eq!(numbers_of("words behind"), [given]);
+    assert_eq!(checked(&mut client, "req_6", back).await, "returned");
+    stop.send(()).unwrap();
+    serving.await.unwrap().unwrap();
+}

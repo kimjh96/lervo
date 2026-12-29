@@ -41,10 +41,8 @@ import {
 import { keptCheckNotice, recordOrKeepCheck } from "./knowledge-unrecorded-check.js";
 import { TOOL_HOOK_STORE_BUSY_MS, withinTerminalDeadline } from "./terminal-hook-budget.js";
 import type { TerminalKnowledgeCall } from "./terminal-knowledge-trigger.js";
-import {
-  MAXIMUM_WRITTEN_PATHS,
-  type TerminalKnowledgeSession,
-} from "./terminal-knowledge-session.js";
+import { withWrittenPaths, type TerminalKnowledgeSession } from "./terminal-knowledge-session.js";
+import { withActionsTaken } from "./terminal-actions-taken.js";
 
 /** What a session is told, and the changes whose text it carries. */
 export interface KnowledgeChangeTold {
@@ -71,8 +69,8 @@ export interface KnowledgeEnforcement {
 }
 
 /**
- * The session with the rules it is first given as its baseline, and the writes `triggers` name
- * kept: this call's, and those a look at the checkout found.
+ * The session with the rules it is first given as its baseline, and the actions and writes
+ * `triggers` name kept: this call's, and the writes a look at the checkout found.
  */
 export function withSessionEnforcementState(
   session: TerminalKnowledgeSession,
@@ -85,20 +83,13 @@ export function withSessionEnforcementState(
       ? trigger.paths
       : [],
   );
-  return {
-    ...session,
-    ...(session.baseline === undefined
-      ? { baseline: { deliverySetDigest: rules.deliverySetDigest, version: rules.version } }
-      : {}),
-    ...(written.length === 0
-      ? {}
-      : {
-          writtenPaths: [
-            ...(session.writtenPaths ?? []).filter((path) => !written.includes(path)),
-            ...new Set(written),
-          ].slice(-MAXIMUM_WRITTEN_PATHS),
-        }),
-  };
+  const wrote = withWrittenPaths(withActionsTaken(session, triggers), written);
+  return wrote.baseline === undefined
+    ? {
+        ...wrote,
+        baseline: { deliverySetDigest: rules.deliverySetDigest, version: rules.version },
+      }
+    : wrote;
 }
 
 /**

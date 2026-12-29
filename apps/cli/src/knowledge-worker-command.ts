@@ -20,17 +20,21 @@ import {
   createKnowledgeConvergenceContinuity,
   createKnowledgeConvergenceOwnership,
 } from "./knowledge-convergence-ownership.js";
+import { CommandUsageError, errorCode, writeCommandError } from "./command-error-output.js";
 import { knowledgeWorkerFailureLine } from "./knowledge-worker-failure.js";
 import { untilTerminated } from "./process-termination.js";
 import { asCliResident } from "./cli-resident-record.js";
 import { residentLogConditions } from "./resident-log-conditions.js";
+import { residentDecisionComparisonLine } from "./resident-decision-comparison-line.js";
 import { residentMemoryCheckLine } from "./resident-memory-check-line.js";
+import { residentMemoryGroundLine } from "./resident-memory-ground-line.js";
 import {
   residentLogStamper,
   stampedTextLine,
   type ResidentLogStamp,
 } from "./resident-log-stamp.js";
 import { readCliPackageVersion } from "./version-command.js";
+import { KNOWLEDGE_BACKGROUND_TEXT } from "./knowledge-background-text.js";
 
 import { openProjectStorage } from "@lervo/project-storage";
 import type {
@@ -103,6 +107,9 @@ export async function runKnowledgeWorker(input: {
   }
 }
 
+const usage =
+  "Usage: lervo knowledge worker <--once|--watch> --provider <claude|codex>\n       lervo knowledge worker --watch --host [--provider <claude|codex>] [--config <absolute-path>]";
+
 /** `lervo knowledge worker --once --provider <claude|codex>` */
 export async function runKnowledgeWorkerCommand(
   args: readonly string[],
@@ -124,9 +131,9 @@ export async function runKnowledgeWorkerCommand(
     (!args.includes("--once") && !args.includes("--watch")) ||
     (provider !== "claude" && provider !== "codex")
   ) {
-    io.stderr(
-      "Usage: lervo knowledge worker <--once|--watch> --provider <claude|codex>\n       lervo knowledge worker --watch --host [--provider <claude|codex>] [--config <absolute-path>]\n",
-    );
+    writeCommandError(io, new CommandUsageError(KNOWLEDGE_BACKGROUND_TEXT.wrongWorkerLine), {
+      usage,
+    });
     return 1;
   }
   const stamp =
@@ -171,6 +178,24 @@ export async function runKnowledgeWorkerCommand(
               conditions: conditions(),
             }),
           ),
+        onDecisionComparison: (result) =>
+          io.stdout(
+            residentDecisionComparisonLine({
+              stamp: stamp(),
+              repositoryRoot: storage.paths.repositoryRoot,
+              result,
+              conditions: conditions(),
+            }),
+          ),
+        onMemoryGround: (result) =>
+          io.stdout(
+            residentMemoryGroundLine({
+              stamp: stamp(),
+              repositoryRoot: storage.paths.repositoryRoot,
+              result,
+              conditions: conditions(),
+            }),
+          ),
         onFailure: (error, subject) =>
           io.stderr(
             knowledgeWorkerFailureLine(
@@ -196,7 +221,7 @@ export async function runKnowledgeWorkerCommand(
     io.stderr(
       stampedTextLine(
         stamp(),
-        `Knowledge worker failed: ${error instanceof Error ? error.message : "unknown"}\n`,
+        `${errorCode(error, "knowledge_worker_failed")}: Knowledge worker failed. ${error instanceof Error ? error.message : "unknown"}\n`,
       ),
     );
     return 1;

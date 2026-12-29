@@ -17,8 +17,10 @@ import {
   holdOwnerRule,
   listQueuedInstructionCaptures,
   pruneHeldOwnerRules,
+  readHeldCaptures,
   readRuleSource,
   recordOwnerTurn,
+  runInstructionCaptureCycle,
   UNREAD_OWNER_TURNS_PATH,
 } from "@lervo/repository-knowledge-runtime";
 import { afterEach, describe, expect, it } from "vitest";
@@ -33,11 +35,7 @@ import {
   SHADOW_CLAUSE_AFTER,
   SHADOW_CLAUSE_BEFORE,
 } from "../../../packages/repository-knowledge/test/fixtures/craft-standard-amendment.js";
-import { waitForRoomToHold } from "../../../packages/repository-knowledge-runtime/src/instruction-capture-assessable.js";
-import {
-  emptyInstructionCaptureState,
-  writeInstructionCaptureState,
-} from "../../../packages/repository-knowledge-runtime/src/instruction-capture-state.js";
+import { installInstructionCaptureProvider } from "../../../packages/repository-knowledge-runtime/test/instruction-capture-provider.js";
 
 import { DURABLE_INSTRUCTION_GROUNDING_TIMEOUT_MS } from "../src/durable-instruction-grounding.js";
 import {
@@ -46,7 +44,8 @@ import {
 } from "../src/instruction-capture-attention.js";
 import { readInstructionCaptureAttention } from "../src/instruction-capture-attention-read.js";
 import type { DurableInstructionIntakeResult } from "../src/durable-instruction-intake.js";
-import { formatIntake } from "../src/knowledge-durable-instruction-command.js";
+import { onboardKnowledgeContinuity } from "../src/knowledge-continuity-onboarding.js";
+import { formatIntake } from "../src/durable-instruction-intake-format.js";
 import { runCli } from "../src/main.js";
 import { GroundProductionRequestError } from "../src/semantic-grounding.js";
 
@@ -68,6 +67,49 @@ async function repository(): Promise<string> {
     }),
   ).toBe(0);
   return root;
+}
+
+/** Holds unconfirmed rules until the repository refuses another. */
+async function holdUntilFull(root: string): Promise<void> {
+  let held: string | null;
+  let index = 0;
+  do {
+    held = await holdOwnerRule(root, {
+      proposed: { title: `Rule ${index}`, statement: `Statement ${index}.` },
+      reasonIds: ["owner_words_not_found"],
+      now: new Date(),
+    });
+    index += 1;
+  } while (held !== null);
+}
+
+/**
+ * Runs one background capture cycle on the repository. Its fixture provider reads no rule in any
+ * owner turn, so a turn settles as stating none.
+ */
+async function captureCycle(root: string) {
+  const upkeep = await onboardKnowledgeContinuity({
+    repositoryRoot: root,
+    register: true,
+    hostService: async () => ({ code: "host_service_installed", installed: true }),
+  });
+  expect(upkeep).toMatchObject({ delegation: "active" });
+  const providerDirectory = await mkdtemp(resolve(tmpdir(), "lervo-instruction-capture-cycle-"));
+  roots.push(providerDirectory);
+  const storage = await openProjectStorage(root);
+  try {
+    return await runInstructionCaptureCycle({
+      storage,
+      provider: "claude",
+      executable: await installInstructionCaptureProvider(providerDirectory),
+      admissionDirectory: resolve(providerDirectory, "admission"),
+      signal: new AbortController().signal,
+      liveWorkPending: async () => false,
+      now: () => new Date(),
+    });
+  } finally {
+    await storage.close();
+  }
 }
 
 const canonicalInstruction: GroundedDurableInstruction = {
@@ -381,10 +423,22 @@ describe("explicit durable-instruction intake (ADR-0561)", () => {
       undefined,
       { turns: [], quotes: ["Always push on Fridays."] },
     );
+    // ADR-1084: the result and the kept record name the rule the owner stated since.
+    const laterRules = [
+      {
+        ruleId: newer.result!.ruleId,
+        saidAt: expect.any(String),
+        reason: "would_be_replaced",
+        laterText: null,
+        ruleText: null,
+      },
+    ];
     expect(older.result).toMatchObject({
       status: "held",
       reasonIds: expect.arrayContaining(["later_owner_words_kept"]),
+      laterRules,
     });
+    expect(await readHeldCaptures(root)).toEqual([expect.objectContaining({ laterRules })]);
     await expect(access(resolve(root, newer.result!.targetPath!))).resolves.toBeUndefined();
     expect(await heldTitles(root)).toEqual(["Friday pushes"]);
   });
@@ -423,16 +477,38 @@ describe("explicit durable-instruction intake (ADR-0561)", () => {
         const later = (input as { laterRules?: { text: string | null }[] }).laterRules ?? [];
         shown.push(...later);
         return later.some((rule) => rule.text?.includes("Never push on Fridays") === true)
-          ? { verdict: "disagree", reasonIds: ["later_owner_words_conflict"] }
+          ? {
+              verdict: "disagree",
+              reasonIds: ["later_owner_words_conflict"],
+              laterConflicts: [
+                {
+                  path: newer.result!.targetPath!,
+                  laterText: "Never push on Fridays.",
+                  ruleText: "Always push on Fridays.",
+                },
+              ],
+            }
           : { verdict: "agree", reasonIds: [] };
       },
       { turns: [], quotes: ["Always push on Fridays."] },
     );
     expect(shown).toHaveLength(1);
+    // ADR-1084: which later rule, and the text of both that conflicts.
+    const laterRules = [
+      {
+        ruleId: newer.result!.ruleId,
+        saidAt: expect.any(String),
+        reason: "contradicts",
+        laterText: "Never push on Fridays.",
+        ruleText: "Always push on Fridays.",
+      },
+    ];
     expect(older.result).toMatchObject({
       status: "held",
       reasonIds: expect.arrayContaining(["later_owner_words_kept"]),
+      laterRules,
     });
+    expect(await readHeldCaptures(root)).toEqual([expect.objectContaining({ laterRules })]);
     await expect(access(resolve(root, newer.result!.targetPath!))).resolves.toBeUndefined();
     expect(await heldTitles(root)).toEqual(["Friday pushes"]);
   });
@@ -809,7 +885,16 @@ describe("explicit durable-instruction intake (ADR-0561)", () => {
     expect(report).toContain("The sidebar hides Lervo's maintenance agents.");
     expect(report).toContain("cross_check_disagreed");
     // A cycle that runs meanwhile writes its own state and loses nothing held here.
-    await writeInstructionCaptureState(root, emptyInstructionCaptureState(), new Date());
+    await enqueueInstructionCapture({
+      repositoryRoot: root,
+      source: "conversation",
+      provider: "claude",
+      ownerTurn: "고마워요",
+      precedingAgentTurn: null,
+      messageId: `msg_${"1".repeat(24)}`,
+      now: new Date(),
+    });
+    expect(await captureCycle(root)).toMatchObject({ status: "completed", assessedCount: 1 });
     expect(await heldTitles(root)).toEqual(["Hide maintenance agents"]);
     // Once the owner states it, the stored rule clears the item.
     await intake(root, proposed.statement, proposed);
@@ -1066,12 +1151,7 @@ describe("explicit durable-instruction intake (ADR-0561)", () => {
 
   it("says so when no more rules can be held, and drops none", async () => {
     const root = await repository();
-    for (let index = 0; index < 64; index += 1)
-      await holdOwnerRule(root, {
-        proposed: { title: `Rule ${index}`, statement: `Statement ${index}.` },
-        reasonIds: ["owner_words_not_found"],
-        now: new Date(),
-      });
+    await holdUntilFull(root);
     const refused = await intake(
       root,
       "Approved.",
@@ -1106,7 +1186,9 @@ describe("explicit durable-instruction intake (ADR-0561)", () => {
     );
     const [queued] = await listQueuedInstructionCaptures(root);
     expect(queued).toMatchObject({ proposedRule: proposed });
-    await waitForRoomToHold(root, queued!, "cross_check_disagreed");
+    await holdUntilFull(root);
+    // The background reads the turn, finds no rule in it, and has no room to hold the submitted one.
+    expect(await captureCycle(root)).toMatchObject({ status: "completed", assessedCount: 1 });
     const again = await intake(root, "Approved.", canonicalInstruction, unavailable, owner);
     expect(again.result).toMatchObject({
       status: "queued",

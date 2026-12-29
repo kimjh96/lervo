@@ -4,7 +4,8 @@
 // `terminal-turn-rules-record.ts`.
 import {
   KNOWLEDGE_NAMED_DELIVERY,
-  knowledgeRuleRepositoryWide,
+  knowledgeRuleDeliveredToken,
+  knowledgeRuleUnscoped,
   knowledgeScopeMatch,
   sha256,
   type KnowledgeDeliveryTrigger,
@@ -45,12 +46,12 @@ export function turnRuleState(
   if (received === undefined) return "not_received";
   // A rule named by ID, whatever its text was then, was never held in full.
   if (received.startsWith(KNOWLEDGE_NAMED_DELIVERY)) return "title_only";
-  if (received !== rule.contentHash) return "older_text";
+  if (received !== knowledgeRuleDeliveredToken(rule)) return "older_text";
   // A dormant or `reference` rule is delivered by its title line, which the set cannot tell apart.
   return rule.state === "dormant" || rule.weight === "reference" ? "title_only" : "held";
 }
 
-/** The rules a write selects by its paths: never the rules that apply to every action. */
+/** The rules a write selects by the scope they name: never a rule with no narrower scope. */
 function selectedBy(
   rules: readonly KnowledgeRuleProfile[],
   trigger: KnowledgeDeliveryTrigger,
@@ -59,22 +60,39 @@ function selectedBy(
     (rule) =>
       rule.state !== "superseded" &&
       rule.state !== "retired" &&
-      !knowledgeRuleRepositoryWide(rule) &&
+      !knowledgeRuleUnscoped(rule.scope) &&
       knowledgeScopeMatch(rule, trigger, ACTOR) !== null,
   );
 }
 
-/** Whether a rule that comes whole for any edited file is still to reach the session. */
+/**
+ * Whether a rule that comes whole for an edited file is still to reach the session: one for editing
+ * any file, or with `anyPath` also one for editing the files its paths name, whichever they are.
+ */
 export function editRulesAwaited(
   rules: readonly KnowledgeRuleProfile[],
   delivered: Readonly<Record<string, string>>,
+  anyPath: boolean,
 ): boolean {
-  return selectedBy(rules, { kind: "written", paths: [] }).some(
+  const awaited = rules.filter(
     (rule) =>
       rule.state !== "dormant" &&
       rule.weight !== "reference" &&
       turnRuleState(rule, delivered) !== "held",
   );
+  const edited: KnowledgeDeliveryTrigger = { kind: "written", paths: [] };
+  if (selectedBy(awaited, edited).length > 0) return true;
+  if (!anyPath) return false;
+  return awaited
+    .filter((rule) => rule.scope.paths.length > 0)
+    .some((rule) => {
+      const withoutPaths = { ...rule, scope: { ...rule.scope, paths: [] } };
+      return (
+        rule.state !== "superseded" &&
+        rule.state !== "retired" &&
+        knowledgeScopeMatch(withoutPaths, edited, ACTOR) !== null
+      );
+    });
 }
 
 /**

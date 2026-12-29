@@ -210,6 +210,8 @@ export {
 } from "./knowledge-rule-scope-derive.js";
 export {
   checkHeldReplacements,
+  heldReplacementPathsToCheck,
+  MAXIMUM_RULES_CHECKED,
   type HeldReplacementCheck,
   type HeldReplacementKeptReason,
 } from "./knowledge-rule-conflict-check.js";
@@ -370,11 +372,15 @@ export { reviewWrittenAnswer, type WrittenReviewDecision } from "./owner-rule-wr
 export {
   askWrittenBreaks,
   followedWrittenBreaks,
+  leaveOutWrittenBreaks,
+  openWrittenBreaks,
   returnWrittenBreaks,
   settleWrittenBreaks,
   takeWrittenBreaks,
   unansweredWrittenBreaks,
   untoldWrittenBreaks,
+  type OpenWrittenBreaks,
+  type ToldWrittenBreak,
   type WrittenPlaces,
 } from "./owner-rule-written-told.js";
 export {
@@ -438,6 +444,7 @@ export type {
   AutonomousKnowledgeWorkerResult,
   ResidentFailureSubject,
 } from "./loop-options.js";
+export type { DecisionComparisonPassResult } from "./decision-comparison-pass.js";
 export {
   residentActivity,
   type ResidentActivity,
@@ -458,6 +465,7 @@ export {
   recordKnowledgeResidentHealth,
 } from "./resident-health.js";
 export { probeKnowledgeProviderAvailability } from "./provider-probe.js";
+export { recordKnowledgeProviderAnswer } from "./provider-pause-answer.js";
 export {
   createConvergenceDelegationPlan,
   applyConvergenceDelegationPlan,
@@ -509,6 +517,11 @@ export {
   type ProposedOwnerRule,
 } from "./instruction-capture-held-rule.js";
 export {
+  contradictedLaterRules,
+  laterRulesById,
+  type NamedLaterRule,
+} from "./instruction-capture-later-rule.js";
+export {
   findOwnerTurnByDigest,
   findOwnerTurns,
   MAXIMUM_OWNER_TURN_RECORD_BYTES,
@@ -521,6 +534,7 @@ export { OwnerTurnsKept } from "./instruction-capture-owner-turns-kept.js";
 export {
   ownerTurnsBefore,
   ownerWordsFrom,
+  ownerWordsNumbered,
   ownerWordsTo,
   type OwnerWordsReading,
 } from "./instruction-capture-owner-conversation.js";
@@ -696,7 +710,6 @@ export {
   type ConvergenceContinuityInspection,
 } from "./continuity-inspection.js";
 export {
-  KNOWLEDGE_RESIDENT_EVENT_SCHEMA_VERSION,
   isKnowledgeResidentHoldReason,
   knowledgeResidentHoldReason,
   startKnowledgeResidentHold,
@@ -948,6 +961,7 @@ export {
   checkoutRange,
   checkoutRangeBefore,
   defaultBranchHeads,
+  documentsDefaultBranchHolds,
   readDefaultBranchFiles,
   type CheckoutRange,
 } from "./decision-merged-records.js";

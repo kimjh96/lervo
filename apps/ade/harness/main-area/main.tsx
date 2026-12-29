@@ -29,9 +29,11 @@ import {
 } from "@lervo/ui";
 import "../../src/app/global.css";
 import "@lervo/ui/motion.css";
-import frame from "../../src/app/Frame/Frame.module.css";
-import { FrameBox } from "../../src/app/FrameBox/FrameBox";
-import { MainView } from "../../src/app/MainView/MainView";
+import { FrameBox } from "../../src/app/FrameBox";
+import { MainColumn } from "../../src/app/MainColumn";
+import { MainView } from "../../src/app/MainView";
+import { Sidebar } from "../../src/app/Sidebar";
+import { TitleBar } from "../../src/app/TitleBar";
 import { useRoomStore } from "../../src/features/conversation/model/room-store";
 import {
   holdConversationStore,
@@ -39,14 +41,14 @@ import {
 } from "../../src/features/conversation/model/store";
 import { PAGE_ITEMS } from "../../src/features/conversation/model/window";
 import type { ConversationSource } from "../../src/features/conversation/model/source";
-import { Conversation } from "../../src/features/conversation/view/Conversation/Conversation";
-import { ConversationPane } from "../../src/features/conversation/view/ConversationPane/ConversationPane";
-import pane from "../../src/features/conversation/view/ConversationPane/ConversationPane.module.css";
-import { StatusLine } from "../../src/features/conversation/view/StatusLine/StatusLine";
-import { ToolLinesProvider } from "../../src/features/conversation/view/ToolLinesProvider/ToolLinesProvider";
+import { Conversation } from "../../src/features/conversation/view/Conversation";
+import { ConversationPane } from "../../src/features/conversation/view/ConversationPane";
+import { PaneFrame } from "../../src/features/conversation/view/PaneFrame";
+import { WorkingRow } from "../../src/features/conversation/view/WorkingRow";
+import { ToolLinesProvider } from "../../src/features/conversation/view/ToolLinesProvider";
 import { defaultLocale, messagesFor, withMessages } from "../../src/i18n/catalog";
 import { type Adapters, AdaptersProvider } from "../../src/ports/context";
-import type { ViewMove } from "../../src/ports/view-moves";
+import type { JumpShown, ViewMove } from "../../src/ports/view-moves";
 import { commandModifier } from "../../src/platform/keyboard";
 
 import { noPageScrolls } from "../page-scrolls";
@@ -124,10 +126,15 @@ const quiet: unknown = new Proxy(() => "", {
 
 /** The moves the conversation recorded, for a driver to read. */
 const moves: ViewMove[] = [];
-/** Adapters that do nothing but keep those moves, and keep no scroll. */
+/** The times it recorded "Jump to latest" showing. */
+const jumps: JumpShown[] = [];
+/** Adapters that do nothing but keep those two, and keep no scroll. */
 const ADAPTERS = new Proxy(
   {
-    viewMoves: { record: (move) => void moves.push(move) },
+    viewMoves: {
+      record: (move) => void moves.push(move),
+      jumpShown: (shown) => void jumps.push(shown),
+    },
     pageScrolls: noPageScrolls,
   } satisfies Partial<Adapters> as object,
   { get: (known, key) => (Reflect.get(known, key) as unknown) ?? quiet },
@@ -144,7 +151,7 @@ function Workspace(props: { working: boolean }) {
   return (
     <MainView background="native">
       <PaneHeader title={TITLE} />
-      <div className={pane.pane}>
+      <PaneFrame>
         <RowReads />
         <OpenFailurePlace />
         <ToolLinesProvider conversation={CONVERSATION}>
@@ -159,16 +166,14 @@ function Workspace(props: { working: boolean }) {
             dock={() => (
               <>
                 {props.working ? (
-                  <div className={pane.working} data-working-line="">
-                    <StatusLine agents={AT_WORK} background={null} pause={null} />
-                  </div>
+                  <WorkingRow line={AT_WORK} background={null} paused={null} live />
                 ) : null}
                 <ReplyCard />
               </>
             )}
           />
         </ToolLinesProvider>
-      </div>
+      </PaneFrame>
     </MainView>
   );
 }
@@ -201,7 +206,7 @@ function Opening() {
 function Start() {
   return (
     <MainView background="none">
-      <div className={frame.titlebar} />
+      <TitleBar />
       <p style={{ margin: "auto" }}>{ASK}</p>
     </MainView>
   );
@@ -248,11 +253,11 @@ function render(view: string, content: ReactNode): void {
     root.render(
       <RawIntlProvider value={intl}>
         <AdaptersProvider value={ADAPTERS}>
-          <FrameBox folded={false}>
-            <nav className={frame.sidebar} />
-            <main className={frame.content}>
+          <FrameBox>
+            <Sidebar folded={false} />
+            <MainColumn>
               <ViewPresence view={view}>{content}</ViewPresence>
-            </main>
+            </MainColumn>
           </FrameBox>
         </AdaptersProvider>
       </RawIntlProvider>,
@@ -315,6 +320,8 @@ const asked = () => earlierAsked;
 
 /** The moves recorded since the last call. */
 const takeMoves = (): ViewMove[] => moves.splice(0);
+/** The times "Jump to latest" showed since the last call. */
+const takeJumps = (): JumpShown[] => jumps.splice(0);
 
 const page = {
   landPage,
@@ -347,6 +354,7 @@ const page = {
   rowsTaken,
   hold,
   takeMoves,
+  takeJumps,
   commandModifier,
 };
 (globalThis as { __mainArea?: typeof page }).__mainArea = page;

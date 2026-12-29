@@ -5,7 +5,7 @@ import {
   type AgentMemoryCanonQuestion,
 } from "./agent-memory-canon-question.js";
 import { AGENT_MEMORY_TURN_EVENT_PREFIX } from "./agent-memory-store.js";
-import { BESIDE_CYCLES_PURPOSE } from "./foreground-share.js";
+import { AGENT_MEMORY_CANON_PURPOSE } from "./foreground-share.js";
 import {
   runGovernedCaptureCall,
   type GovernedCallDeferral,
@@ -34,7 +34,7 @@ async function judge(
   question: AgentMemoryCanonQuestion,
   onAsk: () => void,
 ): Promise<AgainstCanonJudged> {
-  const { asks, systemPrompt, request, read } = agentMemoryCanonWording(question);
+  const { asks, systemPrompt, sharedContext, request, read } = agentMemoryCanonWording(question);
   const call = await runGovernedCaptureCall({
     context,
     call: {
@@ -43,9 +43,10 @@ async function judge(
       runPrefix: AGENT_MEMORY_CANON_RUN_PREFIX,
       turnEventPrefix: AGENT_MEMORY_TURN_EVENT_PREFIX,
       stage: AGENT_MEMORY_CANON_STAGE,
-      purpose: BESIDE_CYCLES_PURPOSE,
+      purpose: AGENT_MEMORY_CANON_PURPOSE,
     },
     systemPrompt,
+    ...(sharedContext === undefined ? {} : { sharedContext }),
     catalogEntries: [],
     sourceRevision: ruleSetDigest,
     request: async () => {

@@ -1,3 +1,4 @@
+import type { DocumentDerivations } from "./document-derivations.js";
 import { lstat, readFile, readdir } from "node:fs/promises";
 import { relative, resolve, sep } from "node:path";
 
@@ -5,10 +6,9 @@ import { loadDecisionTaxonomy, loadProjectManifest } from "@lervo/project";
 import { parseManagedMarkdownBlocks } from "@lervo/documents";
 import { parse } from "yaml";
 import { listKnowledgeArtifactPaths, shardedKnowledgeArtifactPath } from "./artifact-paths.js";
-import { lintConceptPublication } from "./concept-publication-lint.js";
 import { MAINTAINED_INSTRUCTION_BRIDGE } from "./instruction-bridge-record.js";
 import { sha256, stableId } from "./integrity.js";
-import { analyzeRepositoryKnowledgeImpact } from "./impact.js";
+import { lintGeneratedOutputs } from "./generated-output-lint.js";
 import { lintKnowledgeStoreMode } from "./knowledge-store-lint.js";
 import {
   assertNoKnowledgeMaterializationTransaction,
@@ -19,18 +19,27 @@ import {
   evaluateCurrentRepositoryDocumentLayout,
 } from "./document-layout-enforcement.js";
 import { inspectRepositoryDocumentRewriters } from "./document-rewriter-adapters.js";
+import {
+  gitDocumentStalenessPort,
+  type DocumentStalenessGitPort,
+} from "./document-staleness-git.js";
+import { withKeptGitHistory } from "./lint-git-history.js";
 import { lintDocumentDrift, type DocumentStalenessLintMode } from "./document-drift-lint.js";
+import {
+  leavesOutRecordedGenerations,
+  scanForLint,
+  type LintPreparationCache,
+} from "./lint-scan.js";
 import { normalizationMayRewrite } from "./normalization-protected-paths.js";
 import { loadRepositoryKnowledgePolicy } from "./policy.js";
-import { repositoryKnowledgePublicationSnapshotId } from "./publication-snapshot.js";
+import { recordOfPublication } from "./legacy-snapshot-ids.js";
 import { lintPublicationRootResidents } from "./publication-root-lint.js";
 import {
   generatedKnowledgePaths,
   readSafePublication,
   safePublicationPath,
 } from "./repository-publication-files.js";
-import { scanRepositoryKnowledge } from "./scanner.js";
-import { loadStoredClaims, loadStoredConcepts, loadStoredRelations } from "./store-reader.js";
+import { lintStoredKnowledge } from "./stored-knowledge-lint.js";
 import { inspectGroupedDecisionPaths } from "./decision-layout.js";
 import {
   inspectConfiguredDocumentNormalization,
@@ -48,6 +57,7 @@ import type {
   RepositoryKnowledgePreparedScanOptions,
   RepositoryKnowledgeScan,
   RepositoryKnowledgeScanOptions,
+  RepositorySourceUnitIdentity,
 } from "./types.js";
 
 async function lintSemanticManifests(root: string, issues: KnowledgeLintIssue[]): Promise<void> {
@@ -232,14 +242,14 @@ async function lintInstructionBridgeRecords(
 async function lintRepositoryLayout(
   root: string,
   issues: KnowledgeLintIssue[],
-  preparedScan: RepositoryKnowledgeScan | undefined,
+  preparedScan: RepositoryKnowledgeScan<RepositorySourceUnitIdentity>,
 ): Promise<void> {
   // ADR-0687: in store mode, moved roots stay empty and the Prettier frozen list stays current.
   issues.push(...(await lintKnowledgeStoreMode(root, await loadRepositoryKnowledgePolicy(root))));
   const layout = await evaluateCurrentRepositoryDocumentLayout({
     repositoryRoot: root,
     operations: [],
-    ...(preparedScan === undefined ? {} : { preparedScan }),
+    preparedScan,
   });
   for (const blocker of layout.blockers) {
     issues.push({
@@ -342,54 +352,25 @@ async function lintRepositoryLayout(
   }
 }
 
-export async function lintRepositoryKnowledge(
-  repositoryRoot: string,
-  options: {
-    allowTransactionPlanId?: string | EnclosingKnowledgeTransaction;
-    preparedNormalization?: DocumentNormalizationLifecycleInspection;
-    /** Background passes record the staleness projection; foreground lint only reads it. */
-    documentStaleness?: DocumentStalenessLintMode;
-  } & RepositoryKnowledgeScanOptions &
-    RepositoryKnowledgePreparedScanOptions = {},
-): Promise<KnowledgeLintResult> {
-  const root = resolve(repositoryRoot);
-  await assertNoKnowledgeMaterializationTransaction({
-    repositoryRoot: root,
-    ...(options?.allowTransactionPlanId === undefined
-      ? {}
-      : { allowedPlanId: options.allowTransactionPlanId }),
-  });
-  const issues: KnowledgeLintIssue[] = [];
-  await lintRepositoryLayout(root, issues, options.preparedScan);
-  const normalization =
-    options.preparedNormalization ??
-    (await inspectConfiguredDocumentNormalization({
-      repositoryRoot: root,
-      ...(options.supplementalSources === undefined
-        ? {}
-        : { supplementalSources: options.supplementalSources }),
-      ...(options.preparedScan === undefined ? {} : { preparedScan: options.preparedScan }),
-      ...(options.allowTransactionPlanId === undefined
-        ? {}
-        : { allowTransactionPlanId: options.allowTransactionPlanId }),
-    }));
-  const rewrite = await inspectRepositoryDocumentRewriters({
-    repositoryRoot: root,
-    preparedNormalization: normalization,
-  });
-  for (const blocker of rewrite.blockers) {
-    issues.push({
-      code: blocker.code,
-      severity: "error",
-      path: "path" in blocker ? blocker.path : ".lervo/knowledge/document-layout.yaml",
-      message: `The current repository document rewrite contract violates ${blocker.code}.`,
-    });
-  }
-  await lintSemanticManifests(root, issues);
-  const manifests: Array<{
-    sourceSnapshotId: string;
-    outputs: Array<{ path: string; contentHash: string }>;
-  }> = [];
+/** What the lint says about a generation manifest, one sentence for each finding. */
+const GENERATION_MANIFEST_MESSAGES = {
+  unreadable: "The generation manifest JSON cannot be read.",
+  unsafe: "The generation manifest is not a safe regular file.",
+  missing:
+    "No applied structural knowledge generation exists. Git ignores generated knowledge, so a fresh clone starts here: run `lervo migrate knowledge`.",
+} as const;
+
+interface GenerationManifest {
+  sourceSnapshotId: string;
+  outputs: Array<{ path: string; contentHash: string }>;
+}
+
+/** Reads the generation manifests, and reports one that is absent, unsafe or unreadable. */
+async function lintGenerationManifests(
+  root: string,
+  issues: KnowledgeLintIssue[],
+): Promise<GenerationManifest[]> {
+  const manifests: GenerationManifest[] = [];
   let manifestFound = false;
   for (const path of [structuralManifestPath, legacyStructuralManifestPath]) {
     try {
@@ -397,10 +378,9 @@ export async function lintRepositoryKnowledge(
       if (!stats.isFile() || stats.isSymbolicLink()) throw new Error();
       manifestFound = true;
       try {
-        const value = JSON.parse(await readFile(resolve(root, path), "utf8")) as Partial<{
-          sourceSnapshotId: string;
-          outputs: Array<{ path: string; contentHash: string }>;
-        }>;
+        const value = JSON.parse(
+          await readFile(resolve(root, path), "utf8"),
+        ) as Partial<GenerationManifest>;
         if (
           typeof value.sourceSnapshotId !== "string" ||
           !Array.isArray(value.outputs) ||
@@ -409,18 +389,13 @@ export async function lintRepositoryKnowledge(
           )
         )
           throw new Error();
-        manifests.push(
-          value as {
-            sourceSnapshotId: string;
-            outputs: Array<{ path: string; contentHash: string }>;
-          },
-        );
+        manifests.push(value as GenerationManifest);
       } catch {
         issues.push({
           code: "invalid_generation_manifest",
           severity: "error",
           path,
-          message: "The generation manifest JSON cannot be read.",
+          message: GENERATION_MANIFEST_MESSAGES.unreadable,
         });
       }
     } catch (error) {
@@ -429,7 +404,7 @@ export async function lintRepositoryKnowledge(
           code: "invalid_generation_manifest",
           severity: "error",
           path,
-          message: "The generation manifest is not a safe regular file.",
+          message: GENERATION_MANIFEST_MESSAGES.unsafe,
         });
     }
   }
@@ -438,12 +413,16 @@ export async function lintRepositoryKnowledge(
       code: "missing_generation_manifest",
       severity: "warning",
       path: structuralManifestPath,
-      message:
-        "No applied structural knowledge generation exists. Git ignores generated knowledge, so a fresh clone starts here: run `lervo migrate knowledge`.",
+      message: GENERATION_MANIFEST_MESSAGES.missing,
     });
   }
-  const project = await loadProjectManifest(root);
-  await lintInstructionBridgeRecords(root, project.projectId, issues);
+  return manifests;
+}
+
+function lintNormalizationRecords(
+  normalization: DocumentNormalizationLifecycleInspection,
+  issues: KnowledgeLintIssue[],
+): void {
   for (const record of normalization.records) {
     if (record.status === "invalid")
       issues.push({
@@ -468,28 +447,113 @@ export async function lintRepositoryKnowledge(
           "A normalized document family changed after its reviewed rewrite. Create a new content-bound normalization candidate.",
       });
   }
+}
+
+export type RepositoryKnowledgeLintOptions = {
+  allowTransactionPlanId?: string | EnclosingKnowledgeTransaction;
+  preparedNormalization?: DocumentNormalizationLifecycleInspection;
+  /** Background passes record the staleness projection; foreground lint only reads it. */
+  documentStaleness?: DocumentStalenessLintMode;
+  derivations?: DocumentDerivations | undefined;
+  /**
+   * With "reuse", what each unchanged file came to is kept for the next lint and query (ADR-1058).
+   * The default reads every file and writes nothing.
+   */
+  preparationCache?: LintPreparationCache;
+} & RepositoryKnowledgeScanOptions &
+  RepositoryKnowledgePreparedScanOptions;
+
+export async function lintRepositoryKnowledge(
+  repositoryRoot: string,
+  options: RepositoryKnowledgeLintOptions = {},
+): Promise<KnowledgeLintResult> {
+  const root = resolve(repositoryRoot);
+  if (options.preparationCache !== "reuse")
+    return lintRepositoryOnce(root, options, gitDocumentStalenessPort(root));
+  const { value, unstoredHistories } = await withKeptGitHistory(root, (stalenessGit) =>
+    lintRepositoryOnce(root, options, stalenessGit),
+  );
+  return unstoredHistories.length === 0
+    ? value
+    : {
+        ...value,
+        unstoredPreparationCaches: [
+          ...(value.unstoredPreparationCaches ?? []),
+          ...unstoredHistories,
+        ],
+      };
+}
+
+async function lintRepositoryOnce(
+  root: string,
+  options: RepositoryKnowledgeLintOptions,
+  stalenessGit: DocumentStalenessGitPort,
+): Promise<KnowledgeLintResult> {
+  await assertNoKnowledgeMaterializationTransaction({
+    repositoryRoot: root,
+    ...(options?.allowTransactionPlanId === undefined
+      ? {}
+      : { allowedPlanId: options.allowTransactionPlanId }),
+  });
+  const project = await loadProjectManifest(root);
   const policy = await loadRepositoryKnowledgePolicy(root);
   const generated = await generatedKnowledgePaths(root);
+  const { scan, unstoredPreparationCaches } =
+    options.preparedScan === undefined
+      ? await scanForLint(
+          {
+            repositoryRoot: root,
+            projectId: project.projectId,
+            policy,
+            generatedPaths: generated,
+            ...(options.supplementalSources === undefined
+              ? {}
+              : { supplementalSources: options.supplementalSources }),
+          },
+          options.preparationCache ?? "disabled",
+        )
+      : { scan: options.preparedScan, unstoredPreparationCaches: [] };
+  if (scan.projectId !== project.projectId || scan.policyId !== policy.policyId) {
+    throw new Error("The prepared knowledge scan does not match the current project policy.");
+  }
+  const issues: KnowledgeLintIssue[] = [];
+  await lintRepositoryLayout(root, issues, scan);
+  const normalization =
+    options.preparedNormalization ??
+    (await inspectConfiguredDocumentNormalization({
+      repositoryRoot: root,
+      ...(options.supplementalSources === undefined
+        ? {}
+        : { supplementalSources: options.supplementalSources }),
+      ...(options.preparedScan !== undefined || (await leavesOutRecordedGenerations(root, scan))
+        ? { preparedScan: scan }
+        : {}),
+      ...(options.allowTransactionPlanId === undefined
+        ? {}
+        : { allowTransactionPlanId: options.allowTransactionPlanId }),
+    }));
+  const rewrite = await inspectRepositoryDocumentRewriters({
+    repositoryRoot: root,
+    preparedNormalization: normalization,
+  });
+  for (const blocker of rewrite.blockers) {
+    issues.push({
+      code: blocker.code,
+      severity: "error",
+      path: "path" in blocker ? blocker.path : ".lervo/knowledge/document-layout.yaml",
+      message: `The current repository document rewrite contract violates ${blocker.code}.`,
+    });
+  }
+  await lintSemanticManifests(root, issues);
+  const manifests = await lintGenerationManifests(root, issues);
+  await lintInstructionBridgeRecords(root, project.projectId, issues);
+  lintNormalizationRecords(normalization, issues);
   await lintPublicationRootResidents({
     root,
     publicationRoot: policy.publicationRoot,
     generatedPaths: generated,
     issues,
   });
-  const scan =
-    options.preparedScan ??
-    (await scanRepositoryKnowledge({
-      repositoryRoot: root,
-      projectId: project.projectId,
-      policy,
-      generatedPaths: generated,
-      ...(options.supplementalSources === undefined
-        ? {}
-        : { supplementalSources: options.supplementalSources }),
-    }));
-  if (scan.projectId !== project.projectId || scan.policyId !== policy.policyId) {
-    throw new Error("The prepared knowledge scan does not match the current project policy.");
-  }
   if (scan.coverage === "partial")
     issues.push({
       code: "knowledge_scan_partial",
@@ -497,9 +561,7 @@ export async function lintRepositoryKnowledge(
       path: ".lervo/knowledge/policy.yaml",
       message: `Repository scan coverage is partial: ${scan.skippedForBudget.count} sources and ${scan.skippedForBudget.bytes} bytes skipped for budget (${scan.skippedForBudget.classes.join(", ")}).`,
     });
-  const currentManifest = manifests.find(
-    (item) => item.sourceSnapshotId === repositoryKnowledgePublicationSnapshotId(scan),
-  );
+  const currentManifest = recordOfPublication(manifests, scan);
   if (currentManifest === undefined) {
     issues.push({
       code: "materialization_stale",
@@ -509,57 +571,7 @@ export async function lintRepositoryKnowledge(
         "No generation materializes the current source snapshot. Inspect the knowledge refresh plan.",
     });
   } else {
-    for (const output of currentManifest.outputs) {
-      const target = safePublicationPath(root, output.path);
-      if (target === null) {
-        issues.push({
-          code: "generated_output_outside_repository",
-          severity: "error",
-          path: output.path,
-          message: "The generation output escapes the repository.",
-        });
-        continue;
-      }
-      try {
-        const stats = await lstat(target);
-        const bytes = await readFile(target);
-        if (!stats.isFile() || stats.isSymbolicLink() || sha256(bytes) !== output.contentHash)
-          throw new Error();
-        const publicationPrefix = `${policy.publicationRoot.replace(/\/$/u, "")}/`;
-        if (output.path.startsWith(publicationPrefix) && output.path.endsWith(".md")) {
-          if (bytes.byteLength > policy.publication.maxNavigationBytes) {
-            issues.push({
-              code: "publication_size_exceeded",
-              severity: "error",
-              path: output.path,
-              message: "Generated navigation exceeds the configured UTF-8 byte bound.",
-            });
-          }
-          const prose = bytes
-            .toString("utf8")
-            .replace(/```[\s\S]*?```/gu, "")
-            .replace(/`[^`]*`/gu, "")
-            .replace(/\]\([^)]*\)/gu, "]")
-            .replace(/<!--[\s\S]*?-->/gu, "");
-          if (policy.publication.language === "en" && /[\u3131-\u318E\uAC00-\uD7A3]/u.test(prose)) {
-            issues.push({
-              code: "publication_language_mismatch",
-              severity: "error",
-              path: output.path,
-              message: "Generated publication contains Hangul while publication.language is en.",
-            });
-          }
-        }
-      } catch {
-        issues.push({
-          code: "generated_output_modified",
-          severity: "error",
-          path: output.path,
-          message:
-            "The output differs from the Lervo-generated bytes recorded by the current source generation.",
-        });
-      }
-    }
+    await lintGeneratedOutputs({ root, policy, outputs: currentManifest.outputs, issues });
   }
   const drift = await lintDocumentDrift({
     root,
@@ -573,137 +585,25 @@ export async function lintRepositoryKnowledge(
       options.allowTransactionPlanId !== undefined
         ? "skip"
         : (options.documentStaleness ?? "evaluate"),
+    stalenessGit,
+    derivations: options.derivations,
   });
   issues.push(...drift.issues);
-  const currentUnitVersions = new Set(scan.units.map((unit) => unit.unitVersionId));
-  const concepts = await loadStoredConcepts(root);
-  const claims = await loadStoredClaims(root);
-  const relations = await loadStoredRelations(root);
-  const impact =
-    claims.every((item) => item.value !== null) && relations.every((item) => item.value !== null)
-      ? await analyzeRepositoryKnowledgeImpact({ repositoryRoot: root, scan })
-      : null;
-  const impactBySubject = new Map(
-    impact?.items.map((item) => [`${item.subjectKind}:${item.subjectId}`, item]),
-  );
-  const claimedPaths = new Map<string, string>();
-  for (const stored of concepts) {
-    if (stored.value === null) {
-      issues.push({
-        code: "invalid_concept",
-        severity: "error",
-        path: stored.file,
-        message: stored.error ?? "The concept sidecar is invalid.",
-      });
-      continue;
-    }
-    const concept = stored.value;
-    if (concept.publicationStatus === "deprecated") continue;
-    const existing = claimedPaths.get(concept.path);
-    if (existing !== undefined) {
-      issues.push({
-        code: "publication_path_conflict",
-        severity: "error",
-        path: stored.file,
-        message: `${concept.path} conflicts with ${existing}.`,
-      });
-    } else claimedPaths.set(concept.path, concept.conceptId);
-    const publication = await lintConceptPublication({
-      root,
-      file: stored.file,
-      concept,
-      snapshot: { currentUnits: currentUnitVersions, materialized: currentManifest !== undefined },
-    });
-    if (publication !== null) issues.push(publication);
-    // Nothing else is judged for a path outside the repository.
-    if (publication?.code === "publication_outside_repository") continue;
-    const stale = concept.sourceUnitVersionIds.filter((id) => !currentUnitVersions.has(id));
-    if (stale.length > 0) {
-      issues.push({
-        code: "source_unit_stale",
-        severity: "warning",
-        path: stored.file,
-        message: `${stale.length} source unit versions differ from the current snapshot.`,
-      });
-    }
-  }
-  const conceptIds = new Set(
-    concepts.flatMap((item) => (item.value === null ? [] : [item.value.conceptId])),
-  );
-  for (const stored of claims) {
-    if (stored.value === null) {
-      issues.push({
-        code: "invalid_claim",
-        severity: "error",
-        path: stored.file,
-        message: stored.error ?? "The claim sidecar is invalid.",
-      });
-      continue;
-    }
-    if (!conceptIds.has(stored.value.conceptId))
-      issues.push({
-        code: "claim_concept_missing",
-        severity: "error",
-        path: stored.file,
-        message: "The claim references a concept that does not exist.",
-      });
-    const claimImpact = impactBySubject.get(`claim:${stored.value.claimId}`);
-    if (claimImpact?.freshness === "stale")
-      issues.push({
-        code: "claim_evidence_stale",
-        severity: "warning",
-        path: stored.file,
-        message: `Claim evidence depends on changed or deleted source units: ${claimImpact.reasons.join(", ")}`,
-      });
-    if (claimImpact?.freshness === "unknown")
-      issues.push({
-        code: "claim_evidence_unknown",
-        severity: "warning",
-        path: stored.file,
-        message: "Stable source-unit lineage cannot be confirmed for the claim evidence.",
-      });
-  }
-  for (const stored of relations) {
-    if (stored.value === null) {
-      issues.push({
-        code: "invalid_relation",
-        severity: "error",
-        path: stored.file,
-        message: stored.error ?? "The relation sidecar is invalid.",
-      });
-      continue;
-    }
-    if (!conceptIds.has(stored.value.from.id) || !conceptIds.has(stored.value.to.id))
-      issues.push({
-        code: "relation_endpoint_missing",
-        severity: "error",
-        path: stored.file,
-        message: "A relation concept endpoint is missing.",
-      });
-    const relationImpact = impactBySubject.get(`relation:${stored.value.relationId}`);
-    if (relationImpact?.freshness === "stale")
-      issues.push({
-        code: "relation_evidence_stale",
-        severity: "warning",
-        path: stored.file,
-        message: `Relation evidence depends on changed or deleted source units: ${relationImpact.reasons.join(", ")}`,
-      });
-    if (relationImpact?.freshness === "unknown")
-      issues.push({
-        code: "relation_evidence_unknown",
-        severity: "warning",
-        path: stored.file,
-        message: "Stable source-unit lineage cannot be confirmed for the relation evidence.",
-      });
-  }
+  const checkedConcepts = await lintStoredKnowledge({
+    root,
+    scan,
+    materialized: currentManifest !== undefined,
+    issues,
+  });
   return {
     schemaVersion: 1,
     repositoryRoot: root,
     coverage: scan.coverage,
     skippedForBudget: scan.skippedForBudget,
     valid: issues.every((issue) => issue.severity !== "error"),
-    checkedConcepts: concepts.filter((item) => item.value !== null).length,
+    checkedConcepts,
     issues,
+    ...(unstoredPreparationCaches.length === 0 ? {} : { unstoredPreparationCaches }),
     ...(drift.documentStaleness === undefined
       ? {}
       : { documentStaleness: drift.documentStaleness }),

@@ -187,17 +187,6 @@ export async function verifyConvergenceLifecycle(
             validation,
           });
         };
-        const apply = async () =>
-          bridgePlan
-            ? await applyKnowledgeInstructionBridgePlan({
-                plan,
-                now: new Date(),
-                recordApplied: record,
-                ...(plan.status === "review_required"
-                  ? { approvedOperationId: plan.operationId, approvedHash: plan.approvalHash }
-                  : {}),
-              })
-            : await applyKnowledgeMigrationPlan(plan, new Date(), record);
         const { receipt, commit } = await applyLifecycleEffect({
           repositoryRoot: root,
           writes: lifecyclePlannedWrites(plan),
@@ -205,7 +194,7 @@ export async function verifyConvergenceLifecycle(
             ? lifecycleEffectNotice(plan, lifecycleCrossCheck(approval))
             : knowledgeMigrationNotice(plan.planId),
           generated: approval === null,
-          apply,
+          apply: (onWritesKept) => applyLifecyclePlan(plan, record, onWritesKept),
           assertCurrent: () => authority.assertCurrent(),
         });
         context.sourceObservation?.noteChange();
@@ -368,6 +357,25 @@ async function currentParkedSources(
         ? assessed.get(item.path) === item.contentHash
         : pending.has(item.path) && captured.get(item.path) === item.contentHash,
   );
+}
+
+/** Applies a lifecycle plan as its own kind; both kinds say when a failure left writes behind. */
+async function applyLifecyclePlan(
+  plan: NonNullable<Awaited<ReturnType<typeof nextLifecyclePlan>>>,
+  recordApplied: (receipt: unknown) => Promise<void>,
+  onWritesKept: () => void,
+) {
+  if (!("profile" in plan))
+    return applyKnowledgeMigrationPlan(plan, new Date(), recordApplied, { onWritesKept });
+  return applyKnowledgeInstructionBridgePlan({
+    plan,
+    now: new Date(),
+    recordApplied,
+    onWritesKept,
+    ...(plan.status === "review_required"
+      ? { approvedOperationId: plan.operationId, approvedHash: plan.approvalHash }
+      : {}),
+  });
 }
 
 /** The lint of the applied plan; its error findings are named in the failure that undoes the plan. */

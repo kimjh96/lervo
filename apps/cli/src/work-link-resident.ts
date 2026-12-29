@@ -1,10 +1,14 @@
 // The work link of the resident process (ADR-0700): the room's ports with each failure said, the
 // watched records, and one timer for the next time something is due. Nothing here runs on a cadence
 // but what waits for memory (ADR-0984) or could not be read (ADR-0980).
+import { randomBytes } from "node:crypto";
+
+import { TurnPauseOffers } from "./turn-pause-offers.js";
 import { WorkArrivals, workArrivalsPath } from "./work-arrivals.js";
 import { workCallTraceLine } from "./work-call-traces.js";
 import { workLookLine } from "./work-look-cost.js";
 import { WatchedRecords } from "./work-records-watch.js";
+import { WatchedRunEnds } from "./work-run-ends-watch.js";
 import { workTurnEndLine } from "./work-turn-end-cost.js";
 import { readWorkContext } from "./work-context.js";
 import { macMemoryPressure } from "./mac-memory-pressure.js";
@@ -21,6 +25,7 @@ import { WorkRoom, type WorkRoomPorts } from "./work-room.js";
 import { failureShown, readFailureLine, saveFailureLine } from "./work-save-failures.js";
 import { messageInTranscript, newWorkItemId, workRoomPorts } from "./work-room-ports.js";
 import { turnCommitsUnknownLine } from "./work-turn-commits.js";
+import { TurnPauses } from "./work-turn-pauses.js";
 import { turnPushesUnknownLine } from "./work-pushed-marker.js";
 import type { RoomJoinFailures } from "./room-join-failures.js";
 
@@ -103,9 +108,15 @@ export function residentWorkLink(
   let notRaised: readonly RepositoryNotRaised[] = [];
   // One watch of the records wakes the link and tells each look which of them changed (ADR-0980).
   const records = new WatchedRecords(report);
+  // The ends of handed programs that the records do not say wake it too (ADR-1049).
+  const runEnds = new WatchedRunEnds({ schedule, report });
   const room = new WorkRoom({
     ...residentRoomPorts(() => link, report, notice, joinFailures),
-    recordsHead: (root) => records.head(root),
+    recordsHead: (root) => {
+      const head = records.head(root);
+      return head === null ? null : head + runEnds.foundIn(root);
+    },
+    runEnds,
   });
   // Before anything is recorded or given out, every repository gets records, and the old ones become
   // records (ADR-0700). The old file is copied before anything can write it again. A repository that
@@ -121,9 +132,21 @@ export function residentWorkLink(
     notice,
     failed: (code, tries, error) => report(saveFailureLine(code, tries, error)),
     notRaised: (root) => notRaised.find((left) => left.root === root)?.code ?? null,
-    watchRecords: (changed) => records.watch(changed),
+    watchRecords: async (changed) => {
+      const stopRecords = await records.watch(changed);
+      const stopRunEnds = runEnds.start(changed);
+      return () => {
+        stopRecords();
+        stopRunEnds();
+      };
+    },
     arrivals: new WorkArrivals(workArrivalsPath(), newWorkItemId, report),
     newItemId: newWorkItemId,
+    pauses: new TurnPauses(
+      new TurnPauseOffers(),
+      () => randomBytes(12).toString("hex"),
+      (error) => report(readFailureLine("turn_pause_failed", error)),
+    ),
     given: messageInTranscript,
   });
   return link;

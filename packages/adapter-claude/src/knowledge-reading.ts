@@ -4,10 +4,11 @@
 // without loading the adapter.
 import { isAbsolute, resolve } from "node:path";
 
-import type {
-  KnowledgeDeliveryReading,
-  KnowledgeToolCall,
-  KnowledgeTurnCall,
+import {
+  HOOK_NO_ANSWER,
+  type KnowledgeDeliveryReading,
+  type KnowledgeToolCall,
+  type KnowledgeTurnCall,
 } from "@lervo/adapter-contract";
 import { braceWords, namedPath, shellStatementCalls } from "@lervo/adapter-contract/shell";
 
@@ -242,6 +243,8 @@ export const claudeKnowledge: KnowledgeDeliveryReading = {
   knowledgeTools: CLAUDE_KNOWLEDGE_TOOLS,
   // A resume keeps the transcript, so the model still holds what it was given.
   contextResetSources: ["startup", "clear", "compact"],
+  // Claude Code 2.1.358 did in a compaction it started itself and in one asked for with `/compact`.
+  compactionTakesInstruction: true,
   toolCalls: claudeKnowledgeToolCalls,
   turnCall: claudeTurnCall,
   // `Read` shows the file's text, or the range it asked for; `Grep` and `Glob` show names, counts,
@@ -261,6 +264,10 @@ export const claudeKnowledge: KnowledgeDeliveryReading = {
     `${JSON.stringify({
       hookSpecificOutput: { hookEventName: "PreToolUse", additionalContext: context },
     })}\n`,
+  batchAnswer: (context) =>
+    `${JSON.stringify({
+      hookSpecificOutput: { hookEventName: "PostToolBatch", additionalContext: context },
+    })}\n`,
   denyAnswer: (reason) =>
     `${JSON.stringify({
       hookSpecificOutput: {
@@ -269,5 +276,9 @@ export const claudeKnowledge: KnowledgeDeliveryReading = {
         permissionDecisionReason: reason.slice(0, MAXIMUM_REASON_CHARACTERS),
       },
     })}\n`,
+  pausingAnswer: (answer, reason) => {
+    const given = answer === HOOK_NO_ANSWER ? {} : (JSON.parse(answer) as object);
+    return `${JSON.stringify({ ...given, continue: false, stopReason: reason })}\n`;
+  },
   shellRewrite: claudeShellRewrite,
 };

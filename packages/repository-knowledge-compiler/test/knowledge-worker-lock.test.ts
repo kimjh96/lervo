@@ -1,8 +1,35 @@
-import { mkdir, mkdtemp, readFile, writeFile, rm } from "node:fs/promises";
+import { readdirSync } from "node:fs";
+import { mkdir, mkdtemp, readdir, readFile, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
-import { expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { openSqliteDatabase } from "@lervo/sqlite-connection";
 import { acquireKnowledgeWorkerLock } from "../src/knowledge-worker-lock.js";
+
+/**
+ * `dies` stops the lock's own write, as a process that dies there would. `appears` runs just before
+ * the lock appears. No hard link can be made, as on an exFAT disk.
+ */
+const disk = vi.hoisted(() => ({ dies: false, appears: () => {} }));
+vi.mock("node:fs", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:fs")>();
+  return {
+    ...actual,
+    writeFileSync: (...args: Parameters<typeof actual.writeFileSync>) => {
+      if (disk.dies) throw new Error("died before the write");
+      actual.writeFileSync(...args);
+    },
+    linkSync: () => {
+      throw Object.assign(new Error("operation not supported on socket, link"), {
+        code: "ENOTSUP",
+      });
+    },
+    renameSync: (...args: Parameters<typeof actual.renameSync>) => {
+      disk.appears();
+      actual.renameSync(...args);
+    },
+  };
+});
 
 it("admits one owner and releases only its exact token across replacement and repeated release", async () => {
   const root = await mkdtemp(resolve(tmpdir(), "lervo-worker-lock-"));
@@ -43,4 +70,96 @@ it("reclaims a dead legacy owner under serialization but preserves a live legacy
   } finally {
     await rm(root, { recursive: true, force: true });
   }
+});
+
+it("makes the lock, whole and on a disk without hard links, while no other worker can", async () => {
+  const root = await mkdtemp(resolve(tmpdir(), "lervo-worker-lock-"));
+  const state = resolve(root, ".lervo/state");
+  const seen: string[] = [];
+  disk.appears = () => {
+    seen.push(...readdirSync(state).filter((name) => name === "knowledge-worker.lock"));
+    const other = openSqliteDatabase(resolve(state, "knowledge-worker-lock.sqlite"), {
+      busyTimeoutMs: 1,
+    });
+    try {
+      other.exec("BEGIN IMMEDIATE");
+      seen.push("another worker came in");
+    } catch (error) {
+      seen.push((error as Error).message);
+    } finally {
+      other.close();
+    }
+  };
+  try {
+    const release = await acquireKnowledgeWorkerLock(root);
+    expect(seen).toEqual(["database is locked"]);
+    expect((await readdir(state)).sort()).toEqual([
+      "knowledge-worker-lock.sqlite",
+      "knowledge-worker.lock",
+    ]);
+    expect(await readFile(resolve(state, "knowledge-worker.lock"), "utf8")).toMatch(
+      new RegExp(`^${process.pid}\\n[0-9a-f-]{36}\\n$`, "u"),
+    );
+    expect(await acquireKnowledgeWorkerLock(root)).toBeNull();
+    await release!();
+  } finally {
+    disk.appears = () => {};
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+describe("a lock that names no owner", () => {
+  let root: string;
+  let path: string;
+  const leave = async (content: string, ageSeconds: number) => {
+    await writeFile(path, content);
+    const at = Date.now() / 1000 - ageSeconds;
+    await utimes(path, at, at);
+  };
+  beforeEach(async () => {
+    root = await mkdtemp(resolve(tmpdir(), "lervo-worker-lock-"));
+    path = resolve(root, ".lervo/state/knowledge-worker.lock");
+    await mkdir(resolve(root, ".lervo/state"), { recursive: true });
+  });
+  afterEach(async () => {
+    disk.dies = false;
+    await rm(root, { recursive: true, force: true });
+  });
+
+  it("takes back an empty lock whose maker died before it wrote its name", async () => {
+    await leave("", 60);
+    const attempts = await Promise.all([
+      acquireKnowledgeWorkerLock(root),
+      acquireKnowledgeWorkerLock(root),
+    ]);
+    expect(attempts.filter(Boolean)).toHaveLength(1);
+    expect(await readFile(path, "utf8")).toMatch(new RegExp(`^${process.pid}\\n`, "u"));
+    await attempts.find(Boolean)!();
+    expect(await readdir(resolve(root, ".lervo/state"))).toEqual(["knowledge-worker-lock.sqlite"]);
+  });
+
+  it("leaves an empty lock alone while its maker may still write", async () => {
+    await leave("", 0);
+    expect(await acquireKnowledgeWorkerLock(root)).toBeNull();
+    expect(await readFile(path, "utf8")).toBe("");
+  });
+
+  it("refuses other content, and keeps a live owner's lock however old it is", async () => {
+    await leave("not a process\n", 60);
+    await expect(acquireKnowledgeWorkerLock(root)).rejects.toThrow("owner is invalid");
+    expect(await readFile(path, "utf8")).toBe("not a process\n");
+    await leave(`${process.pid}\n`, 86_400);
+    expect(await acquireKnowledgeWorkerLock(root)).toBeNull();
+  });
+
+  it("never shows a lock without its owner, and the next turn takes it", async () => {
+    disk.dies = true;
+    await expect(acquireKnowledgeWorkerLock(root)).rejects.toThrow("died before the write");
+    expect(await readdir(resolve(root, ".lervo/state"))).toEqual(["knowledge-worker-lock.sqlite"]);
+    disk.dies = false;
+    await writeFile(`${path}.draft`, "a longer draft that a killed worker left behind\n");
+    const release = await acquireKnowledgeWorkerLock(root);
+    expect(release).not.toBeNull();
+    await release!();
+  });
 });

@@ -1,0 +1,1 @@
+export { LervoSentence } from "./LervoSentence";

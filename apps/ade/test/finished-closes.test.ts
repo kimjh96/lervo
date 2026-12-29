@@ -7,6 +7,7 @@ import { useClosesFinishedSubConversations } from "../src/features/workspaces/mo
 import { retireWorkspace } from "../src/features/workspaces/model/removal-on-demand";
 import { useWorkspaceStore } from "../src/features/workspaces/model/store";
 import type { Workspace } from "../src/features/workspaces/model/types";
+import { useUnclosed } from "../src/features/workspaces/model/unclosed";
 import { RequestFailure } from "../src/ports";
 import { emptyPage } from "./empty-page";
 
@@ -14,6 +15,7 @@ vi.mock("../src/features/workspaces/model/removal-on-demand", () => ({ retireWor
 
 /** How often one ending is closed while its stopped sessions' processes still leave. */
 const CLOSES_WHILE_LEAVING = 3;
+const DONE_AT = "2026-11-25T00:00:00Z";
 
 const finished = (workspaceId: string): Workspace => ({
   workspaceId,
@@ -26,7 +28,7 @@ const finished = (workspaceId: string): Workspace => ({
   sessionId: `session of ${workspaceId}`,
   preparedAt: "2026-11-24T00:00:00Z",
   parentWorkspaceId: "wsp_parent",
-  doneAt: "2026-11-25T00:00:00Z",
+  doneAt: DONE_AT,
 });
 const FIRST = finished("wsp_a");
 const SECOND = finished("wsp_b");
@@ -34,7 +36,6 @@ const THIRD = finished("wsp_c");
 const LEAVING = new RequestFailure("command_failed", { coreCode: "workspace_in_use" });
 const REFUSED = new RequestFailure("command_failed", { coreCode: "workspace_not_finished" });
 
-const warn = vi.spyOn(console, "warn");
 const ports = {} as Parameters<typeof useClosesFinishedSubConversations>[0];
 function Closes() {
   useClosesFinishedSubConversations(ports);
@@ -43,13 +44,13 @@ function Closes() {
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-  warn.mockReset();
   useWorkspaceStore.setState({ workspaces: [FIRST, SECOND], statuses: {}, selected: null });
 });
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
   useWorkspaceStore.setState(useWorkspaceStore.getInitialState());
+  useUnclosed.setState(useUnclosed.getInitialState());
 });
 
 /** Every close fails so while `during` runs; returns the closes tried in it. */
@@ -62,8 +63,8 @@ async function closesDuring(
   await act(async () => root.render(createElement(Closes)));
   await act(during);
   await act(async () => root.unmount());
-  // The core closes a conversation of another state than a finished one only when a person asks.
-  for (const [input] of close.mock.calls) expect(input.finished).toBe(true);
+  // Each close names the ending it is for, so it stops once that ending no longer stands.
+  for (const [input] of close.mock.calls) expect(input.finished).toBe(DONE_AT);
   return close.mock.calls.map(([input]) => input.workspaceId);
 }
 
@@ -71,11 +72,11 @@ async function closesDuring(
 const closesRefusedWith = (failure: RequestFailure) =>
   closesDuring(failure, () => vi.runAllTimersAsync());
 
-it("warns once for each conversation when the code that closes it did not load", async () => {
+it("notes each conversation once, with the code, when the code that closes it did not load", async () => {
   const closed = await closesRefusedWith(new RequestFailure(VIEW_UNAVAILABLE));
   expect(closed).toEqual([FIRST.workspaceId, SECOND.workspaceId]);
-  expect(warn.mock.calls).toEqual(
-    closed.map((id) => ["finished_conversation_not_closed", VIEW_UNAVAILABLE, id]),
+  expect(useUnclosed.getState().failures).toEqual(
+    closed.map((workspaceId) => ({ workspaceId, doneAt: DONE_AT, code: VIEW_UNAVAILABLE })),
   );
 });
 
@@ -83,12 +84,12 @@ it("tries again, a bounded number of times, only while a stopped process leaves"
   const closed = await closesRefusedWith(LEAVING);
   for (const { workspaceId } of [FIRST, SECOND])
     expect(closed.filter((id) => id === workspaceId)).toHaveLength(CLOSES_WHILE_LEAVING);
-  expect(warn).not.toHaveBeenCalled();
+  expect(useUnclosed.getState().failures).toEqual([]);
 });
 
 it("does not try again after another refusal", async () => {
   expect(await closesRefusedWith(REFUSED)).toEqual([FIRST.workspaceId, SECOND.workspaceId]);
-  expect(warn).not.toHaveBeenCalled();
+  expect(useUnclosed.getState().failures).toEqual([]);
 });
 
 it("gives a stopped process time to leave before it tries again", async () => {

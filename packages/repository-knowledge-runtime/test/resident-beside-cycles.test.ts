@@ -39,7 +39,7 @@ function start(signal: AbortSignal) {
   return { armed, beside };
 }
 
-const NAMES = ["ci_runs", "memory_canon", "retention"];
+const NAMES = ["ci_runs", "decision_comparison", "memory_canon", "memory_ground", "retention"];
 
 it("arms each work within the start delay, before and again after a cycle", async () => {
   const { armed, beside } = start(new AbortController().signal);
@@ -51,7 +51,8 @@ it("arms each work within the start delay, before and again after a cycle", asyn
     expect(at).toBeGreaterThanOrEqual(NOON + minimum);
     expect(at).toBeLessThan(armedBy + maximum);
   }
-  // The memory check armed at start has not run yet, so a cycle's end does not move it.
+  // The two memory judgments and the comparison armed at start have not run yet, so a cycle's end
+  // moves none of them.
   armed.clear();
   beside.afterCycle();
   await vi.waitFor(() => expect([...armed.keys()].sort()).toEqual(["ci_runs", "retention"]));

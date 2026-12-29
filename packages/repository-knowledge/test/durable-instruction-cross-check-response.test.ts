@@ -28,6 +28,7 @@ describe("the independent check's response (pli_2ac0b95f)", () => {
       reasonIds: ["changed_actor"],
       statesNoRule: true,
       comparison: { status: "unknown", reason: "comparison_missing" },
+      laterConflicts: [],
     });
     expect(
       parse({

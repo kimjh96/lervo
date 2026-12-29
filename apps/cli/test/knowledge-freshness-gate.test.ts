@@ -158,6 +158,20 @@ describe("ADR-0716 commit gate in the CLI", () => {
     expect(again.err()).toContain("has no open freshness suspicion");
   });
 
+  it("says so when a confirmation could not read what the paths behind it hold", async () => {
+    const root = await stagedCodeChange();
+    await runKnowledgeGate(["--action", "commit"], io(root).io, environment);
+    await writeFile(resolve(root, ".git/index"), "not an index");
+    const confirmed = io(root);
+    expect(
+      await runKnowledgeFreshness(["confirm", "docs/architecture/system.md"], confirmed.io),
+    ).toBe(0);
+    expect(confirmed.out()).toContain("Confirmed docs/architecture/system.md still holds");
+    expect(confirmed.out()).toMatch(
+      /^confirmed_paths_unreadable: Lervo could not read .+ the background may ask about this document again\.$/mu,
+    );
+  });
+
   it("says it is unknown what is suspect when the recorded suspicions cannot be read", async () => {
     const root = await stagedCodeChange();
     await runKnowledgeGate(["--action", "commit"], io(root).io, environment);
@@ -308,6 +322,22 @@ describe("ADR-0716 commit gate in the CLI", () => {
     // This project is not registered on the host, so the linked worktree keeps its own record.
     const starts = (checkout: string) => handedMisses(checkout).map((item) => item.baseRevision);
     expect([starts(root), starts(linked)]).toEqual([[second], [first]]);
+  });
+
+  it("keeps a linked worktree's miss in the main checkout, which outlives it", async () => {
+    const root = await stagedCodeChange();
+    const linked = resolve(root, "../", `${basename(root)}-linked`);
+    roots.push(linked);
+    execFileSync("git", ["-C", root, "worktree", "add", "-q", "-b", "side", linked]);
+    // Its event store is what makes the main checkout the one that keeps the project's evidence.
+    await mkdir(resolve(root, ".lervo/data"), { recursive: true });
+    await writeFile(resolve(root, ".lervo/data/events.sqlite"), "");
+    await freshnessNoticeAtCommit({
+      workingDirectory: linked,
+      now: new Date(),
+      listPaths: () => Promise.reject(new Error("no listing")),
+    });
+    expect([handedMisses(root).length, handedMisses(linked).length]).toEqual([1, 0]);
   });
 
   /** A `PATH` whose Git runs `script` first. */

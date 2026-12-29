@@ -27,7 +27,11 @@ function adapter(answers) {
 }
 
 describe("reading the queue", () => {
-  const asked = { state: "PENDING", description: requestDescription({ review, limit: 3 }) };
+  const asked = {
+    state: "PENDING",
+    description: requestDescription({ review, limit: 3 }),
+    targetUrl: null,
+  };
   const node = (number, extra = {}) => ({
     number,
     title: `fix: ${number}`,
@@ -91,13 +95,13 @@ describe("reading the queue", () => {
 });
 
 describe("building and merging a landing", () => {
-  it("tells joined, contained and conflicting heads apart", async () => {
+  // `landing-git-merge.test.mjs` covers a head GitHub calls a conflict.
+  it("tells joined and contained heads apart", async () => {
     const joinOn = (answer) =>
       adapter({ "POST merges": answer }).github.join("landing/1-a", sha(1), "Merge");
     assert.deepEqual(await joinOn({ sha: sha(2) }), { outcome: "joined" });
     // GitHub answers 204 without a body when the branch holds the head already.
     assert.deepEqual(await joinOn(null), { outcome: "contained" });
-    assert.deepEqual(await joinOn(409), { outcome: "conflicts" });
   });
 
   it("calls a head refused only while GitHub still answers for the branch", async () => {
@@ -143,17 +147,68 @@ describe("building and merging a landing", () => {
     await assert.rejects(merging(500).github.merge(9, sha(1)), /HTTP 500/u);
   });
 
-  it("closes the pull request and its branch, also when the branch is gone", async () => {
+  const runsOf = (digit) =>
+    `GET actions/workflows/code-quality.yml/runs?event=pull_request&head_sha=${sha(digit)}&per_page=20`;
+
+  it("closes the pull request, its branch, and its checks, also when some are gone", async () => {
     const { github, calls } = adapter({
       "PATCH pulls/9": {},
       "DELETE git/refs/heads/landing/1-a": 422,
+      [runsOf(1)]: {
+        workflow_runs: [
+          { id: 7, status: "in_progress" },
+          { id: 6, status: "queued" },
+          { id: 5, status: "completed" },
+        ],
+      },
+      "POST actions/runs/7/cancel": 409,
+      "POST actions/runs/6/cancel": {},
     });
-    await github.close(9, "landing/1-a");
+    await github.close({ number: 9, branch: "landing/1-a", head: sha(1) });
     assert.deepEqual(
       calls.map(({ call }) => call),
-      ["PATCH pulls/9", "DELETE git/refs/heads/landing/1-a"],
+      [
+        "PATCH pulls/9",
+        "DELETE git/refs/heads/landing/1-a",
+        runsOf(1),
+        "POST actions/runs/7/cancel",
+        "POST actions/runs/6/cancel",
+      ],
     );
     assert.deepEqual(calls[0].body, { state: "closed" });
+  });
+
+  it("fails when a run could not be cancelled for another reason than that it ended", async () => {
+    const { github } = adapter({
+      "PATCH pulls/9": {},
+      "DELETE git/refs/heads/landing/1-a": {},
+      [runsOf(1)]: { workflow_runs: [{ id: 7, status: "in_progress" }] },
+      "POST actions/runs/7/cancel": 403,
+    });
+    const closing = github.close({ number: 9, branch: "landing/1-a", head: sha(1) });
+    await assert.rejects(
+      closing,
+      (error) => error instanceof GitHubCallError && error.status === 403,
+    );
+  });
+
+  it("reads the newest push runs of main", async () => {
+    const runs = [{ id: 8 }, { id: 7 }];
+    const { github } = adapter({
+      "GET actions/workflows/code-quality.yml/runs?branch=main&event=push&per_page=100": {
+        workflow_runs: runs,
+      },
+    });
+    assert.deepEqual(await github.mainRuns(), runs);
+  });
+
+  it("creates a branch once, and hides no other refusal", async () => {
+    const branch = "GET git/ref/heads/landing/1-a";
+    const creating = (answers) => adapter(answers).github.createBranch("landing/1-a", sha(1));
+    assert.equal(await creating({ "POST git/refs": {} }), true);
+    assert.equal(await creating({ "POST git/refs": 422, [branch]: {} }), false);
+    await assert.rejects(creating({ "POST git/refs": 422, [branch]: 404 }), GitHubCallError);
+    await assert.rejects(creating({ "POST git/refs": 403 }), /HTTP 403/u);
   });
 
   it("keeps a status within the length GitHub takes", async () => {
@@ -161,12 +216,29 @@ describe("building and merging a landing", () => {
     await github.writeStatus(sha(1), "failure", "x".repeat(300));
     assert.equal(calls[0].body.description.length, STATUS_DESCRIPTION_LIMIT);
     assert.equal(calls[0].body.context, LANDING_CONTEXT);
+    assert.ok(!("target_url" in calls[0].body));
+    await github.writeStatus(sha(1), "pending", "x", github.pullRequestUrl(7));
+    assert.equal(calls[1].body.target_url, `https://github.com/${repository}/pull/7`);
+  });
+
+  it("reads the statuses of a head newest first, and the next page only when it is asked for", async () => {
+    const page = (number) => `GET commits/${sha(1)}/statuses?per_page=100&page=${number}`;
+    const landing = (state, url) => ({ context: LANDING_CONTEXT, state, target_url: url });
+    const { github, calls } = adapter({
+      [page(1)]: [landing("pending", "run/1"), ...Array(99).fill({ context: "other" })],
+      [page(2)]: [landing("error", null)],
+    });
+    const statuses = github.landingStatuses(sha(1));
+    const { value } = await statuses.next();
+    assert.deepEqual([value.state, value.targetUrl, calls.length], ["pending", "run/1", 1]);
+    const rest = await Array.fromAsync(statuses);
+    assert.deepEqual([rest.map(({ state }) => state), calls.length], [["error"], 2]);
   });
 
   it("reads the newest run and the landing status of a head", async () => {
     const { github } = adapter({
       [`GET actions/workflows/code-quality.yml/runs?event=pull_request&head_sha=${sha(1)}&per_page=20`]:
-        { workflow_runs: [{ id: 5 }, { id: 7 }, { id: 6 }] },
+        { workflow_runs: [5, 7, 6].map((id) => ({ id, status: "completed" })) },
       [`GET commits/${sha(1)}/status?per_page=100`]: {
         statuses: [{ context: "other" }, { context: LANDING_CONTEXT, state: "pending" }],
       },
@@ -177,19 +249,44 @@ describe("building and merging a landing", () => {
     assert.equal(await github.landingStatus(sha(2)), null);
   });
 
-  it("says of a cancelled run whether a job other than the required check failed", async () => {
-    const newestOf = (jobs) =>
-      adapter({
-        [`GET actions/workflows/code-quality.yml/runs?event=pull_request&head_sha=${sha(1)}&per_page=20`]:
-          { workflow_runs: [{ id: 7, conclusion: CANCELLED_RUN }] },
-        "GET actions/runs/7/jobs?per_page=100&page=1": jobs,
-      }).github.newestRun(sha(1));
-    const verification = { name: REQUIRED_CHECK, conclusion: "failure" };
-    const shard = (conclusion) => ({ name: "Tests (shard 1/6)", conclusion });
-    const stopped = await newestOf({ jobs: [shard("cancelled"), verification] });
-    assert.deepEqual(stopped, { id: 7, conclusion: CANCELLED_RUN, jobFailed: false });
-    assert.equal((await newestOf({ jobs: [shard("failure"), verification] })).jobFailed, true);
-    // Unread jobs blame no head: the step fails and the next one reads them again.
-    await assert.rejects(newestOf(502), GitHubCallError);
+  /** What the adapter says of a run in `state` whose second attempt has `jobs`. */
+  const newestOf = (state, jobs, annotations = {}) => {
+    const { github, calls } = adapter({
+      [runsOf(1)]: { workflow_runs: [{ id: 7, run_attempt: 2, ...state }] },
+      "GET actions/runs/7/attempts/2/jobs?per_page=100&page=1": jobs,
+      ...annotations,
+    });
+    return github.newestRun(sha(1)).then((run) => ({ ...run, calls: calls.length }));
+  };
+  const goingOn = { status: "in_progress", conclusion: null };
+  const stoppedRun = { status: "completed", conclusion: CANCELLED_RUN };
+  const job = (name, conclusion, extra) => ({ name, conclusion, steps: [{}], ...extra });
+
+  it("says whether a job the required check needs failed, before the run ends too", async () => {
+    const verification = job(REQUIRED_CHECK, "failure");
+    for (const state of [goingOn, stoppedRun]) {
+      const optional = [verification, job("Test reuse shadow", "failure"), job("ADE checks", null)];
+      assert.equal((await newestOf(state, { jobs: optional })).jobFailed, false);
+      const failed = [verification, job("Tests (shard 1/6)", "failure")];
+      assert.equal((await newestOf(state, { jobs: failed })).jobFailed, true);
+      // Unread jobs blame no head: the step fails and the next one reads them again.
+      await assert.rejects(newestOf(state, 502), GitHubCallError);
+    }
+    assert.equal((await newestOf({ status: "completed", conclusion: "failure" }, 502)).calls, 1);
+  });
+
+  it("tells a job its time limit ended from one that was cancelled", async () => {
+    const cancelled = { message: "The operation was canceled." };
+    const limit = "The job has exceeded the maximum execution time of 15m0s";
+    const jobs = {
+      jobs: [
+        job("ADE conversation", "cancelled", { id: 1 }),
+        job("Tests (shard 1/6)", "cancelled", { id: 2, steps: [] }),
+      ],
+    };
+    const read = "GET check-runs/1/annotations";
+    const cut = await newestOf(goingOn, jobs, { [read]: [cancelled, { message: limit }] });
+    assert.deepEqual([cut.jobFailed, cut.timedOutJob], [false, "ADE conversation"]);
+    assert.equal((await newestOf(stoppedRun, jobs, { [read]: [cancelled] })).timedOutJob, null);
   });
 });

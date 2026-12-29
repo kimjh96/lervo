@@ -1,10 +1,11 @@
 /**
  * Evaluates the small GitHub Actions expression subset that workflow tests use for job and step
- * conditions: context lookups, string literals, `==`, `!=`, `!`, `&&`, `||`, parentheses, and
- * status functions supplied by the caller. Missing context values compare as empty strings.
+ * conditions: context lookups, string and number literals, `==`, `!=`, `!`, `&&`, `||`,
+ * parentheses, and status functions supplied by the caller. Missing context values compare as empty
+ * strings, and values of different types as numbers.
  */
 const TOKEN =
-  /\s*('(?:[^']|'')*'|&&|\|\||==|!=|!|\(|\)|[A-Za-z_][\w-]*(?:\.[\w-]+)*\(\)|[A-Za-z_][\w-]*(?:\.[\w-]+)*)/uy;
+  /\s*('(?:[^']|'')*'|&&|\|\||==|!=|!|\(|\)|\d+|[A-Za-z_][\w-]*(?:\.[\w-]+)*\(\)|[A-Za-z_][\w-]*(?:\.[\w-]+)*)/uy;
 
 function tokenize(source) {
   const tokens = [];
@@ -19,6 +20,8 @@ function tokenize(source) {
 }
 
 const truthy = (value) => value !== "" && value !== false && value !== null && value !== undefined;
+const equal = (left, right) =>
+  typeof left === typeof right ? left === right : Number(left) === Number(right);
 const unwrap = (expression) =>
   String(expression)
     .trim()
@@ -39,6 +42,7 @@ export function evaluateWorkflowValue(expression, context) {
     if (token === "!") return !truthy(primary());
     if (token.startsWith("'")) return token.slice(1, -1).replaceAll("''", "'");
     if (token.endsWith("()")) return context.functions[token.slice(0, -2)]();
+    if (/^\d/u.test(token)) return Number(token);
     return token.split(".").reduce((value, key) => value?.[key], context) ?? "";
   }
   function comparison() {
@@ -46,7 +50,7 @@ export function evaluateWorkflowValue(expression, context) {
     while (peek() === "==" || peek() === "!=") {
       const operator = next();
       const right = primary();
-      left = operator === "==" ? left === right : left !== right;
+      left = operator === "==" ? equal(left, right) : !equal(left, right);
     }
     return left;
   }

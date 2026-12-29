@@ -8,9 +8,8 @@ import {
   LineCover,
   LineIconButton,
   Mention,
-  MetaLine,
-  MetaWords,
   MiddleTruncate,
+  Text,
   TextButton,
 } from "@lervo/ui";
 
@@ -45,31 +44,60 @@ export const textEntries: readonly Entry[] = [
     ],
   },
   {
-    module: "MetaLine",
-    name: "Meta line",
+    module: "Text",
+    name: "Text",
     purpose:
-      "A line of meta text beside the content it tells about, its words in one of two tones.",
+      "Words a screen shows, in a type role and a text color, wherever the screen puts them.",
     use: [
-      "Quiet: finished work and separators, which ask nothing of the person",
-      "Attention: what waits on the person",
+      "Primary to act on, secondary to support it, tertiary for what no decision needs",
+      "Attention for what waits on the person",
+      "Without a type or a tone, words inside a line that keep the line's own",
     ],
-    avoid: ["Text from the person or an agent", "A failure, which an Inline alert shows"],
+    avoid: [
+      "A failure, which an Inline alert shows",
+      "A list section's name, which a Section heading shows",
+      "An agent's Markdown",
+    ],
     variants: [
       {
-        name: "Quiet",
+        name: "Title",
         render: () => (
-          <MetaLine>
-            <MetaWords tone="quiet">3 questions answered</MetaWords>
-          </MetaLine>
+          <Text as="p" type="title" tone="primary">
+            Yuna
+          </Text>
         ),
       },
       {
-        name: "Attention",
+        name: "Body",
         render: () => (
-          <MetaLine>
-            <MetaWords tone="attention">Yuna needs you</MetaWords>
-            <MetaWords tone="quiet">, 2 tasks in the background</MetaWords>
-          </MetaLine>
+          <Text as="p" type="body" tone="primary">
+            Claude Opus
+          </Text>
+        ),
+      },
+      {
+        name: "Note",
+        render: () => (
+          <Text as="p" type="note" tone="secondary">
+            Product Owner
+          </Text>
+        ),
+      },
+      {
+        name: "Meta",
+        render: () => (
+          <Text as="p" type="meta" tone="tertiary">
+            3 questions answered
+          </Text>
+        ),
+      },
+      {
+        name: "Attention inside a line",
+        render: () => (
+          <Text as="div" type="meta">
+            <Text tone="attention">Yuna needs you</Text>
+            <Text tone="tertiary">, 2 tasks in the background</Text>
+          </Text>
         ),
       },
     ],
@@ -84,7 +112,7 @@ export const textEntries: readonly Entry[] = [
     variants: [false, true].map((expanded) => ({
       name: expanded ? "Open" : "Closed",
       render: () => (
-        <MetaLine>
+        <Text as="div" type="meta">
           <div
             id={`line-cover-${String(expanded)}`}
             style={{ position: "relative", padding: "var(--space-4) var(--space-8)" }}
@@ -97,7 +125,7 @@ export const textEntries: readonly Entry[] = [
               onClick={() => undefined}
             />
           </div>
-        </MetaLine>
+        </Text>
       ),
     })),
   },

@@ -1,6 +1,6 @@
 import { readRepositoryHold } from "@lervo/repository-registry";
 import { fullCycleRetentionSlice } from "./full-cycle-retention-slice.js";
-import { runDecisionComparisonStep } from "./decision-comparison-step.js";
+import { runCycleIntake } from "./cycle-intake.js";
 import { runDocumentUpkeep } from "./document-upkeep.js";
 import { runPracticeLearningCycle } from "./practice-stage.js";
 import { loadConvergenceDelegation } from "./delegation.js";
@@ -8,15 +8,12 @@ import { foregroundWorkPending } from "./foreground-admission.js";
 import type { ProjectStorage } from "@lervo/project-storage";
 import type { ConvergenceOwnerVerdict } from "./convergence-owner-verdict.js";
 import {
-  processRepositoryKnowledgeJobs,
   requeueStalledRepositoryKnowledgeJobs,
   withProcessCostScope,
   withRepositoryKnowledgeScanReuse,
   type KnowledgeConvergenceStatus,
 } from "@lervo/repository-knowledge";
 import { withRepositoryKnowledgeWorkerLock } from "@lervo/repository-knowledge-compiler";
-import { changeReviewDeferred } from "./change-review-admission.js";
-import { createChangeReviewHost } from "./change-review-host.js";
 import { convergenceRuntimeContext } from "./convergence-runtime-context.js";
 import { convergenceRecoveryStatus } from "./recovery-status.js";
 import type { DocumentFreshnessCycleResult } from "./freshness-stage.js";
@@ -30,6 +27,7 @@ import {
   readMaintenanceObservation,
   recordMaintenanceObservation,
 } from "./maintenance-observation.js";
+import { convergenceNoLongerOverdue, turnBeginsWithConvergence } from "./maintenance-schedule.js";
 import type {
   KeptFindings,
   KnowledgeCycleYieldReason,
@@ -154,6 +152,38 @@ async function recordConvergence(
   return convergence;
 }
 
+interface KnownConvergence {
+  convergence: KnowledgeConvergenceStatus;
+  convergenceObservedAt?: string;
+}
+
+/**
+ * What a turn that did not look at convergence says of it: the last observation and when that was
+ * made, or null without one. It records nothing, because a new time would show an old reason as
+ * today's.
+ */
+async function observedConvergence(storage: ProjectStorage): Promise<KnownConvergence | null> {
+  const observed = await readMaintenanceObservation(
+    storage.paths.repositoryRoot,
+    storage.manifest.projectId,
+  );
+  return observed === null
+    ? null
+    : { convergence: observed.status, convergenceObservedAt: observed.observedAt };
+}
+
+/** The same for a turn that has the time to look when there is no observation; it records that. */
+async function lastKnownConvergence(
+  storage: ProjectStorage,
+  record: (status: KnowledgeConvergenceStatus) => Promise<KnowledgeConvergenceStatus>,
+): Promise<KnownConvergence> {
+  return (
+    (await observedConvergence(storage)) ?? {
+      convergence: await record((await inspectConvergenceDebt(storage)).status),
+    }
+  );
+}
+
 /** What every provider call of a cycle needs, whichever step makes it. */
 function providerCallContext(
   input: KnowledgeWorkerCycleInput,
@@ -181,7 +211,13 @@ async function runKnowledgeWorkerCycle(
   // lost: queued owner turns and pending stages stay due until the owner releases the hold.
   if ((await readRepositoryHold(root)) !== null)
     return { status: "busy", reason: "repository_owner_hold" };
-  if (!(await observeTerminalSkillsUnlessUpgradeWaits(input, kept))) return yielded(input);
+  const owner = input.owner === undefined ? null : await input.owner();
+  // ADR-1053: the turn after one that never reached convergence begins with it. A host that
+  // converges nothing has only the one order, so it neither reads nor writes the schedule.
+  const convergenceFirst =
+    (owner === null || owner.role === "owner") && (await turnBeginsWithConvergence(root));
+  const observeTerminalSkills = () => observeTerminalSkillsUnlessUpgradeWaits(input, kept);
+  if (!convergenceFirst && !(await observeTerminalSkills())) return yielded(input);
   const signal = input.signal ?? new AbortController().signal;
   const liveWorkPending = input.liveWorkPending ?? foregroundWorkPending(root);
   const boundaries = workerCycleBoundaries(input);
@@ -206,8 +242,7 @@ async function runKnowledgeWorkerCycle(
     );
   // ADR-0660: under this host's retention turn, so the host-wide pace holds in full cycles too.
   await fullCycleRetentionSlice(input, liveWorkPending, signal, boundaries.at);
-  const owner = input.owner === undefined ? null : await input.owner();
-  if (owner !== null && owner.role !== "owner")
+  if (owner !== null && owner.role !== "owner") {
     return runNonOwnerCycle({
       storage: input.storage,
       owner,
@@ -216,6 +251,7 @@ async function runKnowledgeWorkerCycle(
       mustYield,
       yieldReason: () => yieldReasonOf(input),
     });
+  }
   const shared = {
     ...upgradePreemption,
     ...callContext,
@@ -234,6 +270,15 @@ async function runKnowledgeWorkerCycle(
     now: () => new Date(),
     providerQuantum: context.providerQuantum!,
   };
+  const intake = () =>
+    runCycleIntake({
+      cycle: input,
+      ownerTurnWork,
+      practiceContext,
+      reviewContext: context,
+      mustYield,
+      kept,
+    });
   const record = (convergence: KnowledgeConvergenceStatus) =>
     recordConvergence(input.storage, owner, convergence);
   const result = await withRepositoryKnowledgeWorkerLock(root, async () => {
@@ -242,55 +287,26 @@ async function runKnowledgeWorkerCycle(
     if (transaction === "recovery_required")
       return { outcomes: [], convergence: await record(convergenceRecoveryStatus(input.storage)) };
     if (await mustYield()) return YIELDED;
-    const freshnessCalls = input.maximumFreshnessPreparationCallsPerTurn ?? callsPerTurn;
-    const prepared = await prepareDocumentFreshness(freshnessContext, freshnessCalls, mustYield);
-    if (prepared !== null) kept.freshnessPreparation = prepared;
-    if (preparationEndsCycle(prepared, providerQuantum.remaining)) {
-      const observed = await readMaintenanceObservation(root, input.storage.manifest.projectId);
-      return {
-        outcomes: [],
-        convergence: await record(
-          observed?.status ?? (await inspectConvergenceDebt(input.storage)).status,
-        ),
-        freshness: prepared,
-      };
+    if (!convergenceFirst) {
+      const freshnessCalls = input.maximumFreshnessPreparationCallsPerTurn ?? callsPerTurn;
+      const prepared = await prepareDocumentFreshness(freshnessContext, freshnessCalls, mustYield);
+      if (prepared !== null) kept.freshnessPreparation = prepared;
+      if (preparationEndsCycle(prepared, providerQuantum.remaining)) {
+        await convergenceNoLongerOverdue(root);
+        return {
+          outcomes: [],
+          ...(await lastKnownConvergence(input.storage, record)),
+          onlyPrepared: true as const,
+          freshness: prepared,
+        };
+      }
+      if (await mustYield()) return YIELDED;
     }
-    if (await mustYield()) return YIELDED;
     await withProcessCostScope("retention", () => retainConvergenceState(input.storage));
-    // Owner-turn capture (ADR-0467) runs first: it is small, bounded per cycle, and its result is
-    // what the next prompt shows. Its failure leaves the queue for a later cycle and blocks nothing.
+    const before = convergenceFirst ? null : await intake();
+    if (!convergenceFirst && before === null) return YIELDED;
     if (await mustYield()) return YIELDED;
-    // ADR-0545: the owner stated the rules it applies between capture and scope derivation, so no
-    // review command waits on the owner or an agent, and a captured rule is due for derivation in the
-    // cycle that stores it (ADR-0732). A failure leaves every candidate for the next cycle.
-    const ownerTurns = await ownerTurnWork(input.applyOwnerStatedInstructions);
-    if (await mustYield()) return YIELDED;
-    // ADR-0930: a commit's agent waits for these answers, so they come before the longer stages.
-    kept.comparedRequests = await runDecisionComparisonStep({
-      context: freshnessContext,
-      lane: "requested",
-      mustYield,
-    });
-    if (await mustYield()) return YIELDED;
-    await withProcessCostScope("practice", () =>
-      runPracticeLearningCycle(practiceContext, "write"),
-    );
-    if (await mustYield()) return YIELDED;
-    // Live work or a paused provider leaves change jobs queued instead of spending their attempts.
-    const outcomes = await withProcessCostScope("change_review", async () =>
-      (await changeReviewDeferred(context))
-        ? []
-        : processRepositoryKnowledgeJobs({
-            repositoryRoot: root,
-            events: input.storage.events,
-            artifacts: input.storage.artifacts,
-            workerId: input.workerId,
-            maximumJobs: 1,
-            host: createChangeReviewHost(context),
-          }),
-    );
-    kept.outcomes = outcomes;
-    if (await mustYield()) return YIELDED;
+    await convergenceNoLongerOverdue(root);
     const delegation = await loadConvergenceDelegation(root);
     let convergence: KnowledgeConvergenceStatus;
     try {
@@ -306,17 +322,28 @@ async function runKnowledgeWorkerCycle(
         }),
       );
     } catch (error) {
+      // An upgrade abandoned the opening scan, so this turn looked at nothing.
+      if (isUpgradePreemption(error)) Object.assign(kept, await observedConvergence(input.storage));
       const stopped = await convergenceStopReason(error, root);
       if (stopped === "busy") return MATERIALIZATION_BUSY;
       const recovery = await record(convergenceRecoveryStatus(input.storage));
-      return { outcomes, convergence: recovery, ownerTurns };
+      return { outcomes: [], convergence: recovery, ...before };
     }
     kept.convergence = await record(convergence);
+    const taken = before ?? (await intake());
+    if (taken === null) return YIELDED;
     const freshness = await runDocumentUpkeep(freshnessContext, convergence, mustYield, kept);
     if (freshness === null) return YIELDED;
-    return { outcomes, convergence, freshness, ownerTurns };
+    return { ...taken, convergence, freshness };
   });
-  if (result.status === "busy" || result.result === MATERIALIZATION_BUSY) return { status: "busy" };
+  if (result.status === "busy") {
+    // The worker that holds the repository takes this turn, so a mark this one set goes with it.
+    if (!convergenceFirst) await convergenceNoLongerOverdue(root);
+    return { status: "busy" };
+  }
+  if (result.result === MATERIALIZATION_BUSY) return { status: "busy" };
   if (result.result === YIELDED) return yielded(input);
+  if (convergenceFirst && ((await mustYield()) || !(await observeTerminalSkills())))
+    return yielded(input);
   return { status: "processed", ...result.result };
 }

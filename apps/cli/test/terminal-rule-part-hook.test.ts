@@ -5,7 +5,10 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 import { knowledgeStoreDirectoryOf, openKnowledgeStoreStorage } from "@lervo/project-storage";
-import { withPolicyKnowledgeAuthority } from "@lervo/repository-knowledge";
+import {
+  REPOSITORY_RULE_SET_SCHEMA_VERSION,
+  withPolicyKnowledgeAuthority,
+} from "@lervo/repository-knowledge";
 import {
   applyKnowledgeStoreMigration,
   planKnowledgeStoreMigration,
@@ -91,7 +94,7 @@ async function part(root: string, index: number): Promise<string | null> {
 
 function set(rules: number): RepositoryRuleSetFile {
   return {
-    schemaVersion: 1,
+    schemaVersion: REPOSITORY_RULE_SET_SCHEMA_VERSION,
     authority: "store",
     emptyHost: false,
     version: 9,
@@ -263,7 +266,7 @@ describe("rule part handlers (ADR-0719)", () => {
     const loaded = { set: set(30), miss: null };
     const fourth = repositoryRulePart(loaded, 4, 9000).text;
     expect(fourth).toMatch(
-      /\d+ more parts? of these rules come in full with your first tool call/u,
+      /\d+ more parts? of these rules come in full with your next tool calls, or before the act they cover/u,
     );
   });
 });

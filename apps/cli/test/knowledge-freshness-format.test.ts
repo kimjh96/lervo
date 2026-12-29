@@ -57,6 +57,16 @@ describe("ADR-0716 suspicion queue in freshness status", () => {
     expect(formatDocumentFreshnessStatus(status(queue))).toContain(
       "unchecked changes 0 · unchecked changes dropped 22 (unknown of them ranges of the resident)",
     );
+    // A cycle an older version recorded never looked for the agents' answers.
+    expect(formatDocumentFreshnessStatus(status(queue))).not.toContain("agents' answers");
+    // A failure has its code and what it means; what was read has nothing to explain.
+    expect(formatDocumentFreshnessStatus(status({ ...queue, answers: "read" }))).toMatch(
+      /agents' answers read$/mu,
+    );
+    for (const answers of ["agent_store_unreadable", "undecided", "not_kept"] as const)
+      expect(formatDocumentFreshnessStatus(status({ ...queue, answers }))).toMatch(
+        new RegExp(`agents' answers ${answers} \\(Lervo could not .+; the next cycle .+\\)$`, "mu"),
+      );
     const unread = {
       ...queue,
       uncheckedCount: null,
@@ -106,5 +116,54 @@ describe("ADR-0716 suspicion queue in freshness status", () => {
     expect(formatDocumentFreshnessStatus(report)).toContain(
       "summary set (4 areas): AGENTS.md 9 areas (+5), docs/product/vision.md 4 areas (+0)",
     );
+  });
+});
+
+describe("ADR-1066 removed code names in freshness status", () => {
+  const text = (codeNames: DocumentFreshnessStatusReport["codeNames"]) =>
+    formatDocumentFreshnessStatus({ ...status(undefined), codeNames });
+
+  it("counts what the check has not decided", () => {
+    expect(text({ status: "read", waitingDocuments: 3, undatedNames: 2 })).toContain(
+      "removed code names: documents not dated yet 3 · names without a dated line 2",
+    );
+  });
+
+  it("says a check that was not made is unknown, with its code first and what comes next", () => {
+    expect(text(null)).toContain("removed code names: not observed in the last cycle");
+    const unavailable = text({
+      ...{ status: "unavailable", reasonCode: "freshness_code_names_unreadable" },
+      detail: "missing object",
+    });
+    expect(unavailable).toContain(
+      "removed code names: freshness_code_names_unreadable · Lervo could not check which documents name removed code, so their number is unknown (missing object) · it checks again after the next change or the next day",
+    );
+  });
+
+  it("says nothing for a cycle an older version recorded", () => {
+    expect(formatDocumentFreshnessStatus(status(undefined))).not.toContain("removed code names");
+  });
+});
+
+describe("ADR-1070 evidence gaps in freshness status", () => {
+  const recovering = (gapCounts: Record<string, number>) =>
+    formatDocumentFreshnessStatus({
+      ...status(undefined),
+      technicalRecovery: {
+        pending: 1,
+        exhausted: 2,
+        reasonCounts: { freshness_evidence_unavailable: 3 },
+        gapCounts,
+      },
+    });
+
+  it("counts what kept the evidence from being whole", () => {
+    expect(recovering({ changed_path_not_readable: 2, too_many_dependency_paths: 1 })).toContain(
+      "evidence gaps: changed_path_not_readable 2, too_many_dependency_paths 1",
+    );
+  });
+
+  it("has no such line when no gap was recorded", () => {
+    expect(recovering({})).not.toContain("evidence gaps");
   });
 });

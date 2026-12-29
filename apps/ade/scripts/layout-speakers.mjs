@@ -21,33 +21,33 @@ const WITHIN_RUN = px("4");
  * room from what the row before it shows to what it shows first: its speaker line where it has
  * one. What a row shows ends at the last box its contents draw, so neither row's padding counts.
  */
-const readRooms = (page) =>
-  page.evaluate(() => {
-    const line = `.${document.querySelector("[data-speaker-line]").dataset.speakerLine}`;
-    const rows = [...document.querySelectorAll("[data-row]")];
+const readRooms = (page, items) =>
+  page.evaluate((items) => {
+    // The speaker line is the paragraph that opens with an agent's mark.
+    const line = "p:has([data-color])";
+    const rows = [...document.querySelectorAll("[data-index]")];
     return rows.slice(1).map((row, index) => {
       const range = document.createRange();
       range.selectNodeContents(rows[index]);
       const above = range.getBoundingClientRect().bottom;
       const first = row.querySelector(line) ?? row.firstElementChild;
       return {
-        row: row.dataset.row,
-        speaks: row.dataset.change === "true",
+        ...items[index + 1],
         lined: row.querySelector(line) !== null,
         kind: row.dataset.kind,
         follows: row.dataset.follows,
         room: first.getBoundingClientRect().top - above,
       };
     });
-  });
+  }, items);
 
 export const speakerChecks = {
   "a change of speaker keeps one room wherever it lands; only one speaker's run sits close": async (
     page,
   ) => {
-    await page.evaluate(() => globalThis.__layout.speakers());
+    const items = await page.evaluate(() => globalThis.__layout.speakers());
     await page.waitForTimeout(100);
-    const rooms = await readRooms(page);
+    const rooms = await readRooms(page, items);
     const changes = rooms.filter(({ speaks }) => speaks);
     for (const { row, speaks, lined } of rooms)
       assert.equal(lined, speaks, `${row} shows a speaker line only where its speaker changes`);

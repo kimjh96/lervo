@@ -22,10 +22,12 @@ import type {
   RepositoryKnowledgePreparedScanOptions,
   RepositorySource,
   RepositorySourceUnit,
+  RepositorySourceUnitIdentity,
   RepositoryEntrypointDisposition,
 } from "./types.js";
 import { RepositoryKnowledgeError } from "./types.js";
 import { documentConceptId, documentConceptTitle, isConceptDocument } from "./document-concepts.js";
+import type { DocumentDerivations } from "./document-derivations.js";
 import { KNOWLEDGE_CONCEPT_MAXIMUM_BYTES } from "./concept-registry-read.js";
 import {
   assertNoKnowledgeMaterializationTransaction,
@@ -41,6 +43,7 @@ import {
   repositoryKnowledgePublicationSnapshotId,
   repositorySourceCanEnterStructuralPublication,
 } from "./publication-snapshot.js";
+import { SNAPSHOT_ID_SCHEME } from "./snapshot-groups.js";
 import { repositoryInstructionPaths } from "./document-layout.js";
 import { archiveScopes, historicalDocumentMarker } from "./historical-documents.js";
 import { repositoryInstructionRouteBlock } from "./instruction-routes.js";
@@ -52,6 +55,7 @@ import {
   type GeneratedOutputRecord,
   type GenerationManifest,
 } from "./recorded-generations.js";
+import { categoryPublications, markdownLink } from "./structural-navigation.js";
 import { scanUnitsBySource } from "./scan-unit-index.js";
 import { scanWithoutEvidence } from "./scan-without-evidence.js";
 import {
@@ -106,12 +110,6 @@ function profile(source: RepositorySource): ConceptSidecar["publicationProfile"]
   if (/(architecture|vision)/i.test(source.path)) return "architecture_context";
   if (source.kind === "instruction" || source.agentArtifact !== undefined) return "reference";
   return "explanation";
-}
-
-function markdownLink(indexPath: string, target: string): string {
-  const from = resolve("/repository", indexPath, "..");
-  const to = resolve("/repository", target);
-  return relative(from, to).split(sep).join("/").split("/").map(encodeURIComponent).join("/");
 }
 
 function groupKey(
@@ -221,174 +219,6 @@ function structuralOverview(input: {
   return lines.join("\n");
 }
 
-function categoryPublication(input: {
-  title: string;
-  path: string;
-  lines: string[];
-  messages: RepositoryPublicationMessages;
-}): string {
-  return [
-    structuralPublicationHeader,
-    `# ${input.title}`,
-    "",
-    `> ${input.messages.generatedNavigation}`,
-    "",
-    ...input.lines,
-    "",
-  ].join("\n");
-}
-
-function sourceNavigationLine(
-  path: string,
-  source: RepositorySource,
-  language: string,
-  messages: RepositoryPublicationMessages,
-  historical: boolean,
-): string {
-  const title = documentConceptTitle(source, language, messages.sourceTitleFallback).slice(0, 160);
-  const label = historical ? ` — ${messages.historicalLabel}` : "";
-  return `- [${title}](${markdownLink(path, source.path)}) — \`${source.path}\`${label}`;
-}
-
-function assertNavigationBound(path: string, content: string, maxBytes: number): void {
-  if (Buffer.byteLength(content) > maxBytes) {
-    throw new RepositoryKnowledgeError(
-      "knowledge_source_limit_exceeded",
-      `${path} navigation publication exceeds the policy byte limit.`,
-    );
-  }
-}
-
-function categoryPublications(input: {
-  label: string;
-  slug: string;
-  path: string;
-  sources: RepositorySource[];
-  messages: RepositoryPublicationMessages;
-  maxEntries: number;
-  maxBytes: number;
-  language: string;
-  historical: boolean;
-}): Array<Omit<DesiredOutput, "contentHash">> {
-  const direct = categoryPublication({
-    title: input.label,
-    path: input.path,
-    lines: input.sources.map((source) =>
-      sourceNavigationLine(input.path, source, input.language, input.messages, input.historical),
-    ),
-    messages: input.messages,
-  });
-  if (input.sources.length <= input.maxEntries && Buffer.byteLength(direct) <= input.maxBytes) {
-    return [{ path: input.path, mediaType: "text/markdown", content: direct }];
-  }
-
-  const pages: Array<{ path: string; content: string; count: number }> = [];
-  let current: RepositorySource[] = [];
-  const publishPage = (): void => {
-    if (current.length === 0) return;
-    const pageNumber = pages.length + 1;
-    const pagePath = `${input.path.slice(0, -3)}/page-${String(pageNumber).padStart(3, "0")}.md`;
-    const content = categoryPublication({
-      title: `${input.label} — ${input.messages.page} ${pageNumber}`,
-      path: pagePath,
-      lines: current.map((source) =>
-        sourceNavigationLine(pagePath, source, input.language, input.messages, input.historical),
-      ),
-      messages: input.messages,
-    });
-    assertNavigationBound(pagePath, content, input.maxBytes);
-    pages.push({ path: pagePath, content, count: current.length });
-    current = [];
-  };
-  for (const source of input.sources) {
-    const candidate = [...current, source];
-    const pageNumber = pages.length + 1;
-    const pagePath = `${input.path.slice(0, -3)}/page-${String(pageNumber).padStart(3, "0")}.md`;
-    const candidateContent = categoryPublication({
-      title: `${input.label} — ${input.messages.page} ${pageNumber}`,
-      path: pagePath,
-      lines: candidate.map((item) =>
-        sourceNavigationLine(pagePath, item, input.language, input.messages, input.historical),
-      ),
-      messages: input.messages,
-    });
-    if (
-      current.length > 0 &&
-      (candidate.length > input.maxEntries || Buffer.byteLength(candidateContent) > input.maxBytes)
-    )
-      publishPage();
-    current.push(source);
-    if (current.length === 1) {
-      const single = categoryPublication({
-        title: `${input.label} — ${input.messages.page} ${pages.length + 1}`,
-        path: pagePath,
-        lines: [
-          sourceNavigationLine(pagePath, source, input.language, input.messages, input.historical),
-        ],
-        messages: input.messages,
-      });
-      assertNavigationBound(pagePath, single, input.maxBytes);
-    }
-  }
-  publishPage();
-
-  const pageLines = (path: string, values: typeof pages): string[] =>
-    values.map(
-      (page, index) =>
-        `- [${input.messages.page} ${index + 1}](${markdownLink(path, page.path)}) — ${input.messages.itemCount(page.count, "document")}`,
-    );
-  let rootLines = pageLines(input.path, pages);
-  let rootContent = categoryPublication({
-    title: input.label,
-    path: input.path,
-    lines: rootLines,
-    messages: input.messages,
-  });
-  const catalogs: Array<{ path: string; content: string; count: number }> = [];
-  if (rootLines.length > input.maxEntries || Buffer.byteLength(rootContent) > input.maxBytes) {
-    for (let offset = 0; offset < pages.length; offset += input.maxEntries) {
-      const values = pages.slice(offset, offset + input.maxEntries);
-      const catalogNumber = catalogs.length + 1;
-      const catalogPath = `${input.path.slice(0, -3)}/catalog-${String(catalogNumber).padStart(3, "0")}.md`;
-      const content = categoryPublication({
-        title: `${input.label} — ${input.messages.catalog} ${catalogNumber}`,
-        path: catalogPath,
-        lines: values.map(
-          (page, index) =>
-            `- [${input.messages.page} ${offset + index + 1}](${markdownLink(catalogPath, page.path)}) — ${input.messages.itemCount(page.count, "document")}`,
-        ),
-        messages: input.messages,
-      });
-      assertNavigationBound(catalogPath, content, input.maxBytes);
-      catalogs.push({
-        path: catalogPath,
-        content,
-        count: values.reduce((total, value) => total + value.count, 0),
-      });
-    }
-    rootLines = catalogs.map(
-      (catalog, index) =>
-        `- [${input.messages.catalog} ${index + 1}](${markdownLink(input.path, catalog.path)}) — ${input.messages.itemCount(catalog.count, "document")}`,
-    );
-    rootContent = categoryPublication({
-      title: input.label,
-      path: input.path,
-      lines: rootLines,
-      messages: input.messages,
-    });
-  }
-  assertNavigationBound(input.path, rootContent, input.maxBytes);
-  return [
-    { path: input.path, mediaType: "text/markdown", content: rootContent },
-    ...catalogs.map(({ path, content }) => ({
-      path,
-      mediaType: "text/markdown" as const,
-      content,
-    })),
-    ...pages.map(({ path, content }) => ({ path, mediaType: "text/markdown" as const, content })),
-  ];
-}
-
 function sourceFileUnit(
   scan: RepositoryKnowledgeScan,
   source: RepositorySource,
@@ -436,6 +266,44 @@ function boundedConceptContent(concept: ConceptSidecar): string {
   return content;
 }
 
+/** The stored record of the structural bundle, with the scheme its snapshot id was made by. */
+function structuralBundleContent(bundle: {
+  bundleId: string;
+  title: string;
+  publicationLanguage: string;
+  entryPath: string;
+  publicationRoot: string;
+  conceptIds: readonly string[];
+  sourceSnapshotId: string;
+}): string {
+  return yaml({
+    schemaVersion: 1,
+    ...bundle,
+    sourceSnapshotScheme: SNAPSHOT_ID_SCHEME,
+    assurance: "unreviewed",
+  });
+}
+
+/**
+ * The file that registers a concept. It is written from the concept alone, so the concept itself
+ * is the key it is kept under.
+ */
+function conceptOutput(
+  concept: ConceptSidecar,
+  derivations: DocumentDerivations | undefined,
+): DesiredOutput {
+  const write = (): DesiredOutput => {
+    const content = boundedConceptContent(concept);
+    return {
+      path: shardedKnowledgeArtifactPath(structuralConceptDirectory, concept.conceptId, "yaml"),
+      mediaType: "application/yaml",
+      content,
+      contentHash: sha256(content),
+    };
+  };
+  return derivations?.derive("concept_file", JSON.stringify(concept), write) ?? write();
+}
+
 function desiredOutputs(input: {
   scan: RepositoryKnowledgeScan;
   projectName: string;
@@ -449,6 +317,7 @@ function desiredOutputs(input: {
   archiveScopes: readonly string[];
   /** The policy hands the repository's knowledge to the Lervo store. */
   rulesInStore: boolean;
+  derivations: DocumentDerivations | undefined;
 }): {
   outputs: DesiredOutput[];
   registeredUserDocuments: number;
@@ -642,8 +511,7 @@ function desiredOutputs(input: {
     {
       path: shardedKnowledgeArtifactPath(structuralBundleDirectory, bundleId, "yaml"),
       mediaType: "application/yaml",
-      content: yaml({
-        schemaVersion: 1,
+      content: structuralBundleContent({
         bundleId,
         title: messages.repositoryKnowledge,
         publicationLanguage: input.publication.language,
@@ -651,16 +519,13 @@ function desiredOutputs(input: {
         publicationRoot: input.publicationRoot,
         conceptIds: concepts.map((concept) => concept.conceptId),
         sourceSnapshotId: publicationSnapshotId,
-        assurance: "unreviewed",
       }),
     },
-    ...concepts.map((concept) => ({
-      path: shardedKnowledgeArtifactPath(structuralConceptDirectory, concept.conceptId, "yaml"),
-      mediaType: "application/yaml" as const,
-      content: boundedConceptContent(concept),
-    })),
   ];
-  const outputs = base.map((output) => ({ ...output, contentHash: sha256(output.content) }));
+  const outputs = [
+    ...base.map((output) => ({ ...output, contentHash: sha256(output.content) })),
+    ...concepts.map((concept) => conceptOutput(concept, input.derivations)),
+  ];
   return {
     outputs,
     registeredUserDocuments: documents.length,
@@ -815,6 +680,7 @@ export async function createKnowledgeMigrationPlan(input: {
   reconciliationMode?: KnowledgeMigrationPlan["reconciliation"]["strategy"];
   supplementalSources?: RepositoryKnowledgeScanOptions["supplementalSources"];
   preparedScan?: RepositoryKnowledgePreparedScanOptions["preparedScan"];
+  derivations?: DocumentDerivations | undefined;
 }): Promise<KnowledgeMigrationPlan> {
   const root = resolve(input.repositoryRoot);
   const { manifest, policy, scan, previous } = await configuredRepositoryKnowledgeScan(root, {
@@ -832,6 +698,7 @@ export async function createKnowledgeMigrationPlan(input: {
     mode: input.mode ?? "migrate",
     repairMode: input.repairMode ?? "none",
     reconciliationMode: input.reconciliationMode ?? "full",
+    derivations: input.derivations,
   });
 }
 
@@ -862,6 +729,7 @@ async function buildKnowledgeMigrationPlan(input: {
   reconciliationMode: KnowledgeMigrationPlan["reconciliation"]["strategy"];
   /** ADR-0713: held registry files this plan neither reads, writes, deletes, nor re-records. */
   heldOutputPaths?: ReadonlySet<string>;
+  derivations: DocumentDerivations | undefined;
 }): Promise<KnowledgeMigrationPlan> {
   const { root, manifest, policy, previous } = input;
   const scan = scanWithoutEvidence(input.scan);
@@ -876,6 +744,7 @@ async function buildKnowledgeMigrationPlan(input: {
     publication: policy.publication,
     archiveScopes: archiveScopes(layout.taxonomy),
     rulesInStore: policy.knowledge?.authority === "store",
+    derivations: input.derivations,
   });
   const impact = await analyzeRepositoryKnowledgeImpact({ repositoryRoot: root, scan });
   const reconciliation = await summarizeIncrementalReconciliation({
@@ -995,6 +864,7 @@ export async function createKnowledgeMigrationPlanForScan(input: {
   mode?: "migrate" | "refresh";
   /** ADR-0713: held concept files the recompile leaves untouched and its manifest re-records. */
   heldOutputPaths?: ReadonlySet<string>;
+  derivations?: DocumentDerivations | undefined;
 }): Promise<KnowledgeMigrationPlan> {
   const root = resolve(input.repositoryRoot);
   await assertNoKnowledgeMaterializationTransaction({ repositoryRoot: root });
@@ -1018,20 +888,23 @@ export async function createKnowledgeMigrationPlanForScan(input: {
     mode: input.mode ?? "refresh",
     repairMode: "none",
     reconciliationMode: "full",
+    derivations: input.derivations,
     ...(input.heldOutputPaths === undefined ? {} : { heldOutputPaths: input.heldOutputPaths }),
   });
 }
 
-async function configuredRepositoryKnowledgeScan(
+async function configuredRepositoryKnowledgeScan<
+  Unit extends RepositorySourceUnitIdentity = RepositorySourceUnit,
+>(
   repositoryRoot: string,
   options: RepositoryKnowledgeScanOptions &
-    RepositoryKnowledgePreparedScanOptions & {
+    RepositoryKnowledgePreparedScanOptions<Unit> & {
       allowTransactionPlanId?: string | EnclosingKnowledgeTransaction;
     } = {},
 ): Promise<{
   manifest: Awaited<ReturnType<typeof loadProjectManifest>>;
   policy: Awaited<ReturnType<typeof loadRepositoryKnowledgePolicy>>;
-  scan: RepositoryKnowledgeScan;
+  scan: RepositoryKnowledgeScan<Unit | RepositorySourceUnit>;
   previous: Awaited<ReturnType<typeof recordedGenerations>>;
 }> {
   const root = resolve(repositoryRoot);
@@ -1065,16 +938,18 @@ async function configuredRepositoryKnowledgeScan(
   return { manifest, policy, scan, previous };
 }
 
-export async function scanConfiguredRepositoryKnowledge(
+export async function scanConfiguredRepositoryKnowledge<
+  Unit extends RepositorySourceUnitIdentity = RepositorySourceUnit,
+>(
   repositoryRoot: string,
   options: RepositoryKnowledgeScanOptions &
-    RepositoryKnowledgePreparedScanOptions & {
+    RepositoryKnowledgePreparedScanOptions<Unit> & {
       allowTransactionPlanId?: string | EnclosingKnowledgeTransaction;
     } = {},
 ): Promise<{
   manifest: Awaited<ReturnType<typeof loadProjectManifest>>;
   policy: Awaited<ReturnType<typeof loadRepositoryKnowledgePolicy>>;
-  scan: RepositoryKnowledgeScan;
+  scan: RepositoryKnowledgeScan<Unit | RepositorySourceUnit>;
 }> {
   const { manifest, policy, scan } = await configuredRepositoryKnowledgeScan(
     repositoryRoot,
@@ -1086,8 +961,8 @@ export async function scanConfiguredRepositoryKnowledge(
 /** Complete inventory for operations that certify or materialize repository currency. */
 export async function scanCompleteConfiguredRepositoryKnowledge(
   repositoryRoot: string,
-  options: Parameters<typeof scanConfiguredRepositoryKnowledge>[1] = {},
-): ReturnType<typeof scanConfiguredRepositoryKnowledge> {
+  options: Parameters<typeof scanConfiguredRepositoryKnowledge<RepositorySourceUnit>>[1] = {},
+): ReturnType<typeof scanConfiguredRepositoryKnowledge<RepositorySourceUnit>> {
   const configured = await scanConfiguredRepositoryKnowledge(repositoryRoot, options);
   assertCompleteRepositoryKnowledgeScan(repositoryRoot, configured.scan);
   return configured;

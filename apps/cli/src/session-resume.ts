@@ -16,12 +16,15 @@ import {
   type ResumeWords,
   type ExchangeCause,
 } from "./session-resume-words.js";
+import { namesLine } from "./session-names.js";
 import type { StartSection } from "./session-start-sections.js";
 
 const run = promisify(execFile);
 
 /** Each section's share of the start; what does not fit in one is counted there (`fitted`). */
 const SECTION_CHARACTERS = { leftOff: 800, workstream: 700, work: 900, others: 300 } as const;
+/** The room for the names a compacted session used last (ADR-1095). */
+const NAMES_CHARACTERS = 2_000;
 /** The most of the words of one exchange shown under its work. */
 const EXCHANGE_SHOWN_CHARACTERS = 300;
 /** The newest exchanges shown under each piece of work. */
@@ -254,6 +257,10 @@ export interface ResumeInput {
   readonly work: readonly string[];
   /** The words exchanged on each open piece of work, oldest first (ADR-0726 decision 1). */
   readonly exchanges?: ReadonlyMap<string, readonly ShownExchange[]>;
+  /** The names a session that was just compacted used, latest first (ADR-1095). */
+  readonly names?: readonly string[];
+  /** Why those names do not reach up to the compaction; null when they do. */
+  readonly namesMissed?: string | null;
   readonly now?: number;
 }
 
@@ -270,6 +277,7 @@ export function resumeSections(input: ResumeInput): StartSection[] | null {
     name: string,
     lines: readonly string[],
   ): StartSection[] => (lines.length === 0 ? [] : [{ kind, name, text: lines.join("\n") }]);
+  const names = namesLine(input.names ?? [], NAMES_CHARACTERS);
   const sections = [
     ...section(
       "left_off",
@@ -302,6 +310,10 @@ export function resumeSections(input: ResumeInput): StartSection[] | null {
         words,
       ),
     ),
+    ...section("names", "the names you used", [
+      ...(names === "" ? [] : [words.names(names)]),
+      ...(typeof input.namesMissed === "string" ? [words.namesMissed(input.namesMissed)] : []),
+    ]),
   ];
   if (sections.length === 0) return null;
   return [

@@ -4,6 +4,7 @@ import {
   currentKnowledgeRuleProfile,
   KNOWLEDGE_RULE_ACTION_POINTS,
   KNOWLEDGE_RULE_ACTIONS,
+  knowledgeRuleDeliveredToken,
   knowledgeRuleEnforcementLines,
   knowledgeRuleEnforcementProblem,
   knowledgeRuleJudgedAtStop,
@@ -53,6 +54,24 @@ describe("an owner rule's enforcement profile (ADR-0743)", () => {
     expect(knowledgeRuleEnforcementProblem(enforcement({ points: [] }))).toContain(
       "not both or neither",
     );
+  });
+
+  it("accepts only a decidedOn that names the text in basedOn", () => {
+    const problem = (decidedOn: unknown) =>
+      knowledgeRuleEnforcementProblem({ ...enforcement(), decidedOn });
+    expect(problem(hash("a"))).toBeNull();
+    expect(
+      problem(
+        knowledgeRuleDeliveredToken({
+          contentHash: hash("a"),
+          endedParts: [
+            { sentences: ["Ask once."], endsWhen: "The trial is over.", checkRef: hash("c") },
+          ],
+        }),
+      ),
+    ).toBeNull();
+    for (const other of [hash("b"), "", null, 1])
+      expect(problem(other)).toContain("decidedOn is not told of the text in basedOn");
   });
 
   it("refuses a point named twice, a ci point with no check, and a gap that is implemented", () => {

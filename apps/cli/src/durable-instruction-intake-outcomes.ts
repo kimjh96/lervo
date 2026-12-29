@@ -4,15 +4,20 @@
 import type {
   CitedSectionText,
   DurableInstructionCandidateInspection,
+  KnowledgeRuleReturnedPart,
+  LaterRuleConflict,
 } from "@lervo/repository-knowledge";
 import {
+  contradictedLaterRules,
   enqueueInstructionCapture,
   heldOwnerRuleClosure,
   holdOwnerRule,
+  laterRulesById,
   proposedOwnerRule,
   requestKnowledgeResidentCycle,
   rulesSaidLater,
   type KnowledgeRuleScopePlacementReport,
+  type NamedLaterRule,
   type ProposedOwnerRule,
 } from "@lervo/repository-knowledge-runtime";
 
@@ -40,6 +45,11 @@ export interface DurableInstructionIntakeResult {
   ruleId: string | null;
   targetPath: string | null;
   replacedPaths: string[];
+  /**
+   * Rules the check found this one replaces only in part. They stay in force, and delivery names
+   * the replaced sentences under their text. Empty until the store applies the rule.
+   */
+  partlyReplacedPaths: string[];
   /** Rules the classifier called replaced that this rule neither declares nor names; they stay. */
   heldReplacementPaths: string[];
   /**
@@ -47,6 +57,16 @@ export interface DurableInstructionIntakeResult {
    * check found contradicted or repeated moves to `replacedPaths` once the store applies the rule.
    */
   heldReplacementKept: HeldReplacementKept[];
+  /**
+   * Sentences of older rules that hold again, since this rule ended the one that had replaced them
+   * and the check did not find them replaced by this one (ADR-1063). Empty until the store applies.
+   */
+  returnedParts: KnowledgeRuleReturnedPart[];
+  /**
+   * ADR-1084: the owner's later rules that kept this one out of force, and the text that conflicts.
+   * Empty beside `later_owner_words_kept`: the check named none, so which rule is unknown.
+   */
+  laterRules: NamedLaterRule[];
   /** How the stored text was shown to match the owner's words. */
   fidelity: "cross_checked" | null;
   commitHash: string | null;
@@ -76,8 +96,11 @@ export const EMPTY_INTAKE_RESULT = {
   ruleId: null,
   targetPath: null,
   replacedPaths: [],
+  partlyReplacedPaths: [],
   heldReplacementPaths: [],
   heldReplacementKept: [],
+  returnedParts: [],
+  laterRules: [],
   fidelity: null,
   commitHash: null,
   captureId: null,
@@ -91,26 +114,48 @@ export async function holdUnconfirmed(input: {
   repositoryRoot: string;
   proposed: ProposedOwnerRule;
   reasonIds: string[];
+  /** ADR-1084: the owner's later rules it conflicts with, when that is why. */
+  laterRules?: NamedLaterRule[];
   now: Date;
 }): Promise<DurableInstructionIntakeResult> {
   const captureId = await holdOwnerRule(input.repositoryRoot, input);
   const reasonIds = [...new Set(input.reasonIds)].sort();
+  const laterRules = input.laterRules ?? [];
   if (captureId === null)
     return {
       ...EMPTY_INTAKE_RESULT,
       status: "not_stored",
       reasonIds: [...reasonIds, "held_rules_full"],
+      laterRules,
     };
   // ADR-0710: a review closed this rule before, such as one a stored rule covers; it is not held again.
   const closed = await heldOwnerRuleClosure(input.repositoryRoot, input.proposed);
   return closed === null
-    ? { ...EMPTY_INTAKE_RESULT, status: "held", reasonIds, captureId }
+    ? { ...EMPTY_INTAKE_RESULT, status: "held", reasonIds, laterRules, captureId }
     : {
         ...EMPTY_INTAKE_RESULT,
         status: "not_stored",
         reasonIds: [...reasonIds, closed.reasonId],
+        laterRules,
         captureId,
       };
+}
+
+/** Holds a rule the check refused; `conflicts` are the later rules it named, when they are why. */
+export async function holdRefused(
+  input: {
+    repositoryRoot: string;
+    proposed: ProposedOwnerRule;
+    reasonIds: string[];
+    now: Date;
+  },
+  conflicts: readonly LaterRuleConflict[] | undefined,
+): Promise<DurableInstructionIntakeResult> {
+  if (conflicts === undefined) return holdUnconfirmed(input);
+  return holdUnconfirmed({
+    ...input,
+    laterRules: await contradictedLaterRules(input.repositoryRoot, conflicts),
+  });
 }
 
 /**
@@ -124,7 +169,11 @@ export async function laterWordsKept(
   const replaces = [...plan.replacedPaths, ...plan.heldReplacementPaths];
   const later = await rulesSaidLater(input.repositoryRoot, replaces, ownerSaidAt(input.owner));
   if (later.length === 0) return null;
-  return holdUnconfirmed({ ...input, reasonIds: [...plan.reasonIds, "later_owner_words_kept"] });
+  return holdUnconfirmed({
+    ...input,
+    reasonIds: [...plan.reasonIds, "later_owner_words_kept"],
+    laterRules: await laterRulesById(input.repositoryRoot, later, "would_be_replaced"),
+  });
 }
 
 /**

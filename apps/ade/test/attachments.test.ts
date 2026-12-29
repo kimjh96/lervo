@@ -18,12 +18,8 @@ import {
 import { fileAt, recordFiles } from "../src/features/conversation/model/kept-files";
 import { forgetImages, recordImages } from "../src/features/conversation/model/kept-images";
 import { MAX_ATTACHED_FILES } from "../src/features/conversation/model/files";
-import { Adding, noticeWords } from "../src/features/conversation/view/Composer/attaching";
-import {
-  trayOf,
-  useAttachments,
-  viewable,
-} from "../src/features/conversation/view/Composer/attachments";
+import { Adding, noticeWords } from "../src/features/conversation/view/attaching";
+import { trayOf, useAttachments, viewable } from "../src/features/conversation/view/attachments";
 import {
   type AttachedFile,
   type Adapters,

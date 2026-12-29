@@ -2,9 +2,13 @@ import type { ProjectStorage } from "@lervo/project-storage";
 import { createNoCapabilityProviderJsonRunner } from "@lervo/repository-knowledge-compiler";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { admittedBackgroundContext } from "../src/background-provider.js";
+import {
+  admittedBackgroundContext,
+  backgroundProviderOptions,
+} from "../src/background-provider.js";
 import { knowledgeReviewCallCeiling } from "../src/change-review-host.js";
 import { runGovernedCaptureCall } from "../src/instruction-capture-assessment.js";
+import { governedKnowledgeRuleReviewAsk } from "../src/knowledge-rule-review-ask.js";
 import { acquireKnowledgeProviderAdmission } from "../src/provider-admission.js";
 
 const admission = vi.hoisted(() => ({ purposes: [] as unknown[] }));
@@ -124,7 +128,10 @@ describe("a governed call that was put off", () => {
   });
 
   /** An ordinary call that was admitted, with what it spent and how it gave its admission back. */
-  const admitted = async (request: () => Promise<never>) => {
+  const admitted = async (
+    request: () => Promise<never>,
+    shared: { sharedContext?: string } = {},
+  ) => {
     const release = vi.fn(async () => {});
     vi.mocked(acquireKnowledgeProviderAdmission).mockResolvedValueOnce({
       observationHash: "sha256:0",
@@ -136,6 +143,7 @@ describe("a governed call that was put off", () => {
       context: governed,
       call: call(false),
       systemPrompt: "",
+      ...shared,
       catalogEntries: [],
       sourceRevision: "0".repeat(40),
       request,
@@ -147,6 +155,19 @@ describe("a governed call that was put off", () => {
       released: release.mock.calls,
     };
   };
+
+  it("prepares the runner with what its calls share, and with nothing when they share nothing", async () => {
+    const prepared = vi.mocked(createNoCapabilityProviderJsonRunner);
+    prepared.mockClear();
+    const unread = async () => Promise.reject(new Error("not asked"));
+    await admitted(unread, { sharedContext: "The rules." });
+    await admitted(unread);
+    expect(prepared.mock.calls.map(([options]) => options.sharedContext)).toEqual([
+      "The rules.",
+      undefined,
+    ]);
+    expect(prepared.mock.calls[1]![0]).not.toHaveProperty("sharedContext");
+  });
 
   it("tells the cycle nothing when the call ran and failed", async () => {
     vi.mocked(createNoCapabilityProviderJsonRunner).mockResolvedValueOnce({
@@ -175,5 +196,27 @@ describe("a governed call that was put off", () => {
       released: [[{ unused: true }]],
     });
     expect(request).not.toHaveBeenCalled();
+  });
+});
+
+describe("the tier a governed call asks for", () => {
+  /** Admits one call and stops it where its runner is prepared, after its options were read. */
+  const tierOf = async (ask: () => Promise<unknown>) => {
+    vi.mocked(backgroundProviderOptions).mockClear();
+    vi.mocked(acquireKnowledgeProviderAdmission).mockResolvedValueOnce({
+      observationHash: "sha256:0",
+      release: async () => {},
+    } as never);
+    vi.mocked(createNoCapabilityProviderJsonRunner).mockRejectedValueOnce(new Error("stop here"));
+    await ask();
+    return vi.mocked(backgroundProviderOptions).mock.calls.map(([, tier]) => tier);
+  };
+
+  it("is the strong one for the rule review, and none for a call that names none (ADR-1068)", async () => {
+    const review = governedKnowledgeRuleReviewAsk(context(1), "0".repeat(40));
+    expect(
+      await tierOf(() => review({ stage: "derive", systemPrompt: "", request: {} as never })),
+    ).toEqual(["strong"]);
+    expect(await tierOf(() => run(1, false))).toEqual([undefined]);
   });
 });

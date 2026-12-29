@@ -2,7 +2,7 @@
   "$schema": "https://cyclonedx.org/schema/bom-1.7.schema.json",
   "bomFormat": "CycloneDX",
   "specVersion": "1.7",
-  "serialNumber": "urn:uuid:dd54dd94-40e0-5e69-8089-1b11d2168d52",
+  "serialNumber": "urn:uuid:586baa35-49a0-5846-b6c4-74c8957aa8ed",
   "version": 1,
   "metadata": {
     "lifecycles": [
@@ -21,11 +21,11 @@
     },
     "component": {
       "type": "application",
-      "bom-ref": "pkg:npm/%40lervo/cli@0.107.0",
+      "bom-ref": "pkg:npm/%40lervo/cli@0.110.0",
       "group": "@lervo",
       "name": "cli",
-      "version": "0.107.0",
-      "purl": "pkg:npm/%40lervo/cli@0.107.0",
+      "version": "0.110.0",
+      "purl": "pkg:npm/%40lervo/cli@0.110.0",
       "hashes": [
         {
           "alg": "SHA-256",
@@ -42,11 +42,11 @@
       "properties": [
         {
           "name": "lervo:release:artifact-digest",
-          "value": "sha256:e7564087d383257006b644885dae3b37f0c9efcf08c1ca375c3c8bd1bf17bd4e"
+          "value": "sha256:84bd1bf3b7b587a32b59f552d696d7931313641813852e3f6f27e9325d186c9b"
         },
         {
           "name": "lervo:release:bundle-digest",
-          "value": "sha256:6f85603c2cb12e41d874408312dad83caea88a6e198612601278d94b12b616a1"
+          "value": "sha256:835c90cb96ed9546417221e86ea3ca7e5bff7af10eca1d18d8036d61645f7d21"
         },
         {
           "name": "lervo:release:portable-dependencies-digest",
@@ -63,7 +63,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "1766dcc7e20cf65e0b43cca63839ea91baf14cc0eff92bfd36b807707f1e6a8f"
+          "content": "6da848826bb4c6a01f3095278a2a0419937dad1b1b8d2ed959621cb064a6b6e0"
         }
       ],
       "properties": [
@@ -80,7 +80,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "78abcb44a118e9ad055f8166430f369bdf20830c28a4716bfbd5d26128153805"
+          "content": "b587fad62efcd9fba1f6055eb4ff4f60534c3ee52ccf224e73727e9c4ebe7d1a"
         }
       ],
       "properties": [
@@ -141,7 +141,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "49eb697eb2e710643f593c31dc50c3cdb099f96225d42acc446f1ce537cabdd6"
+          "content": "a70dd2d0ad8aa7728f6666845a4f69931dbb874b2f956aee9986baf553484f64"
         }
       ]
     },
@@ -395,6 +395,81 @@
         }
       ],
       "properties": [
+        {
+          "name": "lervo:release:locked",
+          "value": "true"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40formatjs/fast-memoize@3.1.7",
+      "group": "@formatjs",
+      "name": "fast-memoize",
+      "version": "3.1.7",
+      "purl": "pkg:npm/%40formatjs/fast-memoize@3.1.7",
+      "scope": "required",
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "cd77e12e9bc0e93efe79f76df492db070674d2d4fb36c04c0d59c3bbcae91de34dbfc29f45900ca368241b493d94afcdcdcfffde427da489ac7ee2719372a150"
+        }
+      ],
+      "properties": [
+        {
+          "name": "lervo:release:bundled",
+          "value": "true"
+        },
+        {
+          "name": "lervo:release:locked",
+          "value": "true"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40formatjs/icu-messageformat-parser@3.5.23",
+      "group": "@formatjs",
+      "name": "icu-messageformat-parser",
+      "version": "3.5.23",
+      "purl": "pkg:npm/%40formatjs/icu-messageformat-parser@3.5.23",
+      "scope": "required",
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "881d5f61f86d48677cb87f40f1bd66d3552372fe90b509c96ac79f3f78cf0299b3ef62ffccd8a9cdfdc17688a74cc775c6ebe254286350958beb4893c23510fb"
+        }
+      ],
+      "properties": [
+        {
+          "name": "lervo:release:bundled",
+          "value": "true"
+        },
+        {
+          "name": "lervo:release:locked",
+          "value": "true"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40formatjs/icu-skeleton-parser@2.1.13",
+      "group": "@formatjs",
+      "name": "icu-skeleton-parser",
+      "version": "2.1.13",
+      "purl": "pkg:npm/%40formatjs/icu-skeleton-parser@2.1.13",
+      "scope": "required",
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "21d009f4dac79fb005d33aa7703f54a71428cd363226d6f0c2b66724c10a5714dc38e5ed56451bd97613a4d3864c0bf9f0d0ac934ae3441f46fa2d92bc198601"
+        }
+      ],
+      "properties": [
+        {
+          "name": "lervo:release:bundled",
+          "value": "true"
+        },
         {
           "name": "lervo:release:locked",
           "value": "true"
@@ -819,6 +894,21 @@
       "name": "filesystem-durability",
       "version": "0.1.0",
       "purl": "pkg:npm/%40lervo/filesystem-durability@0.1.0",
+      "scope": "required",
+      "properties": [
+        {
+          "name": "lervo:release:bundled",
+          "value": "true"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40lervo/message-catalog@0.1.0",
+      "group": "@lervo",
+      "name": "message-catalog",
+      "version": "0.1.0",
+      "purl": "pkg:npm/%40lervo/message-catalog@0.1.0",
       "scope": "required",
       "properties": [
         {
@@ -2264,6 +2354,30 @@
         }
       ],
       "properties": [
+        {
+          "name": "lervo:release:locked",
+          "value": "true"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/intl-messageformat@12.2.0",
+      "name": "intl-messageformat",
+      "version": "12.2.0",
+      "purl": "pkg:npm/intl-messageformat@12.2.0",
+      "scope": "required",
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "cc5cd6f34898492266e15d7ce60dc8b4943dea5059d910cef0ef2a99188f00054a61725e1df0d037621376d2e557e0a34a2f4ba3bcd55bdc46b7d08f0b1ec9e8"
+        }
+      ],
+      "properties": [
+        {
+          "name": "lervo:release:bundled",
+          "value": "true"
+        },
         {
           "name": "lervo:release:locked",
           "value": "true"
@@ -4039,7 +4153,7 @@
       ]
     },
     {
-      "ref": "pkg:npm/%40lervo/cli@0.107.0",
+      "ref": "pkg:npm/%40lervo/cli@0.110.0",
       "dependsOn": [
         "lervo:dist/terminal-hook-launcher.mjs",
         "lervo:dist/terminal-hook.js",
@@ -4051,6 +4165,9 @@
         "pkg:npm/%40anthropic-ai/claude-agent-sdk@0.3.226",
         "pkg:npm/%40anthropic-ai/sdk@0.117.1",
         "pkg:npm/%40babel/parser@7.29.8",
+        "pkg:npm/%40formatjs/fast-memoize@3.1.7",
+        "pkg:npm/%40formatjs/icu-messageformat-parser@3.5.23",
+        "pkg:npm/%40formatjs/icu-skeleton-parser@2.1.13",
         "pkg:npm/%40lervo/adapter-claude@0.1.0",
         "pkg:npm/%40lervo/adapter-codex@0.1.0",
         "pkg:npm/%40lervo/adapter-contract@0.1.0",
@@ -4078,6 +4195,7 @@
         "pkg:npm/%40lervo/execution-contract@0.1.0",
         "pkg:npm/%40lervo/execution-observability@0.1.0",
         "pkg:npm/%40lervo/filesystem-durability@0.1.0",
+        "pkg:npm/%40lervo/message-catalog@0.1.0",
         "pkg:npm/%40lervo/node-work-admission@0.1.0",
         "pkg:npm/%40lervo/orchestrator@0.1.0",
         "pkg:npm/%40lervo/project-storage@0.1.0",
@@ -4114,6 +4232,7 @@
         "pkg:npm/character-entities@2.0.2",
         "pkg:npm/decode-named-character-reference@1.3.0",
         "pkg:npm/fast-deep-equal@3.1.3",
+        "pkg:npm/intl-messageformat@12.2.0",
         "pkg:npm/jsonc-parser@3.3.1",
         "pkg:npm/mdast-util-from-markdown@2.0.3",
         "pkg:npm/mdast-util-to-string@4.0.0",

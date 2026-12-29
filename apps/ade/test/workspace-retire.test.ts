@@ -30,6 +30,12 @@ const workspace: Workspace = {
   preparedAt: "2026-11-24T00:00:00Z",
 };
 
+const DONE_AT = "2026-11-24T01:00:00Z";
+/** The same conversation as a sub-conversation whose work ended, which Lervo closes by itself. */
+const ended: Workspace = { ...workspace, parentWorkspaceId: "wsp_parent", doneAt: DONE_AT };
+/** What the person's removal asks for, or the one Lervo makes of the ended conversation. */
+const asker = (byItself: boolean) => (byItself ? { finished: DONE_AT } : {});
+
 /** A session host that answers `session.stop` as `stop` says and reports the session ended. */
 function host(stop: "ends" | "not_found" | "hangs") {
   const listeners = new Set<(message: HostMessage) => void>();
@@ -213,14 +219,14 @@ describe("retiring a workspace from the interface", () => {
   it("names each folder a removal left once, until the person dismisses them", async () => {
     useWorkspaceStore.setState({ statuses: {} });
     useLeftFolders.setState({ paths: [] });
-    const remove = async (paths: string[] | null, finished = false) => {
-      useWorkspaceStore.setState({ workspaces: [workspace] });
+    const remove = async (paths: string[] | null, byItself = false) => {
+      useWorkspaceStore.setState({ workspaces: [ended], selected: null });
       const leftWorktrees = paths?.map((path) => ({ workspaceId: "wsp_a", path }));
       await retireWorkspace({
         host: host("hangs").fake,
         lists,
         workspaceId: "wsp_a",
-        finished,
+        ...asker(byItself),
         commands: commands(async () => ({
           workspaceId: "wsp_a",
           ...(leftWorktrees === undefined ? {} : { leftWorktrees }),
@@ -238,14 +244,14 @@ describe("retiring a workspace from the interface", () => {
   });
 
   it("keeps the last removal's changes on offer while Lervo closes a finished one", async () => {
-    useWorkspaceStore.setState({ statuses: {} });
+    useWorkspaceStore.setState({ workspaces: [ended], statuses: {}, selected: null });
     const kept = { restore: "git …", workspaceId: "wsp_b", uncertain: false, failure: null };
     useKeptChanges.setState(kept);
-    const input = { host: host("hangs").fake, lists, workspaceId: "wsp_a", finished: true };
+    const input = { host: host("hangs").fake, lists, workspaceId: "wsp_a", finished: DONE_AT };
     await retireWorkspace({ ...input, commands: commands(async () => ({})) });
     expect(useKeptChanges.getState()).toMatchObject(kept);
     // An answer that was lost says nothing about the person's own removal either.
-    useWorkspaceStore.setState({ workspaces: [workspace] });
+    useWorkspaceStore.setState({ workspaces: [ended] });
     const lost = () => Promise.reject(new RequestFailure("application_timeout"));
     await retireWorkspace({ ...input, commands: commands(lost) });
     expect(useKeptChanges.getState()).toMatchObject(kept);
@@ -423,9 +429,9 @@ describe("the folders of a removal whose answer names none (ADR-0884)", () => {
       },
     };
   };
-  const remove = async (commands: ApplicationCommands, finished = false) => {
-    const input = { host: host("hangs").fake, commands, lists, workspaceId: "wsp_a", finished };
-    await retireWorkspace(input).catch(() => undefined);
+  const remove = async (commands: ApplicationCommands, byItself = false) => {
+    const input = { host: host("hangs").fake, commands, lists, workspaceId: "wsp_a" };
+    await retireWorkspace({ ...input, ...asker(byItself) }).catch(() => undefined);
     // The read is not waited for.
     await vi.waitFor(() => {
       const { paths, unread } = useLeftFolders.getState();
@@ -445,12 +451,12 @@ describe("the folders of a removal whose answer names none (ADR-0884)", () => {
     ["work not handed on", refused("work_not_handed_on"), []],
     ["a removal that stopped partway", refused("workspace_partly_removed"), [workspace]],
   ])("are read from the core after %s, whoever asked for the removal", async (_, end, listed) => {
-    for (const finished of [false, true]) {
-      useWorkspaceStore.setState({ workspaces: [workspace] });
+    for (const byItself of [false, true]) {
+      useWorkspaceStore.setState({ workspaces: [ended], selected: null });
       useLeftFolders.setState({ paths: [], unread: [] });
       const state = await remove(
         core(end, async () => left, listed),
-        finished,
+        byItself,
       );
       expect(state).toMatchObject({ paths: ["/old/web-fix"], unread: [] });
     }

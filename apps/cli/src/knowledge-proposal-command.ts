@@ -16,13 +16,13 @@ import {
 import {
   agedDocumentProposals,
   declineDocumentProposal,
-  DocumentProposalBaseUnresolved,
   inspectDocumentProposals,
   readDocumentProposalContent,
   type DocumentProposalDeclineReason,
   type TimedDocumentProposal,
 } from "@lervo/repository-knowledge-runtime";
 
+import { CommandUsageError, errorCode, writeCommandError } from "./command-error-output.js";
 import { providerSessionDigest } from "./hosted-session-events.js";
 import { mergeThreeWays, workingBytes } from "./knowledge-proposal-git.js";
 import { updateProposalGateState } from "./knowledge-proposal-state.js";
@@ -37,6 +37,12 @@ const REASONS: readonly DocumentProposalDeclineReason[] = [
 ];
 const PROPOSAL_ID = /^kpr_[a-f0-9]{24}$/u;
 
+/** The code of a failure that carries none of its own. */
+const KNOWLEDGE_PROPOSAL_FAILED = "knowledge_proposal_failed";
+
+export const knowledgeProposalUsage =
+  "  lervo knowledge proposal (list | apply <proposal-id> | decline <proposal-id> --reason <out_of_scope|incorrect|superseded>) [--root <path>] [--json]";
+
 class ProposalCommandError extends Error {
   constructor(
     readonly code: string,
@@ -44,6 +50,30 @@ class ProposalCommandError extends Error {
   ) {
     super(message);
   }
+}
+
+type ProposalRequest =
+  | { action: "list" }
+  | { action: "apply"; id: string }
+  | { action: "decline"; id: string; reasonCode: DocumentProposalDeclineReason };
+
+const wrongLine = (message: string) =>
+  new CommandUsageError(message, { code: "knowledge_proposal_usage" });
+
+/** What the line asks for, read before the store opens (ADR-1032). */
+function requestOf(
+  [action, id, ...rest]: readonly string[],
+  reason: string | undefined,
+): ProposalRequest {
+  if (action === "list" && id === undefined) return { action };
+  if ((action !== "apply" && action !== "decline") || rest.length > 0)
+    throw wrongLine("Use list, apply <id>, or decline <id> --reason <code>.");
+  if (id === undefined || !PROPOSAL_ID.test(id))
+    throw wrongLine("Name a proposal ID, such as kpr_0123456789abcdef01234567.");
+  if (action === "apply") return { action, id };
+  const reasonCode = REASONS.find((known) => known === reason);
+  if (reasonCode === undefined) throw wrongLine(`--reason is one of ${REASONS.join(", ")}.`);
+  return { action, id, reasonCode };
 }
 
 /** What a proposal command acts on: the store and the proposals it read from it. */
@@ -69,12 +99,7 @@ async function withProposals<T>(
   }
 }
 
-function find<T extends TimedDocumentProposal>(proposals: readonly T[], id: string | undefined): T {
-  if (id === undefined || !PROPOSAL_ID.test(id))
-    throw new ProposalCommandError(
-      "knowledge_proposal_usage",
-      "Name a proposal ID, such as kpr_0123456789abcdef01234567.",
-    );
+function find<T extends TimedDocumentProposal>(proposals: readonly T[], id: string): T {
   const proposal = proposals.find((candidate) => candidate.proposalId === id);
   if (proposal === undefined)
     throw new ProposalCommandError(
@@ -106,7 +131,7 @@ function frozenListAfter(
     : withKnowledgeFrozenListHash(prettierignore, path, sha256(bytes));
 }
 
-async function apply(input: ProposalCommandInput, id: string | undefined, now: Date) {
+async function apply(input: ProposalCommandInput, id: string, now: Date) {
   const proposal = find(input.proposals, id);
   const base =
     proposal.baseHash === null
@@ -164,7 +189,7 @@ async function apply(input: ProposalCommandInput, id: string | undefined, now: D
 export async function declineProposal(
   input: ProposalCommandInput,
   decline: {
-    id: string | undefined;
+    id: string;
     reasonCode: DocumentProposalDeclineReason;
     sessionDigest: string;
     now: Date;
@@ -205,9 +230,9 @@ export async function runKnowledgeProposal(
       allowPositionals: true,
       options: { root: { type: "string" }, json: { type: "boolean" }, reason: { type: "string" } },
     });
-    const [action, id] = positionals;
+    const request = requestOf(positionals, values.reason);
     const result = await withProposals(io, values.root, async (input) => {
-      if (action === "list") {
+      if (request.action === "list") {
         const aged = new Set(
           agedDocumentProposals(input.proposals, now).map((item) => item.itemId),
         );
@@ -220,38 +245,26 @@ export async function runKnowledgeProposal(
           aged: aged.has(proposal.itemId),
         }));
       }
-      if (action === "apply") return apply(input, id, now);
-      if (action === "decline") {
-        const reasonCode = values.reason as DocumentProposalDeclineReason | undefined;
-        if (reasonCode === undefined || !REASONS.includes(reasonCode))
-          throw new ProposalCommandError(
-            "knowledge_proposal_usage",
-            `--reason is one of ${REASONS.join(", ")}.`,
-          );
-        find(input.proposals, id);
-        // The session that declines, from its launch record; never the environment alone.
-        const session = await lookUpCommandSessionAgent(environment);
-        if (session.status !== "agent")
-          throw new ProposalCommandError(
-            session.status === "unreadable"
-              ? "launch_records_unreadable"
-              : "knowledge_proposal_session_required",
-            "Only an agent session declines a proposal; run it from the session it was offered to.",
-          );
-        return declineProposal(input, {
-          id,
-          reasonCode,
-          sessionDigest: providerSessionDigest(
-            session.session.provider,
-            session.session.providerSessionId,
-          ),
-          now,
-        });
-      }
-      throw new ProposalCommandError(
-        "knowledge_proposal_usage",
-        "Use list, apply <id>, or decline <id> --reason <code>.",
-      );
+      if (request.action === "apply") return apply(input, request.id, now);
+      find(input.proposals, request.id);
+      // The session that declines, from its launch record; never the environment alone.
+      const session = await lookUpCommandSessionAgent(environment);
+      if (session.status !== "agent")
+        throw new ProposalCommandError(
+          session.status === "unreadable"
+            ? "launch_records_unreadable"
+            : "knowledge_proposal_session_required",
+          "Only an agent session declines a proposal; run it from the session it was offered to.",
+        );
+      return declineProposal(input, {
+        id: request.id,
+        reasonCode: request.reasonCode,
+        sessionDigest: providerSessionDigest(
+          session.session.provider,
+          session.session.providerSessionId,
+        ),
+        now,
+      });
     });
     if (json) io.stdout(`${JSON.stringify(result, null, 2)}\n`);
     else if (Array.isArray(result))
@@ -273,12 +286,14 @@ export async function runKnowledgeProposal(
       );
     return 0;
   } catch (error) {
-    const code =
-      error instanceof ProposalCommandError || error instanceof DocumentProposalBaseUnresolved
-        ? error.code
-        : "knowledge_proposal_failed";
+    const code = errorCode(error, KNOWLEDGE_PROPOSAL_FAILED);
     const message = error instanceof Error ? error.message : String(error);
-    io.stderr(json ? `${JSON.stringify({ error: code, message })}\n` : `${code}: ${message}\n`);
+    if (json) io.stderr(`${JSON.stringify({ error: code, message })}\n`);
+    else
+      writeCommandError(io, error, {
+        usage: knowledgeProposalUsage,
+        fallbackCode: KNOWLEDGE_PROPOSAL_FAILED,
+      });
     return 1;
   }
 }

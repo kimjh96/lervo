@@ -7,6 +7,7 @@ import { readWorkLedger } from "@lervo/repository-knowledge-runtime";
 import { noteFinishedConversations } from "./conversation-finished.js";
 import { writeCommandError } from "./command-error-output.js";
 import type { CliIo } from "./types.js";
+import { answerApproved } from "./work-approved-command.js";
 import { callerOfWork } from "./work-caller.js";
 import {
   askedWordsOf,
@@ -14,8 +15,8 @@ import {
   nextStepsOf,
   parseWorkArguments,
   splitProgram,
+  type WorkAction,
   workUsage,
-  WorkUsageError,
 } from "./work-command-arguments.js";
 import { change, itemOf, turnItemOf, type Context, type MoveAction } from "./work-command-moves.js";
 import { answerJson, changeAnswer, movedUpTo, ownWorkText } from "./work-command-text.js";
@@ -23,7 +24,7 @@ import { heldTarget } from "./work-held-target.js";
 import { installedCheckOf, installedItemOf } from "./work-installed-item.js";
 import { installedWorkPorts, runInstalledWork } from "./work-installed-command.js";
 import { runTestedWork, testedWorkPorts } from "./work-tested-command.js";
-import { runCheckOf, runItemOf, type WorkRunAction } from "./work-run-subject.js";
+import { runCheckOf, runItemOf, TESTED_ACTION } from "./work-run-subject.js";
 import { refusalFailure } from "./work-done-landed.js";
 import { answerOfReturn, answersOf } from "./work-answer-words.js";
 import { checkLessonOfMove } from "./work-lesson-first.js";
@@ -42,10 +43,13 @@ import {
   workRoleCheckPorts,
   type WorkRoleChecks,
 } from "./work-role-checks.js";
+import { checkMoveArguments } from "./work-move-arguments.js";
 import { pendingRulePoints } from "./work-rule-point-results.js";
 import { resolveCommandRoots } from "./terminal-roots.js";
 import { answerWait, isWaitRefused, type StartRunner } from "./work-wait.js";
 import { runWaitEndProcess } from "./work-wait-end.js";
+import { WorkOffers, workOffersDirectory } from "./work-turn-offers.js";
+import { wholeCallText } from "./work-whole-call.js";
 import { workWordsDirectory } from "./work-words-store.js";
 
 /** `lervo work` (ADR-0700): what the calling agent does to work records. Text says the rest. */
@@ -64,11 +68,18 @@ export async function runWorkCommand(
     const { values, positionals } = parseWorkArguments(head);
     const [action, item] = positionals;
     checkWorkArguments(action, positionals, values);
+    const now = new Date();
+    checkMoveArguments(action as WorkAction, item, values, program, now);
+    const next = nextStepsOf(action!, positionals, values);
     // With --json, stderr stays empty: what a text caller is told on stderr, such as that a
     // worktree keeps its own store, goes into the answer's `warnings` instead.
     const warnings: string[] = [];
     const warn = json ? (line: string) => void warnings.push(line.trim()) : io.stderr;
     const roots = await resolveCommandRoots(resolve(io.cwd, values.root ?? "."), undefined, warn);
+    if (action === "approved") {
+      io.stdout(await answerApproved(roots.evidenceRoot, values.commit!, json ? warnings : null));
+      return 0;
+    }
     const caller = await callerOfWork(environment, roots);
     const storage = await openProjectStorage(roots.evidenceRoot);
     try {
@@ -78,19 +89,18 @@ export async function runWorkCommand(
         caller,
         values,
         item: action === "next" ? undefined : item,
-        next: nextStepsOf(action!, positionals, values),
-        now: new Date(),
+        next,
+        now,
         environment,
         executedBy: await caller.executedBy(),
         misses: new Map(),
         rulePoints: pendingRulePoints(),
+        notes: new Set(),
       };
       if (action === "list") {
         io.stdout(await answerList(context, warn, json ? warnings : null));
         return 0;
       }
-      if (program.length > 0 && action !== "wait" && action !== "installed" && action !== "tested")
-        throw new WorkUsageError(`${action} takes no program after --.`);
       if (action === "installed") return await answerInstalled(context, program, io, environment);
       if (action === "tested") return await answerTested(context, program, io, environment);
       if (action === "wait") {
@@ -153,7 +163,7 @@ export async function runWorkCommand(
         reason === null ? null : { reason, record: before!.records.get(move.itemId)! };
       const beside = await keepBesideMove(context, roots, { ledger, record, move, returned });
       const roleChecks = await judgedRoleChecks(action!, move, ledger, record, roots.evidenceRoot);
-      const notes = [...beside, words.note(move)].filter((line) => line !== "");
+      const notes = [...context.notes, ...beside, words.note(move)].filter((line) => line !== "");
       if (json) warnings.push(...notes);
       // A note that fails is made up by the next change; the change itself is written.
       await noteFinishedConversations(storage.manifest.projectId, ledger, environment).catch(
@@ -193,11 +203,24 @@ export async function runWorkCommand(
   }
 }
 
+/** What `list` shows: the caller's own work, or the whole of a call of the record it names. */
+async function answerList(
+  context: Context,
+  warn: (line: string) => void,
+  warnings: readonly string[] | null,
+): Promise<string> {
+  const { item: itemId, caller, environment } = context;
+  if (itemId === undefined) return answerOwnWork(context, warn, warnings);
+  const offers = new WorkOffers(workOffersDirectory(environment));
+  const text = await wholeCallText(offers, caller.sessionDigest, itemId, context.now);
+  return warnings === null ? `${text}\n` : answerJson({ itemId, text }, warnings);
+}
+
 /**
  * The caller's own work, with the answers it was given, what it is asked, and the problems standing on
  * it; `warnings` is null for a text caller.
  */
-async function answerList(
+async function answerOwnWork(
   { storage, repositoryRoot, caller, environment }: Context,
   warn: (line: string) => void,
   warnings: readonly string[] | null,
@@ -238,12 +261,6 @@ async function answerInstalled(
   io.stdout(text);
   return run.exitCode ?? 1;
 }
-
-const TESTED_ACTION: WorkRunAction = {
-  action: "tested",
-  category: "tests",
-  program: "the program",
-};
 
 /** ADR-0859: runs the program on the caller's checkout for the work, and exits as the run did. */
 async function answerTested(

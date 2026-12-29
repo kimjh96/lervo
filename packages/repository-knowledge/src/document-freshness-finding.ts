@@ -6,6 +6,7 @@ import type {
   DocumentFreshnessPublicationGroup,
   DocumentFreshnessReason,
   DocumentFreshnessReference,
+  DocumentFreshnessRemovedName,
 } from "./document-freshness-contract.js";
 import { freshnessReferenceMissing } from "./document-freshness-references.js";
 import { canonicalJson, sha256 } from "./integrity.js";
@@ -14,6 +15,7 @@ const reasonOrder: DocumentFreshnessReason[] = [
   "connected_path_changed",
   "connected_path_deleted",
   "connected_command_removed",
+  "code_name_removed",
   "related_document_changed",
   "reference_target_missing",
   "review_interval_elapsed",
@@ -57,6 +59,7 @@ export function documentFreshnessFinding(input: {
   sources: readonly DocumentFreshnessFindingSource[];
   connectedPathChanges: readonly DocumentFreshnessPathChange[];
   references: readonly DocumentFreshnessReference[];
+  removedNames?: readonly DocumentFreshnessRemovedName[];
   publicationGroup: DocumentFreshnessPublicationGroup;
   supersededBy: string | null;
   detectedAt: string;
@@ -92,6 +95,10 @@ export function documentFreshnessFinding(input: {
       compare(left.symbol ?? "", right.symbol ?? ""),
   );
   if (references.some(freshnessReferenceMissing)) reasons.add("reference_target_missing");
+  const removedNames = [...(input.removedNames ?? [])].sort(
+    (left, right) => left.line - right.line || compare(left.name, right.name),
+  );
+  if (removedNames.length > 0) reasons.add("code_name_removed");
   if (input.supersededBy !== null) reasons.add("superseded_by");
   const body = {
     schemaVersion: 1 as const,
@@ -105,6 +112,7 @@ export function documentFreshnessFinding(input: {
     publicationGroup: input.publicationGroup,
     supersededBy: input.supersededBy,
     ...(suspicions.length === 0 ? {} : { suspicions }),
+    ...(removedNames.length === 0 ? {} : { removedNames }),
   };
   // The revision a finding was observed at is not its identity: path changes carry their object
   // hashes, so an unrelated commit leaves the finding, its attempts, debt, and holds unchanged.

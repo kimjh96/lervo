@@ -101,34 +101,26 @@ async function cacheDirectory(root: string, parts: readonly string[]): Promise<s
 }
 
 /**
- * Atomic replacement of one file; a temporary file is owned by its writing process and swept by a
- * later write only once that process has ended. Returns null once stored, or why it was not.
+ * Stores payloads in one directory, each by atomic replacement. A temporary file is owned by its
+ * writing process and swept by a later write only once that process has ended. The directory is
+ * checked and swept once for all of them. Returns null once every payload is stored, or why the
+ * first one that failed was not; the ones after it are not tried.
+ *
+ * No file is forced to the disk. A file that a power loss cuts short fails its checksum and reads
+ * as a miss, and the next preparation stores it again, so the wait would protect nothing (ADR-0831).
  */
-async function writePreparationFile(
+async function writePreparationFiles(
   root: string,
   name: CacheName,
   parts: readonly string[],
-  fileName: string,
-  payload: PreparationPayload,
+  files: readonly { fileName: string; payload: PreparationPayload }[],
 ): Promise<UnstoredPreparationCache | null> {
-  let temporary: string | undefined;
-  let handle;
   try {
     const directory = await cacheDirectory(root, parts);
     if (directory === null) return { cache: name, code: "preparation_cache_directory_unsafe" };
     await sweepAbandonedTemporaries(directory, name);
-    temporary = resolve(directory, `.${name}-${process.pid}-${randomUUID()}.tmp`);
-    handle = await open(
-      temporary,
-      constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW ?? 0),
-      0o600,
-    );
-    await handle.writeFile(`${payload.digest}\n`);
-    await handle.writeFile(payload.bytes);
-    await handle.sync();
-    await handle.close();
-    handle = undefined;
-    await rename(temporary, resolve(directory, fileName));
+    for (const { fileName, payload } of files)
+      await replacePreparationFile(directory, name, fileName, payload);
     return null;
   } catch (error) {
     // Persistence is optional: the fresh computation and its failure meanings stay intact.
@@ -137,9 +129,31 @@ async function writePreparationFile(
       code: "preparation_cache_write_failed",
       reason: writeFailureReason(error),
     };
+  }
+}
+
+async function replacePreparationFile(
+  directory: string,
+  name: CacheName,
+  fileName: string,
+  payload: PreparationPayload,
+): Promise<void> {
+  const temporary = resolve(directory, `.${name}-${process.pid}-${randomUUID()}.tmp`);
+  try {
+    const handle = await open(
+      temporary,
+      constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW ?? 0),
+      0o600,
+    );
+    try {
+      await handle.writeFile(`${payload.digest}\n`);
+      await handle.writeFile(payload.bytes);
+    } finally {
+      await handle.close();
+    }
+    await rename(temporary, resolve(directory, fileName));
   } finally {
-    await handle?.close().catch(() => undefined);
-    if (temporary !== undefined) await rm(temporary, { force: true }).catch(() => undefined);
+    await rm(temporary, { force: true }).catch(() => undefined);
   }
 }
 
@@ -176,21 +190,22 @@ export async function writePreparationManifest(
   name: CacheName,
   payload: PreparationPayload,
 ): Promise<UnstoredPreparationCache | null> {
-  return writePreparationFile(root, name, directoryParts, `${name}.cache`, payload);
+  return writePreparationFiles(root, name, directoryParts, [
+    { fileName: `${name}.cache`, payload },
+  ]);
 }
 
-/** Stores one shard under the digest that names it. */
-export async function writePreparationShard(
+/** Stores shards, each under the digest that names it. */
+export async function writePreparationShards(
   root: string,
   name: CacheName,
-  payload: PreparationPayload,
+  payloads: readonly PreparationPayload[],
 ): Promise<UnstoredPreparationCache | null> {
-  return writePreparationFile(
+  return writePreparationFiles(
     root,
     name,
     shardDirectoryParts(name),
-    shardFileName(payload.digest),
-    payload,
+    payloads.map((payload) => ({ fileName: shardFileName(payload.digest), payload })),
   );
 }
 

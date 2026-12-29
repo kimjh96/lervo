@@ -1,5 +1,6 @@
 import type { DecisionTaxonomy } from "@lervo/project";
 
+import { documentReferenceReader, type DocumentDerivations } from "./document-derivations.js";
 import {
   lintDocumentReferences,
   currentMarkdownDocumentSources,
@@ -8,7 +9,7 @@ import {
   repositoryPathOracle,
 } from "./document-reference-lint.js";
 import type { DocumentStalenessReport } from "./document-staleness-evaluation.js";
-import { gitDocumentStalenessPort } from "./document-staleness-git.js";
+import type { DocumentStalenessGitPort } from "./document-staleness-git.js";
 import {
   observeRepositoryDocumentStaleness,
   type DocumentStalenessObservationMode,
@@ -22,6 +23,7 @@ import type {
   KnowledgeLintResult,
   RepositoryKnowledgePolicy,
   RepositoryKnowledgeScan,
+  RepositorySourceUnitIdentity,
 } from "./types.js";
 
 export type DocumentStalenessLintMode = DocumentStalenessObservationMode | "skip";
@@ -85,18 +87,21 @@ export function documentStalenessLintIssues(
  */
 export async function lintDocumentDrift(input: {
   root: string;
-  scan: RepositoryKnowledgeScan;
+  scan: RepositoryKnowledgeScan<RepositorySourceUnitIdentity>;
   policy: RepositoryKnowledgePolicy;
   generatedPaths: ReadonlySet<string>;
   taxonomy: DecisionTaxonomy | null;
   normalizationRecords: ReadonlyArray<{ path: string; outputPaths: readonly string[] }>;
   staleness: DocumentStalenessLintMode;
+  stalenessGit: DocumentStalenessGitPort;
   now?: Date;
+  derivations?: DocumentDerivations | undefined;
 }): Promise<{
   issues: KnowledgeLintIssue[];
   documentStaleness: KnowledgeLintResult["documentStaleness"];
 }> {
-  const issues = await lintDocumentReferences(input);
+  const referencesOf = documentReferenceReader(input.derivations);
+  const issues = await lintDocumentReferences({ ...input, referencesOf });
   if (input.staleness === "skip") return { issues, documentStaleness: undefined };
   // ADR-0716: one aggregate finding, skipped with staleness for transaction-bound checks.
   issues.push(...(await lintUnconnectedDocuments({ root: input.root, policy: input.policy })));
@@ -115,8 +120,9 @@ export async function lintDocumentDrift(input: {
     normalizationRecords: input.normalizationRecords,
     ignored: ignoredReferenceTargets(input),
     topLevel: oracle.topLevel,
-    git: gitDocumentStalenessPort(input.root),
+    git: input.stalenessGit,
     now: input.now ?? new Date(),
+    referencesOf,
   });
   const { stale: verificationDue, ...counts } = report.counts;
   return {

@@ -3,7 +3,7 @@ import { FormattedMessage } from "react-intl";
 import { FloatingButton, Presence } from "@lervo/ui";
 
 import styles from "../Conversation/Conversation.module.css";
-import { LatestFailureCard } from "../LatestFailureCard/LatestFailureCard";
+import { LatestFailureCard } from "../LatestFailureCard";
 
 /**
  * What floats over the conversation's end: the newest failure, "Jump to latest" away from the live
@@ -14,10 +14,12 @@ export function ConversationDock(props: {
   /** Whether the view stands at the live end. */
   live: boolean;
   onJump: () => void;
+  /** Hears of "Jump to latest" as the page draws it and as it goes. */
+  jumpRef: Ref<HTMLButtonElement>;
   dock: (live: boolean) => ReactNode;
 }) {
   // Drawn again as the view leaves or reaches the live end, never for a step of a scroll.
-  const { ref, dock, live, onJump } = props;
+  const { ref, dock, live, onJump, jumpRef } = props;
   const docked = useMemo(() => dock(live), [dock, live]);
   return (
     <div ref={ref} className={styles.dock} data-live={live ? "true" : undefined}>
@@ -27,7 +29,7 @@ export function ConversationDock(props: {
         <LatestFailureCard live={live} />
         <Presence arrival="rise">
           {live ? null : (
-            <FloatingButton onClick={onJump}>
+            <FloatingButton ref={jumpRef} onClick={onJump}>
               <FormattedMessage id="conversation.jumpToLatest" />
             </FloatingButton>
           )}

@@ -34,7 +34,7 @@ ADR-0749 prepares the ADE release inside the feature pull request that adds the 
 
 - The ADE release pull request is tagged before it merges through the pinned dispatch of `ade-release.yml` ([ADR-0788](../../operations/services/continuous-integration/0788-tag-the-ade-release-before-it-merges-and-drop-the-merge-command-hooks.md)). That workflow checks the pull request, its head commit's subject and ADE version change, and the head's `CI verification (lervo-ci-v1)` check, and not the head branch's name, so the bot's branch needs no change there.
 - `wait-release.sh pr <number>` already judges the bot's ADE preparation as it is: it waits for the dispatched Code quality run, needs no matrix, and names the pinned tag before the merge. Find the number with `gh pr list --head lervo/release-ade`.
-- CI recognizes the preparation commit by subject on any branch, in the supersede gate and the main guard.
+- CI recognizes the preparation commit by subject on any branch, in the main guard and in the concurrency group of a `main` push ([ADR-1044](../../operations/services/main-test-place/1044-run-one-main-check-at-a-time-and-let-only-the-newest-push-wait.md)).
 - Preparing a version already tagged at an unmerged candidate stops in `pnpm release:ade:prepare` with `ade_version_already_tagged`, before any push.
 
 ## Consequences

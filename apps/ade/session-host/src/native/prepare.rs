@@ -14,7 +14,9 @@ use lervo_session_stream::family::Inputs;
 use lervo_session_stream::{StreamCommand, StreamError, StreamProcess};
 use tokio::sync::{mpsc, watch};
 
-use super::{Ask, Brake, ExitReport, FirstInput, FirstTurn, Known, Native, Outage, Standing};
+use super::{
+    Ask, Brake, ExitReport, FirstInput, FirstTurn, Known, Native, Outage, Renewing, Standing,
+};
 use crate::diagnostics::{Diagnostics, Field};
 use crate::index::Index;
 use crate::index_damage;
@@ -222,6 +224,7 @@ impl<D: StreamDecoder> Prepared<D> {
             outage: Outage::default(),
             first_turn: FirstTurn::default(),
             known,
+            renewal: Renewing::default(),
             standing,
         };
         Actor {

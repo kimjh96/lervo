@@ -1,10 +1,8 @@
-import {
-  evaluateHostedSessionContract,
-  HOSTED_CONTEXT_BUDGET_TOKENS,
-} from "@lervo/adapter-contract";
+import { evaluateHostedSessionContract } from "@lervo/adapter-contract";
 import { describe, expect, it } from "vitest";
 
 import {
+  claudeSessionSettings,
   createClaudeHostedSessionAdapter,
   forgetClaudeSystemPromptSupport,
   probeClaudeSystemPromptSupport,
@@ -200,32 +198,6 @@ describe("Claude Code hosted sessions", () => {
     expect(launch.initialInput).toBe("Fix the build.");
   });
 
-  it("compacts the session at the context budget, in its settings, for a new session and a resume (ADR-0740)", () => {
-    const hooks = { settingsPath: "/state/session.json", command: "lervo workspace hook" };
-    for (const start of [{ kind: "new" } as const, { kind: "resume" } as const]) {
-      const launch = adapter.prepareLaunch({
-        sessionId,
-        mode: "native",
-        workingDirectory: "/work/repo",
-        start,
-        hooks,
-      });
-      expect(JSON.parse(launch.settingsFile!.content)).toMatchObject({
-        autoCompactWindow: HOSTED_CONTEXT_BUDGET_TOKENS,
-      });
-    }
-    const chosen = adapter.prepareLaunch({
-      sessionId,
-      mode: "native",
-      workingDirectory: "/work/repo",
-      start: { kind: "resume" },
-      hooks,
-      contextBudget: 150_000,
-    });
-    expect(JSON.parse(chosen.settingsFile!.content).autoCompactWindow).toBe(150_000);
-    expect(HOSTED_CONTEXT_BUDGET_TOKENS).toBe(200_000);
-  });
-
   it("runs a read-access session that refuses every tool its rules do not allow", () => {
     const launch = adapter.prepareLaunch({
       sessionId,
@@ -295,8 +267,9 @@ describe("Claude Code hosted sessions", () => {
         expect(entries).toEqual([
           { hooks: [{ type: "command", command: hooks.command, timeout: 10 }] },
         ]);
-      // Nothing else in the user's settings is touched: no other keys, no disableAllHooks.
-      expect(Object.keys(settings)).toEqual(["hooks", "autoCompactWindow"]);
+      // Nothing else in the user's settings is touched: no compaction window, which stays Claude
+      // Code's recommended one or the user's (ADR-1055), no other keys, no disableAllHooks.
+      expect(Object.keys(settings)).toEqual(["hooks"]);
     }
     const plain = adapter.prepareLaunch({
       sessionId,
@@ -306,6 +279,20 @@ describe("Claude Code hosted sessions", () => {
     });
     expect(plain.settingsFile).toBeNull();
     expect(plain.arguments).not.toContain("--settings");
+  });
+
+  it("tells a session that started from settings no launch writes any more", () => {
+    const written = JSON.parse(claudeSessionSettings("lervo hook")) as object;
+    const outdated = (settings: unknown) => adapter.settingsOutdated(JSON.stringify(settings));
+    // The window Lervo wrote until ADR-1055 stays with a process that started from it.
+    expect(outdated({ autoCompactWindow: 200_000, ...written })).toBe(true);
+    expect(outdated(written)).toBe(false);
+    // Handlers run whichever version of Lervo is installed, so an earlier list of them changes nothing.
+    expect(outdated({ hooks: {} })).toBe(false);
+    expect(outdated({})).toBe(false);
+    // What is no settings file says nothing about the session.
+    for (const content of ["", "{", "[]", "null", "7"])
+      expect(adapter.settingsOutdated(content)).toBe(false);
   });
 
   it("adds Lervo's terminal hooks only for the events the project lacks", () => {

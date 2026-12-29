@@ -34,6 +34,7 @@ const HEADER = 72;
 
 const roots: string[] = [];
 afterEach(async () => {
+  vi.useRealTimers();
   reported.byteLength = undefined;
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
@@ -123,6 +124,10 @@ describe("a preparation cache that is not stored", () => {
       () => undefined,
     );
 
+    // Every file was written before this moment, so at it each one is inside the racy window. The
+    // query reads this moment, however long the machine takes to reach it.
+    const written = Date.now();
+    vi.useFakeTimers({ toFake: ["Date"], now: written });
     reported.byteLength = BOUND;
     const oversize = (
       await RepositoryKnowledgeQueryIndex.prepare({ repositoryRoot: repository })
@@ -148,6 +153,7 @@ describe("a preparation cache that is not stored", () => {
       true,
     );
 
+    vi.useRealTimers();
     reported.byteLength = undefined;
     const stored = (
       await RepositoryKnowledgeQueryIndex.prepare({ repositoryRoot: repository })

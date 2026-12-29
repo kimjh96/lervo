@@ -1,25 +1,17 @@
-import {
-  type ReactNode,
-  useEffect,
-  useEffectEvent,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { FormattedMessage, useIntl } from "react-intl";
 import { useStore } from "zustand";
-import { AttachmentTray, Button, InlineAlert, InputCard, InputField, Presence } from "@lervo/ui";
+import { AttachmentTray, Button, InputCard, InputField } from "@lervo/ui";
 
-import { failureCode, RequestFailure, useFiles } from "../../../../ports";
+import { failureCode, failureDetails, useFiles } from "../../../../ports";
 import { MentionText, useAgentStore } from "../../../agents";
 import styles from "./Composer.module.css";
 import { withAttachedFiles } from "../../model/files";
-import type { NoticeWords } from "./attaching";
-import { useAttachments, viewable } from "./attachments";
-import { useOpenImages } from "../ImageOpener/ImageOpener";
+import { useAttachments, viewable } from "../attachments";
+import { useOpenImages } from "../ImageOpener";
 import { useDraft } from "./draft";
-import { type CommandFailure, FailureLine } from "../FailureLine/FailureLine";
-import { useFileDrop } from "./file-drop";
+import type { CommandFailure } from "../FailureLine";
+import { useFileDrop } from "../file-drop";
 import type { Mentionable } from "../../model/mentionables";
 import { joinedWords } from "../../model/joined-words";
 import { outgoingMarks } from "../../model/outgoing-marks";
@@ -35,7 +27,8 @@ import {
 } from "../../model/outgoing-reply";
 import type { ReplyOutbox } from "../../model/reply-outbox";
 import { useMentions } from "./mentions";
-import { ReplyButton } from "../ReplyButton/ReplyButton";
+import { ReplyButton } from "../ReplyButton";
+import { type ReplyFailure, ReplyAlert } from "../ReplyAlert";
 
 /** Lines the input grows to before it scrolls. */
 const MAX_LINES = 8;
@@ -127,7 +120,7 @@ export function Composer(props: ComposerProps) {
           onStop().catch((error: unknown) => {
             setFailure({
               id: "conversation.stop.failed",
-              ...refusalOf(error),
+              ...failureDetails(error),
               key: failureKey(),
             });
           });
@@ -220,26 +213,17 @@ export function Composer(props: ComposerProps) {
   );
 }
 
-/** What failed under the reply card: a line that opens to its code, with its ways on beside it. */
-type ReplyFailure = CommandFailure & { readonly actions?: ReactNode };
-
 /** Tells a failure from an earlier one with the same sentence. */
 const failureKey = () =>
   // As message numbers are drawn: `getRandomValues` works where `randomUUID` needs a secure origin.
   crypto.getRandomValues(new Uint32Array(2)).join("-");
-
-/** The code and parameters a failed request opens to. */
-const refusalOf = (error: unknown): Pick<CommandFailure, "code" | "parameters"> => ({
-  code: failureCode(error),
-  parameters: error instanceof RequestFailure ? error.parameters : {},
-});
 
 /** The code and parameters that replies, which their agents may not have, open to. */
 function causeOf(
   cause: ReturnCause | null,
   images: number,
 ): Pick<CommandFailure, "code" | "parameters"> {
-  if (cause?.kind === "failed") return refusalOf(cause.failure);
+  if (cause?.kind === "failed") return failureDetails(cause.failure);
   return {
     code: cause === null || cause.kind === "unsure" ? UNSURE_MESSAGE : IMAGES_LOST,
     parameters: images > 0 ? { images } : {},
@@ -291,32 +275,6 @@ function partlyMessage(named: boolean, imagesLost: boolean): { readonly id: stri
   return imagesLost
     ? { id: "conversation.reply.partly.images_lost" }
     : { id: "conversation.reply.partly" };
-}
-
-/**
- * The line under the reply card: a failure to send or route, else an attachment notice. One
- * replacing another crossfades in place (ADE motion, "Changing in place").
- */
-function ReplyAlert(props: { alert: ReplyFailure | null; notice: NoticeWords | null }) {
-  const { alert, notice } = props;
-  return (
-    <Presence
-      dwell={alert === null}
-      className={styles.error}
-      contentKey={alert !== null ? alert.id : notice !== null ? "attachments" : "none"}
-    >
-      {alert === null ? (
-        notice === null ? null : (
-          <InlineAlert size="meta">
-            <FormattedMessage {...notice} />
-          </InlineAlert>
-        )
-      ) : (
-        // Each failure starts closed, also when the one before it was opened.
-        <FailureLine key={alert.key} failure={alert} actions={alert.actions} />
-      )}
-    </Presence>
-  );
 }
 
 /** Puts replies that came back into the card, in the frame they leave the conversation. */

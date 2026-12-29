@@ -1,4 +1,5 @@
 import { hostOutcomeTask, observeHostContextOutcomes } from "@lervo/repository-context";
+import { recordKnowledgeProviderAnswer } from "@lervo/repository-knowledge-runtime";
 import { recordTurnGovernance } from "./turn-governance.js";
 import type { TerminalIntegrationProvider } from "@lervo/repository-knowledge";
 import type {
@@ -68,6 +69,48 @@ async function launchKnowledgeWorkAfterStop(turn: {
     ).catch(() => false);
 }
 
+/**
+ * Checkpoints and pauses the isolated workspace of a worker whose turn ends. A failure makes the
+ * turn's lifecycle need action, so the worker is told to recover it. Any other turn does nothing.
+ */
+async function checkpointWorkerTurn(turn: {
+  root: string;
+  expectation: PreparedTerminalTurnExpectation;
+  lifecycle: TerminalLifecycleInspection;
+  occurredAt: string;
+  timing: TerminalStageObservationPort;
+}): Promise<{ eventId: string | null; failure?: ReturnType<typeof storageFailureRecord> }> {
+  const { root, expectation, lifecycle, occurredAt } = turn;
+  const inspection = lifecycle.workspace;
+  let eventId: string | null = null;
+  if (
+    lifecycle.status !== "current" ||
+    expectation.workspaceBinding?.executionKind !== "worker" ||
+    inspection === null
+  )
+    return { eventId };
+  return turn.timing.measure("event_commit", async () => {
+    try {
+      const checkpoint = await checkpointTerminalWorkspace({
+        root,
+        inspection,
+        contextEventId: expectation.contextEventId,
+        occurredAt,
+      });
+      eventId = checkpoint.eventId;
+      await pauseTerminalWorkspace({ root, inspection, checkpoint, occurredAt });
+      return { eventId };
+    } catch (error) {
+      lifecycle.issues.push({
+        code: "workspace_checkpoint_failed",
+        command: "lervo workspace inspect --json",
+      });
+      lifecycle.status = "action_required";
+      return { eventId, failure: storageFailureRecord(error) };
+    }
+  });
+}
+
 export async function completeTerminalHookTurn({
   root,
   executionRoot = root,
@@ -110,37 +153,14 @@ export async function completeTerminalHookTurn({
   );
   // The first failure is the one the turn's stages record.
   let failure = lifecycleFailureRecord(lifecycle.issues);
-  let workspaceCheckpointEventId: string | null = null;
-  if (
-    lifecycle.status === "current" &&
-    expectation.workspaceBinding?.executionKind === "worker" &&
-    lifecycle.workspace !== null
-  ) {
-    await timing.measure("event_commit", async () => {
-      try {
-        const checkpoint = await checkpointTerminalWorkspace({
-          root,
-          inspection: lifecycle.workspace!,
-          contextEventId: expectation.contextEventId,
-          occurredAt,
-        });
-        workspaceCheckpointEventId = checkpoint.eventId;
-        await pauseTerminalWorkspace({
-          root,
-          inspection: lifecycle.workspace!,
-          checkpoint,
-          occurredAt,
-        });
-      } catch (error) {
-        lifecycle.issues.push({
-          code: "workspace_checkpoint_failed",
-          command: "lervo workspace inspect --json",
-        });
-        lifecycle.status = "action_required";
-        failure ??= storageFailureRecord(error);
-      }
-    });
-  }
+  const checkpoint = await checkpointWorkerTurn({
+    root,
+    expectation,
+    lifecycle,
+    occurredAt,
+    timing,
+  });
+  failure ??= checkpoint.failure;
   // ADR-0669: a turn already recorded without its Stop keeps that record, so this Stop adds no
   // observation, governance, or outcome; it still inspects and gates above and below.
   const observation =
@@ -152,7 +172,7 @@ export async function completeTerminalHookTurn({
           coordinates,
           input,
           lifecycle,
-          workspaceCheckpointEventId,
+          workspaceCheckpointEventId: checkpoint.eventId,
           occurredAt,
           expectation,
           timing,
@@ -170,6 +190,13 @@ export async function completeTerminalHookTurn({
       failure ??= storageFailureRecord(error);
       return { capturePending: false };
     }),
+  );
+  // ADR-1082: this turn's answer brings a paused provider's next try forward. One that could not be
+  // kept is this turn's recorded failure, and the next turn that ends says it again.
+  await recordKnowledgeProviderAnswer({ provider, answeredAt: new Date(occurredAt) }).catch(
+    (error: unknown) => {
+      failure ??= storageFailureRecord(error);
+    },
   );
   await launchKnowledgeWorkAfterStop({ root, executionRoot, provider, input, timing, io });
   // A turn an earlier worker never settled: the session's next hook picks it up.

@@ -1,16 +1,17 @@
-import type { RepositoryKnowledgeScan, RepositorySourceUnit } from "./types.js";
+import type { RepositoryKnowledgeScan, RepositorySourceUnitIdentity } from "./types.js";
 
-const indexes = new WeakMap<RepositoryKnowledgeScan, Map<string, RepositorySourceUnit[]>>();
+const indexes = new WeakMap<object, Map<string, RepositorySourceUnitIdentity[]>>();
 
 /**
  * Units grouped by source, built once per scan and kept in scan order. Looking units up per
  * source by filtering every unit was quadratic: in large repositories, one normalization
  * inspection kept a resident on a full CPU core.
  */
-export function scanUnitsBySource(
-  scan: RepositoryKnowledgeScan,
-): ReadonlyMap<string, readonly RepositorySourceUnit[]> {
-  let index = indexes.get(scan);
+export function scanUnitsBySource<Unit extends RepositorySourceUnitIdentity>(
+  scan: RepositoryKnowledgeScan<Unit>,
+): ReadonlyMap<string, readonly Unit[]> {
+  // Only this function fills the map, and it stores a scan's own units under that scan.
+  let index = indexes.get(scan) as Map<string, Unit[]> | undefined;
   if (index === undefined) {
     index = new Map();
     for (const unit of scan.units) {

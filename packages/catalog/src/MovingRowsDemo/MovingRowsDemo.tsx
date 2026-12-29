@@ -1,9 +1,10 @@
 // The demo of a row that changes its place (ADE motion, "Moving a row"): pinning a row leaves its
 // place and arrives at the top with its space, so the rows between slide and none jumps.
-import { type ReactNode, useMemo, useState } from "react";
-import { ListRow, useDepartingInPlace, useItemSpace, useMoved } from "@lervo/ui";
 
-import styles from "../Catalog/Catalog.module.css";
+import { useMemo, useState } from "react";
+import { ListRow, useDepartingInPlace, useMoved } from "@lervo/ui";
+
+import { MovingRowPlace } from "../MovingRowPlace";
 
 interface DemoRow {
   readonly id: string;
@@ -19,22 +20,8 @@ const ROWS: readonly Omit<DemoRow, "pinned">[] = [
 ];
 
 const placeKey = (row: DemoRow) => `${row.pinned ? "pinned" : "listed"}:${row.id}`;
-const idOf = (row: DemoRow) => row.id;
 
-function Place(props: { arrived: boolean; leaving: boolean; children: ReactNode }) {
-  const space = useItemSpace<HTMLDivElement>(props.arrived, props.leaving);
-  return (
-    <div
-      ref={space}
-      className={styles.movingRow}
-      data-leaving={props.leaving ? "" : undefined}
-      aria-hidden={props.leaving ? true : undefined}
-      inert={props.leaving}
-    >
-      {props.children}
-    </div>
-  );
-}
+const idOf = (row: DemoRow) => row.id;
 
 /** Four rows; pressing one pins it to the top or returns it to its place. */
 export function MovingRowsDemo() {
@@ -56,13 +43,13 @@ export function MovingRowsDemo() {
   return (
     <div style={{ width: "var(--layout-sidebar-width)" }}>
       {shown.map(({ item, leaving }) => (
-        <Place key={placeKey(item)} arrived={moved.has(placeKey(item))} leaving={leaving}>
+        <MovingRowPlace key={placeKey(item)} arrived={moved.has(placeKey(item))} leaving={leaving}>
           <ListRow
             current={false}
             label={item.pinned ? `${item.title} (pinned)` : item.title}
             onClick={() => toggle(item.id)}
           />
-        </Place>
+        </MovingRowPlace>
       ))}
     </div>
   );

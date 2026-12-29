@@ -1,6 +1,5 @@
 import type { KnowledgeStoreStorage, ProjectStorage } from "@lervo/project-storage";
 import {
-  AGENT_MEMORY_BASELINE_WINDOW,
   agentMemorySaidAt,
   agentMemoryWeekEnds,
   judgeAgentMemoryTargets,
@@ -9,7 +8,7 @@ import {
   type AgentMemoryTargets,
   type CorrectedWorkInput,
   type LessonInput,
-  type WorkChange,
+  type RepeatedMistakes,
 } from "@lervo/repository-knowledge";
 
 import {
@@ -19,73 +18,29 @@ import {
 } from "./agent-memory-delivery-report.js";
 import { readAgentMemory } from "./agent-memory-store.js";
 import { measureAgentMemoryUse, type AgentMemoryUse } from "./agent-memory-use.js";
+import { readWorks, type WorkSeen } from "./corrected-works.js";
 
 const PAGE = 500;
 
 /** The paths each commit changed; a commit Git cannot read is left out. */
 export type ChangedPaths = (commits: readonly string[]) => Promise<ReadonlyMap<string, string[]>>;
 
+/** A judged window whose share of repeated mistakes the target halves. */
+export interface RepeatedMistakesBaseline {
+  readonly since: string;
+  readonly until: string;
+  readonly repeated: RepeatedMistakes;
+}
+
 export interface AgentMemoryReport {
   readonly since: string;
   readonly until: string;
   readonly corrections: AgentMemoryCorrections;
-  /** The baseline window's repeated corrections, which the repeated target halves. */
-  readonly baseline: {
-    readonly since: string;
-    readonly until: string;
-    readonly repeated: AgentMemoryCorrections["repeated"];
-  };
+  /** The window's corrections that repeat a mistake, as far as they are judged (ADR-1060). */
+  readonly repeated: RepeatedMistakes;
+  readonly baseline: RepeatedMistakesBaseline;
   readonly use: AgentMemoryUse;
   readonly targets: AgentMemoryTargets;
-}
-
-interface WorkSeen {
-  agentId: string;
-  review: boolean;
-  revision: number;
-  resultAt: string | null;
-  commits: Set<string>;
-  correctedAt: string[];
-}
-
-/**
- * Every work up to `until` from the work records' changes: who did it, when its first committed
- * result came, its result commits, and when it was corrected. A change from an older copy never
- * applied (`foldWorkLedger`), so it is skipped here too.
- */
-function readWorks(storage: Pick<ProjectStorage, "events">, until: string): Map<string, WorkSeen> {
-  const works = new Map<string, WorkSeen>();
-  for (let afterSeq = 0; ;) {
-    const page = storage.events.list({ afterSeq, limit: PAGE, types: ["plan.work.changed"] });
-    for (const { payload } of page) {
-      const change = payload as unknown as WorkChange & { occurredAt: string };
-      if (change.occurredAt >= until) continue;
-      const { record } = change;
-      const seen = works.get(record.itemId) ?? {
-        agentId: record.worker.agentId,
-        review: record.reviews !== null,
-        revision: 0,
-        resultAt: null,
-        commits: new Set<string>(),
-        correctedAt: [],
-      };
-      if (record.revision !== seen.revision + 1) continue;
-      seen.revision = record.revision;
-      seen.agentId = record.worker.agentId;
-      // Only a review is given a verdict, also one that names no reviewed record (`--reviews`).
-      seen.review ||= record.verdicts.length > 0;
-      const commit = record.result?.commit ?? null;
-      if (commit !== null) {
-        seen.resultAt ??= change.occurredAt;
-        seen.commits.add(commit);
-      }
-      if (change.cause === "problem" || change.cause === "returned")
-        seen.correctedAt.push(change.occurredAt);
-      works.set(record.itemId, seen);
-    }
-    if (page.length < PAGE) return works;
-    afterSeq = page.at(-1)!.seq;
-  }
 }
 
 const textKey = (agentId: string, itemId: string) => `${agentId}\0${itemId}`;
@@ -132,15 +87,15 @@ export async function reportAgentMemory(input: {
   /** The repository root whose effect notice journal holds the growth notices. */
   readonly root: string;
   readonly changedPaths: ChangedPaths;
+  readonly repeated: RepeatedMistakes;
+  readonly baseline: RepeatedMistakesBaseline;
   readonly since: string;
   readonly until: string;
 }): Promise<AgentMemoryReport> {
-  const { since, until } = input;
-  const baselineWindow = AGENT_MEMORY_BASELINE_WINDOW;
+  const { since, until, repeated, baseline } = input;
   const seen = committedWorks(input.project, until);
-  const baselineSeen = committedWorks(input.project, baselineWindow.until);
   const paths = await input.changedPaths([
-    ...new Set([...seen, ...baselineSeen].flatMap(([, work]) => [...work.commits])),
+    ...new Set(seen.flatMap(([, work]) => [...work.commits])),
   ]);
   const works = correctedWorks(seen, paths);
   const texts = firstTexts(input.knowledge, until);
@@ -160,22 +115,18 @@ export async function reportAgentMemory(input: {
     },
   );
   const corrections = measureAgentMemoryCorrections({ works, lessons, since, until });
-  // Repeated corrections need no lesson, so the baseline is measured without any.
-  const baselineRepeated = measureAgentMemoryCorrections({
-    works: correctedWorks(baselineSeen, paths),
-    lessons: [],
-    ...baselineWindow,
-  }).repeated;
   const use = await measureAgentMemoryUse(input.knowledge, { since, until });
   return {
     since,
     until,
     corrections,
-    baseline: { ...baselineWindow, repeated: baselineRepeated },
+    repeated,
+    baseline,
     use,
     targets: judgeAgentMemoryTargets({
       corrections,
-      baselineRepeated,
+      repeated,
+      baselineRepeated: baseline.repeated,
       byReceiver: use.byReceiver,
       since,
       until,
@@ -213,7 +164,7 @@ function correctedWorks(
       paths: commits.every((commit) => paths.has(commit))
         ? [...new Set(commits.flatMap((commit) => paths.get(commit)!))]
         : null,
-      correctedAt: work.correctedAt,
+      correctedAt: work.corrections.map(({ at }) => at),
     };
   });
 }

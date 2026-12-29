@@ -23,6 +23,18 @@ export interface DocumentFreshnessDependencyWitness {
    * exists, so its content is not a dependency. Left out when there is none.
    */
   directories?: string[];
+  /**
+   * ADR-1070: files the document only refers to. The judgment never read them, so it holds while
+   * each is still a file; a later settlement still compares the exact object. Left out when none.
+   */
+  references?: Array<{ path: string; objectName: string }>;
+  /**
+   * ADR-1070: referenced paths that may not be read, by name only. Nothing binds them, so a report
+   * about one is never settled by this judgment. Left out when there is none.
+   */
+  unread?: string[];
+  /** ADR-1066: the removed code names the judgment was asked about, left out when there is none. */
+  removedNames?: string[];
   evidence: Array<{ path: string; hash: string }>;
 }
 
@@ -30,6 +42,11 @@ export interface DocumentFreshnessAssessmentV1 {
   schemaVersion: 1;
   documentPath: string;
   documentHash: string;
+  /**
+   * ADR-1066: every removed code name answered for these bytes, those of the assessment this one
+   * replaces included. Left out when there is none.
+   */
+  answeredNames?: string[];
   assessedRevision: string;
   assessedAt: string;
   dependency: DocumentFreshnessDependencyWitness;
@@ -40,14 +57,21 @@ export interface DocumentFreshnessAssessmentV1 {
   outcome: "verified_no_change";
 }
 
-/** The most paths one witness binds, over its objects and directories together. */
+/** The most paths one witness binds, over its objects, references, and directories. */
 export const MAXIMUM_FRESHNESS_DEPENDENCY_PATHS = 256;
 
-/** Every path the witness binds, by its object or by being a directory. */
+/** The objects a settlement compares exactly: those the judgment read, and those only referred to. */
+function boundObjects(
+  witness: DocumentFreshnessDependencyWitness,
+): DocumentFreshnessDependencyWitness["objects"] {
+  return [...witness.objects, ...(witness.references ?? [])];
+}
+
+/** Every path the witness binds, by its object or by being a file or a directory. */
 export function documentFreshnessDependencyPaths(
   witness: DocumentFreshnessDependencyWitness,
 ): string[] {
-  return [...witness.objects.map((object) => object.path), ...(witness.directories ?? [])];
+  return [...boundObjects(witness).map((object) => object.path), ...(witness.directories ?? [])];
 }
 
 /** A lookup that ends with `/` finds an object only while the path is a directory. */
@@ -61,7 +85,7 @@ export function documentFreshnessDependencyLookups(
   revision: string,
 ): string[] {
   return [
-    ...witness.objects.map((object) => `${revision}:${object.path}`),
+    ...boundObjects(witness).map((object) => `${revision}:${object.path}`),
     ...(witness.directories ?? []).map((path) => directoryLookup(revision, path)),
   ];
 }
@@ -73,7 +97,7 @@ export function documentFreshnessDependencyObjectsMatch(
   revision: string,
 ): boolean {
   return (
-    witness.objects.every(
+    boundObjects(witness).every(
       (object) => objects.get(`${revision}:${object.path}`) === object.objectName,
     ) &&
     (witness.directories ?? []).every(

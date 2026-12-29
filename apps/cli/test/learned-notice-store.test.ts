@@ -1,12 +1,12 @@
 // The learned notice under store authority (ADR-0687): an owner rule written to the knowledge
 // store makes no Git commit, so the notice reads the store's rule events beside the commits.
 import { execFileSync } from "node:child_process";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 
 import { openKnowledgeStoreStorage } from "@lervo/project-storage";
-import { sha256 } from "@lervo/repository-knowledge";
+import { canonicalJson, knowledgeRuleProfileItemId, sha256 } from "@lervo/repository-knowledge";
 import { openProjectStorage } from "@lervo/project-storage";
 import {
   applyKnowledgeStoreMigration,
@@ -16,11 +16,13 @@ import {
   importKnowledgeStore,
   planKnowledgeStoreMigration,
   readKnowledgeStore,
+  readKnowledgeContent,
+  readKnowledgeRule,
   restoreKnowledgeRule,
   writeKnowledge,
   writeOwnerKnowledgeRule,
 } from "@lervo/repository-knowledge-runtime";
-import { afterEach, beforeEach, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { formatLearnedNotice } from "../src/learned-notice-format.js";
 import { projectLearnedNotice } from "../src/learned-notice-projection.js";
@@ -226,6 +228,255 @@ it("shows each held rule the statement kept, with the reason its version recorde
     expect.objectContaining({ path: `docs/instructions/generated/${newRuleId}.md` }),
   ]);
   expect(restored!.entries[0]).not.toHaveProperty("kept");
+  // A restore states no new text, so there was none to read: that is not a text left unread.
+  expect(restored!.entries[0]!.title).toBeNull();
+  expect(restored!.entries[0]).not.toHaveProperty("textUnread");
+});
+
+it("keeps only the first 80 characters of a long rule title", async () => {
+  const { root, head } = await moved();
+  const longTitle = "Answer in Korean ".repeat(8).trim();
+  await withStore(root, (storage) =>
+    writeOwnerKnowledgeRule(storage, {
+      statementId: "statement-long-title",
+      ruleId: newRuleId,
+      text: newRuleText.replace("# Answer in Korean", `# ${longTitle}`),
+      supersedes: [],
+    }),
+  );
+  const notice = await projectLearnedNotice({ root, shownThrough: head, now: new Date() });
+  expect(notice!.entries.map((entry) => entry.title)).toEqual([longTitle.slice(0, 80)]);
+});
+
+/** One scope cycle whose provider narrows the standing rule to apps/chat. */
+async function deriveScope(root: string): Promise<void> {
+  const storage = await openProjectStorage(root);
+  try {
+    await runKnowledgeRuleScopeCycle(
+      {
+        storage,
+        provider: "claude",
+        signal: new AbortController().signal,
+        liveWorkPending: async () => false,
+        now: () => new Date(),
+      },
+      {
+        readRepository: async () => ({
+          map: { areas: [], documents: [] },
+          trackedPaths: ["apps/chat/src/reply.ts", "apps/cli/src/bin.ts"],
+          head: "0".repeat(40),
+          findTexts: async () => [],
+        }),
+        ask:
+          () =>
+          async ({ stage }) =>
+            stage === "check"
+              ? {
+                  status: "answered",
+                  value: { schemaVersion: 1, verdict: "agree", reasonIds: [], missedPaths: [] },
+                }
+              : {
+                  status: "answered",
+                  value: {
+                    schemaVersion: 1,
+                    reach: "narrower",
+                    paths: [{ glob: "apps/chat/**", quote: "Reply in two sentences." }],
+                    actions: [],
+                    documents: [],
+                    language: null,
+                    confidence: "high",
+                    probes: [],
+                  },
+                },
+      },
+    );
+  } finally {
+    await storage.close();
+  }
+}
+
+/** The new rule stated, the last line of the standing rule replaced by it. */
+async function replaceInPart(root: string): Promise<void> {
+  await withStore(root, async (storage) => {
+    const older = (await readKnowledgeRule(storage, root, ruleId))!;
+    await writeOwnerKnowledgeRule(storage, {
+      statementId: "statement-korean",
+      ruleId: newRuleId,
+      text: newRuleText,
+      supersedes: [],
+      checkedReplacedParts: [
+        {
+          ruleId,
+          olderContentHash: sha256(older.text),
+          sentences: [older.text.trim().split("\n").at(-1)!],
+          checkRef: sha256("a check"),
+        },
+      ],
+    });
+  });
+}
+
+const profileHash = (root: string, ofRule: string) =>
+  withStore(root, async (storage) => {
+    const { items } = readKnowledgeStore(storage);
+    return items.get(knowledgeRuleProfileItemId(ofRule))!.contentHash;
+  });
+
+/** Removes the stored content, so it cannot be read. */
+async function loseContent(contentHash: string): Promise<void> {
+  const state = process.env.LERVO_USER_STATE_DIRECTORY!;
+  const files = (await readdir(state, { recursive: true })).filter((path) =>
+    path.replaceAll("/", "").endsWith(contentHash.slice("sha256:".length)),
+  );
+  expect(files).toHaveLength(1);
+  await rm(join(state, files[0]!));
+}
+
+/** Removes the stored content of the rule's profile. */
+async function loseProfile(root: string, lostRuleId: string): Promise<void> {
+  await loseContent(await profileHash(root, lostRuleId));
+}
+
+it("names a rule replaced in part whose own profile it cannot read", async () => {
+  const { root, head } = await moved();
+  const first = await projectLearnedNotice({ root, shownThrough: head, now: new Date() });
+  await replaceInPart(root);
+  await loseProfile(root, ruleId);
+  const notice = await projectLearnedNotice({
+    root,
+    shownThrough: head,
+    ...(first!.storeThrough === undefined ? {} : { storeShownThrough: first!.storeThrough }),
+    now: new Date(),
+  });
+  expect(notice!.entries[0]).toMatchObject({
+    partlyReplaced: [`docs/instructions/generated/${ruleId}.md`],
+  });
+});
+
+it("names a rule the statement replaced only in part", async () => {
+  const { root, head } = await moved();
+  const first = await projectLearnedNotice({ root, shownThrough: head, now: new Date() });
+  await replaceInPart(root);
+  const notice = await projectLearnedNotice({
+    root,
+    shownThrough: head,
+    ...(first!.storeThrough === undefined ? {} : { storeShownThrough: first!.storeThrough }),
+    now: new Date(),
+  });
+  expect(notice!.entries).toEqual([
+    {
+      kind: "owner_rule",
+      path: `docs/instructions/generated/${newRuleId}.md`,
+      title: "Answer in Korean",
+      links: [],
+      partlyReplaced: [`docs/instructions/generated/${ruleId}.md`],
+    },
+  ]);
+  expect(formatLearnedNotice(notice!)).toContain(`(replaced part of ${ruleId}, still in force)`);
+
+  // Stated again, the rule still lists what it replaced; this version replaced nothing.
+  await withStore(root, async (storage) => {
+    await writeOwnerKnowledgeRule(storage, {
+      statementId: "statement-korean-again",
+      ruleId: newRuleId,
+      text: `${newRuleText}\nStated again.\n`,
+      supersedes: [],
+    });
+  });
+  const again = await projectLearnedNotice({
+    root,
+    shownThrough: head,
+    storeShownThrough: notice!.storeThrough!,
+    now: new Date(),
+  });
+  expect(again!.entries).toHaveLength(1);
+  expect(again!.entries[0]).not.toHaveProperty("partlyReplaced");
+
+  // It still lists the rule when it ends it whole, which is then no rule still in force.
+  await withStore(root, async (storage) => {
+    await writeOwnerKnowledgeRule(storage, {
+      statementId: "statement-korean-whole",
+      ruleId: newRuleId,
+      text: newRuleText,
+      supersedes: [ruleId],
+    });
+  });
+  const whole = await projectLearnedNotice({
+    root,
+    shownThrough: head,
+    storeShownThrough: again!.storeThrough!,
+    now: new Date(),
+  });
+  const entry = whole!.entries.find((each) => each.path?.includes(newRuleId));
+  expect(entry).toBeDefined();
+  expect(entry).not.toHaveProperty("partlyReplaced");
+});
+
+it("names a rule with sentences that hold again since the rule was stated", async () => {
+  const { root, head } = await moved();
+  await replaceInPart(root);
+  const first = await projectLearnedNotice({ root, shownThrough: head, now: new Date() });
+  const latestRuleId = `rule_${"9".repeat(24)}`;
+  await withStore(root, async (storage) => {
+    await writeOwnerKnowledgeRule(storage, {
+      statementId: "statement-latest",
+      ruleId: latestRuleId,
+      text: "# Answer in both\n\nAnswer in both languages.\n",
+      supersedes: [newRuleId],
+      held: { ruleIds: [ruleId], checkedKept: [{ ruleId, reason: "check_deferred" }] },
+    });
+  });
+  const notice = await projectLearnedNotice({
+    root,
+    shownThrough: head,
+    storeShownThrough: first!.storeThrough!,
+    now: new Date(),
+  });
+  const entry = notice!.entries.find((learned) => learned.path.includes(latestRuleId));
+  expect(entry).toMatchObject({ returned: [ruleId] });
+  expect(formatLearnedNotice(notice!)).toContain(
+    `(replaced ${newRuleId}) (sentences of ${ruleId} hold again)`,
+  );
+});
+
+it("says when it cannot read the text of a stored rule, rather than that it has no title", async () => {
+  const { root, head } = await moved();
+  const first = await projectLearnedNotice({ root, shownThrough: head, now: new Date() });
+  await replaceInPart(root);
+  await loseContent(sha256(newRuleText));
+  const notice = await projectLearnedNotice({
+    root,
+    shownThrough: head,
+    ...(first!.storeThrough === undefined ? {} : { storeShownThrough: first!.storeThrough }),
+    now: new Date(),
+  });
+  expect(notice!.entries[0]).toMatchObject({
+    path: `docs/instructions/generated/${newRuleId}.md`,
+    title: null,
+    textUnread: true,
+  });
+  expect(formatLearnedNotice(notice!)).toContain("rule_text_unread: Lervo could not read its text");
+});
+
+it("says when it cannot read what a stored rule kept or replaced in part", async () => {
+  const { root, head } = await moved();
+  const first = await projectLearnedNotice({ root, shownThrough: head, now: new Date() });
+  await replaceInPart(root);
+  await loseProfile(root, newRuleId);
+  const notice = await projectLearnedNotice({
+    root,
+    shownThrough: head,
+    ...(first!.storeThrough === undefined ? {} : { storeShownThrough: first!.storeThrough }),
+    now: new Date(),
+  });
+  expect(notice!.entries[0]).toEqual({
+    kind: "owner_rule",
+    path: `docs/instructions/generated/${newRuleId}.md`,
+    title: "Answer in Korean",
+    links: [],
+    profileUnread: true,
+  });
+  expect(formatLearnedNotice(notice!)).toContain("rule_profile_unread: Lervo could not read");
 });
 
 it("says the store could not be read instead of reporting nothing learned", async () => {
@@ -379,52 +630,26 @@ it("keeps the shown store version in the cursor", async () => {
   });
 });
 
+it("does not tell an earlier scope again when part of the rule was replaced since", async () => {
+  const { root, head } = await moved();
+  await deriveScope(root);
+  const first = await projectLearnedNotice({ root, shownThrough: head, now: new Date() });
+  await replaceInPart(root);
+  const notice = await projectLearnedNotice({
+    root,
+    shownThrough: head,
+    ...(first!.storeThrough === undefined ? {} : { storeShownThrough: first!.storeThrough }),
+    now: new Date(),
+  });
+  expect(notice!.entries.map((entry) => entry.path)).toEqual([
+    `docs/instructions/generated/${newRuleId}.md`,
+  ]);
+});
+
 it("tells the owner where Lervo scoped a rule, with its undo", async () => {
   const { root, head } = await moved();
   const first = await projectLearnedNotice({ root, shownThrough: head, now: new Date() });
-  const storage = await openProjectStorage(root);
-  try {
-    await runKnowledgeRuleScopeCycle(
-      {
-        storage,
-        provider: "claude",
-        signal: new AbortController().signal,
-        liveWorkPending: async () => false,
-        now: () => new Date(),
-      },
-      {
-        readRepository: async () => ({
-          map: { areas: [], documents: [] },
-          trackedPaths: ["apps/chat/src/reply.ts", "apps/cli/src/bin.ts"],
-          head: "0".repeat(40),
-          findTexts: async () => [],
-        }),
-        ask:
-          () =>
-          async ({ stage }) =>
-            stage === "check"
-              ? {
-                  status: "answered",
-                  value: { schemaVersion: 1, verdict: "agree", reasonIds: [], missedPaths: [] },
-                }
-              : {
-                  status: "answered",
-                  value: {
-                    schemaVersion: 1,
-                    reach: "narrower",
-                    paths: [{ glob: "apps/chat/**", quote: "Reply in two sentences." }],
-                    actions: [],
-                    documents: [],
-                    language: null,
-                    confidence: "high",
-                    probes: [],
-                  },
-                },
-      },
-    );
-  } finally {
-    await storage.close();
-  }
+  await deriveScope(root);
   const notice = await projectLearnedNotice({
     root,
     shownThrough: head,
@@ -445,4 +670,272 @@ it("tells the owner where Lervo scoped a rule, with its undo", async () => {
     `scoped owner rule ${ruleId} to apps/chat/** (undo: lervo knowledge rules restore ${ruleId} --scope)`,
   );
   expect(line).not.toContain("instruction retire");
+});
+
+const standingRuleId = `rule_${"e".repeat(24)}`;
+const profileId = knowledgeRuleProfileItemId(ruleId);
+
+/** What the owner is told of the changes `review` made after everything before it was shown. */
+async function toldOfReview(
+  review: (root: string) => Promise<unknown>,
+): Promise<{ entries: unknown[]; line: string | null }> {
+  const { root, head } = await moved();
+  await withStore(root, (storage) =>
+    writeOwnerKnowledgeRule(storage, {
+      statementId: "statement-standing",
+      ruleId: standingRuleId,
+      text: newRuleText.replaceAll(newRuleId, standingRuleId),
+      supersedes: [],
+    }),
+  );
+  const first = await projectLearnedNotice({ root, shownThrough: head, now: new Date() });
+  await review(root);
+  const notice = await projectLearnedNotice({
+    root,
+    shownThrough: head,
+    ...(first!.storeThrough === undefined ? {} : { storeShownThrough: first!.storeThrough }),
+    now: new Date(),
+  });
+  return {
+    entries: notice?.entries ?? [],
+    line: notice === null ? null : formatLearnedNotice(notice),
+  };
+}
+
+type KnowledgeVersionEvent = ReturnType<
+  NonNullable<Parameters<typeof writeKnowledge>[1]["withVersion"]>
+>[number];
+
+/** Publishes the profiles with the changes as one version, as the review of standing rules does. */
+async function publishProfiles(
+  root: string,
+  changes: Record<string, object>,
+  events?: (projectId: string, version: number) => KnowledgeVersionEvent[],
+): Promise<void> {
+  await withStore(root, async (storage) => {
+    const store = readKnowledgeStore(storage);
+    const profiles = await Promise.all(
+      Object.entries(changes).map(async ([itemId, change]) => {
+        const { contentHash: before } = store.items.get(itemId)!;
+        const stored = (await readKnowledgeContent(storage, before)).toString();
+        const bytes = Buffer.from(canonicalJson({ ...(JSON.parse(stored) as object), ...change }));
+        return { itemId, bytes, contentHash: sha256(bytes) };
+      }),
+    );
+    const written = await writeKnowledge(storage, {
+      request: {
+        requestId: `kwr_${profiles[0]!.contentHash.slice(-24)}`,
+        origin: "lervo",
+        baseVersion: store.version,
+        afterRequestIds: [],
+        changes: profiles.map(({ itemId, contentHash }) => ({
+          itemId,
+          kind: "rule_profile",
+          contentHash,
+        })),
+      },
+      contents: new Map(profiles.map(({ contentHash, bytes }) => [contentHash, bytes])),
+      writer: "local",
+      ...(events === undefined
+        ? {}
+        : { withVersion: (version) => events(storage.manifest.projectId, version) }),
+    });
+    expect(written).toMatchObject({ outcome: "publish" });
+  });
+}
+
+const publishProfile = (root: string, change: object) =>
+  publishProfiles(root, { [profileId]: change });
+
+const reviewed = (review: object) => ({
+  kind: "owner_rule",
+  path: `docs/instructions/generated/${ruleId}.md`,
+  title: null,
+  links: [],
+  review,
+});
+const undo = `(undo: lervo knowledge rules restore ${ruleId})`;
+const endedParts = [
+  { sentences: ["Reply in two sentences."], endsWhen: "a day", checkRef: sha256("a check") },
+];
+const replacedParts = [
+  { by: standingRuleId, sentences: ["Reply in two sentences."], checkRef: sha256("a check") },
+];
+
+it("tells the owner that the review ended a rule whose task is over, with its undo", async () => {
+  const { entries, line } = await toldOfReview((root) =>
+    withStore(root, (storage) =>
+      changeKnowledgeRule(storage, {
+        ruleId,
+        request: {
+          kind: "state",
+          toState: "retired",
+          reason: "ended",
+          by: "lervo",
+          evidenceRefs: [sha256("a check")],
+        },
+      }),
+    ),
+  );
+  expect(entries).toEqual([{ ...reviewed({ outcome: "ended" }), retired: true }]);
+  expect(line).toContain(`ended owner rule ${ruleId}, since what it asks for is over ${undo}`);
+});
+
+it("tells the owner that the review found a later rule in the place of one", async () => {
+  const { entries, line } = await toldOfReview((root) =>
+    withStore(root, (storage) =>
+      changeKnowledgeRule(storage, {
+        ruleId,
+        request: {
+          kind: "state",
+          toState: "superseded",
+          reason: "newer_statement",
+          by: "lervo",
+          supersededBy: standingRuleId,
+          evidenceRefs: [sha256("a check")],
+        },
+      }),
+    ),
+  );
+  expect(entries).toEqual([reviewed({ outcome: "replaced", by: standingRuleId })]);
+  expect(line).toContain(`replaced owner rule ${ruleId} with ${standingRuleId} ${undo}`);
+});
+
+const changeUnread = {
+  kind: "owner_rule",
+  path: `docs/instructions/generated/${ruleId}.md`,
+  title: null,
+  links: [],
+  changeUnread: true,
+};
+
+describe("the older sentences that hold again when the review replaced a rule", () => {
+  const thirdRuleId = `rule_${"7".repeat(24)}`;
+  /** The later rule's place and the sentences that hold again, in one version as the review writes. */
+  const replaced = (root: string, returnedBy: string, holdAgain = [thirdRuleId]) =>
+    publishProfiles(
+      root,
+      {
+        [profileId]: { state: "superseded", supersededBy: standingRuleId },
+        [knowledgeRuleProfileItemId(standingRuleId)]: {
+          returnedParts: holdAgain.map((older) => ({
+            ruleId: older,
+            by: returnedBy,
+            sentences: ["Reply in two sentences."],
+          })),
+        },
+      },
+      (projectId, version) => [
+        {
+          type: "knowledge.rule.state_changed",
+          payload: {
+            projectId,
+            ruleId,
+            version,
+            fromState: "active",
+            toState: "superseded",
+            reason: "newer_statement",
+            by: "lervo",
+            supersededBy: standingRuleId,
+            evidenceRefs: [sha256("a check")],
+          },
+        },
+      ],
+    );
+
+  it("are named by their rule", async () => {
+    const { entries, line } = await toldOfReview((root) => replaced(root, ruleId));
+    expect(entries).toEqual([
+      { ...reviewed({ outcome: "replaced", by: standingRuleId }), returned: [thirdRuleId] },
+    ]);
+    expect(line).toContain(`with ${standingRuleId} (sentences of ${thirdRuleId} hold again)`);
+  });
+
+  it("name each of their rules once, in order", async () => {
+    const fourthRuleId = `rule_${"8".repeat(24)}`;
+    const { entries } = await toldOfReview((root) =>
+      replaced(root, ruleId, [fourthRuleId, thirdRuleId, fourthRuleId]),
+    );
+    expect(entries).toEqual([
+      {
+        ...reviewed({ outcome: "replaced", by: standingRuleId }),
+        returned: [thirdRuleId, fourthRuleId],
+      },
+    ]);
+  });
+
+  it("are not told for a rule that this change did not replace", async () => {
+    const { entries } = await toldOfReview((root) => replaced(root, newRuleId));
+    expect(entries).toEqual([reviewed({ outcome: "replaced", by: standingRuleId })]);
+  });
+
+  it("are unknown while the later rule's record cannot be read", async () => {
+    const { entries, line } = await toldOfReview(async (root) => {
+      await replaced(root, ruleId);
+      await loseProfile(root, standingRuleId);
+    });
+    expect(entries).toEqual([
+      { ...reviewed({ outcome: "replaced", by: standingRuleId }), profileUnread: true },
+      { ...changeUnread, path: `docs/instructions/generated/${standingRuleId}.md` },
+    ]);
+    expect(line).toContain("rule_profile_unread: Lervo could not read which older sentences");
+  });
+});
+
+it.each([
+  ["ended", { endedParts }, { outcome: "part_ended" }, `ended part of owner rule ${ruleId}, `],
+  [
+    "replaced",
+    { replacedParts },
+    { outcome: "part_replaced", by: standingRuleId },
+    `replaced part of owner rule ${ruleId} with ${standingRuleId}, `,
+  ],
+])("tells the owner which part of a rule the review %s", async (_, parts, review, words) => {
+  const { entries, line } = await toldOfReview((root) => publishProfile(root, parts));
+  expect(entries).toEqual([reviewed(review)]);
+  expect(line).toContain(`${words}the rest still in force ${undo}`);
+});
+
+it("says that a rule's record changed when it cannot read what changed", async () => {
+  const { entries, line } = await toldOfReview(async (root) => {
+    await publishProfile(root, { endedParts });
+    await loseProfile(root, ruleId);
+  });
+  expect(entries).toEqual([changeUnread]);
+  expect(line).toContain(`${ruleId} (rule_profile_unread: Lervo could not read what changed`);
+  expect(line).not.toContain("undo");
+});
+
+it("calls no part new when it cannot read what the rule's record said before", async () => {
+  const { root, head } = await moved();
+  await publishProfile(root, { endedParts });
+  const first = await projectLearnedNotice({ root, shownThrough: head, now: new Date() });
+  const before = await profileHash(root, ruleId);
+  await publishProfile(root, { endedParts, unenforceableReason: null });
+  await loseContent(before);
+  const notice = await projectLearnedNotice({
+    root,
+    shownThrough: head,
+    storeShownThrough: first!.storeThrough!,
+    now: new Date(),
+  });
+  expect(notice!.entries).toEqual([changeUnread]);
+});
+
+it("tells nothing of a profile that only lost a part, or changed beside its parts", async () => {
+  const { root, head } = await moved();
+  await deriveScope(root);
+  await publishProfile(root, { endedParts });
+  const first = await projectLearnedNotice({ root, shownThrough: head, now: new Date() });
+  const after = async () =>
+    projectLearnedNotice({
+      root,
+      shownThrough: head,
+      ...(first!.storeThrough === undefined ? {} : { storeShownThrough: first!.storeThrough }),
+      now: new Date(),
+    });
+  await publishProfile(root, { endedParts, unenforceableReason: null });
+  expect((await after())?.entries ?? []).toEqual([]);
+  await publishProfile(root, { endedParts: undefined });
+  expect((await after())?.entries ?? []).toEqual([]);
 });

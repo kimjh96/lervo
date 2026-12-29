@@ -1,7 +1,11 @@
 import { readdir, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
-import { sha256, type KnowledgeRuleProfile } from "@lervo/repository-knowledge";
+import {
+  knowledgeRuleDeliveredToken,
+  sha256,
+  type KnowledgeRuleProfile,
+} from "@lervo/repository-knowledge";
 import { describe, expect, it } from "vitest";
 
 import { providerCheckId } from "../src/knowledge-late-check.js";
@@ -110,6 +114,14 @@ describe("which owner rules a turn's writes were checked against (pli_c15a8772)"
     expect(turnRuleState(held, delivered)).toBe("held");
     expect(turnRuleState(rule("b"), delivered)).toBe("not_received");
     expect(turnRuleState(older, delivered)).toBe("older_text");
+    // A rule replaced in part since keeps its text, and the session still holds it as it was.
+    const partly = {
+      ...held,
+      replacedParts: [{ by: "rule_later", sentences: ["Body."], checkRef: "sha256:c" }],
+    };
+    expect(turnRuleState(partly, delivered)).toBe("older_text");
+    const given = { [held.ruleId]: knowledgeRuleDeliveredToken(partly) };
+    expect(turnRuleState(partly, given)).toBe("held");
     expect(turnRuleState(named, delivered)).toBe("title_only");
     expect(turnRuleState(titled, delivered)).toBe("title_only");
     // A rule named by ID when its text was older was still only named, never held in full.
@@ -123,6 +135,19 @@ describe("which owner rules a turn's writes were checked against (pli_c15a8772)"
     });
     const retired = rule("c", { state: "retired" });
     expect(line([everywhere, elsewhere, retired], {})).toMatchObject({ rules: {} });
+    // A narrower rule every session holds for its words is still recorded where its scope selects it.
+    const words = rule("e", {
+      enforcement: {
+        basedOn: "sha256:r",
+        points: [{ point: "turn_words", check: "what an answer says" }],
+        none: null,
+        noMechanism: [],
+        by: "lervo",
+        evidenceRefs: [],
+        decidedAt: "2026-12-27T00:00:00.000Z",
+      },
+    });
+    expect(line([words], {})).toMatchObject({ rules: { [words.ruleId]: "not_received" } });
     expect(
       checkedWriteLine({
         rules: [rule("d")],

@@ -9,7 +9,7 @@ import {
   loadDecisionTaxonomy,
   type DecisionTaxonomy,
 } from "@lervo/project";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   applyKnowledgeInstructionBridgePlan,
@@ -1050,6 +1050,7 @@ describe("repository layout migration", () => {
         operation.action === "update" ||
         operation.action === "move",
     );
+    const onWritesKept = vi.fn();
     await expect(
       applyRepositoryLayoutMigrationPlan({
         plan,
@@ -1059,10 +1060,12 @@ describe("repository layout migration", () => {
         })),
         now: new Date(),
         recordApplied: () => undefined,
+        onWritesKept,
         failureInjector: (checkpoint) =>
           checkpoint === `published:${changed.length - 1}` ? "interrupt" : undefined,
       }),
     ).rejects.toMatchObject({ code: "knowledge_recovery_required" });
+    expect(onWritesKept).toHaveBeenCalledTimes(1);
     expect(
       (await recoverKnowledgeMaterialization({ repositoryRoot: root, eventRecorded: () => false }))
         .disposition,

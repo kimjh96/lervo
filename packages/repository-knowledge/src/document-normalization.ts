@@ -50,6 +50,7 @@ import { planInstructionBridgeRebindings } from "./instruction-bridge-record.js"
 import { DocumentNormalizationAnswerRefusedError } from "./document-normalization-answer-refusal.js";
 import { canonicalJson, sha256, stableId } from "./integrity.js";
 import { compileRepositoryPathPatterns } from "./knowledge-intake-policy.js";
+import { namesScan } from "./legacy-snapshot-ids.js";
 import {
   RepositoryKnowledgeError,
   type KnowledgeFileOperation,
@@ -58,6 +59,7 @@ import {
   type RepositoryKnowledgePreparedScanOptions,
   type RepositorySource,
   type RepositorySourceUnit,
+  type RepositorySourceUnitIdentity,
 } from "./types.js";
 import { normalizationMayRewrite } from "./normalization-protected-paths.js";
 import {
@@ -456,14 +458,15 @@ function unitsForSource(
   );
 }
 
-type NormalizableDocument = {
+type NormalizableSource = {
   source: RepositorySource & { content: string; contentHash: string };
   profile: DocumentNormalizationProfile;
-  units: RepositorySourceUnit[];
 };
 
+type NormalizableDocument = NormalizableSource & { units: RepositorySourceUnit[] };
+
 /** ADR-0653: a document over the single-pass bound is split before normalization, never sent. */
-const oversized = (document: NormalizableDocument): boolean =>
+const oversized = (document: NormalizableSource): boolean =>
   Buffer.byteLength(document.source.content) > DOCUMENT_SINGLE_PASS_BYTES;
 
 function eligibleDocuments(
@@ -473,12 +476,22 @@ function eligibleDocuments(
 }
 
 function normalizableDocuments(
-  scan: RepositoryKnowledgeScan,
+  ...input: Parameters<typeof normalizableSources<RepositorySourceUnit>>
+): NormalizableDocument[] {
+  return normalizableSources(...input).map((document) => ({
+    ...document,
+    units: unitsForSource(input[0], document.source),
+  }));
+}
+
+/** The documents normalization may rewrite; of their units it asks only that one exists. */
+function normalizableSources<Unit extends RepositorySourceUnitIdentity>(
+  scan: RepositoryKnowledgeScan<Unit>,
   publicationRoot: string,
   taxonomy?: DecisionTaxonomy,
   normalizationExclude: readonly string[] = [],
   toolGeneratedPaths: ReadonlySet<string> = new Set(),
-): NormalizableDocument[] {
+): NormalizableSource[] {
   const generatedPrefix = `${publicationRoot.replace(/\/$/u, "")}/`;
   const excluded = compileRepositoryPathPatterns(normalizationExclude);
   return scan.sources
@@ -499,13 +512,11 @@ function normalizableDocuments(
         return [];
       const profile = normalizationProfile(source);
       if (profile === null) return [];
-      const units = unitsForSource(scan, source);
-      if (units.length === 0) return [];
+      if (!scanUnitsBySource(scan).has(source.sourceId)) return [];
       return [
         {
           source: source as RepositorySource & { content: string; contentHash: string },
           profile,
-          units,
         },
       ];
     })
@@ -1220,7 +1231,7 @@ async function validateDocumentNormalizationCandidateAgainstScan(input: {
     );
   const expectedWorkset = documentNormalizationWorksetBinding({
     scope: input.candidate.workset.scope,
-    sourceSnapshotId: input.scan.snapshotId,
+    sourceSnapshotId: input.candidate.sourceSnapshotId,
     eligibleDocuments: eligible.length,
     currentDocuments: eligible.length - pending.length,
     pendingDocuments: pending.length,
@@ -1235,7 +1246,7 @@ async function validateDocumentNormalizationCandidateAgainstScan(input: {
     })),
   });
   if (
-    input.scan.snapshotId === input.candidate.sourceSnapshotId &&
+    namesScan(input.candidate.sourceSnapshotId, input.scan) &&
     canonicalJson(expectedWorkset) !== canonicalJson(input.candidate.workset)
   )
     staleCandidate("the workset does not match the current normalization lifecycle");
@@ -1941,7 +1952,7 @@ export interface DocumentNormalizationLifecycleInspection {
 export async function inspectConfiguredDocumentNormalization(input: {
   repositoryRoot: string;
   supplementalSources?: RepositoryKnowledgeScanOptions["supplementalSources"];
-  preparedScan?: RepositoryKnowledgePreparedScanOptions["preparedScan"];
+  preparedScan?: RepositoryKnowledgePreparedScanOptions<RepositorySourceUnitIdentity>["preparedScan"];
   allowTransactionPlanId?: string | EnclosingKnowledgeTransaction;
 }): Promise<DocumentNormalizationLifecycleInspection> {
   const root = resolve(input.repositoryRoot);
@@ -2024,7 +2035,7 @@ export async function inspectConfiguredDocumentNormalization(input: {
         .map((output) => output.path),
     });
   }
-  const normalizable = normalizableDocuments(
+  const normalizable = normalizableSources(
     scan,
     policy.publicationRoot,
     taxonomy,
@@ -2392,7 +2403,7 @@ export async function createDocumentNormalizationPlan(input: {
   });
   const blockers: DocumentNormalizationPlan["blockers"] = [];
   if (
-    scan.snapshotId !== input.candidate.sourceSnapshotId ||
+    !namesScan(input.candidate.sourceSnapshotId, scan) ||
     policy.publication.language !== input.candidate.outputLanguage
   )
     blockers.push({ code: "candidate_stale", path: ".lervo/knowledge/policy.yaml" });
@@ -2507,6 +2518,8 @@ export async function applyDocumentNormalizationPlan(input: {
   failureInjector?: (
     checkpoint: KnowledgeMaterializationCheckpoint,
   ) => "interrupt" | void | Promise<"interrupt" | void>;
+  /** `DurableApplyInput.onWritesKept`. */
+  onWritesKept?: () => void;
 }): Promise<DocumentNormalizationReceipt> {
   if (
     input.plan.status !== "review_required" ||
@@ -2588,5 +2601,6 @@ export async function applyDocumentNormalizationPlan(input: {
     receipt,
     recordApplied: input.recordApplied,
     ...(input.failureInjector === undefined ? {} : { failureInjector: input.failureInjector }),
+    ...(input.onWritesKept === undefined ? {} : { onWritesKept: input.onWritesKept }),
   });
 }

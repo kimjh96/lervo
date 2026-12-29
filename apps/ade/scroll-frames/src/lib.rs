@@ -11,6 +11,7 @@ mod cpu;
 mod layers;
 mod recorder;
 mod scroll;
+mod strict_timer;
 
 pub use recorder::record_scrolls;
-pub use scroll::{Frame, Limits, Scroll, Wheel};
+pub use scroll::{Frame, Limits, Place, Scroll, Wheel};

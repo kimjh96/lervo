@@ -22,6 +22,7 @@ export * from "./hosted-claims.js";
 export * from "./knowledge-delivery-reading.js";
 export * from "./hosted-images.js";
 export * from "./hosted-session.js";
+export * from "./hosted-settings.js";
 export * from "./hosted-session-checks.js";
 export * from "./hosted-session-hooks.js";
 export * from "./hosted-turn-usage.js";

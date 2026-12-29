@@ -9,12 +9,18 @@ import {
   type KnowledgeMemoryChange,
 } from "./knowledge-memory-change.js";
 import { knowledgeRuleProfile, type KnowledgeRuleProfile } from "./knowledge-rule-profile.js";
+import {
+  deliveredTokenContentHash,
+  knowledgeRuleDeliveredToken,
+  knowledgeRulePartsNote,
+} from "./knowledge-rule-told-parts.js";
 
 const NAMED = "named:";
 const MAXIMUM_LISTED_PATHS = 20;
 
 /**
- * One rule this session received that changed since: its text `changed`; it was `removed`,
+ * One rule this session received that changed since: its text, or the sentences later rules took the
+ * place of, `changed`; it was `removed`,
  * superseded, or retired; or it is `unreadable`, its file or profile unreadable now, so whether it
  * changed is unknown and the text the session received still applies.
  */
@@ -43,13 +49,14 @@ export function knowledgeRuleChanges(
   for (const [ruleId, received] of Object.entries(session.delivered)) {
     // Agent memory shares the delivered set but is no owner rule; its changes are told apart.
     if (isAgentMemoryItemId(ruleId)) continue;
-    const earlierHash = received.startsWith(NAMED) ? received.slice(NAMED.length) : received;
+    const token = received.startsWith(NAMED) ? received.slice(NAMED.length) : received;
+    const earlierHash = deliveredTokenContentHash(token);
     const current = byId.get(ruleId);
     if (unreadable.includes(ruleId))
       changes.push({ ruleId, kind: "unreadable", earlierHash, current: null });
     else if (current === undefined || current.state === "superseded" || current.state === "retired")
       changes.push({ ruleId, kind: "removed", earlierHash, current: null });
-    else if (current.contentHash !== earlierHash)
+    else if (knowledgeRuleDeliveredToken(current) !== token)
       changes.push({ ruleId, kind: "changed", earlierHash, current });
   }
   return changes.sort((left, right) => (left.ruleId < right.ruleId ? -1 : 1));
@@ -91,7 +98,7 @@ function changeBlock(change: KnowledgeRuleChange, earlierText: string | null): s
     return `Owner rule ${change.ruleId} could not be read; its last received text still applies:\n${earlier}`;
   if (change.current === null)
     return `Owner rule ${change.ruleId} no longer applies. It said:\n${earlier}`;
-  return `Owner rule ${change.ruleId} changed. Before:\n${earlier}\nNow:\n${change.current.text.trim()}`;
+  return `Owner rule ${change.ruleId} changed. Before:\n${earlier}\nNow:\n${change.current.text.trim()}${knowledgeRulePartsNote(change.current)}`;
 }
 
 /** The touched paths a change's earlier or current scope covers; a rule without paths covers all. */
@@ -204,7 +211,8 @@ export function composeKnowledgeChange(input: {
   // An unreadable rule keeps what the session received: it still applies.
   for (const change of shown)
     if (change.kind === "removed") delete delivered[change.ruleId];
-    else if (change.current !== null) delivered[change.ruleId] = change.current.contentHash;
+    else if (change.current !== null)
+      delivered[change.ruleId] = knowledgeRuleDeliveredToken(change.current);
   return {
     text: join([...head, ...blocks, omittedLine(omitted), ...tail]),
     shownRuleIds: shown

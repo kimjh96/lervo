@@ -18,8 +18,14 @@ export interface LiveKnowledgeMaterializationOwner {
   phase: KnowledgeMaterializationJournal["phase"];
 }
 
+/** `journal` is `unreadable` when the recovery command would refuse the marker's record too. */
+export interface InterruptedKnowledgeMaterialization {
+  state: "interrupted";
+  journal: "readable" | "unreadable";
+}
+
 export type KnowledgeMaterializationOwner =
-  { state: "none" } | LiveKnowledgeMaterializationOwner | { state: "interrupted" };
+  { state: "none" } | LiveKnowledgeMaterializationOwner | InterruptedKnowledgeMaterialization;
 
 /**
  * The open transaction a process runs inside: the owner started the process, such as a command of
@@ -105,7 +111,7 @@ async function markerPresent(root: string): Promise<boolean> {
 /**
  * Classify the materialization marker without changing it. A journal owned by another running
  * process is `live` and settles on its own; any other marker is `interrupted` and keeps requiring
- * explicit `lervo knowledge materialize --recover`.
+ * explicit `lervo knowledge materialize --recover`, also when its journal cannot be read.
  */
 export async function describeKnowledgeMaterializationOwner(input: {
   repositoryRoot: string;
@@ -118,11 +124,11 @@ export async function describeKnowledgeMaterializationOwner(input: {
   } catch (error) {
     if (error instanceof RepositoryKnowledgeError && error.code === "knowledge_recovery_not_found")
       return { state: "none" };
-    return { state: "interrupted" };
+    return { state: "interrupted", journal: "unreadable" };
   }
   return materializationOwnerAlive(journal.ownerPid)
     ? { state: "live", ownerPid: journal.ownerPid, planId: journal.planId, phase: journal.phase }
-    : { state: "interrupted" };
+    : { state: "interrupted", journal: "readable" };
 }
 
 export async function inspectKnowledgeMaterializationOwner(input: {
@@ -139,7 +145,7 @@ export function liveKnowledgeMaterializationLabel(
 
 /** The refusal for a marker; only an interrupted marker names the recovery command. */
 export function knowledgeMaterializationMarkerError(
-  owner: LiveKnowledgeMaterializationOwner | { state: "interrupted" },
+  owner: LiveKnowledgeMaterializationOwner | Pick<InterruptedKnowledgeMaterialization, "state">,
 ): RepositoryKnowledgeError {
   return new RepositoryKnowledgeError(
     "knowledge_recovery_required",

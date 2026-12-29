@@ -18,6 +18,9 @@ vi.mock("../src/resident-cycle.js", async (original) => ({
 vi.mock("../src/resident-ci-reading.js", () => ({
   startResidentCiReading: () => ({ run: vi.fn(), arm: vi.fn(), settled: async () => undefined }),
 }));
+vi.mock("../src/resident-memory-ground.js", () => ({
+  startResidentMemoryGround: () => ({ run: vi.fn(), arm: vi.fn(), settled: async () => undefined }),
+}));
 vi.mock("../src/agent-memory-canon.js", () => ({ checkAgentMemoryAgainstCanon: vi.fn() }));
 vi.mock("@lervo/project-storage", async (original) => ({
   ...(await original<typeof import("@lervo/project-storage")>()),
@@ -96,8 +99,9 @@ it("checks while the first cycle still waits for its slot, again after a cycle, 
       }),
   );
   const settled = {
-    ...{ checked: 1, held: 0, released: 0, failed: 0, calls: 1, noGap: 0, due: 0 },
+    ...{ checked: 1, held: 0, released: 0, failed: 0, calls: 1, noGap: 0, due: 0, waiting: 0 },
     ...{ oneRuleCalls: 0, oneRuleEntries: 0, unanswered: 0 },
+    ...{ suspected: 0, confirmed: 0, cleared: 0 },
     ended: "none_due" as const,
     deferral: null,
   };

@@ -7,7 +7,7 @@ import {
   updateWrittenRecord,
   type WrittenBreak,
 } from "@lervo/repository-knowledge-runtime";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { OWNER_RULE_MAY_HAVE_ENDED } from "../src/ended-owner-rules.js";
 import { answerKnowledgeHook } from "../src/terminal-knowledge-hooks.js";
@@ -21,19 +21,43 @@ import {
 import { git, write } from "./knowledge-store-fixture.js";
 import {
   broken,
+  brokenOften,
   check,
   commit,
   now,
   openAsk,
   removedAfterTest,
   repository,
+  ROOM,
   session,
   states,
   useWrittenBreaksHome,
   VALUES,
 } from "./written-breaks-fixture.js";
 
+/** What a test puts in the way of the real modules; nothing unless it says so. */
+const staged = vi.hoisted(() => ({ ending: null as string | null, writeTakesMs: 0 }));
+vi.mock("@lervo/repository-knowledge-runtime", async (original) => {
+  const real = await original<typeof import("@lervo/repository-knowledge-runtime")>();
+  const updateWrittenRecord: typeof real.updateWrittenRecord = async (...args) => {
+    const result = await real.updateWrittenRecord(...args);
+    const wait = staged.writeTakesMs;
+    staged.writeTakesMs = 0;
+    if (wait > 0) await new Promise((done) => setTimeout(done, wait));
+    return result;
+  };
+  return { ...real, updateWrittenRecord };
+});
+vi.mock("../src/terminal-every-reply-rules.js", async (original) => {
+  const real = await original<typeof import("../src/terminal-every-reply-rules.js")>();
+  const everyReplyEndingAt: typeof real.everyReplyEndingAt = async (...args) =>
+    staged.ending === null
+      ? real.everyReplyEndingAt(...args)
+      : { version: 1, text: staged.ending, ruleForms: [], fullRules: [] };
+  return { ...real, everyReplyEndingAt };
+});
 useWrittenBreaksHome();
+afterEach(() => Object.assign(staged, { ending: null, writeTakesMs: 0 }));
 
 describe("the rules a commit's text is judged against (ADR-0968)", () => {
   it("are those left to a review whose scope covers a file, each with its files", async () => {
@@ -59,13 +83,39 @@ describe("a tool call that delivers a break in a committed file (ADR-0968)", () 
   it("denies one call with the rule, the place, and the line, and lets the next one run", async () => {
     const { root, checkout } = await broken();
     const head = git(root, "rev-parse", "HEAD").slice(0, 9);
-    const reason = await writtenSendBackWithinHook(checkout, now, () => true);
+    const reason = await writtenSendBackWithinHook(checkout, now, ROOM, () => true);
     expect(reason).toContain("denied this one call");
     expect(reason).toContain(`${VALUES}: "`);
     expect(reason).toContain("lervo knowledge rules answer <break-id>");
-    expect(reason).toContain(`In src/a.ts, commit ${head}: "wait(500)". Why: 500 is a literal.`);
-    expect(await writtenSendBackWithinHook(checkout, now, () => true)).toBeNull();
+    expect(reason).toContain(
+      `In src/a.ts, commit ${head} on branch main: "wait(500)". Why: 500 is a literal.`,
+    );
+    expect(await writtenSendBackWithinHook(checkout, now, ROOM, () => true)).toBeNull();
     expect(await states(root)).toEqual(["delivered"]);
+  });
+
+  it("tells all breaks of a commit at once, names what has room, and counts the rest", async () => {
+    const { root, checkout } = await brokenOften(64);
+    const told = (await writtenSendBackWithinHook(checkout, now, ROOM, () => true))!;
+    expect(told.length).toBeLessThanOrEqual(ROOM);
+    expect(told).toContain("breaks an owner rule in 64 places");
+    const named = told.match(/\[break-\d+\]/gu)!;
+    expect(named.length).toBeGreaterThan(20);
+    expect(told).toContain(`${64 - named.length} more did not fit here.`);
+    // The rule's own words are said once, however many places break it.
+    expect(told.split("Do not embed literals in logic.")).toHaveLength(2);
+    expect(await writtenSendBackWithinHook(checkout, now, ROOM, () => true)).toBeNull();
+    const { breaks } = (await readWrittenRecord(root, root))!;
+    expect(breaks.every(({ deliveredAt }) => deliveredAt !== undefined)).toBe(true);
+    const leftOut = breaks.filter((item) => item.leftOut === true).map(({ id }) => `[${id}]`);
+    expect([...named, ...leftOut]).toEqual(breaks.map(({ id }) => `[${id}]`));
+  });
+
+  it("names one break where not even one has room", async () => {
+    const { checkout } = await brokenOften(4);
+    const told = await writtenSendBackWithinHook(checkout, now, 1, () => true);
+    expect(told?.match(/\[break-\d+\]/gu)).toEqual(["[break-0]"]);
+    expect(told).toContain("3 more did not fit here.");
   });
 
   it("says why a break is told once more", async () => {
@@ -88,7 +138,7 @@ describe("a tool call that delivers a break in a committed file (ADR-0968)", () 
         }),
         { waitMs: 1_000 },
       );
-      return writtenSendBackWithinHook(checkout, now, () => true);
+      return writtenSendBackWithinHook(checkout, now, ROOM, () => true);
     };
     const upheld = (kind: "not_a_break" | "changed") => ({
       tellAgain: "upheld" as const,
@@ -131,21 +181,50 @@ describe("a tool call that delivers a break in a committed file (ADR-0968)", () 
     expect(await call()).not.toContain("ADR-0968");
   });
 
+  it.each(["claude", "codex"] as const)(
+    "leaves the rules for every reply whole beside many breaks, for %s (ADR-1041)",
+    async (provider) => {
+      const { root } = await brokenOften(64);
+      staged.ending = `${"E".repeat(693)}ENDMARK`;
+      const out: string[] = [];
+      await answerKnowledgeHook(
+        {
+          event: "PreToolUse",
+          providerSessionId: session.providerSessionId,
+          toolName: "Bash",
+          toolInput: { command: "ls" },
+          toolUseId: "toolu_1",
+          workingDirectory: root,
+        },
+        provider,
+        { cwd: root, stdout: (line) => out.push(line) },
+        now,
+      );
+      const said = out.join("");
+      expect(said).toContain(staged.ending);
+      const named = said.match(/\[break-\d+\]/gu)!;
+      expect(said).toContain(`${64 - named.length} more did not fit here.`);
+      const { breaks } = (await readWrittenRecord(root, root))!;
+      const shown = breaks.filter(({ leftOut }) => leftOut !== true).map(({ id }) => `[${id}]`);
+      expect(named).toEqual(shown);
+    },
+  );
+
   it("denies nothing for a line already corrected, or on a branch without its commit", async () => {
     const { root, checkout } = await broken();
     git(root, "checkout", "--quiet", "-b", "side", "HEAD~1");
-    expect(await writtenSendBackWithinHook(checkout, now, () => true)).toBeNull();
+    expect(await writtenSendBackWithinHook(checkout, now, ROOM, () => true)).toBeNull();
     expect(await states(root)).toEqual(["undelivered"]);
     git(root, "checkout", "--quiet", "main");
     await writeFile(resolve(root, "src/a.ts"), "wait(SETTLE_MS);\n");
-    expect(await writtenSendBackWithinHook(checkout, now, () => true)).toBeNull();
+    expect(await writtenSendBackWithinHook(checkout, now, ROOM, () => true)).toBeNull();
     expect(await states(root)).toEqual(["gone_before_delivery"]);
   });
 
   it("keeps a break with the branch its commit was made on, wherever the check ran", async () => {
     const root = await repository();
     const checkout = { evidenceRoot: root, executionRoot: root };
-    const told = () => writtenSendBackWithinHook(checkout, now, () => true);
+    const told = () => writtenSendBackWithinHook(checkout, now, ROOM, () => true);
     const base = git(root, "rev-parse", "HEAD").trim();
     await check(root);
     git(root, "checkout", "--quiet", "-b", "feat");
@@ -176,7 +255,7 @@ describe("a tool call that delivers a break in a committed file (ADR-0968)", () 
         git(root, "merge", "--quiet", "--ff-only", "feat");
       } else git(root, "checkout", "--quiet", "-b", "next");
       await check(root);
-      const told = await writtenSendBackWithinHook(checkout, now, () => true);
+      const told = await writtenSendBackWithinHook(checkout, now, ROOM, () => true);
       expect(told, move).toContain('"wait(500)"');
       await commit(root, "wait(SETTLE_MS);");
       await settleWrittenBreaksAtStop(checkout, false, now);
@@ -187,7 +266,7 @@ describe("a tool call that delivers a break in a committed file (ADR-0968)", () 
   it("keeps the break of a detached commit where another detached HEAD does not hold it", async () => {
     const root = await repository();
     const checkout = { evidenceRoot: root, executionRoot: root };
-    const told = () => writtenSendBackWithinHook(checkout, now, () => true);
+    const told = () => writtenSendBackWithinHook(checkout, now, ROOM, () => true);
     const base = git(root, "rev-parse", "HEAD").trim();
     await check(root);
     git(root, "checkout", "--quiet", "--detach");
@@ -206,7 +285,7 @@ describe("a tool call that delivers a break in a committed file (ADR-0968)", () 
 
   it("keeps Git's answer until HEAD moves, and none where Git did not answer", async () => {
     const { root, checkout } = await broken();
-    const told = () => writtenSendBackWithinHook(checkout, now, () => true);
+    const told = () => writtenSendBackWithinHook(checkout, now, ROOM, () => true);
     const kept = async () => (await readWrittenRecord(root, root))!.outside;
     const at = () => git(root, "rev-parse", "HEAD").trim();
     const made = at();
@@ -229,14 +308,22 @@ describe("a tool call that delivers a break in a committed file (ADR-0968)", () 
     const { root, checkout } = await broken();
     // The hook waits until the breaks are marked, and no longer when the answer is ready.
     const answers = [true, true, false];
-    expect(await writtenSendBackWithinHook(checkout, now, () => answers.shift()!)).toBeNull();
+    expect(await writtenSendBackWithinHook(checkout, now, ROOM, () => answers.shift()!)).toBeNull();
     expect(answers).toEqual([]);
     expect(await states(root)).toEqual(["undelivered"]);
   });
 
+  it("takes back every break of a commit then, those it only counted included", async () => {
+    const { root, checkout } = await brokenOften(64);
+    const before = (await readWrittenRecord(root, root))!.breaks;
+    const answers = [true, true, false];
+    await writtenSendBackWithinHook(checkout, now, ROOM, () => answers.shift()!);
+    expect((await readWrittenRecord(root, root))!.breaks).toEqual(before);
+  });
+
   it("keeps the break undelivered when the hook no longer waits, or its record is held", async () => {
     const { root, checkout } = await broken();
-    expect(await writtenSendBackWithinHook(checkout, now, () => false)).toBeNull();
+    expect(await writtenSendBackWithinHook(checkout, now, ROOM, () => false)).toBeNull();
     let release!: () => void;
     const held = new Promise<void>((done) => (release = done));
     const holding = import("@lervo/sqlite-connection").then(({ withSqliteFileLock }) =>
@@ -246,7 +333,7 @@ describe("a tool call that delivers a break in a committed file (ADR-0968)", () 
     );
     await new Promise((done) => setTimeout(done, 50));
     const started = performance.now();
-    const answer = await writtenSendBackWithinHook(checkout, now, () => true);
+    const answer = await writtenSendBackWithinHook(checkout, now, ROOM, () => true);
     expect(performance.now() - started).toBeLessThan(1_000);
     release();
     await holding;
@@ -257,7 +344,7 @@ describe("a tool call that delivers a break in a committed file (ADR-0968)", () 
 describe("a turn's end after a delivery (ADR-0968)", () => {
   it("says whether the line was corrected later, or stands with nothing said of it", async () => {
     const { root, checkout } = await broken();
-    await writtenSendBackWithinHook(checkout, now, () => true);
+    await writtenSendBackWithinHook(checkout, now, ROOM, () => true);
     await settleWrittenBreaksAtStop(checkout, false, now);
     expect(await states(root)).toEqual(["unanswered"]);
     await writeFile(resolve(root, "src/a.ts"), "wait(SETTLE_MS);\n");
@@ -265,9 +352,39 @@ describe("a turn's end after a delivery (ADR-0968)", () => {
     expect(await states(root)).toEqual(["corrected_later"]);
   });
 
+  it("looks on the break's own branch once the checkout left it", async () => {
+    const { root, checkout } = await broken();
+    await writtenSendBackWithinHook(checkout, now, ROOM, () => true);
+    git(root, "checkout", "--quiet", "-b", "next", "HEAD~1");
+    const asked = await unansweredBreaksAtStop(checkout, now);
+    expect(asked).toContain('on branch main: "wait(500)"');
+    await settleWrittenBreaksAtStop(checkout, false, now);
+    expect(await states(root)).toEqual(["unanswered"]);
+    git(root, "checkout", "--quiet", "main");
+    await commit(root, "wait(SETTLE_MS);");
+    git(root, "checkout", "--quiet", "next");
+    expect(await unansweredBreaksAtStop(checkout, now)).toBeNull();
+    await settleWrittenBreaksAtStop(checkout, false, new Date(now.getTime() + 1));
+    expect(await states(root)).toEqual(["corrected_later"]);
+  });
+
+  it("takes back what it marked asked when its time ran out after the write", async () => {
+    const { root, checkout } = await brokenOften(64);
+    await writtenSendBackWithinHook(checkout, now, 1, () => true);
+    const kept = async () => (await readWrittenRecord(root, root))!.breaks;
+    const before = await kept();
+    expect(before.filter(({ leftOut }) => leftOut === true)).toHaveLength(63);
+    // Longer than the turn's end waits for the question (WRITTEN_ASK_BUDGET_MS).
+    staged.writeTakesMs = 2_300;
+    const said = await unansweredBreaksAtStop(checkout, new Date(now.getTime() + 1));
+    expect(said).toContain("written_breaks_unchecked");
+    expect((await kept()).filter(({ askedAt }) => askedAt !== undefined)).toHaveLength(10);
+    await expect.poll(kept, { timeout: 5_000 }).toEqual(before);
+  });
+
   it("asks about a break, and does not end it, where nobody can read whether its rule stands", async () => {
     const { root, checkout } = await broken();
-    await writtenSendBackWithinHook(checkout, now, () => true);
+    await writtenSendBackWithinHook(checkout, now, ROOM, () => true);
     const empty = await mkdtemp(resolve(tmpdir(), "lervo-no-rules-"));
     removedAfterTest(empty);
     process.env.LERVO_USER_STATE_DIRECTORY = empty;
@@ -278,7 +395,7 @@ describe("a turn's end after a delivery (ADR-0968)", () => {
 
   it("looks at the delivered breaks in any process, one that ends with its answer included", async () => {
     const { root, checkout } = await broken();
-    await writtenSendBackWithinHook(checkout, now, () => true);
+    await writtenSendBackWithinHook(checkout, now, ROOM, () => true);
     await writtenTextAtStop({ cwd: root }, "claude", session.providerSessionId, openAsk, false);
     expect(await states(root)).toEqual(["unanswered"]);
   });

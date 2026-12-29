@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_8c0abd7824d33768378e05ff"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "Keep a start's words, images, and files until Lervo has answered, so an app that ends meanwhile brings them back and says that the work may already exist, and keep a sent reply's images in the same case"

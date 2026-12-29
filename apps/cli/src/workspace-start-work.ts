@@ -15,8 +15,9 @@ import { newWorkItemId } from "./work-room-ports.js";
 import { registeredRepository } from "./workspace-launch-service.js";
 
 /**
- * Gives the work to the lead of the conversation that was prepared, and returns what could not be
- * recorded of the owner rules the move kept (ADR-0743), or "" when nothing was missed.
+ * Gives the work to the lead of the conversation that was prepared, and returns what the starter is
+ * told beside it: that messages near the work did not read (ADR-1057), and what could not be
+ * recorded of the owner rules the move kept (ADR-0743). "" when there is nothing to tell.
  */
 export type GiveWork = (workspaceId: string) => Promise<string>;
 
@@ -87,23 +88,25 @@ export async function givesWorkThere(
       origin,
       now: work.now.toISOString(),
     });
-  const origin = await inStore(repositoryRoot, async (storage) => {
+  const { origin, note } = await inStore(repositoryRoot, async (storage) => {
     const ledger = readActiveWorkLedger(storage);
+    const turnItem = ledger.sessions.get(caller.sessionDigest)?.itemId ?? null;
     const named = await namedOrigin({
       root: repositoryRoot,
       ledger,
       from: work.from,
       agentId: caller.agent.agentId,
-      near: parentId === null ? [] : [parentId],
+      near: [parentId, turnItem].filter((nearId) => nearId !== null),
       now: work.now,
     });
-    checked(decide(named, NO_CONVERSATION)(ledger));
+    checked(decide(named.origin, NO_CONVERSATION)(ledger));
     return named;
   });
   return async (workspaceId) => {
     await inStore(repositoryRoot, (storage) =>
       checked(moveWork(storage, decide(origin, workspaceId), { now: work.now.toISOString() })),
     );
-    return recordRulePoints(repositoryRoot, kept);
+    const uncounted = await recordRulePoints(repositoryRoot, kept);
+    return [note, uncounted].filter((line) => line !== "").join("\n");
   };
 }

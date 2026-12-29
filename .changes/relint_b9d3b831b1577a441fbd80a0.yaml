@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_b9d3b831b1577a441fbd80a0"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Check each new lesson against the owner rules at a fraction of the cost, and leave a lesson that no session start gives out until one does."

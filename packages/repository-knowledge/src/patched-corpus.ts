@@ -24,7 +24,11 @@ import type { PreparedKnowledgeEntry } from "./query-evaluation.js";
 import { readKnowledgeQueryPublications } from "./query-publications.js";
 import { repositoryScanFingerprintRacy } from "./scan-fingerprint.js";
 import type { RepositoryKnowledgeScanInput } from "./scanner-intake.js";
-import { loadStoredBundleSnapshots, type StoredConcept } from "./store-reader.js";
+import {
+  loadStoredBundleSnapshots,
+  type StoredBundleSnapshot,
+  type StoredConcept,
+} from "./store-reader.js";
 import { recordedEvidence, type SupplementalEvidenceUnits } from "./supplemental-evidence-units.js";
 import type { KnowledgeFreshness } from "./types.js";
 
@@ -245,8 +249,11 @@ async function editedFreshness(input: {
   const compared = entries.some(({ concept }) => comparedWithPublication(concept));
   const bundles = compared
     ? await loadStoredBundleSnapshots(input.root)
-    : new Map<string, string>();
-  const currentPublication = compared ? next.publicationSnapshotId() : "";
+    : new Map<string, StoredBundleSnapshot>();
+  const currentPublication = {
+    snapshotId: next.publicationSnapshotId(),
+    legacySnapshotId: () => next.legacyPublicationSnapshotId(),
+  };
   const cited = (concept: StoredConcept, currentUnits: ReadonlySet<string>) =>
     citedFreshness(concept, {
       currentUnits,

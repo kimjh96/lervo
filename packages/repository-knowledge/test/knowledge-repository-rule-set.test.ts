@@ -4,9 +4,11 @@ import { describe, expect, it } from "vitest";
 
 import {
   buildRepositoryRuleSet,
+  knowledgeRuleDeliveredToken,
   knowledgeRuleProfile,
   knowledgeRuleRepositoryWide,
   REPOSITORY_RULE_PART_HANDLERS,
+  REPOSITORY_RULE_SET_SCHEMA_VERSION,
   repositoryRulePartCharacters,
   repositoryRuleSetParts,
   type KnowledgeRuleProfile,
@@ -76,7 +78,55 @@ describe("the set of rules that apply to every action", () => {
     const set = buildRepositoryRuleSet(source, rules);
     expect(set.rules.map((entry) => entry.ruleId)).toEqual(["rule_a", "rule_b"]);
     expect(set.rules[0]!.block).toBe("Owner rule rule_a:\n# Rule rule_a\n\nDormant body.");
-    expect(set).toMatchObject({ schemaVersion: 1, version: 303, unreadable: [] });
+    expect(set).toMatchObject({
+      schemaVersion: REPOSITORY_RULE_SET_SCHEMA_VERSION,
+      version: 303,
+      unreadable: [],
+    });
+  });
+
+  it("names the sentences a later rule took the place of, after the rule's own text", () => {
+    const partly = {
+      ...rule("rule_a", "", "Ask first. Keep the log."),
+      replacedParts: [{ by: "rule_b", sentences: ["Ask first."], checkRef: "sha256:c" }],
+    };
+    const { block, contentHash } = buildRepositoryRuleSet(source, [partly]).rules[0]!;
+    // The set says what a session holds by the parts as well as the text.
+    expect(contentHash).toBe(knowledgeRuleDeliveredToken(partly));
+    expect(contentHash).not.toBe(partly.contentHash);
+    expect(block.startsWith("Owner rule rule_a:\n# Rule rule_a\n\nAsk first. Keep the log.")).toBe(
+      true,
+    );
+    expect(block.slice(block.indexOf("Keep the log."))).toMatch(/rule_b[\s\S]*Ask first\./u);
+  });
+
+  it("holds a narrower rule judged in the agent's words, and no other narrower rule (ADR-1050)", () => {
+    const judgedAt = (
+      profile: KnowledgeRuleProfile,
+      ...points: ("turn_words" | "tool_call")[]
+    ): KnowledgeRuleProfile => ({
+      ...profile,
+      enforcement: {
+        basedOn: "sha256:r",
+        points: points.map((point) => ({ point, check: "a check" })),
+        none: null,
+        noMechanism: [],
+        by: "lervo",
+        evidenceRefs: [],
+        decidedAt: "2026-12-27T00:00:00.000Z",
+      },
+    });
+    const review = "scope:\n  actions: [review]";
+    const rules = [
+      judgedAt(rule("rule_words", review, "Say this."), "turn_words"),
+      judgedAt(rule("rule_both", review, "Do and say this."), "tool_call", "turn_words"),
+      judgedAt(rule("rule_acts", review, "Do this."), "tool_call"),
+      rule("rule_unplaced", review, "Not placed yet."),
+      judgedAt(rule("rule_gone", `${review}\nstate: retired`, "Gone."), "turn_words"),
+    ];
+    const set = buildRepositoryRuleSet(source, rules);
+    expect(set.rules.map((entry) => entry.ruleId)).toEqual(["rule_both", "rule_words"]);
+    expect(set.rules[1]!.block).toContain("Say this.");
   });
 
   it("splits into parts of whole rules, each within the limit, and never cuts a rule", () => {

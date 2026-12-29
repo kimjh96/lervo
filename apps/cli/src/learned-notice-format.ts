@@ -1,3 +1,5 @@
+import { messageText } from "@lervo/message-catalog";
+
 import type {
   LearnedEffectNotice,
   LearnedNotice,
@@ -26,9 +28,14 @@ function noticeClause(notice: LearnedEffectNotice): string {
   return `reason ${notice.reason}; cross-check ${notice.crossCheck.verdict}${reviewers}; undo: ${notice.undo}`;
 }
 
+/** The kept rules, without those the line already names for sentences that hold again. */
+function keptBesideReturned(entry: LearnedNoticeEntry): string[] {
+  return (entry.kept ?? []).filter((id) => entry.returned?.includes(id) !== true);
+}
+
 /** Each kept rule with why it stayed, when the store recorded why (ADR-0782). */
 function keptRules(entry: LearnedNoticeEntry): string {
-  return (entry.kept ?? [])
+  return keptBesideReturned(entry)
     .map((id) => {
       const reason = entry.keptReasons?.[id];
       return reason === undefined ? id : `${id} (${reason})`;
@@ -36,8 +43,38 @@ function keptRules(entry: LearnedNoticeEntry): string {
     .join(", ");
 }
 
+function storedRule(entry: LearnedNoticeEntry): string {
+  const ids = (paths: readonly string[] = []) => paths.map(ruleId).join(", ");
+  return messageText("ownerRule.learned.stored", {
+    titled: entry.title === null ? "no" : "yes",
+    title: entry.title ?? "",
+    path: entry.path,
+    replacedCount: entry.replaced?.length ?? 0,
+    replaced: ids(entry.replaced),
+    partlyCount: entry.partlyReplaced?.length ?? 0,
+    partly: ids(entry.partlyReplaced),
+    returnedCount: entry.returned?.length ?? 0,
+    returned: (entry.returned ?? []).join(", "),
+    text: entry.textUnread === true ? "unread" : "read",
+    profile: entry.profileUnread === true ? "unread" : "read",
+    keptCount: keptBesideReturned(entry).length,
+    kept: keptRules(entry),
+  });
+}
+
 function describe(entry: LearnedNoticeEntry): string {
   const name = entry.title === null ? entry.path : `"${entry.title}" (${entry.path})`;
+  if (entry.kind === "owner_rule" && entry.review !== undefined)
+    return messageText("ownerRule.learned.reviewed", {
+      outcome: entry.review.outcome,
+      ruleId: ruleId(entry.path),
+      by: entry.review.by ?? "",
+      returnedCount: entry.returned?.length ?? 0,
+      returned: (entry.returned ?? []).join(", "),
+      profile: entry.profileUnread === true ? "unread" : "read",
+    });
+  if (entry.kind === "owner_rule" && entry.changeUnread === true)
+    return messageText("ownerRule.learned.changeUnread", { ruleId: ruleId(entry.path) });
   if (entry.kind === "owner_rule" && entry.retired === true)
     return `retired owner rule ${ruleId(entry.path)}`;
   if (entry.kind === "owner_rule" && entry.scope !== undefined) {
@@ -52,8 +89,7 @@ function describe(entry: LearnedNoticeEntry): string {
       ? `confirmed owner rule ${id} applies to every action`
       : `scoped owner rule ${id} to ${where.slice(0, 2).join(", ")}${where.length > 2 ? ` and ${where.length - 2} more` : ""} (undo: lervo knowledge rules restore ${id} --scope)`;
   }
-  if (entry.kind === "owner_rule")
-    return `stored owner rule ${name}${entry.replaced?.length ? ` (replaced ${entry.replaced.map(ruleId).join(", ")})` : ""}${entry.kept?.length ? ` (kept ${keptRules(entry)}, not named as replaced; retire one with lervo knowledge instruction retire <rule-id>)` : ""}`;
+  if (entry.kind === "owner_rule") return storedRule(entry);
   if (entry.kind === "skill") return `skill ${entry.title ?? entry.path}`;
   if (entry.kind === "freshness" && entry.freshness !== undefined)
     return `${entry.freshness.effect === "archive" ? "archived" : "refreshed"} ${entry.path} (${noticeClause(entry.freshness)})`;
@@ -103,7 +139,12 @@ export function formatLearnedNotice(notice: LearnedNotice): string | null {
     : "";
   // ADR-0561: a stored owner rule is reported after the fact together with its undo.
   const undo = entries.some(
-    (entry) => entry.kind === "owner_rule" && entry.retired !== true && entry.scope === undefined,
+    (entry) =>
+      entry.kind === "owner_rule" &&
+      entry.retired !== true &&
+      entry.scope === undefined &&
+      entry.changeUnread === undefined &&
+      entry.review === undefined,
   )
     ? "; undo a rule: lervo knowledge instruction retire <rule-id>"
     : "";

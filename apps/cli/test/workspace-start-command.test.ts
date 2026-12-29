@@ -549,11 +549,13 @@ describe("lervo workspace start and open", () => {
     },
   );
 
-  it("refuses a missing --repository as text with its code and without the usage", async () => {
+  it("refuses a missing --repository as text with its code, then the usage (ADR-1032)", async () => {
     const session = io(tmpdir(), instruction);
     expect(await runCli(["workspace", "start"], session.io)).toBe(1);
     // pli_d5ca9411: plain text leads with the fixed code, as JSON output carries it.
-    expect(session.stderr.join("")).toBe("launch_intent_invalid: --repository is required.\n");
+    expect(session.stderr.join("")).toMatch(
+      /^launch_intent_invalid: --repository is required\.\n {2}lervo workspace start --repository /u,
+    );
   });
 
   it("starts a conversation in a project whose .lervo/ the owner never committed, committing nothing of theirs (pli_9e6e6b8f)", async () => {

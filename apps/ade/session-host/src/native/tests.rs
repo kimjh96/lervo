@@ -282,6 +282,7 @@ async fn says(
         images: Vec::new(),
         message_id: None,
         arrived,
+        pressed_at_ms: 0,
         reply: Reply::new(&Output::new(1, sender)),
     };
     assert!(handle.send(command).await);

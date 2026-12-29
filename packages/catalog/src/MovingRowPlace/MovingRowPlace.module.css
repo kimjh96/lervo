@@ -1,0 +1,5 @@
+/* The moving-row demo's rows arrive and leave as the workspace list's rows do, and `useItemSpace`
+   fades them (ADE motion, "Moving a row"). */
+.movingRow[data-leaving] {
+  pointer-events: none;
+}

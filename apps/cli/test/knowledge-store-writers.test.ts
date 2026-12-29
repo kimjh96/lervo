@@ -65,7 +65,7 @@ import { applyStoredInstructionCandidates } from "../src/durable-instruction-aut
 import { formatIntakeScope } from "../src/durable-instruction-scope.js";
 import { runEventContractCommand } from "../src/event-contract-command.js";
 import { inspectInstructionCatalog } from "../src/instruction-catalog.js";
-import { formatIntake } from "../src/knowledge-durable-instruction-command.js";
+import { formatIntake } from "../src/durable-instruction-intake-format.js";
 import {
   instructionCaptureAttentionItems,
   instructionCaptureCompactLines,
@@ -675,10 +675,11 @@ describe("intake judges a rule the owner's words reverse without naming it (ADR-
             status: "answered",
             value:
               relation === "unrelated"
-                ? { schemaVersion: 1, sharedScope: true, relation, citations: [] }
+                ? { schemaVersion: 2, sharedScope: true, olderRemains: [], relation, citations: [] }
                 : {
-                    schemaVersion: 1,
+                    schemaVersion: 2,
                     sharedScope: true,
+                    olderRemains: [],
                     relation,
                     citations: [
                       { rule: "older", sentence: "Run Lervo on the Mac only." },

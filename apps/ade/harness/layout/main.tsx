@@ -1,7 +1,7 @@
 // The layout harness's page (Lervo ADE rooms, "The working line"). It mounts the real working line
 // as wide as the window, so a driver can widen the window, press the line, and change what its
 // agents do, and it shows an unsure message to open and fold, tool lines at a given width, the
-// sidebar footer's notice line and its lazy detail (`notice-detail.tsx`), a room's changes of
+// sidebar footer's notice line and its lazy detail (`notice-detail.tsx`), the footer before and after its chunk is there (`footer.tsx`), a room's changes of
 // speaker (`speakers.tsx`), the launch view over the sidebar's list,
 // whose marks end on their own fades (`marks.tsx`), a question's choices (`options.tsx`), a
 // sub-conversation's header (`title.tsx`), mentions to hold (`mention-tints.tsx`), the reply card whose `@` offers agents
@@ -23,11 +23,11 @@ import "@lervo/ui/motion.css";
 import { useAgentStore } from "../../src/features/agents";
 import { backgroundLineOf } from "../../src/features/conversation/model/background-line";
 import type { LineAgent } from "../../src/features/conversation/model/working-line";
-import { StatusLine } from "../../src/features/conversation/view/StatusLine/StatusLine";
-import { ToolLine } from "../../src/features/conversation/view/ToolLine/ToolLine";
-import { ToolLinesProvider } from "../../src/features/conversation/view/ToolLinesProvider/ToolLinesProvider";
-import { UnsureMessage } from "../../src/features/conversation/view/UnsureMessage/UnsureMessage";
-import { NoticeLine } from "../../src/features/connection/view/NoticeLine/NoticeLine";
+import { StatusLine } from "../../src/features/conversation/view/StatusLine";
+import { ToolLine } from "../../src/features/conversation/view/ToolLine";
+import { ToolLinesProvider } from "../../src/features/conversation/view/ToolLinesProvider";
+import { UnsureMessage } from "../../src/features/conversation/view/UnsureMessage";
+import { NoticeLine } from "../../src/features/connection/view/NoticeLine";
 import { WholeMessages } from "../../src/features/conversation/view/whole-messages";
 import { useWorkspaceStore } from "../../src/features/workspaces";
 import { defaultLocale, messagesFor, withMessages } from "../../src/i18n/catalog";
@@ -42,7 +42,8 @@ import {
   marksWorking,
 } from "./marks";
 import { addedHooks, type ShownHooks } from "./added-hooks";
-import { leftFolders } from "./left-folders";
+import { footer, footerNotice, loadFooter } from "./footer";
+import { leftFolders, unclosed } from "./left-folders";
 import { mentionTints } from "./mention-tints";
 import { mentions } from "./mentions";
 import { noticeDetail } from "./notice-detail";
@@ -110,6 +111,7 @@ await withMessages("conversation", () => Promise.resolve());
 await withMessages("workspace-header", () => Promise.resolve());
 await withMessages("removal-notes", () => Promise.resolve());
 await withMessages("added-hooks", () => Promise.resolve());
+await withMessages("footer-notices", () => Promise.resolve());
 const intl = createIntl({ locale: defaultLocale, messages: messagesFor(defaultLocale) });
 startMotionsOnTheirFrame(document);
 /** The left folders a person opened since they were last shown. */
@@ -273,7 +275,10 @@ function notice(): void {
       tools: typeof tools;
       notice: typeof notice;
       noticeDetail: () => Promise<void>;
-      speakers: () => void;
+      footer: (waiting: boolean) => void;
+      footerNotice: typeof footerNotice;
+      loadFooter: () => void;
+      speakers: () => ReturnType<typeof speakers>;
       marks: () => void;
       marksLaunch: () => void;
       marksWorking: () => void;
@@ -283,12 +288,16 @@ function notice(): void {
       marksActive: typeof marksActive;
       arrivals: ReturnType<typeof arrivals>;
       options: (chosen?: Chosen) => void;
-      title: () => void;
+      title: (renames?: boolean) => void;
       mentionTints: () => void;
       mentions: () => void;
       removal: (code: string, held?: boolean) => void;
       refuse: () => void;
-      leftFolders: (paths: readonly string[], unread?: Parameters<typeof leftFolders>[3]) => void;
+      leftFolders: (
+        paths: readonly string[],
+        unread?: Parameters<typeof leftFolders>[3],
+      ) => Promise<void>;
+      unclosed: (titles: readonly (string | null)[], code: string) => Promise<void>;
       openedFolders: string[];
       addedHooks: (shown: ShownHooks) => void;
       copiedCommands: string[];
@@ -301,6 +310,9 @@ function notice(): void {
   tools,
   notice,
   noticeDetail: () => noticeDetail(root, intl),
+  footer: (waiting) => footer(root, intl, waiting),
+  footerNotice,
+  loadFooter,
   speakers: () => speakers(root, intl),
   marks: () => marks(root, intl),
   marksLaunch: () => marksLaunch(root, intl),
@@ -311,15 +323,16 @@ function notice(): void {
   marksActive,
   arrivals: arrivals(root, intl),
   options: (chosen?: Chosen) => options(root, chosen),
-  title: () => title(root, intl),
+  title: (renames = true) => title(root, intl, renames),
   mentionTints: () => mentionTints(root),
   mentions: () => mentions(root, intl),
   removal: (code, held) => removal(root, intl, code, held),
   refuse,
   leftFolders: (paths, unread = []) => {
     openedFolders.length = 0;
-    leftFolders(root, intl, paths, unread, (path) => openedFolders.push(path));
+    return leftFolders(root, intl, paths, unread, (path) => openedFolders.push(path));
   },
+  unclosed: (titles, code) => unclosed(root, intl, titles, code),
   openedFolders,
   addedHooks: (shown) => {
     openedFolders.length = 0;

@@ -16,7 +16,7 @@ import {
 } from "../src/terminal-skill-queue.js";
 import { isUpgradePreemption } from "../src/upgrade-preemption.js";
 import { runAutonomousKnowledgeWorker } from "../src/worker.js";
-import { fixture, NO_REQUESTED_COMPARISON } from "./fixture.js";
+import { fixture } from "./fixture.js";
 
 /**
  * ADR-0832: a 0.101.1 resident cycle of the lervo repository spent 5,231,665 ms in freshness
@@ -329,10 +329,8 @@ describe("freshness preparation for a waiting upgrade (ADR-0832)", () => {
       expect(result).toEqual({
         status: "busy",
         reason: "knowledge_cycle_yielded_to_upgrade",
-        comparedRequests: NO_REQUESTED_COMPARISON,
         outcomes: [],
         convergence: expect.objectContaining({ state: expect.any(String) }),
-        comparedBacklog: expect.objectContaining({ status: expect.any(String) }),
         backLinks: expect.objectContaining({ status: expect.any(String) }),
       });
       // The observation the upgrade abandoned takes nothing of the round with it.

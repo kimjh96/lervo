@@ -1,0 +1,60 @@
+// What `main` itself was worth while a landing was tested (ADR-1047, decision 6). The red marker
+// comes only after a push run of `main` failed twice, and a landing fails long before that. So a
+// head that failed alone is judged by the push runs of the `main` commits it may have stood on.
+import { PAGE_SIZE } from "./ci-github-rest.mjs";
+import { CODE_QUALITY_WORKFLOW } from "./ci-main-moved-head-runs.mjs";
+import { CANCELLED_RUN, SILENCE_LIMIT_MS } from "./landing-verdict.mjs";
+
+/**
+ * What the push runs say: `passed` clears `main`; `repaired` means it was broken and passed later;
+ * `undecided` waits, for a run that goes on or for the repair of a failure; `unverified` means that
+ * no run says anything and none is coming.
+ */
+export const MAIN_STATE = {
+  passed: "passed",
+  repaired: "repaired",
+  undecided: "undecided",
+  unverified: "unverified",
+};
+
+const succeeded = ({ status, conclusion }) => status === "completed" && conclusion === "success";
+/** A newer push stops the run of an older one, which then gives no verdict (ADR-1044). */
+const superseded = ({ status, conclusion }) =>
+  status === "completed" && conclusion === CANCELLED_RUN;
+const failed = (run) => run.status === "completed" && !succeeded(run) && !superseded(run);
+
+/** The newest Code quality push runs of `main`. */
+export async function mainRunsOf(api, repository) {
+  const { workflow_runs: runs } = await api(
+    `repos/${repository}/actions/workflows/${CODE_QUALITY_WORKFLOW}/runs?branch=main&event=push&per_page=${PAGE_SIZE}`,
+  );
+  return runs;
+}
+
+/**
+ * The `MAIN_STATE` of `main` between `from` and `to`, read from its push `runs`. Code quality joins
+ * a head with `main` as it is when its run starts, so every commit of that time counts. When the
+ * last of them was superseded, the next run with a verdict answers for it.
+ */
+export function mainState({ runs, from, to, now }) {
+  const at = ({ created_at: created }) => Date.parse(created);
+  // Two pushes can share a second, and the list is newest first.
+  const ordered = runs.toSorted((left, right) => at(left) - at(right) || left.id - right.id);
+  const first = ordered.findLastIndex((run) => at(run) <= Date.parse(from));
+  // The list does not reach back to the commit the landing was built on.
+  if (first === -1) return MAIN_STATE.unverified;
+  const last = ordered.findLastIndex((run) => at(run) <= Date.parse(to));
+  const verdict = ordered.findIndex((run, index) => index >= last && !superseded(run));
+  const judged = ordered
+    .slice(first, verdict === -1 ? undefined : verdict + 1)
+    .filter((run) => !superseded(run));
+  const broken = judged.findLast(failed);
+  if (broken) {
+    const later = ordered.slice(ordered.indexOf(broken) + 1);
+    return later.some(succeeded) ? MAIN_STATE.repaired : MAIN_STATE.undecided;
+  }
+  if (judged.some((run) => !succeeded(run))) return MAIN_STATE.undecided;
+  if (verdict !== -1) return MAIN_STATE.passed;
+  const quietSince = Math.max(...ordered.map(({ updated_at: updated }) => Date.parse(updated)));
+  return now - quietSince < SILENCE_LIMIT_MS ? MAIN_STATE.undecided : MAIN_STATE.unverified;
+}

@@ -79,6 +79,7 @@ export async function checkedKnowledgeAnswer({
   budgetMs,
   reading,
   ending,
+  recordedEnding,
   call: { calls, classified, namedPaths, home },
 }: {
   input: ParsedPreToolUseInput;
@@ -90,6 +91,8 @@ export async function checkedKnowledgeAnswer({
   reading: KnowledgeDeliveryReading;
   /** The rules for every reply that end the answer, read beside the check. */
   ending: ReturnType<typeof everyReplyEndingAt>;
+  /** The rules for every reply its record names: `ending`, or what ends the call's batch. */
+  recordedEnding: ReturnType<typeof everyReplyEndingAt>;
   /** The call's actions, whether its reading could tell them, the paths its fields name (null when unread), and the home they resolve against. */
   call: {
     calls: readonly TerminalKnowledgeCall[];
@@ -124,10 +127,14 @@ export async function checkedKnowledgeAnswer({
     // checks, and its writes come with the same call when the agent makes it next.
     const sentBack = await withProcessCostScope("send_back_wait", () => sendBack);
     if (sentBack !== null) return refusedWith(sentBack);
+    // ADR-0823: a denial is this answer whole, ended by the rules for every reply.
+    const wholeCharacterLimit =
+      reading.contextCharacterLimit - ((await ending)?.text.length ?? 0) - "\n\n".length;
     const written = await writtenBefore(
       input,
       { evidenceRoot, executionRoot },
       now,
+      wholeCharacterLimit,
       () => answering && !abandoned.aborted,
     );
     if (written !== null) return refusedWith(written);
@@ -144,15 +151,13 @@ export async function checkedKnowledgeAnswer({
       repositoryWideCharacterLimit: repositoryWideAnswerCharacters(
         reading.contextCharacterLimit - ((await ending)?.text.length ?? 0),
       ),
-      // ADR-0823: a denial is this answer whole, ended by the rules for every reply.
-      wholeCharacterLimit:
-        reading.contextCharacterLimit - ((await ending)?.text.length ?? 0) - "\n\n".length,
+      wholeCharacterLimit,
       answerCharacterLimit: reading.contextCharacterLimit,
       governingCharacterLimit: governingAnswerCharacters(
         reading.contextCharacterLimit - ((await ending)?.text.length ?? 0),
       ),
       // ADR-0853: the record of this answer names the rules that end it and what its calls do.
-      toolAnswer: { ending: await ending, classified: classified && calls.length > 0 },
+      toolAnswer: { ending: await recordedEnding, classified: classified && calls.length > 0 },
       occasion,
       agentId: lookup.status === "agent" ? lookup.agent.agentId : null,
       // ADR-0726: a tool hook chooses memory alone in its process, so its clocks time only that.
@@ -265,11 +270,12 @@ async function writtenBefore(
   { subagentId }: ParsedPreToolUseInput,
   roots: Parameters<typeof writtenSendBackWithinHook>[0],
   now: Date,
+  room: number,
   answering: () => boolean,
 ): Promise<string | null> {
   if (subagentId !== undefined) return null;
   return withProcessCostScope("written_send_back", () =>
-    writtenSendBackWithinHook(roots, now, answering),
+    writtenSendBackWithinHook(roots, now, room, answering),
   );
 }
 

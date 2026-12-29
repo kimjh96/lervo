@@ -1,5 +1,5 @@
 import { PopoverScroll } from "@lervo/ui";
-import { OpenedPopover } from "../OpenedPopover/OpenedPopover";
+import { OpenedPopover } from "../OpenedPopover";
 
 /** A popover of `rows` rows, which scroll inside its glass once they are too many. */
 export function PopoverScrollDemo(props: { rows: number }) {

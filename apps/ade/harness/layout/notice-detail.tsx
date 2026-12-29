@@ -8,10 +8,7 @@ import { flushSync } from "react-dom";
 import type { Root } from "react-dom/client";
 import { type IntlShape, RawIntlProvider } from "react-intl";
 
-import {
-  loadNoticeDetails,
-  NoticeDetail,
-} from "../../src/features/connection/view/NoticeDetail/LazyNoticeDetail";
+import { loadNoticeDetails, NoticeDetail } from "../../src/features/connection/view/NoticeDetail";
 import { type Adapters, AdaptersProvider, type Application } from "../../src/ports";
 
 const application = {

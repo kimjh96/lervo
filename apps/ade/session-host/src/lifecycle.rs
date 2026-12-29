@@ -10,6 +10,7 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use lervo_session_protocol::{HostMessage, Identifier, RequestFailedMessageCode};
+use serde_json::{Map, Value};
 
 use crate::host::Host;
 use crate::messages;
@@ -19,15 +20,27 @@ use crate::start_failures::{native_failed, pty_failed, start_failed};
 use crate::terminal;
 use lervo_session_core::ports::{ConversationMode, Core, Launch};
 
-/// How long a mode switch waits for the running provider process to end. A native session kills
+/// How long a mode switch or a renewal waits for the running provider process to end. A native session kills
 /// its provider 8 seconds after asking it to end, so this leaves room for that.
-const STOP_DEADLINE: Duration = Duration::from_secs(10);
+pub(crate) const STOP_DEADLINE: Duration = Duration::from_secs(10);
 
 /// Whose session a launch starts: the workspace's own, or an agent's that joined its conversation
 /// (Lervo ADE rooms).
 pub(crate) enum Role {
     Lead,
     Member,
+}
+
+impl Role {
+    /// The role `room.join`'s `result` names. The lead opens the conversation's own session, so the
+    /// interface opening the conversation finds it running.
+    pub(crate) fn of_join(result: &Map<String, Value>) -> Self {
+        if result.get("lead") == Some(&Value::Bool(true)) {
+            Self::Lead
+        } else {
+            Self::Member
+        }
+    }
 }
 
 impl<C: Core> Host<C> {

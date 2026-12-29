@@ -2,9 +2,11 @@
 
 Status: `accepted`
 Decision date: 2026-12-19
-Amends: [ADR-0831](0831-store-query-preparation-caches-as-keyed-shards.md)
+Amends: [ADR-0831](0831-store-query-preparation-caches-as-keyed-shards.md), [ADR-0499](../0499-reuse-content-bound-knowledge-preparation-projections.md) (what a source-unit record holds)
 Amended by: [ADR-0990](0990-prepare-only-what-an-edit-changed.md) (impact analysis takes the units it looks up, not the whole scan)
-Related: [ADR-0838](0838-keep-a-stopped-querys-file-readings-and-extractions.md), [ADR-0839](0839-keep-a-querys-concept-and-publication-reads-across-edits.md), [ADR-0499](../0499-reuse-content-bound-knowledge-preparation-projections.md)
+Amended by: [ADR-1042](1042-make-a-snapshot-id-from-one-hash-per-group-of-sources.md) (the snapshot ids are made of one hash per group)
+Amended by: [ADR-1058](1058-lint-a-repository-from-one-scan-and-keep-its-git-histories-between-lints.md) (`lervo knowledge lint` takes its units from this cache too, not only a query)
+Related: [ADR-0838](0838-keep-a-stopped-querys-file-readings-and-extractions.md), [ADR-0839](0839-keep-a-querys-concept-and-publication-reads-across-edits.md)
 
 ## Context
 
@@ -36,7 +38,7 @@ The cache is no longer a field of the general scan input. `scanRepositoryKnowled
 
 ### Units sort by code units
 
-The scan now orders units by comparing `sourceId`, then `unitId`, by code units instead of `localeCompare`. Both are a fixed prefix followed by lowercase hexadecimal digits, and for such strings code-unit order is the order the locale comparison gave. The scan's snapshot id and content snapshot id, which hash the unit versions in that order, stay the same.
+The scan now orders units by comparing `sourceId`, then `unitId`, by code units instead of `localeCompare`. Both are a fixed prefix followed by lowercase hexadecimal digits, and for such strings code-unit order is the order the locale comparison gave. The scan's snapshot id and content snapshot id, which hashed the unit versions in that order, stayed the same. Since [ADR-1042](1042-make-a-snapshot-id-from-one-hash-per-group-of-sources.md) they hash them in that order within each group.
 
 ## Verification
 

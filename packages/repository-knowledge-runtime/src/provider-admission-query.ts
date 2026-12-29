@@ -1,5 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
-import { BESIDE_CYCLES_PURPOSE } from "./foreground-share.js";
+import { isBesideCyclesPurpose } from "./foreground-share.js";
 import { sqliteRow, sqliteRows } from "./sqlite-row.js";
 import { providerPauseReprobeAt } from "./provider-pause-backoff.js";
 
@@ -37,7 +37,7 @@ export function queryKnowledgeProviderAdmissionState(
     ).filter(
       (row) =>
         row.nonce !== null &&
-        row.purpose !== BESIDE_CYCLES_PURPOSE &&
+        !isBesideCyclesPurpose(String(row.purpose)) &&
         admissionOwnerAlive(Number(row.owner_pid)),
     ).length,
     observedAt:

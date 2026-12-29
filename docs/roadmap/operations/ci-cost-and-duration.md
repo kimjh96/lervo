@@ -129,7 +129,7 @@ The ADR records the rules, the [shadow contract](../../foundation/ci-test-reuse-
 - [ ] Hosted shadow reports observed, including the reuse rate after the capability-root fix.
 - [ ] Stage 2 shadow comparison: at least 14 days without a false reuse. Until 2026-12-26 every report read was `ci_test_history_api_budget`, because each shadow read the whole window again. [ADR-0998](../../decisions/operations/services/continuous-integration/0998-read-each-ci-run-into-the-shadow-history-once.md) reads each run once; the count starts with the first complete `main` report after it merges (`pli_055859f4e64ba9c4bf9967d6`). Reuse also needs a G that two runs can share and complete closures, both in the [shadow gaps](../../foundation/ci-test-reuse-shadow-gaps.md).
 - [ ] Decide whether G may ignore the runner image build number, from evidence that both builds install the same tools.
-- [ ] Observe the children that drop `NODE_OPTIONS`, the dominant remaining rerun time.
+- [ ] Observe the children that drop `NODE_OPTIONS`, the dominant remaining rerun time. Deferred until Stage 3 is close: counted on 2026-12-29, it would raise what a pull request can reuse from a mean of 13% to 21% of its test time and leave the median at 10% ([evidence](../../evidence/quality/ci-test-reuse-shadow.md)).
 - [x] Make the unrecorded children of the reporter and runtime-inspection tests start outside the repository. A corrected WSL run showed 15 to 18 more such files per shard, so shard reuse stays at 0%.
 - [ ] Remove the unseen writers listed in the [shadow gaps](../../foundation/ci-test-reuse-shadow-gaps.md), starting with the supervision provider fixtures, and confirm the drop in `shard_written_input` with a shard ledger.
 - [ ] Compare the environment value digests and kernel releases of hosted shards, then decide which differences may leave G.
@@ -198,7 +198,7 @@ The first main run with six shards, [48006642369](https://github.com/kimjh96/ler
 
 The implementation defines versioned build-transfer and verification receipts. Required fields include schema version, verification contract version, source SHA, workflow/run identity, platform, Node version, build digest, required job dispositions, and coverage mode. Expose only identifiers, digests, counts, durations, and closed failure codes. Exclude credentials, user payload, and local host paths. Store bounded current artifacts in GitHub; do not add a tracked file per CI run or a Lervo runtime event.
 
-For verification, `passed` means all required jobs succeeded; `failed` blocks release effects; `cancelled`, `superseded` (a `main` push run its gate cancelled, ADR-0741), and `unknown` grant no effect authority. `documentation_only` explicitly means the full suite was not executed. Failure and scope labels must remain distinct in the aggregate result and PR text.
+For verification, `passed` means all required jobs succeeded; `failed` blocks release effects; `cancelled`, `superseded` (a `main` push run that a newer push overtook while it waited, ADR-1044), and `unknown` grant no effect authority. `documentation_only` explicitly means the full suite was not executed. Failure and scope labels must remain distinct in the aggregate result and PR text.
 
 ## Expected effect and limits
 
@@ -273,6 +273,7 @@ Rollback the workflow graph to the prior full verification configuration if admi
 - [ ] One `main` run keeps testing while merges continue, and the build job decides instead of a gate job ([ADR-0983](../../decisions/operations/services/main-test-place/0983-keep-one-main-run-testing-while-merges-continue.md), Sena). Done when the time from a merge with CLI release intent to the first candidate that holds it is shorter than on 2026-12-25, measured with the same script, and reported on `pli_b93b362fd2ac36558b8df84a`.
 - [ ] The newest run that was waiting takes `main`'s free test place, and an older run gives it back when its last shard ends ([ADR-1011](../../decisions/operations/services/main-test-place/1011-give-mains-free-test-place-to-the-newest-waiting-run.md), Sena). Done when the first 10 `main` runs that test after the merge were each the newest that could take the place, no `main` run was cancelled by hand for a release in that time, and the times of the ADR's table are measured again, reported on `pli_2f37387bcc0882d2c1bebcc2`.
 - [ ] While a run holds the place, a push below a documentation head leaves its tests to a newer code run ([ADR-1024](../../decisions/operations/services/main-test-place/1024-leave-mains-tests-to-any-newer-run-that-checks-as-much.md), Sena). Done when no gate of 6 busy hours after the merge printed `head_runs_no_tests` while a newer run that checks as much was waiting, and the runners used and core pull requests' queue times before and after are reported on `pli_c455bbb3dc5134b2417329e3`.
+- [ ] `main` runs one check at a time, only the newest push waits, and a push verifies everything since the last pass ([ADR-1044](../../decisions/operations/services/main-test-place/1044-run-one-main-check-at-a-time-and-let-only-the-newest-push-wait.md), Sena). It replaces the gate and the test place of the items above. Done when a day of `main` runs after the merge has no superseded run with a job, its runner minutes are compared with the day before on `pli_312bf25af684f382f1f2574e`, and the time from a merge to the first passed `main` run is compared over busy hours on `pli_b93b362fd2ac36558b8df84a`.
 - [ ] The measurement day is reported on `pli_0acad109` (Sena). Done when the report compares queue and wall time with the 2026-12-06 baseline.
 
 ### Six test shards (2026-12-08)
@@ -300,15 +301,46 @@ Rollback the workflow graph to the prior full verification configuration if admi
 
 [ADR-1035](../../decisions/operations/services/merge-admission/1035-rerun-what-mains-change-reaches-after-a-recorded-pass.md) limits the rerun of a head that already passed to the tests a newer `main` can have changed for it:
 
-- [ ] A passed attempt records its tested base, and a rerun reads it and narrows its tests and ADE jobs (Sena, `pli_e3f7bf5e10247b040ec8530f`). Done when its pull request merges.
-- [ ] Attempts for each merged pull request, time from opening to merge, and open holds are reported for one day after the merge against the day before (Sena, `pli_e3f7bf5e10247b040ec8530f`). The day before had a median of 3 attempts and 3.4 hours, and 22 of 31 open pull requests held.
+- [x] A passed attempt records its tested base, and a rerun reads it and narrows its tests and ADE jobs (Sena, `pli_e3f7bf5e10247b040ec8530f`). #2666 merged on 2026-12-27T12:58:36Z as `77a48cee8a`.
+- [x] Attempts for each merged pull request, time from opening to merge, and open holds are reported for one day after the merge against the day before (Sena, `pli_e3f7bf5e10247b040ec8530f`).
+
+The day before ends at 2026-12-27T09:20Z and the day after starts at the merge:
+
+| Pull requests merged in the day                                | Day before      | Day after       |
+| -------------------------------------------------------------- | --------------- | --------------- |
+| Merged                                                         | 118             | 128             |
+| Attempts for each: median, 90th percentile, most               | 3, 9, 21        | 2, 7, 14        |
+| Attempts after a pass, over all pull requests                  | 93 on 56 heads  | 22 on 19 heads  |
+| Hours from opening to merge: median, 90th percentile, most     | 3.4, 14.6, 27.3 | 6.4, 16.8, 42.4 |
+| Open pull requests held, without drafts, at the end of the day | 22 of 31        | 12 of 21        |
+
+- **Attempts fell, and the time to merge grew.** Why the time grew was not separated by cause. Part of it is the wait for a landing, which the next section measures.
+- **19 of the 22 attempts after a pass started before the landing queue merged**, 9 hours and 18 minutes into the day. The other 3 came in the remaining 15 hours.
+- **The two changes share this day**, so it does not show what ADR-1035 did alone.
 
 ### Landing passed pull requests together (2026-12-28)
 
 [ADR-1047](../../decisions/operations/services/merge-admission/1047-land-passed-pull-requests-together-through-one-verified-landing.md) verifies the passed pull requests that wait once, joined, instead of each again after every merge:
 
-- [ ] The landing queue is on `main`, and the sweep leaves passed held heads to it (Sena, `pli_c53584f9490b4f057f51b792`). Done when its pull request merges.
-- [ ] One day after the merge, attempts after a pass and cancelled ones are counted as before, and the time from the first pass to the merge is read for both periods (Sena, `pli_c53584f9490b4f057f51b792`). From 2026-12-25 to 2026-12-27 there were 242 such attempts: 130 passed, 73 cancelled, 35 failed, and 4 unfinished. Done when attempts after a pass no longer grow with the number of waiting pull requests.
+- [x] The landing queue is on `main`, and the sweep leaves passed held heads to it (Sena, `pli_c53584f9490b4f057f51b792`). #2713 merged on 2026-12-27T22:16:15Z as `7685501fb3`.
+- [x] One day after the merge, attempts after a pass and cancelled ones are counted as before, and the time from the first pass to the merge is read for both periods (Sena, `pli_c53584f9490b4f057f51b792`). From 2026-12-25 to 2026-12-27 there were 242 such attempts: 130 passed, 73 cancelled, 35 failed, and 4 unfinished. Done when attempts after a pass no longer grow with the number of waiting pull requests.
+
+The same tool counted 24 hours on each side of the merge:
+
+| Code quality runs of pull requests                                       | Day before     | Day after                    |
+| ------------------------------------------------------------------------ | -------------- | ---------------------------- |
+| Attempts after a pass                                                    | 69 on 48 heads | 4 on 4 heads                 |
+| Attempts started                                                         | 301            | 280, 50 of them for landings |
+| Cancelled attempts                                                       | 92             | 53                           |
+| Merged pull requests                                                     | 100            | 145                          |
+| Hours from the first pass to the merge: median, 90th percentile, longest | 0.4, 9.0, 13.0 | 3.0, 10.0, 21.1              |
+| The same without one hand-made bundle of 33 pull requests                | 0.4, 9.0, 13.0 | 2.4, 4.9, 12.5               |
+
+- **All 4 attempts after a pass were landings** that a push to `main` held again. 33 pull requests were open and not drafts at the end of the day.
+- **The median wait grew.** A passed pull request now waits for the landing before it. The 74 that landed that way waited a median of 3.0 hours and at most 12.5.
+- **The longest waits came from before the queue.** 33 pull requests that had passed earlier merged in one hand-made bundle at 23:54Z, up to 21.1 hours after their first pass. Without them the longest wait hardly changed, and the 90th percentile fell from 9.0 to 4.9 hours.
+- **`main` stayed green.** Its own runs that day were 25 passed, 8 cancelled for a newer commit, 1 still queued, and none failed.
+- **Limits.** Yuna stopped six of the cancelled runs by hand at 08:11Z, all of landings that were already closed. No first pass before the merge was found for 9 of the 145 merged pull requests and 11 of the 100 the day before. 10 attempts of the day after were still running when they were counted.
 
 ## Related contracts
 

@@ -14,11 +14,23 @@ const CODE_QUALITY_STATE = {
   cancelled: CHECK_STATE.failed,
 };
 
+/** The newest landing status of each head, and every one written before, newest first. */
+class StatusSlots extends Map {
+  written = [];
+  set(head, status) {
+    this.written.unshift({ head, ...status });
+    return super.set(head, status);
+  }
+}
+
 /**
  * `fails(heads)` judges a landing that holds `heads`; `conflicts` lists pairs that do not merge, with
  * `main` as one side where a head conflicts with it. `held` refuses the next merges, one each.
  * `leaks(heads)` fails the other required check, `starts` says whether GitHub starts runs at all,
  * `reruns` whether it starts one again, and `refuses` lists heads its merges API answers with 404.
+ * `changes` lists heads whose merge GitHub does not keep as Git made it.
+ * `state.mainRuns` are the push runs of `main`, oldest first: each ends at once, and `fails([])` says
+ * that `main` is broken without any head. A test can change them.
  * `state.onHold` is an open hold on every landing: a pending check of the required name.
  */
 export function landingGitHubDouble({
@@ -26,6 +38,7 @@ export function landingGitHubDouble({
   leaks = () => false,
   conflicts = [],
   refuses = [],
+  changes = [],
   held = 0,
   starts = true,
   reruns = true,
@@ -33,10 +46,24 @@ export function landingGitHubDouble({
 } = {}) {
   const pullRequests = new Map();
   const branches = new Map();
-  const statuses = new Map();
+  const statuses = new StatusSlots();
   const runs = [];
   const main = [];
-  const state = { pullRequests, branches, statuses, runs, main, held, onHold: false };
+  const mainRuns = [];
+  const comments = [];
+  const state = {
+    ...{ pullRequests, branches, statuses, runs, main, mainRuns, comments, held },
+    onHold: false,
+  };
+  const verifyMain = (at) =>
+    mainRuns.push({
+      id: mainRuns.length + 1,
+      status: "completed",
+      conclusion: fails([...main]) ? "failure" : "success",
+      created_at: at,
+      updated_at: at,
+    });
+  verifyMain(new Date(0).toISOString());
   const clash = (left, right) =>
     conflicts.some((pair) => pair.includes(left) && pair.includes(right));
   const isLanding = ({ branch }) => branch.startsWith(LANDING_BRANCH_PREFIX);
@@ -49,7 +76,7 @@ export function landingGitHubDouble({
       const entry = pullRequests.get(number);
       return {
         ...entry,
-        head: { sha: entry.head },
+        head: { sha: entry.head, ref: entry.branch },
         base: { ref: "main" },
         merged: entry.merged === true,
       };
@@ -67,11 +94,21 @@ export function landingGitHubDouble({
     async landingStatus(head) {
       return statuses.get(head) ?? null;
     },
-    async writeStatus(head, status, description) {
-      statuses.set(head, { state: status, description });
+    async *landingStatuses(head) {
+      yield* statuses.written.filter((entry) => entry.head === head);
+    },
+    pullRequestUrl: (number) => `pull/${number}`,
+    async comment(number, body) {
+      comments.push({ number, body });
+    },
+    async writeStatus(head, status, description, targetUrl) {
+      statuses.set(head, { state: status, description, ...(targetUrl ? { targetUrl } : {}) });
     },
     async newestRun(head) {
       return runs.findLast((run) => run.head === head) ?? null;
+    },
+    async mainRuns() {
+      return mainRuns.toReversed();
     },
     async requiredChecks(number) {
       const { head, branch } = pullRequests.get(number);
@@ -94,6 +131,7 @@ export function landingGitHubDouble({
         conclusion: null,
         run_attempt: run.run_attempt + 1,
         jobFailed: undefined,
+        timedOutJob: undefined,
         updated_at: new Date(now()).toISOString(),
       });
       return true;
@@ -102,7 +140,9 @@ export function landingGitHubDouble({
       return `main-${main.length}`;
     },
     async createBranch(branch) {
+      if (branches.has(branch)) return false;
       branches.set(branch, [...main]);
+      return true;
     },
     async deleteBranch(branch) {
       branches.delete(branch);
@@ -110,6 +150,7 @@ export function landingGitHubDouble({
     async join(branch, head) {
       const holds = branches.get(branch);
       if (refuses.includes(head)) return { outcome: "refused", status: 404 };
+      if (changes.includes(head)) return { outcome: "changed" };
       if (holds.includes(head)) return { outcome: "contained" };
       if (clash(head, "main") || holds.some((other) => clash(other, head)))
         return { outcome: "conflicts" };
@@ -118,7 +159,7 @@ export function landingGitHubDouble({
     },
     async open({ branch, title, body }) {
       const number = 1000 + pullRequests.size;
-      const head = `head-of-${branch}`;
+      const head = `head-of-${number}`;
       const openedAt = new Date(now()).toISOString();
       pullRequests.set(number, {
         number,
@@ -141,9 +182,11 @@ export function landingGitHubDouble({
         html_url: `run/${number}`,
       });
     },
-    async close(number, branch) {
-      mark(number, { state: "closed" });
+    async close({ number, branch, head }) {
+      mark(number, { state: "closed", closed_at: new Date(now()).toISOString() });
       branches.delete(branch);
+      for (const run of runs.filter((entry) => entry.head === head && entry.status !== "completed"))
+        Object.assign(run, { status: "completed", conclusion: "cancelled" });
     },
     async merge(number) {
       if (state.held > 0) {
@@ -152,6 +195,7 @@ export function landingGitHubDouble({
       }
       const { branch } = pullRequests.get(number);
       main.splice(0, main.length, ...branches.get(branch));
+      verifyMain(new Date(now()).toISOString());
       mark(number, { state: "closed", merged: true });
       for (const entry of open())
         if (main.includes(entry.head)) mark(entry.number, { state: "closed", merged: true });

@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   EMPTY_TERMINAL_KNOWLEDGE_SESSION,
   emptiedKnowledgeSession,
+  filesLastWritten,
   type TerminalKnowledgeSession,
 } from "../src/terminal-knowledge-session.js";
 import type { CommitPlace } from "../src/terminal-commit-checkouts.js";
@@ -222,13 +223,73 @@ describe("what a session's shell commands wrote (ADR-0886)", () => {
     expect(looked.after(left, given).writtenRulesDue).toBeUndefined();
   });
 
-  it("makes rules due at an emptying only in a turn that wrote or may have (ADR-0908)", () => {
+  it("brings an earlier turn's files without a look, and says so only when they are alone (ADR-1054)", async () => {
+    const { writtenPaths: _paths, unprovenWrites: _none, ...neither } = waiting;
+    const emptied = emptiedKnowledgeSession(
+      { ...neither, lastWrittenPaths: ["apps/old.ts"] },
+      after(1),
+    );
+    const alone = await at([read], emptied, after(2));
+    expect(look.looks).toBe(0);
+    expect(alone.written).toEqual({
+      kind: "written",
+      paths: ["apps/old.ts"],
+      earlierTurn: true,
+    });
+    // While its rules are due, what this turn wrote joins its files and never takes their place.
+    const wrote = await at([read], { ...emptied, writtenPaths: ["apps/a.ts"] }, after(2));
+    expect(wrote.written).toEqual({ kind: "written", paths: ["apps/old.ts", "apps/a.ts"] });
+    const running = { ...emptied, unprovenWrites: { since: start.toISOString() } };
+    look.changed = ["apps/b.ts"];
+    expect((await at([read], running, after(3))).written).toEqual({
+      kind: "written",
+      paths: ["apps/old.ts", "apps/b.ts"],
+    });
+    look.changed = null;
+    expect((await at([read], running, after(3))).written).toEqual({
+      kind: "written",
+      paths: ["apps/old.ts"],
+      unseen: true,
+    });
+    // Not due, they select nothing.
+    const { writtenRulesDue: _due, ...settled } = emptied;
+    expect((await at([read], settled, after(4))).written).toBeNull();
+  });
+
+  it("makes rules due at an emptying only in a session that wrote or may have (ADR-0908)", () => {
     const due = (fields: Partial<TerminalKnowledgeSession>) =>
       emptiedKnowledgeSession({ ...EMPTY_TERMINAL_KNOWLEDGE_SESSION, ...fields }, start)
         .writtenRulesDue;
     expect(due({ writtenPaths: ["apps/a.ts"] })).toBe(true);
+    expect(due({ lastWrittenPaths: ["apps/a.ts"] })).toBe(true);
     expect(due({ unprovenWrites: { since: start.toISOString() } })).toBe(true);
     expect(due({})).toBeUndefined();
+  });
+
+  it("keeps an earlier turn's files at an emptying only while their rules are due (ADR-1054)", () => {
+    const both = {
+      ...EMPTY_TERMINAL_KNOWLEDGE_SESSION,
+      lastWrittenPaths: ["apps/old.ts"],
+      writtenPaths: ["apps/a.ts"],
+    };
+    const left = emptiedKnowledgeSession({ ...both, writtenRulesDue: true }, start);
+    expect(filesLastWritten(left)).toEqual(["apps/old.ts", "apps/a.ts"]);
+    // Once given, this turn's own files take their place, however often the context empties.
+    expect(filesLastWritten(both)).toEqual(["apps/a.ts"]);
+    const given = emptiedKnowledgeSession(both, start);
+    expect(filesLastWritten(given)).toEqual(["apps/a.ts"]);
+    expect(filesLastWritten(emptiedKnowledgeSession(given, after(1)))).toEqual(["apps/a.ts"]);
+  });
+
+  it("keeps the newest 64 files when two turns' files join (ADR-1054)", () => {
+    const files = (turn: string) => Array.from({ length: 40 }, (_, at) => `apps/${turn}-${at}.ts`);
+    const joined = filesLastWritten({
+      ...EMPTY_TERMINAL_KNOWLEDGE_SESSION,
+      lastWrittenPaths: [...files("old"), "apps/new-0.ts"],
+      writtenPaths: files("new"),
+      writtenRulesDue: true,
+    });
+    expect(joined).toEqual([...files("old").slice(-24), ...files("new")]);
   });
 
   it("keeps the rules held before an emptying only while a write is unproven (ADR-0908)", async () => {
@@ -363,5 +424,93 @@ describe("a commit in another checkout (ADR-0936)", () => {
       directories: ["/side"],
     });
     expect(next.after(left, given).committedElsewhere).toBeUndefined();
+  });
+});
+
+describe("a program that may commit what earlier commands wrote (ADR-1067)", () => {
+  /** A rule for editing one folder, held as the ID a read named it by. */
+  const inFolder: KnowledgeRuleProfile = {
+    ...edit,
+    ruleId: `rule_${"f".repeat(24)}`,
+    contentHash: `sha256:${"f".repeat(64)}`,
+    scope: { ...edit.scope, paths: ["web/**"] },
+  };
+  const next = (
+    trigger: KnowledgeDeliveryTrigger,
+    session: TerminalKnowledgeSession,
+    now: Date,
+    call: object = trigger,
+  ) =>
+    readShellWrites({
+      executionRoot: "/repo",
+      calls: [call] as never,
+      triggers: [trigger],
+      session,
+      rules: { rules: [edit, inFolder] },
+      now,
+    });
+  const named = { ...waiting, delivered: held };
+
+  it("is looked at at once and held, though only a rule for some paths is awaited", async () => {
+    look.changed = ["web/a.ts"];
+    const writes = await next(possible, named, after(1));
+    expect(look.looks).toBe(1);
+    expect(writes.written).toEqual({ kind: "written", paths: ["web/a.ts"], held: true });
+    // Held, it ran nothing: the same writes are looked at when it is repeated.
+    const kept = writes.after(named, { denied: true, writtenRulesLeft: true });
+    expect(kept.unprovenWrites).toEqual(named.unprovenWrites);
+  });
+
+  it("does not look for a read then, nor for a program once every rule for editing is held", async () => {
+    look.changed = ["web/a.ts"];
+    expect((await next(read, named, after(20_000))).written).toBeNull();
+    const all = { ...named, delivered: { ...held, [inFolder.ruleId]: inFolder.contentHash } };
+    expect((await next(possible, all, after(20_000))).written).toBeNull();
+    expect(look.looks).toBe(0);
+  });
+
+  it("leaves a read unheld for the files a look finds", async () => {
+    look.changed = ["web/a.ts"];
+    expect((await next(read, waiting, after(10_000))).written).toEqual({
+      kind: "written",
+      paths: ["web/a.ts"],
+    });
+  });
+
+  it("is held for what no look could see, and looks again only at the interval", async () => {
+    look.changed = null;
+    const failed = await next(possible, named, after(1));
+    expect(failed.written).toEqual({ kind: "written", paths: [], unseen: true, held: true });
+    const left = failed.after(named, given);
+    expect(left.unprovenWrites?.lookedAt).toBe(after(1).toISOString());
+    expect((await next(possible, left, after(2))).written).toEqual(failed.written);
+    expect(look.looks).toBe(1);
+    await next(possible, left, after(10_001));
+    expect(look.looks).toBe(2);
+  });
+
+  it("is held after an emptying for the files the session wrote before it", async () => {
+    const { unprovenWrites: _none, ...proven } = named;
+    const emptied = emptiedKnowledgeSession({ ...proven, writtenPaths: ["web/a.ts"] }, start);
+    expect((await next(possible, emptied, after(1))).written).toEqual({
+      kind: "written",
+      paths: ["web/a.ts"],
+      held: true,
+    });
+  });
+
+  it("is looked for in each other checkout it ran in, at the next call", async () => {
+    look.others = { "/side": [] };
+    const call = { ...possible, directories: ["/side", "/another-project"] };
+    const ran = await next(possible, EMPTY_TERMINAL_KNOWLEDGE_SESSION, start, call);
+    const denied = { ...given, denied: true };
+    expect(ran.after(EMPTY_TERMINAL_KNOWLEDGE_SESSION, denied).committedElsewhere).toBeUndefined();
+    const left = ran.after(EMPTY_TERMINAL_KNOWLEDGE_SESSION, given);
+    expect(left.committedElsewhere).toEqual({ since: start.toISOString(), directories: ["/side"] });
+    look.elsewhere = { files: [{ path: "web/b.ts", at: 1 }], unseen: [] };
+    expect((await next(possible, left, after(1))).written).toMatchObject({
+      paths: ["web/b.ts"],
+      held: true,
+    });
   });
 });

@@ -39,39 +39,6 @@
   color: var(--color-status-failed);
 }
 
-.summary {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-8);
-  min-width: 0;
-  margin: 0;
-  color: var(--color-text-tertiary);
-  padding-block: var(--space-2);
-  padding-inline: var(--space-4);
-  margin-inline: calc(var(--space-4) * -1);
-  border: 0;
-  border-radius: var(--radius-sm);
-  font: inherit;
-  font-size: var(--type-meta-size);
-  /* The turn time's line height, so the two lines' carets sit at one height in one line box. */
-  line-height: var(--type-meta-line-height);
-  text-align: start;
-  background: transparent;
-}
-
-.summary[role="button"] {
-  cursor: pointer;
-}
-
-.summary[role="button"]:hover {
-  background: var(--color-surface-hover);
-}
-
-.summary[role="button"]:focus-visible {
-  outline: var(--focus-ring-width) solid var(--color-accent);
-  outline-offset: var(--focus-ring-inset);
-}
-
 .caret {
   display: inline-flex;
   flex: none;
@@ -83,28 +50,6 @@
   width: var(--size-mark-sm);
 }
 
-/* One column for every tool's name, TaskStop's included, so each line's subject starts at one
-   place; a longer name takes its own width and pushes only its own line (owner, 2026-12-06;
-   mockup ade-tool-lines). */
-.name {
-  flex: none;
-  min-width: calc(var(--type-meta-size) * 4.6);
-  color: var(--color-text-secondary);
-  font-weight: var(--font-weight-semibold);
-}
-
-.subject {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.subject[data-mono="true"] {
-  font-family: var(--font-family-mono);
-  font-size: var(--type-mono-size);
-}
-
 /* What Lervo did reads as a plain sentence in the regular weight, a step quieter than the
    agent's tools; a command it names keeps the mono face. */
 .said {
@@ -112,115 +57,4 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.inlineCommand {
-  font-family: var(--font-family-mono);
-  font-size: var(--type-mono-size);
-}
-
-.commandLine {
-  color: var(--color-text-tertiary);
-}
-
-/* A search's documents, in the interface face under the command that found them. */
-.hits {
-  display: grid;
-  gap: var(--space-6);
-  margin: 0;
-  margin-block-start: var(--space-8);
-  padding: 0;
-  font-family: var(--font-family-interface);
-  font-size: var(--type-meta-size);
-  white-space: normal;
-  list-style: none;
-}
-
-/* Each document is its title over its path; a long path ends with an ellipsis. */
-.hit {
-  display: grid;
-  min-width: 0;
-}
-
-.hitTitle {
-  color: var(--color-text-primary);
-}
-
-/* A path truncates in the middle (MiddleTruncate), so its file name stays whole. */
-.hitPath {
-  color: var(--color-text-tertiary);
-  font-family: var(--font-family-mono);
-  font-size: var(--type-mono-size);
-}
-
-/* A stale hit needs nothing from the person, so it reads quietly, not in the needs-you amber
-   (ADE craft rules, 21). */
-.stale {
-  margin-inline-start: var(--space-8);
-  color: var(--color-text-tertiary);
-}
-
-/* The result's place sits at the line's end; the result inside it keeps one line. */
-.resultPlace {
-  flex: none;
-  margin-inline-start: auto;
-}
-
-.result {
-  display: inline-flex;
-  gap: var(--space-6);
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-}
-
-.result[data-status="failed"] {
-  color: var(--color-status-failed);
-}
-
-.added {
-  color: var(--color-diff-added);
-}
-
-.removed {
-  color: var(--color-diff-removed);
-}
-
-.preview {
-  margin-block: var(--space-6);
-  margin-inline-start: calc(var(--size-mark-sm) + var(--space-8));
-  padding-block: var(--space-10);
-  padding-inline: var(--space-12);
-  overflow-x: auto;
-  border-radius: var(--radius-sm);
-  color: var(--color-text-secondary);
-  font-family: var(--font-family-mono);
-  font-size: var(--type-mono-size);
-  line-height: var(--type-mono-line-height);
-  white-space: pre;
-  background: var(--color-surface-code);
-}
-
-/* It takes the focus while it overflows, with its ring inside, where its overflow would clip one
-   outside. */
-.preview:focus-visible {
-  outline: var(--focus-ring-width) solid var(--color-accent);
-  outline-offset: var(--focus-ring-inset);
-}
-
-.line[data-change="added"] {
-  color: var(--color-diff-added);
-}
-
-.line[data-change="removed"] {
-  color: var(--color-diff-removed);
-}
-
-.line[data-change="hunk"],
-.omitted {
-  color: var(--color-text-tertiary);
-}
-
-.omitted {
-  font-family: var(--font-family-interface);
-  font-size: var(--type-meta-size);
 }

@@ -2,6 +2,7 @@ import {
   canonicalJson,
   documentFreshnessGenerationInstruction,
   documentFreshnessWritingContract,
+  freshnessEvidenceFileAllowed,
   freshnessReferenceMissing,
   sha256,
   type DocumentFreshnessEvidenceItem,
@@ -9,6 +10,8 @@ import {
   type DocumentFreshnessDependencyWitness,
 } from "@lervo/repository-knowledge";
 
+import { changedPathText } from "./freshness-changed-path-text.js";
+import type { FreshnessEvidenceGap } from "./freshness-evidence-gap.js";
 import {
   expandFreshnessPathChanges,
   type FreshnessDirectoryWitness,
@@ -17,17 +20,26 @@ import { freshnessFindingDocument } from "./freshness-document-anchors.js";
 import type { FreshnessDocumentSection } from "./freshness-document-window.js";
 import {
   freshnessBlob,
+  freshnessDeletedPath,
   freshnessExcerpt,
   freshnessGitOrEmpty as git,
 } from "./freshness-git-evidence.js";
+import { freshnessNameRemoval, type FreshnessNameRemoval } from "./freshness-name-removal.js";
 import {
   FRESHNESS_MAXIMUM_REPLACEMENTS,
   freshnessBasenameReplacements,
   freshnessSymbolReplacements,
 } from "./freshness-replacement-search.js";
 
-const MAXIMUM_DIFF_BYTES = 16 * 1024;
-const MAXIMUM_TOTAL_EVIDENCE_BYTES = 64 * 1024;
+/** The evidence bytes one bundle always has room for. */
+const MINIMUM_TOTAL_EVIDENCE_BYTES = 64 * 1024;
+/**
+ * ADR-1070: what each changed path and removed name adds room for once 16 of them share the
+ * minimum, so a path among many keeps the evidence it would have among 16 and pages carry the rest.
+ */
+const EVIDENCE_BYTES_PER_PATH = 4 * 1024;
+const evidenceByteBound = (items: number) =>
+  Math.max(MINIMUM_TOTAL_EVIDENCE_BYTES, items * EVIDENCE_BYTES_PER_PATH);
 const MAXIMUM_RELATED_DOCUMENTS = 3;
 
 /**
@@ -68,6 +80,13 @@ export interface FreshnessEvidenceBundleV1 {
     deletedInCommit: string | null;
     replacements: Array<{ path: string; hash: string; reason: string; excerpt: string }>;
   }>;
+  /** Additive (ADR-1066): the removed code names the document states, with what removed them. */
+  removedNames?: FreshnessNameRemoval[];
+  /**
+   * Additive (ADR-1066): the changed paths and removed names without an evidence item of their
+   * own. The path alone does not tell: one item may stand for another question about that path.
+   */
+  withoutEvidence?: { paths: string[]; names: string[] };
   relatedDocuments: Array<{ path: string; hash: string; excerpt: string }>;
   /** Every `{ path, hash }` a claim may cite. */
   evidence: Array<{ path: string; hash: string }>;
@@ -78,6 +97,8 @@ export interface FreshnessEvidenceBundleV1 {
     selectedCount: number;
     omittedCount: number;
     nextCursor: string | null;
+    /** Additive (ADR-1070): what `unavailable` stands on, by reason and path. */
+    gaps?: FreshnessEvidenceGap[];
   };
   writingContract: { writingPolicyId: string; contractHash: string };
   instructions: string;
@@ -113,18 +134,25 @@ function relatedPaths(finding: DocumentFreshnessFindingV1): string[] {
   return paths;
 }
 
+/** Related documents, best first: those the finding cites, then those that name a replacement. */
+async function relatedCandidates(
+  root: string,
+  finding: DocumentFreshnessFindingV1,
+  replacementPaths: ReadonlySet<string>,
+): Promise<Array<{ path: string; needle: string }>> {
+  const candidates = relatedPaths(finding).map((path) => ({ path, needle: finding.documentPath }));
+  for (const needle of [...replacementPaths].sort()) {
+    const output = await git(root, ["grep", "-l", "-I", "-F", "-e", needle, "HEAD", "--", "*.md"]);
+    for (const line of output.split("\n").slice(0, 8))
+      if (line.startsWith("HEAD:")) candidates.push({ path: line.slice("HEAD:".length), needle });
+  }
+  return candidates;
+}
+
 function findingReasons(
   finding: DocumentFreshnessFindingV1,
 ): Pick<FreshnessEvidenceBundleV1, "reasons" | "suspicions"> {
   return { reasons: finding.reasons, suspicions: finding.suspicions ?? [] };
-}
-
-/** `lines` without its last lines while `prefix` and the kept lines are over `maximumBytes`. */
-function fitLines(prefix: string, lines: readonly string[], maximumBytes: number): string[] {
-  const kept = [...lines];
-  while (kept.length > 0 && Buffer.byteLength([prefix, ...kept].join("\n")) > maximumBytes)
-    kept.pop();
-  return kept;
 }
 
 /** The symbols the document attaches to each reference target. */
@@ -136,65 +164,33 @@ function symbolsByTarget(finding: DocumentFreshnessFindingV1): Map<string, strin
   return symbols;
 }
 
-/**
- * A changed path's diff when it fits both the per-path diff bound and `maximumBytes`; otherwise
- * the excerpts around `symbols` in its current bytes, without their last lines while over
- * `maximumBytes`. `truncated` reports a diff or excerpt that did not fit.
- */
-async function changedPathText(input: {
-  root: string;
-  finding: DocumentFreshnessFindingV1;
-  change: Pick<FreshnessEvidenceBundleV1["changedPaths"][number], "path" | "renamedTo">;
-  currentBytes: Buffer | null;
-  symbols: readonly string[];
-  maximumBytes: number;
-}): Promise<{ diff: string | null; excerpts: string[]; truncated: boolean }> {
-  const { finding, change } = input;
-  const current = change.renamedTo ?? change.path;
-  const renamed = change.renamedTo === null ? [] : [change.renamedTo];
-  let truncated = false;
-  if (finding.verifiedRevision !== null) {
-    const raw = await git(input.root, [
-      "diff",
-      "--no-color",
-      "-M50%",
-      "--unified=3",
-      finding.verifiedRevision,
-      finding.currentRevision,
-      "--",
-      change.path,
-      ...renamed,
-    ]);
-    const bytes = Buffer.byteLength([current, raw].join("\n"));
-    if (bytes <= MAXIMUM_DIFF_BYTES && bytes <= input.maximumBytes)
-      return { diff: raw, excerpts: [], truncated: false };
-    truncated = true;
-  }
-  if (input.currentBytes === null) return { diff: null, excerpts: [], truncated };
-  const all = freshnessExcerpt(input.currentBytes.toString("utf8"), [...input.symbols, ...renamed]);
-  const excerpts = fitLines(`${current}\n`, all, input.maximumBytes);
-  return { diff: null, excerpts, truncated: truncated || excerpts.length < all.length };
-}
-
-/** Whether every changed path and every listed directory entry kept an evidence item. */
+/** Whether every changed path, removed name, and listed directory entry kept an evidence item. */
 function bundleCoverage(
+  documentPath: string,
   expanded: Awaited<ReturnType<typeof expandFreshnessPathChanges>>,
   items: readonly DocumentFreshnessEvidenceItem[],
+  { paths, names }: NonNullable<FreshnessEvidenceBundleV1["withoutEvidence"]>,
 ): FreshnessEvidenceBundleV1["coverage"] {
+  const gaps: FreshnessEvidenceGap[] = [
+    ...(freshnessEvidenceFileAllowed(documentPath)
+      ? []
+      : [{ reason: "document_not_readable" as const, path: documentPath }]),
+    ...expanded.gaps,
+  ];
   return {
-    status: expanded.unavailable
-      ? "unavailable"
-      : items.length === 0 ||
-          expanded.changes.some(
-            (change) => !items.some((item) => item.path === (change.renamedTo ?? change.path)),
-          ) ||
-          expanded.directories.some((directory) => directory.omitted > 0)
-        ? "incomplete"
-        : "ready",
+    status:
+      gaps.length > 0
+        ? "unavailable"
+        : items.length === 0 ||
+            paths.length + names.length > 0 ||
+            expanded.directories.some((directory) => directory.omitted > 0)
+          ? "incomplete"
+          : "ready",
     selectedCount: items.length,
     omittedCount: expanded.directories.reduce((sum, directory) => sum + directory.omitted, 0),
     nextCursor:
       expanded.directories.find((directory) => directory.nextCursor !== null)?.nextCursor ?? null,
+    ...(gaps.length === 0 ? {} : { gaps }),
   };
 }
 
@@ -211,7 +207,7 @@ export async function buildFreshnessEvidenceBundle(input: {
   content: Buffer;
   cursor?: string;
   regeneration?: FreshnessRegenerationEvidence;
-  /** Defaults to 64 KiB. */
+  /** Defaults to 64 KiB, and more for more than 16 changed paths and removed names. */
   maximumEvidenceBytes?: number;
   /** Defaults to no bound: the whole document. */
   maximumDocumentBytes?: number;
@@ -221,10 +217,11 @@ export async function buildFreshnessEvidenceBundle(input: {
   const blob = (path: string, revision = finding.currentRevision) =>
     freshnessBlob(root, revision, path);
   const expanded = await expandFreshnessPathChanges(input);
-  const maximumEvidenceBytes = input.maximumEvidenceBytes ?? MAXIMUM_TOTAL_EVIDENCE_BYTES;
   let evidenceBytes = 0;
-  let truncated = expanded.directories.some((item) => item.omitted > 0) || expanded.unavailable;
-  let pathsLeft = expanded.changes.length;
+  let truncated = expanded.directories.some((item) => item.omitted > 0) || expanded.gaps.length > 0;
+  const statedNames = finding.removedNames ?? [];
+  let pathsLeft = expanded.changes.length + statedNames.length;
+  const maximumEvidenceBytes = input.maximumEvidenceBytes ?? evidenceByteBound(pathsLeft);
   /** The bytes one item may take now while every path not yet read keeps an equal share. */
   const share = (competing = pathsLeft) =>
     Math.floor((maximumEvidenceBytes - evidenceBytes) / Math.max(1, competing));
@@ -286,24 +283,14 @@ export async function buildFreshnessEvidenceBundle(input: {
       changedPaths.push({ ...change, diff, excerpts });
       if (change.disposition !== "renamed") continue;
     }
-    const deletedIn = (
-      await git(root, [
-        "log",
-        "-1",
-        "--first-parent",
-        "--format=%H",
-        "--diff-filter=D",
-        "--",
-        change.path,
-      ])
-    ).trim();
-    const lastRevision = /^[a-f0-9]{40,64}$/u.test(deletedIn)
-      ? `${deletedIn}^`
-      : finding.verifiedRevision;
-    const lastBytes = lastRevision === null ? null : await blob(change.path, lastRevision);
+    const { deletedIn, lastRevision, hash } = await freshnessDeletedPath(
+      root,
+      change.path,
+      finding.verifiedRevision,
+    );
     addEvidence(
       change.path,
-      lastBytes === null ? sha256(`deleted\0${change.path}\0${deletedIn}`) : sha256(lastBytes),
+      hash,
       `${change.path} no longer exists at ${finding.currentRevision}${deletedIn === "" ? "" : `; deleted in ${deletedIn}`}.`,
       Math.max(pathShare, share()),
     );
@@ -335,6 +322,22 @@ export async function buildFreshnessEvidenceBundle(input: {
       replacements: replacements.slice(0, FRESHNESS_MAXIMUM_REPLACEMENTS),
     });
   }
+  const covered = new Set([...evidence.values()].map((item) => item.path));
+  const withoutEvidence = {
+    paths: expanded.changes
+      .map((change) => change.renamedTo ?? change.path)
+      .filter((path) => !covered.has(path)),
+    names: [] as string[],
+  };
+  const removedNames: FreshnessNameRemoval[] = [];
+  for (const stated of statedNames) {
+    const removal = await freshnessNameRemoval(root, finding.currentRevision, stated, share());
+    pathsLeft -= 1;
+    if (removal.truncated) truncated = true;
+    if (!addEvidence(stated.heldIn, removal.hash, removal.text, share(pathsLeft + 1)))
+      withoutEvidence.names.push(stated.name);
+    removedNames.push(removal.entry);
+  }
   const relatedDocuments: FreshnessEvidenceBundleV1["relatedDocuments"] = [];
   const addRelated = async (path: string, needles: readonly string[]) => {
     if (relatedDocuments.length >= MAXIMUM_RELATED_DOCUMENTS || path === finding.documentPath)
@@ -347,22 +350,8 @@ export async function buildFreshnessEvidenceBundle(input: {
     if (addEvidence(path, hash, `${path}\n${excerpt}`))
       relatedDocuments.push({ path, hash, excerpt });
   };
-  for (const path of relatedPaths(finding)) await addRelated(path, [finding.documentPath]);
-  for (const replacement of [...replacementPaths].sort()) {
-    const output = await git(root, [
-      "grep",
-      "-l",
-      "-I",
-      "-F",
-      "-e",
-      replacement,
-      "HEAD",
-      "--",
-      "*.md",
-    ]);
-    for (const line of output.split("\n").slice(0, 8))
-      if (line.startsWith("HEAD:")) await addRelated(line.slice("HEAD:".length), [replacement]);
-  }
+  for (const { path, needle } of await relatedCandidates(root, finding, replacementPaths))
+    await addRelated(path, [needle]);
   const items = [...evidence.values()].sort((left, right) =>
     left.path === right.path
       ? left.hash.localeCompare(right.hash)
@@ -380,11 +369,15 @@ export async function buildFreshnessEvidenceBundle(input: {
     })),
     changedPaths,
     deletedPaths,
+    ...(removedNames.length === 0 ? {} : { removedNames }),
+    ...(withoutEvidence.paths.length + withoutEvidence.names.length === 0
+      ? {}
+      : { withoutEvidence }),
     relatedDocuments,
     evidence: items.map((item) => ({ path: item.path, hash: item.hash })),
     evidenceTruncated: truncated,
     directories: expanded.directories,
-    coverage: bundleCoverage(expanded, items),
+    coverage: bundleCoverage(finding.documentPath, expanded, items, withoutEvidence),
     writingContract: documentFreshnessWritingContract(),
     instructions: documentFreshnessGenerationInstruction,
     ...(input.regeneration === undefined ? {} : { regeneration: input.regeneration }),

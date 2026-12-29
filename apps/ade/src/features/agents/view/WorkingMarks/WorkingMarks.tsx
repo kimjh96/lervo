@@ -5,7 +5,7 @@ import { Presence, StatusRing } from "@lervo/ui";
 import { useWorkspaceStore, type Workspace } from "../../../workspaces";
 import { rowBackgroundAgents, rowMarks, rowWorkingAgents } from "../../model/decisions";
 import { useAgentStore } from "../../model/store";
-import { MarkStack } from "../MarkStack/MarkStack";
+import { MarkStack } from "../MarkStack";
 import styles from "./WorkingMarks.module.css";
 
 /**
