@@ -235,6 +235,60 @@ describe("ADR-0716 commit gate in the CLI", () => {
     ).toBeNull();
   });
 
+  /** A merge that stopped on a conflict, now resolved, whose other side changed the named code. */
+  async function resolvedMerge(theirs: "edit" | "delete" = "edit") {
+    const root = await stagedCodeChange(false);
+    const git = (...args: string[]) => execFileSync("git", ["-C", root, ...args]);
+    const write = (path: string, text: string) => writeFile(resolve(root, path), text);
+    await write("notes.txt", "theirs\n");
+    git("switch", "-q", "-c", "theirs");
+    if (theirs === "delete") await rm(resolve(root, "packages/hub/src/server.ts"));
+    git("add", "notes.txt", "packages");
+    git("commit", "-q", "-m", "chore: change the server");
+    git("switch", "-q", "main");
+    await write("notes.txt", "ours\n");
+    git("add", "notes.txt");
+    git("commit", "-q", "-m", "chore: write a note");
+    expect(() => execFileSync("git", ["-C", root, "merge", "theirs"], { stdio: "pipe" })).toThrow();
+    await write("notes.txt", "both\n");
+    git("add", "notes.txt");
+    const writeServer = async (text: string) => {
+      await mkdir(resolve(root, "packages/hub/src"), { recursive: true });
+      await write("packages/hub/src/server.ts", text);
+    };
+    return { root, git, writeServer };
+  }
+  const gated = async (root: string) => {
+    const run = io(root);
+    expect(await runKnowledgeGate(["--action", "commit"], run.io, environment)).toBe(0);
+    return run.err();
+  };
+
+  it("asks nothing about a change that only the other side of a merge made", async () => {
+    const { root, writeServer } = await resolvedMerge();
+    // An edit that is not staged is not in this commit.
+    await writeServer("export const port = 3;\n");
+    expect(await gated(root)).not.toContain("docs/architecture/system.md");
+    expect(handedMisses(root)).toEqual([]);
+  });
+
+  it("asks about a file that a merge resolves to bytes neither side had", async () => {
+    const { root, git, writeServer } = await resolvedMerge();
+    await writeServer("export const port = 3;\n");
+    git("add", "packages");
+    expect(await gated(root)).toContain("docs/architecture/system.md:3");
+  });
+
+  it("counts an untracked file before a command that ends a merge", async () => {
+    const { root, writeServer } = await resolvedMerge("delete");
+    const notice = () =>
+      freshnessNoticeAtCommit({ workingDirectory: root, now: new Date(), scope: "working_tree" });
+    expect(await notice()).toBeNull();
+    // The other side deleted it, and Git does not track the file written again.
+    await writeServer("export const port = 4;\n");
+    expect(await notice()).toContain("docs/architecture/system.md:3");
+  });
+
   it("checks every staged path, past the gate's 256, and says so when Git cannot list them", async () => {
     const root = await stagedCodeChange();
     for (let index = 0; index < 300; index++) {

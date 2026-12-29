@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_2c7c5e171274ca6200777b10"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "The commit check no longer asks about documents for changes that only the other side of a merge made."

@@ -29,6 +29,7 @@ export type CommitPathScope = "staged" | "working_tree";
 
 const COMMIT_PATHS_TIMEOUT_MS = 1_000;
 const COMMIT_PATHS_MAX_BUFFER = 8 * 1024 * 1024;
+const UNTRACKED_PATHS = ["ls-files", "--others", "--exclude-standard", "-z"];
 
 async function gitPaths(
   executionRoot: string,
@@ -57,9 +58,47 @@ export async function commitPaths(
     );
   const [tracked, untracked] = await Promise.all([
     gitPaths(executionRoot, ["diff", "HEAD", "--name-only", "-z", "--no-renames"], timeoutMs),
-    gitPaths(executionRoot, ["ls-files", "--others", "--exclude-standard", "-z"], timeoutMs),
+    gitPaths(executionRoot, UNTRACKED_PATHS, timeoutMs),
   ]);
   return [...new Set([...tracked, ...untracked])];
+}
+
+/** The commit a merge under way brings in, or null without one; Git that cannot tell throws. */
+async function mergedRevision(executionRoot: string, timeoutMs: number): Promise<string | null> {
+  try {
+    const { stdout } = await run("git", ["rev-parse", "--quiet", "--verify", "MERGE_HEAD"], {
+      cwd: executionRoot,
+      timeout: timeoutMs,
+    });
+    return stdout.trim();
+  } catch (error) {
+    if ((error as { code?: unknown }).code === 1) return null;
+    throw error;
+  }
+}
+
+/**
+ * Those of the listed paths that the commit itself changes. One that ends a merge changes what
+ * differs from both of its parents: the rest came with the other side, whose own commits were
+ * checked where they were made. A turn end counts a merge the same way.
+ */
+async function authoredPaths(
+  executionRoot: string,
+  scope: CommitPathScope,
+  listed: Promise<readonly string[]>,
+  timeoutMs: number,
+): Promise<readonly string[]> {
+  const until = performance.now() + timeoutMs;
+  const [paths, merged] = await Promise.all([listed, mergedRevision(executionRoot, timeoutMs)]);
+  if (merged === null) return paths;
+  const left = Math.max(1, Math.floor(until - performance.now()));
+  const cached = scope === "staged" ? ["--cached"] : [];
+  const [sinceMerged, untracked] = await Promise.all([
+    gitPaths(executionRoot, ["diff", ...cached, "--name-only", "-z", "--no-renames", merged], left),
+    scope === "staged" ? [] : gitPaths(executionRoot, UNTRACKED_PATHS, left),
+  ]);
+  const changed = new Set([...sinceMerged, ...untracked]);
+  return paths.filter((path) => changed.has(path));
 }
 
 /**
@@ -114,7 +153,12 @@ export async function freshnessNoticeAtCommit(input: {
     const [paths, startRevision] = await Promise.all([
       listing <= 0
         ? null
-        : (input.listPaths ?? commitPaths)(executionRoot, scope, listing).catch(() => null),
+        : authoredPaths(
+            executionRoot,
+            scope,
+            (input.listPaths ?? commitPaths)(executionRoot, scope, listing),
+            listing,
+          ).catch(() => null),
       readStart().catch(() => undefined),
     ]);
     const checked = await checkDocumentFreshnessAtCommit({
