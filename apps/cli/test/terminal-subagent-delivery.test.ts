@@ -374,6 +374,7 @@ describe("what a subagent's commands wrote, at the end of the turn (ADR-0941)", 
     await keep(root, "sub-2", { committedElsewhere: { since, directories: [root] } });
     await keep(root, "sub-3", { delivered: { [pathRule]: "sha256:x" } });
     await promptKnowledge({
+      characterLimit: async () => null,
       evidenceRoot: root,
       executionRoot: root,
       provider: "claude",
