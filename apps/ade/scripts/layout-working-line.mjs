@@ -74,6 +74,54 @@ const words = (page) =>
     [ROW, SETTLE_MS],
   );
 
+/** The sweep that carries the light over the words (`@lervo/ui`, `motion.css`). */
+const SWEEP = "lervo-sweep";
+/** How far from where the light was heading it may stand in the next frame, in milliseconds. */
+const SWEEP_STEP_MS = 2;
+
+/**
+ * Shows `scene`, and watches the light over the working words until the change has settled: how
+ * many frames had words crossing, how many lights came on new words, and each light that does not
+ * stand where the frame before it was heading.
+ */
+const lightThrough = (page, scene) =>
+  page.evaluate(
+    ([row, sweep, step, ms, shown]) =>
+      new Promise((done) => {
+        const seen = new Set();
+        const jumps = [];
+        let crossing = 0;
+        let before = null;
+        const started = performance.now();
+        const look = () => {
+          const line = document.querySelector(row);
+          const now = document.timeline.currentTime;
+          const lights = line
+            .getAnimations({ subtree: true })
+            .filter((animation) => animation.animationName === sweep)
+            .map((animation) => {
+              seen.add(animation);
+              const period = animation.effect.getComputedTiming().duration;
+              return { at: animation.currentTime % period, period };
+            });
+          if (line.querySelector("[data-moving]") !== null) crossing += 1;
+          for (const { at, period } of before === null ? [] : lights) {
+            const heading = (before.at + now - before.now) % period;
+            const apart = Math.abs(at - heading);
+            if (Math.min(apart, period - apart) > step)
+              jumps.push(`${Math.round(heading)} to ${Math.round(at)} ms`);
+          }
+          if (lights.length > 0) before = { at: lights[0].at, now };
+          if (performance.now() - started < ms) requestAnimationFrame(look);
+          else done({ crossing, lights: seen.size, jumps });
+        };
+        // The frame before the change, and then each frame as it is drawn.
+        look();
+        globalThis.__layout.show(shown);
+      }),
+    [ROW, SWEEP, SWEEP_STEP_MS, SETTLE_MS, scene],
+  );
+
 const opened = (page) => page.locator(OPENED).count();
 
 /** Waits for the list to finish opening or closing. */
@@ -251,6 +299,20 @@ const lineChecks = {
       `its place opens from nothing: ${opening.join(", ")}`,
     );
     assert.ok(opening.at(-1) > 0, "its place ends open");
+  },
+
+  "the light over the words goes on where it was as they change": async (page) => {
+    await resize(page, WIDE);
+    await show(page, { agents: 0 });
+    await show(page, { agents: 1, lead: "Thinking" });
+    await words(page);
+    const { crossing, lights, jumps } = await lightThrough(page, {
+      agents: 1,
+      lead: "Writing a reply",
+    });
+    // The words that cross stand in new elements, and so do the words that settle.
+    assert.ok(crossing > 0 && lights > 2, `${crossing} frames crossed, with ${lights} lights`);
+    assert.deepEqual(jumps, [], "the light left the place it was heading to");
   },
 
   "the row keeps one height at any count and width": async (page) => {
