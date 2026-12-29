@@ -95,8 +95,12 @@ describe("the handlers a session brings", () => {
     );
     const instead = (source: string, rulePart: number, worktree: string | undefined = root) =>
       worktreeAnswersInstead(
-        "claude",
-        { event: "SessionStart", source, handler: null, rulePart },
+        {
+          provider: "claude",
+          input: { event: "SessionStart", source },
+          handler: null,
+          rulePart,
+        },
         worktree === "" ? {} : { [SESSION_HANDLER_VARIABLE]: worktree },
       );
     expect(await instead("startup", 5)).toBe(true);

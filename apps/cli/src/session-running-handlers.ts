@@ -28,9 +28,9 @@ export async function rulePartHandlersAt(
 }
 
 /** The hook that runs: its event, the source of a session start, and which handler answers it. */
-export interface RunningHandler {
-  readonly event: string;
-  readonly source?: string;
+export interface RunningHook {
+  readonly provider: TerminalIntegrationProvider;
+  readonly input: { readonly event: string; readonly source?: unknown };
   readonly handler: string | null;
   readonly rulePart: number | null;
 }
@@ -41,23 +41,17 @@ export interface RunningHandler {
  * answers.
  */
 export async function worktreeAnswersInstead(
-  provider: TerminalIntegrationProvider,
-  running: RunningHandler,
+  { provider, input, handler, rulePart }: RunningHook,
   environment: NodeJS.ProcessEnv = process.env,
 ): Promise<boolean> {
   const worktree = environment[SESSION_HANDLER_VARIABLE];
   if (worktree === undefined || worktree === "") return false;
-  const option =
-    running.rulePart === null
-      ? running.handler === null
-        ? null
-        : `--${running.handler}`
-      : rulePartOption(running.rulePart);
+  const option = rulePart === null ? handler && `--${handler}` : rulePartOption(rulePart);
   if (option === null) return false;
   const { settings, launcher } = await worktreeHookSettings(provider, worktree, { environment });
   return terminalHandlerCovered(provider, settings, launcher, {
-    event: running.event,
+    event: input.event,
     option,
-    ...(running.source === undefined ? {} : { source: running.source }),
+    ...(typeof input.source === "string" ? { source: input.source } : {}),
   });
 }
