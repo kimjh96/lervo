@@ -10,8 +10,12 @@ import {
   sharedKeyframeCopies,
   sharedKeyframes,
 } from "../scripts/motion-shared-keyframes.mjs";
-// @ts-expect-error The mask strengths are a plain build script without type declarations.
-import { maskStrengths } from "../scripts/motion-mask-strengths.mjs";
+// @ts-expect-error The registered opacity check is a plain build script without type declarations.
+import {
+  mainThreadOpacityViolations,
+  unlayeredBreathViolations,
+  opacityParts,
+} from "../scripts/motion-registered-opacity.mjs";
 // @ts-expect-error The frame cut is a plain build script without type declarations.
 import { isCut } from "../scripts/frame-cut.mjs";
 
@@ -74,13 +78,13 @@ describe("the motion check", () => {
         transition: --edge var(--motion-duration-change) var(--motion-easing-fade); }
     `;
     const strength = edge("rgb(0 0 0 / var(--edge)) 0, #000 var(--size-scroll-edge)");
-    expect(motionViolations(strength, "x.css", new Set(), maskStrengths([strength]))).toEqual([]);
+    expect(motionViolations(strength, "x.css", opacityParts([strength]))).toEqual([]);
     for (const mask of [
       "transparent 0, #000 calc(var(--edge) * var(--size-scroll-edge))",
       "rgb(0 0 0 / var(--edge)) 0, #000 calc(var(--edge) * 100%)",
     ]) {
       const length = edge(mask);
-      expect(motionViolations(length, "x.css", new Set(), maskStrengths([length]))).toEqual([
+      expect(motionViolations(length, "x.css", opacityParts([length]))).toEqual([
         "x.css: transition moves --edge",
       ]);
     }
@@ -96,32 +100,72 @@ describe("the motion check", () => {
     expect(motionViolations(css, caret)).toEqual([]);
   });
 
-  it("lets no registered number move, not even one only an opacity reads", () => {
-    // WebKit moves one on the main thread: a ring and a dot whose strengths were made of such
-    // numbers took 6% of a core while they breathed (2026-12-29).
-    const css = `
-      @property --wave { syntax: "<number>"; inherits: false; initial-value: 0; }
-      .a { opacity: calc(1 - 0.6 * var(--wave));
-        transition: --wave var(--motion-duration-leave) var(--motion-easing-fade); }
-      @keyframes wave { to { --wave: 1; } }
+  it("lets a registered number move only while every stylesheet reads it inside an opacity", () => {
+    const registered = (name: string) =>
+      `@property ${name} { syntax: "<number>"; inherits: false; initial-value: 0; }`;
+    const ring = `
+      ${registered("--base")} ${registered("--wave")} ${registered("--depth")}
+      .a { opacity: calc(var(--base) * (1 - var(--depth) * var(--wave)));
+        transition: --base var(--motion-duration-leave) var(--motion-easing-fade); }
+      @keyframes wave { from { --wave: 0; } to { --wave: 1; } }
     `;
-    const file = "packages/ui/src/LineDot/LineDot.module.css";
-    expect(motionViolations(css, file, new Set(), maskStrengths([css]))).toEqual([
-      "packages/ui/src/LineDot/LineDot.module.css: transition moves --wave",
-      "packages/ui/src/LineDot/LineDot.module.css: @keyframes wave animates --wave",
+    const parts = opacityParts([ring, ".b { --depth: 0.4; }"]);
+    expect([...parts].sort()).toEqual(["--base", "--depth", "--wave"]);
+    expect(motionViolations(ring, "x.css", parts)).toEqual([]);
+    // Once one stylesheet reads a number in a width, it moves layout, so it may not move.
+    const wide = opacityParts([ring, ".c { width: calc(var(--wave) * 1px); }"]);
+    expect(motionViolations(ring, "x.css", wide)).toEqual([
+      "x.css: @keyframes wave animates --wave",
+      "x.css: @keyframes wave animates --wave",
     ]);
+    // An unregistered property cannot be interpolated, so it is no part either.
+    expect(opacityParts([".d { opacity: var(--free); }"]).size).toBe(0);
+  });
+
+  it("lets only a status ring and the status line's dot make their opacity of a registered number", () => {
+    // A wait's dot read the shared breath and repainted on the main thread (Bora, #1428).
+    const breath = `@property --lervo-breath { syntax: "<number>"; inherits: false; initial-value: 0; }`;
+    const dot = `.dot { opacity: calc(1 - 0.6 * var(--lervo-breath)); }`;
+    const parts = opacityParts([breath, dot]);
+    expect(mainThreadOpacityViolations(dot, "a/FooterNotices.module.css", parts)).toEqual([
+      "a/FooterNotices.module.css: opacity reads the registered --lervo-breath, which repaints on the main thread; breathe by opacity keyframes",
+    ]);
+    expect(
+      mainThreadOpacityViolations(dot, "packages/ui/src/StatusRing/StatusRing.module.css", parts),
+    ).toEqual([]);
+    // The status line's dot changes state while it breathes, as the ring does (ADE motion,
+    // "Performance").
+    expect(
+      mainThreadOpacityViolations(dot, "packages/ui/src/LineDot/LineDot.module.css", parts),
+    ).toEqual([]);
+    // CSS reads property and function names in any case, so the check does too (Bora on #1428).
+    for (const written of [
+      `.dot { OPACITY: calc(1 - 0.6 * var(--lervo-breath)); }`,
+      `.dot { Opacity: calc(1 - 0.6 * VAR(--lervo-breath)); }`,
+    ])
+      expect(
+        mainThreadOpacityViolations(written, "a/FooterNotices.module.css", parts),
+      ).toHaveLength(1);
+    // An opacity of tokens or literals is the compositor's.
+    expect(
+      mainThreadOpacityViolations(
+        ".dot { opacity: var(--motion-breathe-min-opacity); }",
+        "a.css",
+        parts,
+      ),
+    ).toEqual([]);
   });
 
   it("rejects a keyframe that copies a shared one, whatever it names or moves", () => {
     const shared = sharedKeyframes(`
-      @keyframes lervo-breathe { to { opacity: var(--motion-breathe-min-opacity); } }
+      @keyframes lervo-breathe { from { --lervo-breath: 0; } to { --lervo-breath: 1; } }
       @keyframes lervo-leave { to { opacity: 0; } }
     `);
-    // A mark breathed its own copy, and the menu's rows left by their own fade.
+    // The status line's dot breathed its own wave, and the menu's rows left by their own fade.
     const copies = `
-      @keyframes breathe { 100% { opacity: var(--motion-breathe-min-opacity) } }
+      @keyframes breathe { from { --dot-wave: 0; } to { --dot-wave: 1; } }
       @KEYFRAMES Fade { TO { OPACITY: 0 } }
-      @keyframes half { from { opacity: 1; } to { opacity: var(--motion-breathe-min-opacity); } }
+      @keyframes half { 0% { --dot-wave: 0; } 100% { --dot-wave: 0.5; } }
       @keyframes dim { to { opacity: 0.5; } }
     `;
     expect(sharedKeyframeCopies(copies, "x.css", shared)).toEqual([
@@ -279,11 +323,7 @@ describe("the motion check", () => {
       .glow { backdrop-filter: blur(var(--glass-overlay-blur)); opacity: var(--s); animation: drift var(--motion-duration-enter) var(--motion-easing-fade); }
       @keyframes drift { to { --s: 1; } }
     `;
-    expect(motionViolations(css, "x.css")).toEqual([
-      "x.css: @keyframes fadeq animates --q",
-      "x.css: @keyframes fadeq animates --q",
-      "x.css: @keyframes sinks animates --s",
-      "x.css: @keyframes drift animates --s",
+    expect(motionViolations(css, "x.css", new Set(["--q", "--s"]))).toEqual([
       "x.css: .menu fades in an element with a backdrop blur",
       "x.css: .sheet[data-closing] closes a glass surface by its opacity",
     ]);
@@ -303,6 +343,22 @@ describe("the motion check", () => {
       `${OVERLAY}: @keyframes tint animates background-color`,
       `${OVERLAY}: .menu[data-closing] closes a glass surface by its opacity`,
     ]);
+  });
+
+  it("keeps a mark that breathes by a registered number on a layer of its own", async () => {
+    // Without one, a sidebar's ring repainted the window's tiles on every frame (pli_6e4f7888).
+    const files = [
+      "packages/ui/src/StatusRing/StatusRing.module.css",
+      "packages/ui/src/LineDot/LineDot.module.css",
+    ];
+    for (const file of files) {
+      const css = await readFile(new URL(`../../../${file}`, import.meta.url), "utf8");
+      expect(unlayeredBreathViolations(css, file)).toEqual([]);
+      const flat = css.replace("  will-change: opacity;\n", "");
+      expect(unlayeredBreathViolations(flat, file)).toEqual([
+        expect.stringContaining("breathes by a registered number without a layer of its own"),
+      ]);
+    }
   });
 
   it("reads a stylesheet's rules as CSS resolves them, nested, escaped, namespaced, or named by a string", () => {
@@ -431,7 +487,7 @@ describe("the motion check", () => {
       .sheet .label { animation: global(lervo-appear) ${over}; }
     `;
     expect(motionViolations(css, "x.css")).toEqual([]);
-    expect(motionViolations(css, "x.css", new Set(["sheet"]))).toEqual([
+    expect(motionViolations(css, "x.css", new Set(), new Set(["sheet"]))).toEqual([
       "x.css: .sheet fades in an element with a backdrop blur",
       "x.css: .sheet[data-closing] closes a glass surface by its opacity",
       "x.css: .sheet opens floating glass by something other than lervo-lift-open",

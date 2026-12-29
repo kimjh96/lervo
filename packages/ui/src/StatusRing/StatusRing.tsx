@@ -28,9 +28,6 @@ export function StatusRing(props: {
       aria-label={shown ? (props.label ?? undefined) : undefined}
     >
       {props.children}
-      <span className={styles.light} aria-hidden="true">
-        <span className={styles.breath} />
-      </span>
     </span>
   );
 }

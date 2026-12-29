@@ -1,78 +1,59 @@
+/* The dot's strength is its base less its breath: the depth of the breath times where the shared
+   breath `--lervo-breath` is. Each is registered, so a change of state moves the base and the depth
+   over `change` while the breath runs on; no animation is ever taken off the dot, since WebKit then
+   cuts the strength to the new state's at once instead of leaving it from the strength on screen. */
+@property --dot-base {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 1;
+}
+
+@property --dot-depth {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 0;
+}
+
 /* The state, in the status ring's language: blue and breathing while work runs, amber and still
    while something waits on the person, and gone from its place while neither is so. A status is not
-   a control, so its color and strength change over `change`. */
+   a control, so its color and strength change over `change`. The breath rests while the dot is still
+   and starts from full strength, so a breath that starts or stops never jumps. */
 .dot {
-  position: relative;
+  --dot-base: 1;
+  --dot-depth: 0;
+
   display: block;
   width: var(--size-dot-default);
   height: var(--size-dot-default);
-  isolation: isolate;
-  transition: opacity var(--motion-duration-change) var(--motion-easing-fade);
-}
-
-/* The dot is drawn twice in one place, as the status ring is: still at full strength, and
-   breathing. A change of state crosses the two and their strengths add, so it leaves from the
-   strength on screen, and each moves only its own opacity, on the compositor. */
-.dot::before,
-.breath::after {
-  position: absolute;
-  inset: 0;
   border-radius: var(--radius-full);
   background: var(--color-status-working);
-  content: "";
-}
-
-.dot::before {
-  opacity: 0;
+  opacity: calc(var(--dot-base) - var(--dot-depth) * var(--lervo-breath));
   transition:
-    opacity var(--motion-duration-change) var(--motion-easing-fade),
-    background-color var(--motion-duration-change) var(--motion-easing-standard);
-}
-
-.breath {
-  position: absolute;
-  inset: 0;
-  mix-blend-mode: plus-lighter;
-  transition: opacity var(--motion-duration-change) var(--motion-easing-fade);
-}
-
-/* The breath rests while the dot is still and goes on from there, so it never jumps. */
-.breath::after {
-  transition: background-color var(--motion-duration-change) var(--motion-easing-standard);
+    background-color var(--motion-duration-change) var(--motion-easing-standard),
+    --dot-base var(--motion-duration-change) var(--motion-easing-fade),
+    --dot-depth var(--motion-duration-change) var(--motion-easing-fade);
   animation: global(lervo-breathe) var(--motion-duration-breathe) var(--motion-easing-breathe)
     infinite alternate paused;
 }
 
-.dot[data-tone="working"] > .breath::after {
+/* While it breathes, the dot is a layer of its own, as the status ring is. */
+.dot[data-tone="working"] {
+  --dot-depth: calc(1 - var(--motion-breathe-min-opacity));
+
+  will-change: opacity;
   animation-play-state: running;
 }
 
-.dot[data-tone="attention"]::before {
-  opacity: 1;
-}
-
-.dot[data-tone="attention"] > .breath {
-  opacity: 0;
-}
-
-.dot[data-tone="attention"]::before,
-.dot[data-tone="attention"] > .breath::after {
+.dot[data-tone="attention"] {
   background: var(--color-status-needs-you);
 }
 
-/* The dot goes at the strength and in the color it had, and lets go of them once it is gone. */
 .dot[data-tone="none"] {
-  opacity: 0;
-}
-
-.dot[data-tone="none"]::before,
-.dot[data-tone="none"] > .breath,
-.dot[data-tone="none"] > .breath::after {
-  transition-delay: var(--motion-duration-change);
+  --dot-base: 0;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .breath::after {
+  .dot {
     animation: none;
   }
 }

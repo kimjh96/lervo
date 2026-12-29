@@ -19,7 +19,6 @@ import { defaultLocale, messagesFor, withMessages } from "../../src/i18n/catalog
 import { type Adapters, AdaptersProvider } from "../../src/ports/context";
 import { hold, tick } from "../motion/clock";
 import { none, type Records, TEAM } from "./scene-records";
-import { drawnStrength } from "../drawn-strength";
 import { scenesOf } from "./scenes";
 
 const SUMMARY = {
@@ -232,27 +231,30 @@ function dotOf(place: Element) {
   const dot = place.querySelector("[data-tone]");
   if (dot === null) return null;
   const box = dot.getBoundingClientRect();
-  const strength = drawnStrength(dot);
+  const style = getComputedStyle(dot);
   return {
     left: box.left,
     top: box.top,
-    own: Number(getComputedStyle(dot).opacity) * strength,
-    seen: seen(dot) * strength,
-    color: getComputedStyle(dot, "::before").backgroundColor,
+    own: Number(style.opacity),
+    seen: seen(dot),
+    color: style.backgroundColor,
     tone: dot.getAttribute("data-tone"),
   };
 }
 
 /**
- * The words on the line whose sweep something cancelled: a cancelled CSS animation stays off while
- * its element stays.
+ * The words on the line whose style names an endless animation that none runs, as a working
+ * clause's sweep that something cancelled: a cancelled CSS animation stays off while its element
+ * stays. A paused one is still there, so a breath held still is not counted.
  */
 function stalledOf(place: Element): string[] {
-  return [...place.querySelectorAll("[data-swept]")].flatMap((element) => {
-    if (seen(element) < 0.05) return [];
-    // The band's window and the words in it each run their own; one alone would move the words.
-    const running = element.getAnimations({ subtree: true }).length;
-    return running === 2 ? [] : [element.getAttribute("data-swept") ?? ""];
+  return [...place.querySelectorAll("*")].flatMap((element) => {
+    const text = (element.textContent ?? "").trim();
+    const style = getComputedStyle(element);
+    if (text === "" || style.animationName === "none") return [];
+    if (!style.animationIterationCount.includes("infinite")) return [];
+    if (seen(element) < 0.05 || element.closest("[aria-hidden=true]") !== null) return [];
+    return element.getAnimations().length === 0 ? [text] : [];
   });
 }
 

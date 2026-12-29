@@ -32,7 +32,6 @@ import styles from "../status-sentence.module.css";
 import { ClauseWords } from "../ClauseWords";
 import { ClauseCrossing } from "../ClauseCrossing";
 import { ClauseComma } from "../ClauseComma";
-import { useCut } from "./cut";
 
 /** Words come back from nearly gone only after the line shows the change whole, so they never blink. */
 const FAINT = 0.5;
@@ -154,17 +153,14 @@ export function Clauses(props: {
     cancelStarted(started.current, sentence.current);
   }, [phase]);
 
-  const cut = useCut(sentence, phase);
-  if (phase.kind === "crossing") return <ClauseCrossing phase={phase} cut={cut} ref={sentence} />;
+  if (phase.kind === "crossing") return <ClauseCrossing phase={phase} ref={sentence} />;
   return (
     <span ref={sentence} className={styles.sentence}>
       {phase.items.map((item) => (
         <span key={item.key} data-place={item.key} className={styles.clause}>
           <ClauseComma show={item.comma} />
           <span data-words="">
-            <ClauseWords kind={item.kind} cut={cut}>
-              {item.text}
-            </ClauseWords>
+            <ClauseWords kind={item.kind}>{item.text}</ClauseWords>
           </span>
         </span>
       ))}

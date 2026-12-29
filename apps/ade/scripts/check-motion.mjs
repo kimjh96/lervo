@@ -11,7 +11,11 @@ import { interfaceFiles } from "./interface-sources.mjs";
 import { interfaceModules, openingTags, rulesOf, stylesheetsOf } from "./jsx-controls.mjs";
 import { KEYFRAMES } from "./motion-fades.mjs";
 import { glassMotionViolations } from "./motion-glass.mjs";
-import { maskStrengths } from "./motion-mask-strengths.mjs";
+import {
+  mainThreadOpacityViolations,
+  opacityParts,
+  unlayeredBreathViolations,
+} from "./motion-registered-opacity.mjs";
 import {
   SHARED_MOTION,
   sharedKeyframeCopies,
@@ -77,11 +81,10 @@ function fadeViolations(property, value, file) {
 }
 
 /**
- * The violations in one stylesheet's text; `worn` holds the classes it gives an
- * element that wears the shared glass (`glassWearers`), and `strengths` the numbers a mask's
- * strengths are made of (`maskStrengths`).
+ * The violations in one stylesheet's text; `parts` are the numbers an opacity is made of, and `worn`
+ * the classes it gives an element that wears the shared glass (`glassWearers`).
  */
-export function motionViolations(css, file, worn = new Set(), strengths = new Set()) {
+export function motionViolations(css, file, parts = new Set(), worn = new Set()) {
   const { source, unread } = readSheet(css);
   const violations = unread.map((reason) => `${file}: cannot read the stylesheet: ${reason}`);
   for (const match of source.matchAll(
@@ -100,7 +103,7 @@ export function motionViolations(css, file, worn = new Set(), strengths = new Se
         // A transition names properties, which CSS reads in any case; a custom one keeps its own.
         const name = word.startsWith("--") ? word : word.toLowerCase();
         if (name === "none" || name.length === 0) continue;
-        if (!MOVING.has(name) && !strengths.has(name))
+        if (!MOVING.has(name) && !parts.has(name))
           violations.push(`${file}: transition moves ${name}`);
         else if (name === "transform" && VIEW_STYLESHEET.test(file))
           violations.push(`${file}: a view turns its own transform; use DisclosureCaret`);
@@ -115,13 +118,13 @@ export function motionViolations(css, file, worn = new Set(), strengths = new Se
       );
     for (const declaration of body.matchAll(/([a-z-]+)\s*:/gu)) {
       const animated = declaration[1];
-      if (KEYFRAMED.has(animated) || strengths.has(animated)) continue;
+      if (KEYFRAMED.has(animated) || parts.has(animated)) continue;
       if (glass && GLASS_CLOSING.has(animated)) continue;
       if (file === SHARED_MOTION && APART.get(name) === animated) continue;
       violations.push(`${file}: @keyframes ${name} animates ${animated}`);
     }
   }
-  violations.push(...glassMotionViolations(source, file, worn));
+  violations.push(...glassMotionViolations(source, file, parts, worn));
   return violations;
 }
 
@@ -161,13 +164,15 @@ export async function checkMotion(root) {
   const css = new Map();
   for await (const path of interfaceFiles(root, /\.css$/u))
     css.set(path, await readFile(path, "utf8"));
-  const strengths = maskStrengths([...css.values()]);
+  const parts = opacityParts([...css.values()]);
   const { sources, sourceOf } = await interfaceModules(root);
   const wearers = glassWearers(root, sources, sourceOf);
   const shared = sharedKeyframes(css.get(join(root, SHARED_MOTION)) ?? "");
   for (const [path, source] of css)
     violations.push(
-      ...motionViolations(source, relative(root, path), wearers.get(path), strengths),
+      ...motionViolations(source, relative(root, path), parts, wearers.get(path)),
+      ...mainThreadOpacityViolations(source, relative(root, path), parts),
+      ...unlayeredBreathViolations(source, relative(root, path)),
       ...sharedKeyframeCopies(source, relative(root, path), shared),
     );
   for (const [path, source] of sources)

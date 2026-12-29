@@ -6,8 +6,8 @@
 import { REPOSITORY_ROOT } from "./interface-sources.mjs";
 import { readTokensSync } from "./token-file.mjs";
 
-/** Each mark's place in a group of marks: the ring holds the group, beside its own light, and the group the places. */
-const GROUP_MARKS = "[data-tone] > span:not([aria-hidden]) > span";
+/** Each mark's place in a group of marks: the ring holds the group, which holds the places. */
+const GROUP_MARKS = "[data-tone] > span > span";
 
 const TOKENS = readTokensSync(REPOSITORY_ROOT, "motion rules scenes");
 const px = (token) => Number.parseFloat(token.$value);

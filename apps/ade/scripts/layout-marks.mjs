@@ -102,12 +102,10 @@ const ringGaps = (page) =>
       const box = ring.getBoundingClientRect();
       return {
         height: box.height,
-        faces: [...ring.querySelectorAll(":scope > span:not([aria-hidden]) > span")].map(
-          (place) => {
-            const face = place.querySelector('[aria-hidden="true"]').getBoundingClientRect();
-            return { above: face.top - box.top, below: box.bottom - face.bottom };
-          },
-        ),
+        faces: [...ring.querySelectorAll(":scope > span > span")].map((place) => {
+          const face = place.querySelector('[aria-hidden="true"]').getBoundingClientRect();
+          return { above: face.top - box.top, below: box.bottom - face.bottom };
+        }),
       };
     }),
   );
