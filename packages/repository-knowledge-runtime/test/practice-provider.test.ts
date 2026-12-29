@@ -64,7 +64,7 @@ beforeEach(() => {
   mocks.reserve.mockResolvedValue({ id: "reservation" });
   mocks.resolve.mockResolvedValue({ value: { practice: null }, usage: null });
 });
-function request(data: unknown) {
+function request(data: object) {
   return {
     context: practiceContext("/unused"),
     kind: "assessment" as const,
@@ -120,6 +120,35 @@ describe("practice provider privacy and preflight", () => {
       expect(mocks.reserve).not.toHaveBeenCalled();
     },
   );
+  it("sends every rule whole beside the evidence, however long the rules are", async () => {
+    // The largest catalog measured on 2026-12-29 held 128 KB: 66 rules and 2 skills.
+    const rules = Array.from({ length: 66 }, (_, index) => ({
+      path: `rules/${index}.md`,
+      excerpt: `Rule ${index}. ${"Keep the owner's words. ".repeat(80)}`,
+    }));
+    const compared = { catalog: { skills: [], rules } };
+    await callPracticeProvider({ ...request({ evidence: ["Public."] }), compared, authority });
+    expect(mocks.resolve.mock.calls[0]![0].untrustedData).toEqual({
+      evidence: ["Public."],
+      ...compared,
+    });
+  });
+  it("refuses evidence over its own bound before any provider call", async () => {
+    await expect(
+      callPracticeProvider({ ...request({ reply: "a".repeat(32 * 1024) }), authority }),
+    ).rejects.toThrow("source_incomplete");
+    expect(mocks.reserve).not.toHaveBeenCalled();
+  });
+  it("refuses private text in what the evidence is compared with", async () => {
+    await expect(
+      callPracticeProvider({
+        ...request({ reply: "Public." }),
+        compared: { draft: '{"password":"fixture-credential"}' },
+        authority,
+      }),
+    ).rejects.toThrow("source_incomplete");
+    expect(mocks.resolve).not.toHaveBeenCalled();
+  });
   it("rechecks JSON text at the call boundary after preparation", async () => {
     const data = { reply: "Public." };
     const input = request(data);

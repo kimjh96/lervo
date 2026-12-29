@@ -11,6 +11,7 @@ import {
   settlePracticeBudget,
   type PracticeReservation,
 } from "./practice-budget.js";
+import { estimatedAddedTokens } from "./provider-call-tokens.js";
 import { settlePracticeAssessment } from "./practice-assessment.js";
 
 export interface PracticeCaptureAttachment {
@@ -76,7 +77,7 @@ export async function preparePracticeCapture(
   const reservation = await reservePracticeBudget({
     projectId: context.storage.manifest.projectId,
     kind: "capture",
-    inputBytes,
+    inputTokens: estimatedAddedTokens(inputBytes),
     outputTokens: 4096,
     now: context.now(),
     ...(context.admissionDirectory === undefined ? {} : { directory: context.admissionDirectory }),
@@ -126,8 +127,10 @@ export async function completePracticeCapture(
       ? null
       : Math.min(
           usage.totalTokens,
-          Buffer.byteLength(canonicalJson(attachment.data)) +
-            Buffer.byteLength(canonicalJson(practice ?? null)),
+          estimatedAddedTokens(
+            Buffer.byteLength(canonicalJson(attachment.data)) +
+              Buffer.byteLength(canonicalJson(practice ?? null)),
+          ),
         ),
   );
   if (work)

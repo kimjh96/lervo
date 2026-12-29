@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { freshnessEstimatedCallTokens } from "../src/freshness-call-estimate.js";
+import { estimatedCallTokens } from "../src/provider-call-tokens.js";
 
 /**
  * The 44 Claude freshness generation calls measured on 2026-12-07 (ADR-0756): request bytes as
@@ -57,15 +57,15 @@ describe("freshness call estimate (ADR-0756)", () => {
   it("covers every measured call, which bytes / 4 underestimated", () => {
     expect(OBSERVED).toHaveLength(44);
     for (const [bytes, tokens] of OBSERVED) {
-      expect(freshnessEstimatedCallTokens(bytes)).toBeGreaterThanOrEqual(tokens);
+      expect(estimatedCallTokens(bytes)).toBeGreaterThanOrEqual(tokens);
       expect(Math.ceil(bytes / 4)).toBeLessThan(tokens);
     }
     // The closest call: 62,449 request bytes charged 30,584 tokens.
-    expect(freshnessEstimatedCallTokens(62_449)).toBe(30_919);
+    expect(estimatedCallTokens(62_449)).toBe(30_919);
   });
 
   it("charges the fixed part of a call even for an empty request", () => {
-    expect(freshnessEstimatedCallTokens(0)).toBe(7_500);
-    expect(freshnessEstimatedCallTokens(4_000)).toBe(9_000);
+    expect(estimatedCallTokens(0)).toBe(7_500);
+    expect(estimatedCallTokens(4_000)).toBe(9_000);
   });
 });

@@ -128,8 +128,8 @@ describe("practice comparison, independent review and authority", () => {
       // The drafter names the catalog skill by its reference and path, as the view shows them.
       mocks.call.mockImplementationOnce(async (input) => ({
         overlap: "partial_overlap",
-        target: input.data.catalog.skills[0].target,
-        targetPath: input.data.catalog.skills[0].path,
+        target: input.compared.catalog.skills[0].target,
+        targetPath: input.compared.catalog.skills[0].path,
         practice,
       }));
       await draftOrReviewPractice(context, state, candidate);
@@ -206,7 +206,7 @@ describe("practice comparison, independent review and authority", () => {
       rules: [],
     });
     mocks.call.mockImplementation(async (input) => {
-      const disclosed = canonicalJson(input.data);
+      const disclosed = canonicalJson({ ...input.data, ...input.compared });
       expect(disclosed).not.toContain("excluded/hidden.ts");
       expect(disclosed).not.toContain(excludedHash);
       expect(input.data.evidence[0].evidenceHash).toBe(state.evidence[0]!.evidenceHash);
@@ -254,11 +254,11 @@ describe("practice comparison, independent review and authority", () => {
       rules: [],
     });
     mocks.call.mockImplementationOnce(async (input) => {
-      expect(JSON.stringify(input.data.catalog)).not.toContain(sha256("bounded-check"));
+      expect(JSON.stringify(input.compared.catalog)).not.toContain(sha256("bounded-check"));
       return {
         overlap: "partial_overlap",
         target: "t1",
-        targetPath: input.data.catalog.skills[1].path,
+        targetPath: input.compared.catalog.skills[1].path,
         practice,
       };
     });

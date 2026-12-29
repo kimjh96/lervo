@@ -4,6 +4,7 @@ Status: `accepted`
 Decision date: 2026-10-31
 Implements: [background reusable-practice learning](../../../../../roadmap/knowledge/background-practice-learning.md)
 Amends: [ADR-0458](../../../../execution/orchestration/improvement/0458-learn-from-single-observations-and-run-standing-autonomy.md) (portable-skill entry), [ADR-0467](../../../documents/0467-capture-owner-turns-semantically-in-the-knowledge-resident.md) (capture input and output)
+Amended by: [ADR-1109](1109-bound-a-practice-call-by-its-evidence-and-reserve-its-tokens.md) (the 32 KiB bound counts the evidence, and the budget reserves estimated tokens)
 
 ## Context
 

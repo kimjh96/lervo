@@ -15,6 +15,9 @@ import { disclosePracticeWork } from "./practice-disclosure.js";
 
 const execute = promisify(execFile);
 
+/** ADR-0543: what one candidate may keep and disclose of the work it came from. */
+export const PRACTICE_EVIDENCE_BYTES = 32 * 1024;
+
 /** Git blobs cannot follow a working-tree symlink, and only observed, hash-bound bytes are cited. */
 export async function retainPracticeEvidence(
   root: string,
@@ -83,7 +86,7 @@ export async function retainPracticeEvidence(
           },
         }),
   };
-  if (Buffer.byteLength(canonicalJson(bundle)) > 32 * 1024)
+  if (Buffer.byteLength(canonicalJson(bundle)) > PRACTICE_EVIDENCE_BYTES)
     throw new TypeError("Practice evidence exceeds 32 KiB.");
   if (sanitizePracticeText(canonicalJson(procedure)) !== canonicalJson(procedure))
     throw new TypeError("Practice contains private data.");

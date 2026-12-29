@@ -10,6 +10,7 @@ import { backgroundProviderOptions } from "./background-provider.js";
 import { reserveConvergenceProviderCall } from "./provider-budget.js";
 import { settlePracticeBudget } from "./practice-budget.js";
 import {
+  practiceDisclosure,
   preparePracticeProvider,
   type PracticeProviderRequest,
   type PreparedPracticeProvider,
@@ -25,7 +26,7 @@ export async function callPracticeProvider(
   const { authority } = input;
   await authority.assertCurrent();
   const prepared = input.prepared ?? (await preparePracticeProvider(input));
-  const { admission, context, reservation, request } = prepared;
+  const { admission, context, reservation } = prepared;
   let usage: import("@lervo/repository-knowledge-compiler").ProviderJsonUsage | null = null;
   let attempted = false;
   try {
@@ -38,12 +39,7 @@ export async function callPracticeProvider(
     await authority.assertCurrent();
     await input.beforeCall?.();
     if (await context.liveWorkPending()) throw new Error("foreground_pending");
-    const serialized = canonicalJson(request.untrustedData);
-    if (
-      Buffer.byteLength(serialized) > 32 * 1024 ||
-      sanitizePracticeText(serialized) !== serialized
-    )
-      throw new Error("source_incomplete");
+    const request = { ...prepared.request, untrustedData: practiceDisclosure(input) };
     await reserveConvergenceProviderCall({
       repositoryRoot: context.storage.paths.repositoryRoot,
       obligationId: input.key,

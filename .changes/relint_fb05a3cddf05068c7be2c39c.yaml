@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_fb05a3cddf05068c7be2c39c"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Skill learning can send its draft and review calls in repositories whose owner rules are longer than 32 KB, and its daily budget counts tokens instead of bytes."

@@ -7,6 +7,7 @@ import {
   settlePracticeBudget,
   releaseUnattemptedPracticeBudget,
 } from "../src/practice-budget.js";
+import { estimatedCallTokens } from "../src/provider-call-tokens.js";
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -25,7 +26,7 @@ describe("host skill-learning budget", () => {
     const args = {
       projectId: "a",
       kind: "draft" as const,
-      inputBytes: 100,
+      inputTokens: 100,
       outputTokens: 100,
       now,
       directory: path,
@@ -42,7 +43,7 @@ describe("host skill-learning budget", () => {
     const first = await reservePracticeBudget({
       projectId: "a",
       kind: "assessment",
-      inputBytes: 70_000,
+      inputTokens: 70_000,
       outputTokens: 10_000,
       now,
       directory: path,
@@ -52,7 +53,7 @@ describe("host skill-learning budget", () => {
       await reservePracticeBudget({
         projectId: "b",
         kind: "assessment",
-        inputBytes: 40_001,
+        inputTokens: 40_001,
         outputTokens: 0,
         now,
         directory: path,
@@ -63,8 +64,24 @@ describe("host skill-learning budget", () => {
       await reservePracticeBudget({
         projectId: "b",
         kind: "assessment",
-        inputBytes: 40_001,
+        inputTokens: 40_001,
         outputTokens: 0,
+        now,
+        directory: path,
+      }),
+    ).not.toBeNull();
+  });
+  it("admits a review of the largest measured catalog on a day nothing was spent", async () => {
+    const path = await directory();
+    const catalogBytes = 137_853;
+    const evidenceBytes = 32 * 1024;
+    const draftBytes = 8 * 1024;
+    expect(
+      await reservePracticeBudget({
+        projectId: "a",
+        kind: "review",
+        inputTokens: estimatedCallTokens(catalogBytes + evidenceBytes + draftBytes),
+        outputTokens: 4096,
         now,
         directory: path,
       }),
@@ -77,7 +94,7 @@ describe("host skill-learning budget", () => {
       const args = {
         projectId: "a",
         kind,
-        inputBytes: 100,
+        inputTokens: 100,
         outputTokens: 100,
         now,
         directory: path,

@@ -77,7 +77,8 @@ export async function draftOrReviewPractice(
       kind: "draft",
       beforeCall: assertDisclosure,
       key: candidate.candidateId,
-      data: { evidence, shapeObservationCount, catalog: contract.view },
+      data: { evidence, shapeObservationCount },
+      compared: { catalog: contract.view },
       schema: contract.schema,
       prompt:
         "Use shapeObservationCount as a ranking and confidence signal, never proof or a prerequisite. Compare this practice semantically with every installed skill and applied rule. Choose already_covered (no change), partial_overlap (a delta to the named skill), conflict (hold both sources), or new. Name a target skill only by its catalog target reference and path, and null for both otherwise; partial_overlap needs one and new allows none. Draft one complete procedure only for new or partial_overlap, and null otherwise. Merge equivalent practices regardless of their names. Distinguish verified parts from assumptions. Cite only supplied repository paths. Do not invent capabilities.",
@@ -167,11 +168,10 @@ export async function draftOrReviewPractice(
     kind: "review",
     beforeCall: assertDisclosure,
     key: candidate.candidateId,
-    data: {
+    data: { evidence, shapeObservationCount },
+    compared: {
       draft: candidate.draft,
-      evidence,
       catalog: practiceCatalogView(disclosePracticeCatalog(catalog)),
-      shapeObservationCount,
     },
     // ADR-0604: the reviewer answers a verdict only; Lervo attaches the exact binding at parse.
     schema: contract.schema,

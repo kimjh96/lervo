@@ -36,7 +36,7 @@ async function database(directory: string) {
 export async function reservePracticeBudget(input: {
   projectId: string;
   kind: "capture" | "assessment" | "draft" | "review";
-  inputBytes: number;
+  inputTokens: number;
   outputTokens: number;
   now: Date;
   directory?: string;
@@ -45,7 +45,7 @@ export async function reservePracticeBudget(input: {
     input.directory ?? resolve(homedir(), ".lervo/state/knowledge-provider-admission");
   const db = await database(directory);
   const day = input.now.toISOString().slice(0, 10);
-  const reserved = input.inputBytes + input.outputTokens;
+  const reserved = input.inputTokens + input.outputTokens;
   const id = randomUUID();
   try {
     db.exec("BEGIN IMMEDIATE");
