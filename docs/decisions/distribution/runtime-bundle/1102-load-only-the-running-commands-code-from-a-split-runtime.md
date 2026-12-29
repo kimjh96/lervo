@@ -45,8 +45,8 @@ These are builds in a checkout. The times of an installed release are unknown.
 
 ## Consequences
 
-- **Two commands got slower.** `--help` loads every command, now from many files, and `lervo terminal` still loads all its subcommands. Hooks do not run `lervo terminal`; they have their own bundle. `pli_d1040fedbcf9aab34d3d48ac` holds the fix: neither uses more CPU than before this change.
-- **More files.** The runtime has about 440 JavaScript members beside 233 validators, within the limit of 1,152. Together they are about 18 MB.
+- **Two commands got slower.** `--help` loads every command, now from many files, and `lervo terminal` still loads all its subcommands. Hooks do not run `lervo terminal`; they have their own bundle. The change is accepted because the commands that agents run all day got faster, and people run these two by hand. `pli_d1040fedbcf9aab34d3d48ac` holds the fix, due on `main` by 2027-01-05: neither uses more CPU than before this change. If it misses that date, this record gets the reason and a new date.
+- **More files.** At this decision the runtime has 620 JavaScript members (18.3 MB) beside 233 validators (10.1 MB): 853 files and 28.4 MB, within the limits of 1,152 files and 64 MiB. Each schema adds a validator and each lazy module adds members, so 299 more files fit. The build fails when they do not.
 - **A running process reads its install later.** A resident may load a member long after it started, as it already did with validators. ADR-0665 keeps every install a live process runs. Rebuilding a checkout's `dist` in place can remove a member that a process started from it still needs, and that process must be started again.
 - **A new top-level import in `main.ts` costs every command.** The build refuses one that passes the bound. An import that stays below it still needs a reviewer's eye.
 - **Rollback.** Reverting the change returns to one file. No stored state depends on the split. The evaluation contract changes once with each release either way.
