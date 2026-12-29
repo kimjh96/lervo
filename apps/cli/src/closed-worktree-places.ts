@@ -2,7 +2,6 @@
 // (ADR-1122). Each directory a close carried to is one, at rest since the close. In it, what tags
 // covered at the same path in worktrees of its repository (ADR-0926) can be made again; the rest
 // may be the only copy, so it stays for its 30 days.
-import { rm } from "node:fs/promises";
 import { resolve } from "node:path";
 
 import {
@@ -56,8 +55,6 @@ export async function lookAtClosedPlace({
   worktree,
   repositoryRoot,
 }: RepositoryPlace): Promise<PlaceLook> {
-  // What a pass that was stopped had moved out is of no use to anyone.
-  await rm(clearedCarriedOutput(), { recursive: true, force: true }).catch(() => undefined);
   const memory = await outputMarkMemory(repositoryRoot, worktree);
   return { usedAt: 0, marked: (await memory.covered()).map((path) => ({ worktree, path })) };
 }

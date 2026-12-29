@@ -1,5 +1,5 @@
 // What a close carried out of a worktree, within the bound on resting output (ADR-1122).
-import { access, appendFile, mkdir, rm, writeFile } from "node:fs/promises";
+import { access, appendFile, chmod, mkdir, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
 import { afterEach, beforeEach, expect, it } from "vitest";
@@ -83,6 +83,17 @@ it("clears what tags covered of a closed worktree, and keeps the rest whole", as
   expect(await stands(carried, "out")).toBe(false);
   expect(await stands(carried, "out-other/debug/built")).toBe(true);
   expect(await stands(closedWorktreeFilesDirectory(), "cleared-output")).toBe(false);
+}, 60_000);
+
+it("deletes what a stopped pass had moved out, and counts it as failed when it stays", async () => {
+  const files = closedWorktreeFilesDirectory();
+  const leftover = resolve(files, "cleared-output/moved");
+  await output(leftover, ["debug"]);
+  await chmod(leftover, 0o500);
+  expect(await boundHostRestingOutput(LOOK)).toMatchObject({ cleared: 0, failed: 1 });
+  await chmod(leftover, 0o700);
+  expect(await boundHostRestingOutput(LOOK)).toMatchObject({ cleared: 0, failed: 0 });
+  expect(await stands(files, "cleared-output")).toBe(false);
 }, 60_000);
 
 it("keeps carried output that holds one entry no tag covered", async () => {

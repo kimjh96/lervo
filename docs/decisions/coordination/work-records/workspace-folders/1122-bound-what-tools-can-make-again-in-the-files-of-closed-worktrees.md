@@ -19,7 +19,7 @@ The repositories' memory of tagged output (ADR-0926) already covers most of it. 
 2. **There, only what the repository's memory of tagged output covers can go.** Every entry right inside the directory must have stood in the tagged directories of two worktrees at the same path, with no other repository inside. Everything else stays for its 30 days, however large, because it may be the only copy.
 3. **Only a worktree that closed counts.** While the one the record names still stands, because its close goes on or died, its files are left alone. So are the files the report names under `leftFiles`.
 4. **The close itself does not change.** It still carries everything without a mark of its own and deletes nothing.
-5. **A cleared directory first moves to `closed-worktrees/cleared-output/` in one step,** so a pass that is stopped never leaves half of one. The next pass deletes what is left there.
+5. **A cleared directory first moves to `closed-worktrees/cleared-output/` in one step,** so a pass that is stopped never leaves half of one. The next pass deletes what is left there first, and counts it under `failed` when it stays.
 6. **A report that cannot be read counts as one `unread`,** and nothing of closed worktrees is cleared then.
 
 `apps/cli/src/closed-worktree-places.ts` owns which places these are and what of them can go.

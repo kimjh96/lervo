@@ -70,8 +70,14 @@ function restingOutputPort(): RestingOutputPort<RepositoryPlace> {
 }
 
 /** One pass over this host. */
-export function boundHostRestingOutput(
+export async function boundHostRestingOutput(
   limits?: RestingOutputLimits,
 ): Promise<RestingOutputOutcome> {
-  return boundRestingOutput(restingOutputPort(), limits);
+  // What a pass that was stopped had moved out of a closed worktree's files is of no use to anyone.
+  const leftover = await rm(clearedCarriedOutput(), { recursive: true, force: true }).then(
+    () => 0,
+    () => 1,
+  );
+  const outcome = await boundRestingOutput(restingOutputPort(), limits);
+  return { ...outcome, failed: outcome.failed + leftover };
 }
