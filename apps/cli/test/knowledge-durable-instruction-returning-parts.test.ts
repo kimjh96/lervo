@@ -3,15 +3,22 @@
 import { openKnowledgeStoreStorage, type KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
   changeKnowledgeRule,
+  readKnowledgeContent,
+  readKnowledgeStore,
   readStoreInstructionPlanning,
   recordOwnerTurn,
+  writeKnowledge,
   writeOwnerKnowledgeRule,
   type KnowledgeRuleScopeAsk,
 } from "@lervo/repository-knowledge-runtime";
-import { sha256 } from "@lervo/repository-knowledge";
+import {
+  canonicalJson,
+  knowledgeRuleProfileItemId,
+  knowledgeStoreRequestId,
+  sha256,
+} from "@lervo/repository-knowledge";
 import { describe, expect, it } from "vitest";
 
-import { writeKnowledgeRuleEnding } from "../../../packages/repository-knowledge-runtime/src/knowledge-rule-review-write.js";
 import {
   correctionScene,
   DAY_MS,
@@ -66,6 +73,32 @@ async function inStore<T>(
   }
 }
 
+/** Stores in the rule's profile that `OVER` has ended, as the rule review does. */
+async function endPart(store: KnowledgeStoreStorage, ruleId: string): Promise<void> {
+  const ledger = readKnowledgeStore(store);
+  const itemId = knowledgeRuleProfileItemId(ruleId);
+  const stored = await readKnowledgeContent(store, ledger.items.get(itemId)!.contentHash);
+  const endedParts = [
+    { sentences: [OVER], endsWhen: "the builds are fast", checkRef: sha256("check") },
+  ];
+  const bytes = Buffer.from(
+    canonicalJson({ ...(JSON.parse(stored.toString()) as object), endedParts }),
+  );
+  const contentHash = sha256(bytes);
+  const written = await writeKnowledge(store, {
+    request: {
+      requestId: knowledgeStoreRequestId({ endedParts, base: ledger.version }),
+      origin: "lervo",
+      baseVersion: ledger.version,
+      afterRequestIds: [],
+      changes: [{ itemId, kind: "rule_profile", contentHash }],
+    },
+    contents: new Map([[contentHash, bytes]]),
+    writer: "local",
+  });
+  expect(written).toMatchObject({ outcome: "publish" });
+}
+
 /** A stored rule, `BUILDS`, that no longer has `OVER`. */
 async function scene(over: Over, saidAt = LONG_AGO) {
   const root = await storeRepository();
@@ -78,16 +111,7 @@ async function scene(over: Over, saidAt = LONG_AGO) {
   const laterText = laterId === null ? null : await textOf(laterId);
   await inStore(root, async (store) => {
     if (laterId === null || laterText === null) {
-      await writeKnowledgeRuleEnding(store, {
-        root,
-        ruleId,
-        contentHash: olderContentHash,
-        now: new Date(),
-        decision: {
-          kind: "ended_part",
-          part: { sentences: [OVER], endsWhen: "the builds are fast", checkRef: sha256("check") },
-        },
-      } as never);
+      await endPart(store, ruleId);
       return;
     }
     await writeOwnerKnowledgeRule(store, {

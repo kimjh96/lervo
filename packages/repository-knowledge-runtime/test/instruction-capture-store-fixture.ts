@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
 
+import type { GroundedDurableInstruction } from "@lervo/repository-knowledge";
 import { afterEach, beforeEach } from "vitest";
 
 import { enqueueInstructionCapture } from "../src/instruction-capture-queue.js";
@@ -50,29 +51,31 @@ export function captureStoreScene(): void {
 
 /** What the fixture provider answers for one owner turn. */
 export function captureAnswer(
-  durableInstruction: Record<string, unknown>,
+  durableInstruction: Partial<GroundedDurableInstruction> &
+    Pick<GroundedDurableInstruction, "title" | "statement">,
   coveredBy: string | null = null,
 ) {
+  const grounded: GroundedDurableInstruction = {
+    disposition: "canonical",
+    speechAct: "directive",
+    authority: "explicit_user",
+    durability: "repository",
+    operation: "add",
+    scope: { kind: "repository", paths: [] },
+    exceptions: [],
+    risk: "low",
+    conflict: "none",
+    confidence: "high",
+    reasonIds: ["owner_stated_repository_rule"],
+    replaces: [],
+    ...durableInstruction,
+  };
   return {
     crossCheck: "agree",
     response: {
       schemaVersion: 1,
       captureClass: "durable_instruction",
-      durableInstruction: {
-        disposition: "canonical",
-        speechAct: "directive",
-        authority: "explicit_user",
-        durability: "repository",
-        operation: "add",
-        scope: { kind: "repository", paths: [] },
-        exceptions: [],
-        risk: "low",
-        conflict: "none",
-        confidence: "high",
-        reasonIds: ["owner_stated_repository_rule"],
-        replaces: [],
-        ...durableInstruction,
-      },
+      durableInstruction: grounded,
       coveredBy,
       decision: null,
       reasonIds: [],

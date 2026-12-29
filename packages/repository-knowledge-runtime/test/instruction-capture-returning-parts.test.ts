@@ -84,7 +84,7 @@ async function scene(input: { over: Over; read?: Read; crossCheck?: string }) {
       projectId: f.storage.manifest.projectId,
       requestDigest: digest("request"),
       resolverResultDigest: digest("result"),
-      instruction: statement.response.durableInstruction as never,
+      instruction: statement.response.durableInstruction,
       ...storePlanReaders(await readStoreInstructionPlanning(f.root), words),
     });
   const first = await plan();
@@ -129,7 +129,7 @@ async function scene(input: { over: Over; read?: Read; crossCheck?: string }) {
           kind: "ended_part",
           part: { sentences: [OVER], endsWhen: "the old mode is gone", checkRef: sha256("check") },
         },
-      } as never),
+      }),
     );
   else
     await write("kinstruction_later", laterId, ruleFile(laterId, "No old mode", LATER_SENTENCE), {
@@ -170,7 +170,7 @@ async function scene(input: { over: Over; read?: Read; crossCheck?: string }) {
             by: reason === "ended" ? "lervo" : "owner",
             evidenceRefs: reason === "ended" ? [sha256("evidence")] : [],
           },
-        } as never),
+        }),
       ),
     judged: async () =>
       (await f.calls()).filter((call) => call.task === "owner_rule_conflict_check").length,
@@ -265,7 +265,7 @@ describe("a conversation turn that states a rule with sentences that are over", 
           kind: "ended_part",
           part: { sentences: [DATED], endsWhen: "the notes are gone", checkRef: sha256("check") },
         },
-      } as never),
+      }),
     );
     await f.plan({
       [digest(AGAIN)]: {
