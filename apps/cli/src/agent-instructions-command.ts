@@ -26,6 +26,7 @@ import {
   type InstructionChangeRequest,
   type InstructionPorts,
 } from "./agent-instruction-owner-words.js";
+import { ADD_USAGE, REPLACE_USAGE, replacedText, RETIRE_USAGE } from "./agent-instruction-text.js";
 import { CommandFailure, CommandUsageError } from "./command-error-output.js";
 import { commandActor } from "./organization-authority.js";
 import { resolveCommandRoots } from "./terminal-roots.js";
@@ -176,9 +177,7 @@ function given(context: ChangeContext, after: WorkforceAgent, lines: readonly st
 async function retire(context: ChangeContext): Promise<number> {
   const { values, agent } = context;
   if (values.instruction === undefined || values.text !== undefined || values.kind !== undefined)
-    throw new CommandUsageError(
-      "Agent instructions retire requires --instruction and no --text or --kind.",
-    );
+    throw new CommandUsageError(RETIRE_USAGE);
   const held = heldInstruction(context);
   // Retiring is the owner's decision too, about this instruction of this agent.
   await ownerSource(context, { operation: "remove", agent, kind: held.kind, held });
@@ -200,9 +199,7 @@ async function retire(context: ChangeContext): Promise<number> {
 async function replace(context: ChangeContext): Promise<number> {
   const { values, agent } = context;
   if (values.instruction === undefined || values.kind !== undefined || !statesText(context))
-    throw new CommandUsageError(
-      "Agent instructions replace requires --instruction, either --owner-words or --text, and no --kind: the new text keeps the kind of the old one.",
-    );
+    throw new CommandUsageError(REPLACE_USAGE);
   const held = heldInstruction(context);
   const text = instructionText(context);
   const source = await ownerSource(context, {
@@ -221,7 +218,7 @@ async function replace(context: ChangeContext): Promise<number> {
       recordEvent,
     }),
   );
-  return given(context, after, [`It replaced ${held.instructionId} (${held.kind}): ${held.text}`]);
+  return given(context, after, [replacedText(held)]);
 }
 
 async function add(context: ChangeContext): Promise<number> {
@@ -233,9 +230,7 @@ async function add(context: ChangeContext): Promise<number> {
     values.instruction !== undefined ||
     !statesText(context)
   )
-    throw new CommandUsageError(
-      "Agent instructions add requires --kind persona, focus, or habit, and either --owner-words or --text.",
-    );
+    throw new CommandUsageError(ADD_USAGE);
   const text = instructionText(context);
   const source = await ownerSource(context, { operation: "add", agent, kind, text });
   const after = await mutateWorkforceState(context.root, (recordEvent) =>

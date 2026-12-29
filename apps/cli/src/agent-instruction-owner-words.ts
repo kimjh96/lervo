@@ -9,6 +9,7 @@ import type {
 } from "@lervo/agent-workforce";
 import type { GroundedDurableInstruction } from "@lervo/repository-knowledge";
 
+import { confirmationText, disagreementText, namedAgent } from "./agent-instruction-text.js";
 import { CommandFailure } from "./command-error-output.js";
 import {
   crossCheckDurableInstruction,
@@ -52,8 +53,6 @@ export type InstructionChangeRequest = {
   | { operation: "remove"; held: HeldInstruction }
 );
 
-const named = ({ agent }: InstructionChangeRequest) => `${agent.displayName} (${agent.agentId})`;
-
 /** What the independent check is asked to agree the owner's words say. */
 function grounded(change: InstructionChangeRequest): GroundedDurableInstruction {
   const removing = change.operation === "remove";
@@ -68,11 +67,11 @@ function grounded(change: InstructionChangeRequest): GroundedDurableInstruction 
     // that read as this agent's alone was judged a narrowed scope for some agents and not others,
     // so it claims only that the words apply to this agent, alone or among others (pli_b446f34d).
     title: removing
-      ? `Retire ${named(change)}'s ${change.kind}`
-      : `An owner ${change.kind} that applies to ${named(change)}`,
+      ? `Retire ${namedAgent(change)}'s ${change.kind}`
+      : `An owner ${change.kind} that applies to ${namedAgent(change)}`,
     statement: removing
-      ? `The agent ${named(change)}'s ${change.kind} instruction no longer applies; retire it.`
-      : `This owner instruction applies to the agent ${named(change)}, whether the owner gave it to that agent alone or to it among others: ${change.text}`,
+      ? `The agent ${namedAgent(change)}'s ${change.kind} instruction no longer applies; retire it.`
+      : `This owner instruction applies to the agent ${namedAgent(change)}, whether the owner gave it to that agent alone or to it among others: ${change.text}`,
     exceptions: [],
     risk: change.operation === "add" ? "low" : "high",
     conflict: "none",
@@ -86,25 +85,6 @@ const REASON = {
   replace: "owner_replaces_agent_instruction",
   remove: "owner_retires_agent_instruction",
 } as const;
-
-/** What the check did not agree to, and for words that change an instruction, the other command. */
-function disagreement(change: InstructionChangeRequest, reasonIds: readonly string[]): string {
-  const what = {
-    add: `give this ${change.kind} for`,
-    replace: `put this ${change.kind} in the place of the one held by`,
-    remove: `take away this ${change.kind} for`,
-  }[change.operation];
-  return [
-    `The independent check did not agree that the owner's words ${what} ${named(change)}.`,
-    reasonIds.length === 0 ? "It gave no reason." : `Its reasons: ${reasonIds.join(", ")}.`,
-    ...(change.operation === "remove"
-      ? [
-          "When the owner's words say what the instruction says instead, use `lervo agent instructions replace`.",
-        ]
-      : []),
-    "Nothing changed.",
-  ].join(" ");
-}
 
 /** Throws unless the independent check agrees the owner's words make exactly this change. */
 async function crossCheck(
@@ -143,17 +123,7 @@ async function crossCheck(
     );
   }
   if (checked.verdict !== "agree")
-    throw new CommandFailure("cross_check_disagreed", disagreement(change, checked.reasonIds));
-}
-
-/** What a person at the terminal is asked: the agent, and every text that comes or goes. */
-function question(change: InstructionChangeRequest): string {
-  if (change.operation === "add")
-    return `Give ${named(change)} this ${change.kind} as your own words?\n  ${change.text}\nType yes to confirm: `;
-  const held = `the ${change.kind} ${change.held.instructionId}`;
-  if (change.operation === "replace")
-    return `Replace ${held} of ${named(change)}, as your own words?\n  Now: ${change.held.text}\n  Then: ${change.text}\nType yes to confirm: `;
-  return `Take ${held} away from ${named(change)} as your own decision?\n  ${change.held.text}\nType yes to confirm: `;
+    throw new CommandFailure("cross_check_disagreed", disagreementText(change, checked.reasonIds));
 }
 
 /** A person at the terminal confirms the change as their own; anyone else is refused. */
@@ -161,7 +131,7 @@ async function confirmedAtTerminal(
   change: InstructionChangeRequest,
   ports: InstructionPorts,
 ): Promise<AgentInstructionSource> {
-  const answer = await ports.confirm(question(change));
+  const answer = await ports.confirm(confirmationText(change));
   if (answer === false) throw new Error("The change was not confirmed. Nothing changed.");
   if (answer === null)
     throw new CommandFailure(
