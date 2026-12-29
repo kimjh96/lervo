@@ -7,6 +7,10 @@ import { REPOSITORY_ROOT } from "./eslint-design-system-rule.mjs";
 
 const SOURCE = join("apps", "ade", "src");
 const INDEX = "index.ts";
+/** The ports, which one index gives out. */
+const PORTS = "ports";
+/** The features, each with an index of its own. */
+const FEATURES = "features";
 /** The folder of a feature whose own index is its model entry. */
 const MODEL = "model";
 
@@ -31,8 +35,8 @@ function offered(index, read) {
 /** The entries of the owner a module lies in, the narrowest first; none when it is no inner module. */
 function entriesAbove(source, path) {
   const [layer, feature, part] = relative(source, path).split(sep);
-  if (layer === "ports") return feature === undefined ? [] : [join(source, layer)];
-  if (layer !== "features" || part === undefined) return [];
+  if (layer === PORTS) return feature === undefined ? [] : [join(source, layer)];
+  if (layer !== FEATURES || part === undefined) return [];
   const owner = join(source, layer, feature);
   return part === MODEL ? [join(owner, MODEL), owner] : [owner];
 }
