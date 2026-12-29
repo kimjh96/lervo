@@ -177,6 +177,13 @@ it("opens one agent's texts alone once the owners are known (pli_dd8c5c87)", asy
   expect((await readInNewProcess(storage, null)).subjects).toHaveLength(all + 2);
 });
 
+it("opens a new text of a known item for its own agent alone", async () => {
+  const storage = await filled();
+  await readInNewProcess(storage, agentId);
+  await publish(storage, [{ ...entry(agentId, mine[0]!), text: "A newer text." }]);
+  expect((await readInNewProcess(storage, other)).opened).toBe(theirs.length);
+});
+
 it("opens only the text on a subject, and those whose subject no ID says (pli_c5bdf349)", async () => {
   const storage = await filled();
   await readInNewProcess(storage, agentId);
@@ -252,8 +259,14 @@ it.each<[string, (directory: string) => void]>([
   ["gives the agent's item to another", give(mineId, other)],
   ["gives the agent's item to nobody", give(mineId, "")],
   ["gives another's item to nobody", give(agentMemoryItemId(other, theirs[0]!), "")],
+  [
+    "has tables of another form",
+    (directory) => inRows(directory, "ALTER TABLE items RENAME COLUMN version TO at_version"),
+  ],
   ["holds no number", (directory) => inRows(directory, "UPDATE owners SET held = 'zz'")],
   ["lost the agent's item", (directory) => change(directory, "DELETE FROM items")],
+  ["lost the item's version", (directory) => change(directory, "DELETE FROM versions")],
+  ["forgot whose the item is", (directory) => change(directory, "UPDATE items SET proven = 0")],
   [
     "lost the item's text",
     (directory) => change(directory, "UPDATE items SET content_hash = NULL"),
@@ -276,10 +289,24 @@ it.each<[string, (directory: string) => void]>([
   });
 });
 
+it("reads for one subject its own row, and all the agent's only when that is not there", async () => {
+  const storage = await filled();
+  await readInNewProcess(storage, agentId);
+  const lost = agentMemoryItemId(agentId, mine[1]!);
+  const kept = () => inRows(storage.directory, "SELECT 1 FROM items WHERE item_id = ?", lost);
+  inRows(storage.directory, "DELETE FROM items WHERE item_id = ?", lost);
+  expect((await readInNewProcess(storage, agentId, mine[0])).subjects).toEqual([mine[0]]);
+  // The other row was not looked at, so its loss is not seen until it is asked for.
+  expect(kept()).toEqual([]);
+  expect((await readInNewProcess(storage, agentId, mine[1])).subjects).toEqual([mine[1]]);
+  expect(kept()).toHaveLength(1);
+});
+
 it.each([
   "DELETE FROM versions",
   `UPDATE versions SET content_hash = '${sha256("older")}'`,
   "UPDATE versions SET content_hash = NULL",
+  "UPDATE versions SET version = version + 10",
 ])("gives every version again after %s", async (damage) => {
   const storage = await filled();
   await publish(storage, [{ ...entry(agentId, mine[0]!), text: "A newer text." }]);
@@ -395,6 +422,64 @@ it("holds only the items of the store it reads, as after a restore", async () =>
     opened: 2,
   });
   expect(inRows(before.directory, "SELECT count(*) AS items FROM items")).toEqual([{ items: 3 }]);
+});
+
+it("keeps no agent through a restore that a damaged row or only a text named", async () => {
+  const before = await filled();
+  // A risen lesson's ID proves no agent, and the other store holds another agent's text under it.
+  const risen = `memory_${"f".repeat(24)}`;
+  await publish(before, [entry(agentId, "mine/risen")], () => risen);
+  await readInNewProcess(before, agentId);
+  give(mineId, other)(before.directory);
+  const restored = { ...(await store()), directory: before.directory };
+  await publish(restored, [entry(agentId, mine[0]!), entry(other, theirs[0]!)]);
+  await publish(restored, [entry(other, "theirs/risen")], () => risen);
+  expect((await readInNewProcess(restored, agentId)).subjects).toEqual([mine[0]]);
+  expect((await readInNewProcess(restored, other)).subjects).toEqual([theirs[0], "theirs/risen"]);
+});
+
+it("answers with the store's rule set when the rows of it are damaged", async () => {
+  const storage = await filled();
+  const publishRule = async (name: string) => {
+    const bytes = new TextEncoder().encode(`The text of ${name}.`);
+    const baseVersion = readKnowledgeStore(storage).version;
+    const contentHash = sha256(bytes);
+    const itemId = `rule_${sha256(name).slice(7, 31)}`;
+    await writeKnowledge(storage, {
+      request: {
+        requestId: `kwr_${sha256(`write ${baseVersion}`).slice(7, 31)}`,
+        origin: "owner",
+        baseVersion,
+        afterRequestIds: [],
+        changes: [{ itemId, kind: "owner_rule", contentHash }],
+      },
+      contents: new Map([[contentHash, bytes]]),
+      writer: "local",
+    });
+  };
+  const same = () =>
+    expect(readKnowledgeStoreHead(storage).ruleSetDigest).toBe(
+      readKnowledgeStore(storage).ruleSetDigest,
+    );
+  await publishRule("one");
+  same();
+  inRows(storage.directory, "UPDATE head SET rule_set_digest = 'sha256:0'");
+  same();
+  // A lost rule is seen when the digest is next made of the rules.
+  inRows(storage.directory, "DELETE FROM rules");
+  await publishRule("two");
+  same();
+});
+
+it("finishes a file whose process was killed before it made the tables", async () => {
+  const storage = await filled();
+  const replaced = join(storage.directory, "agent-memory", "owners.json");
+  mkdirSync(join(storage.directory, "agent-memory"));
+  writeFileSync(replaced, "{}");
+  writeFileSync(rowsFile(storage.directory), "", { mode: 0o600 });
+  expect((await readInNewProcess(storage, agentId)).subjects).toEqual(mine);
+  expect(existsSync(replaced)).toBe(false);
+  expect(inRows(storage.directory, "PRAGMA journal_mode")).toEqual([{ journal_mode: "wal" }]);
 });
 
 it("removes the file of agents that the rows replace", async () => {

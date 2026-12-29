@@ -40,23 +40,60 @@ const BUSY_TIMEOUT_MS = 2_000;
 /** Rows that contradict themselves; the file is made again, as one SQLite finds corrupt is. */
 export class AgentMemoryRowsDamaged extends Error {}
 
-const TABLES = `
-  CREATE TABLE IF NOT EXISTS head (
+/** The tables and indexes as SQLite keeps their statements, so a file's own can be compared. */
+const FORM = [
+  `CREATE TABLE head (
     one INTEGER PRIMARY KEY CHECK (one = 1), seq INTEGER NOT NULL, event_hash TEXT,
-    version INTEGER NOT NULL, rule_set_digest TEXT NOT NULL, authority TEXT NOT NULL);
-  CREATE TABLE IF NOT EXISTS items (
+    version INTEGER NOT NULL, rule_set_digest TEXT NOT NULL, authority TEXT NOT NULL)`,
+  `CREATE TABLE items (
     place INTEGER PRIMARY KEY, item_id TEXT NOT NULL UNIQUE, owner TEXT NOT NULL,
-    proven INTEGER NOT NULL, content_hash TEXT, version INTEGER NOT NULL);
-  CREATE INDEX IF NOT EXISTS items_owner ON items (owner);
-  CREATE TABLE IF NOT EXISTS versions (
+    proven INTEGER NOT NULL, content_hash TEXT, version INTEGER NOT NULL)`,
+  "CREATE INDEX items_owner ON items (owner, proven)",
+  `CREATE TABLE versions (
     item_id TEXT NOT NULL, version INTEGER NOT NULL, content_hash TEXT, owner TEXT NOT NULL,
-    PRIMARY KEY (item_id, version)) WITHOUT ROWID;
-  CREATE INDEX IF NOT EXISTS versions_owner ON versions (owner);
-  CREATE TABLE IF NOT EXISTS owners (owner TEXT PRIMARY KEY, held TEXT NOT NULL) WITHOUT ROWID;
-  CREATE TABLE IF NOT EXISTS rules (
-    item_id TEXT PRIMARY KEY, kind TEXT NOT NULL, content_hash TEXT NOT NULL) WITHOUT ROWID;
-  CREATE TABLE IF NOT EXISTS requests (request_id TEXT PRIMARY KEY) WITHOUT ROWID;
-`;
+    PRIMARY KEY (item_id, version)) WITHOUT ROWID`,
+  "CREATE INDEX versions_owner ON versions (owner)",
+  "CREATE TABLE owners (owner TEXT PRIMARY KEY, held TEXT NOT NULL) WITHOUT ROWID",
+  `CREATE TABLE rules (
+    item_id TEXT PRIMARY KEY, kind TEXT NOT NULL, content_hash TEXT NOT NULL) WITHOUT ROWID`,
+  "CREATE TABLE requests (request_id TEXT PRIMARY KEY) WITHOUT ROWID",
+] as const;
+
+/** Runs `run` in one transaction that `begin` starts, and undoes it when `run` fails. */
+export function transaction<T>(database: DatabaseSync, begin: string, run: () => T): T {
+  database.exec(begin);
+  let answer: T;
+  try {
+    answer = run();
+  } catch (error) {
+    try {
+      database.exec("ROLLBACK");
+    } catch {
+      // Intentionally narrow: SQLite ended the transaction itself; the failure above is the reason.
+    }
+    throw error;
+  }
+  database.exec("COMMIT");
+  return answer;
+}
+
+/** Whether the tables are there; a file with others is damaged, whatever its name says. */
+function formed(database: DatabaseSync): boolean {
+  const kept = database
+    .prepare("SELECT sql FROM sqlite_schema WHERE sql IS NOT NULL ORDER BY rowid")
+    .all() as { sql: string }[];
+  if (kept.length === 0) return false;
+  if (kept.length !== FORM.length || kept.some(({ sql }, index) => sql !== FORM[index]))
+    throw new AgentMemoryRowsDamaged("The tables of agents' memory have another form.");
+  return true;
+}
+
+/** Makes the tables at once, unless another process did since they were looked for. */
+function form(database: DatabaseSync): void {
+  transaction(database, "BEGIN IMMEDIATE", () => {
+    if (!formed(database)) for (const statement of FORM) database.exec(statement);
+  });
+}
 
 /** The rows of a store without a directory, or of one whose file could not be used. */
 const inMemory = storeMemo<DatabaseSync>();
@@ -68,7 +105,7 @@ function memoryDatabase(storage: KnowledgeStoreStorage): DatabaseSync {
     busyTimeoutMs: BUSY_TIMEOUT_MS,
     readOnly: false,
   });
-  database.exec(TABLES);
+  form(database);
   inMemory.set(storage, database);
   return database;
 }
@@ -80,15 +117,15 @@ function openFile(storeDirectory: string): DatabaseSync {
   if (!lstatSync(directory).isDirectory())
     throw Object.assign(new Error("The rows' directory is not one."), { code: "ENOTDIR" });
   const path = join(directory, FILE);
-  const made = lstatSync(path, { throwIfNoEntry: false }) === undefined;
   createPrivateSqliteFile(path);
   const database = openSqliteDatabase(path, { busyTimeoutMs: BUSY_TIMEOUT_MS, readOnly: false });
   try {
-    if (made) {
+    // The tables come last, so a process killed before them leaves these steps to the next one.
+    if (!formed(database)) {
       database.exec("PRAGMA journal_mode = WAL");
       for (const replaced of REPLACED) rmSync(join(storeDirectory, replaced), { force: true });
+      form(database);
     }
-    database.exec(TABLES);
     return database;
   } catch (error) {
     database.close();

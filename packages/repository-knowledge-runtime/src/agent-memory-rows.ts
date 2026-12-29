@@ -14,9 +14,16 @@ import {
   type KnowledgeStoreEvent,
 } from "@lervo/repository-knowledge";
 
-import { withAgentMemoryDatabase } from "./agent-memory-rows-database.js";
+import {
+  AgentMemoryRowsDamaged,
+  transaction,
+  withAgentMemoryDatabase,
+} from "./agent-memory-rows-database.js";
 import {
   all,
+  HEAD,
+  itemsOf,
+  type KeptHead,
   MEMORY_ITEM,
   requireHeld,
   RowsDraft,
@@ -25,7 +32,7 @@ import {
   type KnowledgeStoreHead,
   type LearnedAgentMemory,
 } from "./agent-memory-rows-draft.js";
-import { eventsSince, type StorePlace } from "./knowledge-store-events-since.js";
+import { eventsSince } from "./knowledge-store-events-since.js";
 import { readKnowledgeStoreAtPlace } from "./knowledge-store.js";
 
 /** A memory item: `owner` is null while only a text that no read opened yet says whose it is. */
@@ -47,22 +54,26 @@ export interface AgentMemoryVersionRow {
   readonly contentHash: string;
 }
 
-type KeptHead = StorePlace & KnowledgeStoreHead;
-
 function keptHead(database: DatabaseSync): KeptHead | undefined {
-  return database
-    .prepare(
-      `SELECT seq, event_hash AS eventHash, version, rule_set_digest AS ruleSetDigest, authority
-       FROM head`,
-    )
-    .get() as KeptHead | undefined;
+  const [head] = all<KeptHead>(
+    database,
+    `SELECT seq, event_hash AS eventHash, version, rule_set_digest AS ruleSetDigest, authority
+     FROM head`,
+  );
+  if (head !== undefined) requireHeld(database, HEAD, [head]);
+  return head;
 }
 
-/** Makes the rows from the store's whole ledger; the agents already known of its items stay. */
+/**
+ * Makes the rows from the store's whole ledger. The agents that IDs already proved of its items
+ * stay, once each agent's rows are what it was given: a wrong agent would stay with them.
+ */
 function rebuild(database: DatabaseSync, storage: KnowledgeStoreStorage): KnowledgeStoreHead {
-  const owned = all<{ itemId: string; owner: string }>(
-    database,
-    "SELECT item_id AS itemId, owner FROM items WHERE proven = 1",
+  const owned = all<{ owner: string }>(database, "SELECT DISTINCT owner FROM items").flatMap(
+    ({ owner }) =>
+      heldItems(database, owner, false).flatMap(({ itemId, proven }) =>
+        proven ? [{ itemId, owner }] : [],
+      ),
   );
   for (const table of ["head", "items", "versions", "owners", "rules", "requests"])
     database.exec(`DELETE FROM ${table}`);
@@ -90,23 +101,6 @@ function bringUp(database: DatabaseSync, storage: KnowledgeStoreStorage): Knowle
   );
   if (place === null) return rebuild(database, storage);
   return place.seq === kept.seq ? kept : draft.close(place);
-}
-
-function transaction<T>(database: DatabaseSync, begin: string, run: () => T): T {
-  database.exec(begin);
-  let answer: T;
-  try {
-    answer = run();
-  } catch (error) {
-    try {
-      database.exec("ROLLBACK");
-    } catch {
-      // Intentionally narrow: SQLite ended the transaction itself; the failure above is the reason.
-    }
-    throw error;
-  }
-  database.exec("COMMIT");
-  return answer;
 }
 
 /**
@@ -140,17 +134,51 @@ export function readKnowledgeStoreHead(storage: KnowledgeStoreStorage): Knowledg
   }));
 }
 
-/** The items `owner` holds, checked against the number kept of them. */
-function itemsOf(database: DatabaseSync, owner: string): AgentMemoryRow[] {
+/** The items `owner` holds, or of them only those no ID proves, checked against what is kept. */
+function heldItems(database: DatabaseSync, owner: string, unprovenOnly: boolean): AgentMemoryRow[] {
   const rows = all<Omit<AgentMemoryRow, "proven"> & { proven: number }>(
     database,
     `SELECT item_id AS itemId, NULLIF(owner, '') AS owner, proven, content_hash AS contentHash,
        version
-     FROM items WHERE owner = ? ORDER BY place`,
+     FROM items WHERE owner = ? ${unprovenOnly ? "AND proven = 0" : ""} ORDER BY place`,
     owner,
+  ).map((row) => ({ ...row, proven: row.proven === 1 }));
+  for (const proven of unprovenOnly ? [false] : [false, true])
+    requireHeld(
+      database,
+      itemsOf(owner, proven),
+      rows.filter((row) => row.proven === proven),
+    );
+  return rows;
+}
+
+/**
+ * The item `itemId`, whose ID proves that it is `agentId`'s. A row that is there is checked against
+ * the item's latest version, which another row holds, so one subject costs the same however much its
+ * agent remembers. Only a row that is not there costs all the agent's rows, to tell a lost one from
+ * a subject the agent has nothing on.
+ */
+function provenItem(database: DatabaseSync, agentId: string, itemId: string): AgentMemoryRow[] {
+  const [row] = all<Omit<AgentMemoryRow, "proven">>(
+    database,
+    `SELECT item_id AS itemId, owner, content_hash AS contentHash, version
+     FROM items WHERE item_id = ? AND owner = ? AND proven = 1`,
+    itemId,
+    agentId,
   );
-  requireHeld(database, owner, rows);
-  return rows.map((row) => ({ ...row, proven: row.proven === 1 }));
+  if (row === undefined) {
+    heldItems(database, agentId, false);
+    return [];
+  }
+  const [latest] = all<Pick<AgentMemoryRow, "contentHash" | "version">>(
+    database,
+    `SELECT content_hash AS contentHash, version
+     FROM versions WHERE item_id = ? ORDER BY version DESC LIMIT 1`,
+    itemId,
+  );
+  if (latest?.version !== row.version || latest.contentHash !== row.contentHash)
+    throw new AgentMemoryRowsDamaged("An item of agents' memory is not at its latest version.");
+  return [{ ...row, proven: true }];
 }
 
 /**
@@ -162,13 +190,12 @@ export function readAgentMemoryRows(
   agentId: string,
   itemId: string | null,
 ): AgentMemoryRow[] {
-  return withRows(storage, (database) => {
-    const own = itemsOf(database, agentId);
-    return [
-      ...own.filter((row) => itemId === null || !row.proven || row.itemId === itemId),
-      ...itemsOf(database, UNKNOWN_OWNER),
-    ];
-  });
+  return withRows(storage, (database) => [
+    ...(itemId === null
+      ? heldItems(database, agentId, false)
+      : [...provenItem(database, agentId, itemId), ...heldItems(database, agentId, true)]),
+    ...heldItems(database, UNKNOWN_OWNER, true),
+  ]);
 }
 
 /** Every version with a text that is `agentId`'s, or that no read opened yet, the oldest first. */

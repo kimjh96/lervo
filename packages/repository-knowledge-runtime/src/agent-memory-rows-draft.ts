@@ -18,8 +18,16 @@ import type { StorePlace } from "./knowledge-store-events-since.js";
 export const MEMORY_ITEM = /^memory_[0-9a-f]{24}$/u;
 /** The owner of an item or a version whose agent only its text says, until a read opens it. */
 export const UNKNOWN_OWNER = "";
-/** What an owner's versions are held under, apart from its items. */
+/**
+ * What an owner's items are held under: those whose ID proves the owner apart from those whose text
+ * alone says it, because a read of one subject needs every one of the latter and one of the former.
+ */
+export const itemsOf = (owner: string, proven: boolean) => `${proven ? "items" : "texts"} ${owner}`;
+/** What an owner's versions are held under. */
 export const versionsOf = (owner: string) => `versions ${owner}`;
+const textsOf = (owner: string) => itemsOf(owner, false);
+/** What the owner rules' rows are held under. */
+const RULES = "rules";
 
 /** What a row of an item or of a version says beside its owner. */
 export interface HeldRow {
@@ -29,12 +37,21 @@ export interface HeldRow {
   readonly contentHash: string | null;
 }
 
+/** An owner rule's row; the rule set's digest is made of these. */
+type RuleRow = Pick<KnowledgeItem, "itemId" | "kind" | "contentHash">;
+const RULE_ROWS = "SELECT item_id AS itemId, kind, content_hash AS contentHash FROM rules";
+
 /** Where the store is, as every reader of it needs. */
 export interface KnowledgeStoreHead {
   readonly version: number;
   readonly ruleSetDigest: string;
   readonly authority: KnowledgeAuthority;
 }
+
+/** The head row: the store as the rows hold it. */
+export type KeptHead = StorePlace & KnowledgeStoreHead;
+/** What the head row is held under. */
+export const HEAD = "head";
 
 /** What a read that opened a text learned: whose it is, and whether its item's ID proves that. */
 export interface LearnedAgentMemory {
@@ -75,10 +92,13 @@ export class RowsDraft {
     this.#removeRule = database.prepare("DELETE FROM rules WHERE item_id = ?");
   }
 
+  #holds(holder: string): bigint {
+    return this.#held.get(holder) ?? heldBy(this.#database, holder);
+  }
+
   /** Counts a row in or out of what is held; the same call twice changes nothing. */
-  #toggle(holder: string, row: HeldRow): void {
-    const known = this.#held.get(holder) ?? heldBy(this.#database, holder);
-    this.#held.set(holder, known ^ rowNumber(row));
+  #toggle(holder: string, row: HeldRow | RuleRow): void {
+    this.#held.set(holder, this.#holds(holder) ^ rowNumber(row));
   }
 
   request(requestId: string): boolean {
@@ -86,9 +106,14 @@ export class RowsDraft {
   }
 
   rule(item: Pick<KnowledgeItem, "itemId" | "kind"> & { contentHash: string | null }): void {
-    if (item.contentHash !== null && ownerKnowledgeKind(item.kind))
-      this.#addRule.run(item.itemId, item.kind, item.contentHash);
-    else if (this.#removeRule.run(item.itemId).changes === 0) return;
+    const { itemId, kind, contentHash } = item;
+    const [known] = all<RuleRow>(this.#database, `${RULE_ROWS} WHERE item_id = ?`, itemId);
+    if (known !== undefined) this.#toggle(RULES, known);
+    if (contentHash !== null && ownerKnowledgeKind(kind)) {
+      this.#addRule.run(itemId, kind, contentHash);
+      this.#toggle(RULES, { itemId, kind, contentHash });
+    } else if (known === undefined) return;
+    else this.#removeRule.run(itemId);
     this.#rulesChanged = true;
   }
 
@@ -99,15 +124,16 @@ export class RowsDraft {
         "SELECT owner, proven, version, content_hash AS contentHash FROM items WHERE item_id = ?",
       )
       .get(itemId) as (Omit<HeldRow, "itemId"> & { owner: string; proven: number }) | undefined;
-    const owner = known?.proven === 1 ? known.owner : UNKNOWN_OWNER;
+    const proven = known?.proven === 1;
+    const owner = proven ? known.owner : UNKNOWN_OWNER;
     const row = { itemId, version, contentHash };
     if (known !== undefined) {
       const replaced = { itemId, version: known.version, contentHash: known.contentHash };
-      this.#toggle(known.owner, replaced);
+      this.#toggle(itemsOf(known.owner, proven), replaced);
       // No contract says one version changes an item once; the last change of it stands.
       if (known.version === version) this.#toggle(versionsOf(owner), replaced);
     }
-    this.#toggle(owner, row);
+    this.#toggle(itemsOf(owner, proven), row);
     this.#toggle(versionsOf(owner), row);
     this.#setItem.run(itemId, owner, contentHash, version);
     this.#addVersion.run(itemId, version, contentHash, owner);
@@ -115,8 +141,8 @@ export class RowsDraft {
 
   /** The agent of an item, which its ID proves, so it never changes, nor does that of a version. */
   itemOwner(itemId: string, owner: string): void {
-    this.#give("items", (from) => from, owner, "item_id = ? AND proven = 0", itemId);
-    this.#give("versions", versionsOf, owner, "item_id = ?", itemId);
+    this.#give("items", textsOf, owner, itemsOf(owner, true), "item_id = ? AND proven = 0", itemId);
+    this.#give("versions", versionsOf, owner, versionsOf(owner), "item_id = ?", itemId);
     this.#database.prepare("UPDATE items SET proven = 1 WHERE item_id = ?").run(itemId);
   }
 
@@ -124,15 +150,16 @@ export class RowsDraft {
   textOwner(itemId: string, contentHash: string, owner: string): void {
     const which = "item_id = ? AND content_hash = ? AND owner = ?";
     const values = [itemId, contentHash, UNKNOWN_OWNER];
-    this.#give("items", (from) => from, owner, which, ...values);
-    this.#give("versions", versionsOf, owner, which, ...values);
+    this.#give("items", textsOf, owner, textsOf(owner), which, ...values);
+    this.#give("versions", versionsOf, owner, versionsOf(owner), which, ...values);
   }
 
-  /** Gives the rows of `table` that `which` names to `owner`, and counts them there. */
+  /** Gives the rows of `table` that `which` names to `owner`, and counts them under `to`. */
   #give(
     table: "items" | "versions",
-    holder: (owner: string) => string,
+    from: (owner: string) => string,
     owner: string,
+    to: string,
     which: string,
     ...values: string[]
   ): void {
@@ -143,8 +170,8 @@ export class RowsDraft {
       ...values,
     );
     for (const row of rows) {
-      this.#toggle(holder(row.owner), row);
-      this.#toggle(holder(owner), row);
+      this.#toggle(from(row.owner), row);
+      this.#toggle(to, row);
     }
     this.#database.prepare(`UPDATE ${table} SET owner = ? WHERE ${which}`).run(owner, ...values);
   }
@@ -172,20 +199,17 @@ export class RowsDraft {
 
   /** Writes what the events came to, and that the rows hold the store up to `place`. */
   close(place: StorePlace): KnowledgeStoreHead {
-    if (this.#rulesChanged)
-      this.#head = {
-        ...this.#head,
-        ruleSetDigest: knowledgeRuleSetDigest(
-          all<KnowledgeItem>(
-            this.#database,
-            "SELECT item_id AS itemId, kind, content_hash AS contentHash FROM rules",
-          ),
-        ),
-      };
+    if (this.#rulesChanged) {
+      const rules = all<RuleRow>(this.#database, RULE_ROWS);
+      requireNumber(rules, this.#holds(RULES));
+      this.#head = { ...this.#head, ruleSetDigest: knowledgeRuleSetDigest(rules) };
+    }
     const { version, ruleSetDigest, authority } = this.#head;
     this.#database
       .prepare("INSERT OR REPLACE INTO head VALUES (1, ?, ?, ?, ?, ?)")
       .run(place.seq, place.eventHash, version, ruleSetDigest, authority);
+    // The head the draft began from may name its own place, so the new one is said last.
+    this.#held.set(HEAD, rowNumber({ ...this.#head, ...place }));
     this.settle();
     return this.#head;
   }
@@ -199,9 +223,22 @@ export class RowsDraft {
 
 const HELD_NUMBER = /^[0-9a-f]+$/u;
 const ROW_NUMBER_DIGITS = 32;
-/** A number of all a row says beside its owner. */
-const rowNumber = ({ itemId, version, contentHash }: HeldRow): bigint => {
-  const digest = createHash("sha256").update(`${itemId} ${version} ${contentHash}`).digest("hex");
+/** The fields of a row that its number covers, which is all it says beside its owner. */
+const NUMBERED = [
+  "itemId",
+  "kind",
+  "seq",
+  "eventHash",
+  "version",
+  "contentHash",
+  "ruleSetDigest",
+  "authority",
+] as const;
+const rowNumber = (row: HeldRow | RuleRow | KeptHead): bigint => {
+  const said = row as Partial<Record<(typeof NUMBERED)[number], unknown>>;
+  const digest = createHash("sha256")
+    .update(JSON.stringify(NUMBERED.map((field) => said[field] ?? null)))
+    .digest("hex");
   return BigInt(`0x${digest.slice(0, ROW_NUMBER_DIGITS)}`);
 };
 
@@ -219,14 +256,18 @@ function heldBy(database: DatabaseSync, holder: string): bigint {
   return BigInt(`0x${row.held}`);
 }
 
+function requireNumber(rows: readonly (HeldRow | RuleRow | KeptHead)[], held: bigint): void {
+  if (rows.reduce((number, row) => number ^ rowNumber(row), 0n) !== held)
+    throw new AgentMemoryRowsDamaged(
+      "The rows of agents' memory do not hold what they were given.",
+    );
+}
+
 /** Refuses rows that are not what `holder` was given. */
 export function requireHeld(
   database: DatabaseSync,
   holder: string,
-  rows: readonly HeldRow[],
+  rows: readonly (HeldRow | KeptHead)[],
 ): void {
-  if (rows.reduce((held, row) => held ^ rowNumber(row), 0n) !== heldBy(database, holder))
-    throw new AgentMemoryRowsDamaged(
-      "The rows of agents' memory do not hold what they were given.",
-    );
+  requireNumber(rows, heldBy(database, holder));
 }
