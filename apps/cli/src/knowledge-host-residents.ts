@@ -12,6 +12,7 @@ import {
 } from "@lervo/repository-registry";
 import {
   localBaseKeeper,
+  moveUnlinkedDocumentWork,
   acquireHostKnowledgeResidentLock,
   CONVERGENCE_DELEGATION_PATH,
   defaultConvergenceContinuityPolicyPath,
@@ -40,6 +41,7 @@ import {
   hostResidentCandidates,
   type ResidentProvider,
 } from "./knowledge-host-resident-candidates.js";
+import { ownerDelegateParty } from "./work-room-owner-delegate.js";
 import { prefetchResidentProjections } from "./resident-projection-prefetch.js";
 import { hostResidentStatusWriter } from "./knowledge-host-status-writer.js";
 import { watchStandbyHolder } from "./knowledge-host-standby-watch.js";
@@ -54,6 +56,15 @@ import { refreshRelationWebWithCatalog } from "./relation-web-catalog.js";
  * change, and its process presence proves it runs.
  */
 export const HOST_RESIDENT_SCAN_MILLISECONDS = 5 * 60_000;
+
+/** Refreshes what health reads, then gives the unlinked documents it counted to somebody (ADR-1108). */
+const healthRefresh =
+  (root: string, storage: ProjectStorage, now: () => Date) =>
+  async (movedAt: Date): Promise<void> => {
+    await prefetchResidentProjections(root, movedAt);
+    const handler = () => ownerDelegateParty(root);
+    await moveUnlinkedDocumentWork({ storage, root, handler, now: now() });
+  };
 
 interface RunningResident {
   storage: ProjectStorage;
@@ -198,7 +209,7 @@ export function startHostKnowledgeResidents(
           now: () => new Date(),
         }),
       keepLocalBase: localBaseKeeper(storage.paths.repositoryRoot),
-      refreshHealth: (movedAt) => prefetchResidentProjections(root, movedAt),
+      refreshHealth: healthRefresh(root, storage, now),
       ...residentReports(root, input),
     });
     residents.set(root, { storage, stop });

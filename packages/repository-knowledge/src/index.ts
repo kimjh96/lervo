@@ -357,6 +357,26 @@ export * from "./publication-snapshot.js";
 export * from "./query.js";
 export { repositoryScanPriority } from "./scan-priority.js";
 export * from "./document-link-web.js";
+export {
+  everyUnlinkedDocument,
+  keepDocumentAlone,
+  MAXIMUM_ALONE_REASON_LENGTH,
+  nextUnlinked,
+  readUnlinkedBacklog,
+  UNLINKED_ASK_INTERVAL_MILLISECONDS,
+  UNLINKED_BACKLOG_PATH,
+  UNLINKED_RECORD_BATCH,
+  UNLINKED_TURN_END_BATCH,
+  unlinkedAskDue,
+  unlinkedStanding,
+  updateUnlinkedBacklog,
+  withAsked,
+  withoutReason,
+  withoutSettled,
+  type UnlinkedBacklog,
+  type UnlinkedRoute,
+  type UnlinkedStanding,
+} from "./document-unlinked-backlog.js";
 export { refreshRepositoryLinkWeb, type RepositoryLinkWeb } from "./repository-link-web.js";
 export { readGoverningIndex, type GoverningIndexPart } from "./governing-store.js";
 export { missingAmendmentBacklinks } from "./document-reverse-headers.js";

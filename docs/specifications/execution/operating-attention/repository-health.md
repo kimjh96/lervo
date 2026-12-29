@@ -165,7 +165,13 @@ checked); see lervo knowledge convergence status.`
   Background health prefetch keeps these answers in the relation web's store and
   brings them to the files that changed since its last look
   ([ADR-1069](../../../decisions/knowledge/documents/links/1069-keep-what-the-links-and-names-of-documents-answer-in-the-relation-web-store.md)).
-  The first two findings are gaps. Counts older than one day are
+  The first two findings are gaps, and so is an unlinked document without a kept
+  reason to stand alone
+  ([ADR-1108](../../../decisions/knowledge/documents/links/1108-give-the-documents-nothing-links-to-somebody.md)).
+  Unlinked documents have a line of their own: how many, how many more stand
+  alone for a reason, and who is asked. That is the open work record, the owner's
+  delegate, the turns that change a file, nobody yet, or unknown with its code.
+  Counts older than one day are
   unknown. Amendments not linked back follow
   [ADR-0880](../../../decisions/knowledge/documents/links/0880-count-a-missing-back-link-by-the-planners-own-answer.md).
   When the store cannot be brought to the checkout, the whole measure is unknown

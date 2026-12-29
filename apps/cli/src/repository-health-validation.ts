@@ -20,6 +20,14 @@ const count = (value: unknown): boolean => Number.isSafeInteger(value) && (value
 const nullable = (value: unknown, valid: (v: unknown) => boolean): boolean =>
   value === null || valid(value);
 
+const validUnlinked = (value: unknown): boolean =>
+  object(value) &&
+  (text(value.unknown) ||
+    (count(value.aloneCount) &&
+      [null, "record", "turn_end"].includes(value.route as string | null) &&
+      nullable(value.batch, (v) => object(v) && text(v.itemId) && count(v.count)) &&
+      nullable(value.failure, text)));
+
 const rate = (value: unknown): boolean =>
   value === null || (typeof value === "number" && value >= 0 && value <= 1);
 function validReplay(value: unknown): boolean {
@@ -195,7 +203,8 @@ function validValue(key: (typeof KEYS)[number], v: Record<string, unknown>): boo
         count(v.count) &&
         [v.missingBacklinkCount, v.orphanCount].every(
           (value) => value === undefined || count(value),
-        )
+        ) &&
+        (v.unlinked === undefined || validUnlinked(v.unlinked))
       );
     case "find":
       return validFindValue(v);

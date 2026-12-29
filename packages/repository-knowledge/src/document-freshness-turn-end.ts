@@ -1,5 +1,9 @@
 import { documentFreshnessCurrentHash } from "./document-freshness-unresolved.js";
-import { documentFreshnessUncheckedNotice } from "./document-freshness-notice.js";
+import {
+  documentFreshnessUncheckedNotice,
+  documentUnlinkedBacklogNotice,
+  documentUnlinkedBacklogUnaskedNotice,
+} from "./document-freshness-notice.js";
 import {
   MAXIMUM_SUSPECT_DOCUMENTS,
   documentFreshnessSuspicionSetId,
@@ -15,6 +19,7 @@ import {
 } from "./document-freshness-unchecked-store.js";
 import { clearMissesOfCheckedCommits } from "./document-freshness-commit-misses.js";
 import type { DocumentFreshnessSuspicion } from "./document-freshness-suspicion.js";
+import { takeUnlinkedForTurnEnd } from "./document-unlinked-backlog.js";
 import { keptOfUnlinkedNotice, withoutLinkedDocuments } from "./document-unlinked-turn-end.js";
 import {
   failureOf,
@@ -173,13 +178,35 @@ export async function checkDocumentFreshnessAtTurnEnd(
     turnStartedAt: input.turnStartedAt,
     now: input.now,
   });
+  const backlog = await askAboutBacklog(input, unlinked, blockReason !== null);
   return {
     status: "checked",
     suspicions,
-    blockReason,
+    blockReason: [blockReason, backlog].filter(Boolean).join("\n") || null,
     summaryNotice: summary,
     suspicionSetId: set.suspicionSetId,
   };
+}
+
+/**
+ * ADR-1108: what the turn is asked about documents that were unlinked before it, or null. It comes
+ * after the turn's own findings are recorded, so a failure here costs none of them. A failure is
+ * said in a block the turn gets anyway; it holds no turn by itself, and nothing was marked as asked.
+ */
+async function askAboutBacklog(
+  input: TurnEndInput,
+  named: readonly string[],
+  blocks: boolean,
+): Promise<string | null> {
+  try {
+    stopPastDeadline(input.deadlineAt);
+    const { root, stateRoot = root, now } = input;
+    return documentUnlinkedBacklogNotice(
+      await takeUnlinkedForTurnEnd({ root, stateRoot, named, now }),
+    );
+  } catch (error) {
+    return blocks ? documentUnlinkedBacklogUnaskedNotice(failureOf(error)) : null;
+  }
 }
 
 /**

@@ -287,25 +287,25 @@ describe("health projection from recorded sources", () => {
       value: null,
       reason: "link_web_unavailable",
     });
-    // ADR-0551: broken links and unlinked amendments are gaps; orphans ride along as counts.
+    // ADR-0551: broken links and unlinked amendments are gaps.
     const linked = sources();
     const web = {
       observedAt: healthNow.toISOString(),
       brokenCount: 0,
       missingBacklinkCount: 0,
-      orphanCount: 5,
+      orphanCount: 0,
       truncatedCount: 0,
     };
     linked.linkWeb = web;
     expect(projectRepositoryHealth(linked).measures.brokenLinks).toMatchObject({
       status: "within_target",
-      value: { count: 0, missingBacklinkCount: 0, orphanCount: 5 },
+      value: { count: 0, missingBacklinkCount: 0, orphanCount: 0 },
     });
     linked.linkWeb = { ...web, missingBacklinkCount: 2 };
     const gap = projectRepositoryHealth(linked);
     expect(gap.measures.brokenLinks.status).toBe("gap");
     expect(formatRepositoryHealth(gap, healthNow)).toContain(
-      "0 broken links, 2 amendments not linked back, 5 canonical documents unlinked",
+      "0 broken links, 2 amendments not linked back; freshness cycle.",
     );
     // A web that could not be brought to the checkout counts nothing, which is never zero.
     linked.linkWeb = { failure: "refused" };
@@ -655,6 +655,65 @@ describe("health projection from recorded sources", () => {
     expect(projectRepositoryHealth(input).measures.find).toMatchObject({
       status: "within_target",
       value: { turnCount: 4, selectedTurnCount: 2, pathMentionCount: 1 },
+    });
+  });
+
+  describe("documents no other document links (ADR-1108)", () => {
+    const ITEM = `pli_${"a".repeat(24)}`;
+    const asked = { aloneCount: 2, route: "record" as const, batch: null, failure: null };
+    const projected = (orphanCount: number, unlinked: HealthProjectionSources["unlinked"]) => {
+      const input = sources();
+      input.linkWeb = {
+        observedAt: healthNow.toISOString(),
+        brokenCount: 0,
+        missingBacklinkCount: 0,
+        orphanCount,
+        truncatedCount: 0,
+      };
+      input.unlinked = unlinked;
+      const projection = projectRepositoryHealth(input);
+      expect(validHealthProjection(JSON.parse(JSON.stringify(projection)))).toBe(true);
+      return projection;
+    };
+
+    it.each([
+      [
+        { ...asked, batch: { itemId: ITEM, count: 8 } },
+        `no other document links 31 canonical documents (2 more stand alone for a stated reason); ${ITEM} holds 8, the others wait for the next batch.`,
+      ],
+      [asked, "; the owner's delegate gets up to 8 a day."],
+      [
+        { ...asked, route: "turn_end" as const },
+        "; turns that change a file here are asked about up to 4 a day.",
+      ],
+      [{ ...asked, route: null }, "; nobody is asked yet."],
+      [
+        { ...asked, failure: "agent_registry_unreadable" },
+        " (last look failed: agent_registry_unreadable).",
+      ],
+      [
+        { unknown: "unlinked_backlog_content_invalid" },
+        "links 33 canonical documents; who is asked is unknown (unlinked_backlog_content_invalid).",
+      ],
+      [undefined, "links 33 canonical documents; who is asked is unknown."],
+    ])("is a gap that names who is asked: %j", (unlinked, line) => {
+      const projection = projected(33, unlinked);
+      expect(projection.measures.brokenLinks.status).toBe("gap");
+      const text = formatRepositoryHealth(projection, healthNow);
+      expect(text.replace(/ \[age [^\]]*\]/gu, "")).toContain(line);
+      expect(text).not.toContain("broken links");
+    });
+
+    it("is none once each has a reason to stand alone", () => {
+      expect(projected(2, asked).measures.brokenLinks.status).toBe("within_target");
+    });
+
+    it("refuses a stored value of another shape", () => {
+      const projection = projected(2, asked) as unknown as {
+        measures: { brokenLinks: { value: { unlinked: object } } };
+      };
+      projection.measures.brokenLinks.value.unlinked = { ...asked, route: "someone" };
+      expect(validHealthProjection(projection)).toBe(false);
     });
   });
 
