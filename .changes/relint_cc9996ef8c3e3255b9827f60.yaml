@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_cc9996ef8c3e3255b9827f60"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Stop denying a tool call for wording an agent did not write: the words Claude Code retells before a call are counted, and never judged as the agent's own."

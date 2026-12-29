@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_7d98bc98b3997631a2269dd3"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Bring back the sentences of an owner rule that ended or were replaced when the owner states that rule again."

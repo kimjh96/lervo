@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_fd92ad8a754c27a436f3ed13"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "When a commit ends a merge, the document check asks about a change the other side made only in documents this side wrote."

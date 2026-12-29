@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_b94e482a4195bd8438b55180"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Name governing documents only for real files, not for the plain words of a command."
