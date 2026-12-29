@@ -115,6 +115,8 @@ export const lervoCommandIds = [
   "knowledge structure merge",
   "knowledge structure move",
   "knowledge structure split",
+  "knowledge unlinked",
+  "knowledge unlinked alone",
   "knowledge web stats",
   "knowledge web suspects",
   "knowledge worker",

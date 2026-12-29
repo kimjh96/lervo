@@ -2,6 +2,7 @@
 // once when the turn's own change left living documents suspect, joined to the reconciliation
 // block in one message; the second lets the turn end and leaves them `unresolved`. The
 // declaration refuses `canonical_sources_current` while the turn has open suspicions.
+import { messageText } from "@lervo/message-catalog";
 import {
   checkDocumentFreshnessAtTurnEnd,
   documentFreshnessCheckoutDigest,
@@ -209,13 +210,20 @@ export interface StoppedTurn {
 /**
  * The first `Stop`'s freshness block, or null to let the turn end. A check that cannot run is
  * recorded as unchecked for the resident and does not block; the turn's commits are then not
- * recorded as checked, so the resident checks them.
+ * recorded as checked, so the resident checks them. `report` hears that the turn could not be asked
+ * about older unlinked documents (ADR-1108), which holds no turn.
  */
-export async function freshnessBlockAtStop(input: StoppedTurn): Promise<string | null> {
+export async function freshnessBlockAtStop(
+  input: StoppedTurn,
+  report: (line: string) => void,
+): Promise<string | null> {
   const checked = await checkTurn(
     { ...input, sessionDigest: sha256(input.providerSessionId), record: true },
     (turn) => checkDocumentFreshnessAtTurnEnd({ ...turn, workId: null, record: true }),
   );
+  for (const { result } of checked)
+    if (result.status === "checked" && result.backlogFailure !== null)
+      report(`${messageText("unlinked.turnEnd.notAsked", { failure: result.backlogFailure })}\n`);
   const blocks = checked.flatMap(({ elsewhere, result }) => {
     if (result.status === "unchecked" || result.blockReason === null) return [];
     if (elsewhere === null) return [result.blockReason];

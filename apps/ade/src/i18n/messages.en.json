@@ -1367,6 +1367,14 @@
     "defaultMessage": "Planned or applied a document's split",
     "description": "What Lervo did when the agent ran `lervo knowledge structure split`, as a quiet line in the conversation. The command can succeed without a change, so a translation keeps both halves."
   },
+  "lervo.command.knowledge.unlinked": {
+    "defaultMessage": "Listed documents nothing links to",
+    "description": "What Lervo did when the agent ran `lervo knowledge unlinked`, which lists the documents no other document links to that are being asked about, as a quiet line in the conversation. The list can be empty."
+  },
+  "lervo.command.knowledge.unlinked.alone": {
+    "defaultMessage": "Kept why a document stands alone",
+    "description": "What Lervo did when the agent ran `lervo knowledge unlinked alone`, which keeps the agent's reason that no other document should link to one document, as a quiet line in the conversation."
+  },
   "lervo.command.knowledge.web.stats": {
     "defaultMessage": "Measured the relation web",
     "description": "What Lervo did when the agent ran `lervo knowledge web stats`, as a quiet line in the conversation."
