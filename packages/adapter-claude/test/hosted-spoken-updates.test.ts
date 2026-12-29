@@ -1,6 +1,14 @@
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { ClaudeHostedStreamDecoder } from "../src/index.js";
+import {
+  ClaudeHostedStreamDecoder,
+  claudeTranscriptPath,
+  readClaudeTranscript,
+  resumeClaudeTranscript,
+} from "../src/index.js";
 import { ClaudeTranscriptDecoder } from "../src/hosted-transcript.js";
 
 // What Claude Code 2.1.358 records and prints when the model speaks before a tool call, reduced to
@@ -103,6 +111,35 @@ describe("what Claude Code's agent says before a tool call", () => {
       { kind: "user_message", text: "뭐하냐?" },
       { kind: "agent_message", text: ANSWER },
     ]);
+  });
+
+  it("shows in a conversation that a release which dropped it had read, by a whole read", async () => {
+    const configuration = await mkdtemp(join(tmpdir(), "lervo-claude-spoken-"));
+    try {
+      const session = { sessionId: "9d2f7a10-5c1e-4b0a-8f35-6e1b7c2d4a90", workingDirectory: "/w" };
+      const environment = { CLAUDE_CONFIG_DIR: configuration };
+      const path = claudeTranscriptPath(session, environment);
+      await mkdir(dirname(path), { recursive: true });
+      const said = { type: "user", timestamp: AT, message: { role: "user", content: "뭐하냐?" } };
+      const lines = [said, recorded(thinking(ANSWER), "updates"), recorded(call), said];
+      await writeFile(path, lines.map((line) => `${JSON.stringify(line)}\n`).join(""));
+      const shown: string[] = [];
+      let mark = "";
+      for await (const item of readClaudeTranscript(session, environment)) {
+        shown.push("text" in item.content ? item.content.text : item.content.kind);
+        mark = item.resumeAfter ?? mark;
+      }
+      expect(shown).toEqual(["뭐하냐?", ANSWER, "뭐하냐?"]);
+      const [, ...place] = JSON.parse(Buffer.from(mark, "base64url").toString("utf8"));
+      const of = (version: number) =>
+        Buffer.from(JSON.stringify([version, ...place])).toString("base64url");
+      const resume = (after: string) => resumeClaudeTranscript({ ...session, after }, environment);
+      expect(await resume(mark)).not.toBeNull();
+      // Releases up to 0.109.0 made marks of version 2 and dropped these words before them.
+      expect(await resume(of(2))).toBeNull();
+    } finally {
+      await rm(configuration, { recursive: true, force: true });
+    }
   });
 
   it("keeps the model's thinking out, whole or summarized", () => {
