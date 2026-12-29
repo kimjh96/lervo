@@ -460,16 +460,22 @@ export type RepositoryKnowledgeLintOptions = {
    * The default reads every file and writes nothing.
    */
   preparationCache?: LintPreparationCache;
+  /** Given by a caller that keeps the Git histories itself, for this lint and its own steps. */
+  stalenessGit?: DocumentStalenessGitPort;
 } & RepositoryKnowledgeScanOptions &
-  RepositoryKnowledgePreparedScanOptions;
+  RepositoryKnowledgePreparedScanOptions<RepositorySourceUnitIdentity>;
 
 export async function lintRepositoryKnowledge(
   repositoryRoot: string,
   options: RepositoryKnowledgeLintOptions = {},
 ): Promise<KnowledgeLintResult> {
   const root = resolve(repositoryRoot);
-  if (options.preparationCache !== "reuse")
-    return lintRepositoryOnce(root, options, gitDocumentStalenessPort(root));
+  if (options.stalenessGit !== undefined || options.preparationCache !== "reuse")
+    return lintRepositoryOnce(
+      root,
+      options,
+      options.stalenessGit ?? gitDocumentStalenessPort(root),
+    );
   const { value, unstoredHistories } = await withKeptGitHistory(root, (stalenessGit) =>
     lintRepositoryOnce(root, options, stalenessGit),
   );

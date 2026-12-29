@@ -29,6 +29,7 @@ import {
   loadRepositoryKnowledgePolicy,
   recoverKnowledgeMaterialization,
   repositoryLayoutItemBindings,
+  scanConfiguredKeepingFiles,
   scanConfiguredRepositoryKnowledge,
   sha256,
   stableId,
@@ -139,6 +140,30 @@ afterEach(async () => {
 });
 
 describe("repository layout migration", () => {
+  it("rewrites a reference in an unchanged file whose text the kept scan does not hold", async () => {
+    const root = await repository();
+    const whole = await createRepositoryLayoutMigrationPlan({
+      repositoryRoot: root,
+      preparedScan: (await scanConfiguredRepositoryKnowledge(root)).scan,
+    });
+    expect(whole.referenceUpdates.map(({ path }) => path)).toContain("check.mjs");
+
+    // A stamp proves a reading only once the clock has left the tick the file was written in.
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 60_000 });
+    try {
+      await scanConfiguredKeepingFiles(root);
+      const { scan } = await scanConfiguredKeepingFiles(root);
+      const check = scan.sources.find(({ path }) => path === "check.mjs");
+      expect(check).toMatchObject({ contentRetention: "deferred" });
+      expect(check).not.toHaveProperty("content");
+      expect(
+        await createRepositoryLayoutMigrationPlan({ repositoryRoot: root, preparedScan: scan }),
+      ).toEqual(whole);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("plans and atomically applies classified root moves with exact reference updates", async () => {
     const root = await repository({ classifyRoots: false });
     const unclassified = await createRepositoryLayoutMigrationPlan({ repositoryRoot: root });

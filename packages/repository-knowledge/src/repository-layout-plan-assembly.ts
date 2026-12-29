@@ -20,14 +20,15 @@ import type {
   KnowledgeFileOperation,
   RepositoryKnowledgePolicy,
   RepositoryKnowledgeScan,
+  RepositorySourceUnitIdentity,
 } from "./types.js";
 
 /** Assembles the plan from its phases and derives its status and content-bound plan ID. */
 export function assembleRepositoryLayoutPlan(input: {
   root: string;
   request: { documentRouteContext?: DocumentRouteResolutionContext };
-  scan: RepositoryKnowledgeScan;
-  virtualScan: RepositoryKnowledgeScan;
+  scan: RepositoryKnowledgeScan<RepositorySourceUnitIdentity>;
+  virtualScan: RepositoryKnowledgeScan<RepositorySourceUnitIdentity>;
   policy: RepositoryKnowledgePolicy;
   taxonomy: DecisionTaxonomy;
   classified: RepositoryLayoutCandidates;

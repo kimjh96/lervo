@@ -50,7 +50,7 @@ The last two rows were then fixed. The same Mac at a load average of 50 to 74, a
 | `terminal hook-times`      |    6 |    1,141 ms |     282 ms |     309 ms |    117 ms |
 | `terminal status`          |    6 |    3,327 ms |   3,132 ms |   1,004 ms |    962 ms |
 
-The first `terminal status` after a file changes is left out: it takes 89 to 116 s on either build, because it inspects the repository again.
+The first `terminal status` after a file changes is left out: it took 89 to 116 s on either build, because it inspected the repository again. [ADR-1107](../../knowledge/maintenance/preparation/1107-inspect-a-changed-repository-from-the-readings-a-lint-keeps.md) shortens it.
 
 66 calls across every command gave the same output, error text, and exit code from both builds. Three of them print the time they ran, and differ only there.
 
