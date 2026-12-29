@@ -15,10 +15,10 @@ export {
   keepWorkLedgerFold,
   readWorkLedger,
   readWorkLedgerWithin,
-  WORK_LEDGER_EVENT_TYPES,
   WorkLedgerRead,
   type WorkLedgerKeep,
 } from "./work-ledger-read.js";
+export { WORK_LEDGER_EVENT_TYPES } from "./work-ledger-fold-events.js";
 export { readWorkLedgerFoldNote } from "./work-ledger-fold-file.js";
 export { readKnowledgeStoreFoldNote } from "./knowledge-store-fold-file.js";
 export { readAgentMemoryOwnersNote } from "./agent-memory-owners.js";
@@ -186,7 +186,11 @@ export {
   importKnowledgeStore,
   type KnowledgeStoreImportResult,
 } from "./knowledge-store-exchange.js";
-export { planWordsSaidNow, SENTENCES_OVER_SINCE } from "./rule-sentences-over.js";
+export {
+  planWordsSaidNow,
+  RESTATES_INACTIVE_RULE,
+  SENTENCES_OVER_SINCE,
+} from "./rule-sentences-over.js";
 export {
   generatedRuleIdOf,
   inspectStoreAwareInstructionCatalog,

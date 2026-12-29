@@ -5,7 +5,7 @@
 // hook's slot, its judgment is parked, so the call runs while the check is made.
 import { lstat } from "node:fs/promises";
 
-import type { KnowledgeDeliveryReading } from "@lervo/adapter-contract";
+import type { KnowledgeDeliveryReading, KnowledgeTurnEntry } from "@lervo/adapter-contract";
 import { sha256 } from "@lervo/repository-knowledge";
 import {
   agentInstructionSubjects,
@@ -105,19 +105,21 @@ async function judged(
   input: RuleLineCheckInput,
   ports: RuleLineCheckPorts,
   words: LineWords,
+  messages: readonly KnowledgeTurnEntry[],
 ): Promise<{
   unchecked: number;
   judgment: OwnerRuleTurnJudgment | null;
   rules: TurnJudgmentRule[];
 }> {
   const read = words.end - words.start;
-  const messages = input.reading.turnMessages?.call(input.reading, words.lines) ?? [];
-  const spoke = messages.some((entry) => entry.kind === "text" && entry.text.trim() !== "");
+  const spoke = messages.some(
+    (entry) => entry.kind === "text" && entry.retold !== true && entry.text.trim() !== "",
+  );
   const agent = await ports
     .agent(input.provider, input.providerSessionId)
     .catch(() => ({ status: "unreadable" as const }));
   const records = await writtenIn(input, ports, words, agent);
-  // A stretch with no message and no record of the agent breaks no rule about its words: no call
+  // A stretch with no message in the agent's own words and no record of the agent breaks no rule about its words: no call
   // is made. One whose records could not be read is not known to be such a stretch.
   if (!spoke && (records === null || records.length === 0))
     return {
@@ -189,15 +191,18 @@ async function finishClaim(
       input.evidenceRoot,
       session,
       claim,
-      { end: claim.start, unchecked: 0, judged: null },
+      { end: claim.start, unchecked: 0, retold: null, judged: null },
       { waitMs: SEND_BACK_LOCK_WAIT_MS, now: ports.now() },
     );
     return "released";
   }
-  const found = await judged(input, ports, words);
+  const messages = input.reading.turnMessages?.call(input.reading, words.lines) ?? [];
+  const found = await judged(input, ports, words, messages);
   const finding = {
     end: words.end,
     unchecked: found.unchecked,
+    // Counted whatever the judgment did: it was never shown these (delivery.md, "What is judged").
+    retold: messages.filter((entry) => entry.kind === "text" && entry.retold === true).length,
     judged:
       found.judgment === null
         ? null

@@ -7,6 +7,7 @@ import {
   InputCard,
   InputField,
   Presence,
+  viewParts,
 } from "@lervo/ui";
 
 import { useApplicationCommands, useDrafts, useFiles } from "../../../../ports";
@@ -99,7 +100,7 @@ export function StartForm() {
   };
 
   return (
-    <div className={styles.start}>
+    <div className={styles.start} {...viewParts}>
       {/* Paste reaches the card from its field, where the person pastes. */}
       <div className={styles.column} onPaste={attachments.paste}>
         <h1 className={styles.question}>

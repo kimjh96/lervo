@@ -36,8 +36,6 @@ apps/ade/src/i18n/generated/
 /docs/architecture/repository-knowledge/document-ownership.md
 # sha256:8926e9b0e2b8581a50a75b0e42a351a5a105e31a510b5f99e73e60e2f2afe6ff
 /docs/architecture/repository-knowledge/knowledge-pipeline.md
-# sha256:1666509a418690c480fe293a91897b9278a9da674bede129ac601cd089946dd3
-/docs/architecture/repository-scripts.md
 # sha256:11858d58a6560edbc3f377ed680b51e2ad90d8dfe93b0f16c35b33a13157001d
 /docs/architecture/search-and-context.md
 # sha256:99e48988aa877e38866f65620c19345d8494ea83783705b74bc54210590d79df
@@ -272,8 +270,6 @@ apps/ade/src/i18n/generated/
 /docs/decisions/distribution/0085-installed-cli-smoke-boundary.md
 # sha256:e268bf2cd81ca69a1f314160e2be222cf4240eb3dffc5fd13922d9d9a1ff1fb4
 /docs/decisions/distribution/0088-packed-cli-consumer-installation.md
-# sha256:8ed3ebca4e1900c289719e2c2c365cfcfea8373e4ed1a9667d699c678d62d636
-/docs/decisions/distribution/0167-platform-bound-standalone-node-distribution.md
 # sha256:d3541650b6db1f4f23f40231e7157b2f9302dbbb91e5c7720b804e3d89694b7c
 /docs/decisions/distribution/0169-user-local-repository-registration-and-resolution.md
 # sha256:c9703569a07254b8967fd6148160e871596acead1bfda6423015c91861eec9b5
@@ -1946,8 +1942,6 @@ apps/ade/src/i18n/generated/
 /docs/specifications/coordination/node-change-driven-work/repository-replicas.md
 # sha256:ab4034758eee53f6ece0815dd7b84db1026ce7fbd22b99476749e12131f73d7f
 /docs/specifications/coordination/node-change-driven-work/repository-replicas/divergence-and-merge.md
-# sha256:137e76503e07d6afda48a6b05337e329854a72340de2f245a0cc9bb24e4108e2
-/docs/specifications/coordination/node-change-driven-work/repository-replicas/failure-fidelity.md
 # sha256:25aefb8c907c747ae611c1dae0001d9810bf6c92b3c98b71fe3b0bae92bcd3ab
 /docs/specifications/coordination/node-change-driven-work/repository-replicas/readiness.md
 # sha256:ad8e42c24d86fcc62d2688f75d7d0336b52a1a5cf406562c3798c265415124ed

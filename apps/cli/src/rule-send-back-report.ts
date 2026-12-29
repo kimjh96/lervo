@@ -2,6 +2,7 @@
 // shows it beside the turn judgments: each break sent back, with its rule and words, whether a
 // tool call delivered it, and what the session's next judged words did; and the words no line
 // check read, counted instead of passed.
+import { messageText } from "@lervo/message-catalog";
 import {
   sendBackState,
   type RuleSendBack,
@@ -17,6 +18,12 @@ export interface SendBackSummary {
   states: Record<SendBackState, number>;
   /** Stretches of words no line check judged: too long for one read, or a judgment unfinished. */
   unchecked: { stretches: number; bytes: number };
+  /** Messages no judgment was shown, since the transcript holds them only in the provider's words. */
+  retold: {
+    messages: number;
+    /** Sessions with messages from before the count, whether or not it has begun since. */
+    sessionsNotCounted: number;
+  };
   sendBacks: {
     at: string;
     source: RuleSendBack["source"];
@@ -29,10 +36,13 @@ export interface SendBackSummary {
 export function sendBackSummary(read: SendBackRead, since: Date): SendBackSummary {
   const states = { undelivered: 0, rule_ended: 0, pending: 0, kept: 0, broken_again: 0 };
   const unchecked = { stretches: 0, bytes: 0 };
+  const retold = { messages: 0, sessionsNotCounted: 0 };
   const sendBacks: SendBackSummary["sendBacks"] = [];
   for (const record of read.records) {
     unchecked.stretches += record.unchecked.stretches;
     unchecked.bytes += record.unchecked.bytes;
+    retold.messages += record.retold?.messages ?? 0;
+    if (record.retold?.earlierNotCounted ?? true) retold.sessionsNotCounted += 1;
     for (const item of record.sendBacks) {
       if (Date.parse(item.foundAt) < since.getTime()) continue;
       const state = sendBackState(item);
@@ -52,6 +62,7 @@ export function sendBackSummary(read: SendBackRead, since: Date): SendBackSummar
     unreadable: read.unreadable,
     states,
     unchecked,
+    retold,
     sendBacks,
   };
 }
@@ -70,7 +81,7 @@ export function formatSendBackSummary(summary: SendBackSummary | null): string[]
     return [
       "Rule send-backs are kept per session, not per agent; run without --agent to see them.",
     ];
-  const { states, unchecked } = summary;
+  const { states, unchecked, retold } = summary;
   const total = Object.values(states).reduce((sum, count) => sum + count, 0);
   const lines = [
     `Rule send-backs (ADR-0854): ${total} in ${summary.sessions} sessions: ${states.kept} kept after, ${states.broken_again} broken again after, ${states.pending} delivered with no judged words since, ${states.undelivered} not delivered: no tool call since, ${states.rule_ended} not delivered: their rule has ended.`,
@@ -82,6 +93,12 @@ export function formatSendBackSummary(summary: SendBackSummary | null): string[]
   if (unchecked.stretches > 0)
     lines.push(
       `  ${unchecked.stretches} stretches (${unchecked.bytes} bytes) of words were not judged at a tool call: too long for one read, or the judgment did not finish. Their turns' Stop judges them.`,
+    );
+  if (retold.messages > 0)
+    lines.push(`  ${messageText("ownerRules.retoldMessages", { count: retold.messages })}`);
+  if (retold.sessionsNotCounted > 0)
+    lines.push(
+      `  ${messageText("ownerRules.retoldNotCounted", { count: retold.sessionsNotCounted })}`,
     );
   for (const item of summary.sendBacks)
     lines.push(

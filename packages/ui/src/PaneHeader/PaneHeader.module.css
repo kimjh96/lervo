@@ -1,21 +1,28 @@
-/* The header bar of the main area (approved mockup "2a"): title and controls. */
+/* The header bar of the main area (approved mockup "2a"): title and controls. Its view gives it its
+   width and the token its height, so nothing it holds sizes it, and `contain` says so: what changes
+   inside is laid out from here. Without it a longer title laid out the main area, and WebKit drew
+   the whole window again, eight tiles of 4 MB (pli_00f8dd24; conversation-scroll.md, "What a changed
+   title draws"). */
 .header {
   display: flex;
   flex: none;
-  gap: var(--space-12);
+  gap: var(--space-16);
   align-items: center;
   height: var(--layout-header-height);
+  contain: size layout;
   padding-inline: var(--space-24) var(--space-16);
   border-block-end: 1px solid var(--color-border-subtle);
 }
 
 /* Its clip reaches past the title by the room a title field's fill and a ring take, and gives
    that room back by its margin, so the title keeps its place and a field edited in it shows whole
-   (mockup ade-owner-feedback-0606, item 5). */
+   (mockup ade-owner-feedback-0606, item 5). The free room after it is its
+   margin, not a box: a box there changed its width with each change of the title, and WebKit drew
+   the bar's whole width again. */
 .title {
   min-width: 0;
   margin-block: calc(var(--space-4) * -1);
-  margin-inline: calc(var(--space-8) * -1);
+  margin-inline: calc(var(--space-8) * -1) auto;
   padding-block: var(--space-4);
   padding-inline: var(--space-8);
   overflow: hidden;
@@ -24,9 +31,4 @@
   font-weight: var(--font-weight-medium);
   white-space: nowrap;
   text-overflow: ellipsis;
-}
-
-.spacer {
-  flex: 1;
-  align-self: stretch;
 }

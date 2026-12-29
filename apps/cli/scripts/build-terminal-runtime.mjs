@@ -1,6 +1,7 @@
 import { copyNativeRuntimeArtifacts } from "../../../scripts/shared/native-runtime-artifact.mjs";
 import { nativeCasSourceHash } from "../../../scripts/shared/native-cas-artifact.mjs";
 import { nativeFileSyncSourceHash } from "../../../scripts/shared/native-file-sync-artifact.mjs";
+import { NODE_BUNDLE_TARGET } from "../../../scripts/shared/node-bundle-target.mjs";
 import {
   TERMINAL_HOOK_RUNTIME_MAXIMUM_BYTES,
   TERMINAL_HOOK_LAUNCHER_MAXIMUM_BYTES,
@@ -11,6 +12,7 @@ import { createHash } from "node:crypto";
 import { resolve } from "node:path";
 import { build } from "esbuild";
 import { knowledgeLedgerFoldRulesDefine } from "../../../scripts/distribution/lib/knowledge-ledger-fold-rules.mjs";
+import { workLedgerFoldRulesDefine } from "../../../scripts/distribution/lib/work-ledger-fold-rules.mjs";
 import { nodeSqliteBundlePlugin } from "../../../scripts/distribution/lib/node-sqlite-bundle.mjs";
 import {
   terminalRuntimeValidationPlugin,
@@ -82,7 +84,10 @@ export async function buildTerminalRuntime({ repositoryRoot, cliRoot, outputDire
     entryPoints: ["apps/cli/src/terminal-hook-bin.ts"],
     outfile: resolve(outputDirectory, "terminal-hook.js"),
     bundle: true,
-    define: await knowledgeLedgerFoldRulesDefine(build, repositoryRoot),
+    define: {
+      ...(await knowledgeLedgerFoldRulesDefine(build, repositoryRoot)),
+      ...(await workLedgerFoldRulesDefine(build, repositoryRoot)),
+    },
     minify: true,
     // ASCII, escaping every other character: see `escapeRegularExpressionText` below.
     charset: "ascii",
@@ -99,7 +104,7 @@ export async function buildTerminalRuntime({ repositoryRoot, cliRoot, outputDire
     metafile: true,
     platform: "node",
     plugins: [terminalRuntimeValidationPlugin(repositoryRoot, members), nodeSqliteBundlePlugin],
-    target: "node22.13",
+    target: NODE_BUNDLE_TARGET,
   });
 
   // ADR-0857: the runtime loads each schema's validator from its member, never the complete map.

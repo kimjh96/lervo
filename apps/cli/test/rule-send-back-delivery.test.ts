@@ -125,7 +125,7 @@ async function sessionWithBreaks(
       root,
       session,
       claim!,
-      { end: size, unchecked: 0, judged },
+      { end: size, unchecked: 0, retold: 0, judged },
       { waitMs: 200, now },
     );
   }

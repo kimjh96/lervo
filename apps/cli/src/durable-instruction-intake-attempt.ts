@@ -18,6 +18,7 @@ import {
   proposedOwnerRule,
   type ProposedOwnerRule,
   readStoreInstructionPlanning,
+  RESTATES_INACTIVE_RULE,
   ruleOutOfForce,
   storePlanReaders,
 } from "@lervo/repository-knowledge-runtime";
@@ -211,6 +212,9 @@ export async function groundPlanAndCheck(
           ruleOutOfForce(input.repositoryRoot, store, path),
         );
   if (stop !== null) return { result: await stoppedCorrection({ ...input, proposed }, plan, stop) };
+  // The rule ended after the owner said these words, so only newer ones put it in force again.
+  if (plan.reasonIds.includes(RESTATES_INACTIVE_RULE))
+    return { result: await holdUnconfirmed({ ...input, proposed, reasonIds: plan.reasonIds }) };
   const later = await laterWordsKept({ ...input, proposed }, plan);
   if (later !== null) return { result: later };
   const laterRules = await laterRuleTexts(input, catalogRuleTexts(catalog));

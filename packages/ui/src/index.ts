@@ -56,6 +56,7 @@ export * from "./TextButton";
 export * from "./TextField";
 export * from "./ViewPresence";
 export * from "./Waiting";
+export * from "./WideBlock";
 export * from "./WorkingLine";
 export * from "./focus";
 export * from "./icons";

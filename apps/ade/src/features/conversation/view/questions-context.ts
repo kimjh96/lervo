@@ -1,6 +1,6 @@
 import { createContext, useContext } from "react";
 
-import type { QuestionThreads } from "../model/question-fates";
+import type { AnswerOf, QuestionFate, QuestionThreads } from "../model/question-fates";
 
 /** Sends the person's answers to the question `itemId` names; rejects with the failure. */
 export type AnswerQuestion = (
@@ -43,13 +43,40 @@ const EMPTY: QuestionsView = {
   focus: { seq: 0, to: "options" },
 };
 
+/** The question with choices that one row asks or answers, with what the row does about it. */
+export interface RowQuestion extends Pick<QuestionsView, "show" | "reveal"> {
+  /** What became of the question the row asks. */
+  readonly fate: QuestionFate | undefined;
+  /** The question the owner's message in the row answers. */
+  readonly answer: AnswerOf | undefined;
+  /** The agent that asked; null in a conversation without agents. */
+  readonly askerId: string | null;
+}
+
+/** The question the row of `itemId` asks or answers; undefined for every other row. */
+export function rowQuestion(view: QuestionsView, itemId: string): RowQuestion | undefined {
+  const fate = view.threads.fates.get(itemId);
+  const answer = view.threads.answers.get(itemId);
+  if (fate === undefined && answer === undefined) return undefined;
+  const askerId = view.askerOf(answer?.question.itemId ?? itemId);
+  return { fate, answer, askerId, show: view.show, reveal: view.reveal };
+}
+
 const AnswerContext = createContext<AnswerQuestion | undefined>(undefined);
 const QuestionsContext = createContext<QuestionsView>(EMPTY);
+
+const RowContext = createContext<RowQuestion | undefined>(undefined);
+
+/** Gives a row the question it asks or answers, if any. */
+export const RowQuestionProvider = RowContext.Provider;
+
+/** The question the row asks or answers, if any. */
+export const useRowQuestion = (): RowQuestion | undefined => useContext(RowContext);
 
 /** How the conversation answers its agents' questions; without it, choices show as text. */
 export const QuestionAnswers = AnswerContext.Provider;
 
-/** The timeline's questions with choices, for its rows and the card above the reply card. */
+/** The timeline's questions with choices, for the card above the reply card and the line under it. */
 export const Questions = QuestionsContext.Provider;
 
 export function useAnswerQuestion(): AnswerQuestion | undefined {

@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_4d438346db7f0805b706903d"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Background knowledge assessment tells the model how many old changes have no known outcome, by reason, instead of sending the ID and hash of every one."

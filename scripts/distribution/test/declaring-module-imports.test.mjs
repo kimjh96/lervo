@@ -32,9 +32,16 @@ const workspace = {
     'import { passed } from "./passed.js";',
     "export { passed };",
     'export { two } from "@lervo/two";',
+    "export const { own, nested: [, deep], ...rest } = {",
+    "  own: 'index', nested: [0, 'index'], left: 'index',",
+    "};",
   ].join("\n"),
-  "packages/one/dist/light.js": "export const light = () => 'light';\n",
-  "packages/one/dist/heavy.js": "globalThis.heavyLoaded = true;\nexport class Heavy {}\n",
+  "packages/one/dist/light.js": [
+    "export const light = () => 'light';",
+    "export const own = 'star', deep = 'star', rest = 'star';",
+    "export default function named() {}",
+  ].join("\n"),
+  "packages/one/dist/heavy.js": "export class Heavy {}\nexport const named = 'heavy';\n",
   "packages/one/dist/renamed.js": "const inner = 'inner';\nexport { inner };\n",
   "packages/one/dist/passed.js": "export function passed() {\n  return 'passed';\n}\n",
   "packages/one/dist/part.js": "export const part = 'part';\n",
@@ -88,6 +95,20 @@ it("imports each name from the module that declares it, and loads no other modul
     "packages/one/dist/renamed.js",
     "packages/two/dist/index.js",
   ]);
+});
+
+it("takes a destructured export for the module's own, over a star's export of the same name", async () => {
+  const { module } = await bundle(
+    'import { own, deep, rest } from "@lervo/one";\nexport const seen = [own, deep, rest];\n',
+  );
+  expect(module.seen).toEqual(["index", "index", { left: "index" }]);
+});
+
+it("does not take a default export's own name for an export", async () => {
+  const { module } = await bundle(
+    'import { named } from "@lervo/one";\nexport const seen = named;\n',
+  );
+  expect(module.seen).toBe("heavy");
 });
 
 it("leaves an import it cannot follow as written", async () => {

@@ -24,8 +24,8 @@ export function AgentMessage({
   // The reply streams until its item completes and the pacer has shown all of it.
   const live = item.state === "streaming" || text.length < item.text.length;
   // A message a later copy repeats gives its space back (`repeatedMessages`).
-  const repeated = useNoticeOver(item.itemId);
-  const held = useHeldWord(item.itemId);
+  const repeated = useNoticeOver();
+  const held = useHeldWord();
   const words = <AgentText text={text} live={live} className={styles.agent} />;
   // A message after an answer a hook held stands behind that answer's line (`heldWords`).
   if (held !== undefined)

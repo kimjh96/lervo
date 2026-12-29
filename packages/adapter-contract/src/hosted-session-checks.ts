@@ -258,7 +258,7 @@ function hookViolations(
     if (!launch.arguments.includes(hooks.settingsPath))
       violations.push(`${where}: the launch does not pass the settings file`);
     // Terminal hooks: a handler for every listed event, with its matcher, and every other handler,
-    // with their environment, or none at all.
+    // with its time limit and their environment, or none at all.
     const terminal = {
       command: "lervo terminal",
       events: [
@@ -270,9 +270,9 @@ function hookViolations(
           event: "PreToolUse",
           matcher: "Agent|WebFetch",
           command: "lervo terminal --every-reply",
-          timeoutSeconds: 10,
+          timeoutSeconds: 101,
         },
-        { event: "PostToolBatch", command: "lervo terminal --batch", timeoutSeconds: 10 },
+        { event: "PostToolBatch", command: "lervo terminal --batch", timeoutSeconds: 102 },
       ],
       environment: { LERVO_HOOK_CHECK: "1" },
     };
@@ -288,6 +288,7 @@ function hookViolations(
         (handler) =>
           content.includes(JSON.stringify(handler.event)) &&
           content.includes(JSON.stringify(handler.command)) &&
+          new RegExp(`\\b${handler.timeoutSeconds}\\b`, "u").test(content) &&
           ("matcher" in handler ? content.includes(JSON.stringify(handler.matcher)) : true),
       ),
       hooked.environment.LERVO_HOOK_CHECK === "1",

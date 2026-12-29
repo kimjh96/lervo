@@ -2,6 +2,7 @@ import {
   AGENT_MEMORY_WORK_REFERENCE_CHARACTERS,
   agentMemoryGroundLines,
   agentMemoryGroundNames,
+  agentMemoryGroundPaths,
   agentMemoryGroundWork,
   agentMemoryWrittenAt,
   sha256,
@@ -43,8 +44,8 @@ const ended = (record: WorkRecord | null) =>
 
 const digest = (value: unknown) => sha256(JSON.stringify(value));
 
-function wordsOf({ text, scope }: AgentMemoryEntry): string {
-  return digest([text, scope.paths]);
+function wordsOf(entry: AgentMemoryEntry): string {
+  return digest([entry.text, agentMemoryGroundPaths(entry)]);
 }
 
 function workGround(entry: AgentMemoryEntry, findWork: FindWork): string {
@@ -53,11 +54,11 @@ function workGround(entry: AgentMemoryEntry, findWork: FindWork): string {
 
 /** The lines of its files around the names an entry uses, by the texts of those files. */
 function linesGround(
-  { text, scope }: AgentMemoryEntry,
+  entry: AgentMemoryEntry,
   textOf: (path: string) => string | undefined,
 ): MemoryGround["lines"] {
-  const names = agentMemoryGroundNames(text);
-  const found = scope.paths.map((path) => {
+  const names = agentMemoryGroundNames(entry.text);
+  const found = agentMemoryGroundPaths(entry).map((path) => {
     const lines = textOf(path)?.split("\n") ?? [];
     return agentMemoryGroundLines(lines, names).map((index) => lines[index]!.trim());
   });
@@ -91,7 +92,7 @@ async function readLines(
   const oldest = [...seenFirst].map(({ entry }) => agentMemoryWrittenAt(entry)).sort()[0];
   const tipAt = oldest === undefined ? () => null : await tipsSince(root, tree.tip, oldest);
   // Entries about one file are read together, so few files are read twice.
-  const paths = ({ entry }: StoredAgentMemory) => entry.scope.paths;
+  const paths = ({ entry }: StoredAgentMemory) => agentMemoryGroundPaths(entry);
   const inOrder = [...look].sort((left, right) =>
     (paths(left)[0] ?? "").localeCompare(paths(right)[0] ?? ""),
   );
@@ -138,7 +139,7 @@ export async function trackMemoryGround(input: {
     (stored) =>
       changed === null ||
       seenFirst.has(stored) ||
-      stored.entry.scope.paths.some((path) => changed.has(path)),
+      agentMemoryGroundPaths(stored.entry).some((path) => changed.has(path)),
   );
   const lines = await readLines(root, tree, look, seenFirst);
   const items: MemoryGroundState["items"] = {};

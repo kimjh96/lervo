@@ -86,9 +86,18 @@ export interface KnowledgeTurnCall {
  * a hook, or another agent wrote are never entries. `line` is the position, in the lines read, of
  * the line the entry starts on, so a judgment can say where in the transcript a break was written
  * (ADR-0854); a message the provider wrote over several lines starts on its first.
+ *
+ * `retold` marks a message whose wording is the provider's: the person was shown it as the agent's,
+ * and it says what the agent said, but the transcript does not hold the agent's own words. It can
+ * tell whom a message named; it can never show how the agent speaks.
  */
 export type KnowledgeTurnEntry =
-  | { readonly kind: "text"; readonly text: string; readonly line: number }
+  | {
+      readonly kind: "text";
+      readonly text: string;
+      readonly line: number;
+      readonly retold?: true;
+    }
   | {
       readonly kind: "tool";
       readonly toolName: string;
@@ -132,6 +141,11 @@ export interface KnowledgeDeliveryReading {
    * cut or moved to a file.
    */
   readonly contextCharacterLimit: number;
+  /**
+   * The longest hook answer the provider was seen to show the model whole, or null where no run has
+   * shown one. `contextCharacterLimit` is Lervo's own bound and may be lower.
+   */
+  readonly wholeAnswerCharacters: number | null;
   /** The tools the pre-tool hook sends, as the hook's matcher takes them, such as `Read|Bash`. */
   readonly knowledgeTools: string;
   /**
@@ -145,6 +159,18 @@ export interface KnowledgeDeliveryReading {
    * the summary. False for a provider that does not, or where no run has shown it.
    */
   readonly compactionTakesInstruction: boolean;
+  /**
+   * Whether the provider itself wrote all of `prompt`, to tell the agent that work it left running
+   * has ended: what a tool's result would have said, and nobody's words. Absent for a provider
+   * that sends no such prompt, or where no run has shown one.
+   */
+  providerNotice?(prompt: string): boolean;
+  /**
+   * The provider process whose hook has `environment`, or null when it names none. A clear keeps the
+   * process and changes the session's ID, while a provider that an agent starts is another process
+   * with the same inherited variables (ADR-1099). Absent for a provider that never tells.
+   */
+  sessionProcess?(environment: Readonly<Record<string, string | undefined>>): string | null;
   /**
    * What one tool call does, in order, read from its direct statements; empty for a call delivery
    * has nothing to say about. What another program the call runs does is not read (ADR-0808).

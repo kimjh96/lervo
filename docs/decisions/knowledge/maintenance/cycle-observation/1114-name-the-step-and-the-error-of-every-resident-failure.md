@@ -15,8 +15,8 @@ From 2026-12-28 to 13:00 UTC on 2026-12-29 the log of the installed knowledge ho
 ## Decision
 
 1. **Every report names its step.** The subject is a required argument of the callback, so a new reporter that names none does not compile. The log line starts with that step's own text. `Knowledge convergence failed` now means a failed cycle only.
-2. **A failure without a Lervo code tells its names.** Its detail holds the error's name, its system code, SQLite's result code, the signal that ended a process, and the first named function outside Node that threw it, and then the same for the error it gives as its cause. Each is kept only when it has the form of a name.
-3. **A message still never enters.** ADR-0465's limit stays: only a typed Lervo failure tells its message. The function is read from the stack after the message, because a message can hold any line.
+2. **A failure without a Lervo code tells its names.** Its detail holds the error's name, its system code, SQLite's result code, the signal that ended a process, and the first named function outside Node that threw it, and then the same for the error it gives as its cause. Each is kept only when it has the form of a name, and the whole detail ends at the 300 characters that the private state keeps. A failure of the health refresh crosses from its own process with all of these.
+3. **A message still never enters.** ADR-0465's limit stays: only a typed Lervo failure tells its message. The function is read from the stack after the message, because a message can hold any line. A stack that does not hold the message names no function.
 4. The code stays `unclassified_failure`, so what counts it goes on.
 
 ## Rejected alternatives

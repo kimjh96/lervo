@@ -48,6 +48,13 @@ export interface RuleSendBack {
   settledAt?: string;
 }
 
+/** How many retold messages the finished line checks of a session read. */
+export interface RetoldCount {
+  messages: number;
+  /** The record is older than the count: how many came before it is unknown and stays so. */
+  earlierNotCounted: boolean;
+}
+
 /**
  * One session's record: how far the line check read, the check in flight, the stretches no check
  * read, and every send-back, oldest first.
@@ -65,6 +72,11 @@ export interface RuleSendBackRecord {
    * did not finish. The session's `Stop` still judges its turn; these say what the line missed.
    */
   unchecked: { stretches: number; bytes: number };
+  /**
+   * Messages of the agent the transcript holds only in the provider's words, which neither a line
+   * check nor a `Stop` judges. Absent in a record no check has counted in yet: unknown, not zero.
+   */
+  retold?: RetoldCount;
   sendBacks: RuleSendBack[];
   updatedAt: string;
 }
@@ -112,6 +124,7 @@ export function emptySendBackRecord(provider: "claude" | "codex", now: Date): Ru
     transcriptPath: null,
     checkedTo: 0,
     unchecked: { stretches: 0, bytes: 0 },
+    retold: { messages: 0, earlierNotCounted: false },
     sendBacks: [],
     updatedAt: now.toISOString(),
   };

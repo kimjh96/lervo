@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_a46b3b133ca04db53e260caa"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "`lervo knowledge lint` no longer reads documents that did not change since the last lint, so a repeated lint used 30 to 45% less CPU time at 2,000 to 8,000 documents."

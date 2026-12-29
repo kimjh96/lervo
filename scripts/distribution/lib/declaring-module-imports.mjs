@@ -147,10 +147,22 @@ function readExports(file) {
           });
       else module.declared.add(statement.exportClause.name.text);
     } else if (statement.modifiers?.some(({ kind }) => kind === ts.SyntaxKind.ExportKeyword)) {
-      if (statement.name !== undefined) module.declared.add(statement.name.text);
+      // `export default function name() {}` exports `default`; its own name stays in the module.
+      const isDefault = statement.modifiers.some(
+        ({ kind }) => kind === ts.SyntaxKind.DefaultKeyword,
+      );
+      if (statement.name !== undefined && !isDefault) module.declared.add(statement.name.text);
       for (const { name } of statement.declarationList?.declarations ?? [])
-        if (ts.isIdentifier(name)) module.declared.add(name.text);
+        for (const bound of boundNames(name)) module.declared.add(bound);
     }
   }
   return module;
+}
+
+/** Every name a declaration binds, through any depth of `{ a, b: [c] }`. */
+function boundNames(name) {
+  if (ts.isIdentifier(name)) return [name.text];
+  return name.elements.flatMap((element) =>
+    ts.isOmittedExpression(element) ? [] : boundNames(element.name),
+  );
 }

@@ -1,10 +1,8 @@
 import { createContext, useContext } from "react";
 
-const OverContext = createContext<ReadonlySet<string>>(new Set());
+const OverContext = createContext(false);
 
-/** The timeline's notices that say nothing any more, by item (`noticesOver`). */
-export const NoticesOver = OverContext.Provider;
+/** Tells a row's item whether it says nothing any more (`itemsOver`). */
+export const NoticeOver = OverContext.Provider;
 
-export function useNoticeOver(itemId: string): boolean {
-  return useContext(OverContext).has(itemId);
-}
+export const useNoticeOver = (): boolean => useContext(OverContext);

@@ -3,7 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-22
 Amends: [ADR-0726](../0726-let-each-agent-keep-what-it-learned-at-the-moment-it-learned-it.md) (what a `problem` verdict leaves in memory), [ADR-0852](../0852-name-why-owner-discipline-goes-unchecked-and-rebuild-each-check-where-it-is-owned.md) (why lessons miss where they apply)
-Amended by: [ADR-0895](0895-judge-repeats-over-one-look-back-and-say-why-a-result-came-back.md) (returns, evidence, and the repeat measure)
+Amended by: [ADR-0895](0895-judge-repeats-over-one-look-back-and-say-why-a-result-came-back.md) (returns, evidence, and the repeat measure), [ADR-1074](1074-bring-a-lesson-on-its-own-files-and-a-folders-lesson-again-only-at-a-write.md) (lessons on the file itself come before a folder's, and a named file is also looked for where the sender stands)
 Related: [agent memory capture](../../../../specifications/knowledge/knowledge-store/agent-memory-capture.md#what-a-review-sent-back), [ADR-0701](../0701-take-agent-memory-from-work-records-not-from-reading-turns.md), pli_34cf6939707a412bbeb7ffe1
 
 ## Context

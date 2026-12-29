@@ -17,7 +17,11 @@ import {
   type PlannedWords,
   type StoreInstructionPlanning,
 } from "./instruction-store-planning.js";
-import { planWordsSaidNow, SENTENCES_OVER_SINCE } from "./rule-sentences-over.js";
+import {
+  planWordsSaidNow,
+  RESTATES_INACTIVE_RULE,
+  SENTENCES_OVER_SINCE,
+} from "./rule-sentences-over.js";
 import { restatedWordsOf, ruleOutOfForce } from "./durable-instruction-restatement-stop.js";
 import { crossCheckCapturedInstruction } from "./instruction-capture-cross-check.js";
 import { holdOwnerRule, type ProposedOwnerRule } from "./instruction-capture-held-rule.js";
@@ -188,6 +192,10 @@ async function materializeInstruction(input: {
       ? assessment.durableInstruction
       : restatementOf(assessment.durableInstruction, restates);
   const plan = await planInstruction({ ...input, store, restates, instruction });
+  // The rule ended after the words. One an agent submitted is held, so its author sees why; the
+  // settled turn of any other says that the rule its words state is not in force.
+  if (plan.reasonIds.includes(RESTATES_INACTIVE_RULE))
+    return capture.retained === true ? RESTATES_INACTIVE_RULE : "covered_rule_not_in_force";
   const overSince = plan.reasonIds.includes(SENTENCES_OVER_SINCE);
   // Restating a rule out of force, or one with sentences that are over, brings all of it back, so
   // it is never covered. Words said before those sentences were over bring none of them back.
@@ -218,7 +226,7 @@ async function materializeInstruction(input: {
     plan.targetPath !== null &&
     (await ruleOutOfForce(root, store, plan.targetPath))
   )
-    return "restates_inactive_rule";
+    return RESTATES_INACTIVE_RULE;
   // Later words win by when the owner said them: a turn that waited never replaces a newer rule.
   // A restatement rests on the very messages of the rule it restates, said when they were.
   const turns =

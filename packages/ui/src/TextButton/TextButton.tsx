@@ -13,6 +13,9 @@ export function TextButton(props: {
   tone: "link" | "quiet";
   onClick: (event: MouseEvent<HTMLButtonElement>) => void;
   children: ReactNode;
+  /** Words that may be longer than their line, such as a title: they end in an ellipsis where the
+   * line does, and the pointer shows them whole. */
+  shortens?: boolean | undefined;
   /** A link whose target is not known yet reads as the sentence around it. */
   disabled?: boolean | undefined;
 }) {
@@ -21,6 +24,10 @@ export function TextButton(props: {
       type="button"
       className={styles.text}
       data-tone={props.tone}
+      data-shortens={props.shortens === true ? "" : undefined}
+      title={
+        props.shortens === true && typeof props.children === "string" ? props.children : undefined
+      }
       disabled={props.disabled}
       onClick={props.onClick}
     >
