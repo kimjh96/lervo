@@ -91,6 +91,23 @@ describe("answers the stage settled in a view (ADR-1117)", () => {
     expect((await observed(f)).findings).toHaveLength(1);
   });
 
+  it.each([
+    ["while its answer waits for the review", 1],
+    ["after it was answered", 3],
+  ])("closes a question recorded again %s, and asks it once", async (_when, cycles) => {
+    const f = await questioned(["one"]);
+    for (let cycle = 0; cycle < cycles; cycle += 1) await f.cycle(new Date(testNow()), "apply", 1);
+    expect(await readDocumentFreshnessAssessments(f.root)).toHaveLength(cycles === 1 ? 0 : 1);
+    await new Promise((passed) => setTimeout(passed, 5));
+    await f.queueSuspicion(document("one"), "src/one.ts");
+    await settle(f, 1);
+    expect(await observed(f)).toMatchObject({ findings: [], complete: true });
+    expect((await f.providerCalls()).map((call) => call.task)).toEqual([
+      "document_freshness_candidate",
+      "document_freshness_assessment_review",
+    ]);
+  });
+
   it("closes only the question it answered, not one raised while the answer waited", async () => {
     const f = await freshnessFixture(5);
     fixtures.push(f);

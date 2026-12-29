@@ -1,10 +1,20 @@
 import { expect, it } from "vitest";
 
 import {
+  documentFreshnessFindingAnswered,
   documentFreshnessQuestion,
   documentFreshnessQuestionAnswers,
 } from "../src/document-freshness-assessment.js";
 
+const findingDigest = `sha256:${"a".repeat(64)}`;
+const witness = {
+  schemaVersion: 1 as const,
+  policyHash: findingDigest,
+  verificationContractHash: findingDigest,
+  referenceDigest: findingDigest,
+  objects: [],
+  evidence: [],
+};
 const at = (hour: number) => `2026-12-29T0${hour}:00:00.000Z`;
 const reason = (name: string, kind = "path_changed", via: string | null = null) => ({
   reason: kind,
@@ -40,8 +50,21 @@ it("takes a finding's question from its suspicion, each reason once", () => {
     { ...reason("a"), line: 9 },
     { ...reason("c", "target_amended"), line: 2 },
   ];
-  expect(documentFreshnessQuestion({ suspicions, suspicionRaisedAt: at(1) })).toEqual(
-    question(1, reason("a")),
-  );
-  expect(documentFreshnessQuestion({})).toBeUndefined();
+  expect(
+    documentFreshnessQuestion({ findingDigest, suspicions, suspicionRaisedAt: at(1) }),
+  ).toEqual({ ...question(1, reason("a")), findingDigest });
+  expect(documentFreshnessQuestion({ findingDigest })).toBeUndefined();
+});
+
+it("answers the very finding it was asked about, and no other", () => {
+  const answer = (asked?: ReturnType<typeof question> & { findingDigest?: string }) => [
+    { assessment: { dependency: { ...witness, ...(asked && { question: asked }) } } },
+  ];
+  const asked = question(1, reason("a"));
+  const answered = (...given: Parameters<typeof answer>) =>
+    documentFreshnessFindingAnswered({ findingDigest }, answer(...given));
+  expect(answered({ ...asked, findingDigest })).toBe(true);
+  expect(answered({ ...asked, findingDigest: `sha256:${"b".repeat(64)}` })).toBe(false);
+  expect(answered(asked)).toBe(false);
+  expect(answered()).toBe(false);
 });

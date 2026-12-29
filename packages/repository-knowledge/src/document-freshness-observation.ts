@@ -8,6 +8,7 @@ import {
   statedRemovedNames,
   type DocumentCodeNameHealth,
 } from "./document-code-names.js";
+import { documentFreshnessFindingAnswered } from "./document-freshness-assessment.js";
 import { documentFreshnessDocumentOwnership } from "./document-freshness-classification.js";
 import type {
   DocumentFreshnessFindingSource,
@@ -335,7 +336,11 @@ export async function observeDocumentFreshnessFindings(input: {
       supersededBy: successors.get(path) ?? null,
       detectedAt: input.now.toISOString(),
     });
-    if (finding.reasons.length > 0 && finding.publicationGroup !== "historical")
+    if (
+      finding.reasons.length > 0 &&
+      finding.publicationGroup !== "historical" &&
+      !documentFreshnessFindingAnswered(finding, assessments)
+    )
       findings.push(finding);
   }
   return {
