@@ -37,3 +37,7 @@ The visit is a small part of the commands that wait for it. On 2026-12-28 the st
 The wrapper adds no alternate capture path. Its comment describes stat-identity hash reuse, but the imported implementation is required to establish cache validation, invalidation, filesystem safety, and behavior after cache corruption. This call site proves neither that every capture avoids rehashing nor a measured latency improvement.
 
 See [prompt assembly](prompt-assembly.md) for compact-mode delegation and [terminal repository changes](../repository-change-adapter-boundaries/terminal-turns.md) for before/after revision and manifest-binding checks. These source boundaries establish neither installed hook activation nor successful background knowledge review.
+
+## Decisions
+
+- [ADR-0329: Bound terminal snapshots for asset repositories](../../../decisions/execution/providers/hooks/0329-bound-terminal-snapshots-for-asset-repositories.md)

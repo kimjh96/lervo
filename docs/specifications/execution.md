@@ -32,6 +32,9 @@ Defines provider-neutral managed execution and evidence contracts. ADRs retain r
 - [Conflict-safe repository replica continuation](../decisions/coordination/sync/0396-conflict-safe-repository-replica-continuation.md): exact uncommitted Mac/WSL source handoff, bidirectional compare-and-swap, readiness receipts, and native-work completion enforcement.
 - [Open collaboration platform](../decisions/foundation/0452-open-collaboration-by-default-with-authority-at-consequential-effects.md): open-by-default edges over a hardened core, cross-check, reversible effect, and notice at consequential effects ([ADR-0561](../decisions/foundation/0561-decide-without-the-owner-cross-check-reversible-effect-notice.md)), core robustness mechanisms, the measurement contract (ADR-0459), and completion labels; delivery in [the platform roadmap](../roadmap/open-collaboration-platform.md).
 - [Product surfaces](execution/product-surfaces.md): the Lervo ADE as the reference surface, its installed acceptance, responsibility separation, unified search, canonicalization, observability, and compatibility.
+- [Managed execution and operations](../execution/orchestration/execution.md)
+- [Local diagnostics](execution/local-diagnostics.md)
+- [Current runtime verification and maintenance amendments](runtime-verification-and-maintenance-amendments.md)
 
 ## References
 
