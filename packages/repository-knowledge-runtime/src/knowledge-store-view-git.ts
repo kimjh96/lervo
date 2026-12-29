@@ -25,10 +25,8 @@ export class KnowledgeStoreViewGitError extends Error {
 const BASE_IDENTITY: NodeJS.ProcessEnv = {
   GIT_AUTHOR_NAME: "Lervo",
   GIT_AUTHOR_EMAIL: "lervo@lervo.invalid",
-  GIT_AUTHOR_DATE: "2000-01-01T00:00:00Z",
   GIT_COMMITTER_NAME: "Lervo",
   GIT_COMMITTER_EMAIL: "lervo@lervo.invalid",
-  GIT_COMMITTER_DATE: "2000-01-01T00:00:00Z",
 };
 
 export function viewGit(
@@ -85,6 +83,8 @@ export async function treeOf(root: string, commit: string): Promise<string> {
 /**
  * The commit whose parent is `head` and whose tree is `head`'s with `entries` applied: bytes for a
  * file, `null` to remove one. The checkout's index is untouched; a temporary index builds the tree.
+ * It takes `head`'s date: the same base is then the same commit, and a reader that ages a document
+ * by its last commit does not take what the base sets for years old.
  */
 export async function writeBaseCommit(
   root: string,
@@ -136,12 +136,15 @@ export async function writeBaseCommit(
         input: `${lines.join("\n")}\n`,
       });
     const tree = (await viewGit(root, ["write-tree"], "base", { env })).toString("utf8").trim();
+    const date = (await viewGit(root, ["show", "--no-patch", "--format=%cI", head], "base"))
+      .toString("utf8")
+      .trim();
     return (
       await viewGit(
         root,
         ["commit-tree", tree, "-p", head, "-m", "Lervo knowledge store view base"],
         "base",
-        { env: BASE_IDENTITY },
+        { env: { ...BASE_IDENTITY, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date } },
       )
     )
       .toString("utf8")

@@ -32,6 +32,7 @@ import {
   type KnowledgeStoreViewLocation,
   type KnowledgeStoreViewRegistration,
 } from "./knowledge-store-view-location.js";
+import { withdrawUndoneSplitParts } from "./knowledge-store-view-split-parts.js";
 import { setupBoundToCommit, uncommittedKnowledgeSetup } from "./uncommitted-knowledge-setup.js";
 import { recordVerificationBase } from "./verification-base.js";
 
@@ -139,11 +140,10 @@ export async function syncKnowledgeStoreView(
   const location = knowledgeStoreViewLocation(await realpath(checkoutRoot));
   const head = await knowledgeStoreViewHead(location.checkoutRoot, storage);
   if (head === null) throw new Error("The checkout has no commit to build a convergence view on.");
-  const base = await knowledgeStoreViewBase(
-    location.checkoutRoot,
-    storage,
-    await commitWithSetup(location.checkoutRoot, head),
-  );
+  const start = await commitWithSetup(location.checkoutRoot, head);
+  let base = await knowledgeStoreViewBase(location.checkoutRoot, storage, start);
+  if (await withdrawUndoneSplitParts(storage, location.checkoutRoot, base.undoneParts))
+    base = await knowledgeStoreViewBase(location.checkoutRoot, storage, start);
   const registration = await readKnowledgeStoreViewRegistration(location);
   const exists = await viewExists(location);
   if (exists && registration?.baseDigest === base.digest && registration.baseCommit !== null) {
