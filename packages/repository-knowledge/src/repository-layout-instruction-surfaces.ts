@@ -19,13 +19,14 @@ import {
   type RepositoryKnowledgePreparedScanOptions,
   type RepositoryKnowledgeScanOptions,
   type RepositorySource,
+  type RepositorySourceUnitIdentity,
 } from "./types.js";
 
 /** Why a present entrypoint stops the plan, and what lets it continue. */
 const ENTRYPOINT_NOT_INCLUDED = `${INSTRUCTION_ENTRYPOINT_PATH} is present, but Lervo does not read it as an instruction source, so its routes cannot be refreshed. Make it a regular file that Git does not ignore.`;
 
 function routedInstructionSurfaces(
-  scan: RepositoryKnowledgeScan,
+  scan: RepositoryKnowledgeScan<RepositorySourceUnitIdentity>,
   executableCandidates: RepositoryLayoutCandidate[],
 ): {
   instructions: Array<{ toPath: string; instructionPaths?: string[] }>;
@@ -66,7 +67,7 @@ function routedInstructionSurfaces(
  * refresh: the structural migration creates the file with its routes (ADR-0872).
  */
 export function planRepositoryInstructionRouteRefresh(input: {
-  scan: RepositoryKnowledgeScan;
+  scan: RepositoryKnowledgeScan<RepositorySourceUnitIdentity>;
   generatedPaths: ReadonlySet<string>;
   executableCandidates: RepositoryLayoutCandidate[];
   referenceChanges: ReadonlyMap<string, RepositoryLayoutReferenceChange>;
@@ -154,7 +155,7 @@ export function planRepositoryInstructionRouteRefresh(input: {
 export async function planInstructionBridgeRecordOperations(input: {
   root: string;
   supplementalSources?: RepositoryKnowledgeScanOptions["supplementalSources"];
-  preparedScan?: RepositoryKnowledgePreparedScanOptions["preparedScan"];
+  preparedScan?: RepositoryKnowledgePreparedScanOptions<RepositorySourceUnitIdentity>["preparedScan"];
   referenceChanges: ReadonlyMap<string, RepositoryLayoutReferenceChange>;
   managedAgentRouteOperation: KnowledgeFileOperation | null;
 }): Promise<KnowledgeFileOperation[]> {

@@ -8,8 +8,13 @@ import {
 } from "./repository-source-classification.js";
 import { extractUnits, wholeSourceUnit } from "./repository-source-units.js";
 import { observedOnlySource } from "./scan-retention.js";
-import { scanSnapshotIds, snapshotSourceJson } from "./scan-snapshot-ids.js";
-import type { RepositoryKnowledgeScan, RepositorySource } from "./types.js";
+import { scanSnapshotIds, snapshotSourceJson, sourceWithoutText } from "./scan-snapshot-ids.js";
+import type {
+  RepositoryKnowledgeScan,
+  RepositorySource,
+  RepositorySourceUnit,
+  RepositorySourceUnitIdentity,
+} from "./types.js";
 import { RepositoryKnowledgeError } from "./types.js";
 
 export function serializableScan(
@@ -18,40 +23,51 @@ export function serializableScan(
   const { generatedPathsLeftOut: _leftOut, ...held } = scan;
   return {
     ...held,
-    sources: scan.sources.map(({ content: _content, ...source }) => source),
+    sources: scan.sources.map(sourceWithoutText),
   };
 }
+
+/** A projection keeps the units it was given and extracts whole ones for the sources it changes. */
+type ProjectedScan<Unit extends RepositorySourceUnitIdentity> = RepositoryKnowledgeScan<
+  Unit | RepositorySourceUnit
+>;
 
 /**
  * The scan's two snapshot IDs over its current sources and units. Each digests the whole scan, so a
  * batch of projections computes them once at the end instead of once per changed source.
  */
-function withSnapshotIds(scan: RepositoryKnowledgeScan): RepositoryKnowledgeScan {
+function withSnapshotIds<Unit extends RepositorySourceUnitIdentity>(
+  scan: RepositoryKnowledgeScan<Unit>,
+): RepositoryKnowledgeScan<Unit> {
   return { ...scan, ...scanSnapshotIds(scan) };
 }
 
-export function relocateRepositoryKnowledgeScanSource(input: {
-  scan: RepositoryKnowledgeScan;
+export function relocateRepositoryKnowledgeScanSource<
+  Unit extends RepositorySourceUnitIdentity,
+>(input: {
+  scan: RepositoryKnowledgeScan<Unit>;
   fromPath: string;
   toPath: string;
-}): RepositoryKnowledgeScan {
+}): ProjectedScan<Unit> {
   return withSnapshotIds(relocateSource(input.scan, input));
 }
 
 /** Moves of several sources in order; the snapshot IDs are computed once, after the last move. */
-export function relocateRepositoryKnowledgeScanSources(
-  scan: RepositoryKnowledgeScan,
+export function relocateRepositoryKnowledgeScanSources<Unit extends RepositorySourceUnitIdentity>(
+  scan: RepositoryKnowledgeScan<Unit>,
   moves: ReadonlyArray<{ fromPath: string; toPath: string }>,
-): RepositoryKnowledgeScan {
+): ProjectedScan<Unit> {
   if (moves.length === 0) return scan;
-  return withSnapshotIds(moves.reduce((current, move) => relocateSource(current, move), scan));
+  return withSnapshotIds(
+    moves.reduce<ProjectedScan<Unit>>((current, move) => relocateSource(current, move), scan),
+  );
 }
 
 /** One move without its snapshot IDs, which the caller computes. */
-function relocateSource(
-  scan: RepositoryKnowledgeScan,
+function relocateSource<Unit extends RepositorySourceUnitIdentity>(
+  scan: RepositoryKnowledgeScan<Unit>,
   move: { fromPath: string; toPath: string },
-): RepositoryKnowledgeScan {
+): ProjectedScan<Unit> {
   const input = { scan, ...move };
   const source = input.scan.sources.find((item) => item.path === input.fromPath);
   if (
@@ -173,7 +189,7 @@ export function splitRepositoryKnowledgeScanSource(input: {
 }
 
 function observedOnlyByteChange(
-  scan: RepositoryKnowledgeScan,
+  scan: Pick<RepositoryKnowledgeScan, "skippedForBudget" | "retention">,
   delta: number,
 ): Pick<RepositoryKnowledgeScan, "skippedForBudget" | "retention"> {
   const { observedOnly } = scan.retention;
@@ -183,11 +199,13 @@ function observedOnlyByteChange(
   };
 }
 
-export function upsertRepositoryKnowledgeScanSource(input: {
-  scan: RepositoryKnowledgeScan;
+export function upsertRepositoryKnowledgeScanSource<
+  Unit extends RepositorySourceUnitIdentity,
+>(input: {
+  scan: RepositoryKnowledgeScan<Unit>;
   path: string;
   content: string;
-}): RepositoryKnowledgeScan {
+}): ProjectedScan<Unit> {
   const scan = upsertSource(input.scan, input);
   return scan === input.scan ? scan : withSnapshotIds(scan);
 }
@@ -197,29 +215,33 @@ export function upsertRepositoryKnowledgeScanSource(input: {
  * A layout migration projects every moved and rewritten document this way, which made planning
  * quadratic in the number of changed documents when each replacement digested the whole scan.
  */
-export function upsertRepositoryKnowledgeScanSources(
-  scan: RepositoryKnowledgeScan,
+export function upsertRepositoryKnowledgeScanSources<Unit extends RepositorySourceUnitIdentity>(
+  scan: RepositoryKnowledgeScan<Unit>,
   changes: ReadonlyArray<{ path: string; content: string }>,
-): RepositoryKnowledgeScan {
+): ProjectedScan<Unit> {
   if (changes.length === 0) return scan;
-  const changed = changes.reduce((current, change) => upsertSource(current, change), scan);
+  const changed = changes.reduce<ProjectedScan<Unit>>(
+    (current, change) => upsertSource(current, change),
+    scan,
+  );
   return changed === scan ? scan : withSnapshotIds(changed);
 }
 
 /** One replacement without its snapshot IDs, which the caller computes. */
-function upsertSource(
-  scan: RepositoryKnowledgeScan,
+function upsertSource<Unit extends RepositorySourceUnitIdentity>(
+  scan: RepositoryKnowledgeScan<Unit>,
   change: { path: string; content: string },
-): RepositoryKnowledgeScan {
+): ProjectedScan<Unit> {
   const input = { scan, ...change };
   const existing = input.scan.sources.find((item) => item.path === input.path);
   // An observed-only source stays observed-only. If the new size moves the retention boundary, the
-  // real rescan differs and digest comparison fails instead of inventing retained units.
+  // real rescan differs and digest comparison fails instead of inventing retained units. A deferred
+  // one is replaced like a held one: its text could be read, and the caller gives the new one.
   const observedOnly = existing !== undefined && observedOnlySource(existing);
   if (
     existing !== undefined &&
     (existing.status !== "included" ||
-      (existing.content === undefined && !observedOnly) ||
+      (existing.content === undefined && existing.contentRetention === undefined) ||
       existing.contentHash === null)
   ) {
     throw new RepositoryKnowledgeError(

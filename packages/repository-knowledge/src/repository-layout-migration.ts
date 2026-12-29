@@ -61,6 +61,7 @@ import {
   type RepositoryKnowledgePreparedScanOptions,
   type RepositoryKnowledgeScan,
   type RepositoryKnowledgeScanOptions,
+  type RepositorySourceUnitIdentity,
 } from "./types.js";
 
 export {
@@ -103,8 +104,8 @@ async function loadRepositoryLayoutInputs(root: string, input: RepositoryLayoutP
  */
 async function planStructuralRefresh(input: {
   root: string;
-  scan: RepositoryKnowledgeScan;
-  virtualScan: RepositoryKnowledgeScan;
+  scan: RepositoryKnowledgeScan<RepositorySourceUnitIdentity>;
+  virtualScan: RepositoryKnowledgeScan<RepositorySourceUnitIdentity>;
   taxonomySource: string;
   taxonomy: DecisionTaxonomy;
   moves: RepositoryLayoutMove[];
@@ -154,7 +155,7 @@ async function planStructuralRefresh(input: {
 async function planRepositoryLayoutCandidateOutcomes(input: {
   root: string;
   request: RepositoryLayoutPlanRequest;
-  scan: RepositoryKnowledgeScan;
+  scan: RepositoryKnowledgeScan<RepositorySourceUnitIdentity>;
   policy: RepositoryKnowledgePolicy;
   taxonomy: DecisionTaxonomy;
   generatedPaths: ReadonlySet<string>;
@@ -199,7 +200,7 @@ async function planRepositoryLayoutCandidateOutcomes(input: {
 export async function createRepositoryLayoutMigrationPlan(input: {
   repositoryRoot: string;
   supplementalSources?: RepositoryKnowledgeScanOptions["supplementalSources"];
-  preparedScan?: RepositoryKnowledgePreparedScanOptions["preparedScan"];
+  preparedScan?: RepositoryKnowledgePreparedScanOptions<RepositorySourceUnitIdentity>["preparedScan"];
   documentRouteContext?: DocumentRouteResolutionContext;
   /** ADR-0601: a long-lived reader reuses concept decoding across plans; bytes are always read. */
   conceptCache?: ConceptSidecarCache;

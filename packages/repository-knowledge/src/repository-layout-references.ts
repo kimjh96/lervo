@@ -7,12 +7,12 @@ import { bytePreservedDocumentCollection } from "./document-layout.js";
 import { sha256 } from "./integrity.js";
 import type { RepositoryLayoutCandidate } from "./repository-layout-candidates.js";
 import type { RepositoryLayoutReferenceUpdate } from "./repository-layout-plan.js";
-import { observedOnlySource } from "./scan-retention.js";
 import { readObservedSourceText } from "./scanner-file-source.js";
 import {
   RepositoryKnowledgeError,
   type RepositoryKnowledgeScan,
   type RepositorySource,
+  type RepositorySourceUnitIdentity,
 } from "./types.js";
 
 /** A non-moving file whose references to moved documents change. */
@@ -139,7 +139,7 @@ export function rebaseMarkdownLinks(
  */
 export async function planRepositoryLayoutReferenceRewrites(input: {
   root: string;
-  scan: RepositoryKnowledgeScan;
+  scan: RepositoryKnowledgeScan<RepositorySourceUnitIdentity>;
   taxonomy: DecisionTaxonomy;
   generatedPaths: ReadonlySet<string>;
   movePaths: Array<{ fromPath: string; toPath: string }>;
@@ -157,11 +157,13 @@ export async function planRepositoryLayoutReferenceRewrites(input: {
       scanned.path.startsWith("knowledge/")
     )
       continue;
-    // An observed-only file (ADR-0544) may still name a moved document, so it is reread once here;
-    // only the rewritten text of a changed file stays in memory.
+    // A file whose text the scan does not hold (ADR-0544, ADR-1058) may still name a moved document,
+    // so it is read once here; only the rewritten text of a changed file stays in memory.
     const content =
       scanned.content ??
-      (observedOnlySource(scanned) && movePaths.length > 0 && !scanned.path.startsWith("@")
+      (scanned.contentRetention !== undefined &&
+      movePaths.length > 0 &&
+      !scanned.path.startsWith("@")
         ? await readObservedSourceText(root, scanned)
         : undefined);
     if (content === undefined) continue;

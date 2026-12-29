@@ -2,6 +2,7 @@ import type {
   KnowledgeMigrationPlan,
   RepositoryAgentArtifact,
   RepositoryKnowledgeScan,
+  RepositorySourceUnitIdentity,
 } from "./types.js";
 
 const reviewDispositions = new Set<RepositoryAgentArtifact["migrationDisposition"]>([
@@ -11,7 +12,7 @@ const reviewDispositions = new Set<RepositoryAgentArtifact["migrationDisposition
 ]);
 
 export function summarizeRepositoryAgentArtifacts(
-  scan: RepositoryKnowledgeScan,
+  scan: RepositoryKnowledgeScan<RepositorySourceUnitIdentity>,
 ): KnowledgeMigrationPlan["agentArtifacts"] {
   const items = scan.sources
     .flatMap((source) =>
