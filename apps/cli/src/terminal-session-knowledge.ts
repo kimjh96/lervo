@@ -18,7 +18,7 @@ import {
 } from "./terminal-knowledge-session.js";
 import { startFailureLine, terminalStartFailure } from "./terminal-start-failures.js";
 import { startPromptTurn } from "./terminal-turn-rules-record.js";
-import { rulePartHandlersAt } from "./session-running-handlers.js";
+import { rulePartHandlersAt, type CountedStart } from "./session-running-handlers.js";
 import {
   answerLimit,
   contextResets,
@@ -33,13 +33,10 @@ import {
  * a provider without a reading has no part handlers.
  */
 async function partHandlersCarry(
-  provider: TerminalIntegrationProvider,
-  executionRoot: string,
-  source: KnowledgeSessionStartSource,
-  providerSessionId: string,
+  start: CountedStart & { readonly source: KnowledgeSessionStartSource },
 ): Promise<boolean> {
-  if (knowledgeReading(provider) === null || source === "resume") return false;
-  return (await rulePartHandlersAt(provider, executionRoot, source, providerSessionId)) > 0;
+  if (knowledgeReading(start.provider) === null || start.source === "resume") return false;
+  return (await rulePartHandlersAt(start)) > 0;
 }
 
 /**
@@ -68,12 +65,13 @@ export async function sessionStartKnowledge(input: {
     const { subagentId } = input.session;
     const carry =
       subagentId === undefined &&
-      (await partHandlersCarry(
-        input.provider,
-        input.executionRoot,
-        input.session.source,
-        input.session.providerSessionId,
-      ).catch(() => false));
+      (await partHandlersCarry({
+        provider: input.provider,
+        evidenceRoot: input.evidenceRoot,
+        executionRoot: input.executionRoot,
+        source: input.session.source,
+        providerSessionId: input.session.providerSessionId,
+      }).catch(() => false));
     return deliverTerminalKnowledge({
       evidenceRoot: input.evidenceRoot,
       executionRoot: input.executionRoot,

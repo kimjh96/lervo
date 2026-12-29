@@ -245,6 +245,9 @@ export const claudeKnowledge: KnowledgeDeliveryReading = {
   contextResetSources: ["startup", "clear", "compact"],
   // Claude Code 2.1.358 did in a compaction it started itself and in one asked for with `/compact`.
   compactionTakesInstruction: true,
+  // Claude Code 2.1.358 gave the hooks before and after `/clear` the same number, its own process's.
+  sessionProcess: ({ CLAUDE_PID: process }) =>
+    process !== undefined && /^\d{1,10}$/u.test(process) ? process : null,
   toolCalls: claudeKnowledgeToolCalls,
   turnCall: claudeTurnCall,
   // `Read` shows the file's text, or the range it asked for; `Grep` and `Glob` show names, counts,
