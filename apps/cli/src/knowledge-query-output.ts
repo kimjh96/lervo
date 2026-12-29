@@ -173,7 +173,7 @@ export function unstoredCacheCause(unstored: UnstoredPreparationCache): string {
 /** One line per projection the preparation could not store, its fixed code first. */
 export function unstoredPreparationCacheLine(
   unstored: UnstoredPreparationCache,
-  command: "query" | "lint" | "status",
+  command: "query" | "lint" | "status" | "declaration" | "refresh",
 ): string {
   return `${unstored.code}: Lervo could not store the ${unstored.cache} preparation cache: ${unstoredCacheCause(unstored)}. The next ${command} prepares it again.`;
 }

@@ -58,7 +58,7 @@ The projection key covers evaluator version, HEAD, UTC day, document path and co
 
 `documentDriftAttentionIssues` maps these codes to bounded `{ code, command, detail }` lifecycle issues, plus one `document_drift_attention_truncated` item. It selects findings round-robin across codes in this priority order: `entrypoint_reference_missing`, `document_stale`, `markdown_link_target_missing`, `document_role_target_missing`, `document_staleness_unknown`. One prolific code cannot hide the others. `detail` contains only `path=`, `target=`, and `reasons=`; `command` is `lervo knowledge lint --json`.
 
-The terminal validation lifecycle in `apps/cli/src/terminal-knowledge-lifecycle-inspection.ts` derives at most four items from its lint call and returns them as `advisories`, separate from lifecycle `issues`. Advisories never change `TerminalLifecycleInspection.status` or block a Stop, worker checkpoint, or turn declaration. The exact-revision lifecycle cache stores them in an optional `advisories` field.
+The terminal validation lifecycle in `apps/cli/src/terminal-knowledge-lifecycle-steps.ts` derives at most four items from its lint call and returns them as `advisories`, separate from lifecycle `issues`. Advisories never change `TerminalLifecycleInspection.status` or block a Stop, worker checkpoint, or turn declaration. The exact-revision lifecycle cache stores them in an optional `advisories` field.
 
 Operating attention appends them to knowledge-lifecycle issues in both `lervo application attention` and the cached prompt-path projection. The projection derives `actionOwner: "agent"`, `requiresUserAction: false`, and `blocking: false` for these codes. They have no consequence class and remain within the twelve-item, 4 KiB terminal attention budget.
 
