@@ -1,4 +1,4 @@
-import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { access, chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
@@ -175,6 +175,15 @@ describe("a line that is not on its branch (ADR-1020)", () => {
       },
     ],
     [
+      "a commit that made the file a program",
+      "gone",
+      async (root) => {
+        git(root, "update-index", "--chmod=+x", "a.ts");
+        await chmod(resolve(root, "a.ts"), 0o755);
+        await commit(root, fixed);
+      },
+    ],
+    [
       "a folder put in the file's place",
       // As it reads anything but a file.
       "unknown",
@@ -284,8 +293,10 @@ describe("a line that is not on its branch (ADR-1020)", () => {
       git(at, "reflog", "expire", "--expire=now", "refs/heads/feat");
     });
     expect(presence).toBe("gone");
-    await replaceGit(root, word, (real) => `sleep 2; ${real}`);
+    const waited = resolve(root, ".git/waited");
+    await replaceGit(root, word, (real) => `sleep 2; : > '${waited}'; ${real}`);
     expect(await standing(root, item)).toBe("not_looked");
+    await expect(access(waited)).rejects.toThrow("ENOENT");
   });
 
   it("is not waited for past the time the look has, also where the line still stands", async () => {
