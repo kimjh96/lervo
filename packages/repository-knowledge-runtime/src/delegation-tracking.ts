@@ -7,6 +7,7 @@ import { promisify } from "node:util";
 import { resolveProjectPaths } from "@lervo/project";
 
 import { CONVERGENCE_DELEGATION_PATH } from "./delegation-contract.js";
+import { replacePrivateFile } from "./private-file-replace.js";
 
 const execute = promisify(execFile);
 const IGNORE_PATH = ".lervo/.gitignore";
@@ -18,8 +19,11 @@ const IGNORE_LINE = "knowledge/convergence-delegation.json";
  */
 const DELEGATION_TRACKING_COMMIT_SUBJECT = "chore: keep the convergence delegation host-local";
 
+const MIRROR_DIRECTORY = ".lervo/state/knowledge";
+const MIRROR_NAME = "convergence-delegation.json";
+
 function mirrorPath(root: string): string {
-  return resolve(resolveProjectPaths(root).state, "knowledge", "convergence-delegation.json");
+  return resolve(root, MIRROR_DIRECTORY, MIRROR_NAME);
 }
 
 /** The untracking commit whose deletion this host already restored, so it restores once. */
@@ -32,17 +36,16 @@ const mirrored = new Map<string, string>();
 /**
  * The last delegation this host read, kept under `.lervo/state`. Where an older Lervo untracked
  * the delegation with a commit (ADR-0610), pulling that commit makes Git delete the file in every
- * other checkout; the loader then restores this copy, so no host loses its delegation.
+ * other checkout; the loader then restores this copy, so no host loses its delegation. It is
+ * replaced whole: a process killed here must not leave a part of it to be restored.
  */
 export async function mirrorConvergenceDelegation(
   root: string,
   bytes: Uint8Array,
   contentHash: string,
 ): Promise<void> {
-  const path = mirrorPath(root);
-  if (mirrored.get(root) === contentHash && existsSync(path)) return;
-  await mkdir(dirname(path), { recursive: true, mode: 0o700 });
-  await writeFile(path, bytes, { mode: 0o600 });
+  if (mirrored.get(root) === contentHash && existsSync(mirrorPath(root))) return;
+  await replacePrivateFile(root, MIRROR_DIRECTORY, MIRROR_NAME, bytes);
   mirrored.set(root, contentHash);
 }
 
