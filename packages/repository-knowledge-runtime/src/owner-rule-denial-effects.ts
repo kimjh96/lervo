@@ -11,7 +11,7 @@ import { resolve } from "node:path";
 
 import { claudeKnowledge } from "@lervo/adapter-claude/knowledge";
 import { codexKnowledge } from "@lervo/adapter-codex/knowledge";
-import type { KnowledgeDeliveryReading } from "@lervo/adapter-contract";
+import type { KnowledgeDeliveryReading, KnowledgeTurnToolResult } from "@lervo/adapter-contract";
 import {
   knowledgeRuleCallDenial,
   knowledgeRuleEffects,
@@ -28,13 +28,13 @@ import {
   type ReportedRule,
   type ReportedRules,
 } from "./owner-rule-day-report.js";
-import { readTurnTranscript } from "./owner-rule-turn-evidence.js";
 import {
   readTurnJudgmentRecord,
   TURN_JUDGMENT_STATE_ROOT,
   type TurnJudgmentEntry,
 } from "./owner-rule-turn-judgments.js";
 import { readPrivateJsonFile, writePrivateJsonFile } from "./private-state-file.js";
+import { visitTurnTranscript } from "./turn-transcript-chunks.js";
 
 export const DENIAL_EFFECTS_PATH = `${TURN_JUDGMENT_STATE_ROOT}/denial-effects.json`;
 /** How long an audited turn is kept, and how far back a turn is still audited. */
@@ -54,8 +54,8 @@ const MAXIMUM_EFFECT_CHARACTERS = 300;
 const MAXIMUM_FILE_BYTES = 8 * 1024 * 1024;
 
 /**
- * How much of a turn the audit read: all of it, only its last part (its range was longer than a
- * judgment reads), or none, because the provider's transcript records no tool output Lervo reads
+ * How much of a turn the audit read: all of it, only part (its range was longer than one read
+ * takes, `TURN_STRETCH_BYTES`, or one of its lines was), or none, because the provider's transcript records no tool output Lervo reads
  * (`provider`) or the turn's transcript could not be read (`transcript`).
  */
 export type DenialEffectCoverage = "whole" | "tail" | "none";
@@ -269,10 +269,6 @@ async function auditTurn(
   const reader = reading?.turnToolResultReader?.();
   if (reading === undefined || reader === undefined)
     return { ...turn, coverage: "none", unread: "provider", misses: [] };
-  const range = entry.transcript;
-  const transcript =
-    range === null ? null : await readTurnTranscript(range.path, range.start, range.end);
-  if (transcript === null) return { ...turn, coverage: "none", unread: "transcript", misses: [] };
   const misses: DenialEffectMiss[] = [];
   const unattributed: DenialEffectMiss[] = [];
   const kept = (miss: KnowledgeRuleEffectMiss): DenialEffectMiss => ({
@@ -283,7 +279,7 @@ async function auditTurn(
     at: miss.at ?? entry.at,
   });
   const where = { home, realPath: followedPath, changes: walks.changes };
-  for (const result of reader(transcript.lines)) {
+  const look = (result: KnowledgeTurnToolResult) => {
     // Read as the pre-tool hook read it before it ran, so the check finds what it would refuse.
     const { facts } = readCallForDenials(
       reading,
@@ -297,13 +293,22 @@ async function auditTurn(
     const found = knowledgeRuleEffects(inForce, [{ ...result, facts }], where);
     misses.push(...found.misses.map(kept));
     unattributed.push(...found.unattributed.map(kept));
-  }
+  };
+  const range = entry.transcript;
+  const read =
+    range === null
+      ? null
+      : await visitTurnTranscript(range.path, range.start, range.end, (lines) =>
+          reader(lines.map(({ text }) => text)).forEach(look),
+        );
+  if (read?.status !== "read")
+    return { ...turn, coverage: "none", unread: "transcript", misses: [] };
   const pathsUnread = deniedDirectories(inForceAt(rules, entry.at)).filter((under) =>
     walks.partial.has(under),
   );
   return {
     ...turn,
-    coverage: transcript.earlierNotRead ? "tail" : "whole",
+    coverage: read.whole ? "whole" : "tail",
     ...(pathsUnread.length === 0 ? {} : { pathsUnread }),
     ...(unattributed.length === 0
       ? {}

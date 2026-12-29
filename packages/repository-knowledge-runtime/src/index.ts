@@ -234,7 +234,6 @@ export {
   TURN_ACTION_CHARACTERS,
   TURN_ACTIONS_CHARACTERS,
   TURN_PROMPT_SEARCH_BYTES,
-  TURN_TRANSCRIPT_BYTES,
   turnJudgmentEvidence,
   turnJudgmentScope,
   type TurnJudgmentScope,

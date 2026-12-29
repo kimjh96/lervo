@@ -92,6 +92,7 @@ async function writtenIn(
       reading: input.reading,
       path: input.transcriptPath,
       from: words.start,
+      end: words.end,
       lines: words.lines,
       starts: words.starts,
     });
@@ -144,6 +145,7 @@ async function judged(
       transcript: {
         lines: words.lines,
         starts: words.starts,
+        from: words.start,
         end: words.end,
         earlierNotRead: words.skipped > 0,
       },

@@ -19,6 +19,7 @@ import {
   TURN_JUDGMENT_RECORD_PATH,
   type TurnJudgmentEntry,
 } from "../src/owner-rule-turn-judgments.js";
+import { TURN_LINE_BYTES } from "../src/turn-transcript-chunks.js";
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -285,7 +286,13 @@ describe("runOwnerRuleDenialEffectCycle (ADR-0761, as ADR-0808 amends it)", () =
       orcaWrite("t1", "2026-12-08T10:30:00.000Z"),
       result("t1", "2026-12-08T10:30:04.000Z", ""),
     ]);
+    const passedOver = await transcript(root, "part", [
+      line({ type: "user", pad: "x".repeat(TURN_LINE_BYTES) }),
+      orcaWrite("t1", "2026-12-08T10:30:00.000Z"),
+      result("t1", "2026-12-08T10:30:04.000Z", ""),
+    ]);
     await judgments(root, [
+      entry("part", passedOver),
       entry("unread", range, { provider: "codex" }),
       entry("other", range, { provider: "gemini" }),
       entry("no-range", null),
@@ -309,9 +316,10 @@ describe("runOwnerRuleDenialEffectCycle (ADR-0761, as ADR-0808 amends it)", () =
         record.turns.map((turn) => [turn.turnKey, turn.coverage, turn.unread, turn.misses.length]),
     ).toEqual([
       ["gone", "none", "transcript", 0],
-      ["long", "tail", undefined, 1],
+      ["long", "whole", undefined, 1],
       ["no-range", "none", "transcript", 0],
       ["other", "none", "provider", 0],
+      ["part", "tail", undefined, 1],
       ["unread", "none", "provider", 0],
     ]);
   });
