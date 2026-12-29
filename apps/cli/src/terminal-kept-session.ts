@@ -28,7 +28,8 @@ const subagentKeyOf = ({ subagentId }: SessionStateInput): string | null =>
 
 /** The session's state as `session` adjusted it, and the writes this delivery makes of it. */
 export interface KeptSession {
-  adjusted: TerminalKnowledgeSession;
+  /** What the state holds even when this delivery's answer goes nowhere. */
+  readonly adjusted: TerminalKnowledgeSession;
   /** Keeps the state of the context the answer goes to, unless the disk already holds it. */
   keep: (session: TerminalKnowledgeSession) => Promise<void>;
   /**
@@ -36,6 +37,12 @@ export interface KeptSession {
    * held until its answer goes out must not undo what another prompt marked meanwhile.
    */
   add: (session: TerminalKnowledgeSession) => Promise<void>;
+  /**
+   * Writes at once what `after` adds to `before` because the context holds it already, such as the
+   * rules a session start printed. It stays true whatever comes of this answer, and its evidence is
+   * read only once, so `adjusted` holds it from here on.
+   */
+  carry: (before: TerminalKnowledgeSession, after: TerminalKnowledgeSession) => Promise<void>;
 }
 
 /** Reads the state of the context the answer goes to, and adjusts it as the caller asks. */
@@ -60,20 +67,30 @@ export async function readKeptSession(input: SessionStateInput): Promise<KeptSes
       ),
     );
   const stored = await read();
-  const adjusted = input.session?.(stored) ?? stored;
+  let adjusted = input.session?.(stored) ?? stored;
   let onDisk = JSON.stringify(stored);
+  const merge = async (changes: Parameters<typeof withDeliveryChanges>[1]) => {
+    const current = JSON.stringify(await read());
+    const next = withDeliveryChanges(JSON.parse(current) as TerminalKnowledgeSession, changes);
+    const merged = JSON.stringify(next);
+    if (merged !== current) await write(next);
+    onDisk = merged;
+  };
   return {
-    adjusted,
+    get adjusted() {
+      return adjusted;
+    },
     keep: async (session) => {
       const next = JSON.stringify(session);
       if (next === onDisk) return;
       await write(session);
       onDisk = next;
     },
-    add: async (session) => {
-      const current = await read();
-      const next = withDeliveryChanges(current, { before: adjusted, after: session });
-      if (JSON.stringify(next) !== JSON.stringify(current)) await write(next);
+    add: (session) => merge({ before: adjusted, after: session }),
+    carry: async (before, after) => {
+      if (after === before) return;
+      await merge({ before, after });
+      adjusted = withDeliveryChanges(adjusted, { before, after });
     },
   };
 }
