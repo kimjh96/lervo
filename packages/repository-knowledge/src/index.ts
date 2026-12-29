@@ -209,6 +209,7 @@ export {
 } from "./instruction-bridge-record.js";
 export * from "./instruction-routes.js";
 export * from "./integrity.js";
+export { runtimeBuildBytes } from "./runtime-build.js";
 export * from "./knowledge-currency.js";
 export {
   compileKnowledgeIntakeDisposition,

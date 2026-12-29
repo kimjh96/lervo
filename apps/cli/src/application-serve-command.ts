@@ -122,8 +122,8 @@ export async function serveCoreLinkOverStandardStreams(): Promise<number> {
   // The core warms each new conversation's snapshot cache on disk for its sessions to read; it
   // never reads one back itself, so it keeps none of them in memory (pli_b2a16e3b).
   rememberRepositorySnapshotCaches(0);
-  // The usage text lives in the entrypoint, which is fully loaded once a command runs.
-  const { cliUsage } = await import("./main.js");
+  // The usage text names every command, so it is loaded only here, where the catalog is read.
+  const { cliUsage } = await import("./cli-usage.js");
   const commands = new Set(
     cliCommandCatalog(cliUsage).map((command) => command.slice("lervo ".length)),
   );

@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { cliCommandCatalog } from "../src/cli-command-catalog.js";
 import { runKnowledgeWeb } from "../src/knowledge-web-command.js";
-import { cliUsage } from "../src/main.js";
+import { cliUsage } from "../src/cli-usage.js";
 
 const roots: string[] = [];
 
