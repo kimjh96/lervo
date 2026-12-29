@@ -4,10 +4,11 @@
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
-import { withoutPart } from "./changed-parts.mjs";
-import { OUTCOME, REASON } from "./trial-answers.mjs";
+import { isProgram, withoutPart } from "./changed-parts.mjs";
+import { OUTCOME, REASON, reasonWords } from "./trial-answers.mjs";
 
-const CHILD = fileURLToPath(new URL("parts-trial-child.mjs", import.meta.url));
+/** The program that runs the tests; a caller that copied the checkout starts the copy's. */
+export const TRIAL_CHILD = fileURLToPath(new URL("parts-trial-child.mjs", import.meta.url));
 const START_MS = 5 * 60_000;
 const SHORTEST_RUN_LIMIT_MS = 60_000;
 /** A run this many times longer than the unchanged one is taken not to end. */
@@ -29,10 +30,15 @@ export function spread(items) {
   return placed.toSorted((left, right) => left.place - right.place).map(({ item }) => item);
 }
 
-/** One child process and its answers; `ask` rejects with `{ late: true }` when none comes. */
-export function openTrialChild(root) {
-  const child = spawn(process.execPath, [CHILD], {
+/**
+ * One child process and its answers; `ask` rejects with `{ late: true }` when none comes. `launch`
+ * gives the command line that starts it, which is what keeps it from everything else.
+ */
+export function openTrialChild(root, launch, program = TRIAL_CHILD) {
+  const { file, args, env } = launch(process.execPath, [program]);
+  const child = spawn(file, args, {
     cwd: root,
+    env,
     detached: true,
     stdio: ["ignore", "ignore", "ignore", "ipc"],
   });
@@ -79,12 +85,12 @@ export function openTrialChild(root) {
 }
 
 /** Keeps one child, and opens another after one was ended. */
-function keptChild(root, open) {
+function keptChild(open) {
   let child = null;
   return {
     async ask(request, limitMs) {
       if (child === null) {
-        child = open(root);
+        child = open();
         await child.ready();
       }
       return child.ask(request, limitMs);
@@ -102,12 +108,14 @@ const failed = (detail) => ({ outcome: OUTCOME.unknown, reason: failure(detail) 
 /** Runs the tests against the file without `part`, the fastest first, until one notices. */
 async function tryPart(child, { file, text }, tests, part, shortestRunLimitMs) {
   const to = withoutPart(text, part);
+  if (!isProgram(file, to))
+    return { outcome: OUTCOME.unknown, reason: { code: REASON.notAProgram } };
   for (const { test, ms } of tests) {
     const limitMs = Math.max(shortestRunLimitMs, ms * RUN_LIMIT_FACTOR);
     try {
       const answer = await child.ask({ file, test, from: text, to }, limitMs);
       if (answer.failure !== undefined) return failed(answer.failure);
-      if (!answer.passed) return { outcome: OUTCOME.noticed };
+      if (!answer.passed) return { outcome: OUTCOME.noticed, by: test };
     } catch (error) {
       child.close();
       return error.late === true ? { outcome: OUTCOME.endless } : failed(error.message);
@@ -149,22 +157,40 @@ async function runUnchanged(child, { file, text, tests }, until) {
 }
 
 /**
+ * Runs each test that noticed a part once more with nothing taken out. One that fails now may have
+ * failed for what an earlier part left behind, so what it noticed is unknown.
+ */
+async function confirmNoticed(child, { file, text }, tried) {
+  const reasons = new Map();
+  for (const test of new Set(tried.flatMap(({ by }) => by ?? []))) {
+    const { setAside } = await runUnchanged(child, { file, text, tests: [test] }, Infinity);
+    if (setAside.length > 0)
+      reasons.set(test, {
+        code: REASON.failsAfterwards,
+        detail: `${test}, ${reasonWords(setAside[0].reason)}`,
+      });
+  }
+  return tried.map(({ by, ...one }) =>
+    reasons.has(by) ? { ...one, outcome: OUTCOME.unknown, reason: reasons.get(by) } : one,
+  );
+}
+
+/**
  * Tries the parts of every file until `limitMs` is over. Each file gets the share of the time left
  * that its parts have among the parts left, and its parts are tried spread over the file.
  */
 export async function tryParts({
-  root,
   files,
   limitMs,
-  unchanged,
   onFile,
-  open = openTrialChild,
+  open,
   shortestRunLimitMs = SHORTEST_RUN_LIMIT_MS,
 }) {
   const until = performance.now() + limitMs;
-  const child = keptChild(root, open);
+  const child = keptChild(open);
   const end = () => child.close();
-  process.once("exit", end);
+  // Before what its caller removes on exit, which this process may still be reading.
+  process.prependOnceListener("exit", end);
   const results = [];
   let partsLeft = files.reduce((sum, { parts }) => sum + parts.length, 0);
   try {
@@ -172,10 +198,9 @@ export async function tryParts({
       const now = performance.now();
       const share = now + ((until - now) * file.parts.length) / Math.max(1, partsLeft);
       partsLeft -= file.parts.length;
-      const result = await tryFile(child, file, { until: share, unchanged, shortestRunLimitMs });
+      const result = await tryFile(child, file, { until: share, shortestRunLimitMs });
       results.push(result);
       onFile?.(result);
-      if (result.stopped === true) break;
     }
   } finally {
     child.close();
@@ -184,18 +209,18 @@ export async function tryParts({
   return results;
 }
 
-async function tryFile(child, file, { until, unchanged, shortestRunLimitMs }) {
+async function tryFile(child, file, { until, shortestRunLimitMs }) {
   const result = { ...file, tried: [], setAside: [], reason: null };
   if (file.tests.length === 0) return { ...result, reason: { code: REASON.noTest } };
   const { telling, setAside, reason } = await runUnchanged(child, file, until);
   result.setAside = setAside;
   if (reason !== null) return { ...result, reason };
   for (const part of spread(file.parts)) {
-    if (performance.now() >= until) return { ...result, reason: { code: REASON.timeOver } };
+    if (performance.now() >= until) {
+      result.reason = { code: REASON.timeOver };
+      break;
+    }
     result.tried.push({ part, ...(await tryPart(child, file, telling, part, shortestRunLimitMs)) });
-    if (await unchanged()) continue;
-    const reason = { code: REASON.checkoutChanged, detail: `${part.line} ${part.how}` };
-    return { ...result, stopped: true, reason };
   }
-  return result;
+  return { ...result, tried: await confirmNoticed(child, file, result.tried) };
 }

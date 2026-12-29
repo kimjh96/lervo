@@ -59,12 +59,3 @@ export async function changedSince(git, base) {
     notInGit: others.split("\0").filter((path) => path !== ""),
   };
 }
-
-/** Where the checkout stands and which files differ, to see that a trial left it alone. */
-export async function checkoutState(git) {
-  const [head, status] = await Promise.all([
-    git("rev-parse", "HEAD"),
-    git("--no-optional-locks", "status", "--porcelain=v1", "-z"),
-  ]);
-  return `${head}${status}`;
-}

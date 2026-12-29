@@ -61,11 +61,13 @@ class PartList {
     for (const [index, member] of members.entries()) {
       if (!this.changed(member)) continue;
       const first = index === 0;
+      // Alone in its list, it goes with the comma after it, which would stand for no member.
+      const next = members[1]?.getStart() ?? members.end;
       this.parts.push({
         file: this.file,
         line: this.lineAt(member.getStart()),
         start: first ? member.getStart() : members[index - 1].end,
-        end: first ? (members[1]?.getStart() ?? member.end) : member.end,
+        end: first ? next : member.end,
         to: "",
         how,
         was: oneLine(this.textOf(member)),
@@ -130,6 +132,12 @@ export function changedParts(file, text, changedLines) {
 
 export const withoutPart = (text, part) =>
   text.slice(0, part.start) + part.to + text.slice(part.end);
+
+/** Whether `text` is a program at all. One that is not fails every test, whatever the tests look at. */
+export function isProgram(file, text) {
+  const { diagnostics } = ts.transpileModule(text, { fileName: file, reportDiagnostics: true });
+  return diagnostics.length === 0;
+}
 
 /** The names a file exports, by which a test is taken to be about it. */
 export function exportedNames(file, text) {

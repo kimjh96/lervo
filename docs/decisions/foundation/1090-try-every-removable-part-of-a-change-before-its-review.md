@@ -19,8 +19,8 @@ Both readings have one reader each, and the 24 come from 14 reviews. They show w
 1. **`node scripts/quality/untried-parts.mjs` lists what an author would otherwise have to think of.** It takes the lines the branch changed since `--base` (default `origin/main`), finds every part of them that can be taken out alone, takes each out, and runs the tests of that file. It prints the parts no test noticed.
 2. **It judges nothing.** It always exits 0 when it ran, and no hook or CI job runs it. A part may be left for a good reason, such as a line that only saves time. The author reads the list and adds a test, removes the part, or gives the reason.
 3. **The parts come from the syntax tree, by kind of edit.** A statement, a call, an argument, one side of a condition, one arm of a choice, or an element is left out. There is no list of files, names, or known mistakes.
-4. **Nothing in the checkout is written.** One kept Vitest process loads the changed text in place of the file's. The run stops when the checkout changes under it.
-5. **Every part ends in one stated outcome.** A test noticed it, no test did, the tests did not end, or the run gave no answer. Parts not tried and tests not run are counted with their reason, never as noticed. Each test file first runs with nothing taken out; one that fails so, or never loads the file, cannot tell a missing part and is set aside by name.
+4. **It runs on a copy, and the system keeps it there.** Code with a part missing may do anything: without its `cwd`, one test's `git clean -fdx` ran in the author's checkout. So the program first copies the checkout, uncommitted changes included, and starts the tests under macOS's `sandbox-exec`. The system then lets them write in one temporary folder, signal only processes started there, and connect only to this computer. The copy itself cannot be written either, so every part meets the same files, and edits the author makes meanwhile change nothing. One kept Vitest process loads the changed text in place of the file's. Where a trial write shows that the system does not confine, the program runs no test and exits with `untried_parts_not_confined`.
+5. **Every part ends in one stated outcome.** A test noticed it, no test did, the tests did not end, or the run gave no answer. Parts not tried and tests not run are counted with their reason, never as noticed. Each test file first runs with nothing taken out; one that fails so, or never loads the file, cannot tell a missing part and is set aside by name. A part without which the file is no program counts as unknown, since every test would fail. When a file's parts are done, each test that noticed one runs once more with nothing taken out; if it now fails, what it noticed counts as unknown.
 6. **It is bounded.** It takes 20 minutes at most unless `--minutes` says otherwise, runs one test file at a time at a low priority, and shares the time among the files by their parts. For each part the fastest test file runs first, and the others run only while none noticed. A run that takes five times as long as the unchanged one, and at least a minute, is ended. The tests run in a process group of their own, which ends with the process that asked, also when that one is killed: before, three tests that looped ran on after a killed trial (`pli_96b33a1125238fef8f46160b`).
 7. **The pull request says what came of it.** Verification gives the parts tried, left, and not tried, and the reason for each part left.
 8. **A claim is checked by looking for the case that breaks it.** For each changed sentence that states without an exception what happens, what does not happen, or what stays the same, or that gives a number, Verification names the case that would make it false and how the author looked for it. The meaning of the sentence decides, not its words: "an entry with the same two values was not written, replaced or moved" is such a claim, although it holds no "never" or "every". Its author had tested that very sentence and missed the replaced parent folder. This is a question to the author. No program can list these cases.
@@ -32,9 +32,23 @@ Both readings have one reader each, and the 24 come from 14 reviews. They show w
 - Tests past the 12 that are closest to the file. The report counts them.
 - Tests that load the file and pass or fail by chance. A chance failure shows as noticed.
 - Files Git does not track yet. The report names them.
+- Tests that need what decision 4 denies: a write outside the temporary folder, the network, another program's service, or a sandbox of their own. They fail with nothing taken out and are set aside by name. A schema change is one case: the validators under `packages/schemas/dist` have to be generated before, as any other test run does.
+- Kinds of parts that are not taken out: a variable's declaration, a returned value, a default value, the arguments of `new`, and the body of a loop.
 - Whether a value is right. It takes parts out and does not change a number or swap an operator.
 
+## What it can still touch
+
+- Processor time and memory. A test that starts a process in a group of its own can leave it running; it stays confined.
+- Servers that listen on this computer. A test cannot be kept from them without keeping it from its own.
+- It reads whatever the author can read. It cannot send it off the computer.
+- A program killed with `SIGKILL` leaves its copy in the temporary directory.
+
+Only macOS has `sandbox-exec`, so the program runs nowhere else. Apple marks it as deprecated; if it goes, the trial write fails and the program refuses.
+
 ## Rejected alternatives
+
+- **Naming the commands or calls that may not run.** The list would grow with each way around it.
+- **Stopping when the checkout changes.** This is what the first version did. Git's status does not show an edit to a file that is already modified, nor ignored files, so 47 of 60 parts counted as noticed after such an edit.
 
 - **Stronger or repeated lesson text.** The lesson had arrived, and the act was done in half the cases. What was missing was the list of places.
 - **A gate before the push or in CI.** Some parts are rightly left, so a gate would need a list of exceptions that grows with every change.
@@ -58,6 +72,8 @@ All figures are from a developer Mac that ran other work (load average 9 to 28 w
 - The last 60 merged pull requests had 125 parts at the median, 1,063 at the third quartile, and 6,122 at most. At 4 to 6 seconds a part, a median change fits in 20 minutes and a large one does not. The report then says how many were not tried.
 
 How much more an author writes to answer decision 8 is not measured.
+
+The rows above are from the first version, before the copy and the sandbox. In the second version, seven scenes of a missing part that had cleaned the checkout, ended another process, written in the home directory, or counted a syntax error or an edit as noticed left all of these alone and counted right. Of 55,534 parts in 489 source files of this repository, none leaves a text that is no program; before, 137 of 63,321 did.
 
 Whether this lowers the share of repeated mistakes is unknown. The same judge measures it again after the change is on main and in use, for faults and for claims apart.
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { linesOfDiff } from "../lib/changed-lines.mjs";
-import { changedParts, exportedNames, withoutPart } from "../lib/changed-parts.mjs";
+import { changedParts, exportedNames, isProgram, withoutPart } from "../lib/changed-parts.mjs";
 
 const all = (text) => new Set(text.split("\n").map((_, index) => index + 1));
 const edits = (text, lines = all(text)) =>
@@ -49,6 +49,25 @@ describe("the removable parts of changed lines", () => {
       ["property left out", "const x = { a };"],
     ]);
     expect(edits("const x = `n ${a}`;")).toEqual([["empty text", 'const x = `n ${""}`;']]);
+  });
+
+  it("takes the only member of a list with the comma after it", () => {
+    for (const [from, to] of [
+      ["const x = [a,];", "const x = [];"],
+      ["const x = { a, };", "const x = {  };"],
+      ["const x = [a, b,];", "const x = [b,];"],
+    ])
+      expect(edits(from)[0][1]).toBe(to);
+    expect(edits("const x = [a, b,];")[1][1]).toBe("const x = [a,];");
+  });
+
+  it("knows a text that is no program, in each kind of file", () => {
+    expect(isProgram("a.ts", "const x: number = f({ });")).toBe(true);
+    expect(isProgram("a.ts", "const x = <Y>z;")).toBe(true);
+    expect(isProgram("a.tsx", "const x: Y = <A b={1} />;")).toBe(true);
+    expect(isProgram("a.mjs", "export const x = await f();")).toBe(true);
+    for (const name of ["a.ts", "a.tsx", "a.mjs"])
+      expect(isProgram(name, "const x = f({ , });")).toBe(false);
   });
 
   it("unsets an argument that is a value, and takes a call off what it was called on", () => {

@@ -42,8 +42,7 @@ function answering(answers) {
 }
 const trial = (child, more = {}) =>
   tryParts({
-    ...{ root: "/", files: [file], limitMs: 60_000, unchanged: async () => true },
-    ...{ open: child.open, ...more },
+    ...{ files: [file], limitMs: 60_000, open: child.open, ...more },
   });
 /** The trial by a clock on which every run takes ten seconds. */
 async function timed(child, more) {
@@ -80,8 +79,42 @@ describe("the trial of a file's parts", () => {
       ";\nsecond();\nthird();",
       "first();\nsecond();\n;",
       "first();\n;\nthird();",
+      text,
     ]);
     expect(child.opened).toEqual([{ closed: true }]);
+  });
+
+  it("asks no test about a part without which the file is no program", async () => {
+    const broken = { ...parts[0], to: "(" };
+    const child = answering([]);
+    const [result] = await trial(child, { files: [{ ...file, parts: [broken] }] });
+    expect(result.tried).toEqual([
+      { part: broken, outcome: "unknown", reason: { code: "not_a_program" } },
+    ]);
+    expect(child.asked).toHaveLength(1);
+  });
+
+  it("does not know what a test noticed that fails afterwards with nothing taken out", async () => {
+    const noticed = { ...passing, passed: false };
+    const child = answering([
+      ...[passing, passing],
+      ...[noticed, passing, noticed, passing, passing],
+      ...[passing, noticed],
+    ]);
+    const files = [{ ...file, tests: ["a.test.ts", "b.test.ts"] }];
+    const [result] = await trial(child, { files });
+    expect(result.tried.map(({ outcome, reason }) => [outcome, reason])).toEqual([
+      ["noticed", undefined],
+      [
+        "unknown",
+        { code: "fails_afterwards", detail: "b.test.ts, it fails with nothing taken out" },
+      ],
+      ["left", undefined],
+    ]);
+    expect(child.asked.slice(-2).map(({ request }) => [request.test, request.to])).toEqual([
+      ["a.test.ts", text],
+      ["b.test.ts", text],
+    ]);
   });
 
   it("ends a run that does not come back, and goes on with a new process", async () => {
@@ -153,6 +186,11 @@ describe("the trial of a file's parts", () => {
     expect(child.asked.slice(2).map(({ request, limitMs }) => [request.test, limitMs])).toEqual([
       ...[fast, fast, slow],
       ...[fast, slow],
+      // Both noticed a part, so both run once more with nothing taken out.
+      ...[
+        ["fast.test.ts", 300_000],
+        ["slow.test.ts", 300_000],
+      ],
     ]);
   });
 
@@ -167,24 +205,8 @@ describe("the trial of a file's parts", () => {
     expect(child.asked).toEqual([]);
   });
 
-  it("stops when the checkout changed, and does not try the next file", async () => {
-    const child = answering([]);
-    const results = await trial(child, {
-      files: [file, { ...file, file: "b.ts" }],
-      unchanged: async () => false,
-    });
-    expect(results).toHaveLength(1);
-    expect(results[0]).toMatchObject({
-      reason: { code: "checkout_changed", detail: "1 left out" },
-    });
-    expect(results[0].tried).toHaveLength(1);
-  });
-
   it("says the time was over when it ends within a file, and keeps what it tried", async () => {
-    const [result] = await trial(answering([]), {
-      limitMs: 200,
-      unchanged: () => new Promise((done) => setTimeout(done, 250, true)),
-    });
+    const [result] = await timed(answering([]), { limitMs: 15_000 });
     expect(result).toMatchObject({ reason: { code: "time_over" } });
     expect(result.tried).toHaveLength(1);
   });
@@ -211,20 +233,32 @@ describe("the trial of a file's parts", () => {
     expect(told).toEqual(results);
   });
 
-  it("ends its process with its own, and only while it runs", async () => {
+  it("ends its process before its caller's own end, and only while it runs", async () => {
+    const callers = () => undefined;
+    process.on("exit", callers);
     const before = process.listeners("exit");
     const child = answering([]);
     let closed;
-    await trial(child, {
-      unchanged: async () => {
-        const [end] = process.listeners("exit").filter((one) => !before.includes(one));
-        end();
-        closed = child.opened[0].closed;
-        return false;
-      },
-    });
-    expect(closed).toBe(true);
-    expect(process.listeners("exit")).toEqual(before);
+    const open = () => {
+      const opened = child.open();
+      return {
+        ...opened,
+        ask: (...asked) => {
+          const [end, ...others] = process.listeners("exit");
+          expect(others).toEqual(before);
+          end();
+          closed ??= child.opened[0].closed;
+          return opened.ask(...asked);
+        },
+      };
+    };
+    try {
+      await trial({ open });
+      expect(closed).toBe(true);
+      expect(process.listeners("exit")).toEqual(before);
+    } finally {
+      process.off("exit", callers);
+    }
   });
 
   it("begins with parts from all over the file", () => {
@@ -299,12 +333,13 @@ describe("the report", () => {
       "no test names it",
       "the time was over",
       "none of its tests can tell",
-      "the checkout changed at",
       "not reached",
       "the root test configuration does not run it",
       "it fails with nothing taken out",
       "it never loads the file",
       "the run failed:",
+      "the file without it is no program",
+      "afterwards this test failed with nothing taken out:",
     ]);
   });
 
@@ -355,6 +390,9 @@ describe("the report", () => {
   });
 });
 
+/** Starts a program as it is: the programs these tests wrote are missing nothing. */
+const asItIs = (file, args) => ({ file, args, env: process.env });
+
 describe("the kept test process", () => {
   let root;
   afterEach(async () => {
@@ -365,7 +403,10 @@ describe("the kept test process", () => {
     root = await mkdtemp(join(tmpdir(), "lervo-parts-"));
     const reasonOf = async (at) => {
       const files = [{ ...file, tests: ["a.test.ts"] }];
-      const [result] = await tryParts({ root: at, files, limitMs: 60_000, unchanged: () => true });
+      const [result] = await tryParts({
+        ...{ files, limitMs: 60_000 },
+        open: () => openTrialChild(at, asItIs),
+      });
       expect(result).toMatchObject({ tried: [], reason: { code: "none_tells" } });
       return result.setAside[0].reason;
     };
@@ -385,7 +426,7 @@ describe("the kept test process", () => {
 
   it("takes a group that ended for closed, and hides no other failure to end it", async () => {
     root = await mkdtemp(join(tmpdir(), "lervo-parts-"));
-    const child = openTrialChild(root);
+    const child = openTrialChild(root, asItIs);
     const end = vi.spyOn(process, "kill");
     try {
       const failing = (code) => () => {
@@ -411,7 +452,8 @@ describe("the kept test process", () => {
     const trialModule = new URL("../lib/parts-trial.mjs", import.meta.url).href;
     const asks = [
       `import { openTrialChild } from ${JSON.stringify(trialModule)};`,
-      "const child = openTrialChild(process.cwd());",
+      "const asItIs = (file, args) => ({ file, args, env: process.env });",
+      "const child = openTrialChild(process.cwd(), asItIs);",
       "await child.ready();",
       "for (let index = 0; index < 12; index += 1)",
       '  await child.ask({ file: "a.mjs", test: "none.test.mjs", from: "", to: "" }, 60_000);',
@@ -452,7 +494,8 @@ describe("the kept test process", () => {
     const trialModule = new URL("../lib/parts-trial.mjs", import.meta.url).href;
     const asks = [
       `import { openTrialChild } from ${JSON.stringify(trialModule)};`,
-      "const child = openTrialChild(process.cwd());",
+      "const asItIs = (file, args) => ({ file, args, env: process.env });",
+      "const child = openTrialChild(process.cwd(), asItIs);",
       "await child.ready();",
       'await child.ask({ file: "a.mjs", test: "loop.test.mjs", from: "", to: "" }, 60_000);',
     ].join("\n");
@@ -508,7 +551,7 @@ describe("the kept test process", () => {
     );
     const made = changedParts("src/sum.mjs", source, new Set([3, 5, 6]));
     const results = await tryParts({
-      root,
+      open: () => openTrialChild(root, asItIs),
       files: [
         // Its last part is noticed, and the next file loads this one.
         {
@@ -526,7 +569,6 @@ describe("the kept test process", () => {
         { file: "src/sum.mjs", text: source, parts: made, tests: ["sum.test.mjs"] },
       ],
       limitMs: 60_000,
-      unchanged: async () => true,
       shortestRunLimitMs: 5_000,
     });
     expect(results.map(({ reason }) => reason)).toEqual([null, null, null]);

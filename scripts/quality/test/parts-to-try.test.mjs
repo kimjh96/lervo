@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { checkoutState, gitIn } from "../lib/changed-lines.mjs";
+import { gitIn } from "../lib/changed-lines.mjs";
 import { partsToTry } from "../lib/parts-to-try.mjs";
 
 const SOURCE = "packages/x/src/fold.ts";
@@ -85,17 +85,6 @@ describe("what is tried of a branch's change", () => {
     expect(files.map(({ file, parts }) => [file, parts.length > 19])).toEqual([
       ["packages/x/src/moved.ts", true],
     ]);
-  });
-
-  it("sees that the checkout moved or a file changed", async () => {
-    const states = [await checkoutState(git), await checkoutState(git)];
-    expect(states[0]).toBe(states[1]);
-    await write("packages/x/src/same.ts", "same();\nmore();\n");
-    states.push(await checkoutState(git));
-    await git("add", ".");
-    await commit();
-    states.push(await checkoutState(git));
-    expect(new Set(states).size).toBe(3);
   });
 
   it("reads an answer of Git that is longer than a process gives by default", async () => {

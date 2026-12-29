@@ -1,13 +1,18 @@
 // Lists every part of this branch's change that can be taken out, takes each out alone, and prints
 // the ones no test noticed (ADR-1090). It judges nothing: the author reads the list before review.
-import { dirname, resolve } from "node:path";
+import { rmSync } from "node:fs";
+import { mkdir, mkdtemp } from "node:fs/promises";
+import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
-import { checkoutState, gitIn } from "./lib/changed-lines.mjs";
+import { gitIn } from "./lib/changed-lines.mjs";
+import { copyCheckout } from "./lib/checkout-copy.mjs";
+import { confinedTo } from "./lib/confined-process.mjs";
 import { partsReport } from "./lib/parts-report.mjs";
 import { partsToTry } from "./lib/parts-to-try.mjs";
-import { tryParts } from "./lib/parts-trial.mjs";
+import { openTrialChild, TRIAL_CHILD, tryParts } from "./lib/parts-trial.mjs";
+import { testTemporaryDirectory } from "./lib/test-run-directory.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const { values } = parseArgs({
@@ -21,17 +26,27 @@ const limitMs = Number(values.minutes) * 60_000;
 if (!(limitMs > 0))
   throw new Error("untried_parts_minutes_invalid: --minutes takes a number above 0.");
 
-const git = gitIn(root);
-const { files, notInGit } = await partsToTry({ git, root, base: values.base, paths: values.path });
-
 for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, () => process.exit(1));
-const before = await checkoutState(git);
+const place = await mkdtemp(join(testTemporaryDirectory(), "lervo-parts-"));
+process.once("exit", () => rmSync(place, { recursive: true, force: true }));
+const [copy, folder] = [join(place, "checkout"), join(place, "t")];
+await mkdir(folder);
+const launch = await confinedTo({ folder, outside: join(place, "outside") });
+// The copy does not hold the branch `base` names, but every commit.
+const base = (await gitIn(root)("merge-base", values.base, "HEAD")).trim();
+await copyCheckout(root, copy);
+const { files, notInGit } = await partsToTry({
+  git: gitIn(copy),
+  root: copy,
+  base,
+  paths: values.path,
+});
+
 const started = performance.now();
 const results = await tryParts({
-  root,
   files,
   limitMs,
-  unchanged: async () => (await checkoutState(git)) === before,
+  open: () => openTrialChild(copy, launch, join(copy, relative(root, TRIAL_CHILD))),
   onFile: ({ file, parts, tried }) =>
     process.stderr.write(`${file}: tried ${tried.length} of ${parts.length}\n`),
 });
