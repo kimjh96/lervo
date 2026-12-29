@@ -1,8 +1,8 @@
 # ADR-0162: Reloadable Hub Cryptographic Material and Service Definitions
 
-- Status: `superseded`
+- Status: `partially superseded`
 - Decision date: 2026-08-22
-- Superseded by [ADR-0694](../hosts/0694-retire-the-hub-and-work-on-one-mac.md): it removed Hub signing and TLS material.
+- Partially superseded by [ADR-0694](../hosts/0694-retire-the-hub-and-work-on-one-mac.md) (Hub signing and TLS material, and their reload). `pnpm service:render` and its rules for writing systemd and launchd definitions stay.
 
 ## Context
 

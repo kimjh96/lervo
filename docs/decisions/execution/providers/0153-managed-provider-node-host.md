@@ -1,7 +1,8 @@
 # ADR-0153: Approval-Bound Managed Provider Node Host
 
-- Status: accepted; extended by ADR-0154 for multiple files and ADR-0155 for roles
+- Status: `superseded`; extended by ADR-0154 for multiple files and ADR-0155 for roles
 - Decision date: 2026-08-22
+- Superseded by [ADR-0694](../../coordination/hosts/0694-retire-the-hub-and-work-on-one-mac.md): it removed the host that ran a provider for a remote command.
 
 ## Context
 

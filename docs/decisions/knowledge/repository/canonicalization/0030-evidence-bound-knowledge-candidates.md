@@ -1,8 +1,8 @@
 # ADR-0030: Converged knowledge candidates and local diagnostics
 
-Status: `superseded`
+Status: `partially superseded`
 Decision date: 2026-08-19
-Superseded by [ADR-0560](../../../foundation/0560-remove-unused-subsystems-to-harden-the-core.md): it removed knowledge candidates.
+Partially superseded by [ADR-0560](../../../foundation/0560-remove-unused-subsystems-to-harden-the-core.md) (knowledge candidates and their checks). `lervo trace` and `lervo doctor` still read local sources and verify the event chain ([local diagnostics](../../../../specifications/execution/local-diagnostics.md)).
 
 ## Context
 

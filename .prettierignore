@@ -218,7 +218,7 @@ apps/ade/src/i18n/generated/
 /docs/decisions/coordination/remote-control/0158-direct-tls-hub-runtime.md
 # sha256:ec8dfdcd30c699cd48b2df40b63bcabe36031022593cc3c4d382995aeae727af
 /docs/decisions/coordination/remote-control/0159-atomic-hub-bearer-credential-reload.md
-# sha256:d17914457f84e6b685986e8a9e4152eb21f699f777302fe5e297d6b99eef54ba
+# sha256:22563b32f6cf0e1579c1ecdd07886d65c3ba4438505d71660056f2f94fb38a6e
 /docs/decisions/coordination/remote-control/0162-reloadable-hub-cryptographic-material-and-service-definitions.md
 # sha256:5c352a836e87e4e7b43e9d9aa2ba2cad9b1e96500c078ab2ecb6b63f83effb51
 /docs/decisions/coordination/remote-control/0168-platform-bound-standalone-hub-distribution.md
@@ -422,13 +422,13 @@ apps/ade/src/i18n/generated/
 /docs/decisions/execution/providers/0024-provider-neutral-project-verification.md
 # sha256:3621d6b068c64dfb1e9ab03ceae22d0ed9f79c8177730a6c846dcbc1786ee220
 /docs/decisions/execution/providers/0029-cross-provider-deliberation-runtime.md
-# sha256:498c70a7635e65f8e1c41c0d6811326d4d4c124e452bac0c729dd877eb37eaa8
+# sha256:09c4ea8064d8cfdf257bb4e2e933842a298249ae4f33233039fc713cfd44771a
 /docs/decisions/execution/providers/0153-managed-provider-node-host.md
 # sha256:1165de56b0a1c7527c1a536c78c8423cd0fffdd0448b8173589ae9f1bc8a9540
 /docs/decisions/execution/providers/0154-multi-file-managed-provider-turns.md
-# sha256:4f3426cc9c5816f6cde43d8da39ef8dd92cce5e2d8972d1f4ddbc9c6ec6fdf63
+# sha256:01fed81d90edb27b987ede1b9f85042d6e537a05cf280d79b47823d3606f2f9a
 /docs/decisions/execution/providers/0155-managed-provider-role-registry.md
-# sha256:c69caf462e4c09fad42dad5fd37137736ea8343cf02feccc2beb4700589b425b
+# sha256:d8fcc1164b636f763a1877b7634e9cbf15d76dec1258672132e97a9caee65dd1
 /docs/decisions/execution/providers/0156-managed-provider-skill-resolution.md
 # sha256:27b3c71c46a356f55f3966ad743e3ee1fe83e50f6f6e02364893142a98300c62
 /docs/decisions/execution/providers/0157-claude-sdk-command-lifecycle-input-acknowledgement.md
@@ -558,7 +558,7 @@ apps/ade/src/i18n/generated/
 /docs/decisions/knowledge/repository/0403-expand-execution-event-source-capacity.md
 # sha256:9b3ecbb28462185ce7f21ab16d3944b09db2ebd6206838c3165d2c867624ccf0
 /docs/decisions/knowledge/repository/0620-bounded-role-based-document-layout.md
-# sha256:534a0a71beb842af2086b0c23199017def9838cb77dcd3ee612ccba9f198a473
+# sha256:029cbd08d81b8ac6fd9305d73cd62e9257ee3ad391039e873437a236b38d5c5d
 /docs/decisions/knowledge/repository/canonicalization/0030-evidence-bound-knowledge-candidates.md
 # sha256:af11a5dc6ddde5fbb4a5c2789c1d80d0ff083d646b5718c58968392985d732ec
 /docs/decisions/knowledge/repository/canonicalization/0362-bind-terminal-results-to-canonical-outcomes.md
