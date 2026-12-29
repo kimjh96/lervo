@@ -2,7 +2,10 @@ import { lstat, readFile } from "node:fs/promises";
 import { posix, resolve } from "node:path";
 
 import { replacePrivateFile } from "./private-file-replace.js";
-import { RESIDENT_FAILURE_CODE } from "./resident-cycle-failure.js";
+import {
+  RESIDENT_FAILURE_CODE,
+  RESIDENT_FAILURE_DETAIL_MAXIMUM,
+} from "./resident-cycle-failure.js";
 
 export const RESIDENT_CYCLE_STATE_PATH = ".lervo/state/knowledge/resident-cycle.json";
 
@@ -45,7 +48,7 @@ function failure(value: unknown): boolean {
     RESIDENT_FAILURE_CODE.test(item.code) &&
     (item.detail === null ||
       (typeof item.detail === "string" &&
-        item.detail.length <= 300 &&
+        item.detail.length <= RESIDENT_FAILURE_DETAIL_MAXIMUM &&
         !/[\r\n\0]/u.test(item.detail))) &&
     typeof item.at === "string" &&
     timestamp(item.at)

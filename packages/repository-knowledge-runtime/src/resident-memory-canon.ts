@@ -70,7 +70,7 @@ export function startResidentMemoryCanon(
     held: wiring.held,
     setDeadline: wiring.setDeadline,
     onCheck: (result) => worker.onMemoryCheck?.(result),
-    onFailure: worker.onFailure,
+    onFailure: (error) => worker.onFailure(error, "memory_canon"),
     stopped: () => signal.aborted,
     check: () =>
       runResidentMemoryPass(worker, signal, "canon", async (context, store) => {

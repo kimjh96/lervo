@@ -65,7 +65,7 @@ export function startResidentWorkBesideCycles(
     held: wiring.held,
     setDeadline: armed("ci_runs"),
     onSettled: wiring.wake,
-    onFailure: input.onFailure,
+    onFailure: (error) => input.onFailure(error, "ci_runs"),
   });
   const memoryCanon = startResidentMemoryCanon(input, {
     signal,

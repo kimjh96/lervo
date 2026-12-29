@@ -1,4 +1,5 @@
 import type { ProjectStorage } from "@lervo/project-storage";
+import { readRepositoryHold } from "@lervo/repository-registry";
 import { withProcessCostScope, type KnowledgeConvergenceStatus } from "@lervo/repository-knowledge";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
@@ -74,7 +75,10 @@ afterEach(() => {
 });
 
 /** Starts a resident that refreshes health each minute and keeps how long it had been still. */
-function resident(continuity?: ConvergenceContinuity) {
+function resident(
+  continuity?: ConvergenceContinuity,
+  options: Partial<Parameters<typeof startAutonomousKnowledgeWorker>[0]> = {},
+) {
   const still: number[] = [];
   const stop = startAutonomousKnowledgeWorker({
     storage: {
@@ -88,6 +92,7 @@ function resident(continuity?: ConvergenceContinuity) {
     projectionMaximumAgeMilliseconds: MINUTE,
     onFailure: () => undefined,
     ...(continuity === undefined ? {} : { continuity }),
+    ...options,
   });
   return { still, stop };
 }
@@ -112,6 +117,29 @@ it("runs a cycle that gave way again after a minute, and a finished one only on 
     await vi.advanceTimersByTimeAsync(60 * MINUTE);
     expect(runAutonomousKnowledgeWorker).toHaveBeenCalledTimes(2);
   } finally {
+    await stop();
+  }
+});
+
+it("tells an unread repository hold as that, not as a failed cycle, and keeps no local base", async () => {
+  vi.mocked(runAutonomousKnowledgeWorker).mockResolvedValue(done);
+  const unread = new Error("the hold does not read");
+  vi.mocked(readRepositoryHold).mockRejectedValue(unread);
+  const failures: unknown[][] = [];
+  const keepLocalBase = vi.fn(async () => undefined);
+  const { stop } = resident(undefined, {
+    ownership: { observe: async () => ({ role: "owner" }) } as never,
+    keepLocalBase,
+    onFailure: (...failure) => failures.push(failure),
+  });
+  try {
+    await vi.advanceTimersByTimeAsync(0);
+    expect(runAutonomousKnowledgeWorker).toHaveBeenCalledTimes(1);
+    expect(failures).toContainEqual([unread, "repository_hold"]);
+    expect(failures.map(([, subject]) => subject)).not.toContain("convergence");
+    expect(keepLocalBase).not.toHaveBeenCalled();
+  } finally {
+    vi.mocked(readRepositoryHold).mockReset().mockResolvedValue(null);
     await stop();
   }
 });

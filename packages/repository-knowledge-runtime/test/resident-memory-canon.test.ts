@@ -192,8 +192,10 @@ it("reports a pass whose outcome its record could not keep, beside the pass's ow
   );
   await canon.run();
   expect(failures).toHaveLength(2);
-  expect(failures[0]).toMatch(/agent_memory_step_unkept: canon: .*\(step .+\)$/u);
-  expect(failures[1]).not.toContain("agent_memory_step_unkept");
+  expect(failures[0]).toMatch(
+    /could not keep the outcome of the memory step canon: Error E[A-Z]+/u,
+  );
+  expect(failures[1]).not.toContain("ResidentStepError");
 });
 
 it("looks again after another process writes to the store, until the resident stops", async () => {
