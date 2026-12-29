@@ -1,5 +1,5 @@
 // What a close carried out of a worktree, within the bound on resting output (ADR-1122).
-import { access, appendFile, chmod, mkdir, rm, writeFile } from "node:fs/promises";
+import { access, appendFile, chmod, mkdir, rm, symlink, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
 import { afterEach, beforeEach, expect, it } from "vitest";
@@ -12,6 +12,7 @@ import {
 } from "../src/conversation-cleanup-report.js";
 import { boundHostRestingOutput } from "../src/resting-output-host.js";
 import { closeWorktree } from "../src/worktree-closing.js";
+import { ignoredEntries } from "../src/worktree-listing.js";
 import { claimFixture, git, type ClaimFixture } from "./conversation-claim-fixture.js";
 
 const TAG = "Signature: 8a477f597d28d172789f06886806bc55\n";
@@ -105,6 +106,44 @@ it("keeps carried output that holds one entry no tag covered", async () => {
   expect(await boundHostRestingOutput(ALL)).toMatchObject({ before: 0, cleared: 0, failed: 0 });
   expect(await stands(carried, "out/debug/built")).toBe(true);
   expect(await stands(carried, "out/notes.txt")).toBe(true);
+}, 60_000);
+
+it("leaves a directory outside that a carried link leads to", async () => {
+  const { repository, first, second } = fixture;
+  await appendFile(resolve(repository, ".git/info/exclude"), "/cache\n");
+  const { worktree: other } = await fixture.startConversation("Cache", "Noel");
+  for (const worktree of [first.worktree, other]) {
+    await output(resolve(worktree, "cache/out"), ["debug"]);
+    await writeFile(resolve(worktree, "cache/out/CACHEDIR.TAG"), TAG);
+    // Something tracked beside it, so that Git names the directory inside.
+    await writeFile(resolve(worktree, "cache/note"), "tracked");
+    await git(worktree, "add", "-f", "cache/note");
+  }
+  await boundHostRestingOutput(LOOK);
+  for (const worktree of [first.worktree, other])
+    await rm(resolve(worktree, "cache/out"), { recursive: true });
+  const live = resolve(repository, "../live");
+  await output(resolve(live, "out"), ["debug"]);
+  await symlink(live, resolve(second.worktree, "cache"));
+  const carried = await close(["cache"]);
+
+  expect(await stands(carried, "cache/out/debug/built")).toBe(true);
+  expect(await boundHostRestingOutput(ALL)).toMatchObject({ before: 0, cleared: 0, failed: 0 });
+  expect(await stands(live, "out/debug/built")).toBe(true);
+}, 60_000);
+
+it("keeps a file carried alone out of a directory that also held tracked ones", async () => {
+  const { worktree } = fixture.second;
+  await output(resolve(worktree, "out"), ["debug"]);
+  await git(worktree, "add", "-f", "out/debug/built");
+  await git(worktree, "commit", "-m", "track what was built");
+  await writeFile(resolve(worktree, "out/debug/only-copy.txt"), "only here");
+  const carry = (await ignoredEntries(worktree)).filter((path) => path.startsWith("out"));
+  expect(carry).toEqual(["out/debug/only-copy.txt"]);
+  const carried = await close(carry);
+
+  expect(await boundHostRestingOutput(ALL)).toMatchObject({ before: 0, cleared: 0, failed: 0 });
+  expect(await stands(carried, "out/debug/only-copy.txt")).toBe(true);
 }, 60_000);
 
 it("leaves the files of a worktree whose close goes on", async () => {

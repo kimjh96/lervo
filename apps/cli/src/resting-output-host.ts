@@ -5,13 +5,13 @@ import { mkdir, rename, rm } from "node:fs/promises";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
 
-import { hostAgentPlaces } from "./agent-places.js";
+import { hostAgentPlaces, type AgentPlace } from "./agent-places.js";
 import {
   clearedCarriedOutput,
   closedWorktreePlaces,
   isClosedPlace,
   lookAtClosedPlace,
-  type RepositoryPlace,
+  type ClosedPlace,
 } from "./closed-worktree-places.js";
 import { processDirectories, worksIn } from "./process-directories.js";
 import {
@@ -25,8 +25,10 @@ import { clearedOutputIn, lookAtWorktree } from "./worktree-use.js";
 
 const execute = promisify(execFile);
 
+type HostPlace = AgentPlace | ClosedPlace;
+
 /** The places agents rest in, and those of the worktrees that closed (ADR-1122). */
-async function hostPlaces(): Promise<{ places: RepositoryPlace[]; unread: number }> {
+async function hostPlaces(): Promise<{ places: HostPlace[]; unread: number }> {
   const [standing, closed] = await Promise.all([hostAgentPlaces(), closedWorktreePlaces()]);
   return {
     places: [...standing.places, ...closed.places],
@@ -34,7 +36,7 @@ async function hostPlaces(): Promise<{ places: RepositoryPlace[]; unread: number
   };
 }
 
-function restingOutputPort(): RestingOutputPort<RepositoryPlace> {
+function restingOutputPort(): RestingOutputPort<HostPlace> {
   return {
     places: hostPlaces,
     async processes() {
@@ -42,7 +44,7 @@ function restingOutputPort(): RestingOutputPort<RepositoryPlace> {
       return (worktree) => worksIn(directories, worktree);
     },
     async look(place) {
-      if (isClosedPlace(place.worktree)) return lookAtClosedPlace(place);
+      if ("closedHead" in place) return lookAtClosedPlace(place);
       const looks: PlaceLook[] = [];
       for (const worktree of place.worktrees) looks.push(await lookAtWorktree(worktree));
       return {
