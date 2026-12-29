@@ -12,7 +12,6 @@ import {
 } from "@lervo/repository-registry";
 import {
   localBaseKeeper,
-  moveUnlinkedDocumentWork,
   acquireHostKnowledgeResidentLock,
   CONVERGENCE_DELEGATION_PATH,
   defaultConvergenceContinuityPolicyPath,
@@ -41,8 +40,8 @@ import {
   hostResidentCandidates,
   type ResidentProvider,
 } from "./knowledge-host-resident-candidates.js";
-import { ownerDelegateParty } from "./work-room-owner-delegate.js";
-import { prefetchResidentProjections } from "./resident-projection-prefetch.js";
+import { residentHealthRefresh } from "./resident-health-refresh.js";
+import type { RefreshProjections } from "./resident-projection-process.js";
 import { hostResidentStatusWriter } from "./knowledge-host-status-writer.js";
 import { watchStandbyHolder } from "./knowledge-host-standby-watch.js";
 import { hostResidentAdmission, type HeldResident } from "./knowledge-host-resident-admission.js";
@@ -56,15 +55,6 @@ import { refreshRelationWebWithCatalog } from "./relation-web-catalog.js";
  * change, and its process presence proves it runs.
  */
 export const HOST_RESIDENT_SCAN_MILLISECONDS = 5 * 60_000;
-
-/** Refreshes what health reads, then gives the unlinked documents it counted to somebody (ADR-1108). */
-const healthRefresh =
-  (root: string, storage: ProjectStorage, now: () => Date) =>
-  async (movedAt: Date): Promise<void> => {
-    await prefetchResidentProjections(root, movedAt);
-    const handler = () => ownerDelegateParty(root);
-    await moveUnlinkedDocumentWork({ storage, root, handler, now: now() });
-  };
 
 interface RunningResident {
   storage: ProjectStorage;
@@ -136,6 +126,8 @@ interface HostKnowledgeResidentsInput {
   /** A pass of the judgment of memory whose ground moved, beside the cycles (ADR-1071). */
   onMemoryGround?: (root: string, result: AgentMemoryGroundResult) => void;
   onFailure: (root: string, error: unknown, subject?: ResidentFailureSubject) => void;
+  /** Refreshes one repository's projections off this event loop; absent refreshes none. */
+  refreshProjections?: RefreshProjections;
   /** Counts the cycles of every repository this process serves. */
   activity?: ResidentActivity;
   scanMilliseconds?: number;
@@ -209,7 +201,7 @@ export function startHostKnowledgeResidents(
           now: () => new Date(),
         }),
       keepLocalBase: localBaseKeeper(storage.paths.repositoryRoot),
-      refreshHealth: healthRefresh(root, storage, now),
+      ...residentHealthRefresh({ root, storage, now, refresh: input.refreshProjections }),
       ...residentReports(root, input),
     });
     residents.set(root, { storage, stop });

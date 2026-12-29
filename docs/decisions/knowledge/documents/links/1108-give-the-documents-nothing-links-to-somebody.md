@@ -3,7 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-29
 Amends: [ADR-1088](1088-ask-the-turn-that-leaves-a-document-unlinked-to-link-it.md) (who is asked about a document that was unlinked before any turn was asked, and where the reason for standing alone is kept), [ADR-0551](0551-measure-the-document-link-web-deterministically.md) (an unlinked document is a gap)
-Related: [ADR-0726](../../store/0726-let-each-agent-keep-what-it-learned-at-the-moment-it-learned-it.md) (records that Lervo requests), [ADR-0765](../../../coordination/work-records/0765-let-the-owners-delegate-act-on-what-the-owner-holds.md) (the owner's delegate)
+Related: [ADR-0726](../../store/0726-let-each-agent-keep-what-it-learned-at-the-moment-it-learned-it.md) (records that Lervo requests), [ADR-0765](../../../coordination/work-records/0765-let-the-owners-delegate-act-on-what-the-owner-holds.md) (the owner's delegate), [ADR-1110](../../maintenance/cycle-observation/1110-refresh-repository-health-in-a-process-of-its-own.md) (the process that writes the web the resident then reads)
 Work record: `pli_e37062bf`
 
 ## Context
@@ -25,7 +25,9 @@ ADR-1088 asks the turn that leaves a document unlinked. A document that was unli
 
 The answers of ADR-1088 stay the same three, chosen for each document, and Lervo still writes no link.
 
-`packages/repository-knowledge/src/document-unlinked-backlog.ts` owns the choice of a batch, `packages/repository-knowledge/src/document-unlinked-backlog-store.ts` its state, `packages/repository-knowledge-runtime/src/unlinked-document-work.ts` the record, and `apps/cli/src/repository-health-unlinked.ts` the line.
+The resident looks once the refresh of ADR-1110 has ended, because that process writes the link web. The look itself stays in the resident, which holds the store that work records go to. After a refresh that failed or that a stop ended, it does not look.
+
+`packages/repository-knowledge/src/document-unlinked-backlog.ts` owns the choice of a batch, `packages/repository-knowledge/src/document-unlinked-backlog-store.ts` its state, `packages/repository-knowledge-runtime/src/unlinked-document-work.ts` the record, `apps/cli/src/repository-health-unlinked.ts` the line, and `apps/cli/src/resident-health-refresh.ts` when the resident looks.
 
 ## Rejected
 
@@ -63,4 +65,5 @@ The answers of ADR-1088 stay the same three, chosen for each document, and Lervo
 
 - `packages/repository-knowledge/test/document-unlinked-backlog.test.ts` covers the turn end: the bound, the day between two questions, the order, the three routes, a kept reason, one that a branch gave before it landed, and a damaged state.
 - `packages/repository-knowledge-runtime/test/unlinked-document-work.test.ts` covers the record: opening, closing by links and reasons, the next batch, a result that did not settle it, a project without a delegate, older readers, a worker that is gone, a lost state, one that cannot be read, and a look that fails.
+- `apps/cli/test/resident-health-refresh.test.ts` covers when the resident looks: after the refresh, and not after one that failed or was stopped.
 - `apps/cli/test/knowledge-unlinked-command.test.ts` covers the command, `apps/cli/test/repository-health-projection.test.ts` the line, and `apps/cli/test/terminal-freshness-turn-end.test.ts` what the hook says when the look fails.
