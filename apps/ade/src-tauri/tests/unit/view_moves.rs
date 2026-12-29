@@ -21,8 +21,8 @@ fn moved() -> Value {
 fn jump_shown() -> Value {
     json!({
         "atMs": 1_798_000_000_000_u64, "shownMs": 180, "atEndMs": 120, "closed": false,
-        "live": true, "up": false, "turnedUp": false, "written": 0, "read": 0, "fromEnd": 66,
-        "farthest": 66, "fromEndAfter": 0, "rowsAfter": 1, "listChange": 66, "viewChange": 0,
+        "live": true, "up": false, "turnedUp": false, "turnedDown": false, "written": 0,
+        "read": 0, "fromEnd": 66, "farthest": 66, "fromEndAfter": 0, "rowsAfter": 1, "listChange": 66, "viewChange": 0,
         "input": "none", "inputAgoMs": 0, "openForMs": 4000
     })
 }
