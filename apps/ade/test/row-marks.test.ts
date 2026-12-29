@@ -1,7 +1,11 @@
 import type { ConversationItem } from "@lervo/session-host-contract";
 import { describe, expect, it } from "vitest";
 
-import { rowRoom, rowRooms } from "../src/features/conversation/view/conversation-list/row-marks";
+import {
+  rowMarks,
+  rowRoom,
+  rowRooms,
+} from "../src/features/conversation/view/conversation-list/row-marks";
 
 const NONE: ReadonlySet<string> = new Set();
 const message = (
@@ -33,6 +37,36 @@ describe("rowRoom", () => {
     const before = rowRoom(items, 2, NONE, NONE);
     const landed = [...items.slice(0, 2), message("aside", "user_message"), ...items.slice(2)];
     expect(rowRoom(landed, 3, NONE, NONE)).not.toBe(before);
+  });
+});
+
+describe("a row's room", () => {
+  const kinds = ["user_message", "agent_message", "tool_activity", "lervo_notice"] as const;
+  const item = (itemId: string, kind: (typeof kinds)[number]) =>
+    ({
+      kind,
+      itemId,
+      createdAtMs: 0,
+      state: "complete",
+      code: "turns_waiting",
+    }) as ConversationItem;
+
+  it("is another one for every mix of kinds, marks, and speaker line", () => {
+    const rooms = new Map<number, string>();
+    for (const before of [undefined, ...kinds])
+      for (const kind of kinds)
+        for (const over of [NONE, new Set(["row"])])
+          for (const changes of [NONE, new Set(["row"])]) {
+            const items = [...(before ? [item("before", before)] : []), item("row", kind)];
+            const mix = JSON.stringify([
+              rowMarks(items, items.length - 1, over),
+              changes.has("row"),
+            ]);
+            const room = rowRoom(items, items.length - 1, over, changes);
+            expect(rooms.get(room) ?? mix).toBe(mix);
+            rooms.set(room, mix);
+          }
+    expect(rooms.size).toBe(5 * 4 * 2 * 2);
   });
 });
 
