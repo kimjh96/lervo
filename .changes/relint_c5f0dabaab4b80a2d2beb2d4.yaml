@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_c5f0dabaab4b80a2d2beb2d4"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Say when a text agent memory recall could not read may be another agent's"

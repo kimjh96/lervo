@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_75c3c99e451ea1014a4b94ca"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "After a usage limit, Lervo's background knowledge work tries the provider again within minutes once an agent's turn on it ends normally, up to three times, beside its hourly tries."
