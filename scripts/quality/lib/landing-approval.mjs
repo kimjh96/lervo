@@ -1,7 +1,11 @@
 // Whether a head that asks to land is approved (ADR-1047). Approvals live in the Lervo store, so the
 // installed CLI answers. An answer it cannot give is never taken as one: the head is refused with
 // its own code.
-import { approvalUnknownLine, landingOutcome } from "./landing-notices.mjs";
+import {
+  APPROVAL_ANSWER_INCOMPLETE,
+  approvalUnknownLine,
+  landingOutcome,
+} from "./landing-notices.mjs";
 
 const messageOf = (error) => (error instanceof Error ? error.message : String(error));
 
@@ -36,7 +40,7 @@ export function approvalReader(run) {
     }
     const answer = objectIn(output);
     if (answer?.commit !== head || typeof answer.approved !== "boolean")
-      return { unread: "its answer does not name this commit and a verdict" };
+      return { unread: APPROVAL_ANSWER_INCOMPLETE };
     const unknown = [
       ...(answer.makers?.length ? [] : ["maker"]),
       ...(answer.works?.length ? [] : ["work"]),

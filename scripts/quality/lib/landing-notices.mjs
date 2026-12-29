@@ -167,6 +167,9 @@ export function landingOutcome(name, values = {}) {
 /** The status description of a head that left the queue for the reason `name`. */
 export const leftQueueDescription = (name, values = {}) => LEFT_QUEUE[name](values);
 
+/** The cause of an unread approval when the CLI answered, but not with a verdict on the commit. */
+export const APPROVAL_ANSWER_INCOMPLETE = "its answer does not name this commit and a verdict";
+
 const APPROVAL_UNKNOWN = {
   maker: (head) =>
     `landing_maker_unknown: no record says who made ${head}, so its approval may be its maker's own.`,
