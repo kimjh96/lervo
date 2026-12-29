@@ -76,6 +76,7 @@ The section 7 events (`document.freshness.suspicion.recorded`, `.suspicion.settl
 
 ## Implementation limits
 
+- `git merge -X ours` or `-X theirs` can settle a conflict inside a document that nobody then reads. That text differs from what a plain merge makes, so the commit gate takes the document as updated and does not ask about it.
 - A merge without a conflict runs no `pre-commit` hook, so nothing asks at that commit whether a document this side wrote still holds beside the other side's change. When the branch lands as a merge or by fast-forward, the resident asks. When it lands as one squashed commit, the resident sees a commit that changed only the document, and nobody asks.
 - Where Lervo's `pre-commit` hook is not installed, the turn end never removes the provider hook's misses, even those of commits it checked. The unchecked count there can therefore include commits that a turn end or the resident checked later. `lervo application attention --json` and `lervo knowledge freshness status` keep showing the count, but a miss older than a day is no freshness gap by itself.
 - A checkout the turn wrote in without a call Lervo could note is not checked at `Stop`; the resident checks its commits once they reach its branch. In the checkout a turn moved to, a file another session wrote during the turn counts as the turn's, as it does in any shared checkout.

@@ -12,6 +12,7 @@ export const lervoCommandIds = [
   "agent inspect",
   "agent instructions add",
   "agent instructions list",
+  "agent instructions replace",
   "agent instructions retire",
   "agent list",
   "agent mandate host",

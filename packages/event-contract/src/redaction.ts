@@ -358,6 +358,8 @@ export const eventPayloadAllowlists = {
     "instructionId",
     "instructionKind",
     "instructionSha256",
+    "replacedInstructionId",
+    "replacedInstructionSha256",
     "previousDisplayName",
     "displayName",
     "displayNameSource",

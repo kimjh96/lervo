@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_e968335b914dc1cf99a26c26"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Replace an agent's instruction in one act with lervo agent instructions replace, and say why a check of the owner's words refused."
