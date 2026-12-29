@@ -176,6 +176,31 @@ export function withWrittenPaths(
   };
 }
 
+/**
+ * `current` with only what one delivery changed between `before` and `after`. The rest of `current`
+ * is another delivery's, written since `before` was read.
+ */
+export function withDeliveryChanges(
+  current: TerminalKnowledgeSession,
+  { before, after }: { before: TerminalKnowledgeSession; after: TerminalKnowledgeSession },
+): TerminalKnowledgeSession {
+  const same = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right);
+  const kept = Object.entries(current).filter(([field]) => !(field in before) || field in after);
+  const changed = Object.entries(after).filter(
+    ([field, value]) => !same(value, before[field as keyof TerminalKnowledgeSession]),
+  );
+  const delivered = Object.entries(current.delivered).filter(
+    ([itemId]) => !(itemId in before.delivered) || itemId in after.delivered,
+  );
+  const given = Object.entries(after.delivered).filter(
+    ([itemId, value]) => before.delivered[itemId] !== value,
+  );
+  return {
+    ...(Object.fromEntries([...kept, ...changed]) as unknown as TerminalKnowledgeSession),
+    delivered: Object.fromEntries([...delivered, ...given]),
+  };
+}
+
 /** The memory given before the context that ends now, with what that context was given. */
 function memoryGivenBefore(session: TerminalKnowledgeSession): Record<string, string> | undefined {
   const given = Object.entries(session.delivered).filter(([itemId, value]) =>
