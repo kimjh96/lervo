@@ -118,7 +118,10 @@ it(
       const journal = JSON.parse(await readFile(journalPath, "utf8")) as { ownerPid: number };
       await writeFile(journalPath, `${canonicalJson({ ...journal, ownerPid: owner.pid })}\n`);
       const before = f.events.latest()?.eventHash ?? null;
-      expect(await run(f)).toEqual({ status: "busy" });
+      expect(await run(f)).toEqual({
+        status: "busy",
+        reason: "knowledge_materialization_busy",
+      });
       expect(f.events.latest()?.eventHash ?? null).toBe(before);
       // #836: status reads the live write as in progress and advises no recovery.
       const { status } = await inspectConvergenceDebt(f.storage);

@@ -1,5 +1,5 @@
 // The scenes of the motion rules check (ADE motion, "The six motion rules"). Each names a scene of
-// `harness/motion`, the state it settles in, its changes as `[ms, state]`, how long it plays, what
+// `test/harness/motion`, the state it settles in, its changes as `[ms, state]`, how long it plays, what
 // the page reads, and the rules it holds to. A scene that `crosses` shows one of its values in
 // every state, so under rule 3 their opacities sum to 1 in every frame. Audit items are the rows of
 // ADE motion's audit.

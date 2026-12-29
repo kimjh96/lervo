@@ -31,6 +31,7 @@ Cause: the counts state a model's answer without the error that was measured for
 - **Naming that a language rule does not cover an action.** Wrong confirmations stayed at 10.5.
 - **Rewording the text until this sample passes.** The sample would then measure how well the text fits it.
 - **Another model for the check, or two of three answers.** On 240 suspected breaks `sonnet` cut wrong confirmations from 51.4 to 14.6 and `opus` to 6.0, but neither was shown to miss no more true breaks (23.6 missed now, 25.2 and 28.8 then). Two of three `haiku` answers cut them only to 47.3.
+- **A check by `opus` that reads the rest of the turn and the open work records.** It cut wrong confirmations from 45.5 to 26.0 of 195 on the sample its text was written on, and from 34.0 to 34.0 of 182 on new turns, for seven times the tokens (measured 2026-12-30).
 - **A list of the cases judged wrongly.** Each new case would need another entry, and the next rule would have none.
 - **A figure per rule.** The figures would belong to two projects' rules, on 5 to 20 turns each, and rule IDs of one owner would stand in the code.
 

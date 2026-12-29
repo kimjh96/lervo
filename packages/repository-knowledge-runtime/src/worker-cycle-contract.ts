@@ -1,4 +1,5 @@
 import type { ProjectStorage } from "@lervo/project-storage";
+import type { KnowledgeWorkerLockHolder } from "@lervo/repository-knowledge-compiler";
 import type {
   KnowledgeConvergenceStatus,
   RepositoryKnowledgeJobOutcome,
@@ -16,6 +17,13 @@ export type KnowledgeCycleYieldReason =
   | "knowledge_cycle_yielded_to_upgrade"
   /** ADR-0982: another repository waited while this cycle's time with the slot was spent. */
   | "knowledge_cycle_yielded_to_waiting_repository";
+
+/** What kept a cycle off the repository although it had its turn; its work stays due. */
+export type KnowledgeCycleHeldOffReason =
+  /** Another worker or the resident's own turn held the worker lock; `heldBy` says which. */
+  | "knowledge_worker_lock_held"
+  /** Another running process was writing knowledge into the repository. */
+  | "knowledge_materialization_busy";
 
 /** What one knowledge worker cycle is composed from: the resident and detached CLI calls. */
 export interface KnowledgeWorkerCycleInput {
@@ -85,7 +93,9 @@ export interface KnowledgeWorkerCycleInput {
 export type KnowledgeWorkerCycleOutcome =
   | {
       status: "busy";
-      reason?: KnowledgeCycleYieldReason | "repository_owner_hold";
+      reason: KnowledgeCycleYieldReason | KnowledgeCycleHeldOffReason | "repository_owner_hold";
+      /** Who held the worker lock; present only with `knowledge_worker_lock_held`. */
+      heldBy?: KnowledgeWorkerLockHolder;
       /** As in a processed cycle. */
       terminalSkillsUnkept?: string;
       /**
@@ -153,5 +163,5 @@ export type KnowledgeWorkerCycleOutcome =
  */
 export type KeptFindings = Omit<
   Extract<KnowledgeWorkerCycleOutcome, { status: "busy" }>,
-  "status" | "reason"
+  "status" | "reason" | "heldBy"
 >;

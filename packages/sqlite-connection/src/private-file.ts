@@ -2,6 +2,8 @@ import { accessSync, chmodSync, constants, lstatSync, statSync, writeFileSync } 
 
 /** Lervo's private files are read and written by their owner only. */
 export const OWNER_ONLY_FILE_MODE = 0o600;
+/** The directories Lervo makes for such files are opened by their owner only. */
+export const OWNER_ONLY_DIRECTORY_MODE = 0o700;
 const PERMISSION_BITS = 0o777;
 const NOT_REGULAR_FILE_CODE = "sqlite_path_not_regular_file";
 

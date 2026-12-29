@@ -1,10 +1,13 @@
-import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 
+import { execFile } from "@lervo/bounded-process";
 import { knowledgeOutputCommitGrant } from "./convergence-owner-fence.js";
 import { CONVERGENCE_DELEGATION_PATH } from "./delegation-contract.js";
 
 const execute = promisify(execFile);
+
+/** How long the look at `HEAD` may take; a continuity turn, and what waits for it, waits for this. */
+const TRACKED_LOOK_MILLISECONDS = 10_000;
 
 /**
  * ADR-0478: who may write this checkout's delegation now. Exactly one host renews or rebinds a
@@ -20,16 +23,20 @@ const execute = promisify(execFile);
  */
 export type DelegationWriter = "owner" | "follower" | "replica_follower";
 
-/** Whether `HEAD` tracks the delegation path; an unborn or unreadable history tracks nothing. */
+/**
+ * Whether `HEAD` tracks the delegation path; an unborn or unreadable history tracks nothing. A look
+ * past its time throws: who writes the delegation is then unknown, and the turn is tried again.
+ */
 export async function delegationTrackedAtHead(repositoryRoot: string): Promise<boolean> {
   try {
     const { stdout } = await execute(
       "git",
       ["-C", repositoryRoot, "ls-tree", "--name-only", "HEAD", "--", CONVERGENCE_DELEGATION_PATH],
-      { maxBuffer: 64 * 1024 },
+      { maxBuffer: 64 * 1024, timeout: TRACKED_LOOK_MILLISECONDS },
     );
     return stdout.trim() === CONVERGENCE_DELEGATION_PATH;
-  } catch {
+  } catch (error) {
+    if ((error as { killed?: boolean }).killed === true) throw error;
     return false;
   }
 }

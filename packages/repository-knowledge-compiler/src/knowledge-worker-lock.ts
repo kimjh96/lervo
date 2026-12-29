@@ -16,6 +16,27 @@ import { mkdir, lstat } from "node:fs/promises";
 import { resolve } from "node:path";
 import { openSqliteDatabase, SQLITE_BUSY_TIMEOUT_MS } from "@lervo/sqlite-connection";
 
+/** What a worker does while it holds a repository's lock. The lock names it for whoever finds it held. */
+export const KNOWLEDGE_WORKER_LOCK_WORK = [
+  "knowledge_cycle",
+  "terminal_skills",
+  "artifact_retention",
+  "continuity",
+  "owner_turns",
+  "change_review",
+  "change_job_retirement",
+  "workspace_retention",
+  "freshness_owner_operation",
+  "store_view_retirement",
+] as const;
+export type KnowledgeWorkerLockWork = (typeof KNOWLEDGE_WORKER_LOCK_WORK)[number];
+
+/** Who held the lock at the refused look; null for what the lock does not say. */
+export interface KnowledgeWorkerLockHolder {
+  pid: number | null;
+  work: KnowledgeWorkerLockWork | null;
+}
+
 function alive(pid: number): boolean {
   try {
     process.kill(pid, 0);
@@ -93,10 +114,20 @@ function publishLock(path: string, token: string): void {
   }
 }
 
-/** Serialize stale reclamation, respect legacy PID locks, and release only the exact acquired token. */
+/** Its lines are the process, the token and the work; an older version writes no work. */
+function holderIn(bytes: string, pid: number | null): KnowledgeWorkerLockHolder {
+  const named = bytes.split("\n")[2];
+  return { pid, work: KNOWLEDGE_WORKER_LOCK_WORK.find((work) => work === named) ?? null };
+}
+
+/**
+ * Serialize stale reclamation, respect legacy PID locks, and release only the exact acquired token.
+ * A lock someone else holds answers who.
+ */
 export async function acquireKnowledgeWorkerLock(
   root: string,
-): Promise<(() => Promise<void>) | null> {
+  work: KnowledgeWorkerLockWork,
+): Promise<{ release: () => Promise<void> } | { heldBy: KnowledgeWorkerLockHolder }> {
   let directory = root;
   for (const part of [".lervo", "state"]) {
     directory = resolve(directory, part);
@@ -109,29 +140,32 @@ export async function acquireKnowledgeWorkerLock(
   }
   const path = resolve(directory, "knowledge-worker.lock");
   const guard = resolve(directory, "knowledge-worker-lock.sqlite");
-  const token = `${process.pid}\n${randomUUID()}\n`;
-  const acquired = serialized(guard, () => {
+  const token = `${process.pid}\n${randomUUID()}\n${work}\n`;
+  const heldBy = serialized(guard, (): KnowledgeWorkerLockHolder | null => {
     const current = lockBytes(path);
     if (current) {
       const owner = Number(current.bytes.split("\n")[0]);
       if (!Number.isSafeInteger(owner) || owner < 1) {
-        if (Date.now() - current.modifiedAt < OWNER_WRITE_GRACE_MILLISECONDS) return false;
+        if (Date.now() - current.modifiedAt < OWNER_WRITE_GRACE_MILLISECONDS)
+          return holderIn(current.bytes, null);
         // Older versions made the lock first and named its owner after. One that died in between
         // left it empty, and nobody holds it. Any other content is not Lervo's to remove.
         if (current.bytes !== "") throw new Error("The knowledge worker lock owner is invalid.");
-      } else if (alive(owner)) return false;
+      } else if (alive(owner)) return holderIn(current.bytes, owner);
       rmSync(path);
     }
     publishLock(path, token);
-    return true;
+    return null;
   });
-  if (!acquired) return null;
+  if (heldBy !== null) return { heldBy };
   let released = false;
-  return async () => {
-    if (released) return;
-    serialized(guard, () => {
-      if (lockBytes(path)?.bytes === token) rmSync(path);
-    });
-    released = true;
+  return {
+    release: async () => {
+      if (released) return;
+      serialized(guard, () => {
+        if (lockBytes(path)?.bytes === token) rmSync(path);
+      });
+      released = true;
+    },
   };
 }

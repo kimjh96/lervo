@@ -28,8 +28,8 @@ const MAXIMUM_TEXT_BYTES = 1024 * 1024;
 
 /**
  * ADR-0716: the paths a queued suspicion names, so the evidence carries the diff of the change that
- * raised it and nothing else: the changed path or directory a path reason names, the removed or
- * moved target, and a removed package's directory.
+ * raised it and nothing else: the changed path or directory a path reason names, the linked summary
+ * document that changed (ADR-1119), the removed or moved target, and a removed package's directory.
  */
 export function suspicionChangedPaths(
   queued: QueuedDocumentFreshnessSuspicion | undefined,
@@ -38,7 +38,8 @@ export function suspicionChangedPaths(
   for (const reason of queued?.document.reasons ?? []) {
     const target = reason.target.startsWith("path:") ? reason.target.slice("path:".length) : null;
     // The named path, so a named directory expands to its changes between the two revisions.
-    if (reason.reason === "path_changed") paths.add(target ?? reason.via ?? "");
+    if (reason.reason === "path_changed" || reason.reason === "linked_summary_changed")
+      paths.add(target ?? reason.via ?? "");
     else if (reason.reason === "path_removed" || reason.reason === "moved_target")
       paths.add(target ?? "");
     else if (reason.reason === "package_removed" && reason.via !== null) paths.add(reason.via);

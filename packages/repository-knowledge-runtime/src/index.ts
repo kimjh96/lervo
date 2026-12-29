@@ -21,7 +21,8 @@ export {
 export { WORK_LEDGER_EVENT_TYPES } from "./work-ledger-fold-events.js";
 export { readWorkLedgerFoldNote } from "./work-ledger-fold-file.js";
 export { readKnowledgeStoreFoldNote } from "./knowledge-store-fold-file.js";
-export { readAgentMemoryOwnersNote } from "./agent-memory-owners.js";
+export { readAgentMemoryRowsNote } from "./agent-memory-rows-database.js";
+export { readKnowledgeStoreHead } from "./agent-memory-rows.js";
 export type { KeptFoldNote } from "./kept-fold-file.js";
 export {
   moveWork,
@@ -235,7 +236,6 @@ export {
   TURN_ACTION_CHARACTERS,
   TURN_ACTIONS_CHARACTERS,
   TURN_PROMPT_SEARCH_BYTES,
-  TURN_TRANSCRIPT_BYTES,
   turnJudgmentEvidence,
   turnJudgmentScope,
   type TurnJudgmentScope,
