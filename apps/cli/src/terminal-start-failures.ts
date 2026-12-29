@@ -59,6 +59,9 @@ export function startFailureLine({ part, code }: TerminalStartFailure): string {
   return `Lervo could not ${failed} at this start (${code}). ${next}`;
 }
 
+/** What a start's answer calls these lines when it has no room for them. */
+export const START_FAILURES_NAME = "what this start could not bring";
+
 /** The lines of `failures`, one each; null when there is none. */
 export const startFailureLines = (failures: readonly TerminalStartFailure[]): string | null =>
   failures.length === 0 ? null : failures.map(startFailureLine).join("\n");

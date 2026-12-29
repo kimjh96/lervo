@@ -31,6 +31,7 @@ import { settleOpenTurnAtCachedPrompt } from "./terminal-cached-base-turn-record
 import { launchTerminalTurnSettlements } from "./terminal-turn-settlement-lease.js";
 import { answerSubagentStart, startsSubagent } from "./terminal-subagent-start.js";
 import {
+  START_FAILURES_NAME,
   repositoryStartFailure,
   startFailureLines,
   terminalStartFailure,
@@ -245,7 +246,7 @@ function startSections(
     ...(resumed ?? []),
     ...section(
       "failures",
-      "what this start could not bring",
+      START_FAILURES_NAME,
       startFailureLines([...failures, ...(base?.failures ?? [])]),
     ),
     ...section("epoch", "the base context", base?.epoch ?? null),
