@@ -196,6 +196,7 @@ function governingStep(
   return step("governing_documents", () =>
     governingDocumentsNotice({
       evidenceRoot: room.evidenceRoot,
+      executionRoot: room.executionRoot,
       triggers,
       session,
       characterLimit: room.governingCharacterLimit ?? room.characterLimit,

@@ -1,6 +1,7 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
+import type { KnowledgeDeliveryTrigger } from "@lervo/repository-knowledge";
 import { expect, it } from "vitest";
 
 import { governingDocumentsNotice } from "../src/terminal-governing-documents.js";
@@ -64,6 +65,64 @@ it("names them at a shell read, and not for a directory, a document, or a file o
   );
 });
 
+it("names no documents for a command's words that are no file here, though a document names them", async () => {
+  const root = await repository();
+  // A document that writes the folders `pr/` and `view/` names those paths.
+  await storeGoverningIndex(root, { "docs/a.md": ["pr", "view", "apps/a.ts", "apps/new.ts"] });
+  const noticed = (trigger: KnowledgeDeliveryTrigger) =>
+    governingDocumentsNotice({
+      evidenceRoot: root,
+      executionRoot: root,
+      triggers: [trigger],
+      session: EMPTY_TERMINAL_KNOWLEDGE_SESSION,
+      characterLimit: 9_000,
+      before: [],
+    });
+  const paths = ["pr", "view", "apps/a.ts", "apps/new.ts"];
+  for (const trigger of [
+    { kind: "read", paths },
+    { kind: "write", paths, possible: true },
+  ] as const) {
+    const given = noticed(trigger);
+    expect(given?.text).toBe(notice("apps/a.ts"));
+    expect(given?.session).toEqual({
+      ...EMPTY_TERMINAL_KNOWLEDGE_SESSION,
+      governingToldPaths: ["apps/a.ts"],
+    });
+  }
+  expect(noticed({ kind: "read", paths: ["pr", "view"] })).toBeNull();
+  // A write may make the file a document already names.
+  expect(noticed({ kind: "write", paths: ["apps/new.ts"] })?.text).toBe(notice("apps/new.ts"));
+});
+
+it("says nothing at a shell call whose words a document names as folders", async () => {
+  const root = await repository();
+  await storeGoverningIndex(root, { "docs/a.md": ["pr", "view", "apps/a.ts"] });
+  await sessionStart(root, "startup");
+  expect(context(await tool(root, "Bash", { command: "gh pr view 12" }))).not.toContain(NOTICE);
+  // Held once for the rules of the file; its repeat names the file alone.
+  const both = () => tool(root, "Bash", { command: "gh pr view 12 && cat apps/a.ts" });
+  expect((await both()).hookSpecificOutput?.permissionDecision).toBe("deny");
+  expect(context(await both())).toContain(notice("apps/a.ts"));
+});
+
+it("looks for the file in the checkout the call works in, not where the index is", async () => {
+  const [evidenceRoot, executionRoot] = [await repository(), await repository()];
+  await storeGoverningIndex(evidenceRoot, { "docs/a.md": ["apps/only-here.ts"] });
+  const noticed = () =>
+    governingDocumentsNotice({
+      evidenceRoot,
+      executionRoot,
+      triggers: [{ kind: "read", paths: ["apps/only-here.ts"] }],
+      session: EMPTY_TERMINAL_KNOWLEDGE_SESSION,
+      characterLimit: 9_000,
+      before: [],
+    });
+  expect(noticed()).toBeNull();
+  await writeFile(resolve(executionRoot, "apps/only-here.ts"), "export {};\n");
+  expect(noticed()?.text).toBe(notice("apps/only-here.ts"));
+});
+
 it("leaves a held write to its repeat, which carries the documents", async () => {
   const root = await governed();
   const edit = () =>
@@ -84,9 +143,10 @@ it("remembers only the files that fit, bounded, and says nothing without an inde
   const root = await repository();
   // Longer than the line that counts it, so leaving it out saves room.
   const second = `apps/${"b".repeat(240)}.ts`;
-  const triggers = [{ kind: "read" as const, paths: ["apps/a.ts", second] }];
+  const triggers = [{ kind: "write" as const, paths: ["apps/a.ts", second] }];
   const input = {
     evidenceRoot: root,
+    executionRoot: root,
     triggers,
     session: EMPTY_TERMINAL_KNOWLEDGE_SESSION,
     characterLimit: 9_000,
@@ -134,7 +194,8 @@ it("keeps to its own bound, and says and counts the files it left out", async ()
   await storeGoverningIndex(root, { "docs/a.md": paths });
   const input = {
     evidenceRoot: root,
-    triggers: [{ kind: "read" as const, paths }],
+    executionRoot: root,
+    triggers: [{ kind: "write" as const, paths }],
     session: { ...EMPTY_TERMINAL_KNOWLEDGE_SESSION, governingLeftOutCount: 3 },
     characterLimit: 9_000,
     before: [],

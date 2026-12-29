@@ -101,7 +101,7 @@ export function targetGovernance(
 
 export const isMarkdown = (path: string): boolean => /\.mdx?$/iu.test(path);
 
-const isFile = (path: string): boolean =>
+export const isFile = (path: string): boolean =>
   statSync(path, { throwIfNoEntry: false })?.isFile() === true;
 
 const MAXIMUM_DOCUMENTS_SHOWN = 5;
