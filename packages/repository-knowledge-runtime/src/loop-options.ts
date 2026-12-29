@@ -15,10 +15,26 @@ export type AutonomousKnowledgeWorkerResult = Awaited<
 >;
 
 /**
- * What a resident's failure belongs to. A `health_refresh` failure leaves the convergence result as
- * it was: the refresh only redraws read-only projections, and the resident offers it again.
+ * What a resident's failure belongs to (ADR-1114). Only `convergence` is a failed cycle; every other
+ * step leaves the cycle's result as it was and is tried again on its own schedule.
  */
-export type ResidentFailureSubject = "convergence" | "health_refresh";
+export type ResidentFailureSubject =
+  | "convergence"
+  | "health_refresh"
+  | "resident_state"
+  | "continuity"
+  | "ownership"
+  | "repository_hold"
+  | "local_base"
+  | "schedule"
+  | "retention"
+  | "ci_runs"
+  | "memory_canon"
+  | "decision_comparison"
+  | "memory_ground";
+
+/** Told of each failure and of the step it belongs to, which no reporter may leave out. */
+export type ResidentFailureReport = (error: unknown, subject: ResidentFailureSubject) => void;
 
 /** What a resident is composed from; see startAutonomousKnowledgeWorker. */
 export interface AutonomousKnowledgeWorkerInput {
@@ -51,8 +67,7 @@ export interface AutonomousKnowledgeWorkerInput {
    */
   refreshHealth?: (movedAt: Date, ended: AbortSignal) => Promise<void>;
   projectionMaximumAgeMilliseconds?: number;
-  /** An absent subject is `convergence`. */
-  onFailure: (error: unknown, subject?: ResidentFailureSubject) => void;
+  onFailure: ResidentFailureReport;
   /** Counts this resident's cycles with those of every resident that shares it; own by default. */
   activity?: ResidentActivity;
   intervalMilliseconds?: number;

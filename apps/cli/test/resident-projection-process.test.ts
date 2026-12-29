@@ -88,6 +88,13 @@ it("gives the failure as the resident's log line reads it", async () => {
     code: "git_ignored_paths_unavailable",
     detail: "Git ignored paths are unavailable.",
   });
+  const uncoded = await projections
+    .refresh(join(directory, "uncoded"), now, never)
+    .catch((error: unknown) => error);
+  expect(residentCycleFailure(uncoded, directory)).toEqual({
+    code: "unclassified_failure",
+    detail: "Error ERR_SQLITE_ERROR 5 in readHealth",
+  });
 });
 
 it("fails each refresh whose process cannot start, and says which way", async () => {

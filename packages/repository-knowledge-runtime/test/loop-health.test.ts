@@ -188,7 +188,10 @@ it("reports a failed health refresh apart from a failed cycle", async () => {
   });
   try {
     await vi.advanceTimersByTimeAsync(0);
-    expect(onFailure.mock.calls).toEqual([[cycleError], [refreshError, "health_refresh"]]);
+    expect(onFailure.mock.calls).toEqual([
+      [cycleError, "convergence"],
+      [refreshError, "health_refresh"],
+    ]);
   } finally {
     await stop();
   }

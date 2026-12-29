@@ -415,6 +415,7 @@ export {
   VERIFICATION_ENVIRONMENT_FAILED,
   VERIFICATION_FAILURE_CODES,
   VERIFICATION_TIMED_OUT,
+  unclassifiedFailureCause,
 } from "./knowledge-convergence-failure.js";
 export {
   replayKnowledgeConvergence,

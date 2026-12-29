@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-10-05
 Amends: [ADR-0450](../repository/canonicalization/0450-keep-background-knowledge-out-of-developer-flow.md) and [ADR-0444](../repository/canonicalization/0444-serialize-knowledge-materialization-with-managed-runs.md)
+Amended by: [ADR-1114](../maintenance/cycle-observation/1114-name-the-step-and-the-error-of-every-resident-failure.md) (what a failure without a Lervo code tells)
 
 ## Context
 
