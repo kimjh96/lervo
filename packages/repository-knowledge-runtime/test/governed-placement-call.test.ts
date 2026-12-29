@@ -124,7 +124,10 @@ describe("a governed call that was put off", () => {
   });
 
   /** An ordinary call that was admitted, with what it spent and how it gave its admission back. */
-  const admitted = async (request: () => Promise<never>) => {
+  const admitted = async (
+    request: () => Promise<never>,
+    shared: { sharedContext?: string } = {},
+  ) => {
     const release = vi.fn(async () => {});
     vi.mocked(acquireKnowledgeProviderAdmission).mockResolvedValueOnce({
       observationHash: "sha256:0",
@@ -136,6 +139,7 @@ describe("a governed call that was put off", () => {
       context: governed,
       call: call(false),
       systemPrompt: "",
+      ...shared,
       catalogEntries: [],
       sourceRevision: "0".repeat(40),
       request,
@@ -147,6 +151,19 @@ describe("a governed call that was put off", () => {
       released: release.mock.calls,
     };
   };
+
+  it("prepares the runner with what its calls share, and with nothing when they share nothing", async () => {
+    const prepared = vi.mocked(createNoCapabilityProviderJsonRunner);
+    prepared.mockClear();
+    const unread = async () => Promise.reject(new Error("not asked"));
+    await admitted(unread, { sharedContext: "The rules." });
+    await admitted(unread);
+    expect(prepared.mock.calls.map(([options]) => options.sharedContext)).toEqual([
+      "The rules.",
+      undefined,
+    ]);
+    expect(prepared.mock.calls[1]![0]).not.toHaveProperty("sharedContext");
+  });
 
   it("tells the cycle nothing when the call ran and failed", async () => {
     vi.mocked(createNoCapabilityProviderJsonRunner).mockResolvedValueOnce({

@@ -32,6 +32,8 @@ export interface CreateProcessProviderOptions {
   /** ADR-0612: the role's effort; the JSON runner otherwise uses `low`, as before. */
   reasoningEffort?: NoCapabilityJsonReasoningEffort;
   systemPrompt?: string;
+  /** What many calls with this system prompt send alike, kept where the provider caches it. */
+  sharedContext?: string;
   timeoutMs?: number;
 }
 

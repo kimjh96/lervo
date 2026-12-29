@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_e2aaa18225e454fa71698d88"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "What an agent says before it uses a tool, such as its answer to a message sent while it worked, shows in the conversation"

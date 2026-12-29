@@ -7,7 +7,12 @@ import { createHash } from "node:crypto";
 
 import { MAX_LINE_BYTES, type TranscriptLineSpan } from "./hosted-transcript-lines.js";
 
-const MARK_VERSION = 2;
+/**
+ * Raised when a mark means something else, and when a line shows something else than it did: the
+ * items before a mark are kept as an earlier release read them, so only a whole read brings what the
+ * lines there show now. Version 3 shows what the agent says before a tool call.
+ */
+const MARK_VERSION = 3;
 const NEWLINE = 0x0a;
 /** Bytes of a line's end its check covers; Claude Code ends each line with its own uuid and time. */
 const CHECK_BYTES = 4096;

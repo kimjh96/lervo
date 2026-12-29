@@ -38,7 +38,8 @@ const governed = vi.mocked(runGovernedCaptureCall);
 interface Sent {
   untrustedEntry?: { subject: string };
   untrustedEntries?: { entry: number; subject: string }[];
-  rules: { ruleId: string }[];
+  /** Only the form for several entries carries its rule here; the other shares its rules. */
+  rules?: { ruleId: string }[];
 }
 interface Asked {
   captureId: string;
@@ -62,6 +63,10 @@ const opened: { close(): unknown }[] = [];
 let clock = Date.parse(start);
 let stop = new AbortController();
 
+/** The rules stand after one line of words. */
+const sharedRules = (sharedContext: string) =>
+  JSON.parse(sharedContext.slice(sharedContext.indexOf("\n") + 1)) as { ruleId: string }[];
+
 const agreed = (call: Asked) =>
   call.subjects.map((_, index) => ({
     entry: index + 1,
@@ -84,7 +89,7 @@ beforeEach(() => {
       subjects: several?.map((entry) => entry.subject) ?? [single!.subject],
       numbers: several?.map((entry) => entry.entry) ?? [],
       oneRule: several !== undefined,
-      rules: request.rules.map((rule) => rule.ruleId),
+      rules: (request.rules ?? sharedRules(input.sharedContext!)).map((rule) => rule.ruleId),
     };
     asked.push(call);
     const given = answers.shift()?.(call);
