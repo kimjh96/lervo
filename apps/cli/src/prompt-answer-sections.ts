@@ -1,6 +1,5 @@
 // ADR-1101: a prompt's answer stays within what the provider shows whole. A longer one goes to a
 // file and the model sees only its beginning, so the rules for every reply, which end it, were lost.
-import { capContextBytes } from "./terminal-context-budget.js";
 import { endedWithEveryReplyRules } from "./terminal-every-reply-rules.js";
 
 const SEPARATOR = "\n\n";
@@ -12,9 +11,8 @@ export const WAITING_SECTION = {
   proposals: "reviewed proposals for documents (`lervo knowledge proposal list`)",
 } as const;
 
-/** Its delivery is recorded before the answer is put together, so it does not come again. */
-const MEMORY_NAME =
-  "your memory on what this prompt names, which does not come again (`lervo agent memory show`)";
+const CUT =
+  "\n[Lervo context cut here for room; read it with `lervo workstream current --context`.]";
 
 /** A section that may wait: it comes again until `shown` settles it. */
 export interface WaitingSection {
@@ -46,7 +44,7 @@ export interface FittedPromptAnswer {
 }
 
 function noticeOf(names: readonly string[], limit: number): string {
-  return `Left out of this answer, because the provider shows an answer whole only up to ${limit} characters: ${names.join("; ")}. Unless said otherwise, each comes with a later answer that has room.`;
+  return `Left out of this answer, because the provider shows an answer whole only up to ${limit} characters: ${names.join("; ")}. Each comes with a later answer that has room.`;
 }
 
 function textOf(parts: PromptAnswerParts, notice: string | null): string {
@@ -61,6 +59,14 @@ function textOf(parts: PromptAnswerParts, notice: string | null): string {
     .join(SEPARATOR);
   const noticed = parts.bootstrapNotice === null ? context : `${context}\n${parts.bootstrapNotice}`;
   return endedWithEveryReplyRules(noticed, parts.ending);
+}
+
+/** The beginning of `text` within `characters`, with a mark where it ends. */
+function cutTo(text: string, characters: number): string {
+  if (characters < CUT.length) return "";
+  // A pair of surrogates is one character and is not split.
+  const kept = text.slice(0, characters - CUT.length).replace(/[\uD800-\uDBFF]$/u, "");
+  return `${kept}${CUT}`;
 }
 
 /** What stands beside a section that is chosen before the answer is put together. */
@@ -88,9 +94,11 @@ export function promptAnswerRoom(beside: PromptAnswerBeside, limit: number): num
 }
 
 /**
- * The answer within `limit` characters, or whole where no limit is known. Whole sections are left
- * out and named, those that come again first, then the memory. The base is cut at its end only when
- * it does not fit beside the ending, which is never cut or left out.
+ * The answer within `limit` characters, or whole where no limit is known. The rules and the memory it
+ * carries were chosen for the room `promptAnswerRoom` gave them. Waiting sections are left out whole
+ * and named; the base is cut at its end only when it does not fit beside the ending. When the ending
+ * leaves no room for that, the names go, then the bootstrap notice, then the base. The ending is
+ * never cut or left out.
  */
 export function fitPromptAnswer(
   parts: PromptAnswerParts,
@@ -98,22 +106,24 @@ export function fitPromptAnswer(
 ): FittedPromptAnswer {
   const whole = { text: textOf(parts, null), shown: parts.waiting, baseCut: false };
   if (limit === null || whole.text.length <= limit) return whole;
-  const fitted = (memory: string | null, kept: number) => {
+  const names = parts.waiting.map(({ name }) => name);
+  for (let kept = names.length - 1; kept >= 0; kept -= 1) {
     const shown = parts.waiting.slice(0, kept);
-    const names = [
-      ...(memory === parts.memory ? [] : [MEMORY_NAME]),
-      ...parts.waiting.slice(kept).map(({ name }) => name),
-    ];
-    const notice = names.length === 0 ? null : noticeOf(names, limit);
-    return { text: textOf({ ...parts, memory, waiting: shown }, notice), shown, baseCut: false };
-  };
-  for (let kept = parts.waiting.length - 1; kept >= 0; kept -= 1) {
-    const answer = fitted(parts.memory, kept);
-    if (answer.text.length <= limit) return answer;
+    const notice = noticeOf(names.slice(kept), limit);
+    const text = textOf({ ...parts, waiting: shown }, notice);
+    if (text.length <= limit) return { text, shown, baseCut: false };
   }
-  const least = fitted(null, 0);
-  const room = limit - (least.text.length - parts.base.length);
-  if (least.text.length <= limit || room <= 0) return least;
-  const base = capContextBytes(parts.base, room);
-  return { ...least, text: `${base}${least.text.slice(parts.base.length)}`, baseCut: true };
+  const { bootstrapNotice } = parts;
+  const frames = [
+    ...(names.length === 0 ? [] : [{ bootstrapNotice, notice: noticeOf(names, limit) }]),
+    { bootstrapNotice, notice: null },
+  ];
+  const bare = { bootstrapNotice: null, notice: null };
+  const framed = (base: string, frame: (typeof frames)[number]) =>
+    textOf({ ...parts, ...frame, base, waiting: [] }, frame.notice);
+  // Any base brings its separator with it, so the room is counted beside one of a single character.
+  const roomIn = (frame: (typeof frames)[number]) => limit - framed(".", frame).length + 1;
+  const frame = frames.find((each) => roomIn(each) >= CUT.length) ?? bare;
+  const text = framed(cutTo(parts.base, roomIn(frame)), frame);
+  return { text, shown: [], baseCut: true };
 }

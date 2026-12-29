@@ -17,11 +17,10 @@ Claude Code gives a hook's answer to the model whole up to a limit. A longer ans
 1. **The adapter says how long an answer the provider shows whole** (`wholeAnswerCharacters`): 9,998 for Claude. Codex's limit is a setting Lervo does not read, so its value is null and nothing is bounded for it, as before. `contextCharacterLimit` stays Lervo's own lower bound for the other hooks.
 2. **The rules for every reply are never cut or left out.** Everything else makes room for them, in this order:
    1. Sections that come again until they were shown wait: proposals for documents, then why Lervo ended a command, then messages held before work records.
-   2. The agent's memory on what the prompt names is left out.
-   3. The prepared context is cut at its end, with its own marker. The turn's record then names no workstream as delivered.
-3. **What is left out is named.** One line gives the limit and each section, and the command that shows it where there is one. A waiting section is settled only when the answer held it.
-4. **What is recorded as delivered fits.** Rules and memory record their delivery before the answer is put together. Each asks for its room when it chooses, less the longest notice. An entry without room is not recorded, so a later prompt or call can bring it. The exception is memory left out by step 2 because the rules were read late: it is recorded, does not come again, and the answer says so.
-5. **No new wait for the rules.** The room counts the ending only when it was read by then. Rules read later still end the answer, and step 2 then makes their room.
+   2. The prepared context is cut at its end, with its own marker. The turn's record then names no workstream as delivered.
+3. **What is left out is named.** One line gives the limit and each section, and the command that shows it where there is one. A waiting section is settled only when the answer held it. When the rules leave no room for this line, it goes before they do, and after it the notice of a fresh clone.
+4. **What is recorded as delivered fits.** Rules and memory record their delivery before the answer is put together. Each asks for its room when it chooses, less the longest notice. An entry without room is not recorded, so a later prompt or call can bring it. Memory is chosen after the rules the prompt carries, and the session's marks are read again then, so neither forgets what the other delivered.
+5. **The rules for every reply are settled once.** What is chosen beside them and the answer itself use the same read. A read that comes late is waited for as before: from when the prepared context is ready, for at most 1.5 seconds. What was chosen without knowing their length had passed the limit: 5,900 characters read one second late made an answer of 13,048.
 6. **Rules a prompt carries itself wait for the prepared context; memory does only when it must.** A prompt carries rules only until the session's first tool hook. Memory waits when the longest prepared context would leave it less than its 1,500 characters.
 7. **A failed prompt's answer** passes the same bound.
 
@@ -35,13 +34,13 @@ The sources are `apps/cli/src/prompt-answer-sections.ts`, `apps/cli/src/terminal
 
 ## Consequences
 
-- Rules for every reply longer than the limit still move the answer to a file. `every_reply_rules_large` reports them from 1,000 characters.
+- Rules for every reply that are themselves longer than the limit still move the answer to a file. `every_reply_rules_large` reports them from 1,000 characters.
 - The cached base is not bounded by this. It passes the limit when the rules take more than about 5,900 characters.
 - A section can wait for as long as the rules and the prepared context leave it no room. Each answer names it.
-- Where memory waits for the prepared context, its choice no longer runs beside the preparation, and the prompt's answer comes later by the time the choice takes. How long that is on an installed build is not measured.
+- Where memory waits for the prepared context or for rules read late, its choice no longer runs beside the preparation, and the prompt's answer comes later by the time the choice takes. How long that is on an installed build is not measured.
 
 ## Verification
 
-- `apps/cli/test/prompt-answer-sections.test.ts`: an exact fit, the order of giving way, the names, the cut of the prepared context, and room that holds beside the longest notice.
-- `apps/cli/test/terminal-prompt-answer.test.ts`: from a real checkout, memory chosen for the room left and the rest brought later, rules read after the memory was chosen, an ended command that waits and is told once, and Codex unbounded.
+- `apps/cli/test/prompt-answer-sections.test.ts`: an exact fit, the order of giving way, the names, the cut of the prepared context by characters, the names that go before the rules do, and room that holds beside the longest notice.
+- `apps/cli/test/terminal-prompt-answer.test.ts`: from a real checkout, memory chosen for the room left and the rest brought later, rules read late beside memory and beside rules the prompt carries, both marked as delivered once, an ended command that waits and is told once, and Codex unbounded.
 - **Not measured yet:** an installed build. `~/.lervo/audits/juno/pli_79910f06/` counts moved answers per day the same way.

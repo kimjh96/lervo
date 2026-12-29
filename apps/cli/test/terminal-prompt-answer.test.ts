@@ -8,7 +8,10 @@ import { runAgentMemoryCommand } from "../src/agent-memory-command.js";
 import { runAgentCommand } from "../src/agent-command.js";
 import { hostedLaunchRecordsPath, recordHostedLaunch } from "../src/hosted-launch-records.js";
 import { recordOutgrownCommand } from "../src/hosted-outgrown-command.js";
-import type { LoadedEveryReplyEnding } from "../src/terminal-every-reply-rules.js";
+import {
+  EVERY_REPLY_ENDING_BUDGET_MS,
+  type LoadedEveryReplyEnding,
+} from "../src/terminal-every-reply-rules.js";
 import { terminalPromptAnswer } from "../src/terminal-prompt-answer.js";
 import { DisabledTerminalStageObservation } from "../src/terminal-stage-observation.js";
 import { oldRoomMessagesPath } from "../src/old-room-messages.js";
@@ -134,7 +137,7 @@ describe("the prompt hook's answer within the provider's limit", () => {
     expect(later.additionalContext).not.toContain("SHORT words.");
   });
 
-  it("makes room for rules that are read only after the memory was chosen", async () => {
+  it("chooses memory beside rules that are read late", async () => {
     const root = await repository(21);
     const { prompt } = await agentWithMemory(root);
     const [first, second] = sessions;
@@ -147,7 +150,53 @@ describe("the prompt hook's answer within the provider's limit", () => {
     const { additionalContext } = await answering;
     expect(additionalContext.length).toBeLessThanOrEqual(LIMIT);
     expect(additionalContext.endsWith(rules.text)).toBe(true);
-    expect(additionalContext).toContain("`lervo agent memory show`");
+    expect(additionalContext).toContain("SHORT words.");
+    expect(additionalContext).not.toContain("LONG");
+    const later = await answer(root, second!, Promise.resolve(ending(10)), prompt);
+    expect(later.additionalContext).toContain("LONG lll");
+  });
+
+  it("carries every rule it records as delivered, beside rules that are read late", async () => {
+    const root = await repository();
+    await answer(root, "session-1", Promise.resolve(null));
+    const { additionalContext: base } = await answer(root, "session-1", Promise.resolve(null));
+    const late = (rules: LoadedEveryReplyEnding) =>
+      new Promise<LoadedEveryReplyEnding>((resolve) => setTimeout(() => resolve(rules), 1_000));
+    const rules = ending(LIMIT - base.length - 2);
+    const full = await answer(root, "session-2", late(rules));
+    expect(full.additionalContext.length).toBeLessThanOrEqual(LIMIT);
+    expect(full.additionalContext.endsWith(rules.text)).toBe(true);
+    expect(full.additionalContext).not.toContain("Respond in Korean.");
+    const next = await answer(root, "session-2", late(ending(10)));
+    expect(next.additionalContext).toContain("Respond in Korean.");
+  });
+
+  it("leaves out rules that come after the wait, since nothing made room for them", async () => {
+    const root = await repository();
+    const rules = ending(100);
+    let read: (rules: LoadedEveryReplyEnding) => void = () => undefined;
+    const reading = new Promise<LoadedEveryReplyEnding>((resolve) => (read = resolve));
+    preparing.mockImplementationOnce(async (input) => {
+      const prepared = await prepare(input);
+      setTimeout(() => read(rules), EVERY_REPLY_ENDING_BUDGET_MS + 300);
+      return prepared;
+    });
+    const said = await answer(root, "session-1", reading);
+    expect(said.additionalContext).toContain("Respond in Korean.");
+    expect(said.additionalContext).not.toContain(rules.text);
+    expect(said.everyReply).toBeUndefined();
+  });
+
+  it("brings rules once when the same prompt brings memory", async () => {
+    const root = await repository(21);
+    const { prompt } = await agentWithMemory(root);
+    const [first] = sessions;
+    const said = await answer(root, first!, Promise.resolve(ending(10)), prompt);
+    expect(said.additionalContext).toContain("Respond in Korean.");
+    expect(said.additionalContext).toContain("SHORT words.");
+    const next = await answer(root, first!, Promise.resolve(ending(10)), prompt);
+    expect(next.additionalContext).not.toContain("Respond in Korean.");
+    expect(next.additionalContext).not.toContain("SHORT words.");
   });
 
   it("counts rules that are read while the context is still prepared", async () => {
@@ -225,7 +274,7 @@ describe("the prompt hook's answer within the provider's limit", () => {
       expect(roomy).toMatchObject({ oldMessages: { ids: ["old-1"] }, workstream });
       const full = await answer(root, session!, Promise.resolve(ending(LIMIT - 1_000)));
       expect(full.additionalContext).toContain("messages held for you before work records");
-      expect(full.additionalContext).toContain("Lervo context truncated");
+      expect(full.additionalContext).toContain("Lervo context cut here for room");
       expect(full.oldMessages).toBeUndefined();
       expect(full.workstream).toBeNull();
     } finally {

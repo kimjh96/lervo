@@ -22,7 +22,6 @@ import { withinTerminalDeadline } from "./terminal-hook-budget.js";
 import { promptKnowledge } from "./terminal-session-knowledge.js";
 import { knowledgeReading } from "./terminal-knowledge-reading.js";
 import {
-  everyReplyEndingCharacters,
   everyReplyEndingInTime,
   type LoadedEveryReplyEnding,
 } from "./terminal-every-reply-rules.js";
@@ -45,6 +44,7 @@ interface PromptDraft {
   readonly context: PreparedTerminalPromptContext;
   readonly added: Pick<PromptAnswerParts, "knowledge" | "memory" | "waiting">;
   readonly oldMessages: ShownOldMessages | null;
+  readonly ending: LoadedEveryReplyEnding | null;
 }
 
 interface PromptDraftInput {
@@ -65,6 +65,19 @@ interface PromptDraftInput {
   /** The notice of a repository without knowledge, asked for once the context is ready. */
   bootstrapNotice: () => Promise<string | null>;
   everyReply: Promise<LoadedEveryReplyEnding | null>;
+}
+
+/**
+ * The rules that end the answer, settled once: what is chosen for the room beside them and the
+ * answer itself hold the same ones. A read that comes late is waited for from when the context is
+ * prepared, as long as a finished answer would wait for it.
+ */
+function settledEnding(
+  reading: Promise<LoadedEveryReplyEnding | null>,
+  prepared: Promise<unknown>,
+): Promise<LoadedEveryReplyEnding | null> {
+  const either = Promise.race([reading, prepared]).catch(() => null);
+  return either.then(() => everyReplyEndingInTime(reading));
 }
 
 /**
@@ -110,19 +123,18 @@ async function promptContextWithKnowledge(input: PromptDraftInput): Promise<Prom
       ownerDelegate: (agentId) => readOwnerDelegate(input.root, agentId),
     },
   });
+  const ending = settledEnding(input.everyReply, assembling);
   // What is recorded as delivered must be in the answer, so each part asks for its room when it
   // chooses (ADR-1101). The prepared context is waited for only where its longest would leave less
   // than `enough`; until then the choice runs beside the preparation.
   const room = async (taken: string | null, enough: number): Promise<number> => {
     if (input.answerLimit === null) return Number.POSITIVE_INFINITY;
-    await Promise.race([input.everyReply, assembling]);
     const limit = input.answerLimit;
+    const endingCharacters = (await ending)?.text.length ?? 0;
     const bootstrapNotice = await input.bootstrapNotice();
-    const beside = async (baseCharacters: number) => {
-      const endingCharacters = await everyReplyEndingCharacters(input.everyReply);
-      return promptAnswerRoom({ baseCharacters, bootstrapNotice, endingCharacters, taken }, limit);
-    };
-    const least = await beside(MAXIMUM_COMPACT_CONTEXT_BYTES);
+    const beside = (baseCharacters: number) =>
+      promptAnswerRoom({ baseCharacters, bootstrapNotice, endingCharacters, taken }, limit);
+    const least = beside(MAXIMUM_COMPACT_CONTEXT_BYTES);
     return least >= enough ? least : beside((await assembling).additionalContext.length);
   };
   const knowing = agent.then((agentId) =>
@@ -196,6 +208,7 @@ async function promptContextWithKnowledge(input: PromptDraftInput): Promise<Prom
     },
     added: { knowledge, memory, waiting },
     oldMessages,
+    ending: await ending,
   };
 }
 
@@ -217,11 +230,11 @@ export async function terminalPromptAnswer(
       hookRuntime: process.env.LERVO_TERMINAL_HOOK_RUNTIME,
       now: new Date(input.occurredAt),
     }).catch(() => null));
-  const { context, added, oldMessages } = await input.timing.measure("context_assembly", () =>
-    promptContextWithKnowledge({ ...input, answerLimit, bootstrapNotice }),
+  const { context, added, oldMessages, ending } = await input.timing.measure(
+    "context_assembly",
+    () => promptContextWithKnowledge({ ...input, answerLimit, bootstrapNotice }),
   );
   const notice = await bootstrapNotice();
-  const ending = await everyReplyEndingInTime(input.everyReply);
   const answer = fitPromptAnswer(
     { base: context.additionalContext, bootstrapNotice: notice, ending, ...added },
     answerLimit,
