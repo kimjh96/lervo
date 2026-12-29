@@ -1,4 +1,4 @@
-import { readFile, writeFile } from "node:fs/promises";
+import { readFile, symlink, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
 import type { KnowledgeDeliveryTrigger } from "@lervo/repository-knowledge";
@@ -15,7 +15,13 @@ import {
   MAXIMUM_GOVERNING_TOLD_PATHS,
   readTerminalKnowledgeSession,
 } from "../src/terminal-knowledge-session.js";
-import { pathRule, repository, sessionStart, tool } from "./knowledge-delivery-fixture.js";
+import {
+  afterFixtureCommit,
+  pathRule,
+  repository,
+  sessionStart,
+  tool,
+} from "./knowledge-delivery-fixture.js";
 import { storeGoverningIndex } from "./governing-index-fixture.js";
 
 const NOTICE =
@@ -98,12 +104,27 @@ it("names no documents for a command's words that are no file here, though a doc
 it("says nothing at a shell call whose words a document names as folders", async () => {
   const root = await repository();
   await storeGoverningIndex(root, { "docs/a.md": ["pr", "view", "apps/a.ts"] });
+  // Else the second call is held for the fixture's files, as if the first had written them.
+  await afterFixtureCommit();
   await sessionStart(root, "startup");
   expect(context(await tool(root, "Bash", { command: "gh pr view 12" }))).not.toContain(NOTICE);
-  // Held once for the rules of the file; its repeat names the file alone.
-  const both = () => tool(root, "Bash", { command: "gh pr view 12 && cat apps/a.ts" });
-  expect((await both()).hookSpecificOutput?.permissionDecision).toBe("deny");
-  expect(context(await both())).toContain(notice("apps/a.ts"));
+  const both = await tool(root, "Bash", { command: "gh pr view 12 && cat apps/a.ts" });
+  expect(context(both)).toContain(notice("apps/a.ts"));
+});
+
+const names = Array.from({ length: 24 }, (_, at) => `knowledge-part-${at}`).join(",");
+it.each([
+  ["a word too long for a name", `foo ${"QUJD".repeat(80)} && cat apps/a.ts`],
+  ["a brace list read as one name", `cat apps/a.ts && wc -l apps/{a,${names}}.ts`],
+  ["a link to itself", "cat apps/loop.ts apps/a.ts"],
+])("gives the call's rules and documents beside %s", async (_, command) => {
+  const root = await repository();
+  await symlink("loop.ts", resolve(root, "apps/loop.ts"));
+  await storeGoverningIndex(root, { "docs/a.md": ["apps/a.ts"] });
+  await sessionStart(root, "startup");
+  const given = context(await tool(root, "Bash", { command }));
+  expect(given).toContain("Split CLI modules");
+  expect(given).toContain(notice("apps/a.ts"));
 });
 
 it("looks for the file in the checkout the call works in, not where the index is", async () => {
