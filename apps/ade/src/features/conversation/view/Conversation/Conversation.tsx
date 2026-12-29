@@ -2,7 +2,6 @@ import { type ReactNode, useContext, useLayoutEffect, useRef, useState } from "r
 import { Arriving } from "@lervo/ui";
 
 import styles from "./Conversation.module.css";
-import { HeldWordsProvider } from "../held-words-context";
 import { Questions } from "../questions-context";
 import { useQuestionsView } from "./questions-view";
 import type { ReplyOutbox } from "../../model/reply-outbox";
@@ -14,11 +13,13 @@ import { listPaces } from "../../model/pacing";
 import { ConversationDock } from "../ConversationDock";
 import { ConversationRow } from "../ConversationRow";
 import { EarlierFailureLine } from "../EarlierFailureLine";
+import { useEarlierPages } from "../earlier-pages";
 import { useBoxHeight } from "./box-height";
 import { useFoldedRows } from "./folded-rows";
 import { ListEnd } from "../ListEnd";
 import { useArrivals } from "./arrivals";
 import { useOutgoing } from "./outgoing";
+import { rowReads } from "../row-reads";
 import { useTimeline } from "../timeline";
 import { useViewMoves } from "../conversation-list";
 
@@ -109,7 +110,7 @@ export function Conversation(props: {
     follow,
   } = list;
   const flowStart = rows.find(({ index }) => lies(index) === "flow")?.start ?? 0;
-  const history = [shown[0]?.itemId, ...room.listed].join(" ");
+  const history = [useEarlierPages(shown), ...room.listed].join(" ");
   useLayoutEffect(() => rowsShown(shown), [rowsShown, shown]);
   const jump = useJumpToLatest(scroller, props.sends ?? 0, props.onJumpToLatest, follow);
   const questions = useQuestionsView(room, !window.hasLater, (itemId) => {
@@ -139,33 +140,30 @@ export function Conversation(props: {
                 are placed by layout, never by a transform, which kept memory (`.list`). */}
             <div ref={flow} className={styles.rows} style={{ insetBlockStart: flowStart }}>
               <ListPaces value={paces}>
-                <HeldWordsProvider value={held}>
-                  {rows.map((row) => {
-                    const item = window.items[row.index + behind];
-                    if (item === undefined) return null;
-                    const at = lies(row.index);
-                    const leads = row.index === 0 && startsConversation;
-                    return (
-                      <ConversationRow
-                        key={row.key}
-                        item={item}
-                        at={row.index}
-                        lies={at}
-                        fromFlow={at === "apart" ? (row.start ?? 0) - flowStart : undefined}
-                        measure={row.index < 0 ? list.measureWaiting : list.measure}
-                        marks={marks(row.index)}
-                        arrived={arrives(item.itemId)}
-                        live={live}
-                        room={room}
-                        over={over}
-                        history={history}
-                        queued={queued.has(item.itemId)}
-                        leads={leads}
-                        lead={leads ? props.lead : undefined}
-                      />
-                    );
-                  })}
-                </HeldWordsProvider>
+                {rows.map((row) => {
+                  const item = window.items[row.index + behind];
+                  if (item === undefined) return null;
+                  const at = lies(row.index);
+                  const leads = row.index === 0 && startsConversation;
+                  return (
+                    <ConversationRow
+                      key={row.key}
+                      item={item}
+                      at={row.index}
+                      lies={at}
+                      fromFlow={at === "apart" ? (row.start ?? 0) - flowStart : undefined}
+                      measure={row.index < 0 ? list.measureWaiting : list.measure}
+                      marks={marks(row.index)}
+                      arrived={arrives(item.itemId)}
+                      live={live}
+                      reads={rowReads(item, room, over, held, questions)}
+                      history={history}
+                      queued={queued.has(item.itemId)}
+                      leads={leads}
+                      lead={leads ? props.lead : undefined}
+                    />
+                  );
+                })}
               </ListPaces>
             </div>
             <ListEnd length={virtualizer.getTotalSize()} />

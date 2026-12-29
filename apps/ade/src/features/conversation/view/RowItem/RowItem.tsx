@@ -1,34 +1,42 @@
 import type { ConversationItem } from "@lervo/session-host-contract";
+import { memo } from "react";
+import { shallow } from "zustand/shallow";
 
 import { BackedMention } from "../BackedMention";
+import { HeldWordProvider } from "../held-words-context";
 import { MentionJudgmentProvider } from "../mention-judgment";
-import { NoticesOver } from "../notices-over-context";
+import { NoticeOver } from "../notices-over-context";
+import { RowQuestionProvider } from "../questions-context";
 import { ConversationItemView } from "../ConversationItemView";
+import { type RowReads, sameReads } from "../row-reads";
 import { SpeakerPlace } from "../SpeakerPlace";
-import type { RowTimeline } from "../timeline";
 import { UnsentMention } from "../UnsentMention";
 
-/**
- * A row's speaker line, when the speaker changes there, and its item, with the notices it waits
- * on and the core's judgment of its mentions.
- */
-export function RowItem(props: {
+interface RowItemProps {
   item: ConversationItem;
-  over: ReadonlySet<string>;
-  room: RowTimeline;
+  reads: RowReads;
   history: string;
-}) {
-  const { item, room } = props;
-  const judgment = room.judgments.get(item.itemId);
+}
+
+/** Whether what a row holds is given the same as before. What it reads is compared by value. */
+function sameItem(before: RowItemProps, after: RowItemProps): boolean {
+  const { reads: read, ...was } = before;
+  const { reads, ...now } = after;
+  return shallow(was, now) && sameReads(read, reads);
+}
+
+/**
+ * A row's speaker line, when the speaker changes there, and its item with what it reads. It stands
+ * apart from the row's index: a full window drops its oldest item for each that arrives, which
+ * moves the index of every row and changes nothing that a row holds.
+ */
+export const RowItem = memo(function RowItem(props: RowItemProps) {
+  const { item } = props;
+  const { speaks, agentId, judgment, over, held, question } = props.reads;
   return (
     <>
-      <SpeakerPlace
-        item={item}
-        history={props.history}
-        speaks={room.changes.has(item.itemId)}
-        agentId={room.speakers.get(item.itemId)}
-      />
-      <NoticesOver value={props.over}>
+      <SpeakerPlace item={item} history={props.history} speaks={speaks} agentId={agentId} />
+      <NoticeOver value={over}>
         <MentionJudgmentProvider
           value={
             judgment === undefined
@@ -36,9 +44,13 @@ export function RowItem(props: {
               : { judgment, Unsent: UnsentMention, Backed: BackedMention }
           }
         >
-          <ConversationItemView item={item} />
+          <HeldWordProvider value={held}>
+            <RowQuestionProvider value={question}>
+              <ConversationItemView item={item} />
+            </RowQuestionProvider>
+          </HeldWordProvider>
         </MentionJudgmentProvider>
-      </NoticesOver>
+      </NoticeOver>
     </>
   );
-}
+}, sameItem);

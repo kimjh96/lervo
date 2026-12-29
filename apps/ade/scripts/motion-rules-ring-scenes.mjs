@@ -19,9 +19,9 @@ const settled = (at, token) => at + ms(token) + 2 * 16;
 
 /** The ring scenes, in the shape of `SCENES`. */
 export const RING_SCENES = [
-  // pli_940d8c1b: the sidebar ring took its breath off when its agent stopped working, and WebKit
-  // cut its opacity to the new state in one frame. It changes state in the middle of its breath;
-  // that ring fails each scene wherever the change comes in the first 800 ms of its breath.
+  // pli_940d8c1b: the sidebar ring takes its breath off when its agent stops working, and WebKit
+  // cuts its opacity to the new state in one frame unless a fade from the strength on screen covers
+  // it. It changes state in the middle of its breath; a ring without that fade fails each scene wherever the change comes in the first 800 ms of its breath.
   ...[
     ["attention", 1, 1, "enter"],
     ["background", 2, BACKGROUND, "enter"],
@@ -37,9 +37,8 @@ export const RING_SCENES = [
     rules: [3],
   })),
   {
-    // The ring stops in the middle of its breath and starts again from there: its breath rests at
-    // the strength it reached, so the return reads a wave that is not at its start. A ring that set
-    // its depth at once on its return would cut there, which a ring that never breathed hides.
+    // The ring stops in the middle of its breath and breathes again: it fades to whole, and the
+    // breath starts from there. A breath that started with the fade would cut there.
     name: "ring",
     label: "ring-back-to-working",
     events: [
@@ -69,7 +68,7 @@ export const RING_SCENES = [
   },
   ...[
     // A working ring goes in the middle of its breath at the strength it had, as a ring at full
-    // strength beside it does: one that moved its depth as it went would hold near its strength and
+    // strength beside it does: one that kept breathing as it went would hold near its strength and
     // fall late (Orin, 2026-12-07).
     ["ring-leaves-as-it-was", 0],
     // A ring left in the background goes from its faint strength the same way: one that took its

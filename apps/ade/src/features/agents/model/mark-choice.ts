@@ -3,7 +3,7 @@
 // agent's image that runs from launch.
 import type { ApplicationCommands } from "../../../ports";
 import { bytesOf, keepMark } from "../../projects/model";
-import { changeAgent } from "./controller";
+import { changeAgent } from "./agent-changes";
 import { refreshProjectAgents } from "./listing";
 import type { AgentMarkDependencies } from "./marks";
 import { useAgentStore } from "./store";
