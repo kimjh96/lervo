@@ -413,6 +413,10 @@ describe("after the store was started again (ADR-0930)", () => {
     git("reflog", "expire", "--expire=now", "--all");
     git("gc", "-q", "--prune=now");
     expect(() => git("cat-file", "-e", noted)).toThrow();
+    // While Git cannot say whether it has the commit, the records stay unread.
+    const answered = await withFailingGit("cat-file -e");
+    expect(await before(root, "git push origin limit")).toContain("[decision_comparison_unlisted]");
+    answered();
     const said = await before(root, "git push origin limit");
     expect(said).toContain(NEWER);
     expect(said).toContain(RESTARTED);

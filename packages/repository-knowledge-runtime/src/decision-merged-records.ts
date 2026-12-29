@@ -372,7 +372,8 @@ async function holdsCommit(checkout: string, commit: string, timeoutMs: number):
     await git(checkout, ["cat-file", "-e", commit], timeoutMs);
     return true;
   } catch (error) {
-    // Git exits 1 without a word for an object it does not have.
+    // Git exits 1 for an object it does not have, and also when it cannot open the pack or reach the
+    // remote that holds it. Every record then counts as lost, which asks again for more, never less.
     if ((error as { code?: unknown }).code !== 1) throw error;
     return false;
   }

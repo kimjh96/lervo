@@ -2,7 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-12-24
-Amends: [ADR-0631](0631-write-reverse-adr-header-lines-as-insert-only-freshness-edits.md) (which records a reverse line may name, and that no model is behind it), [ADR-0852](../../store/0852-name-why-owner-discipline-goes-unchecked-and-rebuild-each-check-where-it-is-owned.md) (section 7: what the back-link step may write)
+Amends: [ADR-0631](0631-write-reverse-adr-header-lines-as-insert-only-freshness-edits.md) (which records a reverse line may name, and that no model is behind it), [ADR-0852](../../store/0852-name-why-owner-discipline-goes-unchecked-and-rebuild-each-check-where-it-is-owned.md) (section 7: what the back-link step may write), [ADR-0805](0805-write-reverse-header-lines-into-amended-specifications.md) (point 1: the record that a line comes from need not declare it, and two model comparisons may be behind it)
 Amended by: [ADR-1065](1065-compare-decision-records-beside-the-cycles.md) (it runs in passes beside the cycles, without a limit of calls in a cycle; what an author still waits for goes first; a commit asks only about its own decisions)
 Related: [ADR-0716](../freshness/0716-check-living-documents-at-the-commit-and-turn-that-change-what-they-name.md) (checks at the commit and the turn end), [ADR-0787](../../maintenance/admission/0787-assess-owner-turns-outside-the-foreground-share.md) (calls outside the foreground share), [ADR-0880](0880-count-a-missing-back-link-by-the-planners-own-answer.md) (the count of missing back links), [ADR-0687](../../store/0687-keep-lervo-knowledge-in-the-lervo-store-not-the-repository.md) (what the knowledge store owns), `pli_49dd3e6ca09982140b644564`, `pli_d57a3293b9df5b2b097f3f6a`
 
