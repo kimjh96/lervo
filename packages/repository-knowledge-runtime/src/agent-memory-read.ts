@@ -5,7 +5,11 @@ import {
   type KnowledgeStoreLedger,
 } from "@lervo/repository-knowledge";
 
-import { keepAgentMemoryOwners, readAgentMemoryRows } from "./agent-memory-rows.js";
+import {
+  keepLearnedAgentMemory,
+  readAgentMemoryRows,
+  type LearnedAgentMemory,
+} from "./agent-memory-rows.js";
 import { readAgentMemoryTexts } from "./agent-memory-texts.js";
 import { readKnowledgeStore } from "./knowledge-store.js";
 import { storeMemo } from "./knowledge-store-memo.js";
@@ -90,15 +94,24 @@ async function readEveryAgent(storage: KnowledgeStoreStorage): Promise<AgentMemo
   return { entries: [...entries], unreadable };
 }
 
-/** Whose each entry's item is, where its ID is the hash of the agent and subject it names. */
-export function agentMemoryOwners(
-  entries: readonly { itemId: string; entry: AgentMemoryEntry }[],
-): Map<string, string> {
-  return new Map(
-    entries
-      .filter(({ itemId, entry }) => itemId === agentMemoryItemId(entry.agentId, entry.subject))
-      .map(({ itemId, entry }) => [itemId, entry.agentId]),
+/** What opening the texts of `opened` says of whose they are, for those no row said it of. */
+export function learnedAgentMemory(
+  opened: readonly { itemId: string; contentHash: string; entry: AgentMemoryEntry }[],
+  rows: readonly { contentHash: string | null; owner: string | null; textAgent: string | null }[],
+): LearnedAgentMemory[] {
+  const unsaid = new Set(
+    rows
+      .filter((row) => row.owner === null && row.textAgent === null)
+      .map((row) => row.contentHash),
   );
+  return opened
+    .filter(({ contentHash }) => unsaid.has(contentHash))
+    .map(({ itemId, contentHash, entry: { agentId, subject } }) => ({
+      itemId,
+      contentHash,
+      agentId,
+      provenById: itemId === agentMemoryItemId(agentId, subject),
+    }));
 }
 
 async function readOneAgent(
@@ -112,11 +125,7 @@ async function readOneAgent(
     contentHash === null ? [] : [{ ...row, contentHash }],
   );
   const { entries, unreadable, byHash } = await readItems(storage, items);
-  const unowned = new Set(rows.filter((row) => row.owner === null).map((row) => row.itemId));
-  keepAgentMemoryOwners(
-    storage,
-    agentMemoryOwners(entries.filter(({ itemId }) => unowned.has(itemId))),
-  );
+  keepLearnedAgentMemory(storage, learnedAgentMemory(entries, rows));
   const remembered = parsed.get(storage);
   if (remembered === undefined || remembered.all === null)
     // A read of one subject passes over texts a whole read of the agent remembered.
@@ -129,7 +138,7 @@ async function readOneAgent(
 
 /**
  * An agent's current entries, or every agent's for `null`, newest first. For one agent, only its own
- * rows of the store and texts are read, and those of items whose agent only their text says. An
+ * rows of the store and texts are read, and texts no read opened yet to tell whose they are. An
  * entry whose content cannot be read or parsed is named in `unreadable`, never guessed at, unless
  * it is known to be another agent's.
  *

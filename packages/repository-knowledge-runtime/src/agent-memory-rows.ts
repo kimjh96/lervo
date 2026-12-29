@@ -25,6 +25,8 @@ import { readKnowledgeStoreAtPlace } from "./knowledge-store.js";
 const MEMORY_ITEM = /^memory_([0-9a-f]{24})$/u;
 /** The owner of an item whose agent only its text says. */
 const UNKNOWN_OWNER = "";
+/** What the texts known to be an agent's are held under, apart from its items. */
+const textsOf = (agentId: string) => `texts ${agentId}`;
 
 /** Where the store is, as every reader of it needs. */
 export interface KnowledgeStoreHead {
@@ -33,10 +35,14 @@ export interface KnowledgeStoreHead {
   readonly authority: KnowledgeAuthority;
 }
 
-/** A memory item: `owner` is null while only its text says whose it is. */
+/**
+ * A memory item: `owner` is null while only its text says whose it is, and `textAgent` is then the
+ * agent of the current text, null when no read opened it yet.
+ */
 export interface AgentMemoryRow {
   readonly itemId: string;
   readonly owner: string | null;
+  readonly textAgent: string | null;
   /** The current text, or null for an item that was removed. */
   readonly contentHash: string | null;
   /** The store version that last changed it. */
@@ -46,12 +52,21 @@ export interface AgentMemoryRow {
 export interface AgentMemoryVersionRow {
   readonly itemId: string;
   readonly owner: string | null;
+  readonly textAgent: string | null;
   readonly version: number;
   readonly contentHash: string;
 }
 
 const all = <T>(database: DatabaseSync, sql: string, ...values: (string | number)[]): T[] =>
   database.prepare(sql).all(...values) as T[];
+
+/** What a read that opened a text learned: whose it is, and whether its item's ID proves that. */
+export interface LearnedAgentMemory {
+  readonly itemId: string;
+  readonly contentHash: string;
+  readonly agentId: string;
+  readonly provenById: boolean;
+}
 
 /** The rows as one read adds events to them; its writes are in the read's transaction. */
 class RowsDraft {
@@ -80,10 +95,10 @@ class RowsDraft {
     this.#removeRule = database.prepare("DELETE FROM rules WHERE item_id = ?");
   }
 
-  /** Counts `itemId` in or out of what its owner holds; the same call twice changes nothing. */
-  #toggle(owner: string, itemId: string): void {
-    const known = this.#held.get(owner) ?? heldBy(this.#database, owner);
-    this.#held.set(owner, known ^ itemNumber(itemId));
+  /** Counts an ID or hash in or out of what is held; the same call twice changes nothing. */
+  #toggle(holder: string, id: string): void {
+    const known = this.#held.get(holder) ?? heldBy(this.#database, holder);
+    this.#held.set(holder, known ^ numberOf(id));
   }
 
   request(requestId: string): boolean {
@@ -112,6 +127,14 @@ class RowsDraft {
     if (changed.changes === 0) return;
     this.#toggle(UNKNOWN_OWNER, itemId);
     this.#toggle(owner, itemId);
+  }
+
+  /** The agent of a text, which never changes under its content hash. */
+  textAgent(contentHash: string, agentId: string): void {
+    const added = this.#database
+      .prepare("INSERT OR IGNORE INTO texts VALUES (?, ?)")
+      .run(contentHash, agentId);
+    if (added.changes === 1) this.#toggle(textsOf(agentId), contentHash);
   }
 
   /** One store event, by the rules `foldKnowledgeStoreOnto` folds it by. */
@@ -162,12 +185,13 @@ class RowsDraft {
   }
 }
 
-const itemNumber = (itemId: string): bigint => BigInt(`0x${MEMORY_ITEM.exec(itemId)?.[1] ?? "0"}`);
+/** The number an item ID or a content hash is written as, after its prefix. */
+const numberOf = (id: string): bigint => BigInt(`0x${/[0-9a-f]+$/u.exec(id)?.[0] ?? "0"}`);
 
 /**
- * The exclusive or of the numbers of the items `owner` holds. Were an item given to another agent
- * in the file, its own agent would not see that it is missing; this number says so, at the cost of
- * that agent's rows alone.
+ * The exclusive or of the numbers of what `owner` holds. Were an item or a text given to another
+ * agent in the file, its own agent would not see that it is missing; this number says so, at the
+ * cost of that agent's rows alone.
  */
 function heldBy(database: DatabaseSync, owner: string): bigint {
   const row = database.prepare("SELECT held FROM owners WHERE owner = ?").get(owner) as
@@ -193,7 +217,7 @@ function rebuild(database: DatabaseSync, storage: KnowledgeStoreStorage): Knowle
     "SELECT item_id AS itemId, owner FROM items WHERE owner <> ?",
     UNKNOWN_OWNER,
   );
-  for (const table of ["head", "items", "versions", "owners", "rules", "requests"])
+  for (const table of ["head", "items", "versions", "texts", "owners", "rules", "requests"])
     database.exec(`DELETE FROM ${table}`);
   const { ledger, seq, eventHash } = readKnowledgeStoreAtPlace(storage);
   const { projectId } = storage.manifest;
@@ -269,26 +293,40 @@ export function readKnowledgeStoreHead(storage: KnowledgeStoreStorage): Knowledg
   }));
 }
 
-const ITEM_COLUMNS = `item_id AS itemId, NULLIF(owner, '') AS owner, content_hash AS contentHash,
-  version`;
+/** Refuses rows that are not what `holder` was given. */
+function requireHeld(database: DatabaseSync, holder: string, ids: readonly string[]): void {
+  if (ids.reduce((held, id) => held ^ numberOf(id), 0n) !== heldBy(database, holder))
+    throw new AgentMemoryRowsDamaged(
+      "The rows of agents' memory do not hold what they were given.",
+    );
+}
 
 /** The items `owner` holds, checked against the number kept of them. */
 function itemsOf(database: DatabaseSync, owner: string): AgentMemoryRow[] {
   const rows = all<AgentMemoryRow>(
     database,
-    `SELECT ${ITEM_COLUMNS} FROM items WHERE owner = ? ORDER BY place`,
+    `SELECT item_id AS itemId, NULLIF(owner, '') AS owner, texts.agent AS textAgent,
+       content_hash AS contentHash, version
+     FROM items LEFT JOIN texts USING (content_hash) WHERE owner = ? ORDER BY place`,
     owner,
   );
-  if (rows.reduce((held, { itemId }) => held ^ itemNumber(itemId), 0n) !== heldBy(database, owner))
-    throw new AgentMemoryRowsDamaged(
-      "The rows of agents' memory do not hold what they were given.",
-    );
+  requireHeld(
+    database,
+    owner,
+    rows.map((row) => row.itemId),
+  );
   return rows;
 }
 
+/** Whether `agentId` may have written the text of a row, as far as its text's agent is known. */
+const mayBe =
+  (agentId: string) =>
+  ({ textAgent }: { textAgent: string | null }) =>
+    textAgent === null || textAgent === agentId;
+
 /**
- * The items that are `agentId`'s or may be: its own, and those whose agent only their text says.
- * With an `itemId`, of its own only that one.
+ * The items that are `agentId`'s or may be: its own, and of those whose agent only their text says,
+ * the ones whose text is its own or was never opened. With an `itemId`, of its own only that one.
  */
 export function readAgentMemoryRows(
   storage: KnowledgeStoreStorage,
@@ -296,11 +334,22 @@ export function readAgentMemoryRows(
   itemId: string | null,
 ): AgentMemoryRow[] {
   return withRows(storage, (database) => {
-    const unknown = itemsOf(database, UNKNOWN_OWNER);
+    const texts = all<{ contentHash: string }>(
+      database,
+      "SELECT content_hash AS contentHash FROM texts WHERE agent = ?",
+      agentId,
+    );
+    requireHeld(
+      database,
+      textsOf(agentId),
+      texts.map((text) => text.contentHash),
+    );
+    const unknown = itemsOf(database, UNKNOWN_OWNER).filter(mayBe(agentId));
     if (itemId === null) return [...itemsOf(database, agentId), ...unknown];
     const own = all<AgentMemoryRow>(
       database,
-      `SELECT ${ITEM_COLUMNS} FROM items WHERE item_id = ? AND owner <> ?`,
+      `SELECT item_id AS itemId, owner, NULL AS textAgent, content_hash AS contentHash, version
+       FROM items WHERE item_id = ? AND owner <> ?`,
       itemId,
       UNKNOWN_OWNER,
     );
@@ -308,7 +357,7 @@ export function readAgentMemoryRows(
   });
 }
 
-/** Every version with a text of the items `readAgentMemoryRows` gives, an item's oldest first. */
+/** Every version with a text that is `agentId`'s or may be, an item's oldest first. */
 export function readAgentMemoryVersionRows(
   storage: KnowledgeStoreStorage,
   agentId: string,
@@ -316,28 +365,31 @@ export function readAgentMemoryVersionRows(
   return withRows(storage, (database) =>
     all<AgentMemoryVersionRow>(
       database,
-      `SELECT item_id AS itemId, NULLIF(owner, '') AS owner, versions.version AS version,
-         versions.content_hash AS contentHash
+      `SELECT item_id AS itemId, NULLIF(owner, '') AS owner, texts.agent AS textAgent,
+         versions.version AS version, versions.content_hash AS contentHash
        FROM items JOIN versions USING (item_id)
+         LEFT JOIN texts ON texts.content_hash = versions.content_hash
        WHERE owner IN (?, ?) AND versions.content_hash IS NOT NULL
        ORDER BY place, versions.version`,
       agentId,
       UNKNOWN_OWNER,
-    ),
+    ).filter(mayBe(agentId)),
   );
 }
 
-/** Keeps whose each item is, for items whose ID is the hash of the agent and subject it names. */
-export function keepAgentMemoryOwners(
+/** Keeps whose each opened text is: as its item's owner where the ID proves it, else by its hash. */
+export function keepLearnedAgentMemory(
   storage: KnowledgeStoreStorage,
-  owners: ReadonlyMap<string, string>,
+  learned: readonly LearnedAgentMemory[],
 ): void {
-  if (owners.size === 0) return;
+  if (learned.length === 0) return;
   withAgentMemoryDatabase(storage, (database) =>
     transaction(database, "BEGIN IMMEDIATE", () => {
       const head = keptHead(database) ?? rebuild(database, storage);
       const draft = new RowsDraft(database, storage.manifest.projectId, head);
-      for (const [itemId, owner] of owners) draft.owner(itemId, owner);
+      for (const { itemId, contentHash, agentId, provenById } of learned)
+        if (provenById) draft.owner(itemId, agentId);
+        else draft.textAgent(contentHash, agentId);
       draft.settle();
     }),
   );

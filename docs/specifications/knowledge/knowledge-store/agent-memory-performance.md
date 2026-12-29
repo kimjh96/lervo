@@ -349,7 +349,7 @@ Measured on 2026-12-30 from source, on two copies of the owner's store on the ow
 | `recall`           | 181 / 281 ms | 134 / 168 ms | 577 / 1,198 ms   | 451 / 1,139 ms |
 | the same, doubled  | 247 / 372 ms | 134 / 197 ms | 1,043 / 2,005 ms | 485 / 1,633 ms |
 
-Doubling what other agents wrote raised the CPU time of the old reads by 36% to 79%, and that of the new ones by no more than 4%. What is left in the last four rows is reading the agent's own texts. The first read makes the rows from the kept fold and opens every agent's texts once to learn whose they are. It took 820 ms of CPU time on the first copy and 1,468 ms on the doubled one, each measured once. The old code's first read of the doubled copy, which made its file of agents the same way, took 1,415 ms. The rows took 2.8 and 5.7 MB on disk. The time of the installed commands is unknown until a release holds this change.
+Doubling what other agents wrote raised the CPU time of the old reads by 36% to 79%, and that of the new ones by no more than 4%. What is left in the last four rows is reading the agent's own texts. The first read makes the rows from the kept fold and opens every agent's texts once to learn whose they are. It took 820 ms of CPU time on the first copy and 1,468 ms on the doubled one, each measured once. The old code's first read of the doubled copy, which made its file of agents the same way, took 1,415 ms. The rows took 2.8 and 5.7 MB on disk. The rows later gained the agent of each text whose item names none; the new code alone, 9 runs of each at a load average near 30, then took a median of 8 to 9, 65 to 68, and 121 to 125 ms of CPU time for the three reads. The time of the installed commands is unknown until a release holds this change.
 
 ## The Git hook gate
 

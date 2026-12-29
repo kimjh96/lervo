@@ -1,8 +1,8 @@
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import type { AgentMemoryEntry } from "@lervo/repository-knowledge";
 
-import { agentMemoryOwners, readAgentMemory } from "./agent-memory-read.js";
-import { keepAgentMemoryOwners, readAgentMemoryVersionRows } from "./agent-memory-rows.js";
+import { learnedAgentMemory, readAgentMemory } from "./agent-memory-read.js";
+import { keepLearnedAgentMemory, readAgentMemoryVersionRows } from "./agent-memory-rows.js";
 import { readAgentMemoryTexts } from "./agent-memory-texts.js";
 
 /**
@@ -93,7 +93,7 @@ async function versionsOf(
   }
   replaced.sort((left, right) => right.version - left.version);
   const unread: string[] = [];
-  const read: { itemId: string; entry: AgentMemoryEntry }[] = [];
+  const read: { itemId: string; contentHash: string; entry: AgentMemoryEntry }[] = [];
   const searched = replaced.slice(0, RECALL_REPLACED_LIMIT);
   const texts = await readAgentMemoryTexts(
     storage,
@@ -105,16 +105,12 @@ async function versionsOf(
       unread.push(text.itemId);
       continue;
     }
-    read.push({ itemId: text.itemId, entry });
+    read.push({ itemId: text.itemId, contentHash: text.contentHash, entry });
     // What is already known stands: an older text never takes an item from its agent.
     if (!ownerOf.has(text.itemId)) ownerOf.set(text.itemId, entry.agentId);
     if (entry.agentId === agentId) versions.push({ ...text, current: false, entry });
   }
-  const unowned = new Set(rows.flatMap(({ itemId, owner }) => (owner === null ? [itemId] : [])));
-  keepAgentMemoryOwners(
-    storage,
-    agentMemoryOwners(read.filter(({ itemId }) => unowned.has(itemId))),
-  );
+  keepLearnedAgentMemory(storage, learnedAgentMemory(read, rows));
   return {
     versions,
     unreadable: unread.filter((itemId) => ownerOf.get(itemId) === agentId).length,

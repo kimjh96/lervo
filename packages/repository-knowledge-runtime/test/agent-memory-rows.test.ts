@@ -187,7 +187,7 @@ it("opens only the text on a subject, and those whose subject no ID says (pli_c5
     unreadable: [],
     opened: 0,
   });
-  // A risen lesson's ID says neither its agent nor its subject, so its text is opened to tell.
+  // A risen lesson's ID says neither its agent nor its subject, so its agent's read opens its text.
   await publish(storage, [entry(agentId, "mine/risen")], () => `memory_${"f".repeat(24)}`);
   expect(await readInNewProcess(storage, agentId, "mine/risen")).toEqual({
     subjects: ["mine/risen"],
@@ -290,7 +290,7 @@ it("answers and notes why when the rows cannot be kept, until they are", async (
   expect((await readInNewProcess(storage, agentId)).subjects).toEqual(mine);
   expect(JSON.parse(readFileSync(note(storage.directory), "utf8"))).toMatchObject({
     reason: "unwritable",
-    code: "SQLITE_CANTOPEN",
+    code: "EACCES",
   });
   chmodSync(folder, 0o700);
   expect((await readInNewProcess(storage, agentId)).subjects).toEqual(mine);
@@ -330,7 +330,16 @@ it("keeps no owner for an item whose ID is not its agent's and subject's", async
   expect(owner(itemId)).toEqual([{ owner: "" }]);
   await publish(storage, [entry(other, "theirs/risen")], () => itemId);
   expect((await readInNewProcess(storage, other)).subjects).toContain("theirs/risen");
-  expect((await readInNewProcess(storage, agentId)).subjects).toEqual(mine);
+  // Whose that text is was learned as it was opened, so no other agent's read opens it.
+  const read = { subjects: mine, unreadable: [], opened: mine.length };
+  expect(await readInNewProcess(storage, agentId)).toEqual(read);
+  // A text given to another agent in the file is missed by its own, and the rows are made again.
+  await publish(storage, [entry(agentId, "mine/risen")], () => itemId);
+  await readInNewProcess(storage, agentId);
+  inRows(storage.directory, "UPDATE texts SET agent = ? WHERE agent = ?", other, agentId);
+  expect((await readInNewProcess(storage, agentId)).subjects).toEqual(
+    [...mine, "mine/risen"].sort(),
+  );
 });
 
 it("holds only the items of the store it reads, as after a restore", async () => {

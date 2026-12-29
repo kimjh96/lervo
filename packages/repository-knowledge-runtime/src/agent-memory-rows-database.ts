@@ -1,15 +1,17 @@
 // The file that keeps the rows of agents' memory beside the store: where it is, its tables, and
 // what happens when it does not read or cannot be written (ADR-1116). What the rows hold, and how
 // they follow the store, is agent-memory-rows'.
-import { chmodSync, lstatSync, mkdirSync, rmSync } from "node:fs";
+import { lstatSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
+  createPrivateSqliteFile,
   isSqliteLockContention,
   isSqliteUnusableFile,
   openSqliteDatabase,
+  OWNER_ONLY_DIRECTORY_MODE,
 } from "@lervo/sqlite-connection";
 
 import {
@@ -49,6 +51,8 @@ const TABLES = `
   CREATE TABLE IF NOT EXISTS versions (
     item_id TEXT NOT NULL, version INTEGER NOT NULL, content_hash TEXT,
     PRIMARY KEY (item_id, version)) WITHOUT ROWID;
+  CREATE TABLE IF NOT EXISTS texts (content_hash TEXT PRIMARY KEY, agent TEXT NOT NULL) WITHOUT ROWID;
+  CREATE INDEX IF NOT EXISTS texts_agent ON texts (agent);
   CREATE TABLE IF NOT EXISTS owners (owner TEXT PRIMARY KEY, held TEXT NOT NULL) WITHOUT ROWID;
   CREATE TABLE IF NOT EXISTS rules (
     item_id TEXT PRIMARY KEY, kind TEXT NOT NULL, content_hash TEXT NOT NULL) WITHOUT ROWID;
@@ -72,16 +76,16 @@ function memoryDatabase(storage: KnowledgeStoreStorage): DatabaseSync {
 
 function openFile(storeDirectory: string): DatabaseSync {
   const directory = join(storeDirectory, DIRECTORY);
-  mkdirSync(directory, { recursive: true, mode: 0o700 });
+  mkdirSync(directory, { recursive: true, mode: OWNER_ONLY_DIRECTORY_MODE });
   // A symbolic link is not taken for the directory.
   if (!lstatSync(directory).isDirectory())
     throw Object.assign(new Error("The rows' directory is not one."), { code: "ENOTDIR" });
   const path = join(directory, FILE);
   const made = lstatSync(path, { throwIfNoEntry: false }) === undefined;
+  createPrivateSqliteFile(path);
   const database = openSqliteDatabase(path, { busyTimeoutMs: BUSY_TIMEOUT_MS, readOnly: false });
   try {
     if (made) {
-      chmodSync(path, 0o600);
       database.exec("PRAGMA journal_mode = WAL");
       for (const replaced of REPLACED) rmSync(join(storeDirectory, replaced), { force: true });
     }

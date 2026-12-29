@@ -12,7 +12,7 @@ Related: [ADR-0693](../0693-keep-agent-memory-as-merged-entries-in-the-knowledge
 
 1. A store keeps the part of its ledger that a read of one agent's memory needs as rows of an SQLite file, `agent-memory/rows-1.sqlite` beside the store. It holds each memory item with its agent, current content hash, and versions; the owner rules' items, from which the rule set's digest is made; the request IDs of published versions; and one head row: the last store event read, the store's version, the rule set's digest, and whether the store or the repository holds the rules.
 2. A read first compares the head row's event with the store's event at that sequence, by hash. When they agree and no later event changes the ledger, it reads its own agent's rows and takes no write lock. Otherwise one transaction adds the later events, or makes the rows again from the whole ledger when the store has another history.
-3. The rows replace `agent-memory/owners.json`. An item whose agent only its text says keeps no agent, and every read opens its text. The first read that opens such a text records the agent when the item's ID proves it.
+3. The rows replace `agent-memory/owners.json`. The first read that opens the text of an item without a known agent records its agent: on the item when the item's ID proves it, else on the text's content hash, because another agent's text may replace that of a lesson that rose. A text known to be another agent's is not opened.
 4. The rows are a rebuildable projection. A file that SQLite finds unusable, or whose rows contradict each other, is removed and made again. A file that cannot be written leaves the answer as it is: the process makes the rows in memory, and `lervo application attention` shows `agent_memory_rows_<reason>` until a read keeps them.
 5. The file is named by the form of its rows, not by the code that wrote them. Code that changes the form, or how an event already read becomes rows, must raise the number in the name.
 6. Commands that read every agent's memory still use the ledger. Their cost is that of what they show.
@@ -30,13 +30,13 @@ Related: [ADR-0693](../0693-keep-agent-memory-as-merged-entries-in-the-knowledge
 - A store event that publishes a version is added to the rows by the next read of one agent, whoever wrote it. That read pays for what changed since the last one.
 - A release from before this decision that runs again writes `agent-memory/owners.json` again. It is used by nothing else and stays until the rows are next made.
 - When the rules change, the digest is made again from all rules in force. That number is bounded by the rules, not by history.
-- Items whose agent is not known, such as lessons that rose to a role or the repository, are opened by every agent's read.
+- A new text of an item without a known agent, such as a lesson that rose to a role or the repository, is opened once, by whichever agent reads first. Of the 5,501 items in Lervo's own project on 2026-12-29, none was without a known agent after one read.
 - `show` and `recall` also read the state of the checks against the owner rules whole, 205 KB in Lervo's own project. It keeps only current entries and rules, and its reader allows 4 MiB (`agent-memory-canon-state.ts`).
 - A change to how the ledger is folded that forgets decision 5 would leave old rows in use. The comparison test finds rules that differ for new events; it cannot find that a file made by an older release holds old results.
 
 ## Verification
 
-- `agent-memory-rows.test.ts` compares the rows with the ledger after each kind of write, added on and made at once, and covers a restored store, six kinds of damage, and a file that cannot be written. `agent-memory-recall.test.ts` covers replaced and unreadable texts. Each of 13 planted faults failed at least one of these tests.
+- `agent-memory-rows.test.ts` compares the rows with the ledger after each kind of write, added on and made at once, and covers a restored store, six kinds of damage, and a file that cannot be written. `agent-memory-recall.test.ts` covers replaced and unreadable texts. Each of 16 planted faults failed at least one of these tests; 11 of them were planted before the last change, which added the agent of each text.
 - On a copy of the owner's store, six processes made the rows at once, three times over: all 18 answers were right. A process was killed 12 times while it made them, and the next read was right each time.
 - [Times before and after](../../../../specifications/knowledge/knowledge-store/agent-memory-performance.md#one-agents-rows-instead-of-the-ledger), at the size of the owner's store and at twice that size.
 - Not yet verified: the time of the installed commands, which needs a release that holds this change (`pli_2dcd4354`).
