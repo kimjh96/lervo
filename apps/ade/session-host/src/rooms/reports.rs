@@ -9,12 +9,13 @@ use tokio::sync::mpsc;
 
 use super::{Room, RoomWork};
 use crate::host::Host;
+use crate::session::Delivery;
 use crate::turns::{Entry, Phase};
 
 /// Why a turn goes back while the owner stopped its agent.
 pub(crate) const OWNER_STOPPED: &str = "owner_stopped";
 /// Why a turn came back whose session ended first.
-pub(crate) const SESSION_ENDED: &str = "session_ended";
+const SESSION_ENDED: &str = "session_ended";
 /// Why nobody can tell whether a turn was written: the session host ended in between.
 const CUT_OFF: &str = "cut_off";
 
@@ -45,6 +46,25 @@ pub(super) fn returned(id: String, code: String) -> TurnReport {
         id,
         session: None,
         outcome: TurnOutcome::Returned(code),
+    }
+}
+
+impl Room {
+    /// Tells the delivery worker that `session` ended with `turn` unwritten. A stop since the turn
+    /// arrived holds for it here as well, or the core would offer it again once the owner's next
+    /// words lifted that stop.
+    pub(crate) fn ended_before(&self, session: &str, turn: Delivery) {
+        let stopped = self.turns.stopped_since(session, turn.arrived);
+        let code = if stopped {
+            OWNER_STOPPED
+        } else {
+            SESSION_ENDED
+        };
+        // The worker outlives every session; a host shutting down drops the note.
+        let _ = self.work.send(RoomWork::Unwritten {
+            delivery_id: turn.delivery_id,
+            code: code.to_owned(),
+        });
     }
 }
 

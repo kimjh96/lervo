@@ -11,3 +11,7 @@ Repeated calls for the same task basis must follow a recorded sequence of at mos
 - [Owner spend allowance](invocation/allowance.md): independent reservation ceiling and lineage checks.
 - [Readiness](invocation/readiness.md): required checks and supported roles.
 - [Execution lifecycle](invocation/lifecycle.md): reservation, authority, cancellation, and result projection.
+
+## Decisions
+
+- [ADR-0432: Enforce reserved tokens during managed turns](../../../../../decisions/execution/providers/resource-limits/0432-enforce-reserved-tokens-during-managed-turns.md)

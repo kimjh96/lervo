@@ -1,7 +1,8 @@
 # ADR-0040: Read-Only Trace Web View Without Accumulated Pages
 
-- Status: `accepted`
+- Status: `superseded`
 - Decision date: 2026-08-19
+- Superseded by [ADR-0694](../../coordination/hosts/0694-retire-the-hub-and-work-on-one-mac.md): it removed the Hub trace web view.
 
 ## Context
 

@@ -4,7 +4,10 @@
  * it merges, never adds. Text is bounded and lives in CAS; events carry only the item ID.
  */
 import type { AgentMemoryDormancy } from "./agent-memory-dormancy.js";
+import { AGENT_ID, WORKSPACE_ID } from "./agent-memory-ids.js";
+import { agentMemoryWrittenAt } from "./agent-memory-rewrite.js";
 import { agentMemorySubjectIsKey } from "./agent-memory-subject.js";
+import { agentMemoryWaitProblem, type AgentMemoryWait } from "./agent-memory-wait.js";
 import type { Anchor } from "./anchor-check.js";
 import { canonicalJson, sha256 } from "./integrity.js";
 import { KNOWLEDGE_RULE_ACTIONS, type KnowledgeRuleAction } from "./knowledge-rule-profile.js";
@@ -34,45 +37,6 @@ export type AgentMemoryEvidence =
   | { kind: "tag"; name: string }
   | { kind: "file"; path: string; sha256: string };
 
-/**
- * Every event a stored commitment's wait may name. Only `room_answered` is still taken: Lervo no
- * longer watches pull requests, checks, reviews, or tags to wake an agent (ADR-0700). The others
- * stay readable, so a wait recorded before that is found and settled, never lost.
- */
-export const AGENT_MEMORY_WAIT_EVENTS = [
-  "ci_completed",
-  "review_commented",
-  "pr_merged",
-  "pr_closed",
-  "tag_published",
-  "room_answered",
-] as const;
-export type AgentMemoryWaitEvent = (typeof AGENT_MEMORY_WAIT_EVENTS)[number];
-
-/**
- * What an open commitment waits on. `room_answered` names the agent whose answer is awaited, and
- * the conversation, and no anchor; only an answer strictly after `since` ends it. `since` is when
- * the wait began: when the agent recorded it, or when the turn it was captured from started. A
- * hand-off not finished leaves the wait unchecked as `handoff_incomplete`. Any other event is a
- * retired wait (`agentMemoryWaitRetired`) and names the pull request or tag it was on.
- */
-export interface AgentMemoryWait {
-  event: AgentMemoryWaitEvent;
-  anchor: Anchor | null;
-  /** For `room_answered`: the agent whose answer is awaited. */
-  fromAgentId: string | null;
-  /** For `room_answered`: the conversation the answer comes in, when known. */
-  conversationId: string | null;
-  since: string;
-}
-
-/**
- * Whether the wait is on an event Lervo no longer watches (ADR-0700). It stays stored, and nothing
- * ends it, wakes its holder, or refuses a turn over it; ADR-0700 moves it to a work record.
- */
-export const agentMemoryWaitRetired = (wait: AgentMemoryWait): boolean =>
-  wait.event !== "room_answered";
-
 export type AgentMemoryLevel = "agent" | "role" | "repository";
 
 export interface AgentMemoryRise {
@@ -88,7 +52,17 @@ export interface AgentMemoryUnmergedText {
   kind: AgentMemoryKind;
   /** sha256 of the provider session ID that wrote it, never the ID itself. */
   sessionDigest: string | null;
+  /** When its words were written. */
   recordedAt: string;
+  outdatedParts?: AgentMemoryOutdatedPart[];
+}
+
+/** Words of a text that are no longer so, copied from it, and what shows it (ADR-1087). */
+export interface AgentMemoryOutdatedPart {
+  words: string;
+  /** The path or work record that shows it, and the words there; empty for a work record. */
+  shown: { in: string; quote: string };
+  at: string;
 }
 
 export interface AgentMemoryEntry {
@@ -133,6 +107,12 @@ export interface AgentMemoryEntry {
    * it is out of date (ADR-1071).
    */
   dormant?: AgentMemoryDormancy | null;
+  /**
+   * The words of `text` that two judgments found to be no longer so while the rest is still of use
+   * (ADR-1087). Delivery says them beside the text. An agent that writes the subject again clears
+   * them, and so do two judgments that find them so.
+   */
+  outdatedParts?: AgentMemoryOutdatedPart[] | null;
   /** `agent` when written; `role` and `repository` only after it rises (ADR-0693 decision 8). */
   level: AgentMemoryLevel;
   /**
@@ -165,7 +145,13 @@ export interface AgentMemoryEntry {
    * when whoever wrote the entry named the paths.
    */
   pathsFrom?: "answered_turn";
+  /** When this version was recorded, by its agent or by Lervo marking it. */
   recordedAt: string;
+  /**
+   * When the words were written, on a version that Lervo recorded to mark the entry (ADR-1087).
+   * Absent on a version its agent wrote, whose words are as old as `recordedAt`.
+   */
+  writtenAt?: string;
 }
 
 /** Whether the entry stops holding once every path in its scope is gone (ADR-0726 decision 4). */
@@ -177,21 +163,18 @@ export function agentMemoryHoldsByItsPaths(entry: AgentMemoryEntry): boolean {
 
 /**
  * When what the entry says was said, in milliseconds: the end of the turn it was captured from, else
- * when it was recorded. A rewrite that keeps a captured entry's content, such as the check against
- * the owner rules, moves `recordedAt` but not this.
+ * when its words were written. A version Lervo records to mark the entry moves `recordedAt` but not
+ * this.
  */
 export function agentMemorySaidAt(entry: AgentMemoryEntry): number {
+  const written = agentMemoryWrittenAt(entry);
   return Date.parse(
-    entry.source.origin === "turn_capture"
-      ? (entry.turnEndedAt ?? entry.recordedAt)
-      : entry.recordedAt,
+    entry.source.origin === "turn_capture" ? (entry.turnEndedAt ?? written) : written,
   );
 }
 
 export const AGENT_MEMORY_TEXT_LIMIT = 600;
 export const AGENT_MEMORY_LIST_LIMIT = 16;
-const AGENT_ID = /^agt_[a-f0-9]{24}$/u;
-const WORKSPACE_ID = /^wsp_[a-f0-9]{24}$/u;
 const DIGEST = /^sha256:[a-f0-9]{64}$/u;
 const ACTIONS: readonly KnowledgeRuleAction[] = KNOWLEDGE_RULE_ACTIONS;
 
@@ -240,17 +223,38 @@ export function agentMemoryEntryProblem(entry: AgentMemoryEntry): string | null 
     return "Only a commitment names what closes it.";
   if (entry.turnEndedAt !== undefined && !Number.isFinite(Date.parse(entry.turnEndedAt)))
     return "turnEndedAt is a time.";
+  if (entry.writtenAt !== undefined && !Number.isFinite(Date.parse(entry.writtenAt)))
+    return "writtenAt is a time.";
   if (entry.subjectFrom !== undefined && !["paths", "agent"].includes(entry.subjectFrom))
     return "subjectFrom is paths or agent.";
   if (entry.pathsFrom !== undefined && entry.pathsFrom !== "answered_turn")
     return "pathsFrom is answered_turn or absent.";
-  const waitProblem = agentMemoryWaitProblem(entry);
+  const outdatedProblem = agentMemoryOutdatedProblem(entry.outdatedParts);
+  if (outdatedProblem !== null) return outdatedProblem;
+  const wait = entry.waitsOn ?? null;
+  if (wait !== null && entry.kind !== "commitment") return "Only a commitment waits on an event.";
+  const waitProblem = wait === null ? null : agentMemoryWaitProblem(wait);
   if (waitProblem !== null) return waitProblem;
   const riseProblem = agentMemoryRiseProblem(entry);
   if (riseProblem !== null) return riseProblem;
   if (entry.kind === "result" && !entry.source.evidence.some(provesResult))
     return "A result names a commit, a pull request, a tag, or a done plan item as evidence.";
   return null;
+}
+
+function agentMemoryOutdatedProblem(parts: AgentMemoryEntry["outdatedParts"]): string | null {
+  if (parts === undefined || parts === null) return null;
+  if (!Array.isArray(parts) || parts.length === 0 || parts.length > AGENT_MEMORY_LIST_LIMIT)
+    return `An entry marks one to ${AGENT_MEMORY_LIST_LIMIT} outdated parts, or has none.`;
+  const whole = parts.every(
+    (part) =>
+      [part?.words, part?.shown?.in, part?.shown?.quote, part?.at].every(
+        (value) => typeof value === "string",
+      ) &&
+      part.words !== "" &&
+      part.shown.in !== "",
+  );
+  return whole ? null : "An outdated part names its words and what shows it.";
 }
 
 function agentMemoryTextProblem(text: string): string | null {
@@ -271,6 +275,8 @@ function agentMemoryUnmergedProblem(unmerged: readonly AgentMemoryUnmergedText[]
     if (other.sessionDigest !== null && !DIGEST.test(other.sessionDigest))
       return "A source digest is a sha256 digest.";
     if (!Number.isFinite(Date.parse(other.recordedAt))) return "An unmerged text names its time.";
+    const outdatedProblem = agentMemoryOutdatedProblem(other.outdatedParts);
+    if (outdatedProblem !== null) return outdatedProblem;
   }
   return null;
 }
@@ -321,28 +327,6 @@ export function agentMemoryReaches(
   if (entry.level === "repository") return true;
   if (entry.level === "role") return role !== null && entry.rise?.role === role;
   return entry.agentId === agentId;
-}
-
-function agentMemoryWaitProblem(entry: AgentMemoryEntry): string | null {
-  const wait = entry.waitsOn ?? null;
-  if (wait === null) return null;
-  if (entry.kind !== "commitment") return "Only a commitment waits on an event.";
-  if (!AGENT_MEMORY_WAIT_EVENTS.includes(wait.event))
-    return `A wait is on one of ${AGENT_MEMORY_WAIT_EVENTS.join(", ")}.`;
-  if (!Number.isFinite(Date.parse(wait.since))) return "A wait names when it began.";
-  if (wait.event === "room_answered")
-    return wait.fromAgentId !== null && AGENT_ID.test(wait.fromAgentId) && wait.anchor === null
-      ? wait.conversationId === null || WORKSPACE_ID.test(wait.conversationId)
-        ? null
-        : "A wait's conversation is a Lervo conversation ID."
-      : "A wait for an answer names the agent it waits on, and no anchor.";
-  const anchored =
-    wait.event === "tag_published"
-      ? wait.anchor?.kind === "tag"
-      : wait.anchor?.kind === "pull_request";
-  return anchored && wait.fromAgentId === null
-    ? null
-    : `A wait on ${wait.event} names its ${wait.event === "tag_published" ? "tag" : "pull request"}.`;
 }
 
 /** Whether `evidence` is of a kind that can prove a result once verified. */

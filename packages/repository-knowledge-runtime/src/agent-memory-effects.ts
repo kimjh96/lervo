@@ -1,5 +1,5 @@
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
-import { sha256 } from "@lervo/repository-knowledge";
+import { agentMemoryWrittenAt, sha256 } from "@lervo/repository-knowledge";
 
 import type { QueuedAgentMemoryTurn } from "./agent-memory-queue.js";
 import { readAgentMemory, type StoredAgentMemory } from "./agent-memory-store.js";
@@ -149,7 +149,7 @@ const planItemsOf = ({ entry }: StoredAgentMemory): string[] =>
 /**
  * For one settled turn: its effect records. Whether a revert put a result to rest is decided
  * from the base branch's state, by `scanRevertedResults`, never from one turn's commits. A reached
- * entry counts as corrected when its agent holds `feedback` on the same work, recorded after the
+ * entry counts as corrected when its agent holds `feedback` on the same work, written after the
  * entry and before the turn ended: why a review sent it back (ADR-0885, ADR-0895).
  */
 export async function settleTurnEffects(input: {
@@ -162,14 +162,15 @@ export async function settleTurnEffects(input: {
 }): Promise<void> {
   const feedback = (await readAgentMemory(input.store, input.turn.agentId)).entries.filter(
     (stored) =>
-      stored.entry.kind === "feedback" && stored.entry.recordedAt <= input.turn.enqueuedAt,
+      stored.entry.kind === "feedback" &&
+      agentMemoryWrittenAt(stored.entry) <= input.turn.enqueuedAt,
   );
   const corrected = (stored: StoredAgentMemory) => {
     const items = new Set(planItemsOf(stored));
     return feedback.some(
       (given) =>
         given.itemId !== stored.itemId &&
-        given.entry.recordedAt >= stored.entry.recordedAt &&
+        agentMemoryWrittenAt(given.entry) >= agentMemoryWrittenAt(stored.entry) &&
         planItemsOf(given).some((itemId) => items.has(itemId)),
     );
   };

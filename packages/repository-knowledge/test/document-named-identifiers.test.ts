@@ -23,14 +23,36 @@ describe("the code names a document states (ADR-1066)", () => {
   });
 
   it("leaves out what is no name of its own", () => {
-    // Short words, plain words, paths, commands, parts of a longer span, prose, and record IDs.
-    expect(names("`runCycle` `observation` `src/admitFinding.ts` `lervo admitFinding`")).toEqual(
-      [],
-    );
+    // Short words, plain words, file names, commands, parts of a longer span, prose, and record IDs.
+    expect(names("`runCycle` `observation` `admitFinding.ts` `lervo admitFinding`")).toEqual([]);
     expect(names("`admitFinding(state)` and `const admitFinding` and admitFinding")).toEqual([]);
     expect(names("`memory_d9f885213b54726c6e344621` and `rule_8bc93ef946007a85844212b6`")).toEqual(
       [],
     );
+  });
+
+  it("reads a path from the repository's root, without its position or closing slash", () => {
+    expect(
+      documentCodeNameMentions(
+        "`src/runtime.ts:12` and `src/runtime.ts:12-40`\n`src/runtime.ts:3:9` in `src/`, `docs/a b.md`, `docs/specs/`\n",
+      ),
+    ).toEqual([
+      { name: "src/runtime.ts", lines: [1, 2] },
+      { name: "docs/specs", lines: [2] },
+    ]);
+    expect(names("`@lervo/ade` and `.lervo/roles/lead.json`")).toEqual([
+      "@lervo/ade",
+      ".lervo/roles/lead.json",
+    ]);
+  });
+
+  it("leaves out what is no path of its own", () => {
+    // A glob, a placeholder, a URL, an absolute, relative, or home path, and a command.
+    expect(
+      names(
+        "`src/*.ts` `src/<name>.ts` `https://example.com/a` `/usr/bin` `../src/a.ts` `./src/a.ts` `~/a/b` `cat src/a.ts`",
+      ),
+    ).toEqual([]);
   });
 
   it("leaves out fences and the lines that tell of a removal or of the past", () => {

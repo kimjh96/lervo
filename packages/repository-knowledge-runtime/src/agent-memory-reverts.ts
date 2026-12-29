@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 
 import { recordEffectNotice } from "@lervo/project";
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
-import type { AgentMemoryEntry } from "@lervo/repository-knowledge";
+import { agentMemoryRemarked, type AgentMemoryEntry } from "@lervo/repository-knowledge";
 
 import {
   AgentMemoryError,
@@ -136,7 +136,7 @@ async function rewrite(
 ): Promise<boolean> {
   try {
     const recorded = await recordAgentMemory(store, {
-      entry: { ...stored.entry, dormant, recordedAt: now.toISOString() },
+      entry: agentMemoryRemarked(stored.entry, { dormant }, now.toISOString()),
       // The result's evidence was checked when it was written; the base branch is the new one.
       checkEvidence: async () => ({ verdict: "verified" }),
       expectedContentHash: stored.contentHash,

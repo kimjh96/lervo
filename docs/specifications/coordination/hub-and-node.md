@@ -14,6 +14,8 @@ As of: 2026-12-03
 - [Capability packages](hub-and-node/capability-packages.md): optional publication and content validation.
 - [Runtime lifecycle](hub-and-node/runtime-lifecycle.md): health, service stabilization, upgrades, and bounded offline replacement.
 - [Hosts](hosts.md) (ADR-0688, accepted, not yet built): one Hub per organization, workers, per-agent placement, turn checkpoints, and devices.
+- [Conversation runtime scheduling and evidence composition](conversation-runtime-composition.md)
+- [Current clarification of semantic recovery and Node upgrade amendments](../../specs/semantic-recovery-and-node-upgrade-amendments.md)
 
 ## Idle reconciliation
 
@@ -26,7 +28,7 @@ As of: 2026-12-03
 - [Planned agent workspace specification](../execution/agent-workspaces.md).
 - [Execution and evidence specification](../execution.md).
 - [Repository-scoped workstream replication](../../decisions/coordination/sync/0201-repository-scoped-workstream-replication.md).
-- [Destination-bound event reconciliation](../../decisions/coordination/sync/0194-destination-bound-local-event-reconciliation.md).
-- [Node remote control](../../decisions/coordination/remote-control/0152-fail-closed-node-remote-control-runtime.md).
+- [Destination-bound event reconciliation](../../decisions/coordination/sync/0194-destination-bound-local-event-reconciliation.md) (superseded).
+- [Node remote control](../../decisions/coordination/remote-control/0152-fail-closed-node-remote-control-runtime.md) (superseded).
 - [Local-first capability package supply chain](../../decisions/execution/orchestration/0210-local-first-capability-package-supply-chain.md).
 - [Isolated agent workspace lifecycle](../../decisions/execution/orchestration/0222-isolated-agent-workspace-lifecycle.md).

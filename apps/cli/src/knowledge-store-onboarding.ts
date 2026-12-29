@@ -18,7 +18,12 @@ import {
   withKnowledgeStoreContext,
   type KnowledgeStoreStageOptions,
 } from "./upgrade-knowledge-store-context.js";
-import { inspectKnowledgeStoreStage } from "./upgrade-knowledge-store-stage.js";
+import {
+  inspectKnowledgeStoreStage,
+  KNOWLEDGE_CLEANUP_PENDING,
+  KNOWLEDGE_IN_STORE,
+  KNOWLEDGE_VERIFICATION_FAILED,
+} from "./upgrade-knowledge-store-stage.js";
 
 /**
  * What happens to the policy file of a project with nothing to clean up. `name_when_initial`: it
@@ -60,7 +65,7 @@ export async function onboardKnowledgeStore(
       if (stage.authority === "store") {
         const code =
           input.policy === "name_when_initial" &&
-          stage.reason === "knowledge_store_cleanup_pending" &&
+          stage.reason === KNOWLEDGE_CLEANUP_PENDING &&
           (await movedNoFile(repositoryRoot, options))
             ? await nameTheStoreInInitialPolicy(repositoryRoot, stage.reason)
             : stage.reason;
@@ -73,7 +78,7 @@ export async function onboardKnowledgeStore(
     if (outcome.status === "failed") return waiting(outcome.code);
     const { planId, movedItemCount } = outcome.result;
     const verified = failedMoveChecks(outcome.result).length === 0;
-    let code = verified ? "store_authority" : "knowledge_store_verification_failed";
+    let code = verified ? KNOWLEDGE_IN_STORE : KNOWLEDGE_VERIFICATION_FAILED;
     if (movedItemCount > 0)
       await noticeEffect({
         repositoryRoot,
@@ -119,7 +124,7 @@ async function nameTheStoreInInitialPolicy(
   try {
     if ((await readFile(path, "utf8")) !== initialKnowledgePolicyText) return otherwise;
     await writeAtomically(path, withPolicyKnowledgeAuthority(initialKnowledgePolicyText, "store"));
-    return "store_authority";
+    return KNOWLEDGE_IN_STORE;
   } catch {
     return KNOWLEDGE_POLICY_NOT_NAMED;
   }

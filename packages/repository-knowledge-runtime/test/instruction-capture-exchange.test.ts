@@ -8,6 +8,7 @@ import { resolve } from "node:path";
 import {
   derivedMap,
   EMPTY_WORK_LEDGER,
+  MESSAGE_SHAPE,
   RECORD_SHAPE,
   listDurableInstructionCandidates,
   type WorkLedger,
@@ -73,11 +74,14 @@ function recordLedger(state: "open" | "done", count: number = EXCHANGE.length): 
     new Map([[RECORD, { itemId: RECORD, state } as unknown as WorkRecord]]),
     RECORD_SHAPE,
   );
-  const messages = new Map(
-    Array.from({ length: count }, (_, index) => [
-      `pli_${String(index).padStart(24, "a")}`,
-      { itemId: RECORD, revision: 1 },
-    ]),
+  const messages = derivedMap(
+    new Map(
+      Array.from({ length: count }, (_, index) => [
+        `pli_${String(index).padStart(24, "a")}`,
+        { itemId: RECORD, revision: 1 },
+      ]),
+    ),
+    MESSAGE_SHAPE,
   );
   return { ...EMPTY_WORK_LEDGER, records, messages };
 }

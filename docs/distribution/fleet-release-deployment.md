@@ -12,7 +12,7 @@ Before opening a feature pull request:
 4. Run `pnpm release:metadata:check` and all five distribution smokes. The metadata check runs the manifest, SBOM, and release statement checks while the CLI version is unreleased and explains its skip otherwise. The smokes are `smoke:built-cli`, `smoke:built-node`, `smoke:node-distribution`, `smoke:packed-cli`, and `smoke:registry-publish`.
 5. Obtain an adversarial review and assess each finding before applying fixes.
 
-Follow [CLI version and release management](cli-version-management.md) for release intent and authority boundaries. Prepare a feature pull request carrying intent by adding the `release` label or dispatching `release-pull-request.yml` with `pull_request=<number>`. Create the label once if absent. Keep the intent and preparation commits separate; do not squash them. Code quality starts the CLI release matrix for the prepared commit only after it passes (ADR-0593). Preparation runs on Linux when a verified darwin build of the same native inputs exists; dispatch with `force_macos=true` to compile on macOS instead.
+Follow [CLI version and release management](cli-version-management.md) for release intent and authority boundaries. Prepare a feature pull request carrying intent by adding the `release` label or dispatching `release-pull-request.yml` with `pull_request=<number>`. Create the label once if absent. Keep the intent and preparation commits separate; do not squash them. Preparation starts Code quality and the CLI release matrix for the prepared commit together (ADR-1098). Preparation runs on Linux when a verified darwin build of the same native inputs exists; dispatch with `force_macos=true` to compile on macOS instead.
 
 ## Wait for exact release evidence
 

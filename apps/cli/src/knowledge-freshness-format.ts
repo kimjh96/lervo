@@ -26,13 +26,13 @@ const AGENT_ANSWERS_TEXT: Record<AgentAnswers, string> = {
 
 type CodeNames = NonNullable<DocumentFreshnessStatusReport["codeNames"]>;
 
-/** ADR-1066: what the check for removed code names could not say, never as a passed check. */
+/** ADR-1066, ADR-1094: what the check for removed code names and paths could not say, never as a passed check. */
 const CODE_NAMES_TEXT = {
-  notObserved: "removed code names: not observed in the last cycle",
+  notObserved: "removed code names and paths: not observed in the last cycle",
   unavailable: (names: Extract<CodeNames, { status: "unavailable" }>) =>
-    `removed code names: ${names.reasonCode} · Lervo could not check which documents name removed code, so their number is unknown (${names.detail}) · it checks again after the next change or the next day`,
+    `removed code names and paths: ${names.reasonCode} · Lervo could not check which documents name removed code or paths, so their number is unknown (${names.detail}) · it checks again after the next change or the next day`,
   checked: (names: Exclude<CodeNames, { status: "unavailable" }>) =>
-    `removed code names: documents not dated yet ${names.waitingDocuments} · names without a dated line ${names.undatedNames}`,
+    `removed code names and paths: documents not dated yet ${names.waitingDocuments} · names without a dated line ${names.undatedNames}`,
 } as const;
 
 function counts(record: Record<string, number>): string {

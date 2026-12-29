@@ -1,7 +1,8 @@
 # ADR-0050: Principal-bound conversation command review with separate approval
 
-Status: `accepted`
+Status: `superseded`
 Decision date: 2026-08-20
+Superseded by [ADR-0694](../hosts/0694-retire-the-hub-and-work-on-one-mac.md): it removed the Hub command and approval review.
 
 ## Context
 

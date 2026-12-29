@@ -1,7 +1,8 @@
 # ADR-0147: Bounded, Race-Safe Command Artifact Lifecycle
 
-- Status: accepted
+- Status: `superseded`
 - Decision date: 2026-08-22
+- Superseded by [ADR-0694](../hosts/0694-retire-the-hub-and-work-on-one-mac.md): it removed Hub command artifacts.
 
 > [ADR-0148](0148-durable-command-artifact-cleanup-runtime.md) adds a durable cursor, singleton scheduler, Hub lifecycle binding, and a 100-delivery purge bound per claim.
 

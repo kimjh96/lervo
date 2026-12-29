@@ -188,6 +188,25 @@ function awaitsOwnWatch(draft: WorkDraft, record: WorkRecord): boolean {
 }
 
 /**
+ * What an end is to whoever waits for it. `ended`: the work ended, or brought its result. `problem`:
+ * a review found one. `taken`: somebody took a result that was given, and told of, before.
+ */
+export type WorkEndNews = "ended" | "problem" | "taken";
+
+/**
+ * ADR-1085: the worker itself took a result it was called for when that result came, and handed the
+ * record a wait of any kind. Taking tells it nothing, and that wait's end still calls it, so nothing
+ * is written: a change would put a new call in place of the wait. A wait on a time counts here, as
+ * the work could go on since the result came, not since it was taken. On 2026-12-28 five records of
+ * one agent that waited for the next day were called within minutes of taking one result.
+ */
+function tookUnderOwnWait(draft: WorkDraft, record: WorkRecord): boolean {
+  const wait = draft.ledger.waits.get(record.itemId);
+  if (wait === undefined || wait.ended !== null || wait.on === null) return false;
+  return sameParty(wait.agent, record.worker) && sameParty(draft.by, record.worker);
+}
+
+/**
  * Work ended or brought a result: whoever waits for it is called when nothing else is open under
  * them, or at once for a problem. The record whose own turn is running is not called.
  */
@@ -195,8 +214,9 @@ export function callWaiting(
   draft: WorkDraft,
   ended: WorkRecord,
   turn: { readonly itemId: string | null; readonly agent: WorkAgent },
-  problem = false,
+  news: WorkEndNews = "ended",
 ): void {
+  const problem = news === "problem";
   const reviewed = ended.reviews === null ? undefined : draft.ledger.records.get(ended.reviews);
   if (reviewed !== undefined) callReviewed(draft, reviewed, problem);
   const waiting = openRecords(draft.ledger).filter(
@@ -209,6 +229,7 @@ export function callWaiting(
   for (const item of waiting) {
     const isParent = item.itemId === ended.parentId;
     if (!sameParty(item.with, item.worker)) continue;
+    if (news === "taken" && tookUnderOwnWait(draft, item)) continue;
     // A result from below, by somebody else, is new: a question after it is not a repeat.
     const brought = isParent && ended.result !== null && !sameParty(ended.worker, item.worker);
     const fresh = brought ? { again: false, askedOf: [], handedBy: [] } : {};

@@ -101,7 +101,7 @@ describe("the rules for written files at the start that emptied the context (ADR
       expect(texts[1]).toContain("Split CLI modules by responsibility.");
       expect(texts[1]).toContain("These rules cover files an earlier command wrote (apps/a.ts).");
       expect(texts.join("")).not.toContain(held(commitRule));
-      expect(texts.slice(2)).toEqual(["", ""]);
+      expect(texts.slice(2).join("")).toBe("");
 
       // The next write runs at once: its rule is held by the part's evidence and not sent again.
       const next = await tool(
@@ -157,7 +157,7 @@ describe("the rules for written files at the start that emptied the context (ADR
     await sessionStart(root, "startup");
     await tool(root, "Read", { file_path: join(root, "apps/a.ts") });
     await compact(root);
-    expect((await startParts(root)).slice(1)).toEqual(["", "", ""]);
+    expect((await startParts(root)).slice(1).join("")).toBe("");
 
     await tool(root, "Write", { file_path: join(root, "notes.txt"), content: "x" });
     expect((await session(root)).writtenPaths).toEqual(["notes.txt"]);
@@ -337,7 +337,9 @@ describe("the parts of the rules for written files", () => {
     for (const answer of answers) expect(answer.text!.length).toBeLessThanOrEqual(LIMIT);
     // Two parts for six rules for every action, then five written rules in each part left.
     expect(printed(answers).filter((rule) => rule.ruleId.startsWith("rule_a"))).toHaveLength(6);
-    expect(printed(answers).filter((rule) => rule.ruleId.startsWith("rule_b"))).toHaveLength(10);
+    expect(printed(answers).filter((rule) => rule.ruleId.startsWith("rule_b"))).toHaveLength(
+      5 * (REPOSITORY_RULE_PART_HANDLERS - 2),
+    );
   });
 
   it("leave a rule too long for a part to the next call, neither printed nor named", () => {

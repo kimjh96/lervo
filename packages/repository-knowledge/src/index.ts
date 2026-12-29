@@ -28,6 +28,8 @@ export * from "./anchor-check.js";
 export * from "./anchor-find.js";
 export * from "./agent-memory-dormancy.js";
 export * from "./agent-memory-entry.js";
+export { AGENT_MEMORY_WAIT_EVENTS, type AgentMemoryWait } from "./agent-memory-wait.js";
+export * from "./agent-memory-rewrite.js";
 export * from "./agent-memory-failed-check.js";
 export * from "./agent-memory-paths.js";
 export * from "./agent-memory-sent-back.js";
@@ -56,6 +58,7 @@ export {
 } from "./agent-memory-canon-one-rule.js";
 export * from "./agent-memory-ground.js";
 export * from "./agent-memory-ground-contract.js";
+export * from "./agent-memory-ground-doubt.js";
 export * from "./agent-memory-rise-contract.js";
 export * from "./agent-artifact-summary.js";
 export * from "./apply.js";
@@ -237,6 +240,7 @@ export {
   freshnessEvidenceFileAllowed,
 } from "./document-freshness-evidence-path.js";
 export { RENAME_DETECTION } from "./document-freshness-path-changes.js";
+export { isRepositoryPathName } from "./document-named-identifiers.js";
 export {
   answeredCodeNames,
   readDocumentFreshnessAssessments,

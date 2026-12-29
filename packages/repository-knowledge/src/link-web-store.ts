@@ -137,6 +137,15 @@ export function linkFindingsReach(database: DatabaseSync, paths: readonly string
   return [...paths, ...linked];
 }
 
+/** Where the current documents at `paths` link, as they are stored. A historical one's never count. */
+export const currentLinkTargets = (database: DatabaseSync, paths: readonly string[]): string[] =>
+  rows(
+    database,
+    `SELECT DISTINCT target FROM link_rows WHERE source IN
+       (SELECT path FROM link_documents WHERE current = 1 AND path IN ${AT})`,
+    paths,
+  ).map((row) => text(row, "target"));
+
 /** Stores what `web` finds in `documents`, which are all of them or the only ones it speaks for. */
 function storeFindings(
   database: DatabaseSync,
@@ -233,6 +242,14 @@ export function updateLinkFindings(
     broken: web.broken.filter(({ path }) => here.has(path)),
   });
 }
+
+/** Those of `paths` that are current canonical documents no other document links, in path order. */
+export const unlinkedAmong = (database: DatabaseSync, paths: readonly string[]): string[] =>
+  rows(
+    database,
+    `SELECT path FROM link_documents WHERE orphan = 1 AND path IN ${AT} ORDER BY path`,
+    paths,
+  ).map((row) => text(row, "path"));
 
 /** The counts, and at most `sample` broken links and orphans, each in path order. */
 export function readLinkFindings(database: DatabaseSync, sample: number): StoredLinkFindings {

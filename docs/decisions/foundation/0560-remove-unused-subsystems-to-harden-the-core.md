@@ -11,6 +11,7 @@ Supersedes, fully or in the named part:
 - Improvement observation and execution performance harnesses: ADR-0339, ADR-0348, ADR-0349, ADR-0357; in the named part: ADR-0346 (local adapter and conformance).
 - One-time and exchange tooling: ADR-0144 (identity migration); in the named part: ADR-0171 (OKF exchange), ADR-0206 (README improvement).
 - Executive organization control, in the named part: ADR-0390 (organization control), ADR-0393 (organization effects), ADR-0394 (executive adapter), ADR-0412 (repository team creation and executive command).
+- Unused knowledge candidates: ADR-0031; in the named part: ADR-0030 (candidates and their checks).
 - Small unused commands, in the named part: ADR-0210 (Hub sharing client), ADR-0212 (`lervo migrate capabilities` alias), ADR-0550 (`lervo knowledge find-replay` route).
   Related: [ADR-0020 product identity](0020-lervo-product-identity.md), [ADR-0452 open collaboration](0452-open-collaboration-by-default-with-authority-at-consequential-effects.md)
 

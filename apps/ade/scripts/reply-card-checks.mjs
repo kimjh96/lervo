@@ -53,9 +53,77 @@ async function pressReplyButton(page, theme, name, settle) {
   await settle(page);
 }
 
+/**
+ * Adds a line at the end of the reply card's text, and answers how far its field and the marked copy
+ * behind it reach past the space they have in the first frame, above and below.
+ */
+const addLine = (page) =>
+  page.evaluate(async () => {
+    const field = document.querySelector("textarea");
+    field.focus();
+    field.setSelectionRange(field.value.length, field.value.length);
+    document.execCommand("insertText", false, "\nthree");
+    await new Promise((painted) => globalThis.requestAnimationFrame(painted));
+    const words = field.parentElement;
+    const space = words.parentElement.getBoundingClientRect();
+    return [...words.children]
+      .filter((part) => part === field || part.nextElementSibling === field)
+      .map((part) => part.getBoundingClientRect())
+      .map(({ top, bottom }) => ({ above: space.top - top, below: bottom - space.bottom }));
+  });
+
+/**
+ * Types a line's first letters while its space opens, and answers, after each, how long that opening
+ * had run: a move begun again for a letter counts from nothing.
+ */
+const typeWhileOpening = (page) =>
+  page.evaluate(async () => {
+    const field = document.querySelector("textarea");
+    const box = field.parentElement.parentElement;
+    const painted = () => new Promise((done) => globalThis.requestAnimationFrame(done));
+    const write = (text) => document.execCommand("insertText", false, text);
+    field.focus();
+    field.setSelectionRange(field.value.length, field.value.length);
+    write("\n");
+    await painted();
+    const [opening] = box.getAnimations();
+    // Held halfway, so the machine's speed does not decide how much of it the letters see.
+    opening.pause();
+    opening.currentTime = Number(opening.effect.getTiming().duration) / 2;
+    const half = opening.currentTime;
+    const ran = [];
+    for (const letter of "abc") {
+      write(letter);
+      await painted();
+      ran.push(Number(box.getAnimations()[0]?.currentTime ?? 0) / half);
+    }
+    return ran;
+  });
+
 /** The reply card's checks in one theme, by name, over the harness's `show` and `settle`. */
 export function replyCardChecks(theme, { show, settle }) {
   return {
+    [`a line added to a reply shows whole while its space opens, in ${theme}`]: async (page) => {
+      await show(page, "L2", theme);
+      await page.locator("textarea").fill("one\ntwo");
+      await settle(page);
+      for (const { above, below } of await addLine(page)) {
+        assert.ok(above > 10, `${theme}: the space had opened by the first frame (${above} px)`);
+        assert.ok(below < 1, `${theme}: the new line stood ${below} px below its space`);
+      }
+    },
+    [`letters typed while a reply's space opens do not begin it again, in ${theme}`]: async (
+      page,
+    ) => {
+      await show(page, "L2", theme);
+      await page.locator("textarea").fill("one\ntwo");
+      await settle(page);
+      const ran = await typeWhileOpening(page);
+      assert.ok(
+        ran.every((part) => part >= 1),
+        `${theme}: the opening went back to ${ran.join(", ")} of where it was`,
+      );
+    },
     [`a press on stop with the caret in the reply card stops the turn, in ${theme}`]: async (
       page,
     ) => {
