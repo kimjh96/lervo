@@ -1,14 +1,8 @@
 import { useEffect, useRef } from "react";
-import { FormattedMessage, useIntl } from "react-intl";
-import { DisclosureCaret, InlineAlert, ListRow, Presence, StatusDot } from "@lervo/ui";
+import { useIntl } from "react-intl";
+import { DisclosureCaret, ListRow, Presence, StatusDot } from "@lervo/ui";
 
-import {
-  ChunkFailure,
-  type ChunkState,
-  useViewChunk,
-  VIEW_UNAVAILABLE,
-  viewChunk,
-} from "../../../../chunks";
+import { useViewChunk, viewChunk } from "../../../../chunks";
 import { withMessages } from "../../../../i18n/catalog";
 import { isCommandKey } from "../../../../platform/keyboard";
 import { useFiles, useMenus } from "../../../../ports";
@@ -20,21 +14,21 @@ import {
   projectsNeedingYou,
   shortcutProject,
 } from "../../model/decisions";
-import { useAddStore } from "../../model/add";
 import { useCurrentProject, useProjectDependencies } from "../../model/hooks";
 import { useProjectStore } from "../../model/store";
 import type { ProjectMenuContext } from "../project-menu";
-import type * as Surface from "./surface";
+import type * as Surface from "../surface";
 import { useAddProject } from "../add-project";
 import { ProjectMark } from "../ProjectMark/ProjectMark";
 import styles from "./ProjectSwitcher.module.css";
+import { SwitcherFailure } from "../SwitcherFailure/SwitcherFailure";
 
 // The list, the menu, and the name field load when the row is first pointed at or focused, so the
 // start screen's bundle carries only the row (ADE performance, bundle budget). The list shows only
 // once its module is loaded, so its space opens to its full size (ADE motion, "Space"). A module
 // that could not load says so in the switcher's failure line, which offers Restart, since in
 // headless WebKit a module that could not load failed again in the same page.
-const surfaceChunk = viewChunk(() => withMessages("project-switcher", () => import("./surface")));
+const surfaceChunk = viewChunk(() => withMessages("project-switcher", () => import("../surface")));
 
 /**
  * The sidebar's first row (Lervo ADE projects, "The switcher"): the selected project's mark and
@@ -176,36 +170,6 @@ export function ProjectSwitcher() {
       </Presence>
       <SwitcherFailure surface={surfaceState} />
     </section>
-  );
-}
-
-/**
- * The switcher's one failure line: a project change that failed, the list's module that could not
- * load, or an add the switcher started, while no sheet shows its own. A module that could not load,
- * the add's sheet's included, offers Restart, since in headless WebKit a module that could not load
- * failed again in the same page.
- */
-function SwitcherFailure(props: { surface: ChunkState<typeof Surface> }) {
-  const failure = useProjectStore((store) => store.failure);
-  const sheet = useProjectStore((store) => store.sheet);
-  const addFailure = useAddStore((store) => store.failure);
-  const { surface } = props;
-  return (
-    <Presence dwell={false} className={styles.failure}>
-      {failure !== null ? (
-        <InlineAlert size="caption">
-          <FormattedMessage id="projects.failed" values={{ code: failure }} />
-        </InlineAlert>
-      ) : surface.kind === "failed" ? (
-        <ChunkFailure code={surface.code} size="caption" place="inline" />
-      ) : sheet === null && addFailure === VIEW_UNAVAILABLE ? (
-        <ChunkFailure code={addFailure} size="caption" place="inline" />
-      ) : sheet === null && addFailure !== null ? (
-        <InlineAlert size="caption">
-          <FormattedMessage id="projects.addFailed" values={{ code: addFailure }} />
-        </InlineAlert>
-      ) : null}
-    </Presence>
   );
 }
 

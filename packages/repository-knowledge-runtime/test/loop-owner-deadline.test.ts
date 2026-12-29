@@ -48,6 +48,7 @@ beforeEach(() => {
       ci_runs: vi.fn(),
       memory_canon: vi.fn(),
       decision_comparison: vi.fn(),
+      memory_ground: vi.fn(),
     },
     afterCycle,
     decisionStoreChanged: vi.fn(),

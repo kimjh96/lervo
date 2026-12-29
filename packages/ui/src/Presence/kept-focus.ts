@@ -1,6 +1,6 @@
 import { type RefObject, useContext, useEffect } from "react";
 
-import { OwnLayer } from "./own-layer";
+import { OwnLayer } from "../presence-layers";
 
 /** Whether `control` has the focus; a press of the pointer gives a button none in WebKit. */
 export const holdsFocus = (control: Element): boolean => control === document.activeElement;

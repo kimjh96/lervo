@@ -1,1 +1,1 @@
-export { SweepingWords, WorkingLine } from "./WorkingLine";
+export { WorkingLine } from "./WorkingLine";

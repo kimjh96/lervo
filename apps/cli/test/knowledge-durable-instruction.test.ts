@@ -17,6 +17,7 @@ import {
   holdOwnerRule,
   listQueuedInstructionCaptures,
   pruneHeldOwnerRules,
+  readHeldCaptures,
   readRuleSource,
   recordOwnerTurn,
   runInstructionCaptureCycle,
@@ -422,10 +423,22 @@ describe("explicit durable-instruction intake (ADR-0561)", () => {
       undefined,
       { turns: [], quotes: ["Always push on Fridays."] },
     );
+    // ADR-1084: the result and the kept record name the rule the owner stated since.
+    const laterRules = [
+      {
+        ruleId: newer.result!.ruleId,
+        saidAt: expect.any(String),
+        reason: "would_be_replaced",
+        laterText: null,
+        ruleText: null,
+      },
+    ];
     expect(older.result).toMatchObject({
       status: "held",
       reasonIds: expect.arrayContaining(["later_owner_words_kept"]),
+      laterRules,
     });
+    expect(await readHeldCaptures(root)).toEqual([expect.objectContaining({ laterRules })]);
     await expect(access(resolve(root, newer.result!.targetPath!))).resolves.toBeUndefined();
     expect(await heldTitles(root)).toEqual(["Friday pushes"]);
   });
@@ -464,16 +477,38 @@ describe("explicit durable-instruction intake (ADR-0561)", () => {
         const later = (input as { laterRules?: { text: string | null }[] }).laterRules ?? [];
         shown.push(...later);
         return later.some((rule) => rule.text?.includes("Never push on Fridays") === true)
-          ? { verdict: "disagree", reasonIds: ["later_owner_words_conflict"] }
+          ? {
+              verdict: "disagree",
+              reasonIds: ["later_owner_words_conflict"],
+              laterConflicts: [
+                {
+                  path: newer.result!.targetPath!,
+                  laterText: "Never push on Fridays.",
+                  ruleText: "Always push on Fridays.",
+                },
+              ],
+            }
           : { verdict: "agree", reasonIds: [] };
       },
       { turns: [], quotes: ["Always push on Fridays."] },
     );
     expect(shown).toHaveLength(1);
+    // ADR-1084: which later rule, and the text of both that conflicts.
+    const laterRules = [
+      {
+        ruleId: newer.result!.ruleId,
+        saidAt: expect.any(String),
+        reason: "contradicts",
+        laterText: "Never push on Fridays.",
+        ruleText: "Always push on Fridays.",
+      },
+    ];
     expect(older.result).toMatchObject({
       status: "held",
       reasonIds: expect.arrayContaining(["later_owner_words_kept"]),
+      laterRules,
     });
+    expect(await readHeldCaptures(root)).toEqual([expect.objectContaining({ laterRules })]);
     await expect(access(resolve(root, newer.result!.targetPath!))).resolves.toBeUndefined();
     expect(await heldTitles(root)).toEqual(["Friday pushes"]);
   });

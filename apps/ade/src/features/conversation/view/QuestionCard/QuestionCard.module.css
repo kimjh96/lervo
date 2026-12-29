@@ -1,0 +1,8 @@
+/* How the card lays out what it holds; its glass is the shared floating card's (`FloatingCard` in `@lervo/ui`),
+   as the reply card's under it is. */
+.card {
+  display: flex;
+  flex-direction: column;
+  padding-block: var(--space-12) var(--space-10);
+  padding-inline: var(--space-16) var(--space-10);
+}

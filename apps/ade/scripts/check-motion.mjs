@@ -58,7 +58,7 @@ const APART = new Map([
 // sheet, the image viewer, and a menu never again open by copies that drift apart (pli_003f024e).
 const BLUR_OWNERS = new Set([
   "packages/ui/src/motion.css",
-  "packages/ui/src/Overlay/Overlay.module.css",
+  "packages/ui/src/overlay-motion/overlay-motion.module.css",
 ]);
 /**
  * A view's stylesheet turns nothing: the one thing in a view that turns is a disclosure's caret,

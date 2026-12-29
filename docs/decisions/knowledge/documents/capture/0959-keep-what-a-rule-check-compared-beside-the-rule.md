@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-25
 Amends: [ADR-0561](../../../foundation/0561-decide-without-the-owner-cross-check-reversible-effect-notice.md) (the independent check answers with what it compared, also when it agrees), [ADR-0809](0809-take-an-owner-rules-content-from-cited-canonical-document-sections.md) (a rule judged again keeps that comparison), [ADR-0953](0953-read-what-the-owner-was-talking-about-before-writing-the-rule.md) and [ADR-0954](0954-give-background-capture-what-the-owner-said-before-the-exchange.md) (a rule's private source can hold quotes of the owner's earlier messages; both said that no source carries them)
+Amended by: [ADR-1084](1084-name-the-later-rule-a-held-owner-rule-conflicts-with.md) (a refusal for the owner's later words also names the later rule and quotes both texts)
 Related: [ADR-0938](0938-correct-an-owner-rule-from-the-words-kept-beside-it.md) (the rule's private source, which a correction reads), [who said it](../../../../specifications/execution/events-and-privacy/knowledge-and-terminal-integration/durable-instruction-intake.md#who-said-it)
 
 ## Context

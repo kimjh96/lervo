@@ -34,11 +34,13 @@ function pathsMeet(left, right) {
  * - `listedPaths`: the pull request's files whose list entry `main` changed.
  * - `ade`: the ADE inputs `main` changed, when the pull request changes one too. The ADE's checks and
  *   WebKit suites read the whole ADE, so they share no file and can still fail (ADR-0800).
+ *   The paths in `released` are an ADE release and nothing else, which changes no behavior, so they
+ *   are not among them and reach only a pull request that changes one of them (ADR-1086).
  */
-export function mainReach({ changed, listed = new Map() }) {
+export function mainReach({ changed, listed = new Map(), released = [] }) {
   const touched = new Set(changed);
   const everywhere = changed.filter((path) => sharedInput(path) && !listed.has(path));
-  const adeChanges = changed.filter(adeInput);
+  const adeChanges = changed.filter((path) => adeInput(path) && !released.includes(path));
   const named = [...new Set([...listed.values()].flat())];
   const reached = [...named, ...touched].filter((path) => !listed.has(path));
   const shared = (path, entries) =>

@@ -7,6 +7,7 @@ import { sha256 } from "@lervo/repository-knowledge";
 import { KnowledgeConvergenceRuntimeError } from "./failure.js";
 import { sqliteRow, sqliteRows } from "./sqlite-row.js";
 import { providerPauseReprobeAt } from "./provider-pause-backoff.js";
+import { claimPauseReprobe } from "./provider-pause-claim.js";
 import {
   admissionOwnerAlive as alive,
   queryKnowledgeProviderAdmissionState,
@@ -100,23 +101,6 @@ export interface KnowledgeProviderAdmission {
    * goes back too, so a re-probe that never ran does not lengthen the pause's backoff.
    */
   release(options?: { unused?: boolean }): Promise<void>;
-}
-
-/** Counts one re-probe of a pause with no known end, and keeps what an unused release returns. */
-function claimPauseReprobe(
-  db: Awaited<ReturnType<typeof database>>,
-  input: { provider: "codex" | "claude"; pause: Record<string, unknown>; now: number },
-) {
-  db.prepare(
-    "UPDATE provider_pauses SET reprobe_attempts=MIN(32,reprobe_attempts+1),last_reprobe_at=? WHERE provider=?",
-  ).run(input.now, input.provider);
-  const { reprobe_attempts: attempts, last_reprobe_at: lastReprobeAt } = input.pause;
-  return {
-    provider: input.provider,
-    attempts: Number(attempts ?? 0),
-    lastReprobeAt: typeof lastReprobeAt === "number" ? lastReprobeAt : null,
-    claimedAt: input.now,
-  };
 }
 
 /**
@@ -294,7 +278,9 @@ export async function pauseKnowledgeProvider(input: {
       `INSERT INTO provider_pauses(provider,reason,observation_hash,observed_at,reset_at) VALUES(?,?,?,?,?)
       ON CONFLICT(provider) DO UPDATE SET reason=excluded.reason,observation_hash=excluded.observation_hash,observed_at=excluded.observed_at,reset_at=excluded.reset_at,
       reprobe_attempts=CASE WHEN provider_pauses.reset_at IS NULL AND excluded.reset_at IS NULL THEN provider_pauses.reprobe_attempts ELSE 0 END,
-      last_reprobe_at=CASE WHEN provider_pauses.reset_at IS NULL AND excluded.reset_at IS NULL THEN provider_pauses.last_reprobe_at ELSE NULL END`,
+      last_reprobe_at=CASE WHEN provider_pauses.reset_at IS NULL AND excluded.reset_at IS NULL THEN provider_pauses.last_reprobe_at ELSE NULL END,
+      answered_tries=CASE WHEN provider_pauses.reset_at IS NULL AND excluded.reset_at IS NULL THEN provider_pauses.answered_tries ELSE 0 END,
+      last_answered_try_at=CASE WHEN provider_pauses.reset_at IS NULL AND excluded.reset_at IS NULL THEN provider_pauses.last_answered_try_at ELSE NULL END`,
     ).run(
       input.provider,
       input.reason,
