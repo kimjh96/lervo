@@ -19,6 +19,7 @@ import { Conversation } from "../Conversation/Conversation";
 import { ConversationImagesProvider } from "../ConversationImagesProvider/ConversationImagesProvider";
 import styles from "./ConversationPane.module.css";
 import { PaneFailure } from "../PaneFailure/PaneFailure";
+import { PaneFrame } from "../PaneFrame/PaneFrame";
 import { QuestionDock } from "../QuestionDock/QuestionDock";
 import { type AnswerQuestion, QuestionAnswers } from "../questions-context";
 import { ToolLinesProvider } from "../ToolLinesProvider/ToolLinesProvider";
@@ -105,7 +106,7 @@ export function ConversationPane(props: {
   // A turn is open while an agent on the line works; one waiting on the owner holds no turn.
   const working = line.some((agent) => !agent.needsYou);
   return (
-    <div className={styles.pane}>
+    <PaneFrame>
       {/* The wait's place covers the pane and centers it; Presence keeps its layers at the start
           of their own place, so the centering stays outside it. The conversation comes in the
           same place, so the words leave as it arrives instead of dwelling over its messages. */}
@@ -116,12 +117,7 @@ export function ConversationPane(props: {
           ) : null}
         </Presence>
       </div>
-      {/* The failure floats over the conversation's top, out of its flow: an open that fails
-          again while the conversation shows must not move the scroller, and with it every row the
-          person reads, as the failure arrives or leaves (rule_d49652619312c52a5e7b7958). */}
-      <div className={styles.failure}>
-        <PaneFailure error={error} className={styles.failureCard} />
-      </div>
+      <PaneFailure error={error} />
       <QuestionAnswers value={props.onAnswer}>
         <ToolLinesProvider conversation={source}>
           <ConversationImagesProvider read={readImage}>
@@ -170,7 +166,7 @@ export function ConversationPane(props: {
           </ConversationImagesProvider>
         </ToolLinesProvider>
       </QuestionAnswers>
-    </div>
+    </PaneFrame>
   );
 }
 
