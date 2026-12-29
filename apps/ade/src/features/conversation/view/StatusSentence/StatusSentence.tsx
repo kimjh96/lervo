@@ -2,7 +2,7 @@ import { useIntl } from "react-intl";
 import { Text } from "@lervo/ui";
 
 import type { SentencePart } from "../../model/line-content";
-import { ClauseWords } from "../ClauseWords/ClauseWords";
+import { ClauseWords } from "../ClauseWords";
 import styles from "../status-sentence.module.css";
 
 /** One form of the sentence laid out still, for measuring which form fits. */

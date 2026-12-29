@@ -4,8 +4,8 @@ import { cloneElement, isValidElement, memo, type ReactNode, useState } from "re
 import { inline } from "../inline";
 import shared from "../markdown-blocks.module.css";
 import styles from "./MarkdownBlock.module.css";
-import { CodeBlock } from "../CodeBlock/CodeBlock";
-import { TableFrame } from "../TableFrame/TableFrame";
+import { CodeBlock } from "../CodeBlock";
+import { TableFrame } from "../TableFrame";
 
 /**
  * One block of a message. A kept block is the same token on every render, so it never renders

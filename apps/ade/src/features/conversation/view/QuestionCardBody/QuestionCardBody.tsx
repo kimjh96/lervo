@@ -7,11 +7,11 @@ import type { ChoiceQuestion } from "../../model/question-fates";
 import { answerOf, answersOf, type Draft, EMPTY_PICK } from "../../model/questions";
 import styles from "./QuestionCardBody.module.css";
 import { useArmed, useStepFocus } from "../question-card-focus";
-import { AskedAgo } from "../AskedAgo/AskedAgo";
+import { AskedAgo } from "../AskedAgo";
 import { useAnswerQuestion } from "../questions-context";
-import { AskerTab } from "../AskerTab/AskerTab";
-import { QuestionSteps } from "../QuestionSteps/QuestionSteps";
-import { QuestionStep } from "../QuestionStep/QuestionStep";
+import { AskerTab } from "../AskerTab";
+import { QuestionSteps } from "../QuestionSteps";
+import { QuestionStep } from "../QuestionStep";
 
 /** One agent's waiting questions in the card, and what the owner chose for them. */
 export interface QuestionCardProps {

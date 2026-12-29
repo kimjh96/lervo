@@ -1,8 +1,8 @@
 import { useArrivals, useDepartingInPlace, usePlaceKeys } from "@lervo/ui";
 
 import styles from "./MarkStack.module.css";
-import { type StackedAgent, PlaceFace } from "../PlaceFace/PlaceFace";
-import { StackedMark } from "../StackedMark/StackedMark";
+import { type StackedAgent, PlaceFace } from "../PlaceFace";
+import { StackedMark } from "../StackedMark";
 
 /**
  * An agent with the key of its place in the group, fixed when the group lists it there, and the

@@ -2,7 +2,7 @@ import type { AgentSummary } from "@lervo/session-host-contract";
 import { useIntl } from "react-intl";
 import { ListRow, StatusRing, Text, useItemSpace } from "@lervo/ui";
 
-import { AgentMark } from "../AgentMark/AgentMark";
+import { AgentMark } from "../AgentMark";
 import { statusMessages, useWorkspaceStore } from "../../../workspaces";
 import { agentActivity } from "../../model/decisions";
 import { openProfile, useAgentStore } from "../../model/store";

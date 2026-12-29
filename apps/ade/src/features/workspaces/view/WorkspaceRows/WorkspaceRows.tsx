@@ -4,8 +4,8 @@ import type { NestedRow } from "../../model/nesting";
 import { useWorkspaceStore } from "../../model/store";
 import type { Workspace } from "../../model/types";
 import styles from "./WorkspaceRows.module.css";
-import { type RowSigns, WorkspaceRow } from "../WorkspaceRow/WorkspaceRow";
-import { MovingRow } from "../MovingRow/MovingRow";
+import { type RowSigns, WorkspaceRow } from "../WorkspaceRow";
+import { MovingRow } from "../MovingRow";
 
 export function WorkspaceRows(props: {
   rows: readonly ShownItem<Workspace>[];

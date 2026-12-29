@@ -8,9 +8,9 @@ import type { Root } from "react-dom/client";
 import { type IntlShape, RawIntlProvider } from "react-intl";
 
 import { roomView } from "../../src/features/conversation/model/room";
-import { ConversationRow } from "../../src/features/conversation/view/ConversationRow/ConversationRow";
+import { ConversationRow } from "../../src/features/conversation/view/ConversationRow";
 import { rowMarks } from "../../src/features/conversation/view/conversation-list/row-marks";
-import { ToolLinesProvider } from "../../src/features/conversation/view/ToolLinesProvider/ToolLinesProvider";
+import { ToolLinesProvider } from "../../src/features/conversation/view/ToolLinesProvider";
 
 const at = (itemId: string, createdAtMs: number, rest: object) =>
   ({ itemId, createdAtMs, state: "complete", ...rest }) as ConversationItem;

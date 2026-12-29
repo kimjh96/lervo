@@ -1,0 +1,1 @@
+export { ParticipantsChip } from "./ParticipantsChip";

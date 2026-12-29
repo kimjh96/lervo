@@ -4,7 +4,7 @@
 import { useMemo, useState } from "react";
 import { ListRow, useDepartingInPlace, useMoved } from "@lervo/ui";
 
-import { MovingRowPlace } from "../MovingRowPlace/MovingRowPlace";
+import { MovingRowPlace } from "../MovingRowPlace";
 
 interface DemoRow {
   readonly id: string;
