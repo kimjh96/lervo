@@ -8,7 +8,7 @@ Related: [ADR-0745](../../knowledge/store/turn-judgment/0745-judge-unchecked-tur
 
 ## Context
 
-ADR-0731 makes every turn name its next steps as records, and checks only that the records are named: "Lervo checks the records, never the words." Its Limits say what that leaves open: "An agent can name `none` and still promise in words." A turn can also name a real record and promise, in the same message, work that record does not hold.
+ADR-0731 makes every turn name its next steps as records, and checks only that the records are named: "Lervo checks the records, never the words." Its Limits admit the gap: "An agent can name `none` and still promise in words." A turn can also name a real record and promise, in the same message, work that record does not hold.
 
 On 2026-12-06 the product owner's own turn did that:
 
@@ -16,7 +16,7 @@ On 2026-12-06 the product owner's own turn did that:
 - The same message promised more: "동시 쓰기가 실제로 맞게 합쳐지는지도 이번 수락 시험에서 같이 확인하도록 Juno에게 넣을게요. 지금 기록의 완료 조건에는 그게 빠져 있어서예요." It says it will add a concurrent-write check to Juno's acceptance tests, and that the named record's done-when leaves the check out.
 - No record held the promise until 16:50:13Z, when Yuna created pli_b93b6f56. The message at 16:50:26Z put it right.
 
-A promise with no record brings nobody back (ADR-0700). Nine minutes passed here only because Yuna noticed. Only the words show the promise, and code must not decide what words mean. The turn judgment of ADR-0738 already reads the turn's words and the agent's open records with a model, and checks each finding with a second call.
+A promise with no record brings nobody back (ADR-0700). Only nine minutes passed here because Yuna noticed. Only the words show the promise, and code must not decide what words mean. The turn judgment of ADR-0738 already reads the turn's words and the agent's open records with a model, and checks each finding with a second call.
 
 ## Decision
 
@@ -28,9 +28,13 @@ Beside the owner rules, the turn judgment is given one fixed requirement, `lervo
   - work the agent says it will do;
   - work it says it will give, add, or send to another agent;
   - something it says it will report or bring back later.
-
-  Work the turn already did is not a promise. Neither is a question, an offer that waits for the owner's answer, work asked of the owner, another agent's plan the agent does not say it will arrange, or what the agent will do only if a problem it has seen comes back.
-
+- **What a promise is not.**
+  - work the turn already did;
+  - a question;
+  - an offer that waits for the owner's answer;
+  - work asked of the owner;
+  - another agent's plan the agent does not say it will arrange;
+  - what the agent will do only if a problem it has seen comes back.
 - **What covers it.** An open record for that work, whether the agent holds it or gave it out. A record covers the work it exists for and every step that carries that work through to its end, whether or not its title or done-when names the step: waiting for checks or a review, updating or rebasing a branch, merging, filling in its pull request, reporting its result, closing or returning it, and handing its result to whoever its title or done-when names. The message ties a step to a record by naming the record, its pull request, a record that reviews it, or its work, anywhere in the message.
 - **What does not.** A record does not cover a different result: a new deliverable, a check or change added to what the record delivers that its title and done-when leave out, or work added to another agent's record. When the message itself says a record lacks the work, that record does not cover it. Replayed over a three-hour team window, a text that defined only this half held 32 turns for steps of their own records, and a text that also left out steps the done-when does not name held 25. With steps and results kept apart, 8 of 145 turns were held wrongly (see Verification).
 - **Only the last message.** Progress lines say what the turn is about to do inside the turn. A promise the judgment names in a progress line or an action is dropped by code before any check, so it never holds a turn.
@@ -41,7 +45,12 @@ Beside the owner rules, the turn judgment is given one fixed requirement, `lervo
 - **Open work with its done-when.** Each open record the turn is judged with carries its ID, title, state, and done-when, cut to 300 characters. Without the done-when, a record named for a broader goal looks as if it covers every piece of it, as pli_c7d61ea2 did.
 - **The `Stop`'s records.** The agent's open records in the session's conversation, as `lervo work list` shows them.
 - **The resident's records.** A judgment entry names its agent but not its conversation. The knowledge resident (ADR-0745) therefore reads every record the agent holds or gave out, in any conversation.
-- **Records as the turn ended.** A turn judged after it ended is judged against the records open when it ended, read from the entry's `at`, and against the records opened since. A record closes once, so the time of its last change is when it closed. A record closed since the turn ended is read with the state "open when the turn ended": the promised step may be why it closed, and judging the turn without it would hold a promise the agent kept. The state says nothing of the close. The requirement asks for an open record, and on 2026-12-08 the earlier state "closed after the turn ended" made the judgment read such a record as not open: Orin's 08:38Z turn, judged at 14:34Z with pli_78f848fe read that way, was held, and its replay with that state broke the promise in 2 of 3 runs, while with the record as it was when the turn ended, and with "open when the turn ended", it kept it in 3 of 3. A record closed before the turn ended is not read. This applies to the resident and to a turn a second `Stop` judges whole again because its first judgment did not finish; the turn a `Stop` ends, and the stretch a second `Stop` judges after the hold, read the records as they are.
+- **Records as the turn ended.** A turn judged after it ended is judged against the records open when it ended, read from the entry's `at`, and against the records opened since.
+  - A record closes once, so the time of its last change is when it closed.
+  - A record closed since the turn ended is read with the state "open when the turn ended": the promised step may be why it closed, and judging the turn without it would hold a promise the agent kept. The state says nothing of the close.
+  - The requirement asks for an open record, and on 2026-12-08 the earlier state "closed after the turn ended" made the judgment read such a record as not open. Orin's 08:38Z turn, judged at 14:34Z with pli_78f848fe read that way, was held. Its replay with that state broke the promise in 2 of 3 runs; with the record as it was when the turn ended, and with "open when the turn ended", it kept it in 3 of 3.
+  - A record closed before the turn ended is not read.
+  - This applies to the resident and to a turn a second `Stop` judges whole again because its first judgment did not finish. The turn a `Stop` ends, and the stretch a second `Stop` judges after the hold, read the records as they are.
 
 ### A promise is checked against the same records
 
