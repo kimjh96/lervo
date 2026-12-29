@@ -1,5 +1,9 @@
 import { scanSnapshotIds } from "./scan-snapshot-ids.js";
-import type { RepositoryKnowledgeScan, RepositorySource } from "./types.js";
+import type {
+  RepositoryKnowledgeScan,
+  RepositorySource,
+  RepositorySourceUnitIdentity,
+} from "./types.js";
 
 function evidenceSource(source: RepositorySource): boolean {
   return source.kind === "execution_event" || source.kind === "verification_result";
@@ -11,7 +15,9 @@ function evidenceSource(source: RepositorySource): boolean {
  * the file count (ADR-0554), so it never took a repository file's place: leaving it out is exact.
  * A scan that holds no evidence and skipped none is returned as it is.
  */
-export function scanWithoutEvidence(scan: RepositoryKnowledgeScan): RepositoryKnowledgeScan {
+export function scanWithoutEvidence(
+  scan: RepositoryKnowledgeScan<RepositorySourceUnitIdentity>,
+): RepositoryKnowledgeScan<RepositorySourceUnitIdentity> {
   const evidence = scan.sources.filter(evidenceSource);
   const { observedOnly } = scan.retention;
   if (evidence.length === 0 && scan.skippedForBudget.count === observedOnly.count) return scan;

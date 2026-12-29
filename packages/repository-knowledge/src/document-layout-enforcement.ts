@@ -112,7 +112,7 @@ export async function authorizeCurrentRepositoryDocumentLayout(input: {
   operations: readonly RepositoryDocumentOperation[];
   now?: Date;
   /** Only for a plan whose caller prepared the scan; an apply reads the files as they are now. */
-  preparedScan?: RepositoryKnowledgeScan;
+  preparedScan?: RepositoryKnowledgeScan<RepositorySourceUnitIdentity>;
 }): Promise<DocumentLayoutPermit | null> {
   const hasDocumentMutation = input.operations.some(
     (operation) =>
