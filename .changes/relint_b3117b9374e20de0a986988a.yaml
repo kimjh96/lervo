@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_b3117b9374e20de0a986988a"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "After the decision comparison state was started again, the next turn end, push, or merge says so and names the earlier records also when a commit in between could not list them, for example because Git was slow on a busy host."
