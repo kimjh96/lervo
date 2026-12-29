@@ -145,7 +145,9 @@ async function judged(
       transcript: {
         lines: words.lines,
         starts: words.starts,
-        from: words.start,
+        // `words.start` is the stretch's, whose first words may be skipped; nothing before the first
+        // line read was judged, so no send-back delivered before it is settled by this stretch.
+        from: words.starts[0] ?? words.end,
         end: words.end,
         earlierNotRead: words.skipped > 0,
       },

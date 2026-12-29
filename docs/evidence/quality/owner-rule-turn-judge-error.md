@@ -90,6 +90,7 @@ Until 2026-12-30 a judgment read the last 1 MiB of a turn's transcript. In a ran
 
 - **Nothing read before was lost.** In all 579 turns the messages read before are the last ones read now. The 414 shorter turns give the same messages. Of the 3,147 actions shown before, 3,027 are still shown.
 - **Tokens.** The first judgment of 40 of the longer turns, asked once each way, took 48,677 tokens a call before and 51,383 after, 5.6% more. It suspected 38 passages before and 42 after, 8 of them in messages it could not read before. 20 were suspected both times, so two runs differ by more than the change.
+- **A turn judged before the change and judged again after it** can record a break twice, because an earlier record numbers messages from where that read started. One record in five projects could meet this on 2026-12-30.
 - **Not known:** how many true breaks the earlier messages hold, and the installed build.
 
 ## Limits
