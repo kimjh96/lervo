@@ -82,7 +82,7 @@ describe("the opened list of agents (pli_303c6d24, pli_c11f48b5)", () => {
   });
 
   it("rings who works and who needs the owner, and nobody who only waits", () => {
-    const rings = [...html.matchAll(/data-tone="([^"]*)" data-shown="" role="img"/gu)];
+    const rings = [...html.matchAll(/data-tone="([^"]*)" role="img"/gu)];
     expect(rings.map((ring) => ring[1])).toEqual(["attention", "working", "working"]);
   });
 

@@ -104,14 +104,20 @@ function step(now: number) {
   }
 }
 
-/** Lets the page run the tasks a change queued, as React's renders and effects, a few turns deep. */
+/**
+ * Lets the page run the tasks a change queued, as React's renders and effects, a few turns deep,
+ * and holds each motion they made, which else runs on real time until the clock's next tick: on a
+ * loaded host the dot's change was over before it, and `tones` failed as `pop at dimmed@1024`.
+ */
 async function settle() {
-  for (let turn = 0; turn < 4; turn += 1)
+  for (let turn = 0; turn < 4; turn += 1) {
     await new Promise<void>((done) => {
       const channel = new MessageChannel();
       channel.port1.onmessage = () => done();
       channel.port2.postMessage(null);
     });
+    hold();
+  }
 }
 
 /**
