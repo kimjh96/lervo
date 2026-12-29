@@ -208,6 +208,7 @@ describe("the files a turn's shell commands wrote, counted at its Stop (ADR-0886
     await writeTerminalKnowledgeSession(root, "claude", "session-1", { ...kept, ...left });
     expect(await session(root)).toEqual({ ...kept, ...left });
     await promptKnowledge({
+      characterLimit: async () => null,
       evidenceRoot: root,
       executionRoot: root,
       provider: "claude",

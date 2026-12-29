@@ -90,6 +90,22 @@ describe("the turn's messages at Stop (pli_b1b8f789)", () => {
     expect(await turnTextsAtStop({ ...input, providerSessionId: "other" })).toBeNull();
   });
 
+  it("reads whom a message named that the transcript holds only in Claude Code's words", async () => {
+    const root = await directory();
+    const transcript = resolve(root, "session.jsonl");
+    const block = { type: "thinking", thinking: "@Yuna, yours." };
+    const retold = {
+      type: "assistant",
+      thinkingDisplay: "updates",
+      message: { id: "msg_1", content: [block] },
+    };
+    await writeFile(transcript, `${JSON.stringify(retold)}\n${ran("msg_1", "ls")}`);
+    await openTerminalTurn(root, marker({ transcript: startsAt(transcript, 0) }));
+    expect(
+      await turnTextsAtStop({ root, provider: "claude", providerSessionId: "session" }),
+    ).toEqual(["@Yuna, yours."]);
+  });
+
   it("reads nothing for Codex, whose adapter reads no turn messages, even with a marker", async () => {
     const root = await directory();
     const transcript = resolve(root, "codex.jsonl");

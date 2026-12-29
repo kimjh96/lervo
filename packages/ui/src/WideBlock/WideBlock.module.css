@@ -1,0 +1,28 @@
+/* The fill, its corners, and the focus ring stay whole on the box; only the words inside it scroll
+   and fade. */
+.box {
+  /* A line wider than its place scrolls here; it never widens the place. */
+  min-width: 0;
+}
+
+.box[data-filled] {
+  overflow: clip;
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-code);
+}
+
+.scroll {
+  box-sizing: border-box;
+  margin: 0;
+  overflow-x: auto;
+}
+
+/* The ring sits inside the box, over the words, where nothing clips it. */
+.box:has(> .scroll:focus-visible) {
+  outline: var(--focus-ring-width) solid var(--color-accent);
+  outline-offset: var(--focus-ring-inset);
+}
+
+.scroll:focus-visible {
+  outline: none;
+}

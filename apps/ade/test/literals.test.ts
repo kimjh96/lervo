@@ -35,12 +35,13 @@ describe("the design value check", () => {
   });
 
   it("allows one scroll edge length, the token, and rejects a second", () => {
-    const one = `.a { --scroll-edge: var(--size-scroll-edge); } .a[x] { --scroll-edge-top: var(--scroll-edge); }`;
+    const edge = (length: string) =>
+      `.a { mask-image: linear-gradient(to top, rgb(0 0 0 / var(--scroll-edge-bottom)) 0, #000 ${length}); }`;
+    const one = edge("var(--size-scroll-edge)");
     expect(stylesheetViolations(one, "x.css", new Set())).toEqual([]);
-    const two = `.m { --scroll-edge: var(--space-28); } .m[x] { --scroll-edge-bottom: var(--space-24); }`;
+    const two = edge("var(--space-28)");
     expect(stylesheetViolations(two, "x.css", new Set())).toEqual([
-      "x.css: --scroll-edge is var(--space-28); every scroll edge fades over size.scrollEdge",
-      "x.css: --scroll-edge-bottom is var(--space-24); every scroll edge fades over size.scrollEdge",
+      "x.css: mask-image fades over var(--space-28); every scroll edge fades over size.scrollEdge",
     ]);
   });
 

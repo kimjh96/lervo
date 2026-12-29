@@ -529,6 +529,7 @@ describe("one turn's judgment and its checks (ADR-0738)", () => {
     actions: [],
     actionsCut: [],
     actionsNotShown: 0,
+    messagesRetold: 0,
     earlierTurnNotRead: false,
     records: [],
     openWork: [],
@@ -633,6 +634,36 @@ describe("what a judgment reads of a turn (ADR-0738)", () => {
     expect(evidence.actionsNotShown).toBeGreaterThan(0);
     // Every shown action was cut, and the judge is told which.
     expect(evidence.actionsCut).toEqual(evidence.actions.map((_, position) => position));
+  });
+
+  it("counts words Claude Code retold and never shows them, so no break rests on them", () => {
+    const retold = JSON.stringify({
+      type: "assistant",
+      thinkingDisplay: "updates",
+      message: {
+        id: "m1",
+        model: "m",
+        content: [{ type: "thinking", thinking: "빌드를 확인합니다." }],
+      },
+    });
+    const lines = [
+      retold,
+      assistant("m1", { type: "tool_use", name: "Read", input: { file_path: "/repo/a.ts" } }),
+      assistant("m2", { type: "text", text: "통과했어요." }),
+    ];
+    const evidence = turnJudgmentEvidence({
+      reading: claudeKnowledge,
+      transcript: { lines, starts: [10, 20, 30], end: 40, earlierNotRead: false },
+      lastMessage: "통과했어요.",
+      executionRoot: "/repo",
+      openWork: [],
+      records: [],
+    });
+    expect(evidence.messages).toEqual(["통과했어요."]);
+    expect(evidence.messagesRetold).toBe(1);
+    // Each shown message keeps its own place, past the one left out.
+    expect(evidence.places?.messages).toEqual([30]);
+    expect(evidence.actions).toHaveLength(1);
   });
 
   it("marks a call cut at 300 characters, so a rule needing its end is not judged on the rest", () => {

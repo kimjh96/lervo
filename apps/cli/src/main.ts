@@ -87,13 +87,8 @@ const commands: Readonly<Record<string, Command>> = {
   repository: async (args, io) =>
     (await import("./repository-command.js")).runRepositoryCommand(args, io),
   project: async (args, io) => (await import("./project-command.js")).runProjectCommand(args, io),
-  terminal: async (args, io, services) => {
-    const [{ runTerminalCommand }, { createTerminalStageObservation }] = await Promise.all([
-      import("./terminal-command.js"),
-      import("./terminal-stage-observation.js"),
-    ]);
-    return runTerminalCommand(args, io, { createTerminalStageObservation, ...services });
-  },
+  terminal: async (args, io, services) =>
+    (await import("./terminal-command.js")).runTerminalCommand(args, io, services),
   workstream: async (args, io) =>
     (await import("./workstream-command.js")).runWorkstreamCommand(args, io),
   plan: async (args, io) => (await import("./plan-command.js")).runPlanCommand(args, io),

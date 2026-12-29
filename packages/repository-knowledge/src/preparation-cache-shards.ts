@@ -17,7 +17,7 @@ import {
 import type {
   KeyedPreparationProjection,
   PreparationCacheName,
-  UnstoredPreparationCache,
+  UnwrittenPreparationCache,
 } from "./types.js";
 
 /** Shards per projection. A write stores again only the shards whose keys moved (ADR-0831). */
@@ -106,6 +106,12 @@ function shardEntries(
   return { entries: value as [string, unknown][], keys: seen };
 }
 
+/** One write of a cache: when it ended, and why it failed, or null when the cache was stored. */
+export interface PreparationCacheTry {
+  at: number;
+  unstored: UnwrittenPreparationCache | null;
+}
+
 /**
  * Stores keyed query-preparation projections as a manifest and content-addressed shards (ADR-0831).
  * A projection's entries are keyed so that a key determines its value under the header; a write
@@ -114,6 +120,7 @@ function shardEntries(
  */
 export class PreparationCacheStore {
   private readonly loaded = new Map<PreparationCacheName, LoadedProjection>();
+  private readonly outcomes = new Map<PreparationCacheName, PreparationCacheTry>();
 
   constructor(
     private readonly root: string,
@@ -148,27 +155,33 @@ export class PreparationCacheStore {
       PreparationCacheName,
       KeyedPreparationProjection | null | undefined,
     ])[],
-  ): Promise<UnstoredPreparationCache[]> {
-    const unstored: UnstoredPreparationCache[] = [];
+  ): Promise<UnwrittenPreparationCache[]> {
+    const unstored: UnwrittenPreparationCache[] = [];
     for (const [name, projection] of projections) {
       if (projection === undefined || projection === null) continue;
       const result = await this.writeOne(name, projection).catch(
-        (error: unknown): UnstoredPreparationCache => ({
+        (error: unknown): UnwrittenPreparationCache => ({
           cache: name,
           code: "preparation_cache_write_failed",
           reason: writeFailureReason(error),
         }),
       );
+      this.outcomes.set(name, { at: this.now(), unstored: result });
       if (result !== null) unstored.push(result);
     }
     await sweepRetiredPreparationCaches(this.root);
     return unstored;
   }
 
+  /** The last write of each cache this store tried to write. */
+  tried(): ReadonlyMap<PreparationCacheName, PreparationCacheTry> {
+    return this.outcomes;
+  }
+
   private async writeOne(
     name: PreparationCacheName,
     projection: KeyedPreparationProjection,
-  ): Promise<UnstoredPreparationCache | null> {
+  ): Promise<UnwrittenPreparationCache | null> {
     const grouped = Array.from(
       { length: PREPARATION_CACHE_SHARDS },
       () => [] as [string, unknown][],

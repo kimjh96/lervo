@@ -25,18 +25,7 @@ import { subjectClasses } from "./selectors.mjs";
 import { glassWearers } from "./shared-glass.mjs";
 import { readSheet } from "./stylesheet-read.mjs";
 
-const MOVING = new Set([
-  "opacity",
-  "transform",
-  "background-color",
-  "border-color",
-  "color",
-  // The sidebar list's scroll edges fade its rows with a mask, which needs no color on the glass;
-  // an edge's fade opens and closes by its mask length over `change` (ADE motion, "Scroll edges").
-  // It repaints only the list's mask, and only when an edge starts or stops hiding rows.
-  "--scroll-edge-top",
-  "--scroll-edge-bottom",
-]);
+const MOVING = new Set(["opacity", "transform", "background-color", "border-color", "color"]);
 // The working line's highlight moves across its text with `background-position`; it repaints
 // only that line while an agent works (ADE motion, "Working status"). An overlay's blur eases in
 // and out with `backdrop-filter`: WebKit draws no backdrop blur while an element's opacity animates

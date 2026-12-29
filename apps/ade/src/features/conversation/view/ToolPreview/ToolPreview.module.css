@@ -5,23 +5,24 @@
 .preview {
   margin-block: var(--space-6);
   margin-inline-start: calc(var(--size-mark-sm) + var(--space-8));
+}
+
+.words {
   padding-block: var(--space-10);
   padding-inline: var(--space-12);
-  overflow-x: auto;
-  border-radius: var(--radius-sm);
   color: var(--color-text-secondary);
   font-family: var(--font-family-mono);
   font-size: var(--type-mono-size);
   line-height: var(--type-mono-line-height);
   white-space: pre;
-  background: var(--color-surface-code);
 }
 
-/* It takes the focus while it overflows, with its ring inside, where its overflow would clip one
-   outside. */
-.preview:focus-visible {
-  outline: var(--focus-ring-width) solid var(--color-accent);
-  outline-offset: var(--focus-ring-inset);
+/* Each line is as wide as its words, so the block's space at its side comes after the longest one
+   too, and a scroll to the end shows it. */
+.line,
+.commandLine {
+  width: max-content;
+  min-width: 100%;
 }
 
 .line[data-change="added"] {

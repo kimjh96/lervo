@@ -53,6 +53,7 @@ import {
   readAgentMemoryOwnersAttention,
   readKnowledgeStoreFoldAttention,
 } from "./knowledge-store-fold-attention.js";
+import { readStoppedPreparationAttention } from "./stopped-preparation-attention.js";
 import { readKnowledgeStoreViewAttention } from "./knowledge-store-view-attention.js";
 import { readLeftAssignmentsAttention } from "./left-assignments-attention.js";
 import { readUnreadIntegrationAttention } from "./unread-integration-attention.js";
@@ -189,7 +190,11 @@ async function readBackgroundStepAttention(
 }
 
 /** The issues of the steps that keep the stores small, quick to read, and complete. */
-async function readStoreUpkeepIssues(repositoryRoot: string, observedAt: Date) {
+async function readStoreUpkeepIssues(
+  repositoryRoot: string,
+  checkoutRoot: string,
+  observedAt: Date,
+) {
   const issues = await Promise.all([
     // ADR-0658: a retention pass that cannot finish lets the CAS grow without bound.
     readCasRetentionAttention(repositoryRoot, observedAt),
@@ -199,6 +204,8 @@ async function readStoreUpkeepIssues(repositoryRoot: string, observedAt: Date) {
     readKnowledgeStoreFoldAttention(repositoryRoot),
     // pli_dd8c5c87: owners of agents' memory that are not kept, so every read opens every text.
     readAgentMemoryOwnersAttention(repositoryRoot),
+    // ADR-0838: what queries and lints that were stopped could not keep for the next one.
+    readStoppedPreparationAttention([repositoryRoot, checkoutRoot]),
     readUnreadIntegrationAttention(repositoryRoot),
     readLeftAssignmentsAttention(repositoryRoot),
   ]);
@@ -289,7 +296,7 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       readKnowledgeConvergenceAttention(input.repositoryRoot).catch(() => null),
       readHeldEffectsWithRepositoryHold(input.repositoryRoot),
       readWakeChannelAttention(input.repositoryRoot, storage.events),
-      readStoreUpkeepIssues(input.repositoryRoot, observedAt),
+      readStoreUpkeepIssues(input.repositoryRoot, checkoutRoot, observedAt),
       readStaleGitIndexLock(input.repositoryRoot),
       listKeptSaves(input.repositoryRoot).catch(() => null),
       observeCliResidents(),

@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_1ffc2adb13f789cd044a0432"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Tool output, code blocks and tables that hide more to a side fade their words there, and the fade comes and goes softly in lists too."

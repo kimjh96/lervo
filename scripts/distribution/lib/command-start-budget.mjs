@@ -5,6 +5,10 @@
 export const COMMAND_START_MAXIMUM_BYTES = Object.freeze({
   // Every command: 100 KB when set.
   "apps/cli/src/main.ts": 512 * 1024,
+  // The usage text, which the build puts in place of every command's: 46 KB when set.
+  "apps/cli/src/cli-usage.ts": 256 * 1024,
+  // `lervo terminal` before its subcommand: 24 KB when set.
+  "apps/cli/src/terminal-command.ts": 256 * 1024,
   // An agent's own memory, read at the start of its work.
   "apps/cli/src/agent-memory-read-command.ts": 3 * 1024 * 1024,
 });

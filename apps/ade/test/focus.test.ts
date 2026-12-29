@@ -75,6 +75,11 @@ describe("the focus check", () => {
         source: "useScrollFocus(); <div className={styles.list} />",
         styles: "styles",
       },
+      {
+        file: "C.tsx",
+        source: "useScrollSides(); <div className={styles.list} />",
+        styles: "styles",
+      },
     ];
     expect(scrollViolations(css, "x.css", components)).toEqual([
       "x.css: .code scrolls but draws no focus ring",
