@@ -27,7 +27,12 @@ import {
   rulesSaidLater,
 } from "./instruction-capture-rule-source.js";
 import { generatedRuleIdOf, type StoreInstructionPlanning } from "./instruction-store-planning.js";
-import { SENTENCES_OVER_SINCE, sentencesOverSince } from "./rule-sentences-over.js";
+import {
+  RESTATES_INACTIVE_RULE,
+  ruleOverSince,
+  SENTENCES_OVER_SINCE,
+  sentencesOverSince,
+} from "./rule-sentences-over.js";
 
 const execute = promisify(execFile);
 const HISTORY_TIMEOUT_MS = 60_000;
@@ -37,7 +42,7 @@ export type RestatementStop =
   /** The rule it restates was retired, superseded, or restated by another candidate meanwhile. */
   | "restated_rule_not_in_force"
   /** The words gave a rule that is out of force, which only new words of the owner's bring back. */
-  | "restates_inactive_rule"
+  | typeof RESTATES_INACTIVE_RULE
   /** The owner has since said a rule it would replace, in words later than its own. */
   | "later_owner_words_kept"
   /** The owner has since said a rule that the check of this one never compared it with. */
@@ -47,7 +52,7 @@ export type RestatementStop =
 
 const STOP_EXPLANATIONS: Readonly<Record<RestatementStop, string>> = {
   restated_rule_not_in_force: "the rule it was to replace is no longer in force",
-  restates_inactive_rule: "that rule was ended before",
+  [RESTATES_INACTIVE_RULE]: "that rule was ended before",
   later_owner_words_kept: "the owner stated the rule it was to replace again, in later words",
   later_owner_words_unchecked:
     "the owner stated another rule later, which its check had not compared it with",
@@ -61,7 +66,7 @@ const STATE_AGAIN =
 /** What to do when the rule is still wanted. */
 const STOP_REMEDIES: Readonly<Record<RestatementStop, string>> = {
   restated_rule_not_in_force: STATE_AGAIN,
-  restates_inactive_rule: STATE_AGAIN,
+  [RESTATES_INACTIVE_RULE]: STATE_AGAIN,
   later_owner_words_kept: STATE_AGAIN,
   later_owner_words_unchecked:
     "correct the rule again once the later rule is in force, so the check compares the two: lervo knowledge instruction intake, naming the rule in corrects",
@@ -174,16 +179,19 @@ export async function restatementStop(input: {
   const { restates } = candidate;
   if (plan.targetPath === null) return null;
   const words = await wordsOf(repositoryRoot, candidate);
-  if (restates === undefined)
+  if (restates === undefined) {
+    if (await ruleOverSince(repositoryRoot, store, plan.targetPath, words.saidAt))
+      return RESTATES_INACTIVE_RULE;
     return (await sentencesOverSince(repositoryRoot, store, plan.targetPath, words.saidAt))
       ? SENTENCES_OVER_SINCE
       : null;
+  }
   const replaces = [...plan.replacedPaths, ...plan.heldReplacementPaths];
   if ((await rulesSaidLater(repositoryRoot, replaces, words.saidAt)).length > 0)
     return "later_owner_words_kept";
   if (plan.operations[0]?.action !== "create") return null;
   if (!plan.replacedPaths.includes(restates)) return "restated_rule_not_in_force";
-  if (await ruleOutOfForce(repositoryRoot, store, plan.targetPath)) return "restates_inactive_rule";
+  if (await ruleOutOfForce(repositoryRoot, store, plan.targetPath)) return RESTATES_INACTIVE_RULE;
   const readRule = store?.readRule ?? generatedRuleReader(repositoryRoot);
   return (await laterRuleUnchecked(repositoryRoot, words, plan.targetPath, readRule))
     ? "later_owner_words_unchecked"

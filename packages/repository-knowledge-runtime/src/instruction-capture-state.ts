@@ -78,7 +78,7 @@ export interface HeldCapture {
 const COVERED_RULE_UNKNOWNS = [
   /** The reading named no owner rule: nothing, a waiting rule, or another instruction file. */
   "covered_rule_unnamed",
-  /** The rule it named is not in force, or its text cannot be read. */
+  /** The rule it named, or whose text it gave, is not in force, or its text cannot be read. */
   "covered_rule_not_in_force",
   /** The independent check did not agree that the words say the rule it named. */
   "covered_rule_unconfirmed",

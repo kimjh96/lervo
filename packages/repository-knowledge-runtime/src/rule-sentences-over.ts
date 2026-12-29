@@ -1,7 +1,7 @@
-// Later words win by when the owner said them (ADR-0938), also for a part of a rule: words that
-// state a rule again bring its sentences back only when they were said after everything that took
-// those sentences out of force (ADR-1063). A turn can wait in the queue while the owner says a newer
-// rule, so the words read last are not always the words said last.
+// Later words win by when the owner said them (ADR-0938), also for a rule that is over, as a whole
+// or in part: words that state it again bring it back only when they were said after everything that
+// took it out of force (ADR-1063). A turn can wait in the queue while the owner says a newer rule or
+// a rule's work is done, so the words read last are not always the words said last.
 import { messageText } from "@lervo/message-catalog";
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
@@ -24,9 +24,15 @@ import { withKnowledgeStoreAt } from "./knowledge-write-route.js";
 /** In a plan's reasons: sentences of the rule ended or were replaced after the words were said. */
 export const SENTENCES_OVER_SINCE = "sentences_over_since";
 
-/** One part of a rule that is over. */
+/**
+ * In a plan's reasons, and why a waiting candidate stops: the rule ended as a whole after the words
+ * were said, or the words are those of another rule, so it stays out of force.
+ */
+export const RESTATES_INACTIVE_RULE = "restates_inactive_rule";
+
+/** A rule, or one part of it, that is over. */
 export interface RulePartOver {
-  /** The later rule that took its place; null for a part that ended. */
+  /** The later rule that took its place; null for one that ended. */
   by: string | null;
   /** When the store recorded it; null when a version that would tell cannot be read. */
   recordedAt: string | null;
@@ -77,6 +83,38 @@ export async function rulePartsOver(
   }));
 }
 
+/**
+ * What took a rule out of force since it was last active, the newest first: a rule that a later one
+ * had replaced can be taken back by the owner too. A profile version that does not read tells
+ * neither when nor by what, so the rule counts as over since its newest version, which words the
+ * owner says from now on are always later than.
+ */
+export async function ruleEndings(
+  storage: KnowledgeStoreStorage,
+  ruleId: string,
+): Promise<RulePartOver[]> {
+  const ledger = readKnowledgeStore(storage);
+  const history = (ledger.history.get(knowledgeRuleProfileItemId(ruleId)) ?? []).toReversed();
+  const recordedAt = (version: number | undefined) =>
+    ledger.versions.find((entry) => entry.version === version)?.publishedAt ?? null;
+  const endings: { state: string; by: string | null; recordedAt: string | null }[] = [];
+  for (const { version, contentHash } of history) {
+    if (contentHash === null) break;
+    const profile = await readKnowledgeContent(storage, contentHash).then(
+      parseKnowledgeRuleProfile,
+      () => null,
+    );
+    if (profile === null) return [{ by: null, recordedAt: recordedAt(history[0]?.version) }];
+    if (profile.state === "active") break;
+    const { state, supersededBy: by } = profile;
+    const newer = endings.at(-1);
+    // Later versions that change something else keep the ending they found.
+    if (newer?.state === state) newer.recordedAt = recordedAt(version);
+    else endings.push({ state, by, recordedAt: recordedAt(version) });
+  }
+  return endings.map(({ by, recordedAt }) => ({ by, recordedAt }));
+}
+
 function warnProfileUnread(ruleId: string, version: number, error: unknown): void {
   const why = error instanceof Error ? error.message : String(error);
   process.emitWarning(messageText("ownerRule.profileVersionUnread", { version, ruleId, why }), {
@@ -86,10 +124,42 @@ function warnProfileUnread(ruleId: string, version: number, error: unknown): voi
 }
 
 /**
+ * Whether one of these was over only after `saidAt`. A later rule counts from its owner's words;
+ * without them on this Mac, and for what ended, the time the store recorded it counts. What has no
+ * known time is not known to be older than the words, so it stays over.
+ */
+async function overSince(
+  root: string,
+  over: readonly RulePartOver[],
+  saidAt: string | null,
+): Promise<boolean> {
+  for (const { by, recordedAt } of over) {
+    const source = by === null ? null : await readRuleSource(root, by);
+    const overAt = newestSaidAt(source?.messages ?? []) ?? recordedAt;
+    if (overAt === null || saidAt === null || saidAt <= overAt) return true;
+  }
+  return false;
+}
+
+/**
+ * Whether the rule at `path` is out of force since words of `saidAt`, so they do not bring it back.
+ * False for a rule in force and for one the store never held.
+ */
+export async function ruleOverSince(
+  root: string,
+  store: Pick<StoreInstructionPlanning, "readTargetState"> | null,
+  path: string,
+  saidAt: string | null,
+): Promise<boolean> {
+  const ruleId = generatedRuleIdOf(path);
+  if (ruleId === undefined || ((await store?.readTargetState(path)) ?? null) === null) return false;
+  const endings = await withKnowledgeStoreAt(root, (storage) => ruleEndings(storage, ruleId));
+  return overSince(root, endings, saidAt);
+}
+
+/**
  * Whether a sentence of the rule at `path` ended or was replaced after `saidAt`, so words of that
- * time leave the rule as it is. A later rule counts from its owner's words; without them on this
- * Mac, and for a sentence that ended, the time the store recorded it counts. What has no known time
- * is not known to be older than the words, so the sentences stay over.
+ * time leave the rule as it is.
  */
 export async function sentencesOverSince(
   root: string,
@@ -101,17 +171,13 @@ export async function sentencesOverSince(
   if (path === null || ruleId === undefined || (store?.partsOver(path) ?? null) === null)
     return false;
   const parts = await withKnowledgeStoreAt(root, (storage) => rulePartsOver(storage, ruleId));
-  for (const { by, recordedAt } of parts) {
-    const source = by === null ? null : await readRuleSource(root, by);
-    const overAt = newestSaidAt(source?.messages ?? []) ?? recordedAt;
-    if (overAt === null || saidAt === null || saidAt <= overAt) return true;
-  }
-  return false;
+  return overSince(root, parts, saidAt);
 }
 
 /**
- * Plans words the owner says now. Where a sentence of the rule they state is over since, the rule
- * is planned as it stands, and the plan's reasons say why nothing of it comes back.
+ * Plans words the owner says now. Where the rule they state ended since, or a sentence of it did,
+ * the plan's reasons say so: `RESTATES_INACTIVE_RULE` on a plan the caller must not store, and
+ * `SENTENCES_OVER_SINCE` on one for the rule as it stands.
  */
 export async function planWordsSaidNow(input: {
   repositoryRoot: string;
@@ -122,7 +188,10 @@ export async function planWordsSaidNow(input: {
   const { repositoryRoot, store, saidAt, plan } = input;
   const whole = await plan("said_now");
   const path = whole.targetPath;
-  if (path === null || (store?.partsOver(path) ?? null) === null) return whole;
+  if (path === null) return whole;
+  if (await ruleOverSince(repositoryRoot, store, path, await saidAt()))
+    return { ...whole, reasonIds: [...whole.reasonIds, RESTATES_INACTIVE_RULE] };
+  if ((store?.partsOver(path) ?? null) === null) return whole;
   if (!(await sentencesOverSince(repositoryRoot, store, path, await saidAt()))) return whole;
   const asItStands = await plan("said_before");
   return { ...asItStands, reasonIds: [...asItStands.reasonIds, SENTENCES_OVER_SINCE] };
