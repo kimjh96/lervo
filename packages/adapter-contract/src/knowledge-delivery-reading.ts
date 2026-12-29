@@ -86,9 +86,18 @@ export interface KnowledgeTurnCall {
  * a hook, or another agent wrote are never entries. `line` is the position, in the lines read, of
  * the line the entry starts on, so a judgment can say where in the transcript a break was written
  * (ADR-0854); a message the provider wrote over several lines starts on its first.
+ *
+ * `retold` marks a message whose wording is the provider's: the person was shown it as the agent's,
+ * and it says what the agent said, but the transcript does not hold the agent's own words. It can
+ * tell whom a message named; it can never show how the agent speaks.
  */
 export type KnowledgeTurnEntry =
-  | { readonly kind: "text"; readonly text: string; readonly line: number }
+  | {
+      readonly kind: "text";
+      readonly text: string;
+      readonly line: number;
+      readonly retold?: true;
+    }
   | {
       readonly kind: "tool";
       readonly toolName: string;
