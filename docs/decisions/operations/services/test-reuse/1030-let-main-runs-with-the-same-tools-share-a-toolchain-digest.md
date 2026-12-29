@@ -35,4 +35,5 @@ Adding the five names to the list would hold until the next runner or pnpm updat
 - `scripts/quality/test/ci-test-toolchain-digest.test.mjs`: fresh step command files, with a name no list holds, leave G equal. The same name pointing elsewhere, another variable below `RUNNER_TEMP`, and one more step command file change it. Every placement variable leaves G equal and is absent from the test's own process. The ref, the event, `NODE_OPTIONS` and the cloud still change G.
 - `scripts/quality/test/ci-test-shadow-prediction.test.mjs`: a closure that names a step command file of the current shard reruns.
 - `scripts/quality/test/code-quality-workflow.test.mjs` pins the command.
-- Not shown yet: two real `main` runs with an equal G. That is read from their ledgers after the merge, under `pli_9163b097d0b1c1fe1005815d`.
+- Two real `main` runs share G: 15 of the 16 first-attempt shards of runs 52304732916, 52342235542 and 52347457628 on 2026-12-28 hold the same one, and the 16th ran on the second cloud.
+- The fixed list gained `GITHUB_TRIGGERING_ACTOR` on 2026-12-29: a shard that a bot restarted never shared G with the first attempt, for that name alone.
