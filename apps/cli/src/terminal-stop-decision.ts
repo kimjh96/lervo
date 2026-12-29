@@ -15,7 +15,10 @@ import {
   unmanagedTerminalCoordinates,
 } from "./terminal-event-coordinates.js";
 import { reconcileAtStop } from "./conversation-turn-reconciliation.js";
-import { recordCachedBaseTurnAtStop } from "./terminal-cached-base-turn-record.js";
+import {
+  cachedBaseTurnNotRecorded,
+  recordCachedBaseTurnAtStop,
+} from "./terminal-cached-base-turn-record.js";
 import { decisionDifferencesAtStop } from "./decision-comparison-checkout.js";
 import { decisionStatusAtStop } from "./decision-status-checkout.js";
 import {
@@ -43,7 +46,7 @@ import { unansweredBreaksAtStop } from "./written-send-back-delivery.js";
 /**
  * A Stop whose turn prepared no context (ADR-0669). A turn answered from the cached base gets its
  * record, and the interrupted turn it ended is settled, in one transaction; a failure loses only
- * those records, never the Stop's answer.
+ * those records, never the Stop's answer, and the hook's error output says so.
  */
 export async function answerStopWithoutContext(
   timing: TerminalStageObservationPort,
@@ -54,7 +57,7 @@ export async function answerStopWithoutContext(
 ): Promise<number> {
   await timing
     .measure("event_commit", () => recordCachedBaseTurnAtStop(turn))
-    .catch(() => undefined);
+    .catch((error: unknown) => io.stderr(cachedBaseTurnNotRecorded(error)));
   // pli_c15a8772: the turn's rule checks end; the next observer records them.
   await endTurnRuleChecksAtStop({
     workingDirectory: io.cwd,
@@ -102,16 +105,17 @@ export function joinStopBlocks(...reasons: readonly (string | null)[]): string |
 export function reconcileStop(
   input: { readonly providerSessionId: string },
   provider: TerminalIntegrationProvider,
-  workingDirectory: string,
+  io: Pick<CliIo, "cwd" | "stderr">,
   startedAt: number,
   stopHookActive: boolean,
 ): Promise<string | null> {
   return reconcileAtStop({
     providerSessionId: input.providerSessionId,
     provider,
-    workingDirectory,
+    workingDirectory: io.cwd,
     stopHookActive,
     startedAt,
+    stderr: io.stderr,
   });
 }
 
@@ -207,7 +211,7 @@ export async function answerReenteredStop(
   /** The provider call of the turn's judgment (ADR-0738); without it nothing is judged. */
   openTurnJudgmentAsk?: OpenTurnJudgmentAsk,
 ): Promise<number> {
-  await reconcileStop(input, provider, io.cwd, startedAt, true);
+  await reconcileStop(input, provider, io, startedAt, true);
   // pli_c15a8772: what the turn wrote after its first Stop sent it back ends with it.
   await endTurnRuleChecksAtStop({
     workingDirectory: io.cwd,

@@ -2,7 +2,7 @@ import { applyCapabilityMigration, createCapabilityMigrationPlan } from "@lervo/
 
 import { heldKnowledgeEffectReason, holdEffect } from "./held-effect-debt.js";
 import { knowledgeBackgroundOwner } from "./knowledge-background-owner.js";
-import { runKnowledgeMigration } from "./knowledge-command.js";
+import { runKnowledgeMigration } from "./knowledge-migration-command.js";
 
 export interface OnboardingResult {
   /**

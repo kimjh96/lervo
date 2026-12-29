@@ -90,7 +90,7 @@ First a break was looked for on its own branch only. A review found three cases 
 - A turn that ends with a commit and is not followed by a call leaves its break undelivered. The report counts these.
 - A line that also stands elsewhere in its file reads as still there after one of the two is corrected.
 - A break stays undelivered while no checkout of its branch and no `HEAD` that contains its commit comes. That includes a commit amended or rebased away whose branch was renamed, or that was made detached. A squash merge does not contain it either.
-- A commit Git no longer has is looked for on any branch, so its line reads as gone where the file never held it.
+- A commit Git no longer has is on no branch, so its missing line stays unknown ([ADR-1020](1020-review-what-an-agent-answers-for-a-break-of-committed-text.md)).
 - A line committed again on the branch while its break is not told, or after it was told, is not recorded twice when the finding quotes it the same way. When the quote is cut differently, it denies one more call for that commit.
 - A break waiting away from its own branch costs one Git call, bounded at 200 ms, and one write of the record each time `HEAD` moves. When Git does not answer, or `HEAD` cannot be read, the break waits and the next tool call asks again.
 - A break ends where its line is first seen gone. One merged into `main` and corrected there before it was told reads as `gone_before_delivery`, and its own branch, where the line may still stand, is not told. The correction is in the later history, and telling the older branch would ask for the same change twice.

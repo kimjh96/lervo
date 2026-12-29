@@ -7,10 +7,21 @@ import {
   RULE_TEXT_INVALID,
   sha256,
   type DurableInstructionCatalogInspection,
+  type DurableInstructionPlan,
   type InstructionCaptureAssessment,
 } from "@lervo/repository-knowledge";
 import type { InstructionCaptureContext } from "./instruction-capture-assessment.js";
-import { readStoreInstructionPlanning, storePlanReaders } from "./instruction-store-planning.js";
+import {
+  readStoreInstructionPlanning,
+  storePlanReaders,
+  type PlannedWords,
+  type StoreInstructionPlanning,
+} from "./instruction-store-planning.js";
+import {
+  planWordsSaidNow,
+  RESTATES_INACTIVE_RULE,
+  SENTENCES_OVER_SINCE,
+} from "./rule-sentences-over.js";
 import { restatedWordsOf, ruleOutOfForce } from "./durable-instruction-restatement-stop.js";
 import { crossCheckCapturedInstruction } from "./instruction-capture-cross-check.js";
 import { holdOwnerRule, type ProposedOwnerRule } from "./instruction-capture-held-rule.js";
@@ -23,14 +34,13 @@ import {
 import {
   LATER_WORDS_CONFLICT,
   newestSaidAt,
-  readRuleSource,
   rulePathsSaidAfter,
   rulesSaidLater,
 } from "./instruction-capture-rule-source.js";
 import { keepRuleStatedAgain, settleCoveredRule } from "./instruction-capture-covered-rule.js";
 import { storeAgreedInstruction } from "./instruction-capture-agreed-rule.js";
 import { ruleSourceCheck } from "./instruction-capture-rule-check.js";
-import { turnsSaidSince } from "./instruction-capture-rule-restated.js";
+import { saysRuleAnew } from "./instruction-capture-rule-restated.js";
 import { sourceTurns } from "./instruction-capture-source-turns.js";
 import { recordConversationCandidate } from "./instruction-capture-stored-candidate.js";
 import {
@@ -125,6 +135,37 @@ function unfitRule({
   };
 }
 
+/** The instruction planned as words said now, or as the words the rule it restates came from. */
+async function planInstruction(input: {
+  context: InstructionCaptureContext;
+  capture: QueuedInstructionCapture;
+  assessment: InstructionCaptureAssessment;
+  now: Date;
+  store: StoreInstructionPlanning | null;
+  restates: { path: string } | null;
+  instruction: InstructionCaptureAssessment["durableInstruction"];
+}): Promise<DurableInstructionPlan> {
+  const { capture, instruction, restates, store } = input;
+  const root = input.context.storage.paths.repositoryRoot;
+  const plan = (words: PlannedWords) =>
+    createDurableInstructionPlan({
+      repositoryRoot: root,
+      projectId: input.context.storage.manifest.projectId,
+      requestDigest: capture.promptDigest,
+      resolverResultDigest: sha256(canonicalJson(input.assessment)),
+      instruction,
+      ...storePlanReaders(store, words),
+      ...(restates === null ? {} : { restates: restates.path }),
+    });
+  if (restates !== null) return plan("said_before");
+  return planWordsSaidNow({
+    repositoryRoot: root,
+    store,
+    saidAt: async () => newestSaidAt(await sourceTurns(root, capture, input.now)),
+    plan,
+  });
+}
+
 async function materializeInstruction(input: {
   context: InstructionCaptureContext;
   capture: QueuedInstructionCapture;
@@ -150,17 +191,22 @@ async function materializeInstruction(input: {
     restates === null
       ? assessment.durableInstruction
       : restatementOf(assessment.durableInstruction, restates);
-  const plan = await createDurableInstructionPlan({
-    repositoryRoot: root,
-    projectId: input.context.storage.manifest.projectId,
-    requestDigest: capture.promptDigest,
-    resolverResultDigest: sha256(canonicalJson(assessment)),
-    instruction,
-    ...storePlanReaders(store),
-    ...(restates === null ? {} : { restates: restates.path }),
-  });
-  // Restating a dormant, superseded, or retired rule reactivates it, so it is never covered.
-  const restated = plan.ruleId !== null && store?.inactiveRuleIds.has(plan.ruleId) === true;
+  const plan = await planInstruction({ ...input, store, restates, instruction });
+  // The rule ended after the words. One an agent submitted is held, so its author sees why; the
+  // settled turn of any other says that the rule its words state is not in force.
+  if (plan.reasonIds.includes(RESTATES_INACTIVE_RULE))
+    return capture.retained === true ? RESTATES_INACTIVE_RULE : "covered_rule_not_in_force";
+  const overSince = plan.reasonIds.includes(SENTENCES_OVER_SINCE);
+  // Restating a rule out of force, or one with sentences that are over, brings all of it back, so
+  // it is never covered. Words said before those sentences were over bring none of them back.
+  const partsOver =
+    restates === null &&
+    !overSince &&
+    plan.targetPath !== null &&
+    (store?.partsOver(plan.targetPath) ?? null);
+  const restated =
+    Boolean(partsOver) ||
+    (plan.ruleId !== null && store?.inactiveRuleIds.has(plan.ruleId) === true);
   // A rule's ID is its title, statement, scope, and exceptions: the same ID is the same rule.
   if (restates !== null && (plan.status === "current" || plan.ruleId === restates.ruleId))
     return "restatement_unchanged";
@@ -180,7 +226,7 @@ async function materializeInstruction(input: {
     plan.targetPath !== null &&
     (await ruleOutOfForce(root, store, plan.targetPath))
   )
-    return "restates_inactive_rule";
+    return RESTATES_INACTIVE_RULE;
   // Later words win by when the owner said them: a turn that waited never replaces a newer rule.
   // A restatement rests on the very messages of the rule it restates, said when they were.
   const turns =
@@ -188,8 +234,8 @@ async function materializeInstruction(input: {
       ? await sourceTurns(root, capture, input.now)
       : restatementTurns(restates.source, capture);
   // Words the rule's source already holds, or none said later, add nothing, so nothing is asked.
-  if (current !== null && turnsSaidSince(await readRuleSource(root, current), turns).length === 0)
-    return "covered";
+  const inForce = partsOver ? plan.ruleId : current;
+  if (inForce !== null && !(await saysRuleAnew(root, inForce, turns))) return "covered";
   const saidAt = newestSaidAt(turns);
   const keepLater = async (laterRules: readonly NamedLaterRule[]): Promise<CaptureOutcome> => {
     const { title, statement } = instruction;
@@ -253,7 +299,8 @@ async function materializeInstruction(input: {
   if (current !== null) {
     const { statement, exceptions } = instruction;
     const rule = { ruleId: current, statement: statement ?? "", exceptions };
-    return keepRuleStatedAgain(root, { ...rule, turns, check: agreed, now: input.now });
+    await keepRuleStatedAgain(root, { ...rule, turns, check: agreed, now: input.now });
+    return overSince ? "covered_rule_parts_over" : "covered";
   }
   return storeAgreedInstruction({
     ...input,

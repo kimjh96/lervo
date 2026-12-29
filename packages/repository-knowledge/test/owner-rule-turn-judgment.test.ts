@@ -32,6 +32,7 @@ const evidence: OwnerRuleTurnEvidence = {
   actions: ["read apps/cli/src/a.ts", "push"],
   actionsCut: [],
   actionsNotShown: 0,
+  messagesRetold: 0,
   earlierTurnNotRead: false,
   records: [],
   openWork: [{ itemId: "pli_1", title: "Ship it", state: "yours to do" }],

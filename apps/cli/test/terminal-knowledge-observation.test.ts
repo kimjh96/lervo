@@ -401,6 +401,7 @@ describe("observing which delivered rules reached the model (ADR-0687)", () => {
     await writeFile(transcriptPath, "");
     expect(
       await promptKnowledge({
+        characterLimit: async () => null,
         evidenceRoot: root,
         executionRoot: root,
         provider: "codex",

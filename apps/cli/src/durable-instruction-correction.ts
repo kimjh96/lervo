@@ -5,7 +5,7 @@ import type {
   DurableInstructionPlan,
   GroundedDurableInstruction,
 } from "@lervo/repository-knowledge";
-import type { CorrectedRule } from "@lervo/repository-knowledge-runtime";
+import { SENTENCES_OVER_SINCE, type CorrectedRule } from "@lervo/repository-knowledge-runtime";
 
 /** The corrected rule is replaced, and no other rule: the classifier's guess names no words. */
 export function correctingInstruction(
@@ -61,13 +61,15 @@ const NEXT_STEPS: Readonly<Record<string, string>> = {
   restatement_unchanged:
     "The words kept beside the rule gave the same rule again, so it stays in force as it is.",
   restates_inactive_rule:
-    "The words gave a rule that was ended before, and words said earlier never bring one back. The rule named in corrects stays in force as it is; to state the ended rule again, quote what the owner says now.",
+    "The words gave a rule that was ended before, and words said earlier never bring one back. The rules in force stay as they are; to state the ended rule again, quote what the owner says now.",
   restated_rule_not_in_force:
     "The rule named in corrects went out of force before the correction was applied, so nothing was put in force. lervo knowledge rules lists the rules that are.",
   later_owner_words_kept:
     "The owner said something later that this rule would replace or contradict, and later words win. The rules in force stay as they are.",
   later_owner_words_unchecked:
     "The owner stated another rule while this correction was on its way, and its check did not compare the two, so nothing was put in force. Submit the correction again once that rule is in force, to have them compared.",
+  [SENTENCES_OVER_SINCE]:
+    "Some sentences of this rule ended or were replaced after the quoted words were said, so they stay out of force and the rule holds without them. To bring them back, quote what the owner says now.",
   owner_words_not_found:
     "To correct a rule in force from older words, name it in corrects and quote the words kept beside it: lervo knowledge rules show <rule-id> lists them.",
 };

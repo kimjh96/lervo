@@ -14,16 +14,15 @@ import type {
 /**
  * Scans with the per-file caches and stores them as soon as the scan ends (ADR-0838), so a deadline
  * that passes in a later stage does not throw away the readings and extractions this scan paid
- * for. A scan that fails or is abandoned stores what it finished and then fails as it would have;
- * a write that fails on that path is reported by the next scan that completes, which stores the
- * same caches again.
+ * for. A scan that fails or is abandoned stores what it finished and then fails as it would have.
+ * A write that fails on that path is remembered by `store`, whose owner records it (item 4).
  */
 export async function scanKeepingFileCaches(
   input: RepositoryKnowledgeScanInput,
   store: PreparationCacheStore,
   observations: RepositoryScanObservations,
-  /** The paths whose text the caller reads from the scan; every other unchanged text is deferred. */
-  holdsText?: (path: string) => boolean,
+  /** Whether the caller reads the text of these bytes; every other unchanged text is deferred. */
+  needsText?: (path: string, contentHash: string) => boolean,
 ): Promise<{
   /** Units the cache served hold only their identities (ADR-0842). */
   scan: RepositoryKnowledgeScan<RepositorySourceUnitIdentity>;
@@ -34,7 +33,7 @@ export async function scanKeepingFileCaches(
   const fileReadCache = new RepositoryFileReadCache(
     await store.read("file-reads"),
     Date.now,
-    holdsText,
+    needsText,
   );
   const scanned = await scanRepositoryKnowledgeFingerprinted(
     { ...input, fileReadCache },

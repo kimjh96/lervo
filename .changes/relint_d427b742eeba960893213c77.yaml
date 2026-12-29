@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_d427b742eeba960893213c77"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Ask at a merge commit about a document whose two sides Git merged by itself, not only one the author edited."

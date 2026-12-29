@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_df28fdbd04e04407455e81c8"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Each lervo command loads its own code instead of every command's, so lervo --version, lervo agent memory, lervo knowledge, and lervo work start with less CPU time."

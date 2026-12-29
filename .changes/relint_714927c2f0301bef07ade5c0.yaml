@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_714927c2f0301bef07ade5c0"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Keep a hosted session's rule parts and system prompt rules counted after /clear"

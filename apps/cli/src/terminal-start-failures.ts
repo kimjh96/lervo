@@ -1,0 +1,67 @@
+// What a session's or subagent's start says when a part of it could not be brought. A start never
+// blocks its session, so each part fails apart; a part that failed is named with its code and the
+// command that reads it, and the session never takes its absence for "there was none".
+import type { TerminalHookFailureReason } from "@lervo/schemas";
+
+import { terminalHookFailureReason } from "./terminal-hook-budget.js";
+import { NoEnclosingRepositoryError } from "./terminal-repository-root.js";
+
+const READ_RULES =
+  "Read the owner rules now with `lervo knowledge rules` and `lervo knowledge rules show <rule-id>`.";
+const READ_WORKSTREAM = "Read the workstream with `lervo workstream current --context`.";
+const READ_WORK = "Read your work with `lervo work list`.";
+
+/** The parts of a start that fail apart: what each is, and how the session gets it instead. */
+const PARTS = {
+  repository: {
+    failed: "find this session's repository",
+    next: `Nothing of it is in this answer. ${READ_RULES} ${READ_WORKSTREAM} ${READ_WORK}`,
+  },
+  knowledge: { failed: "deliver knowledge", next: READ_RULES },
+  base: { failed: "read the base context", next: `Read \`AGENTS.md\`. ${READ_WORKSTREAM}` },
+  policy: {
+    failed: "read the repository's publication policy",
+    next: "Read `.lervo/knowledge/policy.yaml`.",
+  },
+  workstream: { failed: "read the workstream", next: READ_WORKSTREAM },
+  agent: { failed: "find which agent this session runs as", next: READ_WORK },
+  resume: { failed: "restore what this session was doing", next: READ_WORK },
+  room: { failed: "read this conversation's room", next: READ_WORK },
+  epoch: {
+    failed: "replace the record of this session's earlier start",
+    next: "Rules this start printed can come again with the next calls.",
+  },
+} as const;
+
+export type TerminalStartPart = keyof typeof PARTS;
+
+/** A part of a start that could not be brought, under the closed reason it failed for. */
+export interface TerminalStartFailure {
+  readonly part: TerminalStartPart;
+  readonly code: TerminalHookFailureReason;
+}
+
+export const terminalStartFailure = (
+  part: TerminalStartPart,
+  error: unknown,
+): TerminalStartFailure => ({ part, code: terminalHookFailureReason(error) });
+
+/**
+ * The failure of the look for the session's repository; null when the directory is in none, where a
+ * start has nothing to bring.
+ */
+export const repositoryStartFailure = (error: unknown): TerminalStartFailure | null =>
+  error instanceof NoEnclosingRepositoryError ? null : terminalStartFailure("repository", error);
+
+/** The line that says what a start could not bring, why, and what to do instead. */
+export function startFailureLine({ part, code }: TerminalStartFailure): string {
+  const { failed, next } = PARTS[part];
+  return `Lervo could not ${failed} at this start (${code}). ${next}`;
+}
+
+/** What a start's answer calls these lines when it has no room for them. */
+export const START_FAILURES_NAME = "what this start could not bring";
+
+/** The lines of `failures`, one each; null when there is none. */
+export const startFailureLines = (failures: readonly TerminalStartFailure[]): string | null =>
+  failures.length === 0 ? null : failures.map(startFailureLine).join("\n");

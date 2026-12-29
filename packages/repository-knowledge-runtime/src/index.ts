@@ -187,10 +187,16 @@ export {
   type KnowledgeStoreImportResult,
 } from "./knowledge-store-exchange.js";
 export {
+  planWordsSaidNow,
+  RESTATES_INACTIVE_RULE,
+  SENTENCES_OVER_SINCE,
+} from "./rule-sentences-over.js";
+export {
   generatedRuleIdOf,
   inspectStoreAwareInstructionCatalog,
   readStoreInstructionPlanning,
   storePlanReaders,
+  type PlannedWords,
   type StoreInstructionPlanning,
 } from "./instruction-store-planning.js";
 export { measureKnowledgeStoreUse } from "./knowledge-use.js";
@@ -212,6 +218,7 @@ export {
 export {
   checkHeldReplacements,
   heldReplacementPathsToCheck,
+  heldReplacementSubjects,
   MAXIMUM_RULES_CHECKED,
   type HeldReplacementCheck,
   type HeldReplacementKeptReason,
@@ -549,7 +556,11 @@ export {
   type RuleCheckOccasion,
   type RuleSourceCheck,
 } from "./instruction-capture-rule-check.js";
-export { keepRestatedOwnerWords, restatedOwnerWords } from "./instruction-capture-rule-restated.js";
+export {
+  keepRestatedOwnerWords,
+  restatedOwnerWords,
+  saysRuleAnew,
+} from "./instruction-capture-rule-restated.js";
 export {
   settleSameWordsRule,
   type PlannedInstruction,
