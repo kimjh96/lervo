@@ -35,19 +35,19 @@ interface GitObject {
   readonly text: string;
 }
 
-/** The objects `names` stand for, null for one Git does not give; null when Git does not answer. */
+/** The objects `names` stand for, without those Git does not have; null when Git does not answer. */
 async function objectsOf(
   root: string,
   names: string[],
   deadlineAt: number,
-): Promise<Map<string, GitObject | null> | null> {
+): Promise<Map<string, GitObject> | null> {
   // Latin-1 keeps one character for each byte, which is what the headers count.
   const input = `${names.join("\n")}\n`;
   const output = await unlessGitFails(
     turnGit(root, ["cat-file", "--batch"], deadlineAt, { input, encoding: "latin1" }),
   );
   if (output === null) return null;
-  const objects = new Map<string, GitObject | null>();
+  const objects = new Map<string, GitObject>();
   let at = 0;
   for (const name of names) {
     const end = output.indexOf("\n", at);
@@ -55,15 +55,13 @@ async function objectsOf(
     const header: (string | undefined)[] = OBJECT_HEADER.exec(output.slice(at, end)) ?? [];
     const [, id, size] = header;
     at = end + 1;
-    if (id === undefined) objects.set(name, null);
-    else {
-      const bytesEnd = at + Number(size);
-      // An output that stops inside an object is not that object.
-      if (output[bytesEnd] !== "\n") return null;
-      const text = Buffer.from(output.slice(at, bytesEnd), "latin1").toString("utf8");
-      objects.set(name, { id, text });
-      at = bytesEnd + 1;
-    }
+    if (id === undefined) continue;
+    const bytesEnd = at + Number(size);
+    // An output that stops inside an object is not that object.
+    if (output[bytesEnd] !== "\n") return null;
+    const text = Buffer.from(output.slice(at, bytesEnd), "latin1").toString("utf8");
+    objects.set(name, { id, text });
+    at = bytesEnd + 1;
   }
   return objects;
 }
@@ -101,7 +99,7 @@ async function saidOnRevisions(
     for (const revision of revisions(item)) {
       const tip = objects?.get(commitName(revision))?.id;
       if (tip === undefined) continue;
-      const file = objects?.get(`${revision}:${item.path}`) ?? null;
+      const file = objects?.get(`${revision}:${item.path}`);
       const text = file?.text ?? null;
       if (text?.includes(item.quote) === true) {
         said.set(item.id, { presence: "present", text });

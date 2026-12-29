@@ -64,6 +64,7 @@ describe("a told break whose checkout moved to another branch (ADR-1020)", () =>
     expect(items.map(look.presence)).toEqual(["present", "not_looked", "gone", "gone"]);
     expect(look.lines(stands)).toEqual(["wait(500); // 대표님 — é"]);
     expect(look.revisionText(stands)).toBe("  wait(500); // 대표님 — é\n");
+    expect([corrected, removed].map(look.revisionText)).toEqual(["send(SOON);\n", null]);
     expect(look.said?.commits).toEqual([made]);
   });
 
@@ -272,9 +273,59 @@ describe("a line that is not on its branch (ADR-1020)", () => {
     expect(await standing(root, item)).toBe("not_looked");
   });
 
+  it.each([
+    ["files", "cat-file"],
+    ["folders", "ls-tree"],
+    ["the branch's steps", "reflog"],
+    ["what the branch holds", "rev-list"],
+  ])("stays unknown when Git does not name %s in time", async (_name, word) => {
+    const { root, item, presence } = await after(async (at) => {
+      await commit(at, fixed);
+      git(at, "reflog", "expire", "--expire=now", "refs/heads/feat");
+    });
+    expect(presence).toBe("gone");
+    await replaceGit(root, word, (real) => `sleep 2; ${real}`);
+    expect(await standing(root, item)).toBe("not_looked");
+  });
+
+  it("is not waited for past the time the look has, also where the line still stands", async () => {
+    const { root, item, presence } = await after(() => undefined);
+    expect(presence).toBe("present");
+    await replaceGit(root, "cat-file", (real) => `sleep 2; ${real}`);
+    expect(await standing(root, item)).toBe("not_looked");
+  });
+
+  it("is told by the steps of its own branch when another has the same tip", async () => {
+    const { root, made, item } = await after((at) => commit(at, fixed, "--amend"));
+    git(root, "branch", "other", "feat");
+    const items = [item, told(made, { branch: "other" })];
+    const seen = async (asked: WrittenBreak[]) =>
+      asked.map((await toldLinesNow(root, asked)).presence);
+    expect(await seen(items)).toEqual(["gone", "not_looked"]);
+    expect(await seen(items.toReversed())).toEqual(["not_looked", "gone"]);
+  });
+
+  it("is looked for under a name that Git's path patterns would read as one of theirs", async () => {
+    const path = ":(x)a.ts";
+    const steps = (root: string) => commit(root, { [path]: "wait(SOON);\n" });
+    expect((await after(steps, { [path]: "wait(500);\n" }, path)).presence).toBe("gone");
+  });
+
+  it("keeps every commit found outside HEAD for the next look", async () => {
+    const { root, made } = await left(LINE);
+    git(root, "checkout", "--quiet", "-b", "other");
+    const elsewhere = await commit(root, { "b.ts": "send(900);\n" });
+    git(root, "checkout", "--quiet", "feat");
+    git(root, "reset", "--quiet", "--hard", "main");
+    const items = [told(made), told(elsewhere, { branch: "other", path: "b.ts" })];
+    const { said } = await toldLinesNow(root, items);
+    expect(said?.commits.toSorted()).toEqual([made, elsewhere].toSorted());
+  });
+
+  // One branch more than are read at once.
   it("is told for each of many branches, by what each did", async () => {
     const { root, made } = await left(LINE);
-    const names = Array.from({ length: 9 }, (_, index) => `work-${index}`);
+    const names = Array.from({ length: 5 }, (_, index) => `work-${index}`);
     for (const [index, name] of names.entries()) {
       git(root, "checkout", "--quiet", "-b", name, made);
       if (index % 2 === 0) await commit(root, fixed);
@@ -307,5 +358,12 @@ describe("an answer under review whose checkout moved (ADR-1020)", () => {
     expect(await seen()).toEqual(unknown);
     git(root, "branch", "--quiet", "-D", "feat");
     expect(await seen()).toEqual(unknown);
+  });
+
+  it("does not call words gone that the commit itself never held", async () => {
+    const { root, made } = await left({ "a.ts": "wait(500);\n" });
+    git(root, "branch", "--quiet", "-D", "feat");
+    const item = told(made, { quote: "wait(900)" }, "not_a_break");
+    expect((await reviewedLinesNow(root, [item])).presence(item)).toBe("not_looked");
   });
 });
