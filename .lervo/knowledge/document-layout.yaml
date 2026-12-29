@@ -93,6 +93,10 @@ routes:
     path: knowledge/documents/capture
     priority: 97
     description: "How owner rules, corrections, and decisions stated in conversation become applied repository instructions without an owner review queue."
+  - id: knowledge.documents.freshness.detection
+    path: knowledge/documents/freshness/detection
+    priority: 98
+    description: "Which documents are found stale: what a document states, such as a code name or a repository path, and the evidence in Git that it is gone."
   - id: knowledge.documents.freshness
     path: knowledge/documents/freshness
     priority: 97

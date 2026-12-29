@@ -240,6 +240,7 @@ export {
   freshnessEvidenceFileAllowed,
 } from "./document-freshness-evidence-path.js";
 export { RENAME_DETECTION } from "./document-freshness-path-changes.js";
+export { isRepositoryPathName } from "./document-named-identifiers.js";
 export {
   answeredCodeNames,
   readDocumentFreshnessAssessments,
