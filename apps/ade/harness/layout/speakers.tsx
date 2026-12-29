@@ -7,9 +7,12 @@ import { flushSync } from "react-dom";
 import type { Root } from "react-dom/client";
 import { type IntlShape, RawIntlProvider } from "react-intl";
 
+import { NONE_HELD } from "../../src/features/conversation/model/held-words";
 import { roomView } from "../../src/features/conversation/model/room";
 import { ConversationRow } from "../../src/features/conversation/view/ConversationRow";
+import { rowReads } from "../../src/features/conversation/view/row-reads";
 import { rowMarks } from "../../src/features/conversation/view/conversation-list/row-marks";
+import type { QuestionsView } from "../../src/features/conversation/view/questions-context";
 import { ToolLinesProvider } from "../../src/features/conversation/view/ToolLinesProvider";
 
 const at = (itemId: string, createdAtMs: number, rest: object) =>
@@ -62,6 +65,15 @@ const ROOM = roomView(
 const NONE = new Set<string>();
 const LINES = {};
 const TIMELINE = { ...ROOM, judgments: new Map<string, never>() };
+/** The room holds no question with choices. */
+const ASKS_NOTHING: QuestionsView = {
+  threads: { fates: new Map(), answers: new Map(), waiting: [] },
+  askerOf: () => null,
+  shown: null,
+  show: () => undefined,
+  reveal: () => undefined,
+  focus: { seq: 0, to: "options" },
+};
 /** The rows stand in the page's own flow, so nothing places or measures them. */
 const unmeasured = () => undefined;
 
@@ -87,8 +99,7 @@ export function speakers(root: Root, intl: IntlShape): { row: string; speaks: bo
                 marks={rowMarks(items, index, NONE)}
                 arrived={false}
                 live={false}
-                room={TIMELINE}
-                over={NONE}
+                reads={rowReads(item, TIMELINE, NONE, NONE_HELD, ASKS_NOTHING)}
                 history=""
                 queued={false}
                 leads={false}

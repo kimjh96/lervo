@@ -7,7 +7,9 @@
 // replaced before it showed never shows (ADE motion, rules 1 and 3). On 2026-12-04 the whole view
 // faded, the reply card with it (Mira H17); until 2026-12-08 the new view waited for the old one to
 // leave, and the place showed 0.82 of a view at 32 ms, and views changed 48 ms apart left it at 0.84.
-// Headless WebKit draws no blur itself, so the check reads computed values.
+// Headless WebKit draws no blur itself, so the check reads computed values. WebKit holds what fades
+// as a picture of its own size, so a view without glass fades by what it holds, never as a box as
+// large as the main area (pli_6a41303f).
 //
 // It seeks the page's animations to each time instead of waiting for frames, so a slow runner reads
 // the same values as a fast one; it reads the copy as it first stands before seeking, so a leaving
@@ -266,6 +268,30 @@ const checks = {
       ["first", "narrow"],
     ])
       assertNoFadingGlass(await change(page, from, to), `${from} to ${to}`);
+  },
+
+  "a view without glass fades as pictures of what it holds, not of the main area": async (page) => {
+    for (const [from, to, layer] of [
+      ["first", "start", ":not([data-leaving])"],
+      ["start", "first", "[data-leaving]"],
+    ]) {
+      await page.evaluate((view) => globalThis.__views.show(view), from);
+      await settle(page);
+      const { faded, words } = await page.evaluate(
+        ([view, layer]) => {
+          globalThis.__views.show(view);
+          const sizeOf = (element) => [element.offsetWidth, element.offsetHeight];
+          const root = document.querySelector(`[data-views] > ${layer}`);
+          return {
+            faded: root.getAnimations({ subtree: true }).map(({ effect }) => sizeOf(effect.target)),
+            words: sizeOf(root.querySelector("p")),
+          };
+        },
+        [to, layer],
+      );
+      // One fade, of the words alone: nothing around them fades, and nothing fades twice.
+      assert.deepEqual(faded, [words], `${from} to ${to}: the start screen fades as ${faded}`);
+    }
   },
 
   "glass only the new view shows opens from nothing with its view": async (page) => {

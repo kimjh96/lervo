@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 
 import { fadesOf, LAYER, leaveFrom, pseudoOf } from "../src/motion/leaving";
+import { STRENGTH } from "../src/motion/strength-change";
 
 /** A node as `fadesOf` walks it: whether it marks a Presence layer, and its parent. */
 class FakeNode {
@@ -44,6 +45,14 @@ describe("the fades a leaving waits for", () => {
     const own = motionOn(layer, { animationName: "lervo-leave" });
     const fill = motionOn(button, { transitionProperty: "background-color" });
     expect(fadesIn(layer, [own, fill])).toEqual([own]);
+  });
+
+  it("never include a status mark's change of strength, which is a change of state", () => {
+    const layer = new FakeNode(null, true);
+    const mark = new FakeNode(layer);
+    const own = motionOn(layer, { animationName: "lervo-leave" });
+    const strength = motionOn(mark, { id: STRENGTH });
+    expect(fadesIn(layer, [own, strength])).toEqual([own]);
   });
 
   it("never include a loop, which never ends, or a nested layer's own fade", () => {

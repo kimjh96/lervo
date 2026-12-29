@@ -1,4 +1,7 @@
+import { motion } from "@lervo/design-tokens";
+
 import styles from "./LineDot.module.css";
+import { type StatusTone, useStrength } from "../motion";
 
 /**
  * The dot that starts a status line and says its state by color and strength: blue and breathing
@@ -6,6 +9,7 @@ import styles from "./LineDot.module.css";
  * while only work left in the background runs. A change of state crosses over. The words beside it
  * say the same, so assistive technology passes over it.
  */
-export function LineDot(props: { tone: "working" | "attention" | "background" }) {
-  return <span className={styles.dot} data-tone={props.tone} aria-hidden="true" />;
+export function LineDot(props: { tone: StatusTone }) {
+  const dot = useStrength<HTMLSpanElement>(props.tone, motion.changeMs);
+  return <span ref={dot} className={styles.dot} data-tone={props.tone} aria-hidden="true" />;
 }

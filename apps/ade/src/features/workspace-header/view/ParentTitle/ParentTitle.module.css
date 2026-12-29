@@ -1,14 +1,21 @@
 /* The parent and its chevron, which come and go together in their own place, the chevron as far
-   from the parent's words as from the title's. */
+   from the parent's words as from the title's. The title's fill reaches out by its padding, so the
+   gap before it is that padding, and the fill stops at the chevron rather than over it (Bora,
+   #1572). */
 .parentTrail {
-  display: inline-flex;
-  flex: none;
+  display: flex;
   gap: var(--space-8);
   align-items: center;
+  padding-inline-end: var(--space-8);
   /* Only the parent's part is quiet: the conversation's own title keeps the header's color, whether
      the core renames it or not. */
   color: var(--color-text-tertiary);
-  /* The parent's words read regular beside the bold title, and never wrap. */
+  /* The parent's words read regular beside the bold title. */
   font-weight: var(--font-weight-regular);
-  white-space: nowrap;
+}
+
+/* The chevron keeps its size while the parent's words shorten. */
+.chevron {
+  display: flex;
+  flex: none;
 }
