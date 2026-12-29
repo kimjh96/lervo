@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_c73456b30442f4a9a214dd29"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "The help text of a built CLI is made from the CLI's sources, so a bundle built without a compile step no longer carries older words. The text of the shipped build stays the same."

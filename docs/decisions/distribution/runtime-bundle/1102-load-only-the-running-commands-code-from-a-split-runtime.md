@@ -4,6 +4,8 @@ Status: `accepted`
 Decision date: 2026-12-29
 Amends: [ADR-0087](../0087-single-bundle-cli-deployment-unit.md) (the shared runtime is many files, and a command loads its own)
 Amends: [ADR-0844](../../execution/verification/0844-load-each-schema-validator-on-first-use.md) (the limit of 1,152 files is no longer 1,024 schemas plus 128 other members)
+Amends: [ADR-0167](../0167-platform-bound-standalone-node-distribution.md) (private runtime code is in the split shared runtime too, not in `dist/bin.js` alone)
+Amends: [ADR-0485](../../knowledge/semantics/0485-reevaluate-settled-semantic-candidates-once-per-evaluation-contract.md) (an installed runtime's digest covers `repository-runtime.json`, which names every part, not one file)
 Related: [ADR-0665](../0665-keep-two-host-cli-installs-and-one-previous-node-runtime.md)
 
 ## Context
@@ -14,7 +16,7 @@ Two things kept the code together. `main.ts` imported every command to build its
 
 ## Decision
 
-1. **A command's code loads when the command runs.** `apps/cli/src/main.ts` imports only what every start needs. Each command and each default service loads its module on first use. `lervo knowledge`, `lervo agent memory`, and `lervo terminal` do the same for their subcommands. The whole usage text lives in `cli-usage.ts`, because naming every command's usage loads every command. The runtime build puts the finished text in that module's place, so showing it loads no command.
+1. **A command's code loads when the command runs.** `apps/cli/src/main.ts` imports only what every start needs. Each command and each default service loads its module on first use. `lervo knowledge`, `lervo agent memory`, and `lervo terminal` do the same for their subcommands. The whole usage text lives in `cli-usage.ts`, because naming every command's usage loads every command. The runtime build runs that module's sources and puts the finished text in its place, so showing it loads no command and never shows an older compiled text.
 2. **The shared runtime is a split build.** Its entries are `repository-runtime.js`, the whole composition that the Node runtime and other consumers load, and `repository-runtime-cli.js`, which `dist/bin.js` loads. Shared code goes to members named `repository-runtime-<name>-<hash>.js`. The inventory already binds every member.
 3. **A name is imported from the module that declares it.** `declaring-module-imports.mjs` rewrites each named import of a workspace package while the runtime is bundled. Source files keep importing from the package's index, so package boundaries do not change. An import the rewrite cannot follow stays as written and loads its package whole.
 4. **The build bounds what a start loads.** `command-start-budget.mjs` names the bounds. The build fails when `main.ts`, the usage text, `lervo terminal`, or the agent memory reader loads more at once.
@@ -50,6 +52,8 @@ The last two rows were then fixed. The same Mac at a load average of 50 to 74, a
 | `terminal hook-times`      |    6 |    1,141 ms |     282 ms |     309 ms |    117 ms |
 | `terminal status`          |    6 |    3,327 ms |   3,132 ms |   1,004 ms |    962 ms |
 
+`lervo terminal hook` stays slower than before the split. The reviewer measured its CPU time against the same earlier build, in turns: 490 to 517 ms for one `UserPromptSubmit` (15 runs) and 329 to 373 ms for a wrong argument (9 runs).
+
 The first `terminal status` after a file changes is left out: it takes 89 to 116 s on either build, because it inspects the repository again.
 
 66 calls across every command gave the same output, error text, and exit code from both builds. Three of them print the time they ran, and differ only there.
@@ -59,6 +63,7 @@ These are builds in a checkout. The times of an installed release are unknown.
 ## Consequences
 
 - **Two commands first got slower.** `--help` loaded every command from many files, and `lervo terminal` still loaded all its subcommands. Decision 1's last two sentences fixed both (`pli_d1040fedbcf9aab34d3d48ac`); the second table has the times.
+- **`lervo terminal hook` is still slower, and that is accepted until 2027-01-31.** It serves every hook event, so a wrong argument alone loads 381 files (10.1 MB). A session's hooks run this command only where Lervo has no launcher it trusts; elsewhere they run the terminal hook's own bundle. `pli_70f16ab76e034bafc4b5345b` makes each event load its own code.
 - **More files.** At this decision the runtime has about 620 JavaScript members (18.3 MB) beside 233 validators (10.1 MB): about 850 files and 28.4 MB, within the limits of 1,152 files and 64 MiB. Each schema adds a validator and each lazy module adds members, and about 300 more files fit. The build fails when they do not.
 - **A running process reads its install later.** A resident may load a member long after it started, as it already did with validators. ADR-0665 keeps every install a live process runs. Rebuilding a checkout's `dist` in place can remove a member that a process started from it still needs, and that process must be started again.
 - **A new top-level import in `main.ts` costs every command.** The build refuses one that passes the bound. An import that stays below it still needs a reviewer's eye.

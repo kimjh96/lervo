@@ -1,6 +1,7 @@
 import { resolve } from "node:path";
 import { verifySchemaValidatorArtifact } from "../../shared/schema-validator-artifact.mjs";
 import { schemaValidatorModulePath } from "../../shared/schema-validator-contract.mjs";
+import { NODE_BUNDLE_TARGET } from "../../shared/node-bundle-target.mjs";
 import { runtimeValidatorExtension, runtimeValidatorModule } from "./runtime-validator-loading.mjs";
 
 /**
@@ -54,7 +55,7 @@ export async function buildRepositoryRuntimeValidators(build, repositoryRoot, ou
     outExtension: { ".js": runtimeValidatorExtension },
     bundle: true,
     platform: "node",
-    target: "node22.13",
+    target: NODE_BUNDLE_TARGET,
     format: "cjs",
     legalComments: "none",
     logLevel: "silent",
