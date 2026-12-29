@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_5373c5bf662782ae6cff71c1"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Tool answers name the owner rules for every reply by title alone, without the rule IDs, and Claude Code's own notice that a background task ended is answered with those titles instead of the whole prompt context."

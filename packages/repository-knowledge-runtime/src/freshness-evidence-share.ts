@@ -20,11 +20,14 @@ export const EVIDENCE_BYTES_PER_PATH = 4 * 1024;
 export const evidenceByteBound = (items: number) =>
   Math.max(MINIMUM_TOTAL_EVIDENCE_BYTES, items * EVIDENCE_BYTES_PER_PATH);
 
-/** The most one of `needs` may take so that all of them, each cut to it, fit `bytes`. */
+/**
+ * The most whole bytes one of `needs` may take so that all of them, each cut to it, fit `bytes`. A
+ * level with a fraction would let the cut ones take a byte of what a smaller one needs.
+ */
 function evenLevel(needs: readonly number[], bytes: number): number {
   let left = bytes;
   for (const [index, need] of [...needs].sort((first, second) => first - second).entries()) {
-    const level = left / (needs.length - index);
+    const level = Math.floor(left / (needs.length - index));
     if (need > level) return level;
     left -= need;
   }
@@ -39,7 +42,7 @@ export function freshnessEvidenceShare(
 ): number {
   const level = evenLevel([need, ...others], bytes);
   const kept = others.reduce((sum, other) => sum + Math.min(other, level), 0);
-  return Math.max(0, Math.floor(bytes - kept));
+  return Math.max(0, bytes - kept);
 }
 
 type ChangedPath = DocumentFreshnessFindingV1["connectedPathChanges"][number];
