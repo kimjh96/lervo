@@ -39,7 +39,7 @@
     },
     {
       "path": "apps/cli/src/work-link.ts",
-      "contentHash": "sha256:2702996fa790938cca2261cdd76d2431ac22ff672891ba8f0f65c5934c4bcdcb",
+      "contentHash": "sha256:6d9358ca00ade68c0da3d00ad75d269832686e5f57d856c240b76ce7e66e6967",
       "responsibility": "The core link's side of work records: what sessions do passes to the work room in one order, and the room's turns go to the app.",
       "rationale": "One reason to change (the order between session events and the work room), one port (WorkLinkRoom), one fixture (work-link.test.ts); owner messages, passing, unjudged ends, and pauses of a turn live in work-messages.ts, work-link-pass.ts, work-session-ends.ts, and work-turn-pauses.ts. The queue, its steps by kind, the one look with its parts and cause, reports passed on together, the watch, and whether calls still go out share the one order, so splitting them would split that invariant.",
       "disposition": "cohesive"
@@ -221,7 +221,7 @@
     },
     {
       "path": "packages/repository-knowledge/src/work-record.ts",
-      "contentHash": "sha256:e751ca8dd45ccf1adc8122e4f694815120ca27ae8ddfda480119e05d8bdd68c0",
+      "contentHash": "sha256:6fe8e0e00091d8685e00c392a2423e86cd4bc1bb565b8cfeb5a48fcf29f3133f",
       "responsibility": "Work record ledger model and its fold",
       "rationale": "It declares the work record, its parties, the ledger events and state, and the fold that applies them, one record change at a time in foldRecordChange; each ledger map, set, or count changes with the fold (ADR-0879). Plan items fold in the same pass (ADR-0836). Which maps are kept as rows and how they layer is in work-ledger-kept and work-ledger-layers (ADR-0826). Turn ends, moves, answers, calls, names, waits, closed reviews, and approvals are decided in their own work-record modules.",
       "disposition": "cohesive"
