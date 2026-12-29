@@ -7,6 +7,7 @@ import type { WrittenBreak } from "@lervo/repository-knowledge-runtime";
 
 import { turnGit, unlessGitFails } from "./terminal-turn-git.js";
 import { commitsOutside } from "./written-carried-commits.js";
+import { wholeLinesHolding } from "./written-checkout.js";
 
 /** How long Git may take for each of its answers; an agent waits for the command. */
 const GIT_MS = 5_000;
@@ -66,25 +67,55 @@ export async function correctionCommit(
   return changed ? { status: "found", commit } : { status: "file_unchanged" };
 }
 
-/** Whether the break's line ever stood in its file in the history of `commit`, as far as Git says. */
+/**
+ * Whether a change `git log --patch` tells of added or took out `line` as a whole, not as a part of
+ * another line. A `line` of several, for words that span them, counts by any of them: the search
+ * that found the change already matched all.
+ */
+function changesLine(patch: string, line: string): boolean {
+  const parts = new Set(line.split("\n").map((part) => part.trim()));
+  return patch
+    .split("\n")
+    .some((said) => (said[0] === "+" || said[0] === "-") && parts.has(said.slice(1).trim()));
+}
+
+/** The file as `commit` holds it; null when that commit, or the file in it, does not read. */
+const fileAt = (root: string, commit: string, path: string, deadlineAt: number) =>
+  unlessGitFails(turnGit(root, ["show", `${commit}:${path}`], deadlineAt));
+
+/**
+ * Whether the break's line stood in its file in the history of `commit`: it is there still, or a
+ * change after the break added it or took it out. The line is read whole, as the break's commit
+ * wrote it, since the same words may stand elsewhere in the file for another reason. A history that
+ * holds that commit and shows neither lost the line where a merge left it out, so it is `unknown`:
+ * nothing there shows a correction.
+ */
 export async function lineHistoryAt(
   root: string,
-  item: Pick<WrittenBreak, "commit" | "path" | "quote">,
+  { commit: wrote, path, quote }: Pick<WrittenBreak, "commit" | "path" | "quote">,
   commit: string,
 ): Promise<OwnerRuleWrittenLineHistory> {
   const deadlineAt = performance.now() + GIT_MS;
-  const range = [commit, "--not", item.commit, "--", literal(item.path)];
+  const range = [commit, "--not", wrote, "--", literal(path)];
+  const linesIn = (text: string | null) => new Set(wholeLinesHolding(text ?? "", quote));
+  const written = linesIn(await fileAt(root, wrote, path, deadlineAt));
+  // Where Git no longer has the file as it was written, the words are all there is to look for.
+  const lines = written.size === 0 ? [quote] : [...written];
+  const changed = async (line: string) => {
+    const args = ["log", "--format=", "--patch", "--unified=0", `-S${line}`, ...range];
+    const patch = await turnGit(root, args, deadlineAt);
+    return written.size === 0 ? patch !== "" : changesLine(patch, line);
+  };
   const said = await unlessGitFails(
     Promise.all([
-      commitsOutside(root, commit, [item.commit], deadlineAt),
-      turnGit(
-        root,
-        ["log", "--max-count=1", "--format=%H", `-S${item.quote}`, ...range],
-        deadlineAt,
-      ),
+      commitsOutside(root, commit, [wrote], deadlineAt),
+      fileAt(root, commit, path, deadlineAt),
+      Promise.all(lines.map(changed)),
     ]),
   );
   if (said === null) return "unknown";
-  const [outside, changes] = said;
-  return outside.length === 0 || changes.trim() !== "" ? "stood" : "never_stood";
+  const [outside, now, changes] = said;
+  const stands = [...linesIn(now)].some((line) => written.size === 0 || written.has(line));
+  if (stands || changes.includes(true)) return "stood";
+  return outside.length === 0 ? "unknown" : "never_stood";
 }

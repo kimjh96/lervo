@@ -1,4 +1,5 @@
-import { readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { setTimeout } from "node:timers/promises";
 
@@ -20,7 +21,9 @@ import {
   type WrittenAnswerPorts,
 } from "../src/written-answer-check.js";
 import { reviewedLinesNow } from "../src/written-branch-lines.js";
+import { checkoutReading } from "../src/written-checkout.js";
 import { startWrittenCheck } from "../src/written-check.js";
+import { lineHistoryAt } from "../src/written-correction-commit.js";
 import {
   settleWrittenBreaksAtStop,
   unansweredBreaksAtStop,
@@ -306,6 +309,24 @@ describe("a checkout that was removed with a break told there (ADR-1123)", () =>
     return { root, checkout, gone, id, broke };
   }
 
+  it("is known only from a folder that is not there, never from one that cannot be looked at", async () => {
+    const root = await mkdtemp(resolve(tmpdir(), "lervo-written-checkout-"));
+    removedAfterTest(root);
+    const closed = resolve(root, "closed");
+    const inside = resolve(closed, "checkout");
+    await mkdir(inside, { recursive: true });
+    await chmod(closed, 0);
+    try {
+      const looked = await checkoutReading({ evidenceRoot: root, executionRoot: inside });
+      expect(looked).toEqual({ root: inside, removed: false });
+    } finally {
+      await chmod(closed, 0o700);
+    }
+    await rm(inside, { recursive: true });
+    const looked = await checkoutReading({ evidenceRoot: root, executionRoot: inside });
+    expect(looked).toEqual({ root, removed: true });
+  });
+
   it("is still asked about, by the branch that holds the line", async () => {
     const { checkout, gone, id } = await removedAfterTold();
     const held = await unansweredBreaksAtStop(checkout, session, now);
@@ -496,7 +517,8 @@ describe("a correction that stands on another branch (ADR-1123)", () => {
     expect((await answer("--in", "aside")).error).toContain("written_answer_commit_file_unchanged");
   });
 
-  it("is reviewed knowing whether the line ever stood in the named commit's history", async () => {
+  /** What a review is told of the line's history in the commit an answer names. */
+  async function reviewedHistories() {
     const { root, answer } = await leftBehind();
     const historyAt = async (name: string) => {
       expect(await answer("--in", name)).toEqual({ code: 0, error: "" });
@@ -504,6 +526,11 @@ describe("a correction that stands on another branch (ADR-1123)", () => {
       const checkout = { evidenceRoot: root, executionRoot: root };
       return (await reviewedLinesNow(checkout, items)).lineHistory(items[0]!);
     };
+    return { root, historyAt };
+  }
+
+  it("is reviewed knowing whether the line ever stood in the named commit's history", async () => {
+    const { root, historyAt } = await reviewedHistories();
     expect(await historyAt("next")).toBe("never_stood");
     // The same line made anew there, and then taken out.
     await commit(root, "wait(500);");
@@ -516,6 +543,46 @@ describe("a correction that stands on another branch (ADR-1123)", () => {
     git(root, "checkout", "--quiet", "-b", "kept", "main");
     await commit(root, "wait(500);\nother();");
     expect(await historyAt("kept")).toBe("stood");
+  });
+
+  it("is reviewed without taking the same words elsewhere, or a merge that left them out, for the line", async () => {
+    const { root, historyAt } = await reviewedHistories();
+    git(root, "checkout", "--quiet", "-b", "elsewhere", "main~1");
+    await commit(root, "unrelated(); // not a wait(500); of its own");
+    await commit(root, "unrelated();");
+    expect(await historyAt("elsewhere")).toBe("never_stood");
+    git(root, "checkout", "--quiet", "-b", "ours", "main~1");
+    await commit(root, "main();");
+    git(root, "merge", "--quiet", "--strategy", "ours", "--message", "chore: keep ours", "main");
+    expect(await historyAt("ours")).toBe("unknown");
+    // A correction after that commit came is one, whatever the merges around it.
+    git(root, "checkout", "--quiet", "-b", "fixed", "main");
+    await commit(root, "wait(SETTLE_MS);");
+    git(root, "checkout", "--quiet", "-b", "merged", "main~1");
+    git(root, "merge", "--quiet", "--no-ff", "--message", "chore: take the fix", "fixed");
+    expect(await historyAt("merged")).toBe("stood");
+  });
+
+  it("tells a long line by all of it, not by how it starts", async () => {
+    const { root } = await leftBehind();
+    const start = "// a long line of prose ".repeat(40);
+    git(root, "checkout", "--quiet", "-b", "long", "main~1");
+    await commit(root, `${start}wait(700);`);
+    const wrote = git(root, "rev-parse", "HEAD").trim();
+    git(root, "checkout", "--quiet", "-b", "short", "main~1");
+    await commit(root, `${start}other();`);
+    const place = { commit: wrote, path: "src/a.ts", quote: "wait(700)" };
+    expect(await lineHistoryAt(root, place, "short")).toBe("never_stood");
+    expect(await lineHistoryAt(root, place, "long")).toBe("stood");
+  });
+
+  it("is reviewed with an unknown history where Git gives no answer", async () => {
+    const { root, historyAt } = await reviewedHistories();
+    await historyAt("next");
+    const [item] = await breaksOf(root);
+    const missing = { ...item!, answer: { ...item!.answer!, correctedIn: "0".repeat(40) } };
+    const look = await reviewedLinesNow({ evidenceRoot: root, executionRoot: root }, [missing]);
+    expect(look.lineHistory(missing)).toBe("unknown");
   });
 
   it("takes HEAD for the commit of the folder the agent answers in", async () => {

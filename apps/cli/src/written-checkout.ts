@@ -159,18 +159,22 @@ export const REMOVED_CHECKOUT_LOOK: WrittenLinesLook = {
   branch: null,
 };
 
-/** The whole lines of `text` that `quote` stands on, each as often as it does. */
-export function linesHolding(text: string, quote: string): string[] {
+/** The whole lines of `text` that `quote` stands on, each as often as it does, however long. */
+export function wholeLinesHolding(text: string, quote: string): string[] {
   const lines: string[] = [];
   for (let at = text.indexOf(quote); at >= 0 && lines.length < KEPT_LINES;) {
     const from = text.lastIndexOf("\n", at) + 1;
     const end = text.indexOf("\n", at + quote.length);
     const until = end < 0 ? text.length : end;
-    lines.push(text.slice(from, until).trim().slice(0, KEPT_LINE_CHARACTERS));
+    lines.push(text.slice(from, until).trim());
     at = text.indexOf(quote, until);
   }
   return lines;
 }
+
+/** The same lines, each cut to what a record keeps of it. */
+export const linesHolding = (text: string, quote: string): string[] =>
+  wholeLinesHolding(text, quote).map((line) => line.slice(0, KEPT_LINE_CHARACTERS));
 
 /**
  * Whether the line of each of `items` stands in its file now. Where the checkout does not stand on
