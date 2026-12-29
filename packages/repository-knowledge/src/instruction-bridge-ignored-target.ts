@@ -24,6 +24,7 @@ import {
   type KnowledgeFileOperation,
   type RepositoryKnowledgePolicy,
   type RepositoryKnowledgeScan,
+  type RepositorySourceUnitIdentity,
 } from "./types.js";
 
 /**
@@ -71,7 +72,7 @@ async function recordRemoval(
 export async function planForIgnoredBridgeTarget(input: {
   root: string;
   policy: RepositoryKnowledgePolicy;
-  scan: RepositoryKnowledgeScan;
+  scan: RepositoryKnowledgeScan<RepositorySourceUnitIdentity>;
   storedConcepts: Awaited<ReturnType<typeof loadStoredConcepts>>;
   profile: InstructionBridgeProfile;
   canonical: BridgeCanonical;

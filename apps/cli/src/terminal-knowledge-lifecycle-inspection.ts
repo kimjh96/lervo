@@ -11,9 +11,8 @@ import {
   lintRepositoryKnowledge,
   assertNoKnowledgeMaterializationTransaction,
   RepositoryKnowledgeError,
-  scanConfiguredRepositoryKnowledge,
   type KnowledgeMaterializationSettlement,
-  type RepositoryKnowledgeScan,
+  type RepositoryKnowledgeLintOptions,
   type RepositorySupplementalSource,
 } from "@lervo/repository-knowledge";
 import { terminalHookKnowledgeMaterializationSettlement } from "./knowledge-materialization-wait.js";
@@ -22,6 +21,12 @@ import { heldRegistryItemAdvisories } from "./registry-hold-lines.js";
 import { captureTerminalRepositorySnapshot } from "./terminal-repository-snapshot.js";
 
 import type { TerminalLifecycleInspection } from "./terminal-hook-contract.js";
+import {
+  inspectionHistory,
+  inspectionScan,
+  type InspectionScan,
+  type KeepReadings,
+} from "./terminal-knowledge-lifecycle-readings.js";
 import { failureIdentity } from "./work-save-failures.js";
 import {
   readRecordedKnowledgeLifecycle,
@@ -65,14 +70,14 @@ function lifecycleFailure(input: {
   };
 }
 
-function sharedScan(scan: RepositoryKnowledgeScan | undefined) {
+function sharedScan(scan: InspectionScan | undefined) {
   return scan === undefined ? {} : { preparedScan: scan };
 }
 
 async function inspectStructuralLifecycle(input: {
   root: string;
   supplementalSources: RepositorySupplementalSource[];
-  preparedScan: RepositoryKnowledgeScan | undefined;
+  preparedScan: InspectionScan | undefined;
 }): Promise<{ issues: LifecycleIssue[]; advisories: LifecycleIssue[] }> {
   const issues: LifecycleIssue[] = [];
   let instructionBootstrapStatus:
@@ -189,7 +194,8 @@ async function inspectStructuralLifecycle(input: {
 async function inspectValidationLifecycle(input: {
   root: string;
   supplementalSources: RepositorySupplementalSource[];
-  preparedScan: RepositoryKnowledgeScan | undefined;
+  preparedScan: InspectionScan | undefined;
+  stalenessGit: RepositoryKnowledgeLintOptions["stalenessGit"];
 }): Promise<TerminalKnowledgeLifecycleCacheEntry> {
   const lintIssues: LifecycleIssue[] = [];
   let advisories: LifecycleIssue[] = [];
@@ -210,6 +216,7 @@ async function inspectValidationLifecycle(input: {
       supplementalSources: input.supplementalSources,
       ...sharedScan(input.preparedScan),
       ...(normalization === undefined ? {} : { preparedNormalization: normalization }),
+      ...(input.stalenessGit === undefined ? {} : { stalenessGit: input.stalenessGit }),
     });
     // Drift warnings are agent-owned attention, never lifecycle gates (ADR-0464).
     advisories = documentDriftAttentionIssues(lint, TERMINAL_DRIFT_ATTENTION_ITEMS);
@@ -275,6 +282,8 @@ interface TerminalRepositoryKnowledgeInput {
   supplementalSources: RepositorySupplementalSource[];
   /** Defaults to the hook-bounded wait; foreground commands pass their own settlement. */
   materialization?: KnowledgeMaterializationSettlement | undefined;
+  /** Absent, the inspection reads every file and keeps nothing. */
+  keepReadings?: KeepReadings | undefined;
 }
 
 /**
@@ -358,23 +367,15 @@ async function inspectAndRecord(
   );
   const cached = await readTerminalKnowledgeLifecycleCacheEntry(input);
   if (cached !== null) return { entry: cached, recorded: true };
-  const preparedScan = await scanConfiguredRepositoryKnowledge(input.root, {
-    supplementalSources: input.supplementalSources,
-  })
-    .then(({ scan }) => scan)
-    .catch(() => undefined);
-  const [structuralIssues, validationIssues] = await Promise.all([
-    inspectStructuralLifecycle({
-      root: input.root,
-      supplementalSources: input.supplementalSources,
-      preparedScan,
-    }),
-    inspectValidationLifecycle({
-      root: input.root,
-      supplementalSources: input.supplementalSources,
-      preparedScan,
-    }),
-  ]);
+  const preparedScan = await inspectionScan(input).catch(() => undefined);
+  const [structuralIssues, validationIssues] = await inspectionHistory(input, (stalenessGit) => {
+    const { root, supplementalSources } = input;
+    const inspected = { root, supplementalSources, preparedScan };
+    return Promise.all([
+      inspectStructuralLifecycle(inspected),
+      inspectValidationLifecycle({ ...inspected, stalenessGit }),
+    ]);
+  });
   const issues = [...structuralIssues.issues, ...validationIssues.issues];
   const advisories = [...structuralIssues.advisories, ...validationIssues.advisories];
   let recorded = false;

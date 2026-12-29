@@ -10,6 +10,7 @@ import type {
   KnowledgeFileOperation,
   KnowledgeImpactReport,
   RepositoryKnowledgeScan,
+  RepositorySourceUnitIdentity,
 } from "./types.js";
 import { RepositoryKnowledgeError } from "./types.js";
 
@@ -25,9 +26,9 @@ function compactJson(value: unknown): string {
 }
 
 /** The projection of each scan already written: every plan over one scan writes the same one. */
-const writtenUnits = new WeakMap<RepositoryKnowledgeScan, object>();
+const writtenUnits = new WeakMap<RepositoryKnowledgeScan<RepositorySourceUnitIdentity>, object>();
 
-function sourceUnitProjection(scan: RepositoryKnowledgeScan): object {
+function sourceUnitProjection(scan: RepositoryKnowledgeScan<RepositorySourceUnitIdentity>): object {
   const written = writtenUnits.get(scan);
   if (written !== undefined) return written;
   const projection = projectSourceUnits(scan);
@@ -35,7 +36,7 @@ function sourceUnitProjection(scan: RepositoryKnowledgeScan): object {
   return projection;
 }
 
-function projectSourceUnits(scan: RepositoryKnowledgeScan): object {
+function projectSourceUnits(scan: RepositoryKnowledgeScan<RepositorySourceUnitIdentity>): object {
   const kinds: Record<string, number> = {};
   for (const unit of scan.units) kinds[unit.unitKind] = (kinds[unit.unitKind] ?? 0) + 1;
   return {
@@ -58,7 +59,7 @@ function projectSourceUnits(scan: RepositoryKnowledgeScan): object {
 }
 
 export function currentKnowledgeProjectionOutputs(
-  scan: RepositoryKnowledgeScan,
+  scan: RepositoryKnowledgeScan<RepositorySourceUnitIdentity>,
   impact: KnowledgeImpactReport,
 ): KnowledgeProjectionOutput[] {
   const values = [

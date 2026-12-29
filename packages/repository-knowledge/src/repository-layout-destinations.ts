@@ -9,7 +9,11 @@ import type { RepositoryLayoutCandidates } from "./repository-layout-candidates.
 import type { RepositoryLayoutMigrationPlan } from "./repository-layout-plan.js";
 import { isWithinPublicationRoot } from "./repository-publication-files.js";
 import { repositoryPathCanRemainIncluded } from "./scanner.js";
-import type { RepositoryKnowledgePolicy, RepositoryKnowledgeScan } from "./types.js";
+import type {
+  RepositoryKnowledgePolicy,
+  RepositoryKnowledgeScan,
+  RepositorySourceUnitIdentity,
+} from "./types.js";
 
 export async function repositoryPathExists(path: string): Promise<boolean> {
   try {
@@ -27,7 +31,7 @@ export async function repositoryPathExists(path: string): Promise<boolean> {
  */
 export async function inspectRepositoryLayoutDestinations(input: {
   root: string;
-  scan: RepositoryKnowledgeScan;
+  scan: RepositoryKnowledgeScan<RepositorySourceUnitIdentity>;
   policy: RepositoryKnowledgePolicy;
   taxonomy: DecisionTaxonomy;
   generatedPaths: ReadonlySet<string>;
