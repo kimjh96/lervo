@@ -27,7 +27,7 @@ import {
 import { subjects } from "./styled-elements.mjs";
 
 /** The stylesheet of the one window over the app that is no glass: the image viewer's picture. */
-const PICTURE = "packages/ui/src/ImageViewer/ImageViewer.module.css";
+const PICTURE = "packages/ui/src/ShownImage/ShownImage.module.css";
 
 /**
  * The wearers that are glass in one of their states only, by the attribute that says so: the input
@@ -71,7 +71,7 @@ const OUTLINE = /^outline(?:-(?:style|width|color))?$/u;
 
 /** The layer a surface over the window stacks on, by its stylesheet; every other one is an overlay. */
 const LAYERS = new Map([
-  ["packages/ui/src/Overlay/Overlay.module.css", "dialog"],
+  ["packages/ui/src/overlay-motion/overlay-motion.module.css", "dialog"],
   ["apps/ade/src/app/launch.css", "launch"],
 ]);
 

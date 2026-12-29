@@ -1,0 +1,6 @@
+.leading {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: var(--size-row-leading);
+}

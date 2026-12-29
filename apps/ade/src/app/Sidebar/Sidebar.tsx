@@ -1,0 +1,41 @@
+import { type ReactNode, useLayoutEffect, useRef } from "react";
+import { motion } from "@lervo/design-tokens";
+import { moveSpace } from "@lervo/ui";
+
+import styles from "./Sidebar.module.css";
+
+/**
+ * Moves the sidebar's space when it folds or opens after the first frame (ADE motion, "Space"): it
+ * opens over enter and closes over leave on the fade easing, as a disclosure does. The width it
+ * opens to is the one it last had, measured while it showed.
+ */
+function useSidebarFold(folded: boolean) {
+  const element = useRef<HTMLElement>(null);
+  const shownWidth = useRef(0);
+  const wasFolded = useRef(folded);
+  useLayoutEffect(() => {
+    const sidebar = element.current;
+    if (sidebar === null) return;
+    if (!folded) shownWidth.current = sidebar.getBoundingClientRect().width;
+    if (wasFolded.current === folded) return;
+    wasFolded.current = folded;
+    moveSpace(sidebar, {
+      axis: "inline",
+      from: folded ? shownWidth.current : 0,
+      to: folded ? 0 : shownWidth.current,
+      duration: folded ? motion.leaveMs : motion.enterMs,
+      hold: false,
+    });
+  }, [folded]);
+  return element;
+}
+
+/** The window's sidebar, which gives its space back while it is folded. */
+export function Sidebar(props: { folded: boolean; children?: ReactNode }) {
+  const sidebar = useSidebarFold(props.folded);
+  return (
+    <nav ref={sidebar} className={styles.sidebar} data-folded={props.folded ? "" : undefined}>
+      {props.children}
+    </nav>
+  );
+}

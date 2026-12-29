@@ -16,6 +16,7 @@ import {
   readKnowledgeStore,
   recallAgentMemory,
   recordKnowledgeDelivery,
+  type AgentMemoryRecall,
   type StoredAgentMemory,
 } from "@lervo/repository-knowledge-runtime";
 
@@ -39,6 +40,13 @@ const READ_UNRECORDED = {
   code: "agent_memory_read_unrecorded",
   text: (cause: string) =>
     `Lervo could not record this read (${cause}), so the check against the owner rules may not ask about it. Read it again to record it.`,
+} as const;
+
+/** The recall may have answered from less than the agent's whole memory. */
+const RECALL_INCOMPLETE = {
+  code: "agent_memory_recall_incomplete",
+  text: ({ unreadable, unowned, unsearched }: Omit<AgentMemoryRecall, "results">) =>
+    `Lervo could not search every text: ${unreadable} of this agent's could not be read, ${unowned} more could not be read and may be another agent's, and ${unsearched} older replaced texts are past the limit of one recall.`,
 } as const;
 
 class AgentMemoryReadUsageError extends CommandUsageError {}
@@ -271,12 +279,13 @@ export async function runAgentMemoryReadCommand(
           });
         return 0;
       }
-      const found = await recallAgentMemory(storage, {
+      const recall = await recallAgentMemory(storage, {
         agentId,
         query: rest.join(" "),
         conversationId: values.conversation ?? null,
         limit: RECALL_LIMIT,
       });
+      const found = recall.results;
       const canon = await canonView(
         storage,
         roots.evidenceRoot,
@@ -304,6 +313,8 @@ export async function runAgentMemoryReadCommand(
             ? "No memory matches.\n"
             : `${NON_CANONICAL}\n\n${found.map((item) => (!withheld(item) ? detail(item.entry, item.current ? "Current" : "Replaced", item.current ? canon.note(item) : "") : `Held ${item.entry.kind} ${item.entry.subject} (an owner rule decides differently; its text is withheld)`)).join("\n\n")}\n`,
       );
+      if (recall.unreadable > 0 || recall.unowned > 0 || recall.unsearched > 0)
+        io.stderr(`${RECALL_INCOMPLETE.code}: ${RECALL_INCOMPLETE.text(recall)}\n`);
       recordRead(io, storage, {
         sessionId,
         agentId,

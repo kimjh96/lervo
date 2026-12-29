@@ -1,0 +1,36 @@
+.arrow {
+  display: grid;
+  place-items: center;
+  width: var(--size-control-lg);
+  height: var(--size-control-lg);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-full);
+  color: var(--color-text-secondary);
+  background: var(--color-surface-hover-filled);
+  cursor: pointer;
+}
+
+/* An arrow's place stays where it is whether or not the arrow shows. */
+.arrowPlace {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+.previous {
+  inset-inline-start: var(--space-16);
+}
+
+.next {
+  inset-inline-end: var(--space-16);
+}
+
+.arrow:hover {
+  color: var(--color-text-primary);
+}
+
+.arrow:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-accent);
+  outline-offset: var(--focus-ring-offset);
+}

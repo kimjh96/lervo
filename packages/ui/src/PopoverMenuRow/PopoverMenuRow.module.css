@@ -1,0 +1,76 @@
+.item {
+  display: flex;
+  gap: var(--space-16);
+  align-items: center;
+  justify-content: space-between;
+  padding-block: var(--space-6);
+  padding-inline: var(--space-10);
+  border: 0;
+  /* Concentric with the menu: its corner less the menu's padding. */
+  border-radius: calc(var(--radius-md) - var(--space-4));
+  color: var(--color-text-primary);
+  font: inherit;
+  font-size: var(--type-list-size);
+  line-height: var(--type-list-line-height);
+  text-align: start;
+  background: transparent;
+  cursor: default;
+}
+
+.item[data-active] {
+  background: var(--color-surface-selected);
+}
+
+/* The highlighted row's fill brightens the dark glass, over which the faint words fell to 3.80:1. */
+.item[data-active] .shortcut,
+.item[data-active] .detail {
+  color: var(--color-text-secondary);
+}
+
+.shortcut {
+  flex: none;
+  color: var(--color-text-tertiary);
+}
+
+/* A toggled choice's check, at the item's end; an unchosen item keeps its place. The check is the
+   item's state, so it changes in one frame and never fades (ADE motion, "A control's state"). */
+.check {
+  display: grid;
+  flex: none;
+  place-items: center;
+  color: var(--color-accent);
+}
+
+.check:not([data-checked]) {
+  opacity: 0;
+}
+
+.leading {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--size-row-leading);
+}
+
+/* The text after a leading mark starts as close to it as a list row's label does, and takes the
+   room before the item's end. */
+.leading + * {
+  flex: 1;
+  margin-inline-start: calc(var(--space-6) * -1);
+}
+
+.texts {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+/* One line under the item's text; a longer description truncates rather than wraps. */
+.detail {
+  overflow: hidden;
+  color: var(--color-text-tertiary);
+  font-size: var(--type-meta-size);
+  line-height: var(--type-meta-line-height);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}

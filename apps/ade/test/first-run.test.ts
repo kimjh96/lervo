@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { firstRunOf, startView } from "../src/features/start/view/StartScreen/first-run";
+import { firstRunOf, startView } from "../src/features/start/view/first-run";
 
 const core = ["project.rename", "workspace.list"];
 const state = (

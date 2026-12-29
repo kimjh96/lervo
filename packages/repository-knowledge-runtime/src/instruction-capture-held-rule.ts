@@ -26,6 +26,7 @@ import {
   heldText,
   type ProposedOwnerRule,
 } from "./instruction-capture-held-rule-text.js";
+import type { NamedLaterRule } from "./instruction-capture-later-rule.js";
 import { readInstructionCaptureState, type HeldCapture } from "./instruction-capture-state.js";
 import {
   dismissHeldCapture as dismissStateHeldCapture,
@@ -109,6 +110,8 @@ export async function holdOwnerRule(
     proposed: ProposedOwnerRule;
     reasonIds: readonly string[];
     now: Date;
+    /** ADR-1084: the owner's later rules it conflicts with, when that is why it is held. */
+    laterRules?: readonly NamedLaterRule[];
     /** ADR-0809: the rule in force this held restatement would replace. */
     restates?: string;
   },
@@ -132,6 +135,7 @@ export async function holdOwnerRule(
     capturedAt: input.now.toISOString(),
     // The classification's reasons and the check's own (up to 8, `cross_check.`) both fit.
     reasonIds: [...new Set(input.reasonIds)].sort().slice(0, MAXIMUM_HELD_REASONS),
+    ...(input.laterRules === undefined ? {} : { laterRules: [...input.laterRules] }),
     ...(input.restates === undefined ? {} : { restates: input.restates }),
   };
   await writePrivate(root, HELD_RULES_ROOT, `${captureId}.json`, entry);

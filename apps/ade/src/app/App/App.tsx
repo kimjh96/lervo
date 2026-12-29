@@ -18,7 +18,7 @@ import { chooseLocale, defaultLocale, messagesFor } from "../../i18n/catalog";
 import { isCommandKey, NEW_WORK_KEY } from "../../platform/keyboard";
 import { whileSeen } from "../../platform/visibility";
 import { type Adapters, AdaptersProvider, type Notifier } from "../../ports";
-import { Frame } from "../Frame/Frame";
+import { Frame } from "../Frame";
 import { useLaunched } from "./launch";
 
 /** How often the installed bundle's version is read while the window is seen. */

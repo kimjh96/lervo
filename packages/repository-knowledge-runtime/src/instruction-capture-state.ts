@@ -1,5 +1,6 @@
 import type { InstructionCaptureSurface } from "@lervo/repository-knowledge";
 
+import type { NamedLaterRule } from "./instruction-capture-later-rule.js";
 import { HELD_RETENTION_MILLISECONDS, heldAt } from "./instruction-capture-held-time.js";
 import {
   INSTRUCTION_CAPTURE_ROOT,
@@ -53,6 +54,11 @@ export interface HeldCapture {
   capturedAt: string;
   /** Why an unconfirmed rule was not stored. */
   reasonIds?: string[];
+  /**
+   * ADR-1084: the owner's later rules that keep it out of force. Empty: the check did not name one it
+   * was given, so which rule is unknown. Absent: held for another reason, or before this was kept.
+   */
+  laterRules?: NamedLaterRule[];
   /** ADR-0809: the rule this held restatement would replace; that rule stays in force. */
   restates?: string;
   /** When it is removed unless it is stored or dismissed; set seven days before (`heldAt`). */

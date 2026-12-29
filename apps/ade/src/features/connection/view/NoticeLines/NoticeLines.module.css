@@ -1,0 +1,5 @@
+.separator {
+  height: 1px;
+  margin: var(--space-4) var(--space-8);
+  background: var(--color-border-subtle);
+}

@@ -4,10 +4,11 @@
 // without loading the adapter.
 import { isAbsolute, resolve } from "node:path";
 
-import type {
-  KnowledgeDeliveryReading,
-  KnowledgeToolCall,
-  KnowledgeTurnCall,
+import {
+  HOOK_NO_ANSWER,
+  type KnowledgeDeliveryReading,
+  type KnowledgeToolCall,
+  type KnowledgeTurnCall,
 } from "@lervo/adapter-contract";
 import { braceWords, namedPath, shellStatementCalls } from "@lervo/adapter-contract/shell";
 
@@ -275,5 +276,9 @@ export const claudeKnowledge: KnowledgeDeliveryReading = {
         permissionDecisionReason: reason.slice(0, MAXIMUM_REASON_CHARACTERS),
       },
     })}\n`,
+  pausingAnswer: (answer, reason) => {
+    const given = answer === HOOK_NO_ANSWER ? {} : (JSON.parse(answer) as object);
+    return `${JSON.stringify({ ...given, continue: false, stopReason: reason })}\n`;
+  },
   shellRewrite: claudeShellRewrite,
 };

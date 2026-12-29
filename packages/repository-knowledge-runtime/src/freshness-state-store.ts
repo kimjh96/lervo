@@ -11,6 +11,7 @@ import {
 } from "@lervo/repository-knowledge";
 
 import type { FreshnessPageAnswers } from "./freshness-candidate-request.js";
+import type { FreshnessEvidenceGap } from "./freshness-evidence-gap.js";
 import {
   inspectPrivate,
   MAXIMUM_PER_ITEM_RECORD_BYTES,
@@ -53,7 +54,14 @@ export interface FreshnessCycleState {
   lastCycleAt: string | null;
   evidenceRecovery?: Record<
     string,
-    { attempts: number; receiptHash: string; nextCursor: string | null; reason: string }
+    {
+      attempts: number;
+      receiptHash: string;
+      nextCursor: string | null;
+      reason: string;
+      /** Additive (ADR-1070): what kept the evidence from being whole, and at which paths. */
+      gaps?: FreshnessEvidenceGap[];
+    }
   >;
   /** Additive (ADR-0561): findings Lervo holds as its own debt, with their backoff. */
   debt?: DocumentFreshnessDebt[];
@@ -89,6 +97,8 @@ export interface FreshnessCycleState {
    * kept while the finding is observed and its bundle asks the same (ADR-0972).
    */
   pageAnswers?: Record<string, FreshnessPageAnswers>;
+  /** Additive (ADR-1070): when each document last had its turn, so the others go before it. */
+  turns?: Record<string, string>;
 }
 
 export function emptyFreshnessCycleState(): FreshnessCycleState {

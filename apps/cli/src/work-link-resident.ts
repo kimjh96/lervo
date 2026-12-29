@@ -1,6 +1,9 @@
 // The work link of the resident process (ADR-0700): the room's ports with each failure said, the
 // watched records, and one timer for the next time something is due. Nothing here runs on a cadence
 // but what waits for memory (ADR-0984) or could not be read (ADR-0980).
+import { randomBytes } from "node:crypto";
+
+import { TurnPauseOffers } from "./turn-pause-offers.js";
 import { WorkArrivals, workArrivalsPath } from "./work-arrivals.js";
 import { workCallTraceLine } from "./work-call-traces.js";
 import { workLookLine } from "./work-look-cost.js";
@@ -22,6 +25,7 @@ import { WorkRoom, type WorkRoomPorts } from "./work-room.js";
 import { failureShown, readFailureLine, saveFailureLine } from "./work-save-failures.js";
 import { messageInTranscript, newWorkItemId, workRoomPorts } from "./work-room-ports.js";
 import { turnCommitsUnknownLine } from "./work-turn-commits.js";
+import { TurnPauses } from "./work-turn-pauses.js";
 import { turnPushesUnknownLine } from "./work-pushed-marker.js";
 import type { RoomJoinFailures } from "./room-join-failures.js";
 
@@ -138,6 +142,11 @@ export function residentWorkLink(
     },
     arrivals: new WorkArrivals(workArrivalsPath(), newWorkItemId, report),
     newItemId: newWorkItemId,
+    pauses: new TurnPauses(
+      new TurnPauseOffers(),
+      () => randomBytes(12).toString("hex"),
+      (error) => report(readFailureLine("turn_pause_failed", error)),
+    ),
     given: messageInTranscript,
   });
   return link;

@@ -2,7 +2,7 @@ import type { ConversationItem } from "@lervo/session-host-contract";
 import { Presence } from "@lervo/ui";
 
 import styles from "../Conversation/Conversation.module.css";
-import { SpeakerLine } from "../SpeakerLine/SpeakerLine";
+import { SpeakerLine } from "../SpeakerLine";
 
 /**
  * An item's speaker line. It comes and goes with its space when agents join or a joined agent's

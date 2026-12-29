@@ -19,6 +19,7 @@ import {
   resolveUnappliedCandidate,
   type AppliedDurableInstruction,
 } from "./durable-instruction-resolution.js";
+import { laterRulesById, type NamedLaterRule } from "./instruction-capture-later-rule.js";
 import { markRestatementHeld } from "./instruction-capture-restatement.js";
 import {
   newestSaidAt,
@@ -49,6 +50,12 @@ export type RestatementStop =
   | "later_owner_words_unchecked"
   /** Sentences of the rule, still in force without them, ended or were replaced after its words. */
   | typeof SENTENCES_OVER_SINCE;
+
+/** ADR-1084: why a restatement stops, with the owner's later rules that stop it. */
+export interface StoppedRestatement {
+  reasonId: RestatementStop;
+  laterRules: NamedLaterRule[];
+}
 
 const STOP_EXPLANATIONS: Readonly<Record<RestatementStop, string>> = {
   restated_rule_not_in_force: "the rule it was to replace is no longer in force",
@@ -137,25 +144,27 @@ async function wordsOf(
 }
 
 /**
- * Whether a rule said after the words is in force, may come back, or still waits to come in force,
- * and no check compared them. Counting the waiting ones makes the outcome the same in whichever
+ * The rules said after the words that are in force, may come back, or still wait to come in force,
+ * and that no check compared with them. Counting the waiting ones makes the outcome the same in whichever
  * order the queue is applied.
  */
-async function laterRuleUnchecked(
+async function laterRulesUnchecked(
   repositoryRoot: string,
   words: DurableInstructionRestatedWords,
   targetPath: string,
   readRule: (path: string) => Promise<string | null>,
-): Promise<boolean> {
+): Promise<string[]> {
   // The queue is read before the rules, so a rule applied in between is found in one or the other.
   const waiting = new Set(
     (await listDurableInstructionCandidates(repositoryRoot)).map((other) => other.targetPath),
   );
+  const unchecked: string[] = [];
   for (const path of await rulePathsSaidAfter(repositoryRoot, words.saidAt)) {
-    if (path === targetPath || words.checkedLater.includes(generatedRuleIdOf(path)!)) continue;
-    if (waiting.has(path) || (await readRule(path)) !== null) return true;
+    const ruleId = generatedRuleIdOf(path)!;
+    if (path === targetPath || words.checkedLater.includes(ruleId)) continue;
+    if (waiting.has(path) || (await readRule(path)) !== null) unchecked.push(ruleId);
   }
-  return false;
+  return unchecked;
 }
 
 /**
@@ -174,28 +183,38 @@ export async function restatementStop(input: {
     "targetPath" | "replacedPaths" | "heldReplacementPaths" | "operations"
   >;
   store: StoreInstructionPlanning | null;
-}): Promise<RestatementStop | null> {
+}): Promise<StoppedRestatement | null> {
   const { repositoryRoot, candidate, plan, store } = input;
   const { restates } = candidate;
   if (plan.targetPath === null) return null;
   const words = await wordsOf(repositoryRoot, candidate);
   if (restates === undefined) {
     if (await ruleOverSince(repositoryRoot, store, plan.targetPath, words.saidAt))
-      return RESTATES_INACTIVE_RULE;
+      return { reasonId: RESTATES_INACTIVE_RULE, laterRules: [] };
     return (await sentencesOverSince(repositoryRoot, store, plan.targetPath, words.saidAt))
-      ? SENTENCES_OVER_SINCE
+      ? { reasonId: SENTENCES_OVER_SINCE, laterRules: [] }
       : null;
   }
   const replaces = [...plan.replacedPaths, ...plan.heldReplacementPaths];
-  if ((await rulesSaidLater(repositoryRoot, replaces, words.saidAt)).length > 0)
-    return "later_owner_words_kept";
+  const later = await rulesSaidLater(repositoryRoot, replaces, words.saidAt);
+  if (later.length > 0)
+    return {
+      reasonId: "later_owner_words_kept",
+      laterRules: await laterRulesById(repositoryRoot, later, "would_be_replaced"),
+    };
   if (plan.operations[0]?.action !== "create") return null;
-  if (!plan.replacedPaths.includes(restates)) return "restated_rule_not_in_force";
-  if (await ruleOutOfForce(repositoryRoot, store, plan.targetPath)) return RESTATES_INACTIVE_RULE;
+  if (!plan.replacedPaths.includes(restates))
+    return { reasonId: "restated_rule_not_in_force", laterRules: [] };
+  if (await ruleOutOfForce(repositoryRoot, store, plan.targetPath))
+    return { reasonId: RESTATES_INACTIVE_RULE, laterRules: [] };
   const readRule = store?.readRule ?? generatedRuleReader(repositoryRoot);
-  return (await laterRuleUnchecked(repositoryRoot, words, plan.targetPath, readRule))
-    ? "later_owner_words_unchecked"
-    : null;
+  const unchecked = await laterRulesUnchecked(repositoryRoot, words, plan.targetPath, readRule);
+  return unchecked.length === 0
+    ? null
+    : {
+        reasonId: "later_owner_words_unchecked",
+        laterRules: await laterRulesById(repositoryRoot, unchecked, "not_compared"),
+      };
 }
 
 /** Whether another candidate still waits to bring the same rule in force from the same source. */
@@ -218,11 +237,13 @@ export async function settleStoppedRestatement(input: {
   repositoryRoot: string;
   candidate: DurableInstructionCandidateInspection;
   planId: string;
-  stop: RestatementStop;
+  stop: StoppedRestatement;
   store: StoreInstructionPlanning | null;
   now: Date;
 }): Promise<AppliedDurableInstruction> {
-  const { repositoryRoot, candidate, stop, now } = input;
+  const { repositoryRoot, candidate, now } = input;
+  const { reasonId: stop, laterRules } = input.stop;
+  const laterRuleIds = laterRules.map(({ ruleId }) => ruleId);
   const restated = generatedRuleIdOf(candidate.restates ?? "");
   if (restated !== undefined)
     await markRestatementHeld(
@@ -245,8 +266,9 @@ export async function settleStoppedRestatement(input: {
       candidate.candidateId,
       candidate.ruleId,
       ...(restated === undefined ? [] : [restated]),
+      ...laterRuleIds.filter((ruleId) => ruleId !== restated),
     ],
-    reason: `${stop}: rule ${candidate.ruleId}, stated again from earlier words, was not put in force because ${STOP_EXPLANATIONS[stop]}`,
+    reason: `${stop}: rule ${candidate.ruleId}, stated again from earlier words, was not put in force because ${STOP_EXPLANATIONS[stop]}${laterRuleIds.length === 0 ? "" : `: ${laterRuleIds.join(", ")}`}`,
     crossCheck: { reviewers: ["the owner rules in force at the apply"], verdict: "agreed" },
     undo: STOP_REMEDIES[stop],
   }).catch(() => undefined);
@@ -254,6 +276,7 @@ export async function settleStoppedRestatement(input: {
     schemaVersion: 1,
     status: "not_applied",
     reasonId: stop,
+    ...(laterRules.length === 0 ? {} : { laterRules }),
     candidateId: candidate.candidateId,
     planId: input.planId,
     ruleId: candidate.ruleId,

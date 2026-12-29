@@ -561,7 +561,7 @@
   "start.provider.older": [
     {
       "type": 0,
-      "value": "The installed Lervo starts its default agent. Update Lervo to choose the agent here."
+      "value": "The installed version of Lervo starts its default agent. Update Lervo to choose the agent here."
     }
   ],
   "start.question": [

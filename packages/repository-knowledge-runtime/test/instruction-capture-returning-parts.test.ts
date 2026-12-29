@@ -461,7 +461,10 @@ describe("a conversation turn that states a rule with sentences that are over", 
     expect(await f.capture({ turn: AGAIN })).toMatchObject({ instructionCandidateCount: 1 });
     await f.replaceToo(KEPT);
 
-    expect(await f.apply()).toMatchObject({ status: "stopped", stop: "sentences_over_since" });
+    expect(await f.apply()).toMatchObject({
+      status: "stopped",
+      stop: { reasonId: "sentences_over_since", laterRules: [] },
+    });
 
     expect(await f.note()).toContain(OVER);
     expect(await f.note()).toContain(KEPT);
@@ -645,9 +648,16 @@ describe("a conversation turn that states a rule that ended as a whole", () => {
       ),
     );
 
-    expect(await f.capture({ turn: AGAIN, ...(at === undefined ? {} : { at }) })).toMatchObject({
-      instructionCandidateCount: stored,
+    const warning = vi.spyOn(process, "emitWarning").mockImplementation(() => undefined);
+
+    const captured = await f.capture({ turn: AGAIN, ...(at === undefined ? {} : { at }) });
+
+    expect(captured).toMatchObject({ instructionCandidateCount: stored });
+    expect(warning).toHaveBeenCalledWith(expect.stringMatching(`could not read .*${f.ruleId}`), {
+      type: "LervoKnowledgeWarning",
+      code: "knowledge_rule_profile_unread",
     });
+    warning.mockRestore();
   });
 
   it("holds the rule an agent submitted from words said before the end", async () => {
@@ -680,7 +690,10 @@ describe("a conversation turn that states a rule that ended as a whole", () => {
     expect(await f.capture({ turn: AGAIN })).toMatchObject({ instructionCandidateCount: 1 });
     await f.endWhole("retired");
 
-    expect(await f.apply()).toMatchObject({ status: "stopped", stop: "restates_inactive_rule" });
+    expect(await f.apply()).toMatchObject({
+      status: "stopped",
+      stop: { reasonId: "restates_inactive_rule", laterRules: [] },
+    });
 
     expect(await f.inForce()).toBe(false);
   });

@@ -48,6 +48,7 @@ import {
   readCoreBudget,
   retryTransient,
 } from "./lib/ci-github-rest.mjs";
+import { adeReleasePaths } from "./lib/ci-main-moved-ade-release.mjs";
 import { holdBaseChanges } from "./lib/ci-main-moved-base-changes.mjs";
 import { holdOne, lazySettleSince } from "./lib/ci-main-moved-hold-one.mjs";
 import { settle } from "./lib/ci-main-moved-settle.mjs";
@@ -140,6 +141,9 @@ export async function hold({ api, repository, before, after, runUrl, sleep, log 
   const listed = await changedListEntries({ api, repository, before, after, changed, log });
   // A shared input or unknown change holds every pull request, so their files are not read.
   const needFiles = everyPullRequestReason({ changed, listed }) === null;
+  const released = needFiles
+    ? await adeReleasePaths({ api, repository, before, after, changed, log })
+    : [];
   const pullRequests = [];
   for (const listedPullRequest of open.map(openPullRequest)) {
     const compared = needFiles
@@ -155,8 +159,8 @@ export async function hold({ api, repository, before, after, runUrl, sleep, log 
     const entries = await pullRequestListEntries({ api, repository, listed, pullRequest, log });
     pullRequests.push({ ...pullRequest, entries });
   }
-  const affected = affectedPullRequests({ changed, listed, pullRequests }).filter((pullRequest) =>
-    isRevision(pullRequest.head),
+  const affected = affectedPullRequests({ changed, listed, released, pullRequests }).filter(
+    (pullRequest) => isRevision(pullRequest.head),
   );
   log(`${open.length} open pull requests; ${affected.length} affected by ${after}`);
   const settleSince = lazySettleSince(api, repository, log);

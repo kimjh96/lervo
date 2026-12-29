@@ -237,7 +237,7 @@ describe.each([
     expect(await inForce(root, corrected)).toBe(false);
     expect(await listDurableInstructionCandidates(root)).toEqual([]);
     expect((await stoppedNotices(root)).map((notice) => notice.reason)).toEqual([
-      expect.stringContaining("later_owner_words_kept"),
+      expect.stringMatching(new RegExp(`^later_owner_words_kept: .*: ${narrow}$`, "u")),
     ]);
   });
 
@@ -253,7 +253,7 @@ describe.each([
     expect(await inForce(root, corrected)).toBe(false);
     expect(await listDurableInstructionCandidates(root)).toEqual([]);
     expect((await stoppedNotices(root)).map((notice) => notice.reason)).toEqual([
-      expect.stringContaining("later_owner_words_kept"),
+      expect.stringMatching(new RegExp(`^later_owner_words_kept: .*: ${narrow}$`, "u")),
     ]);
   });
 
@@ -270,7 +270,11 @@ describe.each([
     expect(await inForce(root, corrected)).toBe(false);
     expect(await stoppedNotices(root)).toEqual([
       expect.objectContaining({
-        reason: expect.stringContaining("later_owner_words_unchecked"),
+        // ADR-1084: the notice names the later rule.
+        reason: expect.stringMatching(
+          new RegExp(`^later_owner_words_unchecked: .*: ${newer}$`, "u"),
+        ),
+        targets: expect.arrayContaining([newer]),
         undo: expect.stringContaining("correct the rule again"),
       }),
     ]);

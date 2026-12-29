@@ -1,0 +1,45 @@
+/* Text in one of the type roles and text colors (ADE design system, "Typography"). Its place,
+   width, and wrapping are its holder's. */
+.text {
+  margin: 0;
+}
+
+.text[data-type="title"] {
+  font-size: var(--type-title-size);
+  font-weight: var(--type-title-weight);
+  line-height: var(--type-title-line-height);
+}
+
+.text[data-type="body"] {
+  font-size: var(--type-body-size);
+  font-weight: var(--type-body-weight);
+  line-height: var(--type-body-line-height);
+}
+
+.text[data-type="note"] {
+  font-size: var(--type-note-size);
+  font-weight: var(--type-note-weight);
+  line-height: var(--type-note-line-height);
+}
+
+.text[data-type="meta"] {
+  font-size: var(--type-meta-size);
+  font-weight: var(--type-meta-weight);
+  line-height: var(--type-meta-line-height);
+}
+
+.text[data-tone="primary"] {
+  color: var(--color-text-primary);
+}
+
+.text[data-tone="secondary"] {
+  color: var(--color-text-secondary);
+}
+
+.text[data-tone="tertiary"] {
+  color: var(--color-text-tertiary);
+}
+
+.text[data-tone="attention"] {
+  color: var(--color-status-needs-you);
+}

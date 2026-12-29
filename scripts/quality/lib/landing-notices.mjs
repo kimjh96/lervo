@@ -4,19 +4,32 @@ import { MAIN_BRANCH } from "./ci-main-moved.mjs";
 import { RUN_ATTEMPTS_LIMIT, SILENCE_LIMIT_HOURS } from "./landing-verdict.mjs";
 
 /** The exit codes of `landing.mjs`. */
-const EXIT = { done: 0, refused: 2, leftQueue: 3, headReplaced: 4, mergeRefused: 5, setAside: 6 };
+const EXIT = {
+  done: 0,
+  refused: 2,
+  leftQueue: 3,
+  headReplaced: 4,
+  mergeRefused: 5,
+  setAside: 6,
+  codeUnread: 7,
+};
 
 const OUTCOMES = {
   badArguments: {
     code: "landing_arguments",
     exitCode: EXIT.refused,
     text: () =>
-      "Use `land --pull-request <n> --head <full sha> --review <pli_...>` or `withdraw --head <full sha>`.",
+      "Use `land --pull-request <n> --head <full sha> --review <pli_...>` with `--urgent <pli_...>` for a head that goes first, `withdraw --head <full sha>`, or `rejoin --landing <n> --cause <pli_...>`.",
   },
   reviewMissing: {
     code: "landing_review_missing",
     exitCode: EXIT.refused,
     text: () => "Name the record that approved this exact head with `--review <pli_...>`.",
+  },
+  urgentUnnamed: {
+    code: "landing_urgent_unnamed",
+    exitCode: EXIT.refused,
+    text: () => "Name the record that says why this head goes first with `--urgent <pli_...>`.",
   },
   notOpen: {
     code: "landing_not_open",
@@ -62,6 +75,41 @@ const OUTCOMES = {
     text: ({ end, link }) =>
       `${end} Failed run: ${link} . The head stays in the queue, because ${MAIN_BRANCH} may be the cause. If it is not, push a fix and ask for the new head. To wait for the verdict on ${MAIN_BRANCH}, ask for this head again: that also moves the queue when no other driver is left.`,
   },
+  causeMissing: {
+    code: "landing_cause_missing",
+    exitCode: EXIT.refused,
+    text: () =>
+      "Name the record that shows why no head of this landing caused its failure with `--cause <pli_...>`.",
+  },
+  notFailed: {
+    code: "landing_not_failed",
+    exitCode: EXIT.refused,
+    text: ({ landing }) => `#${landing} is not a landing that closed without merging.`,
+  },
+  nothingHeldBack: {
+    code: "landing_nothing_held_back",
+    exitCode: EXIT.refused,
+    text: ({ landing }) =>
+      `No head waits in a smaller group, or for ${MAIN_BRANCH}, because of #${landing}. A head that left the queue is asked for again with \`land\`.`,
+  },
+  rejoined: {
+    code: "landing_rejoined",
+    exitCode: EXIT.done,
+    text: ({ landing, cause, freed: [first, ...others] }) =>
+      `${[first, ...others].map(({ number }) => `#${number}`).join(", ")} can land together again. \`${cause}\` says why #${landing} failed without them as the cause. The queue moves only while a requester's \`land\` command runs, and one that ended with \`landing_set_aside\` does not. If none runs, start it with \`land --pull-request ${first.number} --head ${first.head} --review ${first.review}\`.`,
+  },
+  codeUnread: {
+    code: "landing_code_unread",
+    exitCode: EXIT.codeUnread,
+    text: ({ cause, asked }) =>
+      `Lervo could not read the landing code of ${MAIN_BRANCH}. ${cause}. ${asked ? "The request stays in the queue. " : ""}Check the connection to GitHub, then run the command again.`,
+  },
+  driverUnready: {
+    code: "landing_driver_unready",
+    exitCode: EXIT.codeUnread,
+    text: ({ cause, asked }) =>
+      `Lervo could not start the landing code of ${MAIN_BRANCH}. ${cause}. ${asked ? "The request stays in the queue. " : ""}Check \`gh auth status\` and the connection to GitHub, then run the command again.`,
+  },
   withdrawn: {
     code: "landing_withdrawn",
     exitCode: EXIT.done,
@@ -86,6 +134,8 @@ const LEFT_QUEUE = {
     `landing_main_unverified: #${number} failed, and no run says whether ${MAIN_BRANCH} was the cause. Ask again.`,
   joinRefused: ({ status }) =>
     `landing_join_refused: GitHub did not merge this head (HTTP ${status}). Check it and the scopes of \`gh\`, then ask again.`,
+  mergeChanged: () =>
+    `landing_merge_changed: GitHub did not keep Git's merge of this head as it is. Merge ${MAIN_BRANCH} into it, then ask again.`,
   conflictsWithMain: () =>
     `landing_conflicts_with_main: merge ${MAIN_BRANCH} into the pull request, then ask again.`,
 };
@@ -103,6 +153,10 @@ export const leftQueueDescription = (name, values = {}) => LEFT_QUEUE[name](valu
 export const stepLine = ({ step, landing }) =>
   `landing_step ${step}${landing ? ` #${landing}` : ""}`;
 
-/** The log line of a step GitHub did not let through. */
+/** The log line of a head that Git could not join to a landing that others opened. */
+export const headWaitsLine = ({ number, cause }) =>
+  `landing_head_waits: #${number} is not in this landing. ${cause}. The next landing tries it again.`;
+
+/** The log line of a step GitHub or Git did not let through. */
 export const failedStepLine = (cause) =>
   `landing_step_failed: ${cause}. The next step tries again.`;

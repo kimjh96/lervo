@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto";
 import type { BigIntStats, Dirent } from "node:fs";
-import { readFile } from "node:fs/promises";
 
 import { defaultDecisionTaxonomy, type DecisionTaxonomy } from "@lervo/project";
 import { hashSkillPackage } from "@lervo/skills";
@@ -12,16 +11,10 @@ import type { GitIgnoredPaths } from "./git-ignored-paths.js";
 import type { GitRevisionObservation } from "./git-revision-source.js";
 import { canonicalJson, sha256 } from "./integrity.js";
 import { compileKnowledgeScannerExclusion } from "./knowledge-intake-policy.js";
+import { movedFiles, type FileStamp } from "./scan-moved-files.js";
 import type { RepositoryScanObservations } from "./scan-observations.js";
 import { loadDocumentMoveLineages } from "./source-lineage.js";
 import type { RepositoryKnowledgePolicy } from "./types.js";
-
-interface FileStamp {
-  absolute: string;
-  stamp: string;
-  /** Verified by its bytes against the scan's content hash, not by its stat. */
-  racy: boolean;
-}
 
 /**
  * ADR-0582: everything one repository scan read, in a form that is cheap to observe again. Equal
@@ -163,29 +156,38 @@ export class RepositoryScanFingerprintRecorder {
   }
 }
 
-/** The files whose stamp moved, or whose racy stamp cannot vouch for the scanned bytes. */
-async function movedFiles(
+/** What the walk of a fingerprinted scan read, observed again; null when more than files moved. */
+async function walkedInputChanges(
   fingerprint: RepositoryScanFingerprint,
   contentHashOf: (path: string) => string | null,
   observations: RepositoryScanObservations,
   signal: AbortSignal | undefined,
-): Promise<{ path: string; file: FileStamp; stats: BigIntStats }[]> {
-  // Every stamp is observed at once; libuv's thread pool bounds the calls in flight (ADR-0835).
-  const observed = await Promise.all(
-    [...fingerprint.files].map(async ([path, file]) => {
-      signal?.throwIfAborted();
-      const { stats, observedAtMilliseconds } = await observations.stat(file.absolute);
-      const stamp = fileStamp(stats);
-      if (
-        stamp === file.stamp &&
-        (!file.racy || sha256(await readFile(file.absolute)) === contentHashOf(path))
-      )
-        return null;
-      const racy = fileStampRacy(stats, observedAtMilliseconds);
-      return { path, file: { absolute: file.absolute, stamp, racy }, stats };
-    }),
+): Promise<{
+  moved: Awaited<ReturnType<typeof movedFiles>>;
+  lineages: DocumentMoveLineages;
+} | null> {
+  const directories = [...fingerprint.directories];
+  const listings = await observations.everyListing(
+    directories.map(([absolute]) => absolute),
+    signal,
   );
-  return observed.filter((file) => file !== null);
+  if (directories.some(([, listing], index) => listingDigest(listings[index]!) !== listing))
+    return null;
+  for (const absolute of fingerprint.nestedWorkingTrees)
+    if (!(await isNestedGitWorkingTree(absolute))) return null;
+  const moved = await movedFiles(fingerprint.files, contentHashOf, observations, signal);
+  for (const [directory, contentHash] of fingerprint.skillPackages)
+    if ((await hashSkillPackage(directory)) !== contentHash) return null;
+  const lineages = await loadDocumentMoveLineages({
+    repositoryRoot: fingerprint.root,
+    projectId: fingerprint.projectId,
+  });
+  if (
+    lineagesDigest(lineages) !== fingerprint.lineages ||
+    sha256(canonicalJson(await scanDocumentTaxonomy(fingerprint.root))) !== fingerprint.taxonomy
+  )
+    return null;
+  return { moved, lineages };
 }
 
 /** Files and a revision that moved since a scan, when nothing else the scan read did. */
@@ -238,29 +240,17 @@ export async function repositoryScanFingerprintChanges(
   try {
     const opening = await observations.opening(fingerprint.root, {});
     const revision = JSON.stringify(opening.revisionBefore);
-    const ignored = await opening.observeIgnoredPaths();
-    if (ignored.identity?.(fingerprint.walkable) !== fingerprint.ignored) return null;
-    const listings = await Promise.all(
-      [...fingerprint.directories].map(async ([absolute, listing]) => {
-        signal?.throwIfAborted();
-        return listingDigest(await observations.listing(absolute)) === listing;
-      }),
-    );
-    if (!listings.every(Boolean)) return null;
-    for (const absolute of fingerprint.nestedWorkingTrees)
-      if (!(await isNestedGitWorkingTree(absolute))) return null;
-    const moved = await movedFiles(fingerprint, contentHashOf, observations, signal);
-    for (const [directory, contentHash] of fingerprint.skillPackages)
-      if ((await hashSkillPackage(directory)) !== contentHash) return null;
-    const lineages = await loadDocumentMoveLineages({
-      repositoryRoot: fingerprint.root,
-      projectId: fingerprint.projectId,
-    });
-    if (
-      lineagesDigest(lineages) !== fingerprint.lineages ||
-      sha256(canonicalJson(await scanDocumentTaxonomy(fingerprint.root))) !== fingerprint.taxonomy
-    )
-      return null;
+    // Git reads its ignored paths in a process of its own, so the walk's inputs are observed
+    // meanwhile (ADR-1043). Both end before this returns, whatever either finds.
+    const [ignored, walked] = await Promise.allSettled([
+      opening.observeIgnoredPaths(),
+      walkedInputChanges(fingerprint, contentHashOf, observations, signal),
+    ]);
+    if (ignored.status === "rejected") throw ignored.reason;
+    if (walked.status === "rejected") throw walked.reason;
+    if (ignored.value.identity?.(fingerprint.walkable) !== fingerprint.ignored) return null;
+    if (walked.value === null) return null;
+    const { moved, lineages } = walked.value;
     const files = new Map(fingerprint.files);
     for (const { path, file } of moved) files.set(path, file);
     return {

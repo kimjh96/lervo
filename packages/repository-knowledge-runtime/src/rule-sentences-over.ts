@@ -8,6 +8,7 @@ import {
   knowledgeRuleProfileItemId,
   parseKnowledgeRuleProfile,
   type DurableInstructionPlan,
+  type StoredKnowledgeRuleProfile,
 } from "@lervo/repository-knowledge";
 
 import { newestSaidAt, readRuleSource } from "./instruction-capture-rule-source.js";
@@ -62,16 +63,12 @@ export async function rulePartsOver(
     ledger.history.get(knowledgeRuleProfileItemId(ruleId)) ?? []
   ).toReversed()) {
     if (contentHash === null || walking.size === 0) break;
-    let held: Set<string>;
-    try {
-      const then = parseKnowledgeRuleProfile(await readKnowledgeContent(storage, contentHash));
-      if (then === null) throw new TypeError("it is no rule profile");
-      held = new Set([...(then.replacedParts ?? []), ...(then.endedParts ?? [])].map(keyOf));
-    } catch (error) {
-      warnProfileUnread(ruleId, version, error);
+    const then = await readProfileVersion(storage, ruleId, version, contentHash);
+    if (then === null) {
       for (const key of walking) since.set(key, null);
       break;
     }
+    const held = new Set([...(then.replacedParts ?? []), ...(then.endedParts ?? [])].map(keyOf));
     walking = new Set([...walking].filter((key) => held.has(key)));
     for (const key of walking) since.set(key, version);
   }
@@ -100,10 +97,7 @@ export async function ruleEndings(
   const endings: { state: string; by: string | null; recordedAt: string | null }[] = [];
   for (const { version, contentHash } of history) {
     if (contentHash === null) break;
-    const profile = await readKnowledgeContent(storage, contentHash).then(
-      parseKnowledgeRuleProfile,
-      () => null,
-    );
+    const profile = await readProfileVersion(storage, ruleId, version, contentHash);
     if (profile === null) return [{ by: null, recordedAt: recordedAt(history[0]?.version) }];
     if (profile.state === "active") break;
     const { state, supersededBy: by } = profile;
@@ -115,12 +109,25 @@ export async function ruleEndings(
   return endings.map(({ by, recordedAt }) => ({ by, recordedAt }));
 }
 
-function warnProfileUnread(ruleId: string, version: number, error: unknown): void {
-  const why = error instanceof Error ? error.message : String(error);
-  process.emitWarning(messageText("ownerRule.profileVersionUnread", { version, ruleId, why }), {
-    type: "LervoKnowledgeWarning",
-    code: "knowledge_rule_profile_unread",
-  });
+/** The rule's profile as one version of the store holds it; null, with a warning, when unread. */
+async function readProfileVersion(
+  storage: KnowledgeStoreStorage,
+  ruleId: string,
+  version: number,
+  contentHash: string,
+): Promise<StoredKnowledgeRuleProfile | null> {
+  try {
+    const profile = parseKnowledgeRuleProfile(await readKnowledgeContent(storage, contentHash));
+    if (profile === null) throw new TypeError("it is no rule profile");
+    return profile;
+  } catch (error) {
+    const why = error instanceof Error ? error.message : String(error);
+    process.emitWarning(messageText("ownerRule.profileVersionUnread", { version, ruleId, why }), {
+      type: "LervoKnowledgeWarning",
+      code: "knowledge_rule_profile_unread",
+    });
+    return null;
+  }
 }
 
 /**

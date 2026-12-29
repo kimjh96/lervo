@@ -1,0 +1,12 @@
+/* An image the session host was never given: a quiet filled tile with its size, in the same place,
+   with a faint inset edge rather than a drawn box (ADE craft rules, 2). */
+.ghost {
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  border-radius: var(--radius-md);
+  color: var(--color-text-tertiary);
+  background: var(--color-surface-hover-filled);
+  box-shadow: inset 0 0 0 1px var(--color-border-subtle);
+  font-size: var(--type-meta-size);
+}
