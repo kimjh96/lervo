@@ -34,7 +34,7 @@ async function judge(
   question: AgentMemoryCanonQuestion,
   onAsk: () => void,
 ): Promise<AgainstCanonJudged> {
-  const { asks, systemPrompt, request, read } = agentMemoryCanonWording(question);
+  const { asks, systemPrompt, sharedContext, request, read } = agentMemoryCanonWording(question);
   const call = await runGovernedCaptureCall({
     context,
     call: {
@@ -46,6 +46,7 @@ async function judge(
       purpose: AGENT_MEMORY_CANON_PURPOSE,
     },
     systemPrompt,
+    ...(sharedContext === undefined ? {} : { sharedContext }),
     catalogEntries: [],
     sourceRevision: ruleSetDigest,
     request: async () => {

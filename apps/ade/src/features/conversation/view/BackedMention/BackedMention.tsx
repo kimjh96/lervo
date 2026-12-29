@@ -6,7 +6,7 @@ import { failureCode } from "../../../../ports";
 import { type BackedName, type BackedWork, type BackedWorkReader } from "../../model/backed-work";
 import { OpeningReads, type ReadStart } from "../../model/opening-reads";
 import styles from "./BackedMention.module.css";
-import { WorkCard } from "../WorkCard/WorkCard";
+import { WorkCard } from "../WorkCard";
 
 type Read = { readonly work: BackedWork } | { readonly failed: string } | null;
 

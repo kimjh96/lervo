@@ -3,8 +3,8 @@ import { Presence } from "@lervo/ui";
 
 import { type FooterLine, type Notice, noticeKey } from "../../model/notices";
 import styles from "./NoticeLines.module.css";
-import { NoticeDetail } from "../NoticeDetail/LazyNoticeDetail";
-import { NoticeLine } from "../NoticeLine/NoticeLine";
+import { NoticeDetail } from "../NoticeDetail";
+import { NoticeLine } from "../NoticeLine";
 
 export function NoticeLines(props: {
   line: FooterLine;

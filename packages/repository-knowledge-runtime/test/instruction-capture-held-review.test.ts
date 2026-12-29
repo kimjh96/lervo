@@ -358,7 +358,7 @@ describe("held-capture review (ADR-0710)", () => {
       const id = index.toString(16).padStart(24, "0");
       return {
         path: `docs/instructions/generated/rule_${id}.md`,
-        content: `# Rule ${index}\n\n${"Keep the ADE within its design system. ".repeat(50)}`,
+        content: `# Rule ${index}\n\n${"Keep the ADE within its design system. ".repeat(200)}`,
         version: index + 1,
       };
     });
@@ -373,7 +373,7 @@ describe("held-capture review (ADR-0710)", () => {
       catalog.semanticCatalog.canonicalInstructions.entries.find((entry) => entry.path === oldest)
         ?.excerpt,
     ).toBe("# Rule 0");
-    // The review is offered its whole text, as it is under 2 KiB.
+    // The review is offered its whole text.
     const offered = (await coveringRules(f.root, catalog)).find((rule) => rule.path === oldest);
     expect(offered?.excerpt).toBe(ownerRules[0]!.content);
   });

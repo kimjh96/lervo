@@ -67,7 +67,7 @@
     },
     {
       "path": "packages/adapter-claude/src/hosted-stream.ts",
-      "contentHash": "sha256:95002851e3e1083034e3f1605ffcff6520c8022a9f4d0bbcb42e3d4f16864d41",
+      "contentHash": "sha256:22a4524d92d103e93b1be920de1b44309cb5374fc22fcf87d29924d3707a439c",
       "responsibility": "Decoding Claude Code's stream-json conversation",
       "rationale": "The module is one stateful decoder: every method reads or changes the same turn, streaming block, and partial line. Line reading, items, tool details, questions, background signals, answer ends, uptakes, usage, and whether a turn's end waits live in linked modules. Resuming a turn after the session host moved the decoder sets the same turn and streaming state, and so does an end that waited for what Claude Code does next.",
       "disposition": "cohesive"
@@ -263,7 +263,7 @@
     },
     {
       "path": "packages/schemas/src/knowledge-store-event.ts",
-      "contentHash": "sha256:f3f6720b0576aa04746b0d5fad69cd53ff8a5205b7c9377c3dc51759574408ef",
+      "contentHash": "sha256:0fa731db20d812c047f3a325e1caa233fce861bf6334d0dc0eadcbdd7102588d",
       "responsibility": "Knowledge store event payload schemas",
       "rationale": "A declarative catalog: each knowledge store event payload schema (ADR-0687, ADR-0693), with the field invariants a payload declares, such as schema 29 action-check causes (ADR-0855), the item kinds a reader admits and a writer publishes, and two schema builders. No I/O and no decisions. Which fields each envelope version admits lives in knowledge-store-event-versions.ts; validation, redaction, the fold, and the writer live elsewhere.",
       "disposition": "cohesive"

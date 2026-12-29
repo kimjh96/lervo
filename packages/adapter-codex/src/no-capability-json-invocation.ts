@@ -1,6 +1,7 @@
 import { resolve } from "node:path";
 
 import {
+  instructedSystemPrompt,
   NoCapabilityInvocationFailure,
   type NoCapabilityJsonInvocation,
   type NoCapabilityJsonInvocationStrategy,
@@ -120,7 +121,7 @@ export const codexNoCapabilityJsonInvocationStrategy: NoCapabilityJsonInvocation
         : ["-c", `model_reasoning_effort="${request.reasoningEffort}"`]),
       ...(request.systemPrompt === undefined
         ? []
-        : ["-c", `developer_instructions=${JSON.stringify(request.systemPrompt)}`]),
+        : ["-c", `developer_instructions=${JSON.stringify(instructedSystemPrompt(request))}`]),
     ]),
   // The instruction already travels in stdin; Codex receives no separate developer prompt.
   documentNormalizationRun: (request) => schemaConstrainedRun(request, []),

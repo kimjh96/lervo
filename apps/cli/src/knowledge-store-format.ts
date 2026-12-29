@@ -164,6 +164,14 @@ export function formatRuleRelations(
         ruleId: profile.ruleId,
       }),
     );
+  for (const part of profile.endedParts ?? [])
+    lines.push(
+      messageText("ownerRule.related.partEnded", {
+        endsWhen: part.endsWhen,
+        sentences: quotedSentences(part.sentences),
+        ruleId: profile.ruleId,
+      }),
+    );
   for (const entry of profile.returnedParts ?? [])
     lines.push(messageText("ownerRule.related.returned", returnedPartValues(entry)));
   if ((profile.heldKept ?? []).length > 0)
@@ -219,7 +227,9 @@ function formatRuleEnd(profile: StoredKnowledgeRuleProfile): string {
         ? "the owner ended it"
         : profile.retiredBecause === "scope_gone"
           ? "what it applied to is gone"
-          : "it was retired; why is unknown";
+          : profile.retiredBecause === "ended"
+            ? messageText("ownerRule.shown.ended", {})
+            : "it was retired; why is unknown";
   return [
     "--- Ended ---",
     `Not in force: ${why}.`,

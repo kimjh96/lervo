@@ -1,0 +1,1 @@
+export { InstalledDetails } from "./InstalledDetails";

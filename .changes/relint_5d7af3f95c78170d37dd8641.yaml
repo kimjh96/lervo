@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_5d7af3f95c78170d37dd8641"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "A knowledge query that scans the repository in full no longer waits for each part of its cache to reach the disk."

@@ -4,7 +4,7 @@ import { InlineAlert, Presence } from "@lervo/ui";
 
 import styles from "./ReplyAlert.module.css";
 import type { NoticeWords } from "../attaching";
-import { type CommandFailure, FailureLine } from "../FailureLine/FailureLine";
+import { type CommandFailure, FailureLine } from "../FailureLine";
 
 /** What failed under the reply card: a line that opens to its code, with its ways on beside it. */
 export type ReplyFailure = CommandFailure & { readonly actions?: ReactNode };

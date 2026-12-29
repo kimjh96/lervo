@@ -14,12 +14,12 @@ The first 23 hours of the queue were counted, from 2026-12-27T22:16:15Z to 2026-
 - 70 pull requests merged through a landing. 52 merged another way, about 34 of them in one hand-made bundle.
 - 13 pushes beside the queue arrived while a landing was open. 4 of them held it:
 
-| Landing | Push that held it                       | Reason of the hold                                  | First pass to merge     |
-| ------- | --------------------------------------- | --------------------------------------------------- | ----------------------- |
-| #2726   | a hand-made bundle of 780 files (#2623) | shared inputs                                       | 69 min                  |
-| #2738   | ADE release #2729                       | both sides changed an ADE input                     | 46 min                  |
-| #2802   | ADE release #2800                       | the same, and both changed `apps/ade/Cargo.lock`    | 15 min                  |
-| #2865   | #2808                                   | both changed `scripts/code-convention-reviews.json` | still open when counted |
+| Landing | Push that held it                       | Reason of the hold                                  | First pass to merge |
+| ------- | --------------------------------------- | --------------------------------------------------- | ------------------- |
+| #2726   | a hand-made bundle of 780 files (#2623) | shared inputs                                       | 69 min              |
+| #2738   | ADE release #2729                       | both sides changed an ADE input                     | 46 min              |
+| #2802   | ADE release #2800                       | the same, and both changed `apps/ade/Cargo.lock`    | 15 min              |
+| #2865   | #2808                                   | both changed `scripts/code-convention-reviews.json` | 55 min              |
 
 The bundle could break the landing. Three of the four holds came from changes that say little about it:
 

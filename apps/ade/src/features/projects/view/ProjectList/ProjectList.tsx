@@ -18,10 +18,10 @@ import { otherProjects, projectName, projectsNeedingYou } from "../../model/deci
 import { useProjectStore } from "../../model/store";
 import { type ProjectMenuContext, showProjectMenu } from "../project-menu";
 import { useAddProject } from "../add-project";
-import { ProjectMark } from "../ProjectMark/ProjectMark";
-import { RenameField } from "../RenameField/RenameField";
+import { ProjectMark } from "../ProjectMark";
+import { RenameField } from "../RenameField";
 import styles from "../ProjectSwitcher/ProjectSwitcher.module.css";
-import { ProjectRow } from "../ProjectRow/ProjectRow";
+import { ProjectRow } from "../ProjectRow";
 
 /**
  * The list the switcher shows below its row: every other project with its mark, a dot when its

@@ -12,7 +12,7 @@ import {
   repositoryRulePartCharacters,
 } from "./knowledge-repository-rule-set.js";
 import { knowledgeRuleUnscoped, type KnowledgeRuleProfile } from "./knowledge-rule-profile.js";
-import { knowledgeRuleDeliveredToken } from "./knowledge-rule-replaced-parts.js";
+import { knowledgeRuleDeliveredToken } from "./knowledge-rule-told-parts.js";
 
 const WEIGHT_ORDER = { required: 0, normal: 1, reference: 2 } as const;
 /** What a session's delivered set holds for a rule named by ID in place of its text. */

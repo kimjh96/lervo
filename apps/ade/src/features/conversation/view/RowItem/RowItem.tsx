@@ -1,12 +1,12 @@
 import type { ConversationItem } from "@lervo/session-host-contract";
 
-import { BackedMention } from "../BackedMention/BackedMention";
+import { BackedMention } from "../BackedMention";
 import { MentionJudgmentProvider } from "../mention-judgment";
 import { NoticesOver } from "../notices-over-context";
-import { ConversationItemView } from "../ConversationItemView/ConversationItemView";
-import { SpeakerPlace } from "../SpeakerPlace/SpeakerPlace";
+import { ConversationItemView } from "../ConversationItemView";
+import { SpeakerPlace } from "../SpeakerPlace";
 import type { RowTimeline } from "../timeline";
-import { UnsentMention } from "../UnsentMention/UnsentMention";
+import { UnsentMention } from "../UnsentMention";
 
 /**
  * A row's speaker line, when the speaker changes there, and its item, with the notices it waits

@@ -2,9 +2,9 @@ import type { ImageMark } from "@lervo/session-host-contract";
 import { FormattedMessage } from "react-intl";
 import { ImageButton } from "@lervo/ui";
 
-import type { ShownImage } from "../ConversationImagesProvider/ConversationImagesProvider";
+import type { ShownImage } from "../ConversationImagesProvider";
 import styles from "./MessageImageContent.module.css";
-import { UnshownImage } from "../UnshownImage/UnshownImage";
+import { UnshownImage } from "../UnshownImage";
 
 export interface MessageImageProps {
   mark: ImageMark;

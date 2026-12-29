@@ -21,6 +21,7 @@ export {
 } from "./work-ledger-read.js";
 export { readWorkLedgerFoldNote } from "./work-ledger-fold-file.js";
 export { readKnowledgeStoreFoldNote } from "./knowledge-store-fold-file.js";
+export { readAgentMemoryOwnersNote } from "./agent-memory-owners.js";
 export type { KeptFoldNote } from "./kept-fold-file.js";
 export {
   moveWork,

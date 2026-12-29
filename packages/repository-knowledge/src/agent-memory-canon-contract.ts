@@ -1,4 +1,8 @@
-import { providerOutputSchema, type ProviderJsonRequest } from "@lervo/schemas";
+import {
+  PROVIDER_JSON_SHARED_CONTEXT_CHARACTERS,
+  providerOutputSchema,
+  type ProviderJsonRequest,
+} from "@lervo/schemas";
 
 /**
  * ADR-0693 decision 3, "Against canon": an independent no-capability session compares an agent's
@@ -45,25 +49,35 @@ export interface AgentMemoryCanonRule {
 
 /**
  * ADR-0852 §7: the rules in force in parts, in order, each rule whole and each part within
- * `AGENT_MEMORY_CANON_RULE_CHARACTERS`. A check sends every part, so the whole set is seen once it
- * outgrows one call. A rule longer than the cap on its own is in no part, and a check that misses
- * it stays partial.
+ * `AGENT_MEMORY_CANON_RULE_CHARACTERS` of words and within what a call may share as it is sent. The
+ * IDs and marks around many short rules can outgrow the second bound first. A check sends every
+ * part, so the whole set is seen once it outgrows one call. A rule past a bound on its own is in no
+ * part, and a check that misses it stays partial.
  */
 export function agentMemoryCanonRuleParts(
   rules: readonly AgentMemoryCanonRule[],
 ): AgentMemoryCanonRule[][] {
   const parts: AgentMemoryCanonRule[][] = [];
+  const sentAlone = agentMemoryCanonSharedRules([]).length;
   let part: AgentMemoryCanonRule[] = [];
-  let used = 0;
+  let words = 0;
+  let sent = sentAlone;
+  const fits = (ruleWords: number, ruleSent: number) =>
+    ruleWords <= AGENT_MEMORY_CANON_RULE_CHARACTERS &&
+    ruleSent <= PROVIDER_JSON_SHARED_CONTEXT_CHARACTERS;
   for (const rule of rules) {
-    const size = rule.title.length + rule.text.length;
-    if (size > AGENT_MEMORY_CANON_RULE_CHARACTERS) continue;
-    if (used + size > AGENT_MEMORY_CANON_RULE_CHARACTERS) {
+    const ruleWords = rule.title.length + rule.text.length;
+    // The comma after it: one too many in each part, so a part never comes out longer than counted.
+    const ruleSent = JSON.stringify(rule).length + 1;
+    if (!fits(ruleWords, sentAlone + ruleSent)) continue;
+    if (!fits(words + ruleWords, sent + ruleSent)) {
       parts.push(part);
       part = [];
-      used = 0;
+      words = 0;
+      sent = sentAlone;
     }
-    used += size;
+    words += ruleWords;
+    sent += ruleSent;
     part.push(rule);
   }
   if (part.length > 0) parts.push(part);
@@ -77,16 +91,21 @@ export interface AgentMemoryCanonAsked {
   text: string;
 }
 
-export function agentMemoryCanonRequest(input: {
-  entry: AgentMemoryCanonAsked;
-  rules: readonly AgentMemoryCanonRule[];
-}): ProviderJsonRequest {
+/**
+ * The rules one call about an entry carries, as its shared context (ADR-1092): every new entry is
+ * asked about the same parts of the rules, so they stand where the provider's cache holds them. The
+ * words are those the check's findings were measured with.
+ */
+export function agentMemoryCanonSharedRules(rules: readonly AgentMemoryCanonRule[]): string {
+  return `The rules, as data:\n${JSON.stringify(rules)}`;
+}
+
+export function agentMemoryCanonRequest(entry: AgentMemoryCanonAsked): ProviderJsonRequest {
   return {
     schemaVersion: 1,
     task: AGENT_MEMORY_CANON_TASK,
     responseContract: { schemaVersion: 1, schema: agentMemoryCanonResponseSchema },
-    untrustedEntry: input.entry,
-    rules: input.rules,
+    untrustedEntry: entry,
   };
 }
 

@@ -1,10 +1,9 @@
 // The popovers harness's page (ADE motion, "Overlays: command palette, menus, popovers"; pli_69a07685).
 // It mounts the window's frame with a sidebar that scrolls and holds a real `PopoverMenu` control and
 // a real `Popover` opener among its rows, and the real virtualized conversation whose dock holds the
-// real `StatusLine` in the working line's place, inert and faded while the view is away from the
-// live end as `ConversationPane` makes it. `scripts/check-popovers.mjs` drives it in WebKit through
-// `__popovers` and reads every frame while something scrolls: a surface must never stand whole where
-// its opener was.
+// real `WorkingRow`, inert and faded while the view is away from the live end.
+// `scripts/check-popovers.mjs` drives it in WebKit through `__popovers` and reads every frame while
+// something scrolls: a surface must never stand whole where its opener was.
 //
 // It lives outside `src`, as the catalog does, and reaches the features' internals on purpose: the
 // app's own bundle never includes it.
@@ -17,16 +16,16 @@ import { createIntl, RawIntlProvider } from "react-intl";
 import { Button, Popover, PopoverMenu, startMotionsOnTheirFrame, usePopover } from "@lervo/ui";
 import "../../src/app/global.css";
 import "@lervo/ui/motion.css";
-import frame from "../../src/app/Frame/Frame.module.css";
-import frameBox from "../../src/app/FrameBox/FrameBox.module.css";
+import { FrameBox } from "../../src/app/FrameBox";
+import { MainColumn } from "../../src/app/MainColumn";
+import { Sidebar as FrameSidebar } from "../../src/app/Sidebar";
 import { useAgentStore } from "../../src/features/agents";
 import type { LineAgent } from "../../src/features/conversation/model/working-line";
 import { useConversationStore } from "../../src/features/conversation/model/store";
-import { Conversation } from "../../src/features/conversation/view/Conversation/Conversation";
-import pane from "../../src/features/conversation/view/ConversationPane/ConversationPane.module.css";
-import workingRow from "../../src/features/conversation/view/WorkingRow/WorkingRow.module.css";
-import { StatusLine } from "../../src/features/conversation/view/StatusLine/StatusLine";
-import { ToolLinesProvider } from "../../src/features/conversation/view/ToolLinesProvider/ToolLinesProvider";
+import { Conversation } from "../../src/features/conversation/view/Conversation";
+import { PaneFrame } from "../../src/features/conversation/view/PaneFrame";
+import { WorkingRow } from "../../src/features/conversation/view/WorkingRow";
+import { ToolLinesProvider } from "../../src/features/conversation/view/ToolLinesProvider";
 import { defaultLocale, messagesFor, withMessages } from "../../src/i18n/catalog";
 import { type Adapters, AdaptersProvider } from "../../src/ports/context";
 import { noPageScrolls } from "../page-scrolls";
@@ -100,70 +99,70 @@ function Sidebar() {
   const opener = useRef<HTMLSpanElement>(null);
   const popover = usePopover(open);
   return (
-    <nav className={frame.sidebar} data-sidebar="" style={{ overflowY: "auto" }}>
-      {Array.from({ length: 12 }, (_, index) => (
-        <Row key={`before_${index}`} index={index} />
-      ))}
-      <span
-        ref={control}
-        data-menu-control=""
-        style={{ display: "block", padding: "0 var(--space-12)" }}
-      >
-        <Button variant="secondary" onClick={() => setMenuAt(control.current)}>
-          {WORDS.addProject}
-        </Button>
-      </span>
-      {menuAt === null ? null : (
-        <PopoverMenu
-          control={menuAt}
-          label={WORDS.addProject}
-          items={[
-            { text: WORDS.openFolder, run: nothing },
-            { text: WORDS.clone, run: nothing },
-            { text: WORDS.newProject, run: nothing },
-          ]}
-          onClose={() => setMenuAt(null)}
-        />
-      )}
-      <span
-        ref={opener}
-        data-popover-opener=""
-        style={{ display: "block", padding: "var(--space-8) var(--space-12)" }}
-      >
-        <Button
-          variant="secondary"
-          onClick={() => {
-            if (opener.current !== null) popover.hang(opener.current);
-            setOpen((shown) => !shown);
-          }}
+    <FrameSidebar folded={false}>
+      <div data-sidebar="" style={{ minHeight: 0, overflowY: "auto" }}>
+        {Array.from({ length: 12 }, (_, index) => (
+          <Row key={`before_${index}`} index={index} />
+        ))}
+        <span
+          ref={control}
+          data-menu-control=""
+          style={{ display: "block", padding: "0 var(--space-12)" }}
         >
-          {WORDS.mira}
-        </Button>
-      </span>
-      <Popover
-        popover={popover}
-        opener={opener}
-        onDismiss={() => setOpen(false)}
-        onAway={() => setOpen(false)}
-        role="tooltip"
-      >
-        <p style={{ margin: 0, padding: "var(--space-8) var(--space-12)" }}>{WORDS.took}</p>
-      </Popover>
-      {Array.from({ length: 40 }, (_, index) => (
-        <Row key={`after_${index}`} index={12 + index} />
-      ))}
-    </nav>
+          <Button variant="secondary" onClick={() => setMenuAt(control.current)}>
+            {WORDS.addProject}
+          </Button>
+        </span>
+        {menuAt === null ? null : (
+          <PopoverMenu
+            control={menuAt}
+            label={WORDS.addProject}
+            items={[
+              { text: WORDS.openFolder, run: nothing },
+              { text: WORDS.clone, run: nothing },
+              { text: WORDS.newProject, run: nothing },
+            ]}
+            onClose={() => setMenuAt(null)}
+          />
+        )}
+        <span
+          ref={opener}
+          data-popover-opener=""
+          style={{ display: "block", padding: "var(--space-8) var(--space-12)" }}
+        >
+          <Button
+            variant="secondary"
+            onClick={() => {
+              if (opener.current !== null) popover.hang(opener.current);
+              setOpen((shown) => !shown);
+            }}
+          >
+            {WORDS.mira}
+          </Button>
+        </span>
+        <Popover
+          popover={popover}
+          opener={opener}
+          onDismiss={() => setOpen(false)}
+          onAway={() => setOpen(false)}
+          role="tooltip"
+        >
+          <p style={{ margin: 0, padding: "var(--space-8) var(--space-12)" }}>{WORDS.took}</p>
+        </Popover>
+        {Array.from({ length: 40 }, (_, index) => (
+          <Row key={`after_${index}`} index={12 + index} />
+        ))}
+      </div>
+    </FrameSidebar>
   );
 }
 
 /**
  * The dock as the conversation pane fills it: the working line, inert and faded while the view is
- * away from the live end (`ConversationPane`'s working line, without the questions it leaves out).
+ * away from the live end (`WorkingRow`, with no questions to leave out).
  */
 const dock = (live: boolean) => (
-  <div className={workingRow.working} data-working-line="" inert={!live}>
-    <StatusLine agents={WORKING} background={null} pause={null} />
-  </div>
+  <WorkingRow line={WORKING} background={null} paused={null} live={live} />
 );
 
 await withMessages("conversation", () => Promise.resolve());
@@ -189,10 +188,10 @@ function show(theme: "light" | "dark"): void {
     root.render(
       <RawIntlProvider value={intl}>
         <AdaptersProvider value={ADAPTERS}>
-          <div className={frameBox.frame}>
+          <FrameBox>
             <Sidebar />
-            <main className={frame.content}>
-              <div className={pane.pane}>
+            <MainColumn>
+              <PaneFrame>
                 <ToolLinesProvider conversation={CONVERSATION}>
                   <Conversation
                     onLoadEarlier={nothing}
@@ -203,9 +202,9 @@ function show(theme: "light" | "dark"): void {
                     dock={dock}
                   />
                 </ToolLinesProvider>
-              </div>
-            </main>
-          </div>
+              </PaneFrame>
+            </MainColumn>
+          </FrameBox>
         </AdaptersProvider>
       </RawIntlProvider>,
     );

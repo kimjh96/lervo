@@ -6,7 +6,7 @@ import { AgentMark, useAgentStore } from "../../../agents";
 import { runningForOf } from "../../model/elapsed";
 import { type LineAgent, orderedAgents, pinned } from "../../model/working-line";
 import styles from "./AgentList.module.css";
-import { LineAgentEntry } from "../LineAgentEntry/LineAgentEntry";
+import { LineAgentEntry } from "../LineAgentEntry";
 
 /** How often the opened list's times move on. */
 const TICK_MS = 30_000;

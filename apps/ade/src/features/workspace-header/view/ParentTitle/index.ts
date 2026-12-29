@@ -1,0 +1,1 @@
+export { ParentTitle } from "./ParentTitle";

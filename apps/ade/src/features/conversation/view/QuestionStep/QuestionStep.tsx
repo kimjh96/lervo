@@ -2,8 +2,8 @@ import { useId } from "react";
 
 import type { ChoiceQuestion } from "../../model/question-fates";
 import { type Draft, EMPTY_PICK } from "../../model/questions";
-import { QuestionText } from "../QuestionText/QuestionText";
-import { QuestionOptions } from "../QuestionOptions/QuestionOptions";
+import { QuestionText } from "../QuestionText";
+import { QuestionOptions } from "../QuestionOptions";
 import styles from "./QuestionStep.module.css";
 
 const text = (words: string) => <QuestionText text={words} />;
