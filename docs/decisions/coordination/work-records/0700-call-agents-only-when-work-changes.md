@@ -39,7 +39,7 @@ The owner's words are the pass conditions.
 | A turn ended without a result                    | The same agent once more, then one step up (rule 2) |
 | Anything else that is written                    | Nobody. It is shown with the reader's next turn     |
 
-**Rule 1. The owner's message starts a record.** It goes straight to the agent, as today, and that agent is its worker. No AI decides that, and the agent cannot forget to write it down. While that record is open, the owner's further messages in that conversation are added to it. It closes when the agent says it is done, and never because a turn ended. A short answer says so in the same turn.
+**Rule 1. The owner's message starts a record.** It goes straight to the agent, and that agent is its worker. No AI decides that, and the agent cannot forget to write it down. While that record is open, the owner's further messages in that conversation are added to it. It closes when the agent says it is done, and never because a turn ended. A short answer says so in the same turn.
 
 **One message of the owner starts one turn.** That turn shows everything of that agent that waits for the owner. The agent takes up again, with `return`, only the records the message answers. The others stay in the owner's list.
 
