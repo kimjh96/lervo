@@ -32,7 +32,7 @@ export const COMPACTION_NAMES = `Lervo counted the names below: this session use
 
 /** Said in place of the names when their file is damaged, so the transcript shows the miss. */
 export const COMPACTION_NAMES_UNREADABLE =
-  "Lervo could not read the names it counted for this session (session_names_unreadable), so take the index from the conversation alone.";
+  "session_names_unreadable: Lervo could not read the names it counted for this session. Take the index from the conversation alone.";
 
 /**
  * The instruction for a compaction of a session, or null. Only a session with an agent gets one:

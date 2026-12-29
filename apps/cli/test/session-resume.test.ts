@@ -284,7 +284,7 @@ describe("the names a session used (ADR-1095)", () => {
         )?.find((section) => section.kind === "names")?.text;
       const compacted = checkpoint({ sessionId: "s-now", trigger: "pre_compact" });
       await writeSessionCheckpoint(compacted, checkpointDirectory);
-      expect(await names()).toContain("(session_names_not_counted)");
+      expect(await names()).toContain("session_names_not_counted: ");
 
       await keep("2026-12-06T01:00:01.000Z");
       expect(await names()).toMatch(/pli_0123abcd, docs\/a\.md$/u);
@@ -294,10 +294,10 @@ describe("the names a session used (ADR-1095)", () => {
 
       // The helper of this compaction did not start, or failed: the names are the last one's.
       await keep("2026-12-06T00:59:59.000Z");
-      expect(await names()).toMatch(/pli_0123abcd, docs\/a\.md\n.*\(session_names_behind\)/u);
+      expect(await names()).toMatch(/pli_0123abcd, docs\/a\.md\n.*session_names_behind: /u);
 
       await writeFile(join(namesDirectory, "claude-s-now.json"), "{ not json");
-      expect(await names()).toContain("(session_names_unreadable)");
+      expect(await names()).toContain("session_names_unreadable: ");
 
       await writeSessionCheckpoint({ ...compacted, provider: "codex" }, checkpointDirectory);
       await rm(join(checkpointDirectory, "claude-s-now.json"));
