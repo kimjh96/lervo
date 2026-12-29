@@ -30,4 +30,8 @@ describe("practice credential stripping", () => {
     );
     expect(sanitizePracticeText('{"public":"value"}')).toBe('{"public":"value"}');
   });
+  it("keeps a rule's line that names a long repository path, and drops one with a home path", () => {
+    const line = "- Knowledge: `docs/specs/repository-knowledge-compilation-and-exchange.md`";
+    expect(sanitizePracticeText(`${line}\n- Data: /Users/someone/data`)).toBe(line);
+  });
 });

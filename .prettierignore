@@ -1942,8 +1942,6 @@ apps/ade/src/i18n/generated/
 /docs/specifications/coordination/node-change-driven-work/repository-replicas.md
 # sha256:ab4034758eee53f6ece0815dd7b84db1026ce7fbd22b99476749e12131f73d7f
 /docs/specifications/coordination/node-change-driven-work/repository-replicas/divergence-and-merge.md
-# sha256:137e76503e07d6afda48a6b05337e329854a72340de2f245a0cc9bb24e4108e2
-/docs/specifications/coordination/node-change-driven-work/repository-replicas/failure-fidelity.md
 # sha256:25aefb8c907c747ae611c1dae0001d9810bf6c92b3c98b71fe3b0bae92bcd3ab
 /docs/specifications/coordination/node-change-driven-work/repository-replicas/readiness.md
 # sha256:ad8e42c24d86fcc62d2688f75d7d0336b52a1a5cf406562c3798c265415124ed
