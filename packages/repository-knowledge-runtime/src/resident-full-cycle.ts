@@ -1,6 +1,7 @@
 import { withProcessCostScope } from "@lervo/repository-knowledge";
 
 import type { ConvergenceOwnerVerdict } from "./convergence-owner-verdict.js";
+import { heldOffByOwnTurn, turnEndsInTime } from "./cycle-turn-wait.js";
 import { CONVERGENCE_CALLS_PER_TURN } from "./convergence-turn-calls.js";
 import { FRESHNESS_PREPARATION_CALLS_PER_TURN } from "./freshness-preparation.js";
 import { acquireFullCycleAdmission } from "./full-cycle-admission.js";
@@ -31,8 +32,17 @@ export function residentFullCycle(
   return {
     /** Aborts the cycle in flight: an observation proved this host no longer owns convergence. */
     abandon: () => owned?.abort(),
-    /** `alone` keeps the resident's other holders of the worker lock out of the cycle's work. */
-    run: async (step: ResidentStep, alone: <T>(work: () => Promise<T>) => Promise<T>) => {
+    /**
+     * `alone` keeps the resident's other holders of the worker lock out of the cycle's work, and
+     * answers null when `ends` says that the one in flight did not end in time.
+     */
+    run: async (
+      step: ResidentStep,
+      alone: <T>(
+        work: () => Promise<T>,
+        ends: (turn: Promise<void>) => Promise<boolean>,
+      ) => Promise<T | null>,
+    ) => {
       step.moved();
       health.report("running", null);
       const observed = resident.verdict();
@@ -59,8 +69,8 @@ export function residentFullCycle(
         if (health.state() !== "running") health.report("running", null);
         return await recordingFullCycleSteps(
           admission,
-          () =>
-            alone(() =>
+          async () => {
+            const work = () =>
               runAutonomousKnowledgeWorker({
                 ...input,
                 maximumProviderCallsPerTurn: 1,
@@ -74,8 +84,10 @@ export function residentFullCycle(
                 onBoundary: step.moved,
                 signal,
                 ...(observed === null ? {} : { owner: async () => observed }),
-              }),
-            ),
+              });
+            const ends = (turn: Promise<void>) => turnEndsInTime(turn, hold, signal);
+            return (await alone(work, ends)) ?? (await heldOffByOwnTurn(hold));
+          },
           { now: Date.now },
         );
       } finally {

@@ -17,19 +17,23 @@ From 2026-12-27T22:44Z to 2026-12-29T14:20Z the installed knowledge host ended 3
 ## Decision
 
 1. **The resident's own state is no input of continuity.** The digest holds only what a reconciliation reads.
-2. **A cycle with its turn works alone in its resident.** Once admitted, it lets the continuity turn in flight end, and only then takes the lock. A turn asked for while it works runs once, when the cycle has ended, forced if any of the requests was.
+2. **A cycle with its turn works alone in its resident.** Once admitted, it lets the continuity turn in flight end, and only then takes the lock. It waits for at most 60 seconds, and stops earlier when the cycle is abandoned or an upgrade waits. A turn that has not ended by then costs the cycle its slot: it ends `busy` and does no work, and its next cycle waits for the turn before it asks for the slot, so only that repository waits. A turn asked for while it works runs once, when the cycle has ended, forced if any of the requests was.
 3. **A cycle kept off the repository says by what.** `knowledge_worker_lock_held` carries `heldBy`: the process and the work it holds the lock for. `knowledge_materialization_busy` is another process writing knowledge. `reason` is required in a `busy` outcome.
 4. **The lock names its work** in a third line. Older versions read only the first line and compare their own token, so both can run beside each other. Work that a reader does not know reads as `null`.
+5. **A turn asks Git with a limit.** The look whether `HEAD` tracks the delegation ends after 10 seconds. The turn then fails, because who writes the delegation is unknown, and a later turn asks again.
 
 ## Rejected alternatives
 
 - **Try the lock again for a while.** It hides which work collides, and the turn is still spent on a reconciliation that nothing asked for.
 - **Take the state out of the digest and stop there.** A commit during the wait for the slot changes the digest too, and the same provider call wakes the turn.
+- **Wait for the turn in flight without a bound.** The waiting cycle has the host's one slot, so a turn that does not end stops the upkeep of every repository and keeps an upgrade out. In a review scene with two repositories neither worked while one turn hung.
+- **Give the slot back at once when a turn is in flight.** Most turns are short, and the cycle has waited long for the slot. Of five reconciliations seen on 2026-12-29, three took 3.1, 8.2, and 35.4 seconds, one took 60.7, and one 247.1. The bound of 60 seconds covers the first three. It is a choice from that small sample.
 - **Let continuity run without the lock.** It writes the delegation that a cycle's stages are bound to.
 
 ## Consequences
 
-- A reconciliation that is due during a cycle comes after it, so at most one bounded hold of the slot later. The renewal window of a delegation is 48 hours.
+- A reconciliation that is due during a cycle comes after it, so it waits for as long as that cycle works. That is bounded only while another repository waits for the slot ([ADR-0982](0982-bound-how-long-one-cycle-holds-the-slot-while-others-wait.md)). The renewal window of a delegation is 48 hours.
 - A continuity turn that meets another process's lock while its resident's cycle waits for the slot looks again after 15 minutes instead of after the cycle.
-- An admitted cycle can wait for a turn in flight. That time counts in its hold.
+- An admitted cycle can keep the slot idle for up to 60 seconds while a turn in flight ends. That time counts in its hold.
+- A cycle can still lose its slot to a slow turn of its own resident. It then says `knowledge_worker_lock_held`, held by `continuity` in the resident's own process.
 - Whether this ends every bare `busy` in the installed host is not shown yet. One installed day tells it, and a remaining one now names its holder.

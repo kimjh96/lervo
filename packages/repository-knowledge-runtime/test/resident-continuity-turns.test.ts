@@ -3,6 +3,7 @@ import { expect, it, vi } from "vitest";
 import type { ConvergenceContinuity } from "../src/convergence-continuity.js";
 import { continuityTurnDueAt, residentContinuityTurns } from "../src/resident-continuity-turns.js";
 
+const inTime = (turn: Promise<void>) => turn.then(() => true);
 const past = new Date(Date.now() - 60_000).toISOString();
 
 function turns(outcomes: { status: "busy" | "reconciled"; state: unknown }[]) {
@@ -25,7 +26,7 @@ it("keeps a turn asked for while the cycle works until the cycle ends, and runs 
     await control.run({ force: true });
     await control.run();
     expect(turn).not.toHaveBeenCalled();
-  });
+  }, inTime);
   expect(due).toEqual([]);
   control.afterCycle();
   await control.settled();
@@ -46,7 +47,7 @@ it("lets the turn in flight end before the cycle works, and keeps its forced rep
   await vi.waitFor(() => expect(turn).toHaveBeenCalledTimes(1));
   void control.run({ force: true });
   const work = vi.fn(async () => "worked");
-  const worked = control.whileCycleWorks(work);
+  const worked = control.whileCycleWorks(work, inTime);
   await new Promise((resolve) => setImmediate(resolve));
   expect(work).not.toHaveBeenCalled();
   release();
@@ -57,13 +58,32 @@ it("lets the turn in flight end before the cycle works, and keeps its forced rep
   expect(turn).toHaveBeenCalledTimes(2);
 });
 
+it("does no work beside a turn that does not end in time, and works once it has ended", async () => {
+  const { control, turn } = turns([]);
+  let release!: () => void;
+  turn.mockImplementationOnce(async () => {
+    await new Promise<void>((resolve) => (release = resolve));
+    return { status: "reconciled", state: null };
+  });
+  void control.run();
+  await vi.waitFor(() => expect(turn).toHaveBeenCalledTimes(1));
+  const work = vi.fn(async () => "worked");
+  expect(await control.whileCycleWorks(work, async () => false)).toBeNull();
+  expect(work).not.toHaveBeenCalled();
+  void control.run({ force: true });
+  release();
+  await control.settled();
+  expect(turn).toHaveBeenCalledTimes(2);
+  expect(await control.whileCycleWorks(work, async () => false)).toBe("worked");
+});
+
 it("takes turns again after a cycle whose work failed", async () => {
   const { control, turn } = turns([]);
   const failure = new Error("the cycle failed");
   await expect(
     control.whileCycleWorks(async () => {
       throw failure;
-    }),
+    }, inTime),
   ).rejects.toBe(failure);
   await control.run();
   expect(turn).toHaveBeenCalledTimes(1);

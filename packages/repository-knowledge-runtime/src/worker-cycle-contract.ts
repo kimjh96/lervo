@@ -20,7 +20,7 @@ export type KnowledgeCycleYieldReason =
 
 /** What kept a cycle off the repository although it had its turn; its work stays due. */
 export type KnowledgeCycleHeldOffReason =
-  /** Another worker held the repository's worker lock; `heldBy` says which. */
+  /** Another worker or the resident's own turn held the worker lock; `heldBy` says which. */
   | "knowledge_worker_lock_held"
   /** Another running process was writing knowledge into the repository. */
   | "knowledge_materialization_busy";

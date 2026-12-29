@@ -4,6 +4,7 @@ import { withProcessCostScope, type KnowledgeConvergenceStatus } from "@lervo/re
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import type { ConvergenceContinuity } from "../src/convergence-continuity.js";
+import { TURN_IN_FLIGHT_MILLISECONDS } from "../src/cycle-turn-wait.js";
 import { CONVERGENCE_CALLS_PER_TURN } from "../src/convergence-turn-calls.js";
 import { FRESHNESS_PREPARATION_CALLS_PER_TURN } from "../src/freshness-preparation.js";
 import { acquireFullCycleAdmission, onHeldAdmissionSignal } from "../src/full-cycle-admission.js";
@@ -359,7 +360,7 @@ it("works alone: the continuity turn in flight ends first, and one asked for mea
     inputChanged();
     await vi.advanceTimersByTimeAsync(0);
     admit();
-    await vi.advanceTimersByTimeAsync(MINUTE);
+    await vi.advanceTimersByTimeAsync(TURN_IN_FLIGHT_MILLISECONDS / 2);
     expect(order).toEqual(["turn", "turn"]);
     release();
     await vi.advanceTimersByTimeAsync(0);

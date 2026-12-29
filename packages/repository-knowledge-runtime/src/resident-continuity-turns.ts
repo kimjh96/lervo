@@ -25,8 +25,9 @@ export function continuityTurnDueAt(
  * turn asked for while one runs runs again after it, so a Hub change is never folded into a turn
  * that read the Hub before it. A cycle and a turn take the same worker lock, so while the cycle
  * does its work (`whileCycleWorks`) no turn runs: one asked for meanwhile runs when the cycle ends
- * (`afterCycle`), and one already running ends first. A turn that met another process's lock looks
- * again with backoff from the retry bound. A held repository (ADR-0561) runs no turn.
+ * (`afterCycle`), and one already running ends first, or the cycle gives way to it. A turn that met
+ * another process's lock looks again with backoff from the retry bound. A held repository
+ * (ADR-0561) runs no turn.
  */
 export function residentContinuityTurns(input: {
   continuity: ConvergenceContinuity | undefined;
@@ -38,8 +39,15 @@ export function residentContinuityTurns(input: {
   onFailure: (error: unknown) => void;
 }): {
   run(options?: { force?: boolean }): Promise<void>;
-  /** Runs a cycle's work once the turn in flight has ended, and keeps new turns for after it. */
-  whileCycleWorks<T>(work: () => Promise<T>): Promise<T>;
+  /**
+   * Runs a cycle's work once the turn in flight has ended, and keeps new turns for after it. The
+   * cycle holds the host's slot, so `ends` says how long it may wait: whether that turn ended in
+   * time. When it did not, no work runs and the answer is null.
+   */
+  whileCycleWorks<T>(
+    work: () => Promise<T>,
+    ends: (turn: Promise<void>) => Promise<boolean>,
+  ): Promise<T | null>;
   afterCycle(): void;
   settled(): Promise<void>;
 } {
@@ -101,10 +109,10 @@ export function residentContinuityTurns(input: {
   };
   return {
     run,
-    whileCycleWorks: async (work) => {
+    whileCycleWorks: async (work, ends) => {
       cycleWorks = true;
       try {
-        await settled();
+        if (running !== null && !(await ends(settled()))) return null;
         return await work();
       } finally {
         cycleWorks = false;
