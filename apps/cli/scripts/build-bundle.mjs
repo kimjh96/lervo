@@ -6,6 +6,7 @@ import {
   mergeRepositoryRuntimeMetadata,
 } from "../../../scripts/distribution/lib/repository-runtime-bundle.mjs";
 import { verifySchemaValidatorArtifact } from "../../../scripts/shared/schema-validator-artifact.mjs";
+import { NODE_BUNDLE_TARGET } from "../../../scripts/shared/node-bundle-target.mjs";
 import { chmod, mkdir, stat, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
@@ -56,7 +57,7 @@ const result = await build({
   metafile: true,
   platform: "node",
   plugins: [repositoryRuntimeEntrypointPlugin, nodeSqliteBundlePlugin],
-  target: "node22.13",
+  target: NODE_BUNDLE_TARGET,
 });
 
 const nodeResult = await build({
@@ -76,7 +77,7 @@ const nodeResult = await build({
   metafile: true,
   platform: "node",
   plugins: [repositoryRuntimeEntrypointPlugin, nodeSqliteBundlePlugin],
-  target: "node22.13",
+  target: NODE_BUNDLE_TARGET,
 });
 
 await Promise.all(

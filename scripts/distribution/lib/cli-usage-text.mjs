@@ -4,6 +4,8 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
+import { NODE_BUNDLE_TARGET } from "../../shared/node-bundle-target.mjs";
+
 /** The module that joins every command's usage. */
 const USAGE_SOURCE = "apps/cli/src/cli-usage.ts";
 
@@ -43,7 +45,7 @@ async function cliUsageFromSource(build, repositoryRoot) {
     logLevel: "silent",
     platform: "node",
     plugins: [packagesInPlacePlugin],
-    target: "node22.13",
+    target: NODE_BUNDLE_TARGET,
     write: false,
   });
   const directory = await mkdtemp(join(tmpdir(), "lervo-cli-usage-"));
