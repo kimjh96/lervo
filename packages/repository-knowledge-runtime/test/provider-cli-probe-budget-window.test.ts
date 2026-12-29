@@ -11,6 +11,7 @@ import {
   pauseKnowledgeProvider,
 } from "../src/provider-admission.js";
 import { reserveConvergenceProviderCall } from "../src/provider-budget.js";
+import { recordKnowledgeProviderAnswer } from "../src/provider-pause-answer.js";
 import { resolveAdmittedProviderCli } from "../src/provider-cli-admission.js";
 import {
   PROVIDER_CLI_PROBE_BUDGET_WINDOW_MS,
@@ -178,3 +179,44 @@ it("leaves a paused provider's re-probe backoff as it was while the spent batch 
   expect(probeProviderCli).toHaveBeenCalledTimes(1);
   expect(await state()).toMatchObject({ paused: false });
 });
+
+it.each([
+  // The limit ends within minutes: the answers bring background work back with the agents.
+  { limitHours: 0.05, backHours: 5 / 60, probes: 1 },
+  // Only background's account is limited: it is back when the hourly schedule alone would be.
+  { limitHours: 5, backHours: 7, probes: 6 },
+  { limitHours: 12, backHours: 15, probes: 7 },
+])(
+  "keeps the probe budget for the hourly tries while agents answer through a $limitHours h limit (ADR-1082)",
+  async ({ limitHours, backHours, probes }) => {
+    const f = await fixture();
+    const provider = "claude" as const;
+    const ends = origin.getTime() + limitHours * hour;
+    vi.mocked(probeProviderCli).mockImplementation(async (request) => {
+      await request.observeUsage?.(usage);
+      return Date.now() >= ends
+        ? { admitted: true, probeResultHash: sha256("passed") }
+        : { admitted: false, reason: "probe_failed", exposedTools: [] };
+    });
+    await pauseKnowledgeProvider({
+      provider,
+      directory: f.directory,
+      reason: "quota",
+      resetAt: null,
+      observationHash: sha256("quota"),
+    });
+    // A paused project looks for a provider every five minutes, and an agent answers in between.
+    const look = 5 * 60_000;
+    let elapsed = 0;
+    let selected = null;
+    while (selected === null && elapsed < 24 * hour) {
+      elapsed += look;
+      vi.setSystemTime(new Date(origin.getTime() + elapsed));
+      const answeredAt = new Date(origin.getTime() + elapsed - look / 2);
+      await recordKnowledgeProviderAnswer({ provider, directory: f.directory, answeredAt });
+      ({ selected } = await f.run());
+    }
+    expect(elapsed / hour).toBeCloseTo(backHours);
+    expect(probeProviderCli).toHaveBeenCalledTimes(probes);
+  },
+);

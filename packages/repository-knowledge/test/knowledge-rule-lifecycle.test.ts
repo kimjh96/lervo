@@ -8,13 +8,10 @@ import {
   initialKnowledgeRuleProfile,
   knowledgeRuleProfile,
   ownerStatedKnowledgeRuleProfile,
-  scopeDormancyRequests,
-  scopeGoneRequests,
   sha256,
   unverifiedKnowledgeRuleViolations,
   verifiedConflictEvidence,
   type KnowledgeRuleLifecycle,
-  type KnowledgeRuleScopeState,
 } from "../src/index.js";
 
 const active: KnowledgeRuleLifecycle = {
@@ -467,88 +464,45 @@ describe("the pairwise conflict check (ADR-0687, rule lifecycle)", () => {
   });
 });
 
-describe("scope-based dormancy and retirement (ADR-0687, rule lifecycle)", () => {
-  const scoped = (ruleId: string, paths: string[], weight: "normal" | "required" = "normal") =>
-    ({
-      ...active,
-      ruleId,
-      weight,
-      scope: { paths, roles: [], phases: [], actions: [] },
-    }) satisfies KnowledgeRuleScopeState;
-  const now = new Date("2026-12-01T00:00:00Z");
-  const old = { at: "2026-09-01T00:00:00Z", eventRef: "evt_last" };
-  const recent = { at: "2026-11-20T00:00:00Z", eventRef: "evt_recent" };
+describe("a rule whose request ended (rule lifecycle, The rule review)", () => {
+  const ended = { kind: "state", toState: "retired", reason: "ended", by: "lervo" } as const;
+  const part = {
+    sentences: ["Move every project."],
+    endsWhen: "Every project was moved.",
+    checkRef: "evt_1",
+  };
 
-  it("puts a scoped rule unmatched for 60 days to sleep, never an unscoped or required one", () => {
-    const rules = [
-      scoped("rule_stale", ["apps/**"]),
-      scoped("rule_fresh", ["apps/**"]),
-      scoped("rule_required", ["apps/**"], "required"),
-      scoped("rule_everywhere", []),
-    ];
-    const lastMatch = new Map([
-      ["rule_stale", old],
-      ["rule_fresh", recent],
-      ["rule_required", old],
-      ["rule_everywhere", old],
-    ]);
-    expect(scopeDormancyRequests({ rules, lastMatch, now })).toEqual([
-      {
-        ruleId: "rule_stale",
-        request: {
-          kind: "state",
-          toState: "dormant",
-          reason: "scope_unmatched",
-          by: "lervo",
-          evidenceRefs: ["evt_last"],
-        },
-      },
-    ]);
+  it("retires it on evidence, from active or dormant only", () => {
+    expect(decideKnowledgeRuleChange(active, { ...ended, evidenceRefs: evidence })).toMatchObject({
+      outcome: "change",
+      next: { state: "retired", retiredBecause: "ended", supersededBy: null },
+    });
+    expect(decideKnowledgeRuleChange(active, { ...ended, evidenceRefs: [] })).toEqual({
+      outcome: "refused",
+      refusal: "evidence_required",
+    });
+    expect(
+      decideKnowledgeRuleChange(
+        { ...active, state: "superseded", supersededBy: "rule_b" },
+        { ...ended, evidenceRefs: evidence },
+      ),
+    ).toEqual({ outcome: "refused", refusal: "transition_invalid" });
   });
 
-  it("never puts a rule to sleep for a scope Lervo derived, only for one its text states (ADR-0729)", () => {
-    const release = {
-      ...active,
-      ruleId: "rule_release",
-      scope: { paths: [], roles: [], phases: [], actions: ["release" as const] },
-    } satisfies KnowledgeRuleScopeState;
-    const rules = [
-      { ...release, scopeDerivation: { outcome: "derived" } },
-      { ...release, ruleId: "rule_stated" },
-      // An unsure derivation keeps the scope the text names, so it is the owner's.
-      { ...release, ruleId: "rule_unsure", scopeDerivation: { outcome: "unsure" } },
+  it("applies whole again when it is restored, in force or retired", () => {
+    const restored = { kind: "state", toState: "active", reason: "restored", by: "owner" } as const;
+    const taken: KnowledgeRuleLifecycle[] = [
+      { ...active, endedParts: [part] },
+      { ...active, state: "retired", retiredBecause: "ended", endedParts: [part] },
     ];
-    const lastMatch = new Map(rules.map((rule) => [rule.ruleId, old]));
-    expect(
-      scopeDormancyRequests({ rules, lastMatch, now }).map((request) => request.ruleId),
-    ).toEqual(["rule_stated", "rule_unsure"]);
-  });
-
-  it("retires a rule only when every path its scope names is gone", () => {
-    const rules = [
-      scoped("rule_gone", ["legacy/**"]),
-      scoped("rule_half", ["legacy/**", "apps/**"]),
-      scoped("rule_everywhere", []),
-      // Paths Lervo derived are its reading of the rule: their going never retires the rule.
-      { ...scoped("rule_derived", ["legacy/**"]), scopeDerivation: { outcome: "derived" } },
-    ];
-    expect(
-      scopeGoneRequests({
-        rules,
-        repositoryPaths: ["apps/a.ts"],
-        fileListDigest: sha256("apps/a.ts"),
-      }),
-    ).toEqual([
-      {
-        ruleId: "rule_gone",
-        request: {
-          kind: "state",
-          toState: "retired",
-          reason: "scope_gone",
-          by: "lervo",
-          evidenceRefs: [sha256("apps/a.ts")],
-        },
-      },
-    ]);
+    for (const rule of taken) {
+      const decision = decideKnowledgeRuleChange(rule, { ...restored, evidenceRefs: [] });
+      expect(decision).toMatchObject({ outcome: "change", next: { state: "active" } });
+      expect(decision.outcome === "change" && "endedParts" in decision.next).toBe(false);
+    }
+    expect(decideKnowledgeRuleChange(active, { ...restored, evidenceRefs: [] })).toEqual({
+      outcome: "refused",
+      refusal: "unchanged",
+    });
   });
 });

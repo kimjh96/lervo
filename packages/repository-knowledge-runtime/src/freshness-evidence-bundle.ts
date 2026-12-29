@@ -2,6 +2,7 @@ import {
   canonicalJson,
   documentFreshnessGenerationInstruction,
   documentFreshnessWritingContract,
+  freshnessEvidenceFileAllowed,
   freshnessReferenceMissing,
   sha256,
   type DocumentFreshnessEvidenceItem,
@@ -10,6 +11,7 @@ import {
 } from "@lervo/repository-knowledge";
 
 import { changedPathText } from "./freshness-changed-path-text.js";
+import type { FreshnessEvidenceGap } from "./freshness-evidence-gap.js";
 import {
   expandFreshnessPathChanges,
   type FreshnessDirectoryWitness,
@@ -29,7 +31,15 @@ import {
   freshnessSymbolReplacements,
 } from "./freshness-replacement-search.js";
 
-const MAXIMUM_TOTAL_EVIDENCE_BYTES = 64 * 1024;
+/** The evidence bytes one bundle always has room for. */
+const MINIMUM_TOTAL_EVIDENCE_BYTES = 64 * 1024;
+/**
+ * ADR-1070: what each changed path and removed name adds room for once 16 of them share the
+ * minimum, so a path among many keeps the evidence it would have among 16 and pages carry the rest.
+ */
+const EVIDENCE_BYTES_PER_PATH = 4 * 1024;
+const evidenceByteBound = (items: number) =>
+  Math.max(MINIMUM_TOTAL_EVIDENCE_BYTES, items * EVIDENCE_BYTES_PER_PATH);
 const MAXIMUM_RELATED_DOCUMENTS = 3;
 
 /**
@@ -87,6 +97,8 @@ export interface FreshnessEvidenceBundleV1 {
     selectedCount: number;
     omittedCount: number;
     nextCursor: string | null;
+    /** Additive (ADR-1070): what `unavailable` stands on, by reason and path. */
+    gaps?: FreshnessEvidenceGap[];
   };
   writingContract: { writingPolicyId: string; contractHash: string };
   instructions: string;
@@ -154,22 +166,31 @@ function symbolsByTarget(finding: DocumentFreshnessFindingV1): Map<string, strin
 
 /** Whether every changed path, removed name, and listed directory entry kept an evidence item. */
 function bundleCoverage(
+  documentPath: string,
   expanded: Awaited<ReturnType<typeof expandFreshnessPathChanges>>,
   items: readonly DocumentFreshnessEvidenceItem[],
   { paths, names }: NonNullable<FreshnessEvidenceBundleV1["withoutEvidence"]>,
 ): FreshnessEvidenceBundleV1["coverage"] {
+  const gaps: FreshnessEvidenceGap[] = [
+    ...(freshnessEvidenceFileAllowed(documentPath)
+      ? []
+      : [{ reason: "document_not_readable" as const, path: documentPath }]),
+    ...expanded.gaps,
+  ];
   return {
-    status: expanded.unavailable
-      ? "unavailable"
-      : items.length === 0 ||
-          paths.length + names.length > 0 ||
-          expanded.directories.some((directory) => directory.omitted > 0)
-        ? "incomplete"
-        : "ready",
+    status:
+      gaps.length > 0
+        ? "unavailable"
+        : items.length === 0 ||
+            paths.length + names.length > 0 ||
+            expanded.directories.some((directory) => directory.omitted > 0)
+          ? "incomplete"
+          : "ready",
     selectedCount: items.length,
     omittedCount: expanded.directories.reduce((sum, directory) => sum + directory.omitted, 0),
     nextCursor:
       expanded.directories.find((directory) => directory.nextCursor !== null)?.nextCursor ?? null,
+    ...(gaps.length === 0 ? {} : { gaps }),
   };
 }
 
@@ -186,7 +207,7 @@ export async function buildFreshnessEvidenceBundle(input: {
   content: Buffer;
   cursor?: string;
   regeneration?: FreshnessRegenerationEvidence;
-  /** Defaults to 64 KiB. */
+  /** Defaults to 64 KiB, and more for more than 16 changed paths and removed names. */
   maximumEvidenceBytes?: number;
   /** Defaults to no bound: the whole document. */
   maximumDocumentBytes?: number;
@@ -196,11 +217,11 @@ export async function buildFreshnessEvidenceBundle(input: {
   const blob = (path: string, revision = finding.currentRevision) =>
     freshnessBlob(root, revision, path);
   const expanded = await expandFreshnessPathChanges(input);
-  const maximumEvidenceBytes = input.maximumEvidenceBytes ?? MAXIMUM_TOTAL_EVIDENCE_BYTES;
   let evidenceBytes = 0;
-  let truncated = expanded.directories.some((item) => item.omitted > 0) || expanded.unavailable;
+  let truncated = expanded.directories.some((item) => item.omitted > 0) || expanded.gaps.length > 0;
   const statedNames = finding.removedNames ?? [];
   let pathsLeft = expanded.changes.length + statedNames.length;
+  const maximumEvidenceBytes = input.maximumEvidenceBytes ?? evidenceByteBound(pathsLeft);
   /** The bytes one item may take now while every path not yet read keeps an equal share. */
   const share = (competing = pathsLeft) =>
     Math.floor((maximumEvidenceBytes - evidenceBytes) / Math.max(1, competing));
@@ -356,7 +377,7 @@ export async function buildFreshnessEvidenceBundle(input: {
     evidence: items.map((item) => ({ path: item.path, hash: item.hash })),
     evidenceTruncated: truncated,
     directories: expanded.directories,
-    coverage: bundleCoverage(expanded, items, withoutEvidence),
+    coverage: bundleCoverage(finding.documentPath, expanded, items, withoutEvidence),
     writingContract: documentFreshnessWritingContract(),
     instructions: documentFreshnessGenerationInstruction,
     ...(input.regeneration === undefined ? {} : { regeneration: input.regeneration }),

@@ -16,6 +16,11 @@ import { crossCheckCapturedInstruction } from "./instruction-capture-cross-check
 import { holdOwnerRule, type ProposedOwnerRule } from "./instruction-capture-held-rule.js";
 import { heldExceptionText } from "./instruction-capture-held-rule-text.js";
 import {
+  contradictedLaterRules,
+  laterRulesById,
+  type NamedLaterRule,
+} from "./instruction-capture-later-rule.js";
+import {
   LATER_WORDS_CONFLICT,
   newestSaidAt,
   readRuleSource,
@@ -186,18 +191,20 @@ async function materializeInstruction(input: {
   if (current !== null && turnsSaidSince(await readRuleSource(root, current), turns).length === 0)
     return "covered";
   const saidAt = newestSaidAt(turns);
-  const keepLater = async (): Promise<CaptureOutcome> => {
+  const keepLater = async (laterRules: readonly NamedLaterRule[]): Promise<CaptureOutcome> => {
     const { title, statement } = instruction;
     const kept = await holdOwnerRule(root, {
       proposed: { title: title ?? "", statement: statement ?? "" },
       reasonIds: ["later_owner_words_kept"],
+      laterRules,
       now: input.now,
       ...(restates === null ? {} : { restates: restates.ruleId }),
     });
     return kept === null ? "retry" : "later_words";
   };
   const replaces = [...plan.replacedPaths, ...plan.heldReplacementPaths];
-  if ((await rulesSaidLater(root, replaces, saidAt)).length > 0) return keepLater();
+  const later = await rulesSaidLater(root, replaces, saidAt);
+  if (later.length > 0) return keepLater(await laterRulesById(root, later, "would_be_replaced"));
   const check = await crossCheckCapturedInstruction({
     context: input.context,
     capture,
@@ -218,7 +225,7 @@ async function materializeInstruction(input: {
     input.state.budget.tokensToday += check.tokens;
   // The owner's later words win; asking again would not change them.
   if (check.status === "disagree" && check.reasonIds.includes(LATER_WORDS_CONFLICT))
-    return keepLater();
+    return keepLater(await contradictedLaterRules(root, check.laterConflicts));
   if (check.status === "disagree" && input.capture.crossCheckDisagreement === undefined) {
     await recordInstructionCaptureDisagreement(
       input.context.storage.paths.repositoryRoot,

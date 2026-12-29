@@ -19,7 +19,10 @@ import { gitPort, readMainRed } from "./main-red-marker.mjs";
 
 const TEMPLATE = resolve(import.meta.dirname, "../../..", PULL_REQUEST_TEMPLATE);
 const OPTIONS = Object.fromEntries(
-  ["pull-request", "head", "review", "landing", "cause"].map((name) => [name, { type: "string" }]),
+  ["pull-request", "head", "review", "urgent", "landing", "cause"].map((name) => [
+    name,
+    { type: "string" },
+  ]),
 );
 
 /** The command `args` give, or null when they give none. */
@@ -33,10 +36,10 @@ export function landingCommand(args) {
   const { positionals, values } = parsed;
   const [mode] = positionals;
   if (positionals.length !== 1) return null;
-  const { head, review, cause } = values;
+  const { head, review, urgent, cause } = values;
   if (mode === "rejoin") return { mode, landing: Number(values.landing), cause };
   if (!["land", "withdraw"].includes(mode) || !isRevision(head)) return null;
-  return { mode, number: Number(values["pull-request"]), head, review };
+  return { mode, number: Number(values["pull-request"]), head, review, urgent };
 }
 
 /**
@@ -45,16 +48,18 @@ export function landingCommand(args) {
  * to pause before it.
  */
 export function landingDriver({ checkout, log }) {
+  const git = gitPort(checkout);
   const gh = (...args) => execFileSync("gh", args, { cwd: checkout, encoding: "utf8" }).trim();
   const repository = gh("repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner");
   const github = landingGitHub({
     api: retryTransient(githubApi({ token: gh("auth", "token") })),
     repository,
+    git,
   });
   const turns = landingTurns({
     github,
     template: readFileSync(TEMPLATE, "utf8"),
-    readMainRed: () => readMainRed(gitPort(checkout)),
+    readMainRed: () => readMainRed(git),
     log,
   });
   return {

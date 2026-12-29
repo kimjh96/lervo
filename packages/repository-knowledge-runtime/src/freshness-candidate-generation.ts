@@ -102,13 +102,13 @@ async function proposedFreshnessCandidate(
     finding: entry.finding,
     evidence: bundle.evidence,
   });
-  if (captured !== null)
-    for (const request of [bundle, ...pages]) request.dependencyWitness = captured;
+  if (captured.witness !== null)
+    for (const request of [bundle, ...pages]) request.dependencyWitness = captured.witness;
   const stored = await context.storage.artifacts.put(freshnessBundleBytes(bundle));
   const admission = await admitRequest({
     root,
     bundle,
-    dependencyWitness: captured,
+    dependencies: captured,
     receiptHash: stored.contentHash,
     estimatedTokens,
     policy,
@@ -236,7 +236,7 @@ export async function generateFreshnessCandidate(input: {
       }),
       bundleHash: entry.finding.findingDigest,
     });
-    const dependencyWitness = await captureFreshnessDependencies({
+    const { witness: dependencyWitness } = await captureFreshnessDependencies({
       root,
       finding: entry.finding,
       evidence: [],

@@ -42,6 +42,18 @@ describe("how a Claude Code turn ended (ADR-0700)", () => {
     expect(made.takeTurnEnds()).toEqual([]);
   });
 
+  it("tells a turn a hook ended between two model calls from one that finished", () => {
+    const { made, write } = decoder();
+    write(result({ terminal_reason: "hook_stopped", stop_reason: "tool_use" }));
+    write(result({ terminal_reason: "completed" }));
+    write(result({ terminal_reason: "hook_stopped", is_error: true }));
+    expect(made.takeTurnEnds()).toEqual([
+      { kind: "hook_stopped" },
+      { kind: "normal" },
+      { kind: "failed" },
+    ]);
+  });
+
   it("tells the owner's stop from a failure", () => {
     const { made, write } = decoder();
     write(

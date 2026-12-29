@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 
 import {
   catalogRuleTexts,
-  durableInstructionCatalogEntry,
   inspectDurableInstructionCatalog,
   MAXIMUM_CATALOG_TEXT_BYTES,
   type RepositoryKnowledgePolicy,
@@ -12,16 +11,16 @@ import {
 const policy = { publication: { language: "en" } } as RepositoryKnowledgePolicy;
 const scan = { snapshotId: "snap", sources: [] } as unknown as RepositoryKnowledgeScan;
 
-/** A rule of about 1.9 KiB, like the larger owner rules. */
+/** A rule of about 5.6 KiB, so 64 of them pass the budget. */
 function rule(index: number) {
   const id = `rule_${String(index).padStart(24, "0")}`;
-  const content = `---\nlervo:\n  durableInstruction:\n    ruleId: ${id}\n---\n\n# Rule ${index}\n\n${"Keep this. ".repeat(170)}\n`;
+  const content = `---\nlervo:\n  durableInstruction:\n    ruleId: ${id}\n---\n\n# Rule ${index}\n\n${"Keep this. ".repeat(500)}\n`;
   // Rule 0 is the newest; the version is the store version its text became current in.
   return { path: `docs/instructions/generated/${id}.md`, content, version: 1000 - index };
 }
 
 describe("the capture catalog's bounds (ADR-0702 decision 3)", () => {
-  it("names all 64 rules, quotes the newest while 64 KiB lasts, and keeps every text for checks", () => {
+  it("names all 64 rules, quotes the newest while the budget lasts, and keeps every text for checks", () => {
     const rules = Array.from({ length: 64 }, (_, index) => rule(index));
     const catalog = inspectDurableInstructionCatalog({ policy, scan, ownerRules: rules });
     const entries = catalog.semanticCatalog.canonicalInstructions.entries;
@@ -41,7 +40,21 @@ describe("the capture catalog's bounds (ADR-0702 decision 3)", () => {
     // Checks of replaced and later rules still read each rule's text.
     const last = rules.at(-1)!;
     expect(catalogRuleTexts(catalog).find((entry) => entry.path === last.path)?.excerpt).toBe(
-      durableInstructionCatalogEntry(last).excerpt,
+      last.content,
+    );
+  });
+
+  it("carries a text past 2 KiB to its last sentence, with the parts that no longer hold", () => {
+    const partsNote = '\nWhat these sentences ask for has ended:\n- "Keep this."';
+    const long = { ...rule(1), partsNote };
+    const catalog = inspectDurableInstructionCatalog({ policy, scan, ownerRules: [long] });
+    const [entry] = catalog.semanticCatalog.canonicalInstructions.entries;
+    expect(entry!.excerpt).toBe(`${long.content}${partsNote}`);
+    expect(catalogRuleTexts(catalog)[0]!.excerpt).toBe(entry!.excerpt);
+    // The note is no part of the rule's text, so the rule's hash is its text's.
+    expect(entry!.contentHash).toBe(
+      inspectDurableInstructionCatalog({ policy, scan, ownerRules: [rule(1)] }).semanticCatalog
+        .canonicalInstructions.entries[0]!.contentHash,
     );
   });
 

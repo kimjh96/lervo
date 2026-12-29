@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-22
 Amends: [ADR-0786](0786-verify-open-pull-requests-again-when-main-changes-what-they-touch.md), decision 1; [Code quality and commit CI](../../../../foundation/code-quality-and-commit-ci.md), "The merge a pull request run verifies"
+Amended by: [ADR-1086](../merge-admission/1086-hold-a-landing-only-for-a-change-of-main-that-can-break-it.md) (decisions 1 and 4: `scripts/code-convention-reviews.json` is a fourth list)
 Related: [ADR-0802](0802-let-a-hold-name-its-run-and-sweep-ended-runs-instead-of-waiting-on-a-runner.md), [ADR-0828](0828-verify-a-pull-request-on-its-current-base-and-hold-base-changes-no-event-reported.md), `pli_c43a94c214fa33655e2fde2e`, `pli_b19ea2f684e7a345e8a4ec2e`
 
 ## Context
@@ -40,7 +41,8 @@ One case is outside this reasoning: a pull request that changes how a check work
 - **The list path alone holds fewer heads.** The same replay of 2026-12-27 selects 423 heads instead of 440. That is 4%. The 440 came from shared paths (192), ADE inputs (144), and other shared inputs (104).
 - **A push that changed only lists costs two more API reads per list,** and two more for each open pull request that changed the same list. A spent budget still stops the job at the release reserve (ADR-0718).
 - **A new list is not covered by itself.** Another shared input that becomes a list of paths holds every pull request until its comparison is added beside these three.
-- **The effect on `main` is unmeasured until this merges.** The `hold` job runs `main`'s own script, so the first push after the merge that changes only list entries is the first proof.
+- **On `main`, no head was held for the list path alone.** The rule merged as `ed153193f` at 04:20Z on 2026-12-27. The same replay over the 60 hold runs of the next 24 hours, in which 58 pushes held 691 heads, finds 0 such heads among the 660 it can explain, against 17 of 440 before. It cannot explain 31. 30 are #2623, which changed over 600 files, more than the 300 GitHub lists, so its files were unknown and every push held it. The last is #2572, held by a push that changed no list; its reason is unknown.
+- **The rule spared about 14 holds that day.** Five pushes whose only shared inputs were list entries would have held 14 more heads under the earlier rule. This is an estimate: a head that was not held is not in the log, so the replay took the nearest one the log names, or the pull request's last.
 
 ## Verification
 

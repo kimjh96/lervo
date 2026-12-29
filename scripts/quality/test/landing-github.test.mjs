@@ -5,7 +5,13 @@ import { describe, it } from "vitest";
 import { GitHubCallError, STATUS_DESCRIPTION_LIMIT } from "../lib/ci-github-rest.mjs";
 import { REQUIRED_CHECK } from "../lib/ci-main-moved.mjs";
 import { landingGitHub } from "../lib/landing-github.mjs";
-import { LANDING_CONTEXT, queueOf, requestDescription } from "../lib/landing-queue.mjs";
+import {
+  LANDING_CONTEXT,
+  URGENT_CONTEXT,
+  queueOf,
+  requestDescription,
+  urgentDescription,
+} from "../lib/landing-queue.mjs";
 import { CANCELLED_RUN } from "../lib/landing-verdict.mjs";
 import { pullRequestTimelines } from "./fixtures/github-pull-request-timelines.mjs";
 
@@ -31,7 +37,9 @@ describe("reading the queue", () => {
     state: "PENDING",
     description: requestDescription({ review, limit: 3 }),
     targetUrl: null,
+    createdAt: "2026-12-29T01:27:38Z",
   };
+  const urgency = { state: "SUCCESS", description: urgentDescription(review) };
   const node = (number, extra = {}) => ({
     number,
     title: `fix: ${number}`,
@@ -49,7 +57,7 @@ describe("reading the queue", () => {
 
   it("keeps the heads that ask, with what a landing needs of each", async () => {
     const { requests, landings } = await queueFrom([
-      node(1, { statuses: { [LANDING_CONTEXT]: asked } }),
+      node(1, { statuses: { [LANDING_CONTEXT]: asked, [URGENT_CONTEXT]: urgency } }),
       node(2),
       node(3, { statuses: { other: "PENDING" } }),
       node(4, { statuses: { [LANDING_CONTEXT]: { ...asked, state: "FAILURE" } } }),
@@ -67,8 +75,11 @@ describe("reading the queue", () => {
         fork: false,
         mergeState: "BLOCKED",
         status: asked,
+        urgency,
         review,
         limit: 3,
+        askedAt: asked.createdAt,
+        urgent: true,
       },
     ]);
   });
@@ -95,13 +106,13 @@ describe("reading the queue", () => {
 });
 
 describe("building and merging a landing", () => {
-  it("tells joined, contained and conflicting heads apart", async () => {
+  // `landing-git-merge.test.mjs` covers a head GitHub calls a conflict.
+  it("tells joined and contained heads apart", async () => {
     const joinOn = (answer) =>
       adapter({ "POST merges": answer }).github.join("landing/1-a", sha(1), "Merge");
     assert.deepEqual(await joinOn({ sha: sha(2) }), { outcome: "joined" });
     // GitHub answers 204 without a body when the branch holds the head already.
     assert.deepEqual(await joinOn(null), { outcome: "contained" });
-    assert.deepEqual(await joinOn(409), { outcome: "conflicts" });
   });
 
   it("calls a head refused only while GitHub still answers for the branch", async () => {

@@ -50,19 +50,34 @@ async function subagentStartText(
   deadline: number,
   environment: NodeJS.ProcessEnv,
 ): Promise<string> {
-  const { evidenceRoot, executionRoot } = await resolveTerminalRoots(cwd);
   const now = new Date();
-  const { lines } = await prepareTerminalBaseParts(evidenceRoot, deadline, executionRoot);
-  const base = withoutBookkeeping(lines).join(SEPARATOR);
-  // A subagent works for the session's agent, whose memory its tool calls bring too (ADR-0693).
-  const agent = await memorySessionAgent({
-    root: evidenceRoot,
-    provider,
-    providerSessionId: input.providerSessionId,
-    occasion: "delivery",
-    occurredAt: now.toISOString(),
-    environment,
-  });
+  // As at a session's start, the deadline over these reads ends before knowledge is delivered.
+  const { evidenceRoot, executionRoot, base, agent } = await withinTerminalDeadline(
+    deadline,
+    "subagent_start",
+    async () => {
+      const roots = await resolveTerminalRoots(cwd);
+      const { lines } = await prepareTerminalBaseParts(
+        roots.evidenceRoot,
+        deadline,
+        roots.executionRoot,
+      );
+      return {
+        ...roots,
+        base: withoutBookkeeping(lines).join(SEPARATOR),
+        // A subagent works for the session's agent, whose memory its tool calls bring too
+        // (ADR-0693).
+        agent: await memorySessionAgent({
+          root: roots.evidenceRoot,
+          provider,
+          providerSessionId: input.providerSessionId,
+          occasion: "delivery",
+          occurredAt: now.toISOString(),
+          environment,
+        }),
+      };
+    },
+  );
   const knowledge = await sessionStartKnowledge({
     evidenceRoot,
     executionRoot,
@@ -86,9 +101,9 @@ export async function answerSubagentStart(
   environment: NodeJS.ProcessEnv = process.env,
 ): Promise<void> {
   const deadline = startedAt + TERMINAL_HOOK_BUDGET_MS;
-  const text = await withinTerminalDeadline(deadline, "subagent_start", () =>
-    subagentStartText(io.cwd, provider, input, deadline, environment),
-  ).catch(() => null);
+  const text = await subagentStartText(io.cwd, provider, input, deadline, environment).catch(
+    () => null,
+  );
   io.stdout(
     text === null
       ? HOOK_NO_ANSWER

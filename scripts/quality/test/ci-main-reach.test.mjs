@@ -45,4 +45,13 @@ describe("what a newer main reaches (ADR-0786, ADR-1035)", () => {
     expect(reach({ files: ["packages/ui/src/b.tsx"] }).ade).toEqual(["apps/ade/src/a.ts"]);
     expect(reach({ files: ["apps/cli/src/b.ts"] })).toEqual(nothing);
   });
+
+  it("reaches through an ADE release only by a path both changed (ADR-1086)", () => {
+    const released = ["apps/ade/Cargo.lock"];
+    const reach = mainReach({ changed: [...released, "apps/ade/src/a.ts"], released });
+    expect(reach({ files: ["apps/ade/src/b.ts"] }).ade).toEqual(["apps/ade/src/a.ts"]);
+    const alone = mainReach({ changed: released, released });
+    expect(alone({ files: ["apps/ade/src/b.ts"] })).toEqual(nothing);
+    expect(alone({ files: released }).samePaths).toEqual(released);
+  });
 });

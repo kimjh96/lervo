@@ -1,6 +1,6 @@
 // ADR-1066: what removed a code name that a document still states, read from Git for its evidence.
 import {
-  removedNameSourceAllowed,
+  freshnessEvidenceFileAllowed,
   sha256,
   type DocumentFreshnessRemovedName,
 } from "@lervo/repository-knowledge";
@@ -76,7 +76,7 @@ async function sentSources(
     else if (status === "M") changed.push({ before, after: before });
   }
   const sent = ({ before, after }: ChangedSource) =>
-    removedNameSourceAllowed(before) && (after === null || removedNameSourceAllowed(after));
+    freshnessEvidenceFileAllowed(before) && (after === null || freshnessEvidenceFileAllowed(after));
   return changed
     .filter(sent)
     .sort(
