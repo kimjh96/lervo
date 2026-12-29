@@ -4,8 +4,8 @@ import {
   documentNormalizationSplit,
   partsOfUndoneSplits,
   sha256,
+  splitHeldBy,
   type DocumentNormalizationSplit,
-  type SplitSourceState,
 } from "../src/index.js";
 
 const INDEX = "# Guide\n\n- [First](guide/first.md)\n- [Second](guide/second.md)\n";
@@ -13,18 +13,19 @@ const FIRST = "docs/guide/first.md";
 const SECOND = "docs/guide/second.md";
 const guide: DocumentNormalizationSplit = {
   sourcePath: "docs/guide.md",
+  sourceContentHash: sha256("# Guide\n"),
   sourceOutputHash: sha256(INDEX),
   partPaths: [FIRST, SECOND],
 };
 const undone = (
-  sources: Record<string, SplitSourceState>,
+  held: readonly string[],
   splits: DocumentNormalizationSplit[] = [guide],
   parts = splits.flatMap((split) => split.partPaths),
 ) => [
   ...partsOfUndoneSplits({
     splits,
     parts: new Set(parts),
-    source: (path) => sources[path] ?? "left",
+    held: (split) => held.includes(split.sourcePath),
   }),
 ];
 
@@ -34,10 +35,11 @@ describe("the split a normalization record describes", () => {
   it("names the source, the hash the split gave it, and the other outputs", () => {
     expect(
       documentNormalizationSplit(
-        `sourcePath: docs/guide.md\noutputs:\n${output("docs/guide.md")}${output(FIRST)}`,
+        `sourcePath: docs/guide.md\nsourceContentHash: ${sha256("old")}\noutputs:\n${output("docs/guide.md")}${output(FIRST)}`,
       ),
     ).toEqual({
       sourcePath: "docs/guide.md",
+      sourceContentHash: sha256("old"),
       sourceOutputHash: sha256("docs/guide.md"),
       partPaths: [FIRST],
     });
@@ -58,57 +60,58 @@ describe("the split a normalization record describes", () => {
   });
 });
 
+describe("a source that leaves its text to the parts of its split", () => {
+  it.each([
+    ["the text the split wrote", INDEX],
+    ["a link", "[First](guide/first.md)"],
+    ["a link with an anchor", "[First](guide/first.md#old)"],
+    ["a link from the same folder", "[First](./guide/first.md)"],
+    ["a link with a title", '[First](guide/first.md "one")'],
+    ["a link in angle brackets", "[First](<guide/first.md>)"],
+    ["a reference link", "[First][f]\n\n[f]: guide/first.md"],
+    ["a path from the repository root", "[First](/docs/guide/first.md)"],
+    ["the folder", "[Parts](guide/)"],
+    ["code", "`docs/guide/first.md`"],
+    ["HTML", '<a href="guide/first.md">First</a>'],
+  ])("is known by %s", (_, text) => {
+    expect(splitHeldBy(guide, text)).toBe(true);
+  });
+
+  it("is known by a part's percent-encoded name", () => {
+    const korean = { ...guide, partPaths: ["docs/안내/첫째.md"] };
+    expect(splitHeldBy(korean, `[1](${encodeURI("안내/첫째.md")})`)).toBe(true);
+    expect(splitHeldBy(korean, "[1](안내/첫째.md)")).toBe(true);
+  });
+
+  it("is not one that names no part, or a folder the source is in too", () => {
+    expect(splitHeldBy(guide, "# Guide\n\nThe whole text again, a guide.\n")).toBe(false);
+    const beside = { ...guide, partPaths: ["docs/first.md"] };
+    expect(splitHeldBy(beside, "# Guide\n\nSee docs/ for more.\n")).toBe(false);
+  });
+
+  it("is one that is gone only when the split removed it", () => {
+    expect(splitHeldBy(guide, null)).toBe(false);
+    expect(splitHeldBy({ ...guide, sourceOutputHash: null }, null)).toBe(true);
+  });
+});
+
 describe("the parts of undone splits", () => {
-  it("lets go of every part once the source has other text that links to none", () => {
-    expect(undone({ "docs/guide.md": { text: "# Guide\n\nThe whole text again.\n" } })).toEqual([
-      FIRST,
-      SECOND,
-    ]);
+  it("are every part of a split that no longer holds them", () => {
+    expect(undone([])).toEqual([FIRST, SECOND]);
+    expect(undone(["docs/guide.md"])).toEqual([]);
   });
 
-  it.each<[string, SplitSourceState]>([
-    ["the source is as the split wrote it", { text: INDEX }],
-    ["the source changed and links to one part", { text: "# New\n\n[First](guide/first.md)\n" }],
-    ["nothing shows that a commit undid the split", "left"],
-  ])("holds every part while %s", (_, source) => {
-    expect(undone({ "docs/guide.md": source })).toEqual([]);
+  it("are only among the asked paths", () => {
+    expect(undone([], [guide], [SECOND])).toEqual([SECOND]);
   });
 
-  it("holds the parts of a source that links to none, as the split itself wrote it", () => {
-    const text = "# Guide\n\nThe parts are in the folder.\n";
-    expect(
-      undone({ "docs/guide.md": { text } }, [{ ...guide, sourceOutputHash: sha256(text) }]),
-    ).toEqual([]);
+  it("are none that another split still holds", () => {
+    const other = { ...guide, sourcePath: "docs/other.md", partPaths: [FIRST] };
+    expect(undone(["docs/other.md"], [guide, other])).toEqual([SECOND]);
   });
 
-  it("lets go of every part when a commit removed the source", () => {
-    expect(undone({ "docs/guide.md": "undone" })).toEqual([FIRST, SECOND]);
-  });
-
-  it("names only the asked paths", () => {
-    expect(undone({ "docs/guide.md": "undone" }, [guide], [SECOND])).toEqual([SECOND]);
-  });
-
-  it("holds a part that another split still holds", () => {
-    const other = { sourcePath: "docs/other.md", sourceOutputHash: null, partPaths: [FIRST] };
-    expect(
-      undone(
-        { "docs/guide.md": "undone", "docs/other.md": { text: "[First](guide/first.md)\n" } },
-        [guide, other],
-      ),
-    ).toEqual([SECOND]);
-  });
-
-  it("lets go of the parts of a part it let go", () => {
-    const nested = {
-      sourcePath: FIRST,
-      sourceOutputHash: null,
-      partPaths: ["docs/guide/first/deep.md"],
-    };
-    const sources = {
-      "docs/guide.md": { text: "# Guide\n" },
-      [FIRST]: { text: "[Deep](first/deep.md)\n" },
-    };
-    expect(undone(sources, [guide, nested])).toEqual([FIRST, SECOND, "docs/guide/first/deep.md"]);
+  it("take the parts of a part along", () => {
+    const nested = { ...guide, sourcePath: FIRST, partPaths: ["docs/guide/first/deep.md"] };
+    expect(undone([FIRST], [guide, nested])).toEqual([FIRST, SECOND, "docs/guide/first/deep.md"]);
   });
 });

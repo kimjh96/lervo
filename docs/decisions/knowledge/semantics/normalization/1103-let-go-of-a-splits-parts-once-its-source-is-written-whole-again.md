@@ -24,10 +24,13 @@ The base commit of a view was also dated 2000-01-01, to make the same base the s
 
 ## Decision
 
-1. **A part lives as long as a split holds it.** A split holds its parts while its source has the text the split gave it, or any text that links to at least one of the parts. A part that several records name needs one of them to hold it. A part can be the source of a split of its own, so letting go of it lets go of its parts.
-2. **A source that is gone lets go of its parts only when a commit removed it.** The store still has a proposal for the source then, and that proposal is no longer pending. A source that a pending proposal removes, or that no proposal names, keeps its parts, because nothing shows that the split was undone.
-3. **The view's base leaves such parts out.** `packages/repository-knowledge/src/document-normalization-split.ts` decides, and `packages/repository-knowledge-runtime/src/knowledge-store-view-split-parts.ts` reads the records and the sources.
-4. **The sync withdraws the parts this checkout proposed.** It does so in one store version, only while the store still holds what it read. If another writer changed one, nothing of that version is stored and the next sync decides again. A part another checkout proposed stays stored, because that checkout's commit may still hold the split.
+1. **A split holds its parts while its source leaves text to them.** The source does so when it has the text the split gave it, or when it names a part: by its file name, or by a folder the source is not in. The form of a link does not matter. A part that several records name needs one of them to hold it. A part can be the source of a split of its own, so letting go of it lets go of its parts.
+2. **A split is undone only on evidence.** The parts can be the only copy of what they say, so anything that does not show otherwise keeps them. The source's text now must leave nothing to them, and:
+   - no version of the source that a commit held since the text the split was made of leaves text to them. A commit that took the split keeps its parts, whatever a later one says. When a shallow history ends before that text, nothing is known and the parts stay;
+   - when the source is gone, no committed Markdown file names a part, and a proposal for the source is still stored. Otherwise nothing tells why it is gone;
+   - when another proposal for the source waits, an ended proposal of the split is stored beside it. Otherwise the waiting text can be the split's own, edited since.
+3. **The view's base leaves the parts of an undone split out.** `packages/repository-knowledge/src/document-normalization-split.ts` decides what a text leaves to the parts, and `packages/repository-knowledge-runtime/src/knowledge-store-view-split-parts.ts` reads the records, the proposals, and the history.
+4. **An undone split is withdrawn whole.** The sync removes the source's ended proposal and the parts in one store version, only while the store still holds what it read. If another writer changed one, nothing of that version is stored and the next sync decides again. Past 200 items the source's proposals go first, so an interruption never leaves one whose parts are gone. A proposal of another checkout stays stored, and so do the parts that its proposal for the source needs.
 5. **A base commit takes the date of the commit it is built on.** The same base is still the same commit.
 
 ## States, privacy, and failure meaning
@@ -37,18 +40,28 @@ No event, state, or failure code is added. A withdrawal is a store version that 
 ## Consequences
 
 - The source's own text is not touched. What a part said is in the committed source, in the text its owner chose. The withdrawn bytes stay in the store's history.
+- A commit that rewrote the source can be reverted, or not reach the base branch for a while. The split is gone by then, so nothing offers an index whose parts are nowhere. The source is whole and waits for normalization again, which costs another provider call.
 - A freshness edit made on a part goes with it. If the committed source has the same fault, freshness asks about the source.
 - The source is pending for normalization again, and its new split can use the old paths.
-- A source rewritten by hand that links to one part keeps all of them.
+- A source rewritten by hand that names one part keeps all of them. So does one that only happens to hold a part's file name, which leaves outdated parts in the view as before.
+- The history of a source is read only when its text leaves nothing to the parts, and only back to the text the split was made of.
+
+## Rejected alternatives
+
+- **Withdraw only the parts.** The first version of this change did. The source's proposal stayed stored, and became pending again when the commit was reverted or before it reached the base branch. A pull request was then offered the index alone, and applying it would have lost the text.
+- **Keep everything stored and only leave the parts out where they are read.** Each reader of proposals would have to decide the same, the commit gate with its 1.5 seconds included. A new split replaces the source's record, after which nothing would name the old parts and they would return.
+- **Read the source's links.** Titles, angle brackets, references, root paths, folders, code, and HTML each need their own case, and a form nobody listed loses the parts.
 
 ## Implementation limits
+
+- An index that its author changed so that it names no part, committed before the split's own text ever was, reads as a rewrite. The parts then leave with their split.
 
 - Between the commit and the next sync, a session can still be offered an outdated part. While upkeep is stopped, that lasts until it runs again.
 - A view built before this change keeps the old date until its base next moves.
 
 ## Verification
 
-- `packages/repository-knowledge/test/document-normalization-split.test.ts`: the decision, including nested splits and a part two splits name.
-- `packages/repository-knowledge-runtime/test/knowledge-store-view-split-parts.test.ts`: the view and the store after a commit applies, edits, rewrites, or removes the source; a second split; another checkout's part; a race; and the date.
+- `packages/repository-knowledge/test/document-normalization-split.test.ts`: what a text leaves to the parts, in eleven forms, and which parts go, nested splits and a part two splits name included.
+- `packages/repository-knowledge-runtime/test/knowledge-store-view-split-parts.test.ts`: the view and the store after a commit applies, edits, renames, rewrites, or removes the source; a rewrite not pushed yet, reverted, or reset; a cut-off history; a second split; another checkout's proposals; a race; and the date.
 - Read-only replay on the four repositories of the owner's Mac, 2026-12-29: exactly the 15 outdated parts leave the first repository's base, and none leaves the others. Building the base took no longer than before.
 - After a release holds this change: the freshness findings about those parts are gone and its next split is applied. Not measured yet.

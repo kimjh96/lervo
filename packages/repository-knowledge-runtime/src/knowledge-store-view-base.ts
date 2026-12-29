@@ -23,13 +23,12 @@ import {
   documentProposalPending,
   readDocumentProposalContent,
   readDocumentProposals,
-  type StoredDocumentProposal,
 } from "./knowledge-store-document-proposal.js";
 import { readKnowledgeItemPaths } from "./knowledge-store-item-paths.js";
 import { readKnowledgeRuleProfile } from "./knowledge-rule-changes.js";
 import { readKnowledgeContent, readKnowledgeStore } from "./knowledge-store.js";
 import { committedFiles, committedPaths, writeBaseCommit } from "./knowledge-store-view-git.js";
-import { undoneSplitParts } from "./knowledge-store-view-split-parts.js";
+import { undoneSplits, type UndoneSplits } from "./knowledge-store-view-split-parts.js";
 
 export const KNOWLEDGE_POLICY_PATH = ".lervo/knowledge/policy.yaml";
 
@@ -39,8 +38,8 @@ export interface KnowledgeStoreViewBase {
   entries: Map<string, Uint8Array | null>;
   /** The proposal items read, applied or left out as an undone split's part: content hash by ID. */
   proposals: Map<string, string>;
-  /** Pending proposals left out because the split they are a part of was undone in its source. */
-  undoneParts: StoredDocumentProposal[];
+  /** The splits a commit undid, whose parts the base leaves out. */
+  undoneSplits: UndoneSplits;
   /** Bridge records the base rebound: no change of the view shows them, so harvest is told. */
   reboundRecords: string[];
   /** Names the base's content, so an unchanged store and `head` rebuild nothing. */
@@ -127,8 +126,8 @@ export async function knowledgeStoreViewBase(
   });
   for (const proposal of pending)
     entries.set(proposal.path, await readDocumentProposalContent(storage, proposal));
-  const undoneParts = await undoneSplitParts({ checkoutRoot, head, entries, proposals, pending });
-  for (const part of undoneParts) entries.delete(part.path);
+  const undone = await undoneSplits({ storage, checkoutRoot, head, entries, proposals, pending });
+  for (const part of undone.parts) entries.delete(part.path);
   const read = new Map(pending.map((proposal) => [proposal.itemId, proposal.itemContentHash]));
   const reboundRecords = await rebindInstructionBridges(checkoutRoot, head, entries);
   // A file under a moved root that the store does not hold, such as one left before the cleanup
@@ -156,7 +155,7 @@ export async function knowledgeStoreViewBase(
       proposals: [...read].sort(([left], [right]) => (left < right ? -1 : 1)),
     }),
   );
-  return { head, entries, proposals: read, undoneParts, reboundRecords, digest };
+  return { head, entries, proposals: read, undoneSplits: undone, reboundRecords, digest };
 }
 
 /** Writes the base as a commit on `head`; the same base is the same commit. */

@@ -33,7 +33,7 @@ export function viewGit(
   root: string,
   args: string[],
   operation: string,
-  options: { env?: NodeJS.ProcessEnv; input?: string } = {},
+  options: { env?: NodeJS.ProcessEnv; input?: string; nothingCode?: number } = {},
 ): Promise<Buffer> {
   recordSynchronousGitProcess(args);
   return new Promise((resolveRun, reject) => {
@@ -51,7 +51,8 @@ export function viewGit(
       reject(new KnowledgeStoreViewGitError(operation, { cause: error })),
     );
     child.on("close", (code) => {
-      if (code === 0) resolveRun(Buffer.concat(out));
+      if (code === 0 || (code !== null && code === options.nothingCode))
+        resolveRun(Buffer.concat(out));
       else
         reject(
           new KnowledgeStoreViewGitError(operation, {
@@ -191,6 +192,21 @@ async function committedModes(
   );
 }
 
+/** The bytes of each blob, in order. */
+async function readBlobs(root: string, blobs: readonly string[]): Promise<Buffer[]> {
+  if (blobs.length === 0) return [];
+  const output = await viewGit(root, ["cat-file", "--batch"], "blob", {
+    input: `${blobs.join("\n")}\n`,
+  });
+  let offset = 0;
+  return blobs.map(() => {
+    const newline = output.indexOf(0x0a, offset);
+    const size = Number(output.subarray(offset, newline).toString("utf8").split(" ")[2]);
+    offset = newline + 1 + size + 1;
+    return output.subarray(newline + 1, newline + 1 + size);
+  });
+}
+
 /** Committed blob bytes of `paths` at `commit`; an absent path is missing from the map. */
 export async function committedFiles(
   root: string,
@@ -208,18 +224,72 @@ export async function committedFiles(
       const match = /^\d{6} blob ([0-9a-f]{40,64})\t(.+)$/su.exec(line);
       return match === null ? [] : [{ blob: match[1]!, path: match[2]! }];
     });
-  const output = await viewGit(root, ["cat-file", "--batch"], "blob", {
-    input: `${listing.map((entry) => entry.blob).join("\n")}\n`,
-  });
-  const files = new Map<string, Buffer>();
-  let offset = 0;
-  for (const entry of listing) {
-    const newline = output.indexOf(0x0a, offset);
-    const size = Number(output.subarray(offset, newline).toString("utf8").split(" ")[2]);
-    files.set(entry.path, output.subarray(newline + 1, newline + 1 + size));
-    offset = newline + 1 + size + 1;
+  const contents = await readBlobs(
+    root,
+    listing.map((entry) => entry.blob),
+  );
+  return new Map(listing.map((entry, index) => [entry.path, contents[index]!]));
+}
+
+/** Whether a Markdown file of `commit` holds one of `names`, as plain text. */
+export async function committedMention(
+  root: string,
+  commit: string,
+  names: Iterable<string>,
+): Promise<boolean> {
+  const patterns = [...names].flatMap((name) => ["-e", name]);
+  if (patterns.length === 0) return false;
+  const files = await viewGit(
+    root,
+    ["grep", "-l", "-I", "-F", ...patterns, commit, "--", "*.md", "*.mdx"],
+    "mention",
+    // Git answers 1, and prints nothing, when no file matches.
+    { nothingCode: 1 },
+  );
+  return files.length > 0;
+}
+
+/** How many versions of a file are read at once; a caller usually stops within the first few. */
+const VERSIONS_READ_AT_ONCE = 16;
+
+/**
+ * Whether `commit`'s history shows a version of the file at `path` that `wanted` accepts, newest
+ * first, before the first one `end` accepts. A commit that removed the file is a version, `null`.
+ * `unknown` when a shallow history ends before either.
+ */
+export async function committedVersion(
+  root: string,
+  commit: string,
+  path: string,
+  wanted: (bytes: Buffer | null) => boolean,
+  end: (bytes: Buffer | null) => boolean,
+): Promise<"found" | "none" | "unknown"> {
+  // Asked before the history is read: a fetch that ends in between only makes this answer careful.
+  const shallow = await viewGit(root, ["rev-parse", "--is-shallow-repository"], "history");
+  const log = await viewGit(
+    root,
+    [
+      ...["log", "-m", "--raw", "--no-abbrev", "--no-renames", "--format="],
+      ...[commit, "--", `:(literal)${path}`],
+    ],
+    "history",
+  );
+  const versions = [
+    ...log.toString("utf8").matchAll(/^:\d{6} \d{6} [0-9a-f]+ ([0-9a-f]+) [A-Z]/gmu),
+  ].map(([, blob]) => (/^0+$/u.test(blob!) ? null : blob!));
+  for (let start = 0; start < versions.length; start += VERSIONS_READ_AT_ONCE) {
+    const page = versions.slice(start, start + VERSIONS_READ_AT_ONCE);
+    const contents = await readBlobs(
+      root,
+      page.filter((blob) => blob !== null),
+    );
+    for (const blob of page) {
+      const bytes = blob === null ? null : contents.shift()!;
+      if (wanted(bytes)) return "found";
+      if (end(bytes)) return "none";
+    }
   }
-  return files;
+  return shallow.toString("utf8").trim() === "false" ? "none" : "unknown";
 }
 
 /**

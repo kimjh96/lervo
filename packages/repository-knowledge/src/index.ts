@@ -118,8 +118,9 @@ export * from "./document-normalization-record-source.js";
 export {
   documentNormalizationSplit,
   partsOfUndoneSplits,
+  splitHeldBy,
+  splitPartNames,
   type DocumentNormalizationSplit,
-  type SplitSourceState,
 } from "./document-normalization-split.js";
 export * from "./document-format-ownership.js";
 export { documentNormalizationRecordsForSources } from "./document-normalization-record-retirement.js";

@@ -1,5 +1,5 @@
 // The parts of a split whose source a commit changed (ADR-1103).
-import { readFile, writeFile } from "node:fs/promises";
+import { readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { sha256 } from "@lervo/repository-knowledge";
@@ -9,8 +9,9 @@ import {
   documentProposalItemId,
   encodeDocumentProposal,
 } from "../src/knowledge-store-document-proposal.js";
+import { inspectDocumentProposals } from "../src/knowledge-proposal-lifecycle.js";
 import { knowledgeStoreViewBase } from "../src/knowledge-store-view-base.js";
-import { withdrawUndoneSplitParts } from "../src/knowledge-store-view-split-parts.js";
+import { withdrawUndoneSplits } from "../src/knowledge-store-view-split-parts.js";
 import { readKnowledgeStore, writeKnowledge } from "../src/knowledge-store.js";
 import { isolateKnowledgeStoreState, withStore } from "./knowledge-store-checkout-fixture.js";
 import { git, write } from "./knowledge-store-migration-fixture.js";
@@ -43,17 +44,28 @@ const splitRecord = (source: string, outputs: Record<string, string>) =>
     .join("")}`;
 
 /** Splits the guide in the view and harvests it, as a normalization there does. */
-async function split(root: string) {
+async function split(root: string, index: string | null = INDEX) {
   const location = await sync(root);
   const source = await guideIn(location);
-  await writeFile(join(location.viewRoot, "docs/guide.md"), INDEX);
+  if (index === null) await rm(join(location.viewRoot, "docs/guide.md"));
+  else await writeFile(join(location.viewRoot, "docs/guide.md"), index);
   for (const [path, text] of Object.entries(PARTS)) await write(location.viewRoot, path, text);
   await writeFile(
     join(location.viewRoot, RECORD),
-    splitRecord(source, { "docs/guide.md": INDEX, ...PARTS }),
+    splitRecord(source, { ...(index === null ? {} : { "docs/guide.md": index }), ...PARTS }),
   );
   return harvestOnly(root, location);
 }
+
+/** What a commit that touches a document would be offered: the proposals pending on `origin`. */
+const offered = (root: string) =>
+  withStore(root, async (store) =>
+    (await inspectDocumentProposals(store, root)).proposals
+      .filter((proposal) => proposal.pending)
+      .map((proposal) => proposal.path)
+      .sort(),
+  );
+const push = (root: string) => git(root, "push", "--quiet", "--force", "origin", "HEAD:main");
 
 const partsIn = async (viewRoot: string) =>
   (
@@ -113,7 +125,7 @@ describe("the parts of a split in the knowledge store view", () => {
     const location = await sync(root);
     expect(await guideIn(location)).toBe(OWN);
     expect(await partsIn(location.viewRoot)).toEqual([]);
-    expect(await proposedPaths(root)).toEqual(["docs/guide.md"]);
+    expect(await proposedPaths(root)).toEqual([]);
     // Nothing is left to withdraw, so the next sync neither writes nor moves.
     const version = await storeVersion(root);
     const head = git(location.viewRoot, "rev-parse", "HEAD");
@@ -145,7 +157,7 @@ describe("the parts of a split in the knowledge store view", () => {
       expect(await proposedPaths(root)).toEqual(expect.arrayContaining(Object.keys(PARTS)));
       await commitGuide(root, text);
       await sync(root);
-      expect(await proposedPaths(root)).toEqual(["docs/guide.md"]);
+      expect(await proposedPaths(root)).toEqual([]);
     }
   });
 
@@ -155,7 +167,7 @@ describe("the parts of a split in the knowledge store view", () => {
     await giveToAnotherCheckout(root, "docs/guide/first.md");
     await commitGuide(root, OWN);
     expect(await partsIn((await sync(root)).viewRoot)).toEqual([]);
-    expect(await proposedPaths(root)).toEqual(["docs/guide.md", "docs/guide/first.md"]);
+    expect(await proposedPaths(root)).toEqual(["docs/guide/first.md"]);
     // The view read that proposal, so a new split here replaces it instead of racing it forever.
     expect(await split(root)).toMatchObject({ status: "stored", proposals: 3, raced: 0 });
   });
@@ -178,6 +190,127 @@ describe("the parts of a split in the knowledge store view", () => {
     );
   });
 
+  // Nari's review of 1dcbafe4fc: the parts went and the index stayed, so a commit that reached
+  // origin late, or was taken back, offered an index whose parts were nowhere.
+  it("never leave the source's index offered without them, before the rewrite is pushed", async () => {
+    const root = await moved();
+    push(root);
+    await split(root);
+    expect(await offered(root)).toEqual(["docs/guide.md", ...Object.keys(PARTS)]);
+    await commitGuide(root, OWN);
+    expect(await offered(root)).toEqual(["docs/guide.md", ...Object.keys(PARTS)]);
+    await sync(root);
+    expect(await offered(root)).toEqual([]);
+  });
+
+  it.each([
+    ["reverted", (root: string) => git(root, "revert", "--no-edit", "HEAD")],
+    ["taken back", (root: string) => git(root, "reset", "--hard", "--quiet", "HEAD^")],
+  ])(
+    "go with the source's index, so a rewrite that is %s leaves the text whole",
+    async (_, back) => {
+      const root = await moved();
+      await split(root);
+      await commitGuide(root, OWN);
+      await sync(root);
+      back(root);
+      push(root);
+      const location = await sync(root);
+      expect(await guideIn(location)).toBe(GUIDE);
+      expect(await partsIn(location.viewRoot)).toEqual([]);
+      expect(await offered(root)).toEqual([]);
+      // The source waits for normalization again, and its next split is whole.
+      await split(root);
+      expect(await offered(root)).toEqual(["docs/guide.md", ...Object.keys(PARTS)]);
+    },
+  );
+
+  it("stay once a commit took the index, whatever the source says later", async () => {
+    const root = await moved();
+    await split(root);
+    await commitGuide(root, INDEX);
+    for (const text of ["# Guide\n\nNo part is named.\n", OWN]) {
+      await commitGuide(root, text);
+      expect(await partsIn((await sync(root)).viewRoot)).toEqual(Object.keys(PARTS));
+    }
+    git(root, "mv", "docs/guide.md", "docs/handbook.md");
+    git(root, "commit", "--quiet", "-m", "docs: rename the guide");
+    expect(await partsIn((await sync(root)).viewRoot)).toEqual(Object.keys(PARTS));
+    expect(await proposedPaths(root)).toEqual(expect.arrayContaining(Object.keys(PARTS)));
+  });
+
+  it("stay when one commit took the index and moved it", async () => {
+    const root = await moved();
+    await split(root);
+    git(root, "mv", "docs/guide.md", "docs/handbook.md");
+    await write(root, "docs/handbook.md", INDEX);
+    git(root, "commit", "--quiet", "--all", "-m", "docs: take the split under another name");
+    expect(await partsIn((await sync(root)).viewRoot)).toEqual(Object.keys(PARTS));
+  });
+
+  it("stay once a commit took an index its author had changed", async () => {
+    const root = await moved();
+    await split(root);
+    await commitGuide(root, "# Our guide\n\n1. [First](guide/first.md 'one')\n");
+    await commitGuide(root, OWN);
+    expect(await partsIn((await sync(root)).viewRoot)).toEqual(Object.keys(PARTS));
+  });
+
+  it("stay while the history that could show such a commit is cut off", async () => {
+    const root = await moved();
+    await split(root);
+    await commitGuide(root, OWN);
+    const head = git(root, "rev-parse", "HEAD").trim();
+    await writeFile(join(root, ".git/shallow"), `${head}\n`);
+    expect(await partsIn((await sync(root)).viewRoot)).toEqual(Object.keys(PARTS));
+    await rm(join(root, ".git/shallow"));
+    expect(await partsIn((await sync(root)).viewRoot)).toEqual([]);
+  });
+
+  it("stay while the waiting index was edited so that it names none of them", async () => {
+    const root = await moved();
+    await split(root);
+    const location = await sync(root);
+    await writeFile(join(location.viewRoot, "docs/guide.md"), "# Guide\n\nIn parts.\n");
+    await harvestOnly(root, location);
+    expect(await partsIn((await sync(root)).viewRoot)).toEqual(Object.keys(PARTS));
+  });
+
+  it("leave when a proposal for the rewritten source waits beside the ended split", async () => {
+    const root = await moved();
+    await split(root);
+    await giveToAnotherCheckout(root, "docs/guide.md");
+    await commitGuide(root, OWN);
+    const location = await sync(root);
+    // The other checkout may still offer its index, so its parts stay stored.
+    expect(await partsIn(location.viewRoot)).toEqual([]);
+    expect(await proposedPaths(root)).toEqual(["docs/guide.md", ...Object.keys(PARTS)]);
+    await writeFile(join(location.viewRoot, "docs/guide.md"), `${OWN}\nCorrected.\n`);
+    await harvestOnly(root, location);
+    expect(await partsIn((await sync(root)).viewRoot)).toEqual([]);
+  });
+
+  it("stay once a commit took a split that removed its source", async () => {
+    const root = await moved();
+    await split(root, null);
+    expect(await partsIn((await sync(root)).viewRoot)).toEqual(Object.keys(PARTS));
+    git(root, "rm", "--quiet", "docs/guide.md");
+    git(root, "commit", "--quiet", "-m", "docs: take the split");
+    expect(await partsIn((await sync(root)).viewRoot)).toEqual(Object.keys(PARTS));
+    await write(root, "docs/guide.md", OWN);
+    git(root, "add", "docs/guide.md");
+    git(root, "commit", "--quiet", "-m", "docs: write a new guide");
+    expect(await partsIn((await sync(root)).viewRoot)).toEqual(Object.keys(PARTS));
+  });
+
+  it("go with the removal of the source once a commit rewrote it instead", async () => {
+    const root = await moved();
+    await split(root, null);
+    await commitGuide(root, OWN);
+    expect(await partsIn((await sync(root)).viewRoot)).toEqual([]);
+    expect(await proposedPaths(root)).toEqual([]);
+  });
+
   it("leave a new document that no split wrote", async () => {
     const root = await moved();
     const location = await sync(root);
@@ -195,17 +328,21 @@ describe("the parts of a split in the knowledge store view", () => {
     await split(root);
     await commitGuide(root, OWN);
     const head = git(root, "rev-parse", "HEAD").trim();
-    const { undoneParts } = await withStore(root, (store) =>
+    const { undoneSplits } = await withStore(root, (store) =>
       knowledgeStoreViewBase(root, store, head),
     );
-    expect(undoneParts.map((part) => part.path).sort()).toEqual(Object.keys(PARTS));
+    // The source's proposal comes first, so no withdrawal leaves it without its parts.
+    expect(undoneSplits.withdrawable.map((proposal) => proposal.path)).toEqual([
+      "docs/guide.md",
+      ...Object.keys(PARTS),
+    ]);
     await giveToAnotherCheckout(root, "docs/guide/first.md");
     expect(
-      await withStore(root, (store) => withdrawUndoneSplitParts(store, root, undoneParts)),
+      await withStore(root, (store) => withdrawUndoneSplits(store, undoneSplits.withdrawable)),
     ).toBe(false);
     expect(await proposedPaths(root)).toEqual(["docs/guide.md", ...Object.keys(PARTS)]);
     await sync(root);
-    expect(await proposedPaths(root)).toEqual(["docs/guide.md", "docs/guide/first.md"]);
+    expect(await proposedPaths(root)).toEqual(["docs/guide/first.md"]);
   });
 });
 
