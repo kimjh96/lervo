@@ -6,6 +6,7 @@ import {
   type AgentInstructionSource,
   type WorkforceAgent,
 } from "@lervo/agent-workforce";
+import { messageText } from "@lervo/message-catalog";
 import { recordEffectNotice } from "@lervo/project";
 import type { HeldInstructionEffect } from "@lervo/repository-knowledge";
 
@@ -32,6 +33,9 @@ const codeOf = (error: unknown): string =>
 const shellText = (text: string) =>
   `$'${text.replace(/[\\']/gu, "\\$&").replace(/\n/gu, "\\n").replace(/\t/gu, "\\t")}'`;
 
+const refused = (agent: WorkforceAgent, code: string) =>
+  messageText("agentInstruction.notChanged.refused", { agent: agent.displayName, code });
+
 const listCommand = (agent: WorkforceAgent) =>
   `lervo agent instructions list --agent ${agent.agentId}`;
 
@@ -45,7 +49,7 @@ function notice(
     effect: told.effect,
     targets: [input.agent.agentId, ...told.instructionIds],
     reason: told.reason,
-    crossCheck: { reviewers: ["independent cross-check"], verdict: "agreed" },
+    crossCheck: { reviewers: [messageText("agentInstruction.reviewer")], verdict: "agreed" },
     undo: told.undo,
   });
 }
@@ -53,14 +57,14 @@ function notice(
 /** The words change what the agent holds, but nothing was written: the owner is told why. */
 async function leaveUnchanged(
   input: AgreedOwnerInstruction,
-  why: string,
+  reason: string,
   instructionIds: string[] = [],
 ): Promise<KeptOwnerInstruction> {
   try {
     await notice(input, {
       effect: "owner_instruction_not_changed",
       instructionIds,
-      reason: `Your words change what ${input.agent.displayName} holds, but nothing changed: ${why}`,
+      reason,
       undo: listCommand(input.agent),
     });
   } catch {
@@ -91,7 +95,7 @@ async function add(input: AgreedOwnerInstruction): Promise<KeptOwnerInstruction 
   await notice(input, {
     effect: "owner_instruction_to_agent",
     instructionIds: kept === undefined ? [] : [kept.instructionId],
-    reason: `Your ${kind} for ${agent.displayName} is kept on that agent, not as a rule for every agent`,
+    reason: messageText("agentInstruction.added", { kind, agent: agent.displayName }),
     undo:
       kept === undefined
         ? listCommand(agent)
@@ -124,20 +128,25 @@ async function replace(
     const code = codeOf(error);
     // The agent changed while the check ran: what it holds now is judged again.
     if (code === "agent_state_conflict") return { deferred: code };
-    return leaveUnchanged(input, code, [old.instructionId]);
+    return leaveUnchanged(input, refused(agent, code), [old.instructionId]);
   }
   const kept = changed.instructions![at]!;
   try {
     await notice(input, {
       effect: "owner_instruction_replaced",
       instructionIds: [kept.instructionId, old.instructionId],
-      reason: `Your new ${kept.kind} for ${agent.displayName} took the place of the one your words change`,
+      reason: messageText("agentInstruction.replaced", {
+        kind: kept.kind,
+        agent: agent.displayName,
+      }),
       undo: `lervo agent instructions replace --agent ${agent.agentId} --instruction ${kept.instructionId} --text ${shellText(old.text)} --revision ${changed.revision} --write`,
     });
   } catch {
     // The undo is the only copy of the old text, so without it the old text goes back.
     await put(changed, kept.instructionId, old.source, old.text);
-    return leaveUnchanged(input, "agent_instruction_undo_unwritten", [old.instructionId]);
+    return leaveUnchanged(input, refused(agent, "agent_instruction_undo_unwritten"), [
+      old.instructionId,
+    ]);
   }
   return { outcome: "agent_instruction" };
 }
@@ -158,6 +167,9 @@ export async function keepOwnerInstruction(
   }
   if (effect.effect === "already_held") return { outcome: "covered" };
   if (effect.effect === "unclear")
-    return leaveUnchanged(input, "which instruction, or how much of it, was not clear");
+    return leaveUnchanged(
+      input,
+      messageText("agentInstruction.notChanged.unclear", { agent: input.agent.displayName }),
+    );
   return add(input);
 }

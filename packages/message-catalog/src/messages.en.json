@@ -1,4 +1,24 @@
 {
+  "agentInstruction.added": {
+    "defaultMessage": "Your {kind} for {agent} is kept on that agent, not as a rule for every agent",
+    "description": "Notice after the owner's words to one agent were kept as its instruction. kind is persona, focus, or habit; agent is its name."
+  },
+  "agentInstruction.notChanged.refused": {
+    "defaultMessage": "Your words change what {agent} holds, but nothing changed: {code}",
+    "description": "Notice that the owner's words did not replace an agent's instruction because the write was refused. code is the fixed failure code."
+  },
+  "agentInstruction.notChanged.unclear": {
+    "defaultMessage": "Your words change what {agent} holds, but nothing changed: which instruction, or how much of it, was not clear",
+    "description": "Notice that the owner's words did not replace an agent's instruction because the check could not name one whole instruction they change."
+  },
+  "agentInstruction.replaced": {
+    "defaultMessage": "Your new {kind} for {agent} took the place of the one your words change",
+    "description": "Notice after the owner's words replaced one instruction an agent held. kind is persona, focus, or habit; agent is its name."
+  },
+  "agentInstruction.reviewer": {
+    "defaultMessage": "independent cross-check",
+    "description": "Who agreed to the change in a notice about an agent's instruction."
+  },
   "agentMemory.lessonFiles.reason": {
     "defaultMessage": "{marked, plural, one {1 lesson} other {{marked} lessons}} from a review or a check now name exact files: the files of a large change it held as folders, read from the commit it rests on, and the files its text gives as where a check failed; {kept} keep only their folders, because Git no longer holds the commit or it does not cover them. Store version {version} changed only that field",
     "description": "Why Lervo wrote a store version that adds exact files to lessons a review or a check left. kept counts the lessons it could not do this for."
