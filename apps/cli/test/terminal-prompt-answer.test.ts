@@ -309,6 +309,59 @@ describe("the prompt hook's answer within the provider's limit", () => {
     expect(last.additionalContext).not.toContain("command_outgrew_memory");
   });
 
+  it("leaves what a prompt is told once to the prompt after a provider's notice (ADR-1112)", async () => {
+    const root = await repository(21);
+    const { prompt } = await agentWithMemory(root);
+    const [session] = sessions;
+    await tool(root, "Bash", { command: "ls" }, { session_id: session });
+    const command = { program: "tsc", bytes: 2 ** 33, limitBytes: 2 ** 32, ended: true };
+    expect(await recordOutgrownCommand(session!, command, () => new Date())).toEqual({
+      status: "recorded",
+    });
+    const before = await deliveries(root);
+    const rules = ending(10);
+    const notice = `<task-notification>\n<summary>${prompt}</summary>\n</task-notification>`;
+    // What the preparation found is not in the answer, so the turn's record must not name it.
+    const found = {
+      workstream: { workstreamId: "wst_1", revision: 3, title: "The plan" },
+      selectedPointers: [{ path: "docs/a.md", contentHash: `sha256:${"a".repeat(64)}` }],
+      selection: { disposition: "selected", selectedCount: 1 },
+    };
+    preparing.mockImplementationOnce(async (input) => Object.assign(await prepare(input), found));
+    const told = await answer(root, session!, Promise.resolve(rules), notice);
+    expect(told.additionalContext).toBe(rules.text);
+    expect(told).toMatchObject({
+      workstream: null,
+      selectedPointers: [],
+      selection: { disposition: "no_candidates", selectedCount: 0 },
+      everyReply: rules,
+    });
+    expect(told.oldMessages).toBeUndefined();
+    // The turn it opens still knows where its deliveries start.
+    expect(told.knowledgeSeqAtPrompt).toBeTypeOf("number");
+    await told.contextShown!();
+    expect(await deliveries(root)).toEqual(before);
+    const next = await answer(root, session!, Promise.resolve(rules), prompt);
+    expect(next.additionalContext).toContain("SHORT words.");
+    expect(next.additionalContext).toContain("command_outgrew_memory");
+  });
+
+  it("tells with a provider's notice what only the session's newest ended turn holds (ADR-1112)", async () => {
+    const root = await repository();
+    await tool(root, "Bash", { command: "ls" }, { session_id: sessions[0] });
+    const found = {
+      governance: { session: "s", pendingAt: "2026-12-29T00:00:00.000Z", line: "CHECK line." },
+      unlinkedDocuments: { line: "UNLINKED line.", listed: [] },
+    };
+    preparing.mockImplementationOnce(async (input) => Object.assign(await prepare(input), found));
+    const rules = ending(10);
+    const notice = "<task-notification>\n<summary>done</summary>\n</task-notification>";
+    const told = await answer(root, sessions[0]!, Promise.resolve(rules), notice);
+    expect(told.additionalContext).toBe(`CHECK line.\n\nUNLINKED line.\n\n${rules.text}`);
+    // Both stay named, so they are marked as told once the answer went out.
+    expect(told).toMatchObject(found);
+  });
+
   it("bounds nothing for a provider whose limit is not known", async () => {
     const root = await repository();
     const rules = ending(LIMIT);

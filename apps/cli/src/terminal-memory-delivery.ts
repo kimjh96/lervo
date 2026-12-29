@@ -242,7 +242,7 @@ export async function memoryForPrompt(
 /**
  * A prompt's recall for an agent session, on every prompt: entries whose anchors, commits, paths,
  * or subject the prompt names, once per session, recorded as a `prompt` delivery. Nothing for a
- * session without an agent identity, or a store that does not record memory yet.
+ * session without an agent identity, for a prompt nobody wrote, or for a store that does not record memory yet.
  */
 export async function deliverPromptMemory(input: {
   evidenceRoot: string;
@@ -250,7 +250,8 @@ export async function deliverPromptMemory(input: {
   provider: TerminalIntegrationProvider;
   providerSessionId: string;
   agentId: string | null;
-  prompt: string;
+  /** Null for a prompt nobody wrote, which recalls nothing (ADR-1112). */
+  prompt: string | null;
   /** Asked once the memory is read, so the read runs beside what the room depends on. */
   characterLimit: () => Promise<number>;
   /** Receives the write that marks these entries as delivered; without it, it is written at once. */
@@ -271,7 +272,8 @@ export async function deliverPromptMemory(input: {
   try {
     const seq = storage.events.latestSeq?.();
     if (seq !== undefined) input.opened?.(seq ?? 0);
-    if (!agentMemoryWritable(storage)) return null;
+    const { prompt } = input;
+    if (prompt === null || !agentMemoryWritable(storage)) return null;
     const readSession = () =>
       readTerminalKnowledgeSession(input.evidenceRoot, input.provider, input.providerSessionId);
     // ADR-0726: the recall runs beside the prompt hook's other work, which the process's clocks
@@ -289,7 +291,7 @@ export async function deliverPromptMemory(input: {
     // it is read again: writing back what was read before would forget that they were delivered.
     const session = await readSession();
     const recalled = await memoryForPrompt(memory, others, {
-      prompt: input.prompt,
+      prompt,
       executionRoot: input.executionRoot,
       delivered: session.delivered,
       characterLimit,

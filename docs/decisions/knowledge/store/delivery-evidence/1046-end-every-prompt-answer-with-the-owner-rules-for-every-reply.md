@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-28
 Amends: [ADR-0719](../0719-deliver-every-repository-wide-owner-rule-in-full-from-a-set-built-once.md) and [ADR-0728](../0728-carry-the-owner-rules-for-every-reply-in-the-session-system-prompt.md) (a prompt whose hook failed or was not served), [ADR-0645](../../../execution/providers/hooks/0645-answer-an-unserved-prompt-from-the-cached-base.md) (what the cached base holds), [ADR-0677](../../../execution/providers/hooks/0677-serve-concurrent-hooks-in-context-server-lanes.md) (a prompt is no longer declined `busy` at once)
+Amended by: [ADR-1112](1112-end-a-providers-own-notice-with-the-rule-titles-alone-and-name-no-rule-id-there.md) (a prompt the provider wrote itself ends with the titles)
 Related: [ADR-1004](../../../execution/orchestration/governed-work/workstream-concurrency/1004-move-a-checkout-forward-when-another-checkout-advanced-its-workstream.md), [ADR-0816](../../../execution/providers/hooks/0816-name-what-held-each-slot-at-a-busy-decline.md), [knowledge delivery](../../../../specifications/knowledge/knowledge-store/delivery.md), [resident context socket](../../../../specifications/execution/stage-observation-and-performance/compact-terminal-context/resident-context-socket.md)
 
 ## Context

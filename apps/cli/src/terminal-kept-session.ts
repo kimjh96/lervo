@@ -85,7 +85,10 @@ export async function readKeptSession(input: SessionStateInput): Promise<KeptSes
  * rethrown; a failed write beside it is thrown with it. Its answer never went out, so a state that
  * counts what the answer carried is put back too.
  */
-export async function keepAdjustment(state: KeptSession, failure: unknown): Promise<void> {
+export async function keepAdjustment(
+  state: Pick<KeptSession, "adjusted" | "keep">,
+  failure: unknown,
+): Promise<void> {
   try {
     await state.keep(state.adjusted);
   } catch (writeFailure) {

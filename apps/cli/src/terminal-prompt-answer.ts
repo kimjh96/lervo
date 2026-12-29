@@ -20,7 +20,7 @@ import {
 import { MAXIMUM_COMPACT_CONTEXT_BYTES } from "./terminal-context-budget.js";
 import { withinTerminalDeadline } from "./terminal-hook-budget.js";
 import { promptKnowledge } from "./terminal-session-knowledge.js";
-import { knowledgeReading } from "./terminal-knowledge-reading.js";
+import { isProviderNotice, knowledgeReading } from "./terminal-knowledge-reading.js";
 import {
   everyReplyEndingInTime,
   type LoadedEveryReplyEnding,
@@ -62,6 +62,8 @@ interface PromptDraftInput {
   occurredAt: string;
   /** The longest answer the provider shows whole, or null where none is known. */
   answerLimit: number | null;
+  /** The provider wrote the prompt itself, to say that work the agent left running has ended. */
+  notice: boolean;
   /** The notice of a repository without knowledge, asked for once the context is ready. */
   bootstrapNotice: () => Promise<string | null>;
   everyReply: Promise<LoadedEveryReplyEnding | null>;
@@ -78,6 +80,48 @@ function settledEnding(
 ): Promise<LoadedEveryReplyEnding | null> {
   const either = Promise.race([reading, prepared]).catch(() => null);
   return either.then(() => everyReplyEndingInTime(reading));
+}
+
+/**
+ * What the record of a provider's notice names of the prepared context (ADR-1112): no workstream and
+ * no document, since its answer holds neither.
+ */
+const NOTHING_SHOWN = {
+  workstream: null,
+  selectedPointers: [],
+  selection: { disposition: "no_candidates", selectedCount: 0 },
+} as const satisfies Partial<PreparedTerminalPromptContext>;
+
+/**
+ * The text a provider's notice is answered with before the rules (ADR-1112): the session's owner
+ * rules where its prompts carry them, and what only its newest ended turn holds. The turn the notice
+ * opens ends as the newest one, so a line left for the next prompt would never be told. Every other
+ * line that is told once waits there until it is shown.
+ */
+function noticeContext(
+  { governance, unlinkedDocuments }: PreparedTerminalPromptContext,
+  knowledge: string | null,
+): string {
+  return [knowledge, governance?.line, unlinkedDocuments?.line]
+    .filter((text) => typeof text === "string")
+    .join("\n\n");
+}
+
+/** The writes that mark a prompt's rules and memory as delivered, held until its answer goes out. */
+interface HeldMarks {
+  knowledge?: () => Promise<void>;
+  memory?: () => Promise<void>;
+}
+
+/** Marks what the answer carries, one after the other: each reads the session's state and adds to it. */
+function marking(
+  { knowledge, memory }: HeldMarks,
+  carried: { knowledge: string | null; memory: string | null },
+): () => Promise<void> {
+  return async () => {
+    if (carried.knowledge !== null) await knowledge?.();
+    if (carried.memory !== null) await memory?.();
+  };
 }
 
 /**
@@ -139,7 +183,7 @@ async function promptContextWithKnowledge(input: PromptDraftInput): Promise<Prom
   };
   // What a part hands here is marked only when the part is in the answer: one that ends after its
   // deadline hands its mark too late, for a text that went nowhere.
-  const marks: { knowledge?: () => Promise<void>; memory?: () => Promise<void> } = {};
+  const marks: HeldMarks = {};
   const knowing = agent.then((agentId) =>
     promptKnowledge({
       evidenceRoot: input.root,
@@ -167,7 +211,7 @@ async function promptContextWithKnowledge(input: PromptDraftInput): Promise<Prom
         provider: input.provider,
         providerSessionId: input.providerSessionId,
         agentId: await agent,
-        prompt: input.prompt,
+        prompt: input.notice ? null : input.prompt,
         characterLimit: async () =>
           Math.min(
             KNOWLEDGE_ACTION_CHARACTERS,
@@ -185,6 +229,23 @@ async function promptContextWithKnowledge(input: PromptDraftInput): Promise<Prom
       promptOldMessages(await sessionAgent, input.environment),
     ).catch(() => null),
   ]);
+  const prepared = {
+    ...assembled,
+    markDelivered: marking(marks, { knowledge, memory }),
+    sessionAgentId: await agent,
+    ...(knowledgeSeqAtPrompt === undefined ? {} : { knowledgeSeqAtPrompt }),
+  };
+  if (input.notice)
+    return {
+      context: {
+        ...prepared,
+        ...NOTHING_SHOWN,
+        additionalContext: noticeContext(assembled, knowledge),
+      },
+      added: { knowledge: null, memory: null, waiting: [] },
+      oldMessages: null,
+      ending: await ending,
+    };
   // After the rest, so a prompt whose context fails never counts as having shown a proposal.
   const proposals = await proposalContextAtPrompt({
     evidenceRoot: input.root,
@@ -205,20 +266,8 @@ async function promptContextWithKnowledge(input: PromptDraftInput): Promise<Prom
       ? []
       : [{ name: WAITING_SECTION.proposals, text: proposals.text, shown: proposals.shown }]),
   ];
-  // One after the other: each reads the session's state and adds to it.
-  const carried = [
-    ...(knowledge === null || marks.knowledge === undefined ? [] : [marks.knowledge]),
-    ...(memory === null || marks.memory === undefined ? [] : [marks.memory]),
-  ];
   return {
-    context: {
-      ...assembled,
-      markDelivered: async () => {
-        for (const mark of carried) await mark();
-      },
-      sessionAgentId: await agent,
-      ...(knowledgeSeqAtPrompt === undefined ? {} : { knowledgeSeqAtPrompt }),
-    },
+    context: prepared,
     added: { knowledge, memory, waiting },
     oldMessages,
     ending: await ending,
@@ -232,24 +281,27 @@ async function promptContextWithKnowledge(input: PromptDraftInput): Promise<Prom
  * own.
  */
 export async function terminalPromptAnswer(
-  input: Omit<PromptDraftInput, "answerLimit" | "bootstrapNotice">,
+  input: Omit<PromptDraftInput, "answerLimit" | "bootstrapNotice" | "notice">,
 ): Promise<PreparedTerminalPromptContext> {
   const answerLimit = answerLimitOf(input.provider);
+  const notice = isProviderNotice(input.provider, input.prompt);
   let noticing: Promise<string | null> | undefined;
   // A fresh clone has no generated knowledge; say so instead of implying no matches.
   const bootstrapNotice = () =>
-    (noticing ??= terminalKnowledgeBootstrapNotice({
-      root: input.root,
-      hookRuntime: process.env.LERVO_TERMINAL_HOOK_RUNTIME,
-      now: new Date(input.occurredAt),
-    }).catch(() => null));
+    (noticing ??= notice
+      ? Promise.resolve(null)
+      : terminalKnowledgeBootstrapNotice({
+          root: input.root,
+          hookRuntime: process.env.LERVO_TERMINAL_HOOK_RUNTIME,
+          now: new Date(input.occurredAt),
+        }).catch(() => null));
   const { context, added, oldMessages, ending } = await input.timing.measure(
     "context_assembly",
-    () => promptContextWithKnowledge({ ...input, answerLimit, bootstrapNotice }),
+    () => promptContextWithKnowledge({ ...input, answerLimit, bootstrapNotice, notice }),
   );
-  const notice = await bootstrapNotice();
+  const bootstrap = await bootstrapNotice();
   const answer = fitPromptAnswer(
-    { base: context.additionalContext, bootstrapNotice: notice, ending, ...added },
+    { base: context.additionalContext, bootstrapNotice: bootstrap, ending, ...added },
     answerLimit,
   );
   const oldShown = answer.shown.some(({ name }) => name === WAITING_SECTION.oldMessages);

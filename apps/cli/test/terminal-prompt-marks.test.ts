@@ -126,6 +126,15 @@ describe("what a prompt's answer carried, at the next prompt", () => {
     expect(carried(await ask(root))).toEqual(NEITHER);
   });
 
+  it("does not come again with a second notice of the provider's own, nor at the prompt after", async () => {
+    const root = await checkoutWithMemory();
+    const notice = "<task-notification>\n<summary>done</summary>\n</task-notification>";
+    const ruleOnly = { rule: true, memory: false };
+    expect(carried(await ask(root, { prompt: notice }))).toEqual(ruleOnly);
+    expect(carried(await ask(root, { prompt: notice }))).toEqual(NEITHER);
+    expect(carried(await ask(root))).toEqual({ rule: false, memory: true });
+  });
+
   it("does not come again once a server answered a hook that waits", async () => {
     const root = await checkoutWithMemory();
     const answers: string[] = [];
