@@ -263,7 +263,7 @@
     },
     {
       "path": "packages/schemas/src/knowledge-store-event.ts",
-      "contentHash": "sha256:f3f6720b0576aa04746b0d5fad69cd53ff8a5205b7c9377c3dc51759574408ef",
+      "contentHash": "sha256:0fa731db20d812c047f3a325e1caa233fce861bf6334d0dc0eadcbdd7102588d",
       "responsibility": "Knowledge store event payload schemas",
       "rationale": "A declarative catalog: each knowledge store event payload schema (ADR-0687, ADR-0693), with the field invariants a payload declares, such as schema 29 action-check causes (ADR-0855), the item kinds a reader admits and a writer publishes, and two schema builders. No I/O and no decisions. Which fields each envelope version admits lives in knowledge-store-event-versions.ts; validation, redaction, the fold, and the writer live elsewhere.",
       "disposition": "cohesive"

@@ -84,6 +84,17 @@ describe("lervo knowledge rules show, on a rule out of force", () => {
       },
       "Not in force: what it applied to is gone.",
     ],
+    [
+      "says that what it asks for has ended",
+      {
+        kind: "state",
+        toState: "retired",
+        reason: "ended",
+        by: "lervo",
+        evidenceRefs: [sha256("the check that agreed")],
+      },
+      "Not in force: what it asks for has ended.",
+    ],
   ])("%s", async (_, request, reason) => {
     expect(await shown(request)).toBe(
       `${text}--- Ended ---\n${reason}\nLervo no longer delivers it. Bring it back with \`lervo knowledge rules restore ${ruleId}\`.\n--- Who said it (kept on this Mac only) ---\nNot confirmed: this Mac keeps no source for this rule.\n`,

@@ -22,7 +22,7 @@ import type {
   KnowledgeDeliveryTrigger,
 } from "./knowledge-delivery-scope.js";
 import type { KnowledgeRuleProfile } from "./knowledge-rule-profile.js";
-import { knowledgeRuleDeliveredToken } from "./knowledge-rule-replaced-parts.js";
+import { knowledgeRuleDeliveredToken } from "./knowledge-rule-told-parts.js";
 
 /**
  * Budgets in characters for rules with a narrower scope (delivery, "Session start" and "Before an

@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-28
 Amends: [ADR-0782](../../store/0782-supersede-a-held-owner-rule-the-conflict-check-finds-reversed.md) (a verified contradiction or repeat supersedes the held rule only when nothing of it is left to follow, and the check's answer is schema version 2)
+Amended by: [ADR-1068](1068-review-the-rules-in-force-and-end-what-is-over.md) (what a finished later rule replaced stays replaced)
 Related: [ADR-0687](../../store/0687-keep-lervo-knowledge-in-the-lervo-store-not-the-repository.md), [ADR-0707](0707-store-an-owner-amendment-of-one-clause-backed-by-the-rule-it-amends.md), [ADR-0979](0979-store-one-rule-for-what-one-owner-message-says-once.md), [rule lifecycle](../../../../specifications/knowledge/knowledge-store/rule-lifecycle.md) (The later statement)
 
 ## Context
@@ -30,7 +31,7 @@ The older rule's `rule_profile` item gains `replacedParts: [{by, sentences, chec
 
 The later rule's own profile lists the rules it replaced in part as `partlyReplaces`. A reader of the later rule finds them there and reads no others. The list is a way to the older rules, not the record: what is replaced now is in their `replacedParts`. A statement that ends a rule follows only that rule's list, so its cost grows with the rules it ends and not with all the rules the store holds. No link is therefore dropped: the list has no bound but the rules there are, and a rule the later one has since ended whole stays in it, because its marks count again when it is restored. When a linked profile cannot be read, the statement is not stored and the write fails, because a sentence could come back without a word.
 
-- **A part lasts as long as the later rule.** When the later rule is superseded, retired, or gone, its part no longer applies and the older rule is whole again. When the later rule's profile cannot be read, the part still applies, because its end is not known. A dormant later rule keeps its parts.
+- **A part lasts as long as the later rule.** When the later rule is superseded, retired by the owner, or gone, its part no longer applies and the older rule is whole again. One that is retired as `ended` keeps its part, because the owner got the change it asked for ([ADR-1068](1068-review-the-rules-in-force-and-end-what-is-over.md)). When the later rule's profile cannot be read, the part still applies, because its end is not known. A dormant later rule keeps its parts.
 - **A later rule that is restated or merged** passes its parts to the statement that takes its place. Otherwise the sentences would come back beside a rule that says the same thing. When a statement merges several rules, it takes over the parts of all of them.
 - **New text for the older rule** ends the parts whose sentences are no longer in it.
 - **Undo.** `lervo knowledge rules restore <rule-id>` on an active rule with replaced parts drops them. It is recorded as `knowledge.rule.state_changed` from `active` to `active` with `reason: restored`. An active rule with none is `unchanged`.

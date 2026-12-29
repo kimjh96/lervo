@@ -12,8 +12,8 @@ import { knowledgeRuleProfile, type KnowledgeRuleProfile } from "./knowledge-rul
 import {
   deliveredTokenContentHash,
   knowledgeRuleDeliveredToken,
-  replacedPartsNote,
-} from "./knowledge-rule-replaced-parts.js";
+  knowledgeRulePartsNote,
+} from "./knowledge-rule-told-parts.js";
 
 const NAMED = "named:";
 const MAXIMUM_LISTED_PATHS = 20;
@@ -98,7 +98,7 @@ function changeBlock(change: KnowledgeRuleChange, earlierText: string | null): s
     return `Owner rule ${change.ruleId} could not be read; its last received text still applies:\n${earlier}`;
   if (change.current === null)
     return `Owner rule ${change.ruleId} no longer applies. It said:\n${earlier}`;
-  return `Owner rule ${change.ruleId} changed. Before:\n${earlier}\nNow:\n${change.current.text.trim()}${replacedPartsNote(change.current.replacedParts)}`;
+  return `Owner rule ${change.ruleId} changed. Before:\n${earlier}\nNow:\n${change.current.text.trim()}${knowledgeRulePartsNote(change.current)}`;
 }
 
 /** The touched paths a change's earlier or current scope covers; a rule without paths covers all. */
