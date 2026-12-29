@@ -18,7 +18,7 @@ import {
   teamAgents,
 } from "../src/features/agents/model/decisions";
 import { useAgentStore } from "../src/features/agents/model/store";
-import { needsOwner, sessionsARestartStops } from "../src/features/workspaces/model";
+import { needsOwner, agentsARestartStops } from "../src/features/workspaces/model";
 import { type ApplicationCommands, RequestFailure } from "../src/ports";
 
 type Live = Parameters<typeof agentState>[2];
@@ -169,11 +169,11 @@ describe("the sidebar's agents", () => {
     // A restart of the session host stops the work of the listed sessions only, one waiting for
     // the owner's answer included; a status the list no longer names counts nothing (Orin, #1027).
     const statuses = { s3: "working", s4: "needs_user", gone: "working" } as const;
-    expect(sessionsARestartStops([room], live(statuses))).toBe(2);
-    expect(sessionsARestartStops([room], live({ s3: "starting", s4: "working" }))).toBe(2);
+    expect(agentsARestartStops([room], live(statuses))).toBe(2);
+    expect(agentsARestartStops([room], live({ s3: "starting", s4: "working" }))).toBe(2);
     const rested = live({ s3: "idle", s4: "ended", gone: "working" });
-    expect(sessionsARestartStops([room], rested)).toBe(0);
-    expect(sessionsARestartStops([], live(statuses))).toBe(0);
+    expect(agentsARestartStops([room], rested)).toBe(0);
+    expect(agentsARestartStops([], live(statuses))).toBe(0);
   });
 });
 

@@ -245,7 +245,7 @@
   },
   "connection.notice.updated.workStops": {
     "defaultMessage": "{count, plural, one {# working agent stops.} other {# working agents stop.}} Conversations continue.",
-    "description": "The opened detail under \"Lervo updated\" when Restart also restarts the session host and work runs in its sessions now, in a turn or after one; count is how many sessions, in every conversation, it stops at work. The dot is amber then."
+    "description": "The opened detail under \"Lervo updated\" when Restart also restarts the session host and work runs in its sessions now, in a turn or after one; count is how many agents, in every conversation, it stops at work, each counted once. The dot is amber then."
   },
   "conversation.activity.starting": {
     "defaultMessage": "Creating the workspace",

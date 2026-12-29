@@ -159,8 +159,7 @@ const opensMore = (agents: readonly LineAgent[]): boolean =>
 
 /**
  * The line where agents only wait: what each waits for first, the earliest first. Where not all
- * fit, the first keeps its words beside how many more wait, and then only the count stands. The
- * first stands in the place of who works, so its words and theirs cross where they are.
+ * fit, the first keeps its words beside how many more wait, and then only the count stands.
  */
 function waitingContent(agents: readonly LineAgent[], words: LineWords): LineContent | null {
   const [first, ...later] = agents
@@ -168,8 +167,8 @@ function waitingContent(agents: readonly LineAgent[], words: LineWords): LineCon
       wait === undefined ? [] : [{ agentId, name: name ?? "", wait }],
     )
     .sort((left, right) => Date.parse(left.wait.until) - Date.parse(right.wait.until))
-    .map(({ agentId, name, wait }, at) => ({
-      key: at === 0 ? "work" : `waits:${agentId}`,
+    .map(({ agentId, name, wait }) => ({
+      key: `waits:${agentId}`,
       kind: "waits" as const,
       text: words.clause(name, words.waiting(wait)),
     }));
@@ -179,7 +178,7 @@ function waitingContent(agents: readonly LineAgent[], words: LineWords): LineCon
   if (later.length > 0)
     forms.push(
       [first, count("waits:more", words.moreWaiting(later.length))],
-      [count("work", words.waitingCount(later.length + 1))],
+      [count("waits:count", words.waitingCount(later.length + 1))],
     );
   return { tone: "none", forms, opens: true };
 }

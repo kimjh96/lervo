@@ -66,7 +66,8 @@ export function playCrossing(
   const measured = elementsOf(root.querySelector("[data-measure]"), "data-candidate");
   const plans = phase.places.flatMap((place) => {
     const element = places.get(place.key);
-    const plan = element === undefined ? null : planOf(place, element, measured.get(place.key));
+    const plan =
+      element === undefined ? null : planOf(place, element, measured.get(place.target?.key ?? ""));
     return plan === null ? [] : [plan];
   });
   cancel();

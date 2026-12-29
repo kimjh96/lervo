@@ -80,22 +80,21 @@ export function finishedSubConversations(
 }
 
 /**
- * How many sessions of the listed conversations have work that ends with them, which a restart of
- * the session host would stop: a turn, or anything their provider still runs. A command handed to
- * Lervo runs outside its session and goes on. A session the list no longer names, such as one left
- * from before a reconnect, counts nothing (Orin, #1027).
+ * How many agents have work in the listed conversations that ends with its session, which a restart
+ * of the session host would stop: a turn, or anything their provider still runs. An agent at work in
+ * two conversations counts once. A command handed to Lervo runs outside its session and goes on. A
+ * session the list no longer names, such as one left from before a reconnect, counts nothing
+ * (Orin, #1027).
  */
-export function sessionsARestartStops(
-  workspaces: readonly Workspace[],
-  live: LiveSessions,
-): number {
-  const sessions = new Set(
-    workspaces.flatMap((workspace) => sessionsOf(workspace).map(({ sessionId }) => sessionId)),
-  );
-  return [...sessions].filter(
-    (sessionId) =>
-      runsTurn(live.statuses[sessionId]) || runsInBackground(live.backgrounds[sessionId]),
-  ).length;
+export function agentsARestartStops(workspaces: readonly Workspace[], live: LiveSessions): number {
+  const stopped = workspaces
+    .flatMap(sessionsOf)
+    .filter(
+      ({ sessionId }) =>
+        runsTurn(live.statuses[sessionId]) || runsInBackground(live.backgrounds[sessionId]),
+    );
+  // A session from before agents names none, and stands for its own.
+  return new Set(stopped.map(({ agentId, sessionId }) => agentId ?? sessionId)).size;
 }
 
 /** A wait still open this long after its time reads as due, never as still to come. */

@@ -11,7 +11,7 @@ export {
   finishedSubConversations,
   type LiveSessions,
   type RunningTask,
-  sessionsARestartStops,
+  agentsARestartStops,
   tasksOf,
   waitsOf,
   type WorkState,

@@ -17,7 +17,7 @@ export type Notice =
   | { readonly kind: "startFailed"; readonly of: "sessionHost" | "core"; readonly code: string }
   | { readonly kind: "restartFailed"; readonly code: string }
   /**
-   * One line for every pending update. `stops` is how many sessions at work Restart stops now when the
+   * One line for every pending update. `stops` is how many agents at work Restart stops now when the
    * session host restarts too, and null when only the application does.
    */
   | { readonly kind: "updated"; readonly stops: number | null }
@@ -76,7 +76,7 @@ export interface NoticeSources {
   readonly coreFailure: string | null;
   /** What only a person can solve for the current project; null while nothing says. */
   readonly attention: AttentionReadResult | null;
-  /** How many sessions have work now that a session host restart stops. */
+  /** How many agents have work now that a session host restart stops. */
   readonly stops: number;
 }
 

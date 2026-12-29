@@ -226,6 +226,25 @@ const TONES: Record<string, Scene> = {
   },
 };
 
+/** Waits that end: one beside another, and one that gives way to work. */
+const WAITS: Record<string, Scene> = {
+  // A wait gives way to another agent's work: the words cross where they are and never move.
+  "wait-to-work": {
+    width: 640,
+    before: r([waits("Yuna")]),
+    steps: [[0, r([at("Haru", "Thinking")])]],
+    watchMs: 560,
+    settlesBy: 0,
+  },
+  // The first of two waits ends: the other's words slide to the start and show once.
+  "one-wait-ends": {
+    width: 640,
+    before: r([waits("Yuna"), waits("Haru")]),
+    steps: [[0, r([waits("Haru")])]],
+    watchMs: 560,
+  },
+};
+
 /** Every scene, with the pause the line shows when agents stopped in a loop. */
 export function scenesOf(paused: RoomPause): Record<string, Scene> {
   const SCENES: Record<string, Scene> = {
@@ -369,5 +388,5 @@ export function scenesOf(paused: RoomPause): Record<string, Scene> {
     },
   };
 
-  return { ...SCENES, ...STRESS, ...TONES };
+  return { ...SCENES, ...STRESS, ...TONES, ...WAITS };
 }

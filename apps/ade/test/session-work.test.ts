@@ -6,7 +6,7 @@ import { agentState, rowWorkingAgents } from "../src/features/agents/model/decis
 import {
   dueAt,
   type LiveSessions,
-  sessionsARestartStops,
+  agentsARestartStops,
   tasksOf,
   waitsOf,
   type WorkState,
@@ -84,15 +84,22 @@ describe("whether an agent works", () => {
   });
 
   it("counts for a restart what ends with a session, and no command handed to Lervo", () => {
-    type Listed = Parameters<typeof sessionsARestartStops>[0];
+    type Listed = Parameters<typeof agentsARestartStops>[0];
     const stops = (shown: Session, state: LiveSessions) =>
-      sessionsARestartStops(
+      agentsARestartStops(
         [{ workspaceId: "wsp_1", sessions: [shown] }] as unknown as Listed,
         state,
       );
     for (const kind of KINDS) expect(stops(session(), live("idle", [task(kind)]))).toBe(1);
     expect(stops(session(), live("working", [task("command")]))).toBe(1);
     expect(stops(session([wait("run"), wait("time")]), live("idle"))).toBe(0);
+    // An agent at work in two conversations is one agent.
+    const twice = ["s1", "s2"].map((sessionId) => ({
+      workspaceId: `wsp_${sessionId}`,
+      sessions: [{ ...session(), sessionId }],
+    }));
+    const both = { statuses: { s1: "working", s2: "working" }, backgrounds: {} } as LiveSessions;
+    expect(agentsARestartStops(twice as unknown as Listed, both)).toBe(1);
   });
 
   it("reads a wait as due a minute past its time", () => {

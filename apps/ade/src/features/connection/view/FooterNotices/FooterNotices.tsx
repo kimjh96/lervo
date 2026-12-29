@@ -31,7 +31,7 @@ import { NoticeLines } from "../NoticeLines";
 export function FooterNotices(props: {
   /** The core reports the current project's Lervo knowledge missing on this host. */
   knowledgeEmpty: boolean;
-  /** How many sessions have work now that a session host restart stops. */
+  /** How many agents have work now that a session host restart stops. */
   stops: number;
 }) {
   const { knowledgeEmpty, stops } = props;

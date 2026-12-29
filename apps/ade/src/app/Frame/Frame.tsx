@@ -33,7 +33,7 @@ import {
 import { preloadWorkspaceHeader } from "../../features/workspace-header";
 import {
   useClosesFinishedSubConversations,
-  sessionsARestartStops,
+  agentsARestartStops,
   useWorkspaceStore,
   WorkspaceList,
 } from "../../features/workspaces";
@@ -64,7 +64,7 @@ export function Frame() {
   const connected = useConnectionStore((store) => store.state === "connected");
   // An older core answers no agent command: the sidebar then lists conversations alone.
   const agentsManaged = useWorkspaceStore((store) => managesAgents(store.advertisedCommands));
-  const stops = useWorkspaceStore((store) => sessionsARestartStops(store.workspaces, store));
+  const stops = useWorkspaceStore((store) => agentsARestartStops(store.workspaces, store));
   // The conversations' heading arrives with the agents above it, in the same frame, so the rows
   // below slide once (ADE motion, "Space").
   const agentsShown = useAgentStore(listSettled);

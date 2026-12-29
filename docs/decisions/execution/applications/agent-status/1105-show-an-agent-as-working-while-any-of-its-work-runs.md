@@ -25,7 +25,7 @@ What the records of this Mac say, from app 0.27.32's install on 2026-12-28 at 18
 2. It asks whether work runs, never which kind or which provider. A kind the app does not know is work.
 3. All work has one look, the breathing blue ring and dot. The faint, still tone is gone. What kind of work runs, and since when, is in the list the status line opens.
 4. The core sends the handed waits that hold with `workspace.list`, as `waits` on each session, from the looks it already takes at the work records.
-5. What stops an agent's work asks the same question. The restart notice counts the sessions whose turn or provider work a restart ends, and says "Nothing stops" where only handed commands run, since those outlive the session. Lervo closes a finished sub-conversation by itself only once nothing runs in it, because the close would stop that work.
+5. What stops an agent's work asks the same question. The restart notice counts the agents whose turn or provider work a restart ends, each once, and says "Nothing stops" where only handed commands run, since those outlive the session. Lervo closes a finished sub-conversation by itself only once nothing runs in it, because the close would stop that work.
 6. The adapter names a monitor from the `Monitor` tool call its task came from, since the provider's task does not say it.
 
 ## Alternatives

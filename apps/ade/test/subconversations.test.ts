@@ -105,6 +105,14 @@ describe("sub-conversations in the sidebar (ADR-0666)", () => {
     // A close would stop a command that outlived the last turn (Bora, pli_e9b56a26).
     const task = { id: "t", kind: "command", description: "Run the tests", startedAtMs: 1 };
     expect(ids(null, { "s-wsp_shape": { tasks: [task] } })).toEqual([]);
+    // A time an agent waits for runs nothing, so it keeps no finished conversation open.
+    const wait = { on: "time", itemId: "pli_1", title: "Look", since: "", until: "" };
+    const waiting = {
+      ...done,
+      sessions: [{ agentId: "agt_a", sessionId: "s-wsp_shape", access: "write", waits: [wait] }],
+    } as Workspace;
+    const live = { statuses, backgrounds: {} } as LiveSessions;
+    expect(finishedSubConversations([waiting], live, null)).toEqual([waiting]);
   });
 
   it("tells one ending of its work from the next, so a kept conversation is tried again", () => {

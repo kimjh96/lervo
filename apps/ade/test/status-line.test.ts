@@ -161,10 +161,6 @@ describe("what the status line says", () => {
 
   it("leaves a wait off the line while anyone works, needs the owner, or a loop stopped", () => {
     const waiting = waits("Eren", "20:24");
-    // The words of a wait and of the work that starts cross in one place, so neither slides.
-    const keys = (agents: readonly LineAgent[]) =>
-      contentOf(agents)?.forms[0]?.map(({ key }) => key);
-    expect(keys([waiting])).toEqual(keys([yuna]));
     expect(read(contentOf([yuna, waiting]))).toEqual(["Yuna · Thinking"]);
     // The list it opens names the one that waits.
     expect(contentOf([yuna, waiting])?.opens).toBe(true);
@@ -299,6 +295,34 @@ describe("how the sentence changes", () => {
     expect(orderOf(["a", "b", "c"], ["d", "a"])).toEqual(["d", "a", "b", "c"]);
   });
 
+  it("crosses the first clauses in one place where none stays, so no words slide", () => {
+    const [eren, sena] = [
+      item("waits:eren", "Eren · Waiting", false),
+      item("waits:sena", "Sena · Waiting", true),
+    ];
+    const work = item("work", "Mira · Working", false);
+    const phase = crossingOf([eren, sena], [work]);
+    expect(layersOf(phase)).toEqual([
+      ["waits:eren", ["Eren · Waiting@1", "Mira · Working@0"], "Mira · Working"],
+      ["waits:sena", ["Sena · Waiting@1"], null],
+    ]);
+    // A clause that stays keeps its own place, so its words never show in two (pli_0914a7e1).
+    expect(layersOf(crossingOf([eren, sena], [{ ...sena, comma: false }]))).toEqual([
+      ["waits:eren", ["Eren · Waiting@1"], null],
+      ["waits:sena", ["Sena · Waiting@1"], "Sena · Waiting"],
+    ]);
+    // Mid-change, each clause is found in the place its words are in, whoever's it was first.
+    expect(layersOf(retarget(placesOf(phase), [eren, sena]))).toEqual([
+      ["waits:eren", ["Eren · Waiting@1", "Mira · Working@0"], "Eren · Waiting"],
+      ["waits:sena", ["Sena · Waiting@1"], "Sena · Waiting"],
+    ]);
+    expect(layersOf(retarget(placesOf(phase), [{ ...work, text: "Mira · Read" }]))[0]).toEqual([
+      "waits:eren",
+      ["Eren · Waiting@1", "Mira · Working@0", "Mira · Read@0"],
+      "Mira · Read",
+    ]);
+  });
+
   it("sees a sentence as the same only with the same keys, words, and separators", () => {
     // A change of words or of a separator alone is a change to play (Orin, C1 and C2).
     const now = [item("needs", "Orin · Needs you", false), item("work", "Yuna · Thinking", true)];
@@ -369,24 +393,29 @@ describe("how the sentence changes", () => {
     });
 
     it("closes a place the newer words leave, and opens one they bring, empty", () => {
-      const juno = item("retry", "Juno · Retrying", false);
-      const phase = retarget(first, [juno]);
+      const orin = item("needs", "Orin · Needs you", false);
+      const juno = item("retry", "Juno · Retrying", true);
+      const two = placesOf(
+        crossingOf([orin, { ...thinking, comma: true }], [orin, { ...read, comma: true }]),
+      );
+      const phase = retarget(two, [orin, juno]);
       expect(layersOf(phase)).toEqual([
+        ["needs", ["Orin · Needs you@1"], "Orin · Needs you"],
         ["work", ["Yuna · Thinking@1", "Yuna · Read@0"], null],
         ["retry", ["Juno · Retrying@0"], "Juno · Retrying"],
       ]);
       expect(placesOf(phase).map((place) => [place.key, place.opens, place.arrived])).toEqual([
+        ["needs", false, false],
         ["work", false, false],
         ["retry", true, true],
       ]);
       // A place that arrived in this change stays one that arrived, and no longer opens.
       expect(
-        placesOf(retarget(placesOf(phase), [{ ...juno, text: "Juno · Waiting" }])).map((place) => [
-          place.key,
-          place.opens,
-          place.arrived,
-        ]),
+        placesOf(retarget(placesOf(phase), [orin, { ...juno, text: "Juno · Waiting" }])).map(
+          (place) => [place.key, place.opens, place.arrived],
+        ),
       ).toEqual([
+        ["needs", false, false],
         ["work", false, false],
         ["retry", false, true],
       ]);
@@ -411,8 +440,10 @@ describe("how the sentence changes", () => {
       expect(returning(first, [thinking])).toEqual([{ key: "work", item: thinking }]);
       expect(returning(first, [read])).toEqual([]);
       expect(returning(first, [bash])).toEqual([]);
-      // The same words in another place arrive there; nothing comes back.
-      expect(returning(first, [{ ...thinking, key: "retry" }])).toEqual([]);
+      // Where no clause stays, the first takes the same place, so its words come back there.
+      expect(returning(first, [{ ...thinking, key: "retry" }])).toEqual([
+        { key: "work", item: thinking },
+      ]);
       // Words of a place that closes come back as it opens again.
       const closing = placesOf(retarget(first, [item("retry", "Juno · Retrying", false)]));
       expect(returning(closing, [read])).toEqual([{ key: "work", item: read }]);
@@ -421,11 +452,11 @@ describe("how the sentence changes", () => {
 
   it("closes without clipping only a place with nothing shown after it", () => {
     const [ben, cleo] = [item("ben", "Ben", false), item("cleo", "Cleo", true)];
-    const dan = item("dan", "Dan", false);
+    const dan = item("dan", "Dan", true);
     const ends = (phase: Phase) => placesOf(phase).map((_, at) => opensEnd(placesOf(phase), at));
     expect(ends(crossingOf([ben, cleo], [ben]))).toEqual([false, true]);
     expect(ends(crossingOf([ben, cleo], [{ ...cleo, comma: false }]))).toEqual([false, false]);
-    expect(ends(crossingOf([ben], [dan]))).toEqual([true, false]);
+    expect(ends(crossingOf([ben, cleo], [ben, dan]))).toEqual([false, true, false]);
   });
 });
 
