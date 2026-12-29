@@ -8,14 +8,17 @@ import {
   initialKnowledgeRuleProfile,
   knowledgeRuleProfile,
   parseKnowledgeRuleProfile,
-  replacedPartsNote,
+  knowledgeRulePartsNote,
   sha256,
   validKnowledgeRuleReplacedParts,
   withCurrentReplacedParts,
   replacedSentencesByRule,
+  replacingRuleStanding,
+  ruleTextWithout,
   returnedReplacedParts,
   validKnowledgeRuleReturnedParts,
   withReplacedPartsBy,
+  withStoredKnowledgeRuleProfile,
   type KnowledgeRuleConflictVerdict,
   type KnowledgeRuleState,
 } from "../src/index.js";
@@ -126,7 +129,9 @@ describe("the replaced parts of a rule", () => {
       { by: newer, sentences: ["Never assume silently.", "Two."] },
       { by: other, sentences: ["Never assume silently."] },
     ]);
-    expect(replacedPartsNote(parts).split(newer)).toHaveLength(2);
+    expect(
+      knowledgeRulePartsNote({ replacedParts: parts }).split(`owner rule, ${newer}`),
+    ).toHaveLength(2);
   });
 
   it("names the sentences of an ended rule that hold again, unless a standing mark holds them", () => {
@@ -172,9 +177,34 @@ describe("the replaced parts of a rule", () => {
     ["unknown", true],
     ["superseded", false],
     ["retired", false],
+    ["finished", true],
     ["absent", false],
   ] as const)("while the later rule is %s, the part holds: %s", (state, holds) => {
     expect(currentReplacedParts([part], text, () => state)).toEqual(holds ? [part] : []);
+  });
+
+  it.each([
+    [{ state: "retired", retiredBecause: "ended" }, "finished"],
+    [{ state: "retired", retiredBecause: "owner_said" }, "retired"],
+    [{ state: "retired", retiredBecause: "scope_gone" }, "retired"],
+    [{ state: "retired" }, "retired"],
+    [{ state: "active", retiredBecause: "ended" }, "active"],
+    [null, "absent"],
+  ] as const)("reads a later rule %o as %s", (later, standing) => {
+    expect(replacingRuleStanding(later)).toBe(standing);
+  });
+
+  it("takes the longest sentence out of a text first", () => {
+    expect(ruleTextWithout("Keep notes. Keep notes of it. Go.", ["Keep notes.", "Keep"])).toBe(
+      "notes of it. Go.",
+    );
+    expect(ruleTextWithout("Move all now. Go.", ["Move all", "Move all now."])).toBe("Go.");
+  });
+
+  it("does not join the words on both sides of a sentence it takes out", () => {
+    expect(ruleTextWithout("Keep(Move all.)notes. Go.", ["(Move all.)", "Keepnotes."])).toBe(
+      "Keep notes. Go.",
+    );
   });
 
   it("drops a sentence the rule's text no longer has, and an entry with none left", () => {
@@ -190,14 +220,42 @@ describe("the replaced parts of a rule", () => {
     ];
     expect(withCurrentReplacedParts(rules("active"), [])[0]!.replacedParts).toEqual([part]);
     expect(withCurrentReplacedParts(rules("retired"), [])[0]).not.toHaveProperty("replacedParts");
+    const because = (retiredBecause: "ended" | "owner_said") =>
+      withCurrentReplacedParts(
+        rules("retired").map((each) => ({ ...each, retiredBecause })),
+        [],
+      )[0]!;
+    expect(because("ended").replacedParts).toEqual([part]);
+    expect(because("owner_said")).not.toHaveProperty("replacedParts");
     const alone = rules("active").slice(0, 1);
     expect(withCurrentReplacedParts(alone, [])[0]).not.toHaveProperty("replacedParts");
     expect(withCurrentReplacedParts(alone, [newer])[0]!.replacedParts).toEqual([part]);
   });
 
+  it("keeps holding when the later rule is read from the store as finished", () => {
+    const read = (id: string, body: string) => {
+      const file = `---\nrule_id: "${id}"\ntitle: "A rule"\n---\n\n${body}`;
+      return knowledgeRuleProfile(id, file, sha256(file))!;
+    };
+    const replaced = { ...read(older, text), replacedParts: [part] };
+    const later = read(newer, "# Later\n\nUse the value.\n");
+    const stored = (retiredBecause: "ended" | "owner_said") =>
+      withStoredKnowledgeRuleProfile(later, {
+        ...initialKnowledgeRuleProfile(later),
+        state: "retired",
+        retiredBecause,
+      });
+    expect(withCurrentReplacedParts([replaced, stored("ended")], [])[0]!.replacedParts).toEqual([
+      part,
+    ]);
+    expect(withCurrentReplacedParts([replaced, stored("owner_said")], [])[0]).not.toHaveProperty(
+      "replacedParts",
+    );
+  });
+
   it("tells the reader which rule replaced which sentences, and that the rest applies", () => {
-    expect(replacedPartsNote(undefined)).toBe("");
-    const note = replacedPartsNote([part]);
+    expect(knowledgeRulePartsNote({})).toBe("");
+    const note = knowledgeRulePartsNote({ replacedParts: [part] });
     expect(note).toContain(newer);
     expect(note).toContain('- "Never assume silently."');
     expect(note).toContain("everything else in this rule still applies");

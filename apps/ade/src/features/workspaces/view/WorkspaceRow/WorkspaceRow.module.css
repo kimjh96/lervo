@@ -1,0 +1,40 @@
+/* A conversation's title edited in its row: the row's own size and type, raised as the current
+   row is, so renaming never moves the list (ADE craft rules, 12). */
+.renaming {
+  display: flex;
+  align-items: center;
+  padding-block: var(--space-8);
+  padding-inline: var(--space-10);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-selected);
+}
+
+/* The row draws no ring while its name is edited. Choosing Rename moves the focus by the app,
+   which counts as a press however Rename was chosen, so the selected fill, the selected title, and
+   the caret show the edit (ADE patterns, "Focus is always visible"). A text field matches
+   `:focus-visible` on every press, which ringed the row each time (Orin, 2026-12-06). */
+.input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  color: var(--color-text-primary);
+  font: inherit;
+  font-size: var(--type-list-size);
+  line-height: var(--type-list-line-height);
+  background: transparent;
+  outline: none;
+}
+
+/* A row's signs at its end: the working agents' marks, the pin, and the needs-you dot. */
+.signs {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-6);
+}
+
+/* The pin is quiet: it says where the row stays, not that anything needs the person. */
+.sign {
+  display: inline-flex;
+  color: var(--color-text-tertiary);
+}

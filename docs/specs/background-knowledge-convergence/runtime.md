@@ -11,6 +11,7 @@ The runtime coordinates delegated background knowledge convergence, bounded exec
 - [Events, status, and privacy](runtime/events-and-status.md): canonical payloads, states, diagnostics, worker health, and provider probes.
 - [CLI wrappers](runtime/cli-wrappers.md): inspection, delegation, probes, worker lifetime, and detached launch evidence.
 - [Verification and remaining acceptance](runtime/verification-and-acceptance.md): execution-evidence coverage and production acceptance.
+- [Reviewed background output commits](runtime/reviewed-output-commits.md)
 
 ## References
 

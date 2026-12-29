@@ -1,6 +1,7 @@
 // What arrives at the live end of the main area harness: tool lines, replies, messages, and a
 // growing reply, one after another and in a burst, and a reply that grows over a tool line. A row
-// already there only rises, by what arrived, and never comes back down. ADE 0.27.12 held the dock's
+// already there only rises, by what arrived, and never comes back down, also as a message of several
+// lines leaves the message box. ADE 0.27.12 held the dock's
 // room in the newest row, so each arrival threw the view that far up and dropped it back a frame
 // later (pli_7a1de43e).
 /* global document, IntersectionObserver, MutationObserver, requestAnimationFrame -- handed to the page */
@@ -58,6 +59,9 @@ const GROWS_OVER_TOOL = [
     calls: Array.from({ length: LONG_GROWTH }, () => ["grow", 10_000]),
   })),
 ];
+/** A message of several lines, shorter than the one the harness sends for it. */
+const WRITTEN = ["one", "two", "three", "four"].join("\n");
+const SENDS_WRITTEN = [{ after: 1, calls: [["sendWritten", 10_000]] }];
 /** How long rows are followed after the last change, in ms: past every entrance. */
 export const FOLLOWED_MS = 600;
 /** How far a row may stand lower than before, in px: a scroll rests on whole pixels. */
@@ -218,6 +222,20 @@ export const arrivalChecks = (theme, open) => [
       assert.ok(rose > 200, `${theme}: the arrivals raised the rows ${rose} px`);
     },
   ],
+  // A box that gave its lines back in one frame dropped the rows by them before the message raised
+  // them: 68 px for these four (pli_eaaed1b7).
+  ...["one by one", "one by one while frames come late"].map((pace) => [
+    `a message of several lines sent at the live end ${pace} only raises the rows there, in ${theme}`,
+    async (page) => {
+      await open(page);
+      await page.locator("textarea").fill(WRITTEN);
+      const { down, rose, frames } = await followArrivals(page, PACES[pace], SENDS_WRITTEN);
+      assert.equal(await page.locator("textarea").inputValue(), "", `${theme}: nothing was sent`);
+      const worst = down.filter(({ px }) => px > DOWN_TOLERANCE);
+      assert.deepEqual(worst, [], `${theme}, ${pace}: rows came down in ${frames} frames`);
+      assert.ok(rose > 40, `${theme}, ${pace}: the message raised the rows ${rose} px`);
+    },
+  ]),
   [
     `a tall reply that arrives just after a scroll never makes the list shorter, in ${theme}`,
     async (page) => {

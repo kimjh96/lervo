@@ -6,6 +6,9 @@ import { isAbsolute } from "node:path";
 /** The longest hook command an intent may carry. */
 export const MAX_HOOK_COMMAND_CHARACTERS = 1024;
 
+/** How a provider names a hook event, such as `PostToolBatch`. */
+const HOOK_EVENT_NAME = /^[A-Z][A-Za-z]{0,63}$/u;
+
 /** The provider events a hosted session's terminal hooks may answer. */
 export const HOSTED_TERMINAL_HOOK_EVENTS = [
   "SessionStart",
@@ -36,17 +39,24 @@ export interface HostedTerminalHooks {
    */
   readonly claimCommand?: string;
   /**
-   * ADR-0728: the second Lervo `PreToolUse` group, for the tools the knowledge handler does not
-   * answer, whose command prints only the rules for every reply. Present only when no settings
-   * file the session merges runs it; an adapter that writes terminal hooks writes it too.
+   * ADR-1099: Lervo's other handlers that no settings file the session merges runs, such as the rule
+   * parts of a session start or the end of a batch of calls. An adapter that writes terminal hooks
+   * writes every one, each in a group of its own.
    */
-  readonly everyReply?: HostedEveryReplyHook;
+  readonly handlers?: readonly HostedHookHandler[];
+  /**
+   * What the session's process environment says of the written handlers. An adapter that writes them
+   * adds it to the launch's environment.
+   */
+  readonly environment?: Readonly<Record<string, string>>;
 }
 
-/** The every-reply handler's command and the tools it answers, such as `Agent|WebFetch`. */
-export interface HostedEveryReplyHook {
+/** One handler of a provider event, with the tools or the session sources it answers. */
+export interface HostedHookHandler {
+  readonly event: string;
+  readonly matcher?: string;
   readonly command: string;
-  readonly matcher: string;
+  readonly timeoutSeconds: number;
 }
 
 /**
@@ -75,20 +85,23 @@ export function hostedSessionHooksProblem(hooks: HostedSessionHooks): string | n
   if (terminal === undefined) return null;
   if (!validCommand(terminal.command))
     return "The terminal hook command must be one line of 1 to 1,024 characters.";
-  const everyReply = terminal.everyReply;
-  if (everyReply !== undefined) {
-    if (!validCommand(everyReply.command))
-      return "The every-reply hook command must be one line of 1 to 1,024 characters.";
-    if (!toolMatcher(everyReply.matcher))
-      return "The every-reply hook takes a matcher of one to eight tool names.";
+  const handlers = terminal.handlers ?? [];
+  for (const handler of handlers) {
+    if (!validCommand(handler.command))
+      return "A hook handler's command must be one line of 1 to 1,024 characters.";
+    if (!HOOK_EVENT_NAME.test(handler.event)) return "A hook handler names one event.";
+    if (handler.matcher !== undefined && !toolMatcher(handler.matcher))
+      return "A hook handler takes a matcher of one to eight names.";
+    if (!Number.isInteger(handler.timeoutSeconds) || handler.timeoutSeconds < 1)
+      return "A hook handler takes a timeout in whole seconds.";
   }
   const names = terminal.events.map((event) => event.name);
   if (
-    (names.length === 0 && everyReply === undefined) ||
+    (names.length === 0 && handlers.length === 0) ||
     new Set(names).size !== names.length ||
     !names.every((name) => (HOSTED_TERMINAL_HOOK_EVENTS as readonly string[]).includes(name))
   )
-    return "Terminal hooks need an event or an every-reply hook, and known, unique events.";
+    return "Terminal hooks need an event or a handler, and known, unique events.";
   if (
     names.includes("PreToolUse") &&
     (terminal.claimCommand === undefined || !validCommand(terminal.claimCommand))

@@ -11,7 +11,7 @@ import {
   useProjectMemory,
 } from "../../../../ports";
 import { chooseAgentMark, clearAgentMark } from "../../model/mark-choice";
-import { AgentMark } from "../AgentMark/AgentMark";
+import { AgentMark } from "../AgentMark";
 
 /**
  * The agent's mark at the head of its profile. Where the core sets marks, it is a button: an agent

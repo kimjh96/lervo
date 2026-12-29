@@ -2,6 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-12-18
+Amended by: [ADR-0971](0971-rerun-a-few-held-heads-at-a-time.md) (decision 2: a held base change asks for no rerun; the sweep reruns it), [ADR-1047](../merge-admission/1047-land-passed-pull-requests-together-through-one-verified-landing.md) (decision 2: a held head that passed before waits for a landing)
 Amends: [ADR-0786](0786-verify-open-pull-requests-again-when-main-changes-what-they-touch.md), decision 1; [ADR-0802](0802-let-a-hold-name-its-run-and-sweep-ended-runs-instead-of-waiting-on-a-runner.md), decision 3; [Code quality and commit CI](../../../../foundation/code-quality-and-commit-ci.md), "The merge a pull request run verifies"
 Related: [ADR-0783](0783-let-a-pull-request-run-a-base-change-cancelled-give-way-to-its-hold.md), [ADR-0807](0807-keep-a-held-heads-rerun-on-its-own-selection.md), `pli_57ba1bc575cf91796f9d18cd`
 

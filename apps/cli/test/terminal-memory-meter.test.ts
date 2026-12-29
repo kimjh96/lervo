@@ -5,10 +5,15 @@ import { describe, expect, it, onTestFinished } from "vitest";
 
 import { measured, memorySelectionMeter } from "../src/terminal-memory-meter.js";
 
-/** Spins for at least `ms` milliseconds of wall and CPU time. */
+/** Spins for at least `ms` milliseconds of wall and CPU time: a busy host may give no CPU meanwhile. */
 function spin(ms: number): void {
   const until = performance.now() + ms;
-  while (performance.now() < until);
+  const before = process.cpuUsage();
+  const spun = () => {
+    const { user, system } = process.cpuUsage(before);
+    return user + system;
+  };
+  while (performance.now() < until || spun() < ms * 1_000);
 }
 
 describe("the memory selection meter", () => {

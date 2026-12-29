@@ -5,10 +5,27 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
+use lervo_session_core::ports::ConversationMode;
 use lervo_session_protocol::Identifier;
 use tokio::sync::Notify;
 
-use crate::session::{MAX_RETAINED_ENDED, SessionHandle};
+use crate::session::{Command, MAX_RETAINED_ENDED, SessionHandle};
+
+/// What comes for a session while its provider starts again and none of it runs.
+pub(crate) struct BetweenRuns {
+    session: Identifier,
+    /// What the owner wrote, oldest first.
+    pub(crate) words: Vec<Command>,
+}
+
+impl BetweenRuns {
+    pub(crate) fn new(session: Identifier) -> Self {
+        Self {
+            session,
+            words: Vec::new(),
+        }
+    }
+}
 
 #[derive(Default)]
 pub(crate) struct Registry {
@@ -16,6 +33,9 @@ pub(crate) struct Registry {
     pub(crate) channels: HashMap<u32, Identifier>,
     /// The latest session of each workspace.
     pub(crate) workspaces: HashMap<Identifier, Identifier>,
+    /// The session whose provider makes way for its next run, until that run is there. The lifecycle
+    /// starts one provider again at a time.
+    pub(crate) renewing: Option<BetweenRuns>,
     /// Told of each session that joins, for whoever waits while none works.
     pub(crate) joined: Arc<Notify>,
 }
@@ -60,6 +80,35 @@ impl Registry {
         handle
             .is_running()
             .then(|| (session.clone(), handle.clone()))
+    }
+
+    /// The session's handle while its provider runs a native conversation, and whether it makes way
+    /// for its next run, seen at one moment.
+    pub(crate) fn native(&self, session: &Identifier) -> (Option<SessionHandle>, bool) {
+        let handle = self.sessions.get(session).cloned();
+        (
+            handle.filter(|handle| handle.mode == ConversationMode::Native && handle.is_running()),
+            self.renewing
+                .as_ref()
+                .is_some_and(|between| between.session == *session),
+        )
+    }
+
+    /// Keeps what the owner wrote for the session's next run while no provider of it runs. Answers
+    /// the words when a run can take them, or none will come.
+    pub(crate) fn keep_for_next(
+        &mut self,
+        session: &Identifier,
+        words: Command,
+    ) -> Option<Command> {
+        let (running, renews) = self.native(session);
+        match &mut self.renewing {
+            Some(between) if renews && running.is_none() => {
+                between.words.push(words);
+                None
+            }
+            _ => Some(words),
+        }
     }
 
     /// A session of an agent that joined its workspace's conversation. It never becomes the

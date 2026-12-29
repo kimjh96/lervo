@@ -88,6 +88,15 @@ it("is stable for the same toolchain and ignores the CLI version and workflow la
     MEMORY_PRESSURE_WATCH: value,
   });
   expect((await digest(perRun("1"))).digest).toBe((await digest(perRun("2"))).digest);
+  // A bot that restarts a shard runs the same tools. Whose change it runs stays in G.
+  const startedBy = (name, value) => digest({ [name]: value });
+  const triggering = "GITHUB_TRIGGERING_ACTOR";
+  expect((await startedBy(triggering, "a-bot")).digest).toBe(
+    (await startedBy(triggering, "a-person")).digest,
+  );
+  expect((await startedBy("GITHUB_ACTOR", "a-bot")).digest).not.toBe(
+    (await startedBy("GITHUB_ACTOR", "a-person")).digest,
+  );
   // The cloud a runner came from is a real difference, so it stays in G.
   expect((await digest({ HCA_CLOUD_PROVIDER: "AWS" })).digest).not.toBe(
     (await digest({ HCA_CLOUD_PROVIDER: "Azure" })).digest,

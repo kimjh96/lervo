@@ -5,7 +5,7 @@ import type {
   DurableInstructionPlan,
   GroundedDurableInstruction,
 } from "@lervo/repository-knowledge";
-import type { CorrectedRule } from "@lervo/repository-knowledge-runtime";
+import { SENTENCES_OVER_SINCE, type CorrectedRule } from "@lervo/repository-knowledge-runtime";
 
 /** The corrected rule is replaced, and no other rule: the classifier's guess names no words. */
 export function correctingInstruction(
@@ -68,6 +68,8 @@ const NEXT_STEPS: Readonly<Record<string, string>> = {
     "The owner said something later that this rule would replace or contradict, and later words win. The rules in force stay as they are.",
   later_owner_words_unchecked:
     "The owner stated another rule while this correction was on its way, and its check did not compare the two, so nothing was put in force. Submit the correction again once that rule is in force, to have them compared.",
+  [SENTENCES_OVER_SINCE]:
+    "Some sentences of this rule ended or were replaced after the quoted words were said, so they stay out of force and the rule holds without them. To bring them back, quote what the owner says now.",
   owner_words_not_found:
     "To correct a rule in force from older words, name it in corrects and quote the words kept beside it: lervo knowledge rules show <rule-id> lists them.",
 };

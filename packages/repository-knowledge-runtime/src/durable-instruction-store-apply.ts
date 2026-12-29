@@ -20,7 +20,7 @@ import {
 import {
   restatementStop,
   settleStoppedRestatement,
-  type RestatementStop,
+  type StoppedRestatement,
 } from "./durable-instruction-restatement-stop.js";
 import { writeOwnerKnowledgeRule } from "./knowledge-owner-writes.js";
 import { markKnowledgeRuleTextForPlacement } from "./knowledge-rule-scope-attempts.js";
@@ -43,7 +43,7 @@ import {
 export interface StoppedDurableInstruction {
   status: "stopped";
   planId: string;
-  stop: RestatementStop;
+  stop: StoppedRestatement;
   store: StoreInstructionPlanning;
 }
 
@@ -100,7 +100,7 @@ export async function applyDurableInstructionByRoute(input: {
     requestDigest: candidate.requestDigest,
     resolverResultDigest: candidate.resolverResultDigest,
     instruction: candidate.instruction,
-    ...storePlanReaders(store),
+    ...storePlanReaders(store, candidate.restates === undefined ? "said_now" : "said_before"),
     ...(candidate.restates === undefined ? {} : { restates: candidate.restates }),
   });
   const rule = plan.operations[0];

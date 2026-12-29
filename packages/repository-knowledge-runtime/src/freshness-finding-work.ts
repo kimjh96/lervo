@@ -7,13 +7,15 @@ import {
   type DocumentFreshnessOwnership,
   type PrioritizedDocumentFreshnessFinding,
 } from "@lervo/repository-knowledge";
+import { evidenceRecoveryExhausted, type EvidenceRecovery } from "./freshness-evidence-recovery.js";
 import type { FreshnessGenerationContext } from "./freshness-generation.js";
 import { generateFreshnessCandidate } from "./freshness-candidate-generation.js";
-import type { FreshnessRegenerationEvidence } from "./freshness-evidence-bundle.js";
+import { freshnessRegenerationEvidence } from "./freshness-regeneration.js";
 import { DocumentFreshnessOperationError } from "./freshness-document-io.js";
 import { appendFreshnessMaintenanceEvent } from "./freshness-maintenance-events.js";
 import { freshnessSpendRecord } from "./freshness-spend-record.js";
 import type { FreshnessCycleState } from "./freshness-state-store.js";
+import { freshnessSlots, freshnessTurnTokens, recordFreshnessTurn } from "./freshness-turns.js";
 
 /**
  * ADR-0754: a request split by changed path is sent where ADR-0751 deferred it, so a recovery
@@ -35,6 +37,13 @@ const FRESHNESS_DIFF_PIECES = "lervo.document-freshness.diff-pieces.v1";
  * so a recovery exhausted before pages across days opens again once.
  */
 const FRESHNESS_PAGES_ACROSS_DAYS = "lervo.document-freshness.pages-across-days.v1";
+/**
+ * ADR-1070: many changes, a reviewed Lervo file, and a link that is not read no longer withhold a
+ * request, so a recovery exhausted by one of them opens again once.
+ */
+const FRESHNESS_EVIDENCE_GAPS = "lervo.document-freshness.evidence-gaps.v1";
+/** Gaps one recovery record keeps; the receipt's artifact holds the same ones. */
+const MAXIMUM_RECORDED_GAPS = 16;
 
 export function freshnessRecoveryKey(
   entry: PrioritizedDocumentFreshnessFinding,
@@ -52,53 +61,14 @@ export function freshnessRecoveryKey(
       FRESHNESS_DOCUMENT_PAGING,
       FRESHNESS_DIFF_PIECES,
       FRESHNESS_PAGES_ACROSS_DAYS,
+      FRESHNESS_EVIDENCE_GAPS,
       ...(entry.finding.removedNames === undefined ? [] : [entry.finding.removedNames]),
     ]),
   );
 }
-/**
- * ADR-0561: the failure of the finding's latest candidate, as evidence for its regeneration. A
- * cross-check disagreement passes each contested replacement with the reviewer's reason; an answer
- * that could not determine the value passes its explanation.
- */
-export function freshnessRegenerationEvidence(
-  candidates: readonly DocumentFreshnessCandidateV1[],
-  findingDigest: string,
-): FreshnessRegenerationEvidence | undefined {
-  const latest = candidates
-    .filter((candidate) => candidate.findingDigest === findingDigest)
-    .sort((left, right) => right.createdAt.localeCompare(left.createdAt))[0];
-  if (latest?.state !== "rejected") return undefined;
-  if (latest.rejection?.reasonCode === "cross_check_disagreement") {
-    const replacements = new Map(latest.hunks.map((hunk) => [hunk.hunkId, hunk.replacement]));
-    return {
-      predecessorCandidateId: latest.candidateId,
-      failure: "cross_check_disagreement",
-      items: (latest.crossCheckReview?.verdicts ?? [])
-        .filter((verdict) => verdict.verdict === "disagree")
-        .map((verdict) => ({
-          before: null,
-          after: replacements.get(verdict.hunkId) ?? null,
-          reason: verdict.reason,
-        })),
-    };
-  }
-  if (
-    latest.operation === "needs_owner_input" &&
-    latest.rejection?.reasonCode === "candidate_invalid"
-  )
-    return {
-      predecessorCandidateId: latest.candidateId,
-      failure: "evidence_undetermined",
-      items: [{ before: null, after: null, reason: latest.explanation ?? "No explanation." }],
-    };
-  return undefined;
-}
 
 /** ADR-0721: how long one cycle keeps paging a finding's evidence before the next cycle resumes it. */
 export const EVIDENCE_PAGING_MILLISECONDS = 20_000;
-
-type EvidenceRecovery = NonNullable<FreshnessCycleState["evidenceRecovery"]>[string];
 
 /** Records one deferred evidence page as the finding's recovery state and its maintenance event. */
 async function recordEvidenceDeferral(input: {
@@ -119,14 +89,15 @@ async function recordEvidenceDeferral(input: {
   const unsent =
     outcome.reason === "freshness_request_over_budget" ||
     outcome.reason === "freshness_evidence_truncated";
+  const exhausted = evidenceRecoveryExhausted({ attempts, nextCursor: outcome.nextCursor });
   const record: EvidenceRecovery = {
     attempts,
     receiptHash: outcome.receiptHash,
     nextCursor: attempts >= 8 ? null : outcome.nextCursor,
-    reason:
-      attempts >= 2 && outcome.nextCursor === null && !unsent
-        ? "freshness_evidence_recovery_exhausted"
-        : outcome.reason,
+    reason: exhausted && !unsent ? "freshness_evidence_recovery_exhausted" : outcome.reason,
+    ...(outcome.gaps === undefined || outcome.gaps.length === 0
+      ? {}
+      : { gaps: outcome.gaps.slice(0, MAXIMUM_RECORDED_GAPS) }),
   };
   appendFreshnessMaintenanceEvent({
     storage: input.storage,
@@ -139,12 +110,11 @@ async function recordEvidenceDeferral(input: {
       findingDigest: entry.finding.findingDigest,
       documentHash: entry.finding.documentHash,
       evidenceContractHash: DOCUMENT_FRESHNESS_EVIDENCE_CONTRACT,
-      outcome:
-        attempts >= 2 && outcome.nextCursor === null
-          ? "exhausted"
-          : outcome.reason === "freshness_evidence_unavailable"
-            ? "unavailable"
-            : "incomplete",
+      outcome: exhausted
+        ? "exhausted"
+        : outcome.reason === "freshness_evidence_unavailable"
+          ? "unavailable"
+          : "incomplete",
       predecessorCandidateId: input.predecessorCandidateId,
       attempt: attempts,
     },
@@ -206,9 +176,15 @@ async function generateWithEvidencePaging(input: {
   }
 }
 
+/**
+ * Asks about the admitted findings in order. A finding that asked nothing gives its slot to the
+ * next `standby` finding (ADR-1070), so a document whose evidence is not there holds up no other.
+ */
 export async function processFreshnessFindings(input: {
   context: FreshnessGenerationContext;
   admitted: PrioritizedDocumentFreshnessFinding[];
+  /** Findings only the per-cycle count left out, in order. */
+  standby?: readonly PrioritizedDocumentFreshnessFinding[];
   candidates: DocumentFreshnessCandidateV1[];
   contents: Map<string, Buffer>;
   ownershipOf(path: string): DocumentFreshnessOwnership;
@@ -218,7 +194,12 @@ export async function processFreshnessFindings(input: {
   autoApply: boolean;
 }) {
   const { context, candidates, contents, ownershipOf, policy, state, now, autoApply } = input;
-  const admission = { admitted: input.admitted };
+  const slots = freshnessSlots({
+    admitted: input.admitted,
+    standby: input.standby ?? [],
+    now: context.now,
+    signal: context.signal,
+  });
   let candidateCount = 0;
   let verifiedCount = 0;
   let appliedCount = 0;
@@ -229,15 +210,12 @@ export async function processFreshnessFindings(input: {
   const recovery: NonNullable<FreshnessCycleState["evidenceRecovery"]> = {
     ...state.evidenceRecovery,
   };
-  for (const [index, entry] of admission.admitted.entries()) {
+  for (let entry = slots.next(); entry !== undefined; entry = slots.next()) {
     const workKey = freshnessRecoveryKey(entry, policy);
     const priorRecovery = state.evidenceRecovery?.[workKey];
-    if (
-      priorRecovery !== undefined &&
-      priorRecovery.attempts >= 2 &&
-      priorRecovery.nextCursor === null
-    ) {
+    if (priorRecovery !== undefined && evidenceRecoveryExhausted(priorRecovery)) {
       recovery[workKey] = priorRecovery;
+      slots.passOn();
       continue;
     }
     const attempt = candidates.filter(
@@ -269,10 +247,14 @@ export async function processFreshnessFindings(input: {
         policy,
         autoApply,
         // ADR-0754: admission reserved one candidate budget for each finding still to come.
-        tokensAvailable:
-          policy.maximumTokensPerDay -
-          state.budget.tokensUsed -
-          (admission.admitted.length - index - 1) * policy.maximumTokensPerCandidate,
+        tokensAvailable: freshnessTurnTokens({
+          available:
+            policy.maximumTokensPerDay -
+            state.budget.tokensUsed -
+            slots.remaining() * policy.maximumTokensPerCandidate,
+          maximumTokensPerCandidate: policy.maximumTokensPerCandidate,
+          othersWait: slots.othersWait(),
+        }),
         ...(predecessor === undefined ? {} : { predecessorCandidateId: predecessor.candidateId }),
         ...(regeneration === undefined ? {} : { regeneration }),
         ...(pageAnswers === undefined ? {} : { pageAnswers }),
@@ -280,11 +262,18 @@ export async function processFreshnessFindings(input: {
       },
     });
     if (outcome === null) {
-      tokensObserved += spend.settle();
+      const spent = spend.settle();
+      tokensObserved += spent;
+      const evidence = recovery[workKey];
+      // Evidence with a cursor goes on in the next cycle, and one failed read is tried once more.
+      if (evidence !== undefined && evidenceRecoveryExhausted(evidence))
+        recordFreshnessTurn(state, entry.finding.documentPath, now);
+      if (spent === 0 && evidence?.nextCursor == null) slots.passOn();
       continue;
     }
     // ADR-0587: a call abandoned for an upgrade is charged; it may have spent tokens.
-    tokensObserved += spend.settle(outcome.tokensObserved);
+    const spent = spend.settle(outcome.tokensObserved);
+    tokensObserved += spent;
     // ADR-0791, ADR-0972: the pages answered so far wait for the cycle that asks the rest.
     if ("carried" in outcome && outcome.carried !== undefined)
       state.pageAnswers = { ...state.pageAnswers, [digest]: outcome.carried };
@@ -294,6 +283,8 @@ export async function processFreshnessFindings(input: {
     }
     if (outcome.status === "skipped_for_budget") {
       skippedForBudget += 1;
+      if (spent > 0) recordFreshnessTurn(state, entry.finding.documentPath, now);
+      else slots.passOn();
       continue;
     }
     if (state.pageAnswers?.[digest] !== undefined) {
@@ -301,6 +292,7 @@ export async function processFreshnessFindings(input: {
       state.pageAnswers = rest;
     }
     delete recovery[workKey];
+    recordFreshnessTurn(state, entry.finding.documentPath, now);
     candidateCount += 1;
     state.budget.attempts += 1;
     if (
@@ -332,5 +324,6 @@ export async function processFreshnessFindings(input: {
     skippedForBudget,
     deferred,
     recovery,
+    standbyTaken: slots.standbyTaken(),
   };
 }

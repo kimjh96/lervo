@@ -14,6 +14,11 @@ const CODE_QUALITY_STATE = {
   cancelled: CHECK_STATE.failed,
 };
 
+/** A reader of approvals that finds every head approved in `records`. */
+export const approvedIn =
+  (...records) =>
+  () => ({ approved: true, records, unknown: [] });
+
 /** The newest landing status of each head, and every one written before, newest first. */
 class StatusSlots extends Map {
   written = [];
@@ -28,6 +33,7 @@ class StatusSlots extends Map {
  * `main` as one side where a head conflicts with it. `held` refuses the next merges, one each.
  * `leaks(heads)` fails the other required check, `starts` says whether GitHub starts runs at all,
  * `reruns` whether it starts one again, and `refuses` lists heads its merges API answers with 404.
+ * `changes` lists heads whose merge GitHub does not keep as Git made it.
  * `state.mainRuns` are the push runs of `main`, oldest first: each ends at once, and `fails([])` says
  * that `main` is broken without any head. A test can change them.
  * `state.onHold` is an open hold on every landing: a pending check of the required name.
@@ -37,6 +43,7 @@ export function landingGitHubDouble({
   leaks = () => false,
   conflicts = [],
   refuses = [],
+  changes = [],
   held = 0,
   starts = true,
   reruns = true,
@@ -45,6 +52,7 @@ export function landingGitHubDouble({
   const pullRequests = new Map();
   const branches = new Map();
   const statuses = new StatusSlots();
+  const urgencies = new Map();
   const runs = [];
   const main = [];
   const mainRuns = [];
@@ -84,6 +92,7 @@ export function landingGitHubDouble({
         ...entry,
         fork: false,
         status: statuses.get(entry.head) ?? null,
+        urgency: urgencies.get(entry.head) ?? null,
       }));
     },
     async passed(head) {
@@ -100,7 +109,16 @@ export function landingGitHubDouble({
       comments.push({ number, body });
     },
     async writeStatus(head, status, description, targetUrl) {
-      statuses.set(head, { state: status, description, ...(targetUrl ? { targetUrl } : {}) });
+      const createdAt = new Date(now()).toISOString();
+      statuses.set(head, {
+        state: status,
+        description,
+        createdAt,
+        ...(targetUrl && { targetUrl }),
+      });
+    },
+    async markUrgent(head, description) {
+      urgencies.set(head, { state: "success", description });
     },
     async newestRun(head) {
       return runs.findLast((run) => run.head === head) ?? null;
@@ -148,6 +166,7 @@ export function landingGitHubDouble({
     async join(branch, head) {
       const holds = branches.get(branch);
       if (refuses.includes(head)) return { outcome: "refused", status: 404 };
+      if (changes.includes(head)) return { outcome: "changed" };
       if (holds.includes(head)) return { outcome: "contained" };
       if (clash(head, "main") || holds.some((other) => clash(other, head)))
         return { outcome: "conflicts" };

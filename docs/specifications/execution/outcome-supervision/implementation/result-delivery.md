@@ -49,3 +49,7 @@ The owner writes the completed result to remain accurate when delivery eventuall
 The built-worker integration verifies canonical acceptance and completion, exact publication queueing, failed transport, restart, identical outbound retry, one semantic evaluation, unchanged worker prompt log and separate delivered observation. It uses an explicit fixture verdict, evaluator and transport. Startup configuration and installed journeys remain separate acceptance work.
 
 The native adapter fixture observes five calls and 250 reported tokens from worker execution through contextual publication. A simulated first transport failure and runtime restart reuse the same outbound without another worker or model call. The fixture also rejects a substituted semantic result. Controlled provider replies and transport outcomes establish neither external-model quality nor installed acceptance.
+
+## Decisions
+
+- [ADR-0416: Supersede unqueued result delivery](../../../../decisions/execution/orchestration/governed-work/0416-supersede-unqueued-result-delivery.md)

@@ -1,6 +1,7 @@
 // Every hosted session is a Lervo session (ADR-0632, S2a; Lervo ADE sessions, "Hosted launches").
 // Project hooks usually carry Lervo's terminal hooks; the hosted launch adds them for the events
-// no settings file the session merges covers, and only for those, so no event runs Lervo twice.
+// no settings file the session merges covers, and only for those, so no event runs Lervo twice. The
+// same holds for each of Lervo's other handlers, which an older branch's settings lack (ADR-1099).
 import { readFile, stat } from "node:fs/promises";
 import { resolve } from "node:path";
 
@@ -11,14 +12,17 @@ import {
   type HostedTerminalHooks,
 } from "@lervo/adapter-contract";
 import {
+  BATCH_END_EVENT,
+  BATCH_HOOK_VARIABLE,
   claimHandlerCovered,
-  EVERY_REPLY_HOOK_TOOLS,
-  everyReplyHandlerCovered,
+  missingTerminalHandlers,
   missingTerminalHookEvents,
   PROVIDERS,
   providerHookSettingsFiles,
+  SESSION_HANDLER_VARIABLE,
   TERMINAL_HOOK_RUNTIME_PATH,
   terminalHookEventsRunning,
+  type AddedTerminalHandler,
   type TerminalIntegrationProvider,
 } from "@lervo/repository-knowledge";
 
@@ -30,6 +34,7 @@ const MAXIMUM_SETTINGS_BYTES = 1024 * 1024;
 /** The terminal hooks of a hosted launch, and whether they run the host launcher or the CLI. */
 export interface HostedTerminalHookPlan extends HostedTerminalHooks {
   readonly via: "launcher" | "cli";
+  readonly handlers?: readonly AddedTerminalHandler[];
 }
 
 /**
@@ -70,15 +75,14 @@ function terminalProvider(provider: string): TerminalIntegrationProvider | null 
 export interface WrittenTerminalHooks {
   readonly events: string[];
   readonly via: HostedTerminalHookPlan["via"];
-  /** The every-reply group runs its command for the plan's tools (ADR-0728). */
-  readonly everyReply?: true;
+  /** Lervo's other handlers it added, by event and option, such as `SessionStart --rule-part 5`. */
+  readonly handlers?: string[];
 }
 
 /**
  * What a hosted launch's settings file proves it added: the plan's events whose handlers in the
- * written `settings` run the plan's command, or its claim command for `PreToolUse`, and whether a
- * `PreToolUse` group runs its every-reply command for its tools. Nothing, when the adapter wrote
- * none of them.
+ * written `settings` run the plan's command, or its claim command for `PreToolUse`, and the plan's
+ * other handlers it runs. Nothing, when the adapter wrote none of them.
  */
 export function writtenTerminalHooks(
   plan: HostedTerminalHookPlan,
@@ -96,13 +100,41 @@ export function writtenTerminalHooks(
   const events = plan.events
     .filter((event) => running.has(`${event.name}\0${event.matcher ?? ""}`))
     .map((event) => event.name);
-  const everyReply =
-    plan.everyReply !== undefined &&
-    terminalHookEventsRunning(settings.content, plan.everyReply.command).some(
-      (event) => event.name === "PreToolUse" && event.matcher === plan.everyReply?.matcher,
-    );
-  if (events.length === 0 && !everyReply) return undefined;
-  return { events, via: plan.via, ...(everyReply ? { everyReply: true as const } : {}) };
+  const handlers = (plan.handlers ?? [])
+    .filter((handler) =>
+      terminalHookEventsRunning(settings.content, handler.command).some(
+        (event) => event.name === handler.event && event.matcher === handler.matcher,
+      ),
+    )
+    .map((handler) => `${handler.event} ${handler.option}`);
+  if (events.length === 0 && handlers.length === 0) return undefined;
+  return { events, via: plan.via, ...(handlers.length === 0 ? {} : { handlers }) };
+}
+
+/** What the settings files a provider merges into a session in `worktree` hold of Lervo's hooks. */
+export interface WorktreeHookSettings {
+  readonly settings: readonly string[];
+  /** Whether the launcher the repository's own handlers run is there. */
+  readonly launcher: boolean;
+}
+
+export async function worktreeHookSettings(
+  provider: TerminalIntegrationProvider,
+  worktree: string,
+  options: { environment?: NodeJS.ProcessEnv; home?: string; platform?: NodeJS.Platform } = {},
+): Promise<WorktreeHookSettings> {
+  const files = providerHookSettingsFiles(
+    provider,
+    worktree,
+    options.environment,
+    options.home,
+    options.platform ?? process.platform,
+  );
+  const [texts, launcher] = await Promise.all([
+    Promise.all(files.map(settingsText)),
+    isFile(resolve(worktree, TERMINAL_HOOK_RUNTIME_PATH)),
+  ]);
+  return { settings: texts.filter((text): text is string => text !== null), launcher };
 }
 
 /**
@@ -111,7 +143,8 @@ export function writtenTerminalHooks(
  * adapter takes no hooks. They run `terminalHookCommandOf`'s command, and the plan says which.
  * With `claims`, the session also claims its writes: the plan adds the claim handler for the
  * adapter's tools when no merged file runs it (Lervo ADE coordination, "Where the handler runs").
- * The every-reply group joins for the provider's tools when no merged file runs it (ADR-0728).
+ * Each of Lervo's other handlers joins when no merged file runs it, and names the worktree, so that
+ * it stands back once the worktree's own settings run it too (ADR-1099).
  */
 export async function hostedTerminalHooks(
   adapter: HostedSessionAdapter,
@@ -128,17 +161,11 @@ export async function hostedTerminalHooks(
   const provider = terminalProvider(adapter.provider);
   if (!adapter.capabilities.hooks || provider === null) return undefined;
   const platform = options.platform ?? process.platform;
-  const files = providerHookSettingsFiles(
+  const { settings, launcher: repositoryLauncher } = await worktreeHookSettings(
     provider,
     worktree,
-    options.environment,
-    options.home,
-    platform,
+    options,
   );
-  const settings = (await Promise.all(files.map(settingsText))).filter(
-    (text): text is string => text !== null,
-  );
-  const repositoryLauncher = await isFile(resolve(worktree, TERMINAL_HOOK_RUNTIME_PATH));
   const events: HostedTerminalHookEvent[] = missingTerminalHookEvents(
     provider,
     settings,
@@ -150,11 +177,14 @@ export async function hostedTerminalHooks(
   const claims = options.claims === true && answersClaims(adapter) ? adapter.claimTools : null;
   if (claims !== null && !claimHandlerCovered(settings, claims))
     events.push({ name: "PreToolUse", matcher: claims });
-  const everyReplyTools = everyReplyHandlerCovered(settings, repositoryLauncher)
-    ? undefined
-    : EVERY_REPLY_HOOK_TOOLS[provider];
-  if (events.length === 0 && everyReplyTools === undefined) return undefined;
   const { command, via } = await terminalHookCommandOf(provider, options);
+  const handlers = missingTerminalHandlers(provider, settings, repositoryLauncher, command).map(
+    (handler) => ({
+      ...handler,
+      command: `${SESSION_HANDLER_VARIABLE}=${shellWord(worktree, platform)} ${handler.command}`,
+    }),
+  );
+  if (events.length === 0 && handlers.length === 0) return undefined;
   return {
     command,
     events,
@@ -162,9 +192,12 @@ export async function hostedTerminalHooks(
     ...(events.some((event) => event.name === "PreToolUse")
       ? { claimCommand: `${command} --claim` }
       : {}),
-    ...(everyReplyTools === undefined
-      ? {}
-      : { everyReply: { command: `${command} --every-reply`, matcher: everyReplyTools } }),
+    ...(handlers.length === 0 ? {} : { handlers }),
+    // The worktree's own pre-tool handlers predate the batch handler, so their commands do not say
+    // that it runs. The session's environment says it: its settings file runs it to the end.
+    ...(handlers.some((handler) => handler.event === BATCH_END_EVENT)
+      ? { environment: { [BATCH_HOOK_VARIABLE]: "1" } }
+      : {}),
   };
 }
 

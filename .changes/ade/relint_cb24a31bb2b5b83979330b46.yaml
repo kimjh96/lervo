@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_cb24a31bb2b5b83979330b46"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Hold a Stop that is pressed while a session's provider starts again, instead of refusing it."

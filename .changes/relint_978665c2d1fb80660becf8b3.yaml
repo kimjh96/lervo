@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_978665c2d1fb80660becf8b3"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Give a hosted session the Lervo hooks that its worktree's older settings lack, so rule titles come once for each batch of tool calls and every rule part is there at a start."

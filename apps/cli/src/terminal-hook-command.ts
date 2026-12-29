@@ -219,11 +219,12 @@ async function answerFailedTurnHook(
 async function answerPreparedPrompt(
   io: CliIo,
   served: ServedAnswer,
-  prompt: Omit<Parameters<typeof prepareAndRecordTerminalPrompt>[0], "deliver">,
+  prompt: Omit<Parameters<typeof prepareAndRecordTerminalPrompt>[0], "deliver" | "stderr">,
 ): Promise<void> {
   const answer = io.answer;
   const additionalContext = await prepareAndRecordTerminalPrompt({
     ...prompt,
+    stderr: io.stderr,
     ...(answer === undefined
       ? {}
       : {

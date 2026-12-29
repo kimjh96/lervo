@@ -82,6 +82,13 @@ vi.mock("../src/knowledge-rule-enforcement-cycle.js", async (importOriginal) => 
     ),
   };
 });
+vi.mock("../src/knowledge-rule-review-cycle.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../src/knowledge-rule-review-cycle.js")>();
+  return {
+    ...actual,
+    runKnowledgeRuleReviewCycle: marked("rule_review", actual.runKnowledgeRuleReviewCycle),
+  };
+});
 vi.mock("../src/owner-rule-turn-rejudge-cycle.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../src/owner-rule-turn-rejudge-cycle.js")>();
   return {
@@ -138,6 +145,7 @@ describe("owner-turn work of a resident cycle (ADR-0732)", () => {
     ["apply_rules"],
     ["rule_scope"],
     ["rule_enforcement"],
+    ["rule_review"],
     ["turn_judgment"],
     ["rule_report"],
     ["rule_repeats"],
@@ -165,6 +173,7 @@ describe("owner-turn work of a resident cycle (ADR-0732)", () => {
       "owner_rules",
       "rule_scope",
       "rule_enforcement",
+      "rule_review",
       "turn_judgment",
       "rule_report",
       "rule_repeats",
@@ -227,6 +236,7 @@ describe("owner-turn work of a resident cycle (ADR-0732)", () => {
     const other = await runOwnerTurnCaptureWork(input);
     expect(other.ruleRepeats).toEqual({ status: "not_rule_writer" });
     expect(other.ruleEnforcement).toEqual({ status: "not_rule_writer" });
+    expect(other.ruleReview).toEqual({ status: "not_rule_writer" });
     // A storage with no repository root fails inside the cycle, never out of the work.
     const rootless = { ...input, storage: {} as ProjectStorage };
     const work = await runOwnerTurnCaptureWork({
@@ -235,6 +245,7 @@ describe("owner-turn work of a resident cycle (ADR-0732)", () => {
     });
     expect(work.ruleRepeats).toEqual({ status: "unavailable" });
     expect(work.ruleEnforcement).toEqual({ status: "unavailable" });
+    expect(work.ruleReview).toEqual({ status: "unavailable" });
     expect(work.agentMemory).toEqual({ status: "unavailable" });
   });
 

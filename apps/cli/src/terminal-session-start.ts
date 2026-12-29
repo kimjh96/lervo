@@ -4,6 +4,7 @@ import type { TerminalIntegrationProvider } from "@lervo/repository-knowledge";
 import { terminalTranscriptPosition } from "@lervo/repository-knowledge-runtime";
 
 import { TERMINAL_AGENTS_POINTER } from "./terminal-compact-format.js";
+import { withinTerminalDeadline } from "./terminal-hook-budget.js";
 import { prepareTerminalBaseParts } from "./terminal-degraded-context.js";
 import { sessionStartKnowledge } from "./terminal-session-knowledge.js";
 import type { ParsedSessionStartInput } from "./terminal-hook-contract.js";
@@ -33,8 +34,8 @@ export const withoutBookkeeping = (lines: readonly string[]): string[] =>
   lines.filter((line) => !line.startsWith(BOOKKEEPING_LINE));
 
 export interface TerminalSessionStart {
-  /** The repository pointer and the line that names the epoch. */
-  readonly epoch: string;
+  /** The repository pointer and the line that names the epoch; null when no epoch started. */
+  readonly epoch: string | null;
   /** The publication policy and the workstream headline, a line each. */
   readonly repository: readonly string[];
   /** The knowledge delivered at this start, bounded by its own budget; null when there is none. */
@@ -43,14 +44,41 @@ export interface TerminalSessionStart {
 
 /**
  * The base block for a provider `SessionStart` (ADR-0562 section 4): the repository pointer, the
- * publication policy, the knowledge version with the `required` rules every action needs
- * (ADR-0687), and the workstream headline, from independent local reads with no repository
- * snapshot. Every other owner rule reaches the session before the read or action it covers. A compaction or clear starts a new epoch, so the model gets
- * the base back after it lost the earlier turns. The block names its epoch id, so its transcript
- * record can be found later; a failed epoch write still answers with the base block. Every
- * part is whole; the start's answer fits them within the provider's limit (ADR-0919).
+ * publication policy, and the workstream headline, from independent local reads with no repository
+ * snapshot, and the knowledge version with the `required` rules every action needs (ADR-0687).
+ * Every other owner rule reaches the session before the read or action it covers. A compaction or
+ * clear starts a new epoch, so the model gets the base back after it lost the earlier turns. The
+ * block names its epoch id, so its transcript record can be found later; a failed epoch write still
+ * answers with the base block.
+ *
+ * The base and the knowledge fail apart. Knowledge is recorded as delivered before the answer is
+ * printed, so nothing that happens to the base may take it out of the answer, and the start ends
+ * only when both have. The caller has removed the epoch before this one. Every part is whole; the
+ * start's answer fits them within the provider's limit (ADR-0919).
  */
-export async function prepareTerminalSessionStart(input: {
+export async function prepareTerminalSessionStart(
+  input: SessionStartRequest,
+): Promise<TerminalSessionStart> {
+  const [block, knowledge] = await Promise.all([
+    withinTerminalDeadline(input.deadline, "session_start", (abandoned) =>
+      startEpoch(input, abandoned),
+    ).catch(() => null),
+    sessionStartKnowledge({
+      evidenceRoot: input.root,
+      executionRoot: input.executionRoot ?? input.root,
+      provider: input.provider,
+      session: input.session,
+      agentId: input.agentId ?? null,
+      conversationId: input.conversationId ?? null,
+      characterLimit: input.knowledgeCharacterLimit,
+      deadline: input.deadline,
+      now: input.now,
+    }),
+  ]);
+  return { epoch: block?.epoch ?? null, repository: block?.repository ?? [], knowledge };
+}
+
+interface SessionStartRequest {
   root: string;
   /** The checkout the session runs in; its branch selects the workstream. Defaults to `root`. */
   executionRoot?: string;
@@ -64,29 +92,26 @@ export async function prepareTerminalSessionStart(input: {
   knowledgeCharacterLimit: number;
   deadline: number;
   now: Date;
-}): Promise<TerminalSessionStart> {
-  // The old epoch goes first: a start that fails later must leave full delivery.
-  await removeTerminalContextEpoch(
-    input.root,
-    input.provider,
-    input.session.providerSessionId,
-  ).catch(() => undefined);
+}
+
+/**
+ * Reads the base lines and starts the epoch they belong to. An epoch says that the base block is
+ * in the context: none is written once the start was `abandoned`, and one whose writing was under way
+ * then is removed again.
+ */
+async function startEpoch(
+  input: SessionStartRequest,
+  abandoned: AbortSignal,
+): Promise<{ epoch: string; repository: string[] }> {
   const transcript = await terminalTranscriptPosition(input.provider, input.session.transcriptPath);
   const epochId = `tepoch_${randomUUID().replaceAll("-", "").slice(0, 24)}`;
-  const [{ lines }, knowledge] = await Promise.all([
-    prepareTerminalBaseParts(input.root, input.deadline, input.executionRoot ?? input.root),
-    sessionStartKnowledge({
-      evidenceRoot: input.root,
-      executionRoot: input.executionRoot ?? input.root,
-      provider: input.provider,
-      session: input.session,
-      agentId: input.agentId ?? null,
-      conversationId: input.conversationId ?? null,
-      characterLimit: input.knowledgeCharacterLimit,
-      deadline: input.deadline,
-      now: input.now,
-    }),
-  ]);
+  const { lines } = await prepareTerminalBaseParts(
+    input.root,
+    input.deadline,
+    input.executionRoot ?? input.root,
+  );
+  // The start went on without the base, so nothing says that it is in the context.
+  abandoned.throwIfAborted();
   const [pointer, ...rest] = withoutBookkeeping(lines);
   await writeTerminalContextEpoch(input.root, input.session.providerSessionId, {
     schemaVersion: 3,
@@ -96,12 +121,13 @@ export async function prepareTerminalSessionStart(input: {
     startedAt: input.now.toISOString(),
     transcriptOffset: transcript?.offset ?? 0,
   }).catch(() => undefined);
+  if (abandoned.aborted)
+    await removeTerminalContextEpoch(input.root, input.provider, input.session.providerSessionId);
   return {
     epoch: [
       pointer ?? TERMINAL_AGENTS_POINTER,
       `Lervo base context for this ${CAUSE_LABELS[input.session.source]} (epoch ${epochId}).`,
     ].join("\n\n"),
     repository: rest,
-    knowledge,
   };
 }

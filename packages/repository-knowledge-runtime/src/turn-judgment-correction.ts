@@ -33,10 +33,16 @@ export function heldCorrection(
     : entry.afterHold;
 }
 
+/**
+ * Whether `correction` says the rule was broken in what the turn wrote after the hold. A judgment
+ * that did not finish keeps the breaks it confirmed, so it says this too.
+ */
+export const brokenAgainRule = (correction: TurnJudgmentAfterHold | undefined, ruleId: string) =>
+  correction?.violations.some((violation) => violation.ruleId === ruleId) === true;
+
 /** Whether `correction` says the rule was kept in what the turn wrote after the hold. */
 export const correctedRule = (correction: TurnJudgmentAfterHold | undefined, ruleId: string) =>
-  correction?.status === "judged" &&
-  !correction.violations.some((violation) => violation.ruleId === ruleId);
+  correction?.status === "judged" && !brokenAgainRule(correction, ruleId);
 
 /**
  * The rules the turn of `entry` was sent back for (ADR-0945): those its hold named in it, or, when
