@@ -9,9 +9,9 @@ Related: [ADR-0868](../0868-carry-out-what-git-ignores-instead-of-sorting-it.md)
 
 A close carries what Git ignores and no tool marked out of the worktree, and keeps it for 30 days (ADR-0868). When that was decided, what was carried was a few megabytes of each worktree. Nothing bounded it.
 
-On the owner's Mac on 2026-12-30 the carried files stood in 379 directories. 124 of them held a `target` that Cargo had not tagged, 53.7 GiB by `du`, while 18 GiB of the disk were free. The pass over resting places could not see any of it: it looks only at worktrees that stand. In the day before, each of its passes found less than 3 GiB.
+On the owner's Mac on 2026-12-30 the carried files stood in 379 directories. 124 of them held a `target` that Cargo had not tagged, 53.7 GiB by `du`, while 18 GiB of the disk were free. The pass over resting places could not see any of it: it looks only at worktrees that stand. Its last 16 passes found at most 2.7 GiB.
 
-The same repositories' memory of tagged output (ADR-0926) already covers most of it. Read only, it covers 1,535 of the carried directories, 120 of the 124 `target` directories among them. The other 4 hold an entry no tag covered, so they may hold an only copy.
+The repositories' memory of tagged output (ADR-0926) already covers most of it. Read only, it covers 1,535 of the carried directories, 120 of the 124 `target` directories among them. The other 4 hold an entry no tag covered, so they may hold an only copy.
 
 ## Decision
 
