@@ -79,15 +79,15 @@ async function linesNow(
     // Null before the branch's first commit, when nothing tells a new line from an older one.
     textsWhenWritten(root, tree.tip, agentMemoryWrittenAt(entry), paths),
   ]);
+  if (written === null) return new Map(paths.slice(0, MOST_FILES).map((path) => [path, []]));
   const moved: [string, string[]][] = [];
   const stood: [string, string[]][] = [];
   for (const path of paths) {
     const now = texts.get(path) ?? "";
-    const before = written?.get(path) ?? "";
-    const since = written === null ? [] : agentMemoryGroundLinesSince(before, now, names);
+    const before = written.get(path) ?? "";
+    const since = agentMemoryGroundLinesSince(before, now, names);
     if (since.length > 0) moved.push([path, since]);
-    else if (written === null || !marked) stood.push([path, []]);
-    else stood.push([path, agentMemoryGroundLinesSince(before, now, names, true)]);
+    else stood.push([path, agentMemoryGroundLinesSince(before, now, names, marked)]);
   }
   return new Map([...moved, ...stood].slice(0, MOST_FILES));
 }
