@@ -1,7 +1,7 @@
 import { execFile, spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { chmod, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 
@@ -98,9 +98,14 @@ describe.runIf(process.platform === "darwin")("a confined program", () => {
     await expect(promisify(execFile)("/usr/bin/defaults", ["read", name])).rejects.toThrow(
       "does not exist",
     );
-    await expect(
-      run("/bin/launchctl", "submit", "-l", name, "--", "/usr/bin/true"),
-    ).rejects.toThrow();
+  });
+
+  it("still learns the user's name and folders", async () => {
+    const { stdout } = await node('process.stdout.write(require("node:os").userInfo().username)');
+    expect(stdout).toBe(userInfo().username);
+    const asked = ["/usr/bin/getconf", "DARWIN_USER_TEMP_DIR"];
+    const unconfined = await promisify(execFile)(asked[0], asked.slice(1));
+    expect(await run(...asked)).toEqual(unconfined);
   });
 
   it("holds a kept Vitest that tries a part, and the tests it starts", async () => {

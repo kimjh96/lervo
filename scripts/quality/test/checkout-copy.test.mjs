@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
 import {
+  chmod,
   lstat,
   mkdir,
   mkdtemp,
@@ -91,6 +92,32 @@ it("links what Git ignores, wherever it is, and Git ignores it there too", async
   expect(await gitIn(copy)("status", "--porcelain=v1")).toBe("");
 });
 
+it("links an ignored file whose name begins with another's, or whose folder lost its files", async () => {
+  await write(".git/info/exclude", ".env.local\n");
+  await write(".env", "one\n");
+  await write(".env.local", "two\n");
+  await mkdir(join(root, "deep/er"), { recursive: true });
+  await write("deep/er/kept.ts", "kept\n");
+  await gitIn(root)("add", "-A");
+  await rm(join(root, "deep/er/kept.ts"));
+  await write("deep/er/.env", "three\n");
+
+  await copyCheckout(root, copy);
+
+  expect(await Promise.all([".env", ".env.local", "deep/er/.env"].map(read))).toEqual([
+    ...["one\n", "two\n", "three\n"],
+  ]);
+});
+
+it("copies a repository that stands in the checkout and is not its own", async () => {
+  await promisify(execFile)("git", ["init", "-q", join(root, "other")]);
+  await write("other/a.ts", "other\n");
+  await copyCheckout(root, copy);
+  expect(await read("other/a.ts")).toBe("other\n");
+});
+
 it("hides no failure to read the checkout", async () => {
   await expect(copyCheckout(join(place, "nowhere"), copy)).rejects.toThrow("nowhere");
+  await chmod(join(root, "src/kept.ts"), 0o000);
+  await expect(copyCheckout(root, copy)).rejects.toMatchObject({ code: "EACCES" });
 });

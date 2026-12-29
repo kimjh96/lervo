@@ -12,8 +12,8 @@ const SANDBOX = "/usr/bin/sandbox-exec";
 /**
  * Reads stay open. A write reaches only the folder, which itself stays; a signal reaches only what
  * runs in here; a connection reaches only this computer's own ports and the folder's sockets. Other
- * programs' services cannot be asked to act instead, except the two that say where a user's folders
- * are, which Apple's `git` asks before each command.
+ * programs' services cannot be asked to act instead, except the two that only answer: where a user's
+ * folders are, without which Apple's `git` prints errors, and what the user is called.
  */
 const PROFILE = `(version 1)
 (allow default)
@@ -25,8 +25,6 @@ const PROFILE = `(version 1)
 (deny network-outbound)
 (allow network-outbound (remote ip "localhost:*"))
 (allow network-outbound (remote unix-socket (subpath (param "FOLDER"))))
-(deny job-creation)
-(deny appleevent-send)
 (deny mach-lookup)
 (allow mach-lookup
   (global-name "com.apple.bsd.dirhelper")

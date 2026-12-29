@@ -1,12 +1,14 @@
 // A copy of the checkout as it stands, with the author's uncommitted changes, so that a trial reads
 // one state from its first run to its last while the author goes on editing (ADR-1090).
-import { spawn } from "node:child_process";
+import { execFile as execFileCallback } from "node:child_process";
 import { constants } from "node:fs";
 import { appendFile, cp, mkdir, symlink } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { pipeline } from "node:stream/promises";
+import { promisify } from "node:util";
 
 import { gitIn } from "./changed-lines.mjs";
+
+const execFile = promisify(execFileCallback);
 
 /** The file is gone from the checkout, or a file now stands where its folder was. */
 const NOT_THERE = new Set(["ENOENT", "ENOTDIR"]);
@@ -25,23 +27,11 @@ function outermost(paths) {
 }
 
 /** Gives the copy's index the entries of the checkout's, so both name the same files as Git's. */
-async function copyIndex(root, copy) {
-  const from = spawn("git", ["-C", root, "ls-files", "-s", "-z"], {
-    stdio: ["ignore", "pipe", "inherit"],
-  });
-  const to = spawn("git", ["-C", copy, "update-index", "-z", "--index-info"], {
-    stdio: ["pipe", "inherit", "inherit"],
-  });
-  const ended = [from, to].map(
-    (child) =>
-      new Promise((done, reject) => {
-        child.on("error", reject);
-        child.on("close", (code) =>
-          code === 0 ? done() : reject(new Error(`the checkout's index was not copied (${code})`)),
-        );
-      }),
-  );
-  await Promise.all([pipeline(from.stdout, to.stdin), ...ended]);
+async function copyIndex(git, copy) {
+  const entries = await git("ls-files", "-s", "-z");
+  const filling = execFile("git", ["-C", copy, "update-index", "-z", "--index-info"]);
+  filling.child.stdin.end(entries);
+  await filling;
 }
 
 /**
@@ -51,7 +41,7 @@ async function copyIndex(root, copy) {
 export async function copyCheckout(root, copy) {
   const git = gitIn(root);
   await git("clone", "-q", "--shared", "--no-checkout", root, copy);
-  await copyIndex(root, copy);
+  await copyIndex(git, copy);
   const [files, ignored] = await Promise.all([
     git("ls-files", "-z", "--cached", "--others", "--exclude-standard"),
     git("ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory"),

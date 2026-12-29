@@ -75,6 +75,8 @@ How much more an author writes to answer decision 8 is not measured.
 
 The rows above are from the first version, before the copy and the sandbox. In the second version, seven scenes of a missing part that had cleaned the checkout, ended another process, written in the home directory, or counted a syntax error or an edit as noticed left all of these alone and counted right. Of 55,534 parts in 489 source files of this repository, none leaves a text that is no program; before, 137 of 63,321 did.
 
+The second version was also tried on its own files, one run each. Of `changed-parts.mjs`, all 298 parts were tried; of `parts-trial.mjs`, 75 of 283 in the time given. Of these 373, 362 were noticed and 11 left: compiler options that nothing needed, which are gone, and values equal to a default. Of `checkout-copy.mjs`, 123 of 148 parts were tried, 100 noticed and 23 left. Two of the 23 were real gaps and got tests: ignored files whose names differ only in their ending, and a tracked file deleted from the checkout. Others were code nothing needed and are gone. `confined-process.mjs` and `untried-parts.mjs` cannot be tried this way, because a sandbox cannot start another. The 13 rules of the sandbox were taken out by hand instead: 9 were noticed, 2 were needed and got a test, and 2 repeated another rule and are gone.
+
 Whether this lowers the share of repeated mistakes is unknown. The same judge measures it again after the change is on main and in use, for faults and for claims apart.
 
 ## Consequences
