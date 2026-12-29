@@ -50,7 +50,7 @@ A turn whose first `Stop` nothing else would block takes at least one more model
 - One set keeps at most 64 names of each kind. A document past them is not told to the next turn, but the next turn that writes it is asked.
 - The names of a block are recorded before it is sent. When the hook is cut off in between, a turn counts as told although it saw nothing.
 - Damaged sets are read as unknown at every prompt until a turn end records something, which sets the damaged file aside.
-- When the mark that a prompt told the documents cannot be written, the hook says `prompt_mark_not_recorded` on its error output, and the next prompt tells them again.
+- When the mark that a prompt told the documents cannot be written, the hook says `prompt_mark_not_recorded` on its error output, or in the host's log after a served answer, and the next prompt tells them again.
 - The stored web keeps one state. When health or a command brings it to the checkout after the turn took an uncommitted link and before its `Stop`, that link is no longer known.
 - "Once for each document" lasts as long as the set that named it. The store keeps 512 sets. On 2026-12-29 the oldest without a suspicion was 96 hours old in `lervo` and 108 in `axli`, so an edit after about four days can bring the question again.
 - Links in HTML, `<page.md>`, a link whose text runs over two lines, and any past the 512th of a document are not read, here or in health. A document that only such a link reaches is named wrongly. None of the 200 documents unlinked on 2026-12-29 in `lervo`, `argo`, and `shiflo` was one.

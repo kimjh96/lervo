@@ -9,9 +9,24 @@ import type { PreparedTerminalPromptContext } from "./terminal-prompt-context.js
 import { recordPromptRuleForms } from "./terminal-prompt-rule-forms.js";
 import { markTurnGovernanceShown } from "./turn-governance.js";
 
-/** A mark that could not be written: the provider has its answer, so only the hook's log can say it. */
-const promptMarkNotRecorded = (shown: string, error: unknown): string =>
-  `prompt_mark_not_recorded: Lervo could not record that this prompt carried ${shown}, so a later prompt may carry it again: ${error instanceof Error ? error.message : String(error)}\n`;
+/** What a prompt may have shown, by the name its unwritten mark is told with. */
+const shownParts = {
+  turn_judgment: "the last turn's judgment",
+  unlinked_documents: "the last turn's unlinked documents",
+  older_messages: "older messages",
+  learned: "what Lervo learned",
+  every_reply_rules: "the rules for every reply",
+};
+
+/**
+ * A mark that could not be written: the provider has its answer, so only the hook's error output
+ * can say it, and after a served answer the host's log, which keeps the names and not the words.
+ */
+function promptMarkNotRecorded(part: keyof typeof shownParts, error: unknown): string {
+  const { code, message } =
+    error instanceof Error ? (error as NodeJS.ErrnoException) : { message: String(error) };
+  return `prompt_mark_not_recorded (${part}, ${code ?? "unknown"}): Lervo could not record that this prompt carried ${shownParts[part]}, so a later prompt may carry it again: ${message}\n`;
+}
 
 /** Marks what the delivered context showed, so a later prompt does not show it again. */
 export async function recordPromptContextShown(
@@ -42,27 +57,23 @@ export async function recordPromptContextShown(
   // successfully is the one the provider receives, so delivery is recorded after them all.
   // A failure loses only these observations.
   if (!served) await context.contextShown?.();
-  const sayUnmarked = (shown: string) => (error: unknown) =>
-    stderr(promptMarkNotRecorded(shown, error));
+  const sayUnmarked = (part: keyof typeof shownParts) => (error: unknown) =>
+    stderr(promptMarkNotRecorded(part, error));
   const governance = context.governance;
   if (governance !== undefined && context.additionalContext.includes(governance.line))
     await markTurnGovernanceShown(root, governance.session, governance.pendingAt, occurredAt).catch(
-      sayUnmarked("the last turn's judgment"),
+      sayUnmarked("turn_judgment"),
     );
   const unlinked = context.unlinkedDocuments;
   if (unlinked !== undefined && context.additionalContext.includes(unlinked.line))
     // Unmarked, the line comes again with the next prompt, which marks it.
-    await markUnlinkedTold(root, unlinked, occurredAt).catch(
-      sayUnmarked("the last turn's unlinked documents"),
-    );
+    await markUnlinkedTold(root, unlinked, occurredAt).catch(sayUnmarked("unlinked_documents"));
   await promptOldMessagesShown(context.oldMessages, occurredAt, environment).catch(
-    sayUnmarked("older messages"),
+    sayUnmarked("older_messages"),
   );
   const learned = context.learnedNotice;
   if (learned !== undefined && context.additionalContext.includes(learned.line))
-    await writeLearnedNoticeCursor(root, learned, occurredAt).catch(
-      sayUnmarked("what Lervo learned"),
-    );
+    await writeLearnedNoticeCursor(root, learned, occurredAt).catch(sayUnmarked("learned"));
   await recordPromptRuleForms({
     evidenceRoot: root,
     provider,
@@ -71,5 +82,5 @@ export async function recordPromptContextShown(
     ending: context.everyReply ?? null,
     occurredAt,
     transcript,
-  }).catch(sayUnmarked("the rules for every reply"));
+  }).catch(sayUnmarked("every_reply_rules"));
 }
