@@ -17,11 +17,12 @@ import { forgetBatchHook } from "./terminal-batch-ending.js";
 import { terminalProviderSessionDigest } from "./terminal-event-coordinates.js";
 import { TERMINAL_HOOK_BUDGET_MS, withinTerminalDeadline } from "./terminal-hook-budget.js";
 import type { ParsedSessionStartInput } from "./terminal-hook-contract.js";
-import { removeTerminalContextEpoch } from "./terminal-context-epoch.js";
 import { resolveTerminalRoots } from "./terminal-roots.js";
 import { answerLimit } from "./terminal-knowledge-reading.js";
 import {
+  newTerminalEpochId,
   prepareTerminalSessionStart,
+  startTerminalEpoch,
   type TerminalSessionStart,
 } from "./terminal-session-start.js";
 import { answerRulePart } from "./terminal-rule-part-hook.js";
@@ -29,6 +30,13 @@ import { requestOpenTerminalTurnSettlement } from "./terminal-turn-settlement.js
 import { settleOpenTurnAtCachedPrompt } from "./terminal-cached-base-turn-record.js";
 import { launchTerminalTurnSettlements } from "./terminal-turn-settlement-lease.js";
 import { answerSubagentStart, startsSubagent } from "./terminal-subagent-start.js";
+import {
+  repositoryStartFailure,
+  startFailureLines,
+  terminalStartFailure,
+  type TerminalStartFailure,
+  type TerminalStartPart,
+} from "./terminal-start-failures.js";
 import type { CliIo } from "./types.js";
 import { readResumeSections } from "./session-resume-read.js";
 import {
@@ -108,7 +116,8 @@ async function settleOnSessionStart(
 
 /**
  * ADR-0562 section 4: the epoch's base block at a session start. Without it the next prompt still
- * delivers the full context, so a failure answers with nothing instead of blocking the session.
+ * delivers the full context, so a failure never blocks the session: the answer names each part it
+ * could not bring.
  */
 export async function answerSessionStart(
   io: CliIo,
@@ -120,6 +129,12 @@ export async function answerSessionStart(
   // The session's agent from its launch record, once the base block's lookup found it.
   let agent: SessionAgent | null = null;
   let roots: { evidenceRoot: string; executionRoot: string } | null = null;
+  const epochId = newTerminalEpochId();
+  const failures: TerminalStartFailure[] = [];
+  const failed = (part: TerminalStartPart) => (error: unknown) => {
+    failures.push(terminalStartFailure(part, error));
+    return null;
+  };
   const now = new Date();
   // The deadline over these reads ends before knowledge is delivered: one around the delivery
   // would drop what it had recorded, or its own word that it could not deliver.
@@ -127,9 +142,9 @@ export async function answerSessionStart(
     // The base block, its rules, and the session's epoch belong to the repository.
     const { evidenceRoot, executionRoot } = await resolveTerminalRoots(io.cwd);
     roots = { evidenceRoot, executionRoot };
-    // The old epoch goes first: a start that fails or runs out of time later leaves full delivery.
-    await removeTerminalContextEpoch(evidenceRoot, provider, input.providerSessionId).catch(
-      () => undefined,
+    // First, so that a start which fails or runs out of time later has still replaced the epoch.
+    await startTerminalEpoch({ root: evidenceRoot, provider, session: input, epochId, now }).catch(
+      failed("epoch"),
     );
     // ADR-0693: the session's agent and conversation from its launch record, never the hook
     // process's environment; records that do not read deliver no agent's memory, and say so.
@@ -141,7 +156,11 @@ export async function answerSessionStart(
       occurredAt: now.toISOString(),
       environment,
     });
-  }).catch(() => undefined);
+  }).catch((error: unknown) => {
+    if (roots !== null) return void failed("agent")(error);
+    const failure = repositoryStartFailure(error);
+    if (failure !== null) failures.push(failure);
+  });
   const resolved = roots as { evidenceRoot: string; executionRoot: string } | null;
   const found = agent as SessionAgent | null;
   const base =
@@ -162,6 +181,7 @@ export async function answerSessionStart(
               providerSessionId: input.providerSessionId,
             }),
           ]),
+          epochId,
           deadline: startedAt + TERMINAL_HOOK_BUDGET_MS,
           now,
         });
@@ -175,7 +195,7 @@ export async function answerSessionStart(
             input.providerSessionId,
             await launchCarried(io.cwd, provider, input, environment),
           ),
-        ).catch(() => null);
+        ).catch(failed("room"));
   // ADR-0726 decision 0: the agent's own working state comes first, after compaction too.
   const resumed =
     resolved === null
@@ -188,12 +208,12 @@ export async function answerSessionStart(
             root: resolved.evidenceRoot,
             worktree: resolved.executionRoot,
           }),
-        ).catch(() => null);
+        ).catch(failed("resume"));
   const context = await startAnswer(
     provider,
     input,
     resolved?.evidenceRoot ?? null,
-    startSections(resumed, base, room),
+    startSections(resumed, base, room, failures),
   );
   io.stdout(
     context.length === 0
@@ -209,6 +229,7 @@ function startSections(
   resumed: readonly StartSection[] | null,
   base: TerminalSessionStart | null,
   room: readonly StartSection[] | null,
+  failures: readonly TerminalStartFailure[],
 ): StartSection[] {
   // The restored plan says how current it is, so the headline's own caveat goes (ADR-0726).
   const showsPlan = resumed?.some((section) => section.kind === "plan") === true;
@@ -222,6 +243,11 @@ function startSections(
   ): StartSection[] => (text === null ? [] : [{ kind, name, text }]);
   return [
     ...(resumed ?? []),
+    ...section(
+      "failures",
+      "what this start could not bring",
+      startFailureLines([...failures, ...(base?.failures ?? [])]),
+    ),
     ...section("epoch", "the base context", base?.epoch ?? null),
     ...section(
       "repository",
