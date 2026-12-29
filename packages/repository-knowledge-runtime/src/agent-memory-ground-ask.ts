@@ -1,10 +1,9 @@
 import {
-  agentMemoryGroundInstruction,
-  agentMemoryGroundRequest,
+  agentMemoryGroundQuestion,
   parseAgentMemoryGroundResponse,
   stableId,
+  type AgentMemoryGroundJudgment,
   type AgentMemoryGroundMaterial,
-  type AgentMemoryGroundVerdict,
 } from "@lervo/repository-knowledge";
 
 import { AGENT_MEMORY_TURN_EVENT_PREFIX } from "./agent-memory-store.js";
@@ -20,8 +19,8 @@ const AGENT_MEMORY_GROUND_STAGE = "agent_memory_ground_check";
 const AGENT_MEMORY_GROUND_RUN_PREFIX = "memground";
 
 export type GroundAsked =
-  | { status: "judged"; verdict: AgentMemoryGroundVerdict; answeredIn: number }
-  /** The call gave no verdict to read. */
+  | { status: "judged"; judgment: AgentMemoryGroundJudgment; answeredIn: number }
+  /** The call gave no judgment to read. */
   | { status: "unanswered"; answeredIn: number }
   | { status: "deferred"; reason: GovernedCallDeferral }
   /** The resident's stop cut the call short, which says nothing about the entry. */
@@ -33,6 +32,7 @@ export async function askAboutGround(
   material: AgentMemoryGroundMaterial,
   { tip, asking }: { tip: string; asking: "first" | "second" },
 ): Promise<GroundAsked> {
+  const { instruction, request } = agentMemoryGroundQuestion(material);
   let askedAt: number | null = null;
   const call = await runGovernedCaptureCall({
     context,
@@ -43,12 +43,12 @@ export async function askAboutGround(
       stage: AGENT_MEMORY_GROUND_STAGE,
       purpose: AGENT_MEMORY_GROUND_PURPOSE,
     },
-    systemPrompt: agentMemoryGroundInstruction,
+    systemPrompt: instruction,
     catalogEntries: [],
     sourceRevision: tip,
     request: async () => {
       askedAt = context.now().getTime();
-      return agentMemoryGroundRequest(material);
+      return request;
     },
   });
   if (call.status === "deferred") return { status: "deferred", reason: call.reason };
@@ -56,8 +56,8 @@ export async function askAboutGround(
   if (call.status !== "assessed")
     return context.signal.aborted ? { status: "stopped" } : { status: "unanswered", answeredIn };
   try {
-    const verdict = parseAgentMemoryGroundResponse(call.value, material);
-    return { status: "judged", verdict, answeredIn };
+    const judgment = parseAgentMemoryGroundResponse(call.value, material);
+    return { status: "judged", judgment, answeredIn };
   } catch {
     return { status: "unanswered", answeredIn };
   }

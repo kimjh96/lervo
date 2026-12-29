@@ -61,6 +61,18 @@ Three calls are never offered. A call caused by the agent's own change: the turn
 - Privacy: the call's own text, item IDs, and times, kept in a private file on this host only.
 - Failure meaning: an offer that cannot be written, read, or removed is reported as `work_offer_failed`, and its call waits for the turn's end. Offers that cannot be read at the end are reported the same way, and their calls go out after the turn.
 
+## The owner's message a turn for other work answered
+
+A message of the owner's that joins a turn for other work makes its own record's call, which goes out after that turn ([ADR-0700](../../../decisions/coordination/work-records/0700-call-agents-only-when-work-changes.md), rule 1). Since [ADR-1085](../../../decisions/coordination/work-records/repeated-calls/1085-call-an-agent-again-only-for-what-is-new-to-it.md) that call is not made when the turn answered the message:
+
+- At a turn's end the core reads the session's transcript for each of its messages that is not struck yet. `messageIn` in `apps/cli/src/work-room-ports.ts` answers `absent`, `shown`, or `answered`. `answered` means that the turn's last words stand after the message in the order of the lines; their times are not compared, because a provider can write a joined message under the time it came.
+- A turn that ended normally takes the calls of the messages it answered as made in it (`answeredMessageCalls` in `packages/repository-knowledge/src/work-record-told.ts`), and rule 2 judges their records with the turn's own. A record that waits rests; one with nothing under it is given once more.
+- Anything else is given after the turn, as before: a message the next turn began with, a transcript that does not read or lacks the last words, a later message the turn did not read, and a turn that failed, was cut off, or met a usage limit.
+- A record with one message still to be told keeps the calls of all its messages, also of those the turn answered. The ledger keeps one called revision for each record, so it cannot say that one was told and another was not. The messages of a record are read through the kept link `MESSAGE_RECORD_LINK` (`packages/repository-knowledge/src/work-ledger-kept.ts`), never by reading every message.
+- An end held while the turn's command runs keeps the messages it answered until it is judged (`answeredBy` in `apps/cli/src/work-room-held-ends.ts`).
+
+No event or field is new; the kept fold gains that link and is folded again once. The log and the records carry no words of the message. The scenes are in `packages/repository-knowledge/test/work-record-call-again.test.ts`, `apps/cli/test/work-arrivals.test.ts`, and `apps/cli/test/work-room-held-ends.test.ts`.
+
 ## Why a call did not go out
 
 A call that the core held back left no trace (pli_14bd4574). On 2026-12-17 Yuna assigned pli_70ca9a7c to Eren at about 06:03Z, and no turn of Eren's started; the core that knew why ended at 07:50:35Z, and its log said nothing about the call. Three causes fit, and none could be told apart afterwards.

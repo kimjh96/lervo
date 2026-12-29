@@ -3,6 +3,7 @@ import {
   agentMemoryGroundLines,
   agentMemoryGroundNames,
   agentMemoryGroundWork,
+  agentMemoryWrittenAt,
   sha256,
   type AgentMemoryEntry,
   type WorkLedger,
@@ -87,7 +88,7 @@ async function readLines(
   seenFirst: ReadonlySet<StoredAgentMemory>,
 ): Promise<Map<string, LinesSeen>> {
   const seen = new Map<string, LinesSeen>();
-  const oldest = [...seenFirst].map(({ entry }) => entry.recordedAt).sort()[0];
+  const oldest = [...seenFirst].map(({ entry }) => agentMemoryWrittenAt(entry)).sort()[0];
   const tipAt = oldest === undefined ? () => null : await tipsSince(root, tree.tip, oldest);
   // Entries about one file are read together, so few files are read twice.
   const paths = ({ entry }: StoredAgentMemory) => entry.scope.paths;
@@ -96,7 +97,7 @@ async function readLines(
   );
   for (let start = 0; start < inOrder.length; start += READ_AT_ONCE) {
     const part = inOrder.slice(start, start + READ_AT_ONCE).map((stored) => {
-      const tip = seenFirst.has(stored) ? tipAt(stored.entry.recordedAt) : null;
+      const tip = seenFirst.has(stored) ? tipAt(agentMemoryWrittenAt(stored.entry)) : null;
       return { stored, thenName: (path: string) => (tip === null ? null : `${tip}:${path}`) };
     });
     const now = await tree.read([...new Set(part.flatMap(({ stored }) => paths(stored)))]);

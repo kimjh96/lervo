@@ -38,14 +38,16 @@ impl Followers {
 /// What a session leaves for its next run.
 pub(crate) struct Left {
     pub(crate) followers: Followers,
-    /// The turns that wait, as the commands that brought them, in the order they are given.
-    pub(crate) turns: Vec<Command>,
+    /// What the owner wrote, which is given first, as the commands that brought it.
+    pub(crate) words: Vec<Command>,
+    /// The delivered turns that wait, in the same way.
+    pub(crate) delivered: Vec<Command>,
 }
 
 impl Left {
     /// Gives the next run what waited, and has the followers attach to it.
     pub(crate) async fn go_on(self, next: &SessionHandle) {
-        for turn in self.turns {
+        for turn in self.words.into_iter().chain(self.delivered) {
             next.send(turn).await;
         }
         self.followers.attach_again();
@@ -54,8 +56,8 @@ impl Left {
     /// No run follows: what waited goes back to who gave it. Attaching then opens the session and
     /// shows why it does not start.
     pub(crate) fn give_back(self, room: &Room) {
-        for turn in self.turns {
-            turn.give_back(room);
+        for turn in self.words.into_iter().chain(self.delivered) {
+            turn.give_back(self.followers.session.as_str(), room);
         }
         self.followers.attach_again();
     }

@@ -124,7 +124,7 @@ export class WorkLink {
       contextOf,
       record: (...of) => room.ownerWrote(...of),
       notGiven: (...of) => room.messageNotGiven(...of),
-      given: async (arrival) => ports.given?.(arrival) ?? null,
+      given: async (arrival, lastWords) => ports.given?.(arrival, lastWords) ?? null,
       unsure: ({ sessionId, itemId, text }) =>
         ports.notice(sessionId, "work_message_unsure", {
           text: beginning(text),
@@ -402,7 +402,7 @@ export class WorkLink {
   }
 
   private messagesRead(sessionId: string): void {
-    void this.inOrder("turn_end", () => this.messages.turnEnded(sessionId)).catch(() => undefined);
+    void this.inOrder("turn_end", () => this.messages.turnPaused(sessionId)).catch(() => undefined);
   }
 
   private ended(sessionId: string, session: Session, end: End): Promise<readonly RoomDelivery[]> {
@@ -412,10 +412,12 @@ export class WorkLink {
       background: session.tasks > 0,
       startedMs: session.since,
     };
-    this.messagesRead(sessionId);
+    const answered = this.inOrder("turn_end", () =>
+      this.messages.turnEnded(sessionId, ended.text),
+    ).catch((): readonly string[] => []);
     // The stopped turn says nothing more, but what waited for its last words may start now.
     return session.ended(ended)
-      ? this.judged(sessionId, ended)
+      ? this.judged(sessionId, ended, answered)
       : this.inOrder("due", () => this.dueAfter()).catch(() => []);
   }
 
@@ -425,7 +427,11 @@ export class WorkLink {
    * the end, judged at 03:24:53Z, took the calls that new turn was told for its own (pli_3c0801e7).
    * The step that judges it asks for the look that gives out what is due after it.
    */
-  private judged(sessionId: string, ended: SessionEnd<End>): Promise<readonly RoomDelivery[]> {
+  private judged(
+    sessionId: string,
+    ended: SessionEnd<End>,
+    answered: Promise<readonly string[]> = Promise.resolve([]),
+  ): Promise<readonly RoomDelivery[]> {
     const before = this.messages.before();
     const begun = this.unjudged.taken(sessionId);
     return this.turned(
@@ -433,7 +439,8 @@ export class WorkLink {
       async (context) => {
         // An older app tells of a stop only by how the turn ended.
         if (ended.end.kind === "stopped") await this.messages.later(before, keyOf(context), "stop");
-        return this.room.ended(context, sessionId, ended);
+        // Known by now: its step came before this one.
+        return this.room.ended(context, sessionId, { ...ended, answered: await answered });
       },
       begun,
     );

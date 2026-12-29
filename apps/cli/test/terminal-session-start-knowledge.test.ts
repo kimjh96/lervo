@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { applyInitPlan, createInitPlan } from "@lervo/project";
 
+import { watchAbandonedTerminalWork } from "../src/terminal-abandoned-work.js";
 import { terminalEpochPath } from "../src/terminal-context-epoch.js";
 import { TERMINAL_HOOK_BUDGET_MS } from "../src/terminal-hook-budget.js";
 import { answerSessionStart } from "../src/terminal-session-start-hook.js";
@@ -55,7 +56,16 @@ const NOT_DELIVERED =
 const SESSION = "session-1";
 
 let root: string;
+/** What a deadline gave up on in this test, which may still write in its repository. */
+const abandoned: Promise<unknown>[] = [];
+let endSteps = () => undefined as void;
+let testEnded: Promise<never>;
+/** A step that gives no answer while the test runs. */
+const unanswered = () => testEnded;
 beforeEach(async () => {
+  testEnded = new Promise((_, reject) => (endSteps = () => reject(new Error("test ended"))));
+  testEnded.catch(() => undefined);
+  watchAbandonedTerminalWork((work) => void abandoned.push(work));
   root = await mkdtemp(resolve(tmpdir(), "lervo-start-knowledge-"));
   await writeFile(resolve(root, "README.md"), "# Fixture\n");
   await applyInitPlan(await createInitPlan({ root, projectId: "prj_startknowledge" }));
@@ -66,6 +76,9 @@ beforeEach(async () => {
   );
 });
 afterEach(async () => {
+  endSteps();
+  await Promise.allSettled(abandoned.splice(0));
+  watchAbandonedTerminalWork(null);
   steps.base = steps.epoch = steps.agent = steps.delivery = null;
   await rm(root, { recursive: true, force: true });
 });
@@ -146,14 +159,14 @@ it.each([
   ["a session", sessionStart],
   ["a subagent", subagentStart],
 ])("says at the start of %s that finding the agent took the time", async (_, start) => {
-  steps.agent = () => new Promise(() => undefined);
+  steps.agent = unanswered;
   expect(await answer(start, 2_000)).toContain(NOT_DELIVERED);
 });
 
 it("leaves no epoch of an earlier start when finding the agent takes the time", async () => {
   await answer(sessionStart);
   expect(await epochExists()).toBe(true);
-  steps.agent = () => new Promise(() => undefined);
+  steps.agent = unanswered;
   await answer(sessionStart, 2_000);
   expect(await epochExists()).toBe(false);
 });
@@ -161,7 +174,7 @@ it("leaves no epoch of an earlier start when finding the agent takes the time", 
 it("writes no epoch once the answer went out without the base", async () => {
   let read: Promise<unknown> = Promise.resolve();
   let written = false;
-  steps.agent = () => new Promise(() => undefined);
+  steps.agent = unanswered;
   steps.base = (actual) => (read = actual());
   steps.epoch = (actual) => {
     written = true;
@@ -183,6 +196,6 @@ it.each([
   ["a session", sessionStart],
   ["a subagent", subagentStart],
 ])("says at the start of %s that a delivery passed the deadline", async (_, start) => {
-  steps.delivery = () => new Promise(() => undefined);
+  steps.delivery = unanswered;
   expect(await answer(start, 3_000)).toContain(NOT_DELIVERED);
 });

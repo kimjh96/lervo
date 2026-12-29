@@ -42,6 +42,11 @@ const commonWords = new Set(
   ).split(" "),
 );
 
+/** A path from the repository's root, of plain segments: no glob, placeholder, or URL. */
+const repositoryPathShape = /^[\w@.-]*\w[\w@.-]*(?:\/[\w@.-]*\w[\w@.-]*)+$/u;
+/** The line, line range, or column a span adds to a path. */
+const pathPosition = /:\d+(?:[-:]\d+)?$/u;
+
 /** Hashes and revisions name content, not code. */
 const hexadecimal = /^(?=.*\d)[0-9a-f]{7,}$/iu;
 
@@ -110,26 +115,42 @@ export function namesTouchedByChange(
 const removalMarker =
   /\b(?:remov(?:e|ed|es|al|ing)|delet(?:e|ed|es|ion)|retir(?:e|ed|es|ing)|dropp(?:ed|ing)|no longer|replaced by)\b/iu;
 
-/** A name of code in a document, at every line that states it, in order. */
+/** A name of code or a repository path in a document, at every line that states it, in order. */
 export interface DocumentCodeNameMention {
   name: string;
   lines: number[];
 }
 
+/** Whether a stated name is a repository path; a name of code never holds a slash. */
+export const isRepositoryPathName = (name: string): boolean => name.includes("/");
+
+/** The code name a whole code span states, with or without `()`, or null when it states none. */
+function codeNameOf(span: string): string | null {
+  const name = span.replace(/\(\)$/u, "");
+  if (name.length < MINIMUM_CODE_NAME_LENGTH || !codeNameShape.test(name)) return null;
+  // A record's ID ends in a hash: it names what is stored, not code.
+  return hexadecimal.test(name.slice(name.lastIndexOf("_") + 1)) ? null : name;
+}
+
+/** The repository path a whole code span states, without its position, or null. */
+function repositoryPathOf(span: string): string | null {
+  const path = span.replace(pathPosition, "").replace(/\/$/u, "");
+  return repositoryPathShape.test(path) ? path : null;
+}
+
 /**
- * The code names a document states as names: a whole code span, with or without `()`, that is a
- * camelCase or snake_case word long enough that no other word is likely to share it. A line that
- * says something was removed or was so in the past states no current name.
+ * The names a document states as current, each a whole code span: a camelCase or snake_case word
+ * long enough that no other word is likely to share it, or a path from the repository's root. A
+ * line that says something was removed or was so in the past states no current name.
  */
 export function documentCodeNameMentions(content: string): DocumentCodeNameMention[] {
   const mentions = new Map<string, number[]>();
   for (const { text, line, fence } of documentLines(content)) {
     if (fence !== null || removalMarker.test(text) || isHistoricalReferenceLine(text)) continue;
     for (const match of text.matchAll(inlineCodePattern)) {
-      const name = match[2]!.trim().replace(/\(\)$/u, "");
-      if (name.length < MINIMUM_CODE_NAME_LENGTH || !codeNameShape.test(name)) continue;
-      // A record's ID ends in a hash: it names what is stored, not code.
-      if (hexadecimal.test(name.slice(name.lastIndexOf("_") + 1))) continue;
+      const span = match[2]!.trim();
+      const name = codeNameOf(span) ?? repositoryPathOf(span);
+      if (name === null) continue;
       const lines = mentions.get(name);
       if (lines === undefined) mentions.set(name, [line]);
       else if (lines.at(-1) !== line) lines.push(line);
