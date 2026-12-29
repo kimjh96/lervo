@@ -299,11 +299,11 @@ describe("the comparison store (ADR-0930)", () => {
       blob,
       requestedAt: AT,
     });
-    // One was asked about again since the restart, so only the other was lost.
+    // A commit that could not list the records asked about one again; both were lost.
     store.request(entry("/checkout", NEWER, "newer"));
     expect(store.lostRequests("/checkout")).toBeNull();
     const entries = [entry("/checkout", NEWER), entry("/checkout", OLDER)];
-    expect(store.restore("/checkout", entries)).toBe(1);
+    expect(store.restore("/checkout", entries)).toBe(2);
     expect(
       store
         .requests("/checkout")
@@ -311,7 +311,7 @@ describe("the comparison store (ADR-0930)", () => {
         .sort(),
     ).toEqual(["b1", "newer"]);
     store.settleRequest(entry("/checkout", OLDER));
-    expect(store.restore("/checkout", entries)).toBe(1);
+    expect(store.restore("/checkout", entries)).toBe(2);
     expect(store.requests("/checkout")).toHaveLength(1);
     expect([store.tellRestart("/checkout", AT), store.tellRestart("/checkout", AT)]).toEqual([
       true,

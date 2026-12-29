@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, resolve } from "node:path";
 
@@ -11,7 +11,7 @@ import {
   type DecisionPair,
 } from "@lervo/repository-knowledge";
 import { DatabaseSync } from "node:sqlite";
-import { describe, expect, it, onTestFinished } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import {
   decisionContextBeforeAction,
@@ -102,6 +102,22 @@ function answerDiffers(
       ],
     ),
   );
+}
+
+/** Makes Git fail to say where a branch began, until the returned function is called. */
+async function withoutMergeBase(): Promise<() => void> {
+  const real = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
+  const programs = await mkdtemp(resolve(tmpdir(), "lervo-decision-git-"));
+  const path = process.env.PATH;
+  onTestFinished(async () => {
+    vi.unstubAllEnvs();
+    await rm(programs, { recursive: true, force: true });
+  });
+  const script = `#!/bin/sh\ncase "$*" in *merge-base*) exit 7;; esac\nexec '${real}' "$@"\n`;
+  await writeFile(resolve(programs, "git"), script);
+  await chmod(resolve(programs, "git"), 0o755);
+  vi.stubEnv("PATH", `${programs}:${path}`);
+  return () => void vi.stubEnv("PATH", path);
 }
 
 const requests = (root: string) => inStore(root, (store) => store.requests());
@@ -344,6 +360,31 @@ describe("after the store was started again (ADR-0930)", () => {
       expect(stopped).toContain(NEWER);
       expect(stopped).toContain(RESTARTED);
       expect(await stop(root)).toBeNull();
+    },
+  );
+
+  it.each(["committed", "amended"] as const)(
+    "says it when that commit could not list the records, after the record was %s",
+    async (step) => {
+      const { root, git, write } = await lost("committed");
+      if (step === "committed") await write("docs/decisions/0003-other.md", other);
+      else await write(NEWER, newer.replace("one minute", "two minutes"));
+      git("add", "-A");
+      const listed = await withoutMergeBase();
+      expect(
+        await requestDecisionComparisons({ workingDirectory: root, scope: "staged", now }),
+      ).toBeNull();
+      // The commit's own record is asked about; what it could not list waits for the next step.
+      expect(requests(root)).toMatchObject([
+        { path: step === "committed" ? "docs/decisions/0003-other.md" : NEWER },
+      ]);
+      listed();
+      git("commit", "-q", "-m", "docs: next");
+      const stopped = await stop(root);
+      expect(stopped).toContain(NEWER);
+      expect(stopped).toContain(RESTARTED);
+      expect(await stop(root)).toBeNull();
+      expect(await before(root, "git push origin limit")).toContain(RESTARTED);
     },
   );
 

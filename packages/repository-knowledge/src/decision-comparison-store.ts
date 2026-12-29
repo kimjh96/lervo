@@ -208,8 +208,10 @@ export class DecisionComparisonStore {
   }
 
   /**
-   * Asks again for the records a checkout holds, once after a restart, and returns how many of them
-   * the restarted store did not know. A request made since the restart stays as it is.
+   * Asks again for the records a checkout holds, once after a restart, and returns how many they
+   * are: what the store knew about each is lost. A request made since the restart stays as it is.
+   * It counts too, because only a commit that could not list these records asks before this, and
+   * its record may be an edit of one that was asked about before.
    */
   restore(checkout: string, entries: readonly DecisionComparisonRequest[]): number {
     return this.transaction(() => {
@@ -217,11 +219,10 @@ export class DecisionComparisonStore {
       if (before !== null) return before;
       const insert =
         "INSERT INTO request VALUES (?, ?, ?, ?) ON CONFLICT(checkout, path) DO NOTHING";
-      let lost = 0;
       for (const { path, blob, requestedAt } of entries)
-        lost += this.run(insert, checkout, path, blob, requestedAt);
-      this.run("INSERT INTO restored VALUES (?, ?, NULL)", checkout, lost);
-      return lost;
+        this.run(insert, checkout, path, blob, requestedAt);
+      this.run("INSERT INTO restored VALUES (?, ?, NULL)", checkout, entries.length);
+      return entries.length;
     });
   }
 
