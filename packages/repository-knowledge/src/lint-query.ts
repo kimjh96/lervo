@@ -473,12 +473,10 @@ export async function lintRepositoryKnowledge(
   if (options.preparationCache !== "reuse")
     return lintRepositoryOnce(root, options, gitDocumentStalenessPort(root));
   const store = new PreparationCacheStore(root, Date.now);
-  const { value, unstoredHistories } = await settlingStoppedPreparation(
-    { root, store, now: Date.now },
-    () =>
-      withKeptGitHistory(root, (stalenessGit) =>
-        lintRepositoryOnce(root, options, stalenessGit, store),
-      ),
+  const { value, unstoredHistories } = await settlingStoppedPreparation({ root, store }, () =>
+    withKeptGitHistory(root, (stalenessGit) =>
+      lintRepositoryOnce(root, options, stalenessGit, store),
+    ),
   );
   return unstoredHistories.length === 0
     ? value

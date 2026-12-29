@@ -47,17 +47,17 @@ it("names each cache that stopped preparations left unstored, with why and what 
     {
       code: "stopped_preparation_cache_oversize",
       command: expect.stringMatching(/^report it to the Lervo maintainers/u) as string,
-      detail: `corpus · it is 200 bytes, over the 100-byte bound · stopped at ${AT}`,
+      detail: `corpus · it is 200 bytes, over the 100-byte bound · last tried at ${AT}`,
     },
     {
       code: "stopped_preparation_cache_write_failed",
       command: expect.stringMatching(/^let Lervo write .*ENOSPC/u) as string,
-      detail: `file-reads · the write failed with ENOSPC · stopped at ${AT}`,
+      detail: `file-reads · the write failed with ENOSPC · last tried at ${AT}`,
     },
     {
       code: "stopped_preparation_cache_directory_unsafe",
       command: expect.stringMatching(/^make .* a folder that is not a link/u) as string,
-      detail: `source-units · its directory under .lervo/state is missing, not a directory, or a link · stopped at ${AT}`,
+      detail: `source-units · its directory under .lervo/state is missing, not a directory, or a link · last tried at ${AT}`,
     },
     {
       code: "stopped_preparation_unread",

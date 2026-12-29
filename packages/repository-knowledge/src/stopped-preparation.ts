@@ -7,7 +7,7 @@ import {
   sweepAbandonedTemporaries,
   writeFailureReason,
 } from "./preparation-cache-file.js";
-import type { PreparationCacheStore } from "./preparation-cache-shards.js";
+import type { PreparationCacheStore, PreparationCacheTry } from "./preparation-cache-shards.js";
 import type { PreparationCacheName, UnwrittenPreparationCache } from "./types.js";
 
 /**
@@ -35,7 +35,7 @@ const CACHES: Record<PreparationCacheName, true> = {
 
 /** One cache that the last preparation to try could not store before it was stopped. */
 export interface StoppedPreparationRecord {
-  /** When that preparation was stopped. */
+  /** When that preparation last tried to store it. */
   at: string;
   unstored: UnwrittenPreparationCache;
 }
@@ -63,24 +63,26 @@ const WARNINGS = {
 /**
  * Runs one preparation and settles what `store` could not store. When it is stopped, each cache it
  * failed to store is recorded, each one it stored is forgotten, and the stop is thrown as it was.
- * When it ends, its result names what it failed to store, so each cache it tried is forgotten. One
- * it did not try is named by neither, so what an earlier or overlapping stop left of it stays.
+ * When it ends, its result names what it failed to store, so each cache it tried is forgotten. It
+ * says nothing of a cache it did not try, nor of what happened after its own try, so a record of
+ * either stays.
  */
 export async function settlingStoppedPreparation<T>(
-  input: { root: string; store: PreparationCacheStore; now: () => number },
+  input: { root: string; store: PreparationCacheStore },
   prepare: () => Promise<T>,
 ): Promise<T> {
-  const { root, store, now } = input;
+  const { root, store } = input;
   const prepared = await prepare().catch(async (error: unknown) => {
-    const stored: PreparationCacheName[] = [];
-    for (const [cache, unstored] of store.tried()) {
-      if (unstored === null) stored.push(cache);
-      else await record(root, { at: new Date(now()).toISOString(), unstored });
+    const stored = new Map<PreparationCacheName, PreparationCacheTry>();
+    for (const [cache, attempt] of store.tried()) {
+      const { at, unstored } = attempt;
+      if (unstored === null) stored.set(cache, attempt);
+      else await record(root, { at: new Date(at).toISOString(), unstored });
     }
     await forget(root, stored);
     throw error;
   });
-  await forget(root, [...store.tried().keys()]);
+  await forget(root, store.tried());
   return prepared;
 }
 
@@ -102,25 +104,35 @@ async function record(root: string, stopped: StoppedPreparationRecord): Promise<
 }
 
 /**
- * Removes the records of these caches. It creates no folder and follows no link, and it never fails
- * the preparation: a record it cannot remove is warned of, and whoever reads the records sees it.
+ * Removes the records of these caches, except one of a later try than the given. It creates no
+ * folder and follows no link, and it never fails the preparation: a record it cannot remove is
+ * warned of, and whoever reads the records sees it.
  */
-async function forget(root: string, caches: readonly PreparationCacheName[]): Promise<void> {
+async function forget(
+  root: string,
+  tried: ReadonlyMap<PreparationCacheName, PreparationCacheTry>,
+): Promise<void> {
   const folder = directoryParts.join("/");
   const warn = (record: string, failure: RecordFailure) =>
     warnOf(failure, (why) => WARNINGS.unremoved(record, why));
   try {
     const held = new Set(await readdir(resolve(root, folder)));
-    const files = caches
-      .map((cache) => `${cache}${RECORD_SUFFIX}`)
-      .filter((file) => held.has(file));
+    const files = [...tried]
+      .map(([cache, { at }]) => ({ file: `${cache}${RECORD_SUFFIX}`, at }))
+      .filter(({ file }) => held.has(file));
     if (files.length === 0) return;
     const directory = await cacheDirectory(root, directoryParts);
     if (directory === null) return warn(folder, { code: "preparation_cache_directory_unsafe" });
-    for (const file of files)
-      await rm(resolve(directory, file), { force: true }).catch((error: unknown) =>
-        warn(`${folder}/${file}`, writeFailure(error)),
-      );
+    for (const { file, at } of files)
+      try {
+        // A record that holds no time tells of no later try, and this try tells how the cache is.
+        const left = stoppedPreparationRecord(await readFile(resolve(directory, file), "utf8"));
+        if (left !== null && Date.parse(left.at) > at) continue;
+        await rm(resolve(directory, file));
+      } catch (error) {
+        // Another preparation that ended removed it first.
+        if (writeFailureReason(error) !== "ENOENT") warn(`${folder}/${file}`, writeFailure(error));
+      }
   } catch (error) {
     // Without a folder, or with something else in its place, no record is there to remove.
     if (!["ENOENT", "ENOTDIR"].includes(writeFailureReason(error)))

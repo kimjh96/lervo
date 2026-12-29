@@ -122,7 +122,7 @@ export class RepositoryKnowledgeQueryIndex {
     };
     const { corpus, ranker, unstoredPreparationCaches } = await (store === undefined
       ? stored()
-      : settlingStoppedPreparation({ root, store, now: Date.now }, stored));
+      : settlingStoppedPreparation({ root, store }, stored));
     return new RepositoryKnowledgeQueryIndex({
       ...corpus,
       unstoredPreparationCaches,

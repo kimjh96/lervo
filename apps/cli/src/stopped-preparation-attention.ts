@@ -47,7 +47,7 @@ async function checkoutIssues(root: string): Promise<Issue[]> {
     ...records.map(({ at, unstored }) => ({
       code: `stopped_${unstored.code}`,
       command: COMMANDS[unstored.code](join(root, PREPARATION_CACHE_DIRECTORY)),
-      detail: [unstored.cache, unstoredCacheCause(unstored), `stopped at ${at}`].join(" · "),
+      detail: [unstored.cache, unstoredCacheCause(unstored), `last tried at ${at}`].join(" · "),
     })),
     ...unread.map(({ path, reason }) => ({
       code: "stopped_preparation_unread",

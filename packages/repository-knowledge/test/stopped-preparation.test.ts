@@ -98,7 +98,11 @@ async function heldAfterScan(root: string) {
   let reach = () => {};
   const reached = new Promise<void>((resolved) => (reach = resolved));
   let open = () => {};
-  const gate = new Promise<void>((resolved) => (open = resolved));
+  let fail = (_error: Error) => {};
+  const gate = new Promise<void>((resolved, rejected) => {
+    open = resolved;
+    fail = rejected;
+  });
   const stage = vi
     .spyOn(impact, "analyzeRepositoryKnowledgeImpact")
     .mockImplementationOnce(async (...args) => {
@@ -109,6 +113,10 @@ async function heldAfterScan(root: string) {
   const held = complete(root);
   await Promise.race([reached, held]);
   return {
+    stop: () => {
+      fail(new Error("the query stopped"));
+      return held.finally(() => stage.mockRestore());
+    },
     release: async () => {
       open();
       const index = await held;
@@ -231,6 +239,28 @@ describe("what a stopped preparation could not store", () => {
       expect.objectContaining({ cache: "patch-readings", code: FAILED }),
     ]);
     expect(await recorded(root)).toEqual([]);
+  });
+
+  it("stays when a query that stored the cache before the stop ends after it", async () => {
+    const root = await repository();
+    const long = await heldAfterScan(root);
+    vi.setSystemTime(Date.now() + 1_000);
+    await block(root, "file-reads");
+    await failLint(root);
+    expect(await recorded(root)).toEqual([["file-reads", FAILED]]);
+    const result = (await long.release()).query({ query: "umberstop" });
+    expect(result.unstoredPreparationCaches).toEqual([]);
+    expect(await recorded(root)).toEqual([["file-reads", FAILED]]);
+  });
+
+  it("stays when a query that stored the cache before the stop is stopped after it", async () => {
+    const root = await repository();
+    const long = await heldAfterScan(root);
+    vi.setSystemTime(Date.now() + 1_000);
+    await block(root, "file-reads");
+    await failLint(root);
+    await expect(long.stop()).rejects.toThrow("the query stopped");
+    expect(await recorded(root)).toEqual([["file-reads", FAILED]]);
   });
 
   it("is recorded by a lint, which forgets only the caches a lint tries", async () => {
