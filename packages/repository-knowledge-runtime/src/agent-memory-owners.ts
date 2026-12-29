@@ -10,6 +10,7 @@ import { join } from "node:path";
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
   agentMemoryItemId,
+  sha256,
   type AgentMemoryEntry,
   type KnowledgeStoreLedger,
 } from "@lervo/repository-knowledge";
@@ -35,9 +36,6 @@ const OWNERS_FORM: FoldCodeSource = {
 /** The most texts of unknown owner a new process reads before the owners are kept again. */
 export const UNKEPT_OWNERS_LIMIT = 64;
 
-const ITEM_ID = /^memory_[0-9a-f]{24}$/u;
-const AGENT_ID = /^agt_[0-9a-f]{24}$/u;
-
 interface Owners {
   byItem: Map<string, string>;
   /** The owners learned since the file was read or written. */
@@ -48,17 +46,17 @@ interface Owners {
 
 const remembered = storeMemo<Owners>();
 
+/** What the file's owners are checked by: a changed owner would hide an entry from its agent. */
+function ownersDigest(byItem: ReadonlyMap<unknown, unknown>): string {
+  return sha256(JSON.stringify([...byItem]));
+}
+
+/** The owners kept beside the store, or none when the file does not hold what was written to it. */
 function keptOwners(storeDirectory: string): Map<string, string> {
-  const kept = readKeptFoldFile(join(storeDirectory, OWNERS_FILE), OWNERS_FORM)?.ledger.byItem;
-  if (!(kept instanceof Map)) return new Map();
-  const wellFormed = [...(kept as Map<unknown, unknown>)].every(
-    ([itemId, agentId]) =>
-      typeof itemId === "string" &&
-      ITEM_ID.test(itemId) &&
-      typeof agentId === "string" &&
-      AGENT_ID.test(agentId),
-  );
-  return wellFormed ? (kept as Map<string, string>) : new Map();
+  const kept = readKeptFoldFile(join(storeDirectory, OWNERS_FILE), OWNERS_FORM);
+  const byItem = kept?.ledger.byItem;
+  if (!(byItem instanceof Map) || kept?.fields.digest !== ownersDigest(byItem)) return new Map();
+  return byItem as Map<string, string>;
 }
 
 function ownersOf(storage: KnowledgeStoreStorage): Owners {
@@ -100,7 +98,7 @@ export function learnAgentMemoryOwners(
   const write = writeKeptFoldFile(
     join(storage.directory, OWNERS_FILE),
     OWNERS_FORM,
-    {},
+    { digest: ownersDigest(owners.byItem) },
     { byItem: owners.byItem },
   );
   noteKeptFoldWrite(join(storage.directory, OWNERS_NOTE), write, ledger.version);
