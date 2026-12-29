@@ -28,7 +28,7 @@ import { readHeldOwnerRules } from "../src/instruction-capture-held-rule.js";
 import { readRuleSource, recordRuleSource } from "../src/instruction-capture-rule-source.js";
 import { readInstructionCaptureState } from "../src/instruction-capture-state.js";
 import { writeKnowledgeRuleEnding } from "../src/knowledge-rule-review-write.js";
-import { ruleEndings, rulePartsOver } from "../src/rule-sentences-over.js";
+import { ruleEnding, rulePartsOver } from "../src/rule-sentences-over.js";
 import {
   captureAnswer,
   captureStoreScene,
@@ -590,8 +590,41 @@ describe("a conversation turn that states a rule that ended as a whole", () => {
     });
   });
 
-  it("asks for words later than an ending that a rule said before it came after", async () => {
+  it("asks for words later than the last ending, not only than the rule that replaced it", async () => {
     const f = await scene({ over: "replaced", laterSaidAt: LATER_SAID });
+    await f.endWhole("superseded");
+    await f.inStore((store) =>
+      changeKnowledgeRule(store, {
+        ruleId: f.ruleId,
+        request: {
+          kind: "state",
+          toState: "retired",
+          reason: "owner_said",
+          by: "owner",
+          evidenceRefs: [],
+        },
+      }),
+    );
+
+    // Said after the later rule, and before the owner ended the replaced one for good.
+    expect(await f.capture({ turn: AGAIN, at: AFTER_LATER })).toMatchObject({
+      instructionCandidateCount: 0,
+    });
+  });
+
+  it("leaves a rule ended for words said at the very time it ended", async () => {
+    const f = await scene({ over: "ended" });
+    await f.endWhole("retired");
+    const ending = await f.inStore((store) => ruleEnding(store, f.ruleId));
+
+    expect(await f.capture({ turn: AGAIN, at: new Date(ending!.recordedAt!) })).toMatchObject({
+      instructionCandidateCount: 0,
+    });
+    expect(await f.inForce()).toBe(false);
+  });
+
+  it("brings a dormant rule back by words said before it went to rest", async () => {
+    const f = await scene({ over: "ended" });
     await f.inStore((store) =>
       changeKnowledgeRule(store, {
         ruleId: f.ruleId,
@@ -604,11 +637,10 @@ describe("a conversation turn that states a rule that ended as a whole", () => {
         },
       }),
     );
-    await f.endWhole("superseded");
+    expect(await f.inForce()).toBe(false);
 
-    // Said after the later rule, and before the store recorded the first ending.
     expect(await f.capture({ turn: AGAIN, at: AFTER_LATER })).toMatchObject({
-      instructionCandidateCount: 0,
+      instructionCandidateCount: 1,
     });
   });
 
@@ -639,7 +671,7 @@ describe("a conversation turn that states a rule that ended as a whole", () => {
   it("dates an ending by the version that recorded it, whatever is written since", async () => {
     const f = await scene({ over: "ended" });
     await f.endWhole("retired");
-    const ended = await f.inStore((store) => ruleEndings(store, f.ruleId));
+    const ended = await f.inStore((store) => ruleEnding(store, f.ruleId));
     await f.inStore((store) =>
       changeKnowledgeRule(store, {
         ruleId: f.ruleId,
@@ -653,8 +685,8 @@ describe("a conversation turn that states a rule that ended as a whole", () => {
       }),
     );
 
-    expect(ended).toEqual([{ by: null, recordedAt: expect.any(String) as string }]);
-    expect(await f.inStore((store) => ruleEndings(store, f.ruleId))).toEqual(ended);
+    expect(ended).toEqual({ by: null, recordedAt: expect.any(String) as string });
+    expect(await f.inStore((store) => ruleEnding(store, f.ruleId))).toEqual(ended);
   });
 
   it.each([

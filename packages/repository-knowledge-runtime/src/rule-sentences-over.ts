@@ -81,32 +81,31 @@ export async function rulePartsOver(
 }
 
 /**
- * What took a rule out of force since it was last active, the newest first: a rule that a later one
- * had replaced can be taken back by the owner too. A profile version that does not read tells
- * neither when nor by what, so the rule counts as over since its newest version, which words the
- * owner says from now on are always later than.
+ * What ended a rule that is out of force, or null when nothing did. A dormant rule has not ended: it
+ * rests because nothing used it, and the owner's words bring it back whenever they were said. A
+ * profile version that does not read tells neither when nor by what, so the rule counts as over
+ * since its newest version, which words the owner says from now on are always later than.
  */
-export async function ruleEndings(
+export async function ruleEnding(
   storage: KnowledgeStoreStorage,
   ruleId: string,
-): Promise<RulePartOver[]> {
+): Promise<RulePartOver | null> {
   const ledger = readKnowledgeStore(storage);
   const history = (ledger.history.get(knowledgeRuleProfileItemId(ruleId)) ?? []).toReversed();
   const recordedAt = (version: number | undefined) =>
     ledger.versions.find((entry) => entry.version === version)?.publishedAt ?? null;
-  const endings: { state: string; by: string | null; recordedAt: string | null }[] = [];
+  let ending: { state: string; by: string | null; recordedAt: string | null } | null = null;
   for (const { version, contentHash } of history) {
     if (contentHash === null) break;
     const profile = await readProfileVersion(storage, ruleId, version, contentHash);
-    if (profile === null) return [{ by: null, recordedAt: recordedAt(history[0]?.version) }];
-    if (profile.state === "active") break;
+    if (profile === null) return { by: null, recordedAt: recordedAt(history[0]?.version) };
     const { state, supersededBy: by } = profile;
-    const newer = endings.at(-1);
+    if (state === "active" || state === "dormant") break;
     // Later versions that change something else keep the ending they found.
-    if (newer?.state === state) newer.recordedAt = recordedAt(version);
-    else endings.push({ state, by, recordedAt: recordedAt(version) });
+    if (ending !== null && ending.state !== state) break;
+    ending = { state, by, recordedAt: recordedAt(version) };
   }
-  return endings.map(({ by, recordedAt }) => ({ by, recordedAt }));
+  return ending === null ? null : { by: ending.by, recordedAt: ending.recordedAt };
 }
 
 /** The rule's profile as one version of the store holds it; null, with a warning, when unread. */
@@ -149,7 +148,7 @@ async function overSince(
 }
 
 /**
- * Whether the rule at `path` is out of force since words of `saidAt`, so they do not bring it back.
+ * Whether the rule at `path` ended after words of `saidAt`, so they do not bring it back.
  * False for a rule in force and for one the store never held.
  */
 export async function ruleOverSince(
@@ -160,8 +159,8 @@ export async function ruleOverSince(
 ): Promise<boolean> {
   const ruleId = generatedRuleIdOf(path);
   if (ruleId === undefined || ((await store?.readTargetState(path)) ?? null) === null) return false;
-  const endings = await withKnowledgeStoreAt(root, (storage) => ruleEndings(storage, ruleId));
-  return overSince(root, endings, saidAt);
+  const ending = await withKnowledgeStoreAt(root, (storage) => ruleEnding(storage, ruleId));
+  return ending !== null && overSince(root, [ending], saidAt);
 }
 
 /**
