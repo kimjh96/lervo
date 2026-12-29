@@ -16,23 +16,31 @@ import {
   serializeAgentMemoryEntry,
   sha256,
   type AgentMemoryEntry,
+  type KnowledgeStoreLedger,
 } from "@lervo/repository-knowledge";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { RECALL_REPLACED_LIMIT, recallAgentMemory } from "../src/agent-memory-recall.js";
 import { recordAgentMemory } from "../src/agent-memory-store.js";
-import { readKnowledgeStore, writeKnowledge } from "../src/knowledge-store.js";
+import {
+  readKnowledgeStore,
+  readKnowledgeStoreAtPlace,
+  writeKnowledge,
+} from "../src/knowledge-store.js";
 
 // A test gives the ledger a history longer than it could write in good time.
 vi.mock("../src/knowledge-store.js", async (original) => {
   const actual = await original<typeof import("../src/knowledge-store.js")>();
-  return { ...actual, readKnowledgeStore: vi.fn(actual.readKnowledgeStore) };
+  return {
+    ...actual,
+    readKnowledgeStoreAtPlace: vi.fn(actual.readKnowledgeStoreAtPlace),
+  };
 });
 
 const roots: string[] = [];
 const opened: { close(): unknown }[] = [];
 afterEach(async () => {
-  vi.mocked(readKnowledgeStore).mockReset();
+  vi.mocked(readKnowledgeStoreAtPlace).mockReset();
   await Promise.all(opened.splice(0).map((handle) => handle.close()));
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
@@ -78,6 +86,16 @@ function entry(overrides: Partial<AgentMemoryEntry>): AgentMemoryEntry {
     recordedAt: "2026-12-01T10:00:00.000Z",
     ...overrides,
   };
+}
+
+/** `storage` as a new process opens it, whose ledger is the store's with `changes`. */
+function withLedger(storage: ProjectStorage, changes: Partial<KnowledgeStoreLedger>) {
+  const place = readKnowledgeStoreAtPlace(storage);
+  vi.mocked(readKnowledgeStoreAtPlace).mockReturnValueOnce({
+    ...place,
+    ledger: { ...place.ledger, ...changes },
+  });
+  return { ...storage };
 }
 
 const verified = async () => ({ verdict: "verified" as const });
@@ -200,16 +218,14 @@ describe("recall of an agent's own memory (ADR-0693)", () => {
     const bytes = versions.map((version) => serializeAgentMemoryEntry(version));
     await publish(storage, [{ of: versions.at(-1)! }]);
     const itemId = agentMemoryItemId(agentId, "ledger/fold");
-    const ledger = readKnowledgeStore(storage);
-    vi.mocked(readKnowledgeStore).mockReturnValue({
-      ...ledger,
+    const long = withLedger(storage, {
       history: new Map([
         [itemId, bytes.map((text, index) => ({ version: index + 1, contentHash: sha256(text) }))],
       ]),
     });
     // Only the current text and the newest replaced one are in the store.
     await storage.artifacts.put(bytes.at(-2)!);
-    const recall = await recallAgentMemory(storage, {
+    const recall = await recallAgentMemory(long, {
       agentId,
       query: "ledger",
       conversationId: null,
@@ -243,13 +259,15 @@ describe("recall of an agent's own memory (ADR-0693)", () => {
             contentHash: lost(itemId),
           });
       }
-      vi.mocked(readKnowledgeStore).mockReturnValue({ ...ledger, history, items });
-      const { results, ...missed } = await recallAgentMemory(storage, {
-        agentId,
-        query: "ledger",
-        conversationId: null,
-        limit: 5,
-      });
+      const { results, ...missed } = await recallAgentMemory(
+        withLedger(storage, { history, items }),
+        {
+          agentId,
+          query: "ledger",
+          conversationId: null,
+          limit: 5,
+        },
+      );
       expect(results.map((item) => item.entry.subject)).toEqual(["ledger/fold"]);
       return missed;
     };
@@ -270,19 +288,19 @@ describe("recall of an agent's own memory (ADR-0693)", () => {
     const storage = await project();
     const mine = entry({ subject: "ledger/fold", text: "Fold the ledger once." });
     const theirs = entry({ agentId: other, subject: "ledger/theirs", text: "Fold the ledger." });
-    await publish(storage, [{ of: mine }, { of: theirs }]);
+    // The last of three versions, so the two older ones made below have versions of their own.
+    await publish(storage, [{ of: theirs }]);
+    await publish(storage, [{ of: entry({ agentId: other, subject: "ledger/more" }) }]);
+    await publish(storage, [{ of: mine }]);
     const ledger = readKnowledgeStore(storage);
     const mineId = agentMemoryItemId(agentId, mine.subject);
     const [kept] = ledger.history.get(mineId)!;
     const older = [
-      { version: 0, contentHash: sha256("no text is stored for this version") },
-      { version: 0, contentHash: sha256(serializeAgentMemoryEntry(theirs)) },
+      { version: 1, contentHash: sha256("no text is stored for this version") },
+      { version: 2, contentHash: sha256(serializeAgentMemoryEntry(theirs)) },
     ];
-    vi.mocked(readKnowledgeStore).mockReturnValue({
-      ...ledger,
-      history: new Map(ledger.history).set(mineId, [...older, kept!]),
-    });
-    const { results, ...missed } = await recallAgentMemory(storage, {
+    const history = new Map(ledger.history).set(mineId, [...older, kept!]);
+    const { results, ...missed } = await recallAgentMemory(withLedger(storage, { history }), {
       agentId,
       query: "ledger",
       conversationId: null,

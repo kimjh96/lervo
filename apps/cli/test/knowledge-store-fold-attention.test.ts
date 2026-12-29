@@ -5,7 +5,7 @@ import { knowledgeStoreDirectoryOf } from "@lervo/project-storage";
 import { expect, it } from "vitest";
 
 import {
-  readAgentMemoryOwnersAttention,
+  readAgentMemoryRowsAttention,
   readKnowledgeStoreFoldAttention,
 } from "../src/knowledge-store-fold-attention.js";
 import { inspectOperatingAttention } from "../src/operating-attention-inspection.js";
@@ -113,25 +113,25 @@ it("shows the unkept knowledge store fold in the operating attention report (pli
   expect(await folds()).toEqual([]);
 }, 60_000);
 
-it("names the owners of agents' memory that are not kept, and why (pli_dd8c5c87)", async () => {
+it("names the rows of agents' memory that are not kept, and why (pli_2dcd4354)", async () => {
   const { root } = await repository();
   const directory = await knowledgeStoreDirectoryOf(root);
-  expect(await readAgentMemoryOwnersAttention(root)).toEqual([]);
+  expect(await readAgentMemoryRowsAttention(root)).toEqual([]);
   await mkdir(directory, { recursive: true });
   await writeFile(
-    join(directory, "agent-memory-owners-unkept.json"),
+    join(directory, "agent-memory-rows-unkept.json"),
     JSON.stringify({ schemaVersion: 1, reason: "unwritable", bytes: null, code: "EACCES", seq: 7 }),
   );
   const issue = {
-    code: "agent_memory_owners_unwritable",
+    code: "agent_memory_rows_unwritable",
     command:
-      "let Lervo write the agent-memory folder of the knowledge store named in the detail; until the owners are kept, every lervo agent memory show and recall opens every agent's texts again",
-    detail: `${directory} · EACCES · at store version 7`,
+      "let Lervo write the agent-memory folder of the knowledge store named in the detail; until the rows are kept, every lervo agent memory show and recall reads the store's whole ledger and every agent's texts again",
+    detail: `${directory} · EACCES · at event 7`,
   };
-  expect(await readAgentMemoryOwnersAttention(root)).toEqual([issue]);
-  const owners = async () =>
+  expect(await readAgentMemoryRowsAttention(root)).toEqual([issue]);
+  const rows = async () =>
     (await inspectOperatingAttention({ repositoryRoot: root })).items
       .filter((item) => item.kind === "knowledge_lifecycle")
-      .filter((item) => item.issueCode?.startsWith("agent_memory_owners_"));
-  expect(await owners()).toMatchObject([{ issueCode: issue.code, detail: issue.detail }]);
+      .filter((item) => item.issueCode?.startsWith("agent_memory_rows_"));
+  expect(await rows()).toMatchObject([{ issueCode: issue.code, detail: issue.detail }]);
 }, 60_000);

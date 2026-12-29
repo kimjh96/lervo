@@ -23,6 +23,7 @@ import {
   type KnowledgeRuleProfile,
 } from "@lervo/repository-knowledge";
 
+import type { KnowledgeStoreHead } from "./agent-memory-rows-draft.js";
 import { readKnowledgeRuleProfile } from "./knowledge-rule-changes.js";
 import { keptRuleProfile } from "./knowledge-rule-kept-profiles.js";
 import { currentRuleProfile } from "./knowledge-owner-replacements.js";
@@ -338,18 +339,25 @@ export async function readDeliverableKnowledgeRules(
   };
 }
 
+function ledgerHead(storage: KnowledgeStoreStorage) {
+  const ledger = readKnowledgeStore(storage);
+  const authority = knowledgeAuthority(ledger, storage.manifest.projectId);
+  return { authority, ruleSetDigest: ledger.ruleSetDigest };
+}
+
 /**
  * The digest of the owner rules `readDeliverableKnowledgeRules` reads, without their text when
  * the store holds them: the ledger keeps that digest. A reader that compares only the digest, as
- * memory's check against canon does on every tool hook, reads no rule bodies (pli_34cf6939).
+ * memory's check against canon does on every tool hook, reads no rule bodies (pli_34cf6939). One
+ * that needs nothing else of the ledger gives the store's `head`, and none is read (ADR-1116).
  */
 export async function readKnowledgeRuleSetDigest(
   storage: KnowledgeStoreStorage,
   executionRoot: string,
+  head: Pick<KnowledgeStoreHead, "authority" | "ruleSetDigest"> = ledgerHead(storage),
 ): Promise<string> {
-  const ledger = readKnowledgeStore(storage);
-  return knowledgeAuthority(ledger, storage.manifest.projectId) === "store"
-    ? ledger.ruleSetDigest
+  return head.authority === "store"
+    ? head.ruleSetDigest
     : (await readDeliverableKnowledgeRules(storage, executionRoot)).ruleSetDigest;
 }
 
