@@ -1,0 +1,224 @@
+// The owner states a rule again whose sentences a later rule had replaced, or which had ended:
+// `lervo knowledge instruction intake` stores it whole again (ADR-1063).
+import { openKnowledgeStoreStorage, type KnowledgeStoreStorage } from "@lervo/project-storage";
+import {
+  changeKnowledgeRule,
+  readStoreInstructionPlanning,
+  recordOwnerTurn,
+  writeOwnerKnowledgeRule,
+  type KnowledgeRuleScopeAsk,
+} from "@lervo/repository-knowledge-runtime";
+import { sha256 } from "@lervo/repository-knowledge";
+import { describe, expect, it } from "vitest";
+
+import { writeKnowledgeRuleEnding } from "../../../packages/repository-knowledge-runtime/src/knowledge-rule-review-write.js";
+import {
+  correctionScene,
+  DAY_MS,
+  instruction,
+  intake,
+  LONG_AGO,
+  messageIdAt,
+  OTHER_WORDS,
+  pathOf,
+  storedRule,
+  storeRepository,
+} from "./owner-rule-correction-fixture.js";
+
+correctionScene();
+
+const OVER = "Stop a build after ten minutes.";
+const LATER_SENTENCE = "Stop a build after twenty minutes.";
+const BUILDS = instruction("Builds", `${OVER} Name the build that was stopped.`);
+const LATER_RULE = instruction("Build time", LATER_SENTENCE);
+const LATER_WORDS = "Twenty minutes for a build.";
+const AGAIN = "Ten minutes for a build after all, and name it.";
+const YESTERDAY = new Date(Date.now() - DAY_MS);
+const TWO_DAYS_AGO = new Date(Date.now() - 2 * DAY_MS);
+
+type Over = "ended" | "replaced" | "replaced by a rule that is over";
+
+const unrelated = {
+  schemaVersion: 2,
+  sharedScope: true,
+  olderRemains: [],
+  relation: "unrelated",
+  citations: [],
+};
+const contradicts = {
+  ...unrelated,
+  relation: "contradict",
+  citations: [
+    { rule: "older", sentence: LATER_SENTENCE },
+    { rule: "newer", sentence: OVER },
+  ],
+};
+
+async function inStore<T>(
+  root: string,
+  run: (store: KnowledgeStoreStorage) => Promise<T>,
+): Promise<T> {
+  const store = await openKnowledgeStoreStorage(root);
+  try {
+    return await run(store);
+  } finally {
+    await store.close();
+  }
+}
+
+/** A stored rule, `BUILDS`, that no longer has `OVER`. */
+async function scene(over: Over, saidAt = LONG_AGO) {
+  const root = await storeRepository();
+  const ruleId = await storedRule(root, OTHER_WORDS, BUILDS, saidAt);
+  const laterId =
+    over === "ended" ? null : await storedRule(root, LATER_WORDS, LATER_RULE, YESTERDAY);
+  const planning = async () => (await readStoreInstructionPlanning(root))!;
+  const textOf = async (id: string) => (await (await planning()).readRule(pathOf(id)))!;
+  const olderContentHash = sha256(await textOf(ruleId));
+  const laterText = laterId === null ? null : await textOf(laterId);
+  await inStore(root, async (store) => {
+    if (laterId === null || laterText === null) {
+      await writeKnowledgeRuleEnding(store, {
+        root,
+        ruleId,
+        contentHash: olderContentHash,
+        now: new Date(),
+        decision: {
+          kind: "ended_part",
+          part: { sentences: [OVER], endsWhen: "the builds are fast", checkRef: sha256("check") },
+        },
+      } as never);
+      return;
+    }
+    await writeOwnerKnowledgeRule(store, {
+      statementId: "statement-replaces-a-part",
+      ruleId: laterId,
+      text: laterText,
+      supersedes: [],
+      checkedReplacedParts: [
+        { ruleId, olderContentHash, sentences: [OVER], checkRef: sha256("check") },
+      ],
+    });
+    if (over === "replaced by a rule that is over")
+      await changeKnowledgeRule(store, {
+        ruleId: laterId,
+        request: {
+          kind: "state",
+          toState: "retired",
+          reason: "ended",
+          by: "lervo",
+          evidenceRefs: [sha256("evidence")],
+        },
+      });
+  });
+  const note = async () => (await planning()).partsNote(pathOf(ruleId));
+  expect(await note()).toContain(OVER);
+  let judged = 0;
+  return {
+    root,
+    ruleId,
+    laterId,
+    planning,
+    note,
+    judged: () => judged,
+    async say(words: string, saidAt: Date, body: object = {}, verdict: object = unrelated) {
+      const ask: KnowledgeRuleScopeAsk = async ({ request }) => {
+        if ((request as { task?: string }).task !== "owner_rule_conflict_check")
+          return { status: "failed" };
+        judged += 1;
+        return { status: "answered", value: verdict };
+      };
+      await recordOwnerTurn(root, {
+        turn: words,
+        precedingAgentTurn: null,
+        messageId: messageIdAt(saidAt),
+        now: saidAt,
+      });
+      return intake(
+        root,
+        { request: words, ownerWords: [words], ...body },
+        BUILDS,
+        async () => ({ verdict: "agree", reasonIds: [] }),
+        ask,
+      );
+    },
+  };
+}
+
+describe("intake of a rule with sentences that are over, said again", () => {
+  it.each(["ended", "replaced", "replaced by a rule that is over"] as const)(
+    "brings the %s sentences back",
+    async (over) => {
+      const f = await scene(over);
+
+      const { result, stderr } = await f.say(AGAIN, new Date());
+
+      expect(result, stderr).toMatchObject({ status: "applied", ruleId: f.ruleId });
+      expect(await f.note()).toBe("");
+      // Only a rule in force that had replaced the sentence is judged with the words.
+      expect(f.judged()).toBe(over === "replaced" ? 1 : 0);
+      if (over === "replaced")
+        expect((await f.planning()).inactiveRuleIds.has(f.laterId!)).toBe(false);
+      // Said once more, the whole rule is in force as it is.
+      expect((await f.say(AGAIN, new Date())).result).toMatchObject({ status: "current" });
+    },
+  );
+
+  it("ends the later rule the words contradict", async () => {
+    const f = await scene("replaced");
+
+    const { result, stderr } = await f.say(AGAIN, new Date(), {}, contradicts);
+
+    expect(result, stderr).toMatchObject({
+      status: "applied",
+      replacedPaths: [pathOf(f.laterId!)],
+    });
+    expect(await f.note()).toBe("");
+    expect((await f.planning()).inactiveRuleIds.has(f.laterId!)).toBe(true);
+  });
+
+  it.each(["ended", "replaced"] as const)(
+    "brings no %s sentence back for the very words the rule came from",
+    async (over) => {
+      const f = await scene(over, TWO_DAYS_AGO);
+
+      const { result, stderr } = await f.say(OTHER_WORDS, TWO_DAYS_AGO);
+
+      expect(result, stderr).toMatchObject({ status: "current", ruleId: f.ruleId });
+      expect(await f.note()).toContain(OVER);
+      expect(f.judged()).toBe(0);
+    },
+  );
+
+  it("brings nothing back when the rule is corrected to what it says already", async () => {
+    const f = await scene("ended");
+
+    const { result, stderr } = await f.say("Read the rule again.", new Date(), {
+      ownerWords: [OTHER_WORDS],
+      corrects: f.ruleId,
+    });
+
+    expect(result, stderr).toMatchObject({
+      status: "not_stored",
+      reasonIds: expect.arrayContaining(["restatement_unchanged"]),
+    });
+    expect(await f.note()).toContain(OVER);
+  });
+
+  it("brings nothing back when the words of another rule are read as this one", async () => {
+    const f = await scene("ended");
+    const otherId = await storedRule(f.root, LATER_WORDS, LATER_RULE, YESTERDAY);
+
+    const { result, stderr } = await f.say("Read the rule again.", new Date(), {
+      ownerWords: [LATER_WORDS],
+      corrects: otherId,
+    });
+
+    expect(result, stderr).toMatchObject({
+      status: "held",
+      reasonIds: expect.arrayContaining(["restates_another_rule"]),
+    });
+    expect(await f.note()).toContain(OVER);
+    expect((await f.planning()).inactiveRuleIds.has(otherId)).toBe(false);
+  });
+});

@@ -151,6 +151,7 @@ Until a rule has a profile, its state, weight, and scope are what its frontmatte
 When the owner rewrites a rule, the rewrite is the owner stating it again, and the owner can change any decision by saying so. The owner writer publishes the new text, the profile it gives the rule, and the events of what it changed in one version:
 
 - The new text's state, scope, and weight apply. A dormant, superseded, or retired rule the owner rewrites is active and delivered again, unless the text names another state.
+- A rule in force with replaced or ended parts applies whole again when the owner says it again, in the same words too. The later rules that replaced those parts are judged with it, and one it contradicts is replaced in turn. Words its source already holds, and a correction, bring nothing back ([ADR-1063](../../../decisions/knowledge/documents/capture/1063-replace-only-the-sentences-a-later-rule-takes-the-place-of.md)).
 - A weight Lervo raised on violations stays only while the new text names no weight of its own.
 - A changed state records `knowledge.rule.state_changed`, and a changed weight `knowledge.rule.weight_changed`, each with `by: owner` and `reason: stated`. A rule the store did not hold records `fromState: null`.
 - A rule the statement declares and names as replaced becomes `superseded` in the same version, with `reason: newer_statement`. Its text stays in the store.

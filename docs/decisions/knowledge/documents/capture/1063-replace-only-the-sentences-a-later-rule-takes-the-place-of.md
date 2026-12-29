@@ -45,6 +45,14 @@ A value can change more than once. The oldest rule says 40 seconds, a later one 
 - **What is not covered is written down.** After the checks, a sentence can still hold again: the check found the pair unrelated, failed, or did not run. The newer rule's profile then records it as `returnedParts: [{ruleId, by, sentences}]`, and `heldKept` gives the older rule with the reason. `heldKept` keeps its bound of 16: the rules the statement held come first, so a rule left out of it past the bound is one that `returnedParts` names. The intake result, the receipt of the store command, the learned notice, and `lervo knowledge rules show` name it. The sentence does hold again; whether it should is for the reader of that line.
 - **Only the version that ended the rule records it.** Stating the same text again repeats the record, from the profile that holds it. A new text of the statement does not, because the sentences came back with the earlier one.
 
+### When the owner states the older rule again
+
+Words the owner says now ask for the whole rule, so its replaced sentences, and those that had ended (ADR-1068), hold again. The words are planned as a new statement of the same rule.
+
+- **The later rule is judged with it.** A rule still in force that replaced a sentence joins the held rules: one the check finds contradicted is replaced in turn, and any other stays. One that is `ended` is not asked about.
+- **Only newer words count.** Words the rule's source already holds bring nothing back, and neither does a correction ([ADR-0938](0938-correct-an-owner-rule-from-the-words-kept-beside-it.md)), which reads earlier words again.
+- **Words that capture calls covered** do the same once the independent check agrees. When the rule's text no longer gives its own ID, a new statement would be a second rule: the words are kept with the rule, its sentences stay over, and the settled turn says `covered_rule_parts_over` in `coveredUnknown`. The restore command brings them back.
+
 ### What a session receives
 
 Every place that delivers a rule in full adds one note under its text: the later rule's ID, the replaced sentences, and that everything else still applies. The rule's content hash does not change when a part is replaced, so a session's delivered set records the hash with a digest of the parts. A session that holds the older rule is told once when a part is replaced, and once more when it is taken back.
@@ -66,6 +74,7 @@ Every place that delivers a rule in full adds one note under its text: the later
 - **What a reader or a session gets:** `packages/repository-knowledge-runtime/src/knowledge-store-reads.ts`, `packages/repository-knowledge-runtime/src/knowledge-rule-relations-now.ts`, `packages/repository-knowledge/src/knowledge-change-delivery.ts`, `packages/repository-knowledge/src/knowledge-delivery-selection.ts`, `apps/cli/src/terminal-launch-carried-rules.ts`, `apps/cli/src/learned-notice-format.ts`, `apps/cli/src/knowledge-rule-parts-format.ts`.
 - **How a write says what it replaced, kept, or let come back:** `apps/cli/src/durable-instruction-intake.ts` and `apps/cli/src/durable-instruction-intake-outcomes.ts` give the intake result, `apps/cli/src/durable-instruction-intake-format.ts` words it for `apps/cli/src/knowledge-durable-instruction-command.ts`, `apps/cli/src/knowledge-store-format.ts` prints the receipt of the store command, and `apps/cli/src/learned-notice-state.ts` and `apps/cli/src/learned-notice-store.ts` keep the learned notice.
 - **Which rules a statement is judged with:** `packages/repository-knowledge-runtime/src/instruction-store-planning.ts` finds the rules another had replaced in part, `packages/repository-knowledge-runtime/src/knowledge-rule-conflict-check.ts` follows them, and `packages/repository-knowledge-runtime/src/instruction-capture-held-check.ts`, `apps/cli/src/durable-instruction-held-check.ts`, and `apps/cli/src/durable-instruction-same-words.ts` say which rule is only restated.
+- **A rule stated again:** `apps/cli/src/durable-instruction-intake-current.ts` and `packages/repository-knowledge-runtime/src/instruction-capture-covered-rule.ts`.
 
 ## Rejected alternatives
 

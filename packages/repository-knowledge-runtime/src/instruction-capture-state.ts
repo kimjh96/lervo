@@ -82,6 +82,8 @@ const COVERED_RULE_UNKNOWNS = [
   "covered_rule_not_in_force",
   /** The independent check did not agree that the words say the rule it named. */
   "covered_rule_unconfirmed",
+  /** The rule took the new time, but its text no longer gives its ID, so its sentences stay over. */
+  "covered_rule_parts_over",
 ] as const;
 
 /** Why covered words gave no rule a new time. */

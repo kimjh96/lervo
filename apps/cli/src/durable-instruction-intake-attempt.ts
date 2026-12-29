@@ -147,8 +147,9 @@ export async function groundPlanAndCheck(
       resolverResultDigest: grounding.resolverResultDigest,
       instruction: next,
       ...(corrects === undefined ? {} : { restates: corrects.path }),
-      // A restated inactive rule plans as ready, so it is stored and reactivated, not current.
-      ...storePlanReaders(rules),
+      // A rule out of force, or one with sentences that are over, plans as ready when the owner
+      // states it, so it is stored whole again, not current.
+      ...storePlanReaders(rules, corrects === undefined ? "said_now" : "said_before"),
     });
   let plan: Awaited<ReturnType<typeof createDurableInstructionPlan>>;
   try {

@@ -18,14 +18,13 @@ import { heldExceptionText } from "./instruction-capture-held-rule-text.js";
 import {
   LATER_WORDS_CONFLICT,
   newestSaidAt,
-  readRuleSource,
   rulePathsSaidAfter,
   rulesSaidLater,
 } from "./instruction-capture-rule-source.js";
 import { keepRuleStatedAgain, settleCoveredRule } from "./instruction-capture-covered-rule.js";
 import { storeAgreedInstruction } from "./instruction-capture-agreed-rule.js";
 import { ruleSourceCheck } from "./instruction-capture-rule-check.js";
-import { turnsSaidSince } from "./instruction-capture-rule-restated.js";
+import { saysRuleAnew } from "./instruction-capture-rule-restated.js";
 import { sourceTurns } from "./instruction-capture-source-turns.js";
 import { recordConversationCandidate } from "./instruction-capture-stored-candidate.js";
 import {
@@ -151,11 +150,16 @@ async function materializeInstruction(input: {
     requestDigest: capture.promptDigest,
     resolverResultDigest: sha256(canonicalJson(assessment)),
     instruction,
-    ...storePlanReaders(store),
+    ...storePlanReaders(store, restates === null ? "said_now" : "said_before"),
     ...(restates === null ? {} : { restates: restates.path }),
   });
-  // Restating a dormant, superseded, or retired rule reactivates it, so it is never covered.
-  const restated = plan.ruleId !== null && store?.inactiveRuleIds.has(plan.ruleId) === true;
+  // Restating a rule out of force, or one with sentences that are over, brings all of it back, so
+  // it is never covered.
+  const partsOver =
+    restates === null && plan.targetPath !== null && (store?.partsOver(plan.targetPath) ?? null);
+  const restated =
+    Boolean(partsOver) ||
+    (plan.ruleId !== null && store?.inactiveRuleIds.has(plan.ruleId) === true);
   // A rule's ID is its title, statement, scope, and exceptions: the same ID is the same rule.
   if (restates !== null && (plan.status === "current" || plan.ruleId === restates.ruleId))
     return "restatement_unchanged";
@@ -183,8 +187,8 @@ async function materializeInstruction(input: {
       ? await sourceTurns(root, capture, input.now)
       : restatementTurns(restates.source, capture);
   // Words the rule's source already holds, or none said later, add nothing, so nothing is asked.
-  if (current !== null && turnsSaidSince(await readRuleSource(root, current), turns).length === 0)
-    return "covered";
+  const inForce = partsOver ? plan.ruleId : current;
+  if (inForce !== null && !(await saysRuleAnew(root, inForce, turns))) return "covered";
   const saidAt = newestSaidAt(turns);
   const keepLater = async (): Promise<CaptureOutcome> => {
     const { title, statement } = instruction;
