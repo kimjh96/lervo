@@ -147,6 +147,8 @@ const SHOWN: Readonly<Record<MessageId, MessageValues>> = {
   "ownerRule.related.unreadable": { rules: "r" },
   "ownerRule.shown.ended": {},
   "ownerRule.shown.profileUnread": {},
+  "preparation.stoppedUnrecorded": { cache: "c", code: "e", reason: "w" },
+  "preparation.stoppedUnremoved": { record: "r", reason: "w" },
   "workApproved.answer": { answer: "yes", commit: "c" },
   "workApproved.commitUnknown": { commit: "c" },
   "workApproved.makers": { known: "yes", makers: "agt_1" },

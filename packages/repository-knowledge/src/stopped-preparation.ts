@@ -1,6 +1,8 @@
 import { lstat, readdir, readFile, rm } from "node:fs/promises";
 import { resolve } from "node:path";
 
+import { messageText } from "@lervo/message-catalog";
+
 import {
   cacheDirectory,
   replaceCacheFile,
@@ -58,12 +60,8 @@ type RecordFailure =
 
 /** What a process warning says when the records do not say what is true. */
 const WARNING_TYPE = "LervoPreparationWarning";
-const WARNINGS = {
-  unrecorded: (cache: string, code: string, why: string) =>
-    `Lervo could not record that a stopped preparation left the ${cache} cache unstored with ${code}${why}.`,
-  unremoved: (record: string, why: string) =>
-    `Lervo could not remove ${record}, which says that a stopped preparation left a cache unstored${why}. A later preparation tried that cache since.`,
-};
+/** What the warnings are given when the code alone says why. */
+const NO_REASON = "none";
 
 /**
  * Runs one preparation and settles what `store` could not store. When it is stopped, each cache it
@@ -98,7 +96,9 @@ async function record(
 ): Promise<boolean> {
   const { cache, code } = unstored;
   const warn = (failure: RecordFailure) => {
-    warnOf(failure, (why) => WARNINGS.unrecorded(cache, code, why));
+    warnOf(failure, (reason) =>
+      messageText("preparation.stoppedUnrecorded", { cache, code, reason }),
+    );
     return false;
   };
   try {
@@ -125,7 +125,7 @@ async function forgetEarlier(
 ): Promise<void> {
   const folder = directoryParts.join("/");
   const warn = (record: string, failure: RecordFailure) =>
-    warnOf(failure, (why) => WARNINGS.unremoved(record, why));
+    warnOf(failure, (reason) => messageText("preparation.stoppedUnremoved", { record, reason }));
   try {
     const earlier = (await readdir(resolve(root, folder))).filter((file) => {
       const named = recordNamed(file);
@@ -159,9 +159,9 @@ const writeFailure = (error: unknown): RecordFailure => ({
   reason: writeFailureReason(error),
 });
 
-function warnOf(failure: RecordFailure, text: (why: string) => string): void {
-  const why = "reason" in failure ? ` (${failure.reason})` : "";
-  process.emitWarning(text(why), { type: WARNING_TYPE, code: failure.code });
+function warnOf(failure: RecordFailure, text: (reason: string) => string): void {
+  const reason = "reason" in failure ? failure.reason : NO_REASON;
+  process.emitWarning(text(reason), { type: WARNING_TYPE, code: failure.code });
 }
 
 /**

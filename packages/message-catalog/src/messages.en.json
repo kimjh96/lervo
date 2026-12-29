@@ -227,6 +227,14 @@
     "defaultMessage": "rule_profile_unread: Lervo could not read where this rule applies, whether it is still in force, or what it replaced; check: lervo knowledge rules",
     "description": "Under a shown owner rule whose own record of scope, state and relations could not be read."
   },
+  "preparation.stoppedUnrecorded": {
+    "defaultMessage": "Lervo could not record that a stopped preparation left the {cache} cache unstored with {code}{reason, select, none {} other { ({reason})}}.",
+    "description": "Process warning. A stopped knowledge query or lint could not store a cache, and the record of that could not be written either. cache and code are fixed names; reason is the system's error code, or none when there is none."
+  },
+  "preparation.stoppedUnremoved": {
+    "defaultMessage": "Lervo could not remove {record}, which says that a stopped preparation left a cache unstored{reason, select, none {} other { ({reason})}}. A later preparation tried that cache since.",
+    "description": "Process warning. A record of a cache that was not stored is out of date and could not be removed. record is its path; reason is the system's error code, or none when there is none."
+  },
   "workApproved.answer": {
     "defaultMessage": "{answer, select, yes {{commit} is approved.} problem {{commit} is not approved: a reviewer's problem stands.} other {{commit} is not approved: no standing approval names it.}}",
     "description": "First line of `lervo work approved`. commit is a full commit ID. answer is yes, problem when a reviewer's problem stands, or none when no approval names the commit."
