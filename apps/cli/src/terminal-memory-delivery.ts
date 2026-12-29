@@ -243,7 +243,8 @@ export async function deliverPromptMemory(input: {
   providerSessionId: string;
   agentId: string | null;
   prompt: string;
-  characterLimit: number;
+  /** Asked once the memory is read, so the read runs beside what the room depends on. */
+  characterLimit: () => Promise<number>;
   /** The provider transcript, where the observer later checks what reached the model. */
   transcriptPath?: string;
   /**
@@ -276,7 +277,7 @@ export async function deliverPromptMemory(input: {
       prompt: input.prompt,
       executionRoot: input.executionRoot,
       delivered: session.delivered,
-      characterLimit: input.characterLimit,
+      characterLimit: await input.characterLimit(),
     });
     if (recalled.selectedMemoryIds.length === 0) return null;
     const turnDigest = sha256(

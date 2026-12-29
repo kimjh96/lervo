@@ -15,6 +15,7 @@ import type { UnmanagedTerminalCoordinates } from "./terminal-hook-contract.js";
 import { parseTerminalHookIngress } from "./terminal-hook-input.js";
 import { TerminalHookInputError } from "./terminal-hook-input-problem.js";
 import { terminalHookFailureRecord } from "./terminal-failure-cause.js";
+import { failedPromptAnswer } from "./terminal-prompt-answer.js";
 import { prepareAndRecordTerminalPrompt } from "./terminal-prompt-hook.js";
 import { answerReenteredStop } from "./terminal-stop-decision.js";
 import { answerFirstStop, type ServedAnswer } from "./terminal-first-stop.js";
@@ -25,7 +26,6 @@ import {
 } from "./terminal-hook-budget.js";
 import { prepareTerminalBaseContext } from "./terminal-degraded-context.js";
 import {
-  endedWithEveryReplyRules,
   everyReplyEndingFor,
   everyReplyEndingInTime,
   type LoadedEveryReplyEnding,
@@ -169,6 +169,7 @@ async function answerFailedTurnHook(
   error: unknown,
   failed: {
     io: CliIo;
+    provider: TerminalIntegrationProvider;
     input: { event: "UserPromptSubmit" | "Stop" };
     startedAt: number;
     timing: ReturnType<typeof budgetTerminalStages>;
@@ -210,7 +211,7 @@ async function answerFailedTurnHook(
       failure.failureReason,
       failed.workspaceBinding,
     );
-    io.stdout(promptAnswer(endedWithEveryReplyRules(degraded, await everyReply)));
+    io.stdout(promptAnswer(failedPromptAnswer(failed.provider, degraded, await everyReply)));
   } else io.stdout(HOOK_NO_ANSWER);
   return 0;
 }
@@ -364,6 +365,7 @@ async function executeTerminalHookCommand(
     } catch (error) {
       return await answerFailedTurnHook(error, {
         io,
+        provider,
         input,
         startedAt,
         timing,

@@ -123,6 +123,8 @@ const answer = (hookSpecificOutput: Record<string, string>) =>
  */
 export const codexKnowledge: KnowledgeDeliveryReading = {
   contextCharacterLimit: CODEX_CONTEXT_CHARACTER_LIMIT,
+  // Codex's own limit is a setting Lervo does not read.
+  wholeAnswerCharacters: null,
   knowledgeTools: CODEX_KNOWLEDGE_TOOLS,
   // Lervo observes no Codex compaction, so each prompt carries its most relevant rules again.
   contextResetSources: "each_prompt",

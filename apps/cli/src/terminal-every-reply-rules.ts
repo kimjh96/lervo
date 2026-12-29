@@ -81,6 +81,17 @@ export function everyReplyEndingInTime(
   ).catch(() => null);
 }
 
+/**
+ * How long the ending is that `reading` brings, without waiting for it: one not read yet counts as
+ * nothing, and the answer makes room for it when it comes (ADR-1101).
+ */
+export async function everyReplyEndingCharacters(
+  reading: Promise<LoadedEveryReplyEnding | null>,
+): Promise<number> {
+  const ending = await Promise.race([reading, Promise.resolve(null)]).catch(() => null);
+  return ending?.text.length ?? 0;
+}
+
 /** The titles that end a tool answer in the checkout at `workingDirectory`, or null. Never throws. */
 export function everyReplyEndingAt(
   workingDirectory: string,

@@ -132,6 +132,11 @@ export interface KnowledgeDeliveryReading {
    * cut or moved to a file.
    */
   readonly contextCharacterLimit: number;
+  /**
+   * The longest hook answer the provider was seen to show the model whole, or null where no run has
+   * shown one. `contextCharacterLimit` is Lervo's own bound and may be lower.
+   */
+  readonly wholeAnswerCharacters: number | null;
   /** The tools the pre-tool hook sends, as the hook's matcher takes them, such as `Read|Bash`. */
   readonly knowledgeTools: string;
   /**
