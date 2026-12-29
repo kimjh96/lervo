@@ -116,6 +116,8 @@ async function noteUncarried(
 /** How the lines of some breaks stand now, and what Git newly said of HEAD, for the record to keep. */
 export interface WrittenLinesLook extends WrittenPlaces {
   said: OutsideHead | null;
+  /** The branch the checkout is on; null for a detached HEAD. */
+  readonly branch: string | null;
 }
 
 /** The whole lines of `text` that `quote` stands on, each as often as it does. */
@@ -169,5 +171,5 @@ export async function writtenLinesNow(
     const text = looked.has(id) ? texts.get(path) : undefined;
     return typeof text === "string" ? linesHolding(text, quote) : null;
   };
-  return { presence, lines, said: standing.said };
+  return { presence, lines, said: standing.said, branch: standing.branch };
 }

@@ -50,8 +50,10 @@ export async function uncarriedCommits(
   deadlineAt: number,
 ): Promise<Set<string>> {
   const lost = new Set(commits);
-  // Newest first; a branch whose steps Git does not keep shows none.
-  for (const { hash, subject } of await refSteps(root, ref, deadlineAt)) {
+  // Newest first; a branch whose steps Git does not keep shows none. Steps that do not end at the tip
+  // leave out how it got there, as when something wrote the ref without Git.
+  const steps = await refSteps(root, ref, deadlineAt);
+  for (const { hash, subject } of steps[0]?.hash === tip ? steps : []) {
     lost.delete(hash);
     if (lost.size === 0) return lost;
     if (!CARRYING_STEP.test(subject)) break;

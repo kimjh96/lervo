@@ -19,7 +19,8 @@ export interface ToldLinesLook extends WrittenLinesLook {
   revisionText(item: WrittenBreak): string | null;
 }
 
-const branchOf = ({ branch }: WrittenBreak) => (branch === null ? [] : [`refs/heads/${branch}`]);
+const tipOf = (branch: string | null) => (branch === null ? [] : [`refs/heads/${branch}`]);
+const branchOf = ({ branch }: WrittenBreak) => tipOf(branch);
 
 /**
  * The revisions that may answer for an answer under review. Whether the text as it was written breaks
@@ -122,7 +123,11 @@ async function linesAt(
 ): Promise<ToldLinesLook> {
   const look = await writtenLinesNow(root, items, known);
   const away = items.filter((item) => look.presence(item) === "not_looked");
-  const said = await saidOnRevisions(root, away, revisions);
+  // The files of the checked-out branch speak for it; its tip still shows a line only they took out.
+  const checkedOut = tipOf(look.branch);
+  const said = await saidOnRevisions(root, away, (item) =>
+    revisions(item).filter((revision) => !checkedOut.includes(revision)),
+  );
   const presence = (item: WrittenBreak): WrittenLinePresence =>
     said.get(item.id)?.presence ?? look.presence(item);
   const revisionText = ({ id }: WrittenBreak) => said.get(id)?.text ?? null;
@@ -130,12 +135,12 @@ async function linesAt(
     const text = revisionText(item);
     return text === null ? look.lines(item) : linesHolding(text, item.quote);
   };
-  return { said: look.said, presence, lines, revisionText };
+  return { ...look, presence, lines, revisionText };
 }
 
 /**
  * Whether the line of each told break stands now: in the checkout where it stands on the commit, else
- * on the tip of the commit's branch. It is `not_looked` where that branch is gone or was moved off the
+ * on the tip of the commit's branch, unless that is checked out. It is `not_looked` where that branch is gone or was moved off the
  * commit, or Git does not say.
  */
 export const toldLinesNow = (...look: Parameters<Look>): Promise<ToldLinesLook> =>

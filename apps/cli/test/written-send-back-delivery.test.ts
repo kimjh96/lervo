@@ -399,6 +399,17 @@ describe("a turn's end after a delivery (ADR-0968)", () => {
     expect(await states(root)).toEqual(["corrected_later"]);
   });
 
+  it("does not hold a turn for a line its files lost on a branch that was rebuilt", async () => {
+    const { root, checkout } = await broken();
+    await writtenSendBackWithinHook(checkout, now, ROOM, () => true);
+    git(root, "reset", "--quiet", "--soft", "HEAD~1");
+    git(root, "commit", "--quiet", "-m", "chore: one");
+    await write(root, "src/a.ts", "wait(SETTLE_MS);\n");
+    expect(await unansweredBreaksAtStop(checkout, now)).toBeNull();
+    await settleWrittenBreaksAtStop(checkout, false, now);
+    expect(await states(root)).toEqual(["unseen"]);
+  });
+
   it("takes back what it marked asked when its time ran out after the write", async () => {
     const { root, checkout } = await brokenOften(64);
     await writtenSendBackWithinHook(checkout, now, 1, () => true);

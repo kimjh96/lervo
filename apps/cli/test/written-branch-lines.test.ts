@@ -217,6 +217,14 @@ describe("a line that is not on its branch (ADR-1020)", () => {
       },
     ],
     [
+      "was moved off it by a write of its ref that left no step",
+      async (root) => {
+        const main = git(root, "rev-parse", "main");
+        await writeFile(resolve(root, ".git/refs/heads/feat"), main);
+        git(root, "reset", "--quiet", "--hard");
+      },
+    ],
+    [
       "holds a symbolic link in the file's place",
       async (root) => {
         const target = git(root, "rev-parse", "HEAD:base.ts").trim();
@@ -332,6 +340,33 @@ describe("a line that is not on its branch (ADR-1020)", () => {
     const { said } = await toldLinesNow(root, items);
     expect(said?.commits.toSorted()).toEqual([made, elsewhere].toSorted());
   });
+
+  const squash = (root: string) => {
+    git(root, "reset", "--quiet", "--soft", "main");
+    git(root, "commit", "--quiet", "-m", "chore: one");
+  };
+  it.each<[string, (root: string) => unknown]>([
+    ["was rebuilt after a soft reset", squash],
+    [
+      "has steps Git does not give in time",
+      (root) => replaceGit(root, "reflog", (real) => `sleep 1; ${real}`),
+    ],
+  ])(
+    "is not said to stand by the tip of the branch checked out, which %s",
+    async (_name, steps) => {
+      const { root, made } = await left(LINE);
+      git(root, "checkout", "--quiet", "feat");
+      await steps(root);
+      const item = told(made);
+      expect(await standing(root, item)).toBe("present");
+      // The files alone lost the line; the tip still holds it.
+      await write(root, "a.ts", fixed["a.ts"]);
+      expect(await standing(root, item)).toBe("not_looked");
+      const answered = told(made, {}, "not_a_break");
+      const { presence, revisionText } = await reviewedLinesNow(root, [answered]);
+      expect([presence(answered), revisionText(answered)]).toEqual(["present", LINE["a.ts"]]);
+    },
+  );
 
   // One branch more than are read at once.
   it("is told for each of many branches, by what each did", async () => {
