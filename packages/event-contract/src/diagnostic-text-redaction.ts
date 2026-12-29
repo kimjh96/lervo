@@ -11,9 +11,22 @@ const KEY_VALUE = /\b([A-Za-z][A-Za-z0-9_.-]{1,63})(\s*[=:]\s*)("[^"\n]*"|'[^'\n
 const KNOWN_TOKEN =
   /\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9_-]{16,}|xox[abprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16})\b/gu;
 const OPAQUE_RUN = /[A-Za-z0-9+/_-]{40,}={0,2}/gu;
+/**
+ * One word of a path or a name: letters in one case, with a capital only where a word starts, and at
+ * most two digits after it; or a short number. Generated secrets mix digits and cases inside a word.
+ */
+const WORD = /^(?:[A-Z]?[a-z]+(?:[A-Z][a-z]+)*\d{0,2}|[A-Z]+|\d{1,8})$/u;
+const LONGEST_WORD = 32;
 const GIT_OBJECT_OR_DIGEST = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/u;
 /** Diagnostic text must not carry terminal controls. */
 const CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f]/gu;
+
+/** Whether a long run is words joined by `/`, `_`, or `-`, as a repository path or a rule's name is. */
+function madeOfWords(run: string): boolean {
+  return run
+    .split(/[/_-]/u)
+    .every((part) => part === "" || (part.length <= LONGEST_WORD && WORD.test(part)));
+}
 
 /**
  * Redacts credential-shaped substrings from bounded diagnostic text such as Git or SSH stderr.
@@ -36,7 +49,7 @@ export function redactDiagnosticText(
     )
     .replace(KNOWN_TOKEN, "[redacted:token]")
     .replace(OPAQUE_RUN, (match) =>
-      GIT_OBJECT_OR_DIGEST.test(match) ? match : "[redacted:opaque]",
+      GIT_OBJECT_OR_DIGEST.test(match) || madeOfWords(match) ? match : "[redacted:opaque]",
     )
     .replace(CONTROL, " ")
     .split(/\r?\n/u)

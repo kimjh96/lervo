@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-24
 Amends: [ADR-0562](../../../foundation/0562-one-relation-web-one-context-assembler-and-a-stop-ledger.md) (section 3: a verification stop names its command, and now also what it printed), [ADR-0535](../../../execution/applications/0535-project-core-health-with-actor-owned-attention.md) (the order of the health section and what its private projection may hold)
+Amended by: [ADR-1113](1113-tell-a-path-made-of-words-from-a-secret-and-mark-what-is-withheld.md) (which long runs are redacted)
 Related: [status and inspection](../../../../specs/background-knowledge-convergence/runtime/events-and-status/status-and-inspection.md), [repository health](../../../../specifications/execution/operating-attention/repository-health.md), `pli_c8fa43b7`
 
 ## Context
@@ -36,7 +37,7 @@ No event, state or reason code is added. When a command is retried does not chan
 - With such a stop, the debt line is more often left out of the prompt. `lervo application attention --json` still lists it.
 - The excerpt can name an absolute path of this Mac. It also puts text from the repository's own command in front of an agent, labelled as that command's output.
 - The rule can miss the cause when a tool prints it indented above an unindented summary, far above the end, or after the point where the excerpt is cut. The whole output stays in the artifact store.
-- The diagnostic rule redacts any unbroken run of 40 or more path characters, so a long path in the output shows as `[redacted:opaque]`. A shorter file name beside it stays readable.
+- The diagnostic rule redacts a long unbroken run that is not made of words. Until [ADR-1113](1113-tell-a-path-made-of-words-from-a-secret-and-mark-what-is-withheld.md) that took in every path of 40 or more characters, which showed as `[redacted:opaque]`.
 - This does not clear the stop of `shiflo`. Its script needs Bun 1.3.3 or a change, and that is the repository owner's choice.
 
 ## Verification
