@@ -85,7 +85,7 @@ const tool = (name: string, toolInput: Record<string, unknown>) => ({
 });
 
 const ENDING = `${EVERY_REPLY_RULES_HEADING}\n\nOwner rule ${ruleId}:\n# Keep replies short\n\nReply in two sentences.`;
-const TOOL_ENDING = `${EVERY_REPLY_RULE_TITLES_HEADING}\n- ${ruleId}: Keep replies short`;
+const TOOL_ENDING = `${EVERY_REPLY_RULE_TITLES_HEADING}\n- Keep replies short`;
 
 describe("the endings of every prompt and tool answer (ADR-0728)", () => {
   it("ends the answer of a file tool, Bash, WebFetch, and an MCP tool with every placed rule's title", async () => {
@@ -134,6 +134,22 @@ describe("the endings of every prompt and tool answer (ADR-0728)", () => {
     expect(prompt).not.toContain("Lervo context degraded");
     expect(prompt?.endsWith(ENDING)).toBe(true);
     expect(prompt?.indexOf(EVERY_REPLY_RULES_HEADING)).toBe(prompt!.length - ENDING.length);
+  });
+
+  it("answers the provider's own notice of an ended task as a tool is, with the titles alone (ADR-1112)", async () => {
+    const root = await everyReplyCheckout(roots, [ruleId]);
+    await rm(join(root, ".lervo/knowledge/source-lineage/ab"), { recursive: true });
+    // Once a tool hook ran, tool calls bring the session's rules and its prompts carry none.
+    await hook(root, ["--knowledge"], tool("Bash", { command: "ls" }));
+    const say = (prompt: string) => hook(root, [], { hook_event_name: "UserPromptSubmit", prompt });
+    const notice =
+      '<task-notification>\n<task-id>b6dsi18su</task-id>\n<status>completed</status>\n<summary>Background command "Read README.md" completed (exit code 0)</summary>\n</task-notification>';
+    expect(await say(notice)).toBe(TOOL_ENDING);
+    expect(await say(`${notice}\n${notice}`)).toBe(TOOL_ENDING);
+    // Words beside a notice are somebody's, so they are answered in full.
+    const words = await say(`${notice}\nGo on with README.md.`);
+    expect(words).toContain("Lervo compact terminal context.");
+    expect(words?.endsWith(ENDING)).toBe(true);
   });
 
   it("records each prompt and tool answer's ending with its form and what the call does (ADR-0853)", async () => {
