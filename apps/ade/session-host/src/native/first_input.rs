@@ -6,6 +6,7 @@ use lervo_session_stream::StreamProcess;
 
 use super::Native;
 use super::owner_message::NotGiven;
+use crate::session::Delivery;
 
 /// Who a session's first instruction is from.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -13,8 +14,8 @@ pub(crate) enum FirstInput {
     /// The owner wrote it in the app to start the work or to bring the agent in. It keeps what
     /// it kept when it arrived, before the session was prepared (`Turns::stopped_since`).
     Owner { arrived: u64 },
-    /// It performs this delivery.
-    Delivery(String),
+    /// It performs this delivery, which keeps what it kept when it arrived.
+    Delivery { delivery_id: String, arrived: u64 },
     /// Nobody wrote it in the app, such as what a conversation started elsewhere left to send.
     Other,
 }
@@ -30,8 +31,16 @@ impl<D: StreamDecoder> Native<D> {
             return;
         };
         match self.first_input.clone() {
-            FirstInput::Delivery(delivery) => {
-                self.deliver_turn(process, delivery, text).await;
+            FirstInput::Delivery {
+                delivery_id,
+                arrived,
+            } => {
+                let delivery = Delivery {
+                    delivery_id,
+                    text,
+                    arrived,
+                };
+                self.deliver_turn(process, delivery).await;
             }
             FirstInput::Owner { arrived } => {
                 let pressed = super::now_ms();

@@ -104,9 +104,7 @@ impl<D: StreamDecoder> Native<D> {
     /// when none does.
     pub(super) fn keep_for_next(&mut self, command: Command, leave: &Leave) {
         match (command, leave) {
-            (Command::Deliver { delivery_id, text }, Leave::Renews(_)) => {
-                self.waiting.push_back((delivery_id, text));
-            }
+            (Command::Deliver(delivery), Leave::Renews(_)) => self.waiting.push_back(delivery),
             (command @ Command::Send { .. }, Leave::Renews(_)) => {
                 self.held.extend(HeldMessage::of(command));
             }
@@ -114,20 +112,14 @@ impl<D: StreamDecoder> Native<D> {
         }
     }
 
-    /// What the session leaves for its next run: what the owner wrote first, as it is given first.
+    /// What the session leaves for its next run.
     pub(super) fn leave_for_next(&mut self) -> Left {
         let held = std::mem::take(&mut self.held);
         let waiting = std::mem::take(&mut self.waiting);
-        let delivered = waiting
-            .into_iter()
-            .map(|(delivery_id, text)| Command::Deliver { delivery_id, text });
         Left {
             followers: self.fanout.take_followers(),
-            turns: held
-                .into_iter()
-                .map(HeldMessage::into_command)
-                .chain(delivered)
-                .collect(),
+            words: held.into_iter().map(HeldMessage::into_command).collect(),
+            delivered: waiting.into_iter().map(Command::Deliver).collect(),
         }
     }
 }

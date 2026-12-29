@@ -67,7 +67,7 @@
     },
     {
       "path": "packages/adapter-claude/src/hosted-stream.ts",
-      "contentHash": "sha256:22a4524d92d103e93b1be920de1b44309cb5374fc22fcf87d29924d3707a439c",
+      "contentHash": "sha256:8d70e66816d1a1b453e7c7dc80ff5d0ba8eff9eac3dd95c2892c96083b1a7ceb",
       "responsibility": "Decoding Claude Code's stream-json conversation",
       "rationale": "The module is one stateful decoder: every method reads or changes the same turn, streaming block, and partial line. Line reading, items, tool details, questions, background signals, answer ends, uptakes, usage, and whether a turn's end waits live in linked modules. Resuming a turn after the session host moved the decoder sets the same turn and streaming state, and so does an end that waited for what Claude Code does next.",
       "disposition": "cohesive"

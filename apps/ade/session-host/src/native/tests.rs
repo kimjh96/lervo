@@ -35,6 +35,9 @@ mod resumed;
 mod standing;
 mod stopped;
 mod stopped_while_saving;
+#[cfg(unix)]
+#[path = "../../tests/unit/native/stopped_while_written.rs"]
+mod stopped_while_written;
 
 /// How long a step of the provider may take to show in the session.
 const STEP: Duration = Duration::from_secs(5);
