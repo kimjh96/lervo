@@ -24,7 +24,7 @@ const finished = [
   { scenario: "idle-hidden", cpuPercent: 0 },
   { scenario: "conversation", firstPaintMs: 1, frameMaxMs: 1 },
   { scenario: "busy-conversation", memoryGrowthMb: -67 },
-  { scenario: "growing-reply", memoryHighestMb: 159 },
+  { scenario: "growing-reply", memoryOpeningMb: 190, memoryHighestMb: 159 },
   { scenario: "long-conversation-light", problemCount: 0 },
   { scenario: "long-conversation-dark", problemCount: 0 },
   { scenario: "streaming", deltaToPageP95Ms: 1, deltaToScreenP95Ms: 1, trailMaxMs: 1 },
@@ -44,12 +44,20 @@ describe("the interface harness's verdicts", () => {
     expect(comparisons(stopped).focusedStartScreenCpuPercent).toBeNull();
   });
 
-  it("lets a long reply grow up to 200 MB and refuses the first one above (pli_2e6bc861)", () => {
-    const within = (memoryHighestMb: number) =>
-      (verdicts([{ scenario: "growing-reply", memoryHighestMb }]) as Verdict[]).find(
-        ({ measure }) => measure === GATED_MEASURES.growingReply,
+  it.each([
+    ["a long reply grow (pli_2e6bc861)", GATED_MEASURES.growingReply, "memoryHighestMb", 200],
+    [
+      "a long conversation open (pli_6a41303f)",
+      GATED_MEASURES.openingMemory,
+      "memoryOpeningMb",
+      270,
+    ],
+  ])("lets %s up to its limit and refuses the first level above", (_, gated, field, limit) => {
+    const within = (level: number) =>
+      (verdicts([{ scenario: "growing-reply", [field]: level }]) as Verdict[]).find(
+        ({ measure }) => measure === gated,
       )?.within;
-    expect([within(200), within(201)]).toEqual([true, false]);
+    expect([within(limit), within(limit + 1)]).toEqual([true, false]);
   });
 
   it("still judges the scenarios beside one that stopped", () => {

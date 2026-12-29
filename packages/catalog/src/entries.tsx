@@ -254,9 +254,12 @@ export const entries: readonly Entry[] = [
       {
         name: "With controls",
         render: () => (
-          <PaneHeader title="Fix the flaky test">
-            <SegmentedDemo />
-          </PaneHeader>
+          // The header takes its width from its view, as the main area gives it.
+          <div style={{ width: "var(--layout-panel-width)" }}>
+            <PaneHeader title="Fix the flaky test">
+              <SegmentedDemo />
+            </PaneHeader>
+          </div>
         ),
       },
     ],

@@ -44,6 +44,10 @@ export function knowledgeReading(provider: string): KnowledgeDeliveryReading | n
   return readers.get(provider) ?? null;
 }
 
+/** Whether `prompt` is the provider's own notice of ended work, and nobody's words (ADR-1112). */
+export const isProviderNotice = (provider: string, prompt: string): boolean =>
+  knowledgeReading(provider)?.providerNotice?.(prompt) ?? false;
+
 /** Room an answer keeps for what the hook adds after the knowledge, such as work changes. */
 const OTHER_LINES_CHARACTERS = 1000;
 

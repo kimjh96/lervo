@@ -27,10 +27,12 @@ export function ParentTitle(props: { workspace: Workspace }) {
     <Presence as="span" contentKey={parent?.workspaceId ?? "none"}>
       {parent === undefined ? null : (
         <span className={styles.parentTrail}>
-          <TextButton tone="quiet" onClick={() => select(parent.workspaceId)}>
+          <TextButton tone="quiet" shortens onClick={() => select(parent.workspaceId)}>
             {parent.title ?? parent.branch}
           </TextButton>
-          <ChevronRightIcon size="sm" />
+          <span className={styles.chevron}>
+            <ChevronRightIcon size="sm" />
+          </span>
         </span>
       )}
     </Presence>

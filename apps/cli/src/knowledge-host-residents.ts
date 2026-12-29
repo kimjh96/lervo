@@ -40,7 +40,7 @@ import {
   hostResidentCandidates,
   type ResidentProvider,
 } from "./knowledge-host-resident-candidates.js";
-import { prefetchResidentProjections } from "./resident-projection-prefetch.js";
+import type { RefreshProjections } from "./resident-projection-process.js";
 import { hostResidentStatusWriter } from "./knowledge-host-status-writer.js";
 import { watchStandbyHolder } from "./knowledge-host-standby-watch.js";
 import { hostResidentAdmission, type HeldResident } from "./knowledge-host-resident-admission.js";
@@ -113,6 +113,15 @@ function residentReports(
   };
 }
 
+/** How a resident of this host refreshes its projections; a host without a way refreshes none. */
+function residentRefresh(
+  root: string,
+  refresh: RefreshProjections | undefined,
+): Pick<Parameters<typeof startAutonomousKnowledgeWorker>[0], "refreshHealth"> {
+  if (refresh === undefined) return {};
+  return { refreshHealth: (movedAt, ended) => refresh(root, movedAt, ended) };
+}
+
 interface HostKnowledgeResidentsInput {
   provider: ResidentProvider | null;
   launch?: "service" | "manual";
@@ -125,6 +134,8 @@ interface HostKnowledgeResidentsInput {
   /** A pass of the judgment of memory whose ground moved, beside the cycles (ADR-1071). */
   onMemoryGround?: (root: string, result: AgentMemoryGroundResult) => void;
   onFailure: (root: string, error: unknown, subject?: ResidentFailureSubject) => void;
+  /** Refreshes one repository's projections off this event loop; absent refreshes none. */
+  refreshProjections?: RefreshProjections;
   /** Counts the cycles of every repository this process serves. */
   activity?: ResidentActivity;
   scanMilliseconds?: number;
@@ -198,7 +209,7 @@ export function startHostKnowledgeResidents(
           now: () => new Date(),
         }),
       keepLocalBase: localBaseKeeper(storage.paths.repositoryRoot),
-      refreshHealth: (movedAt) => prefetchResidentProjections(root, movedAt),
+      ...residentRefresh(root, input.refreshProjections),
       ...residentReports(root, input),
     });
     residents.set(root, { storage, stop });

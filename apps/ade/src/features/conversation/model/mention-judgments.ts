@@ -1,6 +1,7 @@
 // Which @Name mentions in an agent's message a work record backs (Lervo ADE rooms, "The ADE";
 // work record names, "A name that shows a hand-over").
 import type { ConversationItem } from "@lervo/session-host-contract";
+import { shallow } from "zustand/shallow";
 
 import { turnLines } from "./turn-lines";
 
@@ -31,6 +32,17 @@ export const isUnsent = (agentId: string, judgment: MentionJudgment | null): boo
   judgment.judged &&
   agentId !== judgment.sender &&
   !judgment.backed.has(agentId);
+
+/** Whether two judgments say the same of a message, so its row need not be drawn again. */
+export function sameJudgment(
+  before: MentionJudgment | undefined,
+  after: MentionJudgment | undefined,
+): boolean {
+  if (before === undefined || after === undefined) return before === after;
+  const { backed: was, ...judged } = before;
+  const { backed, ...now } = after;
+  return shallow(judged, now) && shallow(was, backed);
+}
 
 /** The backed names a `work_mentions` line carries: `mention0` to `mention15`, `<agent> <item>`. */
 function backedOf(parameters: Readonly<Record<string, unknown>>): Map<string, string> {

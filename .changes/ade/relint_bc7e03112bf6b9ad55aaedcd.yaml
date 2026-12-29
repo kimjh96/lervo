@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_bc7e03112bf6b9ad55aaedcd"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "A window with agents at work asks less of the Mac: the moving highlight, dots, and rings no longer redraw the page in every frame."

@@ -1,5 +1,13 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  linkSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -96,6 +104,21 @@ describe("ADR-0610 host-local delegation", () => {
     // A later removal by the owner stands.
     rmSync(join(root, delegation));
     expect(await restoreMirroredConvergenceDelegation(root)).toBeNull();
+  });
+
+  it("replaces the mirror whole, so a killed write leaves the earlier one", async () => {
+    const root = repository();
+    const state = join(root, ".lervo/state/knowledge");
+    const mirror = join(state, "convergence-delegation.json");
+    const earlier = Buffer.from('{"providers":["claude"]}\n');
+    await mirrorConvergenceDelegation(root, earlier, "sha256:earlier");
+    // A second name for the same file: writing into it would change what this one holds too.
+    linkSync(mirror, join(root, "held.json"));
+    const later = Buffer.from('{"providers":["codex"]}\n');
+    await mirrorConvergenceDelegation(root, later, "sha256:later");
+    expect(readFileSync(join(root, "held.json"))).toEqual(earlier);
+    expect(readFileSync(mirror)).toEqual(later);
+    expect(readdirSync(join(state, "writing"))).toEqual([]);
   });
 
   it("never restores a delegation Lervo did not untrack", async () => {

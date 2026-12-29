@@ -18,7 +18,9 @@ export function StatusSentence(props: { form: readonly SentencePart[] }) {
               <Text tone="tertiary">{intl.formatMessage({ id: "conversation.status.comma" })}</Text>
             </span>
           )}
-          <ClauseWords kind={part.kind}>{part.text}</ClauseWords>
+          <ClauseWords kind={part.kind} still>
+            {part.text}
+          </ClauseWords>
         </span>
       ))}
     </span>

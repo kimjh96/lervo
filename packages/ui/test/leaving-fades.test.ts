@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 
 import { fadesOf, LAYER, leaveFrom, pseudoOf } from "../src/motion/leaving";
+import { STRENGTH } from "../src/motion/strength-change";
 
 /** A node as `fadesOf` walks it: whether it marks a Presence layer, and its parent. */
 class FakeNode {
@@ -46,6 +47,14 @@ describe("the fades a leaving waits for", () => {
     expect(fadesIn(layer, [own, fill])).toEqual([own]);
   });
 
+  it("never include a status mark's change of strength, which is a change of state", () => {
+    const layer = new FakeNode(null, true);
+    const mark = new FakeNode(layer);
+    const own = motionOn(layer, { animationName: "lervo-leave" });
+    const strength = motionOn(mark, { id: STRENGTH });
+    expect(fadesIn(layer, [own, strength])).toEqual([own]);
+  });
+
   it("never include a loop, which never ends, or a nested layer's own fade", () => {
     const layer = new FakeNode(null, true);
     const nested = new FakeNode(layer, true);
@@ -88,6 +97,29 @@ describe("a leaving that starts from what was on screen", () => {
     effect.setKeyframes([{ webkitBackdropFilter: "blur(12px)" }, { webkitBackdropFilter: "none" }]);
     leaveFrom(glass.animation, { "-webkit-backdrop-filter": "blur(5px)" });
     expect(glass.frames()[0]).toEqual({ webkitBackdropFilter: "blur(5px)" });
+  });
+
+  it("holds a value it does not move through all of itself, under its keyframe name", () => {
+    const glass = closing("::before");
+    leaveFrom(glass.animation, { opacity: "0.1", "-webkit-mask-size": "4px" });
+    expect(glass.frames()).toEqual([
+      {
+        offset: 0,
+        easing: "ease",
+        backdropFilter: "blur(12px)",
+        backgroundColor: "white",
+        opacity: "0.1",
+        webkitMaskSize: "4px",
+      },
+      {
+        offset: 1,
+        easing: "linear",
+        backdropFilter: "blur(0)",
+        backgroundColor: "transparent",
+        opacity: "0.1",
+        webkitMaskSize: "4px",
+      },
+    ]);
   });
 
   it("tells a layer an element draws under what it holds from the element itself", () => {

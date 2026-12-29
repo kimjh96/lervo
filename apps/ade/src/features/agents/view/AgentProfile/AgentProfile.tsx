@@ -4,7 +4,7 @@ import { InlineAlert, Presence, Text } from "@lervo/ui";
 
 import { failureCode, useApplicationCommands } from "../../../../ports";
 import { useWorkspaceStore } from "../../../workspaces";
-import { renameAgent, setAgentStatus } from "../../model/controller";
+import { renameAgent, setAgentStatus } from "../../model/agent-changes";
 import { tierChangeable } from "../../model/model-choices";
 import { useAgentStore } from "../../model/store";
 import styles from "./AgentProfile.module.css";
