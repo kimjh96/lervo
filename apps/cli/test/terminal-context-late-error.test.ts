@@ -61,23 +61,25 @@ it("answers with all a hook says when it ends with its answer", async () => {
   expect(late).not.toHaveBeenCalled();
 });
 
+const session = "0f8fad5b-d9cb-469f-a165-70867728950e";
 it.each([
   [
     "mark_not_recorded (unlinked_documents, EISDIR): Lervo could not write /a/b.",
+    "mark_not_recorded",
     ["unlinked_documents", "EISDIR"],
   ],
-  ["mark_not_recorded: Lervo could not write /a/b (EISDIR): no.", []],
-  ["mark_not_recorded (it's /a/b): no.", null],
-  ["Lervo could not write /a/b.", null],
-  ["prompt: mark_not_recorded: words", null],
-])("keeps only the names a message starts with: %s", (message, causes) => {
+  ["mark_not_recorded: Lervo could not write /a/b (EISDIR): no.", "mark_not_recorded", []],
+  // What is not all names is left out as unknown, and the code before it still says what failed.
+  ["mark_not_recorded (learned, ERR-X): no.", "mark_not_recorded", null],
+  ["mark_not_recorded (learned, a.lock): no.", "mark_not_recorded", null],
+  ["mark_not_recorded (it's /a/b): no.", "mark_not_recorded", null],
+  [`mark_not_recorded (${session}): no.`, "mark_not_recorded", null],
+  ["Lervo could not write /a/b.", null, []],
+  ["prompt: mark_not_recorded: words", null, []],
+])("keeps only the names a message starts with: %s", (message, code, causes) => {
   const at = new Date("2026-12-29T00:00:00.000Z");
   expect(terminalContextLateErrorLine("prompt", message, at)).toEqual({
     at: at.toISOString(),
-    contextServerLateError: {
-      kind: "prompt",
-      code: causes === null ? null : "mark_not_recorded",
-      causes: causes ?? [],
-    },
+    contextServerLateError: { kind: "prompt", code, causes },
   });
 });

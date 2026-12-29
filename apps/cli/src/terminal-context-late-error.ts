@@ -3,31 +3,22 @@
 // message, with code names only and no path, session, or prompt (resident-context-socket.md).
 import { writeSync } from "node:fs";
 
+import { codedMessageNames, type CodedMessageNames } from "./terminal-coded-message.js";
 import type { TerminalContextKind } from "./terminal-context-request.js";
 
 export interface TerminalContextLateErrorLine {
   at: string;
-  contextServerLateError: {
-    kind: TerminalContextKind;
-    /** The code the message starts with, or null for one that names none. */
-    code: string | null;
-    /** The names in the parentheses after the code, such as the system's error code. */
-    causes: string[];
-  };
+  contextServerLateError: { kind: TerminalContextKind } & CodedMessageNames;
 }
-
-/** `code: words` or `code (cause, cause): words`, as Lervo's hook messages start. */
-const codedMessage = /^([a-z][a-z0-9]*(?:_[a-z0-9]+)+)(?: \((\w{1,64}(?:, \w{1,64}){0,3})\))?:/u;
 
 export function terminalContextLateErrorLine(
   kind: TerminalContextKind,
   message: string,
   at: Date = new Date(),
 ): TerminalContextLateErrorLine {
-  const [, code = null, causes] = codedMessage.exec(message) ?? [];
   return {
     at: at.toISOString(),
-    contextServerLateError: { kind, code, causes: causes?.split(", ") ?? [] },
+    contextServerLateError: { kind, ...codedMessageNames(message) },
   };
 }
 
