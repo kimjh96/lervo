@@ -8,7 +8,7 @@ import { everyMessage } from "./every-message";
 
 const markdownModule = "../src/features/conversation/view/markdown";
 const viewerModule = "../src/features/conversation/view/image-viewer";
-const attachingModule = "../src/features/conversation/view/Composer/attaching";
+const attachingModule = "../src/features/conversation/view/attaching";
 
 /** A viewer that shows the opened image's text, as a document-free stand-in for the real one. */
 const stubViewer = {
@@ -144,7 +144,7 @@ describe("a conversation part whose chunk failed to load (pli_a94c365f)", () => 
     const { render } = await partsFailing({ markdown: false, viewer: true });
     const { StartAlert } = await import("../src/features/start/view/StartAlert/StartAlert");
     const failed = { code: "workspace_start_failed", stage: null };
-    const { noticeWords } = await import("../src/features/conversation/view/Composer/attaching");
+    const { noticeWords } = await import("../src/features/conversation/view/attaching");
     const intl = createIntl({ locale: "en", messages: everyMessage });
     const tooMany = noticeWords(intl, "tooMany", []);
     const alert = (error: typeof failed | null, notice: typeof tooMany | null) =>

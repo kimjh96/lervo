@@ -26,6 +26,9 @@ const SCROLLS_THROUGH_ITS_CONTROLS = new Set([
  */
 const INPUT_CARDS = new Set(["packages/ui/src/InputCard/InputCard.module.css"]);
 
+/** The field an input card draws the ring for (`keyboardRingViolations`), so it draws none itself. */
+const CARD_FIELDS = new Set(["packages/ui/src/InputField/InputField.module.css .field"]);
+
 const SCROLLS = /(?:^|[;{\s])overflow(?:-[xy])?\s*:\s*(?:auto|scroll)\b/u;
 
 const withoutComments = (css) => css.replace(/\/\*[\s\S]*?\*\//gu, "");
@@ -53,14 +56,16 @@ function drawsRing(css, className) {
  * without a ring for its focus. A control kept out of the focus order (`tabIndex={-1}`), such as a
  * menu's item under the menu's own focus, needs none.
  */
-export function ringViolations(source, file, readStylesheet, sourceOf) {
+export function ringViolations(source, file, readStylesheet, sourceOf, root = "") {
   const violations = [];
   const stylesheets = stylesheetsOf(source, file, sourceOf);
   for (const [tag, attributes] of controls(source)) {
     if (/tabIndex=\{-1\}/u.test(attributes)) continue;
     const styled = /className=\{(\w+)\.(\w+)\}/u.exec(attributes);
     if (styled === null || !stylesheets.has(styled[1])) continue;
-    const css = withoutComments(readStylesheet(stylesheets.get(styled[1])));
+    const stylesheet = stylesheets.get(styled[1]);
+    if (CARD_FIELDS.has(`${relative(root, stylesheet)} .${styled[2]}`)) continue;
+    const css = withoutComments(readStylesheet(stylesheet));
     if (!drawsRing(css, styled[2]))
       violations.push(`${file}: <${tag}> styled .${styled[2]} draws no focus ring`);
   }
@@ -155,12 +160,16 @@ export async function checkFocus(root) {
   const components = [...sources]
     .filter(([path]) => path.endsWith(".tsx"))
     .map(([path, source]) => ({ path, file: relative(root, path), source }));
-  const named = [...filesOfClasses(SCROLLS_THROUGH_ITS_CONTROLS), ...INPUT_CARDS];
+  const named = [
+    ...filesOfClasses(SCROLLS_THROUGH_ITS_CONTROLS),
+    ...filesOfClasses(CARD_FIELDS),
+    ...INPUT_CARDS,
+  ];
   const violations = await missingFiles(root, named, "focus");
   for (const { path, file, source } of components) {
     violations.push(...overlayViolations(source, file));
     violations.push(
-      ...ringViolations(source, path, (css) => stylesheets.get(css) ?? "", sourceOf).map(
+      ...ringViolations(source, path, (css) => stylesheets.get(css) ?? "", sourceOf, root).map(
         (violation) => violation.replace(path, file),
       ),
     );

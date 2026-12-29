@@ -1,11 +1,12 @@
-import { type ReactNode, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { FormattedMessage, useIntl } from "react-intl";
-import { Presence, StatusRing, useArrivals, useDepartingInPlace, useItemSpace } from "@lervo/ui";
+import { Presence, StatusRing, useArrivals, useDepartingInPlace } from "@lervo/ui";
 
 import { AgentMark, useAgentStore } from "../../../agents";
 import { runningForOf } from "../../model/elapsed";
 import { type LineAgent, orderedAgents, pinned } from "../../model/working-line";
 import styles from "./AgentList.module.css";
+import { LineAgentEntry } from "../LineAgentEntry/LineAgentEntry";
 
 /** How often the opened list's times move on. */
 const TICK_MS = 30_000;
@@ -76,22 +77,10 @@ export function AgentList(props: { agents: readonly LineAgent[] }) {
       aria-label={intl.formatMessage({ id: "conversation.working.listLabel" })}
     >
       {shown.map(({ item, leaving }) => (
-        <ListEntry key={item.key} arrived={arrives(item.key)} leaving={leaving}>
+        <LineAgentEntry key={item.key} arrived={arrives(item.key)} leaving={leaving}>
           {item.agent === undefined ? <hr className={styles.divider} /> : row(item.agent)}
-        </ListEntry>
+        </LineAgentEntry>
       ))}
-    </div>
-  );
-}
-
-/** An entry's place in the list, which opens as it arrives and closes as it leaves. */
-function ListEntry(props: { arrived: boolean; leaving: boolean; children: ReactNode }) {
-  // Whether it arrived is read once, when it mounts: the entries already shown stay still.
-  const [arrived] = useState(props.arrived);
-  const space = useItemSpace<HTMLDivElement>(arrived, props.leaving);
-  return (
-    <div ref={space} className={styles.entryRow} aria-hidden={props.leaving ? true : undefined}>
-      {props.children}
     </div>
   );
 }

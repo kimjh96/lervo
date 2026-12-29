@@ -171,6 +171,7 @@ export {
 export * from "./cited-document-section.js";
 export * from "./durable-instruction-comparison.js";
 export * from "./durable-instruction-cross-check.js";
+export type { LaterRuleConflict } from "./durable-instruction-later-conflict.js";
 export * from "./durable-instruction-same-words.js";
 export * from "./held-capture-review.js";
 export * from "./standing-order-line.js";
@@ -263,6 +264,8 @@ export {
   admitDocumentFreshnessFindings,
   documentFreshnessPriorityClass,
   orderDocumentFreshnessFindings,
+  type DocumentFreshnessAdmission,
+  type DocumentFreshnessTurns,
   type PrioritizedDocumentFreshnessFinding,
 } from "./document-freshness-priority.js";
 export {

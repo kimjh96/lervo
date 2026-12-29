@@ -6,24 +6,45 @@ import { join, resolve } from "node:path";
 
 import { applyInitPlan, createInitPlan, initialKnowledgePolicyText } from "@lervo/project";
 import { loadRepositoryKnowledgeAuthority } from "@lervo/repository-knowledge";
+import type * as Runtime from "@lervo/repository-knowledge-runtime";
 import { restoreKnowledgeStoreMigration } from "@lervo/repository-knowledge-runtime";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { runInitCommand } from "../src/init-command.js";
 import { storeRecordedAuthority } from "../src/knowledge-host-authority.js";
 import { knowledgeStoreMovePending } from "../src/knowledge-store-move-attention.js";
+import { knowledgeStoreText } from "../src/knowledge-store-onboarding-text.js";
 import { onboardKnowledgeStore } from "../src/knowledge-store-onboarding.js";
 import { withKnowledgeStoreContext } from "../src/upgrade-knowledge-store-context.js";
 import { git, rulePath, ruleText, write } from "./knowledge-store-fixture.js";
 
-/** The path whose next write finds a full disk. */
+/** The path whose next write finds a full disk; a temporary file beside it counts as the path. */
 const disk = vi.hoisted(() => ({ fullAt: null as string | null }));
+/** A verify check that fails beside the real ones. */
+const store = vi.hoisted(() => ({ failedCheck: null as string | null }));
+vi.mock("@lervo/repository-knowledge-runtime", async (original) => {
+  const actual = await original<typeof Runtime>();
+  return {
+    ...actual,
+    moveKnowledgeToHostStore: async (
+      ...args: Parameters<typeof actual.moveKnowledgeToHostStore>
+    ) => {
+      const moved = await actual.moveKnowledgeToHostStore(...args);
+      if (store.failedCheck === null) return moved;
+      const failed = { checkId: store.failedCheck, result: "failed" as const };
+      const checks = [...moved.verification.checks, failed];
+      return { ...moved, verification: { ...moved.verification, checks } };
+    },
+  };
+});
 vi.mock("node:fs/promises", async (original) => {
   const actual = await original<typeof FileSystem>();
   return {
     ...actual,
     writeFile: async (...args: Parameters<typeof actual.writeFile>) => {
-      if (disk.fullAt === null || args[0] !== disk.fullAt) return actual.writeFile(...args);
+      const path = String(args[0]);
+      if (disk.fullAt === null || (path !== disk.fullAt && !path.startsWith(`${disk.fullAt}.`)))
+        return actual.writeFile(...args);
       disk.fullAt = null;
       throw Object.assign(new Error("no space"), { code: "ENOSPC" });
     },
@@ -39,6 +60,7 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   disk.fullAt = null;
+  store.failedCheck = null;
   if (configured === undefined) delete process.env.LERVO_USER_STATE_DIRECTORY;
   else process.env.LERVO_USER_STATE_DIRECTORY = configured;
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
@@ -147,6 +169,53 @@ describe("a project's knowledge at its start", () => {
 
     expect(await storeRecordedAuthority(root)).toBe("store");
     expect(await loadRepositoryKnowledgeAuthority(root)).toBe("store");
+  });
+
+  it("says so at the next start when only writing the policy failed", async () => {
+    const root = await project();
+    disk.fullAt = join(root, ".lervo/knowledge/policy.yaml");
+    const failed = await onboardKnowledgeStore(root, { policy: "name_when_initial" });
+    expect(failed).toMatchObject({
+      status: "store",
+      code: "knowledge_store_policy_not_written",
+      movedItemCount: 0,
+    });
+    expect(knowledgeStoreText(failed)).toContain("lervo init tries again");
+    expect(await storeRecordedAuthority(root)).toBe("store");
+    expect(await policy(root)).toBe(initialKnowledgePolicyText);
+
+    // Adopting the folder changes no policy; the next `lervo init` does.
+    await onboardKnowledgeStore(root, { policy: "leave" });
+    expect(await policy(root)).toBe(initialKnowledgePolicyText);
+    expect(await onboardKnowledgeStore(root, { policy: "name_when_initial" })).toMatchObject({
+      status: "store",
+      code: "store_authority",
+    });
+    expect(await loadRepositoryKnowledgeAuthority(root)).toBe("store");
+  });
+
+  it("leaves the policy to the cleanup when the move took files, at every start", async () => {
+    const root = await project();
+    await write(root, rulePath, ruleText);
+    git(root, "add", "-A");
+    git(root, "commit", "--quiet", "-m", "chore: seed");
+    for (const movedItemCount of [1, 0]) {
+      expect(await onboardKnowledgeStore(root, { policy: "name_when_initial" })).toMatchObject({
+        status: "store",
+        movedItemCount,
+      });
+      expect(await policy(root)).toBe(initialKnowledgePolicyText);
+    }
+  });
+
+  it("does not name a store whose verification failed", async () => {
+    const root = await project();
+    store.failedCheck = "store_bytes";
+    expect(await onboardKnowledgeStore(root, { policy: "name_when_initial" })).toMatchObject({
+      status: "store",
+      code: "knowledge_store_verification_failed",
+    });
+    expect(await policy(root)).toBe(initialKnowledgePolicyText);
   });
 
   it("keeps a policy that somebody changed since `lervo init` wrote it", async () => {

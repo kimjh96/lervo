@@ -3,9 +3,10 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { glassStyles } from "../glass";
-import { overlayStyles, useOverlayClosing } from "../Overlay";
+import { overlayStyles, useOverlayClosing } from "../overlay-motion";
 import { insideWindow, keepInView, MENU_GAP, MENU_MARGIN } from "../placement";
 import { menuStyles } from "../PopoverMenu";
+import { menuRowStyles } from "../PopoverMenuRow";
 import { scrollEdgesClass, useScrollEdges } from "../scroll";
 
 export interface Suggestion {
@@ -102,7 +103,7 @@ export function SuggestionList(props: {
               role="option"
               tabIndex={-1}
               aria-selected={at === props.active}
-              className={menuStyles.item}
+              className={menuRowStyles.item}
               data-active={at === props.active ? "" : undefined}
               onPointerEnter={() => props.onActive(at)}
               // The field keeps the focus and its keys choose; a pointer chooses on release.
@@ -110,13 +111,13 @@ export function SuggestionList(props: {
             >
               {/* motion: Fixed parts */}
               {item.leading === undefined ? null : (
-                <span className={menuStyles.leading}>{item.leading}</span>
+                <span className={menuRowStyles.leading}>{item.leading}</span>
               )}
-              <span className={menuStyles.texts}>
+              <span className={menuRowStyles.texts}>
                 <span>{item.text}</span>
                 {/* motion: Fixed parts */}
                 {item.detail === undefined ? null : (
-                  <span className={menuStyles.detail}>{item.detail}</span>
+                  <span className={menuRowStyles.detail}>{item.detail}</span>
                 )}
               </span>
             </div>

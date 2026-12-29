@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { motion } from "@lervo/design-tokens";
 import { Presence } from "@lervo/ui";
 
@@ -18,8 +18,8 @@ import { restartForUpdates } from "../../model/restart";
 import { useConnectionStore } from "../../model/store";
 import { settleHostUpdate } from "../../model/update";
 import styles from "./FooterNotices.module.css";
-import { loadNoticeDetails, NoticeDetail } from "../NoticeDetail/LazyNoticeDetail";
-import { NoticeLine } from "../NoticeLine/NoticeLine";
+import { loadNoticeDetails } from "../NoticeDetail/LazyNoticeDetail";
+import { NoticeLines } from "../NoticeLines/NoticeLines";
 
 /**
  * The sidebar footer's notices as one line (owner-confirmed mockup, 2026-11-30): the most urgent
@@ -87,47 +87,10 @@ export function FooterNotices(props: {
     <Presence align="end" contentKey={top === undefined ? "none" : noticeKey(top)} dwell={!failing}>
       {line === null ? null : (
         <div className={styles.footer} role="status">
-          <Lines line={line} open={open} onToggle={toggle} onAction={act} />
+          <NoticeLines line={line} open={open} onToggle={toggle} onAction={act} />
         </div>
       )}
     </Presence>
-  );
-}
-
-function Lines(props: {
-  line: FooterLine;
-  open: boolean;
-  onToggle: (() => void) | undefined;
-  onAction: (notice: Notice) => void;
-}) {
-  const { line, open, onToggle, onAction } = props;
-  const rest = line.counted.filter((notice) => notice !== line.top);
-  return (
-    <>
-      <NoticeLine
-        notice={line.top}
-        more={open ? 0 : line.more}
-        open={open}
-        onToggle={onToggle}
-        onAction={onAction}
-      />
-      {/* Opened details open their space and fade in; closed ones fade out and close it (ADE
-          motion, "Disclosure"). */}
-      <Presence dwell={false}>
-        {open ? (
-          <div>
-            <NoticeDetail notice={line.top} />
-            {rest.map((notice) => (
-              <Fragment key={noticeKey(notice)}>
-                <div className={styles.separator} />
-                <NoticeLine notice={notice} more={0} open onToggle={onToggle} onAction={onAction} />
-                <NoticeDetail notice={notice} />
-              </Fragment>
-            ))}
-          </div>
-        ) : null}
-      </Presence>
-    </>
   );
 }
 

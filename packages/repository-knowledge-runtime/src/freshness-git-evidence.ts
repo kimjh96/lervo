@@ -90,6 +90,15 @@ export async function freshnessDeletedPath(
   return { deletedIn, lastRevision, hash };
 }
 
+/** Git answered, and what it holds is a link or a submodule: neither is ever read as evidence. */
+export class FreshnessObjectKindError extends Error {
+  readonly code = "freshness_evidence_unavailable";
+
+  constructor() {
+    super("Freshness evidence object is not a regular file or directory.");
+  }
+}
+
 export async function freshnessObject(
   root: string,
   revision: string,
@@ -98,11 +107,7 @@ export async function freshnessObject(
   if (!freshnessEvidencePathAllowed(path)) return null;
   const raw = await freshnessGit(root, ["ls-tree", "-z", revision, "--", path]);
   const match = /^(?:100644|100755|040000) (blob|tree) ([a-f0-9]{40,64})\t/u.exec(raw);
-  if (raw !== "" && match === null)
-    throw Object.assign(
-      new Error("Freshness evidence object is not a regular file or directory."),
-      { code: "freshness_evidence_unavailable" },
-    );
+  if (raw !== "" && match === null) throw new FreshnessObjectKindError();
   return match === null ? null : { kind: match[1] as "blob" | "tree", id: match[2]! };
 }
 
@@ -148,10 +153,7 @@ export async function freshnessObjects(
           !((match[1] === "100644" || match[1] === "100755") && match[2] === "blob") &&
           !(match[1] === "040000" && match[2] === "tree")
         )
-          throw Object.assign(
-            new Error("Freshness evidence object is not a regular file or directory."),
-            { code: "freshness_evidence_unavailable" },
-          );
+          throw new FreshnessObjectKindError();
         result.set(match[4]!, { kind: match[2] as "blob" | "tree", id: match[3]! });
       }
     }

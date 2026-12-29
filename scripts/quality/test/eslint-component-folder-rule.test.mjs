@@ -25,7 +25,7 @@ const view = (path) => at(`apps/ade/src/features/a/view/${path}`);
 ruleTester.run("component-folder", componentFolderRule(root), {
   valid: [
     {
-      code: 'import styles from "./Frame.module.css";\nconst Bar = () => <i />;\nexport function Frame() { return <Bar />; }',
+      code: 'import styles from "./Frame.module.css";\nimport { Bar } from "../Bar/Bar";\nexport function Frame() { return <Bar />; }',
       filename: at("apps/ade/src/app/Frame/Frame.tsx"),
     },
     {
@@ -47,7 +47,7 @@ ruleTester.run("component-folder", componentFolderRule(root), {
       filename: at("apps/ade/src/features/a/index.ts"),
     },
     { code: 'import lines from "../lines.module.css";', filename: view("Row/row-height.ts") },
-    // A private component is what the exported one wraps, or stands beside it.
+    // What the exported component wraps is that component, under another name.
     {
       code: "function Row() { return <i />; }\nexport default memo(Row);",
       filename: view("Row/Row.tsx"),
@@ -55,10 +55,6 @@ ruleTester.run("component-folder", componentFolderRule(root), {
     {
       code: "function RowInner() { return <i />; }\nexport const Row = memo(RowInner) as typeof RowInner;",
       filename: view("Row/Row.tsx"),
-    },
-    {
-      code: "function Row() { return <i />; }\nexport class Bound extends Component { render() { return <Row />; } }",
-      filename: view("Bound/Bound.tsx"),
     },
     {
       code: "export function Row() { return <i />; }\nexport default memo(Row);",
@@ -73,10 +69,35 @@ ruleTester.run("component-folder", componentFolderRule(root), {
     { code: "export default () => 1;", filename: view("Row/count.ts") },
     // Names that point at each other end the search.
     { code: "const A = B;\nconst B = A;\nexport { A };", filename: view("a.ts") },
-    // The rule's own places only: the shared package keeps its shape rule.
-    { code: "export const Icon = () => <i />;", filename: at("packages/ui/src/icons/icons.tsx") },
+    // The rule's own places only.
+    { code: "export const Demo = () => <i />;", filename: at("apps/ade/harness/demo.tsx") },
+    {
+      code: "const Inner = () => <i />;\nconst Middle = memo(Inner);\nexport const Row = memo(Middle);",
+      filename: at("packages/ui/src/Row/Row.tsx"),
+    },
   ],
   invalid: [
+    // A private component beside the exported one takes a folder too, however small (pli_944d5e5e).
+    {
+      code: "const Bar = () => <i />;\nexport function Frame() { return <Bar />; }",
+      filename: at("apps/ade/src/app/Frame/Frame.tsx"),
+      errors: [{ messageId: "hiddenComponent", data: { file: "Frame.tsx", names: "Bar" } }],
+    },
+    {
+      code: "function Row() { return <i />; }\nexport class Bound extends Component { render() { return <Row />; } }",
+      filename: view("Bound/Bound.tsx"),
+      errors: [{ messageId: "hiddenComponent", data: { file: "Bound.tsx", names: "Row" } }],
+    },
+    {
+      code: "const Mark = memo(() => <i />);\nexport function OptionList() { return <Mark />; }",
+      filename: at("packages/ui/src/OptionList/OptionList.tsx"),
+      errors: [{ messageId: "hiddenComponent", data: { file: "OptionList.tsx", names: "Mark" } }],
+    },
+    {
+      code: "export function A() { return <i />; }\nexport function B() { return <i />; }",
+      filename: at("packages/ui/src/A/A.tsx"),
+      errors: [{ messageId: "manyComponents", data: { file: "A.tsx", count: 2, names: "A, B" } }],
+    },
     // The owner's case of 2026-12-26: a component of one file is in a folder too.
     {
       code: "export function FrameBox() { return <i />; }",

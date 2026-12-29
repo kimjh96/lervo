@@ -24,7 +24,7 @@ import { UnsureMessage } from "../../src/features/conversation/view/UnsureMessag
 import { WholeMessages } from "../../src/features/conversation/view/whole-messages";
 import { StatusLine } from "../../src/features/conversation/view/StatusLine/StatusLine";
 import { useWorkspaceStore, type Workspace } from "../../src/features/workspaces";
-import list from "../../src/features/workspaces/view/WorkspaceList/WorkspaceList.module.css";
+import row from "../../src/features/workspaces/view/WorkspaceRow/WorkspaceRow.module.css";
 import { HELD_SCENES } from "./held-scenes";
 import { MARK_SCENES } from "./mark-scenes";
 import { RING_SCENES } from "./ring-scenes";
@@ -121,9 +121,9 @@ export const SUMMARY = {
 /** A sidebar row's signs, as `WorkspaceList` draws them: the working marks, then the pin. */
 function signs(): ReactNode {
   return (
-    <span className={list.signs} data-probe="signs">
+    <span className={row.signs} data-probe="signs">
       <WorkingMarks workspace={ROW} />
-      <Presence as="span" className={list.sign}>
+      <Presence as="span" className={row.sign}>
         <span role="img" aria-label={PINNED} data-probe="pin">
           <PinIcon size="sm" />
         </span>
@@ -325,7 +325,7 @@ function Launch(props: { launched: boolean }) {
   return (
     <div ref={place}>
       {props.launched ? (
-        <FrameBox folded={false}>
+        <FrameBox>
           <span>{PROJECTS}</span>
         </FrameBox>
       ) : null}

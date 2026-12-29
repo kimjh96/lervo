@@ -8,7 +8,7 @@ import {
   restartLeaving,
   turnAround,
 } from "../motion";
-import { left, type PresenceState, returned, whole } from "./presence-layers";
+import { left, type PresenceState, returned, whole } from "../presence-layers";
 
 /** Calls `then` once every fade has finished; a cancelled one ends nothing. */
 const afterFades = (fades: readonly Animation[], then: () => void) =>

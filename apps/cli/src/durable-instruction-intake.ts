@@ -252,6 +252,7 @@ async function applyHere(
         ...EMPTY_INTAKE_RESULT,
         status: "not_stored",
         reasonIds: [...stored.reasonIds, ...(applied.reasonId ? [applied.reasonId] : [])],
+        laterRules: applied.laterRules ?? [],
       };
     return {
       ...stored,

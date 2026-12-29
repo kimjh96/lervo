@@ -45,16 +45,18 @@ export function landingCommand(args) {
  * to pause before it.
  */
 export function landingDriver({ checkout, log }) {
+  const git = gitPort(checkout);
   const gh = (...args) => execFileSync("gh", args, { cwd: checkout, encoding: "utf8" }).trim();
   const repository = gh("repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner");
   const github = landingGitHub({
     api: retryTransient(githubApi({ token: gh("auth", "token") })),
     repository,
+    git,
   });
   const turns = landingTurns({
     github,
     template: readFileSync(TEMPLATE, "utf8"),
-    readMainRed: () => readMainRed(gitPort(checkout)),
+    readMainRed: () => readMainRed(git),
     log,
   });
   return {

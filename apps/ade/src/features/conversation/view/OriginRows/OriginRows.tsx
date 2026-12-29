@@ -3,13 +3,12 @@ import { TextButton } from "@lervo/ui";
 import styles from "./OriginRows.module.css";
 
 /**
- * The popover's words: the conversation, which its title opens, where the message ran, and when it
- * was sent.
+ * The popover's words: the conversation, which its title opens, and when the message was sent. Where it
+ * ran joins them once Lervo runs agents on a second host.
  */
 export function OriginRows(props: {
   title: string | null;
   shownTitle: string;
-  place: string;
   when: string;
   open: () => void;
 }) {
@@ -28,10 +27,6 @@ export function OriginRows(props: {
           </TextButton>
         )}
       </dd>
-      <dt>
-        <FormattedMessage id="conversation.origin.ranOn" />
-      </dt>
-      <dd>{props.place}</dd>
       <dt>
         <FormattedMessage id="conversation.origin.sent" />
       </dt>

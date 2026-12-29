@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_49415e47e69cf7b877bba560"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Background document checks now give every suspect document its turn, judge changes of up to 256 files, and keep a correction when a file the document only links changes."

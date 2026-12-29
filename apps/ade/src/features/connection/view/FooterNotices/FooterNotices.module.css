@@ -158,12 +158,6 @@
   white-space: nowrap;
 }
 
-.separator {
-  height: 1px;
-  margin: var(--space-4) var(--space-8);
-  background: var(--color-border-subtle);
-}
-
 @media (prefers-reduced-motion: reduce) {
   .dot[data-tone="waiting"] {
     animation: none;
