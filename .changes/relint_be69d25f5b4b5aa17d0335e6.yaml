@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_be69d25f5b4b5aa17d0335e6"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Decisions an agent has just written may use the whole day's comparison calls, and merged records are compared only while none of them waits."
