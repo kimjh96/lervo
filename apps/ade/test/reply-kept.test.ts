@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 
 import { Attachments } from "../src/features/conversation/model/attachments";
-import { withAttachedFiles } from "../src/features/conversation/model/files";
+import { withAttachedFiles } from "../src/features/conversation/model/message-files";
 import { joinedWords } from "../src/features/conversation/model/joined-words";
 import { ReplyOutbox } from "../src/features/conversation/model/reply-outbox";
 import type { AttachedFile, Drafts, PreparedImage } from "../src/ports";

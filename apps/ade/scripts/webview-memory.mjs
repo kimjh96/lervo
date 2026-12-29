@@ -6,7 +6,7 @@ import { promisify } from "node:util";
 
 const run = promisify(execFile);
 const SAMPLE_INTERVAL_MS = 3_000;
-/** Opening the conversation fills caches; its growth counts from here. */
+/** Opening the conversation fills caches; its growth counts from here, and `memoryOpening` until. */
 const WARM_UP_MS = 12_000;
 /** The samples each level is the median of. */
 const LEVEL_SAMPLES = 3;
@@ -14,10 +14,28 @@ const MIB = 1024 * 1024;
 
 const median = (values) => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)];
 
-/** The bytes `footprint -f bytes --noCategories` names, or null when it names none. */
-export function footprintBytes(output) {
-  const found = /footprint:\s+(\d+)\s*B/iu.exec(output);
+const bytesIn = (output, pattern) => {
+  const found = pattern.exec(output);
   return found === null ? null : Number(found[1]);
+};
+
+/** The bytes `footprint -f bytes --noCategories` names, or null when it names none. */
+export const footprintBytes = (output) => bytesIn(output, /footprint:\s+(\d+)\s*B/iu);
+
+/**
+ * The most the process has ever held, which the kernel keeps and `footprint` prints beside it, or
+ * null when it prints none. A height that stood between two samples is in it.
+ */
+export const footprintPeakBytes = (output) => bytesIn(output, /phys_footprint_peak:\s+(\d+)\s*B/iu);
+
+/**
+ * The most the process held from its start until the warm-up ended, in MiB: the app's launch and
+ * the conversation's opening, whose pictures stand for a second or two, less than a sample's
+ * interval. Null, for unknown, when no sample after the warm-up read the kernel's peak.
+ */
+export function memoryOpening(samples) {
+  const opened = samples.find((sample) => sample.atMs >= WARM_UP_MS)?.peakBytes ?? null;
+  return { memoryOpeningMb: opened === null ? null : Math.round(opened / MIB) };
 }
 
 /**
@@ -56,7 +74,12 @@ export function watchMemory(pidOf) {
           String(pid),
         ]).catch(() => null);
         const bytes = read === null ? null : footprintBytes(read.stdout);
-        if (bytes !== null) samples.push({ atMs: Date.now() - started, bytes });
+        if (bytes !== null)
+          samples.push({
+            atMs: Date.now() - started,
+            bytes,
+            peakBytes: footprintPeakBytes(read.stdout),
+          });
       }
       await new Promise((resolve) => setTimeout(resolve, SAMPLE_INTERVAL_MS));
     }

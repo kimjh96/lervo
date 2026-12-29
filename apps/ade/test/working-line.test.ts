@@ -50,9 +50,19 @@ describe("the working line's agents and the form that fits", () => {
 
   it("keeps the 24 px to spare when an activity changes the words", () => {
     const widths = [700, 600, 500, 400];
-    const last = { key: "before", stages: 4, index: 2 };
+    const last = { key: "before", stages: 4, index: 2, cut: false };
     expect(nextFit(last, "after", widths, 605).index).toBe(2);
     expect(nextFit(last, "after", widths, 624).index).toBe(1);
+  });
+
+  it("says when even the last stage is cut, so its words stay still", () => {
+    const widths = [700, 600, 500, 400];
+    const whole = nextFit({ key: "a", stages: 4, index: 3, cut: false }, "a", widths, 400);
+    expect(whole).toMatchObject({ index: 3, cut: false });
+    const cut = nextFit(whole, "a", widths, 399);
+    expect(cut).toMatchObject({ index: 3, cut: true });
+    expect(nextFit(cut, "a", widths, 399)).toBe(cut);
+    expect(nextFit(cut, "a", widths, 400).cut).toBe(false);
   });
 
   it("picks a fuller stage again once it has room, from the stage a narrow line showed", () => {

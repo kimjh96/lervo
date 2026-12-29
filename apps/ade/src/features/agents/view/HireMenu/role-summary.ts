@@ -1,6 +1,10 @@
 import type { IntlShape } from "react-intl";
 
-import { firstSentence } from "../../model/decisions";
+/** A role's description as one line: its first sentence. */
+function firstSentence(description: string): string {
+  const end = description.search(/[.!?](\s|$)/u);
+  return end === -1 ? description : description.slice(0, end + 1);
+}
 
 /**
  * One line on what a role does, for the hire menu (Lervo ADE agents, "Hiring"): a built-in role's

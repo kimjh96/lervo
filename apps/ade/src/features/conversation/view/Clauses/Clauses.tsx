@@ -12,11 +12,12 @@
 // widths on screen, so only the latest ever settles (rule 1). The ring beside the line takes the tone
 // of the words that come, so it turns as they start to cross in, never beside the words they replace.
 
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { motion } from "@lervo/design-tokens";
 import { reducedMotion } from "@lervo/ui";
 
 import type { LineContent, SentencePart } from "../../model/line-content";
+import { fitsIn } from "../../model/line-fit";
 import {
   type Item,
   type Phase,
@@ -58,11 +59,37 @@ function useShownTone(
 }
 
 /**
+ * Whether the room cuts the words `sentence` shows, measured on them: while they dwell or cross,
+ * the records, and the form `cut` was measured for, already say something else. Its first words are
+ * that form's, and a sentence that crosses keeps what it last showed.
+ */
+function useShownCut(sentence: RefObject<HTMLSpanElement | null>, phase: Phase, cut: boolean) {
+  const [shownCut, setShownCut] = useState(cut);
+  useLayoutEffect(() => {
+    const shown = sentence.current;
+    if (phase.kind !== "still" || shown === null) return;
+    const measure = () => {
+      const room = shown.getBoundingClientRect();
+      const end = shown.lastElementChild?.getBoundingClientRect().right ?? room.left;
+      setShownCut(!fitsIn(end - room.left, room.width));
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(shown);
+    return () => observer.disconnect();
+    // `cut` changes when the words' own widths do, as when their font arrives.
+  }, [sentence, phase, cut]);
+  return shownCut;
+}
+
+/**
  * The sentence's clauses, changing to `form` on the line's one clock, and telling `onTone` the
  * `tone` of the words that show each time it changes.
  */
 export function Clauses(props: {
   form: readonly SentencePart[];
+  /** Whether the room cuts `form`, so its words stand still under an ellipsis. */
+  cut: boolean;
   tone: Tone;
   onTone: (tone: Tone) => void;
 }) {
@@ -73,6 +100,7 @@ export function Clauses(props: {
   useShownTone(phase, target, { coming, now: props.tone }, props.onTone);
   const [dwelling, setDwelling] = useState(true);
   const sentence = useRef<HTMLSpanElement>(null);
+  const shownCut = useShownCut(sentence, phase, props.cut);
   // The animations this sentence started, the only ones a change cancels.
   const started = useRef(new Set<Animation>());
   // The crossing on screen: its animations, and when it ends on the clock timers read.
@@ -153,14 +181,17 @@ export function Clauses(props: {
     cancelStarted(started.current, sentence.current);
   }, [phase]);
 
-  if (phase.kind === "crossing") return <ClauseCrossing phase={phase} ref={sentence} />;
+  if (phase.kind === "crossing")
+    return <ClauseCrossing phase={phase} cut={props.cut} shownCut={shownCut} ref={sentence} />;
   return (
-    <span ref={sentence} className={styles.sentence}>
+    <span ref={sentence} className={styles.sentence} data-cut={shownCut ? "" : undefined}>
       {phase.items.map((item) => (
         <span key={item.key} data-place={item.key} className={styles.clause}>
           <ClauseComma show={item.comma} />
           <span data-words="">
-            <ClauseWords kind={item.kind}>{item.text}</ClauseWords>
+            <ClauseWords kind={item.kind} still={shownCut}>
+              {item.text}
+            </ClauseWords>
           </span>
         </span>
       ))}

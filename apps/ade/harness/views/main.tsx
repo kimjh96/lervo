@@ -7,7 +7,13 @@ import type { ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 
-import { FloatingButton, InputCard, startMotionsOnTheirFrame, ViewPresence } from "@lervo/ui";
+import {
+  FloatingButton,
+  InputCard,
+  startMotionsOnTheirFrame,
+  viewParts,
+  ViewPresence,
+} from "@lervo/ui";
 import "../../src/app/global.css";
 import "@lervo/ui/motion.css";
 
@@ -45,7 +51,12 @@ function Conversation(props: { words: string; inset: string; jump?: boolean }) {
 }
 
 const VIEWS: Record<Name, () => ReactNode> = {
-  start: () => <p style={{ margin: "auto" }}>{ASK}</p>,
+  // As the start screen does, it fills the main area only to place what it holds.
+  start: () => (
+    <div style={{ display: "flex", flex: 1 }} {...viewParts}>
+      <p style={{ margin: "auto" }}>{ASK}</p>
+    </div>
+  ),
   first: () => <Conversation words="Fix the flaky test. " inset="var(--space-24)" jump />,
   second: () => <Conversation words="Ship the release. " inset="var(--space-24)" />,
   narrow: () => <Conversation words="Read the logs. " inset="var(--space-48)" />,

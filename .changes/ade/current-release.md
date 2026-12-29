@@ -1,20 +1,19 @@
-<!-- lervo-release package="@lervo/ade" version="0.27.32" schema="1" -->
+<!-- lervo-release package="@lervo/ade" version="0.27.33" schema="1" -->
 
 Needs the Lervo CLI 0.105.2 or later.
 
 ## What's changed
 
-- A refused start shows its code and the words that explain it at once, in one line that never changes afterwards, because those words load before a start can be refused.
-- An agent that never rests has its provider started again between two turns when it still runs on outdated settings, such as a fixed compaction window, with the same conversation and every waiting message kept
-- Keep a start's words, images, and files until Lervo has answered, so an app that ends meanwhile brings them back and says that the work may already exist, and keep a sent reply's images in the same case
-- Keep every unsent draft whole, however many or long they are, and say on the card, with its code, when the app has no room to save it.
-- Keep saying that a work may already exist when a refused start is opened into a card whose own start was cut off or got no answer.
-- Keep saying, after Lervo restarts, that a start which got no answer may already exist, until the draft in the start card is sent or changed.
-- Keep the words, images, and files of a sent reply or start when the app ends while they move between the card and the message on its way, also in a storage too full to hold them twice.
-- Name a start that failed while another view was open under New work, with its code, and open it with its words, images, and files, also after a restart. Say that work may exist when no answer came.
-- Open every message about work that could not start with its code, and say in each one what Lervo could not do.
-- Say what a Lervo command did in words that also hold when it changed nothing
-- Say what the agent did when it decided again when an owner rule is shown
-- Show the code first in every failure text that names one, also when a conversation could not be removed, and say plainly that a draft is not saved.
-- The app keeps a record of each time Jump to latest shows and for how long, so a blink at the end of a conversation can be counted on this Mac.
-- The record of a scroll holds where the page stood just before each frame was due, so a hitch on screen can be told from a late reading.
+- A joined agent whose session starts just after it joined shows its reply as it grows: an attach the session host refused no longer counts as one that holds.
+- A message still waiting for its agent when the app ends no longer comes back to the reply card while it also goes to the agent: the session host counts it as on its way from its arrival to its answer.
+- Add capture scenes for a reply on its way, agents that join with a reply and its pictures, and what a page restart brings back into the card.
+- Every interface component has a folder of its own; the window looks and behaves as before.
+- Give every component folder of the interface one index that other folders import.
+- Hold a Stop that is pressed while a session's provider starts again, instead of refusing it.
+- Name the check of whether a commit is approved in the conversation
+- Name the installed version of Lervo without an article, and keep a conversation's title in its full color when it cannot be renamed.
+- Screen text takes its type and color from one shared component; a message's origin names no host while Lervo runs on one; a refused reply shows its code once.
+- Sending a message of several lines, or adding and deleting lines, no longer moves the conversation in one step: the message box opens and closes the space of its lines
+- The quiet line for a work assignment also says when the work was sent on
+- The window's sidebar, title strip, and main column, and the conversation's frame, are components of their own; the window looks and behaves as before.
+- Tool output, code blocks and tables that hide more to a side fade their words there, and the fade comes and goes softly in lists too.

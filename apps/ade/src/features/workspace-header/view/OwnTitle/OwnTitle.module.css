@@ -1,0 +1,5 @@
+/* A title nobody can rename here is text, which shortens as the name does. */
+.text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
