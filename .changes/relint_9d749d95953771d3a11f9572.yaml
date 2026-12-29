@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_9d749d95953771d3a11f9572"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A start after a compaction has room for twice as many rules, so fewer calls are held and sent again; the last part says when more are to come."

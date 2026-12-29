@@ -88,3 +88,9 @@ If tag creation or matrix dispatch has an uncertain result, rerun the workflow. 
 Emergency corrections require new `patch` or reviewed higher-impact intent and the ordinary preparation path. V1 has no prerelease channel. Version preparation and tag creation prove only those Git operations; npm stage approval, Trusted Publisher configuration, and publication retain independent authorization.
 
 See [ADR-0223](../decisions/release/packaging/0223-base-bound-cli-release-completion.md) for the base-selection, privacy, failure, and direct-main enforcement contract.
+
+## Related pages
+
+- [CLI bundle construction and inventory scope](cli-bundle-construction.md)
+- [Lervo Node standalone distribution](node-runtime-distribution.md)
+- [CLI first publication on npm](cli-first-publication.md)

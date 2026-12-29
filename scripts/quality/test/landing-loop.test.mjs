@@ -69,8 +69,10 @@ describe("the loop of a landing command (ADR-1080)", () => {
     const head = "a".repeat(40);
     assert.deepEqual(
       landingCommand(["land", "--pull-request", "3", "--head", head, "--review", "pli_1"]),
-      { mode: "land", number: 3, head, review: "pli_1" },
+      { mode: "land", number: 3, head, review: "pli_1", urgent: undefined },
     );
+    const first = ["--review", "pli_1", "--urgent", "pli_2"];
+    assert.equal(landingCommand(["land", "--head", head, ...first]).urgent, "pli_2");
     assert.equal(landingCommand(["withdraw", "--head", head]).mode, "withdraw");
     for (const args of [
       [],

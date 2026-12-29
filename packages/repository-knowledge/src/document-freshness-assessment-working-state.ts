@@ -42,7 +42,10 @@ export async function currentWorkingFreshnessAssessments<
     const valid: T[] = [];
     for (const record of records) {
       if (
-        record.assessment.dependency.objects.some((object) =>
+        [
+          ...record.assessment.dependency.objects,
+          ...(record.assessment.dependency.references ?? []),
+        ].some((object) =>
           [...changed].some((path) => path === object.path || path.startsWith(`${object.path}/`)),
         )
       )

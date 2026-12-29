@@ -1,5 +1,5 @@
 {
-  "about": "The pushes that merged #2011 and #2030 on 2026-12-22: `git diff --name-only`, and the changed entries of each list with their neighbours from the real files. `open` holds pull requests open at each push with the paths they changed as read later that day. The push that merged #2446 on 2026-12-25 was added on 2026-12-26 the same way.",
+  "about": "The pushes that merged #2011 and #2030 on 2026-12-22: `git diff --name-only`, and the changed entries of each list with their neighbours from the real files. `open` holds pull requests open at each push with the paths they changed as read later that day. The push that merged #2446 on 2026-12-25 was added on 2026-12-26 the same way, and the push that merged #2808 on 2026-12-28 on 2026-12-29, with the landing #2865 it held.",
   "pushes": [
     {
       "merged": 2011,
@@ -471,6 +471,158 @@
           "after": "{\n  \"schemaVersion\": 2,\n  \"scope\": [\n    \"apps/node-runtime/src\",\n    \"packages/repository-knowledge-runtime/src\",\n    \"packages/project-storage/src\",\n    \"packages/event-store-sqlite/src\",\n    \"apps/cli/src/knowledge-host-residents.ts\",\n    \"apps/cli/src/terminal-event-loop-stalls.ts\",\n    \"packages/conversation-control/src\",\n    \"packages/conversation-responder/src\",\n    \"packages/sync/src\"\n  ],\n  \"entries\": [\n    {\n      \"path\": \"packages/repository-knowledge-runtime/src/knowledge-worker-wakeups.ts\",\n      \"kind\": \"rearm\",\n      \"count\": 1,\n      \"reason\": \"Restarts the repository watch with exponential backoff (1 to 15 minutes) after it failed; armed only after a failure, which is visible as repository_watch_unavailable.\"\n    },\n    {\n      \"path\": \"packages/repository-knowledge-runtime/src/provider-admission-release.ts\",\n      \"kind\": \"rearm\",\n      \"count\": 1,\n      \"reason\": \"Retry of a failed release of one admitted provider call, from five seconds doubling to five minutes; armed only after a failure and ended by the release (ADR-0973). Nothing else drops a live process's row.\"\n    },\n    {\n      \"path\": \"packages/repository-knowledge-runtime/src/provider-call.ts\",\n      \"kind\": \"interval\",\n      \"count\": 1,\n      \"reason\": \"Source and authority check while a provider call runs; it ends with the call.\"\n    }\n  ]\n}\n"
         }
       }
+    },
+    {
+      "merged": 2808,
+      "push": {
+        "before": "699a2d470f44544f072ca47c7773a9c74ff512af",
+        "after": "12d6efbe611f00b96b6be7bc2d6745f22574b5e4"
+      },
+      "changed": [
+        ".changes/relint_4bcb93fef35628c80883104a.yaml",
+        "apps/cli/src/knowledge-freshness-format.ts",
+        "apps/cli/test/knowledge-freshness-format.test.ts",
+        "docs/decisions/knowledge/documents/freshness/0716-check-living-documents-at-the-commit-and-turn-that-change-what-they-name.md",
+        "docs/decisions/knowledge/documents/freshness/1066-ask-about-a-document-that-states-a-removed-code-name.md",
+        "docs/specifications/knowledge/document-freshness/change-time-checks.md",
+        "docs/specifications/knowledge/document-freshness/operations.md",
+        "docs/specifications/knowledge/document-freshness/pipeline.md",
+        "docs/specs/background-knowledge-convergence/runtime/discovery-and-progress/resident-cycle/source-fences.md",
+        "packages/repository-knowledge-runtime/src/freshness-assessment.ts",
+        "packages/repository-knowledge-runtime/src/freshness-changed-path-text.ts",
+        "packages/repository-knowledge-runtime/src/freshness-cycle-observation.ts",
+        "packages/repository-knowledge-runtime/src/freshness-dependencies.ts",
+        "packages/repository-knowledge-runtime/src/freshness-directory-evidence.ts",
+        "packages/repository-knowledge-runtime/src/freshness-document-anchors.ts",
+        "packages/repository-knowledge-runtime/src/freshness-evidence-bundle.ts",
+        "packages/repository-knowledge-runtime/src/freshness-finding-work.ts",
+        "packages/repository-knowledge-runtime/src/freshness-git-evidence.ts",
+        "packages/repository-knowledge-runtime/src/freshness-name-removal.ts",
+        "packages/repository-knowledge-runtime/src/freshness-request-pages.ts",
+        "packages/repository-knowledge-runtime/src/freshness-review.ts",
+        "packages/repository-knowledge-runtime/src/freshness-stage.ts",
+        "packages/repository-knowledge-runtime/src/freshness-state-store.ts",
+        "packages/repository-knowledge-runtime/test/durable-effect-state.ts",
+        "packages/repository-knowledge-runtime/test/freshness-document-pages.test.ts",
+        "packages/repository-knowledge-runtime/test/freshness-removed-names.test.ts",
+        "packages/repository-knowledge/src/document-code-name-blobs.ts",
+        "packages/repository-knowledge/src/document-code-name-history.ts",
+        "packages/repository-knowledge/src/document-code-name-sources.ts",
+        "packages/repository-knowledge/src/document-code-name-state.ts",
+        "packages/repository-knowledge/src/document-code-names.ts",
+        "packages/repository-knowledge/src/document-freshness-assessment-store.ts",
+        "packages/repository-knowledge/src/document-freshness-assessment.ts",
+        "packages/repository-knowledge/src/document-freshness-contract.ts",
+        "packages/repository-knowledge/src/document-freshness-evidence-path.ts",
+        "packages/repository-knowledge/src/document-freshness-finding.ts",
+        "packages/repository-knowledge/src/document-freshness-observation.ts",
+        "packages/repository-knowledge/src/document-freshness-path-changes.ts",
+        "packages/repository-knowledge/src/document-freshness-priority.ts",
+        "packages/repository-knowledge/src/document-freshness-response.ts",
+        "packages/repository-knowledge/src/document-lifecycle-resolution.ts",
+        "packages/repository-knowledge/src/document-named-identifiers.ts",
+        "packages/repository-knowledge/src/index.ts",
+        "packages/repository-knowledge/test/document-code-name-findings.test.ts",
+        "packages/repository-knowledge/test/document-code-names.test.ts",
+        "packages/repository-knowledge/test/document-freshness.test.ts",
+        "packages/repository-knowledge/test/document-lifecycle-resolution.test.ts",
+        "packages/repository-knowledge/test/document-named-identifiers.test.ts",
+        "scripts/code-convention-reviews.json",
+        "scripts/quality/function-length-baseline.json"
+      ],
+      "lists": {
+        "scripts/code-convention-reviews.json": {
+          "before": "{\"schemaVersion\": 1, \"reviewLineThreshold\": 400, \"reviews\": [{\"path\": \"apps/cli/src/core-link-server.ts\", \"contentHash\": \"sha256:bf12e887b12d994e37a39e097f143507e95aad239be3dc1a93e411664ace16ed\"}, {\"path\": \"packages/repository-knowledge/src/compiler.ts\", \"contentHash\": \"sha256:474aa72039c9684e7aa780b5b3ae41faad84c1cbdcc9da3b828e965b9cc4e3d4\"}, {\"path\": \"packages/repository-knowledge/src/document-freshness-contract.ts\", \"contentHash\": \"sha256:3b6b9884ffdf795a936e6b02187ded5ec4c37500b977e023c4ef42c6aa55974d\"}, {\"path\": \"packages/repository-knowledge/src/document-normalization.ts\", \"contentHash\": \"sha256:6b5c3397b04047ce52b7fd269130aa98fd29d3b0ebc108339208cd03929d2a56\"}, {\"path\": \"packages/repository-knowledge/src/lint-query.ts\", \"contentHash\": \"sha256:6b26c46d8c27285ce9c7b8951fbe58f6b62af23f3b24d068c6bb8b9d9ee82778\"}]}",
+          "after": "{\"schemaVersion\": 1, \"reviewLineThreshold\": 400, \"reviews\": [{\"path\": \"apps/cli/src/core-link-server.ts\", \"contentHash\": \"sha256:bf12e887b12d994e37a39e097f143507e95aad239be3dc1a93e411664ace16ed\"}, {\"path\": \"packages/repository-knowledge/src/compiler.ts\", \"contentHash\": \"sha256:474aa72039c9684e7aa780b5b3ae41faad84c1cbdcc9da3b828e965b9cc4e3d4\"}, {\"path\": \"packages/repository-knowledge/src/document-freshness-contract.ts\", \"contentHash\": \"sha256:a60c3050e3cfccd3e4b10a22f48d027de7a6d2f78efb2efaf3c294831f11c3cc\"}, {\"path\": \"packages/repository-knowledge/src/document-normalization.ts\", \"contentHash\": \"sha256:6b5c3397b04047ce52b7fd269130aa98fd29d3b0ebc108339208cd03929d2a56\"}, {\"path\": \"packages/repository-knowledge/src/lint-query.ts\", \"contentHash\": \"sha256:6b26c46d8c27285ce9c7b8951fbe58f6b62af23f3b24d068c6bb8b9d9ee82778\"}]}"
+        },
+        "scripts/quality/function-length-baseline.json": {
+          "before": "{\"schemaVersion\": 1, \"limit\": 150, \"functions\": {\"apps/cli/src/assigned-deliberation-worker-command.ts:runAssignedDeliberationWorkerCommand\": 249, \"packages/repository-knowledge-runtime/src/freshness-evidence-bundle.ts:buildFreshnessEvidenceBundle\": 186, \"packages/repository-knowledge-runtime/src/freshness-stage.ts:runDocumentFreshnessCycle\": 272, \"packages/repository-knowledge/src/compiler.ts:desiredOutputs\": 231}}",
+          "after": "{\"schemaVersion\": 1, \"limit\": 150, \"functions\": {\"apps/cli/src/assigned-deliberation-worker-command.ts:runAssignedDeliberationWorkerCommand\": 249, \"packages/repository-knowledge-runtime/src/freshness-evidence-bundle.ts:buildFreshnessEvidenceBundle\": 183, \"packages/repository-knowledge-runtime/src/freshness-stage.ts:runDocumentFreshnessCycle\": 268, \"packages/repository-knowledge/src/compiler.ts:desiredOutputs\": 231}}"
+        }
+      },
+      "open": [
+        {
+          "number": 2865,
+          "files": [
+            ".changes/relint_5d7af3f95c78170d37dd8641.yaml",
+            ".changes/relint_cbae425a36a1827c58a78482.yaml",
+            ".changes/relint_d56c0fa457d56a2a1543b86d.yaml",
+            ".github/workflows/code-quality.yml",
+            "apps/ade/harness/main-area/live-arrivals.ts",
+            "apps/ade/scripts/live-end-sends.mjs",
+            "docs/decisions/knowledge/documents/links/1065-compare-decision-records-beside-the-cycles.md",
+            "docs/decisions/knowledge/maintenance/0499-reuse-content-bound-knowledge-preparation-projections.md",
+            "docs/decisions/knowledge/maintenance/0675-give-background-knowledge-a-bounded-share-while-turns-run.md",
+            "docs/decisions/knowledge/maintenance/admission/0787-assess-owner-turns-outside-the-foreground-share.md",
+            "docs/decisions/knowledge/maintenance/admission/0810-run-background-knowledge-one-call-at-a-time-while-turns-run.md",
+            "docs/decisions/knowledge/maintenance/admission/0825-abandon-a-repository-observation-for-a-waiting-upgrade.md",
+            "docs/decisions/knowledge/maintenance/preparation/0831-store-query-preparation-caches-as-keyed-shards.md",
+            "docs/decisions/knowledge/maintenance/preparation/0835-walk-a-querys-repository-concurrently-in-recorded-order.md",
+            "docs/decisions/knowledge/maintenance/preparation/0837-reuse-a-querys-prepared-corpus-while-what-it-read-holds.md",
+            "docs/decisions/knowledge/maintenance/preparation/0839-keep-a-querys-concept-and-publication-reads-across-edits.md",
+            "docs/decisions/knowledge/maintenance/preparation/0842-keep-only-unit-identities-in-a-querys-source-unit-cache.md",
+            "docs/decisions/knowledge/maintenance/preparation/0988-search-a-stored-inverted-index.md",
+            "docs/decisions/knowledge/maintenance/preparation/0990-prepare-only-what-an-edit-changed.md",
+            "docs/decisions/knowledge/maintenance/preparation/1042-make-a-snapshot-id-from-one-hash-per-group-of-sources.md",
+            "docs/decisions/knowledge/maintenance/preparation/1043-observe-a-reuse-checks-files-on-one-thread-beside-git.md",
+            "docs/decisions/knowledge/store/agent-memory/0973-check-agents-memory-against-the-owner-rules-beside-the-cycles.md",
+            "docs/evidence/quality/knowledge-query-after-an-edit.json",
+            "docs/evidence/quality/knowledge-query-after-an-edit.md",
+            "docs/evidence/quality/knowledge-query-combined-changes.json",
+            "docs/evidence/quality/knowledge-query-combined-changes.md",
+            "docs/evidence/quality/knowledge-query-unchanged-check.json",
+            "docs/evidence/quality/knowledge-query-unchanged-check.md",
+            "docs/roadmap/knowledge/maintenance-recovery-and-speed.md",
+            "docs/specifications/execution/product-surfaces/ade-motion/conversation-scroll.md",
+            "docs/specs/repository-knowledge-query.md",
+            "packages/repository-knowledge/src/compiler.ts",
+            "packages/repository-knowledge/src/concept-freshness.ts",
+            "packages/repository-knowledge/src/document-normalization.ts",
+            "packages/repository-knowledge/src/integrity.ts",
+            "packages/repository-knowledge/src/kept-scan-group.ts",
+            "packages/repository-knowledge/src/kept-scan-index.ts",
+            "packages/repository-knowledge/src/kept-scan-unit-plan.ts",
+            "packages/repository-knowledge/src/legacy-snapshot-ids.ts",
+            "packages/repository-knowledge/src/lint-query.ts",
+            "packages/repository-knowledge/src/patched-corpus.ts",
+            "packages/repository-knowledge/src/preparation-cache-file.ts",
+            "packages/repository-knowledge/src/preparation-cache-shards.ts",
+            "packages/repository-knowledge/src/publication-snapshot.ts",
+            "packages/repository-knowledge/src/query-corpus-preparation.ts",
+            "packages/repository-knowledge/src/scan-fingerprint.ts",
+            "packages/repository-knowledge/src/scan-moved-files.ts",
+            "packages/repository-knowledge/src/scan-observations.ts",
+            "packages/repository-knowledge/src/scan-snapshot-ids.ts",
+            "packages/repository-knowledge/src/snapshot-groups.ts",
+            "packages/repository-knowledge/src/store-reader.ts",
+            "packages/repository-knowledge/test/concept-publication-lint.test.ts",
+            "packages/repository-knowledge/test/document-normalization-stale-selection.test.ts",
+            "packages/repository-knowledge/test/kept-scan-index-edits.test.ts",
+            "packages/repository-knowledge/test/kept-scan-index.test.ts",
+            "packages/repository-knowledge/test/patched-corpus.test.ts",
+            "packages/repository-knowledge/test/preparation-cache-shards.test.ts",
+            "packages/repository-knowledge/test/preparation-cache-unstored.test.ts",
+            "packages/repository-knowledge/test/scan-identities.test.ts",
+            "packages/repository-knowledge/test/scan-observations.test.ts",
+            "scripts/code-convention-reviews.json",
+            "scripts/quality/ci-test-shadow.mjs",
+            "scripts/quality/function-length-baseline.json",
+            "scripts/quality/lib/ci-test-shadow-run.mjs",
+            "scripts/quality/test/ci-test-shadow-outputs.test.mjs",
+            "scripts/quality/test/code-quality-workflow.test.mjs"
+          ],
+          "lists": {
+            "scripts/code-convention-reviews.json": [
+              "{\"schemaVersion\": 1, \"reviewLineThreshold\": 400, \"reviews\": [{\"path\": \"apps/cli/src/core-link-server.ts\", \"contentHash\": \"sha256:bf12e887b12d994e37a39e097f143507e95aad239be3dc1a93e411664ace16ed\"}, {\"path\": \"packages/repository-knowledge/src/compiler.ts\", \"contentHash\": \"sha256:474aa72039c9684e7aa780b5b3ae41faad84c1cbdcc9da3b828e965b9cc4e3d4\"}, {\"path\": \"packages/repository-knowledge/src/document-freshness-contract.ts\", \"contentHash\": \"sha256:3b6b9884ffdf795a936e6b02187ded5ec4c37500b977e023c4ef42c6aa55974d\"}, {\"path\": \"packages/repository-knowledge/src/document-normalization.ts\", \"contentHash\": \"sha256:6b5c3397b04047ce52b7fd269130aa98fd29d3b0ebc108339208cd03929d2a56\"}, {\"path\": \"packages/repository-knowledge/src/lint-query.ts\", \"contentHash\": \"sha256:6b26c46d8c27285ce9c7b8951fbe58f6b62af23f3b24d068c6bb8b9d9ee82778\"}]}",
+              "{\"schemaVersion\": 1, \"reviewLineThreshold\": 400, \"reviews\": [{\"path\": \"apps/cli/src/core-link-server.ts\", \"contentHash\": \"sha256:bf12e887b12d994e37a39e097f143507e95aad239be3dc1a93e411664ace16ed\"}, {\"path\": \"packages/repository-knowledge/src/compiler.ts\", \"contentHash\": \"sha256:42723388112fa188867fb4937881f5b1533e94d3223522f475a499bf9092dc7d\"}, {\"path\": \"packages/repository-knowledge/src/document-freshness-contract.ts\", \"contentHash\": \"sha256:3b6b9884ffdf795a936e6b02187ded5ec4c37500b977e023c4ef42c6aa55974d\"}, {\"path\": \"packages/repository-knowledge/src/document-normalization.ts\", \"contentHash\": \"sha256:c7fd50e275694ae12ebd8ae0fc7b5035c41df4440dbe5319d60ca04ab32a8d71\"}, {\"path\": \"packages/repository-knowledge/src/lint-query.ts\", \"contentHash\": \"sha256:cc8e9082bf2148f9cbebbfe1a57e695420b4e163b0d96dd636b3c1415718d0ef\"}]}"
+            ],
+            "scripts/quality/function-length-baseline.json": [
+              "{\"schemaVersion\": 1, \"limit\": 150, \"functions\": {\"apps/cli/src/assigned-deliberation-worker-command.ts:runAssignedDeliberationWorkerCommand\": 249, \"packages/repository-knowledge-runtime/src/freshness-evidence-bundle.ts:buildFreshnessEvidenceBundle\": 186, \"packages/repository-knowledge-runtime/src/freshness-stage.ts:runDocumentFreshnessCycle\": 272, \"packages/repository-knowledge/src/compiler.ts:desiredOutputs\": 231}}",
+              "{\"schemaVersion\": 1, \"limit\": 150, \"functions\": {\"apps/cli/src/assigned-deliberation-worker-command.ts:runAssignedDeliberationWorkerCommand\": 249, \"packages/repository-knowledge-runtime/src/freshness-evidence-bundle.ts:buildFreshnessEvidenceBundle\": 186, \"packages/repository-knowledge-runtime/src/freshness-stage.ts:runDocumentFreshnessCycle\": 272, \"packages/repository-knowledge/src/compiler.ts:desiredOutputs\": 229}}"
+            ]
+          }
+        }
+      ]
     }
   ]
 }

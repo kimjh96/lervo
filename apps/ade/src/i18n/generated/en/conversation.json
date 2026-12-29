@@ -821,14 +821,6 @@
     },
     {
       "type": 0,
-      "value": ", run on "
-    },
-    {
-      "type": 1,
-      "value": "place"
-    },
-    {
-      "type": 0,
       "value": ", "
     },
     {
@@ -850,22 +842,10 @@
       "value": "time"
     }
   ],
-  "conversation.origin.ranOn": [
-    {
-      "type": 0,
-      "value": "Ran on"
-    }
-  ],
   "conversation.origin.sent": [
     {
       "type": 0,
       "value": "Sent"
-    }
-  ],
-  "conversation.origin.thisMac": [
-    {
-      "type": 0,
-      "value": "This Mac"
     }
   ],
   "conversation.origin.title": [

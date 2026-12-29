@@ -1,0 +1,1 @@
+export { MovingRowPlace } from "./MovingRowPlace";

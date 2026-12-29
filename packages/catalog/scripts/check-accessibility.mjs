@@ -50,15 +50,22 @@ const covered = { stops: 0 };
 
 /**
  * The focused element, marked so the walk knows when it comes back to a stop, and whether focus
- * draws something it lacks without it: an outline, a shadow, or an edge on it or its two parents.
+ * draws something it lacks without it: an outline, a shadow, or an edge on it, on its two parents, or
+ * on the part around it that says it draws its field's focus (`data-keyboard-focus`), however deep the
+ * field stands in it.
  */
 const focusState = (page) =>
   page.evaluate(() => {
     const element = document.activeElement;
     if (element === null || element === document.body) return null;
+    const places = [
+      element,
+      element.parentElement,
+      element.parentElement?.parentElement,
+      element.closest("[data-keyboard-focus]"),
+    ].filter(Boolean);
     const look = () =>
-      [element, element.parentElement, element.parentElement?.parentElement]
-        .filter(Boolean)
+      places
         .map((box) => {
           const style = getComputedStyle(box);
           return `${style.outlineStyle} ${style.outlineWidth} ${style.boxShadow} ${style.borderColor}`;

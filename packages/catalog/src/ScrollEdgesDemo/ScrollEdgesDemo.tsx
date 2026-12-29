@@ -21,7 +21,11 @@ export function ScrollEdgesDemo() {
     <div
       ref={list}
       className={scrollEdgesClass}
-      style={{ width: "var(--layout-sidebar-width)", height: 200, overflowY: "auto" }}
+      style={{
+        width: "var(--layout-sidebar-width)",
+        height: "var(--size-demo)",
+        overflowY: "auto",
+      }}
     >
       {TITLES.map((title) => (
         // Rows press as the sidebar's do, so the scrolling list is reached by its rows.

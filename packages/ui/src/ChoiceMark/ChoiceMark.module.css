@@ -1,0 +1,26 @@
+/* A radio's ring, or a checkbox's square, in one leading column. */
+.mark {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  box-sizing: border-box;
+  width: var(--size-icon-md);
+  height: var(--size-icon-md);
+  border-radius: var(--radius-full);
+  color: var(--color-on-accent);
+  box-shadow: inset 0 0 0 var(--size-ring-width) var(--color-text-tertiary);
+  transition: background-color var(--motion-duration-color) var(--motion-easing-standard);
+}
+
+.mark[data-multi] {
+  border-radius: var(--radius-mark-sm);
+}
+
+[aria-checked="true"] > .mark:not([data-multi]) {
+  box-shadow: inset 0 0 0 var(--space-4) var(--color-accent);
+}
+
+[aria-checked="true"] > .mark[data-multi] {
+  background: var(--color-accent);
+  box-shadow: none;
+}

@@ -67,6 +67,15 @@ export async function readDocumentFreshnessAssessments(root: string): Promise<Re
           (Array.isArray(a.dependency.directories) &&
             a.dependency.directories.length <= MAXIMUM_FRESHNESS_DEPENDENCY_PATHS &&
             a.dependency.directories.every(relativePath))) &&
+        (a.dependency.references === undefined ||
+          (Array.isArray(a.dependency.references) &&
+            a.dependency.references.length <= MAXIMUM_FRESHNESS_DEPENDENCY_PATHS &&
+            a.dependency.references.every(
+              (object) => relativePath(object.path) && typeof object.objectName === "string",
+            ))) &&
+        (a.dependency.unread === undefined ||
+          (Array.isArray(a.dependency.unread) &&
+            a.dependency.unread.every((path) => typeof path === "string"))) &&
         Array.isArray(a.dependency.evidence) &&
         a.dependency.evidence.length <= 256 &&
         a.dependency.evidence.every((item) => relativePath(item.path) && HASH.test(item.hash)) &&

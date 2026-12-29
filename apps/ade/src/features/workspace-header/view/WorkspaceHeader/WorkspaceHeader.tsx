@@ -3,8 +3,8 @@ import { PaneHeader, Presence } from "@lervo/ui";
 
 import { ParticipantMarks } from "../../../agents";
 import { useWorkspaceStore } from "../../../workspaces";
-import { ConversationTitle } from "../ConversationTitle/ConversationTitle";
-import { WorkspaceControls } from "../WorkspaceControls/WorkspaceControls";
+import { ConversationTitle } from "../ConversationTitle";
+import { WorkspaceControls } from "../WorkspaceControls";
 import styles from "./WorkspaceHeader.module.css";
 
 /**

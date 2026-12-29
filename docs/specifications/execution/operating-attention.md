@@ -17,6 +17,7 @@ The projection is not a source of truth. It reads the current workstream, canoni
 
 - [Repository health](operating-attention/repository-health.md): cached Know/Find measures, actor attribution, consequential authority and compact rendering.
 - [Work records in the owner's list](operating-attention/work-records.md): what waits for the owner, work no agent starts, and repositories whose records cannot be used.
+- [Operating attention formatting](operating-attention/formatting.md)
 
 ## Verification
 

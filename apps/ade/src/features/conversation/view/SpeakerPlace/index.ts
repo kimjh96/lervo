@@ -1,0 +1,1 @@
+export { SpeakerPlace } from "./SpeakerPlace";

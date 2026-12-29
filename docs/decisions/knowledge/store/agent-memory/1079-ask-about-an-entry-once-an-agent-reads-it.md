@@ -6,6 +6,7 @@ Amends: [ADR-0925](0925-check-every-memory-entry-against-each-owner-rule-once.md
 Amends: [ADR-0951](0951-give-the-check-against-canon-calls-of-its-own-and-ask-first-about-what-reaches-agents.md) (decision 3, dormant entries stay last)
 Amends: [ADR-0973](0973-check-agents-memory-against-the-owner-rules-beside-the-cycles.md) (decisions 1 and 2, only the end of a cycle arms a pass after one that found nothing due)
 Amends: [ADR-1062](1062-ask-about-a-contradiction-alone-before-it-holds-an-entry.md) (a suspicion of a dormant entry goes ahead of the others; it now waits until the entry wakes)
+Amended by: [ADR-1092](1092-keep-the-owner-rules-where-the-cache-holds-them-when-a-lesson-is-checked.md) (a new entry that only a session start can give out waits until one gives it; the rules leave the request)
 Related: [ADR-0991](0991-let-the-check-against-canon-follow-its-answers.md) (the pace, which stays), [ADR-0996](0996-ask-a-changed-rule-about-many-entries-at-once.md) (a changed rule and many entries), [ADR-0461](../../../operations/services/0461-drive-resident-runtime-service-work-from-changes-not-timers.md) (work follows changes), [agent memory entries](../../../../specifications/knowledge/knowledge-store/agent-memory-entries.md), pli_517bc675cacc7622ec7bdd84
 
 ## Context

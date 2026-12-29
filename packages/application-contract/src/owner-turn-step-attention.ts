@@ -20,6 +20,7 @@ export interface OwnerTurnStepFailedAttentionItemV1 extends OperatingAttentionIt
     | "placement_mark"
     | "rule_scope"
     | "rule_enforcement"
+    | "rule_review"
     | "turn_judgment"
     | "rule_report"
     | "rule_repeats"

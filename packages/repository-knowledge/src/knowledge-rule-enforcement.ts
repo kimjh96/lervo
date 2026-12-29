@@ -5,6 +5,7 @@
 import { knowledgeRuleCallDenial } from "./knowledge-rule-call-denials.js";
 import { knowledgeRuleMoveDenial } from "./knowledge-rule-move-denials.js";
 import type { KnowledgeRuleAction } from "./knowledge-rule-profile.js";
+import { deliveredTokenContentHash } from "./knowledge-rule-told-parts.js";
 
 /** Where a rule is checked (ADR-0743, the points table). */
 export const KNOWLEDGE_RULE_ENFORCEMENT_POINTS = [
@@ -33,6 +34,11 @@ export interface KnowledgeRuleEnforcementPoint {
 export interface KnowledgeRuleEnforcement {
   /** The content hash of the rule text the profile was decided on. */
   basedOn: string;
+  /**
+   * What was told of that text when it was decided (`knowledgeRuleDeliveredToken`), when some of
+   * its sentences did not hold; absent when all of them did.
+   */
+  decidedOn?: string;
   /** The points that check the rule; empty exactly when `none` names a reason. */
   points: KnowledgeRuleEnforcementPoint[];
   none: KnowledgeRuleUnenforcedReason | null;
@@ -45,6 +51,17 @@ export interface KnowledgeRuleEnforcement {
   /** The owner turn or derivation the profile rests on; empty for the owner's own decision. */
   evidenceRefs: string[];
   decidedAt: string;
+}
+
+/**
+ * Whether Lervo decided `enforcement` on other sentences than `told` says hold now. One the owner
+ * decided stands whatever a part of the rule does.
+ */
+export function decidedOnOtherSentences(
+  enforcement: KnowledgeRuleEnforcement,
+  told: string,
+): boolean {
+  return enforcement.by === "lervo" && (enforcement.decidedOn ?? enforcement.basedOn) !== told;
 }
 
 const CONTENT_HASH = /^sha256:[a-f0-9]{64}$/u;
@@ -64,6 +81,12 @@ export function knowledgeRuleEnforcementProblem(value: unknown): string | null {
   if (typeof enforcement !== "object" || enforcement === null) return "not an object";
   if (typeof enforcement.basedOn !== "string" || !CONTENT_HASH.test(enforcement.basedOn))
     return "basedOn is not a content hash";
+  if (
+    enforcement.decidedOn !== undefined &&
+    (typeof enforcement.decidedOn !== "string" ||
+      deliveredTokenContentHash(enforcement.decidedOn) !== enforcement.basedOn)
+  )
+    return "decidedOn is not told of the text in basedOn";
   if (!Array.isArray(enforcement.points)) return "points is not a list";
   const named = new Set<string>();
   for (const point of enforcement.points) {

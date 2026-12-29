@@ -9,7 +9,8 @@ import {
 } from "@lervo/adapter-contract";
 
 import { askedAndAnswered } from "./hosted-questions.js";
-import { compacted, peerMessage } from "./hosted-stream-items.js";
+import { compacted, peerMessage, spokenUpdate } from "./hosted-stream-items.js";
+import { blocks, text, type Line } from "./hosted-stream-lines.js";
 import { MAX_LINE_CHARACTERS } from "./hosted-transcript-lines.js";
 import type { CheckedLine, LinePlace, TranscriptCallPlace } from "./hosted-transcript-mark.js";
 import {
@@ -53,8 +54,6 @@ function transcriptImage(block: Line): HostedImageMark | undefined {
   return imageMark({ mediaType: mediaType as HostedImageMediaType, data });
 }
 
-type Line = Record<string, unknown>;
-
 /** A call whose result has not been read, with the line that made it when the reader said. */
 interface PendingCall extends ClaudeToolCall {
   readonly line: CheckedLine | undefined;
@@ -62,10 +61,6 @@ interface PendingCall extends ClaudeToolCall {
 
 /** The tool Claude Code asks the person's choices with. */
 const ASK_USER_QUESTION = "AskUserQuestion";
-
-function text(value: unknown): string | undefined {
-  return typeof value === "string" ? value : undefined;
-}
 
 /**
  * What a `stop_hook_summary` line says of the turn. A hook that sends the agent on leaves its
@@ -83,9 +78,9 @@ function stopHooksOutcome(line: Line): "ended" | "held" | "unknown" {
 
 /**
  * Decodes Claude Code's transcript into the items the native conversation shows, as the stream
- * decoder does for a live session: the person's messages, the agent's text, and one tool-activity
- * item per tool result with the same detail, and the `context_compacted` notice where Claude Code
- * compacted the conversation. Subagent lines, meta lines, thinking, and the compaction's summary
+ * decoder does for a live session: the person's messages, the agent's text with what
+ * it says before a tool call, one tool-activity item per tool result with the same detail, and the `context_compacted` notice where Claude Code
+ * compacted the conversation. Subagent lines, meta lines, the model's own thinking, and the compaction's summary
  * for the model are not part of the conversation.
  */
 export class ClaudeTranscriptDecoder {
@@ -210,7 +205,7 @@ export class ClaudeTranscriptDecoder {
         structured: line.toolUseResult,
       });
     if (line.type === "attachment") return this.queued(asRecord(line.attachment), createdAtMs);
-    if (line.type === "assistant") return this.assistant(content, createdAtMs, place);
+    if (line.type === "assistant") return this.assistant(line, createdAtMs, place);
     if (line.type === "system" && line.subtype === "compact_boundary")
       return [item(compacted(asRecord(line.compactMetadata)?.trigger), createdAtMs)];
     return [];
@@ -246,9 +241,9 @@ export class ClaudeTranscriptDecoder {
     const items: HostedTranscriptItem[] = [];
     const words: string[] = [];
     const marks: HostedImageMark[] = [];
-    const blocks = content.map(asRecord).filter((block): block is Line => block !== undefined);
-    const results = blocks.filter((block) => block.type === "tool_result").length;
-    for (const block of blocks) {
+    const parts = content.map(asRecord).filter((block): block is Line => block !== undefined);
+    const results = parts.filter((block) => block.type === "tool_result").length;
+    for (const block of parts) {
       const value = text(block.text);
       const typed = value === undefined ? undefined : typedText(value);
       if (block.type === "text" && typed !== undefined) words.push(typed);
@@ -308,14 +303,12 @@ export class ClaudeTranscriptDecoder {
   }
 
   private assistant(
-    content: unknown,
+    line: Line,
     createdAtMs: number,
     place: LinePlace | undefined,
   ): HostedTranscriptItem[] {
-    if (!Array.isArray(content)) return [];
     const items: HostedTranscriptItem[] = [];
-    for (const block of content.map(asRecord)) {
-      if (block === undefined) continue;
+    for (const block of blocks(line)) {
       if (block.type === "tool_use") {
         const id = text(block.id);
         const name = text(block.name);
@@ -326,6 +319,8 @@ export class ClaudeTranscriptDecoder {
           name === ASK_USER_QUESTION ? askedAndAnswered(block.input, null) : { asked: null };
         if (asked !== null) items.push(item({ kind: "question", text: asked }, createdAtMs));
       }
+      const spoken = spokenUpdate(block, line.thinkingDisplay);
+      if (spoken !== undefined) items.push(item(spoken, createdAtMs));
       const value = text(block.text);
       if (block.type === "text" && value !== undefined && value.trim().length > 0)
         items.push(item({ kind: "agent_message", text: value }, createdAtMs));

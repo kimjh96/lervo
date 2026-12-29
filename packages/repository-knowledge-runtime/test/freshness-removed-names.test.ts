@@ -305,7 +305,7 @@ describe("ADR-1066 a cycle whose names are not all dated", () => {
     deferred: null,
     admission: { skippedForCycleLimit: 0 },
     crossChecks: { pending: false, disagreements: 0 },
-    findingWork: { disagreements: 0 },
+    findingWork: { disagreements: 0, standbyTaken: 0 },
   };
   const waiting = (waitingDocuments: number) => ({
     codeNames: { status: "read" as const, waitingDocuments, undatedNames: 0 },

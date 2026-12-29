@@ -1,7 +1,8 @@
 # ADR-0145: Authenticated, Node-Scoped Remote Command Delivery
 
-- Status: accepted
+- Status: `superseded`
 - Decision date: 2026-08-22
+- Superseded by [ADR-0694](../hosts/0694-retire-the-hub-and-work-on-one-mac.md): it removed remote command HTTP.
 
 ## Context
 

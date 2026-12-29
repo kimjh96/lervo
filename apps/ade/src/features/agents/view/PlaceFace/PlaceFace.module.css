@@ -1,0 +1,7 @@
+/* A place's face, its mark or its count, as a block as tall as the face. The place crosses from one
+   face to the other in layers that set their content on a line, and a face on a line sat on the
+   row text's baseline in a taller line, lower than the middle of its place, so the group stood low
+   in its working ring, with a wider gap above it than below (pli_27f0f3ef). */
+.face {
+  display: grid;
+}
