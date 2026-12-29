@@ -4,6 +4,7 @@
 import { GitHubCallError } from "./ci-github-rest.mjs";
 import { MAIN_BRANCH } from "./ci-main-moved.mjs";
 import { setAsideOutcome } from "./landing-alone.mjs";
+import { approvalRefusal } from "./landing-approval.mjs";
 import { LandingGitError } from "./landing-git-merge.mjs";
 import {
   failedStepLine,
@@ -33,7 +34,7 @@ const FAILED_STEPS_LIMIT = 15;
 const REFUSED_MERGES_LIMIT = 15;
 
 /** Why `head` cannot be asked for, or null. */
-async function refusalOf({ github, number, head, review, urgent }) {
+async function refusalOf({ github, readApproval, number, head, review, urgent, log }) {
   if (!isWorkRecord(review)) return landingOutcome("reviewMissing");
   if (urgent !== undefined && !isWorkRecord(urgent)) return landingOutcome("urgentUnnamed");
   const pullRequest = await github.pullRequest(number);
@@ -42,6 +43,8 @@ async function refusalOf({ github, number, head, review, urgent }) {
     return landingOutcome("notOpen", { number });
   if (pullRequest.head.sha !== head)
     return landingOutcome("headMoved", { number, now: pullRequest.head.sha });
+  const unapproved = approvalRefusal({ readApproval, head, review, log });
+  if (unapproved) return unapproved;
   if (!(await github.passed(head))) return landingOutcome("notPassed", { head });
   return null;
 }
@@ -67,14 +70,22 @@ async function settled({ github, queue, number, head, heard, now }) {
 }
 
 /** The two turns of a request on the queue of `github`; `landing-loop.mjs` calls them. */
-export function landingTurns({ github, template, readMainRed, log, now = Date.now }) {
+export function landingTurns({ github, readApproval, template, readMainRed, log, now = Date.now }) {
   return {
     /**
      * Asks for `head` of pull request `number`, approved in `review`. `urgent` names the record that
      * says why it goes first; the head stays urgent when it is asked for again without it.
      */
     async ask({ number, head, review, urgent }) {
-      const refused = await refusalOf({ github, number, head, review, urgent });
+      const refused = await refusalOf({
+        github,
+        readApproval,
+        number,
+        head,
+        review,
+        urgent,
+        log,
+      });
       if (refused) return { outcome: refused };
       // Asking again keeps what failed landings gave the head: its limit, or its wait for `main`.
       // It is written even when it changes nothing: only a requester's own word outlives a withdrawal.

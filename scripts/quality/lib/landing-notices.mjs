@@ -42,6 +42,24 @@ const OUTCOMES = {
     exitCode: EXIT.refused,
     text: ({ number, now }) => `#${number} is on ${now}. Ask for that head once it is approved.`,
   },
+  notApproved: {
+    code: "landing_not_approved",
+    exitCode: EXIT.refused,
+    text: ({ head }) =>
+      `No standing approval lets ${head} land. \`lervo work approved --commit ${head}\` says why. An approval given without \`--commit\` names no head and does not count. Ask a reviewer to approve this exact head with \`--commit\`, then ask again.`,
+  },
+  reviewMismatch: {
+    code: "landing_review_mismatch",
+    exitCode: EXIT.refused,
+    text: ({ head, review, records }) =>
+      `${review} does not approve ${head}. Ask again with a record that does: ${records.join(", ")}.`,
+  },
+  approvalUnread: {
+    code: "landing_approval_unread",
+    exitCode: EXIT.refused,
+    text: ({ head, cause }) =>
+      `Lervo could not say whether ${head} is approved (${cause}). \`work_usage\` means that the installed CLI is too old to know \`lervo work approved\`. Ask again once that command answers.`,
+  },
   notPassed: {
     code: "landing_not_passed",
     exitCode: EXIT.refused,
@@ -148,6 +166,16 @@ export function landingOutcome(name, values = {}) {
 
 /** The status description of a head that left the queue for the reason `name`. */
 export const leftQueueDescription = (name, values = {}) => LEFT_QUEUE[name](values);
+
+const APPROVAL_UNKNOWN = {
+  maker: (head) =>
+    `landing_maker_unknown: no record says who made ${head}, so its approval may be its maker's own.`,
+  work: (head) =>
+    `landing_work_unknown: no record names the work of ${head}, so a problem about an earlier commit of it was not read.`,
+};
+
+/** The log line of what the records do not say about an approved head: its `maker` or `work`. */
+export const approvalUnknownLine = (what, head) => APPROVAL_UNKNOWN[what](head);
 
 /** The log line of one step the queue took. */
 export const stepLine = ({ step, landing }) =>
