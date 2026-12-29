@@ -21,7 +21,7 @@ import { startMotionsOnTheirFrame } from "@lervo/ui";
 import "../../src/app/global.css";
 import "@lervo/ui/motion.css";
 import { useAgentStore } from "../../src/features/agents";
-import { backgroundLineOf } from "../../src/features/conversation/model/background-line";
+import { fitsIn } from "../../src/features/conversation/model/line-fit";
 import type { LineAgent } from "../../src/features/conversation/model/working-line";
 import { StatusLine } from "../../src/features/conversation/view/StatusLine";
 import { ToolLine } from "../../src/features/conversation/view/ToolLine";
@@ -66,10 +66,11 @@ const DOING: readonly (readonly [name: string, activity: string])[] = [
 
 interface Scene {
   readonly agents: number;
+  /** How many more agents are out of their turn while their command runs. */
   readonly background?: number;
   /** How many of the first agents wait on the owner instead of working. */
   readonly waiting?: number;
-  /** The words of each task in the background. */
+  /** The words of each such command. */
   readonly command?: string;
   /** The second agent does something else. */
   readonly changed?: boolean;
@@ -86,26 +87,31 @@ function lineOf(scene: Scene): LineAgent[] {
       agentId: `agt_${name}`,
       name,
       lead: index === 0,
-      needsYou: waits,
+      state: waits ? "needsYou" : "working",
       retrying: !waits && activity.startsWith("Retrying"),
       activity: waits ? "Needs you" : changes ? "Bash is running" : ownActivity,
       startedAtMs: null,
+      tasks: [],
+      unconfirmed: false,
+      waits: [],
     };
   });
 }
 
-function backgroundOf(count: number, command: string) {
-  return backgroundLineOf(
-    ["Ivy", "Jo", "Kit"].slice(0, count).map((name) => ({
-      agentId: `agt_${name}`,
-      name,
-      working: false,
-      background: {
-        tasks: [{ id: `task_${name}`, kind: "command", description: command, startedAtMs: 1 }],
-      },
-    })),
-  );
-}
+/** The first `count` agents whose turn ended while `command` still runs. */
+const leftOf = (count: number, command: string): LineAgent[] =>
+  ["Ivy", "Jo", "Kit"].slice(0, count).map((name) => ({
+    agentId: `agt_${name}`,
+    name,
+    lead: false,
+    state: "working",
+    retrying: false,
+    activity: "Working",
+    startedAtMs: null,
+    tasks: [{ id: `task_${name}`, kind: "command", description: command, startedAtMs: 1 }],
+    unconfirmed: false,
+    waits: [],
+  }));
 
 await withMessages("conversation", () => Promise.resolve());
 await withMessages("workspace-header", () => Promise.resolve());
@@ -137,13 +143,12 @@ useAgentStore.setState({
 
 /** Shows a scene at once, as a new report from the session host would. */
 function show(scene: Scene): void {
-  const agents = lineOf(scene);
-  const background = backgroundOf(scene.background ?? 0, scene.command ?? "A command");
+  const agents = [...lineOf(scene), ...leftOf(scene.background ?? 0, scene.command ?? "A command")];
   flushSync(() => {
     root.render(
       <RawIntlProvider value={intl}>
         <div style={{ paddingBlockStart: "75vh" }} data-working-line="">
-          <StatusLine agents={agents} background={background} pause={null} />
+          <StatusLine agents={agents} pause={null} />
         </div>
       </RawIntlProvider>,
     );
@@ -271,6 +276,8 @@ function notice(): void {
   globalThis as {
     __layout?: {
       show: typeof show;
+      /** The line's own rule for words a room cuts, so no check has another. */
+      fitsIn: typeof fitsIn;
       unsure: typeof unsure;
       tools: typeof tools;
       notice: typeof notice;
@@ -307,6 +314,7 @@ function notice(): void {
   }
 ).__layout = {
   show,
+  fitsIn,
   unsure,
   tools,
   notice,

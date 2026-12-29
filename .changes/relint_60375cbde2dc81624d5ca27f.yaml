@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_60375cbde2dc81624d5ca27f"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "The conversation list says what agents handed Lervo and still wait for, and a monitor is named as one."
