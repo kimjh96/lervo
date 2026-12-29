@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_6f493515636d7b73e634a638"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "When a turn's correction was judged only in part and broke the same rule again, the owner rule report counts it as broken again and no longer also as a correction nobody judged."
