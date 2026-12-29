@@ -13,6 +13,7 @@ import {
 import { openKnowledgeStoreStorage, type ProjectStorage } from "@lervo/project-storage";
 import {
   parseAgentMemoryCanonResponse,
+  PROVIDER_JSON_SHARED_CONTEXT_CHARACTERS,
   selectAgentMemoryAtStart,
   selectAgentMemoryForAction,
   sha256,
@@ -357,6 +358,25 @@ describe("agent memory against canon, when a check cannot settle (ADR-0693)", ()
     expect(
       (await readAgentMemory(storage, agentId)).entries[0]?.entry.heldAgainstCanon,
     ).toMatchObject({ ruleIds: [second] });
+  });
+
+  it("cuts many short rules by the length a call sends, so none is refused (ADR-1092)", async () => {
+    const storage = await project();
+    const ids = Array.from({ length: 180 }, (_, at) => `rule_${String(at).padStart(24, "0")}`);
+    for (const id of ids)
+      await writeFile(
+        resolve(storage.paths.repositoryRoot, `docs/instructions/generated/${id}.md`),
+        `# Never do ${id}\n\n${'Say "no".\n'.repeat(8)}\n`,
+      );
+    await recordAgentMemory(storage, { entry: decision, checkEvidence: verified });
+    answer(one("consistent", []));
+    expect(await check(storage)).toMatchObject({ checked: 1, failed: 0 });
+    const shared = governed.mock.calls.map(([input]) => input.sharedContext!);
+    expect(shared.length).toBeGreaterThan(1);
+    for (const text of shared)
+      expect(text.length).toBeLessThanOrEqual(PROVIDER_JSON_SHARED_CONTEXT_CHARACTERS);
+    const asked = shared.flatMap((text) => sharedRules(text).map((rule) => rule.ruleId));
+    expect(asked.sort()).toEqual([...ids, ruleId].sort());
   });
 
   it("settles a rule set past the cap as consistent when every part says so (ADR-0852)", async () => {

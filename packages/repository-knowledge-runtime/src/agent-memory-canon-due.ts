@@ -57,8 +57,10 @@ interface AgentMemoryReaders {
 }
 
 /**
- * Whether only its own agent's session start can give the entry out: it names no path and no action
- * that would bring it later. A lesson that rose is offered to others and is none of these.
+ * Whether nothing but its own agent's session start is sure to give the entry out: it names no path
+ * and no action that would bring it later. A prompt that names its subject, a commit, or an anchor of
+ * it can bring it too; it then comes marked as unchecked and is due. A lesson that rose is offered to
+ * others and is none of these.
  */
 const onlyAtStart = ({ entry }: StoredAgentMemory): boolean =>
   entry.level === "agent" && entry.scope.paths.length === 0 && entry.scope.actions.length === 0;

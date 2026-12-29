@@ -581,6 +581,7 @@ export {
 export {
   assertProviderOutputSchemaForSource,
   assertProviderPromptAsksNoHashCopy,
+  PROVIDER_JSON_SHARED_CONTEXT_CHARACTERS,
   providerOutputSchema,
   providerReferenceEnum,
   providerWireSchema,

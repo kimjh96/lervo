@@ -26,6 +26,7 @@ import {
   type RepositoryDocumentNormalizationCompiler,
   assertProviderOutputSchemaForSource,
   assertProviderPromptAsksNoHashCopy,
+  PROVIDER_JSON_SHARED_CONTEXT_CHARACTERS,
   providerWireSchema,
 } from "@lervo/repository-knowledge";
 
@@ -54,11 +55,6 @@ const MAX_OUTPUT_BYTES = 4 * 1024 * 1024;
 
 /** The longest system prompt the no-tool runner sends; a longer one fails every call that uses it. */
 const PROVIDER_JSON_SYSTEM_PROMPT_MAXIMUM_LENGTH = 8_192;
-/**
- * The longest shared context, which is data and not an instruction, so it has a bound of its own. A
- * provider may take it as one argument, and Linux takes none past 128 KiB.
- */
-const PROVIDER_JSON_SHARED_CONTEXT_MAXIMUM_LENGTH = 32_768;
 
 /**
  * Runs one provider turn with the no-tool provider boundary. The caller owns the response schema and validation;
@@ -79,7 +75,7 @@ export async function createNoCapabilityProviderJsonRunner(
     options.sharedContext !== undefined &&
     (options.systemPrompt === undefined ||
       options.sharedContext.length === 0 ||
-      options.sharedContext.length > PROVIDER_JSON_SHARED_CONTEXT_MAXIMUM_LENGTH)
+      options.sharedContext.length > PROVIDER_JSON_SHARED_CONTEXT_CHARACTERS)
   ) {
     throw compileFailure("The provider JSON runner shared context is invalid.");
   }
