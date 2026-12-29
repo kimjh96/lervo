@@ -159,27 +159,27 @@ const opensMore = (agents: readonly LineAgent[]): boolean =>
 
 /**
  * The line where agents only wait: what each waits for first, the earliest first. Where not all
- * fit, the first keeps its words beside how many more wait, and then only the count stands.
+ * fit, the first keeps its words beside how many more wait, and then only the count stands. The
+ * first stands in the place of who works, so its words and theirs cross where they are.
  */
 function waitingContent(agents: readonly LineAgent[], words: LineWords): LineContent | null {
-  const parts = agents
+  const [first, ...later] = agents
     .flatMap(({ agentId, name, waits: [wait] }) =>
       wait === undefined ? [] : [{ agentId, name: name ?? "", wait }],
     )
     .sort((left, right) => Date.parse(left.wait.until) - Date.parse(right.wait.until))
-    .map(({ agentId, name, wait }) => ({
-      key: `waits:${agentId}`,
+    .map(({ agentId, name, wait }, at) => ({
+      key: at === 0 ? "work" : `waits:${agentId}`,
       kind: "waits" as const,
       text: words.clause(name, words.waiting(wait)),
     }));
-  const [first] = parts;
   if (first === undefined) return null;
   const count = (key: string, text: string) => ({ key, kind: "waits" as const, text });
-  const forms: SentencePart[][] = [parts];
-  if (parts.length > 1)
+  const forms: SentencePart[][] = [[first, ...later]];
+  if (later.length > 0)
     forms.push(
-      [first, count("waits:more", words.moreWaiting(parts.length - 1))],
-      [count("waits:count", words.waitingCount(parts.length))],
+      [first, count("waits:more", words.moreWaiting(later.length))],
+      [count("work", words.waitingCount(later.length + 1))],
     );
   return { tone: "none", forms, opens: true };
 }

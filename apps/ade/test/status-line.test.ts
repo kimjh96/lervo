@@ -161,6 +161,10 @@ describe("what the status line says", () => {
 
   it("leaves a wait off the line while anyone works, needs the owner, or a loop stopped", () => {
     const waiting = waits("Eren", "20:24");
+    // The words of a wait and of the work that starts cross in one place, so neither slides.
+    const keys = (agents: readonly LineAgent[]) =>
+      contentOf(agents)?.forms[0]?.map(({ key }) => key);
+    expect(keys([waiting])).toEqual(keys([yuna]));
     expect(read(contentOf([yuna, waiting]))).toEqual(["Yuna · Thinking"]);
     // The list it opens names the one that waits.
     expect(contentOf([yuna, waiting])?.opens).toBe(true);

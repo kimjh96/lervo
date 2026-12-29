@@ -4,8 +4,14 @@
 // ask here, so they never disagree, and no kind of work is an exception.
 import type { SessionWait } from "@lervo/session-host-contract";
 
-import { runsInBackground, type SessionOfAgent, visibleStatus } from "./decisions";
-import type { SessionBackground, SessionStatus } from "./types";
+import {
+  runsInBackground,
+  runsTurn,
+  type SessionOfAgent,
+  sessionsOf,
+  visibleStatus,
+} from "./decisions";
+import type { SessionBackground, SessionStatus, Workspace } from "./types";
 
 /** What the session host last said of every session, by session ID. */
 export interface LiveSessions {
@@ -48,6 +54,48 @@ export function workState(session: SessionOfAgent, live: LiveSessions): WorkStat
   if (turn !== null) return turn;
   if (tasksOf(session, live.backgrounds[session.sessionId]).length > 0) return "working";
   return waitsOf(session).length > 0 ? "waiting" : null;
+}
+
+/**
+ * The sub-conversations ready to close (ADR-0700): all their work has ended, no agent works or waits
+ * on the person in them, and the person is not reading them. A close stops their sessions, so one
+ * where anything still runs stays, a command left after the last turn too.
+ */
+export function finishedSubConversations(
+  workspaces: readonly Workspace[],
+  live: LiveSessions,
+  selected: string | null,
+): Workspace[] {
+  const active = (session: SessionOfAgent) => {
+    const state = workState(session, live);
+    return state === "working" || state === "needsYou";
+  };
+  return workspaces.filter(
+    (workspace) =>
+      workspace.parentWorkspaceId !== undefined &&
+      workspace.doneAt !== undefined &&
+      workspace.workspaceId !== selected &&
+      !sessionsOf(workspace).some(active),
+  );
+}
+
+/**
+ * How many sessions of the listed conversations have work that ends with them, which a restart of
+ * the session host would stop: a turn, or anything their provider still runs. A command handed to
+ * Lervo runs outside its session and goes on. A session the list no longer names, such as one left
+ * from before a reconnect, counts nothing (Orin, #1027).
+ */
+export function sessionsARestartStops(
+  workspaces: readonly Workspace[],
+  live: LiveSessions,
+): number {
+  const sessions = new Set(
+    workspaces.flatMap((workspace) => sessionsOf(workspace).map(({ sessionId }) => sessionId)),
+  );
+  return [...sessions].filter(
+    (sessionId) =>
+      runsTurn(live.statuses[sessionId]) || runsInBackground(live.backgrounds[sessionId]),
+  ).length;
 }
 
 /** A wait still open this long after its time reads as due, never as still to come. */

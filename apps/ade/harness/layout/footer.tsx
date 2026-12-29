@@ -35,7 +35,7 @@ export function footer(root: Root, intl: IntlShape, waiting: boolean): void {
       <AdaptersProvider value={adapters}>
         <RawIntlProvider value={intl}>
           <div data-footer="" style={{ width: "var(--layout-sidebar-width)" }}>
-            <FooterNotices knowledgeEmpty={false} turns={0} />
+            <FooterNotices knowledgeEmpty={false} stops={0} />
           </div>
         </RawIntlProvider>
       </AdaptersProvider>,

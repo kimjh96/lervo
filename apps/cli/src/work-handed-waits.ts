@@ -6,18 +6,27 @@ import { MAXIMUM_SESSION_WAITS, type SessionWait } from "@lervo/session-host-con
 
 import type { WorkspaceSummary } from "./workspace-list-service.js";
 
-/** The waits that hold in every repository, as the last look at each read them. */
+/** The waits that hold in every repository served, as the last look at each read them. */
 export class HandedWaits {
   private readonly held = new Map<string, readonly HeldHandedWait[]>();
   private readonly followers = new Set<() => void>();
+  /** The repositories the last look listed, or null before one did. */
+  private served: ReadonlySet<string> | null = null;
+
+  /**
+   * A look listed the repositories. One that is gone, such as a folder that moved, shows nothing:
+   * no look reads it again, so its waits would never end. What was read of it stays for its return,
+   * since a repository that rests is not read again until its records change (ADR-0980).
+   */
+  among(roots: readonly string[]): void {
+    this.changing(() => {
+      this.served = new Set(roots);
+    });
+  }
 
   /** A look read the repository's records; the followers hear only a change. */
   read(root: string, ledger: WorkLedger): void {
-    const next = heldHandedWaits(ledger);
-    const last = this.held.get(root) ?? [];
-    this.held.set(root, next);
-    if (JSON.stringify(last) !== JSON.stringify(next))
-      for (const changed of this.followers) changed();
+    this.changing(() => this.held.set(root, heldHandedWaits(ledger)));
   }
 
   /** Calls `changed` whenever what holds changes, until the answer is called. */
@@ -28,7 +37,7 @@ export class HandedWaits {
 
   /** The list with each session's waits, the earliest deadline first. */
   shownIn(workspaces: readonly WorkspaceSummary[]): WorkspaceSummary[] {
-    const all = [...this.held.values()].flat();
+    const all = this.holding();
     if (all.length === 0) return [...workspaces];
     const byWorker = new Map<string, SessionWait[]>();
     for (const wait of all) {
@@ -47,6 +56,18 @@ export class HandedWaits {
             }),
           }),
     }));
+  }
+
+  private holding(): HeldHandedWait[] {
+    return [...this.held]
+      .filter(([root]) => this.served?.has(root) !== false)
+      .flatMap(([, waits]) => waits);
+  }
+
+  private changing(change: () => void): void {
+    const last = JSON.stringify(this.holding());
+    change();
+    if (JSON.stringify(this.holding()) !== last) for (const changed of this.followers) changed();
   }
 }
 

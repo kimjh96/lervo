@@ -17,7 +17,7 @@ export type Notice =
   | { readonly kind: "startFailed"; readonly of: "sessionHost" | "core"; readonly code: string }
   | { readonly kind: "restartFailed"; readonly code: string }
   /**
-   * One line for every pending update. `stops` is how many turns Restart stops now when the
+   * One line for every pending update. `stops` is how many sessions at work Restart stops now when the
    * session host restarts too, and null when only the application does.
    */
   | { readonly kind: "updated"; readonly stops: number | null }
@@ -76,8 +76,8 @@ export interface NoticeSources {
   readonly coreFailure: string | null;
   /** What only a person can solve for the current project; null while nothing says. */
   readonly attention: AttentionReadResult | null;
-  /** How many turns run now in every conversation: a session host restart stops them. */
-  readonly turns: number;
+  /** How many sessions have work now that a session host restart stops. */
+  readonly stops: number;
 }
 
 /**
@@ -86,7 +86,7 @@ export interface NoticeSources {
  * connection's, so only one wait is listed.
  */
 export function footerNotices(sources: NoticeSources): readonly Notice[] {
-  const { state, update, appUpdate, knowledgeEmpty, coreFailure, attention, turns } = sources;
+  const { state, update, appUpdate, knowledgeEmpty, coreFailure, attention, stops } = sources;
   const notices: Notice[] = [];
   if (state === "unavailable")
     notices.push({ kind: "startFailed", of: "sessionHost", code: START_FAILED_CODE });
@@ -100,7 +100,7 @@ export function footerNotices(sources: NoticeSources): readonly Notice[] {
   // A failed session host restart is still pending: Restart tries it again with the application.
   const hostPending = update.kind === "available" || update.kind === "failed";
   if (!relaunching && (appPending || update.kind === "available"))
-    notices.push({ kind: "updated", stops: hostPending ? turns : null });
+    notices.push({ kind: "updated", stops: hostPending ? stops : null });
   if (knowledgeEmpty) notices.push({ kind: "knowledgeEmpty" });
   for (const item of attention?.items ?? []) notices.push({ kind: "attention", item });
   if (attention !== null && attention.unread.length > 0)

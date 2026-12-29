@@ -38,7 +38,10 @@ export function residentCoreLinkHandlers(
     keptNotices: new KeptNotices(keptNoticesPath(), report),
     report,
     workLink: (notice) =>
-      residentWorkLink(report, notice, joinFailures, (root, ledger) => handed.read(root, ledger)),
+      residentWorkLink(report, notice, joinFailures, {
+        recordsRead: (root, ledger) => handed.read(root, ledger),
+        rootsListed: (roots) => handed.among(roots),
+      }),
     // Only the resident process watches: it lives as long as its session host listens.
     watchListChanges: (report) => {
       const watch = watchListChanges(report);

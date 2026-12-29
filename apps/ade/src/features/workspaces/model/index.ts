@@ -5,19 +5,13 @@
 export { ARRIVAL_MS, forgetArrivals, withoutArrivals } from "./arrivals";
 export { changesConversations, renameConversation } from "./changes";
 export { bindWorkspaces, reloadWorkspaces, restoreWorkspaces } from "./controller";
-export {
-  finishedSubConversations,
-  isRunning,
-  needsOwner,
-  runsTurn,
-  sessionsOf,
-  turnsRunning,
-  visibleStatus,
-} from "./decisions";
+export { isRunning, needsOwner, runsTurn, sessionsOf, visibleStatus } from "./decisions";
 export {
   dueAt,
+  finishedSubConversations,
   type LiveSessions,
   type RunningTask,
+  sessionsARestartStops,
   tasksOf,
   waitsOf,
   type WorkState,

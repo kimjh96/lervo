@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { finishedSubConversations } from "../src/features/workspaces/model/decisions";
+import { finishedSubConversations, type LiveSessions } from "../src/features/workspaces/model";
 import { endingOf } from "../src/features/workspaces/model/finished";
 import {
   nearestListedAncestor,
@@ -93,15 +93,18 @@ describe("sub-conversations in the sidebar (ADR-0666)", () => {
   it("closes a sub-conversation only when its work is done, nothing in it works, and no one reads it", () => {
     const done = { ...shape, doneAt: "2026-11-29T03:00:00Z" } as Workspace;
     const working = { ...screens, doneAt: "2026-11-29T03:00:00Z" } as Workspace;
-    const statuses = { "s-wsp_shape": "idle", "s-wsp_screens": "working" } as Parameters<
-      typeof finishedSubConversations
-    >[1];
-    const ids = (selected: string | null) =>
-      finishedSubConversations([parent, done, working, other], statuses, selected).map(
+    const statuses = { "s-wsp_shape": "idle", "s-wsp_screens": "working" };
+    const ids = (selected: string | null, backgrounds: object = {}) => {
+      const live = { statuses, backgrounds } as LiveSessions;
+      return finishedSubConversations([parent, done, working, other], live, selected).map(
         (workspace) => workspace.workspaceId,
       );
+    };
     expect(ids(null)).toEqual(["wsp_shape"]);
     expect(ids("wsp_shape")).toEqual([]);
+    // A close would stop a command that outlived the last turn (Bora, pli_e9b56a26).
+    const task = { id: "t", kind: "command", description: "Run the tests", startedAtMs: 1 };
+    expect(ids(null, { "s-wsp_shape": { tasks: [task] } })).toEqual([]);
   });
 
   it("tells one ending of its work from the next, so a kept conversation is tried again", () => {

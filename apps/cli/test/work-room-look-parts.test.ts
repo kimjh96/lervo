@@ -62,6 +62,7 @@ class Host {
   readonly running = new Set<string>();
   readonly looks: WorkLook[] = [];
   readonly recordsRead = new Map<string, WorkLedger>();
+  readonly rootsListed: (readonly string[])[] = [];
   readonly ends: WorkTurnEndCost[] = [];
   /** The sessions whose digest was read, in order. */
   readonly digests: string[] = [];
@@ -132,6 +133,7 @@ class Host {
       return `sha256:${Buffer.from(sessionId).toString("hex").padEnd(64, "0")}`;
     },
     recordsRead: (root, ledger) => void this.recordsRead.set(root, ledger),
+    rootsListed: (roots) => void this.rootsListed.push(roots),
     looked: (look) => this.looks.push(look),
     turnEndTimed: (cost) => this.ends.push(cost),
     now: () => new Date(this.ms).toISOString(),
@@ -214,6 +216,7 @@ describe("a look in parts (ADR-0873)", () => {
     const host = new Host();
     const work = host.waiting("2026-12-22T09:10:00.000Z");
     await host.room.due();
+    expect(host.rootsListed).toEqual([["/a", "/b"]]);
     expect([...host.recordsRead.keys()]).toEqual(["/a", "/b"]);
     expect(heldHandedWaits(host.recordsRead.get("/a")!).map(({ itemId }) => itemId)).toEqual([
       work,

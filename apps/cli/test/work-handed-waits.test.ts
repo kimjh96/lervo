@@ -88,4 +88,24 @@ describe("what agents handed Lervo, in the conversation list", () => {
     waits.read("/a", ledger);
     expect(told).toBe(2);
   });
+
+  it("goes with a folder that moved, and comes back with it (pli_e9b56a26)", () => {
+    const waits = new HandedWaits();
+    let told = 0;
+    waits.follow(() => void (told += 1));
+    const held = (list: WorkspaceSummary[]) => list[0]?.sessions?.[0]?.waits?.length ?? 0;
+    waits.among(["/old"]);
+    waits.read("/old", handed("run"));
+    expect([held(waits.shownIn([room])), told]).toEqual([1, 1]);
+    // The same records are read at the new folder, and no look reads the old one again.
+    waits.among(["/new"]);
+    expect([held(waits.shownIn([room])), told]).toEqual([0, 2]);
+    waits.read("/new", handed("run"));
+    expect([held(waits.shownIn([room])), told]).toEqual([1, 3]);
+    waits.read("/new", EMPTY_WORK_LEDGER);
+    expect([held(waits.shownIn([room])), told]).toEqual([0, 4]);
+    // A repository that rests is not read again, so what it held shows with it.
+    waits.among(["/old", "/new"]);
+    expect([held(waits.shownIn([room])), told]).toEqual([1, 5]);
+  });
 });
