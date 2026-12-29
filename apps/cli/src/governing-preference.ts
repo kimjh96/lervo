@@ -101,8 +101,18 @@ export function targetGovernance(
 
 export const isMarkdown = (path: string): boolean => /\.mdx?$/iu.test(path);
 
-const isFile = (path: string): boolean =>
-  statSync(path, { throwIfNoEntry: false })?.isFile() === true;
+/**
+ * Whether `path` is a file. A command's words come here as paths, and one the file system refuses,
+ * as a name too long or a link to itself, throws even where a missing one does not. It is no file
+ * a document can be named for, and must not take the rest of the answer with it.
+ */
+export function isFile(path: string): boolean {
+  try {
+    return statSync(path, { throwIfNoEntry: false })?.isFile() === true;
+  } catch {
+    return false;
+  }
+}
 
 const MAXIMUM_DOCUMENTS_SHOWN = 5;
 
