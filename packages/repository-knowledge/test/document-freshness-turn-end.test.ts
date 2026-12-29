@@ -86,6 +86,7 @@ const living = {
   "docs/decisions/0001-old.md": "# ADR-0001: Old\n\nStatus: `accepted`\n",
   "src/runtime.ts": "export const alive = true;\n",
   "docs/specs/runtime.md": "# Runtime\n\nSee `src/runtime.ts`.\n",
+  "docs/specs/README.md": "# Specs\n\n[Runtime](runtime.md)\n",
 };
 
 describe("ADR-0716 turn end", () => {
@@ -119,7 +120,8 @@ describe("ADR-0716 turn end", () => {
     const repo = await repository({
       "README.md":
         "# Lervo\n\n[V](docs/product/vision.md) [E](docs/specifications/execution.md) [S](docs/architecture/system.md)\n",
-      "docs/product/vision.md": "# Vision\n",
+      // Links the document the README drops, so the turn leaves nothing unlinked (ADR-1088).
+      "docs/product/vision.md": "# Vision\n\n[S](../architecture/system.md)\n",
       "docs/specifications/execution.md": "# Execution\n",
       "docs/architecture/system.md": "# System\n",
     });
@@ -135,13 +137,15 @@ describe("ADR-0716 turn end", () => {
       summaryNotice: "Lervo: README.md leaves the summary set (3 areas, needs 4).",
     });
     // Nothing blocked, so the session's next turn is told, until the grace period ends.
-    const delta = (at: Date) =>
-      documentFreshnessTurnDelta({
-        stateRoot: repo.root,
-        root: repo.root,
-        sessionDigest: "sha256:session",
-        now: at,
-      });
+    const delta = async (at: Date) =>
+      (
+        await documentFreshnessTurnDelta({
+          stateRoot: repo.root,
+          root: repo.root,
+          sessionDigest: "sha256:session",
+          now: at,
+        })
+      ).lines;
     expect(await delta(now)).toEqual([
       "Lervo: README.md leaves the summary set (3 areas, needs 4).",
     ]);
@@ -541,13 +545,15 @@ describe("ADR-0716 turn end", () => {
       authoredPaths: ["src/runtime.ts", "src/worker.ts"],
       createdCommits: [code],
     });
-    const still = () =>
-      documentFreshnessTurnDelta({
-        stateRoot: repo.root,
-        root: repo.root,
-        sessionDigest: "sha256:session",
-        now,
-      });
+    const still = async () =>
+      (
+        await documentFreshnessTurnDelta({
+          stateRoot: repo.root,
+          root: repo.root,
+          sessionDigest: "sha256:session",
+          now,
+        })
+      ).lines;
     // Before the second Stop nothing is unresolved, so the next turn is told nothing yet.
     expect(await still()).toEqual([]);
     // After the first Stop's block the agent updates one document and leaves the other.
@@ -585,7 +591,7 @@ describe("ADR-0716 turn end", () => {
         sessionDigest: "sha256:session",
         now: later,
       }),
-    ).toEqual([]);
+    ).toEqual({ lines: [], unlinked: null });
     // Another session is told nothing, and an update in a later turn drops the line.
     expect(
       await documentFreshnessTurnDelta({
@@ -594,7 +600,7 @@ describe("ADR-0716 turn end", () => {
         sessionDigest: "sha256:other",
         now,
       }),
-    ).toEqual([]);
+    ).toEqual({ lines: [], unlinked: null });
     await repo.write("docs/specs/runtime.md", "# Runtime\n\nSee `src/runtime.ts`, now off.\n");
     expect(await still()).toEqual([]);
   });

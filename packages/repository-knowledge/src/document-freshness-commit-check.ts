@@ -18,6 +18,7 @@ import { documentFreshnessPolicy } from "./document-freshness-policy.js";
 import {
   documentFreshnessSettlementHistory,
   MAXIMUM_SUSPECT_DOCUMENTS,
+  documentFreshnessSuspicionSetId,
   type DocumentFreshnessSuspicionSetV1,
 } from "./document-freshness-suspicion-queue.js";
 import {
@@ -30,7 +31,7 @@ import {
 } from "./document-freshness-unchecked-store.js";
 import type { DocumentFreshnessSuspicion } from "./document-freshness-suspicion.js";
 import { GENERATED_DURABLE_INSTRUCTION_DIRECTORY } from "./generated-durable-instructions.js";
-import { canonicalJson, sha256, stableId } from "./integrity.js";
+import { canonicalJson, sha256 } from "./integrity.js";
 import { loadRepositoryKnowledgePolicy } from "./policy.js";
 import {
   readRelationWebNeighborhood,
@@ -117,7 +118,10 @@ function suspicionSet(input: {
   const occurredAt = input.now.toISOString();
   return {
     schemaVersion: 1,
-    suspicionSetId: stableId("kfsus", { changeDigest: input.changeDigest, occurredAt }),
+    suspicionSetId: documentFreshnessSuspicionSetId({
+      changeDigest: input.changeDigest,
+      occurredAt,
+    }),
     enforcementPoint: "commit_gate",
     changeDigest: input.changeDigest,
     baseRevision: input.baseRevision,

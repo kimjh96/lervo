@@ -992,8 +992,12 @@ describe("owner-turn instruction capture stage (ADR-0467)", () => {
           now: new Date(),
         });
         expect(await f.cycle()).toMatchObject({ instructionCandidateCount: 0 });
+        // No check compared the two, so only the rule it would have replaced is named.
         expect(await readHeldCaptures(f.root)).toEqual([
-          expect.objectContaining({ reasonIds: ["later_owner_words_kept"] }),
+          expect.objectContaining({
+            reasonIds: ["later_owner_words_kept"],
+            laterRules: [expect.objectContaining({ ruleId, reason: "would_be_replaced" })],
+          }),
         ]);
       });
 

@@ -1,7 +1,8 @@
 # ADR-0425: Require supervision for deployed product owners
 
-- Status: accepted
+- Status: `superseded`
 - Decision date: 2026-09-22
+- Superseded by [ADR-0673](../../../applications/0673-make-the-ade-the-reference-surface-and-remove-discord.md): it removed the Discord deployments this decision checks.
 
 ## Context
 

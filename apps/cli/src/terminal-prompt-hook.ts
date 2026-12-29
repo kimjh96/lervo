@@ -23,6 +23,7 @@ import {
 import { withinTerminalDeadline } from "./terminal-hook-budget.js";
 import { recordTerminalStageObservation } from "./terminal-stage-persistence.js";
 import { writeLearnedNoticeCursor } from "./learned-notice-state.js";
+import { markUnlinkedTold } from "./terminal-freshness-turn-end.js";
 import { markTurnGovernanceShown } from "./turn-governance.js";
 import { recordPreparedTerminalContext } from "./terminal-turn-observation.js";
 import { launchTerminalTurnSettlements } from "./terminal-turn-settlement-lease.js";
@@ -343,6 +344,11 @@ async function recordPromptContextShown(
     await markTurnGovernanceShown(root, governance.session, governance.pendingAt, occurredAt).catch(
       () => undefined,
     );
+  const unlinked = context.unlinkedDocuments;
+  if (unlinked !== undefined && context.additionalContext.includes(unlinked.line))
+    // Unmarked, the line comes again with the next prompt, which marks it. A store that stays
+    // unreadable is repository health's to report.
+    await markUnlinkedTold(root, unlinked, occurredAt).catch(() => undefined);
   await promptOldMessagesShown(context.oldMessages, occurredAt, environment).catch(() => undefined);
   const learned = context.learnedNotice;
   if (learned !== undefined && context.additionalContext.includes(learned.line))

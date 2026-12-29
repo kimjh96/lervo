@@ -1,7 +1,8 @@
 # ADR-0038: History-size-independent async Hub storage and bounded trace
 
-Status: `accepted`
+Status: `superseded`
 Decision date: 2026-08-19
+Superseded by [ADR-0694](../hosts/0694-retire-the-hub-and-work-on-one-mac.md): it removed the Hub storage and trace.
 
 ## Context
 
