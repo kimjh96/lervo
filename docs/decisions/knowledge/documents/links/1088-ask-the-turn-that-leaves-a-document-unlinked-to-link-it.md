@@ -19,14 +19,14 @@ The author knows where a document belongs while writing it. A count shown later 
 
 ## Decision
 
-1. **The turn that leaves a document unlinked is asked to link it.** At a managed session's `Stop`, Lervo looks at the documents the turn wrote and at those that a document it changed or deleted linked at the turn's start. It names each that is canonical and current and that no other document links now. The first `Stop` blocks once, in the same message as the other findings of ADR-0716.
+1. **The turn that leaves a document unlinked is asked to link it.** At a managed session's `Stop`, Lervo looks at the documents the turn wrote and at those that a document it changed or deleted linked before: at the commit the turn started from, or when the stored relation web was last brought to the checkout. The second covers a link that an earlier turn wrote and nobody committed. It names each that is canonical and current and that no other document links now. The first `Stop` blocks once, in the same message as the other findings of ADR-0716.
 2. **The agent has three answers.** It links the document from the one its reader starts at, retires it, or leaves it and says why it stands alone. Lervo writes no link itself: which document should lead there is a judgment about content.
-3. **What is left goes to the next turn of the session, once.** The second `Stop` looks again and takes out what the turn linked. The session's next turn is told of the rest, within 24 hours and until a newer turn end.
+3. **What is left goes to the next turn of the session, once.** The second `Stop` looks at the whole turn again. It takes out what the turn linked and adds what it wrote after the first one, such as a new page that links the document asked about and that nothing leads to. It asks nothing, so the session's next turn is told of what is left: in the first prompt that delivers the line, within 24 hours and until a newer turn end. The line names the checkout when the turn also worked in another one.
 4. **After that, the next turn that writes the document is asked.** Decision 1 covers a document that was already unlinked, so one that a person or an unmanaged session committed gets the same question from the first managed turn that touches it.
 5. **One checkout asks once for each document.** A turn end does not name again what an earlier one there named, unless something linked the document in between. A reason for standing alone is therefore not asked for at every edit.
 6. **It is no suspicion.** The document's text is not in doubt, and the edit belongs in another document. So the names stand beside the suspicions in the turn-end set, `confirm` does not answer them, a declaration of current sources does not wait for them, and the background stage spends no provider call on them.
 
-`packages/repository-knowledge/src/document-unlinked-turn-end.ts` owns the question, and `packages/repository-knowledge/src/link-web-store.ts` the answer, by the rule of `packages/repository-knowledge/src/document-link-web.ts` that health counts with.
+`packages/repository-knowledge/src/document-unlinked-turn-end.ts` owns the question, `packages/repository-knowledge/src/document-unlinked-second-stop.ts` the second look, and `packages/repository-knowledge/src/link-web-store.ts` the answer, by the rule of `packages/repository-knowledge/src/document-link-web.ts` that health counts with.
 
 ## Rejected
 
@@ -45,15 +45,21 @@ A turn whose first `Stop` nothing else would block takes at least one more model
 - A document that nobody links and nobody writes again stays in the health count only. Health gives the count, not the paths.
 - The commits of people and unmanaged sessions raise no question when they are made.
 - Another worktree asks again about a document that stands alone on purpose, once.
-- The look at the second `Stop` can fail or pass its 2.5-second bound. The names then stay, and the next turn may be told of a document that was linked meanwhile. The line says when Lervo last looked.
+- The look at the second `Stop` can fail or pass its 2.5-second bound. It is then recorded as unchecked, the names of the first `Stop` stay, and the next turn may be told of a document that was linked meanwhile. The line says that Lervo looked before.
+- A turn without a prepared context, such as one answered from the cached base, is not looked at, at either `Stop`. When the record of the turn cannot be read, the second `Stop` is recorded as unchecked at the step `turn_context`.
+- When the mark that a prompt told the documents cannot be written, the next prompt tells them again.
+- The stored web keeps one state. When health or a command brings it to the checkout after the turn took an uncommitted link and before its `Stop`, that link is no longer known.
+- "Once for each document" lasts as long as the set that named it. The store keeps 512 sets. On 2026-12-29 the oldest without a suspicion was 96 hours old in `lervo` and 108 in `axli`, so an edit after about four days can bring the question again.
+- Links in HTML, `<page.md>`, a link whose text runs over two lines, and any past the 512th of a document are not read, here or in health. A document that only such a link reaches is named wrongly. None of the 200 documents unlinked on 2026-12-29 in `lervo`, `argo`, and `shiflo` was one.
+- A link that a merge commit removed while its conflict was resolved is not the turn's, because a merge counts for none of its paths.
 - How many agents link the document they are asked about is unknown until the installed product has run it.
 
 ## State, privacy, and failure meaning
 
-- A turn-end set gains `unlinkedDocuments`: at most 64 repository paths and no text. An earlier release ignores the field.
-- When Git or the store cannot answer, the turn end is recorded as unchecked with `check_failed` at the step `links`, never as a turn that left nothing. No event is added.
+- A turn-end set gains `unlinkedDocuments`, at most 64 repository paths and no text, and `unlinkedToldAt`, when a delivered prompt told the next turn of them. An earlier release ignores both. A set that only the second `Stop` recorded names no checked commit, so the resident still checks those of the turn.
+- When Git or the store cannot answer, at either `Stop`, the turn end is recorded as unchecked with `check_failed` at the step `links`, never as a turn that left nothing. When the second one cannot be recorded either, its hook says `unlinked_look_not_recorded` with the failure on its error output, and the turn ends. No event is added.
 
 ## Verification
 
-- `packages/repository-knowledge/test/document-unlinked-turn-end.test.ts` covers new documents, links lost by an edit, a deletion, or a superseded status, documents that were historical before, asking once, the next turn, and a web or Git that cannot be read.
-- `apps/cli/test/terminal-freshness-turn-end.test.ts` covers the first `Stop`, the second, and the next turn through the hook's own functions.
+- `packages/repository-knowledge/test/document-unlinked-turn-end.test.ts` covers new documents, links lost by an edit, a deletion, or a superseded status, documents that were historical before, asking once, a link nobody committed, documents written after the first `Stop`, a web brought to the edit before the `Stop`, a second look past its bound or without a web, telling one turn only, the checkout in the line, and a web or Git that cannot be read.
+- `apps/cli/test/terminal-freshness-turn-end.test.ts` covers the first `Stop`, the second as the hook answers it, one that can neither look nor record that, and the prompt that delivers the line.

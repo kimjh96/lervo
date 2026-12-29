@@ -6,6 +6,7 @@ import { confirmedPathStates } from "./document-freshness-answers.js";
 import { documentFreshnessCheckoutDigest } from "./document-freshness-kind.js";
 import {
   openDocumentFreshnessSuspicions,
+  documentFreshnessSuspicionSetId,
   type DocumentFreshnessSuspicionSettlement,
   type DocumentFreshnessSuspicionSetV1,
   type OpenDocumentFreshnessSuspicion,
@@ -22,7 +23,7 @@ import {
   documentFreshnessTurnChangeDigest,
   type DocumentFreshnessTurnChange,
 } from "./document-freshness-turn-end.js";
-import { sha256, stableId } from "./integrity.js";
+import { sha256 } from "./integrity.js";
 
 export type DocumentFreshnessConfirmation =
   | {
@@ -175,7 +176,7 @@ async function confirmTurnSuspicion(
   const occurredAt = confirmation.occurredAt;
   const set: DocumentFreshnessSuspicionSetV1 = {
     schemaVersion: 1,
-    suspicionSetId: stableId("kfsus", {
+    suspicionSetId: documentFreshnessSuspicionSetId({
       changeDigest,
       occurredAt,
       point: "turn_end",

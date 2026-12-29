@@ -20,6 +20,7 @@ import {
 import {
   documentsLeftUnlinked,
   documentsToldUnlinked,
+  linksStoredBefore,
   unlinkedDocuments,
 } from "./document-unlinked-turn-end.js";
 import { GENERATED_DURABLE_INSTRUCTION_DIRECTORY } from "./generated-durable-instructions.js";
@@ -100,15 +101,32 @@ export function failureOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-/** The web a turn is judged on, or why it cannot be brought up to date. */
-async function webForTurn(
-  root: string,
-  input: { record: boolean; now: Date; change: RelationNeighborhoodChange },
+/** What a turn is judged on. */
+export interface TurnWeb {
+  change: RelationNeighborhoodChange;
+  webs: RelationWebOfChange;
+  /** What the turn's documents linked before the web was brought to it. */
+  linkedBefore: readonly string[];
+}
+
+/** The web of a turn, or why it cannot be brought up to date. */
+export async function webOfTurn(
+  input: Pick<TurnEndInput, "root" | "change" | "now" | "record">,
   deadlineAt: number | undefined,
-): Promise<RelationWebOfChange | RelationWebRefreshFailure> {
-  if (input.record) return refreshRelationWebOfChange(root, { ...input, deadlineAt });
+): Promise<TurnWeb | RelationWebRefreshFailure> {
+  const { root, now } = input;
+  const authored = [...new Set(input.change.authoredPaths)];
+  const changedPaths = authored.filter((path) => existsSync(resolve(root, path)));
+  const present = new Set(changedPaths);
+  const change = { changedPaths, deletedPaths: authored.filter((path) => !present.has(path)) };
+  if (input.record) {
+    const linkedBefore = linksStoredBefore(root, change);
+    const webs = await refreshRelationWebOfChange(root, { now, change, deadlineAt });
+    return "failure" in webs ? webs : { change, webs, linkedBefore };
+  }
   try {
-    return { web: await readCurrentRelationWeb(root), summaries: null };
+    const webs = { web: await readCurrentRelationWeb(root), summaries: null };
+    return { change, webs, linkedBefore: [] };
   } catch (error) {
     return { failure: failureOf(error) };
   }
@@ -142,16 +160,22 @@ export type TurnEndLookup =
  * What the turn end has to say of unlinked documents. One an earlier turn end in this checkout named
  * is not named again until it was linked in between.
  */
-async function lookUpUnlinked(
+export async function lookUpUnlinked(
   input: Pick<TurnEndInput, "root" | "change" | "checkoutDigest">,
-  change: RelationNeighborhoodChange,
+  { change, linkedBefore }: Pick<TurnWeb, "change" | "linkedBefore">,
   sets: readonly DocumentFreshnessSuspicionSetV1[],
 ): Promise<{ unlinked: string[]; linkedSince: Set<string> }> {
   const { root } = input;
   const told = documentsToldUnlinked(sets, input.checkoutDigest);
   const still = new Set(unlinkedDocuments(root, [...told]));
   const git = gitDocumentLifecyclePort(root);
-  const left = await documentsLeftUnlinked(root, git, input.change.baseRevision, change);
+  const left = await documentsLeftUnlinked(
+    root,
+    git,
+    input.change.baseRevision,
+    change,
+    linkedBefore,
+  );
   return {
     unlinked: left.filter((path) => !still.has(path)),
     linkedSince: new Set([...told].filter((path) => !still.has(path))),
@@ -173,19 +197,12 @@ export async function lookUpTurnEnd(
 ): Promise<TurnEndLookup> {
   const { change } = input;
   const authored = new Set(change.authoredPaths);
-  const exists = (path: string) => existsSync(resolve(input.root, path));
-  const changedPaths = [...authored].filter(exists);
-  const present = new Set(changedPaths);
-  const deletedPaths = [...authored].filter((path) => !present.has(path));
   enter("relation_web");
-  const webs = await webForTurn(
-    input.root,
-    { record: input.record, now: input.now, change: { changedPaths, deletedPaths } },
-    deadlineAt,
-  );
-  if ("failure" in webs) return { reasonCode: "relation_web_stale", failure: webs.failure };
+  const turn = await webOfTurn(input, deadlineAt);
+  if ("failure" in turn) return { reasonCode: "relation_web_stale", failure: turn.failure };
   enter("policy");
-  const { web } = webs;
+  const { changedPaths, deletedPaths } = turn.change;
+  const { web, summaries } = turn.webs;
   const { recordRoots, summaryMinimumAreas } = documentFreshnessPolicy(
     await loadRepositoryKnowledgePolicy(input.root).catch(() => ({})),
   );
@@ -214,7 +231,7 @@ export async function lookUpTurnEnd(
   const sets = await readDocumentFreshnessSuspicionSets(input.stateRoot ?? input.root);
   enter("links");
   const { unlinked, linkedSince } = input.record
-    ? await lookUpUnlinked(input, { changedPaths, deletedPaths }, sets)
+    ? await lookUpUnlinked(input, turn, sets)
     : { unlinked: [], linkedSince: new Set<string>() };
   enter("judgment");
   const confirmed = confirmedThisTurn(input.root, sets, input.turnStartedAt);
@@ -227,7 +244,7 @@ export async function lookUpTurnEnd(
   const suspicions = all.filter(
     (suspicion) => !authored.has(suspicion.documentPath) && !confirmed.has(suspicion.documentPath),
   );
-  const summary = documentFreshnessSummaryNotice(webs.summaries, living, summaryMinimumAreas);
+  const summary = documentFreshnessSummaryNotice(summaries, living, summaryMinimumAreas);
   const notices = [
     documentFreshnessNotice(suspicions, TURN_END_SUBJECT),
     documentUnlinkedNotice(unlinked),

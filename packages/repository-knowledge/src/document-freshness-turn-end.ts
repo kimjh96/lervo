@@ -2,6 +2,7 @@ import { documentFreshnessCurrentHash } from "./document-freshness-unresolved.js
 import { documentFreshnessUncheckedNotice } from "./document-freshness-notice.js";
 import {
   MAXIMUM_SUSPECT_DOCUMENTS,
+  documentFreshnessSuspicionSetId,
   type DocumentFreshnessSuspicionSetV1,
 } from "./document-freshness-suspicion-queue.js";
 import {
@@ -24,7 +25,7 @@ import {
   type TurnEndLookup,
   type TurnEndStep,
 } from "./document-freshness-turn-end-lookup.js";
-import { canonicalJson, sha256, stableId } from "./integrity.js";
+import { canonicalJson, sha256 } from "./integrity.js";
 import { stopPastDeadline, WorkDeadlineExceededError } from "./work-deadline.js";
 
 export type { DocumentFreshnessTurnChange } from "./document-freshness-turn-end-lookup.js";
@@ -127,7 +128,7 @@ export async function checkDocumentFreshnessAtTurnEnd(
   const set: DocumentFreshnessSuspicionSetV1 = {
     schemaVersion: 1,
     // A turn that moved ends in two checkouts at once, where the same change has the same digest.
-    suspicionSetId: stableId("kfsus", {
+    suspicionSetId: documentFreshnessSuspicionSetId({
       changeDigest,
       occurredAt,
       point: "turn_end",

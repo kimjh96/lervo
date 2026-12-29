@@ -107,12 +107,23 @@ export const documentUnlinkedNotice = (paths: readonly string[]): string | null 
     (count) => `no other document links ${count} that this turn wrote or took a link from`,
   );
 
-/** ADR-1088: the notice of the session's next turn; null when its last one left none. */
-export const documentStillUnlinkedNotice = (paths: readonly string[]): string | null =>
+/**
+ * ADR-1088: the notice of the session's next turn; null when its last one left none to tell. A
+ * document of a checkout the turn is not in now names that one's root.
+ */
+export const documentStillUnlinkedNotice = (
+  documents: readonly { path: string; elsewhere: string | null }[],
+): string | null =>
   unlinkedNotice(
-    paths,
+    documents.map(({ path, elsewhere }) =>
+      elsewhere === null ? path : `${path} (in ${elsewhere})`,
+    ),
     (count) => `when it last looked, no other document linked ${count} of your last turn`,
   );
+
+/** ADR-1088: a second look that failed and could not be recorded as unchecked either. */
+export const documentUnlinkedUnrecordedNotice = (failure: string): string =>
+  `unlinked_look_not_recorded: Lervo could not look for unlinked documents at the end of this turn, nor record that: ${failure}`;
 
 /** ADR-0716 section 6: one line for a check that could not finish; it claims nothing passed. */
 export function documentFreshnessUncheckedNotice(subject: string, reasonCode: string): string {

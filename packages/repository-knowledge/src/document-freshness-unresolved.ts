@@ -17,11 +17,7 @@ import {
   documentFreshnessSuspicionActionable,
   type DocumentFreshnessSuspicionEvidence,
 } from "./document-freshness-suspicion.js";
-import {
-  linkedSinceNamed,
-  unlinkedAtNewestTurnEnd,
-  withoutLinked,
-} from "./document-unlinked-turn-end.js";
+import { linkedSinceNamed, withoutLinked } from "./document-unlinked-turn-end.js";
 import { sha256 } from "./integrity.js";
 
 /**
@@ -74,7 +70,7 @@ async function rootsOfSets<Root extends string | undefined>(
 }
 
 /** The sets of the session's newest turn end: one for each checkout the turn changed. */
-function newestTurnEnd(
+export function newestTurnEnd(
   sets: readonly DocumentFreshnessSuspicionSetV1[],
   sessionDigest: string,
 ): DocumentFreshnessSuspicionSetV1[] {
@@ -191,12 +187,62 @@ function summaryChangeLine(
   return age < DOCUMENT_FRESHNESS_UNRESOLVED_GRACE_MILLISECONDS ? newest.summaryNotice : null;
 }
 
+/** ADR-1088: the line of the documents a turn left unlinked, and the sets it speaks for. */
+export interface DocumentUnlinkedLine {
+  line: string;
+  suspicionSetIds: string[];
+}
+
+/**
+ * What the session's newest turn end left unlinked, for its next turn: none once a turn was told, or
+ * after the grace period. A checkout that is gone leaves nothing to link.
+ */
+async function unlinkedLine(
+  sets: readonly DocumentFreshnessSuspicionSetV1[],
+  input: { root: string; checkoutRoot?: CheckoutRootOf; sessionDigest: string; now: Date },
+): Promise<DocumentUnlinkedLine | null> {
+  const left = newestTurnEnd(sets, input.sessionDigest).filter(
+    (set) =>
+      set.unlinkedToldAt === undefined &&
+      (set.unlinkedDocuments ?? []).length > 0 &&
+      input.now.getTime() - Date.parse(set.occurredAt) <
+        DOCUMENT_FRESHNESS_UNRESOLVED_GRACE_MILLISECONDS,
+  );
+  if (left.length === 0) return null;
+  const rootOf = await rootsOfSets(left, input.root, input.checkoutRoot);
+  const found = left.filter((set) => rootOf(set) !== null);
+  const documents = found.flatMap((set) => {
+    const root = rootOf(set);
+    const elsewhere = root === input.root ? null : root;
+    return (set.unlinkedDocuments ?? []).map((path) => ({ path, elsewhere }));
+  });
+  const line = documentStillUnlinkedNotice(documents);
+  return line === null
+    ? null
+    : { line, suspicionSetIds: found.map(({ suspicionSetId }) => suspicionSetId) };
+}
+
+/** Marks the sets of a delivered {@link DocumentUnlinkedLine}, so no later prompt repeats it. */
+export async function markDocumentUnlinkedTold(
+  stateRoot: string,
+  suspicionSetIds: readonly string[],
+  now: Date,
+): Promise<void> {
+  const told = new Set(suspicionSetIds);
+  await updateDocumentFreshnessSuspicionSets(stateRoot, now, (sets) =>
+    sets.map((set) =>
+      told.has(set.suspicionSetId) ? { ...set, unlinkedToldAt: now.toISOString() } : set,
+    ),
+  );
+}
+
 /**
  * ADR-0716 section 6: the next turn's delta after a turn end. For a turn that ended with open
  * suspicions it lists the session's `unresolved` turn-end entries no later set decided and whose
  * document has not changed since, such as "README.md is still suspect (links
  * docs/architecture/system.md)"; once the queue takes an entry, it is the freshness stage's, and
- * its line drops. A summary-set change the turn end reported without blocking comes first.
+ * its line drops. A summary-set change the turn end reported without blocking comes first. The
+ * documents the turn left unlinked come apart, because their line is told once.
  */
 export async function documentFreshnessTurnDelta(input: {
   stateRoot: string;
@@ -204,7 +250,7 @@ export async function documentFreshnessTurnDelta(input: {
   checkoutRoot?: CheckoutRootOf;
   sessionDigest: string;
   now: Date;
-}): Promise<string[]> {
+}): Promise<{ lines: string[]; unlinked: DocumentUnlinkedLine | null }> {
   const sets = await readDocumentFreshnessSuspicionSets(input.stateRoot);
   const sessionSets = sets.filter(
     (set) => set.enforcementPoint === "turn_end" && set.sessionDigest === input.sessionDigest,
@@ -230,10 +276,7 @@ export async function documentFreshnessTurnDelta(input: {
     return root === null || changedSinceSuspected(root, document) ? [] : [{ root, document }];
   });
   const summary = summaryChangeLine(sessionSets, input.now);
-  const lines = [
-    summary,
-    documentStillUnlinkedNotice(unlinkedAtNewestTurnEnd(sessionSets, input.now)),
-  ].filter((line) => line !== null);
+  const lines = summary === null ? [] : [summary];
   for (const { root, document } of still.slice(0, MAXIMUM_STILL_SUSPECT_LINES)) {
     const reason =
       document.reasons.find((item) => item.reason !== "target_amended") ?? document.reasons[0]!;
@@ -247,5 +290,5 @@ export async function documentFreshnessTurnDelta(input: {
     lines.push(
       `Lervo: ${more} more document${more === 1 ? " is" : "s are"} still suspect; see lervo knowledge freshness suspects.`,
     );
-  return lines;
+  return { lines, unlinked: await unlinkedLine(sets, input) };
 }

@@ -3,14 +3,13 @@
 import { resolve } from "node:path";
 
 import {
-  DOCUMENT_FRESHNESS_UNRESOLVED_GRACE_MILLISECONDS,
   MAXIMUM_SUSPECT_DOCUMENTS,
   type DocumentFreshnessSuspicionSetV1,
 } from "./document-freshness-suspicion-queue.js";
 import type { DocumentLifecycleGitPort } from "./document-lifecycle-git.js";
 import { documentLinksOf } from "./document-link-web.js";
 import { archiveScopes, historicalDocumentMarker } from "./historical-documents.js";
-import { unlinkedAmong } from "./link-web-store.js";
+import { currentLinkTargets, unlinkedAmong } from "./link-web-store.js";
 import { relationWebTaxonomy } from "./relation-web-checkout.js";
 import { relationWebReadsDocument } from "./relation-web-documents.js";
 import { refreshRelationWebOfChange } from "./relation-web-change-refresh.js";
@@ -30,14 +29,28 @@ export function unlinkedDocuments(root: string, paths: readonly string[]): strin
 }
 
 /**
+ * What the documents of `change` linked when the web was last stored. That is before the turn's own
+ * refresh, so it holds the links an earlier turn wrote and nobody committed. None without a web.
+ */
+export const linksStoredBefore = (
+  root: string,
+  { changedPaths, deletedPaths }: RelationNeighborhoodChange,
+): string[] =>
+  readStoredRelationWeb(resolve(root, RELATION_WEB_STATE_PATH), (database) =>
+    currentLinkTargets(database, [...changedPaths, ...deletedPaths]),
+  ) ?? [];
+
+/**
  * The documents a turn answers for that nothing links now: those it wrote, and those a document it
- * changed or deleted linked at `base`. The stored web has to be brought to the turn first.
+ * changed or deleted linked at `base` or by `storedBefore`. The stored web has to be brought to the
+ * turn first.
  */
 export async function documentsLeftUnlinked(
   root: string,
   git: Pick<DocumentLifecycleGitPort, "blobs">,
   base: string,
   { changedPaths, deletedPaths }: RelationNeighborhoodChange,
+  storedBefore: readonly string[],
 ): Promise<string[]> {
   const written = changedPaths.filter(relationWebReadsDocument);
   const before = [...written, ...deletedPaths.filter(relationWebReadsDocument)];
@@ -55,7 +68,7 @@ export async function documentsLeftUnlinked(
       ? []
       : documentLinksOf({ path, content }).map(({ target }) => target);
   });
-  return unlinkedDocuments(root, [...new Set([...written, ...linkedBefore])]);
+  return unlinkedDocuments(root, [...new Set([...written, ...linkedBefore, ...storedBefore])]);
 }
 
 /** The documents earlier turn ends in this checkout named as unlinked and none has seen linked. */
@@ -115,20 +128,3 @@ export async function linkedSinceNamed(
 /** What a set keeps of the documents its turn end named. */
 export const keptUnlinkedDocuments = (paths: readonly string[]) =>
   paths.length === 0 ? {} : { unlinkedDocuments: paths.slice(0, MAXIMUM_SUSPECT_DOCUMENTS) };
-
-/** The documents the session's newest turn end left unlinked, while its next turn is told of them. */
-export function unlinkedAtNewestTurnEnd(
-  ofSession: readonly DocumentFreshnessSuspicionSetV1[],
-  now: Date,
-): string[] {
-  const newest = ofSession.reduce(
-    (latest, { occurredAt }) => (occurredAt > latest ? occurredAt : latest),
-    "",
-  );
-  const age = now.getTime() - Date.parse(newest);
-  if (!(age < DOCUMENT_FRESHNESS_UNRESOLVED_GRACE_MILLISECONDS)) return [];
-  const left = ofSession.flatMap((set) =>
-    set.occurredAt === newest ? (set.unlinkedDocuments ?? []) : [],
-  );
-  return [...new Set(left)];
-}

@@ -4,6 +4,7 @@ import {
   documentFreshnessSuspicionActionable,
   type DocumentFreshnessSuspicion,
 } from "./document-freshness-suspicion.js";
+import { stableId } from "./integrity.js";
 
 /**
  * ADR-0716 section 7 suspicion sets: what one enforcement point found for one change, and how each
@@ -76,6 +77,8 @@ export interface DocumentFreshnessSuspicionSetV1 {
    * document links them. One leaves the list when a later look in this checkout finds it linked.
    */
   unlinkedDocuments?: string[];
+  /** Additive (turn end, ADR-1088): when the session's next turn was told of them. */
+  unlinkedToldAt?: string;
 }
 
 /** One queued suspicion the freshness stage may send to a provider. */
@@ -88,7 +91,15 @@ export interface QueuedDocumentFreshnessSuspicion {
   document: DocumentFreshnessSuspectDocument;
 }
 
-export const DOCUMENT_FRESHNESS_SUSPICION_SET_ID = /^kfsus_[a-f0-9]{24}$/u;
+const SUSPICION_SET_ID_PREFIX = "kfsus";
+export const DOCUMENT_FRESHNESS_SUSPICION_SET_ID = new RegExp(
+  `^${SUSPICION_SET_ID_PREFIX}_[a-f0-9]{24}$`,
+  "u",
+);
+/** The ID of the set these facts name: the same facts give the same set. */
+export const documentFreshnessSuspicionSetId = (
+  identity: Readonly<Record<string, unknown>>,
+): string => stableId(SUSPICION_SET_ID_PREFIX, identity);
 export const MAXIMUM_SUSPECT_DOCUMENTS = 64;
 export const MAXIMUM_SUSPICION_REASONS = 256;
 /** A reason names at most two paths: its target and what it was reached through. */

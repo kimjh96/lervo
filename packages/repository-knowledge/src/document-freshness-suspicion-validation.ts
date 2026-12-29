@@ -115,6 +115,7 @@ export function validDocumentFreshnessSuspicionSet(
     (set.unlinkedDocuments === undefined ||
       (Array.isArray(set.unlinkedDocuments) &&
         set.unlinkedDocuments.length <= MAXIMUM_SUSPECT_DOCUMENTS &&
-        set.unlinkedDocuments.every(relativePath)))
+        set.unlinkedDocuments.every(relativePath))) &&
+    (set.unlinkedToldAt === undefined || validDocumentFreshnessTime(set.unlinkedToldAt))
   );
 }
