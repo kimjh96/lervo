@@ -66,7 +66,22 @@ export interface StoreInstructionPlanning {
    * sentence that no longer holds never decides anything again.
    */
   partsNote(path: string): string;
+  /**
+   * The state of an active rule with sentences that were replaced or have ended, such as
+   * `parts@12`; null for any other rule. Words the owner says now bring the whole rule back, so
+   * they are planned as a new statement, named by this state.
+   */
+  partsOver(path: string): string | null;
+  /** The rules in force that took the place of the rule's sentences now, by their former paths. */
+  replacedPartsBy(path: string): readonly string[];
 }
+
+/**
+ * When the owner said the words a plan is for. `said_now`: the words state a rule, so one with
+ * sentences that are over is stated whole again. `said_before`: the words a stored rule came from
+ * are read again, so what ended or was replaced since stays so.
+ */
+export type PlannedWords = "said_now" | "said_before";
 
 /**
  * The rule's state, or `unreadable` for a stored profile that cannot be read, with its profile when
@@ -117,14 +132,15 @@ function keptForCurrentText(
  * The readers a plan takes from a store snapshot, or none while the repository holds the rules, so
  * every plan of an owner statement reads the store the same way.
  */
-export function storePlanReaders(store: StoreInstructionPlanning | null) {
-  return store === null
-    ? {}
-    : {
-        readRule: store.readRule,
-        readTarget: store.readTarget,
-        readTargetState: store.readTargetState,
-      };
+export function storePlanReaders(store: StoreInstructionPlanning | null, words: PlannedWords) {
+  if (store === null) return {};
+  const { readRule, readTarget, readTargetState, partsOver } = store;
+  if (words === "said_before") return { readRule, readTarget, readTargetState };
+  return {
+    readRule,
+    readTarget: async (path: string) => (partsOver(path) === null ? readTarget(path) : null),
+    readTargetState: async (path: string) => (await readTargetState(path)) ?? partsOver(path),
+  };
 }
 
 /** The rule ID a generated rule path names, or undefined for any other path. */
@@ -147,16 +163,13 @@ export async function storeInstructionPlanning(
   const heldKept = new Map<string, readonly KnowledgeRuleHeldKept[]>();
   const partlyReplacedBy = new Map<string, Set<string>>();
   const partsNotes = new Map<string, string>();
+  const partsOver = new Map<string, string>();
+  const replacedPartsBy = new Map<string, string[]>();
   for (const item of ledger.items.values()) {
     if (item.kind !== "owner_rule") continue;
     const { state, profile } = await planningProfile(storage, ledger, item.itemId);
-    if (state !== "active") {
-      const profileItemId = knowledgeRuleProfileItemId(item.itemId);
-      outOfForce.set(
-        item.itemId,
-        `${state}@${ledger.history.get(profileItemId)?.at(-1)?.version ?? 0}`,
-      );
-    }
+    const profileVersion = contentVersion(ledger, knowledgeRuleProfileItemId(item.itemId));
+    if (state !== "active") outOfForce.set(item.itemId, `${state}@${profileVersion}`);
     if (state === "superseded" || state === "retired") continue;
     const text = new TextDecoder().decode(await readKnowledgeContent(storage, item.contentHash));
     replaceable.set(item.itemId, text);
@@ -164,7 +177,14 @@ export async function storeInstructionPlanning(
     if (profile === null) continue;
     // As delivery says it: a part whose later rule is out of force holds again.
     const now = await knowledgeRulePartsNow(storage, ledger, profile, text);
-    partsNotes.set(item.itemId, knowledgeRulePartsNote(now));
+    const partsNote = knowledgeRulePartsNote(now);
+    partsNotes.set(item.itemId, partsNote);
+    if (state === "active" && partsNote !== "")
+      partsOver.set(item.itemId, `parts@${profileVersion}`);
+    replacedPartsBy.set(
+      item.itemId,
+      [...new Set((now.replacedParts ?? []).map(({ by }) => generatedRulePath(by)))].sort(),
+    );
     for (const { by } of profile.replacedParts ?? []) {
       const older = partlyReplacedBy.get(by) ?? new Set<string>();
       partlyReplacedBy.set(by, older.add(generatedRulePath(item.itemId)));
@@ -191,6 +211,8 @@ export async function storeInstructionPlanning(
     heldKept,
     partlyReplacedBy: (ruleId) => [...(partlyReplacedBy.get(ruleId) ?? [])].sort(),
     partsNote: (path) => partsNotes.get(generatedRuleIdOf(path) ?? "") ?? "",
+    partsOver: (path) => partsOver.get(generatedRuleIdOf(path) ?? "") ?? null,
+    replacedPartsBy: (path) => replacedPartsBy.get(generatedRuleIdOf(path) ?? "") ?? [],
   };
 }
 
