@@ -3,41 +3,44 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-const rule = (text: string, selector: string) =>
-  new RegExp(`(?:^|\\})\\s*${selector}\\s*\\{([^}]*)\\}`, "u").exec(text)?.[1] ?? "";
+const sheetOf = (name: string) =>
+  readFileSync(join(import.meta.dirname, `../src/${name}/${name}.module.css`), "utf8").replace(
+    /\/\*[\s\S]*?\*\//gu,
+    "",
+  );
 
-describe("a status line's dot", () => {
-  it("says the line's state with one dot that breathes, stands amber, or leaves its place empty (owner, 2026-12-07)", () => {
-    const sheet = readFileSync(
-      join(import.meta.dirname, "../src/LineDot/LineDot.module.css"),
-      "utf8",
-    ).replace(/\/\*[\s\S]*?\*\//gu, "");
-    const dot = rule(sheet, "\\.dot");
-    expect(dot).toContain("width: var(--size-dot-default);");
-    expect(dot).toContain("background: var(--color-status-working);");
-    // The strength is the base less the breath, each registered, so a change of state crosses over
-    // the change duration from the strength on screen; WebKit cuts it where an animation is taken off.
-    expect(sheet).toMatch(/@property --dot-base \{\s*syntax: "<number>";/u);
-    expect(sheet).toMatch(/@property --dot-depth \{\s*syntax: "<number>";/u);
-    // The breath is the shared `--lervo-breath`, which `motion.css` registers and breathes once.
-    expect(sheet).not.toContain("@keyframes");
-    expect(dot).toContain(
-      "opacity: calc(var(--dot-base) - var(--dot-depth) * var(--lervo-breath));",
-    );
-    expect(dot).toMatch(/transition:\s*background-color var\(--motion-duration-change\)/u);
-    expect(dot).toContain("--dot-base var(--motion-duration-change)");
-    expect(dot).toContain("--dot-depth var(--motion-duration-change)");
-    // The breath is never taken off the dot: it rests while the dot is still.
-    expect(dot).toMatch(
+const rule = (sheet: string, selector: string) =>
+  [...sheet.matchAll(/([^{}]+)\{([^{}]*)\}/gu)]
+    .filter(([, selectors]) =>
+      (selectors ?? "").split(",").some((each) => each.trim() === selector),
+    )
+    .map(([, , body]) => body)
+    .join("");
+
+// A status crosses a still mark and a breathing one in one place. Their strengths add to the
+// strength on screen only while both cross on one clock and the breath is never taken off, which
+// WebKit would cut in one frame (ADE motion, "Working status"). The motion rules check reads the
+// strengths frame by frame; this holds the parts it cannot name.
+describe.each([
+  ["LineDot", ".dot::before", "change"],
+  ["StatusRing", ".light::before", "enter"],
+])("%s", (name, still, clock) => {
+  const sheet = sheetOf(name);
+  const crossing = `opacity var(--motion-duration-${clock}) var(--motion-easing-fade)`;
+
+  it("crosses its still mark and its breath on one clock, and adds their strengths", () => {
+    expect(rule(sheet, still)).toContain(crossing);
+    expect(rule(sheet, ".breath")).toContain(crossing);
+    expect(rule(sheet, ".breath")).toContain("mix-blend-mode: plus-lighter;");
+    expect(sheet).toContain("isolation: isolate;");
+  });
+
+  it("rests its breath while it is still, and takes it off only under reduced motion", () => {
+    expect(rule(sheet, ".breath::after")).toMatch(
       /animation:\s*global\(lervo-breathe\)\s+var\(--motion-duration-breathe\)\s+var\(--motion-easing-breathe\)\s+infinite\s+alternate\s+paused;/u,
     );
-    const working = rule(sheet, '\\.dot\\[data-tone="working"\\]');
-    expect(working).toContain("--dot-depth: calc(1 - var(--motion-breathe-min-opacity));");
-    expect(working).toContain("animation-play-state: running;");
-    expect(working).not.toMatch(/(?:^|[\s;])animation:/u);
-    expect(rule(sheet, '\\.dot\\[data-tone="attention"\\]')).toContain(
-      "background: var(--color-status-needs-you);",
+    expect(sheet.split("@media (prefers-reduced-motion: reduce)")[0]).not.toContain(
+      "animation: none",
     );
-    expect(rule(sheet, '\\.dot\\[data-tone="none"\\]')).toContain("--dot-base: 0;");
   });
 });

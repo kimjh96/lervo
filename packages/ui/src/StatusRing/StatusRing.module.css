@@ -1,26 +1,3 @@
-/* How much of the ring shows, its strength, and how deep its breath goes: the ring paints
-   `shown * (base - depth * breath)`. Its strength and depth follow its tone and move together on
-   one clock, so a change of state moves it straight to its new strength, and a ring that goes only
-   scales what it showed, without ever taking the breath off, which WebKit would cut in one frame
-   (ADE motion, "Working status"). */
-@property --ring-shown {
-  syntax: "<number>";
-  inherits: false;
-  initial-value: 0;
-}
-
-@property --ring-base {
-  syntax: "<number>";
-  inherits: false;
-  initial-value: 0;
-}
-
-@property --ring-depth {
-  syntax: "<number>";
-  inherits: false;
-  initial-value: 0;
-}
-
 .ring {
   position: relative;
   display: inline-grid;
@@ -28,63 +5,82 @@
 }
 
 /* The ring sits a step outside the mark, so the mark keeps its size and the row its rhythm. It
-   fades in over enter and out over leave in its last color and at the strength it had. Its breath
-   rests while it is still or gone. A status is not a control, so its color changes over `change`
-   and its strength over `enter`, at once under reduced motion. */
-.ring::after {
-  --ring-base: 1;
-
+   fades in over enter and out over leave, in its last color and at the strength it had. */
+.light {
   position: absolute;
   inset: calc(var(--size-ring-gap) * -1);
-  border: var(--size-ring-width) solid transparent;
-  border-radius: var(--radius-full);
-  opacity: calc(var(--ring-shown) * (var(--ring-base) - var(--ring-depth) * var(--lervo-breath)));
-  /* A change of tone changes its color over the color duration, as the footer's dot and an agent's
-     state word do (motion, "Status tone changes"). */
-  transition:
-    --ring-shown var(--motion-duration-leave) var(--motion-easing-fade),
-    --ring-base var(--motion-duration-enter) var(--motion-easing-fade),
-    --ring-depth var(--motion-duration-enter) var(--motion-easing-fade),
-    border-color var(--motion-duration-color) var(--motion-easing-standard);
-  animation: global(lervo-breathe) var(--motion-duration-breathe) var(--motion-easing-breathe)
-    infinite alternate paused;
-  content: "";
+  isolation: isolate;
+  opacity: 0;
+  transition: opacity var(--motion-duration-leave) var(--motion-easing-fade);
   pointer-events: none;
 }
 
-.ring[data-shown]::after {
-  --ring-shown: 1;
-
-  transition-duration:
-    var(--motion-duration-enter), var(--motion-duration-enter), var(--motion-duration-enter),
-    var(--motion-duration-color);
+.ring[data-shown] > .light {
+  opacity: 1;
+  transition-duration: var(--motion-duration-enter);
 }
 
-/* The tone keeps its color while the ring fades out, so it leaves in its last color. */
-.ring[data-tone="attention"]::after {
-  border-color: var(--color-status-needs-you);
+/* The ring is drawn twice in one place: still at full strength, and breathing. A change of tone
+   crosses the two over `enter`, and the strengths add, so it moves straight from the strength on
+   screen to the new one. Each moves its own opacity, which WebKit runs on the compositor, and the
+   breath is never taken off, which would cut the strength in one frame (ADE motion, "Working
+   status"). A change of tone changes the color over the color duration, as the footer's dot and an
+   agent's state word do (motion, "Status tone changes"). */
+.light::before,
+.breath::after {
+  position: absolute;
+  inset: 0;
+  border: var(--size-ring-width) solid transparent;
+  border-radius: var(--radius-full);
+  content: "";
 }
 
-.ring[data-tone="working"]::after {
-  border-color: var(--color-status-working);
+.light::before {
+  opacity: 0;
+  transition:
+    opacity var(--motion-duration-enter) var(--motion-easing-fade),
+    border-color var(--motion-duration-color) var(--motion-easing-standard);
 }
 
-/* The working ring breathes from full strength down to the breath's faintest. Its depth follows its
-   tone alone, so it leaves at the strength it had. */
-.ring[data-tone="working"]::after {
-  --ring-depth: calc(1 - var(--motion-breathe-min-opacity));
+.breath {
+  position: absolute;
+  inset: 0;
+  mix-blend-mode: plus-lighter;
+  transition: opacity var(--motion-duration-enter) var(--motion-easing-fade);
 }
 
-/* While it breathes, the ring is a layer of its own. WebKit moves a registered number on the main
-   thread, so without one every frame repaints what the ring stands on, which in the sidebar is a
-   layer as large as the window (ADE motion, "Performance"). */
-.ring[data-shown][data-tone="working"]::after {
-  will-change: opacity;
+/* The breath rests while the ring is still or gone, and goes on from there. */
+.breath::after {
+  transition: border-color var(--motion-duration-color) var(--motion-easing-standard);
+  animation: global(lervo-breathe) var(--motion-duration-breathe) var(--motion-easing-breathe)
+    infinite alternate paused;
+}
+
+.ring[data-shown][data-tone="working"] > .light > .breath::after {
   animation-play-state: running;
 }
 
+.ring[data-tone="attention"] > .light::before {
+  opacity: 1;
+}
+
+.ring[data-tone="attention"] > .light > .breath {
+  opacity: 0;
+}
+
+/* The tone keeps its color while the ring fades out, so it leaves in its last color. */
+.ring[data-tone="attention"] > .light::before,
+.ring[data-tone="attention"] > .light > .breath::after {
+  border-color: var(--color-status-needs-you);
+}
+
+.ring[data-tone="working"] > .light::before,
+.ring[data-tone="working"] > .light > .breath::after {
+  border-color: var(--color-status-working);
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .ring::after {
+  .breath::after {
     animation: none;
   }
 }

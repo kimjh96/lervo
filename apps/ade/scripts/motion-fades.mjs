@@ -7,12 +7,12 @@ const SHARED_FADE_INS = new Set(["lervo-appear", "lervo-arrive"]);
 export const KEYFRAMES = /@keyframes\s+([\w-]+)\s*\{((?:[^{}]*\{[^{}]*\})*[^{}]*)\}/gu;
 
 /**
- * The properties that move an opacity when a keyframe sets them: opacity itself, the registered
- * numbers an opacity is made of (`parts`), and every number an opacity in `source` reads. A fade
+ * The properties that move an opacity when a keyframe sets them: opacity itself and
+ * every number an opacity in `source` reads. A fade
  * made of a number fades the element as much as one made of opacity (Orin, 2026-12-07).
  */
-export function opacityMovers(source, parts) {
-  const movers = new Set(["opacity", ...parts]);
+export function opacityMovers(source) {
+  const movers = new Set(["opacity"]);
   for (const [, value] of source.matchAll(/(?:^|[;{\s])opacity\s*:\s*([^;{}]+)/gu))
     for (const [, name] of value.matchAll(/var\(\s*(--[\w-]+)/gu)) movers.add(name);
   return movers;

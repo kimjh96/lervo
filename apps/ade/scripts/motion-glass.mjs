@@ -150,11 +150,11 @@ function wornOpeningViolations(source, file, worn) {
 }
 
 /**
- * The violations of one stylesheet's glass; `parts` are the numbers an opacity is made of, and `worn`
- * the classes it gives an element that wears the shared glass (`glassWearers`).
+ * The violations of one stylesheet's glass; `worn` holds the classes it gives an
+ * element that wears the shared glass (`glassWearers`).
  */
-export function glassMotionViolations(source, file, parts, worn) {
-  const movers = opacityMovers(source, parts);
+export function glassMotionViolations(source, file, worn) {
+  const movers = opacityMovers(source);
   return [
     ...blurFadeViolations(source, file, movers, worn),
     ...glassClosingViolations(source, file, movers, worn),

@@ -8,8 +8,7 @@ const KEYFRAMES = /@keyframes\s+([\w-]+)\s*\{((?:[^{}]*\{[^{}]*\})*[^{}]*)\}/gu;
 
 /**
  * What a keyframe draws, whatever it is named and whichever number it moves: stops read as
- * percentages, every custom property a stop sets reads as one, and case and spaces go. A local
- * breath on `--dot-wave` is then the shared `lervo-breathe` on `--lervo-breath`.
+ * percentages, every custom property a stop sets reads as one, and case and spaces go.
  */
 function drawn(body) {
   return body

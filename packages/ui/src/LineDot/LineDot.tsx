@@ -8,5 +8,9 @@ import styles from "./LineDot.module.css";
  * technology passes over it.
  */
 export function LineDot(props: { tone: "working" | "attention" | "none" }) {
-  return <span className={styles.dot} data-tone={props.tone} aria-hidden="true" />;
+  return (
+    <span className={styles.dot} data-tone={props.tone} aria-hidden="true">
+      <span className={styles.breath} />
+    </span>
+  );
 }

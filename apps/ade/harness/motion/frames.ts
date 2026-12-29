@@ -1,6 +1,7 @@
 // The motion harness's eyes (ADE motion, "The six motion rules"): what a person would see in a
 // scene's place, how visible each text is and where its probes stand, and which elements join or
 // leave it.
+import { drawnStrength } from "../drawn-strength";
 
 /** What one frame of a scene shows. */
 export interface Frame {
@@ -44,10 +45,11 @@ export interface Reading {
   readonly leaving?: string;
   /**
    * Elements with no words to follow, such as an icon, read by how visible their most visible
-   * match is: a name for each selector, read into `values`. A selector that ends in `::after`
-   * reads that pseudo-element.
+   * match is: a name for each selector, read into `values`.
    */
   readonly marks?: Readonly<Record<string, string>>;
+  /** Marks drawn in layers whose strengths add, such as a status ring, read as `marks` are. */
+  readonly layered?: Readonly<Record<string, string>>;
   /**
    * Elements a mask cuts a circle out of, such as a mark the next mark of its group overlaps: a
    * name for each selector, and each match's circle radius read as the width of a probe named for
@@ -139,40 +141,19 @@ function cutOf(element: Element): number {
   return Math.round(Number(radius[1]) * 100) / 100;
 }
 
-const AFTER = "::after";
-
 /**
- * How visible each match of a mark's selector is. A selector that ends in `::after` reads what a
- * component paints on that pseudo-element, such as a status ring, times its element's opacity.
- */
-function marked(place: Element, selector: string): number[] {
-  const pseudo = selector.endsWith(AFTER);
-  const elements = place.querySelectorAll(pseudo ? selector.slice(0, -AFTER.length) : selector);
-  return [...elements].map(
-    (each) => seen(each) * (pseudo ? Number(getComputedStyle(each, AFTER).opacity) : 1),
-  );
-}
-
-/**
- * Whether a match of a mark's selector plays an endless animation. The harness clock runs every
- * animation slowly but keeps its play state, so a paused breath reads as paused.
+ * Whether a match of a layered mark's selector plays an endless animation. The harness clock runs
+ * every animation slowly but keeps its play state, so a paused breath reads as paused.
  */
 function loops(place: Element, selector: string): boolean {
-  const pseudo = selector.endsWith(AFTER) ? AFTER : null;
-  const elements = place.querySelectorAll(
-    pseudo === null ? selector : selector.slice(0, -AFTER.length),
-  );
-  return [...elements].some((each) =>
+  return [...place.querySelectorAll(selector)].some((each) =>
     each
-      .getAnimations({ subtree: pseudo !== null })
+      .getAnimations({ subtree: true })
       .some(
         (animation) =>
           animation instanceof CSSAnimation &&
-          animation.effect instanceof KeyframeEffect &&
-          animation.effect.target === each &&
-          animation.effect.pseudoElement === pseudo &&
           animation.playState === "running" &&
-          animation.effect.getComputedTiming().endTime === Number.POSITIVE_INFINITY,
+          animation.effect?.getComputedTiming().endTime === Number.POSITIVE_INFINITY,
       ),
   );
 }
@@ -196,7 +177,12 @@ export function read(place: Element, reading: Reading): Frame {
     );
   // An element with no words, such as an icon, reads as its most visible match.
   for (const [name, selector] of Object.entries(reading.marks ?? {}))
-    values[name] = Math.max(0, ...marked(place, selector));
+    values[name] = Math.max(0, ...[...place.querySelectorAll(selector)].map(seen));
+  for (const [name, selector] of Object.entries(reading.layered ?? {}))
+    values[name] = Math.max(
+      0,
+      ...[...place.querySelectorAll(selector)].map((each) => seen(each) * drawnStrength(each)),
+    );
   const names = reading.names ?? [];
   const isName = (text: string) => names.some((name) => text.includes(name));
   const separators: Frame["separators"][number][] = [];
@@ -251,7 +237,7 @@ export function read(place: Element, reading: Reading): Frame {
   const gone = reading.leaving === undefined ? null : place.querySelector(reading.leaving);
   const leaving =
     gone === null ? null : { opacity: seen(gone), width: gone.getBoundingClientRect().width };
-  const looping = Object.entries(reading.marks ?? {})
+  const looping = Object.entries(reading.layered ?? {})
     .filter(([, selector]) => loops(place, selector))
     .map(([name]) => name);
   return { values, separators, boxes, whole, leaving, loops: looping };

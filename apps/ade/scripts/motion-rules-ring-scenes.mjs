@@ -14,6 +14,9 @@ const ms = (token) => Number.parseFloat(MOTION.duration[token].$value);
  */
 const settled = (at, token) => at + ms(token) + 2 * 16;
 
+/** The part of a status ring that draws it, in layers. */
+const RING = "[data-tone] > [aria-hidden]";
+
 /** The ring scenes, in the shape of `SCENES`. */
 export const RING_SCENES = [
   // pli_940d8c1b: the sidebar ring took its breath off when its agent stopped working, and WebKit
@@ -27,15 +30,15 @@ export const RING_SCENES = [
     label: `ring-to-${to}`,
     events: [[600, state]],
     until: 1000,
-    reading: { marks: { ring: "[data-tone]::after" } },
+    reading: { layered: { ring: RING } },
     continuous: ["ring"],
     rests: [{ value: "ring", from: 600, to: strength, by: settled(600, token) }],
     rules: [3],
   })),
   {
     // The ring stops in the middle of its breath and starts again from there: its breath rests at
-    // the strength it reached, so the return reads a wave that is not at its start. A ring that set
-    // its depth at once on its return would cut there, which a ring that never breathed hides.
+    // the strength it reached, so the return crosses to a breath that is not at its start. A ring that
+    // went back to its breath at once would cut there, which a ring that never breathed hides.
     name: "ring",
     label: "ring-back-to-working",
     events: [
@@ -43,7 +46,7 @@ export const RING_SCENES = [
       [1400, 0],
     ],
     until: 1800,
-    reading: { marks: { ring: "[data-tone]::after" } },
+    reading: { layered: { ring: RING } },
     continuous: ["ring"],
     rests: [{ value: "ring", from: 600, until: 1400, to: 1, by: settled(600, "enter") }],
     rules: [3],
@@ -58,7 +61,7 @@ export const RING_SCENES = [
       [1000, 0],
     ],
     until: 1400,
-    reading: { marks: { ring: "[data-tone]::after" } },
+    reading: { layered: { ring: RING } },
     continuous: ["ring"],
     rests: [{ value: "ring", from: 600, until: 1000, to: 0, by: settled(600, "leave") }],
     rules: [3],
@@ -72,9 +75,9 @@ export const RING_SCENES = [
     events: [[600, 1]],
     until: 1000,
     reading: {
-      marks: {
-        ring: '[data-mark="breathing"] [data-tone]::after',
-        whole: '[data-mark="whole"] [data-tone]::after',
+      layered: {
+        ring: `[data-mark="breathing"] ${RING}`,
+        whole: `[data-mark="whole"] ${RING}`,
       },
     },
     beside: ["whole"],
