@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   freshnessEvidencePathAllowed,
-  removedNameSourceAllowed,
+  freshnessEvidenceFileAllowed,
 } from "../src/document-freshness-evidence-path.js";
 
 describe("the paths freshness evidence may read (ADR-1070)", () => {
@@ -33,6 +33,26 @@ describe("the paths freshness evidence may read (ADR-1070)", () => {
     ["", "no path"],
   ])("bars %s: %s", (path) => {
     expect(freshnessEvidencePathAllowed(path)).toBe(false);
-    expect(removedNameSourceAllowed(path)).toBe(false);
+    expect(freshnessEvidenceFileAllowed(path)).toBe(false);
+  });
+
+  it.each([
+    ".env",
+    ".env.production",
+    "config/credentials.json",
+    "certs/server.pem",
+    "certs/server.key",
+    "src/budget-tokens.ts",
+  ])("binds %s and sends none of its bytes", (path) => {
+    expect(freshnessEvidencePathAllowed(path)).toBe(true);
+    expect(freshnessEvidenceFileAllowed(path)).toBe(false);
+  });
+
+  it.each([
+    ".env.example",
+    "packages/design-tokens/src/index.ts",
+    "docs/decisions/knowledge/0100-keep-tokens-out.md",
+  ])("sends %s, which no secret name covers", (path) => {
+    expect(freshnessEvidenceFileAllowed(path)).toBe(true);
   });
 });

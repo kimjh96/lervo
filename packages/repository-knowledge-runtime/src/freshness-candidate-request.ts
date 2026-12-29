@@ -10,7 +10,7 @@ import {
 } from "@lervo/repository-knowledge";
 
 import {
-  freshnessDependenciesCurrent,
+  freshnessDependencyDrift,
   type FreshnessDependencyCapture,
 } from "./freshness-dependencies.js";
 import {
@@ -140,8 +140,8 @@ export async function admitRequest(input: {
     );
   if (dependencies.witness === null)
     return withheld("freshness_evidence_unavailable", null, [dependencies.gap]);
-  if (!(await freshnessDependenciesCurrent(input.root, dependencies.witness)))
-    return withheld("freshness_evidence_unavailable");
+  const drift = await freshnessDependencyDrift(input.root, dependencies.witness);
+  if (drift.length > 0) return withheld("freshness_evidence_unavailable", null, drift);
   const unsent = freshnessRequestDeferral(
     bundle,
     input.estimatedTokens,
