@@ -25,7 +25,7 @@ import {
 import { storeGoverningIndex } from "./governing-index-fixture.js";
 
 const NOTICE =
-  "Current documents that name a file this call reads or writes. Before you edit the file, read them; only their paths are given here:";
+  "What current documents say of a file this call reads or writes. Open them at the line before you edit the file; a condition or an exception may stand beside it:";
 
 /** The fixture with an index in which one document names `apps/a.ts` and one only its directory. */
 async function governed() {
@@ -58,6 +58,59 @@ it("names a file's documents at its first read, once per context, a subagent's i
   expect(context(await read(root, "apps/a.ts", subagent))).not.toContain(NOTICE);
   await sessionStart(root, "compact");
   expect(context(await read(root, "apps/a.ts"))).toContain(notice("apps/a.ts"));
+});
+
+it("gives the line and the words of the document to open first, the line of the next, and a count", async () => {
+  const [evidenceRoot, executionRoot] = [await repository(), await repository()];
+  const names = ["apps/a.ts"];
+  await storeGoverningIndex(evidenceRoot, {
+    "docs/decisions/0001-old.md": names,
+    "docs/decisions/0002-new.md": names,
+    "docs/now.md": names,
+  });
+  // The words are those of the checkout the call works in; one it does not hold keeps its name.
+  await writeFile(resolve(evidenceRoot, "docs/now.md"), "apps/a.ts of another branch\n");
+  await writeFile(resolve(executionRoot, "docs/now.md"), "# Now\n\n`apps/a.ts` keeps one job.\n");
+  const given = (characterLimit: number) =>
+    governingDocumentsNotice({
+      evidenceRoot,
+      executionRoot,
+      triggers: [{ kind: "read", paths: names }],
+      session: EMPTY_TERMINAL_KNOWLEDGE_SESSION,
+      characterLimit,
+      before: [],
+    })?.text;
+  const whole = `${NOTICE}\n- apps/a.ts: docs/now.md:3 says "\`apps/a.ts\` keeps one job."; docs/decisions/0002-new.md; and 1 more`;
+  expect(given(whole.length + 2)).toBe(whole);
+  // Without room for the words, the places still come.
+  expect(given(whole.length + 1)).toBe(
+    `${NOTICE}\n- apps/a.ts: docs/now.md:3; docs/decisions/0002-new.md; and 1 more`,
+  );
+});
+
+it("gives every file its places before any file its words", async () => {
+  const root = await repository();
+  const paths = Array.from({ length: 9 }, (_, at) => `apps/${"long-".repeat(10)}${at}.ts`);
+  await storeGoverningIndex(root, { "docs/a.md": paths });
+  await writeFile(
+    resolve(root, "docs/a.md"),
+    paths.map((path) => `- ${path} ${"w".repeat(200)}`).join("\n"),
+  );
+  const { text, session } = governingDocumentsNotice({
+    evidenceRoot: root,
+    executionRoot: root,
+    triggers: [{ kind: "write", paths }],
+    session: EMPTY_TERMINAL_KNOWLEDGE_SESSION,
+    characterLimit: 9_000,
+    before: [],
+  })!;
+  expect(session.governingToldPaths).toEqual(paths);
+  const lines = text!.split("\n").slice(1);
+  expect(lines).toHaveLength(9);
+  const worded = lines.filter((line) => line.includes(" says ")).length;
+  expect(worded).toBeGreaterThan(0);
+  expect(worded).toBeLessThan(9);
+  expect(text!.length).toBeLessThanOrEqual(1_500);
 });
 
 it("names them at a shell read, and not for a directory, a document, or a file only a directory covers", async () => {

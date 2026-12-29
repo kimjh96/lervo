@@ -49,7 +49,8 @@ const andMoreText = (more: number): string => (more > 0 ? `, and ${more} more` :
 
 /** Every line the answer prints of what names its target files (ADR-1022). */
 const TARGET_NAMING_TEXT = {
-  heading: "Current documents that name each target file. Read them before you edit the file:",
+  heading:
+    "What current documents say of each target file. Open them at the line before you edit the file:",
   leftOutHeading: "Documents that name a target file but do not govern it, with the reason:",
   more: (count: number) => `- and ${targetFiles(count)} more; ask for them in another query.`,
   unnamed: (count: number) =>
@@ -103,7 +104,7 @@ export function targetNamingLines(naming: TargetNaming): string[] {
       ? []
       : [
           TARGET_NAMING_TEXT.heading,
-          ...named.slice(0, MAXIMUM_NAMED_FILES_SHOWN).map(namedFileLine),
+          ...named.slice(0, MAXIMUM_NAMED_FILES_SHOWN).map((file) => namedFileLine(file, "whole")),
           ...(more > 0 ? [TARGET_NAMING_TEXT.more(more)] : []),
         ]),
     ...(unnamed.length === 0 ? [] : [TARGET_NAMING_TEXT.unnamed(unnamed.length)]),

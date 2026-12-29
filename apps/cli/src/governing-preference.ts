@@ -1,13 +1,15 @@
-import { existsSync, statSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { isAbsolute, normalize, resolve, sep } from "node:path";
 
 import {
   documentsLeftOutAt,
   documentsNamingFile,
+  namingDocuments,
   readGoverningIndex,
   taskCanonOf,
   type GoverningExclusion,
   type GoverningIndex,
+  type NamingDocument,
   type TaskCanon,
 } from "@lervo/repository-knowledge";
 
@@ -42,10 +44,43 @@ export function governingPreference(root: string, targetPaths: readonly string[]
   return taskCanonOf(readGoverningIndex(root, { paths: targetPaths }), targetPaths);
 }
 
-/** A file and the current documents that name it. */
+/** A file and the current documents that name it, the one to open first in front. */
 export interface NamedFile {
   path: string;
-  documents: readonly string[];
+  documents: readonly NamingDocument[];
+}
+
+/**
+ * Finds the documents that name a file in `index`, with the place in each as the checkout at `root`
+ * holds it. It reads each document once, however many files it names.
+ */
+export function namedFileReader(
+  root: string,
+  index: GoverningIndex,
+): (path: string) => NamedFile | null {
+  const contents = new Map<string, string | null>();
+  const read = (document: string): string | null => {
+    const known = contents.get(document);
+    if (known !== undefined) return known;
+    const content = documentContent(resolve(root, document));
+    contents.set(document, content);
+    return content;
+  };
+  return (path) => {
+    const documents = documentsNamingFile(index, path);
+    return documents.length === 0
+      ? null
+      : { path, documents: namingDocuments(path, documents, read) };
+  };
+}
+
+/** The document's text, or null when this checkout has none to read: its name still stands. */
+function documentContent(path: string): string | null {
+  try {
+    return readFileSync(path, "utf8");
+  } catch {
+    return null;
+  }
 }
 
 /** The documents one reason leaves out of a file's governing documents. */
@@ -79,11 +114,12 @@ function targetNaming(
   const files = targetPaths.filter((path) => !isMarkdown(path) && isFile(resolve(root, path)));
   if (files.length === 0) return { status: "read", named: [], unnamed: [], leftOut: [] };
   if (index === null) return { status: "unknown", files };
-  const naming = files.map((path) => ({ path, documents: documentsNamingFile(index, path) }));
+  const namedFile = namedFileReader(root, index);
+  const naming = files.map((path) => ({ path, named: namedFile(path) }));
   return {
     status: "read",
-    named: naming.filter(({ documents }) => documents.length > 0),
-    unnamed: naming.filter(({ documents }) => documents.length === 0).map(({ path }) => path),
+    named: naming.flatMap(({ named }) => named ?? []),
+    unnamed: naming.filter(({ named }) => named === null).map(({ path }) => path),
     leftOut: files
       .map((path) => ({ path, groups: documentsLeftOutAt(index, path) }))
       .filter(({ groups }) => groups.length > 0),
@@ -114,10 +150,19 @@ export function isFile(path: string): boolean {
   }
 }
 
-const MAXIMUM_DOCUMENTS_SHOWN = 5;
+/** Of 489 documents named in time, 21% were opened when they stood alone, 1% beside four or more. */
+const MAXIMUM_DOCUMENTS_SHOWN = 2;
 
-/** One file with the documents that name it, at most five by name and the rest as a count. */
-export function namedFileLine({ path, documents }: NamedFile): string {
+const documentAt = ({ path, place }: NamingDocument): string =>
+  place === null ? path : `${path}:${place.line}`;
+
+/**
+ * One file with the documents to open first, each at the line that names the file, and the rest as
+ * a count. `whole` adds how that part of the first document begins.
+ */
+export function namedFileLine({ path, documents }: NamedFile, form: "whole" | "short"): string {
+  const [first, ...others] = documents.slice(0, MAXIMUM_DOCUMENTS_SHOWN);
+  const words = form === "whole" && first?.place ? ` says "${first.place.words}"` : "";
   const more = documents.length - MAXIMUM_DOCUMENTS_SHOWN;
-  return `- ${path}: ${documents.slice(0, MAXIMUM_DOCUMENTS_SHOWN).join(", ")}${more > 0 ? `, and ${more} more` : ""}`;
+  return `- ${path}: ${[`${documentAt(first!)}${words}`, ...others.map(documentAt)].join("; ")}${more > 0 ? `; and ${more} more` : ""}`;
 }

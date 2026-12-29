@@ -152,8 +152,14 @@ describe("the knowledge query's text output", () => {
       {
         status: "read",
         named: [
-          { path: "apps/a.ts", documents: ["1.md", "2.md", "3.md", "4.md", "5.md", "6.md"] },
-          { path: "apps/b.ts", documents: [hit.path] },
+          {
+            path: "apps/a.ts",
+            documents: [
+              { path: "1.md", place: { line: 7, words: "It keeps one job." } },
+              ...["2.md", "3.md", "4.md", "5.md", "6.md"].map((path) => ({ path, place: null })),
+            ],
+          },
+          { path: "apps/b.ts", documents: [{ path: hit.path, place: null }] },
         ],
         unnamed: ["apps/c.ts"],
         leftOut: [
@@ -173,8 +179,8 @@ describe("the knowledge query's text output", () => {
     );
     expect(lines).toEqual([
       knowledgeQueryHeadline(1),
-      "Current documents that name each target file. Read them before you edit the file:",
-      "- apps/a.ts: 1.md, 2.md, 3.md, 4.md, 5.md, and 1 more",
+      "What current documents say of each target file. Open them at the line before you edit the file:",
+      '- apps/a.ts: 1.md:7 says "It keeps one job."; 2.md; and 4 more',
       `- apps/b.ts: ${hit.path}`,
       "No governing document names 1 target file of this query itself.",
       "Documents that name a target file but do not govern it, with the reason:",
@@ -242,7 +248,7 @@ describe("the knowledge query's text output", () => {
     ]);
     const named = Array.from({ length: 10 }, (_, index) => ({
       path: `${index}.ts`,
-      documents: ["a.md"],
+      documents: [{ path: "a.md", place: null }],
     }));
     const lines = targetNamingLines({ status: "read", named, unnamed: [], leftOut: [] });
     expect(lines).toHaveLength(10);
