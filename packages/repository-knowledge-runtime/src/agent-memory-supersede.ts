@@ -1,4 +1,5 @@
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
+import { agentMemoryRemarked } from "@lervo/repository-knowledge";
 
 import { AgentMemoryError, readAgentMemory, recordAgentMemory } from "./agent-memory-store.js";
 
@@ -60,7 +61,11 @@ export async function supersedeAgentMemory(
   for (let attempt = 0; attempt < SUPERSEDE_ATTEMPTS; attempt += 1) {
     try {
       await recordAgentMemory(storage, {
-        entry: { ...current.entry, dormant: { reason: "superseded", by, at }, recordedAt: at },
+        entry: agentMemoryRemarked(
+          current.entry,
+          { dormant: { reason: "superseded", by, at } },
+          at,
+        ),
         checkEvidence: async () => ({ verdict: "verified" }),
         expectedContentHash: current.contentHash,
       });

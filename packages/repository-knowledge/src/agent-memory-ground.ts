@@ -64,11 +64,13 @@ const GAP = "…";
  * The lines around `names`, each marked by whether it came or went since the entry was written, and
  * none when no such line did (ADR-1071). A line that stood there already is older than the entry, so
  * it cannot show the entry out of date: a lesson is mostly written before its own change lands.
+ * With `evenUnmoved` they come also when none did, which can show that marked words are so again.
  */
 export function agentMemoryGroundLinesSince(
   written: string,
   now: string,
   names: readonly string[],
+  evenUnmoved = false,
 ): string[] {
   const { came, gone, stood } = AGENT_MEMORY_GROUND_LINE_MARK;
   const marked = (from: string, other: string, mark: string, all: boolean) => {
@@ -90,5 +92,6 @@ export function agentMemoryGroundLinesSince(
   const left = marked(written, now, gone, false);
   const between = lines.length > 0 && left.length > 0 ? [GAP] : [];
   const all = [...lines, ...between, ...left];
-  return all.some((line) => line.startsWith(came) || line.startsWith(gone)) ? all : [];
+  const moved = all.some((line) => line.startsWith(came) || line.startsWith(gone));
+  return moved || evenUnmoved ? all : [];
 }

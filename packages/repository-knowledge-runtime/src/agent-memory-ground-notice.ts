@@ -1,14 +1,14 @@
-import type { AgentMemoryGroundVerdict } from "@lervo/repository-knowledge";
+import type { AgentMemoryGroundWhole } from "@lervo/repository-knowledge";
 
 import type { EffectNotice } from "./agent-memory-ground-state.js";
 import type { StoredAgentMemory } from "./agent-memory-store.js";
 
-/** A verdict that takes an entry out of delivery, with what shows it. */
-export type OutOfDate = Extract<AgentMemoryGroundVerdict, { shown: unknown }>;
-
 const EFFECT = "agent_memory_dormant";
 const REVIEWERS = ["two separate judgments of its ground"];
-const REASONS: Record<OutOfDate["verdict"], (subject: string, shownIn: string) => string> = {
+const REASONS: Record<
+  AgentMemoryGroundWhole["verdict"],
+  (subject: string, shownIn: string) => string
+> = {
   changed: (subject, shownIn) =>
     `${shownIn} shows that something "${subject}" states is no longer so, so it is no longer delivered`,
   over: (subject, shownIn) =>
@@ -19,7 +19,7 @@ const undo = (subject: string) => `its agent records "${subject}" again`;
 /** What the owner and agents are told when a judgment of its ground puts an entry to rest. */
 export function groundRestNotice(
   { itemId, entry: { subject } }: StoredAgentMemory,
-  { verdict, shown }: OutOfDate,
+  { verdict, shown }: AgentMemoryGroundWhole,
   at: string,
 ): EffectNotice {
   return {
