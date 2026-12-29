@@ -5,7 +5,6 @@ import {
   backgroundWorkEnded,
   handedWaitEnded,
   handWait,
-  heldHandedWaits,
   heldRunWaits,
   heldWait,
   MAXIMUM_HANDED_WAIT_HOURS,
@@ -16,6 +15,7 @@ import {
   waitForRecord,
   waitsRunOut,
 } from "../src/work-record-waits.js";
+import { heldHandedWaits } from "../src/work-record-waits-shown.js";
 import { at, haru, juno, Room, yuna } from "./work-record-fixture.js";
 
 const later = (minutes: number): string =>

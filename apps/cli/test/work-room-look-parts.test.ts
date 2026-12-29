@@ -212,7 +212,7 @@ describe("a look in parts (ADR-0873)", () => {
 
   it("hands on the records it read, so what agents wait for can show (pli_c11f48b5)", async () => {
     const host = new Host();
-    const work = host.waiting(DEADLINE);
+    const work = host.waiting("2026-12-22T09:10:00.000Z");
     await host.room.due();
     expect([...host.recordsRead.keys()]).toEqual(["/a", "/b"]);
     expect(heldHandedWaits(host.recordsRead.get("/a")!).map(({ itemId }) => itemId)).toEqual([

@@ -23,6 +23,8 @@ const DOT_MOVE_PX = 0.5;
  * hears a fade end three frames late keeps it that long before the next half cancels it.
  */
 const REST_FRAMES = 6;
+/** The opacity under which nothing counts as seen. */
+const SEEN = 0.05;
 /** The frames a dot has to come from or go to nothing: `change`, 120 ms, and half as long again. */
 const DOT_FRAMES = 12;
 
@@ -44,7 +46,7 @@ export function judge(frames, settlesBy, tones) {
   const first = inks.findIndex((ink) => ink > 0.5);
   const last = inks.findLastIndex((ink) => ink > 0.5);
   const empty = frames
-    .filter((frame, at) => at > first && at < last && frame.ink < 0.05)
+    .filter((frame, at) => at > first && at < last && frame.ink < SEEN)
     .map((frame) => frame.t);
   const overlap = frames.filter((frame) => frame.overlap > 1).map((frame) => frame.t);
   const stalled = frames.flatMap((frame) => frame.stalled.map((text) => `${text}@${frame.t}`));
@@ -83,9 +85,9 @@ function pops(frames) {
     const { dot } = frame;
     // Its tone just now, long enough for a dot to have come or gone since.
     const lately = frames.slice(Math.max(0, at - DOT_FRAMES), at + 1).map((each) => each.dot?.tone);
-    if (said(frame) && (dot === null || (dot.seen < 0.05 && !lately.includes("none"))))
+    if (said(frame) && (dot === null || (dot.seen < SEEN && !lately.includes("none"))))
       found.push(`gone@${frame.t}`);
-    if (dot !== null && dot.seen > 0.05 && lately.every((tone) => tone === "none"))
+    if (dot !== null && dot.seen > SEEN && lately.every((tone) => tone === "none"))
       found.push(`stays@${frame.t}`);
     const before = frames[at - 1]?.dot ?? null;
     if (dot === null || before === null) continue;
@@ -215,8 +217,8 @@ function lateMoves(frames, settlesBy) {
   const found = [];
   for (let at = 1; at < frames.length; at += 1) {
     if (frames[at - 1].t <= settlesBy + FRAME_MS) continue;
-    const before = frames[at - 1].texts.filter((each) => each.opacity > 0.05);
-    for (const text of frames[at].texts.filter((each) => each.opacity > 0.05)) {
+    const before = frames[at - 1].texts.filter((each) => each.opacity > SEEN);
+    for (const text of frames[at].texts.filter((each) => each.opacity > SEEN)) {
       const moved = before
         .filter((each) => each.text === text.text)
         .map((each) => Math.abs(each.left - text.left));
@@ -261,7 +263,7 @@ export function hollows(frames) {
       const first = run.findIndex((opacity) => opacity >= 0.5);
       const last = run.findLastIndex((opacity) => opacity >= 0.5);
       for (let at = first + 1; first >= 0 && at < last; at += 1)
-        if (run[at] < 0.05) found.push(frames[start + at]);
+        if (run[at] < SEEN) found.push(frames[start + at]);
       start = Math.max(end, start + 1);
     }
     return found;
@@ -313,7 +315,7 @@ function wrongTones(frames, tones) {
     );
   for (const [at, frame] of frames.entries()) {
     const { dot } = frame;
-    if (dot === null || dot.seen < 0.05) continue;
+    if (dot === null || dot.seen < SEEN) continue;
     const on = Object.entries(tones).filter(([text]) => {
       const now = opacity(frame, text);
       return now > 0.02 || opacity(frames[at + 1], text) > now;
