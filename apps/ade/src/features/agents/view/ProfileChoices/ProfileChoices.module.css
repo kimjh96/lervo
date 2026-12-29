@@ -1,0 +1,7 @@
+/* The menus of a section of an agent's profile, side by side while they fit. */
+.choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+  align-items: center;
+}

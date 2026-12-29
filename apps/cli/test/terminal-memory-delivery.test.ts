@@ -15,6 +15,7 @@ import {
   readAgentMemory,
   readDeliverableKnowledgeRules,
   readKnowledgeRuleSetDigest,
+  recallAgentMemory,
   recordAgentMemory,
   recordKnowledgeDelivery,
 } from "@lervo/repository-knowledge-runtime";
@@ -63,6 +64,8 @@ vi.mock("@lervo/repository-knowledge-runtime", async (original) => {
     readKnowledgeRuleSetDigest: vi.fn(actual.readKnowledgeRuleSetDigest),
     // A delivery's record can fail; a test makes it (pli_dcd2902f).
     recordKnowledgeDelivery: vi.fn(actual.recordKnowledgeDelivery),
+    // A recall can miss texts; a test makes it.
+    recallAgentMemory: vi.fn(actual.recallAgentMemory),
   };
 });
 
@@ -1093,6 +1096,28 @@ describe("agent memory through terminal hooks (ADR-0693)", () => {
     }
     expect(await deliveries(root)).toHaveLength(before);
   }, 30_000);
+
+  it("says what a recall could not search, beside a whole answer", async () => {
+    const root = await agentRepository();
+    vi.mocked(recallAgentMemory).mockResolvedValueOnce({
+      results: [],
+      unreadable: 1,
+      unowned: 3,
+      unsearched: 2,
+    });
+    const output = io(root);
+    expect(
+      await runAgentMemoryReadCommand(
+        ["recall", "module", "--json"],
+        output.value,
+        sessionEnvironment(),
+      ),
+    ).toBe(0);
+    expect(JSON.parse(output.stdout.join("")).results).toEqual([]);
+    expect(output.stderr.join("")).toMatch(
+      /^agent_memory_recall_incomplete: .* 1 of this agent's could not be read, 3 more .* may be another agent's, and 2 older/u,
+    );
+  });
 
   it("withholds every version of an item canon holds back, in text and in JSON", async () => {
     const root = await agentRepository();

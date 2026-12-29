@@ -45,7 +45,7 @@ export async function checkIntakeHeldReplacements(input: {
   const subjects = {
     heldPaths: plan.heldReplacementPaths,
     endingPaths: plan.replacedPaths.filter((path) => path !== input.restates),
-    store: store ?? { readRule: async () => null, partlyReplacedBy: () => [] },
+    store: store ?? { readRule: async () => null, partlyReplacedBy: () => [], partsNote: () => "" },
   };
   const paths = heldReplacementPathsToCheck(subjects);
   if (paths.length === 0) return NO_HELD;

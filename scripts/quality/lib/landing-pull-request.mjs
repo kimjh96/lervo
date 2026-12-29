@@ -48,7 +48,7 @@ function sections({ members, leftOut, main }) {
     ],
     "Scope and authority": [
       `- In scope: the heads above, joined by merge commits onto \`main\` at \`${main}\`. No other change.`,
-      `- Left out because they conflict with a head above or with \`main\`: ${left || "none"}. The next landing tells which.`,
+      `- Left out because they conflict with a head above or with \`main\`, or because Git could not tell: ${left || "none"}. The next landing tells which.`,
       "- External writes: this branch and this pull request. GitHub marks each joined pull request as merged when this one merges.",
     ],
     "Contract and architecture": [REVIEWED_ALONE],

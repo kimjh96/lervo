@@ -917,7 +917,11 @@ describe("which rules a statement is judged with", () => {
       subjects: {
         heldPaths: [],
         endingPaths: [pathOf(DEFLECTION)],
-        store: { readRule: async () => "# Older\n\nOlder words.\n", partlyReplacedBy: () => ids },
+        store: {
+          readRule: async () => "# Older\n\nOlder words.\n",
+          partsNote: () => "",
+          partlyReplacedBy: () => ids,
+        },
       },
       ask: async () => {
         asked += 1;

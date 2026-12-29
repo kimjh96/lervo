@@ -38,7 +38,7 @@ describe("the elevation check", () => {
   });
 
   it("lets the image viewer's picture, a window without glass, take the window's shadow alone", () => {
-    const file = "packages/ui/src/ImageViewer/ImageViewer.module.css";
+    const file = "packages/ui/src/ShownImage/ShownImage.module.css";
     expect(elevationViolations(".image { box-shadow: var(--shadow-window); }", file)).toEqual([]);
     expect(elevationViolations(".image { box-shadow: var(--shadow-menu); }", file)).toEqual([
       `${file}: .image is a window over the app but does not take shadow.window`,
@@ -212,11 +212,11 @@ describe("the elevation check", () => {
     expect(
       elevationViolations(
         ".backdrop { position: fixed; inset: 0; }\n.dock { position: absolute; z-index: 5; }",
-        "packages/ui/src/Overlay/Overlay.module.css",
+        "packages/ui/src/overlay-motion/overlay-motion.module.css",
       ),
     ).toEqual([
-      "packages/ui/src/Overlay/Overlay.module.css: .backdrop floats over the window without z-index var(--stack-dialog)",
-      "packages/ui/src/Overlay/Overlay.module.css: .dock stacks by 5, not a stacking token",
+      "packages/ui/src/overlay-motion/overlay-motion.module.css: .backdrop floats over the window without z-index var(--stack-dialog)",
+      "packages/ui/src/overlay-motion/overlay-motion.module.css: .dock stacks by 5, not a stacking token",
     ]);
     expect(
       elevationViolations(

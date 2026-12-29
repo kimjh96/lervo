@@ -2,7 +2,7 @@
   "schemaVersion": 11,
   "artifact": {
     "name": "@lervo/cli",
-    "version": "0.109.0",
+    "version": "0.110.0",
     "description": "Lervo CLI for managing AI agent execution and evidence in local repositories",
     "keywords": [
       "ai-agents",
@@ -195,8 +195,8 @@
       },
       {
         "path": "dist/repository-runtime-knowledge-gate.js",
-        "size": 1900190,
-        "sha256": "sha256:7ccf16d2731992ce3e1b3965849a1d6e395da9d680ed913a532dd8bf23fb3bfd"
+        "size": 1906827,
+        "sha256": "sha256:4155c671a1fcb004694d627725059f991e601429108ef016ae21a0f56a65131a"
       },
       {
         "path": "dist/repository-runtime-validator-adapter.cjs",
@@ -1365,13 +1365,13 @@
       },
       {
         "path": "dist/repository-runtime.js",
-        "size": 16491753,
-        "sha256": "sha256:327b6b2a64c718f34b97b8db33f14c4d89e2f8cc2e8ff48b8b1e4a07cabaf84e"
+        "size": 16623691,
+        "sha256": "sha256:0b1f27d1cfa962baa96e8cc90c4fd0aab7c1d375375fcf9c90b4fa1d7ab50f6b"
       },
       {
         "path": "dist/repository-runtime.json",
         "size": 48521,
-        "sha256": "sha256:255144ce36f70d0c6249ebffe4dcebd88c1779535d538ba25020c9d3abeeefa9"
+        "sha256": "sha256:a70dd2d0ad8aa7728f6666845a4f69931dbb874b2f956aee9986baf553484f64"
       },
       {
         "path": "dist/terminal-hook-launcher.mjs",
@@ -1380,12 +1380,12 @@
       },
       {
         "path": "dist/terminal-hook.js",
-        "size": 3470337,
-        "sha256": "sha256:abc70ab7ad9c7faf8d77bf760f9f9271759264884cd3108dcf70f9ce5a49e43a"
+        "size": 3486963,
+        "sha256": "sha256:b587fad62efcd9fba1f6055eb4ff4f60534c3ee52ccf224e73727e9c4ebe7d1a"
       }
     ],
     "fileCount": 247,
-    "contentDigest": "sha256:8432b0aca46d6aa42db872e2e735c2f76af3fc765e8ca6cbcbb05c570574fd50"
+    "contentDigest": "sha256:1cdb2ab5dd90182c379b67943c336d13b6f2ddd17708f5fd2d77c576c49a6d68"
   },
   "dependencies": {
     "portable": [
@@ -1498,5 +1498,5 @@
       }
     ]
   },
-  "artifactDigest": "sha256:2230df62ca03e2bb5b11567c98deb40703bed2e1b28299235a7f84514afec65d"
+  "artifactDigest": "sha256:84bd1bf3b7b587a32b59f552d696d7931313641813852e3f6f27e9325d186c9b"
 }

@@ -1,8 +1,10 @@
-// The shared inputs that are lists with one entry per path, and which paths a push to `main`
+// The check inputs that are lists with one entry per path, and which paths a push to `main`
 // or an open pull request changed the entries of (ADR-0889). Each list's own module compares its two
 // texts; this one only reads them.
 import { BudgetSpentError } from "./ci-github-rest.mjs";
 import { sharedInput } from "./ci-main-reach.mjs";
+import { textAt } from "./ci-revision-text.mjs";
+import { CODE_CONVENTION_REVIEWS, changedReviewPaths } from "./code-convention-reviews.mjs";
 import { PRETTIER_IGNORE, changedFrozenPaths } from "./frozen-format-list.mjs";
 import {
   FUNCTION_LENGTH_BASELINE,
@@ -15,20 +17,14 @@ const LIST_INPUTS = new Map([
   [PRETTIER_IGNORE, changedFrozenPaths],
   [FUNCTION_LENGTH_BASELINE, changedFunctionLengthPaths],
   [IDLE_TIMER_ALLOWLIST, changedIdleTimerPaths],
+  [CODE_CONVENTION_REVIEWS, changedReviewPaths],
 ]);
-
-async function textAt(api, repository, path, revision) {
-  const file = await api(`repos/${repository}/contents/${path}?ref=${revision}`);
-  // GitHub answers a file over 1 MB with no content and the encoding `none`.
-  if (file?.encoding !== "base64" || typeof file.content !== "string")
-    throw new Error(`no content in GitHub's answer (encoding ${file?.encoding})`);
-  return Buffer.from(file.content, "base64").toString("utf8");
-}
 
 /**
  * The list files among `changed` whose change between `before` and `after` is only to entries, each
  * with the paths those entries name. A list that changed otherwise or cannot be read is left out,
- * so it still selects every pull request. Nothing is read when another shared input changed.
+ * so it still selects as any other file: every pull request for a shared input, and otherwise the
+ * ones that changed it too. Nothing is read when another shared input changed.
  */
 export async function changedListEntries({ api, repository, before, after, changed, log }) {
   const named = new Map();
@@ -41,10 +37,12 @@ export async function changedListEntries({ api, repository, before, after, chang
         await textAt(api, repository, path, after),
       );
       if (paths !== null) named.set(path, paths);
-      else log(`${path} changed beyond its entries; holding all`);
+      else log(`${path} changed beyond its entries; it selects as a whole file`);
     } catch (error) {
       if (error instanceof BudgetSpentError) throw error;
-      log(`What changed in ${path} could not be read (${error.message}); holding all`);
+      log(
+        `What changed in ${path} could not be read (${error.message}); it selects as a whole file`,
+      );
     }
   }
   return named;

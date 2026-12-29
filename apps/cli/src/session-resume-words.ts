@@ -31,6 +31,9 @@ export interface ResumeWords {
   readonly status: Record<"running" | "succeeded" | "failed", string>;
   readonly background: (commands: string) => string;
   readonly records: (records: string) => string;
+  readonly names: (names: string) => string;
+  /** The names up to the compaction are not all counted; `code` says why. */
+  readonly namesMissed: (code: string) => string;
   readonly plan: (revision: number, state: string, title: string) => string;
   readonly current: string;
   readonly stale: (reasons: string) => string;
@@ -70,6 +73,10 @@ const EN: ResumeWords = {
   background: (commands) =>
     `- You started in the background, and may still be waiting on: ${commands}. Check whether each still runs.`,
   records: (records) => `- The work records you were on: ${records}`,
+  names: (names) =>
+    `Names you used before the compaction, latest first, as Lervo counted them; the summary may lack some: ${names}`,
+  namesMissed: (code) =>
+    `${code}: Lervo could not count the names you used up to this compaction. Look in this session's transcript for one the summary lacks.`,
   plan: (revision, state, title) =>
     `Your plan (workstream revision ${revision}, ${state}): ${title}`,
   current: "current",
@@ -121,6 +128,10 @@ const KO: ResumeWords = {
   background: (commands) =>
     `- 백그라운드로 시작해 아직 기다리고 있을 수 있는 명령: ${commands}. 각각 아직 도는지 확인하십시오.`,
   records: (records) => `- 다루던 일 기록: ${records}`,
+  names: (names) =>
+    `압축 전에 쓴 이름, 최근 것부터입니다. Lervo가 셌고, 요약에 빠진 것이 있을 수 있습니다: ${names}`,
+  namesMissed: (code) =>
+    `${code}: 이 압축까지 쓴 이름을 Lervo가 다 세지 못했습니다. 요약에 없는 이름은 이 세션의 대화 기록에서 찾으십시오.`,
   plan: (revision, state, title) => `계획 (workstream 판 ${revision}, ${state}): ${title}`,
   current: "최신",
   stale: (reasons) => `낡음: ${reasons}`,

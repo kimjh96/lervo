@@ -40,6 +40,22 @@ export interface NoCapabilityJsonRunRequest {
 export interface NoCapabilityInstructedJsonRunRequest extends NoCapabilityJsonRunRequest {
   reasoningEffort?: NoCapabilityJsonReasoningEffort;
   systemPrompt?: string;
+  /**
+   * Data that many runs with this system prompt send alike (ADR-1092). The strategy puts it right
+   * after the system prompt, ahead of what differs, so a provider that caches a request's beginning
+   * reads it again instead of taking it in anew. Set only beside `systemPrompt`.
+   */
+  sharedContext?: string;
+}
+
+/** The system prompt with the shared context after it, in the one form every strategy sends. */
+export function instructedSystemPrompt(
+  request: Pick<NoCapabilityInstructedJsonRunRequest, "systemPrompt" | "sharedContext">,
+): string | undefined {
+  const { systemPrompt, sharedContext } = request;
+  return systemPrompt === undefined || sharedContext === undefined
+    ? systemPrompt
+    : `${systemPrompt}\n${sharedContext}`;
 }
 
 /** A run whose instruction is already part of stdin; a provider may also set it as its prompt. */

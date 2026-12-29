@@ -2,7 +2,9 @@ import type { LervoCommandId, ToolDetail } from "@lervo/session-host-contract";
 import { FormattedMessage } from "react-intl";
 
 import { lervoCommandMessages } from "./lervo-command-messages";
+import shared from "../tool-lines.module.css";
 import styles from "../ToolLine/ToolLine.module.css";
+import { FailedCall } from "../FailedCall/FailedCall";
 
 type LervoCall = NonNullable<ToolDetail["lervo"]>;
 
@@ -23,7 +25,7 @@ export function LervoSentence(props: {
   typedFlag?: string | undefined;
 }) {
   const { lervo } = props;
-  const command = <span className={styles.inlineCommand}>{lervo.command}</span>;
+  const command = <span className={shared.inlineCommand}>{lervo.command}</span>;
   let sentence;
   if (props.failed) sentence = <FailedCall command={lervo.command} typedFlag={props.typedFlag} />;
   else if (lervo.flag === "version")
@@ -44,17 +46,4 @@ export function LervoSentence(props: {
     );
   else sentence = command;
   return <span className={styles.said}>{sentence}</span>;
-}
-
-/**
- * A failed call names what was typed after `lervo` in the mono face, its subcommand and its flag
- * as the line spells it, such as `work assign --help`, `-h`, or `--version`, since a past-tense
- * sentence would say that what failed happened. A help lookup the line only implies, a bare
- * `lervo` or a command group alone, adds no flag, and a bare `lervo` names nothing, as a tool line
- * with no subject does; its "failed" is at the line's end (Mira, pli_045b3140; Orin,
- * pli_d38f64de).
- */
-function FailedCall(props: { command: string; typedFlag: string | undefined }) {
-  const typed = [props.command, props.typedFlag ?? ""].filter((part) => part !== "").join(" ");
-  return typed === "" ? null : <span className={styles.inlineCommand}>{typed}</span>;
 }

@@ -1,0 +1,16 @@
+/* How many questions the agent asks, on the needs-you color its conversation's dot wears. */
+.count {
+  display: inline-grid;
+  place-items: center;
+  box-sizing: border-box;
+  min-width: var(--size-icon-lg);
+  height: var(--size-icon-lg);
+  padding-inline: var(--space-4);
+  border-radius: var(--radius-full);
+  color: var(--color-surface-opaque);
+  font-size: var(--type-caption-size);
+  /* The digit centers in its circle, not on the tab's text line. */
+  line-height: var(--size-icon-lg);
+  font-variant-numeric: tabular-nums;
+  background: var(--color-status-needs-you);
+}

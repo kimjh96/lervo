@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
 import { applyInitPlan, createInitPlan } from "@lervo/project";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 
 import {
   applyDocumentNormalizationPlan,
@@ -13,6 +13,8 @@ import {
   type DocumentNormalizationCandidate,
   type RepositoryDocumentNormalizationCompiler,
 } from "../src/index.js";
+import { legacySnapshotIdOfParts } from "../src/legacy-snapshot-ids.js";
+import * as snapshotIds from "../src/scan-snapshot-ids.js";
 
 const roots: string[] = [];
 
@@ -105,4 +107,44 @@ it("reads a selected source that is no longer pending as stale, not invalid (ADR
       now: new Date("2026-09-04T01:00:00.000Z"),
     }),
   ).rejects.toMatchObject({ code: "knowledge_compile_failed" });
+});
+
+it("plans a candidate of snapshot scheme 1 until a source moves", async () => {
+  const root = await mkdtemp(resolve(tmpdir(), "lervo-normalization-legacy-snapshot-"));
+  roots.push(root);
+  await applyInitPlan(
+    await createInitPlan({
+      root,
+      projectId: "prj_document_normalization",
+      now: new Date("2026-08-24T00:00:00.000Z"),
+    }),
+  );
+  await mkdir(resolve(root, "docs/operations"), { recursive: true });
+  await writeFile(resolve(root, "docs/operations/alpha.md"), "# Alpha\n\nOriginal.\n");
+  // A candidate as the code before scheme 2 made it: its scan names itself with the old formula.
+  const { scanSnapshotIds } = snapshotIds;
+  const ids = vi.spyOn(snapshotIds, "scanSnapshotIds").mockImplementation((scan) => ({
+    ...scanSnapshotIds(scan),
+    snapshotId: legacySnapshotIdOfParts(
+      scan.sources.map(snapshotIds.snapshotSourceJson),
+      scan.units.map(({ unitVersionId }) => unitVersionId),
+    ),
+  }));
+  const candidate = await compileConfiguredDocumentNormalizationCandidate({
+    repositoryRoot: root,
+    compiler: normalizer,
+    signal: new AbortController().signal,
+  });
+  ids.mockRestore();
+  const plan = () =>
+    createDocumentNormalizationPlan({
+      repositoryRoot: root,
+      candidate,
+      now: new Date("2026-09-04T00:00:00.000Z"),
+    });
+  const current = await plan();
+  expect(current.sourceSnapshotId).not.toBe(candidate.sourceSnapshotId);
+  expect(current.blockers).toEqual([]);
+  await writeFile(resolve(root, "clock.ts"), "export const clock = 1;\n");
+  expect((await plan()).blockers).toMatchObject([{ code: "candidate_stale" }]);
 });

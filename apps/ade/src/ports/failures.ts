@@ -15,3 +15,17 @@ export function failureCode(failure: unknown): string {
   if (failure instanceof ImageFailure) return failure.code;
   return "session_host_unavailable";
 }
+
+/**
+ * What a failure opens to: the code it shows, and what else the refusal said, such as its stage and
+ * reason. The core's code is left out of the parameters, since it is the code shown.
+ */
+export function failureDetails(failure: unknown): {
+  code: string;
+  parameters: RequestFailure["parameters"];
+} {
+  const code = failureCode(failure);
+  if (!(failure instanceof RequestFailure)) return { code, parameters: {} };
+  const { coreCode, ...others } = failure.parameters;
+  return { code, parameters: coreCode === code ? others : failure.parameters };
+}
