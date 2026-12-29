@@ -202,6 +202,14 @@ const TONES: Record<string, Scene> = {
       "Yuna · Needs you": "attention",
     },
   },
+  // The turn ends while a command of its goes on: the agent works still, and so does the dot.
+  "work-left": {
+    width: 640,
+    before: r([at("Yuna", "Writing a reply")]),
+    steps: [[0, r([left("Yuna")])]],
+    watchMs: 560,
+    tones: { "Yuna · Writing a reply": "working", "Yuna · Working": "working" },
+  },
   "work-after-needs": {
     width: 640,
     before: r([at("Yuna", "", { needs: true })]),
@@ -298,13 +306,6 @@ export function scenesOf(paused: RoomPause): Record<string, Scene> {
       width: 640,
       before: r([at("Yuna", "Writing a reply"), at("Haru", "Read is running")]),
       steps: [[0, r([at("Yuna", "Writing a reply")])]],
-      watchMs: 560,
-    },
-    // The turn ends while a command of its goes on: the agent works still.
-    "work-left": {
-      width: 640,
-      before: r([at("Yuna", "Writing a reply")]),
-      steps: [[0, r([left("Yuna")])]],
       watchMs: 560,
     },
     needs: {
