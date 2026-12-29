@@ -258,6 +258,7 @@ export { RENAME_DETECTION } from "./document-freshness-path-changes.js";
 export { isRepositoryPathName } from "./document-named-identifiers.js";
 export {
   answeredCodeNames,
+  answeredQuestions,
   readDocumentFreshnessAssessments,
   storeDocumentFreshnessAssessment,
 } from "./document-freshness-assessment-store.js";

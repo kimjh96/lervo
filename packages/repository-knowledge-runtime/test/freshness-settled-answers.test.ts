@@ -11,6 +11,7 @@ import {
   readKnowledgeStoreViewRegistration,
   sha256,
   storeDocumentFreshnessAssessment,
+  updateDocumentFreshnessSuspicionSets,
 } from "@lervo/repository-knowledge";
 
 import { freshnessFixture, type FreshnessFixture } from "./freshness-fixture.js";
@@ -163,7 +164,79 @@ describe("answers the stage settled in a view (ADR-1117)", () => {
     expect(answer!.assessment.dependency.question).toMatchObject({
       reasons: [{ reason: "path_changed", target: "path:src/b.ts", via: null }],
     });
+    // The answer about `src/a.ts` is carried on, or its suspicion would be open again (ADR-1125).
+    expect(answer!.assessment.answeredQuestions).toMatchObject([
+      { reasons: [{ target: "path:src/a.ts" }] },
+    ]);
     expect(await observed(f)).toMatchObject({ findings: [], complete: true });
+  });
+
+  describe("several questions about one document (ADR-1125)", () => {
+    /** One document that names `src/a.ts` and `src/b.ts`, and a change of either that is queued. */
+    async function naming() {
+      const f = await freshnessFixture(5);
+      fixtures.push(f);
+      for (const name of ["a", "b"]) await f.write(`src/${name}.ts`, "export const limit = 1;\n");
+      await f.write(document("one"), "# One\n\nSee `src/a.ts`.\n\nAlso `src/b.ts`.\n");
+      await f.commit("add the document");
+      await f.plan({ [document("one")]: { operation: "no_change_needed" } });
+      const change = async (name: string, line: number) => {
+        await f.write(`src/${name}.ts`, "export const limit = 2;\n");
+        await f.commit(`change ${name}`);
+        await new Promise((passed) => setTimeout(passed, 5));
+        await f.queueSuspicion(document("one"), `src/${name}.ts`, null, line);
+      };
+      const candidates = async () =>
+        (await f.providerCalls()).filter((call) => call.task === "document_freshness_candidate");
+      const targets = async () =>
+        (await observed(f)).findings.map((finding) =>
+          finding.suspicions?.map(({ target }) => target.slice("path:".length)).sort(),
+        );
+      return { f, change, candidates, targets };
+    }
+
+    it("asks both in one question, and each only once", async () => {
+      const { f, change, candidates, targets } = await naming();
+      await change("a", 3);
+      await change("b", 5);
+      expect(await targets()).toEqual([["src/a.ts", "src/b.ts"]]);
+      await settle(f, 1);
+      const asked = await candidates();
+      expect(asked).toHaveLength(1);
+      expect(asked[0]!.paths).toEqual(expect.arrayContaining(["src/a.ts", "src/b.ts"]));
+      expect(await targets()).toEqual([]);
+      await settle(f, 1);
+      expect(await candidates()).toHaveLength(1);
+    });
+
+    it("shows and asks one that waits behind an answered one recorded again", async () => {
+      const { f, change, candidates, targets } = await naming();
+      await change("a", 3);
+      await settle(f, 1);
+      expect(await targets()).toEqual([]);
+      await change("b", 5);
+      expect(await targets()).toEqual([["src/b.ts"]]);
+      await new Promise((passed) => setTimeout(passed, 5));
+      const again = async (id: string) => {
+        const occurredAt = new Date(testNow()).toISOString();
+        await updateDocumentFreshnessSuspicionSets(f.root, new Date(testNow()), (sets) => {
+          const answered = sets.find((set) =>
+            set.documents[0]!.reasons.some(({ target }) => target === "path:src/a.ts"),
+          )!;
+          return [...sets, { ...answered, occurredAt, suspicionSetId: `kfsus_${id.repeat(24)}` }];
+        });
+      };
+      await again("d");
+      expect((await targets()).flat()).toContain("src/b.ts");
+      await settle(f, 1);
+      expect(await candidates()).toHaveLength(2);
+      expect((await candidates())[1]!.paths).toContain("src/b.ts");
+      expect(await targets()).toEqual([]);
+      // The answer that joined it still closes the very question about `src/a.ts`.
+      await new Promise((passed) => setTimeout(passed, 5));
+      await again("e");
+      expect(await targets()).toEqual([]);
+    });
   });
 
   it("says that it could not read one receipt, and takes a lost one for no answer", async () => {

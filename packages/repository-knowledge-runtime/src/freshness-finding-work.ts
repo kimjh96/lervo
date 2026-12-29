@@ -66,6 +66,10 @@ export function freshnessRecoveryKey(
       FRESHNESS_EVIDENCE_GAPS,
       FRESHNESS_WHOLE_DIFFS,
       ...(entry.finding.removedNames === undefined ? [] : [entry.finding.removedNames]),
+      // What a reason names without a path change is evidence too (ADR-1117).
+      ...(entry.finding.namedObjects === undefined
+        ? []
+        : [{ namedObjects: entry.finding.namedObjects }]),
     ]),
   );
 }

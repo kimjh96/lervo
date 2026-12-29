@@ -349,6 +349,21 @@ describe("ADR-1066 the evidence for a removed code name", () => {
     expect(key(NAME)).toBe(key(NAME));
     expect(key(NEXT)).not.toBe(key(NAME));
   });
+
+  it("opens an exhausted recovery again when what a reason names holds other content (ADR-1117)", async () => {
+    const { finding } = await removedName();
+    const found = (await finding())!;
+    const key = (objectHash: string | null) =>
+      freshnessRecoveryKey(
+        {
+          finding: { ...found, namedObjects: [{ path: "docs/linked.md", objectHash }] },
+          priorityClass: "canonical",
+        },
+        defaultDocumentFreshnessPolicy,
+      );
+    expect(key(found.documentHash)).toBe(key(found.documentHash));
+    expect(key(null)).not.toBe(key(found.documentHash));
+  });
 });
 
 describe("ADR-1066 a cycle over a removed code name", () => {

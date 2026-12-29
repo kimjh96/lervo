@@ -26,10 +26,17 @@ import {
   queuedLivingSuspicions,
   type DocumentFreshnessQueueHealth,
   suspicionInput,
-  suspicionSettled,
 } from "./document-freshness-queued-findings.js";
 import {
+  documentsWhenRaised,
+  gitBlobNames,
+  joinedSuspicion,
+  openSuspicions,
+  type DocumentsWhenRaised,
+} from "./document-freshness-joined-suspicion.js";
+import {
   answeredCodeNames,
+  answeredQuestions,
   readSettledFreshnessAnswers,
 } from "./document-freshness-assessment-store.js";
 import { filesystemDocumentFreshnessOracle } from "./document-freshness-filesystem-oracle.js";
@@ -137,6 +144,7 @@ function boundedDocumentBytes(path: string): Buffer | null {
 interface ObservedDocument {
   path: string;
   documentHash: string;
+  blobNames: string[];
   publicationGroup: DocumentFreshnessPublicationGroup;
   references: DocumentFreshnessReference[];
   removedNames: DocumentFreshnessRemovedName[];
@@ -161,6 +169,7 @@ function observedDocuments(input: {
     return {
       path,
       documentHash,
+      blobNames: gitBlobNames(bytes),
       publicationGroup: documentFreshnessPublicationGroup({
         path,
         content,
@@ -204,27 +213,28 @@ async function settledAnswers(root: string, health: DocumentFreshnessQueueHealth
 }
 
 /**
- * The question a document raises, or null when nothing asks about it any more: its suspicion is
- * settled, no source is left, or a kept answer names this same finding (ADR-1117).
+ * The question a document raises, or null when nothing asks about it any more: its suspicions
+ * are settled, no source is left, or a kept answer names this same finding (ADR-1117).
  */
 async function openFinding(input: {
   root: string;
   head: string;
   document: ObservedDocument;
   sources: ReadonlySet<DocumentFreshnessFindingSource>;
-  suspicion: Parameters<typeof suspicionSettled>[0]["suspicion"] | undefined;
-  assessments: Parameters<typeof suspicionSettled>[0]["assessments"];
+  suspicions: Parameters<typeof openSuspicions>[0]["suspicions"];
+  whenRaised: DocumentsWhenRaised;
+  assessments: Parameters<typeof answeredQuestions>[0];
   neverTracked: ReadonlySet<string>;
   supersededBy: string | null;
   detectedAt: string;
 }): Promise<DocumentFreshnessFindingV1 | null> {
-  const { root, head, document, suspicion, assessments } = input;
+  const { root, head, document, suspicions, whenRaised } = input;
   const { path, documentHash } = document;
-  const open =
-    suspicion === undefined ||
-    (await suspicionSettled({ root, suspicion, documentHash, assessments }))
-      ? undefined
-      : suspicion;
+  const answered = answeredQuestions(input.assessments, path, documentHash);
+  const open = await joinedSuspicion({
+    ...{ root, head },
+    open: openSuspicions({ suspicions, whenRaised, document, answered }),
+  });
   const sources = [...input.sources].filter(
     (source) =>
       (source !== "document_suspect" || open !== undefined) &&
@@ -250,7 +260,7 @@ async function openFinding(input: {
     detectedAt: input.detectedAt,
   });
   const asks = finding.reasons.length > 0 && finding.publicationGroup !== "historical";
-  return asks && !documentFreshnessFindingAnswered(finding, assessments) ? finding : null;
+  return asks && !documentFreshnessFindingAnswered(finding, answered) ? finding : null;
 }
 
 export async function observeDocumentFreshnessFindings(input: {
@@ -344,12 +354,13 @@ export async function observeDocumentFreshnessFindings(input: {
         .flatMap(freshnessReferenceHistoryTargets),
     ),
   });
+  const whenRaised = await documentsWhenRaised(root, [...queued.values()].flat());
   const findings: DocumentFreshnessFindingV1[] = [];
   for (const document of documents) {
     const finding = await openFinding({
-      ...{ root, head, document, assessments, neverTracked },
+      ...{ root, head, document, assessments, neverTracked, whenRaised },
       sources: sources.get(document.path)!,
-      suspicion: queued.get(document.path),
+      suspicions: queued.get(document.path) ?? [],
       supersededBy: successors.get(document.path) ?? null,
       detectedAt: input.now.toISOString(),
     });
