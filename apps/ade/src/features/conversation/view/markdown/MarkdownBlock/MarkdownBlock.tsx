@@ -1,11 +1,11 @@
 import type { Token, Tokens } from "marked";
 import { cloneElement, isValidElement, memo, type ReactNode, useState } from "react";
+import { WideBlock } from "@lervo/ui";
 
 import { inline } from "../inline";
 import shared from "../markdown-blocks.module.css";
 import styles from "./MarkdownBlock.module.css";
 import { CodeBlock } from "../CodeBlock";
-import { TableFrame } from "../TableFrame";
 
 /**
  * One block of a message. A kept block is the same token on every render, so it never renders
@@ -85,7 +85,7 @@ function block(token: Token, key: number): ReactNode {
     case "table": {
       const table = token as Tokens.Table;
       return (
-        <TableFrame key={key}>
+        <WideBlock key={key}>
           <table className={styles.table}>
             <thead>
               <tr>
@@ -108,7 +108,7 @@ function block(token: Token, key: number): ReactNode {
               ))}
             </tbody>
           </table>
-        </TableFrame>
+        </WideBlock>
       );
     }
     case "hr":
