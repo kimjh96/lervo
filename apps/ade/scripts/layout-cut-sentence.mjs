@@ -32,6 +32,9 @@ const sentenceEllipsis = (page, ROW) =>
 /** The picture of the row's room, which holds the sentence and not the breathing dot. */
 const picture = (page, ROW) => page.locator(`${ROW} [class*="room"]`).first().screenshot();
 
+/** How far along its way the light stands as its box is laid out: near the end, past its words. */
+const LATE = 0.9;
+
 /**
  * The checks, by name, on the page `layout-working-line.mjs` drives: `resize`, `show`, `words`, and
  * `settle` are its steps, `ROW` finds the line, and `SETTLE_MS` is how long a change takes.
@@ -57,33 +60,45 @@ export function cutSentenceChecks({ resize, show, words, settle, ROW, SETTLE_MS 
   };
 
   /**
-   * The sweep's window is three times as wide as its words, and a list that scrolls grew sideways by
-   * it (Bora, 2026-12-29). The sentence is such a box: it clips, so its content's width is its own.
+   * The sweep's window is three times as wide as its words and reaches as far past their end as they
+   * are wide, and a list that scrolls grew sideways by it (Bora, 2026-12-29). The sentence is such a
+   * box: it clips, so its content's width is its own. Only a room narrower than that reach shows it.
    */
   checks["the sweep adds no width to the box it stands in"] = async (page) => {
     let past = 0;
-    for (const width of [240, 300, 360, 420]) {
+    for (const width of [120, 140, 160, 180, 200]) {
       await resize(page, width);
       await show(page, { agents: 0 });
       await show(page, { agents: 1 });
       await words(page);
-      const seen = await page.evaluate((selector) => {
-        const swept = [...document.querySelectorAll(`${selector} [class*="unlit"]`)].find(
-          (part) => part.closest('[class*="measure"]') === null,
-        );
-        const sentence = swept?.closest('[class*="sentence"]');
-        if (sentence === undefined) return null;
-        return {
-          window: swept.offsetWidth,
-          content: sentence.scrollWidth,
-          room: sentence.clientWidth,
-        };
-      }, ROW);
-      if (seen === null || seen.window <= seen.room) continue;
+      const seen = await page.evaluate(
+        ([selector, late]) => {
+          const swept = [...document.querySelectorAll(`${selector} [class*="unlit"]`)].find(
+            (part) => part.closest('[class*="measure"]') === null,
+          );
+          const sentence = swept?.closest('[class*="sentence"]');
+          if (sentence === undefined) return null;
+          // A moving window counts where it stands as the page is laid out, so the light stands near
+          // its end and its box is laid out anew.
+          for (const motion of swept.parentElement.getAnimations({ subtree: true })) {
+            motion.pause();
+            motion.currentTime = motion.effect.getComputedTiming().duration * late;
+          }
+          const light = swept.parentElement.parentElement;
+          light.style.insetBlockEnd = "1px";
+          return {
+            reach: (swept.offsetWidth * 2) / 3,
+            content: sentence.scrollWidth,
+            room: sentence.clientWidth,
+          };
+        },
+        [ROW, LATE],
+      );
+      if (seen === null || seen.reach <= seen.room) continue;
       past += 1;
       assert.ok(seen.content <= seen.room, `at ${width} px ${seen.content} px in ${seen.room} px`);
     }
-    assert.ok(past > 0, "no width was narrower than the sweep's window");
+    assert.ok(past > 0, "no width was narrower than the sweep's reach");
   };
 
   /**
