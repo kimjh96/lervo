@@ -13,6 +13,8 @@ export interface DocumentFreshnessMergeSides {
   readonly broughtIn: readonly string[];
   /** Every path that differs from the other side: what this side wrote, committed or staged. */
   readonly writtenHere: readonly string[];
+  /** Every path that differs from what Git alone makes of the merge: what its author edited. */
+  readonly editedHere: readonly string[];
 }
 
 /**
@@ -24,7 +26,8 @@ export interface DocumentFreshnessMergeSides {
  *
  * In a merge, a path the other side brought in was checked against the other side's documents where
  * it was committed. Nobody checked it against a document this side wrote, so only those are asked
- * about it.
+ * about it. A document counts as updated there only when the merge's author edited it: Git staging
+ * the lines of both sides together shows it to nobody.
  */
 export function documentFreshnessCommitSuspicions(input: {
   web: RelationWeb;
@@ -36,8 +39,12 @@ export function documentFreshnessCommitSuspicions(input: {
   pointer?: (edge: DocumentFreshnessEdgeReference) => boolean;
 }): DocumentFreshnessSuspicion[] {
   const staged = new Set(input.stagedPaths);
+  const updated =
+    input.merge === undefined
+      ? staged
+      : new Set(input.merge.editedHere.filter((path) => staged.has(path)));
   const suspicionsOf = (paths: readonly string[]) =>
-    suspicionsOfPaths(input, paths).filter((suspicion) => !staged.has(suspicion.documentPath));
+    suspicionsOfPaths(input, paths).filter((suspicion) => !updated.has(suspicion.documentPath));
   if (input.merge === undefined) return suspicionsOf(input.stagedPaths);
   const broughtIn = new Set(input.merge.broughtIn);
   const writtenHere = new Set(input.merge.writtenHere);

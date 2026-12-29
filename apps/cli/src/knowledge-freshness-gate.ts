@@ -9,6 +9,8 @@ import { repositorySnapshotGitHead } from "@lervo/orchestrator";
 import {
   checkDocumentFreshnessAtCommit,
   documentFreshnessUncheckedNotice,
+  documentFreshnessUnreadMergeNotice,
+  DOCUMENT_FRESHNESS_ANY_CHANGE_CHECKED,
   DOCUMENT_FRESHNESS_COMMIT_GATE_MS,
   type DocumentFreshnessMergeSides,
 } from "@lervo/repository-knowledge";
@@ -78,28 +80,92 @@ async function mergedRevision(executionRoot: string, timeoutMs: number): Promise
   }
 }
 
+/** The exit codes of `git merge-tree` this check tells apart. */
+const MERGE_TREE_EXIT = { conflicts: 1, unknownOption: 129 };
+
+/** Why Git did not say what it makes of a merge by itself. */
+type UnreadMerge = "merge_tree_timed_out" | "merge_tree_unsupported" | "merge_tree_failed";
+
+function unreadMerge(error: { code?: unknown; killed?: unknown }): UnreadMerge {
+  if (error.killed === true) return "merge_tree_timed_out";
+  // Git before 2.38 has no `--write-tree`.
+  if (error.code === MERGE_TREE_EXIT.unknownOption) return "merge_tree_unsupported";
+  return "merge_tree_failed";
+}
+
+/**
+ * What Git alone makes of merging `merged`, as the tree it would commit, conflict marks included,
+ * or why it did not say.
+ */
+async function gitsOwnMerge(
+  executionRoot: string,
+  merged: string,
+  timeoutMs: number,
+): Promise<{ tree: string } | { unread: UnreadMerge }> {
+  const args = ["merge-tree", "--write-tree", "--no-messages", "HEAD", merged];
+  const options = {
+    cwd: executionRoot,
+    timeout: timeoutMs,
+    maxBuffer: COMMIT_PATHS_MAX_BUFFER,
+  };
+  let stdout: string;
+  try {
+    ({ stdout } = await run("git", args, options));
+  } catch (error) {
+    const failure = error as { code?: unknown; killed?: unknown; stdout?: unknown };
+    // A merge with conflicts names its tree all the same.
+    if (failure.code !== MERGE_TREE_EXIT.conflicts || typeof failure.stdout !== "string")
+      return { unread: unreadMerge(failure) };
+    stdout = failure.stdout;
+  }
+  const tree = /^[0-9a-f]{40,64}(?=\n|$)/u.exec(stdout)?.[0];
+  return tree === undefined ? { unread: "merge_tree_failed" } : { tree };
+}
+
 /**
  * The commit's paths, none left out, and how they divide between the sides of the merge it ends,
- * undefined when it ends none. All of it is read within `timeoutMs`.
+ * undefined when it ends none. All of it is read within `timeoutMs`. When Git does not say what it
+ * merged by itself, no document counts as edited, so each is asked about, and `unread` says why.
  */
 async function commitChange(
   executionRoot: string,
   scope: CommitPathScope,
   listed: Promise<readonly string[]>,
   timeoutMs: number,
-): Promise<{ paths: readonly string[]; merge?: DocumentFreshnessMergeSides }> {
+): Promise<{
+  paths: readonly string[];
+  merge?: DocumentFreshnessMergeSides;
+  unread?: UnreadMerge;
+}> {
   const until = performance.now() + timeoutMs;
   const [paths, merged] = await Promise.all([listed, mergedRevision(executionRoot, timeoutMs)]);
   if (merged === null) return { paths };
-  const left = Math.max(1, Math.floor(until - performance.now()));
+  const left = () => Math.max(1, Math.floor(until - performance.now()));
   const cached = scope === "staged" ? ["--cached"] : [];
-  const [sinceMerged, untracked] = await Promise.all([
-    gitPaths(executionRoot, ["diff", ...cached, "--name-only", "-z", "--no-renames", merged], left),
-    scope === "staged" ? [] : gitPaths(executionRoot, UNTRACKED_PATHS, left),
+  const since = (revision: string) =>
+    gitPaths(
+      executionRoot,
+      ["diff", ...cached, "--name-only", "-z", "--no-renames", revision],
+      left(),
+    );
+  const [sinceMerged, gitsOwn, untracked] = await Promise.all([
+    since(merged),
+    gitsOwnMerge(executionRoot, merged, left()).then(async (own) =>
+      "tree" in own ? { edited: await since(own.tree) } : own,
+    ),
+    scope === "staged" ? [] : gitPaths(executionRoot, UNTRACKED_PATHS, left()),
   ]);
   const writtenHere = [...new Set([...sinceMerged, ...untracked])];
   const here = new Set(writtenHere);
-  return { paths, merge: { broughtIn: paths.filter((path) => !here.has(path)), writtenHere } };
+  return {
+    paths,
+    merge: {
+      broughtIn: paths.filter((path) => !here.has(path)),
+      writtenHere,
+      editedHere: "unread" in gitsOwn ? [] : [...gitsOwn.edited, ...untracked],
+    },
+    ...("unread" in gitsOwn ? { unread: gitsOwn.unread } : {}),
+  };
 }
 
 /**
@@ -172,9 +238,12 @@ export async function freshnessNoticeAtCommit(input: {
       deadlineMs: Math.min(DOCUMENT_FRESHNESS_COMMIT_GATE_MS, left()),
       callerStep: listing <= 0 ? "before_check" : "staged_paths",
     });
-    if (checked.notice === null || scope === "staged" || checked.status === "unchecked")
-      return checked.notice;
-    return `Lervo checked every change this command may commit, staged or not.\n${checked.notice}`;
+    if (checked.notice === null || checked.status === "unchecked") return checked.notice;
+    return [
+      ...(scope === "staged" ? [] : [DOCUMENT_FRESHNESS_ANY_CHANGE_CHECKED]),
+      checked.notice,
+      ...(change?.unread === undefined ? [] : [documentFreshnessUnreadMergeNotice(change.unread)]),
+    ].join("\n");
   } catch {
     return documentFreshnessUncheckedNotice("this commit", "store_unavailable");
   }

@@ -116,9 +116,8 @@ async function settleOnSessionStart(
 }
 
 /**
- * ADR-0562 section 4: the epoch's base block at a session start. Without it the next prompt still
- * delivers the full context, so a failure never blocks the session: the answer names each part it
- * could not bring.
+ * ADR-0562 section 4: the epoch's base block at a session start. A failure never blocks the
+ * session: the answer names each part it could not bring and how the session gets it instead.
  */
 export async function answerSessionStart(
   io: CliIo,
@@ -137,30 +136,49 @@ export async function answerSessionStart(
     return null;
   };
   const now = new Date();
+  /** What the reads below wait for, which a deadline gives up on with everything after it. */
+  let waitsFor: "repository" | "epoch" | "agent" = "repository";
   // The deadline over these reads ends before knowledge is delivered: one around the delivery
   // would drop what it had recorded, or its own word that it could not deliver.
-  await withinTerminalDeadline(startedAt + TERMINAL_HOOK_BUDGET_MS, "session_start", async () => {
-    // The base block, its rules, and the session's epoch belong to the repository.
-    const { evidenceRoot, executionRoot } = await resolveTerminalRoots(io.cwd);
-    roots = { evidenceRoot, executionRoot };
-    // First, so that a start which fails or runs out of time later has still replaced the epoch.
-    await startTerminalEpoch({ root: evidenceRoot, provider, session: input, epochId, now }).catch(
-      failed("epoch"),
-    );
-    // ADR-0693: the session's agent and conversation from its launch record, never the hook
-    // process's environment; records that do not read deliver no agent's memory, and say so.
-    agent = await memorySessionAgent({
-      root: evidenceRoot,
-      provider,
-      providerSessionId: input.providerSessionId,
-      occasion: "delivery",
-      occurredAt: now.toISOString(),
-      environment,
-    });
-  }).catch((error: unknown) => {
-    if (roots !== null) return void failed("agent")(error);
-    const failure = repositoryStartFailure(error);
-    if (failure !== null) failures.push(failure);
+  await withinTerminalDeadline(
+    startedAt + TERMINAL_HOOK_BUDGET_MS,
+    "session_start",
+    async (abandoned) => {
+      // The base block, its rules, and the session's epoch belong to the repository.
+      const { evidenceRoot, executionRoot } = await resolveTerminalRoots(io.cwd);
+      roots = { evidenceRoot, executionRoot };
+      waitsFor = "epoch";
+      // First, so that a start which fails or runs out of time later has still replaced the epoch.
+      await startTerminalEpoch({
+        root: evidenceRoot,
+        provider,
+        session: input,
+        epochId,
+        now,
+      }).catch(
+        // Given up on, it already has its line.
+        (error: unknown) => (abandoned.aborted ? null : failed("epoch")(error)),
+      );
+      waitsFor = "agent";
+      // ADR-0693: the session's agent and conversation from its launch record, never the hook
+      // process's environment; records that do not read deliver no agent's memory, and say so.
+      agent = await memorySessionAgent({
+        root: evidenceRoot,
+        provider,
+        providerSessionId: input.providerSessionId,
+        occasion: "delivery",
+        occurredAt: now.toISOString(),
+        environment,
+      });
+    },
+  ).catch((error: unknown) => {
+    if (waitsFor === "repository") {
+      const failure = repositoryStartFailure(error);
+      if (failure !== null) failures.push(failure);
+      return;
+    }
+    if (waitsFor === "epoch") failed("epoch")(error);
+    failed("agent")(error);
   });
   const resolved = roots as { evidenceRoot: string; executionRoot: string } | null;
   const found = agent as SessionAgent | null;

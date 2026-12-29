@@ -185,6 +185,20 @@ it("says that it could not replace the epoch, and keeps the rest", async () => {
   );
 });
 
+it("names the epoch, and what waited behind it, when replacing it takes the time", async () => {
+  let looked = false;
+  steps.epoch = unanswered;
+  steps.agent = (actual) => ((looked = true), actual());
+  const lines = (await answer(sessionStart, 2_000)).split("\n");
+  const missed = (what: string) =>
+    lines.filter((line) =>
+      line.startsWith(`Lervo could not ${what} at this start (hook_deadline_exceeded).`),
+    );
+  expect(missed("replace the record of this session's earlier start")).toHaveLength(1);
+  expect(missed("find which agent this session runs as")).toHaveLength(1);
+  expect(looked).toBe(false);
+});
+
 it.each([
   ["a session", sessionStart],
   ["a subagent", subagentStart],

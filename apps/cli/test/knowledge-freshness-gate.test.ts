@@ -11,7 +11,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { basename, dirname, resolve } from "node:path";
+import { basename, delimiter, dirname, resolve } from "node:path";
 
 import { applyInitPlan, createInitPlan } from "@lervo/project";
 import {
@@ -246,24 +246,27 @@ describe("ADR-0716 commit gate in the CLI", () => {
 
   /**
    * A merge that stopped on a conflict, now resolved, whose other side changed the named code.
-   * With `ours: "document"`, this side changed the document that names it.
+   * With `ours: "document"`, this side changed the document that names it, and with
+   * `"document_both"` the other side changed another line of it, which Git merges by itself.
    */
   async function resolvedMerge(
     theirs: "edit" | "delete" = "edit",
-    ours: "note" | "document" = "note",
+    ours: "note" | "document" | "document_both" = "note",
   ) {
     const root = await stagedCodeChange(false);
     const git = (...args: string[]) => execFileSync("git", ["-C", root, ...args]);
     const write = (path: string, text: string) => writeFile(resolve(root, path), text);
+    const document = resolve(root, "docs/architecture/system.md");
     await write("notes.txt", "theirs\n");
     git("switch", "-q", "-c", "theirs");
+    if (ours === "document_both")
+      await writeFile(document, `Read this first.\n\n${await readFile(document, "utf8")}`);
     if (theirs === "delete") await rm(resolve(root, "packages/hub/src/server.ts"));
-    git("add", "notes.txt", "packages");
+    git("add", "notes.txt", "packages", "docs");
     git("commit", "-q", "-m", "chore: change the server");
     git("switch", "-q", "main");
     await write("notes.txt", "ours\n");
-    if (ours === "document")
-      await appendFile(resolve(root, "docs/architecture/system.md"), "\nThe port is 1.\n");
+    if (ours !== "note") await appendFile(document, "\nThe port is 1.\n");
     git("add", "notes.txt", "docs");
     git("commit", "-q", "-m", "chore: write a note");
     expect(() => execFileSync("git", ["-C", root, "merge", "theirs"], { stdio: "pipe" })).toThrow();
@@ -299,6 +302,47 @@ describe("ADR-0716 commit gate in the CLI", () => {
       ).toContain("docs/architecture/system.md:3");
     },
   );
+
+  it.each(["staged", "working_tree"] as const)(
+    "asks about a document whose two sides Git merged by itself, until the merge edits it (%s)",
+    async (scope) => {
+      const { root, git } = await resolvedMerge("edit", "document_both");
+      const notice = () =>
+        freshnessNoticeAtCommit({ workingDirectory: root, now: new Date(), scope });
+      expect(await notice()).toContain("docs/architecture/system.md");
+      await appendFile(resolve(root, "docs/architecture/system.md"), "\nThe port is 2 now.\n");
+      git("add", "docs");
+      expect(await notice()).toBeNull();
+    },
+  );
+
+  it.each([
+    ["exit 129", "merge_tree_unsupported"],
+    ["exit 128", "merge_tree_failed"],
+    ["exit 0", "merge_tree_failed"],
+    ["exec sleep 5", "merge_tree_timed_out"],
+  ])("says why Git could not say what it merged by itself (%s)", async (answer, code) => {
+    const { root, git } = await resolvedMerge("edit", "document_both");
+    await appendFile(resolve(root, "docs/architecture/system.md"), "\nThe port is 2 now.\n");
+    git("add", "docs");
+    const shims = resolve(root, ".git/shims");
+    await mkdir(shims);
+    const real = execFileSync("which", ["git"], { encoding: "utf8" }).trim();
+    await writeFile(
+      resolve(shims, "git"),
+      `#!/bin/sh\n[ "$1" = merge-tree ] && ${answer}\nexec "${real}" "$@"\n`,
+      { mode: 0o755 },
+    );
+    vi.stubEnv("PATH", `${shims}${delimiter}${process.env.PATH}`);
+    try {
+      const notice = await freshnessNoticeAtCommit({ workingDirectory: root, now: new Date() });
+      // The document this merge edited is listed too, and the notice says why it may be.
+      expect(notice).toContain("docs/architecture/system.md");
+      expect(notice).toContain(`\n${code}: Lervo could not read what Git merged by itself`);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
 
   it("asks about a file that a merge resolves to bytes neither side had", async () => {
     const { root, git, writeServer } = await resolvedMerge();
