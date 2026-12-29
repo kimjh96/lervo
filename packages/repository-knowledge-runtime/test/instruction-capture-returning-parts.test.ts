@@ -1,18 +1,23 @@
 // The owner states a rule again whose sentences a later rule had replaced, or which had ended: the
 // words bring the whole rule back (ADR-1063), by either way the conversation cycle reads them.
+import { readdir, rm } from "node:fs/promises";
+import { resolve } from "node:path";
+
 import { openKnowledgeStoreStorage, type KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
   createDurableInstructionPlan,
   type GroundedDurableInstruction,
+  knowledgeRuleProfileItemId,
   listDurableInstructionCandidates,
   sha256,
 } from "@lervo/repository-knowledge";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { applyDurableInstructionByRoute } from "../src/durable-instruction-store-apply.js";
 import {
   changeKnowledgeRule,
   listQueuedInstructionCaptures,
+  readKnowledgeStore,
   readStoreInstructionPlanning,
   ruleSourceCheck,
   storePlanReaders,
@@ -21,6 +26,7 @@ import {
 import { readRuleSource, recordRuleSource } from "../src/instruction-capture-rule-source.js";
 import { readInstructionCaptureState } from "../src/instruction-capture-state.js";
 import { writeKnowledgeRuleEnding } from "../src/knowledge-rule-review-write.js";
+import { rulePartsOver } from "../src/rule-sentences-over.js";
 import {
   captureAnswer,
   captureStoreScene,
@@ -190,6 +196,7 @@ async function scene(input: {
     inStore,
     planning,
     planNow: plan,
+    partsOver: () => inStore((store) => rulePartsOver(store, ruleId)),
     /** Another later rule takes the place of `sentence`, said when the test runs. */
     replaceToo: (sentence: string) =>
       write("kinstruction_other", otherId, ruleFile(otherId, "Hook time", OTHER_SENTENCE), {
@@ -423,15 +430,41 @@ describe("a conversation turn that states a rule with sentences that are over", 
 
   it("dates each part by the version that recorded it, whatever is written since", async () => {
     const f = await scene({ over: "ended" });
-    const [ended] = (await f.planning()).partsOverBy(pathOf(f.ruleId));
+    const [ended] = await f.partsOver();
     await f.replaceToo(KEPT);
 
-    const parts = (await f.planning()).partsOverBy(pathOf(f.ruleId));
+    const parts = await f.partsOver();
 
     expect(parts).toHaveLength(2);
     expect(parts).toContainEqual(ended);
-    const other = parts.find(({ by }) => by === pathOf(otherId));
+    const other = parts.find(({ by }) => by === otherId);
     expect(other!.recordedAt! > ended!.recordedAt!).toBe(true);
+  });
+
+  it("leaves sentences over when a version that tells since when cannot be read", async () => {
+    const f = await scene({ over: "ended" });
+    const ended = await f.inStore(async (store) =>
+      readKnowledgeStore(store).items.get(knowledgeRuleProfileItemId(f.ruleId)),
+    );
+    await f.replaceToo(KEPT);
+    const state = process.env.LERVO_USER_STATE_DIRECTORY!;
+    const name = ended!.contentHash.slice("sha256:".length);
+    const [stored, ...more] = (await readdir(state, { recursive: true })).filter((path) =>
+      path.replaceAll("/", "").endsWith(name),
+    );
+    expect(more).toEqual([]);
+    await rm(resolve(state, stored!));
+    const warning = vi.spyOn(process, "emitWarning").mockImplementation(() => undefined);
+
+    expect(await f.partsOver()).toContainEqual({ by: null, recordedAt: null });
+
+    expect(warning).toHaveBeenCalledWith(expect.stringContaining(f.ruleId), {
+      type: "LervoKnowledgeWarning",
+      code: "knowledge_rule_profile_unread",
+    });
+    warning.mockRestore();
+    expect(await f.capture({ turn: AGAIN })).toMatchObject({ instructionCandidateCount: 0 });
+    expect(await f.note()).toContain(OVER);
   });
 
   it("names its plan by the change that ended the sentences", async () => {

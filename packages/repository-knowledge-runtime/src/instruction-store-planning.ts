@@ -74,16 +74,6 @@ export interface StoreInstructionPlanning {
   partsOver(path: string): string | null;
   /** The rules in force that took the place of the rule's sentences now, by their former paths. */
   replacedPartsBy(path: string): readonly string[];
-  /** What took the rule's sentences out of force, for each part that is over now. */
-  partsOverBy(path: string): readonly RulePartOver[];
-}
-
-/** One part of a rule that is over. */
-export interface RulePartOver {
-  /** The later rule that took its place, by its former path; null for a part that ended. */
-  by: string | null;
-  /** When the store recorded it; null when its versions do not tell. */
-  recordedAt: string | null;
 }
 
 /**
@@ -112,46 +102,6 @@ async function planningProfile(
   }
   const profile = await readKnowledgeRuleProfile(storage, ledger, ruleId).catch(() => null);
   return { state: profile?.state ?? "active", profile };
-}
-
-/**
- * Each part that is over with the time of the first version since which the rule's profile has held
- * it. A version whose profile cannot be read ends the walk, so the time is never earlier than known.
- */
-async function partsOverSince(
-  storage: KnowledgeStoreStorage,
-  ledger: KnowledgeStoreLedger,
-  ruleId: string,
-  parts: ReadonlyArray<{ by?: string; checkRef: string }>,
-): Promise<RulePartOver[]> {
-  if (parts.length === 0) return [];
-  const keyOf = ({ by, checkRef }: { by?: string; checkRef: string }) =>
-    `${by ?? "ended"} ${checkRef}`;
-  const since = new Map<string, number>();
-  let walking = new Set(parts.map(keyOf));
-  for (const { version, contentHash } of (
-    ledger.history.get(knowledgeRuleProfileItemId(ruleId)) ?? []
-  ).toReversed()) {
-    const profile =
-      contentHash === null
-        ? null
-        : await readKnowledgeContent(storage, contentHash).then(
-            parseKnowledgeRuleProfile,
-            () => null,
-          );
-    const held = new Set(
-      [...(profile?.replacedParts ?? []), ...(profile?.endedParts ?? [])].map(keyOf),
-    );
-    walking = new Set([...walking].filter((key) => held.has(key)));
-    if (walking.size === 0) break;
-    for (const key of walking) since.set(key, version);
-  }
-  return parts.map((part) => ({
-    by: part.by === undefined ? null : generatedRulePath(part.by),
-    recordedAt:
-      ledger.versions.find(({ version }) => version === since.get(keyOf(part)))?.publishedAt ??
-      null,
-  }));
 }
 
 /** The version an item's content last changed in, or 0 for one never written. */
@@ -214,7 +164,7 @@ export async function storeInstructionPlanning(
   const partlyReplacedBy = new Map<string, Set<string>>();
   const partsNotes = new Map<string, string>();
   const partsOver = new Map<string, string>();
-  const partsOverBy = new Map<string, RulePartOver[]>();
+  const replacedPartsBy = new Map<string, string[]>();
   for (const item of ledger.items.values()) {
     if (item.kind !== "owner_rule") continue;
     const { state, profile } = await planningProfile(storage, ledger, item.itemId);
@@ -231,9 +181,9 @@ export async function storeInstructionPlanning(
     partsNotes.set(item.itemId, partsNote);
     if (state === "active" && partsNote !== "")
       partsOver.set(item.itemId, `parts@${profileVersion}`);
-    partsOverBy.set(
+    replacedPartsBy.set(
       item.itemId,
-      await partsOverSince(storage, ledger, item.itemId, [...now.replacedParts, ...now.endedParts]),
+      [...new Set((now.replacedParts ?? []).map(({ by }) => generatedRulePath(by)))].sort(),
     );
     for (const { by } of profile.replacedParts ?? []) {
       const older = partlyReplacedBy.get(by) ?? new Set<string>();
@@ -246,7 +196,6 @@ export async function storeInstructionPlanning(
     const ruleId = generatedRuleIdOf(path);
     return ruleId === undefined ? undefined : replaceable.get(ruleId);
   };
-  const overBy = (path: string) => partsOverBy.get(generatedRuleIdOf(path) ?? "") ?? [];
   return {
     readRule: async (path) => read(path) ?? null,
     readTarget: async (path) =>
@@ -263,8 +212,7 @@ export async function storeInstructionPlanning(
     partlyReplacedBy: (ruleId) => [...(partlyReplacedBy.get(ruleId) ?? [])].sort(),
     partsNote: (path) => partsNotes.get(generatedRuleIdOf(path) ?? "") ?? "",
     partsOver: (path) => partsOver.get(generatedRuleIdOf(path) ?? "") ?? null,
-    replacedPartsBy: (path) => [...new Set(overBy(path).flatMap(({ by }) => by ?? []))].sort(),
-    partsOverBy: overBy,
+    replacedPartsBy: (path) => replacedPartsBy.get(generatedRuleIdOf(path) ?? "") ?? [],
   };
 }
 

@@ -2,7 +2,12 @@
 // state a rule again bring its sentences back only when they were said after everything that took
 // those sentences out of force (ADR-1063). A turn can wait in the queue while the owner says a newer
 // rule, so the words read last are not always the words said last.
-import type { DurableInstructionPlan } from "@lervo/repository-knowledge";
+import type { KnowledgeStoreStorage } from "@lervo/project-storage";
+import {
+  knowledgeRuleProfileItemId,
+  parseKnowledgeRuleProfile,
+  type DurableInstructionPlan,
+} from "@lervo/repository-knowledge";
 
 import { newestSaidAt, readRuleSource } from "./instruction-capture-rule-source.js";
 import {
@@ -10,9 +15,74 @@ import {
   type PlannedWords,
   type StoreInstructionPlanning,
 } from "./instruction-store-planning.js";
+import { readKnowledgeRuleProfile } from "./knowledge-rule-changes.js";
+import { knowledgeRulePartsNow } from "./knowledge-rule-holds-now.js";
+import { readKnowledgeContent, readKnowledgeStore } from "./knowledge-store.js";
+import { withKnowledgeStoreAt } from "./knowledge-write-route.js";
 
 /** In a plan's reasons: sentences of the rule ended or were replaced after the words were said. */
 export const SENTENCES_OVER_SINCE = "sentences_over_since";
+
+/** One part of a rule that is over. */
+export interface RulePartOver {
+  /** The later rule that took its place; null for a part that ended. */
+  by: string | null;
+  /** When the store recorded it; null when a version that would tell cannot be read. */
+  recordedAt: string | null;
+}
+
+/**
+ * The parts of one rule that are over, each with the time of the first version since which the
+ * rule's profile has held it. It reads that rule's profile versions back to the oldest of those, so
+ * it is asked only when the owner states such a rule again, never while every rule is planned.
+ */
+export async function rulePartsOver(
+  storage: KnowledgeStoreStorage,
+  ruleId: string,
+): Promise<RulePartOver[]> {
+  const ledger = readKnowledgeStore(storage);
+  const rule = ledger.items.get(ruleId);
+  const profile = await readKnowledgeRuleProfile(storage, ledger, ruleId);
+  if (rule === undefined || profile === null) return [];
+  const text = new TextDecoder().decode(await readKnowledgeContent(storage, rule.contentHash));
+  const now = await knowledgeRulePartsNow(storage, ledger, profile, text);
+  const keyOf = ({ by, checkRef }: { by?: string; checkRef: string }) =>
+    `${by ?? "ended"} ${checkRef}`;
+  const parts: { by?: string; checkRef: string }[] = [...now.replacedParts, ...now.endedParts];
+  const since = new Map<string, number | null>();
+  let walking = new Set(parts.map(keyOf));
+  for (const { version, contentHash } of (
+    ledger.history.get(knowledgeRuleProfileItemId(ruleId)) ?? []
+  ).toReversed()) {
+    if (contentHash === null || walking.size === 0) break;
+    let held: Set<string>;
+    try {
+      const then = parseKnowledgeRuleProfile(await readKnowledgeContent(storage, contentHash));
+      if (then === null) throw new TypeError("it is no rule profile");
+      held = new Set([...(then.replacedParts ?? []), ...(then.endedParts ?? [])].map(keyOf));
+    } catch (error) {
+      warnProfileUnread(ruleId, version, error);
+      for (const key of walking) since.set(key, null);
+      break;
+    }
+    walking = new Set([...walking].filter((key) => held.has(key)));
+    for (const key of walking) since.set(key, version);
+  }
+  const publishedAt = (version: number | null | undefined) =>
+    ledger.versions.find((entry) => entry.version === version)?.publishedAt ?? null;
+  return parts.map((part) => ({
+    by: part.by ?? null,
+    recordedAt: publishedAt(since.get(keyOf(part))),
+  }));
+}
+
+function warnProfileUnread(ruleId: string, version: number, error: unknown): void {
+  const why = error instanceof Error ? error.message : String(error);
+  process.emitWarning(
+    `Lervo could not read what version ${version} of the knowledge store held of ${ruleId} (${why}), so when its sentences ended or were replaced is unknown and they stay as they are.`,
+    { type: "LervoKnowledgeWarning", code: "knowledge_rule_profile_unread" },
+  );
+}
 
 /**
  * Whether a sentence of the rule at `path` ended or was replaced after `saidAt`, so words of that
@@ -22,14 +92,16 @@ export const SENTENCES_OVER_SINCE = "sentences_over_since";
  */
 export async function sentencesOverSince(
   root: string,
-  store: Pick<StoreInstructionPlanning, "partsOverBy"> | null,
+  store: Pick<StoreInstructionPlanning, "partsOver"> | null,
   path: string | null,
   saidAt: string | null,
 ): Promise<boolean> {
-  if (store === null || path === null) return false;
-  for (const { by, recordedAt } of store.partsOverBy(path)) {
-    const laterId = by === null ? undefined : generatedRuleIdOf(by);
-    const source = laterId === undefined ? null : await readRuleSource(root, laterId);
+  const ruleId = path === null ? undefined : generatedRuleIdOf(path);
+  if (path === null || ruleId === undefined || (store?.partsOver(path) ?? null) === null)
+    return false;
+  const parts = await withKnowledgeStoreAt(root, (storage) => rulePartsOver(storage, ruleId));
+  for (const { by, recordedAt } of parts) {
+    const source = by === null ? null : await readRuleSource(root, by);
     const overAt = newestSaidAt(source?.messages ?? []) ?? recordedAt;
     if (overAt === null || saidAt === null || saidAt <= overAt) return true;
   }
