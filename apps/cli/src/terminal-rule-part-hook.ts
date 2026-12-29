@@ -19,6 +19,7 @@ import { HOOK_NO_ANSWER } from "@lervo/adapter-contract";
 import { terminalTranscriptPosition } from "@lervo/repository-knowledge-runtime";
 
 import { knowledgeVersionLine } from "./knowledge-version-line.js";
+import { rulePartHandlersAt } from "./session-running-handlers.js";
 import type { ParsedSessionStartInput } from "./terminal-hook-contract.js";
 import { knowledgeReading } from "./terminal-knowledge-reading.js";
 import {
@@ -98,14 +99,15 @@ const DUE_RULES_FAILED =
 /**
  * Part `part` (1-based) of the set, then of the rules `due` again, or no text when there are fewer
  * parts. Part 1 also names the rules no hook answer holds whole, rules that could
- * not be read, and a set Lervo could not check against the store; the last handler's part says how
- * many parts the first tool calls bring.
+ * not be read, and a set Lervo could not check against the store; the part of the last of the
+ * `handlers` that run says how many parts the first tool calls bring.
  */
 export function repositoryRulePart(
   loaded: LoadedRepositoryRuleSet,
   part: number,
   characterLimit: number,
   due: readonly DueRulesAtStart[] | "failed" = [],
+  handlers: number = REPOSITORY_RULE_PART_HANDLERS,
 ): RulePart {
   const { set } = loaded;
   const first = part === 1;
@@ -139,9 +141,7 @@ export function repositoryRulePart(
       ? "Lervo could not check these rules against its store; `lervo knowledge rules` reads the current set."
       : "",
     dueNote,
-    part === REPOSITORY_RULE_PART_HANDLERS && parts.length > part
-      ? partsToComeLine(parts.length - part)
-      : "",
+    part === handlers && parts.length > part ? partsToComeLine(parts.length - part) : "",
   ].filter((note) => note !== "");
   if (printed === undefined && notes.length === 0) return { text: null, rules: [] };
   const evidence = (entry: { ruleId: string; contentHash: string }, isNamed: boolean) => ({
@@ -186,7 +186,7 @@ export function withoutLaunchCarried(
 export async function answerRulePart(
   io: Pick<CliIo, "cwd" | "stdout">,
   provider: TerminalIntegrationProvider,
-  input: Pick<ParsedSessionStartInput, "providerSessionId" | "transcriptPath">,
+  input: Pick<ParsedSessionStartInput, "providerSessionId" | "source" | "transcriptPath">,
   part: number,
   now: Date = new Date(),
   environment: NodeJS.ProcessEnv = process.env,
@@ -206,7 +206,7 @@ export async function answerRulePart(
   try {
     const roots = await resolveTerminalRoots(io.cwd);
     evidenceRoot = roots.evidenceRoot;
-    const [loaded, due] = await Promise.all([
+    const [loaded, due, installed] = await Promise.all([
       loadRepositoryRuleSet({
         evidenceRoot: roots.evidenceRoot,
         executionRoot: roots.executionRoot,
@@ -220,6 +220,16 @@ export async function answerRulePart(
         providerSessionId: input.providerSessionId,
         now,
       }).catch(() => "failed" as const),
+      rulePartHandlersAt(
+        {
+          provider,
+          evidenceRoot: roots.evidenceRoot,
+          executionRoot: roots.executionRoot,
+          source: input.source,
+          providerSessionId: input.providerSessionId,
+        },
+        environment,
+      ),
     ]);
     const launch = await readSessionPromptEvidence({
       evidenceRoot: roots.evidenceRoot,
@@ -232,6 +242,8 @@ export async function answerRulePart(
       part,
       reading.contextCharacterLimit,
       due,
+      // This handler runs, so settings that show none come from a place Lervo does not read.
+      installed === 0 ? undefined : installed,
     );
   } catch {
     answer = { text: part === 1 ? notDelivered("hook_failed") : null, rules: [] };

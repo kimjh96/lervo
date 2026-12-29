@@ -564,11 +564,14 @@ describe("owner-turn instruction capture stage (ADR-0467)", () => {
         },
       },
     ]);
-    // The settling attempt writes its items once; the secret-bearing title is dropped.
+    // The settling attempt writes its items once; the secret in a title is a mark there.
     expect(await f.cycle()).toMatchObject({ assessedCount: 1 });
     expect(
       [...readPlanLedger(f.storage).items.values()].map(({ title, state }) => ({ title, state })),
-    ).toEqual([{ title: "Repair the follower service PATH", state: "open" }]);
+    ).toEqual([
+      { title: "Repair the follower service PATH", state: "open" },
+      { title: "The token [redacted] leaked", state: "open" },
+    ]);
     // Rule capture is unchanged by plan items.
     expect((await readInstructionCaptureState(f.root)).held).toEqual([
       expect.objectContaining({ kind: "cross_check_disagreement", title: "Allow a single writer" }),
@@ -992,8 +995,12 @@ describe("owner-turn instruction capture stage (ADR-0467)", () => {
           now: new Date(),
         });
         expect(await f.cycle()).toMatchObject({ instructionCandidateCount: 0 });
+        // No check compared the two, so only the rule it would have replaced is named.
         expect(await readHeldCaptures(f.root)).toEqual([
-          expect.objectContaining({ reasonIds: ["later_owner_words_kept"] }),
+          expect.objectContaining({
+            reasonIds: ["later_owner_words_kept"],
+            laterRules: [expect.objectContaining({ ruleId, reason: "would_be_replaced" })],
+          }),
         ]);
       });
 
@@ -2684,6 +2691,9 @@ describe("restating an owner rule whose cited section diverged (ADR-0809)", () =
         title: "Review every change",
         statement: "Every change gets two reviews.",
         reasonIds: ["later_owner_words_kept"],
+        laterRules: [
+          expect.objectContaining({ ruleId: newer!.ruleId, reason: "contradicts", ruleText: null }),
+        ],
         restates: oldRuleId,
       }),
     ]);

@@ -8,7 +8,7 @@ import { resolve } from "node:path";
 import { registerRepository } from "@lervo/repository-registry";
 import { afterEach, expect, it, vi } from "vitest";
 
-import { fixture } from "../../../packages/repository-knowledge-runtime/test/fixture.js";
+import { checkoutFixture } from "../../../packages/repository-knowledge-runtime/test/fixture.js";
 import {
   HOST_RESIDENT_ACTIVATION_RETRY_CEILING_MILLISECONDS,
   HOST_RESIDENT_ACTIVATION_RETRY_MILLISECONDS,
@@ -40,7 +40,7 @@ vi.mock("@lervo/repository-knowledge-runtime", async (original) => {
 
 const { startHostKnowledgeResidents } = await import("../src/knowledge-host-residents.js");
 
-const fixtures: Awaited<ReturnType<typeof fixture>>[] = [];
+const fixtures: Awaited<ReturnType<typeof checkoutFixture>>[] = [];
 afterEach(async () => {
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
@@ -68,7 +68,7 @@ function hostRepositories(state: string): Array<Record<string, unknown>> {
 }
 
 it("closes the storage a failed start opened, backs its retry off, and ends the hold only once a resident starts", async () => {
-  const checkout = await fixture(true);
+  const checkout = await checkoutFixture(true);
   fixtures.push(checkout);
   const state = resolve(checkout.directory, "user-state");
   await mkdir(state, { recursive: true, mode: 0o700 });

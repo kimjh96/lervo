@@ -1,7 +1,8 @@
 # ADR-0151: Restartable Node Outbound-Sync Runtime
 
-- Status: accepted
+- Status: `partially superseded`
 - Decision date: 2026-08-22
+- Partially superseded by [ADR-0694](../hosts/0694-retire-the-hub-and-work-on-one-mac.md) (the outbound sync loop and its Hub settings). `lervo-node --config`, its owner-only configuration, and its shutdown order stay.
 
 ## Context
 

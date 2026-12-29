@@ -99,6 +99,29 @@ describe("a leaving that starts from what was on screen", () => {
     expect(glass.frames()[0]).toEqual({ webkitBackdropFilter: "blur(5px)" });
   });
 
+  it("holds a value it does not move through all of itself, under its keyframe name", () => {
+    const glass = closing("::before");
+    leaveFrom(glass.animation, { opacity: "0.1", "-webkit-mask-size": "4px" });
+    expect(glass.frames()).toEqual([
+      {
+        offset: 0,
+        easing: "ease",
+        backdropFilter: "blur(12px)",
+        backgroundColor: "white",
+        opacity: "0.1",
+        webkitMaskSize: "4px",
+      },
+      {
+        offset: 1,
+        easing: "linear",
+        backdropFilter: "blur(0)",
+        backgroundColor: "transparent",
+        opacity: "0.1",
+        webkitMaskSize: "4px",
+      },
+    ]);
+  });
+
   it("tells a layer an element draws under what it holds from the element itself", () => {
     expect(pseudoOf(closing("::before").animation)).toBe("::before");
     expect(pseudoOf(closing(null).animation)).toBeNull();

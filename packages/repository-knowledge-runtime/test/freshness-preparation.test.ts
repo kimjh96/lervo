@@ -71,6 +71,7 @@ async function twoEdits() {
 function turnsOver(f: FreshnessFixture) {
   let at = testNow();
   let links = 0;
+  let sources = 0;
   return {
     f,
     async turn(
@@ -109,6 +110,12 @@ function turnsOver(f: FreshnessFixture) {
     async moveLinkedDocument() {
       await f.write("docs/specs/linked.md", `# Linked\n\nWords ${++links}.\n`);
       await f.commit("change the linked document");
+    },
+    /** A commit that changes a file the finding is about, whose change every page set depends on. */
+    async moveChangedSource() {
+      const source = await f.read("src/p0.ts");
+      await f.write("src/p0.ts", `${source}export const moved${++sources} = true;\n`);
+      await f.commit("change a part");
     },
     /** A provider that takes the call and never answers, and what says that it has the call. */
     async silentProvider() {
@@ -161,13 +168,28 @@ describe("the reserved freshness preparation of a resident turn (ADR-1025)", () 
   );
 
   it(
-    "settles a finding whose linked document moves between turns, which one call a turn never does",
+    "settles a finding one call a turn although a linked document moves between the turns",
     { timeout: 480_000 },
     async () => {
-      const { turn, moveLinkedDocument, states } = await reservedTurns(1_000_000);
-      for (let count = 0; count < 9; count += 1) {
+      const { turn, moveLinkedDocument, states, calls } = await reservedTurns(1_000_000);
+      // Four pages and their four reviews; no answer is asked again for a file nobody read.
+      for (let count = 0; count < 8; count += 1) {
         await turn({ calls: 1 });
         await moveLinkedDocument();
+      }
+      expect(await states()).toEqual(["verified"]);
+      expect(await calls()).toBe(8);
+    },
+  );
+
+  it(
+    "settles a finding whose changed source moves between turns, which one call a turn never does",
+    { timeout: 480_000 },
+    async () => {
+      const { turn, moveChangedSource, states } = await reservedTurns(1_000_000);
+      for (let count = 0; count < 9; count += 1) {
+        await turn({ calls: 1 });
+        await moveChangedSource();
       }
       expect(await states()).not.toContain("verified");
       // What is left to ask and review fits one or two turns, whatever the slow turns had reached.

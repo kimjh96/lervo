@@ -41,6 +41,7 @@ export interface AgentMemoryStepFailedAttentionItemV1 extends OperatingAttention
   state: "observed";
   step:
     | "origins"
+    | "lesson_files"
     | "reverts"
     | "paths_gone"
     | "unused"

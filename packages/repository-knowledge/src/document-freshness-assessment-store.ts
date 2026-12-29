@@ -5,8 +5,12 @@ import { canonicalJson, sha256 } from "./integrity.js";
 import {
   MAXIMUM_FRESHNESS_DEPENDENCY_PATHS,
   type DocumentFreshnessAssessmentV1,
+  type DocumentFreshnessQuestion,
 } from "./document-freshness-assessment.js";
 import { documentFreshnessAssessmentEventId } from "./document-freshness-event-identity.js";
+import { MAXIMUM_SUSPICION_REASONS } from "./document-freshness-suspicion-queue.js";
+import { isUnverifiableEvidence } from "./evidence-read-errors.js";
+import { knowledgeStoreViewOf } from "./knowledge-store-view-location.js";
 import { openReadOnlyProjectStorage } from "@lervo/project-storage";
 
 const PATH = ".lervo/state/knowledge/document-freshness-assessments.json";
@@ -20,90 +24,137 @@ const relativePath = (path: unknown): path is string =>
   !path.includes("\\") &&
   !path.includes("\0") &&
   !path.split("/").some((part) => part === ".." || part === "." || part === "");
+const question = (value: DocumentFreshnessQuestion | null): boolean =>
+  typeof value?.raisedAt === "string" &&
+  Number.isFinite(Date.parse(value.raisedAt)) &&
+  Array.isArray(value.reasons) &&
+  value.reasons.length <= MAXIMUM_SUSPICION_REASONS &&
+  value.reasons.every(
+    (item) =>
+      typeof item?.reason === "string" &&
+      typeof item.target === "string" &&
+      (item.via === null || typeof item.via === "string"),
+  );
 interface Record {
   receiptHash: string;
   assessment: DocumentFreshnessAssessmentV1;
 }
 
-/** One bounded projection of hash-bound canonical assessment receipts. Invalid entries prove nothing. */
-export async function readDocumentFreshnessAssessments(root: string): Promise<Record[]> {
+/** The kept records whose own bytes hold, before their history proves them; null when unreadable. */
+async function keptRecords(root: string): Promise<Record[] | null> {
+  let value: { schemaVersion?: unknown; records?: unknown };
   try {
     const path = resolve(root, PATH);
     const stat = await lstat(path);
-    if (!stat.isFile() || stat.isSymbolicLink() || stat.size > MAXIMUM_BYTES) return [];
-    const value = JSON.parse(await readFile(path, "utf8")) as {
-      schemaVersion?: unknown;
-      records?: unknown;
-    };
-    if (value.schemaVersion !== 1 || !Array.isArray(value.records) || value.records.length > 4096)
-      return [];
-    const records = value.records.filter((item: unknown): item is Record => {
-      const record = item as Partial<Record> | null;
-      const a = record?.assessment;
-      return (
-        typeof record?.receiptHash === "string" &&
-        HASH.test(record.receiptHash) &&
-        a?.schemaVersion === 1 &&
-        relativePath(a.documentPath) &&
-        typeof a.documentHash === "string" &&
-        HASH.test(a.documentHash) &&
-        (a.answeredNames === undefined ||
-          (Array.isArray(a.answeredNames) &&
-            a.answeredNames.every((name) => typeof name === "string"))) &&
-        typeof a.assessedRevision === "string" &&
-        typeof a.assessedAt === "string" &&
-        Number.isFinite(Date.parse(a.assessedAt)) &&
-        a.outcome === "verified_no_change" &&
-        typeof a.reviewerIdentity === "string" &&
-        typeof a.verificationContractHash === "string" &&
-        Array.isArray(a.dependency?.objects) &&
-        a.dependency.objects.length <= MAXIMUM_FRESHNESS_DEPENDENCY_PATHS &&
-        a.dependency.objects.every(
-          (object) =>
-            relativePath(object.path) &&
-            (object.objectName === null || typeof object.objectName === "string"),
-        ) &&
-        (a.dependency.directories === undefined ||
-          (Array.isArray(a.dependency.directories) &&
-            a.dependency.directories.length <= MAXIMUM_FRESHNESS_DEPENDENCY_PATHS &&
-            a.dependency.directories.every(relativePath))) &&
-        Array.isArray(a.dependency.evidence) &&
-        a.dependency.evidence.length <= 256 &&
-        a.dependency.evidence.every((item) => relativePath(item.path) && HASH.test(item.hash)) &&
-        sha256(canonicalJson(a)) === record.receiptHash
-      );
-    });
-    if (records.length === 0) return [];
-    const storage = await openReadOnlyProjectStorage(root);
-    try {
-      const verified: Record[] = [];
-      for (const record of records) {
-        const event = storage.events.get(documentFreshnessAssessmentEventId(record.receiptHash));
-        if (
-          event?.type !== "document.freshness.assessment.recorded" ||
-          event.payload.receiptHash !== record.receiptHash ||
-          event.payload.documentHash !== record.assessment.documentHash ||
-          event.payload.dependencyDigest !== record.assessment.dependencyDigest
-        )
-          continue;
-        const bytes = await storage.artifacts
-          .get(`lervo-cas://sha256/${record.receiptHash.slice(7)}`)
-          .catch(() => null);
-        if (
-          bytes !== null &&
-          sha256(bytes) === record.receiptHash &&
-          canonicalJson(record.assessment) ===
-            new TextDecoder("utf8", { fatal: true }).decode(bytes)
-        )
-          verified.push(record);
-      }
-      return verified;
-    } finally {
-      await storage.close();
-    }
-  } catch {
-    return [];
+    if (!stat.isFile() || stat.isSymbolicLink() || stat.size > MAXIMUM_BYTES) return null;
+    value = JSON.parse(await readFile(path, "utf8")) as typeof value;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "ENOENT" ? [] : null;
   }
+  if (value.schemaVersion !== 1 || !Array.isArray(value.records) || value.records.length > 4096)
+    return null;
+  return value.records.filter((item: unknown): item is Record => {
+    const record = item as Partial<Record> | null;
+    const a = record?.assessment;
+    return (
+      typeof record?.receiptHash === "string" &&
+      HASH.test(record.receiptHash) &&
+      a?.schemaVersion === 1 &&
+      relativePath(a.documentPath) &&
+      typeof a.documentHash === "string" &&
+      HASH.test(a.documentHash) &&
+      (a.answeredNames === undefined ||
+        (Array.isArray(a.answeredNames) &&
+          a.answeredNames.every((name) => typeof name === "string"))) &&
+      typeof a.assessedRevision === "string" &&
+      typeof a.assessedAt === "string" &&
+      Number.isFinite(Date.parse(a.assessedAt)) &&
+      a.outcome === "verified_no_change" &&
+      typeof a.reviewerIdentity === "string" &&
+      typeof a.verificationContractHash === "string" &&
+      Array.isArray(a.dependency?.objects) &&
+      a.dependency.objects.length <= MAXIMUM_FRESHNESS_DEPENDENCY_PATHS &&
+      a.dependency.objects.every(
+        (object) =>
+          relativePath(object.path) &&
+          (object.objectName === null || typeof object.objectName === "string"),
+      ) &&
+      (a.dependency.directories === undefined ||
+        (Array.isArray(a.dependency.directories) &&
+          a.dependency.directories.length <= MAXIMUM_FRESHNESS_DEPENDENCY_PATHS &&
+          a.dependency.directories.every(relativePath))) &&
+      (a.dependency.references === undefined ||
+        (Array.isArray(a.dependency.references) &&
+          a.dependency.references.length <= MAXIMUM_FRESHNESS_DEPENDENCY_PATHS &&
+          a.dependency.references.every(
+            (object) => relativePath(object.path) && typeof object.objectName === "string",
+          ))) &&
+      (a.dependency.unread === undefined ||
+        (Array.isArray(a.dependency.unread) &&
+          a.dependency.unread.every((path) => typeof path === "string"))) &&
+      (a.dependency.question === undefined || question(a.dependency.question)) &&
+      Array.isArray(a.dependency.evidence) &&
+      a.dependency.evidence.length <= 256 &&
+      a.dependency.evidence.every((item) => relativePath(item.path) && HASH.test(item.hash)) &&
+      sha256(canonicalJson(a)) === record.receiptHash
+    );
+  });
+}
+
+/** The kept records their recorded event and receipt prove. It rejects when either cannot be read. */
+async function provenRecords(root: string, records: readonly Record[]): Promise<Record[]> {
+  if (records.length === 0) return [];
+  // A view holds files only: the history of what ran in it is its checkout's.
+  const history = (await knowledgeStoreViewOf(root))?.checkoutRoot ?? root;
+  const storage = await openReadOnlyProjectStorage(history);
+  try {
+    const verified: Record[] = [];
+    for (const record of records) {
+      const event = storage.events.get(documentFreshnessAssessmentEventId(record.receiptHash));
+      if (
+        event?.type !== "document.freshness.assessment.recorded" ||
+        event.payload.receiptHash !== record.receiptHash ||
+        event.payload.documentHash !== record.assessment.documentHash ||
+        event.payload.dependencyDigest !== record.assessment.dependencyDigest
+      )
+        continue;
+      const bytes = await storage.artifacts
+        .get(`lervo-cas://sha256/${record.receiptHash.slice(7)}`)
+        .catch((error: unknown) => {
+          // A receipt that is gone or altered proves nothing; one that was not read is unknown.
+          if (isUnverifiableEvidence(error)) return null;
+          throw error;
+        });
+      if (
+        bytes !== null &&
+        sha256(bytes) === record.receiptHash &&
+        canonicalJson(record.assessment) === new TextDecoder("utf8", { fatal: true }).decode(bytes)
+      )
+        verified.push(record);
+    }
+    return verified;
+  } finally {
+    await storage.close();
+  }
+}
+
+/**
+ * The settled answers (ADR-0494): one bounded projection of hash-bound canonical receipts. An entry
+ * nothing proves is left out. Null when the projection or its history could not be read, which is
+ * not the same as no answer (ADR-1117).
+ */
+export async function readSettledFreshnessAnswers(root: string): Promise<Record[] | null> {
+  try {
+    const records = await keptRecords(root);
+    return records === null ? null : await provenRecords(root, records);
+  } catch {
+    return null;
+  }
+}
+
+/** The settled answers for a reader that asks or reports again without them: unread settles nothing. */
+export async function readDocumentFreshnessAssessments(root: string): Promise<Record[]> {
+  return (await readSettledFreshnessAnswers(root)) ?? [];
 }
 
 /** ADR-1066: the removed code names an assessment of exactly these bytes answered. */
@@ -125,7 +176,9 @@ export async function storeDocumentFreshnessAssessment(
 ): Promise<void> {
   if (sha256(canonicalJson(record.assessment)) !== record.receiptHash)
     throw new Error("Freshness assessment receipt is invalid.");
-  const records = (await readDocumentFreshnessAssessments(root)).filter(
+  // ADR-1117: answers whose history cannot be read now stay; a reader proves each one again.
+  const kept = (await readSettledFreshnessAnswers(root)) ?? (await keptRecords(root)) ?? [];
+  const records = kept.filter(
     (item) => item.assessment.documentPath !== record.assessment.documentPath,
   );
   const retained = [];

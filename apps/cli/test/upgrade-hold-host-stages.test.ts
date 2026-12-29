@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { mkdtempSync } from "node:fs";
 import {
+  access,
   mkdir,
   mkdtemp,
   readdir,
@@ -234,6 +235,9 @@ describe("host stages under a repository hold (ADR-0561)", () => {
       expect(planText).toContain(`    remove runtime ${runtimeName(3)}`);
       expect(planText).not.toContain(`remove runtime ${runtimeName(2)}`);
 
+      // The plan read a repository that has no event store, and made none.
+      await expect(access(resolve(root, ".lervo/data"))).rejects.toMatchObject({ code: "ENOENT" });
+
       // Retention must keep `current` (1), the held Node's runtime (2), and the newest unused (4).
       const observe = async () => ({
         repository: await repositoryDigests(root),
@@ -292,6 +296,7 @@ describe("host stages under a repository hold (ADR-0561)", () => {
       expect(replanText).toMatch(/\nrepository hold: held by the owner since [^\n]* \(later\);/u);
       expect(replanText).toContain("\nknowledge: lervo_debt (owner_hold)\n");
       expect(replanText).toContain("\n  runtime retention: current (runtime_retention_current)");
+      await expect(access(resolve(root, ".lervo/data"))).rejects.toMatchObject({ code: "ENOENT" });
     },
     120_000,
   );

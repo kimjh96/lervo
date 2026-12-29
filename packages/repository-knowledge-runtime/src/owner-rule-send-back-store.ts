@@ -83,6 +83,10 @@ function recordOf(value: unknown): RuleSendBackRecord | null {
     !isObject(value.unchecked) ||
     !Number.isSafeInteger(value.unchecked.stretches) ||
     !Number.isSafeInteger(value.unchecked.bytes) ||
+    (value.retold !== undefined &&
+      (!isObject(value.retold) ||
+        !Number.isSafeInteger(value.retold.messages) ||
+        typeof value.retold.earlierNotCounted !== "boolean")) ||
     typeof value.updatedAt !== "string" ||
     !Array.isArray(value.sendBacks)
   )

@@ -5,10 +5,19 @@
   --field-bleed-start: 0px;
   --field-bleed-end: 0px;
 
-  position: relative;
   display: flex;
+  align-items: flex-end;
   min-width: 0;
   margin-block: calc(var(--field-bleed-start) * -1) calc(var(--field-bleed-end) * -1);
+}
+
+/* What the box holds stands at its bottom while its space moves, so each line is at once where it
+   rests and only the card's top edge moves over the first ones (Mira, reply-lines). */
+.words {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-width: 0;
 }
 
 .field {
@@ -97,7 +106,7 @@
 
 /* The decorated copy reaches a ring's width past the field on either side and pads it back, so a
    mention's ring at the field's edge is never cut while every glyph stays under the field's. */
-.box > .backdrop {
+.words > .backdrop {
   inset-inline: calc(var(--border-width-strong) * -1);
   padding-inline: var(--border-width-strong);
 }

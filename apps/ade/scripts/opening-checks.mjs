@@ -65,6 +65,11 @@ const followOpening = (page, theme, brings, afterMs) =>
             .some((motion) =>
               motion.effect.getKeyframes().some((key) => "height" in key || "width" in key),
             );
+        // Whether a blur changes its radius, for which WebKit may build a program while the frame waits.
+        const blurs = () =>
+          document
+            .getAnimations()
+            .some((motion) => motion.effect.getKeyframes().some((key) => "backdropFilter" in key));
         // Where the last row ends in the view, once the list shows, and how far the list's end then
         // stands from the view's; null before.
         const end = () => {
@@ -93,6 +98,7 @@ const followOpening = (page, theme, brings, afterMs) =>
             landed: landed !== null,
             waits: waits.length > 0,
             resizes: waits.some(resizes),
+            blurs: blurs(),
             words: most(words),
             // Words that stay, as opposed to those already on their way out.
             stay: words.some((element) => element.closest("[data-leaving]") === null),
@@ -293,6 +299,12 @@ export const openingChecks = (theme, messages) => [
         resized.length,
         0,
         `${theme}: the wait's place changes its size in ${resized.length} frames, from ${resized[0]?.at} ms`,
+      );
+      const blurred = frames.filter((frame) => frame.blurs);
+      assert.equal(
+        blurred.length,
+        0,
+        `${theme}: the first view's glass changes its blur in ${blurred.length} frames, from ${blurred[0]?.at} ms`,
       );
       const over = after.filter((frame) => (named ? frame.stay : frame.words > 0));
       assert.equal(

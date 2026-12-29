@@ -30,10 +30,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   createProjectStorageOpener,
   type CloseableArtifactStore,
+  openExistingProjectStorage,
   openProjectStorage,
   openReadOnlyProjectStorage,
   ProjectStorageError,
   resolveRepositoryCoordinationHome,
+  storeMoveMarkerPath,
 } from "../src/index.js";
 
 const projectId = "prj_01234567";
@@ -70,6 +72,49 @@ it("does not initialize or migrate absent peer stores", async () => {
   const before = await readdir(resolve(root, ".lervo"), { recursive: true });
   await expect(openReadOnlyProjectStorage(root)).rejects.toThrow();
   expect(await readdir(resolve(root, ".lervo"), { recursive: true })).toEqual(before);
+});
+
+describe("reading what a project recorded without making a store", () => {
+  it("answers null and leaves the repository as it was when no store was made", async () => {
+    const root = await initializedRepository();
+    const before = await readdir(resolve(root, ".lervo"), { recursive: true });
+    await expect(openExistingProjectStorage(root)).resolves.toBeNull();
+    expect(await readdir(resolve(root, ".lervo"), { recursive: true })).toEqual(before);
+  });
+
+  it("reads the events of a store that is there, also one an older release left", async () => {
+    const root = await initializedRepository();
+    const owner = await openProjectStorage(root);
+    owner.events.append(eventDraft());
+    await owner.close();
+    const latest = async () => {
+      const storage = await openExistingProjectStorage(root);
+      try {
+        return storage?.events.latest()?.eventId;
+      } finally {
+        await storage?.close();
+      }
+    };
+    expect(await latest()).toBe("evt_01234567");
+    // Before the data boundary the database lay in the state tree.
+    await rename(
+      resolve(root, ".lervo/data/events.sqlite"),
+      resolve(root, ".lervo/state/events.sqlite"),
+    );
+    await rm(resolve(root, ".lervo/data"), { recursive: true });
+    expect(await latest()).toBe("evt_01234567");
+  });
+
+  it("refuses a store that moved away, and a folder without a project, instead of null", async () => {
+    const moved = await initializedRepository();
+    const marker = storeMoveMarkerPath(resolve(moved, ".lervo/data/events.sqlite"));
+    await mkdir(resolve(moved, ".lervo/data"), { recursive: true });
+    await writeFile(marker, "{}\n");
+    await expect(openExistingProjectStorage(moved)).rejects.toMatchObject({
+      code: "project_store_moving",
+    });
+    await expect(openExistingProjectStorage(await temporaryRepository())).rejects.toThrow();
+  });
 });
 
 async function temporaryRepository(): Promise<string> {

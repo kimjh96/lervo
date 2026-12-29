@@ -11,6 +11,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { DatabaseSync } from "node:sqlite";
 
 import {
@@ -22,6 +23,7 @@ import {
   LayeredMap,
   OPEN_RECORDS,
   ownerWrote,
+  MESSAGE_RECORD_LINK,
   PARENT_LINK,
   returnWork,
   type WorkAgent,
@@ -31,6 +33,7 @@ import {
 } from "@lervo/repository-knowledge";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { keptFoldCode } from "../src/kept-fold-file.js";
 import { readWorkLedgerFoldNote } from "../src/work-ledger-fold-file.js";
 import { KEPT_HEAD_READABLE_MS, WorkLedgerFoldRows } from "../src/work-ledger-fold-rows.js";
 import {
@@ -242,7 +245,7 @@ function contents(ledger: WorkLedger): Record<string, unknown> {
 
 describe("a fold kept as rows read by key (ADR-0826)", () => {
   it("reads as the fold in memory, whenever its heads were kept and pruned", () => {
-    let [given, answered] = [0, 0];
+    let [given, answered, said] = [0, 0, 0];
     for (const seed of [1, 2, 3, 4, 5]) {
       const data = dataDirectory();
       const events = history(seed, 400);
@@ -268,11 +271,19 @@ describe("a fold kept as rows read by key (ADR-0826)", () => {
           expect(ledger.records.linked(PARENT_LINK, parent)).toEqual(
             [...expected.records].filter(([, record]) => record.parentId === parent),
           );
+        const messages = [...expected.messages];
+        const written = messages.at(-1)?.[1].itemId;
+        if (written !== undefined)
+          expect(ledger.messages.linked(MESSAGE_RECORD_LINK, written)).toEqual(
+            messages.filter(([, { itemId }]) => itemId === written),
+          );
+        said += messages.length;
       }
     }
     // Maps that stayed empty would read alike whether they were kept or not.
     expect(given).toBeGreaterThan(0);
     expect(answered).toBeGreaterThan(0);
+    expect(said).toBeGreaterThan(0);
   });
 
   it("keeps one row per key at or below the oldest head still readable", () => {
@@ -692,6 +703,72 @@ it("leaves the rows a read takes from when a read of other code keeps its own (p
   listed.length = 0;
   new WorkLedgerRead(Date.now, () => OTHER_CODE).of(store(data, events, listed));
   expect(listed).toEqual([events.length]);
+});
+
+describe("bundles built with their fold rules (ADR-1104)", () => {
+  /** A read of another bundle file, built with the fold rules `rules`. */
+  function readOfBundle(name: string, rules: string, now: () => number = Date.now): WorkLedgerRead {
+    const directory = dataDirectory();
+    const bundle = join(directory, name);
+    writeFileSync(bundle, name);
+    const modules = [pathToFileURL(bundle).href];
+    return new WorkLedgerRead(now, () => keptFoldCode({ modules, rules }));
+  }
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("starts the hook's first read from the head the CLI kept at the install (pli_4ea20af8)", () => {
+    // An install kept the CLI's fold only, so the first hook read every work event past its limit.
+    const data = dataDirectory();
+    const events = history(15, 300);
+    expect(readOfBundle("bin.js", "sha256:a").keep(store(data, events.slice(0, 200))).fold).toBe(
+      "kept",
+    );
+    vi.stubGlobal("__LERVO_WORK_LEDGER_FOLD_RULES__", "sha256:a");
+    const listed: number[] = [];
+    const ledger = new WorkLedgerRead().of(store(data, events, listed));
+    expect(listed[0]).toBe(200);
+    expect(contents(ledger)).toEqual(contents(foldWorkLedger(events, EMPTY_WORK_LEDGER)));
+    expect(foldFiles(data)).toHaveLength(1);
+  });
+
+  it("reads from the start once a release changes the rules, and leaves the other fold", () => {
+    const data = dataDirectory();
+    const events = history(15, 300);
+    readOfBundle("bin.js", "sha256:a").keep(store(data, events));
+    const listed: number[] = [];
+    readOfBundle("bin.js", "sha256:b").keep(store(data, events, listed));
+    expect(listed[0]).toBe(0);
+    expect(foldFiles(data)).toHaveLength(2);
+    listed.length = 0;
+    readOfBundle("bin.js", "sha256:a").of(store(data, events, listed));
+    expect(listed).toEqual([events.length]);
+  });
+
+  it("holds a read's rows while the other bundle keeps past it, and each keeps on the other", () => {
+    // pli_e601212c: with two identities in one file, a keep of the hooks emptied the core's ledger.
+    const data = dataDirectory();
+    const events = history(15, 300);
+    let now = Date.parse("2026-12-29T09:00:00.000Z");
+    const core = readOfBundle("bin.js", "sha256:a", () => now);
+    const hook = readOfBundle("terminal-hook.js", "sha256:a", () => now);
+    core.keep(store(data, events.slice(0, 100)));
+    const held = core.of(store(data, events.slice(0, 100)));
+    for (const [read, end] of [
+      [hook, 160],
+      [core, 220],
+      [hook, 300],
+    ] as const) {
+      now += KEPT_HEAD_READABLE_MS / 4;
+      expect(read.keep(store(data, events.slice(0, end))).fold).toBe("kept");
+      expect(contents(read.of(store(data, events.slice(0, end))))).toEqual(
+        contents(foldWorkLedger(events.slice(0, end), EMPTY_WORK_LEDGER)),
+      );
+    }
+    expect(contents(held)).toEqual(
+      contents(foldWorkLedger(events.slice(0, 100), EMPTY_WORK_LEDGER)),
+    );
+    expect(foldFiles(data)).toHaveLength(1);
+  });
 });
 
 it("removes another code's fold file once nothing has written it for a day", () => {

@@ -89,6 +89,10 @@ const removalReasons = new Set<DocumentFreshnessSuspicionReason>([
  */
 const informationalReasons = new Set<DocumentFreshnessSuspicionReason>(["target_amended"]);
 
+/** Whether a reason of this kind asks for anything; `target_amended` only informs. */
+export const documentFreshnessReasonAsks = (reason: string): boolean =>
+  !informationalReasons.has(reason as DocumentFreshnessSuspicionReason);
+
 function compare(left: string, right: string): number {
   return left < right ? -1 : left > right ? 1 : 0;
 }
@@ -98,7 +102,7 @@ export function documentFreshnessSuspicionActionable(
   suspicion: DocumentFreshnessSuspicion,
 ): boolean {
   return suspicion.reasons.some(
-    (reason) => reason.answeredAt === undefined && !informationalReasons.has(reason.reason),
+    (reason) => reason.answeredAt === undefined && documentFreshnessReasonAsks(reason.reason),
   );
 }
 

@@ -12,6 +12,7 @@ import {
   checkHeldReplacements,
   generatedRuleIdOf,
   heldReplacementPathsToCheck,
+  heldReplacementSubjects,
   MAXIMUM_RULES_CHECKED,
   type StoreInstructionPlanning,
 } from "@lervo/repository-knowledge-runtime";
@@ -33,6 +34,14 @@ export interface IntakeHeldCheck {
 
 const NO_HELD: IntakeHeldCheck = { supersedes: [], replacedParts: [], kept: [] };
 
+/** What the repository's rule files say of parts: nothing, since only the store records them. */
+const NO_STORE: Parameters<typeof heldReplacementSubjects>[0]["store"] = {
+  readRule: async () => null,
+  partlyReplacedBy: () => [],
+  partsNote: () => "",
+  replacedPartsBy: () => [],
+};
+
 export async function checkIntakeHeldReplacements(input: {
   provider: "codex" | "claude";
   plan: DurableInstructionPlan;
@@ -42,11 +51,11 @@ export async function checkIntakeHeldReplacements(input: {
   ask: AskKnowledgeRuleScope | undefined;
 }): Promise<IntakeHeldCheck> {
   const { plan, store } = input;
-  const subjects = {
-    heldPaths: plan.heldReplacementPaths,
-    endingPaths: plan.replacedPaths.filter((path) => path !== input.restates),
-    store: store ?? { readRule: async () => null, partlyReplacedBy: () => [] },
-  };
+  const subjects = heldReplacementSubjects({
+    plan,
+    store: store ?? NO_STORE,
+    restates: input.restates,
+  });
   const paths = heldReplacementPathsToCheck(subjects);
   if (paths.length === 0) return NO_HELD;
   const operation = plan.operations[0];

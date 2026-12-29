@@ -27,6 +27,7 @@ export async function recordCarriedRuleParts(input: {
     input.evidenceRoot,
     input.provider,
     input.providerSessionId,
+    input.session.contextStartedAt,
   );
   if (offset === null) return input.session;
   const printed = await takeRulePartEvidence({ ...input, transcriptOffset: offset }).catch(

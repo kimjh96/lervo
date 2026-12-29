@@ -13,3 +13,9 @@ An arbitrary continuation source may contain durable knowledge, so its user byte
 ## Normalization-record relocation
 
 A byte-preserving exact structure move relocates one current single-output normalization record from source to destination in the same durable transaction, preserving reviewed hashes and compiler provenance. A split normalization family fails closed: a plain move lacks a reviewed mapping from multiple owned outputs to the destination.
+
+## Decisions
+
+- [ADR-0181: Durable, Hash-Bound User Document Deletion](../../decisions/knowledge/documents/0181-durable-hash-bound-user-document-deletion.md)
+- [ADR-0182: Durable, Identity-Preserving User Document Move](../../decisions/knowledge/documents/0182-durable-identity-preserving-user-document-move.md)
+- [ADR-0184: Durable Exact-Byte User Document Merge](../../decisions/knowledge/documents/0184-durable-exact-byte-user-document-merge.md)

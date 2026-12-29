@@ -2,6 +2,7 @@ import { promisify } from "node:util";
 
 import { execFile } from "@lervo/bounded-process";
 
+import { documentFreshnessQuestionAnswers } from "./document-freshness-assessment.js";
 import type { readDocumentFreshnessAssessments } from "./document-freshness-assessment-store.js";
 import type { DocumentFreshnessFindingSuspicionInput } from "./document-freshness-finding.js";
 import { documentFreshnessRecord } from "./document-freshness-kind.js";
@@ -159,8 +160,8 @@ async function blobHash(root: string, revision: string, path: string): Promise<s
 /**
  * ADR-0716: a queued suspicion is settled when the document was updated after the change that
  * raised it (its bytes differ from those at the change's revision, or from the settled hash), or
- * when a verified no-change assessment of the current bytes came after it. When neither the
- * revision nor a settled hash gives the earlier bytes, the suspicion stays open.
+ * when a verified no-change assessment of the current bytes answered it (ADR-1117). When neither
+ * the revision nor a settled hash gives the earlier bytes, the suspicion stays open.
  */
 export async function suspicionSettled(input: {
   root: string;
@@ -177,11 +178,12 @@ export async function suspicionSettled(input: {
     suspicion.document.settlement?.documentHash ??
     null;
   if (raisedOn !== null && raisedOn !== documentHash) return true;
+  const raised = { raisedAt: suspicion.occurredAt, reasons: suspicion.document.reasons };
   return input.assessments.some(
     ({ assessment }) =>
       assessment.documentPath === path &&
       assessment.documentHash === documentHash &&
-      Date.parse(assessment.assessedAt) >= Date.parse(suspicion.occurredAt),
+      documentFreshnessQuestionAnswers(assessment.dependency.question, raised),
   );
 }
 
@@ -191,6 +193,7 @@ export function suspicionInput(
   if (queued === undefined) return null;
   return {
     baseRevision: queued.baseRevision,
+    raisedAt: queued.occurredAt,
     reasons: queued.document.reasons.map((reason) => ({
       reason: reason.reason,
       target: reason.target,

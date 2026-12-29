@@ -5,15 +5,26 @@
 // of committed text that nothing was said of (written-send-back-delivery.ts, ADR-1020) may refuse
 // the end of a turn, together and once: neither work an agent holds nor a stored proposal does
 // (ADR-0700). Every block asks for actions only, never the shown message again (ADR-0770).
-import type { TerminalIntegrationProvider } from "@lervo/repository-knowledge";
+import {
+  documentUnlinkedUnrecordedNotice,
+  type TerminalIntegrationProvider,
+} from "@lervo/repository-knowledge";
 
-import { terminalProviderSessionDigest } from "./terminal-event-coordinates.js";
+import {
+  terminalProviderSessionDigest,
+  unmanagedTerminalCoordinates,
+} from "./terminal-event-coordinates.js";
 import { reconcileAtStop } from "./conversation-turn-reconciliation.js";
-import { recordCachedBaseTurnAtStop } from "./terminal-cached-base-turn-record.js";
+import {
+  cachedBaseTurnNotRecorded,
+  recordCachedBaseTurnAtStop,
+} from "./terminal-cached-base-turn-record.js";
 import { decisionDifferencesAtStop } from "./decision-comparison-checkout.js";
 import { decisionStatusAtStop } from "./decision-status-checkout.js";
 import {
   freshnessBlockAtStop,
+  lookForUnlinkedAtReenteredStop,
+  recordUnreadTurnAtReenteredStop,
   settleFreshnessAtReenteredStop,
 } from "./terminal-freshness-turn-end.js";
 import type { ParsedTerminalHookInput } from "./terminal-hook-contract.js";
@@ -22,7 +33,9 @@ import { answerStop } from "./terminal-stop-answer.js";
 import { TEXT_HANDOFF_CHECK_MS, textHandoffAtStop } from "./text-handoff-stop.js";
 import { NEXT_STEPS_CHECK_MS, nextStepsAtStop } from "./next-steps-stop.js";
 import type { CliIo } from "./types.js";
+import { preparedTerminalTurnExpectation } from "./terminal-turn-observation.js";
 import { endTurnRuleChecksAtStop } from "./terminal-turn-rules-stop.js";
+import { turnBeganAt } from "./terminal-open-turns.js";
 import { resolveTerminalRoots } from "./terminal-roots.js";
 import type { OpenTurnJudgmentAsk } from "./turn-judgment-ask.js";
 import { parkedTurnJudgment } from "./turn-judgment-parking.js";
@@ -34,7 +47,7 @@ import { unansweredBreaksAtStop } from "./written-send-back-delivery.js";
 /**
  * A Stop whose turn prepared no context (ADR-0669). A turn answered from the cached base gets its
  * record, and the interrupted turn it ended is settled, in one transaction; a failure loses only
- * those records, never the Stop's answer.
+ * those records, never the Stop's answer, and the hook's error output says so.
  */
 export async function answerStopWithoutContext(
   timing: TerminalStageObservationPort,
@@ -45,7 +58,7 @@ export async function answerStopWithoutContext(
 ): Promise<number> {
   await timing
     .measure("event_commit", () => recordCachedBaseTurnAtStop(turn))
-    .catch(() => undefined);
+    .catch((error: unknown) => io.stderr(cachedBaseTurnNotRecorded(error)));
   // pli_c15a8772: the turn's rule checks end; the next observer records them.
   await endTurnRuleChecksAtStop({
     workingDirectory: io.cwd,
@@ -93,16 +106,17 @@ export function joinStopBlocks(...reasons: readonly (string | null)[]): string |
 export function reconcileStop(
   input: { readonly providerSessionId: string },
   provider: TerminalIntegrationProvider,
-  workingDirectory: string,
+  io: Pick<CliIo, "cwd" | "stderr">,
   startedAt: number,
   stopHookActive: boolean,
 ): Promise<string | null> {
   return reconcileAtStop({
     providerSessionId: input.providerSessionId,
     provider,
-    workingDirectory,
+    workingDirectory: io.cwd,
     stopHookActive,
     startedAt,
+    stderr: io.stderr,
   });
 }
 
@@ -113,7 +127,8 @@ export function reconcileStop(
  * older ones (ADR-0930), and what the branch checks find that its pushes and merges went on without
  * (ADR-0995), and the told breaks of committed text that still stand without an answer (ADR-1020), in
  * one answer; null to let the turn end. The turn starts when
- * its prompt's context was prepared; a turn without one, or a call without the session's
+ * its first prompt's context was prepared, also when a later prompt came inside it, as a background
+ * task's notification does ({@link turnBeganAt}); its documents are checked from the last one. A turn without one, or a call without the session's
  * checkout, is not checked for documents.
  */
 export async function stopBlockReason(
@@ -124,17 +139,23 @@ export async function stopBlockReason(
     ParsedTerminalHookInput,
     "providerSessionId" | "lastAssistantMessage" | "transcriptPath"
   >,
-  expectation: { readonly preparedAt: string; readonly observationId: string } | null,
+  expectation: {
+    readonly preparedAt: string;
+    readonly observationId: string;
+    readonly contextEventId: string;
+  } | null,
   /** The session's checkout, where the turn end checks documents; absent checks none. */
   io?: Pick<CliIo, "cwd">,
 ): Promise<string | null> {
+  const sessionDigest = terminalProviderSessionDigest(provider, input.providerSessionId);
+  const since = expectation === null ? null : await turnBeganAt(root, sessionDigest, expectation);
   const handoffBlock = await textHandoffAtStop({
     root,
     provider,
     providerSessionId: input.providerSessionId,
     text: input.lastAssistantMessage,
     transcriptPath: input.transcriptPath,
-    since: expectation?.preparedAt ?? null,
+    since,
     deadline: performance.now() + TEXT_HANDOFF_CHECK_MS,
   });
   const freshnessBlock =
@@ -143,7 +164,7 @@ export async function stopBlockReason(
       : await freshnessBlockAtStop({
           workingDirectory: io.cwd,
           providerSessionId: input.providerSessionId,
-          terminalSessionDigest: terminalProviderSessionDigest(provider, input.providerSessionId),
+          terminalSessionDigest: sessionDigest,
           observationId: expectation.observationId,
           turnStartedAt: new Date(expectation.preparedAt),
           now: new Date(),
@@ -156,16 +177,13 @@ export async function stopBlockReason(
   const statusBlock =
     io === undefined
       ? null
-      : await decisionStatusAtStop(
-          io.cwd,
-          expectation === null ? null : new Date(expectation.preparedAt),
-        );
+      : await decisionStatusAtStop(io.cwd, since === null ? null : new Date(since));
   // pli_a0cabb24: every turn names the records behind its next steps, or none.
   const nextBlock = await nextStepsAtStop({
     root,
     provider,
     providerSessionId: input.providerSessionId,
-    since: expectation?.preparedAt ?? null,
+    since,
     deadline: performance.now() + NEXT_STEPS_CHECK_MS,
   });
   const writtenBlock =
@@ -191,23 +209,26 @@ export async function stopBlockReason(
  * second run lets the turn end, and a conversation's remaining conflicts become unresolved.
  */
 export async function answerReenteredStop(
-  input: Pick<
-    ParsedTerminalHookInput,
-    "providerSessionId" | "lastAssistantMessage" | "transcriptPath"
-  >,
+  input: ParsedTerminalHookInput,
   provider: TerminalIntegrationProvider,
   io: CliIo,
   startedAt: number,
   /** The provider call of the turn's judgment (ADR-0738); without it nothing is judged. */
   openTurnJudgmentAsk?: OpenTurnJudgmentAsk,
 ): Promise<number> {
-  await reconcileStop(input, provider, io.cwd, startedAt, true);
+  await reconcileStop(input, provider, io, startedAt, true);
   // pli_c15a8772: what the turn wrote after its first Stop sent it back ends with it.
   await endTurnRuleChecksAtStop({
     workingDirectory: io.cwd,
     provider,
     providerSessionId: input.providerSessionId,
   });
+  // The turn ends either way; a look that left no record of itself says so where the hook is heard.
+  await unlinkedAtReenteredStop(input, provider, io.cwd).catch((error: unknown) =>
+    io.stderr(
+      `${documentUnlinkedUnrecordedNotice(error instanceof Error ? error.message : String(error))}\n`,
+    ),
+  );
   // ADR-0716: the turn ends; suspicions its first Stop listed stay with its work as unresolved.
   await settleFreshnessAtReenteredStop({
     workingDirectory: io.cwd,
@@ -230,6 +251,47 @@ export async function answerReenteredStop(
   );
   await answerStop(io, io.answer === undefined ? judged : Promise.resolve(null));
   return 0;
+}
+
+/**
+ * ADR-1088: what the turn left unlinked after its first `Stop`. A turn without a prepared context is
+ * not looked at, as at its first `Stop`; one whose record cannot be read is recorded as unchecked.
+ */
+async function unlinkedAtReenteredStop(
+  input: ParsedTerminalHookInput,
+  provider: TerminalIntegrationProvider,
+  workingDirectory: string,
+): Promise<void> {
+  const { providerSessionId } = input;
+  const coordinates = unmanagedTerminalCoordinates(provider, input);
+  const terminalSessionDigest = coordinates.providerSessionDigest;
+  const { evidenceRoot } = await resolveTerminalRoots(workingDirectory);
+  let turn: Awaited<ReturnType<typeof preparedTerminalTurnExpectation>>;
+  try {
+    turn = await preparedTerminalTurnExpectation(
+      evidenceRoot,
+      coordinates,
+      provider,
+      providerSessionId,
+    );
+  } catch (error) {
+    const failure = error instanceof Error ? error.message : String(error);
+    return recordUnreadTurnAtReenteredStop({
+      evidenceRoot,
+      terminalSessionDigest,
+      now: new Date(),
+      failure,
+    });
+  }
+  if (turn === null) return;
+  await lookForUnlinkedAtReenteredStop({
+    workingDirectory,
+    providerSessionId,
+    terminalSessionDigest,
+    observationId: turn.observationId,
+    turnStartedAt: new Date(turn.preparedAt),
+    now: new Date(),
+  });
 }
 
 async function judgmentAtReenteredStop(

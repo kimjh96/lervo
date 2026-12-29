@@ -4,6 +4,7 @@ import {
   agentMemoryEntryProblem,
   agentMemoryHoldsByItsPaths,
   agentMemoryItemId,
+  agentMemorySaidAt,
   parseAgentMemoryEntry,
   serializeAgentMemoryEntry,
   type AgentMemoryEntry,
@@ -46,6 +47,46 @@ describe("agent memory entries (ADR-0693)", () => {
     expect(
       parseAgentMemoryEntry(new TextEncoder().encode(JSON.stringify(withoutAnchors))),
     ).toBeNull();
+  });
+
+  it("keeps a whole mark and the time of the words, and refuses a damaged one (ADR-1087)", () => {
+    const shown = { in: "src/schema.ts", quote: "" };
+    const outdatedPart = { words: "Schema 21", shown, at: "2026-12-02T10:00:00.000Z" };
+    const marked = entry({
+      outdatedParts: [outdatedPart],
+      unmerged: [
+        {
+          text: "Another text.",
+          kind: "decision",
+          sessionDigest: null,
+          recordedAt: "2026-12-01T09:00:00.000Z",
+          outdatedParts: [outdatedPart],
+        },
+      ],
+      writtenAt: "2026-12-01T10:00:00.000Z",
+      recordedAt: "2026-12-02T10:00:00.000Z",
+    });
+    expect(parseAgentMemoryEntry(serializeAgentMemoryEntry(marked))).toEqual(marked);
+    expect(agentMemorySaidAt(marked)).toBe(Date.parse("2026-12-01T10:00:00.000Z"));
+    expect(agentMemoryEntryProblem(entry({ outdatedParts: null }))).toBeNull();
+    expect(agentMemoryEntryProblem(entry({ writtenAt: "before" }))).toMatch(/writtenAt/u);
+    for (const damaged of [
+      { ...outdatedPart, words: "" },
+      { ...outdatedPart, shown: { ...shown, in: "" } },
+      { words: "Schema 21", at: outdatedPart.at },
+    ])
+      expect(
+        agentMemoryEntryProblem(
+          entry({ outdatedParts: [outdatedPart, damaged as typeof outdatedPart] }),
+        ),
+      ).toMatch(/outdated part/u);
+    const [kept] = marked.unmerged!;
+    for (const outdatedParts of [[], Array.from({ length: 17 }, () => outdatedPart)]) {
+      expect(agentMemoryEntryProblem(entry({ outdatedParts }))).toMatch(/outdated parts/u);
+      expect(agentMemoryEntryProblem(entry({ unmerged: [{ ...kept!, outdatedParts }] }))).toMatch(
+        /outdated parts/u,
+      );
+    }
   });
 
   it("keeps pathsFrom only as answered_turn, and holds by its paths only without it", () => {
@@ -112,5 +153,24 @@ describe("agent memory entries (ADR-0693)", () => {
     expect(agentMemoryEntryProblem(entry({ unmerged: Array(17).fill(other) }))).toMatch(
       /at most 16 unmerged texts/u,
     );
+  });
+
+  it("holds up to 512 exact files beside the folders of a large change (ADR-1074)", () => {
+    const files = (count: number) => Array.from({ length: count }, (_, at) => `apps/s-${at}.ts`);
+    const holding = (each: string[]) =>
+      entry({ scope: { paths: ["apps/"], files: each, actions: [] } });
+    const whole = holding(files(512));
+    expect(agentMemoryEntryProblem(whole)).toBeNull();
+    expect(parseAgentMemoryEntry(serializeAgentMemoryEntry(whole))).toEqual(whole);
+    for (const wrong of [[], files(513), ["/etc/hosts"], [""]]) {
+      expect(agentMemoryEntryProblem(holding(wrong)), wrong[0] ?? "none").not.toBeNull();
+      expect(parseAgentMemoryEntry(serializeAgentMemoryEntry(holding(wrong)))).toBeNull();
+    }
+    const { files: _files, ...scope } = whole.scope;
+    for (const shape of ["apps/s-0.ts", {}, null, [1]]) {
+      const shaped = { ...whole, scope: { ...scope, files: shape } };
+      const read = () => parseAgentMemoryEntry(new TextEncoder().encode(JSON.stringify(shaped)));
+      expect(read(), JSON.stringify(shape)).toBeNull();
+    }
   });
 });

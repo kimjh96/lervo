@@ -273,6 +273,7 @@ export class WorkRoom {
     const root = context.repositoryRoot;
     if (root === undefined) return;
     const began = this.held.startOf(sessionId, ended);
+    const answered = this.held.answeredBy(sessionId, ended);
     const turn = await this.turnOf(root, context, sessionId, began);
     const provider = context.provider === undefined ? {} : { provider: context.provider };
     const at = { root, sessionId, agent: partyOf(context), team: context.team, turn, ...provider };
@@ -285,7 +286,7 @@ export class WorkRoom {
       ports.turnEndTimed?.bind(ports),
       (steps) =>
         this.words.saved(ports, at, words, part, steps, () =>
-          saveTurnEnd(ports, at, ended, part, input, steps),
+          saveTurnEnd(ports, at, { ...ended, answered }, part, input, steps),
         ),
     );
     if (part === "names") this.held.namesSaved(sessionId, said, waited);

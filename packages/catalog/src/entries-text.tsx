@@ -14,6 +14,14 @@ import {
 } from "@lervo/ui";
 
 import type { Entry } from "./entries";
+import { WideBlockDemo } from "./WideBlockDemo";
+import { WideTableDemo } from "./WideTableDemo";
+
+const SHORT_LINES = ["pnpm test", "3 checks passed"];
+const LONG_LINES = [
+  "Checked 41 documents against the current sources of the repository. Nothing changed.",
+  "3 checks passed",
+];
 
 export const textEntries: readonly Entry[] = [
   {
@@ -145,6 +153,24 @@ export const textEntries: readonly Entry[] = [
           </div>
         ),
       },
+    ],
+  },
+  {
+    module: "WideBlock",
+    name: "Wide block",
+    purpose:
+      "Lines that keep their own breaks and may run past their place: they scroll sideways, fade at a side that hides more, and then take the focus so the keys scroll them.",
+    use: ["A tool's output", "A code block or a table in a message"],
+    avoid: ["Running text, which wraps", "A list that scrolls up and down"],
+    variants: [
+      { name: "Fits", render: () => <WideBlockDemo lines={SHORT_LINES} /> },
+      { name: "Hides more to the right", render: () => <WideBlockDemo lines={LONG_LINES} /> },
+      {
+        name: "Between its ends",
+        render: () => <WideBlockDemo lines={LONG_LINES} at="middle" />,
+      },
+      { name: "At its end", render: () => <WideBlockDemo lines={LONG_LINES} at="end" /> },
+      { name: "A table, with no fill", render: () => <WideTableDemo /> },
     ],
   },
   {

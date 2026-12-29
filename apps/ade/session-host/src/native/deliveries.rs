@@ -3,7 +3,7 @@
 //! delivered to it, which wait for its running turn. The session tells the worker of each
 //! delivery it took and did not write, so the worker performs it when the core offers it again.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
 
 use lervo_session_core::ports::{DeliveredTurn, RoomDelivery, StreamDecoder};
@@ -13,7 +13,8 @@ use lervo_session_stream::family::Ended;
 
 use super::{Native, Outcome};
 use crate::clock::now_ms;
-use crate::rooms::{OWNER_STOPPED, RoomWork, SESSION_ENDED};
+use crate::rooms::{OWNER_STOPPED, RoomWork};
+use crate::session::Delivery;
 use crate::turns::Phase;
 
 /// Why a turn reached no provider, as the core hears it (core-link protocol, `delivery.returned`).
@@ -72,10 +73,10 @@ impl<D: StreamDecoder> Native<D> {
             if self.waiting.is_empty() || self.waits_to_renew() {
                 return;
             }
-            let Some((delivery_id, text)) = self.waiting.pop_front() else {
+            let Some(delivery) = self.waiting.pop_front() else {
                 return;
             };
-            if let Written::Yes = self.deliver_turn(process, delivery_id, text).await {
+            if let Written::Yes = self.deliver_turn(process, delivery).await {
                 // The turn counts as running from now, so a second delivery waits for it.
                 self.set_turn(true);
             }
@@ -126,21 +127,6 @@ impl<D: StreamDecoder> Native<D> {
         self.room.turns.runs(session, self.in_turn);
     }
 
-    /// Takes a turn delivered to this session. While the owner stopped the agent, it goes back.
-    pub(super) async fn take_delivery(
-        &mut self,
-        process: &mut StreamProcess,
-        delivery_id: String,
-        text: String,
-    ) {
-        if self.stopped() {
-            self.unwritten(delivery_id, OWNER_STOPPED);
-            return;
-        }
-        self.waiting.push_back((delivery_id, text));
-        self.deliver_waiting(process).await;
-    }
-
     /// Whether the owner stopped the session and the core takes back what waits for it. A core
     /// that takes no turn back would lose them, so for it they stay.
     fn stopped(&self) -> bool {
@@ -149,10 +135,25 @@ impl<D: StreamDecoder> Native<D> {
     }
 
     /// The owner pressed Stop: what waited would start the agent again as soon as its turn ends,
-    /// so it goes back, and so does what comes until the owner writes here.
+    /// so it goes back, also when the owner's next words lifted the stop before the session got here,
+    /// and so does what comes until the owner writes here.
     pub(super) fn return_stopped(&mut self) {
-        if self.stopped() {
-            self.return_waiting(OWNER_STOPPED);
+        if !self.decoder.takes_returns() {
+            return;
+        }
+        let (turns, session) = (&self.room.turns, self.fanout.session().as_str());
+        let (stopped, waiting): (VecDeque<_>, _) = std::mem::take(&mut self.waiting)
+            .into_iter()
+            .partition(|turn| turns.stopped_since(session, turn.arrived));
+        self.waiting = waiting;
+        if stopped.is_empty() {
+            return;
+        }
+        if self.waiting.is_empty() {
+            self.core_answered();
+        }
+        for turn in stopped {
+            self.unwritten(turn.delivery_id, OWNER_STOPPED);
         }
     }
 
@@ -170,23 +171,27 @@ impl<D: StreamDecoder> Native<D> {
     pub(super) async fn deliver_turn(
         &mut self,
         process: &mut StreamProcess,
-        delivery_id: String,
-        text: String,
+        delivery: Delivery,
     ) -> Written {
+        let Delivery {
+            delivery_id,
+            text,
+            arrived,
+        } = delivery;
         // Saved before the core hears of it and the provider gets it, so a turn that cannot be
         // saved is not one the core believes to run, and one that was cut off starts once (core
         // link, "Turns the core starts").
         let session = self.fanout.session().as_str().to_owned();
         let saves = self.decoder.takes_returns();
         let turns = Arc::clone(&self.room.turns);
-        let arrived = turns.arrived();
         if saves && !turns.reached(&delivery_id, &session, Phase::Asking).await {
             self.unwritten(delivery_id, TURN_NOT_SAVED);
             return Written::No;
         }
         let since = self.brake.asked();
         self.runs_ahead();
-        // A stop during the save found no turn to give up, also when later words lifted it.
+        // A stop since it arrived, as during the save, found no turn to give up, also when later
+        // words lifted it.
         if saves && turns.stopped_since(&session, arrived) {
             self.runs_after_all();
             self.unwritten(delivery_id, OWNER_STOPPED);
@@ -233,7 +238,11 @@ impl<D: StreamDecoder> Native<D> {
                 };
                 if !written {
                     self.runs_after_all();
-                    self.unwritten(delivery_id, SESSION_ENDED);
+                    self.too_late(Delivery {
+                        delivery_id,
+                        text,
+                        arrived,
+                    });
                     return Written::No;
                 }
                 self.given();
@@ -255,7 +264,11 @@ impl<D: StreamDecoder> Native<D> {
                     shown: true,
                     silent: true,
                 };
-                self.waiting.push_front((delivery_id, text));
+                self.waiting.push_front(Delivery {
+                    delivery_id,
+                    text,
+                    arrived,
+                });
                 Written::Waits
             }
             DeliveredTurn::Refused(shown) => {
@@ -343,21 +356,18 @@ impl<D: StreamDecoder> Native<D> {
         });
     }
 
-    fn return_waiting(&mut self, code: &str) {
-        self.core_answered();
-        for (delivery_id, _) in std::mem::take(&mut self.waiting) {
-            self.unwritten(delivery_id, code);
-        }
-    }
-
     /// Reports the turns that waited for a running turn when the session ended: they reach no
     /// provider now.
     pub(super) fn drop_waiting(&mut self) {
-        self.return_waiting(SESSION_ENDED);
+        self.core_answered();
+        for turn in std::mem::take(&mut self.waiting) {
+            self.too_late(turn);
+        }
     }
 
-    /// A delivery to an ended session is lost with it; the next offer joins the agent again.
-    pub(super) fn too_late(&self, delivery_id: String) {
-        self.unwritten(delivery_id, SESSION_ENDED);
+    /// A delivery to an ended session, or one that was cut off with its provider, is lost with it;
+    /// the next offer joins the agent again.
+    pub(super) fn too_late(&self, turn: Delivery) {
+        self.room.ended_before(self.fanout.session().as_str(), turn);
     }
 }

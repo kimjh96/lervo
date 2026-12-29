@@ -9,6 +9,7 @@ import { checkpointCompletionArguments } from "../src/terminal-checkpoint-hook.j
 import { runTerminalHookCommand } from "../src/terminal-hook-command.js";
 import { parseTerminalHookIngress, parseTerminalHookInput } from "../src/terminal-hook-input.js";
 import type { StartSection } from "../src/session-start-sections.js";
+import { NoEnclosingRepositoryError } from "../src/terminal-repository-root.js";
 import { WORKSTREAM_NOT_INSPECTED } from "../src/terminal-degraded-context.js";
 import { DisabledTerminalStageObservation } from "../src/terminal-stage-observation.js";
 
@@ -33,7 +34,8 @@ vi.mock("../src/terminal-degraded-context.js", async (original) => ({
 vi.mock("../src/terminal-worker-entry.js", () => ({
   terminalWorkerEntry: async () => "/installed/lervo/bin.js",
 }));
-vi.mock("../src/terminal-repository-root.js", () => ({
+vi.mock("../src/terminal-repository-root.js", async (original) => ({
+  ...(await original<typeof import("../src/terminal-repository-root.js")>()),
   resolveTerminalRepositoryRoot: ports.root,
 }));
 
@@ -57,7 +59,7 @@ beforeEach(async () => {
       "Lervo workstream: recorded title (revision 3).",
       "If this turn changes repository-authored bytes, record the next bounded revision.",
     ],
-    rules: [],
+    failures: [],
   });
 });
 afterEach(async () => {
@@ -118,8 +120,10 @@ it("still answers with the base block when the epoch cannot be written safely", 
   const elsewhere = await mkdtemp(join(tmpdir(), "lervo-session-elsewhere-"));
   await symlink(elsewhere, join(root, ".lervo/state"));
   const { output } = await sessionStart("startup");
-  expect((output?.hookSpecificOutput as { additionalContext: string }).additionalContext).toContain(
-    "Lervo base context for this session start (epoch tepoch_",
+  const context = (output?.hookSpecificOutput as { additionalContext: string }).additionalContext;
+  expect(context).toContain("Lervo base context for this session start (epoch tepoch_");
+  expect(context).toContain(
+    "Lervo could not replace the record of this session's earlier start at this start (unexpected_error).",
   );
   expect(await readdir(elsewhere)).toEqual([]);
   await rm(elsewhere, { recursive: true, force: true });
@@ -130,7 +134,7 @@ it.each([
   ["codex", 4_000],
 ])("answers %s within its limit of %i characters, whole sections only", async (provider, limit) => {
   const policy = `policy ${"p".repeat(limit)} end`;
-  ports.base.mockResolvedValue({ lines: ["AGENTS.md pointer", policy], rules: [] });
+  ports.base.mockResolvedValue({ lines: ["AGENTS.md pointer", policy], failures: [] });
   const { output } = await sessionStart("startup", provider);
   const context = (output?.hookSpecificOutput as { additionalContext: string }).additionalContext;
   expect(context.length).toBeLessThanOrEqual(limit);
@@ -147,7 +151,7 @@ it("says so when it cannot keep the text it left out", async () => {
   await mkdir(join(root, ".lervo"), { recursive: true });
   const elsewhere = await mkdtemp(join(tmpdir(), "lervo-session-elsewhere-"));
   await symlink(elsewhere, join(root, ".lervo/state"));
-  ports.base.mockResolvedValue({ lines: ["AGENTS.md pointer", "p".repeat(9_000)], rules: [] });
+  ports.base.mockResolvedValue({ lines: ["AGENTS.md pointer", "p".repeat(9_000)], failures: [] });
   const { output } = await sessionStart("startup");
   const context = (output?.hookSpecificOutput as { additionalContext: string }).additionalContext;
   expect(context).toContain("could not keep their text (session_start_omitted_unwritten)");
@@ -159,7 +163,7 @@ it("says so when it cannot keep the text it left out", async () => {
 it("drops the headline's caveat beside a restored plan in any language (ADR-0726)", async () => {
   ports.base.mockResolvedValue({
     lines: ["AGENTS.md pointer", "Lervo workstream: title (revision 3).", WORKSTREAM_NOT_INSPECTED],
-    rules: [],
+    failures: [],
   });
   const contextOf = async () =>
     ((await sessionStart("compact")).output?.hookSpecificOutput as { additionalContext: string })
@@ -171,19 +175,36 @@ it("drops the headline's caveat beside a restored plan in any language (ADR-0726
   expect(context).not.toContain(WORKSTREAM_NOT_INSPECTED);
 });
 
-it("removes the previous epoch before a start that then fails", async () => {
+it("replaces the previous epoch before a start that then fails", async () => {
   await sessionStart("startup");
   const directory = join(root, ".lervo/state/terminal-integration/epochs");
-  expect(await readdir(directory)).toHaveLength(1);
+  const [file] = await readdir(directory);
+  const epoch = async () =>
+    JSON.parse(await readFile(join(directory, file!), "utf8")) as { cause: string };
+  expect(await epoch()).toMatchObject({ cause: "startup" });
   ports.base.mockRejectedValue(new Error("base unavailable"));
-  expect(await sessionStart("compact")).toEqual({ code: 0, output: null });
-  // No epoch from before the compaction survives, so the next prompt delivers everything.
-  expect(await readdir(directory)).toEqual([]);
+  const { code, output } = await sessionStart("compact");
+  expect(code).toBe(0);
+  expect(JSON.stringify(output)).not.toContain("Lervo base context");
+  expect(JSON.stringify(output)).toContain("Lervo could not read the base context at this start");
+  // The next call looks for what the compaction's part handlers printed, not the startup's.
+  expect(await epoch()).toMatchObject({ cause: "compact" });
 });
 
-it("answers nothing, never a blocking failure, when the repository cannot be read", async () => {
-  ports.root.mockRejectedValue(new Error("not a repository"));
+it("answers nothing in a directory of no Lervo repository", async () => {
+  ports.root.mockRejectedValue(new NoEnclosingRepositoryError());
   expect(await sessionStart("startup")).toEqual({ code: 0, output: null });
+});
+
+it("says that the repository cannot be read, and never blocks", async () => {
+  ports.root.mockRejectedValue(new Error("unreadable"));
+  const { code, output } = await sessionStart("startup");
+  expect(code).toBe(0);
+  const { additionalContext } = output?.hookSpecificOutput as { additionalContext: string };
+  expect(additionalContext).toMatch(
+    /^Lervo could not find this session's repository at this start \(unexpected_error\)\./u,
+  );
+  expect(additionalContext).toContain("`lervo knowledge rules`");
 });
 
 it("reads the session start source and keeps prompt parsing strict", () => {
@@ -256,7 +277,7 @@ it("restores what the agent was doing before compaction, first in its compacted 
   expect(launches).toEqual([
     expect.objectContaining({
       entry: "/installed/lervo/bin.js",
-      args: checkpointCompletionArguments("session-1", transcript),
+      args: checkpointCompletionArguments("session-1", transcript, "pre_compact"),
     }),
   ]);
   await enrichSessionCheckpoint({ sessionId: "session-1", transcriptPath: transcript });

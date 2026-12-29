@@ -206,7 +206,6 @@ impl<C: Core> Host<C> {
                 let transcript = if launch.transcript {
                     self.read_transcript(&launch.workspace_id, session.as_str())
                         .await
-                        .ok()
                 } else {
                     None
                 };

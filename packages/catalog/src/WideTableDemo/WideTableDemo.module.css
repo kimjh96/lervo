@@ -1,0 +1,14 @@
+.place {
+  width: var(--layout-sidebar-width);
+}
+
+.table {
+  border-collapse: collapse;
+  font-size: var(--type-meta-size);
+  white-space: nowrap;
+}
+
+.table td {
+  padding: var(--space-6) var(--space-10);
+  border-block-end: 1px solid var(--color-border-subtle);
+}

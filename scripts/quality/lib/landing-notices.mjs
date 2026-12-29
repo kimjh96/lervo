@@ -19,12 +19,17 @@ const OUTCOMES = {
     code: "landing_arguments",
     exitCode: EXIT.refused,
     text: () =>
-      "Use `land --pull-request <n> --head <full sha> --review <pli_...>`, `withdraw --head <full sha>`, or `rejoin --landing <n> --cause <pli_...>`.",
+      "Use `land --pull-request <n> --head <full sha> --review <pli_...>` with `--urgent <pli_...>` for a head that goes first, `withdraw --head <full sha>`, or `rejoin --landing <n> --cause <pli_...>`.",
   },
   reviewMissing: {
     code: "landing_review_missing",
     exitCode: EXIT.refused,
     text: () => "Name the record that approved this exact head with `--review <pli_...>`.",
+  },
+  urgentUnnamed: {
+    code: "landing_urgent_unnamed",
+    exitCode: EXIT.refused,
+    text: () => "Name the record that says why this head goes first with `--urgent <pli_...>`.",
   },
   notOpen: {
     code: "landing_not_open",
@@ -36,6 +41,24 @@ const OUTCOMES = {
     code: "landing_head_moved",
     exitCode: EXIT.refused,
     text: ({ number, now }) => `#${number} is on ${now}. Ask for that head once it is approved.`,
+  },
+  notApproved: {
+    code: "landing_not_approved",
+    exitCode: EXIT.refused,
+    text: ({ head }) =>
+      `No standing approval lets ${head} land. \`lervo work approved --commit ${head}\` says why. An approval given without \`--commit\` names no head and does not count. Ask a reviewer to approve this exact head with \`--commit\`, then ask again.`,
+  },
+  reviewMismatch: {
+    code: "landing_review_mismatch",
+    exitCode: EXIT.refused,
+    text: ({ head, review, records }) =>
+      `${review} does not approve ${head}. Ask again with a record that does: ${records.join(", ")}.`,
+  },
+  approvalUnread: {
+    code: "landing_approval_unread",
+    exitCode: EXIT.refused,
+    text: ({ head, cause }) =>
+      `Lervo could not say whether ${head} is approved (${cause}). \`work_usage\` means that the installed CLI is too old to know \`lervo work approved\`. Ask again once that command answers.`,
   },
   notPassed: {
     code: "landing_not_passed",
@@ -129,6 +152,8 @@ const LEFT_QUEUE = {
     `landing_main_unverified: #${number} failed, and no run says whether ${MAIN_BRANCH} was the cause. Ask again.`,
   joinRefused: ({ status }) =>
     `landing_join_refused: GitHub did not merge this head (HTTP ${status}). Check it and the scopes of \`gh\`, then ask again.`,
+  mergeChanged: () =>
+    `landing_merge_changed: GitHub did not keep Git's merge of this head as it is. Merge ${MAIN_BRANCH} into it, then ask again.`,
   conflictsWithMain: () =>
     `landing_conflicts_with_main: merge ${MAIN_BRANCH} into the pull request, then ask again.`,
 };
@@ -142,10 +167,27 @@ export function landingOutcome(name, values = {}) {
 /** The status description of a head that left the queue for the reason `name`. */
 export const leftQueueDescription = (name, values = {}) => LEFT_QUEUE[name](values);
 
+/** The cause of an unread approval when the CLI answered, but not with a verdict on the commit. */
+export const APPROVAL_ANSWER_INCOMPLETE = "its answer does not name this commit and a verdict";
+
+const APPROVAL_UNKNOWN = {
+  maker: (head) =>
+    `landing_maker_unknown: no record says who made ${head}, so its approval may be its maker's own.`,
+  work: (head) =>
+    `landing_work_unknown: no record names the work of ${head}, so a problem about an earlier commit of it was not read.`,
+};
+
+/** The log line of what the records do not say about an approved head: its `maker` or `work`. */
+export const approvalUnknownLine = (what, head) => APPROVAL_UNKNOWN[what](head);
+
 /** The log line of one step the queue took. */
 export const stepLine = ({ step, landing }) =>
   `landing_step ${step}${landing ? ` #${landing}` : ""}`;
 
-/** The log line of a step GitHub did not let through. */
+/** The log line of a head that Git could not join to a landing that others opened. */
+export const headWaitsLine = ({ number, cause }) =>
+  `landing_head_waits: #${number} is not in this landing. ${cause}. The next landing tries it again.`;
+
+/** The log line of a step GitHub or Git did not let through. */
 export const failedStepLine = (cause) =>
   `landing_step_failed: ${cause}. The next step tries again.`;

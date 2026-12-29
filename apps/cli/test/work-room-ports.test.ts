@@ -80,9 +80,10 @@ describe("whether a session's transcript shows the owner's message (pli_b90d54f6
     roots.push(root);
     // No launch names the session: Lervo has no transcript to read, as for a provider without one.
     vi.stubEnv("LERVO_USER_STATE_DIRECTORY", root);
-    expect(await messageInTranscript({ sessionId: "session", saidAt, text: "one" })).toBeNull();
-    expect(await messageIn(items(), saidAt, "one")).toBe(false);
-    expect(await messageIn(items("two", " one "), saidAt, "one")).toBe(true);
+    const one = { saidAt, text: "one" };
+    expect(await messageInTranscript({ sessionId: "session", ...one }, null)).toBeNull();
+    expect(await messageIn(items(), { ...one, lastWords: null })).toBe("absent");
+    expect(await messageIn(items("two", " one "), { ...one, lastWords: null })).toBe("shown");
   });
 });
 

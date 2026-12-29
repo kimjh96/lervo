@@ -127,6 +127,17 @@ describe("Claude Code knowledge reading (ADR-0687)", () => {
         permissionDecisionReason: "read these first",
       },
     });
+    // ADR-1076: the turn ends after this call, whatever else the answer gives it.
+    expect(JSON.parse(claudeKnowledge.pausingAnswer!("", "why"))).toEqual({
+      continue: false,
+      stopReason: "why",
+    });
+    const context = claudeKnowledge.contextAnswer("rules");
+    expect(JSON.parse(claudeKnowledge.pausingAnswer!(context, "why"))).toEqual({
+      ...(JSON.parse(context) as object),
+      continue: false,
+      stopReason: "why",
+    });
     expect(claudeKnowledge.contextResetSources).not.toContain("resume");
     expect(claudeKnowledge.contextResetSources).toContain("compact");
     expect(claudeKnowledge.compactionTakesInstruction).toBe(true);
@@ -442,5 +453,38 @@ describe("Claude Code shell rewrite (ADR-0717)", () => {
       command: "y",
       run_in_background: true,
     });
+  });
+});
+
+describe("a prompt Claude Code wrote itself (ADR-1112)", () => {
+  // As its `UserPromptSubmit` hook got one from 2.1.358 on 2026-12-29.
+  const notice =
+    '<task-notification>\n<task-id>b6dsi18su</task-id>\n<status>completed</status>\n<summary>Background command "sleep" completed (exit code 0)</summary>\n</task-notification>';
+
+  it("is one that holds nothing but notices of ended tasks", () => {
+    expect(claudeKnowledge.providerNotice?.(notice)).toBe(true);
+    expect(claudeKnowledge.providerNotice?.(`${notice}\n${notice}\n`)).toBe(true);
+  });
+
+  it("is none with words before, between, or after them, or without its end", () => {
+    for (const prompt of [
+      `Look: ${notice}`,
+      `${notice}\nand go on\n${notice}`,
+      `${notice} Go on.`,
+      "<task-notification>\n<status>completed</status>",
+      "What does <task-notification> mean?",
+      "",
+    ])
+      expect(claudeKnowledge.providerNotice?.(prompt), prompt).toBe(false);
+  });
+});
+
+describe("the process a hook runs in (ADR-1099)", () => {
+  it("is the number Claude Code gives its hooks, and none when it gives no number", () => {
+    const processOf = (value?: string) => claudeKnowledge.sessionProcess?.({ CLAUDE_PID: value });
+    expect(processOf("51919")).toBe("51919");
+    expect(processOf(undefined)).toBeNull();
+    expect(processOf("")).toBeNull();
+    expect(processOf("12a")).toBeNull();
   });
 });

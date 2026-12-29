@@ -2,6 +2,7 @@ import { recordEffectNotice } from "@lervo/project";
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
   agentMemoryHoldsByItsPaths,
+  agentMemoryRemarked,
   knowledgeGlobMatch,
   type AgentMemoryEntry,
 } from "@lervo/repository-knowledge";
@@ -179,7 +180,7 @@ export async function scanGonePaths(input: {
       }
       try {
         await recordAgentMemory(input.store, {
-          entry: { ...stored.entry, dormant, recordedAt: at },
+          entry: agentMemoryRemarked(stored.entry, { dormant }, at),
           // Its evidence was checked when it was written; its paths are what changed.
           checkEvidence: async () => ({ verdict: "verified" }),
           expectedContentHash: stored.contentHash,

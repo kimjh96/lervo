@@ -97,6 +97,11 @@ export interface DocumentFreshnessFindingV1 {
   supersededBy: string | null;
   /** Additive (ADR-0716): the queued suspicions this finding carries; absent on older findings. */
   suspicions?: DocumentFreshnessFindingSuspicion[];
+  /**
+   * Additive (ADR-1117): when the suspicion was raised, so an answer never closes a later one.
+   * Like the revision, it is not part of the finding's identity.
+   */
+  suspicionRaisedAt?: string;
   /** Additive (ADR-1066): the removed code names the document states; absent when it states none. */
   removedNames?: DocumentFreshnessRemovedName[];
   detectedAt: string;

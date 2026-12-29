@@ -7,6 +7,7 @@ import { execFile } from "@lervo/bounded-process";
 import {
   checkoutInputs,
   discoveryEnvironment,
+  effectiveDiscovery,
   type GitDiscovery,
 } from "./coordination-git-checkout-inputs.js";
 import { ProjectStorageError } from "./types.js";
@@ -152,7 +153,7 @@ export async function gitCoordinates(
   root: string,
   options: GitCoordinatesOptions = {},
 ): Promise<GitCoordinates | null> {
-  const discovery = options.discovery ?? "environment";
+  const discovery = effectiveDiscovery(options.discovery ?? "environment");
   const name = `${discovery}\n${root}`;
   const inputs = await checkoutInputs(root, discovery);
   const prior = remembered.get(name);

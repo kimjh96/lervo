@@ -4,7 +4,7 @@
   "reviews": [
     {
       "path": "apps/cli/src/core-link-server.ts",
-      "contentHash": "sha256:bf12e887b12d994e37a39e097f143507e95aad239be3dc1a93e411664ace16ed",
+      "contentHash": "sha256:d654a350431535a4c0462dfe7b27ad5bfc1bbc06f3dcf1e15a68a59d22ba4fbd",
       "responsibility": "The resident process's reader of the core link: one validation, one dispatch, and one write order for every request.",
       "rationale": "Each method dispatches a validated request to its owner or keeps the link's order: commands run concurrently, decoder requests run at once and in order, and every answer goes through one write. Commands, decoded answers, the decoder table, rooms, list changes, turn pushes, work records, pages, waits, session settings, and usage live in their own modules; splitting out the decoder requests would split the ordering they share with that one write.",
       "disposition": "cohesive"
@@ -39,9 +39,9 @@
     },
     {
       "path": "apps/cli/src/work-link.ts",
-      "contentHash": "sha256:0b89c7df8acbd1c0d20cf2f3e5a13be9b1f376ac316a6db9499fbcbb54bee35c",
+      "contentHash": "sha256:6d9358ca00ade68c0da3d00ad75d269832686e5f57d856c240b76ce7e66e6967",
       "responsibility": "The core link's side of work records: what sessions do passes to the work room in one order, and the room's turns go to the app.",
-      "rationale": "One reason to change (the order between session events and the work room), one port (WorkLinkRoom), one fixture (work-link.test.ts); owner messages and passing live in work-messages.ts and work-link-pass.ts, unjudged ends in work-session-ends.ts. The queue, its steps counted by kind, the one look with its parts and cause, reports passed on together, the watch, and whether calls still go out (turns.unwatch and turns.watch) share the one order, so splitting them would split that invariant.",
+      "rationale": "One reason to change (the order between session events and the work room), one port (WorkLinkRoom), one fixture (work-link.test.ts); owner messages, passing, unjudged ends, and pauses of a turn live in work-messages.ts, work-link-pass.ts, work-session-ends.ts, and work-turn-pauses.ts. The queue, its steps by kind, the one look with its parts and cause, reports passed on together, the watch, and whether calls still go out share the one order, so splitting them would split that invariant.",
       "disposition": "cohesive"
     },
     {
@@ -67,9 +67,9 @@
     },
     {
       "path": "packages/adapter-claude/src/hosted-stream.ts",
-      "contentHash": "sha256:adb46d66b24e0dc91005df6f9be925b331c2b3f682500c30b52da5ab2eee4d30",
+      "contentHash": "sha256:8d70e66816d1a1b453e7c7dc80ff5d0ba8eff9eac3dd95c2892c96083b1a7ceb",
       "responsibility": "Decoding Claude Code's stream-json conversation",
-      "rationale": "The module is one stateful decoder: every method reads or changes the same turn, streaming block, and partial line. Line reading, items, tool details, questions, background signals, answer ends, uptakes, and usage live in linked modules. Resuming a turn after the session host moved the decoder sets the same turn and streaming state.",
+      "rationale": "The module is one stateful decoder: every method reads or changes the same turn, streaming block, and partial line. Line reading, items, tool details, questions, background signals, answer ends, uptakes, usage, and whether a turn's end waits live in linked modules. Resuming a turn after the session host moved the decoder sets the same turn and streaming state, and so does an end that waited for what Claude Code does next.",
       "disposition": "cohesive"
     },
     {
@@ -102,7 +102,7 @@
     },
     {
       "path": "packages/event-contract/src/redaction.ts",
-      "contentHash": "sha256:dfbfc57a79cb44138f20ab3164e6886b5e0efc38f894636c75a6cb7685d96d6c",
+      "contentHash": "sha256:90dfdfdb710cbda5802346574bb0209b5b0b34676c927a9857ab881dd9375f6c",
       "responsibility": "Canonical event payload privacy enforcement",
       "rationale": "The module owns the common event privacy boundary and its declarative allowlist and payload-schema registries. Feature payloads, such as native-skill, practice, plan-ledger, hosted-session, base-delivery, room, coordination, and agent commitment ones, add only declarative entries from their own modules, and coordinate checks a schema cannot state live in payload-coordinates.ts, keyed by event type. Provider output interpretation, persistence, and scheduling stay elsewhere.",
       "disposition": "cohesive"
@@ -130,7 +130,7 @@
     },
     {
       "path": "packages/repository-knowledge/src/agent-memory-delivery.ts",
-      "contentHash": "sha256:a33ad9d56ce9679745ad70387554a3f75275cbed079d2b448e8db7d48a620549",
+      "contentHash": "sha256:853c6dc42ce229dce304018e09f0cf987c240413a0cc9f3e539ca23719bfb0c4",
       "responsibility": "Pure selection of the agent memory a session receives at each moment",
       "rationale": "Session start, a read or action, a recall, and a handoff choose from the same entries under one contract: what rests or was already given is left out, the same canon note and acknowledgement line go with each text, and one selection shape reports what was loaded and cut. The module reads no store, clock, or anchor; the store read, anchor states, and the canon check live in their own modules. A split by moment would copy the shared text layout and the given-once rule.",
       "disposition": "cohesive"
@@ -144,16 +144,16 @@
     },
     {
       "path": "packages/repository-knowledge/src/document-freshness-contract.ts",
-      "contentHash": "sha256:a60c3050e3cfccd3e4b10a22f48d027de7a6d2f78efb2efaf3c294831f11c3cc",
+      "contentHash": "sha256:b497667ec0da3a4a5d1900bfb424ef5d9857cc643ea80b38784ee82e1c0d25df",
       "responsibility": "Document freshness finding, candidate, debt, and policy contract types",
       "rationale": "The module is a declarative schema: interfaces, literal unions, check and failure code catalogs, the default policy, and two bounds that every freshness producer and reader share. It holds no parsing, evaluation, I/O, or event mutation; response parsing, candidate building, verification, and runtime orchestration live in their own modules. Splitting the candidate shape from the finding and policy shapes would split one versioned contract that changes together.",
       "disposition": "cohesive"
     },
     {
       "path": "packages/repository-knowledge/src/document-normalization.ts",
-      "contentHash": "sha256:c7fd50e275694ae12ebd8ae0fc7b5035c41df4440dbe5319d60ca04ab32a8d71",
+      "contentHash": "sha256:0a177085500ad81e3e48c6ff24b0232545f72fabe9b4a440ca3140c464d10407",
       "responsibility": "Reviewed document normalization lifecycle",
-      "rationale": "One rewrite lifecycle binds profiles, candidates, exact plans, and atomic apply. Observation, resource tracking, selection, caching, tool ownership, protected fragments, the failed-shard split (ADR-0752), bridge rebinding (ADR-0912), refused answers, authorship, and older ids (ADR-1042) are apart. Coverage is guarded before provider calls; a same-snapshot mismatch is stale (ADR-0604), the split layout judges oversized documents (ADR-0653), and an inspection takes a caller's scan (ADR-1058).",
+      "rationale": "One rewrite lifecycle binds profiles, candidates, exact plans, and atomic apply. Observation, resources, selection, caching, tool ownership, protected fragments, shard splits (ADR-0752), bridge rebinding (ADR-0912), refusal, authorship, and older ids (ADR-1042) are apart. Coverage is guarded before calls; a same-snapshot mismatch is stale (ADR-0604), the split layout judges oversized documents (ADR-0653), and an inspection takes a caller's scan and its text facts (ADR-1058, ADR-1081).",
       "disposition": "cohesive"
     },
     {
@@ -200,9 +200,9 @@
     },
     {
       "path": "packages/repository-knowledge/src/lint-query.ts",
-      "contentHash": "sha256:cc8e9082bf2148f9cbebbfe1a57e695420b4e163b0d96dd636b3c1415718d0ef",
+      "contentHash": "sha256:068ca0fcf8b6e75143c1f349a55834a381f18a431d2981d41b7c4612ccb937d5",
       "responsibility": "Repository knowledge lifecycle lint",
-      "rationale": "Query behavior, safe publication access, drift, absent publications, the one scan (lint-scan.ts), kept Git histories (lint-git-history.ts), generated outputs, and stored knowledge (ADR-1058) were extracted; the rest validates layout, normalization, and lineage and composes the parts, store mode included (ADR-0687). Layout lint maps blocking findings to errors and capacity advisories to warnings (ADR-0583). Completeness admission stays in scan-completeness.ts; older ids in legacy-snapshot-ids.ts.",
+      "rationale": "Queries, publication access, drift, the one scan and its text facts (lint-scan.ts, ADR-1081), Git histories (lint-git-history.ts), generated outputs, and stored knowledge (ADR-1058) were extracted; the rest validates layout, normalization, and lineage and composes the parts, store mode included (ADR-0687). Layout lint maps blocking findings to errors and capacity advisories to warnings (ADR-0583). Completeness admission stays in scan-completeness.ts; older ids in legacy-snapshot-ids.ts.",
       "disposition": "cohesive"
     },
     {
@@ -214,14 +214,14 @@
     },
     {
       "path": "packages/repository-knowledge/src/types.ts",
-      "contentHash": "sha256:0eecb4f2889c30c74f288dd55c4e0838b014b5ca3d76ca2879fe5b6f581af4e1",
+      "contentHash": "sha256:b197f1b4d9c05d3a80d07a5e294710d7167bfb72583040e9d217b6927439c033",
       "responsibility": "Repository knowledge public contract types",
-      "rationale": "Declarative contracts for scan, source, projection, query, lint, impact, and migration: coverage, incomplete scans, retention markers (ADR-0544, ADR-0831), projection keys (ADR-0843), knowledge authority (ADR-0687), conversation language (ADR-0726), the abort signal (ADR-0825), preparation caches (ADR-0831, ADR-0837, ADR-0839, ADR-0990), unit identity (ADR-0842), unsearched documents (ADR-0906), replaced Lervo bytes (ADR-0933), and unstored lint caches (ADR-1058). No decisions or effects.",
+      "rationale": "Contracts for scan, source, projection, query, lint, impact, and migration: coverage, incomplete scans, retention markers (ADR-0544, ADR-0831), projection keys (ADR-0843), knowledge authority (ADR-0687), conversation language (ADR-0726), the abort signal (ADR-0825), preparation caches (ADR-0831, ADR-0837, ADR-0839, ADR-0990), unit identity (ADR-0842), unsearched documents (ADR-0906), replaced Lervo bytes (ADR-0933), and unstored lint caches (ADR-1058, ADR-1081). No decisions or effects.",
       "disposition": "cohesive"
     },
     {
       "path": "packages/repository-knowledge/src/work-record.ts",
-      "contentHash": "sha256:e751ca8dd45ccf1adc8122e4f694815120ca27ae8ddfda480119e05d8bdd68c0",
+      "contentHash": "sha256:6c15309976b52ad3d16bb0a33fb0d9c531520f9ced66442de3b262772f0d078a",
       "responsibility": "Work record ledger model and its fold",
       "rationale": "It declares the work record, its parties, the ledger events and state, and the fold that applies them, one record change at a time in foldRecordChange; each ledger map, set, or count changes with the fold (ADR-0879). Plan items fold in the same pass (ADR-0836). Which maps are kept as rows and how they layer is in work-ledger-kept and work-ledger-layers (ADR-0826). Turn ends, moves, answers, calls, names, waits, closed reviews, and approvals are decided in their own work-record modules.",
       "disposition": "cohesive"
@@ -263,7 +263,7 @@
     },
     {
       "path": "packages/schemas/src/knowledge-store-event.ts",
-      "contentHash": "sha256:f3f6720b0576aa04746b0d5fad69cd53ff8a5205b7c9377c3dc51759574408ef",
+      "contentHash": "sha256:0fa731db20d812c047f3a325e1caa233fce861bf6334d0dc0eadcbdd7102588d",
       "responsibility": "Knowledge store event payload schemas",
       "rationale": "A declarative catalog: each knowledge store event payload schema (ADR-0687, ADR-0693), with the field invariants a payload declares, such as schema 29 action-check causes (ADR-0855), the item kinds a reader admits and a writer publishes, and two schema builders. No I/O and no decisions. Which fields each envelope version admits lives in knowledge-store-event-versions.ts; validation, redaction, the fold, and the writer live elsewhere.",
       "disposition": "cohesive"

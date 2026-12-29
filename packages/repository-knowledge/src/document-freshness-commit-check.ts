@@ -1,7 +1,10 @@
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-import { documentFreshnessCommitSuspicions } from "./document-freshness-commit-gate.js";
+import {
+  documentFreshnessCommitSuspicions,
+  type DocumentFreshnessMergeSides,
+} from "./document-freshness-commit-gate.js";
 import {
   documentFreshnessCheckoutDigest,
   documentFreshnessKind,
@@ -18,6 +21,7 @@ import { documentFreshnessPolicy } from "./document-freshness-policy.js";
 import {
   documentFreshnessSettlementHistory,
   MAXIMUM_SUSPECT_DOCUMENTS,
+  documentFreshnessSuspicionSetId,
   type DocumentFreshnessSuspicionSetV1,
 } from "./document-freshness-suspicion-queue.js";
 import {
@@ -30,7 +34,7 @@ import {
 } from "./document-freshness-unchecked-store.js";
 import type { DocumentFreshnessSuspicion } from "./document-freshness-suspicion.js";
 import { GENERATED_DURABLE_INSTRUCTION_DIRECTORY } from "./generated-durable-instructions.js";
-import { canonicalJson, sha256, stableId } from "./integrity.js";
+import { canonicalJson, sha256 } from "./integrity.js";
 import { loadRepositoryKnowledgePolicy } from "./policy.js";
 import {
   readRelationWebNeighborhood,
@@ -117,7 +121,10 @@ function suspicionSet(input: {
   const occurredAt = input.now.toISOString();
   return {
     schemaVersion: 1,
-    suspicionSetId: stableId("kfsus", { changeDigest: input.changeDigest, occurredAt }),
+    suspicionSetId: documentFreshnessSuspicionSetId({
+      changeDigest: input.changeDigest,
+      occurredAt,
+    }),
     enforcementPoint: "commit_gate",
     changeDigest: input.changeDigest,
     baseRevision: input.baseRevision,
@@ -150,6 +157,8 @@ export async function checkDocumentFreshnessAtCommit(input: {
   stateRoot?: string;
   /** Every path the commit may change; null when Git could not list them. */
   stagedPaths: readonly string[] | null;
+  /** Set when the commit ends a merge. */
+  merge?: DocumentFreshnessMergeSides | undefined;
   /**
    * The commit HEAD is on before this one, which a miss names so that the turn end clears it only
    * after it checked the commit made from there. Absent when the caller could not know it.
@@ -219,6 +228,7 @@ export async function checkDocumentFreshnessAtCommit(input: {
     documentFreshnessCommitSuspicions({
       web,
       stagedPaths: staged,
+      merge: input.merge,
       exists: (path) => present.has(path),
       kindOf: (path) =>
         documentFreshnessKind({

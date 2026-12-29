@@ -1,8 +1,10 @@
 import type {
   KnowledgeRuleDormancy,
+  KnowledgeRuleRetirement,
   KnowledgeRuleState,
   KnowledgeRuleWeight,
 } from "./knowledge-rule-profile.js";
+import type { KnowledgeRuleEndedPart } from "./knowledge-rule-ended-parts.js";
 import type { KnowledgeRuleReplacedPart } from "./knowledge-rule-replaced-parts.js";
 
 /**
@@ -22,6 +24,7 @@ export type KnowledgeRuleStateReason =
   | "merged"
   | "owner_said"
   | "scope_gone"
+  | "ended"
   | "restored";
 
 export type KnowledgeRuleWeightReason = "stated" | "violations" | "violations_stopped" | "unused";
@@ -37,13 +40,18 @@ export interface KnowledgeRuleLifecycle {
   raisedByLervo: boolean;
   dormantBecause: KnowledgeRuleDormancy | null;
   supersededBy: string | null;
-  retiredBecause: "owner_said" | "scope_gone" | null;
+  retiredBecause: KnowledgeRuleRetirement | null;
   /**
    * The sentences later rules took the place of, one entry per later rule (rule lifecycle, "The
    * later statement"). The rest of the rule stays in force; the owner stating the rule again, or
    * taking the replacement back, drops them. Absent when none was replaced.
    */
   replacedParts?: KnowledgeRuleReplacedPart[];
+  /**
+   * The sentences whose request has ended (rule lifecycle, "The rule review"). Dropped as the
+   * replaced parts are. Absent when none ended.
+   */
+  endedParts?: KnowledgeRuleEndedPart[];
 }
 
 export type KnowledgeRuleChangeRequest =
@@ -164,6 +172,7 @@ const STATE_REASONS: Readonly<
   retired: [
     { reason: "owner_said", from: ["active", "dormant", "superseded"] },
     { reason: "scope_gone", from: ["active", "dormant"] },
+    { reason: "ended", from: ["active", "dormant"] },
   ],
 };
 
@@ -176,11 +185,13 @@ function decideState(
   request: Extract<KnowledgeRuleChangeRequest, { kind: "state" }>,
 ): KnowledgeRuleChangeDecision {
   if (request.reason === "unused") return refused("disuse_measurement_off");
-  // An active rule is restored when sentences of it were replaced: it applies whole again.
+  // An active rule is restored when sentences of it were replaced or ended: it applies whole again.
   if (request.reason === "restored" && rule.state === "active" && request.toState === "active") {
-    if ((rule.replacedParts ?? []).length === 0) return refused("unchanged");
+    if ((rule.replacedParts ?? []).length === 0 && (rule.endedParts ?? []).length === 0)
+      return refused("unchanged");
     const whole = { ...rule };
     delete whole.replacedParts;
+    delete whole.endedParts;
     return { outcome: "change", next: whole, from: rule.state, to: request.toState };
   }
   if (rule.state === request.toState) return refused("unchanged");
@@ -203,8 +214,10 @@ function decideState(
       request.toState === "dormant" ? (request.reason as KnowledgeRuleDormancy) : null,
     supersededBy: request.toState === "superseded" ? request.supersededBy! : null,
     retiredBecause:
-      request.toState === "retired" ? (request.reason as "owner_said" | "scope_gone") : null,
+      request.toState === "retired" ? (request.reason as KnowledgeRuleRetirement) : null,
   };
+  // A rule taken back applies as the owner stated it, also where part of it had been read as ended.
+  if (request.reason === "restored") delete next.endedParts;
   return { outcome: "change", next, from: rule.state, to: request.toState };
 }
 

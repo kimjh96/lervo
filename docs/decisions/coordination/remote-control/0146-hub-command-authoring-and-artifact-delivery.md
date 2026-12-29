@@ -1,7 +1,8 @@
 # ADR-0146: Hub-Owned Remote Command Authoring and Artifact Delivery
 
-- Status: accepted
+- Status: `superseded`
 - Decision date: 2026-08-22
+- Superseded by [ADR-0694](../hosts/0694-retire-the-hub-and-work-on-one-mac.md): it removed the Hub command authoring.
 
 > [ADR-0147](0147-bounded-command-artifact-lifecycle.md) adds bounded automatic cleanup and orphan recovery for command CAS.
 

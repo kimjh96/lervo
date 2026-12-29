@@ -115,6 +115,26 @@ describe("Claude no-capability JSON runs", () => {
     });
   });
 
+  it("sends a shared context in a file, where its cache holds it and no argument shows it", () => {
+    expect(
+      strategy.instructedRun({
+        workingDirectory: "/private/run",
+        responseSchema: schema,
+        systemPrompt: "Review.",
+        sharedContext: "The rules.",
+      }),
+    ).toEqual({
+      arguments: [
+        ...BASE,
+        "--system-prompt-file",
+        "/private/run/system-prompt.txt",
+        "--json-schema",
+        '{"type":"object"}',
+      ],
+      files: [{ path: "/private/run/system-prompt.txt", content: "Review.\nThe rules." }],
+    });
+  });
+
   it("sums model usage with cache reads and writes as input", () => {
     expect(strategy.parseRun(structured({ ok: true })).usage).toEqual({
       inputTokens: 15,

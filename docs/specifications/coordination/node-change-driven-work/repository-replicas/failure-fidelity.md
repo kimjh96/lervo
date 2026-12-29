@@ -8,7 +8,7 @@ Every replica failure resolves to a structured failure ([ADR-0456](../../../../d
 - `stderrDigest`: the failing Git or SSH stderr, diagnostically redacted to one line of at most 512 characters, or null.
 - `causeChain`: up to eight redacted cause messages, outermost first.
 
-Diagnostic redaction removes private-key blocks, URL credentials, authorization tokens, sensitive-key values, known token formats, and opaque runs of 40 or more characters except Git object IDs and SHA-256 digests. It strips terminal controls.
+Diagnostic redaction removes private-key blocks, URL credentials, authorization tokens, sensitive-key values, known token formats, and unbroken runs of 40 or more characters except Git object IDs, SHA-256 digests, and paths or names made of words ([ADR-1113](../../../../decisions/knowledge/maintenance/cycle-observation/1113-tell-a-path-made-of-words-from-a-secret-and-mark-what-is-withheld.md)). It strips terminal controls.
 
 A failing peer command writes its structured failure as one `lervo-repository-replica-failure-v1` stderr line and exits 1. The SSH peer adapter restores it, preserving a peer Git failure's own stage and digest. Unstructured SSH output becomes `repository_replica_transfer_failed` at `transfer`, with redacted SSH stderr. A `capture-version` request that a legacy runtime rejects with its usage line is the one exception: it resolves to the legacy capture version. A version mismatch fails at `protocol` with `repository_replica_capture_incompatible`.
 

@@ -569,6 +569,30 @@ describe("document content normalization", () => {
     expect(calls).toHaveLength(0);
   });
 
+  it("gives the handoff profile to a declared continuation source only (ADR-0476)", async () => {
+    const root = await repository();
+    await mkdir(resolve(root, "docs"), { recursive: true });
+    const declaration = "---\nlervo:\n  workstream:\n    continuation: true\n---\n\n";
+    await writeFile(resolve(root, "docs/next.md"), `${declaration}# Next\n\nGo on.\n`);
+    await writeFile(resolve(root, "docs/handoff.md"), "# Handoff\n\nNot declared.\n");
+    const offered = new Map<string, string>();
+    await expect(
+      compileConfiguredDocumentNormalizationCandidate({
+        repositoryRoot: root,
+        compiler: {
+          descriptor: compiler([]).descriptor,
+          async normalize(envelope) {
+            for (const { path, profile } of envelope.documents) offered.set(path, profile);
+            return { schemaVersion: 1, documents: [] };
+          },
+        },
+        signal: new AbortController().signal,
+      }),
+    ).rejects.toMatchObject({ code: "knowledge_compile_policy_violation" });
+    expect(offered.get("docs/next.md")).toBe("handoff_document");
+    expect(offered.get("docs/handoff.md")).toBe("repository_document");
+  });
+
   it("keeps the GitHub pull-request title outside the normalized body", async () => {
     const root = await repository();
     await mkdir(resolve(root, ".github"), { recursive: true });

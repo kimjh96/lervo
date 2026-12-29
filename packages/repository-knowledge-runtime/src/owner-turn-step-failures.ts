@@ -29,6 +29,7 @@ export const OWNER_TURN_STEPS = [
   "placement_mark",
   "rule_scope",
   "rule_enforcement",
+  "rule_review",
   "turn_judgment",
   "rule_report",
   "rule_repeats",

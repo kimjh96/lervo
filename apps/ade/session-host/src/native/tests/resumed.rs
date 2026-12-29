@@ -7,8 +7,12 @@ use lervo_session_protocol::Identifier;
 use lervo_session_stream::family::{CarriedFamily, Inputs, Root};
 use serde_json::json;
 
+use super::until;
 use crate::diagnostics::Diagnostics;
 use crate::native::known::Known;
+
+/// Recorded last, so the log holds all that came before it once it holds this.
+const WENT_ON: &str = "test.went_on";
 
 /// A provider that runs until the test is over, a failed one included.
 struct Provider(Child);
@@ -46,18 +50,23 @@ async fn resumed(provider: &Provider, started: &str) -> (serde_json::Value, Stri
     .unwrap();
     let directory = tempfile::tempdir().unwrap();
     let log = directory.path().join("diagnostics.jsonl");
+    let diagnostics = Diagnostics::open(log.clone(), 65536);
     let known = Known::new(
         Some(Root {
             pid,
             run: format!("ses_resumed:{pid}"),
         }),
         Identifier::try_from("ses_resumed").unwrap(),
-        Diagnostics::open(log.clone(), 65536),
+        diagnostics.clone(),
         Inputs::default(),
     );
     known.resume(None, Some(earlier));
     let left = serde_json::to_value(known.carry().await).unwrap();
-    (left, std::fs::read_to_string(log).unwrap_or_default())
+    diagnostics.record(WENT_ON, &[]);
+    // The log is written on its own thread.
+    let written = || std::fs::read_to_string(&log).unwrap_or_default();
+    until("the log is written", || written().contains(WENT_ON)).await;
+    (left, written())
 }
 
 #[tokio::test]

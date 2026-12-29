@@ -15,6 +15,7 @@ import type {
 import { answerKnowledgeHook } from "./terminal-knowledge-hooks.js";
 import { answerBatchEnd, answerEveryReplyHook } from "./terminal-every-reply-hook.js";
 import { answerAnySessionStart } from "./terminal-session-start-hook.js";
+import { worktreeAnswersInstead } from "./session-running-handlers.js";
 import type { TerminalStageObservationPort } from "./terminal-stage-observation.js";
 import type { OpenTurnJudgmentAsk } from "./turn-judgment-ask.js";
 import type { CliIo } from "./types.js";
@@ -32,6 +33,12 @@ export function isTurnlessInput(
   input: TurnlessHookInput | ParsedTerminalHookInput,
 ): input is TurnlessHookInput {
   return input.event !== "UserPromptSubmit" && input.event !== "Stop";
+}
+
+function answerNothing(io: CliIo): number {
+  if (io.answer === undefined) io.stdout(HOOK_NO_ANSWER);
+  else io.answer(HOOK_NO_ANSWER);
+  return 0;
 }
 
 /**
@@ -99,13 +106,14 @@ function answerToolHook(
 ): Promise<number> {
   if (handler !== "observe" && input.event === "PreToolUse")
     return answerPreToolUse(handler, input, provider, io, services);
-  if (io.answer === undefined) io.stdout(HOOK_NO_ANSWER);
-  else io.answer(HOOK_NO_ANSWER);
-  return Promise.resolve(0);
+  return Promise.resolve(answerNothing(io));
 }
 
-/** A tool call, a session start, or a compaction: hooks that answer outside any turn. */
-export function answerWithoutTurn(
+/**
+ * A tool call, a session start, or a compaction: hooks that answer outside any turn. A session's own
+ * handler answers nothing once its worktree's settings run it too (ADR-1099).
+ */
+export async function answerWithoutTurn(
   ingress: {
     readonly handler: "claim" | "knowledge" | "every-reply" | "observe" | null;
     readonly rulePart: number | null;
@@ -119,6 +127,7 @@ export function answerWithoutTurn(
   judgment: { readonly openTurnJudgmentAsk?: OpenTurnJudgmentAsk } = {},
 ): Promise<number> {
   const { handler, rulePart, provider, input } = ingress;
+  if (await worktreeAnswersInstead(ingress)) return answerNothing(io);
   const openAsk = judgment.openTurnJudgmentAsk;
   if (input.event === "SessionStart")
     return answerAnySessionStart(rulePart, io, provider, input, startedAt);

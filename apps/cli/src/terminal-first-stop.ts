@@ -5,6 +5,8 @@ import type { TerminalIntegrationProvider } from "@lervo/repository-knowledge";
 import type { BudgetedTerminalStages } from "./terminal-hook-budget.js";
 import type { TerminalHookServices } from "./terminal-hook-command.js";
 import type { UnmanagedTerminalCoordinates } from "./terminal-hook-contract.js";
+import { markTurnStopped } from "./terminal-open-turns.js";
+import { stoppedTurnUnrecorded } from "./terminal-stopped-turn-notices.js";
 import { stopAnswer } from "./terminal-stop-answer.js";
 import {
   answerStopWithoutContext,
@@ -60,6 +62,11 @@ export async function answerFirstStop({
   stageContext: { observationId: string };
   served: ServedAnswer;
 }): Promise<number> {
+  // The time the hook was called: the session's checkpoint came between, and a prompt may have too.
+  const calledAt = new Date(Date.now() - (performance.now() - startedAt)).toISOString();
+  await markTurnStopped(root, coordinates.providerSessionDigest, calledAt).catch((error: unknown) =>
+    io.stderr(`${stoppedTurnUnrecorded(error)}\n`),
+  );
   const openAsk = services.openTurnJudgmentAsk;
   // A served answer goes out once the judgment knows it holds no earlier turn, not when the
   // turn's own judgment ends: its provider calls took most of a served Stop (ADR-0845).
@@ -96,7 +103,7 @@ export async function answerFirstStop({
   const judgment = nothingHeld === undefined ? judged : Promise.race([nothingHeld, judged]);
   // Claims, then unbacked names, each block the first `Stop` once (ADE coordination; pli_e3e1ed02).
   const claims = await timing.measure("stop_reconciliation", () =>
-    reconcileStop(input, provider, io.cwd, startedAt, false),
+    reconcileStop(input, provider, io, startedAt, false),
   );
   const expectation = await timing.measure("turn_expectation", () =>
     preparedTerminalTurnExpectation(root, coordinates, provider, input.providerSessionId),

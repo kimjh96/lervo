@@ -55,6 +55,7 @@ Module resolution probes files it never reads, and Vite resolves in the main Vit
 G holds a digest of the whole environment the tests see except the run-unique variables, and the variable names. It never holds a value. The ref, the event and `NODE_OPTIONS` are therefore part of G, so results are reused only within one ref and event. The run-unique variables differ on every run or revision by construction, so a key holding them could never match:
 
 - `GITHUB_RUN_ID`, `GITHUB_RUN_NUMBER`, `GITHUB_RUN_ATTEMPT`, `GITHUB_SHA` and `GITHUB_WORKFLOW_SHA`;
+- `GITHUB_TRIGGERING_ACTOR`, the account that started the attempt, so a shard a bot restarts keeps the G of the first attempt;
 - the step command files, such as `GITHUB_OUTPUT`, whose names hold a fresh identifier. They are recognized by where they point, the runner's `_runner_file_commands` directory below `RUNNER_TEMP`, and G names them as `stepCommandFiles` ([ADR-1030](../decisions/operations/services/test-reuse/1030-let-main-runs-with-the-same-tools-share-a-toolchain-digest.md));
 - `RUNNER_NAME`, `RUNNER_TRACKING_ID` and `ACTIONS_ORCHESTRATION_ID`, which name the machine and the job;
 - `INVOCATION_ID`, `JOURNAL_STREAM`, `SYSTEMD_EXEC_PID` and `MEMORY_PRESSURE_WATCH`, which systemd sets for the runner service.

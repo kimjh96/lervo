@@ -12,7 +12,8 @@ export type TerminalEpochCause = ParsedSessionStartInput["source"];
 
 /**
  * One provider session's context epoch (ADR-0562 section 4), host-private and replaced by the next
- * session start. The base block names its id, so its transcript record can be found later. What
+ * session start, which writes it before it reads anything else, so it says which start the context
+ * began at and not what that start brought. The base block names its id. What
  * the session received of the owner rules is the knowledge delivery state's (ADR-0687), not the
  * epoch's: the base carries only the rules every action needs.
  */
@@ -122,12 +123,16 @@ export async function writeTerminalContextEpoch(
 
 /**
  * The transcript size the session's current epoch started at, or null when it has no epoch file
- * that reads. Only a file of this shape counts, never a link.
+ * that reads. Only a file of this shape counts, never a link. An epoch that began before
+ * `emptiedAt`, when the session's context was last emptied, is an earlier start's, left because the
+ * later one's could not be written. What that start printed is no longer in the context, so it is
+ * no epoch.
  */
 export async function terminalContextEpochOffset(
   root: string,
   provider: TerminalIntegrationProvider,
   providerSessionId: string,
+  emptiedAt?: string,
 ): Promise<number | null> {
   try {
     if ((await epochDirectory(root, false)) === null) return null;
@@ -135,17 +140,9 @@ export async function terminalContextEpochOffset(
     const stats = await lstat(path);
     if (!stats.isFile() || stats.size > 4096) return null;
     const epoch = JSON.parse(await readFile(path, "utf8")) as Partial<TerminalContextEpoch>;
+    if (emptiedAt !== undefined && (epoch.startedAt ?? "") < emptiedAt) return null;
     return Number.isSafeInteger(epoch.transcriptOffset) ? epoch.transcriptOffset! : null;
   } catch {
     return null;
   }
-}
-
-export async function removeTerminalContextEpoch(
-  root: string,
-  provider: TerminalIntegrationProvider,
-  providerSessionId: string,
-): Promise<void> {
-  if ((await epochDirectory(root, false)) === null) return;
-  await rm(terminalEpochPath(root, provider, providerSessionId), { force: true });
 }

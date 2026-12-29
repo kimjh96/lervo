@@ -15,12 +15,13 @@ export {
   keepWorkLedgerFold,
   readWorkLedger,
   readWorkLedgerWithin,
-  WORK_LEDGER_EVENT_TYPES,
   WorkLedgerRead,
   type WorkLedgerKeep,
 } from "./work-ledger-read.js";
+export { WORK_LEDGER_EVENT_TYPES } from "./work-ledger-fold-events.js";
 export { readWorkLedgerFoldNote } from "./work-ledger-fold-file.js";
 export { readKnowledgeStoreFoldNote } from "./knowledge-store-fold-file.js";
+export { readAgentMemoryOwnersNote } from "./agent-memory-owners.js";
 export type { KeptFoldNote } from "./kept-fold-file.js";
 export {
   moveWork,
@@ -186,10 +187,17 @@ export {
   type KnowledgeStoreImportResult,
 } from "./knowledge-store-exchange.js";
 export {
+  planWordsSaidNow,
+  RESTATES_INACTIVE_RULE,
+  SENTENCES_OVER_SINCE,
+  wakeRuleAsItStands,
+} from "./rule-sentences-over.js";
+export {
   generatedRuleIdOf,
   inspectStoreAwareInstructionCatalog,
   readStoreInstructionPlanning,
   storePlanReaders,
+  type PlannedWords,
   type StoreInstructionPlanning,
 } from "./instruction-store-planning.js";
 export { measureKnowledgeStoreUse } from "./knowledge-use.js";
@@ -211,6 +219,7 @@ export {
 export {
   checkHeldReplacements,
   heldReplacementPathsToCheck,
+  heldReplacementSubjects,
   MAXIMUM_RULES_CHECKED,
   type HeldReplacementCheck,
   type HeldReplacementKeptReason,
@@ -442,6 +451,7 @@ export { startAutonomousKnowledgeWorker } from "./loop.js";
 export type {
   AutonomousKnowledgeWorkerInput,
   AutonomousKnowledgeWorkerResult,
+  ResidentFailureReport,
   ResidentFailureSubject,
 } from "./loop-options.js";
 export type { DecisionComparisonPassResult } from "./decision-comparison-pass.js";
@@ -465,6 +475,7 @@ export {
   recordKnowledgeResidentHealth,
 } from "./resident-health.js";
 export { probeKnowledgeProviderAvailability } from "./provider-probe.js";
+export { recordKnowledgeProviderAnswer } from "./provider-pause-answer.js";
 export {
   createConvergenceDelegationPlan,
   applyConvergenceDelegationPlan,
@@ -516,6 +527,11 @@ export {
   type ProposedOwnerRule,
 } from "./instruction-capture-held-rule.js";
 export {
+  contradictedLaterRules,
+  laterRulesById,
+  type NamedLaterRule,
+} from "./instruction-capture-later-rule.js";
+export {
   findOwnerTurnByDigest,
   findOwnerTurns,
   MAXIMUM_OWNER_TURN_RECORD_BYTES,
@@ -542,7 +558,11 @@ export {
   type RuleCheckOccasion,
   type RuleSourceCheck,
 } from "./instruction-capture-rule-check.js";
-export { keepRestatedOwnerWords, restatedOwnerWords } from "./instruction-capture-rule-restated.js";
+export {
+  keepRestatedOwnerWords,
+  restatedOwnerWords,
+  saysRuleAnew,
+} from "./instruction-capture-rule-restated.js";
 export {
   settleSameWordsRule,
   type PlannedInstruction,
@@ -875,6 +895,7 @@ export {
 } from "./owner-rule-send-back-counts.js";
 export { ruleSendBackSection } from "./owner-rule-send-back-section.js";
 export {
+  brokenAgainRule,
   correctedRule,
   heldCorrection,
   sentBackRuleIds,

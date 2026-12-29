@@ -4,6 +4,8 @@ import { parseArgs } from "node:util";
 import { openKnowledgeStoreStorage } from "@lervo/project-storage";
 import {
   agentMemoryDormancyText,
+  agentMemoryOutdatedNote,
+  agentMemoryWrittenAt,
   sha256,
   type AgentMemoryEntry,
 } from "@lervo/repository-knowledge";
@@ -55,7 +57,7 @@ function source(entry: AgentMemoryEntry): string {
   const conversation = entry.workspaceId ?? "no conversation";
   const turn =
     entry.source.workDigest === null ? "" : `, turn ${entry.source.workDigest.slice(7, 19)}`;
-  return `${entry.source.origin} in ${conversation}${turn}, ${entry.recordedAt}`;
+  return `${entry.source.origin} in ${conversation}${turn}, ${agentMemoryWrittenAt(entry)}`;
 }
 
 /** Canon wins over memory: a held entry is named so wherever it is read. */
@@ -75,7 +77,7 @@ function detail(entry: AgentMemoryEntry, label: string, unchecked = ""): string 
   const held = heldBy(entry);
   return [
     held === null
-      ? `${label} ${entry.kind} ${entry.subject}${dormantNote(entry)}${unchecked}`
+      ? `${label} ${entry.kind} ${entry.subject}${dormantNote(entry)}${agentMemoryOutdatedNote(entry)}${unchecked}`
       : `Held ${entry.kind} ${entry.subject} (owner rule ${held} decides differently; supersede it)`,
     entry.text,
     `Source: ${source(entry)}.`,
@@ -252,10 +254,8 @@ export async function runAgentMemoryReadCommand(
     const sessionId = values.session ?? caller.session.providerSessionId;
     try {
       if (action === "show") {
-        const entries = (await readAgentMemory(storage, agentId)).entries;
-        const canon = await canonView(storage, roots.evidenceRoot, entries);
-        const chosen =
-          rest[0] === undefined ? entries : entries.filter((s) => s.entry.subject === rest[0]);
+        const chosen = (await readAgentMemory(storage, agentId, rest[0])).entries;
+        const canon = await canonView(storage, roots.evidenceRoot, chosen);
         if (json)
           io.stdout(
             `${JSON.stringify({ schemaVersion: 1, nonCanonical: true, entries: chosen.map(canon.redact) }, null, 2)}\n`,

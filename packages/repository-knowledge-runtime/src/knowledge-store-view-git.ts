@@ -25,17 +25,15 @@ export class KnowledgeStoreViewGitError extends Error {
 const BASE_IDENTITY: NodeJS.ProcessEnv = {
   GIT_AUTHOR_NAME: "Lervo",
   GIT_AUTHOR_EMAIL: "lervo@lervo.invalid",
-  GIT_AUTHOR_DATE: "2000-01-01T00:00:00Z",
   GIT_COMMITTER_NAME: "Lervo",
   GIT_COMMITTER_EMAIL: "lervo@lervo.invalid",
-  GIT_COMMITTER_DATE: "2000-01-01T00:00:00Z",
 };
 
 export function viewGit(
   root: string,
   args: string[],
   operation: string,
-  options: { env?: NodeJS.ProcessEnv; input?: string } = {},
+  options: { env?: NodeJS.ProcessEnv; input?: string; nothingCode?: number } = {},
 ): Promise<Buffer> {
   recordSynchronousGitProcess(args);
   return new Promise((resolveRun, reject) => {
@@ -53,7 +51,8 @@ export function viewGit(
       reject(new KnowledgeStoreViewGitError(operation, { cause: error })),
     );
     child.on("close", (code) => {
-      if (code === 0) resolveRun(Buffer.concat(out));
+      if (code === 0 || (code !== null && code === options.nothingCode))
+        resolveRun(Buffer.concat(out));
       else
         reject(
           new KnowledgeStoreViewGitError(operation, {
@@ -85,6 +84,8 @@ export async function treeOf(root: string, commit: string): Promise<string> {
 /**
  * The commit whose parent is `head` and whose tree is `head`'s with `entries` applied: bytes for a
  * file, `null` to remove one. The checkout's index is untouched; a temporary index builds the tree.
+ * It takes `head`'s date: the same base is then the same commit, and a reader that ages a document
+ * by its last commit does not take what the base sets for years old.
  */
 export async function writeBaseCommit(
   root: string,
@@ -136,12 +137,15 @@ export async function writeBaseCommit(
         input: `${lines.join("\n")}\n`,
       });
     const tree = (await viewGit(root, ["write-tree"], "base", { env })).toString("utf8").trim();
+    const date = (await viewGit(root, ["show", "--no-patch", "--format=%cI", head], "base"))
+      .toString("utf8")
+      .trim();
     return (
       await viewGit(
         root,
         ["commit-tree", tree, "-p", head, "-m", "Lervo knowledge store view base"],
         "base",
-        { env: BASE_IDENTITY },
+        { env: { ...BASE_IDENTITY, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date } },
       )
     )
       .toString("utf8")
@@ -188,6 +192,21 @@ async function committedModes(
   );
 }
 
+/** The bytes of each blob, in order. */
+async function readBlobs(root: string, blobs: readonly string[]): Promise<Buffer[]> {
+  if (blobs.length === 0) return [];
+  const output = await viewGit(root, ["cat-file", "--batch"], "blob", {
+    input: `${blobs.join("\n")}\n`,
+  });
+  let offset = 0;
+  return blobs.map(() => {
+    const newline = output.indexOf(0x0a, offset);
+    const size = Number(output.subarray(offset, newline).toString("utf8").split(" ")[2]);
+    offset = newline + 1 + size + 1;
+    return output.subarray(newline + 1, newline + 1 + size);
+  });
+}
+
 /** Committed blob bytes of `paths` at `commit`; an absent path is missing from the map. */
 export async function committedFiles(
   root: string,
@@ -205,19 +224,111 @@ export async function committedFiles(
       const match = /^\d{6} blob ([0-9a-f]{40,64})\t(.+)$/su.exec(line);
       return match === null ? [] : [{ blob: match[1]!, path: match[2]! }];
     });
-  const output = await viewGit(root, ["cat-file", "--batch"], "blob", {
-    input: `${listing.map((entry) => entry.blob).join("\n")}\n`,
-  });
-  const files = new Map<string, Buffer>();
-  let offset = 0;
-  for (const entry of listing) {
-    const newline = output.indexOf(0x0a, offset);
-    const size = Number(output.subarray(offset, newline).toString("utf8").split(" ")[2]);
-    files.set(entry.path, output.subarray(newline + 1, newline + 1 + size));
-    offset = newline + 1 + size + 1;
-  }
-  return files;
+  const contents = await readBlobs(
+    root,
+    listing.map((entry) => entry.blob),
+  );
+  return new Map(listing.map((entry, index) => [entry.path, contents[index]!]));
 }
+
+/** Whether a Markdown file of `commit` holds one of `names`, as plain text. */
+export async function committedMention(
+  root: string,
+  commit: string,
+  names: Iterable<string>,
+): Promise<boolean> {
+  const patterns = [...names].flatMap((name) => ["-e", name]);
+  if (patterns.length === 0) return false;
+  const files = await viewGit(
+    root,
+    ["grep", "-l", "-I", "-F", ...patterns, commit, "--", "*.md", "*.mdx"],
+    "mention",
+    // Git answers 1, and prints nothing, when no file matches.
+    { nothingCode: 1 },
+  );
+  return files.length > 0;
+}
+
+/** How many versions of a file are read at once; a caller usually stops within the first few. */
+const VERSIONS_READ_AT_ONCE = 16;
+
+/** What a search of a file's versions says; `unknown` when a shallow history ends before the answer. */
+export type VersionSearch = "found" | "none" | "unknown";
+
+/**
+ * Whether the history `revisions` select shows a version of the file at `path` that `wanted`
+ * accepts, newest first, before the first one `end` accepts. A commit that removed the file is a
+ * version, `null`.
+ */
+async function searchVersions(
+  root: string,
+  revisions: readonly string[],
+  path: string,
+  wanted: (bytes: Buffer | null) => boolean,
+  end: (bytes: Buffer | null) => boolean,
+): Promise<VersionSearch> {
+  // Asked before the history is read: a fetch that ends in between only makes this answer careful.
+  const shallow = await viewGit(root, ["rev-parse", "--is-shallow-repository"], "history");
+  const log = await viewGit(
+    root,
+    [
+      ...["log", "-m", "--raw", "--no-abbrev", "--no-renames", "--format="],
+      ...[...revisions, "--", `:(literal)${path}`],
+    ],
+    "history",
+  );
+  const versions = [
+    ...log.toString("utf8").matchAll(/^:\d{6} \d{6} [0-9a-f]+ ([0-9a-f]+) [A-Z]/gmu),
+  ].map(([, blob]) => (/^0+$/u.test(blob!) ? null : blob!));
+  for (let start = 0; start < versions.length; start += VERSIONS_READ_AT_ONCE) {
+    const page = versions.slice(start, start + VERSIONS_READ_AT_ONCE);
+    const contents = await readBlobs(
+      root,
+      page.filter((blob) => blob !== null),
+    );
+    for (const blob of page) {
+      const bytes = blob === null ? null : contents.shift()!;
+      if (wanted(bytes)) return "found";
+      if (end(bytes)) return "none";
+    }
+  }
+  return shallow.toString("utf8").trim() === "false" ? "none" : "unknown";
+}
+
+/** {@link searchVersions} in the history of `commit`. */
+export const committedVersion = (
+  root: string,
+  commit: string,
+  path: string,
+  wanted: (bytes: Buffer | null) => boolean,
+  end: (bytes: Buffer | null) => boolean,
+): Promise<VersionSearch> => searchVersions(root, [commit], path, wanted, end);
+
+/**
+ * {@link searchVersions} in what the local and remote branches hold and `commit` does not. `except`
+ * is a full ref to leave out, or `null`.
+ */
+export const unmergedVersion = (
+  root: string,
+  commit: string,
+  except: string | null,
+  path: string,
+  wanted: (bytes: Buffer | null) => boolean,
+): Promise<VersionSearch> =>
+  searchVersions(
+    root,
+    [
+      // Git takes an exclusion for the next pattern only.
+      ...["refs/heads", "refs/remotes"].flatMap((refs) => [
+        ...(except === null ? [] : [`--exclude=${except}`]),
+        `--glob=${refs}`,
+      ]),
+      `^${commit}`,
+    ],
+    path,
+    wanted,
+    () => false,
+  );
 
 /**
  * The tree the view's working tree holds now, committed or not, untracked files Git does not ignore

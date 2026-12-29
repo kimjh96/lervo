@@ -28,7 +28,10 @@ export * from "./anchor-check.js";
 export * from "./anchor-find.js";
 export * from "./agent-memory-dormancy.js";
 export * from "./agent-memory-entry.js";
+export { AGENT_MEMORY_WAIT_EVENTS, type AgentMemoryWait } from "./agent-memory-wait.js";
+export * from "./agent-memory-rewrite.js";
 export * from "./agent-memory-failed-check.js";
+export { isJudgedLesson } from "./agent-memory-judged.js";
 export * from "./agent-memory-paths.js";
 export * from "./agent-memory-sent-back.js";
 export * from "./agent-memory-subject.js";
@@ -43,6 +46,7 @@ export {
   agentMemoryCanonInstruction,
   agentMemoryCanonRequest,
   agentMemoryCanonRuleParts,
+  agentMemoryCanonSharedRules,
   parseAgentMemoryCanonResponse,
   type AgentMemoryCanonRule,
   type AgentMemoryCanonVerdict,
@@ -55,6 +59,7 @@ export {
 } from "./agent-memory-canon-one-rule.js";
 export * from "./agent-memory-ground.js";
 export * from "./agent-memory-ground-contract.js";
+export * from "./agent-memory-ground-doubt.js";
 export * from "./agent-memory-rise-contract.js";
 export * from "./agent-artifact-summary.js";
 export * from "./apply.js";
@@ -111,6 +116,13 @@ export * from "./document-normalization.js";
 export { DocumentNormalizationAnswerRefusedError } from "./document-normalization-answer-refusal.js";
 export { markDocumentNormalizationCallRefused } from "./document-normalization-split-retry.js";
 export * from "./document-normalization-record-source.js";
+export {
+  documentNormalizationSplit,
+  partsOfUndoneSplits,
+  splitHeldBy,
+  splitPartNames,
+  type DocumentNormalizationSplit,
+} from "./document-normalization-split.js";
 export * from "./document-format-ownership.js";
 export { documentNormalizationRecordsForSources } from "./document-normalization-record-retirement.js";
 export type { DocumentToolOwnershipEvidence } from "./document-tool-ownership.js";
@@ -171,6 +183,7 @@ export {
 export * from "./cited-document-section.js";
 export * from "./durable-instruction-comparison.js";
 export * from "./durable-instruction-cross-check.js";
+export type { LaterRuleConflict } from "./durable-instruction-later-conflict.js";
 export * from "./durable-instruction-same-words.js";
 export * from "./held-capture-review.js";
 export * from "./standing-order-line.js";
@@ -204,6 +217,7 @@ export {
 } from "./instruction-bridge-record.js";
 export * from "./instruction-routes.js";
 export * from "./integrity.js";
+export { runtimeBuildBytes } from "./runtime-build.js";
 export * from "./knowledge-currency.js";
 export {
   compileKnowledgeIntakeDisposition,
@@ -215,6 +229,11 @@ export {
 export * from "./knowledge-build-state.js";
 export * from "./lint-query.js";
 export type { LintPreparationCache } from "./lint-scan.js";
+export { PREPARATION_CACHE_DIRECTORY } from "./preparation-cache-file.js";
+export {
+  readStoppedPreparationRecords,
+  type StoppedPreparationRecord,
+} from "./stopped-preparation.js";
 export {
   documentDriftAttentionCodes,
   documentDriftAttentionIssues,
@@ -231,10 +250,12 @@ export {
 export * from "./document-freshness-contract.js";
 export * from "./document-freshness-assessment.js";
 export {
+  compileFoundFreshnessEvidence,
   freshnessEvidencePathAllowed,
-  removedNameSourceAllowed,
+  freshnessEvidenceFileAllowed,
 } from "./document-freshness-evidence-path.js";
 export { RENAME_DETECTION } from "./document-freshness-path-changes.js";
+export { isRepositoryPathName } from "./document-named-identifiers.js";
 export {
   answeredCodeNames,
   readDocumentFreshnessAssessments,
@@ -245,6 +266,16 @@ export {
   documentFreshnessRecoveryEventId,
 } from "./document-freshness-event-identity.js";
 export * from "./document-freshness-policy.js";
+export {
+  assertNotKnowledgeStoreView,
+  KNOWLEDGE_STORE_VIEW_DIRECTORY,
+  knowledgeStoreViewBaseOf,
+  knowledgeStoreViewLocation,
+  knowledgeStoreViewOf,
+  readKnowledgeStoreViewRegistration,
+  type KnowledgeStoreViewLocation,
+  type KnowledgeStoreViewRegistration,
+} from "./knowledge-store-view-location.js";
 export * from "./document-freshness-change-time.js";
 export {
   documentFreshnessFinding,
@@ -263,6 +294,8 @@ export {
   admitDocumentFreshnessFindings,
   documentFreshnessPriorityClass,
   orderDocumentFreshnessFindings,
+  type DocumentFreshnessAdmission,
+  type DocumentFreshnessTurns,
   type PrioritizedDocumentFreshnessFinding,
 } from "./document-freshness-priority.js";
 export {
@@ -392,6 +425,7 @@ export {
   VERIFICATION_ENVIRONMENT_FAILED,
   VERIFICATION_FAILURE_CODES,
   VERIFICATION_TIMED_OUT,
+  unclassifiedFailureCause,
 } from "./knowledge-convergence-failure.js";
 export {
   replayKnowledgeConvergence,
@@ -455,6 +489,13 @@ export {
 } from "./knowledge-rule-scope-record.js";
 export * from "./knowledge-rule-held-kept.js";
 export * from "./knowledge-rule-replaced-parts.js";
+export * from "./knowledge-request-identity.js";
+export * from "./knowledge-rule-ended-parts.js";
+export * from "./knowledge-rule-told-parts.js";
+export * from "./knowledge-rule-survey-contract.js";
+export * from "./knowledge-rule-ending-contract.js";
+export { textRelevance, type TextRelevanceKept } from "./text-relevance.js";
+export * from "./knowledge-rule-review.js";
 export * from "./knowledge-rule-scope-contract.js";
 export {
   knowledgeRuleScopeProbeHits,
@@ -475,7 +516,6 @@ export {
 export * from "./turn-promise-requirement.js";
 export * from "./agent-instruction-subject.js";
 export * from "./knowledge-rule-scope-derivation.js";
-export * from "./knowledge-rule-scope-lifecycle.js";
 export {
   KNOWLEDGE_CONCEPT_MAXIMUM_BYTES,
   KNOWLEDGE_CONCEPT_WARNING_BYTES,
@@ -580,6 +620,7 @@ export {
 export {
   assertProviderOutputSchemaForSource,
   assertProviderPromptAsksNoHashCopy,
+  PROVIDER_JSON_SHARED_CONTEXT_CHARACTERS,
   providerOutputSchema,
   providerReferenceEnum,
   providerWireSchema,
@@ -587,3 +628,4 @@ export {
   type ProviderOutputSchema,
 } from "@lervo/schemas";
 export * from "./conversation-language.js";
+export * from "./knowledge-request-identity.js";

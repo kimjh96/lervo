@@ -1,7 +1,8 @@
-import { writerEventSchemaVersion } from "@lervo/event-contract";
+import { redactDiagnosticText, writerEventSchemaVersion } from "@lervo/event-contract";
 import type { ProjectStorage } from "@lervo/project-storage";
 import {
   MAXIMUM_OPEN_PLAN_ITEMS_IN_CAPTURE,
+  MAXIMUM_PLAN_TITLE_LENGTH,
   openPlanItems,
   parseCapturedPlanItems,
   resolvePlanItemReference,
@@ -22,6 +23,27 @@ import {
  * owner turn or an untrusted agent turn can never flood the ledger; explicit work still lands.
  */
 export const MAXIMUM_OPEN_PLAN_CANDIDATES = 64;
+
+const HOME_FOLDER = /(?:\/Users|\/home)\/[^\s/]+/gu;
+const REDACTED = /\[redacted(?::[a-z_]+)?\]/gu;
+/** Stands for a home folder in a title. */
+const HOME_MARK = "[redacted:home]";
+/** Stands for a title whose private words cannot be told from the rest. */
+const PRIVATE_TITLE = "[redacted:title]";
+
+/**
+ * The title as the ledger may keep it. A credential or a home folder in it is replaced by a mark,
+ * and a title that would still hold private text is kept as a mark alone, so work the owner named
+ * never leaves the ledger without a sign.
+ */
+function publicTitle(title: string): string {
+  if (sanitizePracticeText(title) === title) return title;
+  const shown = redactDiagnosticText(title, MAXIMUM_PLAN_TITLE_LENGTH)
+    .replace(HOME_FOLDER, HOME_MARK)
+    .slice(0, MAXIMUM_PLAN_TITLE_LENGTH);
+  const rest = shown.replace(REDACTED, "");
+  return sanitizePracticeText(rest) === rest ? shown : PRIVATE_TITLE;
+}
 
 function key(parentId: string | null, title: string): string {
   return `${parentId ?? ""}\0${title.replace(/\s+/gu, " ").trim().toLowerCase()}`;
@@ -62,7 +84,7 @@ export interface PlanItemCaptureResult {
  *   reference leaves the item at the root.
  * - An open item with the same parent and title, from any source or of any kind, is the same
  *   work: nothing new is written, and an explicit restatement confirms a candidate.
- * - A title the practice sanitizer would change (a secret, a credential, a home path) is dropped.
+ * - A secret, a credential, or a home folder in a title is replaced by a mark ({@link publicTitle}).
  * Before schema 9 is active nothing is written; an item that cannot be written never fails rule
  * capture.
  */
@@ -95,11 +117,11 @@ export function capturePlanItemsFromAssessment(input: {
   let candidates = open.filter((item) => item.state === "candidate").length;
   let capturedCount = 0;
   for (const item of items) {
-    if (sanitizePracticeText(item.title) !== item.title) continue;
+    const title = publicTitle(item.title);
     const parentId = resolvePlanItemReference(input.shown, item.parent)?.itemId ?? null;
     const state = item.confidence === "high" ? "open" : "candidate";
     try {
-      const existing = byKey.get(key(parentId, item.title));
+      const existing = byKey.get(key(parentId, title));
       if (existing !== undefined) {
         if (existing.state === "candidate" && state === "open") {
           updatePlanItem(input.storage, { itemId: existing.itemId, state: "open", now: input.now });
@@ -112,7 +134,7 @@ export function capturePlanItemsFromAssessment(input: {
       const captured = capturePlanItem(input.storage, {
         parentId,
         kind: item.kind,
-        title: item.title,
+        title,
         state,
         source: {
           origin: "transcript",

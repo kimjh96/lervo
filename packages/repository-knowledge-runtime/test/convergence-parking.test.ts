@@ -34,7 +34,7 @@ afterEach(async () => {
 
 /** Every stored suite-bound asset settlement in the project's private CAS. */
 async function suiteBoundSettlements(f: Awaited<ReturnType<typeof fixture>>) {
-  const cas = resolve(f.storage.paths.cas, "sha256");
+  const cas = resolve(f.artifacts.root, "sha256");
   return (
     await Promise.all(
       (await readdir(cas)).map(async (prefix) =>

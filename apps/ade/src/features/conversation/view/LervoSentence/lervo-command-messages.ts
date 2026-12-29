@@ -14,6 +14,7 @@ export const lervoCommandMessages: Readonly<Record<LervoCommandId, MessageDescri
   "agent inspect": { id: "lervo.command.agent.inspect" },
   "agent instructions add": { id: "lervo.command.agent.instructions.add" },
   "agent instructions list": { id: "lervo.command.agent.instructions.list" },
+  "agent instructions replace": { id: "lervo.command.agent.instructions.replace" },
   "agent instructions retire": { id: "lervo.command.agent.instructions.retire" },
   "agent list": { id: "lervo.command.agent.list" },
   "agent mandate host": { id: "lervo.command.agent.mandate.host" },

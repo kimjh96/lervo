@@ -54,6 +54,7 @@ function finding(overrides: Partial<Parameters<typeof documentFreshnessFinding>[
     currentRevision: "b".repeat(40),
     suspicion: {
       baseRevision: "c".repeat(40),
+      raisedAt: "2026-12-01T00:00:00.000Z",
       reasons: [{ reason: "path_changed", target: "path:v2/engine.py", line: 3, via: null }],
     },
     sources: ["document_suspect"],
@@ -103,6 +104,7 @@ describe("document freshness finding", () => {
     const related = finding({
       suspicion: {
         baseRevision: "c".repeat(40),
+        raisedAt: "2026-12-01T00:00:00.000Z",
         reasons: [
           { reason: "target_amended", target: "path:docs/a.md", line: 2, via: "docs/b.md" },
           { reason: "command_removed", target: "command:lervo loop", line: 4, via: null },
@@ -127,6 +129,7 @@ describe("document freshness finding", () => {
     const amendedOnly = finding({
       suspicion: {
         baseRevision: null,
+        raisedAt: "2026-12-01T00:00:00.000Z",
         reasons: [{ reason: "target_amended", target: "path:docs/a.md", line: 2, via: null }],
       },
       connectedPathChanges: [],
@@ -191,7 +194,11 @@ describe("document freshness priority and admission", () => {
       finding: finding({ documentPath: path, detectedAt: `2026-10-0${index + 1}T00:00:00.000Z` }),
       priorityClass: (["other", "safety", "canonical", "safety"] as const)[index]!,
     }));
-    const ordered = orderDocumentFreshnessFindings(entries);
+    const ordered = orderDocumentFreshnessFindings(entries, {
+      lastTurn: {},
+      continuing: new Set(),
+      day: "2026-10-05",
+    });
     expect(ordered.map((entry) => entry.finding.documentPath)).toEqual([
       "b.md",
       "c.md",

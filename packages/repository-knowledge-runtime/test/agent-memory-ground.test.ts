@@ -15,6 +15,7 @@ import {
 } from "@lervo/project";
 import type { ProjectStorage } from "@lervo/project-storage";
 import {
+  agentMemoryRemarked,
   assignWork,
   dropWork,
   type AgentMemoryEntry,
@@ -51,6 +52,7 @@ const START = "2026-12-01T00:00:00.000Z";
 const WRITTEN = "2026-12-02T00:00:00.000Z";
 const LATER = "2026-12-03T00:00:00.000Z";
 const WEEK_AFTER_LATER = "2026-12-10T00:00:00.000Z";
+const TWO_WEEKS_AFTER_LATER = "2026-12-17T00:00:00.000Z";
 const CACHE = "export function dropOldest() {\n  return entries.shift();\n}\n\n\n\n// notes\n";
 const QUOTE = "return entries.pop(); // the newest";
 
@@ -85,6 +87,10 @@ async function project() {
     await git(at, "add", path);
     await git(at, "commit", "-q", "--no-verify", "-m", message);
   };
+  const remove = async (at: string, path: string) => {
+    await git(at, "rm", "-q", path);
+    await git(at, "commit", "-q", "--no-verify", "-m", "remove it");
+  };
   await git(START, "init", "-q", "-b", "main");
   await land(START, "src/cache.ts", CACHE, "start");
   /** Every entry's text reached a session, as the deliveries were folded before. */
@@ -94,7 +100,7 @@ async function project() {
     const at = Object.fromEntries(itemIds.map((id, index) => [id, `2026-12-02T0${index}:00:00Z`]));
     await writeFile(path, JSON.stringify({ schemaVersion: 1, afterSeq: 0, at }));
   };
-  return { root, storage, land, reach };
+  return { root, storage, land, remove, reach };
 }
 type Project = Awaited<ReturnType<typeof project>>;
 
@@ -127,6 +133,7 @@ const live = async (storage: ProjectStorage, itemId: string) =>
 
 interface Judged {
   asking: string;
+  marks: string[];
   material: AgentMemoryGroundMaterial;
 }
 const judged: Judged[] = [];
@@ -134,12 +141,23 @@ const judged: Judged[] = [];
 const says = (verdict: string, shownIn = "", quote = "") => ({
   schemaVersion: 1,
   usefulPart: "",
+  outdatedPart: "",
   why: "",
   shownIn,
   quote,
   verdict,
 });
 const CHANGED = says("changed", "src/cache.ts", QUOTE);
+const TWO_PARTS =
+  "dropOldest() drops the oldest entry first. Copy the entries before a loop drops them.";
+const partly = (outdatedPart: string, quote = QUOTE) => ({
+  ...says("partly", "src/cache.ts", quote),
+  usefulPart: "Copy the entries before a loop drops them.",
+  outdatedPart,
+});
+
+/** Keeps the entry, and finds the marks of these numbers wrong now. */
+const keepsWith = (...soNow: number[]) => ({ ...says("keep"), soNow });
 
 /** Answers each call with the next of `answers`; a string defers it for that reason. */
 function answers(...given: (object | string | (() => Promise<object>))[]) {
@@ -153,9 +171,11 @@ function answers(...given: (object | string | (() => Promise<object>))[]) {
       untrustedLesson: AgentMemoryGroundMaterial["lesson"];
       untrustedWork: AgentMemoryGroundMaterial["work"];
       untrustedFiles: AgentMemoryGroundMaterial["files"];
+      untrustedMarks?: { words: string }[];
     };
     judged.push({
       asking: input.call.captureId,
+      marks: request.untrustedMarks?.map(({ words }) => words) ?? [],
       material: {
         lesson: request.untrustedLesson,
         work: request.untrustedWork,
@@ -185,6 +205,281 @@ function pass(storage: ProjectStorage, at = LATER, signal = new AbortController(
 /** The line the lesson is about says something else from here on. */
 const turnAround = ({ land }: Project, at = "2026-12-02T12:00:00Z") =>
   land(at, "src/cache.ts", `export function dropOldest() {\n  ${QUOTE}\n}\n`, "drop the newest");
+
+describe("a lesson on a folder that names its exact files (ADR-1074)", () => {
+  const FOLDER = { paths: ["src/"], actions: [] };
+  const asked = (index = 0) => judged[index]!.material.files;
+
+  it("asks again when a line of one of its files moved, and stays silent for one on the folder", async () => {
+    const it = await project();
+    const exact = await write(it.storage, { scope: { ...FOLDER, files: ["src/cache.ts"] } });
+    const folder = await write(it.storage, { subject: "cache/folder", scope: FOLDER });
+    await it.reach(exact, folder);
+    answers();
+    expect(await pass(it.storage, WRITTEN)).toMatchObject({ calls: 0, due: 0 });
+    await turnAround(it);
+    answers(says("keep"));
+    expect(await pass(it.storage)).toMatchObject({ calls: 1, kept: 1 });
+    expect(asked()).toMatchObject([{ path: "src/cache.ts", exists: true }]);
+    expect(asked()[0]!.linesSince).toContain(`+   ${QUOTE}`);
+  });
+
+  it("asks for a line that moved before its files were filled in", async () => {
+    const it = await project();
+    const itemId = await write(it.storage, { scope: FOLDER });
+    await it.reach(itemId);
+    await turnAround(it);
+    answers();
+    expect(await pass(it.storage)).toMatchObject({ calls: 0, due: 0 });
+    await write(it.storage, { scope: { ...FOLDER, files: ["src/cache.ts"] } });
+    await it.reach(itemId);
+    answers(says("keep"));
+    expect(await pass(it.storage)).toMatchObject({ calls: 1, kept: 1 });
+  });
+
+  it("shows the file whose line moved first, however many files come before it", async () => {
+    const it = await project();
+    const others = Array.from({ length: 8 }, (_, index) => `src/a${index}.ts`);
+    for (const path of others) await it.land(START, path, "dropOldest();\n");
+    const itemId = await write(it.storage, {
+      scope: { ...FOLDER, files: [...others, "src/cache.ts"] },
+    });
+    await it.reach(itemId);
+    await turnAround(it);
+    answers(says("keep"));
+    expect(await pass(it.storage)).toMatchObject({ calls: 1 });
+    expect(asked().map(({ path }) => path)).toEqual(["src/cache.ts", ...others.slice(0, 5)]);
+    expect(asked().map(({ linesSince }) => linesSince.length > 0)).toEqual([
+      true,
+      ...Array.from({ length: 5 }, () => false),
+    ]);
+  });
+});
+
+describe("what a judgment is shown of the files of a lesson (ADR-1071)", () => {
+  const files = () => judged[0]!.material.files;
+
+  it("shows the lines a removed file lost, and those a new file brought", async () => {
+    const it = await project();
+    const itemId = await write(it.storage, {
+      scope: { paths: ["src/cache.ts", "src/new.ts"], actions: [] },
+    });
+    await it.reach(itemId);
+    await it.land("2026-12-02T12:00:00Z", "src/new.ts", "dropOldest();\n");
+    await it.remove("2026-12-02T13:00:00Z", "src/cache.ts");
+    answers(says("keep"));
+    expect(await pass(it.storage)).toMatchObject({ calls: 1 });
+    expect(files().map(({ path, exists }) => [path, exists])).toEqual([
+      ["src/cache.ts", false],
+      ["src/new.ts", true],
+    ]);
+    expect(files()[0]!.linesSince).toContain("-   return entries.shift();");
+    expect(files()[1]!.linesSince).toContain("+ dropOldest();");
+  });
+
+  it("calls no line new for an entry older than the branch's first commit", async () => {
+    const it = await project();
+    const others = Array.from({ length: 8 }, (_, index) => `src/a${index}.ts`);
+    const itemId = await write(it.storage, {
+      recordedAt: "2026-11-30T00:00:00.000Z",
+      scope: { paths: ["src/cache.ts", ...others], actions: [] },
+    });
+    await it.reach(itemId);
+    answers();
+    await pass(it.storage, WRITTEN);
+    await turnAround(it);
+    answers(says("keep"));
+    expect(await pass(it.storage)).toMatchObject({ calls: 1 });
+    expect(files().map(({ path, linesSince }) => [path, linesSince])).toEqual(
+      ["src/cache.ts", ...others.slice(0, 5)].map((path) => [path, []]),
+    );
+  });
+
+  it("shares the room for lines evenly, so a file that changed much hides no other", async () => {
+    const it = await project();
+    const paths = ["src/a.ts", "src/b.ts", "src/c.ts"];
+    for (const path of paths) await it.land(START, path, "dropOldest();\n");
+    const itemId = await write(it.storage, { scope: { paths, actions: [] } });
+    await it.reach(itemId);
+    const text = Array.from({ length: 200 }, (_, index) =>
+      `dropOldest(${index});`.padEnd(100, "/"),
+    );
+    for (const path of paths) await it.land("2026-12-02T12:00:00Z", path, text.join("\n"));
+    answers(says("keep"));
+    expect(await pass(it.storage)).toMatchObject({ calls: 1 });
+    const shown = files().map(({ linesSince }) => linesSince.join("").length);
+    expect(shown.reduce((sum, length) => sum + length, 0)).toBeLessThanOrEqual(7_000);
+    for (const length of shown) expect(length).toBeGreaterThan(2_000);
+  });
+
+  it("takes no line for moved because the entry now names other words", async () => {
+    const it = await project();
+    const far = `${CACHE}${"\n".repeat(9)}export const mostEntries = 5;\n`;
+    await it.land(START, "src/cache.ts", far);
+    await it.reach(await write(it.storage));
+    answers();
+    expect(await pass(it.storage, WRITTEN)).toMatchObject({ calls: 0, due: 0 });
+    const rewritten = {
+      text: "mostEntries bounds the cache.",
+      recordedAt: "2026-12-02T01:00:00.000Z",
+    };
+    await it.reach(await write(it.storage, rewritten));
+    expect(await pass(it.storage, "2026-12-02T02:00:00.000Z")).toMatchObject({ calls: 0, due: 0 });
+    await it.land("2026-12-02T12:00:00Z", "src/cache.ts", `// a new head\n${far}`);
+    expect(await pass(it.storage)).toMatchObject({ calls: 0, due: 0 });
+  });
+});
+
+describe("a lesson that is out of date in part (ADR-1087)", () => {
+  const OUTDATED = "drops the oldest entry first";
+
+  /** A lesson of two parts, judged with `given` after the line of its first part moved. */
+  async function judgedPart(...given: object[]) {
+    const it = await project();
+    const itemId = await write(it.storage, { text: TWO_PARTS });
+    await it.reach(itemId);
+    await turnAround(it);
+    answers(...given);
+    return { ...it, itemId, result: await pass(it.storage) };
+  }
+
+  const marksOf = async ({ storage, itemId }: { storage: ProjectStorage; itemId: string }) =>
+    ((await live(storage, itemId)).outdatedParts ?? []).map(({ words }) => words);
+
+  it("marks the words two separate judgments find no longer so, and keeps delivering the entry", async () => {
+    const it = await judgedPart(partly(`dropOldest() ${OUTDATED}`), partly(OUTDATED));
+    expect(it.result).toMatchObject({ calls: 2, rested: 0, kept: 1, marked: 1 });
+    const entry = await live(it.storage, it.itemId);
+    expect(entry).toMatchObject({
+      text: TWO_PARTS,
+      outdatedParts: [{ words: OUTDATED, shown: { in: "src/cache.ts", quote: QUOTE }, at: LATER }],
+      recordedAt: LATER,
+      writtenAt: WRITTEN,
+    });
+    expect(entry.dormant ?? null).toBeNull();
+    expect(await readEffectNotices(it.root)).toEqual([]);
+    // The mark is no new ground: nothing is asked until a line moves.
+    await it.reach(it.itemId);
+    answers();
+    expect(await pass(it.storage, WEEK_AFTER_LATER)).toMatchObject({ calls: 0, due: 0 });
+  });
+
+  it("marks nothing on one judgment, or on two that name different words", async () => {
+    for (const second of [says("keep"), partly("Copy the entries before a loop"), says("unsure")]) {
+      const it = await judgedPart(partly(OUTDATED), second);
+      expect(it.result).toMatchObject({ calls: 2, rested: 0, kept: 1, marked: 0 });
+      expect(await live(it.storage, it.itemId)).toMatchObject({ recordedAt: WRITTEN });
+    }
+  });
+
+  it("only marks an entry that one judgment finds of no use and the other of some", async () => {
+    for (const given of [
+      [CHANGED, partly(OUTDATED)],
+      [partly(OUTDATED), CHANGED],
+    ]) {
+      const it = await judgedPart(...given);
+      expect(it.result).toMatchObject({ rested: 0, marked: 1 });
+      expect(await marksOf(it)).toEqual([OUTDATED]);
+    }
+  });
+
+  const SUBJECT = "drop the newest";
+  /** The words are marked, and only the subject of the commit that changed the line showed it. */
+  const markedBySubject = () => judgedPart(partly(OUTDATED, SUBJECT), partly(OUTDATED, SUBJECT));
+
+  it("takes a mark off when two judgments find its words so again, whatever showed it", async () => {
+    const it = await markedBySubject();
+    expect(await marksOf(it)).toEqual([OUTDATED]);
+    await it.land(LATER, "src/cache.ts", CACHE, "put the order back");
+    answers(keepsWith(1), keepsWith());
+    expect(await pass(it.storage, WEEK_AFTER_LATER)).toMatchObject({ calls: 2, unmarked: 0 });
+    expect(await marksOf(it)).toEqual([OUTDATED]);
+    // The question shows the mark, and the lines, though none differs from when it was written.
+    expect(judged.map(({ marks }) => marks)).toEqual([[OUTDATED], [OUTDATED]]);
+    expect(judged[0]!.material.files[0]).toMatchObject({
+      changesSince: ["2026-12-03 put the order back", `2026-12-02 ${SUBJECT}`],
+      linesSince: ["  export function dropOldest() {", "    return entries.shift();", "  }"],
+    });
+    await it.land(WEEK_AFTER_LATER, "src/cache.ts", CACHE.replace("}", "  log();\n}"), "log");
+    answers(keepsWith(1), keepsWith(1));
+    expect(await pass(it.storage, TWO_WEEKS_AFTER_LATER)).toMatchObject({
+      calls: 2,
+      kept: 1,
+      unmarked: 1,
+    });
+    expect((await live(it.storage, it.itemId)).outdatedParts).toBeNull();
+    expect((await live(it.storage, it.itemId)).writtenAt).toBe(WRITTEN);
+  });
+
+  it("keeps a mark when later commits push what showed it out of the question", async () => {
+    const it = await markedBySubject();
+    const line = `export function dropOldest() {\n  ${QUOTE}\n`;
+    for (let count = 0; count < 8; count += 1)
+      await it.land(LATER, "src/cache.ts", `${line}  log(${count});\n}\n`, `log ${count}`);
+    answers(keepsWith());
+    expect(await pass(it.storage, WEEK_AFTER_LATER)).toMatchObject({
+      calls: 1,
+      kept: 1,
+      unmarked: 0,
+    });
+    expect(judged[0]!.material.files[0]!.changesSince.join()).not.toContain(SUBJECT);
+    expect(await marksOf(it)).toEqual([OUTDATED]);
+  });
+
+  it("marks another part beside the first, and takes off only the one that is so again", async () => {
+    const it = await judgedPart(partly(OUTDATED), partly(OUTDATED));
+    const first = await live(it.storage, it.itemId);
+    const line = `export function dropOldest() {\n  ${QUOTE}\n`;
+    await it.land(LATER, "src/cache.ts", `${line}  log();\n}\n`);
+    // Words marked already raise no doubt: one answer, and no new version.
+    answers({ ...partly(OUTDATED), soNow: [] });
+    expect(await pass(it.storage, WEEK_AFTER_LATER)).toMatchObject({ calls: 1, marked: 0 });
+    expect(await live(it.storage, it.itemId)).toEqual(first);
+    await it.land(WEEK_AFTER_LATER, "src/cache.ts", `${line}  log(1);\n}\n`);
+    const second = "Copy the entries before a loop drops them.";
+    answers({ ...partly(second), soNow: [] }, { ...partly(second), soNow: [] });
+    expect(await pass(it.storage, TWO_WEEKS_AFTER_LATER)).toMatchObject({ calls: 2, marked: 1 });
+    expect(await marksOf(it)).toEqual([OUTDATED, second]);
+    const last = "2026-12-24T00:00:00.000Z";
+    await it.land(TWO_WEEKS_AFTER_LATER, "src/cache.ts", CACHE.replace("}", "  log(1);\n}"));
+    answers(keepsWith(1), keepsWith(1));
+    expect(await pass(it.storage, last)).toMatchObject({ marked: 0, unmarked: 1 });
+    expect(await marksOf(it)).toEqual([second]);
+  });
+
+  it("drops the mark when the agent writes the subject again, and does not ask again", async () => {
+    const it = await judgedPart(partly(OUTDATED), partly(OUTDATED));
+    await write(it.storage, { text: TWO_PARTS, recordedAt: WEEK_AFTER_LATER });
+    expect((await live(it.storage, it.itemId)).outdatedParts).toBeUndefined();
+    answers();
+    expect(await pass(it.storage, TWO_WEEKS_AFTER_LATER)).toMatchObject({ calls: 0 });
+  });
+
+  it("compares an entry with when its words were written, whatever Lervo marked on it since", async () => {
+    const it = await project();
+    const itemId = await write(it.storage);
+    await turnAround(it);
+    // Held against a rule and released again before anything looked at its ground.
+    const marks = [{ ruleIds: ["rule_1"], ruleSetDigest: "sha256:1", checkedAt: LATER }, null];
+    for (const [index, heldAgainstCanon] of marks.entries()) {
+      const [stored] = (await readAgentMemory(it.storage, null)).entries;
+      const at = `2026-12-02T1${3 + index}:00:00.000Z`;
+      await recordAgentMemory(it.storage, {
+        entry: agentMemoryRemarked(stored!.entry, { heldAgainstCanon }, at),
+        checkEvidence: async () => ({ verdict: "verified" }),
+        expectedContentHash: stored!.contentHash,
+      });
+    }
+    expect(await live(it.storage, itemId)).toMatchObject({
+      heldAgainstCanon: null,
+      recordedAt: "2026-12-02T14:00:00.000Z",
+    });
+    await it.reach(itemId);
+    answers(CHANGED, CHANGED);
+    expect(await pass(it.storage)).toMatchObject({ calls: 2, rested: 1 });
+    expect(judged[0]!.material.lesson.writtenAt).toBe(WRITTEN);
+  });
+});
 
 describe("memory whose ground moved (ADR-1071)", () => {
   it("rests an entry that two separate judgments find out of date, and says what showed it", async () => {

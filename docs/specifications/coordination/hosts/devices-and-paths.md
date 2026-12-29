@@ -1,6 +1,6 @@
 # Devices and network paths
 
-Status: `proposed`
+Status: `superseded`
 As of: 2026-11-30
 
 This page belongs to [the hosts contract](../hosts.md) for [ADR-0688](../../../decisions/coordination/hosts/0688-run-one-hub-per-organization-and-place-each-agent-on-a-worker.md). It covers how a device or worker pairs with the Hub, how it reaches the Hub, and what the phone does.

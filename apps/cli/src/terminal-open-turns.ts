@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 
 import { sha256, type TerminalIntegrationProvider } from "@lervo/repository-knowledge";
 import { terminalIntegrationDirectory } from "./terminal-integration-directory.js";
+import { forgetStoppedTurn, recordStoppedTurn } from "./terminal-stopped-turns.js";
 import {
   newTranscriptStart,
   validTranscriptPosition,
@@ -41,6 +42,11 @@ export interface OpenTerminalTurn {
    * Settlement keeps reading from `transcript`, so no range is settled twice (ADR-0744).
    */
   judgeFrom?: TranscriptPosition;
+  /**
+   * When the turn this prompt came inside of opened, as a background task's notification comes.
+   * Absent when the prompt started its turn, and in markers written before it existed.
+   */
+  turnOpenedAt?: string;
   /** The transcript path when the provider had not created it yet at this prompt. */
   transcriptAbsent?: string;
   /**
@@ -72,6 +78,7 @@ function isMarker(value: unknown): value is OpenTerminalTurn {
       item.transcript === null ||
       validTranscriptPosition(item.transcript)) &&
     (item.judgeFrom === undefined || validTranscriptPosition(item.judgeFrom)) &&
+    (item.turnOpenedAt === undefined || Number.isFinite(Date.parse(item.turnOpenedAt))) &&
     (item.transcriptAbsent === undefined ||
       (typeof item.transcriptAbsent === "string" &&
         isAbsolute(item.transcriptAbsent) &&
@@ -155,6 +162,7 @@ export async function removeOpenTerminalTurn(
     if (current?.contextEventId !== contextEventId) return;
     const directory = await terminalIntegrationDirectory(root, "open-turns", false);
     await rm(resolve(directory, markerName(providerSessionDigest)), { force: true });
+    await forgetStoppedTurn(root, contextEventId);
   } catch {
     // A marker that stays is hidden after its expiry and deleted after its retention.
   }
@@ -248,7 +256,7 @@ export async function sessionOpenTerminalTurn(
  * session's first prompt, started at offset 0 of the file now at that path. Otherwise the new
  * turn starts at its own prompt.
  */
-export function carriedJudgeFrom(
+function carriedJudgeFrom(
   previous: OpenTerminalTurn | null,
   transcript: TranscriptPosition | null | undefined,
 ): TranscriptPosition | undefined {
@@ -271,6 +279,51 @@ export function carriedJudgeFrom(
   return start;
 }
 
+/**
+ * Says that the first `Stop` of the session's open turn came at `stoppedAt`. A marker opened after
+ * that belongs to the next turn, whose `Stop` this is not. Throws when it cannot be written.
+ */
+export async function markTurnStopped(
+  root: string,
+  providerSessionDigest: string,
+  stoppedAt: string,
+): Promise<void> {
+  const marker = await sessionOpenTerminalTurn(root, providerSessionDigest);
+  if (marker === null || Date.parse(marker.openedAt) > Date.parse(stoppedAt)) return;
+  await recordStoppedTurn(root, marker.contextEventId);
+}
+
+/**
+ * What a new prompt's marker keeps of an unclosed `previous`: where it is judged from
+ * ({@link carriedJudgeFrom}), and, unless its `Stop` came (`stopped`), when it opened, because this
+ * prompt then came inside it: its words and its changes start together.
+ */
+export function carriedTurnStart(
+  previous: OpenTerminalTurn | null,
+  transcript: TranscriptPosition | null | undefined,
+  stopped: boolean,
+): Pick<OpenTerminalTurn, "judgeFrom" | "turnOpenedAt"> {
+  const judgeFrom = carriedJudgeFrom(previous, transcript);
+  if (previous === null || judgeFrom === undefined) return {};
+  if (stopped) return { judgeFrom };
+  return { judgeFrom, turnOpenedAt: previous.turnOpenedAt ?? previous.openedAt };
+}
+
+/**
+ * When the turn a `Stop` ends began: when the turn its prompt came inside of opened, or the
+ * prompt's own time. A marker of another prompt says nothing about this one.
+ */
+export async function turnBeganAt(
+  root: string,
+  providerSessionDigest: string,
+  prompt: { readonly contextEventId: string; readonly preparedAt: string },
+): Promise<string> {
+  const marker = await sessionOpenTerminalTurn(root, providerSessionDigest);
+  return marker !== null && marker.contextEventId === prompt.contextEventId
+    ? (marker.turnOpenedAt ?? prompt.preparedAt)
+    : prompt.preparedAt;
+}
+
 /** Removes the session marker only while it still names the closing turn's context. */
 export async function closeTerminalTurn(
   root: string,
@@ -284,6 +337,7 @@ export async function closeTerminalTurn(
     if (current?.contextEventId !== contextEventId) return;
     const directory = await terminalIntegrationDirectory(root, "open-turns", false);
     await rm(resolve(directory, markerName(providerSessionDigest)), { force: true });
+    await forgetStoppedTurn(root, contextEventId);
   } catch {
     // Unavailable marker storage means no binding, never a failed Stop.
   }

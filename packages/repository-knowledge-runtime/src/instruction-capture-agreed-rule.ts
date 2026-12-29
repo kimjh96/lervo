@@ -55,7 +55,8 @@ async function replanned(
     requestDigest: capture.promptDigest,
     resolverResultDigest: sha256(canonicalJson(assessment)),
     instruction,
-    ...storePlanReaders(await readStoreInstructionPlanning(root)),
+    // Only a statement is planned again here, never a restatement of a stored rule's words.
+    ...storePlanReaders(await readStoreInstructionPlanning(root), "said_now"),
   });
 }
 

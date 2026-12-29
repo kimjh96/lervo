@@ -111,6 +111,14 @@ export function validDocumentFreshnessSuspicionSet(
           (commit: unknown) => typeof commit === "string" && /^[a-f0-9]{40,64}$/u.test(commit),
         ))) &&
     (set.summaryNotice === undefined ||
-      (typeof set.summaryNotice === "string" && set.summaryNotice.length <= 4096))
+      (typeof set.summaryNotice === "string" && set.summaryNotice.length <= 4096)) &&
+    [set.unlinkedDocuments, set.unlinkedUntoldDocuments].every(
+      (paths) =>
+        paths === undefined ||
+        (Array.isArray(paths) &&
+          paths.length <= MAXIMUM_SUSPECT_DOCUMENTS &&
+          paths.every(relativePath)),
+    ) &&
+    (set.unlinkedToldAt === undefined || validDocumentFreshnessTime(set.unlinkedToldAt))
   );
 }

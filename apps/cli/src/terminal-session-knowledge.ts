@@ -4,22 +4,21 @@
 // says it could not, with the failure's code.
 import type { KnowledgeSessionStartSource } from "@lervo/adapter-contract";
 import {
-  installedRuleParts,
   KNOWLEDGE_ACTION_CHARACTERS,
   KNOWLEDGE_SESSION_START_CHARACTERS,
-  providerHookSettingsFiles,
   type TerminalIntegrationProvider,
 } from "@lervo/repository-knowledge";
 
 import type { ParsedSessionStartInput } from "./terminal-hook-contract.js";
-import { terminalHookFailureReason, withinTerminalDeadline } from "./terminal-hook-budget.js";
+import { withinTerminalDeadline } from "./terminal-hook-budget.js";
 import { deliverTerminalKnowledge } from "./terminal-knowledge-delivery.js";
 import {
   emptiedKnowledgeSession,
   readTerminalKnowledgeSession,
 } from "./terminal-knowledge-session.js";
+import { startFailureLine, terminalStartFailure } from "./terminal-start-failures.js";
 import { startPromptTurn } from "./terminal-turn-rules-record.js";
-import { settingsText } from "./hosted-terminal-hooks.js";
+import { rulePartHandlersAt, type CountedStart } from "./session-running-handlers.js";
 import {
   answerLimit,
   contextResets,
@@ -34,24 +33,10 @@ import {
  * a provider without a reading has no part handlers.
  */
 async function partHandlersCarry(
-  provider: TerminalIntegrationProvider,
-  executionRoot: string,
-  source: KnowledgeSessionStartSource,
+  start: CountedStart & { readonly source: KnowledgeSessionStartSource },
 ): Promise<boolean> {
-  if (knowledgeReading(provider) === null || source === "resume") return false;
-  const files = providerHookSettingsFiles(provider, executionRoot);
-  const settings = (await Promise.all(files.map(settingsText))).filter(
-    (text): text is string => text !== null,
-  );
-  return installedRuleParts(provider, settings, source) > 0;
-}
-
-/**
- * A start whose knowledge delivery failed says so with the failure's code, so the session never
- * reads its answer as one no rule applied to (pli_dcd2902f).
- */
-function sessionStartKnowledgeFailure(error: unknown): string {
-  return `Lervo could not deliver knowledge at this start (${terminalHookFailureReason(error)}). Read the owner rules now with \`lervo knowledge rules\` and \`lervo knowledge rules show <rule-id>\`.`;
+  if (knowledgeReading(start.provider) === null || start.source === "resume") return false;
+  return (await rulePartHandlersAt(start)) > 0;
 }
 
 /**
@@ -80,9 +65,13 @@ export async function sessionStartKnowledge(input: {
     const { subagentId } = input.session;
     const carry =
       subagentId === undefined &&
-      (await partHandlersCarry(input.provider, input.executionRoot, input.session.source).catch(
-        () => false,
-      ));
+      (await partHandlersCarry({
+        provider: input.provider,
+        evidenceRoot: input.evidenceRoot,
+        executionRoot: input.executionRoot,
+        source: input.session.source,
+        providerSessionId: input.session.providerSessionId,
+      }).catch(() => false));
     return deliverTerminalKnowledge({
       evidenceRoot: input.evidenceRoot,
       executionRoot: input.executionRoot,
@@ -111,7 +100,8 @@ export async function sessionStartKnowledge(input: {
     });
   }).catch((error: unknown) => ({
     decision: "context" as const,
-    text: sessionStartKnowledgeFailure(error),
+    // Without it the session reads the answer as one no rule applied to (pli_dcd2902f).
+    text: startFailureLine(terminalStartFailure("knowledge", error)),
   }));
   answering = false;
   return answer.decision === "none" ? null : answer.text;
@@ -131,6 +121,8 @@ export async function promptKnowledge(input: {
   transcriptPath?: string;
   /** Told the store's newest sequence before a delivery of this prompt records anything. */
   opened?: (knowledgeSeq: number) => void;
+  /** The characters this knowledge may take in the answer, or null for no such bound. */
+  characterLimit: () => Promise<number | null>;
   deadline: number;
   now: Date;
 }): Promise<string | null> {
@@ -146,12 +138,14 @@ export async function promptKnowledge(input: {
       await startPromptTurn({ ...input, current, reset });
       return null;
     }
+    const room = await input.characterLimit();
     return deliverTerminalKnowledge({
       evidenceRoot: input.evidenceRoot,
       executionRoot: input.executionRoot,
       provider: input.provider,
       providerSessionId: input.providerSessionId,
       calls: [{ kind: "prompt" }],
+      ...(room === null ? {} : { textCharacterLimit: room }),
       characterLimit: KNOWLEDGE_ACTION_CHARACTERS,
       repositoryWideCharacterLimit: repositoryWideAnswerCharacters(answerLimit(input.provider)),
       answerCharacterLimit: answerLimit(input.provider),

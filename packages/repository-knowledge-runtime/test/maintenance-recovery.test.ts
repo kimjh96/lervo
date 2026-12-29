@@ -270,7 +270,7 @@ it("preserves reader-first activation and rejects applying changed evidence", as
   expect(f.eventsOf("document.freshness.assessment.recorded")).toEqual([]);
   expect(await f.providerCalls()).toHaveLength(1);
   const finding = await history(f);
-  const witness = await captureFreshnessDependencies({
+  const { witness } = await captureFreshnessDependencies({
     root: f.root,
     finding,
     evidence: [{ path: "src/runtime.ts", hash: sha256(await f.read("src/runtime.ts")) }],
@@ -299,7 +299,8 @@ it("keeps a witness current when a directory the document only links gains a fil
   });
   if (observed.status !== "observed") throw new Error("Finding observation unavailable");
   const finding = observed.findings.find((item) => item.documentPath === "docs/specs/runtime.md")!;
-  const witness = (await captureFreshnessDependencies({ root: f.root, finding, evidence: [] }))!;
+  const captured = await captureFreshnessDependencies({ root: f.root, finding, evidence: [] });
+  const witness = captured.witness!;
   expect(witness.directories).toEqual(["docs/decisions"]);
 
   await f.write("docs/decisions/0002-second.md", "# Second\n");
@@ -359,7 +360,8 @@ it("keeps the content of a directory that is itself a changed path in the witnes
       path: "src",
     })),
   };
-  const witness = (await captureFreshnessDependencies({ root: f.root, finding, evidence: [] }))!;
+  const captured = await captureFreshnessDependencies({ root: f.root, finding, evidence: [] });
+  const witness = captured.witness!;
   expect(witness.directories).toBeUndefined();
   await f.write("src/other.ts", "export {};\n");
   await f.commit("add another source");
@@ -369,6 +371,7 @@ it("keeps the content of a directory that is itself a changed path in the witnes
 it("supersedes a legacy owner-authority candidate for regeneration and keeps an applied one", async () => {
   ownership.managed.add("docs/specs/runtime.md");
   const f = await setup();
+  await f.write("src/.env", "KEY=1\n");
   await history(f);
   await f.plan({
     "docs/specs/runtime.md": {
@@ -415,6 +418,29 @@ it("supersedes a legacy owner-authority candidate for regeneration and keeps an 
     state: "superseded",
     rejection: { reasonCode: "candidate_invalid" },
   });
+  // ADR-1070: a review would send again what an earlier version read from a file now barred.
+  for (const barred of [
+    {
+      ...base!,
+      candidateId: "kfresh_0000000000000000000000ab",
+      documentPath: "docs/specs/api-token.md",
+    },
+    {
+      ...base!,
+      candidateId: "kfresh_0000000000000000000000ac",
+      dependencyWitness: {
+        ..._witness!,
+        objects: [
+          ..._witness!.objects,
+          { path: "src/.env", objectName: (await f.git(["rev-parse", "HEAD:src/.env"])).trim() },
+        ],
+        evidence: [..._witness!.evidence, { path: "src/.env", hash: sha256("KEY=1\n") }],
+      },
+    },
+  ]) {
+    await writeFreshnessCandidate(f.root, barred);
+    expect((await recoverFreshnessCandidates(context, [barred]))[0]!.state).toBe("superseded");
+  }
   // A held candidate whose cross-check is only unavailable is retried, not regenerated.
   expect((await recoverFreshnessCandidates(context, [base!]))[0]!.state).toBe(
     "verified_pending_cross_check",

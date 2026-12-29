@@ -156,12 +156,19 @@ async function fixtureAt(
   await execute("git", ["-C", root, "branch", "knowledge-integration"]);
   const paths = resolveProjectPaths(root);
   const manifest = await loadProjectManifest(root);
+  // A view holds files only: what ran in it is recorded in its checkout, as in the product.
+  const checkoutRoot = (await knowledgeStoreViewOf(root))?.checkoutRoot ?? root;
+  if (checkoutRoot !== root)
+    await applyInitPlan(
+      await createInitPlan({ root: checkoutRoot, projectId: manifest.projectId }),
+    );
+  const history = resolveProjectPaths(checkoutRoot);
   const events = await SQLiteEventStore.open({
-    path: paths.eventDatabase,
+    path: history.eventDatabase,
     projectId: manifest.projectId,
     writableEventSchemaVersion,
   });
-  const artifacts = await FileSystemCas.open(paths.cas);
+  const artifacts = await FileSystemCas.open(history.cas);
   const storage: ProjectStorage = {
     manifest,
     paths,

@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { evaluateRepositoryDocumentStaleness } from "../src/document-staleness-evaluation.js";
 import type { DocumentStalenessGitPort } from "../src/document-staleness-git.js";
+import { documentTextFacts } from "../src/document-text-facts.js";
 import {
   readRecordedDocumentLifecycleSummary,
   recordDocumentLifecycle,
@@ -284,7 +285,10 @@ describe("document staleness evaluation", () => {
   const documents = [
     { path: "docs/design.md", content: "# Design\n\nSee `v2/engine.py`.\n" },
     { path: "docs/notes.md", content: "# Notes\n" },
-  ];
+  ].map(({ path, content }) => ({
+    path,
+    facts: documentTextFacts({ path, content, byteCount: Buffer.byteLength(content) }),
+  }));
   const common = {
     coverage: "complete" as const,
     documents,
