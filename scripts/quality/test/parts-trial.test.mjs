@@ -13,7 +13,7 @@ import { spread, tryParts } from "../lib/parts-trial.mjs";
 const text = "first();\nsecond();\nthird();";
 const parts = changedParts("a.ts", text, new Set([1, 2, 3]));
 const file = { file: "a.ts", text, parts, tests: ["a.test.ts"], leftOut: 0 };
-const passing = { tests: 1, passed: true, failed: [], loaded: true, ms: 1 };
+const passing = { runs: true, passed: true, loaded: true, ms: 1 };
 
 /** A child that answers from a list, so no test process runs. */
 function answering(answers) {
@@ -83,35 +83,62 @@ describe("the trial of a file's parts", () => {
     expect(fast.asked[1].limitMs).toBe(60_000);
   });
 
-  it("tries nothing where the tests can say nothing, and says why", async () => {
-    const reasonFor = async (first, more) => (await trial(answering([first]), more))[0];
+  it("sets aside each test file that cannot tell, and says why", async () => {
     for (const [answer, reason] of [
-      [{ ...passing, passed: false }, "its tests end with an error with nothing taken out"],
-      [
-        { ...passing, passed: false, failed: ["a.test.ts"] },
-        "all of its tests fail with nothing taken out",
-      ],
-      [{ ...passing, loaded: false }, "its tests never load it"],
-      [{ ...passing, tests: 0 }, "the root test configuration runs none of its tests"],
+      [{ ...passing, passed: false }, "it fails with nothing taken out"],
+      [{ ...passing, loaded: false }, "it never loads the file"],
+      [{ runs: false }, "the root test configuration does not run it"],
       [{ failure: "broken" }, "broken"],
       [new Error("gone"), "gone"],
-    ])
-      expect(await reasonFor(answer)).toMatchObject({ tried: [], reason });
-    const untested = { files: [{ ...file, tests: [] }] };
-    expect(await reasonFor(passing, untested)).toMatchObject({ reason: "no test names it" });
-    expect(await reasonFor(passing, { limitMs: 0 })).toMatchObject({ reason: "the time was over" });
+    ]) {
+      const [alone] = await trial(answering([answer]));
+      expect(alone).toMatchObject({
+        ...{ tried: [], reason: "none of its tests can tell" },
+        setAside: [{ test: "a.test.ts", reason }],
+      });
+      const child = answering([answer]);
+      const [beside] = await trial(child, {
+        files: [{ ...file, tests: ["b.test.ts", "a.test.ts"] }],
+      });
+      expect(beside).toMatchObject({ setAside: [{ test: "b.test.ts", reason }], reason: null });
+      expect(child.asked.slice(2).map(({ request }) => request.test)).toEqual(
+        Array.from({ length: 3 }, () => "a.test.ts"),
+      );
+    }
   });
 
-  it("sets aside a test file that fails with nothing taken out, and asks the others", async () => {
-    const child = answering([{ ...passing, passed: false, failed: ["b.test.ts"] }]);
-    const [result] = await trial(child, {
-      files: [{ ...file, tests: ["a.test.ts", "b.test.ts"] }],
-    });
-    expect(result).toMatchObject({ setAside: ["b.test.ts"], reason: null });
-    expect(child.asked.map(({ request }) => request.tests)).toEqual([
-      ["a.test.ts", "b.test.ts"],
-      ...Array.from({ length: 4 }, () => ["a.test.ts"]),
+  it("asks the fastest test first, and no other once one noticed", async () => {
+    const child = answering([
+      ...[
+        { ...passing, ms: 30_000 },
+        { ...passing, ms: 20_000 },
+      ],
+      ...[{ ...passing, passed: false }, passing, passing],
+      ...[passing, { ...passing, passed: false }],
     ]);
+    const files = [{ ...file, tests: ["slow.test.ts", "fast.test.ts"] }];
+    expect(outcomes(await trial(child, { files }))).toEqual([
+      [1, "noticed"],
+      [3, "left"],
+      [2, "noticed"],
+    ]);
+    const [fast, slow] = [
+      ["fast.test.ts", 100_000],
+      ["slow.test.ts", 150_000],
+    ];
+    expect(child.asked.slice(2).map(({ request, limitMs }) => [request.test, limitMs])).toEqual([
+      ...[fast, fast, slow],
+      ...[fast, slow],
+    ]);
+  });
+
+  it("says why it tried nothing without a test or without time", async () => {
+    const [untested] = await trial(answering([]), { files: [{ ...file, tests: [] }] });
+    expect(untested).toMatchObject({ tried: [], reason: "no test names it" });
+    const child = answering([]);
+    const [late] = await trial(child, { limitMs: 0 });
+    expect(late).toMatchObject({ tried: [], reason: "the time was over" });
+    expect(child.asked).toEqual([]);
   });
 
   it("stops when the checkout changed, and does not try the next file", async () => {
@@ -177,7 +204,14 @@ describe("the report", () => {
     ];
     const other = { ...file, file: "b.ts", leftOut: 3 };
     const report = partsReport({
-      results: [{ ...file, tried, setAside: ["d.test.ts"], reason: "the time was over" }],
+      results: [
+        {
+          ...file,
+          tried,
+          setAside: [{ test: "d.test.ts", reason: "broken" }],
+          reason: "the time was over",
+        },
+      ],
       files: [file, other],
       notInGit: ["c.ts"],
       ms: 90_000,
@@ -193,8 +227,8 @@ describe("the report", () => {
       "  a.ts: 1 of 3 not tried, the time was over",
       "  b.ts: 3 of 3 not tried, not reached",
       "  b.ts: 3 more test files name it and did not run",
-      "Set aside, because they fail with nothing taken out:",
-      "  d.test.ts, for a.ts",
+      "Test files set aside, because they cannot tell a missing part:",
+      "  d.test.ts, for a.ts: broken",
       "Not in Git yet, so not looked at:",
       "  c.ts",
       "",
@@ -231,6 +265,10 @@ describe("the kept test process", () => {
       join(root, "twice.test.mjs"),
       'import { expect, it } from "vitest";\nimport { twice } from "./src/twice.mjs";\nit("doubles", () => expect(twice(3)).toBe(12));\n',
     );
+    await writeFile(
+      join(root, "other.test.mjs"),
+      'import { expect, it } from "vitest";\nit("does not load it", () => expect(1).toBe(1));\n',
+    );
     const made = changedParts("src/sum.mjs", source, new Set([3, 5, 6]));
     const results = await tryParts({
       root,
@@ -246,7 +284,7 @@ describe("the kept test process", () => {
           file: "src/twice.mjs",
           text: twice,
           parts: changedParts("src/twice.mjs", twice, new Set([2])),
-          tests: ["twice.test.mjs"],
+          tests: ["twice.test.mjs", "other.test.mjs"],
         },
         { file: "src/sum.mjs", text: source, parts: made, tests: ["sum.test.mjs"] },
       ],
@@ -255,6 +293,9 @@ describe("the kept test process", () => {
       shortestRunLimitMs: 5_000,
     });
     expect(results.map(({ reason }) => reason)).toEqual([null, null, null]);
+    expect(results[1].setAside).toEqual([
+      { test: "other.test.mjs", reason: "it never loads the file" },
+    ]);
     expect(results[1].tried.every(({ outcome }) => outcome === "noticed")).toBe(true);
     const found = results[2].tried.map(({ part, outcome }) => [part.line, part.how, outcome]);
     expect(found.toSorted()).toEqual([

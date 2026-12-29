@@ -20,8 +20,8 @@ Both readings have one reader each, and the 24 come from 14 reviews. They show w
 2. **It judges nothing.** It always exits 0 when it ran, and no hook or CI job runs it. A part may be left for a good reason, such as a line that only saves time. The author reads the list and adds a test, removes the part, or gives the reason.
 3. **The parts come from the syntax tree, by kind of edit.** A statement, a call, an argument, one side of a condition, one arm of a choice, or an element is left out. There is no list of files, names, or known mistakes.
 4. **Nothing in the checkout is written.** One kept Vitest process loads the changed text in place of the file's. The run stops when the checkout changes under it.
-5. **Every part ends in one stated outcome.** A test noticed it, no test did, the tests did not end, or the run gave no answer. Parts not tried and tests not run are counted with their reason, never as noticed.
-6. **It is bounded.** It takes 20 minutes at most unless `--minutes` says otherwise, runs at a low priority with two workers at most, and shares the time among the files by their parts. A run that takes five times as long as the unchanged one, and at least a minute, is ended.
+5. **Every part ends in one stated outcome.** A test noticed it, no test did, the tests did not end, or the run gave no answer. Parts not tried and tests not run are counted with their reason, never as noticed. Each test file first runs with nothing taken out; one that fails so, or never loads the file, cannot tell a missing part and is set aside by name.
+6. **It is bounded.** It takes 20 minutes at most unless `--minutes` says otherwise, runs one test file at a time at a low priority, and shares the time among the files by their parts. For each part the fastest test file runs first, and the others run only while none noticed. A run that takes five times as long as the unchanged one, and at least a minute, is ended.
 7. **The pull request says what came of it.** Verification gives the parts tried, left, and not tried, and the reason for each part left.
 8. **A claim is checked by looking for the case that breaks it.** For each changed sentence that states without an exception what happens, what does not happen, or what stays the same, or that gives a number, Verification names the case that would make it false and how the author looked for it. The meaning of the sentence decides, not its words: "an entry with the same two values was not written, replaced or moved" is such a claim, although it holds no "never" or "every". Its author had tested that very sentence and missed the replaced parent folder. This is a question to the author. No program can list these cases.
 
@@ -30,6 +30,7 @@ Both readings have one reader each, and the 24 come from 14 reviews. They show w
 - Code a test starts as a separate process, and code it loads from a built `dist`. Vitest loads neither, so such a part shows as left although a test may cover it.
 - A part whose loss only the type checker reports. It shows as left.
 - Tests past the 12 that are closest to the file. The report counts them.
+- Tests that load the file and pass or fail by chance. A chance failure shows as noticed.
 - Files Git does not track yet. The report names them.
 - Whether a value is right. It takes parts out and does not change a number or swap an operator.
 

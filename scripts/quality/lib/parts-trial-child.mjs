@@ -1,14 +1,12 @@
-// One kept Vitest that runs a file's tests with one part of the file taken out (ADR-1090). The
+// One kept Vitest that runs one test file with one part of the file taken out (ADR-1090). The
 // changed text replaces the file's while Vitest loads it, so no file of the checkout is written.
 // Its parent, `parts-trial.mjs`, asks over IPC and ends it when a run does not come back.
 import { setPriority } from "node:os";
-import { relative, resolve } from "node:path";
+import { resolve } from "node:path";
 
 import { createVitest } from "vitest/node";
 
 const NICENESS = 10;
-/** Few workers, so the trial leaves the computer to whoever works on it. */
-const WORKERS = { minWorkers: 1, maxWorkers: 2 };
 const root = process.cwd();
 let shown = null;
 let loaded = false;
@@ -27,12 +25,12 @@ const showChangedText = {
 setPriority(NICENESS);
 const vitest = await createVitest(
   "test",
-  { root, watch: false, reporters: [{}], silent: true, bail: 1, ...WORKERS },
+  { root, watch: false, reporters: [{}], silent: true, bail: 1 },
   { plugins: [showChangedText] },
 );
 await vitest.init();
 
-async function run({ file, tests, from, to }) {
+async function run({ file, test, from, to }) {
   const path = resolve(root, file);
   // Vitest keeps what it loaded, and the file asked about before is still kept without a part.
   if (shown !== null) vitest.invalidateFile(shown.path);
@@ -41,17 +39,14 @@ async function run({ file, tests, from, to }) {
   vitest.invalidateFile(path);
   vitest.state.filesMap.clear();
   const started = performance.now();
-  const specifications = await vitest.globTestSpecifications(tests);
-  if (specifications.length === 0) return { tests: 0, passed: false, failed: [], loaded, ms: 0 };
-  const result = await vitest.runTestSpecifications(specifications, true);
-  const failed = result.testModules.filter((module) => !module.ok());
-  return {
-    tests: specifications.length,
-    passed: result.unhandledErrors.length === 0 && failed.length === 0,
-    failed: failed.map(({ moduleId }) => relative(root, moduleId)),
-    loaded,
-    ms: performance.now() - started,
-  };
+  // A filter also finds the files whose path only holds this one.
+  const specifications = (await vitest.globTestSpecifications([test])).filter(
+    ({ moduleId }) => moduleId === resolve(root, test),
+  );
+  if (specifications.length === 0) return { runs: false };
+  const { testModules, unhandledErrors } = await vitest.runTestSpecifications(specifications, true);
+  const passed = unhandledErrors.length === 0 && testModules.every((module) => module.ok());
+  return { runs: true, passed, loaded, ms: performance.now() - started };
 }
 
 process.on("disconnect", () => process.exit(0));

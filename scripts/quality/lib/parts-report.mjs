@@ -37,8 +37,10 @@ export function partsReport({ results, files, notInGit, ms }) {
     ...listed("Unknown: the run gave no answer.", unknown.map(placeOf)),
     ...listed("Not looked at whole:", incomplete),
     ...listed(
-      "Set aside, because they fail with nothing taken out:",
-      results.flatMap(({ file, setAside }) => setAside.map((test) => `  ${test}, for ${file}`)),
+      "Test files set aside, because they cannot tell a missing part:",
+      results.flatMap(({ file, setAside }) =>
+        setAside.map(({ test, reason }) => `  ${test}, for ${file}: ${reason}`),
+      ),
     ),
     ...listed(
       "Not in Git yet, so not looked at:",

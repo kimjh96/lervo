@@ -91,43 +91,55 @@ function keptChild(root, open) {
   };
 }
 
-async function tryPart(child, { file, text, tests }, part, limitMs) {
-  try {
-    const request = { file, tests, from: text, to: withoutPart(text, part) };
-    const answer = await child.ask(request, limitMs);
-    if (answer.failure !== undefined) return { outcome: "unknown", reason: answer.failure };
-    return { outcome: answer.passed ? "left" : "noticed" };
-  } catch (error) {
-    child.close();
-    return error.late === true
-      ? { outcome: "endless" }
-      : { outcome: "unknown", reason: error.message };
+/** Runs the tests against the file without `part`, the fastest first, until one notices. */
+async function tryPart(child, { file, text }, tests, part, shortestRunLimitMs) {
+  const to = withoutPart(text, part);
+  for (const { test, ms } of tests) {
+    const limitMs = Math.max(shortestRunLimitMs, ms * RUN_LIMIT_FACTOR);
+    try {
+      const answer = await child.ask({ file, test, from: text, to }, limitMs);
+      if (answer.failure !== undefined) return { outcome: "unknown", reason: answer.failure };
+      if (!answer.passed) return { outcome: "noticed" };
+    } catch (error) {
+      child.close();
+      return error.late === true
+        ? { outcome: "endless" }
+        : { outcome: "unknown", reason: error.message };
+    }
   }
+  return { outcome: "left" };
 }
 
-/** Why the tests of a file can say nothing about its parts, or null when they can. */
-function unusable(answer) {
+/** Why a test file can say nothing about the parts of a file, or null when it can. */
+function cannotTell(answer) {
   if (answer.failure !== undefined) return answer.failure;
-  if (answer.tests === 0) return "the root test configuration runs none of its tests";
-  if (!answer.passed) return "its tests end with an error with nothing taken out";
-  return answer.loaded ? null : "its tests never load it";
+  if (!answer.runs) return "the root test configuration does not run it";
+  if (!answer.passed) return "it fails with nothing taken out";
+  return answer.loaded ? null : "it never loads the file";
 }
 
 /**
- * Runs the tests of `file` with nothing taken out. A test file that fails so says nothing about a
- * part, so it is set aside and the rest are asked again.
+ * Runs each test file of `file` with nothing taken out. One that cannot tell a missing part is set
+ * aside with its reason; the others come back with their time, the fastest first.
  */
-async function runUnchanged(child, { file, text, tests }) {
+async function runUnchanged(child, { file, text, tests }, until) {
+  const telling = [];
   const setAside = [];
-  for (;;) {
-    const asked = tests.filter((test) => !setAside.includes(test));
-    if (asked.length === 0)
-      return { reason: "all of its tests fail with nothing taken out", setAside };
-    const base = await child.ask({ file, tests: asked, from: text, to: text }, START_MS);
-    const failed = asked.filter((test) => base.failed?.includes(test));
-    if (failed.length === 0) return { reason: unusable(base), setAside, tests: asked, ms: base.ms };
-    setAside.push(...failed);
+  for (const test of tests) {
+    if (performance.now() >= until) return { telling, setAside, reason: TIME_OVER };
+    let answer;
+    try {
+      answer = await child.ask({ file, test, from: text, to: text }, START_MS);
+    } catch (error) {
+      child.close();
+      answer = { failure: error.message };
+    }
+    const reason = cannotTell(answer);
+    if (reason === null) telling.push({ test, ms: answer.ms });
+    else setAside.push({ test, reason });
   }
+  telling.sort((left, right) => left.ms - right.ms);
+  return { telling, setAside, reason: telling.length === 0 ? "none of its tests can tell" : null };
 }
 
 /**
@@ -170,20 +182,12 @@ async function tryFile(child, file, { until, unchanged, shortestRunLimitMs }) {
   const result = { ...file, tried: [], setAside: [], reason: null };
   if (file.tests.length === 0) return { ...result, reason: "no test names it" };
   if (performance.now() >= until) return { ...result, reason: TIME_OVER };
-  let base;
-  try {
-    base = await runUnchanged(child, file);
-  } catch (error) {
-    child.close();
-    return { ...result, reason: error.message };
-  }
-  result.setAside = base.setAside;
-  if (base.reason !== null) return { ...result, reason: base.reason };
-  const against = { ...file, tests: base.tests };
-  const limitMs = Math.max(shortestRunLimitMs, base.ms * RUN_LIMIT_FACTOR);
+  const { telling, setAside, reason } = await runUnchanged(child, file, until);
+  result.setAside = setAside;
+  if (reason !== null) return { ...result, reason };
   for (const part of spread(file.parts)) {
     if (performance.now() >= until) return { ...result, reason: TIME_OVER };
-    result.tried.push({ part, ...(await tryPart(child, against, part, limitMs)) });
+    result.tried.push({ part, ...(await tryPart(child, file, telling, part, shortestRunLimitMs)) });
     if (await unchanged()) continue;
     return { ...result, stopped: true, reason: `the checkout changed at ${part.line} ${part.how}` };
   }
