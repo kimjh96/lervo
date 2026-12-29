@@ -145,11 +145,9 @@ describe("ADR-0716 turn end", () => {
           sessionDigest: "sha256:session",
           now: at,
         })
-      ).lines;
-    expect(await delta(now)).toEqual([
-      "Lervo: README.md leaves the summary set (3 areas, needs 4).",
-    ]);
-    expect(await delta(new Date("2026-12-06T10:00:00.000Z"))).toEqual([]);
+      ).summary;
+    expect(await delta(now)).toBe("Lervo: README.md leaves the summary set (3 areas, needs 4).");
+    expect(await delta(new Date("2026-12-06T10:00:00.000Z"))).toBeNull();
   });
 
   it("settles documents the turn updated or a confirmation holds, and records every checked commit", async () => {
@@ -591,7 +589,7 @@ describe("ADR-0716 turn end", () => {
         sessionDigest: "sha256:session",
         now: later,
       }),
-    ).toEqual({ lines: [], unlinked: null });
+    ).toEqual({ summary: null, lines: [], unlinked: null });
     // Another session is told nothing, and an update in a later turn drops the line.
     expect(
       await documentFreshnessTurnDelta({
@@ -600,7 +598,7 @@ describe("ADR-0716 turn end", () => {
         sessionDigest: "sha256:other",
         now,
       }),
-    ).toEqual({ lines: [], unlinked: null });
+    ).toEqual({ summary: null, lines: [], unlinked: null });
     await repo.write("docs/specs/runtime.md", "# Runtime\n\nSee `src/runtime.ts`, now off.\n");
     expect(await still()).toEqual([]);
   });
