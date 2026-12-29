@@ -169,8 +169,11 @@ describe("ADR-1070 evidence gaps in freshness status", () => {
 });
 
 describe("ADR-1070 documents that are not judged for their names", () => {
-  const text = (unjudgedNames: string[] | null) =>
-    formatDocumentFreshnessStatus({ ...status(undefined), unjudgedNames });
+  const text = (paths: string[]) =>
+    formatDocumentFreshnessStatus({
+      ...status(undefined),
+      unjudgedNames: { status: "read", paths },
+    });
   const paths = Array.from({ length: 10 }, (_, at) => `docs/token-${at}.md`);
 
   it("names them, says why, and says what makes them judged", () => {
@@ -183,11 +186,22 @@ describe("ADR-1070 documents that are not judged for their names", () => {
     expect(text(paths)).toContain(
       "names: 10 · docs/token-0.md, docs/token-1.md, docs/token-2.md, docs/token-3.md, docs/token-4.md, docs/token-5.md, docs/token-6.md, docs/token-7.md, and 2 more (--json names them) ·",
     );
+    expect(text(paths.slice(0, 9))).toContain("docs/token-7.md, and 1 more (--json names them) ·");
     expect(text(paths.slice(0, 8))).not.toContain("more (--json");
   });
 
   it("tells an unknown list from an empty one", () => {
-    expect(text(null)).toContain("documents not judged for their names: unknown");
+    const unknown = formatDocumentFreshnessStatus({
+      ...status(undefined),
+      unjudgedNames: {
+        status: "unavailable",
+        reasonCode: "freshness_unjudged_names_unreadable",
+        detail: "not a git repository",
+      },
+    });
+    expect(unknown).toMatch(
+      /^documents not judged for their names: freshness_unjudged_names_unreadable · .* unknown \(not a git repository\) · fix what Git reports, then run lervo knowledge freshness status again$/mu,
+    );
     expect(text([])).not.toContain("documents not judged for their names");
   });
 });

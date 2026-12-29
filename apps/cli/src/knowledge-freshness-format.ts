@@ -48,19 +48,22 @@ const EVIDENCE_GAPS_TEXT = (gaps: Record<string, number>) => `evidence gaps: ${c
 /** How many of those documents the text form names; the JSON form names all of them. */
 const UNJUDGED_NAMES_SHOWN = 8;
 
+type UnjudgedNames = NonNullable<DocumentFreshnessStatusReport["unjudgedNames"]>;
+
 /** ADR-1070: the documents freshness leaves out for their names, with what makes them judged. */
 const UNJUDGED_NAMES_TEXT = {
-  unknown: "documents not judged for their names: unknown (Git could not list the documents)",
+  unavailable: (names: Extract<UnjudgedNames, { status: "unavailable" }>) =>
+    `documents not judged for their names: ${names.reasonCode} · Lervo could not list the documents of the current commit, so their number is unknown (${names.detail}) · fix what Git reports, then run lervo knowledge freshness status again`,
   listed: (paths: readonly string[]) => {
     const more = paths.length - UNJUDGED_NAMES_SHOWN;
     return `documents not judged for their names: ${paths.length} · ${paths.slice(0, UNJUDGED_NAMES_SHOWN).join(", ")}${more > 0 ? `, and ${more} more (--json names them)` : ""} · each name says that the file may hold a secret (secret, credential, or token), so Lervo sends none of its text and never says that it is outdated · rename a document that holds no secret, or check it yourself`;
   },
 } as const;
 
-function unjudgedNameLines(paths: DocumentFreshnessStatusReport["unjudgedNames"]): string[] {
-  if (paths === undefined) return [];
-  if (paths === null) return [UNJUDGED_NAMES_TEXT.unknown];
-  return paths.length === 0 ? [] : [UNJUDGED_NAMES_TEXT.listed(paths)];
+function unjudgedNameLines(names: DocumentFreshnessStatusReport["unjudgedNames"]): string[] {
+  if (names === undefined) return [];
+  if (names.status === "unavailable") return [UNJUDGED_NAMES_TEXT.unavailable(names)];
+  return names.paths.length === 0 ? [] : [UNJUDGED_NAMES_TEXT.listed(names.paths)];
 }
 
 /** ADR-0716 section 6: the summary set with each document's margin; 0 means one link from leaving. */

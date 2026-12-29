@@ -7,6 +7,7 @@ import {
   documentFreshnessPolicy,
   documentFreshnessSummaryStatus,
   documentsUnjudgedForTheirNames,
+  type DocumentsUnjudgedForTheirNames,
   loadRepositoryKnowledgePolicy,
   sha256,
   type DocumentFreshnessCandidateV1,
@@ -47,8 +48,8 @@ export interface DocumentFreshnessStatusReport {
   suspicionQueue?: FreshnessCycleState["suspicionQueue"];
   /** Additive (ADR-1066): the removed code name check's health from the last observed cycle. */
   codeNames?: FreshnessCycleState["codeNames"];
-  /** Additive (ADR-1070): documents never judged for their names; null when Git cannot list them. */
-  unjudgedNames?: string[] | null;
+  /** Additive (ADR-1070): documents never judged for their names, or why they are unknown. */
+  unjudgedNames?: DocumentsUnjudgedForTheirNames;
   /** Additive (ADR-0716): the summary set with margins; null when the web cannot be read. */
   summarySet?: DocumentFreshnessSummaryStatus | null;
   counts: { byState: Record<string, number>; byPriority: Record<string, number> };

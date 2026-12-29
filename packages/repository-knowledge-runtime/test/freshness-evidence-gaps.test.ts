@@ -421,6 +421,7 @@ describe("files whose name says they may hold secrets (ADR-1070)", () => {
     ]);
     const status = await inspectDocumentFreshnessStatus(f.root, new Date(testNow()));
     expect(status.technicalRecovery?.gapCounts).toEqual({ document_not_readable: 1 });
+    expect(status.unjudgedNames).toEqual({ status: "read", paths: [document] });
   });
 
   it("sends the files of a folder that is only named like one", async () => {

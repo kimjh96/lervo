@@ -38,12 +38,16 @@ it("names the committed living documents whose names mark a possible secret", as
     ...defaultRepositoryKnowledgePolicy,
     exclude: [...defaultRepositoryKnowledgePolicy.exclude, "private/**"],
   };
-  expect(await documentsUnjudgedForTheirNames(root, policy)).toEqual([
-    "docs/api-credentials.md",
-    "docs/roadmap/token-usage.md",
-  ]);
+  expect(await documentsUnjudgedForTheirNames(root, policy)).toEqual({
+    status: "read",
+    paths: ["docs/api-credentials.md", "docs/roadmap/token-usage.md"],
+  });
 });
 
 it("says that the list is unknown when Git cannot give it", async () => {
-  expect(await documentsUnjudgedForTheirNames(root, defaultRepositoryKnowledgePolicy)).toBeNull();
+  expect(await documentsUnjudgedForTheirNames(root, defaultRepositoryKnowledgePolicy)).toEqual({
+    status: "unavailable",
+    reasonCode: "freshness_unjudged_names_unreadable",
+    detail: expect.stringMatching(/not a git repository/iu),
+  });
 });
