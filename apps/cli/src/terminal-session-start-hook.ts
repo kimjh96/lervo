@@ -12,7 +12,8 @@ import type { TerminalIntegrationProvider } from "@lervo/repository-knowledge";
 import { roomSections, type LaunchCarried } from "./room-context.js";
 import {
   carryLaunchAcrossClear,
-  LAUNCH_NOT_CARRIED,
+  LAUNCH_NOT_KEPT,
+  noteLaunchProcess,
   readSessionPromptEvidence,
 } from "./session-prompt-evidence.js";
 import { memorySessionAgent } from "./memory-session-agent.js";
@@ -23,7 +24,7 @@ import { TERMINAL_HOOK_BUDGET_MS, withinTerminalDeadline } from "./terminal-hook
 import type { ParsedSessionStartInput } from "./terminal-hook-contract.js";
 import { removeTerminalContextEpoch } from "./terminal-context-epoch.js";
 import { resolveTerminalRoots } from "./terminal-roots.js";
-import { answerLimit } from "./terminal-knowledge-reading.js";
+import { answerLimit, knowledgeReading } from "./terminal-knowledge-reading.js";
 import {
   prepareTerminalSessionStart,
   type TerminalSessionStart,
@@ -291,6 +292,34 @@ async function launchCarried(
 }
 
 /**
+ * Keeps the launch's evidence with its session across a clear (ADR-1099): the base handler of any
+ * other start notes the provider process, and each handler of a clear's start takes the evidence
+ * along for that process. The rules still come when it fails, as ADR-0719 says, and the base handler
+ * says so.
+ */
+async function followLaunch(
+  rulePart: number | null,
+  io: Pick<CliIo, "cwd" | "stderr">,
+  provider: TerminalIntegrationProvider,
+  input: Pick<ParsedSessionStartInput, "providerSessionId" | "source">,
+  environment: NodeJS.ProcessEnv = process.env,
+): Promise<void> {
+  const cleared = input.source === "clear";
+  const running = knowledgeReading(provider)?.sessionProcess?.(environment) ?? null;
+  if (running === null || (!cleared && rulePart !== null)) return;
+  try {
+    const { evidenceRoot } = await resolveTerminalRoots(io.cwd);
+    const { providerSessionId } = input;
+    const start = { evidenceRoot, provider, providerSessionId, environment, process: running };
+    await (cleared ? carryLaunchAcrossClear(start) : noteLaunchProcess(start));
+  } catch (error) {
+    if (rulePart !== null) return;
+    const cause = (error as NodeJS.ErrnoException).code ?? "unknown";
+    io.stderr(`${LAUNCH_NOT_KEPT.code} (${cause}): ${LAUNCH_NOT_KEPT.text}\n`);
+  }
+}
+
+/**
  * A session start's base block, or, for a part handler, its part of the rules (ADR-0719). Inside a
  * subagent no part handler answers: its evidence would count the rules as given to the session,
  * and the subagent's own calls bring them (ADR-0941).
@@ -302,21 +331,7 @@ export async function answerAnySessionStart(
   input: ParsedSessionStartInput,
   startedAt: number,
 ): Promise<number> {
-  if (!startsSubagent(input) && input.source === "clear")
-    await resolveTerminalRoots(io.cwd)
-      .then(({ evidenceRoot }) =>
-        carryLaunchAcrossClear({
-          evidenceRoot,
-          provider,
-          providerSessionId: input.providerSessionId,
-          environment: process.env,
-        }),
-      )
-      .catch((error: NodeJS.ErrnoException) => {
-        // The rules still come, as ADR-0719 says. Every handler of the start meets it; one tells it.
-        const { code, text } = LAUNCH_NOT_CARRIED;
-        if (rulePart === null) io.stderr(`${code} (${error.code ?? "unknown"}): ${text}\n`);
-      });
+  if (!startsSubagent(input)) await followLaunch(rulePart, io, provider, input);
   if (startsSubagent(input)) {
     if (rulePart === null) await answerSubagentStart(io, provider, input, startedAt);
     else io.stdout(HOOK_NO_ANSWER);

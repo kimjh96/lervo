@@ -32,6 +32,8 @@ export interface SessionPromptEvidence {
   readonly guideDigest?: string;
   /** The session the launch started, which names its settings file; absent in an older file. */
   readonly launchedSessionId?: string;
+  /** The provider process that runs the launch, once a start of the session named it. */
+  readonly process?: string;
   /**
    * Rules whose retirement the session was told in full; later answers name them in one line
    * until the next launch.
@@ -135,6 +137,7 @@ function evidenceOf(value: unknown, launchId: string): SessionPromptEvidence | n
     ...(typeof file.launchedSessionId === "string"
       ? { launchedSessionId: file.launchedSessionId }
       : {}),
+    ...(typeof file.process === "string" ? { process: file.process } : {}),
     told,
   };
 }
@@ -157,23 +160,38 @@ export async function readSessionPromptEvidence(input: {
   return file?.status === "read" ? evidenceOf(file.value, launchId) : null;
 }
 
+/** A session start's hook, and the provider process it runs in. */
+interface LaunchedStart {
+  readonly evidenceRoot: string;
+  readonly provider: string;
+  readonly providerSessionId: string;
+  readonly environment: NodeJS.ProcessEnv;
+  /** The provider process, as the provider's reading names it (`sessionProcess`). */
+  readonly process: string;
+}
+
+/** Notes in the evidence of the session's own launch which provider process runs it. */
+export async function noteLaunchProcess(start: LaunchedStart): Promise<void> {
+  const evidence = await readSessionPromptEvidence(start);
+  if (evidence === null || evidence.process === start.process) return;
+  await writeEvidence(pathOf({ ...start, launchId: evidence.launchId }), {
+    ...evidence,
+    process: start.process,
+  });
+}
+
 /**
- * Gives the launch's evidence to the session that a clear started in the same process. The provider
- * then names a new session, while its system prompt, its environment, and its settings file stay the
- * launch's (Claude Code 2.1.358). Only a clear may call this: a process that an agent starts inherits
- * the launch ID too, but starts a session of its own. The new context was told of no retired rule.
- * Every handler of the start may call it at once, since each writes the same file whole. A launch that
- * left no evidence gives none; a failure to read or write it rejects.
+ * Gives the launch's evidence to the session that a clear started in the launch's process. The
+ * provider then names a new session, while its system prompt, its environment, and its settings file
+ * stay the launch's (Claude Code 2.1.358). A provider that an agent starts inherits the launch ID and
+ * can clear too, but its system prompt holds none of the launch's rules: it is another process, so
+ * it gets nothing. The new context was told of no retired rule. Every handler of the start may call
+ * it at once, since each writes the same file whole. A failure to read or write rejects.
  */
-export async function carryLaunchAcrossClear(input: {
-  evidenceRoot: string;
-  provider: string;
-  providerSessionId: string;
-  environment: NodeJS.ProcessEnv;
-}): Promise<void> {
-  const launchId = launchIdOf(input.environment);
-  if (launchId === null || (await readSessionPromptEvidence(input)) !== null) return;
-  const directory = resolve(input.evidenceRoot, ...DIRECTORY);
+export async function carryLaunchAcrossClear(start: LaunchedStart): Promise<void> {
+  const launchId = launchIdOf(start.environment);
+  if (launchId === null || (await readSessionPromptEvidence(start)) !== null) return;
+  const directory = resolve(start.evidenceRoot, ...DIRECTORY);
   const names = await readdir(directory).catch((error: NodeJS.ErrnoException) => {
     if (error.code === "ENOENT") return [];
     throw error;
@@ -182,14 +200,14 @@ export async function carryLaunchAcrossClear(input: {
   if (left === undefined) return;
   const file = await readPrivateJsonFile(resolve(directory, left), MAXIMUM_BYTES);
   const evidence = file.status === "read" ? evidenceOf(file.value, launchId) : null;
-  if (evidence !== null)
-    await writeEvidence(pathOf({ ...input, launchId }), { ...evidence, told: [] });
+  if (evidence?.process !== start.process) return;
+  await writeEvidence(pathOf({ ...start, launchId }), { ...evidence, told: [] });
 }
 
-/** What a start after a clear says when the launch's evidence could not follow; its cause follows. */
-export const LAUNCH_NOT_CARRIED = {
-  code: "launch_evidence_not_carried",
-  text: "Lervo could not carry the launch's record across the clear. This session gets every owner rule again, also those its system prompt holds, and the count of rules to come may be wrong until its next launch.",
+/** What a start says when the launch's evidence could not be kept for it; the cause follows. */
+export const LAUNCH_NOT_KEPT = {
+  code: "launch_evidence_not_kept",
+  text: "Lervo could not keep the launch's record for this session. After a clear it gets every owner rule again, also those its system prompt holds, and the count of rules to come may be wrong until its next launch.",
 } as const;
 
 /** Notes that the session was told in full that these rules no longer apply. */

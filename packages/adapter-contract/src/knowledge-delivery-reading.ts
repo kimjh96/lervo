@@ -146,6 +146,12 @@ export interface KnowledgeDeliveryReading {
    */
   readonly compactionTakesInstruction: boolean;
   /**
+   * The provider process whose hook has `environment`, or null when it names none. A clear keeps the
+   * process and changes the session's ID, while a provider that an agent starts is another process
+   * with the same inherited variables (ADR-1099). Absent for a provider that never tells.
+   */
+  sessionProcess?(environment: Readonly<Record<string, string | undefined>>): string | null;
+  /**
    * What one tool call does, in order, read from its direct statements; empty for a call delivery
    * has nothing to say about. What another program the call runs does is not read (ADR-0808).
    */

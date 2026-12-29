@@ -14,7 +14,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { answerAnySessionStart } from "../src/terminal-session-start-hook.js";
 import { rulePartHandlersAt, worktreeAnswersInstead } from "../src/session-running-handlers.js";
-import { LAUNCH_ID_VARIABLE, writeSessionPromptEvidence } from "../src/session-prompt-evidence.js";
+import {
+  LAUNCH_ID_VARIABLE,
+  readSessionPromptEvidence,
+  writeSessionPromptEvidence,
+} from "../src/session-prompt-evidence.js";
 import { runTerminalHookCommand } from "../src/terminal-hook-command.js";
 import { resolveTerminalRoots } from "../src/terminal-roots.js";
 import { DisabledTerminalStageObservation } from "../src/terminal-stage-observation.js";
@@ -162,7 +166,8 @@ describe("the handlers a session brings", () => {
       now: new Date(),
     });
     vi.stubEnv(LAUNCH_ID_VARIABLE, launchId);
-    const start = (providerSessionId: string, source: "clear" | "startup", part: number) =>
+    vi.stubEnv("CLAUDE_PID", "100");
+    const start = (providerSessionId: string, source: "clear" | "startup", part: number | null) =>
       answerAnySessionStart(
         part,
         { cwd: root, stdin: async () => "", stdout: () => undefined, stderr: () => undefined },
@@ -170,6 +175,7 @@ describe("the handlers a session brings", () => {
         { event: "SessionStart", providerSessionId, source },
         performance.now(),
       );
+    await start("s-1", "startup", null);
     // All handlers of the start run at once, and the count holds for a later compaction.
     await Promise.all([1, 4, 5, 8].map((part) => start("s-2", "clear", part)));
     expect(await partsAt(root, "clear", "s-2")).toBe(8);
@@ -177,8 +183,25 @@ describe("the handlers a session brings", () => {
     // Cleared again, and a process an agent started, which inherits the launch ID.
     await start("s-3", "clear", 1);
     expect(await partsAt(root, "clear", "s-3")).toBe(8);
-    await start("child", "startup", 1);
+    vi.stubEnv("CLAUDE_PID", "200");
+    await start("child", "startup", null);
     expect(await partsAt(root, "startup", "child")).toBe(4);
+    // Its own clear gives it nothing of the launch either: its system prompt holds none of it.
+    await start("child-2", "clear", null);
+    expect(await partsAt(root, "clear", "child-2")).toBe(4);
+    const held = (providerSessionId: string) =>
+      readSessionPromptEvidence({
+        evidenceRoot,
+        provider: "claude",
+        providerSessionId,
+        environment: process.env,
+      });
+    expect(await held("child-2")).toBeNull();
+    expect(await held("s-2")).not.toBeNull();
+    // A process that names itself in no way takes nothing.
+    vi.stubEnv("CLAUDE_PID", undefined);
+    await start("s-4", "clear", null);
+    expect(await partsAt(root, "clear", "s-4")).toBe(4);
   });
 
   it("says once, with its code, that a clear could not take the launch's evidence along", async () => {
@@ -189,6 +212,7 @@ describe("the handlers a session brings", () => {
     await mkdir(dirname(directory), { recursive: true });
     await writeFile(directory, "");
     vi.stubEnv(LAUNCH_ID_VARIABLE, `lch_${"a".repeat(24)}`);
+    vi.stubEnv("CLAUDE_PID", "100");
     const told: string[] = [];
     const answers: string[] = [];
     for (const part of [null, 1])
@@ -205,7 +229,7 @@ describe("the handlers a session brings", () => {
         performance.now(),
       );
     expect(
-      told.filter((line) => line.startsWith("launch_evidence_not_carried (ENOTDIR)")),
+      told.filter((line) => line.startsWith("launch_evidence_not_kept (ENOTDIR)")),
     ).toHaveLength(1);
     expect(answers).toHaveLength(2);
   });
