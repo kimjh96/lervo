@@ -239,6 +239,17 @@ describe("the parts of a split in the knowledge store view", () => {
     expect(await proposedPaths(root)).toEqual(expect.arrayContaining(Object.keys(PARTS)));
   });
 
+  it("leave when only a version from before the split named them", async () => {
+    const root = await moved();
+    const whole = await readFile(join(root, "docs/guide.md"), "utf8");
+    await commitGuide(root, INDEX);
+    await commitGuide(root, whole);
+    await split(root);
+    await commitGuide(root, OWN);
+    expect(await partsIn((await sync(root)).viewRoot)).toEqual([]);
+    expect(await proposedPaths(root)).toEqual([]);
+  });
+
   it("stay when one commit took the index and moved it", async () => {
     const root = await moved();
     await split(root);
