@@ -20,6 +20,8 @@ export const DOCUMENT_FRESHNESS_ASSESSMENT_CONTRACT = sha256(
 /** ADR-1117: the suspicion a judgment was asked about: when it was raised, and why. */
 export interface DocumentFreshnessQuestion {
   raisedAt: string;
+  /** The finding that asked. Left out in a judgment an older version made. */
+  findingDigest?: string;
   reasons: Array<Pick<DocumentFreshnessFindingSuspicion, "reason" | "target" | "via">>;
 }
 
@@ -75,7 +77,7 @@ export interface DocumentFreshnessAssessmentV1 {
 
 /** The question a finding asks, or undefined when no suspicion raised it. */
 export function documentFreshnessQuestion(
-  finding: Pick<DocumentFreshnessFindingV1, "suspicions" | "suspicionRaisedAt">,
+  finding: Pick<DocumentFreshnessFindingV1, "findingDigest" | "suspicions" | "suspicionRaisedAt">,
 ): DocumentFreshnessQuestion | undefined {
   if (finding.suspicionRaisedAt === undefined) return undefined;
   const reasons = new Map(
@@ -86,7 +88,11 @@ export function documentFreshnessQuestion(
         { reason, target, via },
       ]),
   );
-  return { raisedAt: finding.suspicionRaisedAt, reasons: [...reasons.values()] };
+  return {
+    raisedAt: finding.suspicionRaisedAt,
+    findingDigest: finding.findingDigest,
+    reasons: [...reasons.values()],
+  };
 }
 
 const reasonKey = ({ reason, target, via }: DocumentFreshnessQuestion["reasons"][number]) =>
@@ -104,6 +110,20 @@ export function documentFreshnessQuestionAnswers(
   const answered = new Set(asked.reasons.map(reasonKey));
   return raised.reasons.every(
     (reason) => !documentFreshnessReasonAsks(reason.reason) || answered.has(reasonKey(reason)),
+  );
+}
+
+/**
+ * ADR-1117: whether an answer was given to this very finding: the same document bytes, change, and
+ * reasons, whenever they were recorded. Admission never asks an answered finding again, so one that
+ * is recorded again has to be closed by its answer.
+ */
+export function documentFreshnessFindingAnswered(
+  finding: Pick<DocumentFreshnessFindingV1, "findingDigest">,
+  assessments: ReadonlyArray<{ assessment: Pick<DocumentFreshnessAssessmentV1, "dependency"> }>,
+): boolean {
+  return assessments.some(
+    ({ assessment }) => assessment.dependency.question?.findingDigest === finding.findingDigest,
   );
 }
 
