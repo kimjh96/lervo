@@ -119,6 +119,7 @@ describe("freshness recovery key", () => {
       "lervo.document-freshness.diff-pieces.v1",
       "lervo.document-freshness.pages-across-days.v1",
       "lervo.document-freshness.evidence-gaps.v1",
+      "lervo.document-freshness.whole-diffs.v1",
     ];
     for (let count = 0; count < decisions.length; count += 1)
       expect(key).not.toBe(keyBefore(...decisions.slice(0, count)));

@@ -10,7 +10,7 @@
     "**/*.css",
     "./src/main.tsx",
     "./src/features/conversation/view/parts.ts",
-    "./harness/**"
+    "./test/harness/**"
   ],
   "scripts": {
     "build": "pnpm --filter @lervo/design-tokens --filter @lervo/ui typecheck && tsc --project tsconfig.json && vite build && node ../../scripts/distribution/mark-build-output.mjs .",

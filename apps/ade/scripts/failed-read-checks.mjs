@@ -10,7 +10,7 @@ import { assertGlass } from "./glass-on-page.mjs";
 import { assertGlassNeverFades, assertGlassStays } from "./glass-midway.mjs";
 import { settle } from "./page-settle.mjs";
 
-/** The code the room's reads are refused with (`harness/main-area/team-room.ts`). */
+/** The code the room's reads are refused with (`test/harness/main-area/team-room.ts`). */
 const CODE = "request_timeout";
 
 /** The failures shown, as a reader gets them. */

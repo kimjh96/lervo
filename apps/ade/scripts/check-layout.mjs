@@ -1,4 +1,4 @@
-// The layout check (Lervo ADE rooms, "The working line"). It builds the page of `harness/layout`,
+// The layout check (Lervo ADE rooms, "The working line"). It builds the page of `test/harness/layout`,
 // opens it in a headless WebKit, and checks what only a real layout shows: the working line keeps its words, list, and height at
 // every count and width (`layout-working-line.mjs`). It also opens and folds a message nobody can
 // tell the agent got, whose caret must stay while it is open (`layout-unsure.mjs`), keeps the opened

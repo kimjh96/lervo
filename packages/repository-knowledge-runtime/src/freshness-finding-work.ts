@@ -42,6 +42,8 @@ const FRESHNESS_PAGES_ACROSS_DAYS = "lervo.document-freshness.pages-across-days.
  * request, so a recovery exhausted by one of them opens again once.
  */
 const FRESHNESS_EVIDENCE_GAPS = "lervo.document-freshness.evidence-gaps.v1";
+/** ADR-1119: a finding whose diff was over the old bound of one path is admitted once more. */
+const FRESHNESS_WHOLE_DIFFS = "lervo.document-freshness.whole-diffs.v1";
 /** Gaps one recovery record keeps; the receipt's artifact holds the same ones. */
 const MAXIMUM_RECORDED_GAPS = 16;
 
@@ -62,6 +64,7 @@ export function freshnessRecoveryKey(
       FRESHNESS_DIFF_PIECES,
       FRESHNESS_PAGES_ACROSS_DAYS,
       FRESHNESS_EVIDENCE_GAPS,
+      FRESHNESS_WHOLE_DIFFS,
       ...(entry.finding.removedNames === undefined ? [] : [entry.finding.removedNames]),
     ]),
   );

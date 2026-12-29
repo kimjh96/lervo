@@ -1,4 +1,4 @@
-// The main area check (ADE convention, "Testing"). It builds the page of `harness/main-area`, opens
+// The main area check (ADE convention, "Testing"). It builds the page of `test/harness/main-area`, opens
 // it in a headless WebKit, and shows a conversation of thousands of messages in the window's real
 // height chain, in light and dark, both as the first view and after a change of view. The header
 // must stand at the window's top, the conversation must scroll inside the window, and the reply

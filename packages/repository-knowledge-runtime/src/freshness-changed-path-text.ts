@@ -2,8 +2,6 @@ import { RENAME_DETECTION, type DocumentFreshnessFindingV1 } from "@lervo/reposi
 
 import { freshnessExcerpt, freshnessGitOrEmpty as git } from "./freshness-git-evidence.js";
 
-const MAXIMUM_DIFF_BYTES = 16 * 1024;
-
 /** `lines` without its last lines while `prefix` and the kept lines are over `maximumBytes`. */
 function fitLines(prefix: string, lines: readonly string[], maximumBytes: number): string[] {
   const kept = [...lines];
@@ -12,40 +10,50 @@ function fitLines(prefix: string, lines: readonly string[], maximumBytes: number
   return kept;
 }
 
+type ChangedPath = { path: string; renamedTo: string | null };
+
+/** A changed path's whole diff since the finding's base, or null when the finding has no base. */
+export async function changedPathDiff(
+  root: string,
+  finding: DocumentFreshnessFindingV1,
+  change: ChangedPath,
+): Promise<string | null> {
+  if (finding.verifiedRevision === null) return null;
+  return git(root, [
+    "diff",
+    "--no-color",
+    RENAME_DETECTION,
+    "--unified=3",
+    finding.verifiedRevision,
+    finding.currentRevision,
+    "--",
+    change.path,
+    ...(change.renamedTo === null ? [] : [change.renamedTo]),
+  ]);
+}
+
+/** The bytes a changed path's evidence takes with its whole diff. */
+export function changedPathDiffBytes(change: ChangedPath, diff: string): number {
+  return Buffer.byteLength([change.renamedTo ?? change.path, diff].join("\n"));
+}
+
 /**
- * A changed path's diff when it fits both the per-path diff bound and `maximumBytes`; otherwise
- * the excerpts around `symbols` in its current bytes, without their last lines while over
+ * A changed path's `whole` diff when it fits `maximumBytes`; otherwise the excerpts around `symbols` in its current bytes, without their last lines while over
  * `maximumBytes`. `truncated` reports a diff or excerpt that did not fit.
  */
-export async function changedPathText(input: {
-  root: string;
-  finding: DocumentFreshnessFindingV1;
-  change: { path: string; renamedTo: string | null };
+export function changedPathText(input: {
+  whole: string | null;
+  change: ChangedPath;
   currentBytes: Buffer | null;
   symbols: readonly string[];
   maximumBytes: number;
-}): Promise<{ diff: string | null; excerpts: string[]; truncated: boolean }> {
-  const { finding, change } = input;
+}): { diff: string | null; excerpts: string[]; truncated: boolean } {
+  const { change, whole } = input;
   const current = change.renamedTo ?? change.path;
   const renamed = change.renamedTo === null ? [] : [change.renamedTo];
-  let truncated = false;
-  if (finding.verifiedRevision !== null) {
-    const raw = await git(input.root, [
-      "diff",
-      "--no-color",
-      RENAME_DETECTION,
-      "--unified=3",
-      finding.verifiedRevision,
-      finding.currentRevision,
-      "--",
-      change.path,
-      ...renamed,
-    ]);
-    const bytes = Buffer.byteLength([current, raw].join("\n"));
-    if (bytes <= MAXIMUM_DIFF_BYTES && bytes <= input.maximumBytes)
-      return { diff: raw, excerpts: [], truncated: false };
-    truncated = true;
-  }
+  if (whole !== null && changedPathDiffBytes(change, whole) <= input.maximumBytes)
+    return { diff: whole, excerpts: [], truncated: false };
+  const truncated = whole !== null;
   if (input.currentBytes === null) return { diff: null, excerpts: [], truncated };
   const all = freshnessExcerpt(input.currentBytes.toString("utf8"), [...input.symbols, ...renamed]);
   const excerpts = fitLines(`${current}\n`, all, input.maximumBytes);
