@@ -83,15 +83,29 @@ function settledEnding(
 }
 
 /**
- * What a provider's notice leaves of the prepared context (ADR-1112): none of its text, so the turn's
- * record names no workstream and no document as shown, and every line that is told once comes with
- * the next prompt.
+ * What the record of a provider's notice names of the prepared context (ADR-1112): no workstream and
+ * no document, since its answer holds neither.
  */
 const NOTHING_SHOWN = {
   workstream: null,
   selectedPointers: [],
   selection: { disposition: "no_candidates", selectedCount: 0 },
 } as const satisfies Partial<PreparedTerminalPromptContext>;
+
+/**
+ * The text a provider's notice is answered with before the rules (ADR-1112): the session's owner
+ * rules where its prompts carry them, and what only its newest ended turn holds. The turn the notice
+ * opens ends as the newest one, so a line left for the next prompt would never be told. Every other
+ * line that is told once waits there until it is shown.
+ */
+function noticeContext(
+  { governance, unlinkedDocuments }: PreparedTerminalPromptContext,
+  knowledge: string | null,
+): string {
+  return [knowledge, governance?.line, unlinkedDocuments?.line]
+    .filter((text) => typeof text === "string")
+    .join("\n\n");
+}
 
 /**
  * The prompt's context and, for a session whose pre-tool hook never ran, its owner rules
@@ -200,7 +214,11 @@ async function promptContextWithKnowledge(input: PromptDraftInput): Promise<Prom
   };
   if (input.notice)
     return {
-      context: { ...prepared, ...NOTHING_SHOWN, additionalContext: knowledge ?? "" },
+      context: {
+        ...prepared,
+        ...NOTHING_SHOWN,
+        additionalContext: noticeContext(assembled, knowledge),
+      },
       added: { knowledge: null, memory: null, waiting: [] },
       oldMessages: null,
       ending: await ending,

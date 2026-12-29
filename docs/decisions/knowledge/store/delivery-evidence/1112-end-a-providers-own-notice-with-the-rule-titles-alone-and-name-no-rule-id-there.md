@@ -18,17 +18,18 @@ Two parts of it tell the agent nothing it can use.
 
 1. **A title line is the title alone**, `- <title>`. The heading says once where the rules themselves are: whole in each prompt, and by ID in `lervo knowledge rules`, the way a subagent has. The rules, their order, and their place right before the agent's next line stay as ADR-0728, ADR-0822, and ADR-1075 decided. A rule without a title still comes in full. The record of a delivery names each rule by ID, as before.
    - **The source stays reachable.** An owner rule asks that every instruction from the repository links to its source, so that a reader can find it. The owner rules live in the Lervo store, not in the repository (ADR-0687). Read widely, the rule is still kept: each prompt brings the rules whole with their IDs, and the heading names the list. A line's title is the list's title, word for word, so a subagent finds its rule there. The product owner decided this on 2026-12-29 (`pli_8c570f98046610c36a2079c6`).
-2. **A prompt the provider wrote itself is answered as a tool's result is**, with the titles alone. The prepared context, the agent's memory, and the sections that wait stay out of the answer.
-   - **What is told once is not lost.** Those lines are marked as shown only when an answer held them, so they come with the next prompt somebody writes.
+2. **A prompt the provider wrote itself is answered as a tool's result is**, with the titles. The prepared context, the agent's memory, and the sections that wait stay out of the answer.
+   - **What is told once is not lost.** A line that waits until an answer held it comes with the next prompt somebody writes. Two lines wait for the session's newest ended turn only: the check of what that turn changed (ADR-0862) and the documents it left unlinked (ADR-1088). The turn a notice opens ends as the newest one, so the notice's answer holds these two. Of the 535 answers to a notice in `lervo` on 2026-12-29, up to the review that counted them, 202 held such a check.
+   - **What Lervo says of the ending is true.** When the preparation fails, the answer says whether the rules end it in full or by title (`apps/cli/src/terminal-degraded-context.ts`).
    - **The turn's records stay.** The hook still prepares and records the prompt, since a notice can start a turn whose `Stop` needs both. The record names no workstream, document, or memory as shown. The hook therefore takes as long as before.
    - **A session whose tool hook never ran** still gets the rules its prompts carry, as no tool call will bring them.
 3. **The adapter tells such a prompt** (`providerNotice`). Claude's is one that holds `<task-notification>` blocks and nothing else, as Claude Code 2.1.358 passed one to a hook in a run on 2026-12-29. Any words beside a block are somebody's, so the prompt is answered in full. Codex declares none.
 
-The sources are `packages/repository-knowledge/src/knowledge-every-reply-rules.ts`, `packages/adapter-claude/src/knowledge-reading.ts`, `apps/cli/src/terminal-knowledge-reading.ts`, `apps/cli/src/terminal-prompt-answer.ts`, `apps/cli/src/terminal-memory-delivery.ts`, and `apps/cli/src/terminal-hook-command.ts`.
+The sources are `packages/repository-knowledge/src/knowledge-every-reply-rules.ts`, `packages/adapter-claude/src/knowledge-reading.ts`, `apps/cli/src/terminal-knowledge-reading.ts`, `apps/cli/src/terminal-prompt-answer.ts`, `apps/cli/src/terminal-memory-delivery.ts`, `apps/cli/src/terminal-degraded-context.ts`, and `apps/cli/src/terminal-hook-command.ts`.
 
 ## Measurement
 
-**What it saves.** In the runs below an ID took 21 tokens of a line, less than the 25 the fit gives. At 21, the IDs of the period counted were 1.9 million tokens. The notices' answers were 1.0 million more than the titles that take their place. Together that is 2.9 of 15.9 million, 18% of the hook text. This is a count of recorded answers. Later requests that read the same text from the cache are not in it.
+**What it saves.** In the runs below an ID took 21 tokens of a line, less than the 25 the fit gives. At 21, the IDs of the period counted were 1.9 million tokens. The notices' answers were 1.0 million more than the titles that take their place, before the two lines above, which are a sentence or a few each. Together that is 2.9 of 15.9 million, 18% of the hook text. This is a count of recorded answers. Later requests that read the same text from the cache are not in it.
 
 **Whether titles without IDs still work.** `claude-opus-5-6` reviewed six English files, one call for each message, with an English request. A `PostToolBatch` hook gave the titles of the four rules of this repository, and no prompt carried any rule, so the titles alone had to turn the agent's words into Korean.
 
@@ -59,6 +60,6 @@ Runs without titles stayed in English, so the test can tell the two apart. It co
 
 - `packages/repository-knowledge/test/knowledge-every-reply-rules.test.ts`: the title lines, and what the record names.
 - `packages/adapter-claude/test/knowledge-reading.test.ts`: which prompts are a notice, with words before, between, and after the blocks.
-- `apps/cli/test/terminal-every-reply-rules.test.ts`: a notice, two notices at once, and a notice with words, through the hook command; and a line's title beside the list's.
-- `apps/cli/test/terminal-prompt-answer.test.ts`: a notice that names an agent's memory recalls none, records no delivery, and leaves a line that is told once to the next prompt.
+- `apps/cli/test/terminal-every-reply-rules.test.ts`: a notice, two notices at once, and a notice with words, through the hook command; the check of the last turn, told with a notice and not again; a notice whose preparation failed; the rules of a session whose tool hook never ran; and a line's title beside the list's.
+- `apps/cli/test/terminal-prompt-answer.test.ts`: a notice that names an agent's memory recalls none, records no delivery, and leaves a line that waits to the next prompt; and one that holds the two lines of the newest ended turn.
 - **After release and install**, over one day beside the day counted here: hook tokens by kind and the cost of a request, with the scripts of `~/.lervo/audits/juno/pli_efd31cf5/`; the share of Korean progress lines after a tool result, with ADR-0728's bar of 90%; and the turns judged to break an owner rule, with the turns that could not be judged.

@@ -343,6 +343,22 @@ describe("the prompt hook's answer within the provider's limit", () => {
     expect(next.additionalContext).toContain("command_outgrew_memory");
   });
 
+  it("tells with a provider's notice what only the session's newest ended turn holds (ADR-1112)", async () => {
+    const root = await repository();
+    await tool(root, "Bash", { command: "ls" }, { session_id: sessions[0] });
+    const found = {
+      governance: { session: "s", pendingAt: "2026-12-29T00:00:00.000Z", line: "CHECK line." },
+      unlinkedDocuments: { line: "UNLINKED line.", listed: [] },
+    };
+    preparing.mockImplementationOnce(async (input) => Object.assign(await prepare(input), found));
+    const rules = ending(10);
+    const notice = "<task-notification>\n<summary>done</summary>\n</task-notification>";
+    const told = await answer(root, sessions[0]!, Promise.resolve(rules), notice);
+    expect(told.additionalContext).toBe(`CHECK line.\n\nUNLINKED line.\n\n${rules.text}`);
+    // Both stay named, so they are marked as told once the answer went out.
+    expect(told).toMatchObject(found);
+  });
+
   it("bounds nothing for a provider whose limit is not known", async () => {
     const root = await repository();
     const rules = ending(LIMIT);

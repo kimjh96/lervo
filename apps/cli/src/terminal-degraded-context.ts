@@ -23,10 +23,14 @@ import { inspectRecordedWorkstream } from "./workstream-first-history.js";
 export const DEGRADED_OWNER_RULES_LINE =
   "Owner rules: this prompt's answer carries none rather than part of them. Every rule that applies to every action still reaches you in full; read them all now with `lervo knowledge rules` and `lervo knowledge rules show <rule-id>`.";
 
-/** Says which owner rules an answer without its prepared context carries: the ending's, or none. */
+/**
+ * Says which owner rules an answer without its prepared context carries: the ending's, in full or by
+ * title as the ending has them, or none.
+ */
 export function fallbackOwnerRulesLine(ending: LoadedEveryReplyEnding | null): string {
   if (ending === null) return DEGRADED_OWNER_RULES_LINE;
-  return `Owner rules: this prompt's answer ends with the rules for every reply in full, as Lervo knowledge v${ending.version} has them, and carries no other rule. Every other rule that applies to every action still reaches you in full; read them all now with \`lervo knowledge rules\` and \`lervo knowledge rules show <rule-id>\`.`;
+  const carried = ending.ruleForms.every(({ form }) => form === "full") ? "in full" : "by title";
+  return `Owner rules: this prompt's answer ends with the rules for every reply ${carried}, as Lervo knowledge v${ending.version} has them, and carries no other rule. Every other rule that applies to every action still reaches you in full; read them all now with \`lervo knowledge rules\` and \`lervo knowledge rules show <rule-id>\`.`;
 }
 
 /**
