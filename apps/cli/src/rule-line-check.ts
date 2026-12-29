@@ -112,12 +112,14 @@ async function judged(
 }> {
   const read = words.end - words.start;
   const messages = input.reading.turnMessages?.call(input.reading, words.lines) ?? [];
-  const spoke = messages.some((entry) => entry.kind === "text" && entry.text.trim() !== "");
+  const spoke = messages.some(
+    (entry) => entry.kind === "text" && entry.retold !== true && entry.text.trim() !== "",
+  );
   const agent = await ports
     .agent(input.provider, input.providerSessionId)
     .catch(() => ({ status: "unreadable" as const }));
   const records = await writtenIn(input, ports, words, agent);
-  // A stretch with no message and no record of the agent breaks no rule about its words: no call
+  // A stretch with no message in the agent's own words and no record of the agent breaks no rule about its words: no call
   // is made. One whose records could not be read is not known to be such a stretch.
   if (!spoke && (records === null || records.length === 0))
     return {

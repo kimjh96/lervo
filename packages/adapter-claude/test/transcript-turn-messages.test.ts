@@ -72,10 +72,23 @@ describe("Claude Code turn messages (ADR-0738)", () => {
     const thinking = { type: "thinking", thinking: "words" };
     const read = (extra: Record<string, unknown>) =>
       claudeTurnMessages([assistant("msg_1", thinking, extra)]);
-    expect(read(UPDATES)).toEqual([{ kind: "text", text: "words", line: 0 }]);
+    expect(read(UPDATES)).toEqual([{ kind: "text", text: "words", line: 0, retold: true }]);
     expect(read({})).toEqual([]);
     expect(read({ thinkingDisplay: "summarized" })).toEqual([]);
     expect(read({ ...UPDATES, isSidechain: true })).toEqual([]);
+  });
+
+  it("never joins words Claude Code retold to the text the agent wrote in the same message", () => {
+    expect(
+      claudeTurnMessages([
+        assistant("msg_1", { type: "text", text: "빌드를 확인해요." }, UPDATES),
+        assistant("msg_1", { type: "thinking", thinking: "빌드를 확인합니다." }, UPDATES),
+        assistant("msg_1", { type: "text", text: "통과했어요." }, UPDATES),
+      ]),
+    ).toEqual([
+      { kind: "text", text: "빌드를 확인해요.\n\n통과했어요.", line: 0 },
+      { kind: "text", text: "빌드를 확인합니다.", line: 1, retold: true },
+    ]);
   });
 
   it("joins the text blocks of one message on its first line and keeps each call's input", () => {

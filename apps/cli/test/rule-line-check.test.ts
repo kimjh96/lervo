@@ -227,6 +227,26 @@ describe("a tool call's line check of owner rules (ADR-0854)", () => {
     });
   });
 
+  it("denies nothing for words Claude Code retold, which the agent did not write (pli_ea7b1621)", async () => {
+    const retold = JSON.stringify({
+      type: "assistant",
+      thinkingDisplay: "updates",
+      message: {
+        id: "m1",
+        model: "m",
+        content: [{ type: "thinking", thinking: "Now the diffs." }],
+      },
+    });
+    const { root, path } = await transcript([prompt("p1"), retold, toolUse]);
+    const fake = ports();
+    expect(await checkRuleLine(input(root, path), fake.ports)).toBe("finished");
+    expect(fake.opened).toEqual([]);
+    expect(await readSendBackRecord(root, session)).toMatchObject({
+      checkedTo: (await stat(path)).size,
+      sendBacks: [],
+    });
+  });
+
   it("sends back a break in a work record the agent wrote, at the record's own place (ADR-0877)", async () => {
     const { root, path } = await transcript([prompt("p1"), assistant("m1", "맡겼어요.")]);
     const record = { title: "Rust 폴더", doneWhen: "Rust 결과물만 줄어요", at: 7 };

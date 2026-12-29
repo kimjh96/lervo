@@ -204,7 +204,8 @@ export type TurnJudgmentEvidence = OwnerRuleTurnEvidence & { places: TurnEvidenc
 /**
  * The judgment's evidence of one turn. With `lines` and a reading that has `turnMessages`, every
  * message and action of the turn; otherwise the last message alone. The last message the provider
- * reported is added when the transcript does not yet end with it. Messages are never cut.
+ * reported is added when the transcript does not yet end with it. Messages are never cut. One the
+ * provider retold is counted, not shown: a break found in it would not be the agent's.
  */
 export function turnJudgmentEvidence(input: {
   reading: KnowledgeDeliveryReading | null;
@@ -221,6 +222,7 @@ export function turnJudgmentEvidence(input: {
     return {
       basis: "last_message",
       messages: last === null ? [] : [last],
+      messagesRetold: 0,
       actions: [],
       actionsCut: [],
       actionsNotShown: 0,
@@ -241,8 +243,13 @@ export function turnJudgmentEvidence(input: {
   const actionsCut: number[] = [];
   let characters = 0;
   let actionsNotShown = 0;
+  let messagesRetold = 0;
   for (const entry of turnMessages.call(input.reading, input.transcript.lines)) {
     if (entry.kind === "text") {
+      if (entry.retold === true) {
+        messagesRetold += 1;
+        continue;
+      }
       messages.push(entry.text);
       places.messages.push(starts[entry.line] ?? null);
       continue;
@@ -264,6 +271,7 @@ export function turnJudgmentEvidence(input: {
   return {
     basis: "turn",
     messages,
+    messagesRetold,
     actions,
     actionsCut,
     actionsNotShown,
