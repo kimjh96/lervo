@@ -53,6 +53,16 @@
   animation: global(lervo-cap-open) var(--motion-duration-enter) var(--motion-easing-fade);
 }
 
+/* The first view's glass and its cap fade in by their own opacity instead, over the window's still
+   surface, and its blur never moves. Without a graphics device WebKit builds a program for each blur
+   radius it has not drawn yet, and the frame waits for it: a conversation opened with the window then
+   stayed hidden for 0.4 to 2.4 s on a runner (pli_8076ad83). The blur shows through that fade on
+   macOS 26.5.1; it is lost only on glass inside a fading parent. */
+.view[data-enter="first"]:not([data-leaving]) [data-glass]:not([data-shared])::before,
+.view[data-enter="first"]:not([data-leaving]) [data-glass]:not([data-shared])::after {
+  animation: global(lervo-appear) var(--motion-duration-enter) var(--motion-easing-fade);
+}
+
 .view[data-enter]:not([data-leaving]) [data-glass] > * {
   animation: global(lervo-appear) var(--motion-duration-enter) var(--motion-easing-fade);
 }
