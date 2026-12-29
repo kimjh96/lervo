@@ -265,4 +265,30 @@ describe("recall of an agent's own memory (ADR-0693)", () => {
       unowned: 1,
     });
   });
+
+  it("keeps an item its agent's when an older text of it names another agent", async () => {
+    const storage = await project();
+    const mine = entry({ subject: "ledger/fold", text: "Fold the ledger once." });
+    const theirs = entry({ agentId: other, subject: "ledger/theirs", text: "Fold the ledger." });
+    await publish(storage, [{ of: mine }, { of: theirs }]);
+    const ledger = readKnowledgeStore(storage);
+    const mineId = agentMemoryItemId(agentId, mine.subject);
+    const [kept] = ledger.history.get(mineId)!;
+    const older = [
+      { version: 0, contentHash: sha256("no text is stored for this version") },
+      { version: 0, contentHash: sha256(serializeAgentMemoryEntry(theirs)) },
+    ];
+    vi.mocked(readKnowledgeStore).mockReturnValue({
+      ...ledger,
+      history: new Map(ledger.history).set(mineId, [...older, kept!]),
+    });
+    const { results, ...missed } = await recallAgentMemory(storage, {
+      agentId,
+      query: "ledger",
+      conversationId: null,
+      limit: 5,
+    });
+    expect(results.map((item) => item.entry.text)).toEqual(["Fold the ledger once."]);
+    expect(missed).toEqual({ unreadable: 1, unowned: 0, unsearched: 0 });
+  });
 });
