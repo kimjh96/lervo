@@ -7,7 +7,7 @@ import { openKnowledgeStoreStorage } from "@lervo/project-storage";
 import {
   knowledgeRuleDeliveredText,
   knowledgeRuleDeliveredToken,
-  replacedPartsNote,
+  knowledgeRulePartsNote,
   sha256,
 } from "@lervo/repository-knowledge";
 import {
@@ -309,7 +309,7 @@ async function observeAsTheObserver(
         rule.ruleId,
         {
           contentHash: knowledgeRuleDeliveredToken(rule),
-          text: `${knowledgeRuleDeliveredText(rule.text)}${replacedPartsNote(rule.replacedParts)}`,
+          text: `${knowledgeRuleDeliveredText(rule.text)}${knowledgeRulePartsNote(rule)}`,
         },
       ]),
     );

@@ -23,6 +23,10 @@ import {
   type KnowledgeRuleEnforcementCycleResult,
 } from "./knowledge-rule-enforcement-cycle.js";
 import {
+  runKnowledgeRuleReviewCycle,
+  type KnowledgeRuleReviewCycleResult,
+} from "./knowledge-rule-review-cycle.js";
+import {
   runKnowledgeRuleScopeCycle,
   type KnowledgeRuleScopeCycleResult,
 } from "./knowledge-rule-scope-cycle.js";
@@ -52,6 +56,11 @@ export interface OwnerTurnCaptureWorkResult {
    * owner rules writes it; another host's cycle says so.
    */
   ruleEnforcement: KnowledgeRuleEnforcementCycleResult | { status: "not_rule_writer" };
+  /**
+   * ADR-1068: the standing rules judged against each other and against what is true today. Only the
+   * host that applies owner rules writes what it finds; another host's cycle says so.
+   */
+  ruleReview: KnowledgeRuleReviewCycleResult | { status: "not_rule_writer" };
   /**
    * ADR-0738, ADR-0745, ADR-0773: the turns `Stop` left unchecked, judged while turns run too,
    * until none is due or the cycle's time is spent.
@@ -202,6 +211,13 @@ export async function runOwnerTurnCaptureWork(input: {
           enforcementFailure,
         )) ?? UNAVAILABLE);
   await beforeNextPart();
+  // ADR-1068: after every rule of this cycle is applied, so a review never judges a text that a
+  // capture already waiting here replaces.
+  const ruleReview: OwnerTurnCaptureWorkResult["ruleReview"] =
+    input.applyOwnerStatedInstructions === undefined
+      ? { status: "not_rule_writer" }
+      : ((await step("rule_review", () => runKnowledgeRuleReviewCycle(context))) ?? UNAVAILABLE);
+  await beforeNextPart();
   // ADR-0745: admitted while a turn runs, one call at a time, never spending the share. ADR-0773:
   // every due turn in the cycle, so the judged keep pace with the turns a team ends.
   const turnJudgment = await step("turn_judgment", () => drainOwnerRuleTurnRejudges(context));
@@ -237,6 +253,7 @@ export async function runOwnerTurnCaptureWork(input: {
     agentMemory,
     ruleScope: ruleScope ?? UNAVAILABLE,
     ruleEnforcement,
+    ruleReview,
     turnJudgment: turnJudgment ?? UNAVAILABLE,
     ruleReport: ruleReport ?? UNAVAILABLE,
     ruleRepeats,

@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_94749964b6f1a6fa6de5b218"
+"package": "@lervo/cli"
+"impact": "minor"
+"summary": "Lervo reviews the owner rules in force: it ends a request once the project shows it is done, settles two rules that disagree, and tells the owner how to take either back"

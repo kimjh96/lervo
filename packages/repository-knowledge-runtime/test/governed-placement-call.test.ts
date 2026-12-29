@@ -2,9 +2,13 @@ import type { ProjectStorage } from "@lervo/project-storage";
 import { createNoCapabilityProviderJsonRunner } from "@lervo/repository-knowledge-compiler";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { admittedBackgroundContext } from "../src/background-provider.js";
+import {
+  admittedBackgroundContext,
+  backgroundProviderOptions,
+} from "../src/background-provider.js";
 import { knowledgeReviewCallCeiling } from "../src/change-review-host.js";
 import { runGovernedCaptureCall } from "../src/instruction-capture-assessment.js";
+import { governedKnowledgeRuleReviewAsk } from "../src/knowledge-rule-review-ask.js";
 import { acquireKnowledgeProviderAdmission } from "../src/provider-admission.js";
 
 const admission = vi.hoisted(() => ({ purposes: [] as unknown[] }));
@@ -175,5 +179,27 @@ describe("a governed call that was put off", () => {
       released: [[{ unused: true }]],
     });
     expect(request).not.toHaveBeenCalled();
+  });
+});
+
+describe("the tier a governed call asks for", () => {
+  /** Admits one call and stops it where its runner is prepared, after its options were read. */
+  const tierOf = async (ask: () => Promise<unknown>) => {
+    vi.mocked(backgroundProviderOptions).mockClear();
+    vi.mocked(acquireKnowledgeProviderAdmission).mockResolvedValueOnce({
+      observationHash: "sha256:0",
+      release: async () => {},
+    } as never);
+    vi.mocked(createNoCapabilityProviderJsonRunner).mockRejectedValueOnce(new Error("stop here"));
+    await ask();
+    return vi.mocked(backgroundProviderOptions).mock.calls.map(([, tier]) => tier);
+  };
+
+  it("is the strong one for the rule review, and none for a call that names none (ADR-1068)", async () => {
+    const review = governedKnowledgeRuleReviewAsk(context(1), "0".repeat(40));
+    expect(
+      await tierOf(() => review({ stage: "derive", systemPrompt: "", request: {} as never })),
+    ).toEqual(["strong"]);
+    expect(await tierOf(() => run(1, false))).toEqual([undefined]);
   });
 });
