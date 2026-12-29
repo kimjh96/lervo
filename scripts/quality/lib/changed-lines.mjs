@@ -48,7 +48,7 @@ export async function changedSince(git, base) {
   const start = (await git("merge-base", base, "HEAD")).trim();
   const diff = await git(
     ...["-c", "core.quotePath=false", "diff", "-U0", "--no-color", "--no-ext-diff"],
-    ...["--no-renames", "--src-prefix=a/", "--dst-prefix=b/", start, "--", ...SOURCE],
+    ...["--no-renames", "--dst-prefix=b/", start, "--", ...SOURCE],
   );
   const others = await git("ls-files", "-z", "--others", "--exclude-standard", "--", ...SOURCE);
   const files = [...linesOfDiff(diff)];

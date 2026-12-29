@@ -22,8 +22,11 @@ function importOf(file) {
  */
 export function testsOf({ file, names, tests, changedTests }) {
   const imports = importOf(file);
+  // A name can begin or end with a dollar sign, which is no word character.
   const named =
-    names.length === 0 ? null : new RegExp(`\\b(?:${names.map(literal).join("|")})\\b`, "u");
+    names.length === 0
+      ? null
+      : new RegExp(`(?<![\\w$])(?:${names.map(literal).join("|")})(?![\\w$])`, "u");
   const changed = new Set(changedTests);
   const ranked = [];
   for (const [path, text] of tests) {

@@ -59,6 +59,20 @@ describe("the removable parts of changed lines", () => {
     expect(edits("list.push(undefined);").map(([how]) => how)).toEqual(["left out"]);
   });
 
+  it("reads the markup of a file that may hold it", () => {
+    const text = "const x = <a>{b && c}</a>;";
+    const parts = changedParts("a.tsx", text, all(text));
+    expect(parts.map((part) => withoutPart(text, part))).toEqual([
+      "const x = <a>{(b)}</a>;",
+      "const x = <a>{(c)}</a>;",
+    ]);
+    const cast = "const x = <T>(b && c);";
+    expect(edits(cast).map(([, left]) => left)).toEqual([
+      "const x = <T>((b));",
+      "const x = <T>((c));",
+    ]);
+  });
+
   it("leaves types, imports, and unchanged lines alone", () => {
     expect(edits('import a from "a";\ntype B = [1, 2];\ninterface C { d: [1] }')).toEqual([]);
     const text = "first();\nsecond();\nthird();";

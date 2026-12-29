@@ -1,15 +1,17 @@
-import { spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { changedParts } from "../lib/changed-parts.mjs";
 import { MOST_TEST_FILES, testsOf } from "../lib/part-tests.mjs";
 import { partsReport } from "../lib/parts-report.mjs";
-import { spread, tryParts } from "../lib/parts-trial.mjs";
+import { openTrialChild, spread, tryParts } from "../lib/parts-trial.mjs";
+import { REASON, reasonWords } from "../lib/trial-answers.mjs";
 
 const text = "first();\nsecond();\nthird();";
 const parts = changedParts("a.ts", text, new Set([1, 2, 3]));
@@ -121,6 +123,8 @@ describe("the trial of a file's parts", () => {
         files: [{ ...file, tests: ["b.test.ts", "a.test.ts"] }],
       });
       expect(beside).toMatchObject({ setAside: [{ test: "b.test.ts", reason }], reason: null });
+      // A process that gave no answer is ended, and another runs the next test.
+      expect(child.opened).toHaveLength(answer instanceof Error ? 2 : 1);
       expect(child.asked.slice(2).map(({ request }) => request.test)).toEqual(
         Array.from({ length: 3 }, () => "a.test.ts"),
       );
@@ -154,7 +158,9 @@ describe("the trial of a file's parts", () => {
 
   it("says why it tried nothing without a test or without time", async () => {
     const [untested] = await trial(answering([]), { files: [{ ...file, tests: [] }] });
-    expect(untested).toMatchObject({ tried: [], reason: { code: "no_test" } });
+    expect(untested).toMatchObject({
+      ...{ file: "a.ts", tried: [], setAside: [], reason: { code: "no_test" } },
+    });
     const child = answering([]);
     const [late] = await trial(child, { limitMs: 0 });
     expect(late).toMatchObject({ tried: [], reason: { code: "time_over" } });
@@ -261,6 +267,16 @@ describe("the tests a file is tried against", () => {
     ]);
   });
 
+  it("finds a name that begins or ends with a dollar sign, and only as a whole", () => {
+    const tests = [
+      ["a.test.ts", "$fold()"],
+      ["b.test.ts", "x$fold()"],
+      ["c.test.ts", "fold$ + 1"],
+      ["d.test.ts", "fold$x"],
+    ];
+    expect(choose(tests, [], ["$fold", "fold$"]).tests).toEqual(["a.test.ts", "c.test.ts"]);
+  });
+
   it("says how many tests past the bound it left out", () => {
     const many = Array.from({ length: MOST_TEST_FILES + 2 }, (_, index) => [`t${index}`, "fold"]);
     expect(choose(many)).toMatchObject({ leftOut: 2 });
@@ -270,6 +286,28 @@ describe("the tests a file is tried against", () => {
 });
 
 describe("the report", () => {
+  it("is one line when every part was noticed", () => {
+    const tried = parts.map((part) => ({ part, outcome: "noticed" }));
+    const results = [{ ...file, tried, setAside: [], reason: null }];
+    expect(partsReport({ results, files: [file], notInGit: [], ms: 6_000 })).toBe(
+      "3 removable parts in 1 changed files; tried 3 in 0.1 min: 3 noticed by a test, 0 left, 0 did not end, 0 unknown; 0 not tried.\n",
+    );
+  });
+
+  it("has words for each reason", () => {
+    expect(Object.values(REASON).map((code) => reasonWords({ code }))).toEqual([
+      "no test names it",
+      "the time was over",
+      "none of its tests can tell",
+      "the checkout changed at",
+      "not reached",
+      "the root test configuration does not run it",
+      "it fails with nothing taken out",
+      "it never loads the file",
+      "the run failed:",
+    ]);
+  });
+
   it("counts what was left, what gave no answer, and what was not tried", () => {
     const [first, second, third] = parts;
     const tried = [
@@ -343,6 +381,49 @@ describe("the kept test process", () => {
       const detail = `the test process ended (${how})`;
       expect(await reasonOf(root)).toEqual({ code: "run_failed", detail });
     }
+  });
+
+  it("takes a group that ended for closed, and hides no other failure to end it", async () => {
+    root = await mkdtemp(join(tmpdir(), "lervo-parts-"));
+    const child = openTrialChild(root);
+    const end = vi.spyOn(process, "kill");
+    try {
+      const failing = (code) => () => {
+        throw Object.assign(new Error(code), { code });
+      };
+      for (const code of ["ESRCH", "EPERM"]) {
+        end.mockImplementationOnce(failing(code));
+        expect(child.close).not.toThrow();
+      }
+      end.mockImplementationOnce(failing("EINVAL"));
+      expect(child.close).toThrow("EINVAL");
+    } finally {
+      end.mockRestore();
+      child.close();
+    }
+  });
+
+  it("holds nothing back once it is closed, however often it was asked", async () => {
+    root = await mkdtemp(join(tmpdir(), "lervo-parts-"));
+    const modules = resolve(fileURLToPath(import.meta.url), "../../../../node_modules");
+    await symlink(modules, join(root, "node_modules"));
+    await writeFile(join(root, "vitest.config.mjs"), "export default {};\n");
+    const trialModule = new URL("../lib/parts-trial.mjs", import.meta.url).href;
+    const asks = [
+      `import { openTrialChild } from ${JSON.stringify(trialModule)};`,
+      "const child = openTrialChild(process.cwd());",
+      "await child.ready();",
+      "for (let index = 0; index < 12; index += 1)",
+      '  await child.ask({ file: "a.mjs", test: "none.test.mjs", from: "", to: "" }, 60_000);',
+      "child.close();",
+    ].join("\n");
+    // Node warns of listeners that pile up, and waits for a timer that was left running.
+    const ran = await promisify(execFile)(
+      process.execPath,
+      ["--input-type=module", "--eval", asks],
+      { cwd: root, timeout: 25_000 },
+    );
+    expect(ran).toEqual({ stdout: "", stderr: "" });
   });
 
   it("ends a test that loops when the process that asked is killed", async () => {
@@ -464,7 +545,9 @@ describe("the kept test process", () => {
     // Ended with every process below them, the one that looped among them.
     const started = (await readFile(join(root, "processes"), "utf8")).trim().split("\n");
     await vi.waitFor(() => {
-      for (const id of started) expect(() => process.kill(-Number(id), 0)).toThrow("ESRCH");
+      for (const id of started)
+        for (const one of [Number(id), -Number(id)])
+          expect(() => process.kill(one, 0)).toThrow("ESRCH");
     });
   });
 });
