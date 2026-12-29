@@ -11,7 +11,13 @@
 /* global document, getComputedStyle, requestAnimationFrame -- handed to the page */
 import assert from "node:assert/strict";
 
-/** Before the wait is named (300 ms), as a kept page lands, and well after its words are whole. */
+/**
+ * Before the wait is named (300 ms), as a kept page lands, and well after its words are whole.
+ * `afterMs` is the earliest a window lands: the page decides the rest. One that names its wait late
+ * lands once the words were read whole, and one before the name keeps the timers from running until
+ * then. A window that landed by the clock alone came with the name in one frame on a page that stood
+ * still for a while, and the check failed with nothing wrong (CI on #2958 and #2998).
+ */
 const LANDS = [
   { when: "before its wait is named", afterMs: 100, named: false },
   { when: "after its wait is named", afterMs: 700, named: true },
@@ -32,6 +38,10 @@ const LANDS = [
  * makes up for only by going there again (Linux CI, `ef9b068aa`).
  */
 const TALLER = (px) => `[data-index]::after { content: ""; display: block; height: ${px}px; }`;
+/** The opacity from which the wait's words count as read. */
+const NAMED = 0.9;
+/** How long a wait may stay unnamed before the window lands anyway and the check fails. */
+const UNNAMED_LIMIT_MS = 10_000;
 /** Past the wait's 300 ms, the dwell's 800 ms, and a fade, from the opening on. */
 const FOLLOWED_MS = 1500;
 
@@ -46,10 +56,13 @@ const belongs = (theme, place, off) => {
   return place - off;
 };
 
-/** Opens a conversation, brings its window by the call `brings` after `afterMs`, and reads every frame. */
-const followOpening = (page, theme, brings, afterMs) =>
+/**
+ * Opens a conversation, brings its window by the call `brings` once `afterMs` passed and its wait was
+ * read, whole when it is `named`, and reads every frame.
+ */
+const followOpening = (page, theme, brings, { afterMs, named }) =>
   page.evaluate(
-    ([mode, [call, ...given], lands, until]) =>
+    ([mode, [call, ...given], lands, wholeFirst, limit, until]) =>
       new Promise((done) => {
         const painted = (element) => {
           let opacity = 1;
@@ -89,6 +102,12 @@ const followOpening = (page, theme, brings, afterMs) =>
         const start = performance.now();
         const frames = [];
         let landed = null;
+        const release = wholeFirst ? () => undefined : globalThis.__holdTimers();
+        const ripe = ({ waits, words }) => {
+          const passed = performance.now() - start;
+          if (passed > limit) return true;
+          return passed >= lands && (wholeFirst ? words === 1 : waits);
+        };
         const read = () => {
           const waits = [...document.querySelectorAll('main [role="status"]')];
           const words = [...document.querySelectorAll('main [role="status"] [data-layer] *')];
@@ -105,18 +124,19 @@ const followOpening = (page, theme, brings, afterMs) =>
             jump: most(jump),
             end: end(),
           });
+          if (landed === null && ripe(frames.at(-1))) {
+            globalThis.__mainArea[call](...given);
+            landed = performance.now();
+            release();
+          }
           // A slow machine still reads as long after the landing as a fast one.
           if (landed !== null && performance.now() - landed > until - lands) done(frames);
           else requestAnimationFrame(read);
         };
         globalThis.__mainArea.open(mode);
-        setTimeout(() => {
-          globalThis.__mainArea[call](...given);
-          landed = performance.now();
-        }, lands);
         requestAnimationFrame(read);
       }),
-    [theme, brings, afterMs, FOLLOWED_MS],
+    [theme, brings, afterMs, named, UNNAMED_LIMIT_MS, FOLLOWED_MS],
   );
 
 /** What a working agent brings each frame while a conversation opens. */
@@ -282,11 +302,11 @@ export const openingChecks = (theme, messages) => [
       if (tallerPx !== undefined) await page.addStyleTag({ content: TALLER(tallerPx) });
       if (height !== undefined) await page.setViewportSize({ ...page.viewportSize(), height });
       const lands = brings ?? ["deliverPage", messages];
-      const frames = await followOpening(page, theme, lands, afterMs);
+      const frames = await followOpening(page, theme, lands, { afterMs, named });
       const before = frames.filter((frame) => !frame.landed);
       const after = frames.filter((frame) => frame.landed);
       assert.equal(
-        before.some((frame) => frame.words > 0.9),
+        before.some((frame) => frame.words > NAMED),
         named,
         `${theme}: the wait was ${named ? "never" : "already"} named when the window landed`,
       );
