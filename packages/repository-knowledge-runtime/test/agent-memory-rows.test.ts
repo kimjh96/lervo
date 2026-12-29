@@ -450,8 +450,8 @@ it("keeps no agent through a restore that a damaged row or only a text named", a
 
 it("answers with the store's rule set when the rows of it are damaged", async () => {
   const storage = await filled();
-  const publishRule = async (name: string) => {
-    const bytes = new TextEncoder().encode(`The text of ${name}.`);
+  const publishRule = async (name: string, text = `The text of ${name}.`) => {
+    const bytes = new TextEncoder().encode(text);
     const baseVersion = readKnowledgeStore(storage).version;
     const contentHash = sha256(bytes);
     const itemId = `rule_${sha256(name).slice(7, 31)}`;
@@ -479,6 +479,11 @@ it("answers with the store's rule set when the rows of it are damaged", async ()
   inRows(storage.directory, "DELETE FROM rules");
   await publishRule("two");
   same();
+  // A rule with a new text is no damage: the rows stay, as a row lost beside them shows.
+  inRows(storage.directory, "DELETE FROM items WHERE item_id = ?", mineId);
+  await publishRule("two", "Another text.");
+  same();
+  expect(inRows(storage.directory, "SELECT 1 FROM items WHERE item_id = ?", mineId)).toEqual([]);
 });
 
 it("finishes a file whose process was killed before it made the tables", async () => {
