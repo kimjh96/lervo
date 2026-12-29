@@ -14,6 +14,18 @@ process.on("message", async ({ id, root, abandoned }) => {
       name: "RepositorySnapshotError",
       code: "git_ignored_paths_unavailable",
       message: "Git ignored paths are unavailable.",
+      stack: null,
+      errcode: null,
+    });
+  if (root.endsWith("uncoded"))
+    return process.send({
+      id,
+      ok: false,
+      name: "Error",
+      code: "ERR_SQLITE_ERROR",
+      message: "database is locked",
+      stack: "Error: database is locked\n    at readHealth (/cli/health.js:1:1)",
+      errcode: 5,
     });
   for (let step = 0; step < 10; step += 1) await wait(5);
   writeFileSync(root, `${process.pid}`);

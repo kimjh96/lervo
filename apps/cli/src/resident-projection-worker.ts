@@ -10,19 +10,32 @@ export type ProjectionRequest =
 export type ProjectionAnswer =
   | { id: number; ok: true }
   | { id: number; skipped: true }
-  | { id: number; ok: false; name: string; code: string | null; message: string };
+  | {
+      id: number;
+      ok: false;
+      name: string;
+      code: string | null;
+      message: string;
+      /** Where it was thrown, and SQLite's result code: the resident's log names both. */
+      stack: string | null;
+      errcode: number | null;
+    };
 
 /** The channel to the resident: Node's own, when a resident started this process. */
 export type ProjectionChannel = Pick<NodeJS.Process, "on" | "send">;
 
 function failure(id: number, error: unknown): ProjectionAnswer {
-  const { name, message, code } = (error ?? {}) as Partial<NodeJS.ErrnoException>;
+  const { name, message, code, stack, errcode } = (error ?? {}) as Partial<
+    NodeJS.ErrnoException & { errcode: unknown }
+  >;
   return {
     id,
     ok: false,
     name: typeof name === "string" ? name : "Error",
     code: typeof code === "string" ? code : null,
     message: typeof message === "string" ? message : "",
+    stack: typeof stack === "string" ? stack : null,
+    errcode: typeof errcode === "number" ? errcode : null,
   };
 }
 

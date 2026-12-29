@@ -52,6 +52,8 @@ it("runs one refresh at a time, in order, and answers each when it ended", async
     name: "TypeError",
     code: "ENOENT",
     message: "no file",
+    stack: expect.stringContaining("resident-projection-worker.test"),
+    errcode: null,
   });
   expect(refreshed.map(([root]) => root)).toEqual(["/a", "/b", "/d"]);
   ends.get("/d")!();

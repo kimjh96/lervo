@@ -64,7 +64,13 @@ function startProjectionWorker(): ChildProcess {
 function failureOf(answer: Extract<ProjectionAnswer, { ok: false }>): Error {
   const error = new Error(answer.message);
   error.name = answer.name;
-  return answer.code === null ? error : Object.assign(error, { code: answer.code });
+  // Its own stack names this function, which threw nothing.
+  error.stack = answer.stack ?? "";
+  return Object.assign(
+    error,
+    answer.code === null ? {} : { code: answer.code },
+    answer.errcode === null ? {} : { errcode: answer.errcode },
+  );
 }
 
 /** Starts the projection process of one resident, which hears of a refresh that holds it long. */
