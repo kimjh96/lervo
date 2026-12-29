@@ -93,7 +93,7 @@ impl CoreLink {
             None if resumes => request["resume"] = Value::from(true),
             None => {}
         }
-        let (answer, _) = self
+        let (answer, answered_by) = self
             .ask_on(request, COMMAND_DEADLINE, generation, false)
             .await?;
         match answer {
@@ -109,6 +109,7 @@ impl CoreLink {
                     settled: resume.settled,
                 }),
                 after_lost: page.after_lost == Some(true),
+                answered_by: Some(answered_by),
             }),
             CoreLinkResponse::CoreFailedResponse(response) => {
                 Err(failures::from_core(&response.code, None))

@@ -246,9 +246,8 @@ impl<C: Core> Host<C> {
     }
 
     /// The provider transcript of the workspace's session for the index of `session`: after the
-    /// index's mark when it has one (ADR-0824). It fails with `transcript_unreadable` when the
-    /// core does not answer a page and `transcript_too_large` past its bounds; the index then
-    /// stays as it is.
+    /// index's mark when it has one (ADR-0824). It fails as `transcript_read::read` does, and the
+    /// index then stays as it is.
     pub(crate) async fn read_transcript(
         &self,
         workspace: &str,

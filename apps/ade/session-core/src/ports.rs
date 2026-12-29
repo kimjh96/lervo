@@ -79,6 +79,10 @@ pub struct TranscriptPage {
     /// The read's `after` no longer names a point of the transcript, or the core cannot read from
     /// one: the page is empty and complete, and only a whole read gives the transcript.
     pub after_lost: bool,
+    /// The run of the core that answered the page; none when no core was asked. Runs can count the
+    /// items of one transcript differently, so an offset holds only on the run that gave the pages
+    /// before it.
+    pub answered_by: Option<u64>,
 }
 
 impl TranscriptPage {
@@ -89,6 +93,7 @@ impl TranscriptPage {
             complete: true,
             resume: None,
             after_lost: false,
+            answered_by: None,
         }
     }
 }
