@@ -129,6 +129,39 @@ it("runs the strategy's invocation and returns its result without capability tel
   expect(existsSync(run.workingDirectory)).toBe(false);
 });
 
+it("hands the strategy what its calls share, apart from the request each one sends", async () => {
+  const strategy = fakeStrategy();
+  const { spy } = processReturning('{"tags":["a"]}');
+  const runner = await createNoCapabilityProviderJsonRunner({
+    strategy,
+    systemPrompt: "Review.",
+    sharedContext: "The rules.",
+  });
+  await runner.resolve(request);
+  expect(vi.mocked(strategy.instructedRun).mock.calls[0]![0]).toMatchObject({
+    systemPrompt: "Review.",
+    sharedContext: "The rules.",
+  });
+  expect(spy.mock.calls.at(-1)![0].stdin).not.toContain("The rules.");
+});
+
+it("refuses a response schema that copies data out of the shared context", async () => {
+  processReturning('{"tags":["a"]}');
+  const copied = `rule_${"c".repeat(24)}`;
+  const runner = await createNoCapabilityProviderJsonRunner({
+    strategy: fakeStrategy(),
+    systemPrompt: "Review.",
+    sharedContext: copied,
+  });
+  const schema = providerOutputSchema({
+    type: "object",
+    properties: { id: { type: "string", enum: [copied] } },
+  });
+  await expect(
+    runner.resolve({ task: "bounded_review", responseContract: { schemaVersion: 1, schema } }),
+  ).rejects.toMatchObject({ code: "knowledge_compile_failed" });
+});
+
 it("translates a strategy failure into the same knowledge failure and details", async () => {
   processReturning("{}");
   const runner = await createNoCapabilityProviderJsonRunner({

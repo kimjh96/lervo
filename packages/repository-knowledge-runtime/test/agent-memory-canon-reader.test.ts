@@ -12,7 +12,7 @@ import {
 } from "@lervo/project";
 import type { ProjectStorage } from "@lervo/project-storage";
 import { sha256, type AgentMemoryEntry } from "@lervo/repository-knowledge";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { agentMemoryCanonUnchecked } from "../src/agent-memory-canon-state.js";
 import { checkAgentMemoryAgainstCanon } from "../src/agent-memory-canon.js";
@@ -115,8 +115,13 @@ interface Sent {
   untrustedEntry: { subject: string };
   rules: { ruleId: string }[];
 }
-const sent = async (index: number) =>
-  (await governed.mock.calls[index]![0].request()) as unknown as Sent;
+/** What call `index` asked; its rules stand in its shared context after one line of words. */
+async function sent(index: number): Promise<Sent> {
+  const input = governed.mock.calls[index]![0];
+  const request = (await input.request()) as unknown as Omit<Sent, "rules">;
+  const shared = input.sharedContext!;
+  return { ...request, rules: JSON.parse(shared.slice(shared.indexOf("\n") + 1)) };
+}
 
 /** Answers every call with the rules it breaks. */
 function judge(ruleIds: string[]) {
@@ -136,7 +141,12 @@ async function unsettled(storage: ProjectStorage) {
   return [...(await agentMemoryCanonUnchecked(root, entries, rules.ruleSetDigest)).values()];
 }
 
-function deliver(storage: ProjectStorage, itemId: string, form: "text" | "subject") {
+function deliver(
+  storage: ProjectStorage,
+  itemId: string,
+  form: "text" | "subject",
+  deliveredAt = NOW,
+) {
   recordKnowledgeDelivery(
     storage,
     {
@@ -157,7 +167,7 @@ function deliver(storage: ProjectStorage, itemId: string, form: "text" | "subjec
         omittedMemory: [],
       },
     },
-    new Date(NOW),
+    new Date(deliveredAt),
   );
 }
 
@@ -258,4 +268,64 @@ it("sends a question with the same words and rules as before the entry waited", 
   deliver(other, itemId, "text");
   await check(other);
   expect(await sent(1)).toEqual(fresh);
+});
+
+describe("an entry only its agent's session start can give out (ADR-1092)", () => {
+  const nowhere = { paths: [], actions: [] };
+
+  it("waits while no session start gives it, and is asked once one gives its text", async () => {
+    const storage = await project();
+    judge([ruleId]);
+    const itemId = await record(storage, { scope: nowhere });
+    expect(await check(storage)).toMatchObject({ calls: 0, waiting: 1 });
+    // It is delivered marked as what it is.
+    expect(await unsettled(storage)).toEqual(["not_checked_yet"]);
+    deliver(storage, itemId, "subject");
+    expect(await check(storage)).toMatchObject({ calls: 0, waiting: 1 });
+    deliver(storage, itemId, "text");
+    expect(await check(storage)).toMatchObject({ calls: 1, held: 1, waiting: 0 });
+  });
+
+  it("does not wait when a path or an action can bring it", async () => {
+    const storage = await project();
+    judge([]);
+    await record(storage, { subject: "merge/path", scope: { paths: ["src/a.ts"], actions: [] } });
+    await record(storage, { subject: "merge/act", scope: { paths: [], actions: ["merge"] } });
+    expect(await check(storage)).toMatchObject({ calls: 2, waiting: 0 });
+  });
+
+  it("is asked at once while its own agent's starts give such texts, for three days", async () => {
+    const storage = await project();
+    judge([]);
+    const other = `agt_${"b".repeat(24)}`;
+    const given = await record(storage, { subject: "merge/given", scope: nowhere });
+    await check(storage);
+    deliver(storage, given, "text");
+    expect(await check(storage)).toMatchObject({ calls: 1, waiting: 0 });
+    const edge = "2026-12-04T12:00:00.000Z";
+    await record(storage, { subject: "merge/a", scope: nowhere, recordedAt: edge });
+    await record(storage, {
+      subject: "merge/b",
+      scope: nowhere,
+      recordedAt: edge,
+      agentId: other,
+    });
+    governed.mockClear();
+    expect(await check(storage, edge)).toMatchObject({ calls: 1, waiting: 1 });
+    expect((await sent(0)).untrustedEntry.subject).toBe("merge/a");
+    const past = "2026-12-04T12:00:00.001Z";
+    await record(storage, { subject: "merge/c", scope: nowhere, recordedAt: past });
+    expect(await check(storage, past)).toMatchObject({ calls: 0, waiting: 2 });
+  });
+
+  it("waits again when its words changed after the session read them", async () => {
+    const storage = await project();
+    judge([]);
+    const itemId = await record(storage, { scope: nowhere });
+    const later = "2026-12-06T12:00:00.000Z";
+    await check(storage);
+    deliver(storage, itemId, "text");
+    await record(storage, { scope: nowhere, text: "Merge by squash.", recordedAt: later });
+    expect(await check(storage, later)).toMatchObject({ calls: 0, waiting: 1 });
+  });
 });
