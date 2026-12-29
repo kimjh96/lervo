@@ -318,6 +318,10 @@ async function keepOwnerLocalBase(
   held: () => Promise<boolean>,
 ): Promise<void> {
   if (input.keepLocalBase === undefined || verdict?.role !== "owner" || signal.aborted) return;
-  if (await held()) return;
+  const stays = await held().catch((error: unknown) => {
+    holdUnread(input)(error);
+    return true;
+  });
+  if (stays) return;
   await input.keepLocalBase().catch((error) => input.onFailure(error, "local_base"));
 }

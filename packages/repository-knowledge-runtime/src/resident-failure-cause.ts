@@ -4,13 +4,17 @@ const SIGNAL = /^SIG[A-Z0-9]{2,10}$/u;
 /** A named frame of a V8 stack: the function, then its place. */
 const FRAME = /^\s+at (?:async )?(?:new )?([\w$.#<>]{1,80})(?: \[as [\w$.]+\])? \((.*)\)$/u;
 
-/** The first named function of the stack outside Node; null when there is none. */
+/**
+ * The first named function of the stack outside Node. Null when there is none, and when the stack
+ * does not hold the message: where the message ends is then unknown, and with it what is a frame.
+ */
 function thrownIn(error: Error): string | null {
   if (typeof error.stack !== "string") return null;
   // The stack repeats the message first, and a message may hold any line.
   const message = String(error.message);
-  const start = message === "" ? 0 : error.stack.indexOf(message) + message.length;
-  for (const line of error.stack.slice(start).split("\n")) {
+  const start = error.stack.indexOf(message);
+  if (start === -1) return null;
+  for (const line of error.stack.slice(start + message.length).split("\n")) {
     const [, name, place] = FRAME.exec(line) ?? [];
     if (name !== undefined && !/^(?:node:|native$|<anonymous>$)/u.test(place!)) return name;
   }
