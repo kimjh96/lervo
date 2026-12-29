@@ -25,6 +25,7 @@ This can happen to any two tools that share a directory. A list of tool or direc
    - No other repository is inside.
 
    One other entry may be the only copy, so the whole directory stays then. It is cleared whole or not at all.
+
 4. **The memory lives in the Git directory the repository's worktrees share,** in `lervo-output-marks.json`, so that it goes with the repository. It holds at most 256 paths, and at most 256 entries of each. A memory that does not read counts as empty: less is known to be output, never more.
 5. **Only the bound on resting output uses it.** A closing still carries out what has no mark of its own (ADR-0868).
 

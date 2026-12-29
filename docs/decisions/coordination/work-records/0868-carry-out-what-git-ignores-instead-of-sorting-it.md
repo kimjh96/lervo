@@ -12,12 +12,12 @@ A finished conversation's worktree goes only when nothing in it can be lost. For
 
 A read-only measurement on the owner's Mac on 2026-12-22 found 6 worktrees of closed conversations left for `ignored_files`, each with no uncommitted change. 5 of them held a `node_modules` of 623 to 627 MB. What kept them was small:
 
-| What no tool had marked | Worktrees |
-| --- | ---: |
-| Directories of packages since removed, holding only `dist/` and `node_modules/` | 2 |
-| `apps/ade/src-tauri/gen/` (344 KB) and an untagged `dist/` | 2 |
-| A `node_modules/` holding only a test cache (316 KB) | 1 |
-| A package directory with only `node_modules/`, and an untagged `dist/` | 1 |
+| What no tool had marked                                                         | Worktrees |
+| ------------------------------------------------------------------------------- | --------: |
+| Directories of packages since removed, holding only `dist/` and `node_modules/` |         2 |
+| `apps/ade/src-tauri/gen/` (344 KB) and an untagged `dist/`                      |         2 |
+| A `node_modules/` holding only a test cache (316 KB)                            |         1 |
+| A package directory with only `node_modules/`, and an untagged `dist/`          |         1 |
 
 ADR-0703 had already made two exceptions, for Lervo's own files and for an untagged `dist/`. Each new tool or removed package would need another. Only the maker of a file can say whether it is the only copy, so a longer list never ends the problem.
 
