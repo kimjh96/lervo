@@ -252,25 +252,28 @@ export async function committedMention(
 /** How many versions of a file are read at once; a caller usually stops within the first few. */
 const VERSIONS_READ_AT_ONCE = 16;
 
+/** What a search of a file's versions says; `unknown` when a shallow history ends before the answer. */
+export type VersionSearch = "found" | "none" | "unknown";
+
 /**
- * Whether `commit`'s history shows a version of the file at `path` that `wanted` accepts, newest
- * first, before the first one `end` accepts. A commit that removed the file is a version, `null`.
- * `unknown` when a shallow history ends before either.
+ * Whether the history `revisions` select shows a version of the file at `path` that `wanted`
+ * accepts, newest first, before the first one `end` accepts. A commit that removed the file is a
+ * version, `null`.
  */
-export async function committedVersion(
+async function searchVersions(
   root: string,
-  commit: string,
+  revisions: readonly string[],
   path: string,
   wanted: (bytes: Buffer | null) => boolean,
   end: (bytes: Buffer | null) => boolean,
-): Promise<"found" | "none" | "unknown"> {
+): Promise<VersionSearch> {
   // Asked before the history is read: a fetch that ends in between only makes this answer careful.
   const shallow = await viewGit(root, ["rev-parse", "--is-shallow-repository"], "history");
   const log = await viewGit(
     root,
     [
       ...["log", "-m", "--raw", "--no-abbrev", "--no-renames", "--format="],
-      ...[commit, "--", `:(literal)${path}`],
+      ...[...revisions, "--", `:(literal)${path}`],
     ],
     "history",
   );
@@ -291,6 +294,41 @@ export async function committedVersion(
   }
   return shallow.toString("utf8").trim() === "false" ? "none" : "unknown";
 }
+
+/** {@link searchVersions} in the history of `commit`. */
+export const committedVersion = (
+  root: string,
+  commit: string,
+  path: string,
+  wanted: (bytes: Buffer | null) => boolean,
+  end: (bytes: Buffer | null) => boolean,
+): Promise<VersionSearch> => searchVersions(root, [commit], path, wanted, end);
+
+/**
+ * {@link searchVersions} in what the local and remote branches hold and `commit` does not. `except`
+ * is a full ref to leave out, or `null`.
+ */
+export const unmergedVersion = (
+  root: string,
+  commit: string,
+  except: string | null,
+  path: string,
+  wanted: (bytes: Buffer | null) => boolean,
+): Promise<VersionSearch> =>
+  searchVersions(
+    root,
+    [
+      // Git takes an exclusion for the next pattern only.
+      ...["refs/heads", "refs/remotes"].flatMap((refs) => [
+        ...(except === null ? [] : [`--exclude=${except}`]),
+        `--glob=${refs}`,
+      ]),
+      `^${commit}`,
+    ],
+    path,
+    wanted,
+    () => false,
+  );
 
 /**
  * The tree the view's working tree holds now, committed or not, untracked files Git does not ignore

@@ -13,13 +13,19 @@ import {
   type DocumentNormalizationSplit,
 } from "@lervo/repository-knowledge";
 
+import { loadConvergenceDelegation } from "./delegation.js";
 import { NORMALIZATION_RECORD_ROOT } from "./knowledge-output-selection.js";
 import {
   checkoutDigest,
   readDocumentProposalContent,
   type StoredDocumentProposal,
 } from "./knowledge-store-document-proposal.js";
-import { committedFiles, committedMention, committedVersion } from "./knowledge-store-view-git.js";
+import {
+  committedFiles,
+  committedMention,
+  committedVersion,
+  unmergedVersion,
+} from "./knowledge-store-view-git.js";
 import { KnowledgeStoreError } from "./knowledge-store-writability.js";
 import { readKnowledgeStore, writeKnowledge } from "./knowledge-store.js";
 
@@ -103,7 +109,8 @@ export async function undoneSplits(input: {
 
 /**
  * How `split` stands at its source. It is undone only on evidence: the text there leaves nothing to
- * the parts, that text does not come from the split itself, and no commit ever took the split.
+ * the parts, that text does not come from the split itself, and no commit of any branch took the
+ * split.
  */
 async function splitSource(
   input: Parameters<typeof undoneSplits>[0],
@@ -134,14 +141,34 @@ async function splitSource(
     return held;
   // A commit that took the split left the source's old text to the parts, whatever came after it.
   const madeOf = new Set([split.sourceContentHash, ...ended.map((proposal) => proposal.baseHash)]);
+  const tookIt = (version: Uint8Array | null) => splitHeldBy(split, textOf(version));
   const taken = await committedVersion(
     input.checkoutRoot,
     input.head,
     split.sourcePath,
-    (version) => splitHeldBy(split, textOf(version)),
+    tookIt,
     (version) => version !== null && madeOf.has(sha256(version)),
   );
-  return taken === "none" ? { held: false, ended } : held;
+  if (taken !== "none") return held;
+  // A pull request may have taken it and wait for its merge, which can still bring the index here.
+  const takenElsewhere = await unmergedVersion(
+    input.checkoutRoot,
+    input.head,
+    await viewBranch(input.checkoutRoot),
+    split.sourcePath,
+    tookIt,
+  );
+  return takenElsewhere === "none" ? { held: false, ended } : held;
+}
+
+/**
+ * The branch the view's own base is kept on. It holds every waiting split, so it shows nothing
+ * about who took one. While the delegation that names it cannot be read, it counts as any other,
+ * and the split stays.
+ */
+async function viewBranch(checkoutRoot: string): Promise<string | null> {
+  const loaded = await loadConvergenceDelegation(checkoutRoot).catch(() => null);
+  return loaded?.delegation.integrationTarget.ref ?? null;
 }
 
 /**

@@ -22,6 +22,7 @@ import {
   GUIDE,
   guideIn,
   harvestOnly,
+  INTEGRATION_REF,
   moved,
   proposals,
   RECORD,
@@ -247,6 +248,57 @@ describe("the parts of a split in the knowledge store view", () => {
     git(root, "commit", "--quiet", "-m", "docs: rename the guide");
     expect(await partsIn((await sync(root)).viewRoot)).toEqual(Object.keys(PARTS));
     expect(await proposedPaths(root)).toEqual(expect.arrayContaining(Object.keys(PARTS)));
+  });
+
+  // Nari's review of 4de5006730: main edited the source while a pull request held the index, so the
+  // merge brought an index whose parts were nowhere.
+  it.each([
+    ["a local branch", (root: string) => git(root, "branch", "taken")],
+    [
+      "a branch of origin",
+      (root: string) => git(root, "push", "--quiet", "origin", "HEAD:refs/heads/taken"),
+    ],
+  ])("stay while %s holds the index and main does not", async (_, keep) => {
+    const root = await moved();
+    await split(root);
+    git(root, "checkout", "--quiet", "--detach");
+    await commitGuide(root, INDEX);
+    keep(root);
+    const taken = git(root, "rev-parse", "HEAD").trim();
+    git(root, "checkout", "--quiet", "main");
+    await commitGuide(root, OWN);
+    expect(await partsIn((await sync(root)).viewRoot)).toEqual(Object.keys(PARTS));
+    expect(await proposedPaths(root)).toEqual(["docs/guide.md", ...Object.keys(PARTS)]);
+    git(root, "merge", "--quiet", "--no-edit", "--strategy-option=theirs", taken);
+    const location = await sync(root);
+    expect(await guideIn(location)).toBe(INDEX);
+    expect(await partsIn(location.viewRoot)).toEqual(Object.keys(PARTS));
+  });
+
+  it("leave once such a branch is gone without its merge", async () => {
+    const root = await moved();
+    await split(root);
+    git(root, "checkout", "--quiet", "-b", "taken");
+    await commitGuide(root, INDEX);
+    git(root, "checkout", "--quiet", "main");
+    await commitGuide(root, OWN);
+    expect(await partsIn((await sync(root)).viewRoot)).toEqual(Object.keys(PARTS));
+    git(root, "branch", "--quiet", "-D", "taken");
+    expect(await partsIn((await sync(root)).viewRoot)).toEqual([]);
+    expect(await proposedPaths(root)).toEqual([]);
+  });
+
+  it("leave though the view's own branch holds the index", async () => {
+    const root = await moved();
+    await split(root);
+    // The branch follows the view's base when that moves.
+    await write(root, "docs/other.md", "# Other\n");
+    git(root, "add", "docs/other.md");
+    git(root, "commit", "--quiet", "-m", "docs: add another");
+    await sync(root);
+    expect(git(root, "show", `${INTEGRATION_REF}:docs/guide.md`)).toContain("(guide/first.md)");
+    await commitGuide(root, OWN);
+    expect(await partsIn((await sync(root)).viewRoot)).toEqual([]);
   });
 
   it("leave when only a version from before the split named them", async () => {
