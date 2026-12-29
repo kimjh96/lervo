@@ -1,6 +1,15 @@
 import { execFileSync } from "node:child_process";
 import { readlinkSync, writeFileSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, readlink, rm, symlink, writeFile } from "node:fs/promises";
+import {
+  appendFile,
+  mkdir,
+  mkdtemp,
+  readFile,
+  readlink,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, resolve } from "node:path";
 
@@ -235,8 +244,14 @@ describe("ADR-0716 commit gate in the CLI", () => {
     ).toBeNull();
   });
 
-  /** A merge that stopped on a conflict, now resolved, whose other side changed the named code. */
-  async function resolvedMerge(theirs: "edit" | "delete" = "edit") {
+  /**
+   * A merge that stopped on a conflict, now resolved, whose other side changed the named code.
+   * With `ours: "document"`, this side changed the document that names it.
+   */
+  async function resolvedMerge(
+    theirs: "edit" | "delete" = "edit",
+    ours: "note" | "document" = "note",
+  ) {
     const root = await stagedCodeChange(false);
     const git = (...args: string[]) => execFileSync("git", ["-C", root, ...args]);
     const write = (path: string, text: string) => writeFile(resolve(root, path), text);
@@ -247,7 +262,9 @@ describe("ADR-0716 commit gate in the CLI", () => {
     git("commit", "-q", "-m", "chore: change the server");
     git("switch", "-q", "main");
     await write("notes.txt", "ours\n");
-    git("add", "notes.txt");
+    if (ours === "document")
+      await appendFile(resolve(root, "docs/architecture/system.md"), "\nThe port is 1.\n");
+    git("add", "notes.txt", "docs");
     git("commit", "-q", "-m", "chore: write a note");
     expect(() => execFileSync("git", ["-C", root, "merge", "theirs"], { stdio: "pipe" })).toThrow();
     await write("notes.txt", "both\n");
@@ -271,6 +288,17 @@ describe("ADR-0716 commit gate in the CLI", () => {
     expect(await gated(root)).not.toContain("docs/architecture/system.md");
     expect(handedMisses(root)).toEqual([]);
   });
+
+  it.each(["staged", "working_tree"] as const)(
+    "asks about the other side's change in a document this side wrote (%s)",
+    async (scope) => {
+      // The other side's commit was checked before this side's text was there to check.
+      const { root } = await resolvedMerge("edit", "document");
+      expect(
+        await freshnessNoticeAtCommit({ workingDirectory: root, now: new Date(), scope }),
+      ).toContain("docs/architecture/system.md:3");
+    },
+  );
 
   it("asks about a file that a merge resolves to bytes neither side had", async () => {
     const { root, git, writeServer } = await resolvedMerge();

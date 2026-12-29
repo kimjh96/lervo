@@ -5,7 +5,10 @@ import { isSqliteLockContention } from "@lervo/sqlite-connection";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { checkDocumentFreshnessAtCommit } from "../src/document-freshness-commit-check.js";
-import { documentFreshnessCommitSuspicions } from "../src/document-freshness-commit-gate.js";
+import {
+  documentFreshnessCommitSuspicions,
+  type DocumentFreshnessMergeSides,
+} from "../src/document-freshness-commit-gate.js";
 import { confirmDocumentFreshnessSuspicion } from "../src/document-freshness-confirmation.js";
 import { defaultDocumentFreshnessPolicy } from "../src/document-freshness-contract.js";
 import {
@@ -63,11 +66,16 @@ function web(contents: Record<string, string> = documents) {
   }).web;
 }
 
-function commit(stagedPaths: string[], deleted: string[] = []) {
+function commit(
+  stagedPaths: string[],
+  deleted: string[] = [],
+  merge?: DocumentFreshnessMergeSides,
+) {
   const stored = web();
   return documentFreshnessCommitSuspicions({
     web: stored,
     stagedPaths,
+    merge,
     exists: (path) => !deleted.includes(path),
     kindOf: (path) =>
       documentFreshnessKind({
@@ -93,6 +101,17 @@ describe("ADR-0716 commit gate", () => {
     const suspicions = commit(["packages/hub/src/server.ts"], ["packages/hub/src/server.ts"]);
     expect(paths(suspicions)).toEqual(["README.md", "docs/architecture/system.md"]);
     expect(suspicions[0]).toMatchObject({ summary: true });
+  });
+
+  it("asks about what a merge brought in only of documents this side wrote", () => {
+    const [server, system] = ["packages/hub/src/server.ts", "docs/architecture/system.md"];
+    const asked = (merge: DocumentFreshnessMergeSides) =>
+      paths(commit([server, "notes.txt"], [], merge));
+    // The other side checked its change against the document as this side still has it.
+    expect(asked({ broughtIn: [server], writtenHere: ["notes.txt"] })).toEqual([]);
+    expect(asked({ broughtIn: [server], writtenHere: ["notes.txt", system] })).toEqual([system]);
+    // The resolution changed the file, so it is this commit's own.
+    expect(asked({ broughtIn: ["notes.txt"], writtenHere: [server] })).toEqual([system]);
   });
 
   it("lists nothing for a new record's Supersedes header, which the turn end handles", () => {

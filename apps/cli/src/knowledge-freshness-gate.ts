@@ -10,6 +10,7 @@ import {
   checkDocumentFreshnessAtCommit,
   documentFreshnessUncheckedNotice,
   DOCUMENT_FRESHNESS_COMMIT_GATE_MS,
+  type DocumentFreshnessMergeSides,
 } from "@lervo/repository-knowledge";
 
 import { inspectKnowledgeGitHooks } from "./knowledge-git-hooks.js";
@@ -78,27 +79,27 @@ async function mergedRevision(executionRoot: string, timeoutMs: number): Promise
 }
 
 /**
- * Those of the listed paths that the commit itself changes. One that ends a merge changes what
- * differs from both of its parents: the rest came with the other side, whose own commits were
- * checked where they were made. A turn end counts a merge the same way.
+ * The commit's paths, none left out, and how they divide between the sides of the merge it ends,
+ * undefined when it ends none. All of it is read within `timeoutMs`.
  */
-async function authoredPaths(
+async function commitChange(
   executionRoot: string,
   scope: CommitPathScope,
   listed: Promise<readonly string[]>,
   timeoutMs: number,
-): Promise<readonly string[]> {
+): Promise<{ paths: readonly string[]; merge?: DocumentFreshnessMergeSides }> {
   const until = performance.now() + timeoutMs;
   const [paths, merged] = await Promise.all([listed, mergedRevision(executionRoot, timeoutMs)]);
-  if (merged === null) return paths;
+  if (merged === null) return { paths };
   const left = Math.max(1, Math.floor(until - performance.now()));
   const cached = scope === "staged" ? ["--cached"] : [];
   const [sinceMerged, untracked] = await Promise.all([
     gitPaths(executionRoot, ["diff", ...cached, "--name-only", "-z", "--no-renames", merged], left),
     scope === "staged" ? [] : gitPaths(executionRoot, UNTRACKED_PATHS, left),
   ]);
-  const changed = new Set([...sinceMerged, ...untracked]);
-  return paths.filter((path) => changed.has(path));
+  const writtenHere = [...new Set([...sinceMerged, ...untracked])];
+  const here = new Set(writtenHere);
+  return { paths, merge: { broughtIn: paths.filter((path) => !here.has(path)), writtenHere } };
 }
 
 /**
@@ -150,10 +151,10 @@ export async function freshnessNoticeAtCommit(input: {
         ? undefined
         : repositorySnapshotGitHead(executionRoot, performance.now() + listing);
     };
-    const [paths, startRevision] = await Promise.all([
+    const [change, startRevision] = await Promise.all([
       listing <= 0
         ? null
-        : authoredPaths(
+        : commitChange(
             executionRoot,
             scope,
             (input.listPaths ?? commitPaths)(executionRoot, scope, listing),
@@ -164,7 +165,8 @@ export async function freshnessNoticeAtCommit(input: {
     const checked = await checkDocumentFreshnessAtCommit({
       root: executionRoot,
       stateRoot: evidenceRoot,
-      stagedPaths: paths,
+      stagedPaths: change?.paths ?? null,
+      merge: change?.merge,
       startRevision,
       now: input.now,
       deadlineMs: Math.min(DOCUMENT_FRESHNESS_COMMIT_GATE_MS, left()),
