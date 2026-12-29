@@ -13,11 +13,13 @@ type AgentAnswers = NonNullable<
   NonNullable<DocumentFreshnessStatusReport["suspicionQueue"]>["answers"]
 >;
 
-/** ADR-1064: what the last cycle made of the agents' confirmations: the code, what it means, and what follows. */
+/** ADR-1064: what the last cycle made of the answers it had: the code, what it means, and what follows. */
 const AGENT_ANSWERS_TEXT: Record<AgentAnswers, string> = {
   read: "agents' answers read",
   agent_store_unreadable:
     "agents' answers agent_store_unreadable (Lervo could not read what agents confirmed in the checkout, so it may ask again; the next cycle reads it again)",
+  own_answers_unreadable:
+    "agents' answers own_answers_unreadable (Lervo could not read what it answered itself, so it may ask again; the next cycle reads it again)",
   undecided:
     "agents' answers undecided (Lervo could not learn from Git what the confirmed paths hold, so every question stays; the next cycle asks Git again)",
   not_kept:

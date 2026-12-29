@@ -8,7 +8,7 @@ import { resolve } from "node:path";
 import { registerRepository } from "@lervo/repository-registry";
 import { afterEach, expect, it, vi } from "vitest";
 
-import { fixture } from "../../../packages/repository-knowledge-runtime/test/fixture.js";
+import { checkoutFixture } from "../../../packages/repository-knowledge-runtime/test/fixture.js";
 
 const ports = vi.hoisted(() => ({
   materialize: vi.fn(async () => "current"),
@@ -24,7 +24,7 @@ const { startHostKnowledgeResidents } = await import("../src/knowledge-host-resi
 const { residentStartFailureCode } = await import("../src/knowledge-host-resident-admission.js");
 const { inspectKnowledgeResidentHealth } = await import("@lervo/repository-knowledge-runtime");
 
-const fixtures: Awaited<ReturnType<typeof fixture>>[] = [];
+const fixtures: Awaited<ReturnType<typeof checkoutFixture>>[] = [];
 afterEach(async () => {
   vi.unstubAllEnvs();
   vi.clearAllMocks();
@@ -67,7 +67,7 @@ async function replace(path: string, content: string | Buffer) {
 }
 
 it("holds a checkout it cannot open under the failure's code, never as served, until its coordinate changes", async () => {
-  const checkout = await fixture(true);
+  const checkout = await checkoutFixture(true);
   fixtures.push(checkout);
   const state = resolve(checkout.directory, "user-state");
   await mkdir(state, { recursive: true, mode: 0o700 });

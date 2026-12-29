@@ -107,7 +107,10 @@ function answerDiffers(
 }
 
 /** Makes Git fail to say where a branch began, until the returned function is called. */
-async function withoutMergeBase(): Promise<() => void> {
+const withoutMergeBase = () => withFailingGit("merge-base");
+
+/** Makes Git fail at each call whose arguments hold `word`, until the returned function is called. */
+async function withFailingGit(word: string): Promise<() => void> {
   const real = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
   const programs = await mkdtemp(resolve(tmpdir(), "lervo-decision-git-"));
   const path = process.env.PATH;
@@ -115,7 +118,7 @@ async function withoutMergeBase(): Promise<() => void> {
     vi.unstubAllEnvs();
     await rm(programs, { recursive: true, force: true });
   });
-  const script = `#!/bin/sh\ncase "$*" in *merge-base*) exit 7;; esac\nexec '${real}' "$@"\n`;
+  const script = `#!/bin/sh\ncase "$*" in *"${word}"*) exit 7;; esac\nexec '${real}' "$@"\n`;
   await writeFile(resolve(programs, "git"), script);
   await chmod(resolve(programs, "git"), 0o755);
   vi.stubEnv("PATH", `${programs}:${path}`);
@@ -398,6 +401,29 @@ describe("after the store was started again (ADR-0930)", () => {
     },
   );
 
+  it("asks again for the lost records when Git removed the commit an unlisted one stood on", async () => {
+    const { root, git, write } = await lost("committed");
+    await write("docs/decisions/0003-other.md", other);
+    git("add", "-A");
+    const listed = await withoutMergeBase();
+    await requestDecisionComparisons({ workingDirectory: root, scope: "staged", now, limitMs });
+    listed();
+    const noted = git("rev-parse", "HEAD");
+    git("commit", "-q", "--amend", "-m", "docs: both");
+    git("reflog", "expire", "--expire=now", "--all");
+    git("gc", "-q", "--prune=now");
+    expect(() => git("cat-file", "-e", noted)).toThrow();
+    // While Git cannot say whether it has the commit, the records stay unread.
+    const answered = await withFailingGit("cat-file -e");
+    expect(await before(root, "git push origin limit")).toContain("[decision_comparison_unlisted]");
+    answered();
+    const said = await before(root, "git push origin limit");
+    expect(said).toContain(NEWER);
+    expect(said).toContain(RESTARTED);
+    expect(said).not.toContain("[decision_comparison_unlisted]");
+    expect(requests(root).map(({ path }) => path)).toContain(NEWER);
+  });
+
   it("fails the push that meets a damaged table, and says the restart at the next one", async () => {
     const { root } = await lost("committed");
     // Restarted by this push; then every page behind the list of tables is damaged.
@@ -448,6 +474,26 @@ describe("after the store was started again (ADR-0930)", () => {
       expect(await stop(root)).toBeNull();
     },
   );
+
+  it("does not say it about one when Git could not read, for one step, the commit an unlisted one stood on", async () => {
+    const { root, git } = await lost("committed");
+    git("switch", "-q", "main");
+    git("switch", "-q", "-c", "other");
+    const noted = git("rev-parse", "HEAD");
+    await writeFile(resolve(root, "docs/decisions/0003-other.md"), other);
+    git("add", "-A");
+    const listed = await withoutMergeBase();
+    await requestDecisionComparisons({ workingDirectory: root, scope: "staged", now, limitMs });
+    listed();
+    git("commit", "-q", "-m", "docs: other");
+    const base = git("merge-base", "main", "HEAD");
+    const read = await withFailingGit(`${base} ${noted} --`);
+    expect(await before(root, "git push origin other")).toContain("[decision_comparison_unlisted]");
+    read();
+    const said = await before(root, "git push origin other");
+    expect(said).toContain("0003-other.md");
+    expect(said).not.toContain(RESTARTED);
+  });
 
   it("asks again for the staged bytes of a record edited since", async () => {
     const { root, git, write } = await lost("staged");

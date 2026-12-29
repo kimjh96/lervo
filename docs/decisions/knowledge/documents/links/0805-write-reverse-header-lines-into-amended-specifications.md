@@ -3,7 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-09
 Amends: [ADR-0631](0631-write-reverse-adr-header-lines-as-insert-only-freshness-edits.md) (the lines come only from a record the web knows as an ADR; a line that would push the record past the documentation bound is not written)
-Amended by: [ADR-0876](0876-leave-reverse-header-lines-out-of-the-documentation-bound.md)
+Amended by: [ADR-0876](0876-leave-reverse-header-lines-out-of-the-documentation-bound.md), [ADR-0930](0930-compare-each-new-decision-record-with-the-older-ones.md) (a line may also come from a difference that two model comparisons found)
 Related: [ADR-0551](0551-measure-the-document-link-web-deterministically.md)
 
 ## Context

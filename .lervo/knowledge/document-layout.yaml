@@ -93,6 +93,10 @@ routes:
     path: knowledge/documents/capture
     priority: 97
     description: "How owner rules, corrections, and decisions stated in conversation become applied repository instructions without an owner review queue."
+  - id: knowledge.documents.freshness.answers
+    path: knowledge/documents/freshness/answers
+    priority: 98
+    description: "How an answer about a suspect document is kept, proven, and read, so that an answered question is not asked again."
   - id: knowledge.documents.freshness.detection
     path: knowledge/documents/freshness/detection
     priority: 98
