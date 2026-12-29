@@ -8,6 +8,7 @@ import {
   judgedTurnWords,
   sendBackCarries,
   type OwnerRuleTurnJudgment,
+  type PromiseWork,
   type RuleSendBackRecord,
   type RuleSendBackTurnPart,
   type TurnJudgmentEntry,
@@ -61,6 +62,8 @@ export async function sendBackRecorded(
     rules: readonly { ruleId: string; text: string }[];
     judgment: OwnerRuleTurnJudgment;
     send: readonly TurnJudgmentViolation[];
+    /** The records its promises were judged against (ADR-1118). */
+    work: PromiseWork | null;
   },
 ): Promise<void> {
   await ports.sendBack(
