@@ -14,9 +14,12 @@ import { ClauseComma } from "../ClauseComma";
  */
 export function ClauseCrossing({
   phase,
+  cut,
   ref,
 }: {
   phase: Extract<Phase, { kind: "crossing" }>;
+  /** Whether the sentence it started from was cut short, so its light stays off to the end. */
+  cut: boolean;
   ref: Ref<HTMLSpanElement>;
 }) {
   return (
@@ -44,7 +47,9 @@ export function ClauseCrossing({
                     place.target !== null && key === layerKey(place.target) ? undefined : true
                   }
                 >
-                  <ClauseWords kind={layer.item.kind}>{layer.item.text}</ClauseWords>
+                  <ClauseWords kind={layer.item.kind} cut={cut}>
+                    {layer.item.text}
+                  </ClauseWords>
                 </span>
               );
             })}

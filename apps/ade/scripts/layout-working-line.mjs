@@ -312,6 +312,66 @@ lineChecks["the sentence ends in an ellipsis where even its shortest form does n
   assert.ok(overflowed > 0, "no width made the sentence overflow");
 };
 
+/**
+ * The sweep's window is three times as wide as its words, and a list that scrolls grew sideways by
+ * it (Bora, 2026-12-29). The sentence is such a box: it clips, so its content's width is its own.
+ */
+lineChecks["the sweep adds no width to the box it stands in"] = async (page) => {
+  let past = 0;
+  for (const width of [240, 300, 360, 420]) {
+    await resize(page, width);
+    await show(page, { agents: 0 });
+    await show(page, { agents: 1 });
+    await words(page);
+    const seen = await page.evaluate((selector) => {
+      const swept = [...document.querySelectorAll(`${selector} [data-swept]`)].find(
+        (part) => part.closest('[class*="measure"]') === null,
+      );
+      const sentence = swept?.closest('[class*="sentence"]');
+      if (sentence === undefined) return null;
+      return {
+        window: swept.offsetWidth,
+        content: sentence.scrollWidth,
+        room: sentence.clientWidth,
+      };
+    }, ROW);
+    if (seen === null || seen.window <= seen.room) continue;
+    past += 1;
+    assert.ok(seen.content <= seen.room, `at ${width} px ${seen.content} px in ${seen.room} px`);
+  }
+  assert.ok(past > 0, "no width was narrower than the sweep's window");
+};
+
+/** The picture of the row's room, which holds the sentence and not the breathing dot. */
+const picture = (page) => page.locator(`${ROW} [class*="room"]`).first().screenshot();
+
+/**
+ * Words cut short end in one whole ellipsis with nothing drawn over it. The sweep once drew the
+ * whole words over it while every style said "ellipsis" (Mira, 2026-12-29), so this reads the
+ * picture: at any moment of the sweep it is the one under reduced motion, which draws plain words.
+ */
+lineChecks["words cut short look like plain words, their ellipsis whole"] = async (page) => {
+  let cut = 0;
+  for (const width of [220, 160, 120]) {
+    await resize(page, width);
+    await show(page, { agents: 0 });
+    await show(page, { agents: 3, background: 3, command: "A long command" });
+    await words(page);
+    if (!(await sentenceEllipsis(page)).overflows) continue;
+    cut += 1;
+    const drawn = [await picture(page)];
+    await page.waitForTimeout(SETTLE_MS / 4);
+    drawn.push(await picture(page));
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await settle(page);
+    const plain = await picture(page);
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    for (const each of drawn)
+      assert.ok(each.equals(plain), `at ${width} px something is drawn over the cut words`);
+  }
+  assert.ok(cut > 0, "no width cut the words short");
+};
+
 /** Every check of the working line, by name. */
 export const workingLineChecks = {
   ...lineChecks,
