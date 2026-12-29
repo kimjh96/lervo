@@ -150,11 +150,14 @@ async function splitSource(
     (version) => version !== null && madeOf.has(sha256(version)),
   );
   if (taken !== "none") return held;
+  const view = await viewBranch(input.checkoutRoot);
+  // Without the view's branch by name, its copy of the split cannot be told from one somebody took.
+  if (view === "delegation_unreadable") return held;
   // A pull request may have taken it and wait for its merge, which can still bring the index here.
   const takenElsewhere = await unmergedVersion(
     input.checkoutRoot,
     input.head,
-    await viewBranch(input.checkoutRoot),
+    view.branch,
     split.sourcePath,
     tookIt,
   );
@@ -162,14 +165,16 @@ async function splitSource(
 }
 
 /**
- * The branch the view's own base is kept on. It holds every waiting split, so it shows nothing
- * about who took one. While the delegation that names it cannot be read, it counts as any other,
- * and the split stays.
+ * The branch the view's own base is kept on, `null` without a delegation. It holds every waiting
+ * split, so it shows nothing about who took one. Continuity reports a delegation that cannot be read.
  */
-async function viewBranch(checkoutRoot: string): Promise<string | null> {
-  const loaded = await loadConvergenceDelegation(checkoutRoot).catch(() => null);
-  return loaded?.delegation.integrationTarget.ref ?? null;
-}
+const viewBranch = (
+  checkoutRoot: string,
+): Promise<{ branch: string | null } | "delegation_unreadable"> =>
+  loadConvergenceDelegation(checkoutRoot).then(
+    (loaded) => ({ branch: loaded?.delegation.integrationTarget.ref ?? null }),
+    () => "delegation_unreadable" as const,
+  );
 
 /**
  * Withdraws undone splits from the store, so a new split of the source can take their paths and a

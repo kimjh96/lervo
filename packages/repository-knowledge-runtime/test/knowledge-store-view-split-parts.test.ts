@@ -301,6 +301,18 @@ describe("the parts of a split in the knowledge store view", () => {
     expect(await partsIn((await sync(root)).viewRoot)).toEqual([]);
   });
 
+  it("stay while the delegation that names the view's branch cannot be read", async () => {
+    const root = await moved();
+    await split(root);
+    await commitGuide(root, OWN);
+    const path = join(root, ".lervo/knowledge/convergence-delegation.json");
+    const delegation = await readFile(path);
+    await writeFile(path, "{");
+    expect(await partsIn((await sync(root)).viewRoot)).toEqual(Object.keys(PARTS));
+    await writeFile(path, delegation);
+    expect(await partsIn((await sync(root)).viewRoot)).toEqual([]);
+  });
+
   it("leave when only a version from before the split named them", async () => {
     const root = await moved();
     const whole = await readFile(join(root, "docs/guide.md"), "utf8");
