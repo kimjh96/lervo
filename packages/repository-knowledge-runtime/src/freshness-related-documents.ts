@@ -5,6 +5,9 @@ import { sha256, type DocumentFreshnessFindingV1 } from "@lervo/repository-knowl
 import { freshnessBlob, freshnessExcerpt, freshnessGitOrEmpty } from "./freshness-git-evidence.js";
 
 const MAXIMUM_RELATED_DOCUMENTS = 3;
+/** The documents asked for each replacement path that they mention. */
+const MAXIMUM_CANDIDATES_PER_REPLACEMENT = 8;
+const MAXIMUM_EXCERPT_LINES = 10;
 
 /**
  * The documents a finding cites: its successor, and the documents its ADR-0716 relation
@@ -39,7 +42,8 @@ async function relatedCandidates(
       "*.md",
     ]);
     const found = output.split("\n").flatMap((line) => line.match(/^HEAD:(.+)$/u)?.[1] ?? []);
-    for (const path of found.filter(isEvidence).slice(0, 8)) candidates.push({ path, needle });
+    for (const path of found.filter(isEvidence).slice(0, MAXIMUM_CANDIDATES_PER_REPLACEMENT))
+      candidates.push({ path, needle });
   }
   return candidates;
 }
@@ -63,7 +67,9 @@ export async function freshnessRelatedDocuments(
     if (path === finding.documentPath || related.some((item) => item.path === path)) continue;
     const bytes = await freshnessBlob(root, finding.currentRevision, path);
     if (bytes === null) continue;
-    const excerpt = freshnessExcerpt(bytes.toString("utf8"), [needle]).slice(0, 10).join("\n");
+    const excerpt = freshnessExcerpt(bytes.toString("utf8"), [needle])
+      .slice(0, MAXIMUM_EXCERPT_LINES)
+      .join("\n");
     const hash = sha256(bytes);
     if (addEvidence(path, hash, `${path}\n${excerpt}`)) related.push({ path, hash, excerpt });
   }
