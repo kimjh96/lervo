@@ -17,6 +17,7 @@ const shownParts = {
   older_messages: "older messages",
   learned: "what Lervo learned",
   every_reply_rules: "the rules for every reply",
+  rules_and_memory: "rules and memory",
 };
 
 /**
@@ -30,6 +31,20 @@ function promptMarkNotRecorded(part: keyof typeof shownParts, error: unknown): s
     `Lervo could not record that this prompt carried ${shownParts[part]}, so a later prompt may carry it again`,
     error,
   );
+}
+
+/**
+ * Marks the rules and memory of an answer that is going out now. An answer past its deadline, or
+ * one whose hook no longer waits for it, reaches nobody, so its rules and memory come again.
+ */
+export async function markPromptDelivered(
+  context: PreparedTerminalPromptContext,
+  answer: { deadlineMs: number; awaited: () => boolean; stderr: (message: string) => void },
+): Promise<void> {
+  if (performance.now() >= answer.deadlineMs || !answer.awaited()) return;
+  await context
+    .markDelivered?.()
+    .catch((error: unknown) => answer.stderr(promptMarkNotRecorded("rules_and_memory", error)));
 }
 
 /** Marks what the delivered context showed, so a later prompt does not show it again. */

@@ -379,6 +379,7 @@ describe("ADR-1088 unlinked documents at Stop", () => {
         elapsed: 0,
         input: promptInput,
       },
+      () => true,
       (_kind, message) => late.push(message),
     );
     expect(answer.stdout).toContain("\\n  docs/specs/new.md");

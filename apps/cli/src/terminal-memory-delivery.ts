@@ -40,6 +40,7 @@ import {
 import { leaveForObservation } from "./terminal-knowledge-observation-wait.js";
 import {
   readTerminalKnowledgeSession,
+  type HoldDeliveredMark,
   writeTerminalKnowledgeSession,
 } from "./terminal-knowledge-session.js";
 
@@ -253,6 +254,8 @@ export async function deliverPromptMemory(input: {
   prompt: string | null;
   /** Asked once the memory is read, so the read runs beside what the room depends on. */
   characterLimit: () => Promise<number>;
+  /** Receives the write that marks these entries as delivered; without it, it is written at once. */
+  holdMark?: HoldDeliveredMark;
   /** The provider transcript, where the observer later checks what reached the model. */
   transcriptPath?: string;
   /**
@@ -298,7 +301,6 @@ export async function deliverPromptMemory(input: {
       `${input.providerSessionId}\0prompt-memory:${input.now.toISOString()}`,
     );
     const version = readKnowledgeStore(storage).version;
-    const next = { ...session, delivered: { ...session.delivered, ...recalled.deliveredText } };
     if (input.transcriptPath !== undefined)
       await leaveForObservation(
         input.evidenceRoot,
@@ -322,12 +324,18 @@ export async function deliverPromptMemory(input: {
         },
         input.now,
       );
-    await writeTerminalKnowledgeSession(
-      input.evidenceRoot,
-      input.provider,
-      input.providerSessionId,
-      next,
-    );
+    // Added to the state as it is then: the prompt's rules may be marked in between.
+    const mark = async () => {
+      const current = await readSession();
+      await writeTerminalKnowledgeSession(
+        input.evidenceRoot,
+        input.provider,
+        input.providerSessionId,
+        { ...current, delivered: { ...current.delivered, ...recalled.deliveredText } },
+      );
+    };
+    if (input.holdMark === undefined) await mark();
+    else input.holdMark(mark);
     recordKnowledgeDelivery(
       storage,
       {
