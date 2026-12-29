@@ -578,6 +578,19 @@ describe("landing judgments kept while the history stays (pli_552afa3b, pli_e8dc
     expect(await landedBy(root, [result], [later], kept)).toEqual(now);
   });
 
+  it("judges a merge again when a replace ref changes its parents, and once it is gone", async () => {
+    const first = await gitIn(root, "rev-parse", "main");
+    const approved = await commitIn(own, "A\nb\nc\n");
+    const merge = await land();
+    const kept = keptJudgments();
+    const landed = async () => (await landedBy(root, [merge], [approved], kept)).landed.get(merge);
+    expect(await landed()).toContain(approved);
+    await gitIn(root, "replace", "--graft", merge, first);
+    expect(await landed()).toBeUndefined();
+    await gitIn(root, "replace", "-d", merge);
+    expect(await landed()).toContain(approved);
+  });
+
   it("keeps no pair Git could not read, and asks of it again", async () => {
     const result = await commitIn(own, "A\nb\nc\n");
     await land();
