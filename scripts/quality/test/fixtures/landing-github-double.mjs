@@ -47,6 +47,7 @@ export function landingGitHubDouble({
   const pullRequests = new Map();
   const branches = new Map();
   const statuses = new StatusSlots();
+  const urgencies = new Map();
   const runs = [];
   const main = [];
   const mainRuns = [];
@@ -86,6 +87,7 @@ export function landingGitHubDouble({
         ...entry,
         fork: false,
         status: statuses.get(entry.head) ?? null,
+        urgency: urgencies.get(entry.head) ?? null,
       }));
     },
     async passed(head) {
@@ -102,7 +104,16 @@ export function landingGitHubDouble({
       comments.push({ number, body });
     },
     async writeStatus(head, status, description, targetUrl) {
-      statuses.set(head, { state: status, description, ...(targetUrl ? { targetUrl } : {}) });
+      const createdAt = new Date(now()).toISOString();
+      statuses.set(head, {
+        state: status,
+        description,
+        createdAt,
+        ...(targetUrl && { targetUrl }),
+      });
+    },
+    async markUrgent(head, description) {
+      urgencies.set(head, { state: "success", description });
     },
     async newestRun(head) {
       return runs.findLast((run) => run.head === head) ?? null;

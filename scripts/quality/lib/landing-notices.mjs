@@ -19,12 +19,17 @@ const OUTCOMES = {
     code: "landing_arguments",
     exitCode: EXIT.refused,
     text: () =>
-      "Use `land --pull-request <n> --head <full sha> --review <pli_...>`, `withdraw --head <full sha>`, or `rejoin --landing <n> --cause <pli_...>`.",
+      "Use `land --pull-request <n> --head <full sha> --review <pli_...>` with `--urgent <pli_...>` for a head that goes first, `withdraw --head <full sha>`, or `rejoin --landing <n> --cause <pli_...>`.",
   },
   reviewMissing: {
     code: "landing_review_missing",
     exitCode: EXIT.refused,
     text: () => "Name the record that approved this exact head with `--review <pli_...>`.",
+  },
+  urgentUnnamed: {
+    code: "landing_urgent_unnamed",
+    exitCode: EXIT.refused,
+    text: () => "Name the record that says why this head goes first with `--urgent <pli_...>`.",
   },
   notOpen: {
     code: "landing_not_open",
