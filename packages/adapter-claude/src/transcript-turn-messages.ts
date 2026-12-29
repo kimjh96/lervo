@@ -1,7 +1,7 @@
 // A turn's own words and tool calls from Claude Code's transcript (ADR-0738). Claude Code writes
 // each content block of an assistant message as its own line, all with the message's ID; the
 // text blocks of one message are one message here. What the agent says before a tool call is a
-// `thinking` block (`spokenWords`), and as much a message. Lines of a subagent (`isSidechain`), API error
+// `thinking` block (`spokenWords`), and as much a message, but one the provider retold. Lines of a subagent (`isSidechain`), API error
 // notices, and messages Claude Code made itself (`<synthetic>`) are not the agent's words. The
 // prompt that started a turn names it when no open-turn marker does.
 import type { KnowledgeTurnEntry } from "@lervo/adapter-contract";
@@ -37,16 +37,22 @@ interface Block {
   input?: unknown;
 }
 
+type TextEntry = Extract<KnowledgeTurnEntry, { kind: "text" }>;
+
 /** The words `block` says to the person, or null when it is anything else. */
-function wordsOf(block: Block | null, display: unknown): string | null {
+function wordsOf(block: Block | null, display: unknown): Pick<TextEntry, "text" | "retold"> | null {
   if (block?.type === "text" && typeof block.text === "string" && block.text.trim() !== "")
-    return block.text;
-  return block === null ? null : spokenWords(block, display);
+    return { text: block.text };
+  const retold = block === null ? null : spokenWords(block, display);
+  return retold === null ? null : { text: retold, retold: true };
 }
 
 export function claudeTurnMessages(transcriptLines: readonly string[]): KnowledgeTurnEntry[] {
   const entries: KnowledgeTurnEntry[] = [];
-  /** The text entry of each message ID, so later blocks of the same message join it. */
+  /**
+   * The text entry of each message ID, so later blocks of the same message join it. Words the agent
+   * wrote and words the provider retold stay apart, since only the first are its own wording.
+   */
   const texts = new Map<string, number>();
   for (const [line, text] of transcriptLines.entries()) {
     const record = assistantLine(text);
@@ -58,13 +64,14 @@ export function claudeTurnMessages(transcriptLines: readonly string[]): Knowledg
     for (const block of blocks as Block[]) {
       const words = wordsOf(block, record.thinkingDisplay);
       if (words !== null) {
-        const at = id === null ? undefined : texts.get(id);
+        const key = id === null ? null : `${words.retold === true ? "retold" : "own"}:${id}`;
+        const at = key === null ? undefined : texts.get(key);
         if (at === undefined) {
-          if (id !== null) texts.set(id, entries.length);
-          entries.push({ kind: "text", text: words, line });
+          if (key !== null) texts.set(key, entries.length);
+          entries.push({ kind: "text", ...words, line });
         } else {
-          const joined = entries[at] as { kind: "text"; text: string; line: number };
-          entries[at] = { ...joined, text: `${joined.text}\n\n${words}` };
+          const joined = entries[at] as TextEntry;
+          entries[at] = { ...joined, text: `${joined.text}\n\n${words.text}` };
         }
       } else if (block?.type === "tool_use" && typeof block.name === "string") {
         entries.push({

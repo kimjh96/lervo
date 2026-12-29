@@ -107,7 +107,13 @@ export async function judgeOwnerRuleTurn(input: {
         : {
             stage: "check",
             systemPrompt: ownerRuleTurnCheckInstruction,
-            request: ownerRuleTurnCheckRequest({ rule, kind: suspect.kind, text: suspect.text }),
+            request: ownerRuleTurnCheckRequest({
+              rule,
+              kind: suspect.kind,
+              text: suspect.text,
+              retold:
+                suspect.kind === "message" && input.evidence.messagesRetold.includes(suspect.index),
+            }),
           },
     );
     if (answer.status !== "answered") return null;

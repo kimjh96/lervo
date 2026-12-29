@@ -528,6 +528,7 @@ describe("one turn's judgment and its checks (ADR-0738)", () => {
     messages: ["Now the diffs.", "작업을 마쳤어요."],
     actions: [],
     actionsCut: [],
+    messagesRetold: [],
     actionsNotShown: 0,
     earlierTurnNotRead: false,
     records: [],

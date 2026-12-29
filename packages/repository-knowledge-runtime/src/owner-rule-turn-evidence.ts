@@ -221,6 +221,7 @@ export function turnJudgmentEvidence(input: {
     return {
       basis: "last_message",
       messages: last === null ? [] : [last],
+      messagesRetold: [],
       actions: [],
       actionsCut: [],
       actionsNotShown: 0,
@@ -231,6 +232,7 @@ export function turnJudgmentEvidence(input: {
     };
   const { starts } = input.transcript;
   const messages: string[] = [];
+  const messagesRetold: number[] = [];
   const actions: string[] = [];
   const places: TurnEvidencePlaces = {
     from: starts[0] ?? input.transcript.end,
@@ -243,6 +245,7 @@ export function turnJudgmentEvidence(input: {
   let actionsNotShown = 0;
   for (const entry of turnMessages.call(input.reading, input.transcript.lines)) {
     if (entry.kind === "text") {
+      if (entry.retold === true) messagesRetold.push(messages.length);
       messages.push(entry.text);
       places.messages.push(starts[entry.line] ?? null);
       continue;
@@ -264,6 +267,7 @@ export function turnJudgmentEvidence(input: {
   return {
     basis: "turn",
     messages,
+    messagesRetold,
     actions,
     actionsCut,
     actionsNotShown,

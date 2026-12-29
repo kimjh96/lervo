@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_67ab67b36153f5c37ba15ada"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Agents are no longer refused a tool call for the tone or language of a message that Claude Code summarized; what the message claims is still checked."

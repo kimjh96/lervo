@@ -31,6 +31,7 @@ const evidence: OwnerRuleTurnEvidence = {
   messages: ["Now the diffs.", "`pnpm test`와 v0.88.0을 확인했어요."],
   actions: ["read apps/cli/src/a.ts", "push"],
   actionsCut: [],
+  messagesRetold: [],
   actionsNotShown: 0,
   earlierTurnNotRead: false,
   records: [],
@@ -40,7 +41,12 @@ const evidence: OwnerRuleTurnEvidence = {
 describe("owner rule turn judgment contract (ADR-0738)", () => {
   it("builds both requests on providerOutputSchema contracts that copy no source data", () => {
     const judgment = ownerRuleTurnJudgmentRequest({ rules, evidence });
-    const check = ownerRuleTurnCheckRequest({ rule: rules[0]!, kind: "message", text: "Now." });
+    const check = ownerRuleTurnCheckRequest({
+      rule: rules[0]!,
+      kind: "message",
+      text: "Now.",
+      retold: false,
+    });
     for (const request of [judgment, check])
       expect(() =>
         assertProviderOutputSchemaForSource(request.responseContract.schema, {
@@ -70,6 +76,21 @@ describe("owner rule turn judgment contract (ADR-0738)", () => {
     expect(ownerRuleTurnJudgmentInstruction).toContain(
       "the end of an action cut short (actionsCut lists their positions)",
     );
+  });
+
+  it("tells both sessions which messages the provider retold, whose wording is not the agent's", () => {
+    const judgment = ownerRuleTurnJudgmentRequest({
+      rules,
+      evidence: { ...evidence, messagesRetold: [0] },
+    });
+    expect(judgment.untrustedTurn).toMatchObject({ messagesRetold: [0] });
+    const check = (retold: boolean) =>
+      ownerRuleTurnCheckRequest({ rule: rules[0]!, kind: "message", text: "Now.", retold })
+        .untrustedItem;
+    expect(check(true)).toEqual({ kind: "message", text: "Now.", retold: true });
+    expect(check(false)).toEqual({ kind: "message", text: "Now." });
+    for (const instruction of [ownerRuleTurnJudgmentInstruction, ownerRuleTurnCheckInstruction])
+      expect(instruction).toContain("it breaks no rule about how the agent speaks or writes");
   });
 
   it("reads one answer per listed rule and refuses anything outside the contract", () => {

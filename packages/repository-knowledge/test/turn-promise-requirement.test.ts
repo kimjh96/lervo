@@ -23,6 +23,7 @@ const evidence: OwnerRuleTurnEvidence = {
   messages: ["기록을 확인할게요.", "Juno에게 넣을게요. 다음 단계: pli_1"],
   actions: ["read a.ts"],
   actionsCut: [],
+  messagesRetold: [],
   actionsNotShown: 0,
   earlierTurnNotRead: false,
   records: [],
