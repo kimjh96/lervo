@@ -40,12 +40,21 @@ describe("a hosted session's hooks", () => {
   it("takes an every-reply hook alone or beside events, with one command and tool names", () => {
     const terminal = (value: object) =>
       hostedSessionHooksProblem({ ...hooks, terminal: { command: "lervo", events: [], ...value } });
-    const everyReply = { command: "lervo --every-reply", matcher: "Agent|WebFetch|mcp__.*" };
-    expect(terminal({ everyReply })).toBeNull();
-    expect(terminal({ everyReply, events: [{ name: "Stop" }] })).toBeNull();
-    expect(terminal({ everyReply: { ...everyReply, command: "" } })).not.toBeNull();
-    expect(terminal({ everyReply: { ...everyReply, command: "a\nb" } })).not.toBeNull();
-    expect(terminal({ everyReply: { ...everyReply, matcher: "Agent; rm" } })).not.toBeNull();
-    expect(terminal({ everyReply: { ...everyReply, matcher: "" } })).not.toBeNull();
+    const handler = {
+      event: "PostToolBatch",
+      command: "lervo --every-reply",
+      matcher: "Agent|WebFetch|mcp__.*",
+      timeoutSeconds: 10,
+    };
+    const one = (value: object) => terminal({ handlers: [{ ...handler, ...value }] });
+    expect(one({})).toBeNull();
+    expect(terminal({ handlers: [handler], events: [{ name: "Stop" }] })).toBeNull();
+    expect(terminal({ handlers: [] })).not.toBeNull();
+    expect(one({ command: "" })).not.toBeNull();
+    expect(one({ command: "a\nb" })).not.toBeNull();
+    expect(one({ event: "post batch" })).not.toBeNull();
+    expect(one({ matcher: "Agent; rm" })).not.toBeNull();
+    expect(one({ timeoutSeconds: 0 })).not.toBeNull();
+    expect(one({ matcher: "" })).not.toBeNull();
   });
 });

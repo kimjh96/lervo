@@ -191,7 +191,7 @@ impl Terminal {
             | Command::CoreReached
             | Command::OwnerStopped { .. }
             | Command::Release
-            | Command::Deliver { .. }
+            | Command::Deliver(_)
             | Command::Notice { .. } => {}
         }
     }

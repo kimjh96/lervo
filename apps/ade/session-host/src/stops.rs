@@ -112,15 +112,8 @@ impl<C: Core> Host<C> {
             // There is nothing to stop, and a message on its way is not written.
             None => reply.send(messages::interrupted(request, session)),
         }
-        let (core, told) = (Arc::clone(&self.core), session.as_str().to_owned());
-        let mut telling = Box::pin(async move { core.owner_stopped(&told).await });
-        // The first poll sends it, so the core hears of the stop before the provider does and
-        // before the owner's next words. Its answer may take as long as it takes.
-        let heard = tokio::select! {
-            biased;
-            heard = &mut telling => Some(heard),
-            () = std::future::ready(()) => None,
-        };
+        // The core hears of the stop before the provider does.
+        let unsaved = self.tell_of_stop(session).await;
         let brake = brake.filter(Brake::armed);
         // Without the bytes the session asks the core for them. A turn still being written is
         // asked once it is, as the bytes wait behind it.
@@ -128,34 +121,87 @@ impl<C: Core> Host<C> {
         if given && let Some(brake) = brake {
             brake.pull().await;
         }
-        let (turns, handle, stopped) = (
-            Arc::clone(&self.room.turns),
-            handle.clone(),
-            session.as_str().to_owned(),
-        );
+        let handle = handle.clone();
         tokio::spawn(async move {
-            let (kept, _) = tokio::join!(turns.save(), handle.send(Command::OwnerStopped { ask }));
+            let (unsaved, _) = tokio::join!(unsaved, handle.send(Command::OwnerStopped { ask }));
+            if let Some(code) = unsaved {
+                handle.send(notice(code)).await;
+            }
+        });
+    }
+
+    /// Holds the agent of a session whose provider makes way for its next run. No turn runs, and the
+    /// next run gives back what waited for it, as any run does once the owner stopped its session.
+    pub(crate) async fn stop_between_runs(
+        self: &Arc<Self>,
+        session: &Identifier,
+        request: &Identifier,
+        reply: Reply,
+    ) {
+        self.room.turns.stop(session.as_str());
+        // The next run may have come since, with a turn it was given before the line above.
+        let (running, _) = self.registry().native(session);
+        if let Some(handle) = running {
+            self.stop_for_owner(session, &handle, request, reply).await;
+            return;
+        }
+        reply.send(messages::interrupted(request, session));
+        let unsaved = self.tell_of_stop(session).await;
+        let (host, session) = (Arc::clone(self), session.clone());
+        tokio::spawn(async move {
+            let Some(code) = unsaved.await else {
+                return;
+            };
+            // The next run shows it, once it is there.
+            drop(host.lifecycle.lock().await);
+            let (running, _) = host.registry().native(&session);
+            if let Some(handle) = running {
+                handle.send(notice(code)).await;
+            }
+        });
+    }
+
+    /// Tells the core of the stop, which hears of it before the owner's next words. What this answers
+    /// saves the stop on both sides, for as long as the core takes, and answers the notice of one
+    /// that was not saved.
+    async fn tell_of_stop(
+        &self,
+        session: &Identifier,
+    ) -> impl Future<Output = Option<&'static str>> + Send + use<C> {
+        let (core, told) = (Arc::clone(&self.core), session.as_str().to_owned());
+        let mut telling = Box::pin(async move { core.owner_stopped(&told).await });
+        // The first poll sends it.
+        let heard = tokio::select! {
+            biased;
+            heard = &mut telling => Some(heard),
+            () = std::future::ready(()) => None,
+        };
+        let (turns, stopped) = (Arc::clone(&self.room.turns), session.as_str().to_owned());
+        async move {
+            let kept = turns.save().await;
             let heard = match heard {
                 Some(heard) => heard,
                 None => telling.await,
             };
-            let code = match (heard, kept) {
+            match (heard, kept) {
                 (StopHeard::Saved, _) => {
                     turns.stop_saved(&stopped).await;
-                    return;
+                    None
                 }
                 // The core says so itself.
-                (StopHeard::Held, true) => return,
-                (_, true) => STOP_UNSAVED,
-                (_, false) => STOP_UNKEPT,
-            };
-            let notice = Command::Notice {
-                code: code.to_owned(),
-                parameters: BTreeMap::new(),
-                created_at_ms: None,
-            };
-            handle.send(notice).await;
-        });
+                (StopHeard::Held, true) => None,
+                (_, true) => Some(STOP_UNSAVED),
+                (_, false) => Some(STOP_UNKEPT),
+            }
+        }
+    }
+}
+
+fn notice(code: &str) -> Command {
+    Command::Notice {
+        code: code.to_owned(),
+        parameters: BTreeMap::new(),
+        created_at_ms: None,
     }
 }
 

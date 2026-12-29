@@ -38,6 +38,7 @@ const CACHES: Record<PreparationCacheName, true> = {
   "patch-readings": true,
   "author-histories": true,
   "document-revisions": true,
+  "document-facts": true,
 };
 
 /** One cache that the last preparation to try could not store before it was stopped. */

@@ -465,7 +465,8 @@ export type PreparationCacheName =
   | "corpus-witness"
   | "patch-readings"
   | "author-histories"
-  | "document-revisions";
+  | "document-revisions"
+  | "document-facts";
 
 /**
  * A projection this preparation computed but did not store. The answer is unaffected; the next
@@ -479,15 +480,22 @@ export type UnstoredPreparationCache =
       maximumBytes: number;
     }
   | { cache: PreparationCacheName; code: "preparation_cache_directory_unsafe" }
-  | { cache: PreparationCacheName; code: "preparation_cache_write_failed"; reason: string }
+  | {
+      /** The relation web is a store of its own that a lint refreshes beside the projections. */
+      cache: PreparationCacheName | "relation-web";
+      code: "preparation_cache_write_failed";
+      reason: string;
+    }
   /** Git's record of a cut or replaced history could have changed while the histories were read. */
   | { cache: PreparationCacheName; code: "preparation_cache_history_moved" };
 
-/** What a write itself can fail with; whether a history moved is learned beside the write. */
+/**
+ * What a write of a cache itself can fail with; whether a history moved is learned beside the write.
+ */
 export type UnwrittenPreparationCache = Exclude<
   UnstoredPreparationCache,
   { code: "preparation_cache_history_moved" }
->;
+> & { cache: PreparationCacheName };
 
 /** Why a query could not search a current document's text. */
 export type UnsearchedDocumentReason =

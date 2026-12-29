@@ -1,14 +1,18 @@
 // A turn's own words and tool calls from Claude Code's transcript (ADR-0738). Claude Code writes
 // each content block of an assistant message as its own line, all with the message's ID; the
-// text blocks of one message are one message here. Lines of a subagent (`isSidechain`), API error
+// text blocks of one message are one message here. What the agent says before a tool call is a
+// `thinking` block (`spokenWords`), and as much a message. Lines of a subagent (`isSidechain`), API error
 // notices, and messages Claude Code made itself (`<synthetic>`) are not the agent's words. The
 // prompt that started a turn names it when no open-turn marker does.
 import type { KnowledgeTurnEntry } from "@lervo/adapter-contract";
+
+import { spokenWords } from "./spoken-words.js";
 
 interface AssistantLine {
   type?: unknown;
   isSidechain?: unknown;
   isApiErrorMessage?: unknown;
+  thinkingDisplay?: unknown;
   message?: { id?: unknown; model?: unknown; content?: unknown };
 }
 
@@ -25,6 +29,21 @@ function assistantLine(line: string): AssistantLine | null {
   return record;
 }
 
+interface Block {
+  type?: unknown;
+  text?: unknown;
+  thinking?: unknown;
+  name?: unknown;
+  input?: unknown;
+}
+
+/** The words `block` says to the person, or null when it is anything else. */
+function wordsOf(block: Block | null, display: unknown): string | null {
+  if (block?.type === "text" && typeof block.text === "string" && block.text.trim() !== "")
+    return block.text;
+  return block === null ? null : spokenWords(block, display);
+}
+
 export function claudeTurnMessages(transcriptLines: readonly string[]): KnowledgeTurnEntry[] {
   const entries: KnowledgeTurnEntry[] = [];
   /** The text entry of each message ID, so later blocks of the same message join it. */
@@ -36,21 +55,22 @@ export function claudeTurnMessages(transcriptLines: readonly string[]): Knowledg
     const content = record.message?.content;
     const blocks = typeof content === "string" ? [{ type: "text", text: content }] : content;
     if (!Array.isArray(blocks)) continue;
-    for (const block of blocks as { type?: unknown; text?: unknown; name?: unknown }[]) {
-      if (block?.type === "text" && typeof block.text === "string" && block.text.trim() !== "") {
+    for (const block of blocks as Block[]) {
+      const words = wordsOf(block, record.thinkingDisplay);
+      if (words !== null) {
         const at = id === null ? undefined : texts.get(id);
         if (at === undefined) {
           if (id !== null) texts.set(id, entries.length);
-          entries.push({ kind: "text", text: block.text, line });
+          entries.push({ kind: "text", text: words, line });
         } else {
           const joined = entries[at] as { kind: "text"; text: string; line: number };
-          entries[at] = { ...joined, text: `${joined.text}\n\n${block.text}` };
+          entries[at] = { ...joined, text: `${joined.text}\n\n${words}` };
         }
       } else if (block?.type === "tool_use" && typeof block.name === "string") {
         entries.push({
           kind: "tool",
           toolName: block.name,
-          input: (block as { input?: unknown }).input ?? {},
+          input: block.input ?? {},
           line,
         });
       }

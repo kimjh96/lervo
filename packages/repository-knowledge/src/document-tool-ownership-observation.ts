@@ -7,17 +7,20 @@ import { authorHistory } from "./document-author-history.js";
 import {
   declaredPackageManager,
   documentToolOwnership,
+  hasGeneratedFileMarker,
+  MARKER_BYTES,
   packageManagerWritesLockfile,
   RELEASE_PLEASE_CONFIGURATION_PATH,
   RELEASE_PLEASE_MANIFEST_PATH,
   releasePleaseChangelogPaths,
   type DocumentToolOwnershipEvidence,
 } from "./document-tool-ownership.js";
+import { heldTextFactsReader, type DocumentTextFactsReader } from "./document-text-facts.js";
 import { optionalGitRead } from "./optional-git-read.js";
 import { withProcessCostScope } from "./process-cost-observation.js";
+import type { RepositorySource } from "./types.js";
 
 const MAXIMUM_PATHS = 4096;
-const LEADING_BYTES = 1024;
 const CONFIGURATION_BYTES = 256 * 1024;
 
 async function json(root: string, path: string): Promise<unknown> {
@@ -30,25 +33,19 @@ async function json(root: string, path: string): Promise<unknown> {
   }
 }
 
-async function leadingContent(root: string, path: string): Promise<string | null> {
+/** Whether the file itself carries a marker; an unreadable file carries none. */
+async function fileCarriesMarker(root: string, path: string): Promise<boolean> {
   let handle;
   try {
     handle = await open(resolve(root, path), "r");
-    const buffer = Buffer.alloc(LEADING_BYTES);
-    const { bytesRead } = await handle.read(buffer, 0, LEADING_BYTES, 0);
-    return buffer.subarray(0, bytesRead).toString("utf8");
+    const buffer = Buffer.alloc(MARKER_BYTES);
+    const { bytesRead } = await handle.read(buffer, 0, MARKER_BYTES, 0);
+    return hasGeneratedFileMarker(buffer.subarray(0, bytesRead).toString("utf8"));
   } catch {
-    return null;
+    return false;
   } finally {
     await handle?.close();
   }
-}
-
-/** The leading bytes of a text already read, cut and decoded the way `leadingContent` reads them. */
-function leadingText(content: string): string {
-  return Buffer.from(content.slice(0, LEADING_BYTES + 1))
-    .subarray(0, LEADING_BYTES)
-    .toString("utf8");
 }
 
 /**
@@ -123,13 +120,14 @@ async function generatedAttributes(root: string, paths: readonly string[]): Prom
  * ADR-0473: the paths among `paths` that a repository tool owns, each with the evidence that
  * proves it. Every probe is read-only and fails toward user ownership: an unreadable
  * configuration, a missing Git history, or an unreadable file contributes no evidence. A path in
- * `contents` is judged by that text and its file is not opened again.
+ * `markers` is judged by that answer and its file is not opened again.
  */
 export async function observeToolGeneratedDocuments(input: {
   repositoryRoot: string;
   paths: readonly string[];
   roles?: readonly RepositoryDocumentRole[];
-  contents?: ReadonlyMap<string, string>;
+  /** Whether the text already read of a path carries a generated-file marker. */
+  markers?: ReadonlyMap<string, boolean>;
 }): Promise<Map<string, DocumentToolOwnershipEvidence[]>> {
   const root = resolve(input.repositoryRoot);
   const paths = [...new Set(input.paths)].sort().slice(0, MAXIMUM_PATHS);
@@ -149,13 +147,12 @@ export async function observeToolGeneratedDocuments(input: {
     ]),
   );
   for (const path of paths) {
-    const known = input.contents?.get(path);
     const evidence = documentToolOwnership({
       path,
       roles,
       generatorOutputs: outputs,
       generatedAttribute: attributes.has(path),
-      leadingContent: known === undefined ? await leadingContent(root, path) : leadingText(known),
+      generatedMarker: input.markers?.get(path) ?? (await fileCarriesMarker(root, path)),
       history: history.get(path) ?? [],
     });
     if (evidence.length > 0) owned.set(path, evidence);
@@ -163,24 +160,31 @@ export async function observeToolGeneratedDocuments(input: {
   return owned;
 }
 
+/** Whether each document carries a tool's marker, for those whose text tells. */
+export function generatedMarkersOf(
+  sources: readonly RepositorySource[],
+  factsOf: DocumentTextFactsReader,
+): Map<string, boolean> {
+  return new Map(
+    sources.flatMap((source): [string, boolean][] => {
+      const marker = factsOf(source)?.generatedMarker ?? null;
+      return marker === null ? [] : [[source.path, marker]];
+    }),
+  );
+}
+
 /**
- * The included Markdown sources of one scan that a repository tool owns. The text the scan holds
- * answers for the file, except where decoding dropped bytes, such as a byte order mark.
+ * The included Markdown sources of one scan that a repository tool owns. What was read from a
+ * document's text answers for its file, except where that text does not tell.
  */
 export async function toolGeneratedDocumentPaths(
   root: string,
-  scan: {
-    sources: readonly { path: string; status: string; byteCount: number; content?: string }[];
-  },
+  scan: { sources: readonly RepositorySource[] },
   taxonomy: { documentPolicy: { roles: readonly RepositoryDocumentRole[] } },
+  factsOf: DocumentTextFactsReader = heldTextFactsReader(),
 ): Promise<Set<string>> {
   const documents = scan.sources.filter(
     (source) => source.status === "included" && /\.md$/iu.test(source.path),
-  );
-  const contents = new Map(
-    documents.flatMap(({ path, byteCount, content }): [string, string][] =>
-      content !== undefined && Buffer.byteLength(content) === byteCount ? [[path, content]] : [],
-    ),
   );
   return new Set(
     (
@@ -188,7 +192,7 @@ export async function toolGeneratedDocumentPaths(
         repositoryRoot: root,
         paths: documents.map((source) => source.path),
         roles: taxonomy.documentPolicy.roles,
-        contents,
+        markers: generatedMarkersOf(documents, factsOf),
       })
     ).keys(),
   );

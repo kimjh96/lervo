@@ -1,5 +1,6 @@
-import { type KeyboardEvent, type ReactNode, type Ref, useLayoutEffect, useRef } from "react";
+import { type KeyboardEvent, type ReactNode, type Ref, useRef } from "react";
 
+import { useFieldHeight } from "./field-height";
 import { Presence } from "../Presence";
 import styles from "./InputField.module.css";
 
@@ -9,8 +10,9 @@ const LAST_LINE = "\n";
 /**
  * The text field of an input card. Enter submits and Shift+Enter starts a new line, and an input
  * method's composition is respected. With `maxLines`, the field grows with its text up to that
- * many lines and then scrolls. The placeholder is drawn over the empty field, so a change of its
- * words crossfades in place; it shows and hides with the text at once, as native fields do.
+ * many lines and then scrolls (`useFieldHeight`). The placeholder is drawn over the empty field, so
+ * a change of its words crossfades in place; it shows and hides with the text at once, as native
+ * fields do.
  */
 export function InputField(props: {
   label: string;
@@ -42,24 +44,9 @@ export function InputField(props: {
   suggestions?: { id: string; expanded: boolean; activeId: string | undefined } | undefined;
   ref?: Ref<HTMLTextAreaElement> | undefined;
 }) {
-  const own = useRef<HTMLTextAreaElement | null>(null);
   const backdrop = useRef<HTMLSpanElement | null>(null);
   const { maxLines, value, rows } = props;
-  // A new number of rows, as when the reply card opens, sizes the field again.
-  useLayoutEffect(() => {
-    const element = own.current;
-    if (element === null || maxLines === undefined) return;
-    element.style.height = "auto";
-    const style = getComputedStyle(element);
-    const lineHeight = Number.parseFloat(style.lineHeight);
-    // The field's height is its text's: the scroll height less its padding, which holds the card's
-    // padding that moved inside it (`--field-bleed-*`) and the field's own space around its lines.
-    // Counting that padding as text made a one-line field a further 12 px tall.
-    const padding = Number.parseFloat(style.paddingTop) + Number.parseFloat(style.paddingBottom);
-    const natural = element.scrollHeight - (Number.isNaN(padding) ? 0 : padding);
-    const limit = Number.isNaN(lineHeight) ? natural : lineHeight * maxLines;
-    element.style.height = `${Math.min(natural, limit)}px`;
-  }, [maxLines, value, rows]);
+  const { fieldRef, boxRef } = useFieldHeight({ value, rows, maxLines });
   const keyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.nativeEvent.isComposing) return;
     if (props.onKey?.(event) === true) {
@@ -76,56 +63,59 @@ export function InputField(props: {
     props.onSubmit();
   };
   const attach = (element: HTMLTextAreaElement | null) => {
-    own.current = element;
+    fieldRef.current = element;
     const { ref } = props;
     if (typeof ref === "function") ref(element);
     else if (ref !== null && ref !== undefined) ref.current = element;
   };
   return (
-    <span className={styles.box} data-input-field="">
-      {/* motion: Fixed parts */}
-      {props.decorate === undefined ? null : (
-        <span
-          ref={backdrop}
-          className={styles.backdrop}
+    <span ref={boxRef} className={styles.box} data-input-field="">
+      <span className={styles.words}>
+        {/* motion: Fixed parts */}
+        {props.decorate === undefined ? null : (
+          <span
+            ref={backdrop}
+            className={styles.backdrop}
+            data-size={props.size}
+            data-read-only={props.readOnly === true ? "" : undefined}
+            aria-hidden="true"
+          >
+            {props.decorate(value)}
+            {LAST_LINE}
+          </span>
+        )}
+        <textarea
+          ref={attach}
+          className={styles.field}
           data-size={props.size}
-          data-read-only={props.readOnly === true ? "" : undefined}
+          data-decorated={props.decorate === undefined ? undefined : ""}
+          aria-label={props.label}
+          aria-autocomplete={props.suggestions === undefined ? undefined : "list"}
+          aria-controls={props.suggestions?.expanded === true ? props.suggestions.id : undefined}
+          aria-activedescendant={props.suggestions?.activeId}
+          placeholder={props.placeholder}
+          disabled={props.disabled}
+          readOnly={props.readOnly}
+          rows={props.rows}
+          value={value}
+          onChange={(event) => props.onChange(event.target.value)}
+          onScroll={(event) => {
+            if (backdrop.current !== null)
+              backdrop.current.scrollTop = event.currentTarget.scrollTop;
+          }}
+          onKeyDown={keyDown}
+        />
+        <span
+          className={styles.placeholder}
+          data-placeholder=""
+          data-size={props.size}
           aria-hidden="true"
+          hidden={value !== ""}
         >
-          {props.decorate(value)}
-          {LAST_LINE}
+          <Presence dwell={false} as="span" contentKey={props.placeholder}>
+            {props.placeholder}
+          </Presence>
         </span>
-      )}
-      <textarea
-        ref={attach}
-        className={styles.field}
-        data-size={props.size}
-        data-decorated={props.decorate === undefined ? undefined : ""}
-        aria-label={props.label}
-        aria-autocomplete={props.suggestions === undefined ? undefined : "list"}
-        aria-controls={props.suggestions?.expanded === true ? props.suggestions.id : undefined}
-        aria-activedescendant={props.suggestions?.activeId}
-        placeholder={props.placeholder}
-        disabled={props.disabled}
-        readOnly={props.readOnly}
-        rows={props.rows}
-        value={value}
-        onChange={(event) => props.onChange(event.target.value)}
-        onScroll={(event) => {
-          if (backdrop.current !== null) backdrop.current.scrollTop = event.currentTarget.scrollTop;
-        }}
-        onKeyDown={keyDown}
-      />
-      <span
-        className={styles.placeholder}
-        data-placeholder=""
-        data-size={props.size}
-        aria-hidden="true"
-        hidden={value !== ""}
-      >
-        <Presence dwell={false} as="span" contentKey={props.placeholder}>
-          {props.placeholder}
-        </Presence>
       </span>
     </span>
   );

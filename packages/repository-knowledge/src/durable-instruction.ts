@@ -199,12 +199,13 @@ export async function createDurableInstructionPlan(input: {
   readRule?: (path: string) => Promise<string | null>;
   /**
    * Reads the planned rule's own current text, when that differs from `readRule`: in the store, a
-   * dormant rule can still be replaced, but restating it is a new statement that reactivates it.
+   * dormant rule can still be replaced, but restating it is a new statement that reactivates it,
+   * and so is stating a rule again whose sentences were partly replaced or ended.
    */
   readTarget?: (path: string) => Promise<string | null>;
   /**
-   * The state the planned rule is out of force in, with the store version that set it, or null
-   * for a rule in force or absent. It names the plan, so a statement made on a rule that has
+   * The state the planned rule is out of force in, or has sentences that are over in, with the
+   * store version that set it, or null for a rule in force whole or absent. It names the plan, so a statement made on a rule that has
    * changed state since an earlier one in the same words is a new statement, never its retry.
    */
   readTargetState?: (path: string) => Promise<string | null>;

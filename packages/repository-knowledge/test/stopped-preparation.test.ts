@@ -300,8 +300,10 @@ describe("what a stopped preparation could not store", () => {
     await block(root, "patch-readings");
     await stopWhileReading(root);
     await block(root, "file-reads");
+    await block(root, "document-facts");
     await failLint(root);
     expect(await recorded(root)).toEqual([
+      ["document-facts", FAILED],
       ["file-reads", FAILED],
       ["patch-readings", FAILED],
     ]);
@@ -309,6 +311,7 @@ describe("what a stopped preparation could not store", () => {
     const lint = await lintRepositoryKnowledge(root, { preparationCache: "reuse" });
     expect(lint.unstoredPreparationCaches).toEqual([
       expect.objectContaining({ cache: "file-reads", code: FAILED }),
+      expect.objectContaining({ cache: "document-facts", code: FAILED }),
     ]);
     expect(await recorded(root)).toEqual([["patch-readings", FAILED]]);
   });

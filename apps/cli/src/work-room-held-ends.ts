@@ -33,7 +33,21 @@ export class HeldEnds {
   /** The session's turn ended while what it started runs; it replaces an end held before. */
   hold(sessionId: string, ended: EndedWorkTurn, at: string, context: RoomContext): void {
     const startedMs = this.startOf(sessionId, ended);
-    this.ends.set(sessionId, { ended: { ...ended, startedMs }, at, context, waited: false });
+    const answered = this.answeredBy(sessionId, ended);
+    this.ends.set(sessionId, {
+      ended: { ...ended, startedMs, answered },
+      at,
+      context,
+      waited: false,
+    });
+  }
+
+  /**
+   * The owner's messages the turn `ended` ends answered, those of an end held before it too: each is
+   * read from the transcript once, at the first end after it.
+   */
+  answeredBy(sessionId: string, ended: EndedWorkTurn): readonly string[] {
+    return [...new Set([...(this.get(sessionId)?.answered ?? []), ...(ended.answered ?? [])])];
   }
 
   /** When the turn `ended` ends began: an end held before it is of the same turn, which goes on. */

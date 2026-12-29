@@ -34,10 +34,16 @@ export interface HostedLaunchRecord {
   /**
    * The Lervo terminal hooks the launch added for events the worktree's project settings lack,
    * and whether they run the host launcher or, on an older install, the CLI (ADR-0632, S2a).
-   * `everyReply` marks the ADR-0728 group added for the tools the knowledge handler does not
-   * answer. Absent when the project hooks every event and runs that group.
+   * `handlers` names Lervo's other handlers it added, such as `PostToolBatch --every-reply`
+   * (ADR-1099); records from before it may hold `everyReply` for one of them. Absent when the
+   * project runs them all.
    */
-  terminalHooks?: { events: string[]; via: "launcher" | "cli"; everyReply?: true };
+  terminalHooks?: {
+    events: string[];
+    via: "launcher" | "cli";
+    handlers?: string[];
+    everyReply?: true;
+  };
   /**
    * The agent whose session this is, and every agent the conversation started with (Lervo ADE
    * agents, "Participants and sessions"). Absent for a conversation started without agents.

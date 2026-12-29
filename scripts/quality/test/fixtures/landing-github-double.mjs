@@ -14,6 +14,11 @@ const CODE_QUALITY_STATE = {
   cancelled: CHECK_STATE.failed,
 };
 
+/** A reader of approvals that finds every head approved in `records`. */
+export const approvedIn =
+  (...records) =>
+  () => ({ approved: true, records, unknown: [] });
+
 /** The newest landing status of each head, and every one written before, newest first. */
 class StatusSlots extends Map {
   written = [];
