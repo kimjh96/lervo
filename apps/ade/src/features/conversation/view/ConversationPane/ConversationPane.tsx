@@ -175,10 +175,17 @@ export function ConversationPane(props: {
 
 /**
  * The key of the conversation the window shows (`shownSession`), as each window lands. One that
- * still opens shows no session's rows yet, so its view starts with all of them.
+ * still opens shows no session's rows yet, so its view starts with all of them. Every conversation
+ * shares the store, so as the pane mounts the store still holds the conversation it replaces: that
+ * one's session is not shown here. Counted, it made the first session of this conversation another
+ * one's, and the view mounted again as its rows landed: the reply card, which both conversations
+ * show as one glass, dropped its glass and opened it anew (pli_61fd1d99).
  */
 function useShownSession(opening: boolean): number {
-  const sessionId = useConversationStore((store) => (opening ? null : store.sessionId));
+  const [replaced] = useState(() => useConversationStore.getState().holder);
+  const sessionId = useConversationStore((store) =>
+    opening || store.holder === replaced ? null : store.sessionId,
+  );
   const [shown, setShown] = useState(NO_SESSION);
   const next = shownSession(shown, sessionId);
   if (next !== shown) setShown(next);
