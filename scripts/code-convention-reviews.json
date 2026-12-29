@@ -102,7 +102,7 @@
     },
     {
       "path": "packages/event-contract/src/redaction.ts",
-      "contentHash": "sha256:dfbfc57a79cb44138f20ab3164e6886b5e0efc38f894636c75a6cb7685d96d6c",
+      "contentHash": "sha256:90dfdfdb710cbda5802346574bb0209b5b0b34676c927a9857ab881dd9375f6c",
       "responsibility": "Canonical event payload privacy enforcement",
       "rationale": "The module owns the common event privacy boundary and its declarative allowlist and payload-schema registries. Feature payloads, such as native-skill, practice, plan-ledger, hosted-session, base-delivery, room, coordination, and agent commitment ones, add only declarative entries from their own modules, and coordinate checks a schema cannot state live in payload-coordinates.ts, keyed by event type. Provider output interpretation, persistence, and scheduling stay elsewhere.",
       "disposition": "cohesive"
@@ -130,7 +130,7 @@
     },
     {
       "path": "packages/repository-knowledge/src/agent-memory-delivery.ts",
-      "contentHash": "sha256:cd9784ccb56344fc2f1a5f8e8aed35ec9b9052a88010e7843d55131e36e1f704",
+      "contentHash": "sha256:853c6dc42ce229dce304018e09f0cf987c240413a0cc9f3e539ca23719bfb0c4",
       "responsibility": "Pure selection of the agent memory a session receives at each moment",
       "rationale": "Session start, a read or action, a recall, and a handoff choose from the same entries under one contract: what rests or was already given is left out, the same canon note and acknowledgement line go with each text, and one selection shape reports what was loaded and cut. The module reads no store, clock, or anchor; the store read, anchor states, and the canon check live in their own modules. A split by moment would copy the shared text layout and the given-once rule.",
       "disposition": "cohesive"
@@ -151,9 +151,9 @@
     },
     {
       "path": "packages/repository-knowledge/src/document-normalization.ts",
-      "contentHash": "sha256:c7fd50e275694ae12ebd8ae0fc7b5035c41df4440dbe5319d60ca04ab32a8d71",
+      "contentHash": "sha256:0a177085500ad81e3e48c6ff24b0232545f72fabe9b4a440ca3140c464d10407",
       "responsibility": "Reviewed document normalization lifecycle",
-      "rationale": "One rewrite lifecycle binds profiles, candidates, exact plans, and atomic apply. Observation, resource tracking, selection, caching, tool ownership, protected fragments, the failed-shard split (ADR-0752), bridge rebinding (ADR-0912), refused answers, authorship, and older ids (ADR-1042) are apart. Coverage is guarded before provider calls; a same-snapshot mismatch is stale (ADR-0604), the split layout judges oversized documents (ADR-0653), and an inspection takes a caller's scan (ADR-1058).",
+      "rationale": "One rewrite lifecycle binds profiles, candidates, exact plans, and atomic apply. Observation, resources, selection, caching, tool ownership, protected fragments, shard splits (ADR-0752), bridge rebinding (ADR-0912), refusal, authorship, and older ids (ADR-1042) are apart. Coverage is guarded before calls; a same-snapshot mismatch is stale (ADR-0604), the split layout judges oversized documents (ADR-0653), and an inspection takes a caller's scan and its text facts (ADR-1058, ADR-1081).",
       "disposition": "cohesive"
     },
     {
@@ -200,9 +200,9 @@
     },
     {
       "path": "packages/repository-knowledge/src/lint-query.ts",
-      "contentHash": "sha256:63e508f30b3193831b62ea39eec5d93346244687b716bfc1654b28883432e1a9",
+      "contentHash": "sha256:3472b9abbeba41b1069faec10c53236a72d985870dec736b32af03686ea5fbec",
       "responsibility": "Repository knowledge lifecycle lint",
-      "rationale": "Query behavior, safe publication access, drift, absent publications, the one scan (lint-scan.ts), kept Git histories (lint-git-history.ts), generated outputs, and stored knowledge (ADR-1058) were extracted; the rest validates layout, normalization, and lineage and composes the parts, store mode included (ADR-0687). Layout lint maps blocking findings to errors and capacity advisories to warnings (ADR-0583). Completeness admission stays in scan-completeness.ts; older ids in legacy-snapshot-ids.ts.",
+      "rationale": "Queries, publication access, drift, the one scan and its text facts (lint-scan.ts, ADR-1081), Git histories (lint-git-history.ts), generated outputs, and stored knowledge (ADR-1058) were extracted; the rest validates layout, normalization, and lineage and composes the parts, store mode included (ADR-0687). Layout lint maps blocking findings to errors and capacity advisories to warnings (ADR-0583). Completeness admission stays in scan-completeness.ts; older ids in legacy-snapshot-ids.ts.",
       "disposition": "cohesive"
     },
     {
@@ -214,14 +214,14 @@
     },
     {
       "path": "packages/repository-knowledge/src/types.ts",
-      "contentHash": "sha256:0eecb4f2889c30c74f288dd55c4e0838b014b5ca3d76ca2879fe5b6f581af4e1",
+      "contentHash": "sha256:b197f1b4d9c05d3a80d07a5e294710d7167bfb72583040e9d217b6927439c033",
       "responsibility": "Repository knowledge public contract types",
-      "rationale": "Declarative contracts for scan, source, projection, query, lint, impact, and migration: coverage, incomplete scans, retention markers (ADR-0544, ADR-0831), projection keys (ADR-0843), knowledge authority (ADR-0687), conversation language (ADR-0726), the abort signal (ADR-0825), preparation caches (ADR-0831, ADR-0837, ADR-0839, ADR-0990), unit identity (ADR-0842), unsearched documents (ADR-0906), replaced Lervo bytes (ADR-0933), and unstored lint caches (ADR-1058). No decisions or effects.",
+      "rationale": "Contracts for scan, source, projection, query, lint, impact, and migration: coverage, incomplete scans, retention markers (ADR-0544, ADR-0831), projection keys (ADR-0843), knowledge authority (ADR-0687), conversation language (ADR-0726), the abort signal (ADR-0825), preparation caches (ADR-0831, ADR-0837, ADR-0839, ADR-0990), unit identity (ADR-0842), unsearched documents (ADR-0906), replaced Lervo bytes (ADR-0933), and unstored lint caches (ADR-1058, ADR-1081). No decisions or effects.",
       "disposition": "cohesive"
     },
     {
       "path": "packages/repository-knowledge/src/work-record.ts",
-      "contentHash": "sha256:6fe8e0e00091d8685e00c392a2423e86cd4bc1bb565b8cfeb5a48fcf29f3133f",
+      "contentHash": "sha256:6c15309976b52ad3d16bb0a33fb0d9c531520f9ced66442de3b262772f0d078a",
       "responsibility": "Work record ledger model and its fold",
       "rationale": "It declares the work record, its parties, the ledger events and state, and the fold that applies them, one record change at a time in foldRecordChange; each ledger map, set, or count changes with the fold (ADR-0879). Plan items fold in the same pass (ADR-0836). Which maps are kept as rows and how they layer is in work-ledger-kept and work-ledger-layers (ADR-0826). Turn ends, moves, answers, calls, names, waits, closed reviews, and approvals are decided in their own work-record modules.",
       "disposition": "cohesive"

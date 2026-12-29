@@ -5,6 +5,9 @@
  * Git gives no answer about is left out alone.
  */
 
+import { lstat } from "node:fs/promises";
+import { join } from "node:path";
+
 import type { TrackedBlobs } from "./document-code-name-sources.js";
 import { residentGit } from "./document-freshness-resident-git.js";
 
@@ -12,6 +15,18 @@ import { residentGit } from "./document-freshness-resident-git.js";
 function foldersOf(path: string): string[] {
   const parts = path.split("/");
   return parts.slice(1).map((_, at) => parts.slice(0, at + 1).join("/"));
+}
+
+/** Those of the paths where the checkout has a link. */
+async function linkedPaths(root: string, paths: ReadonlySet<string>): Promise<Set<string>> {
+  const linked = await Promise.all(
+    [...paths].map(async (path) => {
+      // A place that cannot be read is left to Git, whose answer decides.
+      const found = await lstat(join(root, path)).catch(() => null);
+      return found?.isSymbolicLink() === true ? [path] : [];
+    }),
+  );
+  return new Set(linked.flat());
 }
 
 /** A name below no folder, which Git never refuses for where it stands. */
@@ -66,10 +81,15 @@ export async function gonePaths(
   tracked: Pick<TrackedBlobs, "paths" | "elsewhere">,
   paths: Iterable<string>,
 ): Promise<Set<string>> {
-  const missing = [...new Set(paths)].filter(
+  const absent = [...new Set(paths)].filter(
     (path) =>
       !tracked.paths.has(path) && !foldersOf(path).some((folder) => tracked.elsewhere.has(folder)),
   );
+  // Git refuses a path at or behind a link, and each refusal costs more questions, so those paths
+  // are left out before it is asked.
+  const places = (path: string) => [...foldersOf(path), path];
+  const links = await linkedPaths(root, new Set(absent.flatMap(places)));
+  const missing = absent.filter((path) => !places(path).some((place) => links.has(place)));
   // Asked as a file and as a folder: only a closing slash lets a pattern for folders match a folder
   // that is not there. A path is left out when either question is refused or answered.
   const forms = (path: string) => [path, `${path}/`];

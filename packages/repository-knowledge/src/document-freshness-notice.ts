@@ -142,6 +142,14 @@ export function documentFreshnessUncheckedNotice(subject: string, reasonCode: st
   return `Lervo could not check documents for ${subject} (${reasonCode}); the turn end, else the resident, checks it.`;
 }
 
+/** Stands before the notice of a check that ran before its command staged anything. */
+export const DOCUMENT_FRESHNESS_ANY_CHANGE_CHECKED =
+  "Lervo checked every change this command may commit, staged or not.";
+
+/** Follows a merge's notice when Git did not say, for `code`, what it merged by itself. */
+export const documentFreshnessUnreadMergeNotice = (code: string): string =>
+  `${code}: Lervo could not read what Git merged by itself, so documents you updated in this merge may be listed too. Confirm each of those that still holds.`;
+
 interface SummaryDocument {
   documentPath: string;
   areas: number;

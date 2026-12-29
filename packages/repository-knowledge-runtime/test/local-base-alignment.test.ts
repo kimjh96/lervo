@@ -1,14 +1,11 @@
 // ADR-0704 on real Git repositories, after ADR-0708 retired publication: the resident keeps the
 // checkout's base branch at its remote copy, replays Lervo's own commits on top, holds on anything
 // of the owner's, and records holds and rewrites in its own private file.
-import { execFileSync } from "node:child_process";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import { KNOWLEDGE_OUTPUT_COMMIT_IDENTITY } from "../src/knowledge-output-commit.js";
 import {
   acknowledgeLocalBaseMove,
   alignAndRecordLocalBase,
@@ -17,66 +14,15 @@ import {
   nextLocalBaseRecord,
   readLocalBaseRecord,
 } from "../src/local-base-alignment.js";
+import {
+  commit,
+  git,
+  lervo,
+  removeLocalBaseRepositories,
+  repositories,
+} from "./local-base-fixture.js";
 
-const roots: string[] = [];
-afterEach(async () => {
-  await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
-});
-
-const OWNER = {
-  GIT_AUTHOR_NAME: "Owner",
-  GIT_AUTHOR_EMAIL: "owner@example.invalid",
-  GIT_COMMITTER_NAME: "Owner",
-  GIT_COMMITTER_EMAIL: "owner@example.invalid",
-};
-
-function git(cwd: string, args: string[], env: Record<string, string> = OWNER): string {
-  return execFileSync("git", args, {
-    cwd,
-    encoding: "utf8",
-    env: { ...process.env, ...env, GIT_CONFIG_NOSYSTEM: "1" },
-  }).trim();
-}
-
-async function commit(
-  cwd: string,
-  path: string,
-  content: string,
-  env: Record<string, string> = OWNER,
-): Promise<string> {
-  await writeFile(join(cwd, path), content);
-  git(cwd, ["add", path], env);
-  git(cwd, ["commit", "--quiet", "--no-verify", "-m", `change ${path}`], env);
-  return git(cwd, ["rev-parse", "HEAD"]);
-}
-
-const lervo = KNOWLEDGE_OUTPUT_COMMIT_IDENTITY as unknown as Record<string, string>;
-
-/** A bare remote, the owner's checkout, and a second clone that advances the remote. */
-async function repositories() {
-  const root = await mkdtemp(resolve(tmpdir(), "lervo-local-base-"));
-  roots.push(root);
-  const remote = join(root, "remote.git");
-  const checkout = join(root, "checkout");
-  const other = join(root, "other");
-  git(root, ["init", "--quiet", "--bare", "--initial-branch=main", remote]);
-  git(root, ["clone", "--quiet", remote, checkout]);
-  git(checkout, ["checkout", "--quiet", "-b", "main"]);
-  await commit(checkout, "a.md", "a\n");
-  git(checkout, ["push", "--quiet", "origin", "main"]);
-  git(checkout, ["remote", "set-head", "origin", "main"]);
-  git(root, ["clone", "--quiet", remote, other]);
-  /** Another commit lands on the remote; unless `fetch` is false, the checkout's last fetch sees it. */
-  const advance = async (path = "b.md", content = "b\n", fetch = true) => {
-    git(other, ["pull", "--quiet", "--ff-only", "origin", "main"]);
-    const sha = await commit(other, path, content);
-    git(other, ["push", "--quiet", "origin", "main"]);
-    if (fetch) git(checkout, ["fetch", "--quiet", "origin"]);
-    return sha;
-  };
-  const head = () => git(checkout, ["rev-parse", "HEAD"]);
-  return { checkout, advance, head };
-}
+afterEach(removeLocalBaseRepositories);
 
 describe("keeping the base branch at its remote copy (ADR-0704, ADR-0708)", () => {
   it("is current at the remote copy, and fast-forwards a base that holds nothing else", async () => {

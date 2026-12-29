@@ -61,7 +61,7 @@ const NEXT_STEPS: Readonly<Record<string, string>> = {
   restatement_unchanged:
     "The words kept beside the rule gave the same rule again, so it stays in force as it is.",
   restates_inactive_rule:
-    "The words gave a rule that was ended before, and words said earlier never bring one back. The rule named in corrects stays in force as it is; to state the ended rule again, quote what the owner says now.",
+    "The words gave a rule that was ended before, and words said earlier never bring one back. The rules in force stay as they are; to state the ended rule again, quote what the owner says now.",
   restated_rule_not_in_force:
     "The rule named in corrects went out of force before the correction was applied, so nothing was put in force. lervo knowledge rules lists the rules that are.",
   later_owner_words_kept:

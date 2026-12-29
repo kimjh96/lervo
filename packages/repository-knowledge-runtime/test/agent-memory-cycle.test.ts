@@ -27,6 +27,7 @@ import {
   readAgentMemoryStepFailures,
   runAgentMemoryStep,
 } from "../src/agent-memory-step-failures.js";
+import { backfillLessonFiles } from "../src/agent-memory-lesson-files.js";
 import { backfillSubjectOrigins } from "../src/agent-memory-subject-origins.js";
 import { runGovernedCaptureCall } from "../src/instruction-capture-assessment.js";
 import { terminalTranscriptPosition } from "../src/terminal-skill-queue.js";
@@ -40,6 +41,10 @@ vi.mock("@lervo/agent-workforce", async (actual) => {
 vi.mock("../src/agent-memory-rise.js", async (actual) => {
   const rise = await actual<typeof import("../src/agent-memory-rise.js")>();
   return { ...rise, riseAgentMemory: vi.fn(rise.riseAgentMemory) };
+});
+vi.mock("../src/agent-memory-lesson-files.js", async (actual) => {
+  const files = await actual<typeof import("../src/agent-memory-lesson-files.js")>();
+  return { ...files, backfillLessonFiles: vi.fn(files.backfillLessonFiles) };
 });
 vi.mock("../src/agent-memory-subject-origins.js", async (actual) => {
   const origins = await actual<typeof import("../src/agent-memory-subject-origins.js")>();
@@ -239,6 +244,21 @@ describe("agent memory upkeep in the resident (ADR-0693, ADR-0701)", () => {
     expect(backfillSubjectOrigins).toHaveBeenCalledTimes(3);
     // The failure was kept as the origins step, and the backfill that finished removed it.
     expect(await readAgentMemoryStepFailures(storage.paths.repositoryRoot)).toEqual([]);
+  });
+
+  it("gives older lessons their files, and keeps a failure of it as its own step (ADR-1074)", async () => {
+    const { root, storage } = await project();
+    vi.mocked(backfillLessonFiles)
+      .mockRejectedValueOnce(new Error("store unreadable"))
+      .mockResolvedValueOnce({ status: "completed", changed: 3, kept: 0, version: 9 });
+    const cycle = () =>
+      runAgentMemoryCycle(context(storage), { openStore: openStore(storage), unkept });
+    await cycle();
+    expect(await readAgentMemoryStepFailures(root)).toEqual([
+      expect.objectContaining({ step: "lesson_files", code: "store unreadable" }),
+    ]);
+    expect(await cycle()).toMatchObject({ lessonFiles: 3 });
+    expect(await readAgentMemoryStepFailures(root)).toEqual([]);
   });
 
   it("keeps a pushed commit's failed check, and says when the checks cannot be read (ADR-0896)", async () => {

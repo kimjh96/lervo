@@ -4,8 +4,10 @@ import {
 } from "./repository-runtime-validation.mjs";
 import { writeRepositoryRuntimeInventory } from "./repository-runtime-inventory.mjs";
 import { resolve } from "node:path";
+import { NODE_BUNDLE_TARGET } from "../../shared/node-bundle-target.mjs";
 import { nodeSqliteBundlePlugin } from "./node-sqlite-bundle.mjs";
 import { knowledgeLedgerFoldRulesDefine } from "./knowledge-ledger-fold-rules.mjs";
+import { workLedgerFoldRulesDefine } from "./work-ledger-fold-rules.mjs";
 import { assertCommandStartBudget } from "./command-start-budget.mjs";
 import { cliUsageTextPlugin } from "./cli-usage-text.mjs";
 import { declaringModuleImportsPlugin } from "./declaring-module-imports.mjs";
@@ -34,7 +36,7 @@ function runtimeBundleOptions(repositoryRoot, defines) {
     metafile: true,
     platform: "node",
     plugins: [repositoryRuntimeValidationPlugin(repositoryRoot), nodeSqliteBundlePlugin],
-    target: "node22.13",
+    target: NODE_BUNDLE_TARGET,
   };
 }
 
@@ -108,6 +110,7 @@ export async function buildRepositoryRuntime(
   const runtimeDefines = {
     ...defines,
     ...(await knowledgeLedgerFoldRulesDefine(build, repositoryRoot)),
+    ...(await workLedgerFoldRulesDefine(build, repositoryRoot)),
   };
   const members =
     validators ?? (await buildRepositoryRuntimeValidators(build, repositoryRoot, outputDirectory));
@@ -126,7 +129,7 @@ export async function buildRepositoryRuntime(
     plugins: [
       ...options.plugins,
       whole.plugin,
-      ...(includeCli ? [await cliUsageTextPlugin(repositoryRoot)] : []),
+      ...(includeCli ? [await cliUsageTextPlugin(build, repositoryRoot)] : []),
       declaringModuleImportsPlugin(repositoryRoot),
     ],
     outdir: outputDirectory,

@@ -4,7 +4,7 @@ import {
   checksSettled,
   failedCheckLessons,
   failedChecks,
-  lessonPaths,
+  failingPlaces,
   namedFiles,
   type CheckRun,
   type FailedCheck,
@@ -12,7 +12,7 @@ import {
 
 import { recordWorkMemory } from "./agent-memory-from-work.js";
 import { baseRef } from "./agent-memory-git.js";
-import { changedFiles, fixedFiles, holdsCommit } from "./agent-memory-pushed-change.js";
+import { changedFiles, filesAt, fixedFiles, holdsCommit } from "./agent-memory-pushed-change.js";
 import {
   holdPushedHead,
   listPushedHeads,
@@ -83,12 +83,12 @@ function pushedAfter(head: PushedHead, heads: readonly PushedHead[]): PushedHead
 
 /**
  * What the failed runs said, with the files each names among those the change and its fix touched. A
- * log also names the tools it ran, so any other file says nothing of what to fix.
+ * log also names the tools it ran, so any other file counts only as a place it says it failed at.
  */
 async function readFailures(
   forge: CheckForge,
   runs: readonly CheckRun[],
-  touched: readonly string[],
+  files: { readonly touched: readonly string[]; readonly repository: readonly string[] },
   late: boolean,
 ): Promise<FailedCheck[]> {
   const failures: FailedCheck[] = [];
@@ -106,7 +106,8 @@ async function readFailures(
       check,
       reason,
       unread,
-      files: namedFiles(reason ?? "", { changed: touched, repository: [] }),
+      files: namedFiles(reason ?? "", { changed: files.touched, repository: [] }),
+      places: failingPlaces(reason ?? "", files.repository),
     });
   }
   return failures;
@@ -120,11 +121,10 @@ function lessonFiles(
   named: readonly string[],
   fixed: readonly string[],
   changed: readonly string[],
-): string[] {
-  if (named.length === 0 && !fixed.some((path) => changed.includes(path)))
-    return lessonPaths(changed);
+): readonly string[] {
+  if (named.length === 0 && !fixed.some((path) => changed.includes(path))) return changed;
   const about = [...new Set([...named, ...fixed])];
-  return lessonPaths(about.length > AGENT_MEMORY_LIST_LIMIT && named.length > 0 ? named : about);
+  return about.length > AGENT_MEMORY_LIST_LIMIT && named.length > 0 ? named : about;
 }
 
 /** Reads one head's checks. Answers the lessons written, or null while a run can still change them. */
@@ -142,9 +142,11 @@ async function settleHead(
   if (failed.length === 0) return 0;
   const changed = await changedFiles(root, head.commit, base);
   const fixed = next === undefined ? [] : await fixedFiles(root, head.commit, next.commit);
-  const failures = await readFailures(forge, failed, [...new Set([...changed, ...fixed])], late);
+  const touched = [...new Set([...changed, ...fixed])];
+  const repository = await filesAt(root, head.commit);
+  const failures = await readFailures(forge, failed, { touched, repository }, late);
   const lessons = failedCheckLessons(head.commit, failures, runs);
-  for (const { subject, text, files } of lessons) {
+  for (const { subject, text, files, places } of lessons) {
     const refused = await recordWorkMemory(
       store,
       {
@@ -152,7 +154,8 @@ async function settleHead(
         agent: { agentId: head.agentId, workspaceId: head.workspaceId },
         commit: head.commit,
         lesson: { subject, text },
-        paths: lessonFiles(files, fixed, changed),
+        // A test the change broke from outside it is where the lesson is needed next (ADR-1074).
+        paths: [...new Set([...lessonFiles(files, fixed, changed), ...places])],
       },
       checkEvidence,
       now,

@@ -17,6 +17,15 @@
   transition: color var(--motion-duration-color) var(--motion-easing-standard);
 }
 
+/* An ellipsis needs one line of text in a block, which can be narrower than its words. */
+.text[data-shortens] {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .text[data-tone="link"] {
   color: var(--color-text-link);
 }

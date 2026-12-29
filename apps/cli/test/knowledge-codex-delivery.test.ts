@@ -19,6 +19,7 @@ const thread = "thread-1";
 
 const prompt = (root: string) =>
   promptKnowledge({
+    characterLimit: async () => null,
     evidenceRoot: root,
     executionRoot: root,
     provider: "codex",

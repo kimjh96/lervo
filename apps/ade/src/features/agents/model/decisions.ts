@@ -23,12 +23,6 @@ export const PRODUCT_OWNER_ROLE = "product-owner";
 export const productOwnerRole = (roles: readonly HireableRole[]): HireableRole | undefined =>
   roles.find((role) => role.roleId === PRODUCT_OWNER_ROLE);
 
-/** A role's description as one line: its first sentence. */
-export function firstSentence(description: string): string {
-  const end = description.search(/[.!?](\s|$)/u);
-  return end === -1 ? description : description.slice(0, end + 1);
-}
-
 /**
  * The participants a new conversation starts with when the person chose none: the team's product
  * owner, or else a Product Owner that Lervo hires (ADR-0646; Lervo ADE agents, "Participants and

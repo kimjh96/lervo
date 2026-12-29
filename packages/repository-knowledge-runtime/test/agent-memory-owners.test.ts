@@ -98,12 +98,16 @@ async function publish(
 }
 
 /** What a new process reads of `agent`'s memory, and how many texts it opens for it. */
-async function readInNewProcess(storage: KnowledgeStoreStorage, agent: string | null) {
+async function readInNewProcess(
+  storage: KnowledgeStoreStorage,
+  agent: string | null,
+  subject?: string,
+) {
   vi.resetModules();
   const { readAgentMemory } = await import("../src/agent-memory-read.js");
   const get = vi.spyOn(storage.artifacts, "get");
   try {
-    const { entries, unreadable } = await readAgentMemory(storage, agent);
+    const { entries, unreadable } = await readAgentMemory(storage, agent, subject);
     return {
       subjects: entries.map((stored) => stored.entry.subject).sort(),
       unreadable,
@@ -151,6 +155,68 @@ it("opens one agent's texts alone once the owners are kept (pli_dd8c5c87)", asyn
   });
   expect((await readInNewProcess(storage, other)).subjects).toHaveLength(theirs.length + 1);
   expect((await readInNewProcess(storage, null)).subjects).toHaveLength(all + 2);
+});
+
+it("opens only the text on a subject, and those whose subject no ID says (pli_c5bdf349)", async () => {
+  const storage = await filled();
+  await readInNewProcess(storage, agentId);
+  const one = { subjects: ["mine/one"], unreadable: [], opened: 1 };
+  expect(await readInNewProcess(storage, agentId, "mine/one")).toEqual(one);
+  expect(await readInNewProcess(storage, agentId, "theirs/1")).toEqual({
+    subjects: [],
+    unreadable: [],
+    opened: 0,
+  });
+  // A risen lesson's ID says neither its agent nor its subject, so its text is opened to tell.
+  await publish(storage, [entry(agentId, "mine/risen")], () => `memory_${"f".repeat(24)}`);
+  expect(await readInNewProcess(storage, agentId, "mine/risen")).toEqual({
+    subjects: ["mine/risen"],
+    unreadable: [],
+    opened: 1,
+  });
+  expect(await readInNewProcess(storage, agentId, "mine/one")).toEqual({ ...one, opened: 2 });
+});
+
+it("takes a read of one subject for nothing more in the same process", async () => {
+  const storage = await filled();
+  vi.resetModules();
+  const { readAgentMemory } = await import("../src/agent-memory-read.js");
+  const subjects = async (agent: string | null, subject?: string) =>
+    (await readAgentMemory(storage, agent, subject)).entries.map((of) => of.entry.subject).sort();
+  expect(await subjects(agentId, "mine/one")).toEqual(["mine/one"]);
+  expect(await subjects(agentId)).toEqual(mine);
+  // The texts it passed over stay remembered, so the next whole read opens none again.
+  expect(await subjects(agentId, "mine/one")).toEqual(["mine/one"]);
+  const get = vi.spyOn(storage.artifacts, "get");
+  expect(await subjects(agentId)).toEqual(mine);
+  expect(get).not.toHaveBeenCalled();
+  get.mockRestore();
+  expect(await subjects(null)).toHaveLength(mine.length + theirs.length);
+  // Answered from the remembered read of every agent, the subject still narrows it.
+  expect(await subjects(agentId, "mine/two")).toEqual(["mine/two"]);
+});
+
+it("asks for many texts together, and never for more than the store takes at once", async () => {
+  const storage = await filled();
+  const get = storage.artifacts.get.bind(storage.artifacts);
+  let open = 0;
+  let most = 0;
+  const spy = vi.spyOn(storage.artifacts, "get").mockImplementation(async (uri) => {
+    most = Math.max(most, (open += 1));
+    try {
+      return await get(uri);
+    } finally {
+      open -= 1;
+    }
+  });
+  try {
+    vi.resetModules();
+    const { readAgentMemory } = await import("../src/agent-memory-read.js");
+    expect((await readAgentMemory(storage, null)).entries).toHaveLength(66);
+  } finally {
+    spy.mockRestore();
+  }
+  expect(most).toBe(64);
 });
 
 it("reads every text again when the owners' file is gone or damaged", async () => {

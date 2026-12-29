@@ -20,7 +20,7 @@ import { comparisons, verdicts } from "./measure-verdicts.mjs";
 import { environment, serveScriptedCore, sleep, waitForFile } from "./scripted-core.mjs";
 import { sharedTargetDir, targetDir } from "./shared-target.mjs";
 import { rerunHolding } from "./target-lock.mjs";
-import { memoryGrowth, watchMemory } from "./webview-memory.mjs";
+import { memoryGrowth, memoryOpening, watchMemory } from "./webview-memory.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 // Cargo builds into the shared target in a linked worktree (`shared-target.mjs`).
@@ -122,7 +122,7 @@ async function measure(scenario) {
       await waitForFile(report, REPORT_WAIT_MS).finally(async () => {
         const samples = await memory?.stop();
         if (samples !== undefined)
-          Object.assign(growth, memoryGrowth(samples), {
+          Object.assign(growth, memoryGrowth(samples), memoryOpening(samples), {
             memorySamplesMb: samples.map(({ bytes }) => Math.round(bytes / 1024 / 1024)),
           });
       });

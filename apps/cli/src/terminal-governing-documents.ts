@@ -2,13 +2,15 @@
 // of a context (ADR-1022). An agent reads a file before it edits it, so this is the last place
 // Lervo can name the document before the edit. It names paths only, holds no call, and claims no
 // reading: whether the agent opens a document is judged from the turn's own calls.
+import { resolve } from "node:path";
+
 import {
   documentsNamingFile,
   readGoverningIndex,
   type KnowledgeDeliveryTrigger,
 } from "@lervo/repository-knowledge";
 
-import { isMarkdown, namedFileLine } from "./governing-preference.js";
+import { isFile, isMarkdown, namedFileLine } from "./governing-preference.js";
 import { answerLength } from "./terminal-call-selection.js";
 import {
   MAXIMUM_GOVERNING_TOLD_PATHS,
@@ -21,12 +23,28 @@ const HEADING =
 const MAXIMUM_NOTICE_CHARACTERS = 1_500;
 const SEPARATOR_CHARACTERS = "\n\n".length;
 
-/** The files the call's own reads and writes name; a directory names no file. */
-function namedFiles(triggers: readonly KnowledgeDeliveryTrigger[]): string[] {
-  const paths = triggers.flatMap((trigger) =>
-    trigger.kind === "read" || trigger.kind === "write" ? trigger.paths : [],
-  );
-  return [...new Set(paths)].filter((path) => !path.endsWith("/") && !isMarkdown(path));
+/**
+ * The files the call's own reads and writes name; a directory names no file. A command's words
+ * reach a trigger as paths, and a document that writes the folder `pr/` names `pr`, so a word
+ * counts only when it is a file of the checkout. A certain write may be about to make its file.
+ */
+function namedFiles(
+  executionRoot: string,
+  triggers: readonly KnowledgeDeliveryTrigger[],
+  told: readonly string[],
+): string[] {
+  const paths = triggers.flatMap((trigger) => {
+    if (trigger.kind !== "read" && trigger.kind !== "write") return [];
+    const mayMake = trigger.kind === "write" && trigger.possible !== true;
+    return trigger.paths.filter(
+      (path) =>
+        !path.endsWith("/") &&
+        !isMarkdown(path) &&
+        !told.includes(path) &&
+        (mayMake || isFile(resolve(executionRoot, path))),
+    );
+  });
+  return [...new Set(paths)];
 }
 
 /** What the answer says when documents name more files than it has room for. */
@@ -62,6 +80,8 @@ function fittedNotice(
  */
 export function governingDocumentsNotice(input: {
   evidenceRoot: string;
+  /** The checkout the call works in, whose files the triggers' paths are relative to. */
+  executionRoot: string;
   triggers: readonly KnowledgeDeliveryTrigger[];
   session: TerminalKnowledgeSession;
   /** Where the answer's text ends at most, and the texts it already carries before this notice. */
@@ -69,7 +89,7 @@ export function governingDocumentsNotice(input: {
   before: readonly string[];
 }): { text: string | null; session: TerminalKnowledgeSession } | null {
   const told = input.session.governingToldPaths ?? [];
-  const paths = namedFiles(input.triggers).filter((path) => !told.includes(path));
+  const paths = namedFiles(input.executionRoot, input.triggers, told);
   if (paths.length === 0) return null;
   const index = readGoverningIndex(input.evidenceRoot, { paths });
   if (index === null) return null;

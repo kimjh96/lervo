@@ -157,7 +157,7 @@ const UNSTORED_CACHE_TEXT = {
   writeFailed: (reason: string) => `the write failed with ${reason}`,
 } as const;
 
-function unstoredCacheCause(unstored: UnstoredPreparationCache): string {
+export function unstoredCacheCause(unstored: UnstoredPreparationCache): string {
   switch (unstored.code) {
     case "preparation_cache_oversize":
       return UNSTORED_CACHE_TEXT.oversize(unstored.bytes, unstored.maximumBytes);

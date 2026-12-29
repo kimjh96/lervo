@@ -1,7 +1,6 @@
 // ADR-1066, ADR-1094: what removed a code name or a path that a document still states, read from Git
 // for its evidence.
 import {
-  freshnessEvidenceFileAllowed,
   isRepositoryPathName,
   sha256,
   type DocumentFreshnessRemovedName,
@@ -33,6 +32,9 @@ export interface FreshnessNameRemoval extends DocumentFreshnessRemovedName {
   removals: Array<{ commit: string; subject: string; diff: string }>;
 }
 
+/** Whether a file that Git names here may be named or sent (ADR-1100). */
+type IsEvidence = (path: string) => boolean;
+
 /** Git's pattern for the name as a word. */
 const wordOf = (name: string) => `(^|[^A-Za-z0-9_])${name}([^A-Za-z0-9_]|$)`;
 
@@ -59,13 +61,14 @@ interface ChangedSource {
 
 /**
  * The sources in which a commit changed how often the name stands, `heldIn` first. A file is left
- * out when its bytes may not be sent under its name before or after the commit: a renamed file's
+ * out when it is no evidence under its name before or after the commit: a renamed file's
  * diff holds the lines of both. The names come from Git's own list, never from the diff's text.
  */
 async function sentSources(
   root: string,
   commit: string,
   stated: DocumentFreshnessRemovedName,
+  isEvidence: IsEvidence,
 ): Promise<ChangedSource[]> {
   const output = await freshnessGitOrEmpty(root, [
     ...["show", "--format=", "--name-status", "-z", "-M", "--pickaxe-regex"],
@@ -82,7 +85,7 @@ async function sentSources(
     else if (status === "M") changed.push({ before, after: before });
   }
   const sent = ({ before, after }: ChangedSource) =>
-    freshnessEvidenceFileAllowed(before) && (after === null || freshnessEvidenceFileAllowed(after));
+    isEvidence(before) && (after === null || isEvidence(after));
   return changed
     .filter(sent)
     .sort(
@@ -121,11 +124,12 @@ async function removingDiff(
   root: string,
   commit: string,
   stated: DocumentFreshnessRemovedName,
+  isEvidence: IsEvidence,
 ): Promise<string> {
   const word = new RegExp(`(?<![A-Za-z0-9_])${stated.name}(?![A-Za-z0-9_])`, "u");
   const kept: string[] = [];
   let bytes = 0;
-  for (const source of await sentSources(root, commit, stated)) {
+  for (const source of await sentSources(root, commit, stated, isEvidence)) {
     const lines = await changedLines(root, commit, source);
     const near = new Set<number>();
     for (const [index, line] of lines.entries())
@@ -154,7 +158,12 @@ interface RemovalFacts {
 }
 
 /** Where a commit moved the files of a path, as lines of evidence. */
-async function movedTo(root: string, commit: string, path: string): Promise<string> {
+async function movedTo(
+  root: string,
+  commit: string,
+  path: string,
+  isEvidence: IsEvidence,
+): Promise<string> {
   const output = await freshnessGitOrEmpty(root, [
     ...["diff", "--name-status", "-z", "-M", "--diff-filter=R", `${commit}^`, commit],
   ]);
@@ -163,8 +172,7 @@ async function movedTo(root: string, commit: string, path: string): Promise<stri
   for (let at = 0; at + 2 < fields.length; at += 3) {
     const [before, after] = [fields[at + 1]!, fields[at + 2]!];
     if (before !== path && !before.startsWith(`${path}/`)) continue;
-    if (freshnessEvidenceFileAllowed(before) && freshnessEvidenceFileAllowed(after))
-      moved.push(`${before} was renamed to ${after}`);
+    if (isEvidence(before) && isEvidence(after)) moved.push(`${before} was renamed to ${after}`);
   }
   const left = moved.length - MAXIMUM_MOVED_FILES;
   return [
@@ -178,17 +186,16 @@ async function removedPathFacts(
   root: string,
   currentRevision: string,
   { name: path, line, writtenIn }: DocumentFreshnessRemovedName,
+  isEvidence: IsEvidence,
 ): Promise<RemovalFacts> {
   const { deletedIn, hash } = await freshnessDeletedPath(root, path, writtenIn);
   const removals: RemovalFacts["removals"] = [];
   if (deletedIn !== "") {
     const subject = await freshnessGitOrEmpty(root, ["show", "-s", "--format=%s", deletedIn]);
-    const diff = await movedTo(root, deletedIn, path);
+    const diff = await movedTo(root, deletedIn, path, isEvidence);
     removals.push({ commit: deletedIn, subject: subject.trim(), diff });
   }
-  const namesakes = (await freshnessBasenameReplacements(root, path)).filter(
-    freshnessEvidenceFileAllowed,
-  );
+  const namesakes = await freshnessBasenameReplacements(root, path, isEvidence);
   const statement = [
     `${path} does not exist at ${currentRevision}; it did at ${writtenIn}, which wrote line ${line} of the document.`,
     ...(namesakes.length === 0 ? [] : [`Files with its name now: ${namesakes.join(", ")}.`]),
@@ -201,6 +208,7 @@ async function removedCodeNameFacts(
   root: string,
   currentRevision: string,
   stated: DocumentFreshnessRemovedName,
+  isEvidence: IsEvidence,
 ): Promise<RemovalFacts> {
   const { name, heldIn, writtenIn } = stated;
   const range = `${writtenIn}..${currentRevision}`;
@@ -211,7 +219,10 @@ async function removedCodeNameFacts(
   const removals: FreshnessNameRemoval["removals"] = [];
   for (const change of found)
     if (change !== null && !removals.some((item) => item.commit === change.commit))
-      removals.push({ ...change, diff: await removingDiff(root, change.commit, stated) });
+      removals.push({
+        ...change,
+        diff: await removingDiff(root, change.commit, stated, isEvidence),
+      });
   const current = await freshnessBlob(root, currentRevision, heldIn);
   const hash =
     current === null ? (await freshnessDeletedPath(root, heldIn, writtenIn)).hash : sha256(current);
@@ -228,9 +239,10 @@ export async function freshnessNameRemoval(
   currentRevision: string,
   stated: DocumentFreshnessRemovedName,
   maximumBytes: number,
+  isEvidence: IsEvidence,
 ): Promise<{ entry: FreshnessNameRemoval; hash: string; text: string; truncated: boolean }> {
   const factsOf = isRepositoryPathName(stated.name) ? removedPathFacts : removedCodeNameFacts;
-  const { hash, statement, removals } = await factsOf(root, currentRevision, stated);
+  const { hash, statement, removals } = await factsOf(root, currentRevision, stated, isEvidence);
   const textOf = () =>
     [
       stated.heldIn,

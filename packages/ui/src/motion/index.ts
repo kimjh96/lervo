@@ -1,5 +1,5 @@
 export { useArrivals } from "./arrivals";
-export { Arriving, useArrivesOnMount } from "./arriving";
+export { afterMotion, Arriving, useArrivesOnMount } from "./arriving";
 export { type ShownItem, useDeparting, useDepartingInPlace } from "./departing";
 export { motionsOf } from "./ended";
 export { onItsWay, startMotion, startMotionsOnTheirFrame } from "./first-frame";
@@ -17,6 +17,7 @@ export {
 } from "./leaving";
 export { dropAfterShown, useMoved, usePlaceKeys } from "./moving";
 export { enteringMs, leavingMs, reducedMotion } from "./reduced-motion";
+export { type StatusTone, useStrength } from "./strength";
 export {
   closedMargins,
   holdSpace,

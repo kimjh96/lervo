@@ -63,10 +63,10 @@ export class RepositoryFileReadCache {
     loaded: KeyedPreparationProjection | null,
     private readonly now: () => number,
     /**
-     * The paths whose text the caller reads from the scan. Their bytes are read even when the stamp
-     * has not moved, and their verdict is made from those bytes.
+     * Whether the caller needs the text of these bytes from the scan. Then the file is read even
+     * when its stamp has not moved, and its verdict is made from what was read.
      */
-    private readonly holdsText: (path: string) => boolean = () => false,
+    private readonly needsText: (path: string, contentHash: string) => boolean = () => false,
   ) {
     const header = loaded?.header as { schemaVersion?: unknown } | null | undefined;
     this.changed = header?.schemaVersion !== FILE_READ_CACHE_SCHEMA_VERSION;
@@ -100,7 +100,7 @@ export class RepositoryFileReadCache {
     this.statistics.read = 0;
   }
 
-  /** Decides one admitted candidate, reading its bytes when its stamp moved or its text is held. */
+  /** Decides one admitted candidate, reading its bytes when its stamp moved or its text is needed. */
   async source(
     absolute: string,
     walked: BigIntStats,
@@ -108,7 +108,11 @@ export class RepositoryFileReadCache {
   ): Promise<RepositorySource> {
     const key = entryKey(source.path, fileStamp(walked));
     const cached = this.previous.get(key);
-    if (cached !== undefined && cached[0] === source.byteCount && !this.holdsText(source.path)) {
+    if (
+      cached !== undefined &&
+      cached[0] === source.byteCount &&
+      (cached[2] !== null || !this.needsText(source.path, cached[1]))
+    ) {
       this.current.set(key, cached);
       this.deferred.set(source.path, key);
       this.statistics.reused++;

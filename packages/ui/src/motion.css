@@ -66,29 +66,10 @@
   }
 }
 
-/* A breath: a wave from 0 to 1 and back that a status paints as its strength (ADE motion, "Working
-   status"). A status keeps it on and pauses it while still, since WebKit sets an element's opacity
-   at once when an animation is taken off it; a change of state moves what the status makes of the
-   wave instead. */
-@property --lervo-breath {
-  syntax: "<number>";
-  inherits: false;
-  initial-value: 0;
-}
-
-@keyframes lervo-breathe {
-  from {
-    --lervo-breath: 0;
-  }
-
-  to {
-    --lervo-breath: 1;
-  }
-}
-
-/* The same breath as an element's own opacity, for a mark that breathes and never changes state
-   while it does, such as a wait's dot: it runs on the compositor, where a registered number
-   repaints on the main thread each frame (ADE motion, "Performance"). */
+/* A breath: a status mark's own opacity from whole to the breath's faintest and back (ADE motion,
+   "Working status"). An opacity loop runs on the compositor; a loop that repaints makes a rendering
+   update of every frame, and WebKit gives a page's garbage back late or never while one runs (ADE
+   motion, "Performance"). */
 @keyframes lervo-breathe-opacity {
   from {
     opacity: 1;
@@ -99,16 +80,28 @@
   }
 }
 
-/* A sweep: a band of light that crosses its words once per period and leaves them (ADE motion,
-   "Waiting"). A view paints the band at the middle of a background three times its own width, so
-   the band starts and ends just outside it. */
+/* A sweep: a band of light that crosses its place once per period and leaves it (ADE motion,
+   "Waiting"). A view paints the band across an element of its place's size, which its place clips,
+   so the band starts and ends just outside it. */
 @keyframes lervo-sweep {
   from {
-    background-position: 100% 0;
+    transform: translateX(-100%);
   }
 
   to {
-    background-position: 0% 0;
+    transform: translateX(100%);
+  }
+}
+
+/* What a sweep's band shows, in a box of the band's own size inside it: it moves back as far as
+   the band moves on, so it stands still while the band passes over it. */
+@keyframes lervo-sweep-still {
+  from {
+    transform: translateX(100%);
+  }
+
+  to {
+    transform: translateX(-100%);
   }
 }
 

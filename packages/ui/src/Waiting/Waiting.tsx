@@ -24,6 +24,11 @@ export function Waiting(props: {
    * instead of spilling out past the space as it grows.
    */
   justify?: "start" | "end" | "center";
+  /**
+   * Whether the parent holds the wait's space, as a view that opens behind it does: the words only
+   * fade in and out, and no space opens or closes for them (`Presence`).
+   */
+  held?: boolean;
   className?: string | undefined;
 }) {
   const [shown, setShown] = useState(false);
@@ -35,7 +40,7 @@ export function Waiting(props: {
   }, [leaving]);
   return (
     <span className={[styles.waiting, props.className].filter(Boolean).join(" ")} role="status">
-      <Presence as="span" contentKey={props.label} justify={props.justify}>
+      <Presence as="span" contentKey={props.label} justify={props.justify} held={props.held}>
         {shown ? <SweepingWords>{props.label}</SweepingWords> : null}
       </Presence>
     </span>

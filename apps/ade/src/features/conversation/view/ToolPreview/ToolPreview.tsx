@@ -1,6 +1,6 @@
 import type { ToolDetail } from "@lervo/session-host-contract";
 import { Fragment } from "react";
-import { useScrollFocus } from "@lervo/ui";
+import { WideBlock } from "@lervo/ui";
 
 import styles from "./ToolPreview.module.css";
 import { type ToolHits, SearchHits } from "../SearchHits";
@@ -27,9 +27,8 @@ export function ToolPreview(props: {
 }) {
   const preview = props.preview ?? { format: "output", lines: [], omittedLines: 0, omittedAt: 0 };
   const omitted = preview.omittedLines > 0;
-  const scrolls = useScrollFocus<HTMLDivElement>();
   return (
-    <div ref={scrolls} className={styles.preview}>
+    <WideBlock filled className={styles.preview} wordsClassName={styles.words}>
       {/* motion: Disclosure: tool activity, details */}
       {props.command === undefined ? null : (
         <div className={styles.commandLine}>{props.command}</div>
@@ -52,6 +51,6 @@ export function ToolPreview(props: {
       {omitted && preview.omittedAt >= preview.lines.length ? (
         <OmittedLines count={preview.omittedLines} />
       ) : null}
-    </div>
+    </WideBlock>
   );
 }

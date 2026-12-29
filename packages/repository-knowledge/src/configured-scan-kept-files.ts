@@ -11,6 +11,7 @@ import { recordedGeneratedKnowledgePaths } from "./recorded-generations.js";
 import { repositorySourceKindForPath } from "./repository-source-classification.js";
 import { scanKeepingFileCaches } from "./scan-kept-files.js";
 import { RepositoryScanObservations } from "./scan-observations.js";
+import { settlingStoppedPreparation } from "./stopped-preparation.js";
 import type {
   RepositoryKnowledgeScan,
   RepositoryKnowledgeScanOptions,
@@ -52,19 +53,22 @@ export async function scanConfiguredKeepingFiles(
     loadRepositoryKnowledgePolicy(root),
     recordedGeneratedKnowledgePaths(root),
   ]);
-  const { scan, unstoredScanCaches } = await scanKeepingFileCaches(
-    {
-      repositoryRoot: root,
-      projectId: manifest.projectId,
-      policy,
-      generatedPaths,
-      ...(options.supplementalSources === undefined
-        ? {}
-        : { supplementalSources: options.supplementalSources }),
-    },
-    new PreparationCacheStore(root, Date.now),
-    new RepositoryScanObservations(Date.now),
-    readByPlans,
+  const store = new PreparationCacheStore(root, Date.now);
+  const { scan, unstoredScanCaches } = await settlingStoppedPreparation({ root, store }, () =>
+    scanKeepingFileCaches(
+      {
+        repositoryRoot: root,
+        projectId: manifest.projectId,
+        policy,
+        generatedPaths,
+        ...(options.supplementalSources === undefined
+          ? {}
+          : { supplementalSources: options.supplementalSources }),
+      },
+      store,
+      new RepositoryScanObservations(Date.now),
+      readByPlans,
+    ),
   );
   return { scan, unstoredPreparationCaches: unstoredScanCaches };
 }

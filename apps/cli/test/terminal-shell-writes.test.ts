@@ -7,6 +7,7 @@ import {
   filesLastWritten,
   type TerminalKnowledgeSession,
 } from "../src/terminal-knowledge-session.js";
+import { parseKnowledgeSession } from "../src/terminal-stored-knowledge-session.js";
 import type { CommitPlace } from "../src/terminal-commit-checkouts.js";
 import { readShellWrites } from "../src/terminal-shell-writes.js";
 
@@ -70,7 +71,7 @@ const waiting: TerminalKnowledgeSession = {
   ...EMPTY_TERMINAL_KNOWLEDGE_SESSION,
   unprovenWrites: { since: start.toISOString() },
 };
-const given = { denied: false, writtenRulesLeft: false };
+const given = { denied: false, writtenRulesLeft: false, remembers: true };
 
 const at = (
   triggers: readonly KnowledgeDeliveryTrigger[],
@@ -115,6 +116,7 @@ describe("what a session's shell commands wrote (ADR-0886)", () => {
     look.changed = ["older/x.ts", "apps/b.ts"];
     const writes = await at([read], waiting, after(10_000));
     expect(writes.written).toEqual({ kind: "written", paths: ["apps/b.ts"] });
+    expect(writes.writtenMemory).toEqual({ kind: "written", paths: ["apps/b.ts"] });
     expect(selectors(writes)).toEqual([read]);
     expect(writes.after(waiting, given).unprovenWrites).toBeUndefined();
     // Rules left for the next call keep the same files to look for.
@@ -142,6 +144,63 @@ describe("what a session's shell commands wrote (ADR-0886)", () => {
     expect(selectors(await at([commit], waiting, start))).toEqual([commit]);
   });
 
+  it("brings the lessons on what a commit would take, and none when it cannot be read (ADR-1074)", async () => {
+    const memory = async () =>
+      (await at([commit], EMPTY_TERMINAL_KNOWLEDGE_SESSION, start)).steps.map((step) => [
+        step.memory,
+        step.ofCommit,
+      ]);
+    look.changed = ["older/x.ts", "apps/b.ts"];
+    expect(await memory()).toEqual([
+      [commit, undefined],
+      [{ kind: "written", paths: ["older/x.ts", "apps/b.ts"] }, true],
+    ]);
+    look.changed = null;
+    expect(await memory()).toEqual([
+      [commit, undefined],
+      [null, true],
+    ]);
+  });
+
+  it("brings no lesson for files an earlier turn wrote (ADR-1074)", async () => {
+    const session = emptiedKnowledgeSession(
+      { ...EMPTY_TERMINAL_KNOWLEDGE_SESSION, lastWrittenPaths: ["apps/a.ts"] },
+      start,
+    );
+    const writes = await at([read], session, after(1));
+    expect(writes.written).toMatchObject({ paths: ["apps/a.ts"] });
+    expect(writes.writtenMemory).toBeNull();
+  });
+
+  it("remembers through emptyings the last 128 lessons given, by the text given (ADR-1074)", () => {
+    const hash = (digit: string) => `sha256:${digit.repeat(64)}`;
+    const memory = (at: number) => `memory_${at.toString(16).padStart(24, "0")}`;
+    const [older, other, line] = [memory(1), memory(2), memory(3)];
+    const emptied = (session: TerminalKnowledgeSession) => emptiedKnowledgeSession(session, start);
+    const first = emptied({
+      ...EMPTY_TERMINAL_KNOWLEDGE_SESSION,
+      delivered: { ...held, [older]: hash("1"), [other]: hash("1"), [line]: "subject:x" },
+    });
+    expect(first.delivered).toEqual({});
+    expect(first.memoryGivenBefore).toEqual({ [older]: hash("1"), [other]: hash("1") });
+    // An emptying after nothing was given keeps what was, and a newer text replaces the older.
+    expect(emptied(first).memoryGivenBefore).toEqual(first.memoryGivenBefore);
+    const second = emptied({ ...first, delivered: { [older]: hash("2") } });
+    expect(Object.entries(second.memoryGivenBefore!)).toEqual([
+      [other, hash("1")],
+      [older, hash("2")],
+    ]);
+    expect(parseKnowledgeSession(JSON.stringify(second)).memoryGivenBefore).toEqual(
+      second.memoryGivenBefore,
+    );
+    const many = Object.fromEntries(
+      Array.from({ length: 128 }, (_, at) => [memory(100 + at), hash("3")]),
+    );
+    const full = emptied({ ...second, delivered: many });
+    expect(full.memoryGivenBefore).toEqual(many);
+    expect(emptied(EMPTY_TERMINAL_KNOWLEDGE_SESSION)).not.toHaveProperty("memoryGivenBefore");
+  });
+
   it("keeps a possible write as one when the same command also commits", async () => {
     const writes = await at([possible, commit], EMPTY_TERMINAL_KNOWLEDGE_SESSION, start);
     expect(selectors(writes)).toEqual([possible, commit]);
@@ -155,6 +214,47 @@ describe("what a session's shell commands wrote (ADR-0886)", () => {
     const next = await at([read], left, after(1));
     expect(next.written).toEqual({ kind: "written", paths: ["apps/b.ts"] });
     expect(next.after(left, given).unprovenWrites).toBeUndefined();
+  });
+
+  it("looks again after a call held with files found, for the lessons it left out (ADR-1074)", async () => {
+    look.changed = ["apps/b.ts"];
+    const heldCall = await at([read], waiting, after(10_000));
+    const denied = { ...given, denied: true };
+    // Its rules are all given now, so no rule for editing is awaited.
+    const rulesGiven = { ...waiting, delivered: held };
+    const left = heldCall.after(rulesGiven, denied);
+    expect(left.unprovenWrites).toEqual({ ...waiting.unprovenWrites, lessonsDue: true });
+    // A session without an agent has no lessons to wait for.
+    expect(heldCall.after(rulesGiven, { ...denied, remembers: false }).unprovenWrites).toEqual(
+      waiting.unprovenWrites,
+    );
+    expect(parseKnowledgeSession(JSON.stringify(left)).unprovenWrites).toEqual(left.unprovenWrites);
+    expect(emptiedKnowledgeSession(left, start).unprovenWrites).toEqual(left.unprovenWrites);
+    const next = await at([read], left, after(10_001));
+    expect(next.writtenMemory).toEqual({ kind: "written", paths: ["apps/b.ts"] });
+    // Held again, they stay due; allowed, they are given.
+    expect(next.after(left, denied).unprovenWrites).toEqual(left.unprovenWrites);
+    expect(next.after(left, given).unprovenWrites).toBeUndefined();
+    // A failed look keeps them, and the next one waits its interval.
+    look.changed = null;
+    const failed = (await at([read], left, after(10_002))).after(left, given);
+    expect(failed.unprovenWrites).toEqual({
+      ...left.unprovenWrites,
+      lookedAt: after(10_002).toISOString(),
+    });
+    look.looks = 0;
+    await at([read], failed, after(20_001));
+    expect(look.looks).toBe(0);
+    await at([read], failed, after(20_002));
+    expect(look.looks).toBe(1);
+  });
+
+  it("leaves no lessons due after a held call whose look found no file (ADR-1074)", async () => {
+    const writes = await at([read], waiting, after(10_000));
+    expect(look.looks).toBe(1);
+    expect(writes.after(waiting, { ...given, denied: true }).unprovenWrites).toEqual(
+      waiting.unprovenWrites,
+    );
   });
 
   it("keeps the writes unproven when what was committed cannot be read", async () => {
@@ -457,7 +557,7 @@ describe("a program that may commit what earlier commands wrote (ADR-1067)", () 
     expect(look.looks).toBe(1);
     expect(writes.written).toEqual({ kind: "written", paths: ["web/a.ts"], held: true });
     // Held, it ran nothing: the same writes are looked at when it is repeated.
-    const kept = writes.after(named, { denied: true, writtenRulesLeft: true });
+    const kept = writes.after(named, { denied: true, writtenRulesLeft: true, remembers: false });
     expect(kept.unprovenWrites).toEqual(named.unprovenWrites);
   });
 

@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_d3c4f3121e3bd3bfaafcb587"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "The build follows a destructured export to the module that declares it. Commands and their output do not change."

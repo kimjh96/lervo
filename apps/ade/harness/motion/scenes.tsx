@@ -10,6 +10,7 @@ import { type ReactNode, useLayoutEffect, useRef } from "react";
 
 import { InputCard, InputField, Presence, ViewPresence, Waiting } from "@lervo/ui";
 import { FrameBox } from "../../src/app/FrameBox";
+import { Sidebar } from "../../src/app/Sidebar";
 import { useLaunchViewLeaves } from "../../src/app/App/launch";
 import "../../src/app/launch.css";
 import { AgentProfile } from "../../src/features/agents/view/AgentProfile/AgentProfile";
@@ -299,10 +300,24 @@ export const SCENES: Record<string, Scene> = {
       </span>
     )),
   },
-  // The launch view leaves as the window's frame arrives in its place.
+  // The launch view leaves as the window's frame arrives in its place: its sidebar, and its view.
   launch: {
     width: 320,
-    states: [false, true].map((launched) => () => <Launch launched={launched} />),
+    states: [false, true].map((launched) => () => (
+      <Launch launched={launched}>
+        <Sidebar folded={false}>{PROJECTS}</Sidebar>
+      </Launch>
+    )),
+  },
+  "launch-view": {
+    width: 320,
+    states: [false, true].map((launched) => () => (
+      <Launch launched={launched}>
+        <ViewPresence view={PROJECTS} firstArrives>
+          <span>{PROJECTS}</span>
+        </ViewPresence>
+      </Launch>
+    )),
   },
 };
 
@@ -310,7 +325,7 @@ export const SCENES: Record<string, Scene> = {
  * The launch view as `index.html` draws it, outside React, which leaves as the frame that replaces
  * it arrives (ADE motion, "Launch"). The harness writes the mark's name where the app draws the mark.
  */
-function Launch(props: { launched: boolean }) {
+function Launch(props: { launched: boolean; children: ReactNode }) {
   const place = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const view = document.createElement("div");
@@ -321,15 +336,7 @@ function Launch(props: { launched: boolean }) {
     return () => view.remove();
   }, []);
   useLaunchViewLeaves(props.launched);
-  return (
-    <div ref={place}>
-      {props.launched ? (
-        <FrameBox>
-          <span>{PROJECTS}</span>
-        </FrameBox>
-      ) : null}
-    </div>
-  );
+  return <div ref={place}>{props.launched ? <FrameBox>{props.children}</FrameBox> : null}</div>;
 }
 
 function profile(): ReactNode {

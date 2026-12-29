@@ -120,22 +120,24 @@ export interface TerminalKnowledgeDeliveryInput extends TerminalCallRoom {
 async function callsMemory(
   input: TerminalKnowledgeDeliveryInput,
   storage: KnowledgeStoreStorage,
-  delivered: TerminalKnowledgeSession["delivered"],
-  steps: ShellWrites["steps"],
+  session: TerminalKnowledgeSession,
+  shell: Pick<ShellWrites, "steps" | "writtenMemory">,
   meter: MemorySelectionMeter | undefined,
 ): Promise<SessionMemory | null> {
   if (input.calls.every((call) => call.kind === "prompt")) return null;
   const starts = input.calls.some((call) => call.kind === "session_start");
+  const triggers = [...shell.steps.map(({ memory }) => memory), shell.writtenMemory].filter(
+    (trigger) => trigger !== null,
+  );
   return measured(meter, () =>
     readSessionMemory({
       storage,
       evidenceRoot: input.evidenceRoot,
       executionRoot: input.executionRoot,
       agentId: input.agentId,
-      delivered,
-      ...(starts
-        ? { workPaths: sessionWorkPaths }
-        : { triggers: steps.flatMap(({ memory }) => (memory === null ? [] : [memory])) }),
+      delivered: session.delivered,
+      givenBefore: session.memoryGivenBefore,
+      ...(starts ? { workPaths: sessionWorkPaths } : { triggers }),
       deadlineMs: input.deadlineMs,
       now: input.now,
     }).catch(() => null),
@@ -159,6 +161,7 @@ async function shellWrites(
     })),
     found: [],
     written: null,
+    writtenMemory: null,
     uncheckedCommit: false,
     after: (kept) => kept,
   };
@@ -196,6 +199,7 @@ function governingStep(
   return step("governing_documents", () =>
     governingDocumentsNotice({
       evidenceRoot: room.evidenceRoot,
+      executionRoot: room.executionRoot,
       triggers,
       session,
       characterLimit: room.governingCharacterLimit ?? room.characterLimit,
@@ -248,7 +252,7 @@ export async function deliverTerminalKnowledge(
       Promise.all(input.calls.map((call) => trigger(input.executionRoot, call))),
     );
     const shell = await step("shell_writes", () => shellWrites(input, triggers, adjusted, rules));
-    const calls = shell.steps.flatMap((each) => (each.memory === null ? [] : [each.rules]));
+    const calls = shell.steps.flatMap((each) => (each.ofCommit === true ? [] : [each.rules]));
     const written = shell.written === null ? [] : [shell.written];
     // What a look found is this turn's; the rest `written` covers may be an earlier turn's.
     const found = { kind: "written" as const, paths: shell.found.map(({ path }) => path) };
@@ -295,9 +299,7 @@ export async function deliverTerminalKnowledge(
     const versionLine = knowledgeVersionLine(rules);
     const memory = denied
       ? null
-      : await step("memory", () =>
-          callsMemory(input, opened, session.delivered, shell.steps, meter),
-        );
+      : await step("memory", () => callsMemory(input, opened, session, shell, meter));
     // A held action's reason is the whole answer: the session reads the change, acknowledges, and
     // repeats the call, which then brings the action's rules and memory.
     const room = roomBeside(input, launched.notice);
@@ -314,6 +316,7 @@ export async function deliverTerminalKnowledge(
     session = shell.after(session, {
       denied,
       writtenRulesLeft: written.length > 0 && answered?.writtenRulesGiven !== true,
+      remembers: input.agentId !== null,
     });
     // pli_c15a8772: past the deadline the hook counts the call's writes as unchecked instead. A
     // held call writes nothing, but what an earlier command wrote is written all the same.

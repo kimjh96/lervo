@@ -1,4 +1,16 @@
 {
+  "agentMemory.lessonFiles.reason": {
+    "defaultMessage": "{marked, plural, one {1 lesson} other {{marked} lessons}} from a review or a check now name exact files: the files of a large change it held as folders, read from the commit it rests on, and the files its text gives as where a check failed; {kept} keep only their folders, because Git no longer holds the commit or it does not cover them. Store version {version} changed only that field",
+    "description": "Why Lervo wrote a store version that adds exact files to lessons a review or a check left. kept counts the lessons it could not do this for."
+  },
+  "agentMemory.lessonFiles.reviewer": {
+    "defaultMessage": "the files of each lesson''s commit in Git",
+    "description": "What that store version was checked against, in place of a reviewer's name."
+  },
+  "agentMemory.lessonFiles.undo": {
+    "defaultMessage": "none needed for any text: each item''s content before store version {version} is its previous version, and differs only by its files",
+    "description": "How to undo that store version."
+  },
   "attention.canonicalReview.next": {
     "defaultMessage": "Resolve the candidate in the next background review",
     "description": "Next step of a knowledge candidate that waits for Lervo's own background reviewer."
@@ -30,6 +42,30 @@
   "attention.ownerTurnStep.next": {
     "defaultMessage": "Run {step} again {step, select, placement_mark {when the next owner rule is applied without a scope} other {in the knowledge resident's next cycle}}; if it keeps failing, fix the cause its code names",
     "description": "Next step of a failed step of the work Lervo does after an owner's message. step is the step's fixed name."
+  },
+  "attention.stoppedPreparation.detail": {
+    "defaultMessage": "{cache} · {cause} · last tried at {at}",
+    "description": "One cache a stopped knowledge query or lint could not store. cache is its fixed name, cause a phrase that says why, at an ISO time."
+  },
+  "attention.stoppedPreparation.directoryUnsafeNext": {
+    "defaultMessage": "make {caches} a folder that is not a link, or remove what stands in its place; until it is stored, each query and lint prepares again what this cache would hold; the issue leaves once a query or lint that tries the cache stores it or completes",
+    "description": "Next step when the folder of Lervo's preparation caches is a link or not a folder. {caches} is its absolute path."
+  },
+  "attention.stoppedPreparation.oversizeNext": {
+    "defaultMessage": "report it to the Lervo maintainers: the cache is larger than one is kept at; until it is stored, each query and lint prepares again what this cache would hold",
+    "description": "Next step when a preparation cache is over the size Lervo keeps."
+  },
+  "attention.stoppedPreparation.unreadDetail": {
+    "defaultMessage": "{path} · {reason}",
+    "description": "A record of a stopped query or lint, or the folder of such records, that does not read. path is absolute, reason a fixed code."
+  },
+  "attention.stoppedPreparation.unreadNext": {
+    "defaultMessage": "let Lervo read the path in the detail, or remove it if it is not a file Lervo wrote; until then, what stopped queries and lints could not store is unknown",
+    "description": "Next step when a record of a stopped query or lint does not read."
+  },
+  "attention.stoppedPreparation.writeFailedNext": {
+    "defaultMessage": "let Lervo write {caches}, and free disk space if the detail names ENOSPC; until it is stored, each query and lint prepares again what this cache would hold; the issue leaves once a query or lint that tries the cache stores it or completes",
+    "description": "Next step when writing a preparation cache failed. {caches} is the absolute path of the caches' folder; ENOSPC is the system's code for a full disk."
   },
   "attention.terminalIntegration.blocked": {
     "defaultMessage": "Lervo could not update the hooks of this checkout until these files are repaired: {files}. The agent working here repairs them, runs the command, and commits the files it changes",
@@ -206,6 +242,26 @@
   "ownerRule.shown.profileUnread": {
     "defaultMessage": "rule_profile_unread: Lervo could not read where this rule applies, whether it is still in force, or what it replaced; check: lervo knowledge rules",
     "description": "Under a shown owner rule whose own record of scope, state and relations could not be read."
+  },
+  "ownerRules.retoldMessages": {
+    "defaultMessage": "{count, plural, one {{count} message was} other {{count} messages were}} recorded only in the provider''s words, so nothing judged {count, plural, one {it} other {them}}, at a tool call or at Stop.",
+    "description": "Report of rule send-backs: agent messages the provider's transcript holds only in wording of its own, which no judgment is shown."
+  },
+  "ownerRules.retoldNotCounted": {
+    "defaultMessage": "{count, plural, one {{count} session record is} other {{count} session records are}} older than the count of messages recorded only in the provider''s words; how many came before it is unknown.",
+    "description": "Report of rule send-backs: session records an earlier version began, so the messages named in ownerRules.retoldMessages that came before the count are missing from it."
+  },
+  "preparation.stoppedUnrecorded": {
+    "defaultMessage": "Lervo could not record that a stopped preparation left the {cache} cache unstored with {code}{reason, select, none {} other { ({reason})}}.",
+    "description": "Process warning. A stopped knowledge query or lint could not store a cache, and the record of that could not be written either. cache and code are fixed names; reason is the system's error code, or none when there is none."
+  },
+  "preparation.stoppedUnremoved": {
+    "defaultMessage": "Lervo could not remove {record}, which says that a stopped preparation left a cache unstored{reason, select, none {} other { ({reason})}}. A later preparation tried that cache since.",
+    "description": "Process warning. A record of a cache that was not stored is out of date and could not be removed. record is its path; reason is the system's error code, or none when there is none."
+  },
+  "sentBackLesson.onFolders": {
+    "defaultMessage": "The lesson names the folders of its {files} files, since it holds at most {limit} files, so it also comes with others in them.",
+    "description": "Said to a reviewer whose reason was kept as the author's lesson, when the change has too many files to name each."
   },
   "workApproved.answer": {
     "defaultMessage": "{answer, select, yes {{commit} is approved.} problem {{commit} is not approved: a reviewer's problem stands.} other {{commit} is not approved: no standing approval names it.}}",

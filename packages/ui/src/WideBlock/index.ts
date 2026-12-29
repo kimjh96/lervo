@@ -1,0 +1,1 @@
+export { WideBlock } from "./WideBlock";
