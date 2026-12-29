@@ -1,6 +1,7 @@
 // ADR-0945: the day report's lines that say how many breaks of each rule were sent back, by a held
 // `Stop` and at the next tool call, and what followed. A report written before Lervo counted them
 // says so, and records that could not be read name their code; neither reads as nothing sent back.
+import { messageText } from "@lervo/message-catalog";
 import type {
   HeldRuleCounts,
   NextCallRuleCounts,
@@ -24,7 +25,7 @@ const endedPart = ({ ruleEnded }: Partial<NextCallRuleCounts>) =>
 const coveredPart = ({ covered }: Partial<NextCallRuleCounts>) =>
   covered === undefined || covered === 0
     ? ""
-    : ` · ${covered} not delivered, a record opened since covers them`;
+    : ` · ${messageText("ownerRules.promisesCovered", { count: covered })}`;
 
 /** The day report's send-back lines. */
 export function ruleSendBackLines(section: OwnerRuleDayReport["sendBacks"]): string[] {

@@ -241,6 +241,7 @@ export {
 export {
   findTurnPrompt,
   readTurnTranscript,
+  readTurnTranscriptOutcome,
   TURN_ACTION_CHARACTERS,
   TURN_ACTIONS_CHARACTERS,
   TURN_PROMPT_SEARCH_BYTES,

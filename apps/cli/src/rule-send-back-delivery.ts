@@ -8,6 +8,7 @@
 // marked as the hook stopped waiting is taken back, so the next call delivers it.
 import { lstat } from "node:fs/promises";
 
+import { messageText } from "@lervo/message-catalog";
 import {
   awaitsDelivery,
   readSendBackRecord,
@@ -25,7 +26,7 @@ import {
   standingReadsWithin,
   type OwnerRuleStanding,
 } from "./ended-owner-rules.js";
-import { PROMISE_MAY_BE_COVERED, promiseStandings } from "./promise-asked-again.js";
+import { promiseStandings } from "./promise-asked-again.js";
 import { withinTerminalDeadline } from "./terminal-hook-budget.js";
 import { brokenCount, sentenceStart, subjectName } from "./turn-subject-words.js";
 
@@ -51,11 +52,15 @@ export interface SendBackDeliveryInput extends SendBackSession {
 export function sendBackDenial(
   sendBacks: readonly RuleSendBack[],
   standing: (ruleId: string) => OwnerRuleStanding,
-  promise: (item: RuleSendBack) => PromiseStanding = () => "as_judged",
+  promise: (item: RuleSendBack) => PromiseStanding = () => ({ status: "as_judged" }),
 ): string {
   const items = sendBacks.map((item) => {
     const ended = standing(item.ruleId) === "unknown" ? ` ${OWNER_RULE_MAY_HAVE_ENDED}` : "";
-    const covered = promise(item) === "unknown" ? ` ${PROMISE_MAY_BE_COVERED}` : "";
+    const asked = promise(item);
+    const covered =
+      asked.status === "unknown"
+        ? ` ${messageText("ownerRules.promiseMayBeCovered", { code: asked.reason })}`
+        : "";
     const words = (item.promise?.quotes ?? [item.quote]).map((quote) => `"${quote}"`).join(", ");
     return `${sentenceStart(subjectName(item.ruleId))}: "${item.rule}"${ended}${covered} Your words: ${words}.`;
   });
@@ -87,7 +92,7 @@ async function deliver(
         input.now,
         stats.size,
         (ruleId) => standing(ruleId) === "ended",
-        (item) => promise(item) === "ask" || promise(item) === "asking",
+        (item) => ["ask", "asking"].includes(promise(item).status),
       );
       return { record: marked.record === current ? null : marked.record, result: marked.taken };
     },

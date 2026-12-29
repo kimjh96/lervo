@@ -4,6 +4,7 @@ import type {
   OwnerRuleViolatedAttentionItemV1,
   RuleComplianceUncheckedAttentionItemV1,
 } from "@lervo/application-contract";
+import { messageText } from "@lervo/message-catalog";
 
 /** For example `sent back 6 (turn end 1, next call 5), put right 4, broken again 1, not known 1`. */
 export function ownerRuleSendBackSummary(item: OwnerRuleViolatedAttentionItemV1): string {
@@ -29,7 +30,7 @@ export function ownerRuleSendBackSummary(item: OwnerRuleViolatedAttentionItemV1)
       : [`${atNextCall.ruleEnded} not delivered, the rule ended`]),
     ...(atNextCall === null || atNextCall.covered === 0
       ? []
-      : [`${atNextCall.covered} not delivered, a record opened since covers it`]),
+      : [messageText("ownerRules.promisesCovered", { count: atNextCall.covered })]),
     ...(atNextCall === null || atNextCall.foundOnlyByLineCheck === 0
       ? []
       : [`${atNextCall.foundOnlyByLineCheck} found only by the line check`]),

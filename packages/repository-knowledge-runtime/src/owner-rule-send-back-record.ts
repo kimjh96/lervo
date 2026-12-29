@@ -32,14 +32,29 @@ export interface PromiseWork {
   through: number;
 }
 
+/** Why a promise was not asked again, though its agent was brought a record since (ADR-1118). */
+export const PROMISE_UNASKED_REASONS = [
+  /** The store cannot tell its last work change. */
+  "work_unreadable",
+  /** The transcript of the message that promised could not be read. */
+  "transcript_unreadable",
+  /** The transcript no longer shows the message. */
+  "message_not_shown",
+  /** The provider gave no answer, or none within its contract. */
+  "check_unanswered",
+  /** The check stopped on an error after it took the promise. */
+  "check_failed",
+] as const;
+export type PromiseUnaskedReason = (typeof PROMISE_UNASKED_REASONS)[number];
+
 /** What a send-back of promises keeps, so they are asked again before a call is denied for them. */
 export interface SentBackPromise extends PromiseWork {
   /** Every promise of the message the last check found no record for; `quote` is the first. */
   quotes: string[];
   /** When a check with the records opened since began; absent when none runs. */
   asking?: string;
-  /** That check gave no answer, so whether a record covers them now is unknown. */
-  unasked?: true;
+  /** Why that check gave no answer, so whether a record covers them now is unknown. */
+  unasked?: PromiseUnaskedReason;
 }
 
 export interface RuleSendBack {

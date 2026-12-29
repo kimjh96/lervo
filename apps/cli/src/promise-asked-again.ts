@@ -12,7 +12,7 @@ import {
   lastWorkChange,
   promiseStanding,
   readSendBackRecord,
-  readTurnTranscript,
+  readTurnTranscriptOutcome,
   recordedJudgmentAsk,
   SEND_BACK_LOCK_WAIT_MS,
   TURN_TRANSCRIPT_BYTES,
@@ -26,6 +26,7 @@ import {
   type SendBackSession,
 } from "@lervo/repository-knowledge-runtime";
 
+import { errorCode } from "./command-error-output.js";
 import { LINE_CHECK_JUDGMENT_MS } from "./rule-line-check.js";
 import { withinTerminalDeadline } from "./terminal-hook-budget.js";
 import type { OpenTurnJudgmentAsk } from "./turn-judgment-ask.js";
@@ -33,10 +34,6 @@ import { parkedTurnJudgment } from "./turn-judgment-parking.js";
 
 /** How long a call waits to claim the promises; past it the next call claims them. */
 const CLAIM_LOCK_WAIT_MS = 200;
-
-/** What a denial adds for a promise whose records of now no check has read. */
-export const PROMISE_MAY_BE_COVERED =
-  "Lervo could not check whether a record opened since covers this promise; if one does, nothing here applies.";
 
 /** Whether the agent of each of `items` that promises something was brought a record since. */
 async function broughtSince(
@@ -69,7 +66,7 @@ export async function promiseStandings(
   withinMs: number,
 ): Promise<(item: RuleSendBack) => PromiseStanding> {
   // A promise already being asked, or whose check gave no answer, needs no read.
-  const due = items.filter((item) => promiseStanding(item, true, now) === "ask");
+  const due = items.filter((item) => promiseStanding(item, true, now).status === "ask");
   const looked = new Set(items.map(({ id }) => id));
   const brought =
     due.length === 0
@@ -79,7 +76,7 @@ export async function promiseStandings(
         ).catch(() => null);
   return (item) =>
     item.promise !== undefined && !looked.has(item.id)
-      ? "asking"
+      ? { status: "asking" }
       : promiseStanding(item, brought?.get(item.id) ?? null, now);
 }
 
@@ -97,19 +94,25 @@ export interface PromiseCheckPorts {
 
 type Claimed = ReturnType<typeof claimedPromises>["claimed"][number];
 
-/** The message that promised, whole; null when the transcript does not show it any more. */
+type MessageRead =
+  | { status: "read"; text: string }
+  | { status: "unasked"; reason: "transcript_unreadable" | "message_not_shown" };
+
+/** The message that promised, whole, or why the transcript does not give it. */
 async function promisingMessage(
   item: Claimed,
   reading: KnowledgeDeliveryReading,
-): Promise<string | null> {
+): Promise<MessageRead> {
   // A last message with no place was not in the stretch the judgment read, so it comes after it.
   const start = item.at ?? item.range?.end;
-  if (item.path === null || start === undefined) return null;
-  const read = await readTurnTranscript(item.path, start, start + TURN_TRANSCRIPT_BYTES);
-  const messages = read === null ? [] : (reading.turnMessages?.call(reading, read.lines) ?? []);
-  for (const entry of messages)
-    if (entry.kind === "text" && entry.text.includes(item.promise.quotes[0]!)) return entry.text;
-  return null;
+  if (item.path === null || start === undefined)
+    return { status: "unasked", reason: "message_not_shown" };
+  const read = await readTurnTranscriptOutcome(item.path, start, start + TURN_TRANSCRIPT_BYTES);
+  if (read.status !== "read") return { status: "unasked", reason: "transcript_unreadable" };
+  for (const entry of reading.turnMessages?.call(reading, read.transcript.lines) ?? [])
+    if (entry.kind === "text" && entry.text.includes(item.promise.quotes[0]!))
+      return { status: "read", text: entry.text };
+  return { status: "unasked", reason: "message_not_shown" };
 }
 
 /**
@@ -118,17 +121,18 @@ async function promisingMessage(
  */
 async function askedAgain(
   item: Claimed,
-  message: string | null,
+  message: MessageRead,
   { openWork, through }: { openWork: ReturnType<typeof workBroughtSince>; through: number | null },
   ask: OwnerRuleTurnAsk,
 ): Promise<PromiseAskedAgain> {
-  if (through === null || message === null) return { status: "unasked" };
+  if (through === null) return { status: "unasked", reason: "work_unreadable" };
+  if (message.status !== "read") return message;
   const checks = await Promise.all(
     item.promise.quotes.map((quote) =>
-      checkTurnPromise(ask, { lastMessage: message, quote, openWork }),
+      checkTurnPromise(ask, { lastMessage: message.text, quote, openWork }),
     ),
   );
-  if (checks.includes(null)) return { status: "unasked" };
+  if (checks.includes(null)) return { status: "unasked", reason: "check_unanswered" };
   return {
     status: "asked",
     uncovered: item.promise.quotes.filter((_, at) => checks[at]!.verdict === "violation"),
@@ -136,21 +140,21 @@ async function askedAgain(
   };
 }
 
-/** What one call's check did: nothing was due, or how many send-backs it asked again. */
+/** What one call's check did: how many send-backs it asked again, none when nothing was due. */
 export type PromiseCheckResult = { asked: number };
 
 /**
  * Asks the session's waiting promises again when a record was brought since. Throws when the
- * record or the store cannot be read; a claim it leaves is told as unknown once it is old.
+ * record or the store cannot be read; a promise it had claimed is then told as unknown.
  */
 export async function askPromisesAgain(
   input: PromiseCheckInput,
   ports: PromiseCheckPorts,
 ): Promise<PromiseCheckResult> {
-  const { evidenceRoot, provider, providerSessionId, reading } = input;
+  const { evidenceRoot, provider, providerSessionId } = input;
   const session = { provider, providerSessionId };
   const waiting = ((await readSendBackRecord(evidenceRoot, session))?.sendBacks ?? []).filter(
-    (item) => awaitsDelivery(item) && promiseStanding(item, true, ports.now()) === "ask",
+    (item) => awaitsDelivery(item) && promiseStanding(item, true, ports.now()).status === "ask",
   );
   if (waiting.length === 0) return { asked: 0 };
   const brought = await broughtSince(evidenceRoot, waiting);
@@ -167,6 +171,42 @@ export async function askPromisesAgain(
     { waitMs: CLAIM_LOCK_WAIT_MS },
   );
   if (claimed.length === 0) return { asked: 0 };
+  const settle = (results: ReadonlyMap<string, PromiseAskedAgain>) =>
+    updateSendBackRecord(
+      evidenceRoot,
+      session,
+      (current) => {
+        if (current === null) return { record: null, result: undefined };
+        const next = claimed.reduce(
+          (record, { id, promise }) =>
+            withPromiseAskedAgain(
+              record,
+              { id, asking: promise.asking! },
+              results.get(id) ?? { status: "unasked", reason: "check_failed" },
+              ports.now(),
+            ),
+          current,
+        );
+        return { record: next === current ? null : next, result: undefined };
+      },
+      { waitMs: SEND_BACK_LOCK_WAIT_MS },
+    );
+  try {
+    await settle(await askClaimed(claimed, input, ports));
+  } catch (error) {
+    // The next call then says why it is unknown at once, not when the claim is old.
+    await settle(new Map());
+    throw error;
+  }
+  return { asked: claimed.length };
+}
+
+/** What asking each claimed send-back again came to, by its ID. */
+async function askClaimed(
+  claimed: readonly Claimed[],
+  { evidenceRoot, provider, providerSessionId, reading }: PromiseCheckInput,
+  ports: PromiseCheckPorts,
+): Promise<Map<string, PromiseAskedAgain>> {
   const storage = await openProjectStorage(evidenceRoot);
   let read;
   try {
@@ -175,47 +215,33 @@ export async function askPromisesAgain(
         // Read first, so a record brought between the two reads is asked with again, never missed.
         const through = lastWorkChange(storage);
         const openWork = workBroughtSince(storage, item.promise.agentId, item.promise.through);
-        const records = { openWork, through };
-        const message = await promisingMessage(item, reading).catch(() => null);
-        return { item, message, records };
+        const message = await promisingMessage(item, reading);
+        return { item, message, records: { openWork, through } };
       }),
     );
   } finally {
     await storage.close();
   }
   const bound = await ports.openAsk(provider, ports.clock() + LINE_CHECK_JUDGMENT_MS);
-  const results = await Promise.all(
-    read.map(async ({ item, message, records }) => {
-      const ask = recordedJudgmentAsk({
-        root: evidenceRoot,
-        ask: bound.ask,
-        call: {
-          source: "promise_check",
-          ...bound.judge,
-          sessionDigest: sha256(providerSessionId),
-          turnKey: item.turn?.key ?? null,
-          wordsEnd: null,
-        },
-        now: ports.now,
-      });
-      const claim = { id: item.id, asking: item.promise.asking! };
-      return { claim, result: await askedAgain(item, message, records, ask) };
-    }),
+  return new Map(
+    await Promise.all(
+      read.map(async ({ item, message, records }) => {
+        const ask = recordedJudgmentAsk({
+          root: evidenceRoot,
+          ask: bound.ask,
+          call: {
+            source: "promise_check",
+            ...bound.judge,
+            sessionDigest: sha256(providerSessionId),
+            turnKey: item.turn?.key ?? null,
+            wordsEnd: null,
+          },
+          now: ports.now,
+        });
+        return [item.id, await askedAgain(item, message, records, ask)] as const;
+      }),
+    ),
   );
-  await updateSendBackRecord(
-    evidenceRoot,
-    session,
-    (current) => {
-      if (current === null) return { record: null, result: undefined };
-      const next = results.reduce(
-        (record, { claim, result }) => withPromiseAskedAgain(record, claim, result, ports.now()),
-        current,
-      );
-      return { record: next === current ? null : next, result: undefined };
-    },
-    { waitMs: SEND_BACK_LOCK_WAIT_MS },
-  );
-  return { asked: claimed.length };
 }
 
 /**
@@ -226,15 +252,15 @@ export function startPromiseCheck(
   roots: Promise<{ evidenceRoot: string }>,
   call: Omit<PromiseCheckInput, "evidenceRoot">,
   ports: PromiseCheckPorts,
-): Promise<PromiseCheckResult | "failed"> {
+): Promise<PromiseCheckResult | { failed: string }> {
   return parkedTurnJudgment(
     ports.openAsk,
     async (openAsk) => {
       try {
         const { evidenceRoot } = await roots;
         return await askPromisesAgain({ ...call, evidenceRoot }, { ...ports, openAsk });
-      } catch {
-        return "failed" as const;
+      } catch (error) {
+        return { failed: errorCode(error) };
       }
     },
     "promise_check",

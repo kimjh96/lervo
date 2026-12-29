@@ -29,7 +29,7 @@ Cause: the check of a promise reads part of the agent's records, as they were at
 - **What it is asked with.** The records brought since, alone. A check already found that none of the others covers the promise, so the cost follows what changed.
 - **What the answer does.** When every promise is covered, the send-back is marked `coveredAt` and denies nothing. When one is not, the next call is denied and quotes only the promises left.
 - **A promise with no new record waits for nothing.** The next call is denied, as before, with no further check.
-- **What is not known is said.** When the check gives no answer, when its claim is older than 120 seconds, or when the changes do not read within 200 ms, the call is denied and its text says that Lervo could not check whether a record opened since covers the promise.
+- **What is not known is said.** When the check gives no answer, when its claim is older than 120 seconds, or when the changes do not read within 200 ms, the call is denied. Its text says that Lervo could not check whether a record opened since covers the promise, and names why: `work_unreadable`, `transcript_unreadable`, `message_not_shown`, `check_unanswered`, `check_failed` for an error after the check took the promise, or `check_unfinished` for one that never came back. The send-back keeps the reason as `unasked`.
 - **A promise's send-back takes no later promise.** ADR-0854 adds a break found before delivery to a waiting one of the same rule. For promises this would drop the later one when a record covers the earlier, so each is kept.
 - **It is its own count.** `covered` stands beside `undelivered` and `ruleEnded`, outside `sentBack`. The turn judgment keeps the violation, since it was right about the moment the turn ended.
 

@@ -1,9 +1,10 @@
 // ADR-1118, with the real event store, send-back record, transcript, and tool-call delivery: only the
 // provider's answer is a fake, which finds a promise covered when a record's title names its work.
-import { appendFile, readFile, stat, writeFile } from "node:fs/promises";
+import { appendFile, readFile, stat, truncate, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
 import { claudeKnowledge } from "@lervo/adapter-claude/knowledge";
+import { messageText } from "@lervo/message-catalog";
 import { openProjectStorage, type ProjectStorage } from "@lervo/project-storage";
 import {
   assignWork,
@@ -26,7 +27,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   askPromisesAgain,
-  PROMISE_MAY_BE_COVERED,
+  startPromiseCheck,
   type PromiseCheckPorts,
 } from "../src/promise-asked-again.js";
 import { sendBackWithinHook } from "../src/rule-send-back-delivery.js";
@@ -35,6 +36,9 @@ import { repository, useSessionFixture } from "./agent-session-fixture.js";
 import { assistant } from "./turn-judgment-fixture.js";
 
 useSessionFixture();
+
+/** What a denial says of a promise no check read the records of now for, with the reason. */
+const unknown = (code: string) => messageText("ownerRules.promiseMayBeCovered", { code });
 
 const session = { provider: "claude" as const, providerSessionId: "session-1" };
 const ENDED = "2026-12-29T14:38:53.000Z";
@@ -130,6 +134,7 @@ async function promised(quotes: string[] = [RECOUNT]) {
   });
   return {
     root,
+    path,
     assign,
     store,
     asked,
@@ -141,6 +146,13 @@ async function promised(quotes: string[] = [RECOUNT]) {
       ),
     check: (ask?: OwnerRuleTurnAsk) =>
       askPromisesAgain({ ...session, evidenceRoot: root, reading: claudeKnowledge }, ports(ask)),
+    /** The check as the hook starts it, with a provider call that opens as `openAsk` does. */
+    start: (openAsk: PromiseCheckPorts["openAsk"]) =>
+      startPromiseCheck(
+        Promise.resolve({ evidenceRoot: root }),
+        { ...session, reading: claudeKnowledge },
+        { ...ports(), openAsk },
+      ),
     item: async () => (await readSendBackRecord(root, session))!.sendBacks[0]!,
     pass: (ms: number) => (clock += ms),
     now,
@@ -155,7 +167,7 @@ describe("a promise sent back for having no record (ADR-1118)", () => {
     expect(await check()).toEqual({ asked: 0 });
     const denial = await call();
     expect(denial).toContain(RECOUNT);
-    expect(denial).not.toContain(PROMISE_MAY_BE_COVERED);
+    expect(denial).not.toContain("could not check whether a record");
     expect(asked).toEqual([]);
     expect(sendBackState(await item())).toBe("pending");
     expect(await call()).toBeNull();
@@ -203,7 +215,7 @@ describe("a promise sent back for having no record (ADR-1118)", () => {
     expect(await check()).toEqual({ asked: 1 });
     const denial = await call();
     expect(denial).toContain(RECOUNT);
-    expect(denial).not.toContain(PROMISE_MAY_BE_COVERED);
+    expect(denial).not.toContain("could not check whether a record");
   });
 
   it("still tells the promise of a message whose other promise got its record", async () => {
@@ -236,7 +248,31 @@ describe("a promise sent back for having no record (ADR-1118)", () => {
     await assign("Count again");
     expect(await call()).toBeNull();
     await check(async () => ({ status: "failed", reason: "timeout" }));
-    expect(await call()).toContain(PROMISE_MAY_BE_COVERED);
+    expect(await call()).toContain(unknown("check_unanswered"));
+  });
+
+  it("tells it with the reason when the message cannot be read again", async () => {
+    const gone = await promised();
+    await gone.assign("Count again");
+    await writeFile(gone.path, `${assistant("m9", "x".repeat(4_000))}\n`);
+    await gone.check();
+    expect(await gone.call()).toContain(unknown("message_not_shown"));
+    const cut = await promised();
+    await cut.assign("Count again");
+    await truncate(cut.path, 1);
+    await cut.check();
+    expect(await cut.call()).toContain(unknown("transcript_unreadable"));
+  });
+
+  it("tells it at once when the check stops on an error, and names the error's code", async () => {
+    const { check, assign, call, start } = await promised();
+    await assign("Count again");
+    const stopped = async () => {
+      throw Object.assign(new Error("no provider"), { code: "provider_unavailable" });
+    };
+    expect(await start(stopped)).toEqual({ failed: "provider_unavailable" });
+    expect(await check()).toEqual({ asked: 0 });
+    expect(await call()).toContain(unknown("check_failed"));
   });
 
   it("asks once while a check runs, and tells it as unknown when that check never ends", async () => {
@@ -253,7 +289,7 @@ describe("a promise sent back for having no record (ADR-1118)", () => {
     expect(await check()).toEqual({ asked: 0 });
     expect(asked).toEqual([]);
     pass(121_000);
-    expect(await call()).toContain(PROMISE_MAY_BE_COVERED);
+    expect(await call()).toContain(unknown("check_unfinished"));
   });
 });
 
