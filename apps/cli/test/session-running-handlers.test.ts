@@ -12,8 +12,15 @@ import {
 } from "@lervo/repository-knowledge";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { answerAnySessionStart } from "../src/terminal-session-start-hook.js";
 import { rulePartHandlersAt, worktreeAnswersInstead } from "../src/session-running-handlers.js";
+import {
+  LAUNCH_ID_VARIABLE,
+  readSessionPromptEvidence,
+  writeSessionPromptEvidence,
+} from "../src/session-prompt-evidence.js";
 import { runTerminalHookCommand } from "../src/terminal-hook-command.js";
+import { resolveTerminalRoots } from "../src/terminal-roots.js";
 import { DisabledTerminalStageObservation } from "../src/terminal-stage-observation.js";
 import { everyReplyCheckout } from "./every-reply-fixture.js";
 import { ruleId } from "./knowledge-store-fixture.js";
@@ -50,6 +57,20 @@ async function writeSettings(path: string, keeps: (name: string) => boolean): Pr
   await writeFile(path, JSON.stringify({ hooks }));
 }
 const worktreeSettings = (root: string) => join(root, ".claude/settings.json");
+
+const partsAt = async (root: string, source: string, providerSessionId: string) => {
+  const { evidenceRoot, executionRoot } = await resolveTerminalRoots(root).catch(() => ({
+    evidenceRoot: root,
+    executionRoot: root,
+  }));
+  return rulePartHandlersAt({
+    provider: "claude",
+    evidenceRoot,
+    executionRoot,
+    source,
+    providerSessionId,
+  });
+};
 
 /** What the end of a batch gives the model, from the handler the session brought for `worktree`. */
 async function sessionBatchEnd(worktree: string, cwd = worktree): Promise<string> {
@@ -119,9 +140,97 @@ describe("the handlers a session brings", () => {
       join(state, "hosted-settings/s-1.json"),
       (name) => name.includes("--rule-part") && !early(name),
     );
-    const parts = (sessionId: string) => rulePartHandlersAt("claude", root, "compact", sessionId);
+    const parts = (sessionId: string) => partsAt(root, "compact", sessionId);
     expect(await parts("s-1")).toBe(8);
     expect(await parts("another")).toBe(4);
     expect(await parts("../hosted-settings/s-1")).toBe(4);
+  });
+
+  it("counts the launch's own parts after a clear gave its session another ID", async () => {
+    const root = await everyReplyCheckout(roots, [ruleId]);
+    const early = (name: string) => /--rule-part [1-4]$/u.test(name);
+    await writeSettings(worktreeSettings(root), early);
+    await writeSettings(
+      join(process.env.LERVO_USER_STATE_DIRECTORY!, "hosted-settings/s-1.json"),
+      (name) => name.includes("--rule-part") && !early(name),
+    );
+    const { evidenceRoot } = await resolveTerminalRoots(root);
+    const launchId = `lch_${"a".repeat(24)}`;
+    await writeSessionPromptEvidence({
+      evidenceRoot,
+      provider: "claude",
+      providerSessionId: "s-1",
+      launchId,
+      rules: [],
+      instructionsDigest: "sha256:1",
+      now: new Date(),
+    });
+    vi.stubEnv(LAUNCH_ID_VARIABLE, launchId);
+    vi.stubEnv("CLAUDE_PID", "100");
+    const start = (providerSessionId: string, source: "clear" | "startup", part: number | null) =>
+      answerAnySessionStart(
+        part,
+        { cwd: root, stdin: async () => "", stdout: () => undefined, stderr: () => undefined },
+        "claude",
+        { event: "SessionStart", providerSessionId, source },
+        performance.now(),
+      );
+    await start("s-1", "startup", null);
+    // All handlers of the start run at once, and the count holds for a later compaction.
+    await Promise.all([1, 4, 5, 8].map((part) => start("s-2", "clear", part)));
+    expect(await partsAt(root, "clear", "s-2")).toBe(8);
+    expect(await partsAt(root, "compact", "s-2")).toBe(8);
+    // Cleared again, and a process an agent started, which inherits the launch ID.
+    await start("s-3", "clear", 1);
+    expect(await partsAt(root, "clear", "s-3")).toBe(8);
+    vi.stubEnv("CLAUDE_PID", "200");
+    await start("child", "startup", null);
+    expect(await partsAt(root, "startup", "child")).toBe(4);
+    // Its own clear gives it nothing of the launch either: its system prompt holds none of it.
+    await start("child-2", "clear", null);
+    expect(await partsAt(root, "clear", "child-2")).toBe(4);
+    const held = (providerSessionId: string) =>
+      readSessionPromptEvidence({
+        evidenceRoot,
+        provider: "claude",
+        providerSessionId,
+        environment: process.env,
+      });
+    expect(await held("child-2")).toBeNull();
+    expect(await held("s-2")).not.toBeNull();
+    // A process that names itself in no way takes nothing.
+    vi.stubEnv("CLAUDE_PID", undefined);
+    await start("s-4", "clear", null);
+    expect(await partsAt(root, "clear", "s-4")).toBe(4);
+  });
+
+  it("says once, with its code, that a clear could not take the launch's evidence along", async () => {
+    const root = await everyReplyCheckout(roots, [ruleId]);
+    const { evidenceRoot } = await resolveTerminalRoots(root);
+    // A file where the evidence directory belongs: it cannot be listed, which is not "none there".
+    const directory = join(evidenceRoot, ".lervo/state/terminal-integration/session-prompt");
+    await mkdir(dirname(directory), { recursive: true });
+    await writeFile(directory, "");
+    vi.stubEnv(LAUNCH_ID_VARIABLE, `lch_${"a".repeat(24)}`);
+    vi.stubEnv("CLAUDE_PID", "100");
+    const told: string[] = [];
+    const answers: string[] = [];
+    for (const part of [null, 1])
+      await answerAnySessionStart(
+        part,
+        {
+          cwd: root,
+          stdin: async () => "",
+          stdout: (message) => answers.push(message),
+          stderr: (message) => told.push(message),
+        },
+        "claude",
+        { event: "SessionStart", providerSessionId: "s-2", source: "clear" },
+        performance.now(),
+      );
+    expect(
+      told.filter((line) => line.startsWith("launch_evidence_not_kept (ENOTDIR)")),
+    ).toHaveLength(1);
+    expect(answers).toHaveLength(2);
   });
 });
