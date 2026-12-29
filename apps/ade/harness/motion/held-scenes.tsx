@@ -56,7 +56,7 @@ export const HELD_SCENES: Record<
     )),
   },
   // A workspace row that starts while its room leaves and comes back: the room leaves while the
-  // row still rises, a later change restarts that leaving, and the room returns (Bora,
+  // row's space still opens, a later change restarts that leaving, and the room returns (Bora,
   // pli_65b9760e). State 1 starts the row again in the same room.
   "row-returns-mid-arrival": {
     width: 320,
