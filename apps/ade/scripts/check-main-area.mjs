@@ -23,6 +23,7 @@
 /* global document, getComputedStyle, innerHeight, requestAnimationFrame -- handed to the page */
 import assert from "node:assert/strict";
 
+import { cutOpeningChecks } from "./cut-opening-checks.mjs";
 import { failedReadChecks } from "./failed-read-checks.mjs";
 import { grownTextChecks } from "./grown-text-checks.mjs";
 import { heldAnswerChecks } from "./held-answer-checks.mjs";
@@ -273,6 +274,7 @@ const checks = Object.fromEntries([
       },
     ],
     ...openingChecks(theme, ENDED),
+    ...cutOpeningChecks(theme, ENDED),
     ...mountedRowsChecks(theme),
     ...listLayerChecks(theme, MESSAGES),
     ...liveEndChecks(theme, ENDED, (page) => show(page, ENDED, theme)),
