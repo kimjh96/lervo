@@ -14,7 +14,7 @@ import { nestedRows } from "../src/features/workspaces/model/nesting";
 import type { Workspace } from "../src/features/workspaces/model/types";
 import { everyMessage } from "./every-message";
 
-type Statuses = Parameters<typeof rowWorkingAgents>[2];
+type Statuses = Parameters<typeof rowWorkingAgents>[2]["statuses"];
 
 // Server rendering reads a store's initial state, so the row's stores answer with this state.
 const stores = vi.hoisted(() => ({ workspace: {} as object, agent: {} as object }));
@@ -86,11 +86,10 @@ const statuses = {
 function shownWork(folded: ReadonlySet<string>) {
   return nestedRows(listed, folded).map((row) => [
     row.workspace.workspaceId,
-    rowWorkingAgents(
-      row.workspace,
-      folded.has(row.workspace.workspaceId) ? row.children : [],
+    rowWorkingAgents(row.workspace, folded.has(row.workspace.workspaceId) ? row.children : [], {
       statuses,
-    ),
+      backgrounds: {},
+    }),
   ]);
 }
 
@@ -137,7 +136,6 @@ describe("work the core starts in sub-conversations (owner, 2026-12-06)", () => 
     const textOf = (size: number) => {
       const marks = rowMarks(
         crowd.slice(0, size).map((member) => member.agentId),
-        [],
         crowd,
       );
       const html = renderToStaticMarkup(

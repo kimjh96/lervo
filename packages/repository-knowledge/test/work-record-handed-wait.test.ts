@@ -15,6 +15,7 @@ import {
   waitForRecord,
   waitsRunOut,
 } from "../src/work-record-waits.js";
+import { heldHandedWaits } from "../src/work-record-waits-shown.js";
 import { at, haru, juno, Room, yuna } from "./work-record-fixture.js";
 
 const later = (minutes: number): string =>
@@ -775,5 +776,61 @@ describe("whether a running turn knows the change that calls its agent", () => {
     const work = room.given(yuna, haru, root);
     expect(knownToCalledTurn(room.ledger, { itemId: work, agent: haru })).toBe(false);
     expect(knownToCalledTurn(room.ledger, { itemId: work, agent: yuna })).toBe(true);
+  });
+});
+
+describe("the waits a surface shows", () => {
+  it("names every handed wait that holds with its record, the earliest deadline first", () => {
+    const room = new Room();
+    const root = room.owner(yuna);
+    const long = room.given(yuna, haru, root, "Watch the checks");
+    const short = room.given(yuna, haru, root, "Look at the memory again");
+    room.calls();
+    const hand = (itemId: string, on: "run" | "time", hours: number) =>
+      room.apply(
+        handWait(room.ledger, {
+          itemId,
+          agent: haru,
+          on,
+          now: later(1),
+          until: later(1 + hours * 60),
+        }),
+      );
+    hand(long, "run", 3);
+    hand(short, "time", 1);
+    expect(heldHandedWaits(room.ledger)).toEqual([
+      {
+        itemId: short,
+        title: room.record(short).title,
+        agent: haru,
+        on: "time",
+        since: later(1),
+        until: later(61),
+      },
+      {
+        itemId: long,
+        title: room.record(long).title,
+        agent: haru,
+        on: "run",
+        since: later(1),
+        until: later(181),
+      },
+    ]);
+    const exit = { exitCode: 0, signal: null };
+    room.apply(handedWaitEnded(room.ledger, { itemId: long, since: later(1), ended: "met", exit }));
+    expect(heldHandedWaits(room.ledger).map(({ itemId }) => itemId)).toEqual([short]);
+  });
+
+  it("leaves out the core's own wait, whose work the provider reports itself", () => {
+    const room = new Room();
+    const work = room.given(yuna, haru, room.owner(yuna));
+    room.calls();
+    room.apply({
+      ok: true,
+      itemId: work,
+      events: waitForBackground(room.ledger, { itemId: work, agent: haru, now: later(1) }),
+    });
+    expect(heldWait(room.ledger, work)).not.toBeNull();
+    expect(heldHandedWaits(room.ledger)).toEqual([]);
   });
 });

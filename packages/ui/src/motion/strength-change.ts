@@ -5,10 +5,9 @@ import { reducedMotion } from "./reduced-motion";
 
 /**
  * How strong a status mark stands (ADE motion, "Working status"): whole and breathing while work
- * runs, whole and still while something waits on the person, at the breath's faintest while only
- * work left in the background runs, and gone.
+ * runs, whole and still while something waits on the person, and gone.
  */
-export type Strength = "breathing" | "whole" | "faint" | "none";
+export type Strength = "breathing" | "whole" | "none";
 
 /** What names a mark's change of strength, so a holder that leaves does not take it for its own. */
 export const STRENGTH = "strength";

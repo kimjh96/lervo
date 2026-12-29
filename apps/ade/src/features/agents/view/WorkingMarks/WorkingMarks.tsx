@@ -3,7 +3,7 @@ import { useShallow } from "zustand/react/shallow";
 import { Presence, StatusRing } from "@lervo/ui";
 
 import { useWorkspaceStore, type Workspace } from "../../../workspaces";
-import { rowBackgroundAgents, rowMarks, rowWorkingAgents } from "../../model/decisions";
+import { rowMarks, rowWorkingAgents } from "../../model/decisions";
 import { useAgentStore } from "../../model/store";
 import { MarkStack } from "../MarkStack";
 import styles from "./WorkingMarks.module.css";
@@ -24,17 +24,10 @@ export function WorkingMarks(props: {
 }) {
   const intl = useIntl();
   const working = useWorkspaceStore(
-    useShallow((store) => rowWorkingAgents(props.workspace, props.folded ?? [], store.statuses)),
-  );
-  // Agents whose work runs on after their turn share the group; the ring breathes while any turn
-  // runs, and stays still at its faintest while only such work does.
-  const left = useWorkspaceStore(
-    useShallow((store) =>
-      rowBackgroundAgents(props.workspace, props.folded ?? [], store.statuses, store.backgrounds),
-    ),
+    useShallow((store) => rowWorkingAgents(props.workspace, props.folded ?? [], store)),
   );
   const agents = useAgentStore((store) => store.agents);
-  const marks = rowMarks(working, left, agents);
+  const marks = rowMarks(working, agents);
   const names = new Intl.ListFormat(intl.locale, { type: "unit", style: "short" }).format(
     marks.named.map((agent) => agent.displayName),
   );
@@ -44,18 +37,10 @@ export function WorkingMarks(props: {
       {total === 0 ? null : (
         <span className={styles.marks}>
           <StatusRing
-            tone={marks.turns ? "working" : "background"}
-            label={
-              marks.turns
-                ? intl.formatMessage({ id: "agents.working" }, { names, count: total })
-                : intl.formatMessage({ id: "agents.inBackground" }, { names, count: total })
-            }
+            tone="working"
+            label={intl.formatMessage({ id: "agents.working" }, { names, count: total })}
           >
-            <MarkStack
-              agents={marks.placed}
-              count={marks.count}
-              placeOf={(agent) => (working.includes(agent.agentId) ? "working" : "left")}
-            />
+            <MarkStack agents={marks.placed} count={marks.count} />
           </StatusRing>
         </span>
       )}

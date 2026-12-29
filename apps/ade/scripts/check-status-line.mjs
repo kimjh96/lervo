@@ -61,9 +61,16 @@ const PASSES = [
  * 0.25 apart, and CI failed it on one run in three. `tones` changes the dot's state four times:
  * before the dot's change waited for its start event, one frame read it back at its start, and CI
  * failed it as `pop at dimmed@32` (pli_1e92b09a). Before the clock waited for what the timers
- * queued, its breath stood a frame along on some runs (pli_faf07358).
+ * queued, its breath stood a frame along on some runs (pli_faf07358). After a frame that changes the
+ * dot's state the host waits longer than the change lasts: a change let go between two frames was
+ * over by the next, and a Mac under load failed it as `pop at dimmed@1024` (pli_8d01c294).
  */
-const STEADY = { scenes: new Set(["needs-mid-crossing", "tones"]), pauseMs: 40, within: 0.001 };
+const STEADY = {
+  scenes: new Set(["needs-mid-crossing", "tones"]),
+  pauseMs: 40,
+  changeMs: 400,
+  within: 0.001,
+};
 
 /**
  * The first place where `a` and `b` differ by more than STEADY.within, as `path a against b`, or
@@ -137,6 +144,7 @@ async function play(page, name, scene, pass, slow = false) {
       },
       [name, due, now, t > -FRAME_MS, slow],
     );
+    const turned = read.dot?.tone !== frames.at(-1)?.dot?.tone;
     frames.push({ t, ...read });
     if (shots !== null) {
       const folder = join(shots, name);
@@ -149,7 +157,8 @@ async function play(page, name, scene, pass, slow = false) {
       });
     }
     await page.clock.runFor(FRAME_MS);
-    if (slow) await new Promise((done) => setTimeout(done, STEADY.pauseMs));
+    if (slow)
+      await new Promise((done) => setTimeout(done, turned ? STEADY.changeMs : STEADY.pauseMs));
     now += FRAME_MS;
   }
   await page.evaluate(() => globalThis.__lateWork.release());

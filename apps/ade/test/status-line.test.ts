@@ -6,7 +6,6 @@ import { join } from "node:path";
 import { createIntl } from "react-intl";
 import { describe, expect, it } from "vitest";
 
-import { backgroundLineOf } from "../src/features/conversation/model/background-line";
 import {
   type LineContent,
   lineContentOf,
@@ -25,21 +24,25 @@ import {
 import { linePause, lineWords } from "../src/features/conversation/view/messages";
 import { everyMessage } from "./every-message";
 
-const intl = createIntl({ locale: "en", messages: everyMessage });
-const words = lineWords(intl);
+const intl = createIntl({ locale: "en", timeZone: "UTC", messages: everyMessage });
+const NOW = Date.parse("2026-12-29T09:00:00.000Z");
+const words = lineWords(intl, NOW);
 
 const agent = (
   name: string | null,
   activity: string,
-  extra: Partial<Pick<LineAgent, "lead" | "needsYou" | "retrying">> = {},
+  extra: Partial<Pick<LineAgent, "lead" | "state" | "retrying" | "tasks" | "waits">> = {},
 ): LineAgent => ({
   agentId: `agt_${name ?? "x"}`,
   name,
   lead: extra.lead ?? false,
-  needsYou: extra.needsYou ?? false,
+  state: extra.state ?? "working",
   retrying: extra.retrying ?? false,
-  activity: extra.needsYou === true ? "Needs you" : activity,
+  activity: extra.state === "needsYou" ? "Needs you" : activity,
   startedAtMs: null,
+  tasks: extra.tasks ?? [],
+  unconfirmed: false,
+  waits: extra.waits ?? [],
 });
 
 const yuna = agent("Yuna", "Thinking", { lead: true });
@@ -47,28 +50,37 @@ const haru = agent("Haru", "Read is running");
 const sena = agent("Sena", "Writing a reply");
 const noel = agent("Noel", "Thinking");
 const juno = agent("Juno", "Retrying (2/10)", { retrying: true });
-const orin = agent("Orin", "", { needsYou: true });
-const bora = agent("Bora", "", { needsYou: true });
+const orin = agent("Orin", "", { state: "needsYou" });
+const bora = agent("Bora", "", { state: "needsYou" });
 
-const background = (...names: string[]) =>
-  backgroundLineOf(
-    names.map((name) => ({
-      agentId: `agt_${name}`,
-      name,
-      working: false,
-      background: { tasks: [{ id: `t_${name}`, kind: "command", description: "pnpm test" }] },
-    })),
-  );
+/** An agent whose turn ended while a command of its still runs. */
+const left = (name: string) =>
+  agent(name, "Working", {
+    tasks: [{ id: `t_${name}`, kind: "command", description: "pnpm test", startedAtMs: 1 }],
+  });
 
-const contentOf = (
-  agents: readonly LineAgent[],
-  left: ReturnType<typeof background> = null,
-  pause: LinePause | null = null,
-) => lineContentOf(agents, left, pause, words);
+/** An agent that only waits, until `until` on 2026-12-29. */
+const waits = (name: string, until: string, on: "time" | "landed" = "time") =>
+  agent(name, "Waiting", {
+    state: "waiting",
+    waits: [
+      {
+        itemId: `pli_${name}`,
+        title: "Count a day",
+        on,
+        since: "2026-12-29T08:00:00.000Z",
+        until: `2026-12-29T${until}:00.000Z`,
+      },
+    ],
+  });
+
+const contentOf = (agents: readonly LineAgent[], pause: LinePause | null = null) =>
+  lineContentOf(agents, pause, words);
 
 /** Each form of the sentence as it reads, fullest first. */
 const read = (content: LineContent | null): string[] =>
-  content?.forms.map((form) => form.map((part) => part.text).join(", ")) ?? [];
+  content?.forms.map((form) => form.map((part) => part.text.replace(/\u202f/gu, " ")).join(", ")) ??
+  [];
 
 describe("what the status line says", () => {
   it("names one agent at work alone beside its activity, since no mark says who (owner, 2026-12-07)", () => {
@@ -92,28 +104,23 @@ describe("what the status line says", () => {
     expect(read(contentOf([yuna, haru, sena, noel]))[0]).toBe("Yuna, Haru, and 2 more · Working");
   });
 
-  it("runs its clauses in a fixed order: needs you, retrying, working, then background", () => {
-    const content = contentOf([yuna, haru, juno, orin], background("Mira"));
-    expect(content?.forms[0]?.map((part) => part.key)).toEqual([
-      "needs",
-      "retry:agt_Juno",
-      "work",
-      "background",
-    ]);
+  it("runs its clauses in a fixed order: needs you, retrying, then working", () => {
+    const content = contentOf([yuna, juno, orin, left("Mira")]);
+    expect(content?.forms[0]?.map((part) => part.key)).toEqual(["needs", "retry:agt_Juno", "work"]);
+    // One whose turn ended while its command runs works like one in a turn (owner, 2026-12-29).
     expect(read(content)[0]).toBe(
-      "Orin · Needs you, Juno · Retrying (2/10), Yuna and Haru · Working, Mira · In background",
+      "Orin · Needs you, Juno · Retrying (2/10), Yuna and Mira · Working",
     );
     expect(content?.tone).toBe("working");
   });
 
-  it("shortens the background first, then who works, who needs the owner, and retries", () => {
-    const content = contentOf([yuna, haru, juno, orin, bora], background("Mira", "Kian"));
+  it("shortens who works first, then who needs the owner, and retries", () => {
+    const content = contentOf([yuna, haru, juno, orin, bora]);
     expect(read(content)).toEqual([
-      "Orin and Bora · Need you, Juno · Retrying (2/10), Yuna and Haru · Working, Mira and Kian · In background",
-      "Orin and Bora · Need you, Juno · Retrying (2/10), Yuna and Haru · Working, 2 in background",
-      "Orin and Bora · Need you, Juno · Retrying (2/10), 2 working, 2 in background",
-      "2 need you, Juno · Retrying (2/10), 2 working, 2 in background",
-      "2 need you, Juno · Retrying, 2 working, 2 in background",
+      "Orin and Bora · Need you, Juno · Retrying (2/10), Yuna and Haru · Working",
+      "Orin and Bora · Need you, Juno · Retrying (2/10), 2 working",
+      "2 need you, Juno · Retrying (2/10), 2 working",
+      "2 need you, Juno · Retrying, 2 working",
     ]);
   });
 
@@ -126,19 +133,43 @@ describe("what the status line says", () => {
     expect(contentOf([{ ...yuna, activity: "Read is running" }])?.forms[0]?.[0]?.key).toBe("work");
   });
 
-  it("names the lead beside work in the background, since several then work", () => {
-    expect(read(contentOf([yuna], background("Haru")))[0]).toBe(
-      "Yuna · Thinking, Haru · In background",
-    );
-    // Work in the background alone opens the list too, with the faint, still dot.
-    const left = contentOf([], background("Haru"));
-    expect(read(left)).toEqual(["Haru · In background"]);
-    expect(left?.tone).toBe("background");
-    expect(left?.opens).toBe(true);
+  it("reads one whose turn ended while its work runs as working, and opens what runs", () => {
+    const content = contentOf([left("Haru")]);
+    expect(read(content)).toEqual(["Haru · Working"]);
+    expect(content?.tone).toBe("working");
+    expect(content?.opens).toBe(true);
+    // So does an agent in a turn beside which something runs.
+    expect(contentOf([{ ...yuna, tasks: left("Yuna").tasks }])?.opens).toBe(true);
+  });
+
+  it("says what each agent waits for, the earliest first, with no dot, while nobody works", () => {
+    const content = contentOf([
+      waits("Eren", "20:24"),
+      waits("Haru", "18:50", "landed"),
+      waits("Noel", "21:00"),
+    ]);
+    expect(read(content)).toEqual([
+      "Haru · Waiting for a merge until 6:50 PM, Eren · Waiting until 8:24 PM, Noel · Waiting until 9:00 PM",
+      "Haru · Waiting for a merge until 6:50 PM, 2 more waiting",
+      "3 waiting",
+    ]);
+    expect(content?.tone).toBe("none");
+    expect(content?.opens).toBe(true);
+    // A minute past its time it is due, never still to come.
+    expect(read(contentOf([waits("Eren", "08:59")]))).toEqual(["Eren · Due at 8:59 AM"]);
+  });
+
+  it("leaves a wait off the line while anyone works, needs the owner, or a loop stopped", () => {
+    const waiting = waits("Eren", "20:24");
+    expect(read(contentOf([yuna, waiting]))).toEqual(["Yuna · Thinking"]);
+    // The list it opens names the one that waits.
+    expect(contentOf([yuna, waiting])?.opens).toBe(true);
+    expect(read(contentOf([orin, waiting]))).toEqual(["Orin · Needs you"]);
+    expect(read(contentOf([waiting], { full: "Stopped", short: "Stopped" }))).toEqual(["Stopped"]);
   });
 
   it("turns amber while someone waits on the owner and nobody works", () => {
-    const content = contentOf([{ ...yuna, needsYou: true, activity: "Needs you" }, orin]);
+    const content = contentOf([{ ...yuna, state: "needsYou", activity: "Needs you" }, orin]);
     expect(content?.tone).toBe("attention");
     expect(read(content)[0]).toBe("Yuna and Orin · Need you");
   });
@@ -152,20 +183,20 @@ describe("what the status line says", () => {
 
   it("reads a lead with no name yet that needs the owner as needing, in amber", () => {
     // While the workspace is created, the lead has no name; its need still reads as one (Orin, Q11).
-    const content = contentOf([agent(null, "", { lead: true, needsYou: true })]);
+    const content = contentOf([agent(null, "", { lead: true, state: "needsYou" })]);
     expect(content?.tone).toBe("attention");
     expect(content?.forms[0]?.[0]?.kind).toBe("needs");
   });
 
   it("keeps one who needs the owner by name in the short form, never as a count of one", () => {
     // Only two or more who need the owner shorten to a count (Orin, Q11).
-    const content = contentOf([haru, sena, orin], background("Mira", "Kian"));
-    expect(read(content).at(-1)).toBe("Orin · Needs you, 2 working, 2 in background");
+    const content = contentOf([haru, sena, orin]);
+    expect(read(content).at(-1)).toBe("Orin · Needs you, 2 working");
   });
 
   it("names one who needs the owner while retrying in the needs clause alone", () => {
     // Needing the owner comes first; the same agent is not also a retry (Orin, Q12).
-    const both = agent("Juno", "Needs you", { needsYou: true, retrying: true });
+    const both = agent("Juno", "Needs you", { state: "needsYou", retrying: true });
     const content = contentOf([haru, both]);
     expect(content?.forms[0]?.map((part) => part.key)).toEqual(["needs", "work"]);
     expect(read(content)[0]).toBe("Juno · Needs you, Haru · Read is running");
@@ -178,16 +209,16 @@ describe("what the status line says", () => {
   it("says a stopped loop while nothing else is on it, and its short words where those do not fit", () => {
     const loop = linePause(intl, { decider: "Yuna" });
     expect(loop.short).toBe("Stopped in a loop · reply to resume");
-    expect(read(contentOf([], null, loop))).toEqual([loop.full, loop.short]);
+    expect(read(contentOf([], loop))).toEqual([loop.full, loop.short]);
     // A stopped loop waits on the owner's reply: the dot stands still in amber.
-    expect(contentOf([], null, loop)?.tone).toBe("attention");
-    expect(read(contentOf([], null, linePause(intl, { decider: null })))).toEqual([
+    expect(contentOf([], loop)?.tone).toBe("attention");
+    expect(read(contentOf([], linePause(intl, { decider: null })))).toEqual([
       "Agents stopped · Reply to start again",
       "Stopped · reply to start again",
     ]);
-    expect(contentOf([], null, null)).toBeNull();
+    expect(contentOf([], null)).toBeNull();
     // Words that are already short have no second form (Orin, Q10).
-    expect(read(contentOf([], null, { full: "Stopped", short: "Stopped" }))).toEqual(["Stopped"]);
+    expect(read(contentOf([], { full: "Stopped", short: "Stopped" }))).toEqual(["Stopped"]);
   });
 });
 
@@ -244,27 +275,52 @@ describe("how the sentence changes", () => {
     const old = [
       item("needs", "Orin · Needs you", false),
       item("work", "Yuna · Thinking", true),
-      item("background", "Mira · In background", true),
+      item("waits", "Mira · Waiting", true),
     ];
-    const next = [
-      item("retry", "Juno · Retrying", false),
-      item("background", "Mira · In background", true),
-    ];
+    const next = [item("retry", "Juno · Retrying", false), item("waits", "Mira · Waiting", true)];
     const phase = crossingOf(old, next);
     expect(layersOf(phase)).toEqual([
       ["needs", ["Orin · Needs you@1"], null],
       ["work", ["Yuna · Thinking@1"], null],
       ["retry", ["Juno · Retrying@0"], "Juno · Retrying"],
-      ["background", ["Mira · In background@1"], "Mira · In background"],
+      ["waits", ["Mira · Waiting@1"], "Mira · Waiting"],
     ]);
     expect(placesOf(phase).map((place) => [place.key, place.opens, place.arrived])).toEqual([
       ["needs", false, false],
       ["work", false, false],
       ["retry", true, true],
-      ["background", false, false],
+      ["waits", false, false],
     ]);
     expect(orderOf(["a", "b", "c"], ["c", "d"])).toEqual(["a", "b", "c", "d"]);
     expect(orderOf(["a", "b", "c"], ["d", "a"])).toEqual(["d", "a", "b", "c"]);
+  });
+
+  it("crosses the first clauses in one place where none stays, so no words slide", () => {
+    const [eren, sena] = [
+      item("waits:eren", "Eren · Waiting", false),
+      item("waits:sena", "Sena · Waiting", true),
+    ];
+    const work = item("work", "Mira · Working", false);
+    const phase = crossingOf([eren, sena], [work]);
+    expect(layersOf(phase)).toEqual([
+      ["waits:eren", ["Eren · Waiting@1", "Mira · Working@0"], "Mira · Working"],
+      ["waits:sena", ["Sena · Waiting@1"], null],
+    ]);
+    // A clause that stays keeps its own place, so its words never show in two (pli_0914a7e1).
+    expect(layersOf(crossingOf([eren, sena], [{ ...sena, comma: false }]))).toEqual([
+      ["waits:eren", ["Eren · Waiting@1"], null],
+      ["waits:sena", ["Sena · Waiting@1"], "Sena · Waiting"],
+    ]);
+    // Mid-change, each clause is found in the place its words are in, whoever's it was first.
+    expect(layersOf(retarget(placesOf(phase), [eren, sena]))).toEqual([
+      ["waits:eren", ["Eren · Waiting@1", "Mira · Working@0"], "Eren · Waiting"],
+      ["waits:sena", ["Sena · Waiting@1"], "Sena · Waiting"],
+    ]);
+    expect(layersOf(retarget(placesOf(phase), [{ ...work, text: "Mira · Read" }]))[0]).toEqual([
+      "waits:eren",
+      ["Eren · Waiting@1", "Mira · Working@0", "Mira · Read@0"],
+      "Mira · Read",
+    ]);
   });
 
   it("sees a sentence as the same only with the same keys, words, and separators", () => {
@@ -337,24 +393,29 @@ describe("how the sentence changes", () => {
     });
 
     it("closes a place the newer words leave, and opens one they bring, empty", () => {
-      const juno = item("retry", "Juno · Retrying", false);
-      const phase = retarget(first, [juno]);
+      const orin = item("needs", "Orin · Needs you", false);
+      const juno = item("retry", "Juno · Retrying", true);
+      const two = placesOf(
+        crossingOf([orin, { ...thinking, comma: true }], [orin, { ...read, comma: true }]),
+      );
+      const phase = retarget(two, [orin, juno]);
       expect(layersOf(phase)).toEqual([
+        ["needs", ["Orin · Needs you@1"], "Orin · Needs you"],
         ["work", ["Yuna · Thinking@1", "Yuna · Read@0"], null],
         ["retry", ["Juno · Retrying@0"], "Juno · Retrying"],
       ]);
       expect(placesOf(phase).map((place) => [place.key, place.opens, place.arrived])).toEqual([
+        ["needs", false, false],
         ["work", false, false],
         ["retry", true, true],
       ]);
       // A place that arrived in this change stays one that arrived, and no longer opens.
       expect(
-        placesOf(retarget(placesOf(phase), [{ ...juno, text: "Juno · Waiting" }])).map((place) => [
-          place.key,
-          place.opens,
-          place.arrived,
-        ]),
+        placesOf(retarget(placesOf(phase), [orin, { ...juno, text: "Juno · Waiting" }])).map(
+          (place) => [place.key, place.opens, place.arrived],
+        ),
       ).toEqual([
+        ["needs", false, false],
         ["work", false, false],
         ["retry", false, true],
       ]);
@@ -379,8 +440,10 @@ describe("how the sentence changes", () => {
       expect(returning(first, [thinking])).toEqual([{ key: "work", item: thinking }]);
       expect(returning(first, [read])).toEqual([]);
       expect(returning(first, [bash])).toEqual([]);
-      // The same words in another place arrive there; nothing comes back.
-      expect(returning(first, [{ ...thinking, key: "retry" }])).toEqual([]);
+      // Where no clause stays, the first takes the same place, so its words come back there.
+      expect(returning(first, [{ ...thinking, key: "retry" }])).toEqual([
+        { key: "work", item: thinking },
+      ]);
       // Words of a place that closes come back as it opens again.
       const closing = placesOf(retarget(first, [item("retry", "Juno · Retrying", false)]));
       expect(returning(closing, [read])).toEqual([{ key: "work", item: read }]);
@@ -389,11 +452,11 @@ describe("how the sentence changes", () => {
 
   it("closes without clipping only a place with nothing shown after it", () => {
     const [ben, cleo] = [item("ben", "Ben", false), item("cleo", "Cleo", true)];
-    const dan = item("dan", "Dan", false);
+    const dan = item("dan", "Dan", true);
     const ends = (phase: Phase) => placesOf(phase).map((_, at) => opensEnd(placesOf(phase), at));
     expect(ends(crossingOf([ben, cleo], [ben]))).toEqual([false, true]);
     expect(ends(crossingOf([ben, cleo], [{ ...cleo, comma: false }]))).toEqual([false, false]);
-    expect(ends(crossingOf([ben], [dan]))).toEqual([true, false]);
+    expect(ends(crossingOf([ben, cleo], [ben, dan]))).toEqual([false, true, false]);
   });
 });
 
@@ -437,14 +500,11 @@ describe("the status line's surfaces", () => {
       );
   });
 
-  it("starts a background task's row under its agent's name (owner, 2026-12-06)", () => {
-    expect(rule(css("BackgroundList"), "\\.item")).toContain(
+  it("starts what runs or waits under its agent's name (owner, 2026-12-06)", () => {
+    const rows = stylesheet("../src/features/conversation/view/agent-list-row.module.css");
+    expect(rule(rows, "\\.item")).toContain("padding: var(--space-6) var(--space-8);");
+    expect(rule(rows, "\\.under")).toContain(
       "padding-inline: calc(var(--space-8) + var(--size-mark-sm) + var(--space-8)) var(--space-8);",
-    );
-    // The agent rows and the background's agent row start their marks at the same inset.
-    expect(rule(css("AgentList"), "\\.item")).toContain("padding: var(--space-6) var(--space-8);");
-    expect(rule(css("BackgroundList"), "\\.who")).toContain(
-      "padding: var(--space-6) var(--space-8);",
     );
   });
 });

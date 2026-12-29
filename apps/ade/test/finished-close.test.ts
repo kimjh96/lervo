@@ -137,6 +137,13 @@ const CLOSED = ["session.stop", "workspace.retire"];
 
 const meanwhile = {
   "the person opened it": { selected: child.workspaceId },
+  "a command of it runs": {
+    backgrounds: {
+      "session-child": {
+        tasks: [{ id: "t", kind: "command" as const, description: "Tests", startedAtMs: 1 }],
+      },
+    },
+  },
   "it works again": { statuses: { "session-child": "working" as const } },
   "its work ended anew": { workspaces: [{ ...child, doneAt: "2026-11-24T02:00:00Z" }] },
 };

@@ -498,10 +498,10 @@
   "connection.notice.updated.nothingStops": [
     {
       "type": 0,
-      "value": "No agent is working now, so nothing stops. Conversations continue."
+      "value": "Nothing stops. Conversations continue."
     }
   ],
-  "connection.notice.updated.turnsStop": [
+  "connection.notice.updated.workStops": [
     {
       "type": 6,
       "value": "count",
@@ -513,7 +513,7 @@
             },
             {
               "type": 0,
-              "value": " working agent's turn stops."
+              "value": " working agent stops."
             }
           ]
         },
@@ -524,7 +524,7 @@
             },
             {
               "type": 0,
-              "value": " working agents' turns stop."
+              "value": " working agents stop."
             }
           ]
         }
