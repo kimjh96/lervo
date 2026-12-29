@@ -19,3 +19,4 @@ export * from "./hosted-usage.js";
 export { claudeTranscriptPath } from "./hosted-session-record.js";
 export * from "./hosted-transcript.js";
 export { readClaudeTranscript, resumeClaudeTranscript } from "./hosted-transcript-read.js";
+export { claudeOwnWords } from "./transcript-own-words.js";

@@ -258,7 +258,7 @@ it("restores what the agent was doing before compaction, first in its compacted 
   expect(launches).toEqual([
     expect.objectContaining({
       entry: "/installed/lervo/bin.js",
-      args: checkpointCompletionArguments("session-1", transcript),
+      args: checkpointCompletionArguments("session-1", transcript, "pre_compact"),
     }),
   ]);
   await enrichSessionCheckpoint({ sessionId: "session-1", transcriptPath: transcript });

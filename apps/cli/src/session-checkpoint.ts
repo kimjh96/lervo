@@ -97,8 +97,16 @@ export function checkpointFromTranscript(
   };
 }
 
+/** Where one kind of session state lies, beside the launch records. */
+export function sessionStateDirectory(
+  kind: "session-checkpoints" | "session-names",
+  environment: NodeJS.ProcessEnv = process.env,
+): string {
+  return resolve(dirname(hostedLaunchRecordsPath(environment)), kind);
+}
+
 export function sessionCheckpointDirectory(environment: NodeJS.ProcessEnv = process.env): string {
-  return resolve(dirname(hostedLaunchRecordsPath(environment)), "session-checkpoints");
+  return sessionStateDirectory("session-checkpoints", environment);
 }
 
 function checkpointPath(
