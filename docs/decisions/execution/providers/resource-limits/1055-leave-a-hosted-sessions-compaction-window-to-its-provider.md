@@ -15,7 +15,7 @@ Both facts have changed.
 - **Claude Code now has a window of its own.** With no window set, Claude Code 2.1.358 uses 400k for a model with a 1M window. `claude -p "/context"` showed a 200k window with `autoCompactWindow: 200000` in its `--settings` file and a 400k window without it. Both keep a 33k buffer, so a compaction starts near 167k and near 367k.
 - **A session starts larger.** The median first call after a compaction carried 66k tokens on 2026-12-26 and 87k on 2026-12-27. On the second day, half of the room below the trigger was gone before any work began.
 
-The transcripts of the hosted sessions of the `lervo` project on the owner's Mac give these measures. The other projects are not in the table; `axli`, the largest, had 919 compactions in 11,218 calls on 2026-12-26 and 1,344 in 13,710 on 2026-12-27. A call's context is `input_tokens + cache_read_input_tokens + cache_creation_input_tokens`. The time a compaction takes is Claude Code's own `durationMs`.
+The transcripts of the hosted sessions of the `lervo` project on the owner's Mac give these measures. The other projects are not in the table; `axli`, the largest, had 919 compactions in 11,218 calls on 2026-12-26 and 1,344 in 13,710 on 2026-12-27. All of this was counted by 2026-12-28; some transcripts have since gone, so a later count is lower. A call's context is `input_tokens + cache_read_input_tokens + cache_creation_input_tokens`. The time a compaction takes is Claude Code's own `durationMs`.
 
 | Measure                                  | 2026-12-26 (24 h)  | 2026-12-27 (to 23:20Z) |
 | ---------------------------------------- | ------------------ | ---------------------- |
@@ -60,13 +60,13 @@ Compactions fall by about two thirds, and the time agents spend in them should f
 
 | Measure                                  | 2026-12-28T10:05Z to 12-29T10:05Z | 2026-12-29T03:20Z to 10:05Z |
 | ---------------------------------------- | --------------------------------- | --------------------------- |
-| Sessions, calls                          | 31, 9,656                         | 24, 3,013                   |
+| Sessions, calls                          | 31, 9,679                         | 24, 3,013                   |
 | Compactions                              | 285 (11.9 an hour)                | 64 (9.5 an hour)            |
-| Calls per compaction                     | 33.9                              | 47.1                        |
+| Calls per compaction                     | 34.0                              | 47.1                        |
 | Context when a compaction starts, median | 364k                              | 368k (359k to 379k)         |
 | First call after a compaction, median    | 85k                               | 88k                         |
 | Context per call, mean                   | 216k                              | 236k                        |
-| Total context                            | 2,088M                            | 710M                        |
+| Total context                            | 2,094M                            | 710M                        |
 | Time in compactions, all agents          | 9.2 h                             | 1.8 h                       |
 
 In the 24 hours, 124 of the 285 compactions started below 200k. The last was at 2026-12-29T03:20Z, and none started between 200k and 330k. They came from sessions that still ran with the old window: 4 of the 16 sessions that compacted changed once to the new one, and none changed back. That is what [ADR-1076](1076-start-a-running-sessions-provider-again-when-its-settings-are-outdated.md) has since repaired. In `axli`, 652 of 767 were such, the last at 03:02Z. The second column is therefore the one that describes this decision. A call there carries 1.9 times the context of 2026-12-27, a little more than the replay said, and a compaction comes after 47 calls instead of 12.5.
