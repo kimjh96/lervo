@@ -1,30 +1,27 @@
 /* Scroll edges (owner-chosen mockup B, 2026-12-01): a scrolling list fades its rows out over
    24 px at an edge that hides rows, the top edge while rows are hidden above and the bottom edge
    while more are below (`useScrollEdges`). A mask, not a painted gradient, so it needs no color on
-   glass in either theme. Each fade opens and closes over `change` (ADE motion, "Scroll edges"). */
+   glass in either theme. Each number is the opacity of what is drawn at that edge, and only it
+   moves, over `change`; the fade's length stays (ADE motion, "Scroll edges"). */
 @property --scroll-edge-top {
-  syntax: "<length>";
+  syntax: "<number>";
   inherits: false;
-  initial-value: 0px;
+  initial-value: 1;
 }
 
 @property --scroll-edge-bottom {
-  syntax: "<length>";
+  syntax: "<number>";
   inherits: false;
-  initial-value: 0px;
+  initial-value: 1;
 }
 
 .edges {
-  /* One fade length for every scrolling list, the sidebar's and every menu's (ADE design system,
-     "Space and layout"). */
-  --scroll-edge: var(--size-scroll-edge);
-
   mask-image: linear-gradient(
     to bottom,
-    transparent 0,
-    #000 var(--scroll-edge-top),
-    #000 calc(100% - var(--scroll-edge-bottom)),
-    transparent 100%
+    rgb(0 0 0 / var(--scroll-edge-top)) 0,
+    #000 var(--size-scroll-edge),
+    #000 calc(100% - var(--size-scroll-edge)),
+    rgb(0 0 0 / var(--scroll-edge-bottom)) 100%
   );
   transition:
     --scroll-edge-top var(--motion-duration-change) var(--motion-easing-fade),
@@ -32,9 +29,50 @@
 }
 
 .edges[data-hidden-above] {
-  --scroll-edge-top: var(--scroll-edge);
+  --scroll-edge-top: 0;
 }
 
 .edges[data-hidden-below] {
-  --scroll-edge-bottom: var(--scroll-edge);
+  --scroll-edge-bottom: 0;
+}
+
+/* The same edges turned sideways, for a block whose lines run past its side (`useScrollSides`;
+   Mira, 2026-12-28). Only a block that hides words, or whose fades are still going, has a mask,
+   since a conversation holds many blocks and most fit. */
+@property --scroll-edge-left {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 1;
+}
+
+@property --scroll-edge-right {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 1;
+}
+
+.sides[data-hidden-left],
+.sides[data-hidden-right],
+.sides[data-fades-move] {
+  mask-image: linear-gradient(
+    to right,
+    rgb(0 0 0 / var(--scroll-edge-left)) 0,
+    #000 var(--size-scroll-edge),
+    #000 calc(100% - var(--size-scroll-edge)),
+    rgb(0 0 0 / var(--scroll-edge-right)) 100%
+  );
+}
+
+.sides[data-fades-move] {
+  transition:
+    --scroll-edge-left var(--motion-duration-change) var(--motion-easing-fade),
+    --scroll-edge-right var(--motion-duration-change) var(--motion-easing-fade);
+}
+
+.sides[data-hidden-left] {
+  --scroll-edge-left: 0;
+}
+
+.sides[data-hidden-right] {
+  --scroll-edge-right: 0;
 }
