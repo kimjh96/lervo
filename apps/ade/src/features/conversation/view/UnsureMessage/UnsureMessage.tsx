@@ -2,12 +2,12 @@ import { useCallback, useRef, useState } from "react";
 import { FormattedMessage } from "react-intl";
 import { useResizeSpace } from "@lervo/ui";
 
-import { Notice } from "../Notice/Notice";
+import { Notice } from "../Notice";
 import { unsureSentence } from "../notice-sentences";
-import { useToolLine } from "../ToolLinesProvider/ToolLinesProvider";
+import { useToolLine } from "../ToolLinesProvider";
 import { useReadMessage } from "../whole-messages";
 import styles from "../notice-details.module.css";
-import { WholeMessage } from "../WholeMessage/WholeMessage";
+import { WholeMessage } from "../WholeMessage";
 
 /** The height of a folded text: two lines of `type.meta`, as `.folded[data-folded]` caps it. */
 export function foldedHeight(style: Pick<CSSStyleDeclaration, "getPropertyValue">): number {

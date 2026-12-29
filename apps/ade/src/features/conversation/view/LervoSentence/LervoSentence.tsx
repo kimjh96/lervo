@@ -4,7 +4,7 @@ import { FormattedMessage } from "react-intl";
 import { lervoCommandMessages } from "./lervo-command-messages";
 import shared from "../tool-lines.module.css";
 import styles from "../ToolLine/ToolLine.module.css";
-import { FailedCall } from "../FailedCall/FailedCall";
+import { FailedCall } from "../FailedCall";
 
 type LervoCall = NonNullable<ToolDetail["lervo"]>;
 

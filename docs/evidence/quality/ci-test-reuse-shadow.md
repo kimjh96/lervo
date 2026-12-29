@@ -1,6 +1,6 @@
 # CI test reuse shadow evidence
 
-As of: 2026-11-15
+As of: 2026-12-29
 Scope: measurements behind [ADR-0565](../../decisions/operations/services/0565-record-what-each-ci-test-file-reads-before-reusing-its-result.md) and the [shadow contract](../../foundation/ci-test-reuse-shadow.md). Hosted shadow reports require separate run receipts.
 
 ## Stage 1 local ledger
@@ -98,3 +98,29 @@ All 60 shadow reports read that day were incomplete with `ci_test_history_api_bu
 | From the store | 108         | 108            | 30           | 5        | 8       | 0        |
 
 29 of the 30 runs with ledgers were trusted, and each of those had its input index. The second load took the store from a local copy, so its time leaves out the 76 MB download. No hosted shadow has run with this loader yet. Reuse stays at zero until the environment and host state gaps in the [shadow gaps](../../foundation/ci-test-reuse-shadow-gaps.md) are closed.
+
+## Restarted shards and unseen children (2026-12-29)
+
+**Restarted shards.** In runs 52160293832 and 52342235542, a bot restarted one shard on the same cloud. `GITHUB_TRIGGERING_ACTOR` was the only variable that G held and that differed from the first attempt. G now leaves it out, and a file that can read it reruns. No restarted shard has run with this G yet.
+
+**Unseen children.** The report of `main` run 52160293832 predicted 761 of 2,449 files reusable. It reran 242 files, with 3,229 seconds of file time, for `unobserved_child`. Each file has one cause here:
+
+| Cause                                                                                  | Files | Seconds |
+| -------------------------------------------------------------------------------------- | ----- | ------- |
+| A Node child that product code starts with a clean environment, without `NODE_OPTIONS` | 81    | 1,871   |
+| Another program, such as `ps`, `chmod`, `sh`, `mkfifo`, `esbuild` or `cargo`           | 98    | 646     |
+| More than one of these causes                                                          | 45    | 553     |
+| A Node child that inherits the recorder but leaves no complete record                  | 18    | 158     |
+
+The clean environments are behavior under test: the product keeps the caller's variables away from a provider. Most of these files are the knowledge worker tests of `packages/repository-knowledge-runtime` and the supervision tests of `apps/node-runtime`.
+
+**What seeing them would save.** The 204 pull request and landing plans of 2026-12-28 that selected tests were replayed over the closures of `main` run 52376030216, which had 2,543 files. A file counts as reusable when no path that the plan's change touched is in its recorded inputs. G counts as equal, so the numbers are upper bounds:
+
+| Share of the selected test time that could be reused | 160 pull requests: mean, median | 44 landings: mean, median |
+| ---------------------------------------------------- | ------------------------------- | ------------------------- |
+| Closures complete today                              | 13%, 10%                        | 5%, 3%                    |
+| Also Node children with a clean environment          | 21%, 10%                        | 7%, 3%                    |
+| Also every other unseen child                        | 25%, 11%                        | 8%, 4%                    |
+| Every closure complete                               | 41%, 18%                        | 14%, 8%                   |
+
+The median pull request gains nothing from seeing the clean Node children, because its change is an input of most of the expensive files. The unseen children therefore stay as they are until reuse is close to being turned on. The way to see them is known: the recorder would add its own variables to a Node child's environment and remove them in the child before any other code runs, so the child still sees a clean environment. This is not built.

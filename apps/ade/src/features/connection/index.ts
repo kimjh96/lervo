@@ -13,4 +13,4 @@ export {
 export { bindAttention } from "./model/attention";
 export { bindCoreReach } from "./model/core";
 export { bindPlannedHostRestart } from "./model/restart";
-export { FooterNotices, preloadFooterNotices } from "./view/FooterNotices/LazyFooterNotices";
+export { FooterNotices, preloadFooterNotices } from "./view/FooterNotices";

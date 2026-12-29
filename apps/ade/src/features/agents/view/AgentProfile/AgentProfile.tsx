@@ -8,14 +8,14 @@ import { renameAgent, setAgentStatus } from "../../model/controller";
 import { tierChangeable } from "../../model/model-choices";
 import { useAgentStore } from "../../model/store";
 import styles from "./AgentProfile.module.css";
-import { ModelSection } from "../ModelSection/ModelSection";
-import { PauseSection } from "../PauseSection/PauseSection";
-import { ProfileNote } from "../ProfileNote/ProfileNote";
-import { ProfileSection } from "../ProfileSection/ProfileSection";
-import { ProfileMark } from "../ProfileMark/ProfileMark";
-import { RoleSection } from "../RoleSection/RoleSection";
-import { AgentName } from "../AgentName/AgentName";
-import { AgentConversations } from "../AgentConversations/AgentConversations";
+import { ModelSection } from "../ModelSection";
+import { PauseSection } from "../PauseSection";
+import { ProfileNote } from "../ProfileNote";
+import { ProfileSection } from "../ProfileSection";
+import { ProfileMark } from "../ProfileMark";
+import { RoleSection } from "../RoleSection";
+import { AgentName } from "../AgentName";
+import { AgentConversations } from "../AgentConversations";
 
 /** A failed change's line; Auto at another tier than the role's says what to choose first. */
 const failedMessage = (failure: { code: string; auto: boolean }): MessageDescriptor =>

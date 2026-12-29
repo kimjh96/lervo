@@ -1,0 +1,1 @@
+export { FateWords } from "./FateWords";

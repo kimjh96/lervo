@@ -3,24 +3,24 @@ import type { IntlShape } from "react-intl";
 import { useStore } from "zustand";
 import type { TrayFile, TrayImage, ViewedImage } from "@lervo/ui";
 
-import { useViewChunk } from "../../../../chunks";
+import { useViewChunk } from "../../../chunks";
 import {
   type AttachedFile,
   type PreparedImage,
   useDrafts,
   useFiles,
   useImages,
-} from "../../../../ports";
-import { draftUnkept } from "../../model/attachment-notice";
+} from "../../../ports";
+import { draftUnkept } from "../model/attachment-notice";
 import {
   type AttachmentPorts,
   Attachments,
   nothing,
   type Taken,
   type Waiting,
-} from "../../model/attachments";
-import type { LentImages } from "../../model/kept-images";
-import { attachingChunk } from "../parts";
+} from "../model/attachments";
+import type { LentImages } from "../model/kept-images";
+import { attachingChunk } from "./parts";
 import { trayFile } from "./tray-file";
 
 /** An image's bytes as a webview address while it is prepared. */

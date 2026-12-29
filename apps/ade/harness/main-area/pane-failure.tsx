@@ -5,7 +5,7 @@ import { flushSync } from "react-dom";
 import { create } from "zustand";
 
 import type { OpenFailed } from "../../src/features/conversation/model/open-failure";
-import { PaneFailure } from "../../src/features/conversation/view/PaneFailure/PaneFailure";
+import { PaneFailure } from "../../src/features/conversation/view/PaneFailure";
 
 const useOpen = create<{ error: OpenFailed | null }>(() => ({ error: null }));
 

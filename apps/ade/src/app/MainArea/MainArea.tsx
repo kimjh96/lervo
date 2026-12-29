@@ -4,9 +4,9 @@ import { WorkspaceConversation } from "../../features/conversation";
 import { AgentProfile } from "../../features/agents";
 import { StartScreen, type Surface } from "../../features/start";
 import { WorkspaceHeader } from "../../features/workspace-header";
-import { MainView } from "../MainView/MainView";
-import { ScrollingView } from "../ScrollingView/ScrollingView";
-import { TitleBar } from "../TitleBar/TitleBar";
+import { MainView } from "../MainView";
+import { ScrollingView } from "../ScrollingView";
+import { TitleBar } from "../TitleBar";
 
 export function MainArea(props: { surface: Surface }) {
   const { surface } = props;

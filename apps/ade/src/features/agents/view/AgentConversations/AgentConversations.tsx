@@ -1,6 +1,6 @@
 import { ListRow, useArrivals, useDepartingInPlace } from "@lervo/ui";
 
-import { AgentConversation } from "../AgentConversation/AgentConversation";
+import { AgentConversation } from "../AgentConversation";
 
 type Conversation = { workspaceId: string; title?: string | null; branch: string };
 

@@ -2,7 +2,7 @@ import { Presence, Text } from "@lervo/ui";
 
 import type { ChoiceQuestion } from "../../model/question-fates";
 import { useQuestions } from "../questions-context";
-import { FateWords } from "../FateWords/FateWords";
+import { FateWords } from "../FateWords";
 
 /**
  * Where an agent asked questions with choices (Lervo ADE sessions, "Questions"). The questions

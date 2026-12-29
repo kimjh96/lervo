@@ -1,8 +1,8 @@
 import type { ConversationItem } from "@lervo/session-host-contract";
 
-import { AgentText } from "../AgentText/AgentText";
+import { AgentText } from "../AgentText";
 import styles from "../message-lines.module.css";
-import { QuestionLine } from "../QuestionLine/QuestionLine";
+import { QuestionLine } from "../QuestionLine";
 import { useAnswerQuestion } from "../questions-context";
 
 /**

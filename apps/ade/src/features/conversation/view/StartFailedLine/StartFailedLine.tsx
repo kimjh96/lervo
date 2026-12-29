@@ -1,7 +1,7 @@
 import { useAgentStore } from "../../../agents";
 import styles from "../message-lines.module.css";
 import { type Notice } from "./start-failed";
-import { StartFailedText } from "../StartFailedText/StartFailedText";
+import { StartFailedText } from "../StartFailedText";
 
 /**
  * The room line of an agent whose session failed at start (Lervo ADE rooms, "A session that
