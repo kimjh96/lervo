@@ -28,13 +28,13 @@ So the held calls brought what the start could not hold, about two parts for eac
 **A start has eight part handlers instead of four.** The largest start counted needed seven. A handler with no part left prints nothing.
 
 - **No rule is dropped or shortened, and no hold is loosened.** The same rules reach the session, before its first call. ADR-1067's hold stays the backstop for what no part printed.
-- **The bound stays.** A start past eight parts says how many are to come, as before. A longer list of rules is a reason to look at their scopes, not at this number.
+- **The bound stays.** A start that needs more parts than its settings have handlers says how many are to come, as before. The last handler in the settings files says so, not the eighth, because a checkout may hold the settings of an older release. A longer list of rules is a reason to look at their scopes, not at this number.
 
 ## Consequences
 
 - The start of an axli session carries about two more parts. The held calls carried the same text before, so the text does not grow by what they brought. A rule whose act never comes is carried without need, as ADR-1078 counted.
 - Four more short processes run at each start, clear, and compaction, also where no part is left for them. Run at once on the installed 0.109.0, 20 alternated pairs at a load of 45, four took 624 ms at the median (1,218 at most) and eight 802 (1,426 at most), with 1.0 s more processor time for each start. The host serves the handlers, so its own processor time is not in that number.
-- Settings from an older release have four handlers until `lervo upgrade` merges the new group. A runtime older than this release refuses the parts past four, and answers nothing for them.
+- Settings from an older release have four handlers until `lervo upgrade` merges the new group, and a checkout that has not merged the default branch keeps them after that. Its fourth part says how many are to come, and they come before the calls they cover. A runtime older than this release refuses the parts past four, and answers nothing for them.
 
 ## Rejected alternatives
 
@@ -45,4 +45,4 @@ So the held calls brought what the start could not hold, about two parts for eac
 ## Verification
 
 - `apps/cli/test/written-rules-at-start.test.ts` and `apps/cli/test/terminal-rule-part-hook.test.ts` run the parts by the constant: whole rules, one part each, and the notice in the last. `packages/repository-knowledge/test/terminal-rule-part-handler.test.ts` covers the merged settings.
-- **After install**, over six hours of the same two projects: calls held for the rules of written files for each compaction, and starts that said more was to come, with their counts. More than 0.4 held calls for each compaction in axli, lervo's rate before, means that room was not the whole cause, and the record is opened again. Commits without their rule are counted as in ADR-1067.
+- **After install**, over six hours of the same two projects: calls held for the rules of written files for each compaction, and starts that said more was to come, with their counts. The calls among the first five after a start are what missing room causes, so they are counted apart: 1.70 for each compaction in axli before (353 of 208), and 0.13 in lervo (11 of 85). More than 0.13 in axli means that room was not the whole cause, and the record is opened again. Later held calls come from files and acts new since the start: 17 calls were held after the 14 axli starts that had room for every rule, 2 of them among the first five. Commits without their rule are counted as in ADR-1067.

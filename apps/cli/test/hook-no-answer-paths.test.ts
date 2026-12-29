@@ -62,13 +62,13 @@ describe("hook paths with no answer", () => {
 
   it("a later rule part prints nothing when its rules could not be read", async () => {
     const { io, printed } = capture();
-    await answerRulePart(io, "claude", { providerSessionId: "session-1" }, 2);
+    await answerRulePart(io, "claude", { providerSessionId: "session-1", source: "startup" }, 2);
     expect(printed).toEqual([""]);
   });
 
   it("a rule part prints nothing for a provider without a reading", async () => {
     const { io, printed } = capture();
-    await answerRulePart(io, unread, { providerSessionId: "session-1" }, 1);
+    await answerRulePart(io, unread, { providerSessionId: "session-1", source: "startup" }, 1);
     expect(printed).toEqual([""]);
   });
 

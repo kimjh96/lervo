@@ -5,7 +5,7 @@ import { appendFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
-import { REPOSITORY_RULE_PART_HANDLERS } from "@lervo/repository-knowledge";
+import { REPOSITORY_RULE_PART_HANDLERS, terminalHookCommand } from "@lervo/repository-knowledge";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { readTerminalKnowledgeSession } from "../src/terminal-knowledge-session.js";
@@ -50,6 +50,19 @@ const writeRule = (root: string, ruleId: string, scope: string, body: string) =>
     resolve(root, `docs/instructions/generated/${ruleId}.md`),
     `---\nlervo:\n  durableInstruction:\n    ruleId: ${ruleId}\n    scope:\n      ${scope}\n---\n\n# Rule\n\n${body}\n`,
   );
+
+/** Settings whose session starts run the first `handlers` part handlers. */
+async function writeSettings(root: string, handlers: number): Promise<void> {
+  const hooks = Array.from({ length: handlers }, (_, index) => ({
+    type: "command",
+    command: `${terminalHookCommand(PROVIDER)} --rule-part ${index + 1}`,
+  }));
+  await mkdir(join(root, ".claude"), { recursive: true });
+  await writeFile(
+    join(root, ".claude/settings.json"),
+    JSON.stringify({ hooks: { SessionStart: [{ matcher: "startup|clear|compact", hooks }] } }),
+  );
+}
 
 /** One tool call: whether it was held, and everything the session was told at it. */
 async function call(root: string, name: string, input: Record<string, unknown>) {
@@ -156,29 +169,37 @@ describe("the rules for actions a session took, after its context was emptied (A
     expect((await call(root, name, { ...input, ...file })).held).toBe(false);
   });
 
-  it("hold the act for those past the last part, and only for those", async () => {
-    // One rule fills a part, and part 1 holds the rules for every action, so one is left over.
-    const long = Array.from(
-      { length: REPOSITORY_RULE_PART_HANDLERS },
-      (_, index) => `rule_c${String(index).padStart(23, "0")}`,
-    );
-    const root = await repository();
-    for (const ruleId of long)
-      await writeRule(root, ruleId, "actions: [commit]", "Keep parts apart. ".repeat(390));
-    await sessionStart(root, "startup", { transcript_path: transcriptPath });
-    const covering = [commitRule, ...long];
-    for (let tries = 0; (await call(root, "Bash", COMMIT)).held; tries += 1)
-      expect(tries).toBeLessThan(covering.length);
-    await appendFile(transcriptPath, "{}\n");
-    const texts = await compact(root);
-    const unprinted = covering.filter((ruleId) => !texts.join("").includes(held(ruleId)));
-    expect(unprinted).toHaveLength(1);
-    expect(texts.at(-1)).toContain("or before the act they cover");
-    const next = await call(root, "Bash", COMMIT);
-    expect(next.held).toBe(true);
-    expect(covering.filter((ruleId) => next.text.includes(held(ruleId)))).toEqual(unprinted);
-    expect((await call(root, "Bash", COMMIT)).held).toBe(false);
-  });
+  // A checkout keeps the settings an older release wrote until it merges newer ones (ADR-1096).
+  it.each([
+    ["this release", REPOSITORY_RULE_PART_HANDLERS],
+    ["an older release", 4],
+  ])(
+    "hold the act for those past the last part %s set, which says so",
+    async (_whose, handlers) => {
+      // One rule fills a part, and part 1 holds the rules for every action, so one is left over.
+      const long = Array.from(
+        { length: handlers },
+        (_, index) => `rule_c${String(index).padStart(23, "0")}`,
+      );
+      const root = await repository();
+      await writeSettings(root, handlers);
+      for (const ruleId of long)
+        await writeRule(root, ruleId, "actions: [commit]", "Keep parts apart. ".repeat(390));
+      await sessionStart(root, "startup", { transcript_path: transcriptPath });
+      const covering = [commitRule, ...long];
+      for (let tries = 0; (await call(root, "Bash", COMMIT)).held; tries += 1)
+        expect(tries).toBeLessThan(covering.length);
+      await appendFile(transcriptPath, "{}\n");
+      const texts = await compact(root, handlers);
+      const unprinted = covering.filter((ruleId) => !texts.join("").includes(held(ruleId)));
+      expect(unprinted).toHaveLength(1);
+      expect(texts.at(-1)).toContain("or before the act they cover");
+      const next = await call(root, "Bash", COMMIT);
+      expect(next.held).toBe(true);
+      expect(covering.filter((ruleId) => next.text.includes(held(ruleId)))).toEqual(unprinted);
+      expect((await call(root, "Bash", COMMIT)).held).toBe(false);
+    },
+  );
 
   it("come after the rules for the files the session wrote, in the room they leave", async () => {
     const root = await committed();
