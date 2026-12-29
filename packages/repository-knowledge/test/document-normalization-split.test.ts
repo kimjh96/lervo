@@ -89,6 +89,11 @@ describe("a source that leaves its text to the parts of its split", () => {
     expect(splitHeldBy(beside, "# Guide\n\nSee docs/ for more.\n")).toBe(false);
   });
 
+  it("is what the split wrote there, even when it names no part", () => {
+    const text = "# Guide\n\nThe parts say the rest.\n";
+    expect(splitHeldBy({ ...guide, sourceOutputHash: sha256(text) }, text)).toBe(true);
+  });
+
   it("is one that is gone only when the split removed it", () => {
     expect(splitHeldBy(guide, null)).toBe(false);
     expect(splitHeldBy({ ...guide, sourceOutputHash: null }, null)).toBe(true);
