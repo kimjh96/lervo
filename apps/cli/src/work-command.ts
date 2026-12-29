@@ -7,6 +7,7 @@ import { readWorkLedger } from "@lervo/repository-knowledge-runtime";
 import { noteFinishedConversations } from "./conversation-finished.js";
 import { writeCommandError } from "./command-error-output.js";
 import type { CliIo } from "./types.js";
+import { answerApproved } from "./work-approved-command.js";
 import { callerOfWork } from "./work-caller.js";
 import {
   askedWordsOf,
@@ -75,6 +76,10 @@ export async function runWorkCommand(
     const warnings: string[] = [];
     const warn = json ? (line: string) => void warnings.push(line.trim()) : io.stderr;
     const roots = await resolveCommandRoots(resolve(io.cwd, values.root ?? "."), undefined, warn);
+    if (action === "approved") {
+      io.stdout(await answerApproved(roots.evidenceRoot, values.commit!, json ? warnings : null));
+      return 0;
+    }
     const caller = await callerOfWork(environment, roots);
     const storage = await openProjectStorage(roots.evidenceRoot);
     try {

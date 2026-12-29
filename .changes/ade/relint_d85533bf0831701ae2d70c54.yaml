@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_d85533bf0831701ae2d70c54"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "The window's sidebar, title strip, and main column, and the conversation's frame, are components of their own; the window looks and behaves as before."

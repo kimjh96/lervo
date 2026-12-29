@@ -1,0 +1,25 @@
+/* The select draws no platform button: its words start where a text field's do, and the arrow
+   sits in the room kept at its end. */
+.frame {
+  position: relative;
+  display: flex;
+  align-items: center;
+  color: var(--color-text-secondary);
+}
+
+.frame > select {
+  width: 100%;
+  min-width: 0;
+  padding-inline: var(--space-12) calc(var(--space-10) + var(--size-icon-sm) + var(--space-8));
+  appearance: none;
+}
+
+.frame svg {
+  position: absolute;
+  inset-inline-end: var(--space-10);
+  pointer-events: none;
+}
+
+.frame:has(select:disabled) svg {
+  opacity: var(--opacity-disabled);
+}

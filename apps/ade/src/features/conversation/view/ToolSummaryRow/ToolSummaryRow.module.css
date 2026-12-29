@@ -1,0 +1,32 @@
+.summary {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-8);
+  min-width: 0;
+  margin: 0;
+  color: var(--color-text-tertiary);
+  padding-block: var(--space-2);
+  padding-inline: var(--space-4);
+  margin-inline: calc(var(--space-4) * -1);
+  border: 0;
+  border-radius: var(--radius-sm);
+  font: inherit;
+  font-size: var(--type-meta-size);
+  /* The turn time's line height, so the two lines' carets sit at one height in one line box. */
+  line-height: var(--type-meta-line-height);
+  text-align: start;
+  background: transparent;
+}
+
+.summary[role="button"] {
+  cursor: pointer;
+}
+
+.summary[role="button"]:hover {
+  background: var(--color-surface-hover);
+}
+
+.summary[role="button"]:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-accent);
+  outline-offset: var(--focus-ring-inset);
+}

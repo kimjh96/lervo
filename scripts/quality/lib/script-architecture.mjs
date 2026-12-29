@@ -15,6 +15,7 @@ const scriptDomains = new Set([
 ]);
 const allowedDependencyEdges = new Set([
   "distribution->shared",
+  "quality->shared",
   "release->distribution",
   "release->shared",
 ]);

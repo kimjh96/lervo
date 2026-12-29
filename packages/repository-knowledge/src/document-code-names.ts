@@ -14,7 +14,7 @@ import {
 } from "./document-code-name-state.js";
 import { documentFreshnessRecord } from "./document-freshness-kind.js";
 import type { DocumentFreshnessRemovedName } from "./document-freshness-contract.js";
-import { removedNameSourceAllowed } from "./document-freshness-evidence-path.js";
+import { freshnessEvidenceFileAllowed } from "./document-freshness-evidence-path.js";
 import { documentCodeNameMentions } from "./document-named-identifiers.js";
 import { canonicalJson, sha256 } from "./integrity.js";
 import { compileKnowledgeScannerExclusion } from "./knowledge-intake-policy.js";
@@ -134,7 +134,7 @@ async function judgeDocuments(input: DocumentCodeNameInput): Promise<DocumentCod
           assembledCommit: input.assembledCommit,
           mentions: undecided,
           isSource: (source) =>
-            !source.endsWith(".md") && !excluded(source) && removedNameSourceAllowed(source),
+            !source.endsWith(".md") && !excluded(source) && freshnessEvidenceFileAllowed(source),
         }))
           document.verdicts.set(name, verdict);
     }

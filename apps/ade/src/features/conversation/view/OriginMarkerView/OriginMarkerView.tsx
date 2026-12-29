@@ -45,7 +45,6 @@ export function OriginMarkerView(props: {
   const intl = useIntl();
   const { title } = props;
   const shownTitle = title ?? intl.formatMessage({ id: "room.closedConversation" });
-  const place = intl.formatMessage({ id: "conversation.origin.thisMac" });
   const when = sentAt(intl, props.sentAtMs);
   const relation =
     props.relation === "sub" || props.relation === "parent" ? props.relation : "other";
@@ -72,7 +71,7 @@ export function OriginMarkerView(props: {
           { id: "conversation.origin.label" },
           // A conversation the list no longer holds is named alone: "From the parent conversation a
           // closed conversation" read as two (pli_2d319229); the arrow still shows the way it moved.
-          { relation: title === null ? "other" : relation, title: shownTitle, place, when },
+          { relation: title === null ? "other" : relation, title: shownTitle, when },
         )}
         icon={<Arrow size="sm" />}
         onClick={toggle}
@@ -94,13 +93,7 @@ export function OriginMarkerView(props: {
             close();
         }}
       >
-        <OriginRows
-          title={title}
-          shownTitle={shownTitle}
-          place={place}
-          when={when}
-          open={props.onOpen}
-        />
+        <OriginRows title={title} shownTitle={shownTitle} when={when} open={props.onOpen} />
       </Popover>
     </>
   );

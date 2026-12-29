@@ -14,6 +14,7 @@ import {
   serializeKnowledgeRuleProfile,
   sha256,
   unverifiedKnowledgeRuleViolations,
+  withEndedParts,
   withReplacedParts,
   type KnowledgeRuleChangeDecision,
   type KnowledgeRuleChangeRequest,
@@ -61,12 +62,13 @@ export async function readKnowledgeRuleProfile(
   return currentKnowledgeRuleProfile(fromText, stored);
 }
 
-/** `profile` after a decided change; the lifecycle alone says which replaced parts are left. */
+/** `profile` after a decided change; the lifecycle alone says which parts are left. */
 function changedProfile(
   profile: StoredKnowledgeRuleProfile,
   next: KnowledgeRuleLifecycle,
 ): StoredKnowledgeRuleProfile {
-  return withReplacedParts({ ...profile, ...next }, next.replacedParts ?? []);
+  const { replacedParts = [], endedParts = [], ...lifecycle } = next;
+  return withEndedParts(withReplacedParts({ ...profile, ...lifecycle }, replacedParts), endedParts);
 }
 
 /** The `state_changed` or `weight_changed` event a decided change records with its version. */

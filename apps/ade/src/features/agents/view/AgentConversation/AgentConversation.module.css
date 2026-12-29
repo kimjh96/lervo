@@ -1,0 +1,5 @@
+/* A conversation the agent joins or leaves while its profile is open enters or leaves like a
+   workspace row, through `useItemSpace`. */
+.conversation[data-leaving] {
+  pointer-events: none;
+}

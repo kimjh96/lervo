@@ -44,6 +44,8 @@ export interface Variant {
 export interface Entry {
   /** The component's module in `@lervo/ui`, by its file's name: `Button` for `Button/Button.tsx`. */
   readonly module: string;
+  /** The components this one is used with, each in a folder of its own, that its variants show. */
+  readonly parts?: readonly string[];
   readonly name: string;
   readonly purpose: string;
   readonly use: readonly string[];
@@ -54,6 +56,7 @@ export interface Entry {
 export const entries: readonly Entry[] = [
   {
     module: "InputCard",
+    parts: ["InputField"],
     name: "Input card",
     purpose:
       "A text field and its actions on one raised card; Enter submits, Shift+Enter breaks a line.",
@@ -109,6 +112,7 @@ export const entries: readonly Entry[] = [
   },
   {
     module: "ListRow",
+    parts: ["RowLeading"],
     name: "List row",
     purpose:
       "A row of a navigation list, with an optional icon before and a status or shortcut after.",

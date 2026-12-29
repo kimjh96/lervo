@@ -90,9 +90,9 @@ export async function heldCaptureReviewDue(
 /**
  * The rules a held item may be covered by: the catalog's sources, less owner rules that are not
  * active, since restating a dormant or retired rule brings it back and is no repetition. Each
- * carries its excerpt (up to 2 KiB), as the cross-check reads a replaced rule: past the 64 KiB text
- * budget the catalog names an old rule by its title line, and a title alone must never close an
- * item as covered.
+ * carries its whole text, as the cross-check reads a replaced rule: past the catalog's text budget
+ * (ADR-1068) the classifier sees an old rule by its title line, and a title alone must never close
+ * an item as covered.
  */
 export async function coveringRules(
   root: string,

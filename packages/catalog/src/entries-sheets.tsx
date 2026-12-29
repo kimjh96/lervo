@@ -12,6 +12,7 @@ import { NameDemo } from "./NameDemo/NameDemo";
 export const sheetEntries: readonly Entry[] = [
   {
     module: "Sheet",
+    parts: ["SheetHeading", "SheetField", "SheetActions", "SheetButton"],
     name: "Sheet",
     purpose: "A small glass window over Lervo with a heading, labeled fields, and its actions.",
     use: ["A short form the person fills in once, such as hiring an agent or a new project"],
@@ -22,7 +23,7 @@ export const sheetEntries: readonly Entry[] = [
     variants: [{ name: "Hire an Agent", render: () => <SheetDemo /> }],
   },
   {
-    module: "Overlay",
+    module: "OverlayBackdrop",
     name: "Overlay",
     purpose:
       "The one opening and closing every overlay shares: a dialog's layer blurs the window under a veil, glass rises from its scale with its tint and blur, and opening plays the closing backwards over enter.",
@@ -88,7 +89,8 @@ export const sheetEntries: readonly Entry[] = [
     ],
   },
   {
-    module: "ChoiceField",
+    module: "SelectField",
+    parts: ["ChooserField"],
     name: "Choice field",
     purpose:
       "A sheet's field that holds a choice rather than words, on a boxed field's height, corner, fill, and edge, with the choice and an arrow. Its fill steps under the pointer and stays so while held, and it takes the focus ring inside its edge. A select field opens the platform's menu of a few known options; a chooser field shows a folder's icon and name, cut to fit, and opens the system panel, with the whole path as its tooltip, never its words.",

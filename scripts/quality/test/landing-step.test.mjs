@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "vitest";
 
 import { GitHubCallError, STATUS_DESCRIPTION_LIMIT } from "../lib/ci-github-rest.mjs";
+import { LandingGitError } from "../lib/landing-git-merge.mjs";
 import { landingMembers } from "../lib/landing-pull-request.mjs";
 import {
   OPENING_WINDOW_MS,
@@ -10,9 +11,10 @@ import {
   queueOf,
   requestDescription,
 } from "../lib/landing-queue.mjs";
-import { requestAndDrive, withdraw } from "../lib/landing-request.mjs";
+import { withdraw } from "../lib/landing-request.mjs";
 import { landingStep } from "../lib/landing-step.mjs";
 import { CANCELLED_RUN, RUN_ATTEMPTS_LIMIT, SILENCE_LIMIT_HOURS } from "../lib/landing-verdict.mjs";
+import { requestAndDrive } from "./fixtures/drive-landing.mjs";
 import { landingGitHubDouble } from "./fixtures/landing-github-double.mjs";
 
 const review = `pli_${"c".repeat(24)}`;
@@ -32,13 +34,13 @@ const ask = (double, number) =>
 let clock = 0;
 const readQueue = async (double) => queueOf(await double.github.openPullRequests());
 /** One step on the queue as it stands, or on an earlier `queue` another driver read. */
-const step = async (double, { red = false, queue } = {}) =>
+const step = async (double, { red = false, queue, log } = {}) =>
   (
     await landingStep({
       github: double.github,
       queue: queue ?? (await readQueue(double)),
       readMainRed: () => ({ status: red ? "read" : "none" }),
-      template,
+      ...{ template, log },
       now: () => (clock += 1),
     })
   ).step;
@@ -302,6 +304,36 @@ describe("the steps of a landing (ADR-1047)", () => {
     }
   });
 
+  it("lands the other heads while Git has no answer for one, which stays in the queue", async () => {
+    const double = waiting(3);
+    const { join } = double.github;
+    double.github.join = async (branch, head, message) => {
+      if (head === "h1") throw new LandingGitError(["merge-tree"], "bad object");
+      return join(branch, head, message);
+    };
+    const logs = [];
+    assert.equal(await step(double, { log: (line) => logs.push(line) }), "opened");
+    assert.match(logs[0], /^landing_head_waits: #1 .*git merge-tree: bad object/u);
+    double.finishRuns();
+    assert.equal(await step(double), "merged");
+    assert.deepEqual(double.state.main, ["h2", "h3"]);
+    assert.equal((await readQueue(double)).requests.length, 1);
+    // Alone, nothing can land, so the driver counts its failures.
+    const branches = double.state.branches.size;
+    await assert.rejects(step(double), LandingGitError);
+    assert.equal(double.state.branches.size, branches);
+  });
+
+  it("takes a head whose merge GitHub changed out of the queue, with its own code", async () => {
+    const double = waiting(3, { changes: ["h2"] });
+    assert.deepEqual(await drain(double), ["opened", "merged", "empty"]);
+    assert.deepEqual(double.state.main, ["h1", "h3"]);
+    const { state, description } = double.state.statuses.get("h2");
+    assert.equal(state, "failure");
+    assert.match(description, /^landing_merge_changed: /u);
+    assert.ok(description.length <= STATUS_DESCRIPTION_LIMIT, description);
+  });
+
   it("takes only the head GitHub refuses to join out of the queue", async () => {
     for (const refused of ["h1", "h2", "h3"]) {
       const double = waiting(3, { refuses: [refused] });
@@ -482,6 +514,17 @@ describe("asking for a head to land", () => {
       throw new GitHubCallError("HTTP 502", 502);
     };
     await assert.rejects(drive(down), /HTTP 502/u);
+
+    const gitless = one();
+    const { join } = gitless.github;
+    let gone = 1;
+    gitless.github.join = async (...values) => {
+      if (gone-- > 0) throw new LandingGitError(["fetch"], "could not resolve host");
+      return join(...values);
+    };
+    const answered = await drive(gitless);
+    assert.equal(answered.code, "landing_landed");
+    assert.match(answered.logs[0], /^landing_step_failed: git fetch: could not resolve host/u);
 
     const broken = one();
     broken.github.openPullRequests = async () => {

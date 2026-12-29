@@ -13,6 +13,7 @@ import {
 import { openKnowledgeStoreStorage, type ProjectStorage } from "@lervo/project-storage";
 import {
   parseAgentMemoryCanonResponse,
+  PROVIDER_JSON_SHARED_CONTEXT_CHARACTERS,
   selectAgentMemoryAtStart,
   selectAgentMemoryForAction,
   sha256,
@@ -111,11 +112,16 @@ interface Sent {
   untrustedEntry: { kind: string; subject: string };
   rules: { ruleId: string; text: string }[];
 }
+/** The rules a call carries, which stand in its shared context after one line of words. */
+const sharedRules = (sharedContext: string | undefined) =>
+  JSON.parse(sharedContext!.slice(sharedContext!.indexOf("\n") + 1)) as Sent["rules"];
+
 /** What call `index` asked. */
 async function sent(index: number): Promise<Sent> {
   const input = governed.mock.calls[index]?.[0];
   if (input === undefined) throw new Error(`no call ${index}`);
-  return (await input.request()) as unknown as Sent;
+  const request = (await input.request()) as unknown as Omit<Sent, "rules">;
+  return { ...request, rules: sharedRules(input.sharedContext) };
 }
 
 const subject = async (index: number) => (await sent(index)).untrustedEntry.subject;
@@ -349,17 +355,30 @@ describe("agent memory against canon, when a check cannot settle (ADR-0693)", ()
     expect(calls).toHaveLength(2);
     // Each part is its own call with its own rules, and no rule is sent twice.
     expect(new Set(calls.map((input) => input.call.captureId)).size).toBe(2);
-    const sent = await Promise.all(
-      calls.map(async (input) =>
-        ((await input.request()) as unknown as { rules: { ruleId: string }[] }).rules.map(
-          (rule) => rule.ruleId,
-        ),
-      ),
-    );
-    expect(sent).toEqual([[ruleId], [second]]);
+    const parts = calls.map((input) => sharedRules(input.sharedContext).map((rule) => rule.ruleId));
+    expect(parts).toEqual([[ruleId], [second]]);
     expect(
       (await readAgentMemory(storage, agentId)).entries[0]?.entry.heldAgainstCanon,
     ).toMatchObject({ ruleIds: [second] });
+  });
+
+  it("cuts many short rules by the length a call sends, so none is refused (ADR-1092)", async () => {
+    const storage = await project();
+    const ids = Array.from({ length: 180 }, (_, at) => `rule_${String(at).padStart(24, "0")}`);
+    for (const id of ids)
+      await writeFile(
+        resolve(storage.paths.repositoryRoot, `docs/instructions/generated/${id}.md`),
+        `# Never do ${id}\n\n${'Say "no".\n'.repeat(8)}\n`,
+      );
+    await recordAgentMemory(storage, { entry: decision, checkEvidence: verified });
+    answer(one("consistent", []));
+    expect(await check(storage)).toMatchObject({ checked: 1, failed: 0 });
+    const shared = governed.mock.calls.map(([input]) => input.sharedContext!);
+    expect(shared.length).toBeGreaterThan(1);
+    for (const text of shared)
+      expect(text.length).toBeLessThanOrEqual(PROVIDER_JSON_SHARED_CONTEXT_CHARACTERS);
+    const asked = shared.flatMap((text) => sharedRules(text).map((rule) => rule.ruleId));
+    expect(asked.sort()).toEqual([...ids, ruleId].sort());
   });
 
   it("settles a rule set past the cap as consistent when every part says so (ADR-0852)", async () => {

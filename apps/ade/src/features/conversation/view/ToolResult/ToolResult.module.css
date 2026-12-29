@@ -1,0 +1,16 @@
+/* The result's place sits at the line's end; the result inside it keeps one line. */
+.resultPlace {
+  flex: none;
+  margin-inline-start: auto;
+}
+
+.result {
+  display: inline-flex;
+  gap: var(--space-6);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.result[data-status="failed"] {
+  color: var(--color-status-failed);
+}

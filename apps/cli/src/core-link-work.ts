@@ -19,6 +19,7 @@ import { isDeliveredTurn } from "./room-envelope.js";
 import type { DeliverySenders, LastWorked } from "./room-link.js";
 import type { CoreLinkHandlers } from "./core-link-handlers.js";
 import type { TurnPlace, WorkLink } from "./work-link.js";
+import type { SessionOpening } from "./work-turn-pauses.js";
 import { WorkNotices } from "./work-notices.js";
 import { failureShown, saveFailureLine } from "./work-save-failures.js";
 
@@ -173,6 +174,11 @@ export class CoreLinkWork {
     const text = await this.link?.message(messageId);
     if (text == null) throw new CommandFailure("message_unknown", "The core has no such message.");
     return { text };
+  }
+
+  /** The session's decoder opened, and its session host heard of its settings (ADR-1076). */
+  opened(sessionId: string, provider: string, opening: SessionOpening): void {
+    if (this.link !== undefined) this.track(this.link.opened(sessionId, provider, opening));
   }
 
   /** An app that does not tell of a stop asks the provider to stop, which says the same. */
