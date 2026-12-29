@@ -175,6 +175,43 @@ describe.skipIf(process.platform === "win32")("linked worktree Git coordinates",
     }
   });
 
+  // Git reads each of these alone as well, and each moves another part of its answer.
+  it.each([
+    {
+      variable: "GIT_WORK_TREE",
+      value: (other: string) => other,
+      moved: (other: string) => ({ topLevel: other }),
+    },
+    {
+      variable: "GIT_COMMON_DIR",
+      value: (other: string) => resolve(other, ".git"),
+      moved: (other: string) => ({ commonDirectory: resolve(other, ".git") }),
+    },
+  ])(
+    "keeps the two discoveries apart when only $variable is set",
+    async ({ variable, value, moved }) => {
+      const { main, worktree, gitDirectory } = await linkedWorktree();
+      const other = await linkedWorktree();
+      const fromFiles = {
+        topLevel: worktree,
+        gitDirectory,
+        commonDirectory: resolve(main, ".git"),
+      };
+      process.env[variable] = value(other.main);
+      try {
+        await expect(gitCoordinates(worktree, { discovery: "path" })).resolves.toEqual(fromFiles);
+        await expect(gitCoordinates(worktree, { discovery: "environment" })).resolves.toEqual({
+          ...fromFiles,
+          ...moved(other.main),
+        });
+        await asksGit(worktree, "environment");
+        await reuses(worktree, fromFiles, "path");
+      } finally {
+        delete process.env[variable];
+      }
+    },
+  );
+
   it("remembers Git's answer only when it names the directories the inputs lead to", async () => {
     const { worktree } = await linkedWorktree();
     const other = await linkedWorktree();

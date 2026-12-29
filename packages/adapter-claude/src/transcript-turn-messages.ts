@@ -1,7 +1,7 @@
 // A turn's own words and tool calls from Claude Code's transcript (ADR-0738). Claude Code writes
 // each content block of an assistant message as its own line, all with the message's ID; the
 // text blocks of one message are one message here. What the agent says before a tool call is a
-// `thinking` block (`spokenWords`), and as much a message. Lines of a subagent (`isSidechain`), API error
+// `thinking` block (`spokenWords`): a message of its own, marked `retold`. Lines of a subagent (`isSidechain`), API error
 // notices, and messages Claude Code made itself (`<synthetic>`) are not the agent's words. The
 // prompt that started a turn names it when no open-turn marker does.
 import type { KnowledgeTurnEntry } from "@lervo/adapter-contract";
@@ -37,12 +37,11 @@ interface Block {
   input?: unknown;
 }
 
-/** The words `block` says to the person, or null when it is anything else. */
-function wordsOf(block: Block | null, display: unknown): string | null {
-  if (block?.type === "text" && typeof block.text === "string" && block.text.trim() !== "")
-    return block.text;
-  return block === null ? null : spokenWords(block, display);
-}
+/** The words the agent wrote in `block`, or null when it is anything else. */
+const writtenWords = (block: Block | null): string | null =>
+  block?.type === "text" && typeof block.text === "string" && block.text.trim() !== ""
+    ? block.text
+    : null;
 
 export function claudeTurnMessages(transcriptLines: readonly string[]): KnowledgeTurnEntry[] {
   const entries: KnowledgeTurnEntry[] = [];
@@ -56,8 +55,12 @@ export function claudeTurnMessages(transcriptLines: readonly string[]): Knowledg
     const blocks = typeof content === "string" ? [{ type: "text", text: content }] : content;
     if (!Array.isArray(blocks)) continue;
     for (const block of blocks as Block[]) {
-      const words = wordsOf(block, record.thinkingDisplay);
-      if (words !== null) {
+      const words = writtenWords(block);
+      const retold = block === null ? null : spokenWords(block, record.thinkingDisplay);
+      if (retold !== null) {
+        // Never joined to the message's own text, whose wording is the agent's.
+        entries.push({ kind: "text", text: retold, line, retold: true });
+      } else if (words !== null) {
         const at = id === null ? undefined : texts.get(id);
         if (at === undefined) {
           if (id !== null) texts.set(id, entries.length);

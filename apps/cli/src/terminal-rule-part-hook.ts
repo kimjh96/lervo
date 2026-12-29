@@ -220,7 +220,16 @@ export async function answerRulePart(
         providerSessionId: input.providerSessionId,
         now,
       }).catch(() => "failed" as const),
-      rulePartHandlersAt(provider, roots.executionRoot, input.source, input.providerSessionId),
+      rulePartHandlersAt(
+        {
+          provider,
+          evidenceRoot: roots.evidenceRoot,
+          executionRoot: roots.executionRoot,
+          source: input.source,
+          providerSessionId: input.providerSessionId,
+        },
+        environment,
+      ),
     ]);
     const launch = await readSessionPromptEvidence({
       evidenceRoot: roots.evidenceRoot,

@@ -14,9 +14,8 @@ import type {
 /**
  * Scans with the per-file caches and stores them as soon as the scan ends (ADR-0838), so a deadline
  * that passes in a later stage does not throw away the readings and extractions this scan paid
- * for. A scan that fails or is abandoned stores what it finished and then fails as it would have;
- * a write that fails on that path is reported by the next scan that completes, which stores the
- * same caches again.
+ * for. A scan that fails or is abandoned stores what it finished and then fails as it would have.
+ * A write that fails on that path is remembered by `store`, whose owner records it (item 4).
  */
 export async function scanKeepingFileCaches(
   input: RepositoryKnowledgeScanInput,

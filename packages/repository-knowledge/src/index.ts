@@ -221,6 +221,11 @@ export {
 export * from "./knowledge-build-state.js";
 export * from "./lint-query.js";
 export type { LintPreparationCache } from "./lint-scan.js";
+export { PREPARATION_CACHE_DIRECTORY } from "./preparation-cache-file.js";
+export {
+  readStoppedPreparationRecords,
+  type StoppedPreparationRecord,
+} from "./stopped-preparation.js";
 export {
   documentDriftAttentionCodes,
   documentDriftAttentionIssues,

@@ -11,18 +11,41 @@ import {
 } from "@lervo/repository-knowledge";
 
 import { hostedSessionSettingsText } from "./hosted-session-settings.js";
+import { readSessionPromptEvidence } from "./session-prompt-evidence.js";
 import { worktreeHookSettings } from "./hosted-terminal-hooks.js";
 
-/** The part handlers that run at a session start from `source`; 0 when no settings file has one. */
+/** A session start whose handlers are counted. */
+export interface CountedStart {
+  readonly provider: TerminalIntegrationProvider;
+  readonly evidenceRoot: string;
+  readonly executionRoot: string;
+  readonly source: string;
+  readonly providerSessionId: string;
+}
+
+/**
+ * The settings file the session's process started from. A session that a clear started has no file of
+ * its own name; the launch's evidence, which followed it, names the session the launch started.
+ */
+async function launchSettingsText(
+  start: CountedStart,
+  environment: NodeJS.ProcessEnv,
+): Promise<string | null> {
+  const own = await hostedSessionSettingsText(start.providerSessionId, environment);
+  if (own !== null) return own;
+  const launched = (await readSessionPromptEvidence({ ...start, environment }))?.launchedSessionId;
+  return launched === undefined ? null : hostedSessionSettingsText(launched, environment);
+}
+
+/** The part handlers that run at a session start; 0 when no settings file has one. */
 export async function rulePartHandlersAt(
-  provider: TerminalIntegrationProvider,
-  executionRoot: string,
-  source: string,
-  providerSessionId: string,
+  start: CountedStart,
+  environment: NodeJS.ProcessEnv = process.env,
 ): Promise<number> {
+  const { provider, executionRoot, source } = start;
   const [{ settings }, own] = await Promise.all([
     worktreeHookSettings(provider, executionRoot),
-    hostedSessionSettingsText(providerSessionId),
+    launchSettingsText(start, environment),
   ]);
   return installedRuleParts(provider, own === null ? settings : [...settings, own], source);
 }
