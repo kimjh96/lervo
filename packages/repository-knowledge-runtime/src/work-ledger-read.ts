@@ -1,11 +1,8 @@
 import type { ProjectStorage } from "@lervo/project-storage";
 import {
   EMPTY_WORK_LEDGER,
-  foldWorkLedger,
   WORK_LEDGER_FOLD_MODULES,
   type WorkLedger,
-  type PlanLedgerEvent,
-  type WorkLedgerEvent,
 } from "@lervo/repository-knowledge";
 
 import {
@@ -15,7 +12,7 @@ import {
   type KeptFoldCode,
   type KeptFoldWrite,
 } from "./kept-fold-file.js";
-import { WORK_LEDGER_FOLDED_EVENT_TYPES } from "./work-ledger-fold-events.js";
+import { foldNextWorkEvents } from "./work-ledger-fold-events.js";
 import { noteWorkLedgerFold } from "./work-ledger-fold-file.js";
 import {
   KEPT_HEAD_READABLE_MS,
@@ -288,26 +285,13 @@ export class WorkLedgerRead {
 
   /** Folds the next page; true when a full page was read, so more may follow. */
   private foldPage(storage: ReadStorage): boolean {
-    const page = storage.events.list({
-      afterSeq: this.seq,
-      limit: PAGE,
-      types: WORK_LEDGER_FOLDED_EVENT_TYPES,
-    });
-    if (page.length === 0) return false;
-    this.ledger = foldWorkLedger(
-      page.map(
-        ({ type, payload }) => ({ type, payload }) as unknown as WorkLedgerEvent | PlanLedgerEvent,
-      ),
-      this.ledger,
-    );
-    const newest = page.at(-1)!;
-    this.seq = newest.seq;
-    this.last =
-      typeof newest.eventId === "string" && typeof newest.eventHash === "string"
-        ? { eventId: newest.eventId, eventHash: newest.eventHash }
-        : null;
-    this.unkept += page.length;
-    return page.length === PAGE;
+    const next = foldNextWorkEvents(storage, this.ledger, this.seq, PAGE);
+    if (next === null) return false;
+    this.ledger = next.ledger;
+    this.seq = next.place.seq;
+    this.last = next.place.event;
+    this.unkept += next.events;
+    return next.events === PAGE;
   }
 }
 

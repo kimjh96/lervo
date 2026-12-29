@@ -21,7 +21,7 @@ The rules that make a fold change less often than the bundles do. Of the 31 step
 1. A bundle that reads the work ledger is built with a digest of the fold's rules, `__LERVO_WORK_LEDGER_FOLD_RULES__`. `work-ledger-fold-rules.mjs` computes it from the minified code of:
    - `foldWorkLedger` and the empty ledger it starts from;
    - `workLedgerChanges` and `workLedgerOver`, which decide what a keep writes and how a head is read;
-   - the event types a read folds;
+   - `foldNextWorkEvents`, the one way from a store's events into the ledger: which types are taken, what of each event reaches the fold, and the place the fold then stands at;
    - `WorkLedgerFoldRows`, with the database form it reaches.
 2. The code identity of a work ledger fold is a hash of that digest. The CLI, the terminal hook runtime, and every release with the same rules read and keep one file. Any change in what decision 1 lists gives another file.
 3. The step of ADR-0950 stays. When a release changes the rules, the fold it keeps before the links switch now serves the hook runtime's first read too. When a release changes none, the step reads on from the fold already there.
@@ -41,18 +41,20 @@ ADR-0830 rejected one identity for the two bundles for two reasons.
 - **Digest only the fold, with a version raised by hand for the rows' form.** A forgotten version would let a release read rows it does not understand. The form changed once in 31 steps, so including it costs little.
 - **A longer limit for the hooks.** The first turn after an install would wait instead of starting without its rules.
 
+- **List the read itself in the digest.** `work-ledger-read.ts` also decides when to keep, when to start again, and which file to open, so most changes to it would cost a read from the start although no row differs.
+
 ## Consequences
 
 - The first release with this decision has a new identity, so the step of ADR-0950 reads each store from the start once more. The hook runtime reads on from that fold.
 - A change to a module the rules reach counts as a change of the rules, even when no row would differ. The cost is one read from the start, before the links switch.
 - Two processes that keep at once wait for each other for at most 2 s, and the later one then answers `busy` or reads on from the other's head. That held between CLI processes before; it now holds between a hook and the core. A keep during ordinary work writes what about 500 events changed.
-- How the store decodes an event before the fold reads it is outside the digest, as in ADR-1017.
+- How the store decodes an event before the fold reads it is outside the digest, as in ADR-1017. So is the read's own work: which kept head it starts from and when it starts over.
 
 ## Verification
 
 All of this was seen in development on 2026-12-29. Nothing was measured on an installed release.
 
-- `work-ledger-fold-rules.test.mjs`: the digest is the same for the same rules and changes with each of eight parts of decision 1. The two built bundles, `repository-runtime.js` and `terminal-hook.js`, hold the same digest.
+- `work-ledger-fold-rules.test.mjs`: the digest is the same for the same rules and changes with each of ten parts of decision 1, the pick of the events and what is taken of each among them. The read takes events in no other way. The built terminal hook and the split runtime hold the same digest, and no built file is left without a value for it.
 - `work-ledger-kept-fold.test.ts`: a hook's first read starts at the head the CLI kept, other rules read from the start and leave the other file, and a read's rows stay while two bundles keep in turn.
 - The built CLI ran `host keep-ledger-fold` on a copy of this project's store, about 1 GB, and kept one file of 40 MB. The built terminal hook then answered one prompt on the same copy, twice with that file and twice without any, in turn, with the host's load at about 45:
 

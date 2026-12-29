@@ -1,15 +1,15 @@
 import { foldRulesDigest } from "./fold-rules-digest.mjs";
 
 /**
- * What decides the rows a work ledger fold holds: the fold and the maps it keeps, the events it
- * reads, and the form its rows are written and read in. What these reach joins the digest by
- * itself, so no version is raised by hand.
+ * What decides the rows a work ledger fold holds: the fold and the maps it keeps, how a store's
+ * events reach it, and the form its rows are written and read in. What these reach joins the digest
+ * by itself, so no version is raised by hand.
  */
 const FOLD_RULES = [
   'export { EMPTY_WORK_LEDGER, foldWorkLedger } from "./packages/repository-knowledge/dist/work-record.js";',
   'export { workLedgerChanges, workLedgerOver } from "./packages/repository-knowledge/dist/work-ledger-kept.js";',
   'export { PLAN_LEDGER_ITEM_EVENT_TYPES } from "./packages/repository-knowledge/dist/plan-ledger.js";',
-  'export { WORK_LEDGER_FOLDED_EVENT_TYPES } from "./packages/repository-knowledge-runtime/dist/work-ledger-fold-events.js";',
+  'export { foldNextWorkEvents } from "./packages/repository-knowledge-runtime/dist/work-ledger-fold-events.js";',
   'export { WorkLedgerFoldRows } from "./packages/repository-knowledge-runtime/dist/work-ledger-fold-rows.js";',
 ];
 
