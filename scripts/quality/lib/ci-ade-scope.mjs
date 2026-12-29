@@ -28,17 +28,21 @@ export const ADE_RELEASE_CHECKER =
 /** The script the ADE build runs after `vite build` to mark its output. */
 const ADE_BUILD_MARKER = "scripts/distribution/mark-build-output.mjs";
 
+/** What the ADE's shared Cargo target and its tests take their temporary directories from. */
+const TEST_RUN_DIRECTORY = "scripts/quality/lib/test-run-directory.mjs";
+
 /**
  * Whether `path` is a file the ADE jobs read beyond the repository's shared inputs: the ADE
- * directories, the release checker, the build marker, and the ADE specifications, whose motion
- * table the ADE tests check the code against.
+ * directories, the release checker, the build marker, the temporary directories' owner, and the ADE
+ * specifications, whose motion table the ADE tests check the code against.
  */
 export function adeInput(path) {
   return (
     ADE_INPUT_DIRECTORIES.some((directory) => path.startsWith(directory)) ||
     ADE_RELEASE_CHECKER.test(path) ||
     ADE_SPECIFICATION.test(path) ||
-    path === ADE_BUILD_MARKER
+    path === ADE_BUILD_MARKER ||
+    path === TEST_RUN_DIRECTORY
   );
 }
 
@@ -89,18 +93,34 @@ function parseUnits(value) {
   }
 }
 
+/** The ADE jobs of Code quality, all of which a run needs for a verdict on the ADE. */
+export const ADE_JOB_NAMES = Object.freeze([
+  "ADE checks",
+  "ADE layout",
+  "ADE questions",
+  "ADE conversation",
+  "ADE reading",
+  "ADE motion",
+]);
+
+/**
+ * Whether the ADE jobs' result can change with the file at `path`: an ADE input, the workflow that
+ * defines the jobs, or a repository root file other than Markdown (package manifests, the lockfile,
+ * and TypeScript, lint and format settings, which the ADE build reads too).
+ */
+export function decidesAdeResult(path) {
+  return (
+    adeInput(path) ||
+    path === ".github/workflows/code-quality.yml" ||
+    (!path.includes("/") && !path.endsWith(".md"))
+  );
+}
+
 /**
  * Whether a run verifies the ADE: always for a dispatched or scheduled run and for changes that
- * cannot be read; otherwise when the change touches an ADE input, the workflow that defines the
- * ADE jobs, or a repository root file other than Markdown (package manifests, the lockfile, and
- * TypeScript, lint and format settings, which the ADE build reads too).
+ * cannot be read; otherwise when a changed file decides the ADE jobs' result.
  */
 export function adeVerificationRequired({ eventName, paths }) {
   if (!["push", "pull_request"].includes(eventName) || paths === null) return true;
-  return paths.some(
-    (path) =>
-      adeInput(path) ||
-      path === ".github/workflows/code-quality.yml" ||
-      (!path.includes("/") && !path.endsWith(".md")),
-  );
+  return paths.some(decidesAdeResult);
 }

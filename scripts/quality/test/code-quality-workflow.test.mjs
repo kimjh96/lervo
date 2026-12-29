@@ -8,6 +8,7 @@ import { dirname, relative, resolve } from "node:path";
 import { describe, it } from "vitest";
 import { parse } from "yaml";
 
+import { ADE_JOB_NAMES } from "../lib/ci-ade-scope.mjs";
 import { BASE_CHANGE_HOLD_TITLE } from "../lib/ci-main-moved-gate.mjs";
 import { MAIN_MOVED_WORKFLOW } from "../lib/ci-main-moved-sweep.mjs";
 import { MAIN_BRANCH } from "../lib/ci-main-moved.mjs";
@@ -90,11 +91,13 @@ describe("code-quality workflow", () => {
       const runs = (ade) => holds(job.if, { needs: { plan: { outputs: { ade } } } });
       assert.deepEqual([runs("true"), runs("false")], [true, false], name);
       assert.ok(workflow.jobs.verification.needs.includes(name), name);
-      const steps = job.steps.map(({ name: step }) => step);
-      assert.equal(steps[0], "Check out repository", name);
-      assert.equal(job.steps[0].with["fetch-depth"], 0, name);
-      assert.equal(steps[1], "Check out the merge the plan verifies", name);
-      assert.deepEqual(job.steps[1], workflow.jobs.quality.steps[1], name);
+      // The first step only names the run whose verdict is taken; the others run without one.
+      const [, checkout, align] = job.steps;
+      assert.equal(checkout.name, "Check out repository", name);
+      assert.equal(checkout.with["fetch-depth"], 0, name);
+      const { if: always, ...merge } = workflow.jobs.quality.steps[1];
+      assert.equal(merge.name, "Check out the merge the plan verifies", name);
+      assert.deepEqual(align, { ...merge, if: `env.REUSED_RUN == '' && ${always}` }, name);
     }
     assert.equal(workflow.jobs.ade.name, "ADE checks");
     const commands = workflow.jobs.ade.steps.map((step) => step.run ?? "");
@@ -747,6 +750,7 @@ it("reuses only components that an earlier run executed for identical content", 
   const reuse = plan.steps.findIndex(({ id }) => id === "reuse");
   assert.ok(reuse > plan.steps.findIndex(({ id }) => id === "distribution"));
   assert.equal(plan.steps[reuse].run, "node scripts/quality/ci-reuse.mjs");
+  assert.equal(plan.steps[reuse].env.ADE_REQUIRED, "${{ steps.plan.outputs.ade }}");
   for (const name of [
     "Check code quality",
     "Check architecture boundaries",
@@ -764,6 +768,8 @@ it("reuses only components that an earlier run executed for identical content", 
     ["release-artifacts", "reuseBuild"],
     ["test", "reuseTests"],
     ["distribution", "reuseDistribution"],
+    ["ade", "reuseAde"],
+    ["ade-browser", "reuseAde"],
   ]) {
     const definition = workflow.jobs[job];
     assert.equal(definition.env.REUSED_RUN, `\${{ needs.plan.outputs.${output} }}`);
@@ -785,7 +791,14 @@ it("reuses only components that an earlier run executed for identical content", 
       "${{ needs.plan.outputs.buildReceipt }}",
       "lervo-ci-tests-${{ needs.plan.outputs.testDigest }}",
       "lervo-ci-distribution-${{ needs.plan.outputs.tree }}",
+      "lervo-ci-ade-${{ needs.plan.outputs.adeDigest }}",
     ],
+  );
+  // The reuse takes an ADE verdict only when every job of these names passed.
+  const { ade, "ade-browser": browser } = workflow.jobs;
+  assert.deepEqual(
+    [ade.name, ...browser.strategy.matrix.suite.map((suite) => `ADE ${suite}`)].toSorted(),
+    [...ADE_JOB_NAMES].toSorted(),
   );
   // Only a full selection publishes a tests receipt, so reuse never takes an affected run.
   assert.match(uploads[1].if, /needs\.plan\.outputs\.testSelection == 'full'/u);
