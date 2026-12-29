@@ -5,6 +5,7 @@ import type { TerminalIntegrationProvider } from "@lervo/repository-knowledge";
 import type { BudgetedTerminalStages } from "./terminal-hook-budget.js";
 import type { TerminalHookServices } from "./terminal-hook-command.js";
 import type { UnmanagedTerminalCoordinates } from "./terminal-hook-contract.js";
+import { markTurnStopped } from "./terminal-open-turns.js";
 import { stopAnswer } from "./terminal-stop-answer.js";
 import {
   answerStopWithoutContext,
@@ -60,6 +61,7 @@ export async function answerFirstStop({
   stageContext: { observationId: string };
   served: ServedAnswer;
 }): Promise<number> {
+  await markTurnStopped(root, coordinates.providerSessionDigest);
   const openAsk = services.openTurnJudgmentAsk;
   // A served answer goes out once the judgment knows it holds no earlier turn, not when the
   // turn's own judgment ends: its provider calls took most of a served Stop (ADR-0845).

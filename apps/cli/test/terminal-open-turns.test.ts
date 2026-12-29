@@ -4,13 +4,15 @@ import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import {
-  carriedJudgeFrom,
+  carriedTurnStart,
   closeTerminalTurn,
   expiredOpenTerminalTurns,
   removeOpenTerminalTurn,
   openTerminalTurn,
   openTurnJudgmentOffset,
+  markTurnStopped,
   singleOpenTerminalTurn,
+  turnBeganAt,
   type OpenTerminalTurn,
 } from "../src/terminal-open-turns.js";
 
@@ -119,31 +121,37 @@ it("keeps an unclosed turn's start for the judgment of the prompt that replaces 
     prefixBytes: Math.min(offset, 4096),
     prefixDigest: `sha256:${"d".repeat(64)}`,
   });
+  const carried = (...input: Parameters<typeof carriedTurnStart>) =>
+    carriedTurnStart(...input).judgeFrom;
   const open = { ...marker("a"), transcript: at(100) };
-  expect(carriedJudgeFrom(open, at(900))).toEqual(at(100));
+  expect(carried(open, at(900))).toEqual(at(100));
   // A chain of queued prompts keeps the first start.
-  expect(carriedJudgeFrom({ ...open, transcript: at(900), judgeFrom: at(100) }, at(1500))).toEqual(
-    at(100),
-  );
+  expect(carried({ ...open, transcript: at(900), judgeFrom: at(100) }, at(1500))).toEqual(at(100));
   // No earlier open turn, another file, a shorter file, or no position starts at the prompt.
-  expect(carriedJudgeFrom(null, at(900))).toBeUndefined();
-  expect(carriedJudgeFrom(open, at(900, "8"))).toBeUndefined();
-  expect(carriedJudgeFrom(open, at(50))).toBeUndefined();
-  expect(carriedJudgeFrom(open, null)).toBeUndefined();
-  expect(carriedJudgeFrom({ ...open, transcript: null }, at(900))).toBeUndefined();
+  expect(carried(null, at(900))).toBeUndefined();
+  expect(carried(open, at(900, "8"))).toBeUndefined();
+  expect(carried(open, at(50))).toBeUndefined();
+  expect(carried(open, null)).toBeUndefined();
+  expect(carried({ ...open, transcript: null }, at(900))).toBeUndefined();
   // A first turn opened before its transcript existed started at offset 0 of that file.
   const first = { ...marker("a"), transcript: null, transcriptAbsent: "/tmp/session.jsonl" };
-  expect(carriedJudgeFrom(first, at(5000))).toEqual({
+  expect(carried(first, at(5000))).toEqual({
     ...at(5000),
     offset: 0,
     prefixBytes: 0,
     prefixDigest: `sha256:${createHash("sha256").update("").digest("hex")}`,
   });
   // Another path, or no transcript yet, keeps no start.
-  expect(
-    carriedJudgeFrom({ ...first, transcriptAbsent: "/tmp/other.jsonl" }, at(5000)),
-  ).toBeUndefined();
-  expect(carriedJudgeFrom(first, null)).toBeUndefined();
+  expect(carried({ ...first, transcriptAbsent: "/tmp/other.jsonl" }, at(5000))).toBeUndefined();
+  expect(carried(first, null)).toBeUndefined();
+  // The time the first of them opened goes with that start, and never without it.
+  const opened = open.openedAt;
+  expect(carriedTurnStart(open, at(900))).toEqual({ judgeFrom: at(100), turnOpenedAt: opened });
+  const queued = { ...open, openedAt: "2030-01-01T00:00:00.000Z", turnOpenedAt: opened };
+  expect(carriedTurnStart(queued, at(900)).turnOpenedAt).toBe(opened);
+  expect(carriedTurnStart(open, null)).toEqual({});
+  // A turn whose Stop came is over, even when its marker stayed.
+  expect(carriedTurnStart({ ...open, stopped: true }, at(900))).toEqual({ judgeFrom: at(100) });
   // The marker keeps it, and a marker whose start is malformed binds nothing.
   const path = await root();
   await openTerminalTurn(path, { ...open, transcript: at(900), judgeFrom: at(100) });
@@ -192,4 +200,27 @@ it("starts a turn's judgment where its marker says, or at a first prompt's absen
   expect(openTurnJudgmentOffset(first, undefined)).toBeUndefined();
   expect(openTurnJudgmentOffset({ ...marker("a"), transcript: null }, path)).toBeUndefined();
   expect(openTurnJudgmentOffset(null, path)).toBeUndefined();
+});
+
+it("says when the turn began only from the marker of its own prompt", async () => {
+  const path = await root();
+  const own = { contextEventId: marker("a").contextEventId, preparedAt: now.toISOString() };
+  const digest = marker("a").providerSessionDigest;
+  expect(await turnBeganAt(path, digest, own)).toBe(own.preparedAt);
+  const openedAt = new Date().toISOString();
+  const began = new Date(Date.now() - 60_000).toISOString();
+  await openTerminalTurn(path, { ...marker("a"), openedAt, turnOpenedAt: began });
+  expect(await turnBeganAt(path, digest, own)).toBe(began);
+  const other = { ...own, contextEventId: `evt_${"c".repeat(24)}` };
+  expect(await turnBeganAt(path, digest, other)).toBe(own.preparedAt);
+});
+
+it("marks the session's turn as stopped and keeps the rest of its marker", async () => {
+  const path = await root();
+  await markTurnStopped(path, marker("a").providerSessionDigest);
+  expect(await singleOpenTerminalTurn(path, now)).toBeNull();
+  const open = marker("a", new Date().toISOString());
+  await openTerminalTurn(path, open);
+  await markTurnStopped(path, open.providerSessionDigest);
+  expect(await singleOpenTerminalTurn(path)).toEqual({ ...open, stopped: true });
 });

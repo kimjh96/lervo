@@ -41,6 +41,16 @@ export interface OpenTerminalTurn {
    * Settlement keeps reading from `transcript`, so no range is settled twice (ADR-0744).
    */
   judgeFrom?: TranscriptPosition;
+  /**
+   * When the turn this prompt came inside of opened, as a background task's notification comes.
+   * Absent when the prompt started its turn, and in markers written before it existed.
+   */
+  turnOpenedAt?: string;
+  /**
+   * A first `Stop` came for this turn. Its observation removes the marker, but one that was cut off
+   * leaves it, and the next prompt then starts a turn of its own ({@link markTurnStopped}).
+   */
+  stopped?: true;
   /** The transcript path when the provider had not created it yet at this prompt. */
   transcriptAbsent?: string;
   /**
@@ -72,6 +82,8 @@ function isMarker(value: unknown): value is OpenTerminalTurn {
       item.transcript === null ||
       validTranscriptPosition(item.transcript)) &&
     (item.judgeFrom === undefined || validTranscriptPosition(item.judgeFrom)) &&
+    (item.turnOpenedAt === undefined || Number.isFinite(Date.parse(item.turnOpenedAt))) &&
+    (item.stopped === undefined || item.stopped === true) &&
     (item.transcriptAbsent === undefined ||
       (typeof item.transcriptAbsent === "string" &&
         isAbsolute(item.transcriptAbsent) &&
@@ -248,7 +260,7 @@ export async function sessionOpenTerminalTurn(
  * session's first prompt, started at offset 0 of the file now at that path. Otherwise the new
  * turn starts at its own prompt.
  */
-export function carriedJudgeFrom(
+function carriedJudgeFrom(
   previous: OpenTerminalTurn | null,
   transcript: TranscriptPosition | null | undefined,
 ): TranscriptPosition | undefined {
@@ -269,6 +281,42 @@ export function carriedJudgeFrom(
   )
     return undefined;
   return start;
+}
+
+/** Says in the session's marker that its turn's first `Stop` came. */
+export async function markTurnStopped(root: string, providerSessionDigest: string): Promise<void> {
+  const marker = await sessionOpenTerminalTurn(root, providerSessionDigest);
+  if (marker !== null) await openTerminalTurn(root, { ...marker, stopped: true });
+}
+
+/**
+ * What a new prompt's marker keeps of an unclosed `previous`: where it is judged from
+ * ({@link carriedJudgeFrom}), and, unless its `Stop` came, when it opened, because this prompt then
+ * came inside it: its words and its changes start together.
+ */
+export function carriedTurnStart(
+  previous: OpenTerminalTurn | null,
+  transcript: TranscriptPosition | null | undefined,
+): Pick<OpenTerminalTurn, "judgeFrom" | "turnOpenedAt"> {
+  const judgeFrom = carriedJudgeFrom(previous, transcript);
+  if (previous === null || judgeFrom === undefined) return {};
+  if (previous.stopped === true) return { judgeFrom };
+  return { judgeFrom, turnOpenedAt: previous.turnOpenedAt ?? previous.openedAt };
+}
+
+/**
+ * When the turn a `Stop` ends began: when the turn its prompt came inside of opened, or the
+ * prompt's own time. A marker of another prompt says nothing about this one.
+ */
+export async function turnBeganAt(
+  root: string,
+  providerSessionDigest: string,
+  prompt: { readonly contextEventId: string; readonly preparedAt: string },
+): Promise<string> {
+  const marker = await sessionOpenTerminalTurn(root, providerSessionDigest);
+  return marker?.contextEventId === prompt.contextEventId
+    ? (marker.turnOpenedAt ?? prompt.preparedAt)
+    : prompt.preparedAt;
 }
 
 /** Removes the session marker only while it still names the closing turn's context. */

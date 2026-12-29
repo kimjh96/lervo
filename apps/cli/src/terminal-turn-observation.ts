@@ -30,7 +30,7 @@ import {
   writePreparedRepositorySnapshot,
 } from "./terminal-prepared-snapshot.js";
 import {
-  carriedJudgeFrom,
+  carriedTurnStart,
   openTerminalTurn,
   sessionOpenTerminalTurn,
 } from "./terminal-open-turns.js";
@@ -185,7 +185,7 @@ export async function recordPreparedTerminalContext(input: {
       () => 0,
     );
     // Read before settlement removes it: a marker no Stop closed was never judged (ADR-0744).
-    const judgeFrom = carriedJudgeFrom(
+    const turnStart = carriedTurnStart(
       await sessionOpenTerminalTurn(
         input.root,
         input.coordinates.providerSessionDigest,
@@ -218,7 +218,7 @@ export async function recordPreparedTerminalContext(input: {
       contextEventId: result.event.eventId,
       openedAt: input.occurredAt,
       transcript: input.transcript ?? null,
-      ...(judgeFrom === undefined ? {} : { judgeFrom }),
+      ...turnStart,
       ...(input.transcriptAbsent ? { transcriptAbsent: input.transcriptAbsent } : {}),
       executionRootDigest: terminalExecutionRootDigest(input.executionRoot ?? input.root),
       ...promptKnowledgeMark(input.context.knowledgeSeqAtPrompt, input.providerSessionId),
