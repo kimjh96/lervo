@@ -6,6 +6,7 @@ import type { BudgetedTerminalStages } from "./terminal-hook-budget.js";
 import type { TerminalHookServices } from "./terminal-hook-command.js";
 import type { UnmanagedTerminalCoordinates } from "./terminal-hook-contract.js";
 import { markTurnStopped } from "./terminal-open-turns.js";
+import { stoppedTurnUnrecorded } from "./terminal-stopped-turn-notices.js";
 import { stopAnswer } from "./terminal-stop-answer.js";
 import {
   answerStopWithoutContext,
@@ -61,7 +62,11 @@ export async function answerFirstStop({
   stageContext: { observationId: string };
   served: ServedAnswer;
 }): Promise<number> {
-  await markTurnStopped(root, coordinates.providerSessionDigest, occurredAt);
+  // The time the hook was called: the session's checkpoint came between, and a prompt may have too.
+  const calledAt = new Date(Date.now() - (performance.now() - startedAt)).toISOString();
+  await markTurnStopped(root, coordinates.providerSessionDigest, calledAt).catch((error: unknown) =>
+    io.stderr(`${stoppedTurnUnrecorded(error)}\n`),
+  );
   const openAsk = services.openTurnJudgmentAsk;
   // A served answer goes out once the judgment knows it holds no earlier turn, not when the
   // turn's own judgment ends: its provider calls took most of a served Stop (ADR-0845).

@@ -150,6 +150,8 @@ const SHOWN: Readonly<Record<MessageId, MessageValues>> = {
   "ownerRule.shown.profileUnread": {},
   "preparation.stoppedUnrecorded": { cache: "c", code: "e", reason: "w" },
   "preparation.stoppedUnremoved": { record: "r", reason: "w" },
+  "turn.stoppedUnread": { failure: "e" },
+  "turn.stoppedUnrecorded": { failure: "e" },
   "workApproved.answer": { answer: "yes", commit: "c" },
   "workApproved.commitUnknown": { commit: "c" },
   "workApproved.makers": { known: "yes", makers: "agt_1" },

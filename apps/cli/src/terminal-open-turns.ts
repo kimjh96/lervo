@@ -281,7 +281,7 @@ function carriedJudgeFrom(
 
 /**
  * Says that the first `Stop` of the session's open turn came at `stoppedAt`. A marker opened after
- * that belongs to the next turn, whose `Stop` this is not.
+ * that belongs to the next turn, whose `Stop` this is not. Throws when it cannot be written.
  */
 export async function markTurnStopped(
   root: string,
@@ -319,7 +319,7 @@ export async function turnBeganAt(
   prompt: { readonly contextEventId: string; readonly preparedAt: string },
 ): Promise<string> {
   const marker = await sessionOpenTerminalTurn(root, providerSessionDigest);
-  return marker?.contextEventId === prompt.contextEventId
+  return marker !== null && marker.contextEventId === prompt.contextEventId
     ? (marker.turnOpenedAt ?? prompt.preparedAt)
     : prompt.preparedAt;
 }

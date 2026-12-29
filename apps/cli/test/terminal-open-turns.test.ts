@@ -276,3 +276,31 @@ it("drops a mark no marker's end removed, a day later", async () => {
   expect(await turnHasStopped(path, old)).toBe(false);
   expect(await turnHasStopped(path, fresh)).toBe(true);
 });
+
+it("records every Stop though others remove the same old marks beside it", async () => {
+  const path = await root();
+  const past = new Date(Date.now() - 25 * 60 * 60 * 1000);
+  const id = (round: number, digit: number) => `evt_${`${round}x${digit}`.padStart(24, "0")}`;
+  await recordStoppedTurn(path, id(0, 0));
+  const directory = resolve(path, ".lervo/state/terminal-integration/stopped-turns");
+  for (let round = 1; round <= 12; round += 1) {
+    for (let old = 10; old < 30; old += 1) {
+      await writeFile(resolve(directory, id(round, old)), "");
+      await utimes(resolve(directory, id(round, old)), past, past);
+    }
+    const stops = [1, 2, 3, 4].map((stop) => id(round, stop));
+    await Promise.all(stops.map((stop) => recordStoppedTurn(path, stop)));
+    for (const stop of stops) expect(await turnHasStopped(path, stop)).toBe(true);
+  }
+  expect((await readdir(directory)).length).toBe(1 + 12 * 4);
+});
+
+it("says when a mark cannot be written or read, and takes neither for an answer", async () => {
+  const path = await root();
+  const open = marker("a", new Date(Date.now() - 1000).toISOString());
+  await openTerminalTurn(path, open);
+  await symlink(tmpdir(), resolve(path, ".lervo/state/terminal-integration/stopped-turns"));
+  const stopped = markTurnStopped(path, open.providerSessionDigest, new Date().toISOString());
+  await expect(stopped).rejects.toThrow("Unsafe terminal integration directory: stopped-turns.");
+  await expect(turnHasStopped(path, open.contextEventId)).rejects.toThrow("stopped-turns");
+});
