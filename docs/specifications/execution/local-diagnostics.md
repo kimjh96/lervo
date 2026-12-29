@@ -27,6 +27,7 @@ As of: 2026-12-29
 
 ## Decisions
 
+- [ADR-0030: Converged knowledge candidates and local diagnostics](../../decisions/knowledge/repository/canonicalization/0030-evidence-bound-knowledge-candidates.md), whose part on trace and doctor still holds
 - [ADR-0033: Scope-explicit local environment diagnostics](../../decisions/operations/diagnostics/0033-bounded-environment-doctor.md)
 - [ADR-0071: Doctor checks for search-rollout operational sources](../../decisions/search/rollout/0071-search-rollout-operational-doctor.md)
 - [ADR-0072: Explicit doctor execution scope](../../decisions/operations/diagnostics/0072-explicitly-scoped-doctor.md)
