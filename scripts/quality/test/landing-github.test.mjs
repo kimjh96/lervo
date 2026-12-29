@@ -95,13 +95,13 @@ describe("reading the queue", () => {
 });
 
 describe("building and merging a landing", () => {
-  it("tells joined, contained and conflicting heads apart", async () => {
+  // `landing-git-merge.test.mjs` covers a head GitHub calls a conflict.
+  it("tells joined and contained heads apart", async () => {
     const joinOn = (answer) =>
       adapter({ "POST merges": answer }).github.join("landing/1-a", sha(1), "Merge");
     assert.deepEqual(await joinOn({ sha: sha(2) }), { outcome: "joined" });
     // GitHub answers 204 without a body when the branch holds the head already.
     assert.deepEqual(await joinOn(null), { outcome: "contained" });
-    assert.deepEqual(await joinOn(409), { outcome: "conflicts" });
   });
 
   it("calls a head refused only while GitHub still answers for the branch", async () => {

@@ -7,7 +7,7 @@ import { recordedImages } from "../src/features/conversation/model";
 import { placeOf } from "../src/features/start/model/held-start";
 import { holdStart } from "../src/features/start/model/hold-start";
 import { useStartStore } from "../src/features/start/model/store";
-import { useStartAttachments } from "../src/features/start/view/StartScreen/start-attachments";
+import { useStartAttachments } from "../src/features/start/view/StartForm/start-attachments";
 import { type Adapters, AdaptersProvider, type PreparedImage } from "../src/ports";
 import { emptyPage } from "./empty-page";
 import { lentImages, storedDrafts } from "./stored-drafts";

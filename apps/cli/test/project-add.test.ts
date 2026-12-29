@@ -3,9 +3,11 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { execFileSync } from "node:child_process";
 
+import { initialKnowledgePolicyText } from "@lervo/project";
 import { listRegisteredRepositories } from "@lervo/repository-registry";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { storeRecordedAuthority } from "../src/knowledge-host-authority.js";
 import { cloneFolderName, newProjectFolderName } from "../src/project-add.js";
 import { runCli } from "../src/main.js";
 
@@ -115,7 +117,10 @@ describe("adding a project", () => {
       "---\nname: notes\ndescription: Keeps notes.\n---\n\n# Notes\n",
     );
     expect((await run(["project", "add", "--folder", origin, "--write"], root)).code).toBe(0);
-    git(origin, "add", ".agents", ".lervo/project.yaml");
+    // As a project committed before its knowledge moved: its policy still is `lervo init`'s text.
+    const policy = ".lervo/knowledge/policy.yaml";
+    await writeFile(join(origin, policy), initialKnowledgePolicyText);
+    git(origin, "add", ".agents", ".lervo/project.yaml", policy);
     git(
       origin,
       "-c",
@@ -138,6 +143,9 @@ describe("adding a project", () => {
       value: { lervoInitialized: false, terminalHooks: { status: "installed" } },
     });
     expect(await isFile(join(clone, ".claude/settings.json"))).toBe(true);
+    // Its knowledge moved to this host's store, and the file somebody else committed is unchanged.
+    expect(await storeRecordedAuthority(clone)).toBe("store");
+    expect(await readFile(join(clone, policy), "utf8")).toBe(initialKnowledgePolicyText);
     expect(await readdir(join(clone, ".lervo/capabilities/packages"))).toEqual([
       expect.stringContaining("notes"),
     ]);

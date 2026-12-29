@@ -9,11 +9,15 @@ import {
   type DocumentFreshnessPolicy,
 } from "@lervo/repository-knowledge";
 
-import { freshnessDependenciesCurrent } from "./freshness-dependencies.js";
+import {
+  freshnessDependencyDrift,
+  type FreshnessDependencyCapture,
+} from "./freshness-dependencies.js";
 import {
   freshnessBundleBytes,
   type FreshnessEvidenceBundleV1,
 } from "./freshness-evidence-bundle.js";
+import type { FreshnessEvidenceGap } from "./freshness-evidence-gap.js";
 import {
   freshnessCallAbandoned,
   generateFreshnessProposal,
@@ -50,6 +54,8 @@ export type FreshnessFindingOutcome =
         | FreshnessRequestDeferral;
       receiptHash: string;
       nextCursor: string | null;
+      /** ADR-1070: what could not be observed, with an unavailable reason. */
+      gaps?: FreshnessEvidenceGap[];
     }
   | { status: "candidate"; candidate: DocumentFreshnessCandidateV1; tokensObserved: number }
   /**
@@ -102,7 +108,7 @@ function freshnessRequestDeferral(
 export async function admitRequest(input: {
   root: string;
   bundle: FreshnessEvidenceBundleV1;
-  dependencyWitness: DocumentFreshnessDependencyWitness | null;
+  dependencies: FreshnessDependencyCapture;
   receiptHash: string;
   estimatedTokens: number;
   policy: DocumentFreshnessPolicy;
@@ -110,23 +116,32 @@ export async function admitRequest(input: {
 }): Promise<
   { withheld: FreshnessFindingOutcome } | { dependencyWitness: DocumentFreshnessDependencyWitness }
 > {
-  const { bundle, dependencyWitness, receiptHash, policy } = input;
+  const { bundle, dependencies, receiptHash, policy } = input;
   const withheld = (
     reason: Extract<FreshnessFindingOutcome, { status: "evidence_deferred" }>["reason"],
     nextCursor: string | null = null,
-  ) => ({ withheld: { status: "evidence_deferred", reason, receiptHash, nextCursor } as const });
+    gaps: FreshnessEvidenceGap[] = [],
+  ) => ({
+    withheld: {
+      status: "evidence_deferred",
+      reason,
+      receiptHash,
+      nextCursor,
+      ...(gaps.length === 0 ? {} : { gaps }),
+    } as const,
+  });
   if (bundle.coverage.status !== "ready")
     return withheld(
       bundle.coverage.status === "unavailable"
         ? "freshness_evidence_unavailable"
         : "freshness_evidence_incomplete",
       bundle.coverage.nextCursor,
+      bundle.coverage.gaps,
     );
-  if (
-    dependencyWitness === null ||
-    !(await freshnessDependenciesCurrent(input.root, dependencyWitness))
-  )
-    return withheld("freshness_evidence_unavailable");
+  if (dependencies.witness === null)
+    return withheld("freshness_evidence_unavailable", null, [dependencies.gap]);
+  const drift = await freshnessDependencyDrift(input.root, dependencies.witness);
+  if (drift.length > 0) return withheld("freshness_evidence_unavailable", null, drift);
   const unsent = freshnessRequestDeferral(
     bundle,
     input.estimatedTokens,
@@ -136,7 +151,7 @@ export async function admitRequest(input: {
   // ADR-0791: pages today cannot pay wait for a later day, so one page is all a call needs today.
   if (policy.maximumTokensPerCandidate > input.tokensAvailable)
     return { withheld: { status: "skipped_for_budget" } };
-  return { dependencyWitness };
+  return { dependencyWitness: dependencies.witness };
 }
 
 /** Runs the generation call and reports what it spent. */

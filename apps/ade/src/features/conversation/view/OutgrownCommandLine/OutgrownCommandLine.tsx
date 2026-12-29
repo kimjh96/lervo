@@ -1,8 +1,9 @@
 import type { ConversationItem } from "@lervo/session-host-contract";
-import { FormattedMessage, FormattedNumber } from "react-intl";
+import { FormattedMessage } from "react-intl";
 
 import { Notice } from "../Notice/Notice";
 import { outgrownCommandSentences } from "../notice-sentences";
+import { Gigabytes } from "../Gigabytes/Gigabytes";
 
 type LervoNotice = Extract<ConversationItem, { kind: "lervo_notice" }>;
 
@@ -14,9 +15,6 @@ interface OutgrownCommand {
   readonly ended: boolean;
 }
 
-/** A computer's memory is counted in powers of two, as macOS counts it, and called GB. */
-const BYTES_PER_GIGABYTE = 1024 ** 3;
-
 /** The command of a `command_outgrew_memory` notice, or null for any other or an incomplete one. */
 export function outgrownCommandOf(item: LervoNotice): OutgrownCommand | null {
   if (item.code !== "command_outgrew_memory") return null;
@@ -27,16 +25,6 @@ export function outgrownCommandOf(item: LervoNotice): OutgrownCommand | null {
     typeof ended === "boolean"
     ? { program, bytes, limitBytes, ended }
     : null;
-}
-
-function Gigabytes({ bytes }: { bytes: number }) {
-  return (
-    <FormattedNumber
-      value={bytes / BYTES_PER_GIGABYTE}
-      minimumFractionDigits={1}
-      maximumFractionDigits={1}
-    />
-  );
 }
 
 /**

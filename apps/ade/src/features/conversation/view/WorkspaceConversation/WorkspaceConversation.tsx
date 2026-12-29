@@ -1,11 +1,10 @@
 import type { ImageMark } from "@lervo/session-host-contract";
-import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useIntl } from "react-intl";
 
 import { type PreparedImage, useApplicationCommands, useSessionHost } from "../../../../ports";
-import { type HostFeature, useAskHostKnows, useHostKnows } from "../../../connection";
+import { useAskHostKnows } from "../../../connection";
 import { isRunning, useWorkspaceStore, visibleStatus } from "../../../workspaces";
-import { backedWorkReader } from "../../model/backed-work";
 import { ConversationController } from "../../model/controller";
 import { remember, sentImages } from "../../model/images";
 import { replyDraftKey } from "../../model/outboxes";
@@ -24,10 +23,11 @@ import { startNotices } from "../StartNotice/StartNotice";
 import { ConversationPane } from "../ConversationPane/ConversationPane";
 import { useConversationLine } from "./conversation-line";
 import { useLeadActivity } from "./lead-activity";
-import { BackedWorkProvider } from "../mention-judgment";
 import { useQueuedSince } from "./queued-since";
 import { useRoom } from "./room";
 import { useMemberRows } from "../window-rows";
+import { useBothKnow } from "../use-both-know";
+import { WorkReading } from "../WorkReading/WorkReading";
 
 /** The longest a sent reply's line waits for the turn's status before it lets the reply go. */
 const SENT_WAIT_MS = 5_000;
@@ -239,26 +239,4 @@ function useStop(source: ConversationSource, working: boolean) {
     }
   };
   return { stopping: stopped === source, stop };
-}
-
-/**
- * Gives the conversation its reader of backed work. Only a core that advertises `work.read`,
- * through a session host whose contract knows its result, opens a backed name's work.
- */
-function WorkReading(props: { workspaceId: string | null; children: ReactNode }) {
-  const { workspaceId } = props;
-  const commands = useApplicationCommands();
-  const readsWork = useBothKnow("workRead", "work.read");
-  const read = useMemo(
-    () => (workspaceId === null || !readsWork ? null : backedWorkReader(commands, workspaceId)),
-    [commands, workspaceId, readsWork],
-  );
-  return <BackedWorkProvider value={read}>{props.children}</BackedWorkProvider>;
-}
-
-/** Whether the session host knows `feature` and the core advertises `command`. */
-function useBothKnow(feature: HostFeature, command: string): boolean {
-  const host = useHostKnows(feature);
-  const core = useWorkspaceStore((store) => store.advertisedCommands?.includes(command) === true);
-  return host && core;
 }

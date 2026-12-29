@@ -4,6 +4,7 @@
 // never changes the verdict: a missing or unusable one leaves the verdict as the check gave it.
 import { providerOutputSchema } from "@lervo/schemas";
 import { ownerSentences } from "./owner-words.js";
+import { collapsedText, textsHold } from "./quoted-text.js";
 
 /** How a piece of the rule compares with the words that state it. */
 export const RULE_COMPARISON_JUDGMENTS = [
@@ -80,10 +81,6 @@ export interface ComparedRequestTexts {
   proposedRule: { title: string | null; statement: string | null; exceptions: readonly string[] };
 }
 
-const collapsed = (text: string): string => text.replace(/\s+/gu, " ").trim();
-const holds = (texts: ReadonlyArray<string | null | undefined>, part: string): boolean =>
-  texts.some((text) => typeof text === "string" && collapsed(text).includes(part));
-
 /** The first source the words stand in; the owner's own words win over a text that repeats them. */
 function sourceOf(words: string, given: ComparedRequestTexts): ComparedWordsSource | null {
   const turns = given.untrustedEarlierTurns ?? [];
@@ -100,12 +97,12 @@ function sourceOf(words: string, given: ComparedRequestTexts): ComparedWordsSour
       [given.untrustedPrecedingAgentTurn, ...turns.map((turn) => turn.precedingAgentTurn)],
     ],
   ];
-  return sources.find(([, texts]) => holds(texts, words))?.[0] ?? null;
+  return sources.find(([, texts]) => textsHold(texts, words))?.[0] ?? null;
 }
 
 const text = (value: unknown): string | null =>
   typeof value === "string" && value.length <= MAXIMUM_COMPARED_TEXT_CHARACTERS
-    ? collapsed(value)
+    ? collapsedText(value)
     : null;
 
 /** One pair as the check gave it; null when its text or its judgment cannot be confirmed. */
@@ -120,7 +117,7 @@ function verifiedPair(value: unknown, given: ComparedRequestTexts): ComparedPair
   if (words === "" && judgment !== "added") return null;
   if (ruleText === "" && judgment !== "dropped") return null;
   const { title, statement, exceptions } = given.proposedRule;
-  if (ruleText !== "" && !holds([title, statement, ...exceptions], ruleText)) return null;
+  if (ruleText !== "" && !textsHold([title, statement, ...exceptions], ruleText)) return null;
   const source = words === "" ? null : sourceOf(words, given);
   if (words !== "" && source === null) return null;
   return {

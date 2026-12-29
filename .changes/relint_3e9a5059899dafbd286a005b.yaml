@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_3e9a5059899dafbd286a005b"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Background document checks no longer send a document or changed file whose name marks a possible secret, and ask again about a document once the uncommitted edit that held it back is gone."

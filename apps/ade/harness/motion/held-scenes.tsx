@@ -4,7 +4,7 @@
 import type { ReactNode } from "react";
 
 import { Presence, ViewPresence } from "@lervo/ui";
-import list from "../../src/features/workspaces/view/WorkspaceList/WorkspaceList.module.css";
+import rowList from "../../src/features/workspaces/view/WorkspaceRows/WorkspaceRows.module.css";
 
 /** The words the scenes show; a harness has no message catalog. */
 const PROJECTS = "Projects";
@@ -68,7 +68,7 @@ export const HELD_SCENES: Record<
         {row === 0 ? (
           <span>{room}</span>
         ) : (
-          <ul className={list.rows} data-probe="room">
+          <ul className={rowList.rows} data-probe="room">
             <li key={row} data-arrived="true" data-probe="row">
               {PROJECT}
             </li>

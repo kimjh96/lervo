@@ -11,11 +11,14 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use lervo_session_core::ports::ConversationNotice;
 use tokio::sync::watch;
 
+mod arrival;
 mod kept_notices;
 mod ledger;
 mod running;
 mod stop_marks;
 
+pub(crate) use arrival::Arrival;
+use arrival::Arrivals;
 use ledger::Ledger;
 pub(crate) use ledger::{Entry, MessageOutcome, Phase};
 use running::Reach;
@@ -39,6 +42,8 @@ pub(crate) struct Turns {
     /// Counts each change of how far a turn or message came.
     changed: watch::Sender<u64>,
     ledger: Mutex<Ledger>,
+    /// The owner's messages that arrived and have no answer yet.
+    arrivals: Mutex<Arrivals>,
     /// Which stops came after a message arrived, which the stop the ledger keeps stops telling once
     /// the owner's next words lift it.
     stops: Mutex<StopMarks>,
@@ -57,6 +62,7 @@ impl Turns {
             started: AtomicU64::new(0),
             changed: watch::Sender::new(0),
             ledger: Mutex::new(ledger),
+            arrivals: Mutex::default(),
             stops: Mutex::default(),
             saving: tokio::sync::Mutex::new(()),
         };
@@ -72,11 +78,22 @@ impl Turns {
         self.save().await
     }
 
-    /// What became of a message of the owner's, once this session host is not giving it any more.
+    /// Counts a message of the owner's as on its way until what this gives is dropped.
+    pub(crate) fn arrives(self: &Arc<Self>, id: &str) -> Arrival {
+        Arrival::new(self, id.to_owned())
+    }
+
+    /// What became of a message of the owner's, once this session host answered it.
     pub(crate) async fn message_outcome(&self, id: &str) -> MessageOutcome {
         let mut changed = self.changed.subscribe();
         loop {
-            let outcome = lock(&self.ledger).message_outcome(id);
+            // Asked first: a message's outcome is kept before it stops counting as on its way.
+            let arrived = lock(&self.arrivals).holds(id);
+            let outcome = if arrived {
+                MessageOutcome::Pending
+            } else {
+                lock(&self.ledger).message_outcome(id)
+            };
             if outcome != MessageOutcome::Pending {
                 return outcome;
             }

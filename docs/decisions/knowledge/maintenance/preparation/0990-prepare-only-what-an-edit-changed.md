@@ -5,6 +5,7 @@ Decision date: 2026-12-26
 Amends: [ADR-0838](0838-keep-a-stopped-querys-file-readings-and-extractions.md), [ADR-0837](0837-reuse-a-querys-prepared-corpus-while-what-it-read-holds.md), [ADR-0839](0839-keep-a-querys-concept-and-publication-reads-across-edits.md)
 Amends: [ADR-0842](0842-keep-only-unit-identities-in-a-querys-source-unit-cache.md) (what impact analysis takes)
 Amends: [ADR-0831](0831-store-query-preparation-caches-as-keyed-shards.md) (a stopped preparation kept the readings it finished)
+Amended by: [ADR-1042](1042-make-a-snapshot-id-from-one-hash-per-group-of-sources.md) (the kept index is held by group, and an edit hashes only its own groups)
 Related: [ADR-0829](0829-reuse-an-unchanged-files-reading-across-query-processes.md), [ADR-0842](0842-keep-only-unit-identities-in-a-querys-source-unit-cache.md), [ADR-0988](0988-search-a-stored-inverted-index.md)
 
 ## Context
@@ -21,7 +22,7 @@ Agents edit between queries, so this is the usual query and not the rare one. Wi
 
 ### A kept index holds what a scan's identities are made of
 
-A new cache, `scan-index`, is stored beside the corpus. `packages/repository-knowledge/src/kept-scan-index.ts` owns it. It holds each source's canonical JSON, each unit's id and version, the source each unit belongs to, and which sources enter the publication snapshot, as byte columns in the scan's order. It decodes no object per source or unit. Replacing a source copies the columns around it and hashes them, which gives the snapshot id a full scan would give.
+A new cache, `scan-index`, is stored beside the corpus. `packages/repository-knowledge/src/kept-scan-index.ts` owns it. It holds each source's canonical JSON, each unit's id and version, and the source each unit belongs to, as byte columns in the scan's order, one entry per group of sources ([ADR-1042](1042-make-a-snapshot-id-from-one-hash-per-group-of-sources.md)). Replacing a source reads and hashes only its group, which gives the snapshot id a full scan would give.
 
 It names the snapshot it was made from. An index of another snapshot is not used.
 
@@ -51,20 +52,19 @@ A record is keyed by the file's path and stamp and holds its byte count, its con
 ## What still follows the repository
 
 - The check reads the stat of every file and the listing of every directory.
-- Hashing the snapshot id passes over every source and unit, because the id is defined as a hash over all of them. In a profile of the larger measured repository this took about 13 ms.
 - The kept corpus is decoded whole, as on an unchanged repository.
 
-The loops around these were made shorter on 2026-12-27 without changing what they decide or any id: replacing a source copies the runs between the edited sources instead of one piece per source, a cache shard is compared by its key set instead of a digest of its keys, a cache header is serialized for that comparison only when a shard could be kept, an entry's search key is no longer hashed before the key made from it is, and the search corpus makes each sort key once. [The measurements](../../../../evidence/quality/knowledge-query-after-an-edit.md#shorter-loops) show about 12% fewer instructions at both sizes. The cost still grows with the repository.
+The first is kept because leaving it out would trust that no file changed without looking. [ADR-1043](1043-observe-a-reuse-checks-files-on-one-thread-beside-git.md) makes the check cheaper and gives the reasons for keeping both. Hashing the snapshot id also passed over every source and unit until [ADR-1042](1042-make-a-snapshot-id-from-one-hash-per-group-of-sources.md).
 
-The first two are kept because leaving them out would change what a snapshot id means or trust that no file changed without looking. `pli_e9c3dc549dafd4e27b15179e` is open for the hash: ids made of one hash per group would let an edit recompute only its own group. `pli_593cccfad81295b67ee6730c` is open for the check and the decoding.
+Other loops were made shorter on 2026-12-27 without changing what they decide or any id: a cache shard is compared by its key set instead of a digest of its keys, a cache header is serialized for that comparison only when a shard could be kept, an entry's search key is no longer hashed before the key made from it is, and the search corpus makes each sort key once. [The measurements](../../../../evidence/quality/knowledge-query-after-an-edit.md#shorter-loops) show about 12% fewer instructions at both sizes. They were taken before ADR-1042's groups and include a shorter copy of the scan index that the groups replaced. [Later runs](../../../../evidence/quality/knowledge-query-combined-changes.md) measure both changes together with ADR-1043's check. The cost still grows with the repository.
 
 ## Verification
 
 - `packages/repository-knowledge/test/patched-corpus.test.ts` compares the patch with a full preparation without caches after each kind of edit: the hits, freshness, snapshot id, and impact report id must be equal. It also checks each case that must be scanned in full.
 - Planted faults, each removing one guard or one comparison, fail at least one of these tests.
-- `packages/repository-knowledge/test/kept-scan-index.test.ts` compares an index whose sources were replaced with the index of the scan after the same edit.
+- `packages/repository-knowledge/test/kept-scan-index-edits.test.ts` compares an index whose sources were replaced with the index of the scan after the same edit.
 - For stopped patches it counts reads: each edited file is read once across queries that stop, 1,000 edited files cause no scan, and records left by another build, other inputs, another schema, an older stamp, or a damaged write are not used.
-- [The measurements](../../../../evidence/quality/knowledge-query-after-an-edit.md) compare built CLIs before and after at two repository sizes, and after edits of 1, 150, and 1,000 files at one size.
+- [The measurements](../../../../evidence/quality/knowledge-query-after-an-edit.md), with every run in `docs/evidence/quality/knowledge-query-after-an-edit.json`, compare built CLIs before and after at two repository sizes, and after edits of 1, 150, and 1,000 files at one size.
 
 ## Limits
 
@@ -76,5 +76,5 @@ The first two are kept because leaving them out would change what a snapshot id 
 - The patch needs a stored corpus. The first query of a build scans in full, and so does each one after it until a query runs on files that have been still for two seconds.
 - A patch does not update the file-reading and source-unit caches, so the next full scan reads every file edited since the last one.
 - A patch does not observe the revision again when it ends. A commit made while a query runs is found by the next query.
-- The index takes about 10 to 12 MB on disk for about 10,500 sources and 172,600 units.
+- The index takes about 9 MB for about 11,000 sources and 206,400 units.
 - The built CLI was measured, not the installed one.

@@ -4,6 +4,7 @@ import {
   mkdir,
   mkdtemp,
   readFile,
+  readdir,
   rename,
   rm,
   stat,
@@ -13,6 +14,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, resolve } from "node:path";
 import { promisify } from "node:util";
+import { deserialize, serialize } from "node:v8";
 
 import { applyInitPlan, createInitPlan } from "@lervo/project";
 import type { SkillManifest } from "@lervo/schemas";
@@ -26,6 +28,7 @@ import {
 } from "../src/index.js";
 import { sha256, stableId } from "../src/integrity.js";
 import { KeptScanIndex } from "../src/kept-scan-index.js";
+import { legacyPublicationSnapshotId } from "../src/legacy-snapshot-ids.js";
 import { loadRepositoryKnowledgePolicy } from "../src/policy.js";
 import { PreparationCacheStore } from "../src/preparation-cache-shards.js";
 import { generatedKnowledgePaths } from "../src/repository-publication-files.js";
@@ -35,9 +38,9 @@ import * as scanner from "../src/scanner.js";
 import { createDocumentMoveLineage } from "../src/source-lineage.js";
 import * as storeReader from "../src/store-reader.js";
 import type { StoredClaim } from "../src/store-reader.js";
-import { structuralManifestPath } from "../src/structural-projection.js";
+import { structuralBundleDirectory, structuralManifestPath } from "../src/structural-projection.js";
 import { structuralPublicationHeader } from "../src/structural-publication-ownership.js";
-import type { PreparationCacheName } from "../src/types.js";
+import type { KeyedPreparationProjection, PreparationCacheName } from "../src/types.js";
 
 const run = promisify(execFile);
 const projectId = "prj_patchedcorpus";
@@ -114,6 +117,18 @@ async function reused(root: string) {
   return { results, scans };
 }
 
+/** Each freshness the answers give the generated index, once; it alone cites no unit. */
+function indexFreshness({ results }: Awaited<ReturnType<typeof reused>>) {
+  return [
+    ...new Set(
+      results
+        .flatMap(({ hits }) => hits)
+        .filter(({ path }) => path === "docs/knowledge/index.md")
+        .map(({ freshness }) => freshness),
+    ),
+  ];
+}
+
 /** Code files no document names, one export each. */
 async function many(root: string, count: number) {
   const paths = Array.from({ length: count }, (_, index) => `src/many/file-${index}.ts`);
@@ -153,17 +168,17 @@ async function indexes(root: string) {
     generatedPaths: await generatedKnowledgePaths(root),
   });
   const index = KeptScanIndex.of(scan)!;
-  const plain = (columns: unknown) =>
-    Object.fromEntries(
-      Object.entries(columns as Record<string, unknown>).map(([name, value]) => [
-        name,
-        ArrayBuffer.isView(value) ? Array.from(value as unknown as Uint8Array) : value,
-      ]),
-    );
-  const stored = await new PreparationCacheStore(root, () => Date.now()).read("scan-index");
+  const plain = (projection: KeyedPreparationProjection | null) => ({
+    snapshotId: KeptScanIndex.restored(projection, scan.snapshotId)?.snapshotId,
+    header: projection?.header,
+    entries: [...(projection?.entries ?? [])]
+      .sort(([left], [right]) => (left < right ? -1 : 1))
+      // A stored column comes back as another typed array over the same bytes.
+      .map(([key, group]) => [key, deserialize(serialize(group))]),
+  });
   return {
-    stored: plain((stored!.header as { columns: unknown }).columns),
-    scanned: plain((index.projection().header as { columns: unknown }).columns),
+    stored: plain(await new PreparationCacheStore(root, () => Date.now()).read("scan-index")),
+    scanned: plain(index.projection()),
   };
 }
 
@@ -692,15 +707,44 @@ describe("patched corpus (ADR-0990)", () => {
     const after = await prepared(root);
     expect(after.scans).toBe(0);
     expect(after.results).toEqual(after.expected);
-    const generated = ({ results }: typeof after) => [
-      ...new Set(
-        results
-          .flatMap(({ hits }) => hits)
-          .filter(({ ownership }) => ownership === "lervo_generated")
-          .map(({ freshness }) => freshness),
-      ),
-    ];
-    expect([generated(before), generated(after)]).toEqual([["current"], ["stale"]]);
+    expect([before, after].flatMap(indexFreshness)).toEqual(["current", "stale"]);
+  });
+
+  // Bundles compiled before scheme 2 name no scheme and hold the id of scheme 1.
+  it.each([
+    { bundle: "of scheme 1", scheme: "", freshness: ["current", "stale"] },
+    {
+      bundle: "of an unknown scheme",
+      scheme: "sourceSnapshotScheme: 3\n",
+      freshness: ["stale", "stale"],
+    },
+  ])("judges a stored bundle $bundle as a full preparation does", async ({ scheme, freshness }) => {
+    const root = await repository();
+    await rm(resolve(root, "docs/specifications/derived.md"));
+    const scan = await scanner.scanRepositoryKnowledge({
+      repositoryRoot: root,
+      projectId,
+      policy: await loadRepositoryKnowledgePolicy(root),
+      generatedPaths: await generatedKnowledgePaths(root),
+    });
+    const names = await readdir(resolve(root, structuralBundleDirectory), { recursive: true });
+    const bundle = names.find((name) => name.endsWith(".yaml"));
+    await edit(root, `${structuralBundleDirectory}/${bundle!}`, (text) =>
+      text
+        .replace(
+          /^sourceSnapshotId: .*$/mu,
+          `sourceSnapshotId: ${legacyPublicationSnapshotId(scan)}`,
+        )
+        .replace(/^sourceSnapshotScheme: 2\n/mu, scheme),
+    );
+    pastRacyWindow();
+    const before = await prepared(root);
+    await edit(root, runtime, (text) => `${text}\nOchrepatch moved.\n`);
+    pastRacyWindow();
+    const after = await prepared(root);
+    expect(after.scans).toBe(0);
+    expect(after.results).toEqual(after.expected);
+    expect([before, after].flatMap(indexFreshness)).toEqual(freshness);
   });
 
   it("scans after an edit while the text is over the policy's total", async () => {

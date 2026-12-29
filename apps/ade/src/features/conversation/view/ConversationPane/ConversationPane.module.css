@@ -40,14 +40,3 @@
   padding-inline: var(--space-16);
   pointer-events: auto;
 }
-
-/* The status line's row, at the end of the conversation above the reply card. It stays while
-   nothing is on it: the conversation runs under the dock, so a row that closed would move every
-   message down at the end of each turn. It is as tall as the line, which is as tall as its marks,
-   so the row never grows as the line comes. */
-.working {
-  box-sizing: border-box;
-  width: min(var(--layout-content-max-width), calc(100% - 2 * var(--space-32)));
-  min-height: calc(var(--size-mark-sm) + var(--space-12));
-  padding-block-end: var(--space-12);
-}

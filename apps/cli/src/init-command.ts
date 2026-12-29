@@ -9,6 +9,7 @@ import { bootstrapOnboarding } from "./init-onboarding.js";
 import { onboardingText } from "./init-onboarding-text.js";
 import { knowledgeContinuityText } from "./knowledge-continuity-onboarding-text.js";
 import { onboardKnowledgeContinuity } from "./knowledge-continuity-onboarding.js";
+import { knowledgeStoreText } from "./knowledge-store-onboarding-text.js";
 import { onboardKnowledgeStore } from "./knowledge-store-onboarding.js";
 import { terminalHooksText } from "./terminal-hooks-onboarding-text.js";
 import { onboardTerminalHooks } from "./terminal-hooks-onboarding.js";
@@ -147,12 +148,7 @@ export async function runInitCommand(args: string[], io: CliIo): Promise<number>
           ? `Initialized the Lervo project. projectId: ${result.projectManifest.projectId}\n`
           : `The project is already initialized. projectId: ${result.projectManifest.projectId}\n`,
       );
-      if (knowledgeStore !== null)
-        io.stdout(
-          knowledgeStore.status === "store"
-            ? `knowledge: in this host's Lervo store (${knowledgeStore.code})\n`
-            : `knowledge: not in this host's Lervo store yet (${knowledgeStore.code}), so no owner rule is kept here; lervo upgrade --apply tries again\n`,
-        );
+      if (knowledgeStore !== null) io.stdout(knowledgeStoreText(knowledgeStore));
       if (terminalHooks !== null) io.stdout(terminalHooksText(terminalHooks));
       if (onboarding !== null) {
         io.stdout(onboardingText(onboarding, root));

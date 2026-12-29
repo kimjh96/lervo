@@ -27,7 +27,7 @@ const WAYS = [
     key: "folder",
     icon: <FolderIcon size="md" />,
     title: "Open Folder",
-    detail: "A project on this Mac",
+    detail: "A project already on this Mac",
   },
   {
     key: "clone",

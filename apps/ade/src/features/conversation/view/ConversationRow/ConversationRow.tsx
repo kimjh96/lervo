@@ -4,51 +4,11 @@ import { FormattedMessage } from "react-intl";
 import { Presence } from "@lervo/ui";
 
 import { ArrivingRow } from "../ArrivingRow/ArrivingRow";
-import { BackedMention } from "../BackedMention/BackedMention";
 import styles from "../Conversation/Conversation.module.css";
-import { MentionJudgmentProvider } from "../mention-judgment";
-import { NoticesOver } from "../notices-over-context";
-import { ConversationItemView } from "../ConversationItemView/ConversationItemView";
 import type { RowMarks } from "../conversation-list";
 import type { RowLies } from "../conversation-list";
-import { SpeakerPlace } from "../SpeakerPlace/SpeakerPlace";
 import type { RowTimeline } from "../timeline";
-import { UnsentMention } from "../UnsentMention/UnsentMention";
-
-/**
- * A row's speaker line, when the speaker changes there, and its item, with the notices it waits
- * on and the core's judgment of its mentions.
- */
-function RowItem(props: {
-  item: ConversationItem;
-  over: ReadonlySet<string>;
-  room: RowTimeline;
-  history: string;
-}) {
-  const { item, room } = props;
-  const judgment = room.judgments.get(item.itemId);
-  return (
-    <>
-      <SpeakerPlace
-        item={item}
-        history={props.history}
-        speaks={room.changes.has(item.itemId)}
-        agentId={room.speakers.get(item.itemId)}
-      />
-      <NoticesOver value={props.over}>
-        <MentionJudgmentProvider
-          value={
-            judgment === undefined
-              ? null
-              : { judgment, Unsent: UnsentMention, Backed: BackedMention }
-          }
-        >
-          <ConversationItemView item={item} />
-        </MentionJudgmentProvider>
-      </NoticesOver>
-    </>
-  );
-}
+import { RowItem } from "../RowItem/RowItem";
 
 /**
  * One row of the conversation: its item, the mark of a reply that waits, and the Lervo notice under
