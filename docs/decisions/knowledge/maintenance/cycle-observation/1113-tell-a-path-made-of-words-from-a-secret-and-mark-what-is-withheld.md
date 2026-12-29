@@ -11,12 +11,12 @@ Lervo's diagnostic redaction takes any unbroken run of 40 or more letters, digit
 
 The rule reaches four places, read from the code:
 
-| Place                                                                 | What a long path did                                                                         |
-| --------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| Place                                                                 | What a long path did                                                                                                                    |
+| --------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
 | Skill learning (`practice-*`)                                         | Dropped the whole line of an owner rule that named it: 90 lines of 55 rules in 7 repositories, counting the few that name a home folder |
-| The work before an owner turn, sent with its assessment               | Left all of that work out. Only skill learning reads it                                      |
-| The title of planned work an owner turn's assessment found            | Dropped the item, without a sign                                                             |
-| The output of a failed check (ADR-0921), and Git's error of a replica | Showed `[redacted:opaque]` where the failing file's path stood                               |
+| The work before an owner turn, sent with its assessment               | Left all of that work out. Only skill learning reads it                                                                                 |
+| The title of planned work an owner turn's assessment found            | Dropped the item, without a sign                                                                                                        |
+| The output of a failed check (ADR-0921), and Git's error of a replica | Showed `[redacted:opaque]` where the failing file's path stood                                                                          |
 
 It does not reach the owner rules an assessment compares with, the owner's words it learns from, or the judgment of a turn against its rules. None of them passes through this redaction, so no rule was learned or judged with a line missing.
 
