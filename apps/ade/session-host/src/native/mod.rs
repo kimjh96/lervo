@@ -284,7 +284,7 @@ impl<D: StreamDecoder> Native<D> {
                 let content = Content::LervoNotice { code, parameters };
                 self.show_beside(content, created_at_ms.unwrap_or_else(now_ms));
             }
-            Command::Deliver(delivery) => self.too_late(delivery.delivery_id),
+            Command::Deliver(delivery) => self.too_late(delivery),
             Command::OwnerStopped { .. }
             | Command::Input(_)
             | Command::Resize { .. }

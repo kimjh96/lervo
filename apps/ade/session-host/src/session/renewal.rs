@@ -57,7 +57,7 @@ impl Left {
     /// shows why it does not start.
     pub(crate) fn give_back(self, room: &Room) {
         for turn in self.words.into_iter().chain(self.delivered) {
-            turn.give_back(room);
+            turn.give_back(self.followers.session.as_str(), room);
         }
         self.followers.attach_again();
     }

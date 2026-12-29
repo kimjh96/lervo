@@ -88,7 +88,7 @@ impl<C: Core> Host<C> {
             Ok(left) => left,
             Err(outcome) => {
                 for words in written {
-                    words.give_back(&self.room);
+                    words.give_back(session, &self.room);
                 }
                 return outcome;
             }

@@ -49,6 +49,8 @@ enum Prepares {
     NoProgram,
     /// This session, whose next run starts once the file `go` is there. `starting` tells of the wait.
     StartsLate,
+    /// The same wait before a program that is not there.
+    FailsLate,
 }
 
 /// A core whose first launch of a session starts from settings that are outdated by now. Each
@@ -144,7 +146,7 @@ impl Core for Upgraded {
     fn decoder(&self, launch: &Launch) -> Lines {
         let run = ("RUN".to_owned(), "1".to_owned());
         let first = launch.environment.contains(&run);
-        if !first && self.prepares == Prepares::StartsLate {
+        if !first && matches!(self.prepares, Prepares::StartsLate | Prepares::FailsLate) {
             std::fs::write(self.files.join("starting"), "").unwrap();
             // The host asks for a decoder as it starts a run, which nothing else in it waits for.
             let deadline = std::time::Instant::now() + STEP;
@@ -203,7 +205,9 @@ impl Core for Upgraded {
                 workspace_id: "wks_1".to_owned(),
                 mode: ConversationMode::Native,
                 program: match self.prepares {
-                    Prepares::NoProgram if renews => "/nowhere/claude".to_owned(),
+                    Prepares::NoProgram | Prepares::FailsLate if renews => {
+                        "/nowhere/claude".to_owned()
+                    }
                     _ => "/bin/sh".to_owned(),
                 },
                 arguments: vec!["-c".to_owned(), PROVIDER.to_owned()],
@@ -688,8 +692,12 @@ async fn stays_ended_when_it_is_stopped_while_the_provider_ends() {
 }
 
 /// The first run ended with "two" waiting, and the next one starts once the file `go` is there.
-async fn between_runs(directory: &Path, stop_heard: StopHeard) -> (Served, Client) {
-    let served = Served::hearing(directory, Prepares::StartsLate, stop_heard).await;
+async fn between_runs(
+    directory: &Path,
+    prepares: Prepares,
+    stop_heard: StopHeard,
+) -> (Served, Client) {
+    let served = Served::hearing(directory, prepares, stop_heard).await;
     served.deliver("one", None);
     let mut client = Client::connect(&served.layout).await;
     client.hears_say("run1:one").await;
@@ -703,7 +711,8 @@ async fn between_runs(directory: &Path, stop_heard: StopHeard) -> (Served, Clien
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn holds_a_stop_pressed_between_the_two_runs() {
     let directory = tempfile::tempdir().unwrap();
-    let (served, mut client) = between_runs(directory.path(), StopHeard::Saved).await;
+    let (served, mut client) =
+        between_runs(directory.path(), Prepares::StartsLate, StopHeard::Saved).await;
     // Pressed again, it is answered the same.
     assert_eq!(client.stops().await, "session.interrupted");
     assert_eq!(client.stops().await, "session.interrupted");
@@ -725,7 +734,8 @@ async fn holds_a_stop_pressed_between_the_two_runs() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn returns_what_was_stopped_also_when_the_owner_wrote_before_the_next_run() {
     let directory = tempfile::tempdir().unwrap();
-    let (served, mut client) = between_runs(directory.path(), StopHeard::Saved).await;
+    let (served, mut client) =
+        between_runs(directory.path(), Prepares::StartsLate, StopHeard::Saved).await;
     assert_eq!(client.stops().await, "session.interrupted");
     client.says("owner").await;
     // A page asked for on the same connection is answered after the host has the words.
@@ -740,6 +750,28 @@ async fn returns_what_was_stopped_also_when_the_owner_wrote_before_the_next_run(
         client.hears_say("run2:three").await,
         ["run1:one", "run2:owner", "run2:three"]
     );
+    served.end().await;
+}
+
+/// The same when no run follows, so the turn is not offered again by itself.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn returns_what_was_stopped_when_the_next_run_does_not_start() {
+    let directory = tempfile::tempdir().unwrap();
+    let (served, mut client) =
+        between_runs(directory.path(), Prepares::FailsLate, StopHeard::Saved).await;
+    assert_eq!(client.stops().await, "session.interrupted");
+    client.says("owner").await;
+    client.said().await;
+    // It came after the stop, so nothing stopped it.
+    served.deliver("three", Some(SESSION));
+    std::fs::write(directory.path().join("go"), "").unwrap();
+    served.hears("returned:two:owner_stopped").await;
+    assert_eq!(served.renewals(1).await, ["not_started"]);
+    let failed = client
+        .heard(|message| message["requestId"] == "req_send")
+        .await;
+    assert_eq!(failed.last().unwrap()["kind"], "request.failed");
+    client.hears_say("run3:three").await;
     served.end().await;
 }
 
@@ -769,7 +801,8 @@ async fn returns_what_was_stopped_while_the_provider_ends() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn keeps_what_the_owner_writes_between_the_two_runs() {
     let directory = tempfile::tempdir().unwrap();
-    let (served, mut client) = between_runs(directory.path(), StopHeard::Saved).await;
+    let (served, mut client) =
+        between_runs(directory.path(), Prepares::StartsLate, StopHeard::Saved).await;
     client.says("owner").await;
     client.said().await;
     std::fs::write(directory.path().join("go"), "").unwrap();
@@ -787,7 +820,8 @@ async fn keeps_what_the_owner_writes_between_the_two_runs() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn says_in_the_next_run_that_a_stop_between_the_two_was_not_saved() {
     let directory = tempfile::tempdir().unwrap();
-    let (served, mut client) = between_runs(directory.path(), StopHeard::Nothing).await;
+    let (served, mut client) =
+        between_runs(directory.path(), Prepares::StartsLate, StopHeard::Nothing).await;
     assert_eq!(client.stops().await, "session.interrupted");
     std::fs::write(directory.path().join("go"), "").unwrap();
     let deadline = tokio::time::Instant::now() + STEP;

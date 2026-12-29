@@ -352,21 +352,17 @@ impl<D: StreamDecoder> Native<D> {
         });
     }
 
-    fn return_waiting(&mut self, code: &str) {
-        self.core_answered();
-        for turn in std::mem::take(&mut self.waiting) {
-            self.unwritten(turn.delivery_id, code);
-        }
-    }
-
     /// Reports the turns that waited for a running turn when the session ended: they reach no
     /// provider now.
     pub(super) fn drop_waiting(&mut self) {
-        self.return_waiting(SESSION_ENDED);
+        self.core_answered();
+        for turn in std::mem::take(&mut self.waiting) {
+            self.too_late(turn);
+        }
     }
 
     /// A delivery to an ended session is lost with it; the next offer joins the agent again.
-    pub(super) fn too_late(&self, delivery_id: String) {
-        self.unwritten(delivery_id, SESSION_ENDED);
+    pub(super) fn too_late(&self, turn: Delivery) {
+        self.room.ended_before(self.fanout.session().as_str(), turn);
     }
 }

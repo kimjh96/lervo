@@ -9,7 +9,7 @@ use lervo_session_protocol::{HostMessage, Identifier, RequestFailedMessageCode};
 
 use super::Left;
 use crate::messages;
-use crate::rooms::{Room, RoomWork, SESSION_ENDED};
+use crate::rooms::Room;
 use crate::subscriber::{Output, Subscriber};
 use tokio::sync::oneshot;
 
@@ -134,17 +134,13 @@ pub(crate) enum Command {
 
 impl Command {
     /// Answers a turn that reaches no provider, so that whoever gave it gives it again.
-    pub(crate) fn give_back(self, room: &Room) {
+    pub(crate) fn give_back(self, session: &str, room: &Room) {
         match self {
             Self::Send { request, reply, .. } => {
                 let code = RequestFailedMessageCode::SessionEnded;
                 reply.send(messages::failed(&request, code));
             }
-            Self::Deliver(Delivery { delivery_id, .. }) => {
-                let code = SESSION_ENDED.to_owned();
-                // The worker outlives every session; a host shutting down drops the note.
-                let _ = room.work.send(RoomWork::Unwritten { delivery_id, code });
-            }
+            Self::Deliver(turn) => room.ended_before(session, turn),
             _ => {}
         }
     }
