@@ -68,14 +68,17 @@ export function writtenCheckoutsOf(root: string, session: SendBackSession): Prom
   return readList(fileOf(root, session));
 }
 
-/** Removes the least recently changed lists past the bound. */
+/**
+ * Removes the least recently changed lists past the bound. The caller holds the lock, so a list that
+ * cannot be looked at is a failure, never an old one to remove.
+ */
 async function prune(directory: string): Promise<void> {
   const names = (await readdir(directory)).filter((name) => FILE.test(name));
   if (names.length <= MAXIMUM_SESSIONS) return;
   const dated = await Promise.all(
     names.map(async (name) => {
       const path = resolve(directory, name);
-      return { path, changedAt: (await stat(path).catch(() => null))?.mtimeMs ?? 0 };
+      return { path, changedAt: (await stat(path)).mtimeMs };
     }),
   );
   dated.sort((left, right) => left.changedAt - right.changedAt);

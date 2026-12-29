@@ -1,6 +1,6 @@
-import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, rm, symlink, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { resolve } from "node:path";
+import { basename, resolve } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
@@ -39,6 +39,24 @@ describe("the checkouts a session has breaks to follow in (ADR-1123)", () => {
     for (let index = 0; index < 18; index += 1) await note(`/${index}`);
     const kept = await writtenCheckoutsOf(root, session);
     expect([kept.length, kept[0], kept.at(-1)]).toEqual([16, "/2", "/17"]);
+  });
+
+  it("keeps the 256 sessions changed last, and removes none it cannot look at", async () => {
+    await note("/a");
+    const file = (index: number) =>
+      resolve(directory(), `${index.toString(16).padStart(32, "0")}.json`);
+    for (let index = 0; index < 256; index += 1) {
+      await writeFile(file(index), "{}");
+      await utimes(file(index), index + 1, index + 1);
+    }
+    await note("/b");
+    const kept = await readdir(directory());
+    expect(kept).toHaveLength(256);
+    expect(kept).not.toContain(basename(file(0)));
+    expect(await writtenCheckoutsOf(root, session)).toEqual(["/a", "/b"]);
+    await symlink(resolve(root, "nowhere"), file(0));
+    await expect(note("/c")).rejects.toThrow("ENOENT");
+    expect(await readdir(directory())).toHaveLength(257);
   });
 
   it("loses none noted at once", async () => {
