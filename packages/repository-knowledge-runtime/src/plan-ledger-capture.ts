@@ -26,6 +26,8 @@ export const MAXIMUM_OPEN_PLAN_CANDIDATES = 64;
 
 const HOME_FOLDER = /(?:\/Users|\/home)\/[^\s/]+/gu;
 const REDACTED = /\[redacted(?::[a-z_]+)?\]/gu;
+/** Stands for a home folder in a title. */
+const HOME_MARK = "[redacted:home]";
 /** Stands for a title whose private words cannot be told from the rest. */
 const PRIVATE_TITLE = "[redacted:title]";
 
@@ -37,7 +39,7 @@ const PRIVATE_TITLE = "[redacted:title]";
 function publicTitle(title: string): string {
   if (sanitizePracticeText(title) === title) return title;
   const shown = redactDiagnosticText(title, MAXIMUM_PLAN_TITLE_LENGTH)
-    .replace(HOME_FOLDER, "[redacted:home]")
+    .replace(HOME_FOLDER, HOME_MARK)
     .slice(0, MAXIMUM_PLAN_TITLE_LENGTH);
   const rest = shown.replace(REDACTED, "");
   return sanitizePracticeText(rest) === rest ? shown : PRIVATE_TITLE;
