@@ -351,15 +351,15 @@ Measured on 2026-12-30 from source, on two copies of the owner's store on the ow
 
 Doubling what other agents wrote raised the CPU time of the old reads by 36% to 79%, and that of the new ones by no more than 4%. What is left in the last four rows is reading the agent's own texts. The first read makes the rows from the kept fold and opens every agent's texts once to learn whose they are. It took 820 ms of CPU time on the first copy and 1,468 ms on the doubled one, each measured once. The old code's first read of the doubled copy, which made its file of agents the same way, took 1,415 ms. The rows took 2.8 and 5.7 MB on disk. The table's new code is an earlier form of the rows.
 
-The next form checked every row of the asking agent also for one subject. The landed form checks one subject's own row. The two read in turn on 2026-12-30, 15 new processes each, at a load average of 42 to 53, with the same answers. Median / largest:
+The next form checked every row of the asking agent also for one subject. The landed form reads one subject's own rows and those that only a text says are the agent's. The two read in turn on 2026-12-30, 15 new processes each, at a load average of 39 to 47, with the same answers. Median / largest:
 
 | `show <subject>`                   | CPU, all rows checked | CPU, landed    | Wall, all rows checked | Wall, landed    |
 | ---------------------------------- | --------------------- | -------------- | ---------------------- | --------------- |
-| The store as it was                | 15.4 / 26.2 ms        | 9.0 / 14.6 ms  | 41.9 / 122.9 ms        | 13.0 / 139.0 ms |
-| Doubled                            | 14.6 / 17.0 ms        | 10.4 / 15.0 ms | 33.9 / 107.2 ms        | 15.1 / 116.8 ms |
-| Ten times the agent's own 686 rows | not measured          | 9.3 / 11.3 ms  | not measured           | 10.8 / 169.6 ms |
+| The store as it was                | 16.2 / 17.7 ms        | 10.4 / 12.2 ms | 61.2 / 364.3 ms        | 22.1 / 200.8 ms |
+| Doubled                            | 16.2 / 17.8 ms        | 9.8 / 12.4 ms  | 38.5 / 60.7 ms         | 26.5 / 238.1 ms |
+| Ten times the agent's own 686 rows | not measured          | 11.7 / 14.9 ms | not measured           | 21.3 / 258.6 ms |
 
-The rows of the last line were added straight to the file. In 7 runs each, `show` of all titles took a median of 71 and 73 ms of CPU time in the landed form, and 75 and 82 ms in the one before. `recall` was not measured again: the form before the landed one took 126 and 130 ms. The time of the installed commands is unknown until a release holds this change.
+The rows of the last line were added straight to the file. `show` of all titles took a median of 89 and 82 ms of CPU time in the landed form, against 78 and 71 ms in the one before, 7 runs each; a run a little earlier gave 71 and 73 against 75 and 82, so the two are not told apart. `recall` was not measured again: the form before the landed one took 126 and 130 ms. The time of the installed commands is unknown until a release holds this change.
 
 ## The Git hook gate
 
