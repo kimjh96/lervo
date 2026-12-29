@@ -2,7 +2,7 @@ use std::sync::Mutex;
 
 use lervo_session_core::ports::{
     CommandOutcome, ConversationMode, Core, Disconnected, Failure, FailureCode, Launch,
-    TranscriptMark, TranscriptPage,
+    PageAnswerer, TranscriptMark, TranscriptPage,
 };
 use lervo_session_core::transcript::{Content, Input};
 use serde_json::{Map, Value};
@@ -21,6 +21,8 @@ struct Script {
     runs: Vec<usize>,
     /// What the runs after the first give instead of `items`.
     later: Vec<&'static str>,
+    /// Whether what answers later is the same run, asked for the notices of held answers.
+    asked_for_more: bool,
 }
 
 impl Script {
@@ -99,7 +101,17 @@ impl Core for Script {
                 settled: 1,
             }),
             after_lost: false,
-            answered_by: Some(run as u64),
+            answered_by: Some(if self.asked_for_more {
+                PageAnswerer {
+                    run: 0,
+                    asked: vec!["heldAnswers"; run.min(1)],
+                }
+            } else {
+                PageAnswerer {
+                    run: run as u64,
+                    asked: Vec::new(),
+                }
+            }),
         })
     }
 }
@@ -111,6 +123,7 @@ fn script() -> Script {
         asked: Mutex::new(Vec::new()),
         runs: vec![usize::MAX],
         later: Vec::new(),
+        asked_for_more: false,
     }
 }
 
@@ -133,6 +146,16 @@ async fn reads_again_from_the_start_when_another_run_of_the_core_answers() {
     let asked = core.asked.lock().unwrap().clone();
     assert_eq!(asked[..4], [(None, 0), (None, 1), (None, 2), (None, 3)]);
     assert_eq!(asked[4], (None, 0));
+}
+
+#[tokio::test]
+async fn reads_again_from_the_start_when_the_same_run_is_asked_for_more() {
+    let core = Script {
+        asked_for_more: true,
+        ..replaced(vec![3])
+    };
+    let read = read(&core, "wks_1", None, None).await.unwrap();
+    assert_eq!(read.items, ["a", "b", "b held", "c", "d"].map(said));
 }
 
 #[tokio::test]

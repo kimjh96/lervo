@@ -12,9 +12,9 @@ const TRANSCRIPT_PAGE: u64 = 500;
 /// A read larger than this is not taken, and the index stays as it is.
 const MAX_TRANSCRIPT_ITEMS: usize = 100_000;
 const MAX_TRANSCRIPT_TEXT_BYTES: usize = 64 * 1024 * 1024;
-/// How many times a read starts again because another run of the core answered in the middle of it.
-/// A core is replaced by an upgrade or after it ended, so more than a few in one read is a core that
-/// keeps ending.
+/// How many times a read starts again because a page in the middle of it had another answerer.
+/// A core is replaced by an upgrade or after it ended, and one run is asked for more only once its
+/// first list succeeded, so more than a few in one read is a core that keeps ending.
 const MAX_CORE_CHANGES: usize = 3;
 
 /// What a read gave.
@@ -30,9 +30,10 @@ pub(crate) struct Read {
 }
 
 /// Reads the transcript of the workspace's session, or of `session`, one it ran before, after
-/// `resume` when the index has a mark. A page that another run of the core answered than the pages
-/// before it starts the read again: its offset counted the items the earlier run gave, and the new
-/// run can count them differently, such as one that also gives the notice of a held answer. It fails
+/// `resume` when the index has a mark. A page of another answerer than the pages before it, another
+/// run of the core or one asked for more, starts the read again: its offset counted the items the
+/// earlier answerer gave, and the new one can count them differently, such as one that also gives
+/// the notice of a held answer. It fails
 /// with `transcript_unreadable` when the core does not answer a page, `transcript_core_changed` when
 /// the core kept being replaced, and `transcript_too_large` past the bounds.
 pub(crate) async fn read<C: Core>(
@@ -66,7 +67,7 @@ pub(crate) async fn read<C: Core>(
                 }
                 return Err("transcript_unreadable");
             }
-            if *read_from.get_or_insert(page.answered_by) != page.answered_by {
+            if *read_from.get_or_insert_with(|| page.answered_by.clone()) != page.answered_by {
                 core_changes += 1;
                 if core_changes > MAX_CORE_CHANGES {
                     return Err("transcript_core_changed");

@@ -438,6 +438,20 @@ async fn a_transcript_page_names_the_run_that_answered_it() {
 }
 
 #[tokio::test]
+async fn a_transcript_page_names_what_its_request_asked_of_one_run() {
+    // The first list fails, so the first page is asked without what the process advertises, and
+    // the list that succeeds before the second page changes how the same run counts the items.
+    let resident = Resident::new("asked", "late-holds");
+    let page = |offset| resident.core.transcript("wsp_1", None, None, offset, 500);
+    let first = page(0).await.unwrap().answered_by.unwrap();
+    resident.list().await;
+    let second = page(1).await.unwrap().answered_by.unwrap();
+    assert_eq!(second.run, first.run);
+    assert!(first.asked.is_empty());
+    assert_eq!(second.asked, ["peerOrigin", "heldAnswers"]);
+}
+
+#[tokio::test]
 async fn asks_once_for_the_decoders_that_open_together() {
     let resident = Resident::new("together", "rooms");
     let (mut first, mut second, mut third) =
