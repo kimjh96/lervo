@@ -1,10 +1,9 @@
 // A turn's whole stretch of the provider's transcript, read forward in bounded chunks of whole
-// lines (ADR-0852, section 5). A judgment reads only the last `TURN_TRANSCRIPT_BYTES` of a turn,
-// which is enough for its words; a turn's file steps need every call from its start, so this reads
-// the whole stretch without holding it in memory at once. The adapter reads each line; this only
-// splits the file into lines.
+// lines (ADR-0852, section 5). A turn's file steps need every call from its start, and its judgment
+// every message, so this reads the whole stretch without holding it in memory at once. The adapter
+// reads each line; this only splits the file into lines.
 import { constants } from "node:fs";
-import { open, type FileHandle } from "node:fs/promises";
+import { open } from "node:fs/promises";
 import { isAbsolute } from "node:path";
 
 /** How much of the transcript one read takes and one visit is given, at most. */
@@ -29,40 +28,77 @@ export interface TurnTranscriptStretch {
 }
 
 /**
- * Gives `visit` the turn's transcript from `start` to `end`, whole lines only, in order, at most
- * `TURN_TRANSCRIPT_CHUNK_BYTES` of them at a time. Null when the transcript cannot be read safely
- * or `start` lies past its end; then lines already given are not the whole stretch.
+ * What reading a turn's transcript came to. `unreadable`: these bytes can never be read as the
+ * turn's words, because the path is relative, names nothing (`ENOENT`, `ENOTDIR`), is a link or
+ * no regular file, or ends before `start`. `failed`: the read itself failed, for example a denied
+ * permission, no free descriptor, or a file cut while it was read, which can pass, so the same read
+ * may succeed later (ADR-0852).
  */
+export type TurnTranscriptOutcome<T> =
+  ({ status: "read" } & T) | { status: "unreadable" } | { status: "failed"; code: string | null };
+
+/** Errors that say the path names no file to read, so trying again reads nothing either. */
+const TRANSCRIPT_GONE = new Set(["ENOENT", "ENOTDIR", "ELOOP"]);
+
+/** A whole line of the transcript, with the byte it starts at. */
+export interface TurnTranscriptLine {
+  readonly text: string;
+  readonly start: number;
+}
+
+/**
+ * Gives `visit` the turn's transcript from `start` to `end`, or to the file's end, whole lines only,
+ * in order, at most `TURN_TRANSCRIPT_CHUNK_BYTES` of them at a time. Unless the stretch was `read`,
+ * lines already given are not all of it.
+ */
+export async function visitTurnTranscript(
+  path: string,
+  start: number,
+  end: number | undefined,
+  visit: (lines: readonly TurnTranscriptLine[]) => void,
+): Promise<TurnTranscriptOutcome<TurnTranscriptStretch>> {
+  if (!isAbsolute(path)) return { status: "unreadable" };
+  let handle;
+  try {
+    handle = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+    const stats = await handle.stat();
+    if (!stats.isFile()) return { status: "unreadable" };
+    const until = Math.min(end ?? stats.size, stats.size);
+    if (start > until) return { status: "unreadable" };
+    const from = Math.max(start, until - TURN_STRETCH_BYTES);
+    const lines = new LineSplitter(from, from > start);
+    const chunk = Buffer.alloc(Math.min(TURN_TRANSCRIPT_CHUNK_BYTES, Math.max(until - from, 1)));
+    for (let at = from; at < until;) {
+      const { bytesRead } = await handle.read(chunk, 0, Math.min(chunk.length, until - at), at);
+      if (bytesRead === 0) return { status: "failed", code: null };
+      at += bytesRead;
+      const complete = lines.push(chunk.subarray(0, bytesRead));
+      if (complete.length > 0) visit(complete);
+    }
+    const last = lines.finish();
+    if (last.length > 0) visit(last);
+    return { status: "read", end: until, whole: from === start && !lines.passedOver };
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    // An error without a code is the visit's own, not the file's.
+    if (code === undefined) throw error;
+    return TRANSCRIPT_GONE.has(code) ? { status: "unreadable" } : { status: "failed", code };
+  } finally {
+    await handle?.close();
+  }
+}
+
+/** {@link visitTurnTranscript} for the lines' text alone; null unless the stretch was read. */
 export async function readTurnTranscriptChunks(
   path: string,
   start: number,
   end: number,
   visit: (lines: readonly string[]) => void,
 ): Promise<TurnTranscriptStretch | null> {
-  if (!isAbsolute(path)) return null;
-  const handle = await openTranscript(path);
-  if (handle === null) return null;
-  try {
-    const size = await fileSize(handle);
-    if (size === null) return null;
-    const until = Math.min(end, size);
-    if (start > until) return null;
-    const from = Math.max(start, until - TURN_STRETCH_BYTES);
-    const lines = new LineSplitter(from > start);
-    const chunk = Buffer.alloc(Math.min(TURN_TRANSCRIPT_CHUNK_BYTES, Math.max(until - from, 1)));
-    for (let at = from; at < until;) {
-      const read = await readAt(handle, chunk, Math.min(chunk.length, until - at), at);
-      if (read === null || read === 0) return null;
-      at += read;
-      const complete = lines.push(chunk.subarray(0, read));
-      if (complete.length > 0) visit(complete);
-    }
-    const last = lines.finish();
-    if (last.length > 0) visit(last);
-    return { end: until, whole: from === start && !lines.passedOver };
-  } finally {
-    await handle.close();
-  }
+  const read = await visitTurnTranscript(path, start, end, (lines) =>
+    visit(lines.map(({ text }) => text)),
+  );
+  return read.status === "read" ? { end: read.end, whole: read.whole } : null;
 }
 
 /** Splits bytes into whole lines across chunks, keeping a line's start until its end arrives. */
@@ -73,25 +109,35 @@ class LineSplitter {
   private skipping: boolean;
   passedOver = false;
 
-  constructor(startsInsideLine: boolean) {
+  /** `lineStart`: the byte the current line starts at; with `startsInsideLine`, the stretch's. */
+  constructor(
+    private lineStart: number,
+    startsInsideLine: boolean,
+  ) {
     this.skipping = startsInsideLine;
+    this.at = lineStart;
   }
 
-  push(bytes: Buffer): string[] {
-    const lines: string[] = [];
+  /** The byte the next push starts at. */
+  private at: number;
+
+  push(bytes: Buffer): TurnTranscriptLine[] {
+    const lines: TurnTranscriptLine[] = [];
     let at = 0;
     for (let newline = bytes.indexOf(10, at); newline !== -1; newline = bytes.indexOf(10, at)) {
       this.take(bytes.subarray(at, newline));
       if (!this.skipping) lines.push(this.line());
       this.reset();
       at = newline + 1;
+      this.lineStart = this.at + at;
     }
     this.take(bytes.subarray(at));
+    this.at += bytes.length;
     return lines;
   }
 
   /** The bytes after the last newline, as the transcript's last line, unless passed over. */
-  finish(): string[] {
+  finish(): TurnTranscriptLine[] {
     const last = this.skipping ? [] : [this.line()];
     this.reset();
     return last;
@@ -111,43 +157,14 @@ class LineSplitter {
     this.pendingBytes += bytes.length;
   }
 
-  private line(): string {
-    return Buffer.concat(this.pending, this.pendingBytes).toString("utf8");
+  private line(): TurnTranscriptLine {
+    const text = Buffer.concat(this.pending, this.pendingBytes).toString("utf8");
+    return { text, start: this.lineStart };
   }
 
   private reset(): void {
     this.pending = [];
     this.pendingBytes = 0;
     this.skipping = false;
-  }
-}
-
-async function openTranscript(path: string): Promise<FileHandle | null> {
-  try {
-    return await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
-  } catch {
-    return null;
-  }
-}
-
-async function fileSize(handle: FileHandle): Promise<number | null> {
-  try {
-    const stats = await handle.stat();
-    return stats.isFile() ? stats.size : null;
-  } catch {
-    return null;
-  }
-}
-
-async function readAt(
-  handle: FileHandle,
-  buffer: Buffer,
-  length: number,
-  position: number,
-): Promise<number | null> {
-  try {
-    return (await handle.read(buffer, 0, length, position)).bytesRead;
-  } catch {
-    return null;
   }
 }
