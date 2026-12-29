@@ -21,6 +21,14 @@ export const KNOWLEDGE_BACKGROUND_TEXT = {
   /** Node gives a process that ended either its exit code or the signal that ended it. */
   refreshProcessEnded: (exitCode: number | null, signal: string | null) =>
     `The process that refreshes health ended: ${signal ?? `exit ${exitCode ?? "unknown"}`}.`,
+  refreshSlow: (slow: {
+    root: string;
+    code: string;
+    heldMinutes: number;
+    waiting: number;
+    askedMinutes: number;
+  }) =>
+    `Repository health refreshes are slow: ${slow.code} (the one in ${slow.root} has run for ${slow.heldMinutes} min and was asked for ${slow.askedMinutes} min ago; ${slow.waiting} more wait behind it)`,
   refreshStopped: "The resident stopped before its health refresh ended.",
   projectionsWithoutResident:
     "Knowledge worker --projections serves the resident that starts it, and no resident did.",

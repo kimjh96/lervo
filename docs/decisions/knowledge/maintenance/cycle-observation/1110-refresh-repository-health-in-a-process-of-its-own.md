@@ -22,7 +22,9 @@ Most of that time is not work either. The change fence used 0.3 seconds of CPU a
 3. **One refresh runs at a time**, in the order they were asked for. Together they would all end when the last one does, and each one's Git would run into its time limit while the others hold the process.
 4. **A process that ended is reported and replaced.** Every refresh waiting on it fails with `health_refresh_process_ended` and its exit code or signal, and the next refresh starts another one. A process that could not start fails with `health_refresh_process_unstarted` and the system's code. A resident that did not start as the `lervo` command cannot start one and says `health_refresh_entry_unknown`.
 5. **A stopping resident does not wait for a refresh.** Its wait ends at once, without a failure line, because the stop is the reason. The process ends with the resident, also when the resident is killed, because its channel closes.
-6. **The snapshot scan and the lifecycle inspection move with the refresh** and keep their one slot, now in that process.
+6. **No cycle waits for a refresh.** A cycle offers one and ends. A change that comes while the repository's refresh is asked for or runs is offered once more after it, however many there were.
+7. **A slow refresh is said, not ended.** Once the refresh at the head of the line was asked for 10 minutes ago, half of the age at which health expires, the resident's log gets one line with the code `health_refresh_slow`: the repository whose refresh holds the process, for how long, how long ago it was asked for, and how many wait behind it. The next line comes when that wait has doubled, or 10 minutes later for another repository. A refresh of a stopped repository that still runs is named too.
+8. **The snapshot scan and the lifecycle inspection move with the refresh** and keep their one slot, now in that process.
 
 ## Rejected alternatives
 
@@ -30,11 +32,14 @@ Most of that time is not work either. The change fence used 0.3 seconds of CPU a
 - **Raise the resident's priority.** Background work yields to the owner's.
 - **A worker thread.** It loads the same code into a heap of its own, and its crash or its memory limit takes the resident with it.
 - **Accept older health.** Health that is an hour old would then read as present.
+- **End a refresh after a time limit.** A sound refresh of a large repository can take 30 minutes at background priority. Each one would be ended, and its health would never be written.
+- **Let a cycle wait for its refresh, as before.** The line is shared, so one refresh that does not end would stop the upkeep of every repository. In a scene with three repositories and a refresh process that stood still, the other two ran one cycle each in 250 seconds, against seven each beside a process that ran.
 - **Keep the refresh on the loop when the process cannot start.** A second path would hide that the first one is broken.
 
 ## Consequences
 
 - One more process lives beside the resident. On a scratch repository it held 152 and 163 MB in two runs. On this repository a process that only made the refresh's reads held 470 to 560 MB at normal priority. Part of it was the resident's before.
 - The first refresh of a process parses every source file again for the layout plan, which was 13 seconds of CPU for this repository. The resident's cycles parse them for themselves. At the 2 percent of a core that a background process got at a load near 40, that alone is about ten minutes, so health can expire once after each start. A process of an unpackaged build, which also folded the work records from the start, did not finish its first refresh in 30 minutes of background scheduling, with 39 seconds of CPU after 28 of them.
+- One long refresh makes the health of every other repository of the resident late, because they share one line. Before, each repository's refresh waited only for the loop. A refresh that never ends leaves the health of all of them to expire until the resident starts again; their upkeep goes on, and the log names the repository that holds the line. With one large and two small repositories, the small ones waited 317 to 322 seconds for their first health, in one run of this version and one of the version before.
 - Later refreshes read what changed. Two of them used 2.1 and 2.4 seconds of CPU.
 - That the installed resident now keeps health inside 20 minutes is not shown yet. One installed day is compared with the counts above, by the same count of prompts (`pli_6f743315`).

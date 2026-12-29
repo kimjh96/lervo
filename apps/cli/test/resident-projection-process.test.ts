@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { once } from "node:events";
+import { EventEmitter, once } from "node:events";
 import { existsSync, readFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -8,6 +8,7 @@ import { join, resolve } from "node:path";
 import { residentCycleFailure } from "@lervo/repository-knowledge-runtime";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
+import { SLOW_PROJECTION_MILLISECONDS } from "../src/slow-projection-watch.js";
 import {
   residentProjectionProcess,
   type ResidentProjectionProcess,
@@ -22,13 +23,14 @@ const start = () => {
   started.push(child);
   return child;
 };
+const onSlow = vi.fn();
 const never = new AbortController().signal;
 const now = new Date("2026-12-29T00:00:00.000Z");
 let directory: string;
 let projections: ResidentProjectionProcess;
 beforeEach(async () => {
   directory = await mkdtemp(join(tmpdir(), "lervo-projections-"));
-  projections = residentProjectionProcess(start);
+  projections = residentProjectionProcess(onSlow, start);
 });
 afterEach(async () => {
   projections.stop();
@@ -90,11 +92,13 @@ it("gives the failure as the resident's log line reads it", async () => {
 
 it("fails each refresh whose process cannot start, and says which way", async () => {
   vi.stubEnv("LERVO_CLI_ENTRY", undefined);
-  await expect(residentProjectionProcess().refresh(directory, now, never)).rejects.toMatchObject({
+  await expect(
+    residentProjectionProcess(onSlow).refresh(directory, now, never),
+  ).rejects.toMatchObject({
     code: "health_refresh_entry_unknown",
   });
   vi.unstubAllEnvs();
-  const missing = residentProjectionProcess(() =>
+  const missing = residentProjectionProcess(onSlow, () =>
     spawn(join(directory, "no-such-program"), [], { stdio: ["ignore", "ignore", "ignore", "ipc"] }),
   );
   const unstarted = await missing.refresh(directory, now, never).catch((error: unknown) => error);
@@ -118,4 +122,31 @@ it("lets a stopping resident go at once, and ends the process with the host", as
     code: "health_refresh_stopped",
   });
   expect(started).toHaveLength(1);
+});
+
+it("names the refresh that holds the process, also after its resident stopped (ADR-1110)", async () => {
+  const channel = Object.assign(new EventEmitter(), { pid: 1, connected: true, send: vi.fn() });
+  const line = residentProjectionProcess(onSlow, () => channel as unknown as ChildProcess);
+  vi.useFakeTimers();
+  try {
+    onSlow.mockClear();
+    const resident = new AbortController();
+    const stopping = line.refresh("/held", now, resident.signal).catch(() => "stopped");
+    const answered = line.refresh("/behind", now, never);
+    resident.abort();
+    expect(await stopping).toBe("stopped");
+    vi.advanceTimersByTime(SLOW_PROJECTION_MILLISECONDS);
+    expect(onSlow.mock.calls).toEqual([[expect.objectContaining({ root: "/held", waiting: 1 })]]);
+    channel.emit("message", { id: 1, ok: true });
+    channel.emit("message", { id: 2, ok: true });
+    await answered;
+    // A lost process leaves nothing to report either.
+    const lost = line.refresh("/lost", now, never).catch((error: unknown) => error);
+    channel.emit("exit", null, "SIGKILL");
+    expect(await lost).toMatchObject({ code: "health_refresh_process_ended" });
+    vi.advanceTimersByTime(10 * SLOW_PROJECTION_MILLISECONDS);
+    expect(onSlow).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.useRealTimers();
+  }
 });

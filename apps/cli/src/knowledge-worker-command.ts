@@ -33,7 +33,8 @@ import {
   stampedTextLine,
   type ResidentLogStamp,
 } from "./resident-log-stamp.js";
-import type { ResidentProjectionProcess } from "./resident-projection-process.js";
+import { slowProjectionLine } from "./slow-projection-line.js";
+import type { StartResidentProjections } from "./resident-projection-process.js";
 import { readCliPackageVersion } from "./version-command.js";
 import { KNOWLEDGE_BACKGROUND_TEXT } from "./knowledge-background-text.js";
 
@@ -121,7 +122,7 @@ export async function runKnowledgeWorkerCommand(
    * leave that projection to their resident. No worker implementation enters the hook bundle.
    */
   options: {
-    projections?: ResidentProjectionProcess;
+    startProjections?: StartResidentProjections;
     /** Who and when each watch line names; the process's own time, pid and CLI version by default. */
     stamp?: () => ResidentLogStamp;
     /** The host's load averages each failure line reads; `os.loadavg` by default. */
@@ -151,6 +152,9 @@ export async function runKnowledgeWorkerCommand(
       const activity = residentActivity();
       const conditions = () =>
         residentLogConditions({ readLoad: options.readLoad ?? loadavg, readCycles: activity.read });
+      const projections = options.startProjections?.((slow) =>
+        io.stderr(slowProjectionLine(slow, stamp(), conditions())),
+      );
       const stop = startAutonomousKnowledgeWorker({
         activity,
         storage,
@@ -164,11 +168,11 @@ export async function runKnowledgeWorkerCommand(
             now: () => new Date(),
           }),
         keepLocalBase: localBaseKeeper(storage.paths.repositoryRoot),
-        ...(options.projections === undefined
+        ...(projections === undefined
           ? {}
           : {
               refreshHealth: (movedAt, ended) =>
-                options.projections!.refresh(storage.paths.repositoryRoot, movedAt, ended),
+                projections.refresh(storage.paths.repositoryRoot, movedAt, ended),
             }),
         onCycle: (result) => io.stdout(`${JSON.stringify({ ...stamp(), result })}\n`),
         onMemoryCheck: (result) =>
@@ -213,7 +217,7 @@ export async function runKnowledgeWorkerCommand(
         await asCliResident("knowledge_worker", untilTerminated);
       } finally {
         await stop();
-        options.projections?.stop();
+        projections?.stop();
         await storage.close();
       }
       return 0;

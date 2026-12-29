@@ -1,7 +1,7 @@
 import { measureProcessCost } from "@lervo/repository-knowledge";
 import { readRepositoryHold } from "@lervo/repository-registry";
 import { residentContinuityTurns } from "./resident-continuity-turns.js";
-import { coalescedRefresh } from "./resident-projection-refresh.js";
+import { reportedRefresh, residentProjectionOffers } from "./resident-projection-refresh.js";
 import { residentProgress, type ResidentStep } from "./resident-progress.js";
 import { residentCycleHealth } from "./resident-cycle-health.js";
 import { residentFullCycle } from "./resident-full-cycle.js";
@@ -87,7 +87,7 @@ export function startAutonomousKnowledgeWorker(
       reconcile: () => cycle(),
       continuity: () => void continuityTurns.run(),
       // During a cycle only the age bound applies; the cycle's own offer follows its changes.
-      projection: () => void offerProjection({ ageOnly: trigger.running() !== null }),
+      projection: () => projection.offer({ ageOnly: trigger.running() !== null }),
       ...besideCyclesDeadlines(() => beside),
     },
     (name) => input.onFailure(new Error(`The resident's ${name} deadline came back in the past.`)),
@@ -122,25 +122,24 @@ export function startAutonomousKnowledgeWorker(
     onFailure: input.onFailure,
   });
   const reconcileContinuity = () => continuityTurns.run();
-  // One refresh at a time; the cycle's own refresh and this cadence share the same single flight.
-  const projection = coalescedRefresh(input.refreshHealth, progress, signal, input.onFailure);
   let held = false;
   const refresher = residentProjectionRefresher({
     repositoryRoot: root,
     events: input.storage.events,
     enabled: input.refreshHealth !== undefined,
     signal,
-    refresh: projection.refresh,
+    refresh: reportedRefresh(input.refreshHealth, progress, signal, input.onFailure),
     residentState: () => `${health.state()}\0${health.reason() ?? ""}`,
     held: () => held,
     maximumAgeMilliseconds:
       input.projectionMaximumAgeMilliseconds ?? RESIDENT_PROJECTION_MAXIMUM_AGE_MILLISECONDS,
   });
-  const offerProjection = async (options: { ageOnly?: boolean } = {}) => {
-    await refresher(options);
-    deadlines.set("projection", refresher.nextDueAt(options));
-  };
-  const refreshProjection = () => offerProjection();
+  // One refresh at a time; the cycle's own offer and the age bound's share it.
+  const projection = residentProjectionOffers({
+    refresher,
+    signal,
+    onDue: (at) => deadlines.set("projection", at),
+  });
   const runOnce = async (step: ResidentStep) => {
     previous ??= await readResidentCycleState(root);
     if (woken && previous !== null) previous = { ...previous, idleStreak: 0 };
@@ -173,7 +172,7 @@ export function startAutonomousKnowledgeWorker(
     await keepOwnerLocalBase(input, verdict, signal, repositoryHeld);
     step.moved();
     await health.settled();
-    await refreshProjection();
+    projection.offer();
     const now = Date.now();
     const at = residentNextCycleAt({
       now,
@@ -207,7 +206,7 @@ export function startAutonomousKnowledgeWorker(
       failureStreak = Math.min(failureStreak + 1, 64);
       at = nextAfterFailures(failureStreak, { base, ceiling });
       await health.settled();
-      await refreshProjection();
+      projection.offer();
     } finally {
       step.end();
     }
@@ -242,7 +241,7 @@ export function startAutonomousKnowledgeWorker(
     onChange: trigger.schedule,
     // A projection input written by another process offers a refresh at once.
     onProjectionInput: () => {
-      if (trigger.running() === null) void offerProjection();
+      if (trigger.running() === null) projection.offer();
     },
     // A release wakes a held resident like an event.
     onHoldStore: () => {
@@ -284,7 +283,7 @@ export function startAutonomousKnowledgeWorker(
     await wakes.stop();
     await trigger.running();
     await beside.settled();
-    await projection.running();
+    await projection.settled();
     await continuityTurns.settled();
     deadlines.stop();
     await health.stop();

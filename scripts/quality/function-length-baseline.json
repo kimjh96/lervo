@@ -82,7 +82,7 @@
     "packages/repository-knowledge-runtime/src/freshness-evidence-bundle.ts:buildFreshnessEvidenceBundle": 183,
     "packages/repository-knowledge-runtime/src/freshness-stage.ts:runDocumentFreshnessCycle": 263,
     "packages/repository-knowledge-runtime/src/lifecycle-final.ts:verifyConvergenceLifecycle": 261,
-    "packages/repository-knowledge-runtime/src/loop.ts:startAutonomousKnowledgeWorker": 231,
+    "packages/repository-knowledge-runtime/src/loop.ts:startAutonomousKnowledgeWorker": 230,
     "packages/repository-knowledge-runtime/src/normalization-apply-stage.ts:applyNormalizationBatch": 166,
     "packages/repository-knowledge-runtime/src/normalization-review-stage.ts:reviewNormalizationBatch": 194,
     "packages/repository-knowledge-runtime/src/normalization-review-stage.ts:reviewNormalizationBatch.run": 165,

@@ -9,6 +9,7 @@ export type ProjectionRequest =
   { id: number; root: string; movedAt: string } | { id: number; abandoned: true };
 export type ProjectionAnswer =
   | { id: number; ok: true }
+  | { id: number; skipped: true }
   | { id: number; ok: false; name: string; code: string | null; message: string };
 
 /** The channel to the resident: Node's own, when a resident started this process. */
@@ -26,7 +27,7 @@ function failure(id: number, error: unknown): ProjectionAnswer {
 }
 
 /**
- * Answers each request once its refresh ended, until the resident is gone. One refresh runs at a
+ * Answers each request in the order they came, once its refresh ended, until the resident is gone. One refresh runs at a
  * time: together they would all end when the last one does, and each one's Git would run out of its
  * time limit while the others hold this process.
  */
@@ -40,15 +41,14 @@ export async function serveResidentProjections(
   const asked = new Set<number>();
   let last: Promise<void> = Promise.resolve();
   const answer = async (id: number, root: string, movedAt: Date) => {
-    const skipped = abandoned.delete(id);
-    if (!skipped) {
-      const result = await refresh(root, movedAt).then(
-        (): ProjectionAnswer => ({ id, ok: true }),
-        (error: unknown) => failure(id, error),
-      );
-      // A resident that is gone reads no answer; its end is this process's end.
-      channel.send!(result, undefined, undefined, () => undefined);
-    }
+    const result: ProjectionAnswer = abandoned.has(id)
+      ? { id, skipped: true }
+      : await refresh(root, movedAt).then(
+          (): ProjectionAnswer => ({ id, ok: true }),
+          (error: unknown) => failure(id, error),
+        );
+    // A resident that is gone reads no answer; its end is this process's end.
+    channel.send!(result, undefined, undefined, () => undefined);
     asked.delete(id);
     abandoned.delete(id);
   };

@@ -45,7 +45,7 @@ it("runs one refresh at a time, in order, and answers each when it ended", async
   expect(answers).toEqual([{ id: 1, ok: true }]);
   ends.get("/b")!(Object.assign(new TypeError("no file"), { code: "ENOENT" }));
   await settle();
-  // The abandoned one is neither run nor answered, and the failed one stops nothing after it.
+  // The abandoned one is answered without a run, and the failed one stops nothing after it.
   expect(answers[1]).toEqual({
     id: 2,
     ok: false,
@@ -56,7 +56,8 @@ it("runs one refresh at a time, in order, and answers each when it ended", async
   expect(refreshed.map(([root]) => root)).toEqual(["/a", "/b", "/d"]);
   ends.get("/d")!();
   await settle();
-  expect(answers.map(({ id }) => id)).toEqual([1, 2, 4]);
+  expect(answers.map(({ id }) => id)).toEqual([1, 2, 3, 4]);
+  expect(answers[2]).toEqual({ id: 3, skipped: true });
   events.emit("disconnect");
   await served;
 });

@@ -69,7 +69,12 @@ waits 1, 2, 4 and 8 minutes, then 15 ([ADR-0597](../../../decisions/knowledge/ma
 The resident decides when, and one process beside it, `lervo knowledge worker
 --projections`, does the refresh, so no repository's cycle holds it up. That
 process serves every repository of its resident, one refresh at a time in the
-order they were asked for, and ends with the resident. A refresh whose process
+order they were asked for, and ends with the resident. A cycle offers a refresh
+and does not wait for it, so a refresh that is slow or never ends makes the
+health of the repositories behind it late, but not their upkeep. Nothing ends
+such a refresh. Once it was asked for 10 minutes ago, the resident's log says so
+as `health_refresh_slow`, with the repository that holds the process, for how
+long, and how many wait, and again when that time has doubled. A refresh whose process
 ended fails with `health_refresh_process_ended` and its exit code or signal, and
 the next one starts another process ([ADR-1110](../../../decisions/knowledge/maintenance/cycle-observation/1110-refresh-repository-health-in-a-process-of-its-own.md)).
 

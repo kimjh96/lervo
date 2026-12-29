@@ -125,9 +125,8 @@ export async function runKnowledgeCommand(
           args.slice(1),
           io,
           {
-            projections: (
-              await import("./resident-projection-process.js")
-            ).residentProjectionProcess(),
+            startProjections: (await import("./resident-projection-process.js"))
+              .residentProjectionProcess,
           },
         );
   if (subcommand === "refresh")
