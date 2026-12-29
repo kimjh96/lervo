@@ -278,7 +278,7 @@ function notice(): void {
       footer: (waiting: boolean) => void;
       footerNotice: typeof footerNotice;
       loadFooter: () => void;
-      speakers: () => void;
+      speakers: () => ReturnType<typeof speakers>;
       marks: () => void;
       marksLaunch: () => void;
       marksWorking: () => void;
@@ -288,7 +288,7 @@ function notice(): void {
       marksActive: typeof marksActive;
       arrivals: ReturnType<typeof arrivals>;
       options: (chosen?: Chosen) => void;
-      title: () => void;
+      title: (renames?: boolean) => void;
       mentionTints: () => void;
       mentions: () => void;
       removal: (code: string, held?: boolean) => void;
@@ -323,7 +323,7 @@ function notice(): void {
   marksActive,
   arrivals: arrivals(root, intl),
   options: (chosen?: Chosen) => options(root, chosen),
-  title: () => title(root, intl),
+  title: (renames = true) => title(root, intl, renames),
   mentionTints: () => mentionTints(root),
   mentions: () => mentions(root, intl),
   removal: (code, held) => removal(root, intl, code, held),

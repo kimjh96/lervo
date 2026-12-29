@@ -15,9 +15,10 @@ import { createIntl, RawIntlProvider } from "react-intl";
 import { ListRow, PaneHeader, startMotionsOnTheirFrame, StatusDot } from "@lervo/ui";
 import "../../src/app/global.css";
 import "@lervo/ui/motion.css";
-import frame from "../../src/app/Frame/Frame.module.css";
-import frameBox from "../../src/app/FrameBox/FrameBox.module.css";
+import { FrameBox } from "../../src/app/FrameBox/FrameBox";
+import { MainColumn } from "../../src/app/MainColumn/MainColumn";
 import { MainView } from "../../src/app/MainView/MainView";
+import { Sidebar } from "../../src/app/Sidebar/Sidebar";
 import { useAgentStore } from "../../src/features/agents";
 import { useConversationStore } from "../../src/features/conversation/model/store";
 import { useRoomStore } from "../../src/features/conversation/model/room-store";
@@ -147,22 +148,24 @@ function render(line: readonly LineAgent[]): void {
     root.render(
       <RawIntlProvider value={intl}>
         <AdaptersProvider value={ADAPTERS}>
-          <div className={frameBox.frame}>
-            <nav className={frame.sidebar} style={{ paddingBlockStart: "var(--space-48)" }}>
-              {CONVERSATIONS.map((title, index) => (
-                <ListRow
-                  key={title}
-                  current={index === 0}
-                  label={title}
-                  trailing={
-                    (index === 0 && waiting) || index === 1 ? (
-                      <StatusDot label={NEEDS_YOU} />
-                    ) : undefined
-                  }
-                />
-              ))}
-            </nav>
-            <main className={frame.content}>
+          <FrameBox>
+            <Sidebar folded={false}>
+              <div style={{ paddingBlockStart: "var(--space-48)" }}>
+                {CONVERSATIONS.map((title, index) => (
+                  <ListRow
+                    key={title}
+                    current={index === 0}
+                    label={title}
+                    trailing={
+                      (index === 0 && waiting) || index === 1 ? (
+                        <StatusDot label={NEEDS_YOU} />
+                      ) : undefined
+                    }
+                  />
+                ))}
+              </div>
+            </Sidebar>
+            <MainColumn>
               <MainView background="native">
                 <PaneHeader title={TITLE} />
                 <ConversationPane
@@ -185,8 +188,8 @@ function render(line: readonly LineAgent[]): void {
                   }}
                 />
               </MainView>
-            </main>
-          </div>
+            </MainColumn>
+          </FrameBox>
         </AdaptersProvider>
       </RawIntlProvider>,
     );

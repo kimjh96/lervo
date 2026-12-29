@@ -4,11 +4,16 @@
 import type { ReactNode } from "react";
 
 import { Presence, ViewPresence } from "@lervo/ui";
-import rowList from "../../src/features/workspaces/view/WorkspaceRows/WorkspaceRows.module.css";
+import type { Workspace } from "../../src/features/workspaces";
+import { WorkspaceRows } from "../../src/features/workspaces/view/WorkspaceRows/WorkspaceRows";
 
 /** The words the scenes show; a harness has no message catalog. */
 const PROJECTS = "Projects";
 const PROJECT = "lervo";
+
+const ROW = { workspaceId: "wsp_held", title: PROJECT, sessions: [] } as unknown as Workspace;
+const NONE = new Set<string>();
+const NO_PLACES = new Map<string, never>();
 
 export const HELD_SCENES: Record<
   string,
@@ -68,11 +73,13 @@ export const HELD_SCENES: Record<
         {row === 0 ? (
           <span>{room}</span>
         ) : (
-          <ul className={rowList.rows} data-probe="room">
-            <li key={row} data-arrived="true" data-probe="row">
-              {PROJECT}
-            </li>
-          </ul>
+          <WorkspaceRows
+            rows={[{ item: ROW, leaving: false }]}
+            moved={new Set([String(row)])}
+            placeKey={() => String(row)}
+            places={NO_PLACES}
+            revealed={NONE}
+          />
         )}
       </Presence>
     )),
