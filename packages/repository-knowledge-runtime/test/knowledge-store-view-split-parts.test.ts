@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 import {
   documentProposalItemId,
   encodeDocumentProposal,
+  type DocumentProposal,
 } from "../src/knowledge-store-document-proposal.js";
 import { inspectDocumentProposals } from "../src/knowledge-proposal-lifecycle.js";
 import { knowledgeStoreViewBase } from "../src/knowledge-store-view-base.js";
@@ -78,32 +79,41 @@ const proposedPaths = async (root: string) =>
 const storeVersion = (root: string) =>
   withStore(root, async (store) => readKnowledgeStore(store).version);
 
-/** Rewrites a stored proposal as another checkout's, with the same bytes. */
-async function giveToAnotherCheckout(root: string, path: string): Promise<void> {
-  const stored = (await proposals(root)).find((candidate) => candidate.path === path)!;
-  const encoded = encodeDocumentProposal({
-    schemaVersion: 1,
-    path,
-    baseHash: stored.baseHash,
-    contentHash: stored.contentHash,
-    checkoutDigest: sha256("elsewhere"),
-    kinds: stored.kinds,
-  });
+/** Stores `stored` as they are given, under a request of their own. */
+async function storeProposals(root: string, key: string, stored: DocumentProposal[]) {
+  const encoded = stored.map((proposal) => encodeDocumentProposal(proposal));
   await withStore(root, (store) =>
     writeKnowledge(store, {
       request: {
-        requestId: `kwr_${sha256(`${path} elsewhere`).slice(7, 31)}`,
+        requestId: `kwr_${sha256(key).slice(7, 31)}`,
         origin: "lervo",
         baseVersion: readKnowledgeStore(store).version,
         afterRequestIds: [],
-        changes: [
-          { itemId: stored.itemId, kind: "document_proposal", contentHash: sha256(encoded) },
-        ],
+        changes: stored.map((proposal, index) => ({
+          itemId: documentProposalItemId(proposal.path, proposal.baseHash),
+          kind: "document_proposal",
+          contentHash: sha256(encoded[index]!),
+        })),
       },
-      contents: new Map([[sha256(encoded), encoded]]),
+      contents: new Map(encoded.map((text) => [sha256(text), text])),
       writer: "local",
     }),
   );
+}
+/** The proposal as it was stored, without what the fixture read beside it. */
+const proposalOf = ({
+  itemId: _itemId,
+  itemContentHash: _hash,
+  text: _text,
+  ...proposal
+}: Awaited<ReturnType<typeof proposals>>[number]): DocumentProposal => proposal;
+
+/** Rewrites a stored proposal as another checkout's, with the same bytes. */
+async function giveToAnotherCheckout(root: string, path: string): Promise<void> {
+  const stored = (await proposals(root)).find((candidate) => candidate.path === path)!;
+  await storeProposals(root, `${path} elsewhere`, [
+    { ...proposalOf(stored), checkoutDigest: sha256("elsewhere") },
+  ]);
 }
 
 describe("the parts of a split in the knowledge store view", () => {
@@ -354,6 +364,21 @@ describe("the parts of a split in the knowledge store view", () => {
     expect(await proposedPaths(root)).toEqual(["docs/guide.md", ...Object.keys(PARTS)]);
     await sync(root);
     expect(await proposedPaths(root)).toEqual(["docs/guide/first.md"]);
+  });
+
+  it("are withdrawn again when the very same proposals were stored again", async () => {
+    const root = await moved();
+    await split(root);
+    const stored = await proposals(root);
+    const withdraw = () => withStore(root, (store) => withdrawUndoneSplits(store, stored));
+    expect(await withdraw()).toBe(true);
+    expect(await proposedPaths(root)).toEqual([]);
+    await storeProposals(root, "again", stored.map(proposalOf));
+    expect((await proposals(root)).map((proposal) => proposal.itemContentHash)).toEqual(
+      stored.map((proposal) => proposal.itemContentHash),
+    );
+    expect(await withdraw()).toBe(true);
+    expect(await proposedPaths(root)).toEqual([]);
   });
 });
 
