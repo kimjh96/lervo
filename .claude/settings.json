@@ -54,6 +54,26 @@
             "type": "command",
             "command": "node \"$(git rev-parse --show-toplevel)/.lervo/generated/terminal-hooks/runtime-v2.mjs\" --provider claude --contract 2 --rule-part 4",
             "timeout": 30
+          },
+          {
+            "type": "command",
+            "command": "node \"$(git rev-parse --show-toplevel)/.lervo/generated/terminal-hooks/runtime-v2.mjs\" --provider claude --contract 2 --rule-part 5",
+            "timeout": 30
+          },
+          {
+            "type": "command",
+            "command": "node \"$(git rev-parse --show-toplevel)/.lervo/generated/terminal-hooks/runtime-v2.mjs\" --provider claude --contract 2 --rule-part 6",
+            "timeout": 30
+          },
+          {
+            "type": "command",
+            "command": "node \"$(git rev-parse --show-toplevel)/.lervo/generated/terminal-hooks/runtime-v2.mjs\" --provider claude --contract 2 --rule-part 7",
+            "timeout": 30
+          },
+          {
+            "type": "command",
+            "command": "node \"$(git rev-parse --show-toplevel)/.lervo/generated/terminal-hooks/runtime-v2.mjs\" --provider claude --contract 2 --rule-part 8",
+            "timeout": 30
           }
         ]
       }
@@ -64,7 +84,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"$(git rev-parse --show-toplevel)/.lervo/generated/terminal-hooks/runtime-v2.mjs\" --provider claude --contract 2 --knowledge",
+            "command": "LERVO_HOOK_BATCH_END=1 node \"$(git rev-parse --show-toplevel)/.lervo/generated/terminal-hooks/runtime-v2.mjs\" --provider claude --contract 2 --knowledge",
             "timeout": 10
           }
         ]
@@ -74,7 +94,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"$(git rev-parse --show-toplevel)/.lervo/generated/terminal-hooks/runtime-v2.mjs\" --provider claude --contract 2 --every-reply",
+            "command": "LERVO_HOOK_BATCH_END=1 node \"$(git rev-parse --show-toplevel)/.lervo/generated/terminal-hooks/runtime-v2.mjs\" --provider claude --contract 2 --every-reply",
             "timeout": 10
           }
         ]
@@ -87,6 +107,17 @@
             "type": "command",
             "command": "node \"$(git rev-parse --show-toplevel)/.lervo/generated/terminal-hooks/runtime-v2.mjs\" --provider claude --contract 2",
             "timeout": 30
+          }
+        ]
+      }
+    ],
+    "PostToolBatch": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$(git rev-parse --show-toplevel)/.lervo/generated/terminal-hooks/runtime-v2.mjs\" --provider claude --contract 2 --every-reply",
+            "timeout": 10
           }
         ]
       }
