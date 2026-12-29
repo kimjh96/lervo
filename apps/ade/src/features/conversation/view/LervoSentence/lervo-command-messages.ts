@@ -118,6 +118,8 @@ export const lervoCommandMessages: Readonly<Record<LervoCommandId, MessageDescri
   "knowledge structure merge": { id: "lervo.command.knowledge.structure.merge" },
   "knowledge structure move": { id: "lervo.command.knowledge.structure.move" },
   "knowledge structure split": { id: "lervo.command.knowledge.structure.split" },
+  "knowledge unlinked": { id: "lervo.command.knowledge.unlinked" },
+  "knowledge unlinked alone": { id: "lervo.command.knowledge.unlinked.alone" },
   "knowledge web stats": { id: "lervo.command.knowledge.web.stats" },
   "knowledge web suspects": { id: "lervo.command.knowledge.web.suspects" },
   "knowledge worker": { id: "lervo.command.knowledge.worker" },
