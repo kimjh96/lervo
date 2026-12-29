@@ -25,7 +25,7 @@ Both have changed. The repository is public, so GitHub does not bill standard ru
 
 - **A release waits for the longer of the two runs, not for their sum.** With the times above that is a median of about 17 minutes less when runners are free. A crowded queue can take part of it back.
 - **A candidate that fails or is replaced also runs its matrix.** That was 6 of 68 candidates. The matrix takes one Linux, one macOS, and one Windows runner at the same time, plus two short jobs before them, out of the 20 the account has.
-- **A first failure of the matrix can go unseen.** When it fails before Code quality passes, the matrix that Code quality's job starts can pass, and a wait that begins after that reads only the pass. Before this decision nothing started a second matrix by itself. The failed run stays in GitHub's list of runs.
+- **A first failure of the matrix can go unseen.** When it fails before Code quality passes, the matrix that Code quality's job starts can pass, and a wait that begins after that reads only the pass. The failed run stays in GitHub's list of runs.
 - **If the repository becomes private again,** the cost in ADR-0593 returns, and so does its reason. Revert this change then.
 - **Rollback.** Revert the change. Code quality's job starts the matrix after a pass, as before.
 
