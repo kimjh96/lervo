@@ -241,6 +241,13 @@ export interface KnowledgeDeliveryReading {
   /** The hook output that refuses the call with `reason`, which the model reads. */
   denyAnswer(reason: string): string;
   /**
+   * `answer`, one of this reading's answers that let the call run, made to end the turn before the
+   * model's next call with `reason`, which the provider shows (ADR-1076). The calls the model made
+   * beside this one still run to their end and keep their results. Absent for a provider whose hook
+   * cannot do that.
+   */
+  pausingAnswer?(answer: string, reason: string): string;
+  /**
    * How the pre-tool hook replaces a shell command before it runs (ADR-0717). Absent for a
    * provider that cannot replace one without skipping its own approval.
    */
