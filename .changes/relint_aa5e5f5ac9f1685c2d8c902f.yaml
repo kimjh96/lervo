@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_aa5e5f5ac9f1685c2d8c902f"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "A long Claude turn on settings from an earlier release is paused once between two steps, so its session takes the current settings and goes on with the same work."
