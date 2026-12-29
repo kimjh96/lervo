@@ -5,8 +5,8 @@
 // `... on Type` fragment selects. A query that drops an event type, swaps `last` for `first`, or
 // stops naming the base gets the answer GitHub would give it, so a test of `baseChanges` guards the
 // query's text as well as how its answer is read. An argument the double does not know is an error,
-// never a filter it skips. `commits` answers the head commit's status of the context the query names
-// (ADR-1000), and a query gets only the lists it selects.
+// never a filter it skips. `commits` answers the head commit's status of each context the query
+// names (ADR-1000), and a query gets only the lists it selects.
 
 const PULL_REQUEST_ARGUMENTS = new Set(["states", "baseRefName", "first", "after"]);
 const TIMELINE_ARGUMENTS = new Set(["first", "last", "itemTypes"]);
@@ -78,23 +78,26 @@ function answer({ query, variables = {} }, pullRequests) {
   };
 }
 
-/** The newest commit with its status of the named context; `status` is null on one without any. */
+/** Each context the query selects, under its alias when it has one, with the fields it asks for. */
+function contextsOf(query, variables, statuses) {
+  const answered = {};
+  const selections = /(?:(\w+):\s*)?\bcontext\((?:"[^"]*"|[^)"])*\)\s*\{([^}]*)\}/gu;
+  for (const [selection, alias = "context", fields] of query.matchAll(selections)) {
+    if (alias in answered) throw new Error(`the query selects ${alias} twice: give one an alias`);
+    const { name } = argumentsOf(selection, "context", CONTEXT_ARGUMENTS, variables);
+    const found = typeof statuses[name] === "string" ? { state: statuses[name] } : statuses[name];
+    const read = (field) => [field, found[field] ?? null];
+    answered[alias] = found ? Object.fromEntries(fields.trim().split(/\s+/u).map(read)) : null;
+  }
+  return answered;
+}
+
+/** The newest commit with its statuses of the named contexts; `status` is null on one without any. */
 function headCommit(query, variables, { headRefOid, statuses = {} }) {
   const { last } = argumentsOf(query, "commits", COMMIT_ARGUMENTS, variables);
   if (last !== 1)
     throw new Error("the double knows only the newest commit: commits needs `last: 1`");
-  const { name } = argumentsOf(query, "context", CONTEXT_ARGUMENTS, variables);
-  const found = typeof statuses[name] === "string" ? { state: statuses[name] } : statuses[name];
-  const [, selected] = /\bcontext\((?:"[^"]*"|[^)"])*\)\s*\{([^}]*)\}/u.exec(query);
-  const context =
-    found &&
-    Object.fromEntries(
-      selected
-        .trim()
-        .split(/\s+/u)
-        .map((field) => [field, found[field] ?? null]),
-    );
-  const status = Object.keys(statuses).length === 0 ? null : { context: context ?? null };
+  const status = Object.keys(statuses).length === 0 ? null : contextsOf(query, variables, statuses);
   return { nodes: [{ commit: { oid: headRefOid, status } }] };
 }
 

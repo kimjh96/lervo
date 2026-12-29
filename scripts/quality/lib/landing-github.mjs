@@ -6,11 +6,11 @@ import { MAIN_BRANCH } from "./ci-main-moved.mjs";
 import { openPullRequestNodes } from "./ci-open-pull-requests.mjs";
 import { landingBranches } from "./landing-branches.mjs";
 import { mainRunsOf } from "./landing-main.mjs";
-import { LANDING_CONTEXT } from "./landing-queue.mjs";
+import { LANDING_CONTEXT, URGENT_CONTEXT } from "./landing-queue.mjs";
 import { requiredChecksOfPullRequest } from "./landing-required-checks.mjs";
 import { cancelRunsOfHead, newestRunOfHead, rerunRun } from "./landing-run.mjs";
 
-const QUEUE_FIELDS = `number title isDraft isCrossRepository headRefName headRefOid mergeStateStatus commits(last: 1) { nodes { commit { oid status { context(name: ${JSON.stringify(LANDING_CONTEXT)}) { state description targetUrl } } } } }`;
+const QUEUE_FIELDS = `number title isDraft isCrossRepository headRefName headRefOid mergeStateStatus commits(last: 1) { nodes { commit { oid status { context(name: ${JSON.stringify(LANDING_CONTEXT)}) { state description targetUrl createdAt } urgency: context(name: ${JSON.stringify(URGENT_CONTEXT)}) { state description } } } } }`;
 // The most contexts GitHub lists on one page.
 const STATUSES_PER_PAGE = 100;
 
@@ -38,6 +38,7 @@ export function landingGitHub({ api, repository, git }) {
         fork: node.isCrossRepository,
         mergeState: node.mergeStateStatus,
         status: node.commits?.nodes?.[0]?.commit?.status?.context ?? null,
+        urgency: node.commits?.nodes?.[0]?.commit?.status?.urgency ?? null,
       }));
     },
 
@@ -74,6 +75,11 @@ export function landingGitHub({ api, repository, git }) {
         description: description.slice(0, STATUS_DESCRIPTION_LIMIT),
         ...(link ? { target_url: link } : {}),
       });
+    },
+
+    /** Puts `head` before the others; `description` names why. A pass, so it holds back no merge. */
+    async markUrgent(head, description) {
+      await post(`statuses/${head}`, { state: "success", context: URGENT_CONTEXT, description });
     },
 
     /** The newest Code quality run of `head`, or null; see `newestRunOfHead`. */
