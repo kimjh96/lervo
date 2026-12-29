@@ -24,8 +24,6 @@ export function residentFullCycle(
     activity: ResidentActivity;
     health: Pick<ReturnType<typeof residentHealthWriter>, "report" | "state">;
     verdict: () => ConvergenceOwnerVerdict | null;
-    /** Keeps the resident's other holders of the worker lock out while the cycle does its work. */
-    alone: <T>(work: () => Promise<T>) => Promise<T>;
   },
 ) {
   const { activity, health } = resident;
@@ -33,7 +31,8 @@ export function residentFullCycle(
   return {
     /** Aborts the cycle in flight: an observation proved this host no longer owns convergence. */
     abandon: () => owned?.abort(),
-    run: async (step: ResidentStep) => {
+    /** `alone` keeps the resident's other holders of the worker lock out of the cycle's work. */
+    run: async (step: ResidentStep, alone: <T>(work: () => Promise<T>) => Promise<T>) => {
       step.moved();
       health.report("running", null);
       const observed = resident.verdict();
@@ -61,7 +60,7 @@ export function residentFullCycle(
         return await recordingFullCycleSteps(
           admission,
           () =>
-            resident.alone(() =>
+            alone(() =>
               runAutonomousKnowledgeWorker({
                 ...input,
                 maximumProviderCallsPerTurn: 1,

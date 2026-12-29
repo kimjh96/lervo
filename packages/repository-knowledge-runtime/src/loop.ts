@@ -108,13 +108,7 @@ export function startAutonomousKnowledgeWorker(
     if (verdict.role !== "owner") fullCycle.abandon();
     return verdict;
   };
-  const fullCycle = residentFullCycle(input, {
-    signal,
-    activity,
-    health,
-    verdict: () => verdict,
-    alone: (work) => continuityTurns.whileCycleWorks(work),
-  });
+  const fullCycle = residentFullCycle(input, { signal, activity, health, verdict: () => verdict });
   // ADR-0561: while the owner holds the repository, the resident applies nothing there: the cycle
   // returns before any stage, and continuity and publication, which commit, push, and renew, wait.
   const repositoryHeld = async () => (await readRepositoryHold(root)) !== null;
@@ -162,7 +156,7 @@ export function startAutonomousKnowledgeWorker(
         previous: observedPrevious,
         now: Date.now,
         ...residentObservers(input.storage, wakeOffset, observedOwner),
-        runFull: () => fullCycle.run(step),
+        runFull: () => fullCycle.run(step, continuityTurns.whileCycleWorks),
       }),
     );
     step.moved();
